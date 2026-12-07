@@ -13,9 +13,9 @@
     "windows": [
       {
         "label": "main",
-        "title": "Wraeclast Ledger — PoE 2 1.0 Companion",
-        "width": 1380,
-        "height": 860,
+        "title": "레이클라스트 수첩 — PoE 2 1.0 동반자",
+        "width": 1440,
+        "height": 900,
         "minWidth": 360,
         "minHeight": 72,
         "resizable": true,

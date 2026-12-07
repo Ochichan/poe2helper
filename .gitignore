@@ -9,3 +9,6 @@ src-tauri/WixTools
 .env.*
 coverage
 tsconfig.tsbuildinfo
+server/*.db
+server/*.db-wal
+server/*.db-shm
