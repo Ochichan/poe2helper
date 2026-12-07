@@ -53,17 +53,18 @@ export function createAgentRuntime(getStore: () => AppStore): AgentRuntime {
   let queue: Promise<unknown> = Promise.resolve();
 
   /**
-   * Runs `task` after every earlier one has finished. The caller gets `timeout` once
-   * COMMAND_TIMEOUT_MS has passed since arrival. A task whose turn comes later than that is
-   * skipped, so a caller told "timeout" while still waiting never has the command applied behind its back.
+   * Runs `task` after every earlier one has finished or timed out. The caller gets `timeout` once
+   * COMMAND_TIMEOUT_MS has passed since arrival. A task whose turn comes that late is skipped,
+   * so a caller told "timeout" while still waiting never has the command applied behind its back.
+   * A task that never settles, such as a request to a server that stopped answering, gives up
+   * its turn at its own timeout, so the commands after it still run.
    */
   const inTurn = <T>(task: () => Promise<T>): Promise<T> => {
     const deadline = Date.now() + COMMAND_TIMEOUT_MS;
     const run = queue.then(() => {
-      if (Date.now() > deadline) throw new AgentError('timeout', 'The app was busy with an earlier command, so this one was not run.');
+      if (Date.now() >= deadline) throw new AgentError('timeout', 'The app was busy with an earlier command, so this one was not run.');
       return task();
     });
-    queue = run.catch(() => undefined);
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const expired = new Promise<never>((_resolve, reject) => {
@@ -75,7 +76,9 @@ export function createAgentRuntime(getStore: () => AppStore): AgentRuntime {
         COMMAND_TIMEOUT_MS,
       );
     });
-    return Promise.race([run, expired]).finally(() => clearTimeout(timer));
+    const outcome = Promise.race([run, expired]).finally(() => clearTimeout(timer));
+    queue = outcome.catch(() => undefined);
+    return outcome;
   };
 
   const observeCommanders = (commanders: readonly CommanderSlot[], nowMs: number) => {

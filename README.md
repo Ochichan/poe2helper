@@ -40,13 +40,14 @@ wl state commanders                           # 한 영역만 자세히 (wl comm
 wl events                                     # 최근 이벤트와 마지막 번호(lastSeq)
 wl events --since <lastSeq> --wait 30         # 그 번호 이후 이벤트를 최대 30초 기다림: 지역 이동, 사망, 파견 완료
 wl commander.dispatch cmd-3 preset-t15-siege  # 대기 중인 지휘관 파견
-wl item.appraise @item.txt                    # 게임에서 Ctrl+C 한 아이템 텍스트 감정 (@- 는 표준 입력)
+wl item.appraise "@item.txt"                  # 게임에서 Ctrl+C 한 아이템 텍스트 감정 ("@-" 는 표준 입력)
 wl build.node.power                           # 지금 찍으면 DPS/EHP가 가장 많이 오르는 노드
-wl regex.build waystone --ids ws-pen,ws-burn --copy
+wl regex.build waystone --ids "ws-pen,ws-burn" --copy
 wl say "은신처에서 카옴-바엘 보상을 수령하세요" --tone jade
 ```
 
 - 결과는 JSON으로 출력합니다. 종료 코드는 0 성공, 1 앱이 명령을 거부, 2 사용법 오류, 3 앱에 연결하지 못함입니다.
+- PowerShell은 `@`와 쉼표를 자체 문법으로 해석하므로 `"@item.txt"`, `"ws-pen,ws-burn"`처럼 큰따옴표로 감쌉니다. Windows PowerShell 5.1과 cmd는 JSON 값 안의 큰따옴표를 지우므로, `--patch` 같은 JSON 인자는 UTF-8 파일에 저장해 `--patch "@patch.json"`으로 넘깁니다.
 - 앱은 `127.0.0.1`의 임의 포트 하나만 엽니다. 포트와 접근 토큰은 `%LOCALAPPDATA%\WraeclastLedger\agent-control.json`에 기록하고 앱을 닫으면 지웁니다. 이 파일은 현재 Windows 사용자만 읽을 수 있습니다. 토큰이 없는 요청과 웹 페이지에서 온 요청은 거부합니다.
 - `wl` 없이 직접 호출할 수도 있습니다. `POST http://127.0.0.1:<port>/v1/call`에 헤더 `Authorization: Bearer <token>`, 본문 `{"command":"state","args":{}}`를 보냅니다.
 - `wl`은 이 앱만 조작합니다. 게임에 키보드와 마우스 입력을 보내지 않고, 클립보드를 읽지 않으며, 공식 거래소 조회를 실행하지 않습니다.

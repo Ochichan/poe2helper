@@ -232,6 +232,27 @@ describe('agent runtime', () => {
     }
   });
 
+  it('runs later state-changing commands after an earlier one hung past its timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = {
+        commanders: [],
+        isCompactHud: false,
+        toggleCompactHud: vi.fn(() => new Promise<void>(() => {})),
+        pushToast: vi.fn(),
+      };
+      const runtime = createAgentRuntime(() => store as unknown as AppStore);
+      const stuck = runtime.handle({ command: 'hud.set', args: { enabled: true } });
+      await vi.advanceTimersByTimeAsync(12_500);
+      expect(await stuck).toMatchObject({ ok: false, error: { code: 'timeout' } });
+
+      expect(await runtime.handle({ command: 'say', args: { text: 'hello' } })).toMatchObject({ ok: true });
+      expect(store.pushToast).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('suggests commands of the same group for an unknown command', async () => {
     const runtime = createAgentRuntime(() => ({ commanders: [] }) as unknown as AppStore);
     const reply = await runtime.handle({ command: 'commander.send' });

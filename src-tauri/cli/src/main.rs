@@ -33,6 +33,10 @@ ARGUMENTS
   @@text                   A literal value that starts with @
   {\"a\":1} or [1,2]         A value that is valid JSON is sent as an object or array
 
+  PowerShell reads @ and commas as its own syntax: write \"@path\" and \"a,b\" in double quotes.
+  Windows PowerShell 5.1 and cmd drop the double quotes inside a JSON value, so save the JSON
+  in a UTF-8 file and pass \"@file.json\".
+
 OPTIONS
   --wait <seconds>         Hold the request until the command has something to report (max 60)
   --compact                Print the result on one line
