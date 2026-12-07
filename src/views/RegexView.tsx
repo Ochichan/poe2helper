@@ -213,12 +213,15 @@ export function RegexView({ store }: RegexViewProps) {
             ))}
           </div>
 
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <label htmlFor="regex-slot-name" style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+              퀵슬롯명
+            </label>
             <input
+              id="regex-slot-name"
               className="input"
-              style={{ width: 200, height: 30, padding: '0 10px', fontSize: 12.5 }}
-              placeholder="내 퀵슬롯 이름"
-              aria-label="내 퀵슬롯 이름"
+              style={{ width: 185, height: 30, padding: '0 10px', fontSize: 12.5 }}
+              placeholder="예: T15 안전 파밍"
               value={slotNameDraft}
               onChange={(e) => setSlotNameDraft(e.target.value)}
             />
@@ -268,13 +271,15 @@ export function RegexView({ store }: RegexViewProps) {
               </div>
             )}
 
-            <input
-              className="input"
-              placeholder="직접 제외할 키워드 입력 (쉼표 구분)"
-              aria-label="직접 제외할 키워드"
-              value={customExclude}
-              onChange={(e) => setCustomExclude(e.target.value)}
-            />
+            <label className="calc-field">
+              직접 제외 키워드 (쉼표 구분)
+              <input
+                className="input"
+                placeholder="예: 감전 지대, 저주"
+                value={customExclude}
+                onChange={(e) => setCustomExclude(e.target.value)}
+              />
+            </label>
           </div>
         </section>
 
@@ -346,13 +351,15 @@ export function RegexView({ store }: RegexViewProps) {
               </div>
             )}
 
-            <input
-              className="input"
-              placeholder="직접 포함할 키워드 입력 (쉼표 구분)"
-              aria-label="직접 포함할 키워드"
-              value={customInclude}
-              onChange={(e) => setCustomInclude(e.target.value)}
-            />
+            <label className="calc-field">
+              직접 포함 키워드 (쉼표 구분)
+              <input
+                className="input"
+                placeholder="예: 정복자, 골드"
+                value={customInclude}
+                onChange={(e) => setCustomInclude(e.target.value)}
+              />
+            </label>
           </div>
         </section>
       </div>

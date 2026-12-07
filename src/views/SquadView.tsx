@@ -188,11 +188,11 @@ export function SquadView({ store }: SquadViewProps) {
               </section>
             </div>
 
-            {/* Right: Shared Squad Knowledge Board with Flush Underline Sub-Tabs */}
+            {/* Right: Shared Squad Knowledge Board with Uniform Filter Chips matching Economy & Reforge */}
             <section className="panel stretch-panel">
               <div
                 className="panel-header"
-                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4, paddingBottom: 0 }}
+                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
               >
                 <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
@@ -200,14 +200,14 @@ export function SquadView({ store }: SquadViewProps) {
                   </h2>
                   <span className="panel-hint">{filteredShared.length}건 공유됨</span>
                 </div>
-                <div className="underline-tabs" role="tablist" aria-label="공유 항목 종류 필터">
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="공유 항목 종류 필터">
                   {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
                     <button
                       key={k}
                       type="button"
                       role="tab"
                       aria-selected={kindFilter === k}
-                      className={`underline-tab ${kindFilter === k ? 'active' : ''}`}
+                      className={`filter-chip ${kindFilter === k ? 'active' : ''}`}
                       onClick={() => setKindFilter(k)}
                     >
                       {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}

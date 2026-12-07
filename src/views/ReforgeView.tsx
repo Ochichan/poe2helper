@@ -64,6 +64,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const [marketCategory, setMarketCategory] = useState<'all' | MarketCategory>('all');
   const [marketQuery, setMarketQuery] = useState<string>('');
   const [marketSort, setMarketSort] = useState<'price_desc' | 'change_desc' | 'change_asc'>('price_desc');
+  const [marketPage, setMarketPage] = useState<number>(1);
   const [convItemId, setConvItemId] = useState<string>('divine');
   const [convQty, setConvQty] = useState<number>(1);
   const [alertItemId, setAlertItemId] = useState<string>('divine');
@@ -112,6 +113,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       return b.priceEx - a.priceEx;
     });
   }, [store.marketRates.items, marketCategory, marketQuery, marketSort]);
+
+  const PAGE_SIZE = 8;
+  const totalPages = Math.max(1, Math.ceil(filteredMarket.length / PAGE_SIZE));
+  const safePage = Math.min(marketPage, totalPages);
+  const pageStartIdx = (safePage - 1) * PAGE_SIZE;
+  const pagedMarket = filteredMarket.slice(pageStartIdx, pageStartIdx + PAGE_SIZE);
 
   const convSourceItem = store.marketRates.items.find((i) => i.id === convItemId);
   const convTotalEx =
@@ -580,7 +587,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   placeholder="한글 · 영문 품목 검색"
                   aria-label="이코노미 품목 검색"
                   value={marketQuery}
-                  onChange={(e) => setMarketQuery(e.target.value)}
+                  onChange={(e) => {
+                    setMarketQuery(e.target.value);
+                    setMarketPage(1);
+                  }}
                 />
               </div>
 
@@ -590,7 +600,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     key={cat.id}
                     type="button"
                     className={`filter-chip ${marketCategory === cat.id ? 'active' : ''}`}
-                    onClick={() => setMarketCategory(cat.id)}
+                    onClick={() => {
+                      setMarketCategory(cat.id);
+                      setMarketPage(1);
+                    }}
                   >
                     {cat.label}
                   </button>
@@ -611,111 +624,128 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </div>
 
           <div className="economy-split">
-            {/* Left: Bounded Scrollable Economy Table (Zero bottom clipping at 1440x900) */}
+            {/* Left: Clean Paginated Economy Table (Exact 8 complete rows — ZERO clipping ever!) */}
             <section className="panel" aria-label="이코노미 실시간 시세표">
               <div className="panel-header">
                 <h2 className="panel-title">실시간 시세 현황 ({filteredMarket.length}종)</h2>
                 <span className="panel-hint">10분 캐시 자동 연동</span>
               </div>
-              <div className="table-scroll-wrap">
-                <div className="table-scroll-box">
-                  <table className="data-table economy-table">
-                  <thead>
-                    <tr>
-                      <th style={{ minWidth: 225 }}>품목</th>
-                      <th className="right">엑잘 시세</th>
-                      <th className="right">디바인</th>
-                      <th className="right">24시간</th>
-                      <th>유동성</th>
-                      <th style={{ textAlign: 'center' }}>7일 추이</th>
-                      <th className="right">알림</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredMarket.map((row) => {
-                      const hasAlert = alertedItemIds.has(row.id);
-                      const deltaText = `${row.change24h >= 0 ? '+' : ''}${row.change24h.toFixed(1)}%`;
-                      return (
-                        <tr key={row.id}>
-                          <td style={{ maxWidth: 245 }}>
+              <table className="data-table economy-table">
+                <thead>
+                  <tr>
+                    <th style={{ minWidth: 225 }}>품목</th>
+                    <th className="right">엑잘 시세</th>
+                    <th className="right">디바인</th>
+                    <th className="right">24시간</th>
+                    <th>유동성</th>
+                    <th style={{ textAlign: 'center' }}>7일 추이</th>
+                    <th className="right">알림</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedMarket.map((row) => {
+                    const hasAlert = alertedItemIds.has(row.id);
+                    const deltaText = `${row.change24h >= 0 ? '+' : ''}${row.change24h.toFixed(1)}%`;
+                    return (
+                      <tr key={row.id}>
+                        <td style={{ maxWidth: 245 }}>
+                          <div
+                            className="cell-strong"
+                            style={{
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                            title={row.nameKo}
+                          >
+                            {row.nameKo}
+                          </div>
+                          {row.nameEn && (
                             <div
-                              className="cell-strong"
                               style={{
+                                fontSize: 12,
+                                color: 'var(--text-muted)',
                                 whiteSpace: 'nowrap',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
                               }}
-                              title={row.nameKo}
                             >
-                              {row.nameKo}
+                              {row.nameEn}
                             </div>
-                            {row.nameEn && (
-                              <div
-                                style={{
-                                  fontSize: 12,
-                                  color: 'var(--text-muted)',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {row.nameEn}
-                              </div>
-                            )}
-                          </td>
-                          <td className="right num cell-strong nowrap">{row.priceEx.toLocaleString()} 엑잘</td>
-                          <td className="right num nowrap" style={{ color: '#dfc99b', fontWeight: 600 }}>
-                            {(row.priceEx / Math.max(1, divineRate)).toFixed(2)} 디바
-                          </td>
-                          <td
-                            className="right num nowrap"
-                            style={{ color: row.change24h >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                          )}
+                        </td>
+                        <td className="right num cell-strong nowrap">{row.priceEx.toLocaleString()} 엑잘</td>
+                        <td className="right num nowrap" style={{ color: '#e6dcc8', fontWeight: 600 }}>
+                          {(row.priceEx / Math.max(1, divineRate)).toFixed(2)} 디바
+                        </td>
+                        <td
+                          className="right num nowrap"
+                          style={{ color: row.change24h >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                        >
+                          {deltaText}
+                        </td>
+                        <td className="nowrap">
+                          <span
+                            className={`tag ${
+                              row.volumeLevel === '높음' ? 'tag-jade' : 'tag-quiet'
+                            }`}
                           >
-                            {deltaText}
-                          </td>
-                          <td className="nowrap">
-                            <span
-                              className={`tag ${
-                                row.volumeLevel === '높음' ? 'tag-jade' : 'tag-quiet'
-                              }`}
-                            >
-                              {row.volumeLevel}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: 'center' }}>{renderSparkline(row.trend, row.change24h >= 0)}</td>
-                          <td className="right nowrap">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              style={{
-                                width: 28,
-                                height: 28,
-                                padding: 0,
-                                color: hasAlert ? 'var(--jade)' : 'var(--text-secondary)',
-                              }}
-                              title={hasAlert ? '목표가 알림 등록됨 (클릭해 수정)' : '목표가 알림 대상에 선택'}
-                              aria-label={`${row.nameKo} 알림 설정`}
-                              onClick={() => {
-                                setAlertItemId(row.id);
-                                setAlertTargetEx(Math.max(1, Math.round(row.priceEx * 0.92)));
-                              }}
-                            >
-                              {hasAlert ? <Bell size={15} /> : <BellPlus size={15} />}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                </div>
-                {filteredMarket.length > 8 && <div className="table-scroll-fade" aria-hidden="true" />}
-              </div>
+                            {row.volumeLevel}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>{renderSparkline(row.trend, row.change24h >= 0)}</td>
+                        <td className="right nowrap">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            style={{
+                              width: 28,
+                              height: 28,
+                              padding: 0,
+                              color: hasAlert ? 'var(--jade)' : 'var(--text-secondary)',
+                            }}
+                            title={hasAlert ? '목표가 알림 등록됨 (클릭해 수정)' : '목표가 알림 대상에 선택'}
+                            aria-label={`${row.nameKo} 알림 설정`}
+                            onClick={() => {
+                              setAlertItemId(row.id);
+                              setAlertTargetEx(Math.max(1, Math.round(row.priceEx * 0.92)));
+                            }}
+                          >
+                            {hasAlert ? <Bell size={15} /> : <BellPlus size={15} />}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
               <div className="panel-footer">
-                <span>poe.ninja · poe2scout 공개 API 10분 단위 캐시</span>
                 <span className="num">
-                  1–{Math.min(8, filteredMarket.length)} / {filteredMarket.length}종 표시 · 스크롤로 전체 탐색
+                  {filteredMarket.length === 0
+                    ? '0건'
+                    : `${pageStartIdx + 1}–${Math.min(pageStartIdx + PAGE_SIZE, filteredMarket.length)} / ${filteredMarket.length}종`}
                 </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={safePage <= 1}
+                    onClick={() => setMarketPage((p) => Math.max(1, p - 1))}
+                  >
+                    이전
+                  </button>
+                  <span className="num" style={{ fontSize: 12.5, padding: '0 6px' }}>
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setMarketPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    다음
+                  </button>
+                </div>
               </div>
             </section>
 
@@ -767,7 +797,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </div>
                     <div className="metric-cell">
                       <span className="kpi-label">신성한 오브</span>
-                      <span className="kpi-value" style={{ fontSize: 19, color: '#dfc99b' }}>
+                      <span className="kpi-value" style={{ fontSize: 19, color: '#e6dcc8' }}>
                         {(convTotalEx / Math.max(1, divineRate)).toFixed(2)} 디바
                       </span>
                     </div>

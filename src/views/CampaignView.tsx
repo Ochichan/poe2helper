@@ -382,11 +382,11 @@ export function CampaignView({ store }: CampaignViewProps) {
                           y1={y}
                           x2={550}
                           y2={y}
-                          stroke={tickSec === 0 ? '#3c475c' : '#2a3242'}
+                          stroke={tickSec === 0 ? '#465269' : '#313b4f'}
                           strokeDasharray={tickSec === 0 ? undefined : '3 4'}
                           strokeWidth={1}
                         />
-                        <text x={42} y={y + 4} textAnchor="end" fill="#bec8da" fontSize="11.5">
+                        <text x={42} y={y + 4} textAnchor="end" fill="#cfd8ea" fontSize="11.5">
                           {formatDuration(tickSec)}
                         </text>
                       </g>
@@ -457,7 +457,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                       <tr key={run.id}>
                         <td className="cell-strong nowrap">{run.zone}</td>
                         <td className="right num nowrap">{formatDuration(run.durationSec)}</td>
-                        <td className="right num nowrap" style={{ color: 'var(--gold-bright)' }}>
+                        <td className="right num nowrap" style={{ color: '#e6dcc8', fontWeight: 600 }}>
                           {formatDuration(run.hideoutBeforeSec)}
                         </td>
                         <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#f39595' : 'var(--text-muted)' }}>

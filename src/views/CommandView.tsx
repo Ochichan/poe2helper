@@ -400,7 +400,7 @@ export function CommandView({ store }: CommandViewProps) {
                         <td className="num nowrap">{row.timestamp}</td>
                         <td className="cell-strong nowrap">{row.commanderName}</td>
                         <td className="nowrap">
-                          <span className="num" style={{ color: 'var(--gold-bright)', marginRight: 8, fontWeight: 600 }}>
+                          <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
                             {row.waystoneTier}티어
                           </span>
                           {row.troopSetup}

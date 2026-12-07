@@ -213,37 +213,50 @@ export function BuildView({ store }: BuildViewProps) {
             <section className="panel stretch-panel" aria-label="인터랙티브 패시브 트리 별자리">
               <div className="panel-header">
                 <h2 className="panel-title">패시브 핵심 군집 · 1.0 주얼 소켓 맵</h2>
-                <span className="panel-hint">노드 클릭 배정 · 해제 ({res.allocatedCount}/{PASSIVE_TREE_NODES.length})</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                  <span className="panel-hint">노드 클릭 ({res.allocatedCount}/{PASSIVE_TREE_NODES.length})</span>
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 2,
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 6,
+                      padding: 2,
+                    }}
+                    role="group"
+                    aria-label="트리 확대 축소"
+                  >
+                    <button
+                      type="button"
+                      className="tree-zoom-btn"
+                      onClick={() => setTreeZoom((z) => Math.max(0.85, Math.round((z - 0.15) * 100) / 100))}
+                      aria-label="축소"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      className="tree-zoom-btn num"
+                      onClick={() => setTreeZoom(1)}
+                      aria-label="배율 초기화"
+                    >
+                      {Math.round(treeZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      className="tree-zoom-btn"
+                      onClick={() => setTreeZoom((z) => Math.min(1.3, Math.round((z + 0.15) * 100) / 100))}
+                      aria-label="확대"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="tree-canvas-wrap panel-grow">
-                <div className="tree-zoom-bar" role="group" aria-label="트리 확대 축소">
-                  <button
-                    type="button"
-                    className="tree-zoom-btn"
-                    onClick={() => setTreeZoom((z) => Math.max(0.85, Math.round((z - 0.15) * 100) / 100))}
-                    aria-label="축소"
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    className="tree-zoom-btn num"
-                    onClick={() => setTreeZoom(1)}
-                    aria-label="배율 초기화"
-                  >
-                    {Math.round(treeZoom * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    className="tree-zoom-btn"
-                    onClick={() => setTreeZoom((z) => Math.min(1.3, Math.round((z + 0.15) * 100) / 100))}
-                    aria-label="확대"
-                  >
-                    +
-                  </button>
-                </div>
-
                 <svg
                   viewBox="0 0 540 302"
                   width="100%"
@@ -368,7 +381,7 @@ export function BuildView({ store }: BuildViewProps) {
                       );
                     })}
 
-                    {/* Layer 3: Every node labeled cleanly with opaque obsidian halo pill, offset clear of edges */}
+                    {/* Layer 3: Every node labeled cleanly in open space with solid #0e121a halo & >= 6:1 contrast */}
                     {PASSIVE_TREE_NODES.map((node) => {
                       const allocated = store.allocatedNodes.includes(node.id);
                       const isFocused = hoveredNodeId === node.id;
@@ -378,37 +391,41 @@ export function BuildView({ store }: BuildViewProps) {
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
                             ? 10.5
                             : 8.5;
-                      const labelW = Math.max(50, node.shortLabelKo.length * 10 + 12);
-                      const offsetX =
-                        node.id === 'n-asc-1' || node.id === 'n-asc-3'
-                          ? -10
-                          : node.id === 'n-asc-2' || node.id === 'n-asc-4'
-                            ? 10
-                            : 0;
-                      const placeAbove = node.id === 'n-top-1' || node.id === 'n-top-2' || node.id === 'n-top-3';
-                      const lx = node.x + offsetX;
-                      const ly = placeAbove ? node.y - r - 8 : node.y + r + 14;
+                      const labelW = Math.max(54, node.shortLabelKo.length * 11 + 14);
+                      let lx = node.x;
+                      let ly = node.y + r + 15;
+                      if (node.id === 'n-start') {
+                        lx = node.x + 36;
+                        ly = node.y + 4;
+                      } else if (node.id === 'n-top-1') {
+                        ly = node.y - r - 11;
+                      } else if (node.id === 'n-top-2' || node.id === 'n-top-3') {
+                        ly = node.y - r - 9;
+                      } else if (node.id === 'n-asc-1' || node.id === 'n-asc-3') {
+                        lx = node.x - 16;
+                      } else if (node.id === 'n-asc-2' || node.id === 'n-asc-4') {
+                        lx = node.x + 16;
+                      }
 
                       return (
-                        <g
-                          key={`lbl-${node.id}`}
-                          style={{ pointerEvents: 'none' }}
-                        >
+                        <g key={`lbl-${node.id}`} style={{ pointerEvents: 'none' }}>
                           <rect
                             x={lx - labelW / 2}
-                            y={ly - 11.5}
+                            y={ly - 12}
                             width={labelW}
-                            height={16.5}
-                            rx={4}
+                            height={18}
+                            rx={5}
                             fill="#0e121a"
-                            fillOpacity={0.96}
+                            fillOpacity={1}
+                            stroke="#1c2434"
+                            strokeWidth={0.8}
                           />
                           <text
                             x={lx}
-                            y={ly + 0.5}
+                            y={ly + 1}
                             textAnchor="middle"
-                            fill={allocated || isFocused ? '#f5f2ec' : '#aebad0'}
-                            fontSize="11"
+                            fill={allocated || isFocused ? '#f5f2ec' : '#c8d2e4'}
+                            fontSize="12"
                             fontWeight={allocated || isFocused ? '600' : '500'}
                           >
                             {node.shortLabelKo}
