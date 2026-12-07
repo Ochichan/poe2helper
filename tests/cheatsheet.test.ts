@@ -111,6 +111,21 @@ describe('searchCheatSheets', () => {
     expect(res.map((r) => r.sheet.id)).toEqual(['c']);
     expect(res[0].hits).toEqual([{ sectionId: 's4', entryId: 'e3' }]);
   });
+  it('matches damage chips in Korean and English when the prose does not', () => {
+    const phys = sheet('phys', {
+      sections: [
+        {
+          id: 'boss',
+          titleKo: '보스',
+          kind: 'bosses',
+          entries: [entry('slam', { text: '그림자를 보고 구릅니다.', damage: ['물리'] })],
+        },
+      ],
+    });
+    expect(searchCheatSheets([phys], '물리')[0]?.hits).toEqual([{ sectionId: 'boss', entryId: 'slam' }]);
+    expect(searchCheatSheets([phys], 'physical')[0]?.hits).toEqual([{ sectionId: 'boss', entryId: 'slam' }]);
+    expect(searchCheatSheets([phys], '화염')).toEqual([]);
+  });
   it('orders by hit count descending and keeps input order on ties', () => {
     const many = sheet('many', {
       sections: [{ id: 'm', titleKo: 'm', kind: 'rules', entries: [entry('1', { text: 'xx' }), entry('2', { text: 'xx' })] }],
@@ -394,10 +409,12 @@ describe('analyzeDeaths', () => {
       expect(f.detailKo).toBe('불타는 지대 3회, 관통 2회');
       expect(f.action).toEqual({ kind: 'regex', modIds: ['ws-burn', 'ws-pen'] });
     });
-    it('caps the finding at 3 rows', () => {
+    it('includes every modifier that appears on at least two deaths', () => {
       const four = ['a', 'b', 'c', 'd'].flatMap((id) => [log('물리', { modIds: [id] }), log('물리', { modIds: [id] })]);
       const f = find(run(four), 'mods')!;
-      expect(f.titleKo).toBe('사망과 겹친 지도 속성 3개');
+      expect(f.titleKo).toBe('사망과 겹친 지도 속성 4개');
+      expect(f.detailKo).toBe('a 2회, b 2회, c 2회, d 2회');
+      expect(f.action).toEqual({ kind: 'regex', modIds: ['a', 'b', 'c', 'd'] });
     });
     it('is skipped when no mod reaches 2', () => {
       expect(find(run([log('물리', { modIds: ['a'] }), ...many('물리', 2)]), 'mods')).toBeUndefined();

@@ -367,6 +367,8 @@ export function useAppStore() {
 
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS);
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? INITIAL_MAP_RUNS);
+  // Runs created since this page load. Their deaths are already inside sessionDeaths, so the atlas header subtracts them.
+  const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
   const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? INITIAL_DEATH_LOGS));
   const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
   // Counts requests to show a sheet, so the view can tell a repeated request for the same sheet from no request.
@@ -427,7 +429,15 @@ export function useAppStore() {
   buildProfileRef.current = buildProfile;
   // Filled further down, once the build report exists.
   const defenceRef = useRef<DeathDefenceSnapshot | null>(null);
-  const zoneDeathsRef = useRef(0);
+  // Death ids from the zone the player is in now. Cleared on every zone change; only a hideout entry copies them onto a run.
+  const zoneDeathIdsRef = useRef<string[]>([]);
+  // Ingested deaths this page load. Manual logs and deaths loaded from a saved dataset are not in here.
+  const countedDeathIdsRef = useRef<Set<string>>(new Set());
+  // death id → map run id for deaths linked to a run during this page load. Saved logs carry runId themselves.
+  const deathRunIdsRef = useRef<Map<string, string>>(new Map());
+  const deathSeqRef = useRef(0);
+  const deathLogsRef = useRef(deathLogs);
+  deathLogsRef.current = deathLogs;
   const hydratingRef = useRef(false);
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
@@ -874,13 +884,15 @@ export function useAppStore() {
       }
 
       if (evt.type === 'death') {
-        setSessionDeaths((d) => d + 1);
-        zoneDeathsRef.current += 1;
         const deathZone = currentZoneRef.current;
         const now = Date.now();
+        const id = `death-${now}-${deathSeqRef.current++}`;
+        countedDeathIdsRef.current.add(id);
+        zoneDeathIdsRef.current.push(id);
+        setSessionDeaths((d) => d + 1);
         setDeathLogs((prev) => [
           {
-            id: `death-${now}-${prev.length}`,
+            id,
             timestamp: evt.timestamp.slice(0, 5),
             zone: deathZone,
             damageType: '미분류',
@@ -905,17 +917,24 @@ export function useAppStore() {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
           const hideoutBeforeSec = pendingHideoutSecRef.current;
-          const zoneDeaths = zoneDeathsRef.current;
+          const zoneDeathIds = [...zoneDeathIdsRef.current];
+          const runId = `run-${Date.now()}`;
+          for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
+          if (zoneDeathIds.length > 0) {
+            const stamped = new Set(zoneDeathIds);
+            setDeathLogs((prev) => prev.map((log) => (stamped.has(log.id) && !log.runId ? { ...log, runId } : log)));
+          }
+          setSessionRunIds((prev) => [...prev, runId]);
           setMapRuns((prev) =>
             [
               {
-                id: `run-${Date.now()}`,
+                id: runId,
                 zone: prevZone,
                 tier: 15,
                 startedAt: evt.timestamp.slice(0, 5),
                 durationSec: elapsed,
                 hideoutBeforeSec,
-                deaths: zoneDeaths,
+                deaths: zoneDeathIds.length,
                 completed: true,
               },
               ...prev,
@@ -929,7 +948,7 @@ export function useAppStore() {
         currentZoneRef.current = evt.zone;
         isInHideoutRef.current = Boolean(evt.isHideout);
         setZoneEnteredAt(Date.now());
-        zoneDeathsRef.current = 0;
+        zoneDeathIdsRef.current = [];
 
         if (evt.isMap) setCampaignSubTab('atlas');
 
@@ -1096,6 +1115,12 @@ export function useAppStore() {
   const deathAnalysis = useMemo(
     () => analyzeDeaths({ logs: deathLogs, defence: defenceNow, mapRuns, modLabels: DEATH_MOD_LABELS, sheets: CHEAT_SHEETS }),
     [deathLogs, defenceNow, mapRuns],
+  );
+
+  // Map-run deaths recorded since this page loaded. They are also included in sessionDeaths.
+  const sessionDeathsOnRuns = useMemo(
+    () => mapRuns.reduce((sum, run) => (sessionRunIds.includes(run.id) ? sum + run.deaths : sum), 0),
+    [mapRuns, sessionRunIds],
   );
 
   const zoneCheatSheet = useMemo(() => matchCheatSheetForZone(CHEAT_SHEETS, currentZone), [currentZone]);
@@ -1450,7 +1475,20 @@ export function useAppStore() {
   );
 
   const deleteDeathLog = useCallback((id: string) => {
-    setDeathLogs((prev) => prev.filter((entry) => entry.id !== id));
+    const entry = deathLogsRef.current.find((log) => log.id === id);
+    if (!entry) return;
+    deathLogsRef.current = deathLogsRef.current.filter((log) => log.id !== id);
+    setDeathLogs((prev) => prev.filter((log) => log.id !== id));
+
+    const runId = deathRunIdsRef.current.get(id) ?? entry.runId;
+    // sessionDeaths starts at 1 so the atlas header can subtract that baseline. Never drop the baseline itself.
+    if (countedDeathIdsRef.current.delete(id)) setSessionDeaths((d) => Math.max(1, d - 1));
+    const zoneIndex = zoneDeathIdsRef.current.indexOf(id);
+    if (zoneIndex >= 0) zoneDeathIdsRef.current.splice(zoneIndex, 1);
+    if (runId) {
+      deathRunIdsRef.current.delete(id);
+      setMapRuns((prev) => prev.map((run) => (run.id === runId && run.deaths > 0 ? { ...run, deaths: run.deaths - 1 } : run)));
+    }
   }, []);
 
   /**
@@ -1660,6 +1698,7 @@ export function useAppStore() {
     isInHideout,
     characterLevel,
     sessionDeaths,
+    sessionDeathsOnRuns,
     zoneEnteredAt,
     recentEvents,
     toastMessage,

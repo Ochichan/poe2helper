@@ -113,6 +113,8 @@ export interface DeathLogEntry {
   contentId?: DeathContentId;
   /** Ids of waystone regex options (regexData) that were active on the map. */
   modIds?: string[];
+  /** Map run this death was counted on, set when the player next enters a hideout. */
+  runId?: string;
   level?: number;
   /** The build's defences when the death was recorded. */
   defence?: DeathDefenceSnapshot;

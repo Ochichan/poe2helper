@@ -199,7 +199,7 @@ export function analyzeDeaths(input: DeathAnalysisInput): DeathAnalysis {
       });
     }
 
-    const repeated = byMod.filter((m) => m.count >= 2).slice(0, 3);
+    const repeated = byMod.filter((m) => m.count >= 2);
 
     if (dot >= 2 && dot / classified >= 0.25) {
       // When the repeated-modifier finding below already offers a regex for these same modifiers,

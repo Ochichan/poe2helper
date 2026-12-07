@@ -1,6 +1,16 @@
-import type { BuildTag, CheatEntry, CheatSeverity, CheatSheet } from '../types/cheatsheet';
+import type { BuildTag, CheatEntry, CheatSeverity, CheatSheet, DamageKind } from '../types/cheatsheet';
 import { GENERIC_DEATH_CONTENTS } from '../types/cheatsheet';
 import { classifyZone } from './clientLogParser';
+
+/** English names for damage chips, which are stored and shown in Korean. */
+const DAMAGE_ENGLISH: Record<DamageKind, string> = {
+  물리: 'physical',
+  화염: 'fire',
+  냉기: 'cold',
+  번개: 'lightning',
+  카오스: 'chaos',
+  '지속피해(DoT)': 'damage over time',
+};
 
 export function matchCheatSheetForZone(sheets: CheatSheet[], zone: string): CheatSheet | null {
   const lower = zone.toLowerCase();
@@ -35,7 +45,8 @@ export function searchCheatSheets(sheets: CheatSheet[], query: string): CheatSea
     const hits: CheatSearchResult['hits'] = [];
     for (const section of sheet.sections) {
       for (const entry of section.entries ?? []) {
-        if (has(entry.nameKo) || has(entry.nameEn) || has(entry.text) || has(entry.note)) {
+        const damageHit = entry.damage?.some((kind) => has(kind) || has(DAMAGE_ENGLISH[kind]));
+        if (has(entry.nameKo) || has(entry.nameEn) || has(entry.text) || has(entry.note) || damageHit) {
           hits.push({ sectionId: section.id, entryId: entry.id });
         }
       }

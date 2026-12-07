@@ -42,6 +42,10 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
     [store.cheatSheets],
   );
   const autoContentId = guessDeathContent(store.cheatSheets, store.currentZone);
+  // A pending death with no saved content still shows a guess. Classifying with 자동 must store that same id.
+  const pendingAutoContentId = pending[0]
+    ? (pending[0].contentId ?? guessDeathContent(store.cheatSheets, pending[0].zone))
+    : autoContentId;
 
   const toggleMod = (id: string) => setModIds((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]));
 
@@ -66,7 +70,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
       damageType: type,
       mapModNote: note.trim() || entry.mapModNote,
       modIds: modIds.length > 0 ? modIds : entry.modIds,
-      contentId: contentId === 'auto' ? entry.contentId : contentId,
+      contentId: contentId === 'auto' ? (entry.contentId ?? guessDeathContent(store.cheatSheets, entry.zone)) : contentId,
     });
     resetForm();
   };
@@ -129,7 +133,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                 콘텐츠
                 <select className="select" value={contentId} onChange={(e) => setContentId(e.target.value)}>
                   <option value="auto">
-                    자동 ({deathContentLabel(store.cheatSheets, pending[0]?.contentId ?? autoContentId)})
+                    자동 ({deathContentLabel(store.cheatSheets, pendingAutoContentId)})
                   </option>
                   {contentOptions.map((opt) => (
                     <option key={opt.id} value={opt.id}>
