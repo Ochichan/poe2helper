@@ -221,11 +221,15 @@ export function CommandView({ store }: CommandViewProps) {
 
                   <div>
                     <div className="commander-timer-row">
-                      <span className={`timer-readout ${cmd.status === 'ready_to_claim' ? 'jade' : ''}`}>
+                      <span
+                        className={`timer-readout ${
+                          cmd.status === 'ready_to_claim' ? 'jade' : cmd.status === 'idle' ? 'idle' : ''
+                        }`}
+                      >
                         {cmd.status === 'ready_to_claim'
                           ? '완료'
                           : cmd.status === 'idle'
-                            ? '대기'
+                            ? '대기 중'
                             : formatDuration(cmd.remainingSec)}
                       </span>
                       <span className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -331,7 +335,7 @@ export function CommandView({ store }: CommandViewProps) {
                       </select>
                       <button
                         type="button"
-                        className="btn btn-gold-outline"
+                        className="btn"
                         onClick={() =>
                           store.dispatchCommander(cmd.id, selectedPresets[cmd.id] ?? DISPATCH_PRESETS[0].id)
                         }
@@ -634,7 +638,7 @@ export function CommandView({ store }: CommandViewProps) {
                       <td className="right nowrap">
                         <button
                           type="button"
-                          className="btn btn-sm btn-gold-outline"
+                          className="btn btn-sm"
                           onClick={() => window.open(item.tradeUrl, '_blank', 'noopener,noreferrer')}
                         >
                           즉시 구매

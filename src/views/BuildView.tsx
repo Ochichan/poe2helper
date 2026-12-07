@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Calculator, Check, Download, ExternalLink, FileCode2, GitBranch, Share2, Upload } from 'lucide-react';
-import { PASSIVE_TREE_EDGES, PASSIVE_TREE_NODES } from '../data/buildData';
+import { META_RANKER_REFS, PASSIVE_TREE_EDGES, PASSIVE_TREE_NODES } from '../data/buildData';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import type { AppStore } from '../store/useAppStore';
 
@@ -18,6 +18,7 @@ const NODE_KIND_LABEL = {
 
 export function BuildView({ store }: BuildViewProps) {
   const [hoveredNodeId, setHoveredNodeId] = useState<string>('n-asc-1');
+  const [treeZoom, setTreeZoom] = useState<number>(1);
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
   const [buildFileName, setBuildFileName] = useState<string>('varashta-1.0-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
@@ -196,242 +197,316 @@ export function BuildView({ store }: BuildViewProps) {
 
       {/* Sub-tab 1: PoE Ninja Style Interactive Passive Tree + Build Snapshot */}
       {store.buildSubTab === 'tree' && (
-        <div className="two-col-split">
-          <section className="panel" aria-label="인터랙티브 패시브 트리 별자리">
-            <div className="panel-header">
-              <h2 className="panel-title">
-                <GitBranch size={15} style={{ color: 'var(--gold)' }} />
-                패시브 핵심 군집 · 1.0 주얼 소켓 맵
-              </h2>
-              <span className="panel-hint">노드 클릭으로 배정 · 해제 ({res.allocatedCount}/{PASSIVE_TREE_NODES.length})</span>
-            </div>
-
-            <div className="tree-canvas-wrap">
-              <svg viewBox="0 0 620 356" width="100%" style={{ display: 'block', height: 340 }} role="img" aria-label="패시브 트리 노드 맵">
-                {/* Connection edges */}
-                {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
-                  const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
-                  const b = PASSIVE_TREE_NODES.find((n) => n.id === bId)!;
-                  const active = store.allocatedNodes.includes(aId) && store.allocatedNodes.includes(bId);
-                  return (
-                    <line
-                      key={`${aId}-${bId}`}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke={active ? '#d4a853' : '#2a3345'}
-                      strokeWidth={active ? 2.2 : 1.3}
-                      strokeOpacity={active ? 0.78 : 0.65}
-                    />
-                  );
-                })}
-
-                {/* Passive nodes */}
-                {PASSIVE_TREE_NODES.map((node) => {
-                  const allocated = store.allocatedNodes.includes(node.id);
-                  const isFocused = hoveredNodeId === node.id;
-                  const r =
-                    node.kind === 'start'
-                      ? 14
-                      : node.kind === 'keystone' || node.kind === 'ascendancy'
-                        ? 12
-                        : node.kind === 'jewel'
-                          ? 10
-                          : 10;
-                  const fill = allocated
-                    ? node.kind === 'ascendancy'
-                      ? '#d4a853'
-                      : node.kind === 'jewel'
-                        ? '#47c994'
-                        : '#e4bd6e'
-                    : '#181e29';
-                  const stroke = isFocused
-                    ? '#f5f2ec'
-                    : allocated
-                      ? '#f5dfaa'
-                      : node.kind === 'jewel'
-                        ? '#47c994'
-                        : '#5a6680';
-                  const labelW = Math.max(54, node.shortLabelKo.length * 10 + 14);
-                  const labelY = node.y + r + 15;
-
-                  return (
-                    <g
-                      key={node.id}
-                      style={{ cursor: node.kind === 'start' ? 'default' : 'pointer' }}
-                      onMouseEnter={() => setHoveredNodeId(node.id)}
-                      onClick={() => {
-                        setHoveredNodeId(node.id);
-                        store.togglePassiveNode(node.id);
-                      }}
-                    >
-                      {allocated && (
-                        <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.14} />
-                      )}
-                      {node.kind === 'jewel' ? (
-                        <rect
-                          x={node.x - r}
-                          y={node.y - r}
-                          width={r * 2}
-                          height={r * 2}
-                          rx={3}
-                          fill={fill}
-                          stroke={stroke}
-                          strokeWidth={isFocused ? 2.2 : 1.6}
-                          transform={`rotate(45 ${node.x} ${node.y})`}
-                        />
-                      ) : (
-                        <circle
-                          cx={node.x}
-                          cy={node.y}
-                          r={r}
-                          fill={fill}
-                          stroke={stroke}
-                          strokeWidth={isFocused ? 2.2 : 1.6}
-                        />
-                      )}
-                      <rect
-                        x={node.x - labelW / 2}
-                        y={labelY - 11}
-                        width={labelW}
-                        height={16}
-                        rx={4}
-                        fill="#0d1016"
-                        fillOpacity={0.92}
-                      />
-                      <text
-                        x={node.x}
-                        y={labelY}
-                        textAnchor="middle"
-                        fill={allocated ? '#f2efe9' : '#c2cbdb'}
-                        fontSize="11"
-                        fontWeight={allocated ? '600' : '500'}
-                      >
-                        {node.shortLabelKo}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-
-            {/* Selected Node Inspector Footer */}
-            <div className="panel-body" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 14 }}>{focusedNode.nameKo}</strong>
-                  <span className="tag tag-gold">{NODE_KIND_LABEL[focusedNode.kind]}</span>
-                  <span className="tag tag-jade num">상위 채택률 {focusedNode.pickRatePct}%</span>
-                </div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-                  {focusedNode.summaryKo}
-                </div>
+        <>
+          <div className="equal-split">
+            <section className="panel stretch-panel" aria-label="인터랙티브 패시브 트리 별자리">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <GitBranch size={15} style={{ color: 'var(--gold)' }} />
+                  패시브 핵심 군집 · 1.0 주얼 소켓 맵
+                </h2>
+                <span className="panel-hint">노드 클릭 배정 · 해제 ({res.allocatedCount}/{PASSIVE_TREE_NODES.length})</span>
               </div>
-              {focusedNode.kind !== 'start' && (
-                <button
-                  type="button"
-                  className={`btn btn-sm ${store.allocatedNodes.includes(focusedNode.id) ? 'btn-chip-active' : ''}`}
-                  onClick={() => store.togglePassiveNode(focusedNode.id)}
+
+              <div className="tree-canvas-wrap panel-grow">
+                <div className="tree-zoom-bar" role="group" aria-label="트리 확대 축소">
+                  <button
+                    type="button"
+                    className="tree-zoom-btn"
+                    onClick={() => setTreeZoom((z) => Math.max(0.85, Math.round((z - 0.15) * 100) / 100))}
+                    aria-label="축소"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-zoom-btn num"
+                    onClick={() => setTreeZoom(1)}
+                    aria-label="배율 초기화"
+                  >
+                    {Math.round(treeZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-zoom-btn"
+                    onClick={() => setTreeZoom((z) => Math.min(1.3, Math.round((z + 0.15) * 100) / 100))}
+                    aria-label="확대"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <svg
+                  viewBox="0 0 640 400"
+                  width="100%"
+                  style={{ display: 'block', height: 378 }}
+                  role="img"
+                  aria-label="패시브 트리 노드 맵"
                 >
-                  {store.allocatedNodes.includes(focusedNode.id) ? '배정 해제' : '노드 찍기'}
-                </button>
-              )}
-            </div>
-          </section>
+                  <g transform={`translate(${320 * (1 - treeZoom)} ${200 * (1 - treeZoom)}) scale(${treeZoom})`}>
+                    {/* Subtle authentic passive-wheel concentric guide rings */}
+                    <circle cx={320} cy={204} r={74} fill="none" stroke="#222a38" strokeWidth={1} strokeDasharray="3 5" />
+                    <circle cx={320} cy={204} r={146} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
+                    <circle cx={320} cy={204} r={222} fill="none" stroke="#1b212e" strokeWidth={1} />
 
-          {/* Right: PoE Ninja Style Build Snapshot Card */}
-          <section className="panel" aria-label="내 빌드 스냅샷 요약">
-            <div className="panel-header">
-              <h2 className="panel-title">빌드 스냅샷 · 방어 및 스킬 링크</h2>
-              <span className={`tag ${res.survivalGrade === '안정' ? 'tag-jade' : res.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
-                생존 판정: {res.survivalGrade}
-              </span>
-            </div>
+                    {/* Connection edges */}
+                    {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
+                      const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
+                      const b = PASSIVE_TREE_NODES.find((n) => n.id === bId)!;
+                      const active = store.allocatedNodes.includes(aId) && store.allocatedNodes.includes(bId);
+                      return (
+                        <line
+                          key={`${aId}-${bId}`}
+                          x1={a.x}
+                          y1={a.y}
+                          x2={b.x}
+                          y2={b.y}
+                          stroke={active ? '#d4a853' : '#2d374b'}
+                          strokeWidth={active ? 2.4 : 1.4}
+                          strokeOpacity={active ? 0.85 : 0.72}
+                        />
+                      );
+                    })}
 
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Defense Summary Grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-                <div style={{ padding: '10px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                  <div className="kpi-label">생명력 · ES</div>
-                  <div className="num" style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
-                    {res.totalLife.toLocaleString()} / {res.totalEs.toLocaleString()}
-                  </div>
-                </div>
-                <div style={{ padding: '10px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                  <div className="kpi-label">굴절 · 룬 수호</div>
-                  <div className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--jade)', marginTop: 2 }}>
-                    {res.effectiveDeflectPct}% · {res.totalRunicWard}
-                  </div>
-                </div>
-                <div style={{ padding: '10px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                  <div className="kpi-label">원소 · 카오스 저항</div>
-                  <div className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 2 }}>
-                    {res.effectiveEleResPct}% / {res.effectiveChaosResPct}%
-                  </div>
-                </div>
+                    {/* Passive nodes */}
+                    {PASSIVE_TREE_NODES.map((node) => {
+                      const allocated = store.allocatedNodes.includes(node.id);
+                      const isFocused = hoveredNodeId === node.id;
+                      const r =
+                        node.kind === 'start'
+                          ? 15
+                          : node.kind === 'keystone' || node.kind === 'ascendancy'
+                            ? 13
+                            : 11;
+                      const fill = allocated
+                        ? node.kind === 'ascendancy'
+                          ? '#d4a853'
+                          : node.kind === 'jewel'
+                            ? '#47c994'
+                            : '#e4bd6e'
+                        : '#181e29';
+                      const stroke = isFocused
+                        ? '#f5f2ec'
+                        : allocated
+                          ? '#f5dfaa'
+                          : node.kind === 'jewel'
+                            ? '#47c994'
+                            : '#62708d';
+                      const labelW = Math.max(60, node.shortLabelKo.length * 11 + 14);
+                      const labelY = node.y + r + 16;
+
+                      return (
+                        <g
+                          key={node.id}
+                          style={{ cursor: node.kind === 'start' ? 'default' : 'pointer' }}
+                          onMouseEnter={() => setHoveredNodeId(node.id)}
+                          onClick={() => {
+                            setHoveredNodeId(node.id);
+                            store.togglePassiveNode(node.id);
+                          }}
+                        >
+                          {allocated && (
+                            <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.15} />
+                          )}
+                          {node.kind === 'jewel' ? (
+                            <rect
+                              x={node.x - r}
+                              y={node.y - r}
+                              width={r * 2}
+                              height={r * 2}
+                              rx={3}
+                              fill={fill}
+                              stroke={stroke}
+                              strokeWidth={isFocused ? 2.2 : 1.6}
+                              transform={`rotate(45 ${node.x} ${node.y})`}
+                            />
+                          ) : (
+                            <circle
+                              cx={node.x}
+                              cy={node.y}
+                              r={r}
+                              fill={fill}
+                              stroke={stroke}
+                              strokeWidth={isFocused ? 2.2 : 1.6}
+                            />
+                          )}
+                          <rect
+                            x={node.x - labelW / 2}
+                            y={labelY - 12}
+                            width={labelW}
+                            height={18}
+                            rx={4}
+                            fill="#0d1016"
+                            fillOpacity={0.94}
+                          />
+                          <text
+                            x={node.x}
+                            y={labelY + 1}
+                            textAnchor="middle"
+                            fill={allocated ? '#f5f2ec' : '#cbd4e3'}
+                            fontSize="12"
+                            fontWeight={allocated ? '600' : '500'}
+                          >
+                            {node.shortLabelKo}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </g>
+                </svg>
               </div>
 
-              {/* Main 6-Link Skill Setup */}
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  주력 스킬 · 5보조 젬 링크 (1.0 중복 장착 허용)
+              {/* Selected Node Inspector Footer */}
+              <div className="panel-body" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 14 }}>{focusedNode.nameKo}</strong>
+                    <span className="tag tag-gold">{NODE_KIND_LABEL[focusedNode.kind]}</span>
+                    <span className="tag tag-jade num">상위 채택률 {focusedNode.pickRatePct}%</span>
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {focusedNode.summaryKo}
+                  </div>
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--gold-bright)', marginBottom: 6 }}>
-                  {calc.mainSkillKo}
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {calc.supportGemsKo.map((gem, idx) => (
-                    <span key={`${gem}-${idx}`} className="tag">
-                      {gem} (+{calc.supportMorePcts[idx]}%)
-                    </span>
-                  ))}
-                </div>
+                {focusedNode.kind !== 'start' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => store.togglePassiveNode(focusedNode.id)}
+                  >
+                    {store.allocatedNodes.includes(focusedNode.id) ? '배정 해제' : '노드 찍기'}
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {/* Right: PoE Ninja Style Build Snapshot Card */}
+            <section className="panel stretch-panel" aria-label="내 빌드 스냅샷 요약">
+              <div className="panel-header">
+                <h2 className="panel-title">빌드 스냅샷 · 방어 및 스킬 링크</h2>
+                <span className={`tag ${res.survivalGrade === '안정' ? 'tag-jade' : res.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
+                  생존 판정: {res.survivalGrade}
+                </span>
               </div>
 
-              {/* Core Gear Highlights */}
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  핵심 장비 요약
+              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+                {/* Defense Summary Grid */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">생명력 · ES</div>
+                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, marginTop: 3 }}>
+                      {res.totalLife.toLocaleString()} / {res.totalEs.toLocaleString()}
+                    </div>
+                  </div>
+                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">굴절 · 룬 수호</div>
+                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--jade)', marginTop: 3 }}>
+                      {res.effectiveDeflectPct}% · {res.totalRunicWard}
+                    </div>
+                  </div>
+                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">원소 · 카오스 저항</div>
+                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 3 }}>
+                      {res.effectiveEleResPct}% / {res.effectiveChaosResPct}%
+                    </div>
+                  </div>
                 </div>
-                <table className="data-table compact">
-                  <tbody>
-                    {calc.gearHighlights.map((g) => (
-                      <tr key={g.slotKo}>
-                        <td className="cell-strong nowrap" style={{ paddingLeft: 0, width: 76 }}>
-                          {g.slotKo}
-                        </td>
-                        <td style={{ paddingRight: 0 }}>{g.summaryKo}</td>
-                      </tr>
+
+                {/* Main 6-Link Skill Setup */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+                    주력 스킬 · 5보조 젬 링크 (1.0 중복 장착 허용)
+                  </div>
+                  <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--gold-bright)', marginBottom: 7 }}>
+                    {calc.mainSkillKo}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {calc.supportGemsKo.map((gem, idx) => (
+                      <span key={`${gem}-${idx}`} className="tag">
+                        {gem} (+{calc.supportMorePcts[idx]}%)
+                      </span>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                  </div>
+                </div>
 
-            <div className="panel-footer">
-              <span>랭커 빌드 탐색 (약관 준수 딥링크)</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => window.open('https://poe.ninja/poe2/builds', '_blank', 'noopener,noreferrer')}
-                >
-                  <ExternalLink size={12} />
-                  poe.ninja 랭커
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => window.open('https://mobalytics.gg/poe-2/builds', '_blank', 'noopener,noreferrer')}
-                >
-                  <ExternalLink size={12} />
-                  Mobalytics
-                </button>
+                {/* Core Gear Highlights */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+                    핵심 장비 요약
+                  </div>
+                  <table className="data-table compact">
+                    <tbody>
+                      {calc.gearHighlights.map((g) => (
+                        <tr key={g.slotKo}>
+                          <td className="cell-strong nowrap" style={{ paddingLeft: 0, width: 78 }}>
+                            {g.slotKo}
+                          </td>
+                          <td style={{ paddingRight: 0 }}>{g.summaryKo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
+
+              <div className="panel-footer">
+                <span>1.0 트리 치확 0% 모델 · 주얼 소켓 60개 군집 반영</span>
+                <span className="num">정신력 {res.reservedSpirit}/{res.totalSpirit}</span>
+              </div>
+            </section>
+          </div>
+
+          {/* Bottom Balanced Panel: 1.0 Meta Ranker Reference & Safe Deep-Links */}
+          <section className="panel" aria-label="1.0 랭커 메타 빌드 참고">
+            <div className="panel-header">
+              <h2 className="panel-title">1.0 정복자 리그 주요 메타 빌드 · 랭커 래더 바로가기</h2>
+              <span className="panel-hint">비공식 스크래핑 없음 · 공식 래더·가이드 안전 링크</span>
             </div>
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>구분</th>
+                  <th>전직 · 클래스</th>
+                  <th>핵심 스킬 메커니즘</th>
+                  <th>방어 기제</th>
+                  <th className="right">랭커 구경</th>
+                </tr>
+              </thead>
+              <tbody>
+                {META_RANKER_REFS.map((m) => (
+                  <tr key={m.id}>
+                    <td className="nowrap">
+                      <span className="tag tag-gold">{m.track}</span>
+                    </td>
+                    <td className="cell-strong nowrap">{m.ascendancyKo}</td>
+                    <td>{m.mainSkillKo}</td>
+                    <td>{m.defenseKo}</td>
+                    <td className="right nowrap">
+                      <div style={{ display: 'inline-flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => window.open(m.ninjaUrl, '_blank', 'noopener,noreferrer')}
+                        >
+                          <ExternalLink size={12} />
+                          poe.ninja
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => window.open(m.mobaUrl, '_blank', 'noopener,noreferrer')}
+                        >
+                          <ExternalLink size={12} />
+                          Mobalytics
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
-        </div>
+        </>
       )}
 
       {/* Sub-tab 2: Full PoE 2 1.0 DPS · EHP · Spirit Calculator */}

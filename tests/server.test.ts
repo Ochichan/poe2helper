@@ -4,7 +4,7 @@ import { createSquadServer } from '../server/index.mjs';
 let activeServer: ReturnType<typeof createSquadServer> | null = null;
 
 async function startTestServer() {
-  const instance = createSquadServer({ dbPath: ':memory:', inviteCode: 'test-squad' });
+  const instance = createSquadServer({ dbPath: ':memory:', inviteCode: 'test-squad', skipExternalFetch: true });
   activeServer = instance;
   await new Promise<void>((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
   const addr = instance.server.address();
@@ -140,5 +140,20 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
       body: JSON.stringify({ username: 'member11', password: 'pass', inviteCode: 'test-squad' }),
     });
     expect(eleventh.status).toBe(400);
+  });
+
+  it('이코노미 시세 API가 5개 카테고리 23종 품목과 리그명을 반환한다', async () => {
+    const base = await startTestServer();
+    const resp = await fetch(`${base}/api/market/rates?league=${encodeURIComponent('Hardcore Conquerors')}`);
+    expect(resp.status).toBe(200);
+    const data = (await resp.json()) as { league: string; items: Array<{ category: string; priceEx: number }> };
+    expect(data.league).toBe('Hardcore Conquerors');
+    expect(data.items.length).toBeGreaterThanOrEqual(20);
+    const categories = new Set(data.items.map((i) => i.category));
+    expect(categories.has('currency')).toBe(true);
+    expect(categories.has('conquest')).toBe(true);
+    expect(categories.has('essence_rune')).toBe(true);
+    expect(categories.has('omen_frag')).toBe(true);
+    expect(categories.has('unique')).toBe(true);
   });
 });

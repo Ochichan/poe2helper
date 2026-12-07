@@ -39,6 +39,7 @@ import type {
   CommanderSlot,
   DispatchLedgerEntry,
   MapRunRecord,
+  MarketPriceAlert,
   MarketRatesPayload,
   RateLimitBudget,
   SavedRegexSlot,
@@ -54,20 +55,41 @@ const STORAGE_KEY = 'wraeclast_ledger_state_v2';
 const TOKEN_KEY = 'wraeclast_squad_token';
 
 const FALLBACK_MARKET: MarketRatesPayload = {
-  source: '1.0 초기 시세 스냅샷',
+  league: 'Conquerors of Wraeclast',
+  source: '1.0 이코노미 스냅샷 (mini 서버 연동 시 poe.ninja · poe2scout 10분 자동 갱신)',
   updatedAt: '2026-12-07T15:50:00.000Z',
   items: [
-    { id: 'divine', nameKo: '신성한 오브', priceEx: 112, change24h: 4.2, trend: [98, 101, 104, 106, 109, 110, 112], category: 'currency' },
-    { id: 'chaos', nameKo: '카오스 오브', priceEx: 14.5, change24h: -1.8, trend: [15.5, 15.2, 15.0, 14.8, 14.9, 14.6, 14.5], category: 'currency' },
-    { id: 'chance', nameKo: '기회의 오브', priceEx: 7.2, change24h: 2.1, trend: [6.8, 6.9, 7.0, 7.0, 7.1, 7.1, 7.2], category: 'currency' },
-    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', priceEx: 34, change24h: 18.5, trend: [22, 24, 26, 28, 30, 32, 34], category: 'conquest' },
-    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', priceEx: 21, change24h: 9.4, trend: [17, 18, 18.5, 19, 20, 20.5, 21], category: 'conquest' },
-    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', priceEx: 28, change24h: 12.0, trend: [21, 22, 23, 25, 26, 27, 28], category: 'conquest' },
-    { id: 'vial-komaki', nameKo: '코마키의 피의 약병', priceEx: 58, change24h: 15.2, trend: [44, 46, 49, 51, 53, 56, 58], category: 'vial' },
-    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병', priceEx: 46, change24h: 6.8, trend: [40, 41, 42, 43, 44, 45, 46], category: 'vial' },
-    { id: 'vial-rithva', nameKo: '리스바의 피의 약병', priceEx: 39, change24h: -3.1, trend: [42, 41, 41, 40, 40, 39.5, 39], category: 'vial' },
+    { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [98, 101, 104, 106, 109, 110, 112], category: 'currency' },
+    { id: 'annul', nameKo: '소멸의 오브', nameEn: 'Orb of Annulment', priceEx: 38, change24h: 6.5, volumeLevel: '높음', trend: [31, 32, 34, 35, 36, 37, 38], category: 'currency' },
+    { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: -1.8, volumeLevel: '높음', trend: [15.5, 15.2, 15.0, 14.8, 14.9, 14.6, 14.5], category: 'currency' },
+    { id: 'chance', nameKo: '기회의 오브', nameEn: 'Orb of Chance', priceEx: 7.2, change24h: 2.1, volumeLevel: '높음', trend: [6.8, 6.9, 7.0, 7.0, 7.1, 7.1, 7.2], category: 'currency' },
+    { id: 'vaal', nameKo: '바알 오브', nameEn: 'Vaal Orb', priceEx: 2.4, change24h: -4.0, volumeLevel: '높음', trend: [2.8, 2.7, 2.6, 2.5, 2.5, 2.4, 2.4], category: 'currency' },
+    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [22, 24, 26, 28, 30, 32, 34], category: 'conquest' },
+    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [17, 18, 18.5, 19, 20, 20.5, 21], category: 'conquest' },
+    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [21, 22, 23, 25, 26, 27, 28], category: 'conquest' },
+    { id: 'vial-komaki', nameKo: '코마키의 피의 약병 (공격·치명)', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [44, 46, 49, 51, 53, 56, 58], category: 'conquest' },
+    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병 (원소·주문)', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [40, 41, 42, 43, 44, 45, 46], category: 'conquest' },
+    { id: 'vial-rithva', nameKo: '리스바의 피의 약병 (생존·카오스)', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [42, 41, 41, 40, 40, 39.5, 39], category: 'conquest' },
+    { id: 'sc-azcapa', nameKo: '아즈카파 영혼 핵 (희귀도·정신력)', nameEn: 'Soul Core of Azcapa', priceEx: 168, change24h: 8.4, volumeLevel: '보통', trend: [142, 148, 152, 156, 160, 164, 168], category: 'essence_rune' },
+    { id: 'sc-cita', nameKo: '시타쿠알로틀 영혼 핵 (모든 저항)', nameEn: 'Soul Core of Citaqualotl', priceEx: 44, change24h: 3.2, volumeLevel: '높음', trend: [39, 40, 41, 42, 42.5, 43, 44], category: 'essence_rune' },
+    { id: 'ess-haste', nameKo: '상급 가속의 에센스', nameEn: 'Greater Essence of Haste', priceEx: 85, change24h: 11.2, volumeLevel: '보통', trend: [69, 72, 74, 78, 80, 82, 85], category: 'essence_rune' },
+    { id: 'ess-ruin', nameKo: '상급 파멸의 에센스', nameEn: 'Greater Essence of Ruin', priceEx: 52, change24h: -2.4, volumeLevel: '보통', trend: [55, 54, 54, 53, 53, 52.5, 52], category: 'essence_rune' },
+    { id: 'omen-whittling', nameKo: '깎아내기의 징조 (크래프팅)', nameEn: 'Omen of Whittling', priceEx: 420, change24h: 9.1, volumeLevel: '낮음', trend: [360, 375, 382, 395, 402, 410, 420], category: 'omen_frag' },
+    { id: 'omen-sinistral', nameKo: '좌측 소멸의 징조', nameEn: 'Omen of Sinistral Annulment', priceEx: 295, change24h: 5.4, volumeLevel: '낮음', trend: [265, 270, 276, 280, 286, 290, 295], category: 'omen_frag' },
+    { id: 'breachstone', nameKo: '균열석 (제슈트 입장)', nameEn: 'Breachstone', priceEx: 64, change24h: -3.5, volumeLevel: '높음', trend: [70, 69, 68, 67, 66, 65, 64], category: 'omen_frag' },
+    { id: 'audience-king', nameKo: '왕과의 알현 (의식 초대장)', nameEn: 'An Audience with the King', priceEx: 310, change24h: 7.2, volumeLevel: '보통', trend: [275, 280, 288, 294, 298, 305, 310], category: 'omen_frag' },
+    { id: 'uniq-astramentis', nameKo: '아스트라멘티스 (스텔라 목걸이)', nameEn: 'Astramentis', priceEx: 2450, change24h: 2.8, volumeLevel: '낮음', trend: [2320, 2350, 2370, 2390, 2410, 2430, 2450], category: 'unique' },
+    { id: 'uniq-headhunter', nameKo: '헤드헌터 (중량 허리띠)', nameEn: 'Headhunter', priceEx: 1680, change24h: -1.4, volumeLevel: '보통', trend: [1730, 1720, 1715, 1705, 1695, 1688, 1680], category: 'unique' },
+    { id: 'uniq-prism', nameKo: '프리즘 오브 빌리프 (주얼)', nameEn: 'Prism of Belief', priceEx: 520, change24h: 14.0, volumeLevel: '보통', trend: [430, 445, 460, 478, 492, 508, 520], category: 'unique' },
+    { id: 'uniq-dreamfrag', nameKo: '꿈의 조각 (사파이어 반지)', nameEn: 'Dream Fragments', priceEx: 890, change24h: -4.2, volumeLevel: '보통', trend: [950, 940, 932, 920, 910, 900, 890], category: 'unique' },
   ],
 };
+
+const INITIAL_PRICE_ALERTS: MarketPriceAlert[] = [
+  { id: 'al-1', itemId: 'divine', itemNameKo: '신성한 오브', direction: 'below', targetEx: 115 },
+  { id: 'al-2', itemId: 'crimson-iron', itemNameKo: '진홍빛 철 (무기 각인)', direction: 'below', targetEx: 30 },
+  { id: 'al-3', itemId: 'vial-komaki', itemNameKo: '코마키의 피의 약병 (공격·치명)', direction: 'above', targetEx: 55 },
+];
 
 const INITIAL_SAVED_REGEX_SLOTS: SavedRegexSlot[] = [
   {
@@ -176,6 +198,7 @@ export interface DatasetPayload {
   officialBuildGuide: OfficialBuildGuide;
   savedRegexSlots: SavedRegexSlot[];
   launchChecklist: LaunchChecklistItem[];
+  priceAlerts: MarketPriceAlert[];
 }
 
 function readInitialView(): ViewId {
@@ -217,6 +240,9 @@ export function useAppStore() {
   );
   const [buildSubTab, setBuildSubTab] = useState<'tree' | 'calc' | 'guide'>(() =>
     initialTab === 'calc' ? 'calc' : initialTab === 'guide' ? 'guide' : 'tree',
+  );
+  const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge'>(() =>
+    initialTab === 'market' ? 'market' : initialTab === 'bridge' ? 'bridge' : 'appraise',
   );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
 
@@ -302,6 +328,8 @@ export function useAppStore() {
     saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
   );
   const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
+  const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
+  const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(saved.priceAlerts ?? INITIAL_PRICE_ALERTS);
   const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
     saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
   );
@@ -349,6 +377,7 @@ export function useAppStore() {
       officialBuildGuide,
       savedRegexSlots,
       launchChecklist,
+      priceAlerts,
     }),
     [
       commanders,
@@ -367,6 +396,7 @@ export function useAppStore() {
       officialBuildGuide,
       savedRegexSlots,
       launchChecklist,
+      priceAlerts,
     ],
   );
 
@@ -388,6 +418,7 @@ export function useAppStore() {
     if (p.officialBuildGuide) setOfficialBuildGuide(p.officialBuildGuide);
     if (Array.isArray(p.savedRegexSlots)) setSavedRegexSlots(p.savedRegexSlots);
     if (Array.isArray(p.launchChecklist)) setLaunchChecklist(p.launchChecklist);
+    if (Array.isArray(p.priceAlerts)) setPriceAlerts(p.priceAlerts);
     window.setTimeout(() => {
       hydratingRef.current = false;
     }, 300);
@@ -624,15 +655,41 @@ export function useAppStore() {
     [pushToast],
   );
 
-  const refreshMarketRates = useCallback(async () => {
-    try {
-      const data = await squadApi.marketRates(serverUrl);
-      setMarketRates(data);
-      pushToast('jade', '화폐 · 재료 시세 갱신 완료', data.source);
-    } catch {
-      pushToast('gold', '캐시 시세 유지', '서버 미연결 상태라 최신 내장 스냅샷을 표시합니다.');
-    }
-  }, [serverUrl, pushToast]);
+  const refreshMarketRates = useCallback(
+    async (leagueOverride?: string) => {
+      const targetLeague = leagueOverride ?? selectedLeague;
+      if (leagueOverride) setSelectedLeague(leagueOverride);
+      try {
+        const data = await squadApi.marketRates(serverUrl, targetLeague);
+        setMarketRates(data);
+        pushToast('jade', `이코노미 시세 갱신 완료 (${data.league})`, data.source);
+      } catch {
+        setMarketRates((prev) => ({ ...prev, league: targetLeague }));
+        pushToast('gold', '내장 이코노미 스냅샷 유지', `${targetLeague} · mini 서버 연결 시 자동 실시간 갱신됩니다.`);
+      }
+    },
+    [serverUrl, selectedLeague, pushToast],
+  );
+
+  const addPriceAlert = useCallback(
+    (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {
+      if (targetEx <= 0) return;
+      setPriceAlerts((prev) => [
+        { id: `al-${Date.now()}`, itemId, itemNameKo, direction, targetEx },
+        ...prev,
+      ]);
+      pushToast(
+        'jade',
+        `목표가 알림 등록 · ${itemNameKo}`,
+        `${targetEx} 엑잘 ${direction === 'below' ? '이하 하락 시' : '이상 상승 시'} 강조 표시됩니다.`,
+      );
+    },
+    [pushToast],
+  );
+
+  const deletePriceAlert = useCallback((id: string) => {
+    setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
+  }, []);
 
   // Routing
   const setActiveView = useCallback((view: ViewId) => {
@@ -1045,6 +1102,8 @@ export function useAppStore() {
     setCampaignSubTab,
     buildSubTab,
     setBuildSubTab,
+    reforgeSubTab,
+    setReforgeSubTab,
     isCompactHud,
     toggleCompactHud,
     // Auth & Squad
@@ -1117,7 +1176,11 @@ export function useAppStore() {
     parsedItem,
     reforgeEval,
     marketRates,
+    selectedLeague,
     refreshMarketRates,
+    priceAlerts,
+    addPriceAlert,
+    deletePriceAlert,
     // Module 3: Campaign, Atlas & Death Log
     campaignSteps,
     toggleCampaignStep,

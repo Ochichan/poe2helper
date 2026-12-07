@@ -42,6 +42,14 @@
       "actions": [{ "wait": 600 }]
     },
     {
+      "name": "economy",
+      "path": "/?view=reforge&tab=market",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
       "name": "atlas",
       "path": "/?view=campaign&tab=atlas",
       "waitFor": "main",

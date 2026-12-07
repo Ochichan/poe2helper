@@ -21,18 +21,38 @@ const MIME_TYPES = {
 };
 
 const FALLBACK_MARKET_RATES = {
-  source: '1.0 초기 기준 시세 (캐시)',
+  league: 'Conquerors of Wraeclast',
+  source: 'poe.ninja · poe2scout 공개 API (10분 캐시)',
   updatedAt: new Date().toISOString(),
   items: [
-    { id: 'divine', nameKo: '신성한 오브', priceEx: 112, change24h: +4.2, trend: [98, 101, 104, 106, 109, 110, 112], category: 'currency' },
-    { id: 'chaos', nameKo: '카오스 오브', priceEx: 14.5, change24h: -1.8, trend: [15.5, 15.2, 15.0, 14.8, 14.9, 14.6, 14.5], category: 'currency' },
-    { id: 'chance', nameKo: '기회의 오브', priceEx: 7.2, change24h: +2.1, trend: [6.8, 6.9, 7.0, 7.0, 7.1, 7.1, 7.2], category: 'currency' },
-    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', priceEx: 34, change24h: +18.5, trend: [22, 24, 26, 28, 30, 32, 34], category: 'conquest' },
-    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', priceEx: 21, change24h: +9.4, trend: [17, 18, 18.5, 19, 20, 20.5, 21], category: 'conquest' },
-    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', priceEx: 28, change24h: +12.0, trend: [21, 22, 23, 25, 26, 27, 28], category: 'conquest' },
-    { id: 'vial-komaki', nameKo: '코마키의 피의 약병', priceEx: 58, change24h: +15.2, trend: [44, 46, 49, 51, 53, 56, 58], category: 'vial' },
-    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병', priceEx: 46, change24h: +6.8, trend: [40, 41, 42, 43, 44, 45, 46], category: 'vial' },
-    { id: 'vial-rithva', nameKo: '리스바의 피의 약병', priceEx: 39, change24h: -3.1, trend: [42, 41, 41, 40, 40, 39.5, 39], category: 'vial' },
+    // Currency
+    { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [98, 101, 104, 106, 109, 110, 112], category: 'currency' },
+    { id: 'annul', nameKo: '소멸의 오브', nameEn: 'Orb of Annulment', priceEx: 38, change24h: 6.5, volumeLevel: '높음', trend: [31, 32, 34, 35, 36, 37, 38], category: 'currency' },
+    { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: -1.8, volumeLevel: '높음', trend: [15.5, 15.2, 15.0, 14.8, 14.9, 14.6, 14.5], category: 'currency' },
+    { id: 'chance', nameKo: '기회의 오브', nameEn: 'Orb of Chance', priceEx: 7.2, change24h: 2.1, volumeLevel: '높음', trend: [6.8, 6.9, 7.0, 7.0, 7.1, 7.1, 7.2], category: 'currency' },
+    { id: 'vaal', nameKo: '바알 오브', nameEn: 'Vaal Orb', priceEx: 2.4, change24h: -4.0, volumeLevel: '높음', trend: [2.8, 2.7, 2.6, 2.5, 2.5, 2.4, 2.4], category: 'currency' },
+    // 1.0 Conquest Forgemarks & Bloodvials
+    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [22, 24, 26, 28, 30, 32, 34], category: 'conquest' },
+    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [17, 18, 18.5, 19, 20, 20.5, 21], category: 'conquest' },
+    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [21, 22, 23, 25, 26, 27, 28], category: 'conquest' },
+    { id: 'vial-komaki', nameKo: '코마키의 피의 약병 (공격·치명)', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [44, 46, 49, 51, 53, 56, 58], category: 'conquest' },
+    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병 (원소·주문)', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [40, 41, 42, 43, 44, 45, 46], category: 'conquest' },
+    { id: 'vial-rithva', nameKo: '리스바의 피의 약병 (생존·카오스)', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [42, 41, 41, 40, 40, 39.5, 39], category: 'conquest' },
+    // Essences, Runes & Soul Cores
+    { id: 'sc-azcapa', nameKo: '아즈카파 영혼 핵 (희귀도·정신력)', nameEn: 'Soul Core of Azcapa', priceEx: 168, change24h: 8.4, volumeLevel: '보통', trend: [142, 148, 152, 156, 160, 164, 168], category: 'essence_rune' },
+    { id: 'sc-cita', nameKo: '시타쿠알로틀 영혼 핵 (모든 저항)', nameEn: 'Soul Core of Citaqualotl', priceEx: 44, change24h: 3.2, volumeLevel: '높음', trend: [39, 40, 41, 42, 42.5, 43, 44], category: 'essence_rune' },
+    { id: 'ess-haste', nameKo: '상급 가속의 에센스', nameEn: 'Greater Essence of Haste', priceEx: 85, change24h: 11.2, volumeLevel: '보통', trend: [69, 72, 74, 78, 80, 82, 85], category: 'essence_rune' },
+    { id: 'ess-ruin', nameKo: '상급 파멸의 에센스', nameEn: 'Greater Essence of Ruin', priceEx: 52, change24h: -2.4, volumeLevel: '보통', trend: [55, 54, 54, 53, 53, 52.5, 52], category: 'essence_rune' },
+    // Omens, Catalysts & Fragments
+    { id: 'omen-whittling', nameKo: '깎아내기의 징조 (크래프팅)', nameEn: 'Omen of Whittling', priceEx: 420, change24h: 9.1, volumeLevel: '낮음', trend: [360, 375, 382, 395, 402, 410, 420], category: 'omen_frag' },
+    { id: 'omen-sinistral', nameKo: '좌측 소멸의 징조', nameEn: 'Omen of Sinistral Annulment', priceEx: 295, change24h: 5.4, volumeLevel: '낮음', trend: [265, 270, 276, 280, 286, 290, 295], category: 'omen_frag' },
+    { id: 'breachstone', nameKo: '균열석 (제슈트 입장)', nameEn: 'Breachstone', priceEx: 64, change24h: -3.5, volumeLevel: '높음', trend: [70, 69, 68, 67, 66, 65, 64], category: 'omen_frag' },
+    { id: 'audience-king', nameKo: '왕과의 알현 (의식 초대장)', nameEn: 'An Audience with the King', priceEx: 310, change24h: 7.2, volumeLevel: '보통', trend: [275, 280, 288, 294, 298, 305, 310], category: 'omen_frag' },
+    // Key Endgame Uniques
+    { id: 'uniq-astramentis', nameKo: '아스트라멘티스 (스텔라 목걸이)', nameEn: 'Astramentis', priceEx: 2450, change24h: 2.8, volumeLevel: '낮음', trend: [2320, 2350, 2370, 2390, 2410, 2430, 2450], category: 'unique' },
+    { id: 'uniq-headhunter', nameKo: '헤드헌터 (중량 허리띠)', nameEn: 'Headhunter', priceEx: 1680, change24h: -1.4, volumeLevel: '보통', trend: [1730, 1720, 1715, 1705, 1695, 1688, 1680], category: 'unique' },
+    { id: 'uniq-prism', nameKo: '프리즘 오브 빌리프 (주얼)', nameEn: 'Prism of Belief', priceEx: 520, change24h: 14.0, volumeLevel: '보통', trend: [430, 445, 460, 478, 492, 508, 520], category: 'unique' },
+    { id: 'uniq-dreamfrag', nameKo: '꿈의 조각 (사파이어 반지)', nameEn: 'Dream Fragments', priceEx: 890, change24h: -4.2, volumeLevel: '보통', trend: [950, 940, 932, 920, 910, 900, 890], category: 'unique' },
   ],
 };
 
@@ -84,52 +104,85 @@ function getBearerToken(req) {
 export function createSquadServer(options = {}) {
   const inviteCode = options.inviteCode ?? process.env.SQUAD_INVITE_CODE ?? 'wraeclast10';
   const distDir = options.distDir ?? DEFAULT_DIST_DIR;
+  const skipExternalFetch = Boolean(options.skipExternalFetch);
   const store = createSquadDb(options.dbPath);
 
-  let marketCache = { fetchedAt: 0, data: FALLBACK_MARKET_RATES };
+  const marketCacheByLeague = new Map();
 
-  async function getMarketRates() {
+  async function getMarketRates(league = 'Conquerors of Wraeclast') {
+    const cleanLeague = String(league || 'Conquerors of Wraeclast').trim().slice(0, 48);
     const now = Date.now();
-    if (now - marketCache.fetchedAt < 10 * 60 * 1000) {
-      return marketCache.data;
+    const cached = marketCacheByLeague.get(cleanLeague);
+    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) {
+      return cached.data;
     }
-    try {
+
+    // Try poe.ninja official PoE 2 Economy endpoint first, then api.poe2scout.com fallback
+    const tryFetchJson = async (targetUrl) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4500);
-      const resp = await fetch('https://poe2scout.com/api/items/currency/currency?league=Standard', {
-        headers: { 'User-Agent': 'WraeclastLedger/2.0 (self-hosted squad server)' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      if (resp.ok) {
-        const json = await resp.json();
-        const items = Array.isArray(json?.items) ? json.items : [];
-        const findPrice = (name) => {
-          const found = items.find((i) => String(i?.text || i?.apiId || '').toLowerCase().includes(name));
-          return found?.currentPrice ? Number(found.currentPrice) : null;
-        };
-        const divine = findPrice('divine');
-        const chaos = findPrice('chaos');
-        const merged = {
-          source: 'poe2scout 공개 API (10분 캐시)',
-          updatedAt: new Date().toISOString(),
-          items: FALLBACK_MARKET_RATES.items.map((item) => {
-            if (item.id === 'divine' && divine) return { ...item, priceEx: Math.round(divine * 10) / 10 };
-            if (item.id === 'chaos' && chaos) return { ...item, priceEx: Math.round(chaos * 10) / 10 };
-            return item;
-          }),
-        };
-        marketCache = { fetchedAt: now, data: merged };
-        return merged;
+      try {
+        const resp = await fetch(targetUrl, {
+          headers: { 'User-Agent': 'WraeclastLedger/2.0 (self-hosted 10-user squad cache)' },
+          signal: controller.signal,
+        });
+        if (!resp.ok) return null;
+        return await resp.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timeout);
       }
-    } catch {
-      // Fallback safely when offline or pre-launch
-    }
-    marketCache = {
-      fetchedAt: now,
-      data: { ...FALLBACK_MARKET_RATES, updatedAt: new Date().toISOString() },
     };
-    return marketCache.data;
+
+    const ninjaJson = skipExternalFetch
+      ? null
+      : await tryFetchJson(
+          `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodeURIComponent(cleanLeague)}&type=Currency`,
+        );
+
+    let liveSource = null;
+    const priceByName = new Map();
+
+    if (ninjaJson && Array.isArray(ninjaJson.lines) && ninjaJson.lines.length > 0) {
+      liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
+      for (const line of ninjaJson.lines) {
+        const key = String(line.id || line.currencyTypeName || line.name || '').toLowerCase();
+        const val = Number(line.primaryValue ?? line.chaosEquivalent ?? 0);
+        if (key && val > 0) priceByName.set(key, val);
+      }
+    } else if (!skipExternalFetch) {
+      const scoutJson = await tryFetchJson(
+        `https://api.poe2scout.com/items/currency/currency?league=${encodeURIComponent(cleanLeague)}`,
+      );
+      if (scoutJson && Array.isArray(scoutJson.items) && scoutJson.items.length > 0) {
+        liveSource = `poe2scout 공개 API (${cleanLeague} · 10분 캐시)`;
+        for (const row of scoutJson.items) {
+          const key = String(row.text || row.apiId || '').toLowerCase();
+          const val = Number(row.currentPrice ?? 0);
+          if (key && val > 0) priceByName.set(key, val);
+        }
+      }
+    }
+
+    const merged = {
+      league: cleanLeague,
+      source: liveSource || `1.0 기준 이코노미 스냅샷 (${cleanLeague} · 오픈 후 자동 실시간 연동)`,
+      updatedAt: new Date().toISOString(),
+      items: FALLBACK_MARKET_RATES.items.map((item) => {
+        if (priceByName.size === 0) return item;
+        const enLower = (item.nameEn || '').toLowerCase();
+        for (const [k, v] of priceByName.entries()) {
+          if (enLower && (k.includes(enLower) || enLower.includes(k))) {
+            return { ...item, priceEx: Math.round(v * 10) / 10 };
+          }
+        }
+        return item;
+      }),
+    };
+
+    marketCacheByLeague.set(cleanLeague, { fetchedAt: now, data: merged });
+    return merged;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -160,9 +213,10 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Public Market Rates (10m server-side cached) ──
+      // ── Public Market Rates (10m server-side cached, poe.ninja + poe2scout) ──
       if (pathname === '/api/market/rates' && method === 'GET') {
-        const rates = await getMarketRates();
+        const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
+        const rates = await getMarketRates(league);
         sendJson(res, 200, rates);
         return;
       }

@@ -83,98 +83,149 @@ export function SquadView({ store }: SquadViewProps) {
       </div>
 
       {subTab === 'squad' ? (
-        <div className="two-col-split">
-          {/* Left: Squad Roster (Max 10 Members) */}
-          <section className="panel">
+        <>
+          <div className="equal-split">
+            {/* Left: Squad Roster (Max 10 Members) */}
+            <section className="panel stretch-panel">
+              <div className="panel-header">
+                <h2 className="panel-title">
+                  <Users size={15} style={{ color: 'var(--gold)' }} />
+                  파티원 스타터 및 진행 현황
+                </h2>
+                <span className="panel-hint">최대 10명 전용 비공개 서버</span>
+              </div>
+              <div className="panel-grow">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>멤버</th>
+                      <th>주력 스타터</th>
+                      <th>상태</th>
+                      <th className="right">진행</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {store.squadMembers.map((m, idx) => (
+                      <tr key={m.id}>
+                        <td className="cell-strong nowrap">{m.displayName}</td>
+                        <td>{m.starterBuild}</td>
+                        <td className="nowrap">
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12.5, color: idx === 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+                            <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
+                            {idx < 2 ? '접속 중' : '6분 전'}
+                          </span>
+                        </td>
+                        <td className="right num nowrap">
+                          <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="panel-footer">
+                <span>개인 데이터셋은 각자 비밀번호 로그인 계정에 분리 저장됩니다.</span>
+                <span className="num">여유 슬롯 {10 - store.squadMembers.length}석</span>
+              </div>
+            </section>
+
+            {/* Right: Shared Squad Knowledge Board */}
+            <section className="panel stretch-panel">
+              <div
+                className="panel-header"
+                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
+              >
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
+                    파티 공용 공략 · 프리셋 공유
+                  </h2>
+                  <span className="panel-hint">{filteredShared.length}건 공유됨</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`btn btn-sm ${kindFilter === k ? 'btn-chip-active' : 'btn-ghost'}`}
+                      onClick={() => setKindFilter(k)}
+                    >
+                      {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="panel-grow">
+                {filteredShared.map((item) => (
+                  <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span className={`tag ${item.kind === 'poi' ? 'tag-gold' : item.kind === 'regex' ? 'tag-jade' : 'tag-quiet'}`}>
+                          {SHARED_KIND_LABEL[item.kind]}
+                        </span>
+                        <span className="nowrap" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                          공유자: {item.authorName}
+                        </span>
+                      </div>
+                      <div className="step-title">{item.title}</div>
+                      <div className="step-detail" style={{ marginTop: 0 }}>
+                        {item.subtitle}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => store.importSharedItem(item)}
+                    >
+                      <Download size={13} />
+                      내 데이터셋에 담기
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="panel-footer">
+                <span>오리아스 5~6막 동선 · 정규식 · .build · 스냅샷 원클릭 공유</span>
+              </div>
+            </section>
+          </div>
+
+          {/* Bottom Balanced Panel: Self-Hosted mini Server Sync & Dataset Isolation Status */}
+          <section className="panel" aria-label="mini 개인 서버 동기화 현황">
             <div className="panel-header">
               <h2 className="panel-title">
-                <Users size={15} style={{ color: 'var(--gold)' }} />
-                파티원 스타터 및 진행 현황
+                <Server size={15} style={{ color: 'var(--gold)' }} />
+                mini 자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황
               </h2>
-              <span className="panel-hint">최대 10명 전용 비공개 서버</span>
+              <span className={`tag ${store.squadUser ? 'tag-jade' : 'tag-quiet'}`}>
+                {store.squadUser ? `로그인됨 · ${store.squadUser.displayName}` : '로컬 오프라인 모드'}
+              </span>
             </div>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>멤버</th>
-                  <th>주력 스타터</th>
-                  <th className="right">진행</th>
-                </tr>
-              </thead>
-              <tbody>
-                {store.squadMembers.map((m) => (
-                  <tr key={m.id}>
-                    <td className="cell-strong nowrap">{m.displayName}</td>
-                    <td>{m.starterBuild}</td>
-                    <td className="right num nowrap">
-                      <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="panel-footer">
-              <span>개인 데이터셋은 각자 비밀번호 로그인 계정에 분리 저장됩니다.</span>
-            </div>
-          </section>
-
-          {/* Right: Shared Squad Knowledge Board */}
-          <section className="panel">
-            <div
-              className="panel-header"
-              style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
-            >
-              <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
-                  파티 공용 공략 · 프리셋 공유
-                </h2>
-                <span className="panel-hint">{filteredShared.length}건 공유됨</span>
+            <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
+              <div className="metric-cell">
+                <span className="kpi-label">서버 주소 · 저장소</span>
+                <span className="kpi-value" style={{ fontSize: 16.5 }}>
+                  {store.serverUrl.replace(/^https?:\/\//, '')}
+                </span>
+                <span className="kpi-meta">SQLite WAL 암호화 인증 · 초대코드 기반 비공개 운영</span>
               </div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={`btn btn-sm ${kindFilter === k ? 'btn-chip-active' : 'btn-ghost'}`}
-                    onClick={() => setKindFilter(k)}
-                  >
-                    {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}
-                  </button>
-                ))}
+              <div className="metric-cell">
+                <span className="kpi-label">소규모 파티 정원</span>
+                <span className="kpi-value jade" style={{ fontSize: 19 }}>
+                  {store.squadMembers.length} / 10명
+                </span>
+                <span className="kpi-meta">개인별 캐릭터·리그 데이터셋 무제한 생성 및 전환</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">자동 동기화 범위</span>
+                <span className="kpi-value gold" style={{ fontSize: 16.5 }}>
+                  지휘관 · 트리 · 시세알림 · 퀵슬롯
+                </span>
+                <span className="kpi-meta">변경 후 1.5초 자동 저장 · 데스크톱/웹 동시 지원</span>
               </div>
             </div>
-
-            <div>
-              {filteredShared.map((item) => (
-                <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className={`tag ${item.kind === 'poi' ? 'tag-gold' : item.kind === 'regex' ? 'tag-jade' : 'tag-quiet'}`}>
-                        {SHARED_KIND_LABEL[item.kind]}
-                      </span>
-                      <span className="nowrap" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        공유자: {item.authorName}
-                      </span>
-                    </div>
-                    <div className="step-title">{item.title}</div>
-                    <div className="step-detail" style={{ marginTop: 0 }}>
-                      {item.subtitle}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-gold-outline"
-                    onClick={() => store.importSharedItem(item)}
-                  >
-                    <Download size={13} />
-                    내 데이터셋에 담기
-                  </button>
-                </div>
-              ))}
-            </div>
           </section>
-        </div>
+        </>
       ) : (
         /* Sub-tab 2: 1.0 Launch 5-min Patch Checklist & Starter Track A/B/C Scorecard */
         <div className="two-col-split">

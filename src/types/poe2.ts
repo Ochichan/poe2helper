@@ -32,16 +32,34 @@ export interface SquadSharedItem {
   createdAt: string;
 }
 
+export type MarketCategory =
+  | 'currency'
+  | 'conquest'
+  | 'essence_rune'
+  | 'omen_frag'
+  | 'unique';
+
 export interface MarketRateEntry {
   id: string;
   nameKo: string;
+  nameEn?: string;
   priceEx: number;
   change24h: number;
+  volumeLevel: '높음' | '보통' | '낮음';
   trend: number[];
-  category: 'currency' | 'conquest' | 'vial';
+  category: MarketCategory;
+}
+
+export interface MarketPriceAlert {
+  id: string;
+  itemId: string;
+  itemNameKo: string;
+  direction: 'below' | 'above';
+  targetEx: number;
 }
 
 export interface MarketRatesPayload {
+  league: string;
   source: string;
   updatedAt: string;
   items: MarketRateEntry[];

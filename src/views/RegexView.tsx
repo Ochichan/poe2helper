@@ -115,22 +115,14 @@ export function RegexView({ store }: RegexViewProps) {
             </button>
           </div>
 
-          <div className="segmented" role="group" aria-label="게임 클라이언트 언어">
-            <button
-              type="button"
-              className={`segmented-btn ${clientLang === 'ko' ? 'active' : ''}`}
-              onClick={() => setClientLang('ko')}
-            >
-              한글 클라
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${clientLang === 'en' ? 'active' : ''}`}
-              onClick={() => setClientLang('en')}
-            >
-              영문 클라
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void copyString(result.regex, 'main')}
+          >
+            {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
+            {copiedId === 'main' ? '복사됨' : '정규식 복사'}
+          </button>
         </div>
       </div>
 
@@ -155,7 +147,23 @@ export function RegexView({ store }: RegexViewProps) {
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="segmented" role="group" aria-label="게임 클라이언트 언어">
+              <button
+                type="button"
+                className={`segmented-btn ${clientLang === 'ko' ? 'active' : ''}`}
+                onClick={() => setClientLang('ko')}
+              >
+                한글 클라
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${clientLang === 'en' ? 'active' : ''}`}
+                onClick={() => setClientLang('en')}
+              >
+                영문 클라
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-sm btn-ghost"
@@ -186,14 +194,6 @@ export function RegexView({ store }: RegexViewProps) {
             >
               <Share2 size={13} />
               파티 공유
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => void copyString(result.regex, 'main')}
-            >
-              {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
-              {copiedId === 'main' ? '복사됨' : '정규식 복사'}
             </button>
           </div>
         </div>
@@ -374,14 +374,14 @@ export function RegexView({ store }: RegexViewProps) {
             {store.savedRegexSlots.map((slot) => (
               <tr key={slot.id}>
                 <td className="cell-strong nowrap">{slot.nameKo}</td>
-                <td className="mono" style={{ fontSize: 12, color: 'var(--gold-bright)' }}>
+                <td className="mono regex-col-cell" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }} title={slot.regex}>
                   {slot.regex}
                 </td>
                 <td className="right nowrap">
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <button
                       type="button"
-                      className="btn btn-sm btn-gold-outline"
+                      className="btn btn-sm"
                       onClick={() => void copyString(slot.regex, slot.id)}
                     >
                       {copiedId === slot.id ? <Check size={12} /> : <Copy size={12} />}

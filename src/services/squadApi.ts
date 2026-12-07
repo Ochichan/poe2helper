@@ -138,7 +138,8 @@ export const squadApi = {
       token,
     });
   },
-  marketRates(serverUrl: string) {
-    return apiRequest<MarketRatesPayload>(serverUrl, '/api/market/rates');
+  marketRates(serverUrl: string, league?: string) {
+    const q = league ? `?league=${encodeURIComponent(league)}` : '';
+    return apiRequest<MarketRatesPayload>(serverUrl, `/api/market/rates${q}`);
   },
 };

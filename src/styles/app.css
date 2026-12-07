@@ -220,6 +220,31 @@
   position: relative;
 }
 
+/* Uniform single treatment for all right top-bar utility buttons */
+.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: var(--text-secondary);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.topbar-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
 /* Main Workspace */
 .app-main {
   grid-row: 2;
@@ -609,7 +634,7 @@
 
 .data-table th {
   text-align: left;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-muted);
   padding: 11px 18px;
@@ -715,6 +740,12 @@
   color: var(--jade);
 }
 
+.timer-readout.idle {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .progress-track {
   width: 100%;
   height: 6px;
@@ -758,11 +789,47 @@
   align-items: start;
 }
 
+.equal-split {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 18px;
+  align-items: stretch;
+}
+
+.stretch-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.panel-grow {
+  flex: 1;
+}
+
+.economy-split {
+  display: grid;
+  grid-template-columns: 1.48fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.quiet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--bg-rail);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
 .reforge-split {
   display: grid;
   grid-template-columns: 1fr 1.1fr;
   gap: 18px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .item-frame {
@@ -1034,9 +1101,43 @@
 
 /* ─────────────────────────── Build Tree & Calc ─────────────────────────── */
 .tree-canvas-wrap {
-  background: radial-gradient(circle at 50% 48%, #181e29 0%, #10131a 72%);
+  position: relative;
+  background: radial-gradient(circle at 50% 50%, #19202c 0%, #10131a 74%);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 10px;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.tree-zoom-bar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(15, 18, 24, 0.88);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  z-index: 2;
+}
+
+.tree-zoom-btn {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tree-zoom-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 .calc-grid {
@@ -1128,15 +1229,24 @@
 }
 
 .toggle-chip.active-exclude {
-  background: var(--crimson-dim);
-  border-color: var(--crimson-border);
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(224, 102, 102, 0.34);
+  box-shadow: inset 2.5px 0 0 var(--crimson);
   color: var(--text-primary);
 }
 
 .toggle-chip.active-include {
-  background: var(--jade-dim);
-  border-color: var(--jade-border);
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(71, 201, 148, 0.32);
+  box-shadow: inset 2.5px 0 0 var(--jade);
   color: var(--text-primary);
+}
+
+.regex-col-cell {
+  max-width: 440px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ─────────────────────────── Modal, Popover & Toast ─────────────────────────── */
@@ -1288,6 +1398,8 @@
 @media (max-width: 1120px) {
   .commander-grid,
   .two-col-split,
+  .equal-split,
+  .economy-split,
   .reforge-split,
   .trade-drawer-grid {
     grid-template-columns: 1fr;

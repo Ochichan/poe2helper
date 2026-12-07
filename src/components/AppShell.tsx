@@ -116,7 +116,7 @@ export function AppShell({ store, children }: AppShellProps) {
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
           </span>
           <span className="telemetry-divider" />
-          <span className="telemetry-pill mono">{formatDuration(store.zoneElapsedSec)}</span>
+          <span className="telemetry-pill num">{formatDuration(store.zoneElapsedSec)}</span>
 
           {store.squadUser && store.datasets.length > 0 && (
             <>
@@ -150,18 +150,18 @@ export function AppShell({ store, children }: AppShellProps) {
           {store.squadUser ? (
             <button
               type="button"
-              className="btn btn-sm"
+              className="topbar-btn"
               onClick={() => void store.logoutSquad()}
               title="클릭 시 로그아웃"
             >
-              <Cloud size={13} style={{ color: 'var(--jade)' }} />
+              <span className="status-dot online" style={{ marginRight: 0 }} />
               <span>{store.squadUser.displayName}</span>
               <LogOut size={12} style={{ color: 'var(--text-muted)' }} />
             </button>
           ) : (
             <button
               type="button"
-              className="btn btn-sm"
+              className="topbar-btn"
               onClick={() => store.setAuthModalOpen(true)}
             >
               <User size={13} />
@@ -171,19 +171,19 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
+            className="topbar-btn"
             onClick={() => {
               setLogSetupOpen((v) => !v);
               setSimOpen(false);
             }}
           >
-            <SlidersHorizontal size={14} />
+            <SlidersHorizontal size={13} />
             <span>연동</span>
           </button>
 
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
+            className="topbar-btn"
             onClick={() => {
               setSimOpen((v) => !v);
               setLogSetupOpen(false);
@@ -195,7 +195,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="btn btn-sm"
+            className="topbar-btn"
             onClick={() => void store.toggleCompactHud()}
           >
             <Minimize2 size={13} />

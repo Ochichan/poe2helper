@@ -17,6 +17,20 @@ function rewardTagClass(type: string) {
   return 'tag-quiet';
 }
 
+function shortMapLabel(zone: string): string {
+  const base = zone.split('(')[0].trim();
+  const map: Record<string, string> = {
+    '사막 오아시스': '오아시스',
+    '지하 납골당': '납골당',
+    '만개한 들판': '만개들판',
+    '버드나무 숲': '버드나무',
+    '바알 주조소': '주조소',
+    '오리아스 사원 구역': '오리아스',
+    '오리아스 성채': '오리아스',
+  };
+  return map[base] ?? (base.length > 5 ? base.slice(0, 5) : base);
+}
+
 export function CampaignView({ store }: CampaignViewProps) {
   const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(5);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -75,11 +89,11 @@ export function CampaignView({ store }: CampaignViewProps) {
     setNewPoiOpen(false);
   };
 
-  // Atlas SVG Chart Scaling: Y-domain = ceil(maxCycle / 60) * 60 (e.g. 6:00 = 360s)
+  // Atlas SVG Chart Scaling: Round 2-minute Y-axis intervals (00:00, 02:00, 04:00, 06:00...)
   const chartRuns = useMemo(() => store.mapRuns.slice(0, 8).reverse(), [store.mapRuns]);
   const maxCycleSec = Math.max(240, ...chartRuns.map((r) => r.durationSec + r.hideoutBeforeSec));
-  const yMaxSec = Math.ceil((maxCycleSec * 1.12) / 60) * 60;
-  const yTicks = [Math.round(yMaxSec / 3), Math.round((yMaxSec * 2) / 3), yMaxSec];
+  const yMaxSec = Math.max(360, Math.ceil((maxCycleSec + 30) / 120) * 120);
+  const yTicks = Array.from({ length: Math.floor(yMaxSec / 120) + 1 }, (_, i) => i * 120);
 
   return (
     <div className="view-container">
@@ -190,7 +204,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                 </div>
               </div>
             </div>
-            <span className="mono" style={{ fontSize: 16, fontWeight: 600, flexShrink: 0 }}>
+            <span className="num" style={{ fontSize: 16, fontWeight: 600, flexShrink: 0 }}>
               {formatDuration(store.zoneElapsedSec)}
             </span>
           </section>
@@ -348,14 +362,14 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
             <div className="metric-cell">
               <span className="kpi-label">현재 구역 · 체류 시간</span>
-              <span className="kpi-value mono">{formatDuration(store.zoneElapsedSec)}</span>
+              <span className="kpi-value num">{formatDuration(store.zoneElapsedSec)}</span>
               <span className="kpi-meta">{store.currentZone}</span>
             </div>
           </section>
 
-          <div className="two-col-split">
-            {/* Scaled SVG Stacked Bar Chart — Y-axis gridlines, total cycle label above bar, ZERO wasted vertical void */}
-            <section className="panel">
+          <div className="equal-split">
+            {/* Scaled SVG Stacked Bar Chart — Round 2:00 Y-ticks, warm stone+gold palette, uniform 1-line X labels */}
+            <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">맵 사냥 + 은신처 총 사이클 시간</h2>
                 <div style={{ display: 'flex', gap: 12, fontSize: 12.5, color: 'var(--text-secondary)' }}>
@@ -370,52 +384,52 @@ export function CampaignView({ store }: CampaignViewProps) {
                 </div>
               </div>
 
-              <div className="atlas-chart-wrap">
-                <svg viewBox="0 0 560 326" width="100%" style={{ display: 'block', height: 312 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
-                  {/* Horizontal Y-axis dashed gridlines */}
+              <div className="atlas-chart-wrap panel-grow">
+                <svg viewBox="0 0 560 326" width="100%" style={{ display: 'block', height: 326 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
+                  {/* Horizontal Y-axis gridlines with round 2:00 intervals and 00:00 baseline */}
                   {yTicks.map((tickSec) => {
-                    const y = Math.round(268 - (tickSec / yMaxSec) * 234);
+                    const y = Math.round(284 - (tickSec / yMaxSec) * 246);
                     return (
                       <g key={tickSec}>
-                        <line x1={46} y1={y} x2={550} y2={y} stroke="#2a3242" strokeDasharray="3 4" strokeWidth={1} />
-                        <text x={40} y={y + 4} textAnchor="end" fill="#b5bfd1" fontSize="11">
+                        <line
+                          x1={48}
+                          y1={y}
+                          x2={550}
+                          y2={y}
+                          stroke={tickSec === 0 ? '#3c475c' : '#2a3242'}
+                          strokeDasharray={tickSec === 0 ? undefined : '3 4'}
+                          strokeWidth={1}
+                        />
+                        <text x={42} y={y + 4} textAnchor="end" fill="#bec8da" fontSize="11.5">
                           {formatDuration(tickSec)}
                         </text>
                       </g>
                     );
                   })}
-                  <line x1={46} y1={268} x2={550} y2={268} stroke="#364054" strokeWidth={1} />
 
-                  {/* 8 Stacked Cycle Bars with Full Non-Truncated 2-Line Korean Labels */}
+                  {/* 8 Stacked Cycle Bars with uniform single-line Korean labels */}
                   {chartRuns.map((run, idx) => {
                     const totalSec = run.durationSec + run.hideoutBeforeSec;
                     const colWidth = 62;
                     const cx = 56 + idx * colWidth + 24;
                     const barW = 34;
-                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 234));
-                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 234));
-                    const mapY = 268 - mapH;
+                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 246));
+                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 246));
+                    const mapY = 284 - mapH;
                     const hoY = mapY - hoH;
-                    const fullZone = run.zone.split('(')[0].trim();
-                    const parts = fullZone.split(' ');
+                    const label = shortMapLabel(run.zone);
 
                     return (
                       <g key={run.id}>
-                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#52708f" rx={2} />
+                        <title>{`${run.zone} · 맵 ${formatDuration(run.durationSec)} + 은신처 ${formatDuration(run.hideoutBeforeSec)}`}</title>
+                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#6e675b" rx={2} />
                         <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
-                        <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f2efe9" fontSize="11" fontWeight="600">
+                        <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f5f2ec" fontSize="11.5" fontWeight="600">
                           {formatDuration(totalSec)}
                         </text>
-                        {parts.length > 1 ? (
-                          <text x={cx} y={288} textAnchor="middle" fill="#d7deeb" fontSize="11">
-                            <tspan x={cx} dy="0">{parts[0]}</tspan>
-                            <tspan x={cx} dy="14">{parts.slice(1).join(' ')}</tspan>
-                          </text>
-                        ) : (
-                          <text x={cx} y={292} textAnchor="middle" fill="#d7deeb" fontSize="11">
-                            {fullZone}
-                          </text>
-                        )}
+                        <text x={cx} y={308} textAnchor="middle" fill="#dce3ef" fontSize="11.5" fontWeight="500">
+                          {label}
+                        </text>
                       </g>
                     );
                   })}
@@ -429,37 +443,68 @@ export function CampaignView({ store }: CampaignViewProps) {
             </section>
 
             {/* Right Table: ALL 8/8 Completed Maps */}
-            <section className="panel">
+            <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">최근 아틀라스 기록</h2>
                 <span className="panel-hint">최근 {store.mapRuns.slice(0, 8).length}회 전체</span>
               </div>
-              <table className="data-table compact">
-                <thead>
-                  <tr>
-                    <th>지도</th>
-                    <th className="right">맵 시간</th>
-                    <th className="right">은신처</th>
-                    <th className="right">사망</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {store.mapRuns.slice(0, 8).map((run) => (
-                    <tr key={run.id}>
-                      <td className="cell-strong nowrap">{run.zone}</td>
-                      <td className="right num nowrap">{formatDuration(run.durationSec)}</td>
-                      <td className="right num nowrap" style={{ color: 'var(--gold-bright)' }}>
-                        {formatDuration(run.hideoutBeforeSec)}
-                      </td>
-                      <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#f39595' : 'var(--text-muted)' }}>
-                        {run.deaths}
-                      </td>
+              <div className="panel-grow">
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>지도</th>
+                      <th className="right">맵 시간</th>
+                      <th className="right">은신처</th>
+                      <th className="right">사망</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {store.mapRuns.slice(0, 8).map((run) => (
+                      <tr key={run.id}>
+                        <td className="cell-strong nowrap">{run.zone}</td>
+                        <td className="right num nowrap">{formatDuration(run.durationSec)}</td>
+                        <td className="right num nowrap" style={{ color: 'var(--gold-bright)' }}>
+                          {formatDuration(run.hideoutBeforeSec)}
+                        </td>
+                        <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#f39595' : 'var(--text-muted)' }}>
+                          {run.deaths}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="panel-footer">
+                <span>Client.txt 구역 입장 로그 자동 집계</span>
+                <span className="num">무사망 클리어 {store.mapRuns.filter((r) => r.deaths === 0).length}/{store.mapRuns.length}</span>
+              </div>
             </section>
           </div>
+
+          {/* Bottom 1.0 Atlas 70-node & Map Device Tablet Reference */}
+          <section className="panel" aria-label="1.0 아틀라스 석판 슬롯 기준">
+            <div className="panel-header">
+              <h2 className="panel-title">1.0 아틀라스 70노드 · 지도 장치 석판 직접 투입 체크</h2>
+              <span className="panel-hint">탑 범위 석판 폐지 → 지도 장치에 바로 장착</span>
+            </div>
+            <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
+              <div className="metric-cell">
+                <span className="kpi-label">석판 1슬롯 (0~2모드 경로석)</span>
+                <span className="kpi-value" style={{ fontSize: 17 }}>초반 T1–T10 고속 돌파</span>
+                <span className="kpi-meta">경험치·경로석 드랍 확률 위주 1장 투입</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">석판 2슬롯 (3~5모드 경로석)</span>
+                <span className="kpi-value gold" style={{ fontSize: 17 }}>중반 T11–T14 정복자 파밍</span>
+                <span className="kpi-meta">정복자 보급품 + 희귀 몬스터 증가 조합</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">석판 3슬롯 (6모드 경로석)</span>
+                <span className="kpi-value jade" style={{ fontSize: 17 }}>T15+ 풀주스 · 약병 파밍</span>
+                <span className="kpi-meta">정규식 퀵슬롯으로 치명 모드 사전 필터링</span>
+              </div>
+            </div>
+          </section>
         </>
       )}
 
