@@ -41,6 +41,8 @@ export function useAgentControl(store: AppStore): AgentControl {
   const [runtime, setRuntime] = useState<AgentRuntime | null>(null);
 
   const [enabled, setEnabledState] = useState<boolean>(readEnabled);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const [port, setPort] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped to try opening the port again after a failed start.
@@ -91,7 +93,13 @@ export function useAgentControl(store: AppStore): AgentControl {
         unlisten = off;
         // Listen first, then open the port, so no request arrives before the app can answer it.
         const info = await startAgentControl();
-        if (cancelled) return;
+        if (cancelled) {
+          // Turned off while the port was opening: the stop sent at that moment can reach the
+          // shell before the port exists and find nothing to close, so close it now. When the
+          // effect only restarted, control is still on and the next run reuses this port.
+          if (!enabledRef.current) void stopAgentControl();
+          return;
+        }
         setPort(info.port);
         setError(null);
       } catch (err) {
