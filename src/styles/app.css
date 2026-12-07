@@ -176,7 +176,7 @@
 }
 
 .tos-note {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
   line-height: 1.45;
   padding-top: 7px;
@@ -526,6 +526,71 @@
   color: #f39595;
 }
 
+/* Static Category / Metadata Chips (5px radius — distinct from rounded-full live status pills) */
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.065);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.meta-chip-gold {
+  background: rgba(212, 168, 83, 0.16);
+  color: var(--gold-bright);
+}
+
+.meta-chip-jade {
+  background: rgba(71, 201, 148, 0.16);
+  color: #5ee0a9;
+}
+
+/* In-Card Underline Sub-Tabs (Distinct from top-right page-level bordered .segmented) */
+.underline-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.underline-tab {
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 4px 2px 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 120ms ease;
+  white-space: nowrap;
+}
+
+.underline-tab:hover {
+  color: var(--text-primary);
+}
+
+.underline-tab.active {
+  color: var(--text-primary);
+}
+
+.underline-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--gold);
+}
+
 .panel-hint {
   font-size: 12.5px;
   color: var(--text-muted);
@@ -663,7 +728,7 @@
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .data-table th {
@@ -702,11 +767,25 @@
   height: 52px;
 }
 
+.table-scroll-wrap {
+  position: relative;
+}
+
 .table-scroll-box {
-  height: 454px;
+  height: 468px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #48546d #11141a;
+}
+
+.table-scroll-fade {
+  position: absolute;
+  left: 0;
+  right: 7px;
+  bottom: 0;
+  height: 22px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(21, 25, 33, 0), rgba(21, 25, 33, 0.92));
 }
 
 .data-table tr:last-child td {
@@ -743,12 +822,9 @@
   gap: 14px;
 }
 
-.commander-card.ready {
-  border-color: rgba(71, 201, 148, 0.32);
-}
-
+.commander-card.ready,
 .commander-card.active {
-  border-color: rgba(212, 168, 83, 0.32);
+  border-color: var(--border-subtle);
 }
 
 .commander-top {

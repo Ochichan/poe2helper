@@ -101,8 +101,8 @@ export function SquadView({ store }: SquadViewProps) {
 
       {subTab === 'squad' ? (
         <>
-          <div className="two-col-split">
-            {/* Left Column: Roster + Compact Join/Invite Card aligned cleanly with right Shared Board */}
+          <div className="equal-split">
+            {/* Left Column: Roster + Party Join/Sharing Summary aligned flush with Right Board */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <section className="panel">
                 <div className="panel-header">
@@ -114,7 +114,7 @@ export function SquadView({ store }: SquadViewProps) {
                     <tr>
                       <th>멤버</th>
                       <th>주력 스타터</th>
-                      <th>상태</th>
+                      {isConnected && <th>상태</th>}
                       <th className="right">진행</th>
                     </tr>
                   </thead>
@@ -123,8 +123,8 @@ export function SquadView({ store }: SquadViewProps) {
                       <tr key={m.id}>
                         <td className="cell-strong nowrap">{m.displayName}</td>
                         <td>{m.starterBuild}</td>
-                        <td className="nowrap">
-                          {isConnected ? (
+                        {isConnected && (
+                          <td className="nowrap">
                             <span
                               style={{
                                 display: 'inline-flex',
@@ -136,15 +136,10 @@ export function SquadView({ store }: SquadViewProps) {
                               <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
                               {idx < 2 ? '접속 중' : '최근 접속'}
                             </span>
-                          ) : (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 13, color: 'var(--text-secondary)' }}>
-                              <span className="status-dot" style={{ background: '#94a2ba' }} />
-                              샘플 기록
-                            </span>
-                          )}
-                        </td>
+                          </td>
+                        )}
                         <td className="right num nowrap">
-                          <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                          <span className="meta-chip meta-chip-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
                         </td>
                       </tr>
                     ))}
@@ -152,31 +147,31 @@ export function SquadView({ store }: SquadViewProps) {
                 </table>
               </section>
 
-              <section className="panel panel-body" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    여유 슬롯 {10 - store.squadMembers.length}석 · 개인 데이터셋 즉시 분리 저장
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    계정별 비밀번호 로그인으로 지휘관·트리·시세알림·퀵슬롯을 안전하게 보관합니다.
-                  </div>
+              <section className="panel stretch-panel" style={{ flex: 1 }}>
+                <div className="panel-header">
+                  <h2 className="panel-title">여유 슬롯 {10 - store.squadMembers.length}석 · 계정 합류 안내</h2>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => store.setAuthModalOpen(true)}
+                  >
+                    <Server size={13} />
+                    {isConnected ? '계정 관리' : '서버 로그인'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => store.setAuthModalOpen(true)}
-                >
-                  <Server size={13} />
-                  {isConnected ? '계정 관리' : '서버 로그인'}
-                </button>
+                <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  <div>1. 상단 <strong style={{ color: 'var(--text-primary)' }}>[파티 초대코드 복사]</strong>로 코드를 친구에게 공유하세요.</div>
+                  <div>2. 각자 아이디·비밀번호를 만들면 개인 데이터셋이 독립적으로 생성됩니다.</div>
+                  <div>3. 오리아스 5~6막 메모, 한글 정규식, .build 가이드를 원클릭으로 나눌 수 있습니다.</div>
+                </div>
               </section>
             </div>
 
-            {/* Right: Shared Squad Knowledge Board with Segmented Filter Control */}
-            <section className="panel">
+            {/* Right: Shared Squad Knowledge Board with Borderless Underline Sub-Tabs */}
+            <section className="panel stretch-panel">
               <div
                 className="panel-header"
-                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
+                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8, paddingBottom: 6 }}
               >
                 <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
@@ -184,15 +179,14 @@ export function SquadView({ store }: SquadViewProps) {
                   </h2>
                   <span className="panel-hint">{filteredShared.length}건 공유됨</span>
                 </div>
-                <div className="segmented" role="tablist" aria-label="공유 항목 종류 필터">
+                <div className="underline-tabs" role="tablist" aria-label="공유 항목 종류 필터">
                   {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
                     <button
                       key={k}
                       type="button"
                       role="tab"
                       aria-selected={kindFilter === k}
-                      className={`segmented-btn ${kindFilter === k ? 'active' : ''}`}
-                      style={{ padding: '4px 10px', fontSize: 12.5 }}
+                      className={`underline-tab ${kindFilter === k ? 'active' : ''}`}
                       onClick={() => setKindFilter(k)}
                     >
                       {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}
@@ -201,12 +195,12 @@ export function SquadView({ store }: SquadViewProps) {
                 </div>
               </div>
 
-              <div>
+              <div className="panel-grow">
                 {filteredShared.map((item) => (
                   <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className={`tag ${item.kind === 'poi' ? 'tag-gold' : item.kind === 'regex' ? 'tag-jade' : 'tag-quiet'}`}>
+                        <span className={`meta-chip ${item.kind === 'poi' ? 'meta-chip-gold' : item.kind === 'regex' ? 'meta-chip-jade' : ''}`}>
                           {SHARED_KIND_LABEL[item.kind]}
                         </span>
                         <span className="nowrap" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -262,10 +256,10 @@ export function SquadView({ store }: SquadViewProps) {
               <div className="metric-cell">
                 <span className="kpi-label">자동 동기화 항목</span>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
-                  <span className="tag tag-quiet">지휘관</span>
-                  <span className="tag tag-quiet">빌드 트리</span>
-                  <span className="tag tag-quiet">시세 알림</span>
-                  <span className="tag tag-quiet">퀵슬롯</span>
+                  <span className="meta-chip">지휘관</span>
+                  <span className="meta-chip">빌드 트리</span>
+                  <span className="meta-chip">시세 알림</span>
+                  <span className="meta-chip">퀵슬롯</span>
                 </div>
                 <span className="kpi-meta">변경 후 1.5초 자동 저장 · 데스크톱/웹 동시 지원</span>
               </div>
@@ -295,7 +289,7 @@ export function SquadView({ store }: SquadViewProps) {
                     <div className="step-title">{c.titleKo}</div>
                     <div className="step-detail">{c.detailKo}</div>
                   </div>
-                  <span className={`tag ${c.group === 'patch_5min' ? 'tag-gold' : 'tag-jade'}`}>
+                  <span className={`meta-chip ${c.group === 'patch_5min' ? 'meta-chip-gold' : 'meta-chip-jade'}`}>
                     {c.group === 'patch_5min' ? '패치 검증' : '계정 준비'}
                   </span>
                 </div>

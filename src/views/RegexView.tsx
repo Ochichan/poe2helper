@@ -147,18 +147,18 @@ export function RegexView({ store }: RegexViewProps) {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div className="segmented" role="group" aria-label="게임 클라이언트 언어">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="underline-tabs" role="group" aria-label="게임 클라이언트 언어">
               <button
                 type="button"
-                className={`segmented-btn ${clientLang === 'ko' ? 'active' : ''}`}
+                className={`underline-tab ${clientLang === 'ko' ? 'active' : ''}`}
                 onClick={() => setClientLang('ko')}
               >
                 한글 클라
               </button>
               <button
                 type="button"
-                className={`segmented-btn ${clientLang === 'en' ? 'active' : ''}`}
+                className={`underline-tab ${clientLang === 'en' ? 'active' : ''}`}
                 onClick={() => setClientLang('en')}
               >
                 영문 클라
@@ -254,7 +254,7 @@ export function RegexView({ store }: RegexViewProps) {
                         </span>
                         <span>{opt.labelKo}</span>
                       </span>
-                      <span style={{ fontSize: 12, color: active ? '#f39595' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: 12.5, color: active ? '#f39595' : 'var(--text-secondary)' }}>
                         {active ? '제외' : '허용'}
                       </span>
                     </button>
@@ -299,7 +299,7 @@ export function RegexView({ store }: RegexViewProps) {
                       </span>
                       <span>{opt.labelKo}</span>
                     </span>
-                    <span style={{ fontSize: 12, color: active ? 'var(--jade)' : 'var(--text-muted)' }}>
+                    <span style={{ fontSize: 12.5, color: active ? 'var(--jade)' : 'var(--text-secondary)' }}>
                       {active ? '포함' : '끄기'}
                     </span>
                   </button>

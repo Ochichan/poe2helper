@@ -299,7 +299,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   <div className="item-base">{item.baseType}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="tag tag-gold num">{item.itemLevel}레벨</span>
+                  <span className="meta-chip meta-chip-gold num">{item.itemLevel}레벨</span>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -340,12 +340,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       <span className="mod-meta-right">
                         {mod.kind === 'implicit' && (
                           <span className="mod-badge-slot">
-                            <span className="tag tag-quiet">고정</span>
+                            <span className="meta-chip">고정</span>
                           </span>
                         )}
                         {mod.kind === 'fractured' && (
                           <span className="mod-badge-slot">
-                            <span className="tag tag-gold">분열</span>
+                            <span className="meta-chip meta-chip-gold">분열</span>
                           </span>
                         )}
                         {mod.kind === 'explicit' && (
@@ -402,7 +402,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       )}
                       {VERDICT_COPY[evaluation.verdict].badge}
                     </span>
-                    <span className="tag tag-quiet">{evaluation.materialNameKo}</span>
+                    <span className="meta-chip">{evaluation.materialNameKo}</span>
                   </div>
                   <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
                     {evaluation.eligible
@@ -474,7 +474,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {evaluation.candidates.slice(0, 6).map((cand) => (
+                    {evaluation.candidates.slice(0, 5).map((cand) => (
                       <tr key={cand.mod.id}>
                         <td className={cand.isDesired ? 'cell-strong' : ''}>{cand.mod.labelKo}</td>
                         <td className="nowrap">
@@ -613,8 +613,9 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <h2 className="panel-title">실시간 시세 현황 ({filteredMarket.length}종)</h2>
                 <span className="panel-hint">10분 캐시 자동 연동</span>
               </div>
-              <div className="table-scroll-box">
-                <table className="data-table economy-table">
+              <div className="table-scroll-wrap">
+                <div className="table-scroll-box">
+                  <table className="data-table economy-table">
                   <thead>
                     <tr>
                       <th style={{ minWidth: 225 }}>품목</th>
@@ -707,10 +708,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     })}
                   </tbody>
                 </table>
+                </div>
+                {filteredMarket.length > 8 && <div className="table-scroll-fade" aria-hidden="true" />}
               </div>
               <div className="panel-footer">
                 <span>poe.ninja · poe2scout 공개 API 10분 단위 캐시</span>
-                <span className="num">스크롤로 전체 {filteredMarket.length}종 탐색</span>
+                <span className="num">
+                  1–{Math.min(8, filteredMarket.length)} / {filteredMarket.length}종 표시 · 스크롤로 전체 탐색
+                </span>
               </div>
             </section>
 

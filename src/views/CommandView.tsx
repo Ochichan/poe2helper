@@ -352,13 +352,13 @@ export function CommandView({ store }: CommandViewProps) {
 
           {/* Content-Hugging Ledger & Counter Matrix Panel */}
           <section className="panel">
-            <div className="panel-header">
-              <div className="segmented" role="tablist" aria-label="하단 기록 보기 전환">
+            <div className="panel-header" style={{ paddingBottom: 8 }}>
+              <div className="underline-tabs" role="tablist" aria-label="하단 기록 보기 전환">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={bottomTab === 'ledger'}
-                  className={`segmented-btn ${bottomTab === 'ledger' ? 'active' : ''}`}
+                  className={`underline-tab ${bottomTab === 'ledger' ? 'active' : ''}`}
                   onClick={() => setBottomTab('ledger')}
                 >
                   최근 파견 수익 장부
@@ -367,7 +367,7 @@ export function CommandView({ store }: CommandViewProps) {
                   type="button"
                   role="tab"
                   aria-selected={bottomTab === 'counters'}
-                  className={`segmented-btn ${bottomTab === 'counters' ? 'active' : ''}`}
+                  className={`underline-tab ${bottomTab === 'counters' ? 'active' : ''}`}
                   onClick={() => setBottomTab('counters')}
                 >
                   병종 상성 치트시트

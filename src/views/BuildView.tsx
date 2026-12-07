@@ -115,23 +115,25 @@ export function BuildView({ store }: BuildViewProps) {
       {/* Focused Header */}
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">내 빌드 스냅샷 · 트리 · 1.0 계산기</h1>
+          <h1 className="page-title">
+            {store.buildSubTab === 'tree'
+              ? '패시브 트리 · 내 빌드 스냅샷'
+              : store.buildSubTab === 'calc'
+                ? '1.0 DPS · 생존 · 정신력 계산기'
+                : '공식 .build 한글 인게임 가이드'}
+          </h1>
           <div className="inline-summary">
             <span>
               <strong>{calc.ascendancyKo}</strong> · {calc.classNameKo} {calc.level}레벨
             </span>
-            {store.buildSubTab === 'tree' && (
-              <>
-                <span className="inline-dot" />
-                <span>
-                  초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
-                </span>
-                <span className="inline-dot" />
-                <span>
-                  유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
-                </span>
-              </>
-            )}
+            <span className="inline-dot" />
+            <span>
+              초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
+            </span>
+            <span className="inline-dot" />
+            <span>
+              유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
+            </span>
           </div>
         </div>
 
@@ -234,17 +236,17 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
 
                 <svg
-                  viewBox="0 0 640 390"
+                  viewBox="0 0 540 302"
                   width="100%"
-                  style={{ display: 'block', height: 296 }}
+                  style={{ display: 'block', height: 302 }}
                   role="img"
                   aria-label="패시브 트리 노드 맵"
                 >
-                  <g transform={`translate(${320 * (1 - treeZoom)} ${195 * (1 - treeZoom)}) scale(${treeZoom})`}>
+                  <g transform={`translate(${270 * (1 - treeZoom)} ${151 * (1 - treeZoom)}) scale(${treeZoom})`}>
                     {/* Subtle authentic passive-wheel concentric guide rings */}
-                    <circle cx={320} cy={204} r={74} fill="none" stroke="#222a38" strokeWidth={1} strokeDasharray="3 5" />
-                    <circle cx={320} cy={204} r={146} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
-                    <circle cx={320} cy={204} r={222} fill="none" stroke="#1b212e" strokeWidth={1} />
+                    <circle cx={270} cy={158} r={58} fill="none" stroke="#222a38" strokeWidth={1} strokeDasharray="3 5" />
+                    <circle cx={270} cy={158} r={116} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
+                    <circle cx={270} cy={158} r={178} fill="none" stroke="#1b212e" strokeWidth={1} />
 
                     {/* Layer 1: Connection edges + authentic PoE small travel passives */}
                     {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
@@ -261,17 +263,17 @@ export function BuildView({ store }: BuildViewProps) {
                             x2={b.x}
                             y2={b.y}
                             stroke={active ? '#d4a853' : '#4a5772'}
-                            strokeWidth={active ? 2.4 : 1.3}
-                            strokeOpacity={active ? 0.85 : 0.32}
+                            strokeWidth={active ? 2.2 : 1.2}
+                            strokeOpacity={active ? 0.82 : 0.32}
                           />
                           <circle
                             cx={mx}
                             cy={my}
-                            r={3.6}
+                            r={3.2}
                             fill={active ? '#d4a853' : '#181f2c'}
                             stroke={active ? '#f5dfaa' : '#586784'}
                             strokeOpacity={active ? 0.95 : 0.55}
-                            strokeWidth={1.1}
+                            strokeWidth={1}
                           />
                         </g>
                       );
@@ -283,10 +285,10 @@ export function BuildView({ store }: BuildViewProps) {
                       const isFocused = hoveredNodeId === node.id;
                       const r =
                         node.kind === 'start'
-                          ? 14
+                          ? 11.5
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
-                            ? 12
-                            : 10.5;
+                            ? 10
+                            : 8.5;
                       const fill = allocated
                         ? node.kind === 'ascendancy'
                           ? '#d4a853'
@@ -313,7 +315,7 @@ export function BuildView({ store }: BuildViewProps) {
                           }}
                         >
                           {allocated && (
-                            <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.14} />
+                            <circle cx={node.x} cy={node.y} r={r + 4.5} fill={fill} fillOpacity={0.14} />
                           )}
                           {node.kind === 'jewel' ? (
                             <rect
@@ -321,10 +323,10 @@ export function BuildView({ store }: BuildViewProps) {
                               y={node.y - r}
                               width={r * 2}
                               height={r * 2}
-                              rx={3}
+                              rx={2.5}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2.2 : 1.7}
+                              strokeWidth={isFocused ? 2 : 1.5}
                               transform={`rotate(45 ${node.x} ${node.y})`}
                             />
                           ) : (
@@ -334,24 +336,24 @@ export function BuildView({ store }: BuildViewProps) {
                               r={r}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2.2 : 1.7}
+                              strokeWidth={isFocused ? 2 : 1.5}
                             />
                           )}
                         </g>
                       );
                     })}
 
-                    {/* Layer 3: High-contrast pill labels rendered cleanly ABOVE all edges */}
+                    {/* Layer 3: 100% opaque obsidian pill labels rendered at true 1:1 11.5px above all edges */}
                     {PASSIVE_TREE_NODES.map((node) => {
                       const allocated = store.allocatedNodes.includes(node.id);
                       const r =
                         node.kind === 'start'
-                          ? 14
+                          ? 11.5
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
-                            ? 12
-                            : 10.5;
-                      const labelW = Math.max(58, node.shortLabelKo.length * 11 + 16);
-                      const labelY = node.y + r + 16;
+                            ? 10
+                            : 8.5;
+                      const labelW = Math.max(52, node.shortLabelKo.length * 10.5 + 14);
+                      const labelY = node.y + r + 14;
 
                       return (
                         <g
@@ -365,21 +367,21 @@ export function BuildView({ store }: BuildViewProps) {
                         >
                           <rect
                             x={node.x - labelW / 2}
-                            y={labelY - 13}
+                            y={labelY - 12}
                             width={labelW}
-                            height={19}
+                            height={18}
                             rx={5}
-                            fill="#0d1118"
-                            fillOpacity={0.96}
-                            stroke={allocated ? '#3a3425' : '#263044'}
+                            fill="#0e121a"
+                            fillOpacity={1}
+                            stroke={allocated ? '#463d28' : '#2a3448'}
                             strokeWidth={0.9}
                           />
                           <text
                             x={node.x}
                             y={labelY + 1}
                             textAnchor="middle"
-                            fill={allocated ? '#f5f2ec' : '#d2dceb'}
-                            fontSize="12"
+                            fill={allocated ? '#f5f2ec' : '#d6dfee'}
+                            fontSize="11.5"
                             fontWeight={allocated ? '600' : '500'}
                           >
                             {node.shortLabelKo}
@@ -396,7 +398,7 @@ export function BuildView({ store }: BuildViewProps) {
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 14 }}>{focusedNode.nameKo}</strong>
-                    <span className="tag tag-gold">{NODE_KIND_LABEL[focusedNode.kind]}</span>
+                    <span className="meta-chip meta-chip-gold">{NODE_KIND_LABEL[focusedNode.kind]}</span>
                     <span className="tag tag-jade num">상위 채택률 {focusedNode.pickRatePct}%</span>
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
@@ -457,7 +459,7 @@ export function BuildView({ store }: BuildViewProps) {
                   </div>
                   <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                     {calc.supportGemsKo.map((gem, idx) => (
-                      <span key={`${gem}-${idx}`} className="tag" style={{ padding: '0 7px' }}>
+                      <span key={`${gem}-${idx}`} className="meta-chip">
                         {gem} (+{calc.supportMorePcts[idx]}%)
                       </span>
                     ))}
@@ -511,7 +513,7 @@ export function BuildView({ store }: BuildViewProps) {
                 {META_RANKER_REFS.map((m) => (
                   <tr key={m.id}>
                     <td className="nowrap">
-                      <span className="tag tag-gold">{m.track}</span>
+                      <span className="meta-chip meta-chip-gold">{m.track}</span>
                     </td>
                     <td className="cell-strong nowrap">{m.ascendancyKo}</td>
                     <td>{m.mainSkillKo}</td>
