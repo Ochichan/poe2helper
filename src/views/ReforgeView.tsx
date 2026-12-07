@@ -114,7 +114,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
     });
   }, [store.marketRates.items, marketCategory, marketQuery, marketSort]);
 
-  const PAGE_SIZE = 8;
+  const PAGE_SIZE = 9;
   const totalPages = Math.max(1, Math.ceil(filteredMarket.length / PAGE_SIZE));
   const safePage = Math.min(marketPage, totalPages);
   const pageStartIdx = (safePage - 1) * PAGE_SIZE;
@@ -627,13 +627,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </div>
 
           <div className="economy-split">
-            {/* Left: Clean Paginated Economy Table (Exact 8 complete rows — ZERO clipping ever!) */}
-            <section className="panel" aria-label="이코노미 실시간 시세표">
-              <div className="panel-header">
-                <h2 className="panel-title">실시간 시세 현황 ({filteredMarket.length}종)</h2>
-                <span className="panel-hint">10분 캐시 자동 연동</span>
+            {/* Left: Paginated 9-Row Economy Table (flush bottom edge with right column!) */}
+            <section className="panel stretch-panel" aria-label="이코노미 실시간 시세표">
+              <div className="panel-header" style={{ padding: '10px 16px' }}>
+                <h2 className="panel-title">실시간 시세 현황</h2>
+                <span className="panel-hint num">{filteredMarket.length}종 · 10분 캐시</span>
               </div>
-              <table className="data-table economy-table">
+              <div className="panel-grow">
+                <table className="data-table economy-table">
                 <thead>
                   <tr>
                     <th style={{ minWidth: 225 }}>품목</th>
@@ -722,6 +723,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   })}
                 </tbody>
               </table>
+              </div>
               <div className="panel-footer">
                 <span className="num">
                   {filteredMarket.length === 0
@@ -752,12 +754,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
             </section>
 
-            {/* Right Column: Multi-Currency Converter + Personal Price Alerts */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Right Column: Multi-Currency Converter + Personal Price Alerts (stretches flush to table bottom!) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
               <section className="panel" aria-label="다중 화폐 환산기">
-                <div className="panel-header">
-                  <h2 className="panel-title">다중 화폐 실시간 환산기</h2>
-                  <span className="panel-hint">1 디바 = {divineRate} 엑잘</span>
+                <div className="panel-header" style={{ padding: '10px 16px' }}>
+                  <h2 className="panel-title">다중 화폐 환산기</h2>
+                  <span className="panel-hint num">1 디바 = {divineRate} 엑잘</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 8 }}>
@@ -817,10 +819,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </section>
 
-              <section className="panel" aria-label="개인 목표가 알림">
-                <div className="panel-header">
-                  <h2 className="panel-title">내 목표가 감시 목록 ({store.priceAlerts.length})</h2>
-                  <span className="panel-hint">데이터셋 자동 저장</span>
+              <section className="panel stretch-panel" style={{ flex: 1 }} aria-label="개인 목표가 알림">
+                <div className="panel-header" style={{ padding: '10px 16px' }}>
+                  <h2 className="panel-title">목표가 감시 목록</h2>
+                  <span className="panel-hint num">{store.priceAlerts.length}건 · 자동 저장</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 0.8fr auto', gap: 6 }}>

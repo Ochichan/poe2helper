@@ -587,9 +587,9 @@
 }
 
 .tag-quiet {
-  background: rgba(255, 255, 255, 0.065);
-  color: var(--text-secondary);
-  font-weight: 500;
+  background: rgba(255, 255, 255, 0.1);
+  color: #dce4f4;
+  font-weight: 600;
 }
 
 .tag-gold {
@@ -801,8 +801,9 @@
 }
 
 .segmented-btn.active {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
+  background: #2b3445;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #6a7a96;
 }
 
 /* Tables */
@@ -1020,7 +1021,7 @@
   display: grid;
   grid-template-columns: 1.58fr 1fr;
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .tree-split {
@@ -1505,9 +1506,10 @@
 }
 
 .filter-chip.active {
-  background: #272e3b;
-  border-color: #576580;
-  color: var(--text-primary);
+  background: #2b3445;
+  border-color: #7c8ca8;
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* Explicit Boolean Toggle Button (Checkbox box + pressed state — distinct from static tags and single-select tabs) */

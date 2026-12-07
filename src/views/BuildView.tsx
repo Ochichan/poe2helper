@@ -140,11 +140,6 @@ export function BuildView({ store }: BuildViewProps) {
     ).length;
   }, [bundle]);
 
-  const activeDamageSkillsCount = useMemo(
-    () => (bundle ? bundle.gems.activeSkills.filter((g) => !g.isBuff && g.spiritCost === 0).length : 0),
-    [bundle],
-  );
-
   const filteredActiveSkills = useMemo(() => {
     if (!bundle) return [];
     const q = activeSkillQuery.trim().toLowerCase();
@@ -546,11 +541,9 @@ export function BuildView({ store }: BuildViewProps) {
             {/* Left: 60fps Full 4,892-Node Interactive PoE 2 Passive Tree Canvas (fills full card height!) */}
             <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
-                <h2 className="panel-title">
-                  PoE 2 전체 패시브 트리 ({Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · 1.0 준비)
-                </h2>
+                <h2 className="panel-title">전체 패시브 트리</h2>
                 <span className="panel-hint num">
-                  일반 {report.allocatedPassiveCount}P · 전직 {report.allocatedAscendancyCount}P · 주얼 {report.socketedJewelCount}장
+                  {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · 일반 {report.allocatedPassiveCount}P · 전직 {report.allocatedAscendancyCount}P · 주얼 {report.socketedJewelCount}장
                 </span>
               </div>
 
@@ -824,8 +817,8 @@ export function BuildView({ store }: BuildViewProps) {
           <div className="equal-split">
             {/* Left Panel: Active Skill + 2~6L Jeweller's Orb Rack + 567 Support Gem Selectors */}
             <section className="panel stretch-panel" aria-label="스킬 및 링크 소켓 편집">
-              <div className="panel-header">
-                <h2 className="panel-title">주력 스킬 · 쥬얼러 오브 링크 소켓 ({bundle.gems.supportGems.length}종 보조 젬)</h2>
+              <div className="panel-header" style={{ padding: '10px 16px' }}>
+                <h2 className="panel-title">링크 소켓</h2>
                 <div style={{ display: 'inline-flex', gap: 6 }}>
                   {pob.skills
                     .filter((s) => {
@@ -845,11 +838,11 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
               </div>
 
-              <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 11 }}>
                 {/* Searchable Active Skill Picker */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.45fr', gap: 10 }}>
                   <label className="calc-field">
-                    액티브 스킬 검색 ({activeDamageSkillsCount}종)
+                    액티브 스킬 검색
                     <input
                       className="input"
                       placeholder="예: 아크, 번개 화살, 혜성"
@@ -974,11 +967,11 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
 
                 {/* Support Gem Search & 1..5 Linked Socket Pickers (Full-width aligned!) */}
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
                   <input
                     className="input"
                     style={{ height: 32, flex: 1 }}
-                    placeholder="보조 젬 567종 검색 (예: 집중, 신속, 초임계, 관통)"
+                    placeholder={`보조 젬 ${bundle.gems.supportGems.length}종 검색 (예: 집중, 신속, 초임계, 관통)`}
                     value={supportSearch}
                     onChange={(e) => setSupportSearch(e.target.value)}
                   />
@@ -1080,12 +1073,12 @@ export function BuildView({ store }: BuildViewProps) {
               </div>
             </section>
 
-            {/* Right Column: 2L->6L Link Scaling Table + Top Next Supports + Spirit Buffs (fits inside 1440x900!) */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+            {/* Right Column: 3 distinct top-level cards aligned flush with the left Link Socket panel! */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 11, height: '100%' }}>
               <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
-                  <h2 className="panel-title">링크 수 확장당 DPS 상승 시뮬레이션 (2L → 6L)</h2>
-                  <span className="panel-hint">쥬얼러 오브 단계별 효율</span>
+                  <h2 className="panel-title">링크별 DPS 변화</h2>
+                  <span className="panel-hint">2L → 6L 쥬얼러 효율</span>
                 </div>
                 <table className="data-table compact">
                   <thead>
@@ -1103,7 +1096,8 @@ export function BuildView({ store }: BuildViewProps) {
                         <tr
                           key={step.links}
                           style={{
-                            background: isCurrent ? 'rgba(255, 255, 255, 0.045)' : undefined,
+                            background: isCurrent ? 'rgba(255, 255, 255, 0.05)' : undefined,
+                            boxShadow: isCurrent ? 'inset 3px 0 0 var(--gold)' : undefined,
                             cursor: 'pointer',
                           }}
                           onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: step.links })}
@@ -1125,18 +1119,18 @@ export function BuildView({ store }: BuildViewProps) {
                 </table>
               </section>
 
-              <section className="panel" aria-label="최적 다음 보조 젬 추천 및 정신력 오라">
+              <section className="panel" aria-label="최적 보조 젬 추천">
                 <div className="panel-header" style={{ padding: '9px 16px' }}>
                   <h2 className="panel-title">
                     <TrendingUp size={14} style={{ color: 'var(--text-secondary)' }} />
-                    최적 보조 젬 추천 TOP 3
+                    추천 보조 젬 TOP 3
                   </h2>
-                  <span className="panel-hint">클릭해 5번 홈 장착</span>
+                  <span className="panel-hint">5번 홈 즉시 장착</span>
                 </div>
-                <div className="panel-body" style={{ padding: '6px 16px 11px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+                <div className="panel-body" style={{ padding: '5px 16px 8px' }}>
                   <div className="flat-list">
                     {report.topNextSupports.slice(0, 3).map((rec) => (
-                      <div key={rec.gem.id} className="flat-list-row" style={{ padding: '7px 0' }}>
+                      <div key={rec.gem.id} className="flat-list-row" style={{ padding: '6px 0' }}>
                         <div>
                           <span className="cell-strong" style={{ fontSize: 13 }}>{rec.gem.nameKo}</span>
                           <span className="num" style={{ fontSize: 12, color: 'var(--jade)', marginLeft: 8, fontWeight: 600 }}>
@@ -1161,60 +1155,53 @@ export function BuildView({ store }: BuildViewProps) {
                       </div>
                     ))}
                   </div>
+                </div>
+              </section>
 
-                  {/* Full-bleed 1px Section Divider + Spirit Aura Sub-Section (zero nested card borders!) */}
-                  <div
-                    style={{
-                      margin: '6px -16px 0',
-                      padding: '10px 16px 0',
-                      borderTop: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 7,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
-                      <strong style={{ color: 'var(--text-primary)' }}>정신력 오라</strong>
-                      <span className="num" style={{ color: 'var(--text-muted)' }}>
-                        점유 {report.reservedSpirit} / {report.totalSpirit}
-                      </span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
-                      {pob.skills
-                        .filter((s) => {
-                          const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
-                          return Boolean(act && act.spiritCost > 0);
-                        })
-                        .map((s) => {
-                          const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
-                              style={{
-                                padding: '6px 9px',
-                                flexDirection: 'column',
-                                alignItems: 'flex-start',
-                                gap: 2,
-                                border: 'none',
-                                background: s.enabled ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.025)',
-                              }}
-                              onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
-                            >
-                              <span className="toggle-chip-left" style={{ gap: 6 }}>
-                                <span className="toggle-box" aria-hidden="true">
-                                  {s.enabled && <Check size={10} strokeWidth={3} />}
-                                </span>
-                                <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
+              {/* Separate Top-Level Spirit Auras Card (flat borderless rows, pins flush to bottom of grid!) */}
+              <section className="panel stretch-panel" style={{ flex: 1 }} aria-label="정신력 오라 설정">
+                <div className="panel-header" style={{ padding: '9px 16px' }}>
+                  <h2 className="panel-title">정신력 오라</h2>
+                  <span className="panel-hint num">
+                    점유 {report.reservedSpirit} / {report.totalSpirit}
+                  </span>
+                </div>
+                <div className="panel-body panel-grow" style={{ padding: '6px 16px', display: 'flex', alignItems: 'center' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, width: '100%' }}>
+                    {pob.skills
+                      .filter((s) => {
+                        const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
+                        return Boolean(act && act.spiritCost > 0);
+                      })
+                      .map((s) => {
+                        const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
+                            style={{
+                              padding: '6px 8px',
+                              flexDirection: 'column',
+                              alignItems: 'flex-start',
+                              gap: 2,
+                              border: 'none',
+                              background: 'transparent',
+                            }}
+                            onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
+                          >
+                            <span className="toggle-chip-left" style={{ gap: 6 }}>
+                              <span className="toggle-box" aria-hidden="true">
+                                {s.enabled && <Check size={10} strokeWidth={3} />}
                               </span>
-                              <span className="num" style={{ fontSize: 12, color: s.enabled ? 'var(--jade)' : 'var(--text-muted)', paddingLeft: 22 }}>
-                                정신력 {act.spiritCost}
-                              </span>
-                            </button>
-                          );
-                        })}
-                    </div>
+                              <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
+                            </span>
+                            <span className="num" style={{ fontSize: 12, color: s.enabled ? 'var(--jade)' : 'var(--text-muted)', paddingLeft: 22 }}>
+                              정신력 {act.spiritCost}
+                            </span>
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
               </section>
@@ -1228,12 +1215,12 @@ export function BuildView({ store }: BuildViewProps) {
         <div className="equal-split">
           {/* Left: 10 Equipped Gear Slots */}
           <section className="panel stretch-panel" aria-label="장비 10부위 장착 목록">
-            <div className="panel-header">
+            <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">
-                <Shield size={15} style={{ color: 'var(--gold)' }} />
-                장비 10부위 슬롯 (장착 룬·영혼 핵 {report.socketedRuneCount}개)
+                <Shield size={14} style={{ color: 'var(--text-secondary)' }} />
+                장비 10부위
               </h2>
-              <span className="panel-hint">부위 클릭해 편집 · 소켓 장착</span>
+              <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
             </div>
             <div className="panel-grow">
               <table className="data-table compact">
@@ -1254,7 +1241,8 @@ export function BuildView({ store }: BuildViewProps) {
                         key={slotId}
                         style={{
                           cursor: 'pointer',
-                          background: selected ? 'rgba(255, 255, 255, 0.05)' : undefined,
+                          background: selected ? 'rgba(255, 255, 255, 0.055)' : undefined,
+                          boxShadow: selected ? 'inset 3px 0 0 var(--gold)' : undefined,
                         }}
                         onClick={() => setSelectedGearSlot(slotId)}
                       >

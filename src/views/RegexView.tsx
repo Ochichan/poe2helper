@@ -130,7 +130,7 @@ export function RegexView({ store }: RegexViewProps) {
       </nav>
 
       {/* Hero Output & Quickslot Save Bar */}
-      <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <section className="panel panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <strong style={{ fontSize: 14 }}>생성된 검색 문자열</strong>
@@ -204,7 +204,7 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </div>
 
-        <div className="regex-output-box" aria-live="polite">
+        <div className="regex-output-box" style={{ minHeight: 36, padding: '7px 12px' }} aria-live="polite">
           {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
         </div>
 
@@ -241,13 +241,13 @@ export function RegexView({ store }: RegexViewProps) {
       {/* Equal-Height 2-Column Toggles */}
       <div className="equal-split">
         <section className="panel stretch-panel">
-          <div className="panel-header">
+          <div className="panel-header" style={{ padding: '9px 16px' }}>
             <h2 className="panel-title">제외할 위험 옵션</h2>
             <span className="tag tag-crimson">창고에서 숨김</span>
           </div>
-          <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}>
+          <div className="panel-body panel-grow" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 9 }}>
             {excludeOptions.length > 0 ? (
-              <div className="chip-grid">
+              <div className="chip-grid" style={{ gap: 6 }}>
                 {excludeOptions.map((opt) => {
                   const active = selectedIds.includes(opt.id);
                   return (
@@ -255,6 +255,7 @@ export function RegexView({ store }: RegexViewProps) {
                       key={opt.id}
                       type="button"
                       className={`toggle-chip ${active ? 'active-exclude' : ''}`}
+                      style={{ padding: '6px 10px' }}
                       onClick={() => toggleId(opt.id)}
                     >
                       <span className="toggle-chip-left">
@@ -289,12 +290,12 @@ export function RegexView({ store }: RegexViewProps) {
         </section>
 
         <section className="panel stretch-panel">
-          <div className="panel-header">
+          <div className="panel-header" style={{ padding: '9px 16px' }}>
             <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치</h2>
             <span className="tag tag-jade">하이라이트</span>
           </div>
-          <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}>
-            <div className="chip-grid">
+          <div className="panel-body panel-grow" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 9 }}>
+            <div className="chip-grid" style={{ gap: 6 }}>
               {includeOptions.map((opt) => {
                 const active = selectedIds.includes(opt.id);
                 return (
@@ -302,6 +303,7 @@ export function RegexView({ store }: RegexViewProps) {
                     key={opt.id}
                     type="button"
                     className={`toggle-chip ${active ? 'active-include' : ''}`}
+                    style={{ padding: '6px 10px' }}
                     onClick={() => toggleId(opt.id)}
                   >
                     <span className="toggle-chip-left">
@@ -371,26 +373,26 @@ export function RegexView({ store }: RegexViewProps) {
 
       {/* Saved Unlimited Quickslots Shelf */}
       <section className="panel" aria-label="저장된 개인 정규식 퀵슬롯">
-        <div className="panel-header">
-          <h2 className="panel-title">내 저장 퀵슬롯 ({store.savedRegexSlots.length}개 · 무제한)</h2>
-          <span className="panel-hint">1클릭 복사 · 개인 데이터셋에 자동 저장</span>
+        <div className="panel-header" style={{ padding: '9px 16px' }}>
+          <h2 className="panel-title">내 저장 퀵슬롯</h2>
+          <span className="panel-hint num">{store.savedRegexSlots.length}개 · 1클릭 복사</span>
         </div>
         <table className="data-table compact">
           <thead>
             <tr>
-              <th>슬롯 이름</th>
-              <th>문자열</th>
-              <th className="right">복사 · 삭제</th>
+              <th style={{ padding: '6px 16px' }}>슬롯 이름</th>
+              <th style={{ padding: '6px 16px' }}>문자열</th>
+              <th className="right" style={{ padding: '6px 16px' }}>복사 · 삭제</th>
             </tr>
           </thead>
           <tbody>
             {store.savedRegexSlots.map((slot) => (
               <tr key={slot.id}>
-                <td className="cell-strong nowrap">{slot.nameKo}</td>
-                <td className="regex-col-cell" style={{ fontSize: 13, color: 'var(--gold-bright)', fontWeight: 500 }} title={slot.regex}>
+                <td className="cell-strong nowrap" style={{ padding: '6px 16px' }}>{slot.nameKo}</td>
+                <td className="regex-col-cell" style={{ padding: '6px 16px', fontSize: 13, color: '#e6dcc8', fontWeight: 500 }} title={slot.regex}>
                   {slot.regex}
                 </td>
-                <td className="right nowrap">
+                <td className="right nowrap" style={{ padding: '6px 16px' }}>
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <button
                       type="button"
