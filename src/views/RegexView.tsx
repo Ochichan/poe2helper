@@ -147,23 +147,24 @@ export function RegexView({ store }: RegexViewProps) {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className="underline-tabs" role="group" aria-label="게임 클라이언트 언어">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'inline-flex', gap: 5 }} role="group" aria-label="게임 클라이언트 언어">
               <button
                 type="button"
-                className={`underline-tab ${clientLang === 'ko' ? 'active' : ''}`}
+                className={`filter-chip ${clientLang === 'ko' ? 'active' : ''}`}
                 onClick={() => setClientLang('ko')}
               >
                 한글 클라
               </button>
               <button
                 type="button"
-                className={`underline-tab ${clientLang === 'en' ? 'active' : ''}`}
+                className={`filter-chip ${clientLang === 'en' ? 'active' : ''}`}
                 onClick={() => setClientLang('en')}
               >
                 영문 클라
               </button>
             </div>
+            <span className="telemetry-divider" />
             <button
               type="button"
               className="btn btn-sm"
@@ -254,7 +255,7 @@ export function RegexView({ store }: RegexViewProps) {
                         </span>
                         <span>{opt.labelKo}</span>
                       </span>
-                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      <span style={{ fontSize: 12.5, color: active ? '#f39595' : 'var(--text-secondary)', fontWeight: active ? 600 : 500 }}>
                         {active ? '제외' : '허용'}
                       </span>
                     </button>

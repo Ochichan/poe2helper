@@ -139,7 +139,7 @@
 }
 
 .rail-summary {
-  margin: auto 12px 12px;
+  margin: 14px 12px 0;
   padding: 12px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -181,6 +181,7 @@
 }
 
 .rail-footer {
+  margin-top: auto;
   padding: 12px 16px 14px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
@@ -597,18 +598,19 @@
   color: #5ee0a9;
 }
 
-/* In-Card Underline Sub-Tabs (Distinct from top-right page-level bordered .segmented) */
+/* In-Card Underline Sub-Tabs (Anchored flush to panel header 1px bottom border) */
 .underline-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
 }
 
 .underline-tab {
   position: relative;
   border: none;
   background: transparent;
-  padding: 4px 2px 7px;
+  padding: 12px 2px 11px;
+  margin-bottom: -1px;
   font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
@@ -632,7 +634,6 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  border-radius: 999px;
   background: var(--gold);
 }
 
@@ -817,7 +818,7 @@
 }
 
 .table-scroll-box {
-  height: 468px;
+  height: 494px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #48546d #11141a;
@@ -1116,7 +1117,7 @@
 }
 
 .mod-badge-slot {
-  width: 66px;
+  width: 78px;
   display: flex;
   justify-content: flex-end;
   flex-shrink: 0;
@@ -1344,11 +1345,11 @@
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: 11px 14px;
-  font-family: var(--font-sans);
+  font-family: 'JetBrains Mono', 'D2Coding', 'Noto Sans KR', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--gold-bright);
   word-break: break-all;
   min-height: 44px;
@@ -1431,7 +1432,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-sans);
+  font-family: 'JetBrains Mono', 'D2Coding', 'Noto Sans KR', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
@@ -1457,7 +1458,7 @@
 }
 
 .filter-chip.active {
-  background: var(--gold-dim);
+  background: var(--bg-elevated);
   border-color: var(--gold-border);
   color: var(--gold-bright);
 }

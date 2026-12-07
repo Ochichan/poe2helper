@@ -352,7 +352,7 @@ export function CommandView({ store }: CommandViewProps) {
 
           {/* Content-Hugging Ledger & Counter Matrix Panel */}
           <section className="panel">
-            <div className="panel-header" style={{ paddingBottom: 8 }}>
+            <div className="panel-header" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="underline-tabs" role="tablist" aria-label="하단 기록 보기 전환">
                 <button
                   type="button"

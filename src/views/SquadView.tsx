@@ -159,19 +159,40 @@ export function SquadView({ store }: SquadViewProps) {
                     {isConnected ? '계정 관리' : '서버 로그인'}
                   </button>
                 </div>
-                <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
-                  <div>1. 상단 <strong style={{ color: 'var(--text-primary)' }}>[파티 초대코드 복사]</strong>로 코드를 친구에게 공유하세요.</div>
-                  <div>2. 각자 아이디·비밀번호를 만들면 개인 데이터셋이 독립적으로 생성됩니다.</div>
-                  <div>3. 오리아스 5~6막 메모, 한글 정규식, .build 가이드를 원클릭으로 나눌 수 있습니다.</div>
+                <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div>1. 상단 <strong style={{ color: 'var(--text-primary)' }}>[파티 초대코드 복사]</strong>로 코드를 친구에게 공유하세요.</div>
+                    <div>2. 각자 아이디·비밀번호를 만들면 개인 데이터셋이 독립적으로 생성됩니다.</div>
+                    <div>3. 오리아스 5~6막 메모, 한글 정규식, .build 가이드를 원클릭으로 나눌 수 있습니다.</div>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '9px 12px',
+                      borderRadius: 6,
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      초대코드 <strong className="mono" style={{ color: 'var(--gold-bright)', marginLeft: 6 }}>wraeclast10</strong>
+                    </span>
+                    <span className="num" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      현재 {store.squadMembers.length} / 10석 사용 중
+                    </span>
+                  </div>
                 </div>
               </section>
             </div>
 
-            {/* Right: Shared Squad Knowledge Board with Borderless Underline Sub-Tabs */}
+            {/* Right: Shared Squad Knowledge Board with Flush Underline Sub-Tabs */}
             <section className="panel stretch-panel">
               <div
                 className="panel-header"
-                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8, paddingBottom: 6 }}
+                style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4, paddingBottom: 0 }}
               >
                 <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>

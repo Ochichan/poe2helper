@@ -368,36 +368,52 @@ export function BuildView({ store }: BuildViewProps) {
                       );
                     })}
 
-                    {/* Layer 3: Unboxed halo-outlined labels on allocated & focused nodes (clean focal hierarchy) */}
+                    {/* Layer 3: Every node labeled cleanly with opaque obsidian halo pill, offset clear of edges */}
                     {PASSIVE_TREE_NODES.map((node) => {
                       const allocated = store.allocatedNodes.includes(node.id);
                       const isFocused = hoveredNodeId === node.id;
-                      const showLabel = allocated || isFocused || node.kind === 'keystone';
-                      if (!showLabel) return null;
                       const r =
                         node.kind === 'start'
                           ? 12
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
                             ? 10.5
                             : 8.5;
-                      const labelY = node.y + r + 14;
+                      const labelW = Math.max(50, node.shortLabelKo.length * 10 + 12);
+                      const offsetX =
+                        node.id === 'n-asc-1' || node.id === 'n-asc-3'
+                          ? -10
+                          : node.id === 'n-asc-2' || node.id === 'n-asc-4'
+                            ? 10
+                            : 0;
+                      const placeAbove = node.id === 'n-top-1' || node.id === 'n-top-2' || node.id === 'n-top-3';
+                      const lx = node.x + offsetX;
+                      const ly = placeAbove ? node.y - r - 8 : node.y + r + 14;
 
                       return (
-                        <text
+                        <g
                           key={`lbl-${node.id}`}
-                          x={node.x}
-                          y={labelY}
-                          textAnchor="middle"
-                          fill={allocated || isFocused ? '#f5f2ec' : '#c2cce0'}
-                          fontSize="11.5"
-                          fontWeight={allocated || isFocused ? '600' : '500'}
-                          stroke="#0e121a"
-                          strokeWidth="4.5"
-                          strokeLinejoin="round"
-                          style={{ paintOrder: 'stroke', pointerEvents: 'none' }}
+                          style={{ pointerEvents: 'none' }}
                         >
-                          {node.shortLabelKo}
-                        </text>
+                          <rect
+                            x={lx - labelW / 2}
+                            y={ly - 11.5}
+                            width={labelW}
+                            height={16.5}
+                            rx={4}
+                            fill="#0e121a"
+                            fillOpacity={0.96}
+                          />
+                          <text
+                            x={lx}
+                            y={ly + 0.5}
+                            textAnchor="middle"
+                            fill={allocated || isFocused ? '#f5f2ec' : '#aebad0'}
+                            fontSize="11"
+                            fontWeight={allocated || isFocused ? '600' : '500'}
+                          >
+                            {node.shortLabelKo}
+                          </text>
+                        </g>
                       );
                     })}
                   </g>
@@ -631,69 +647,50 @@ export function BuildView({ store }: BuildViewProps) {
 
                 <div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 6 }}>
-                    보조 젬 5슬롯 증폭 배율 (곱연산 합계 ×{res.totalMoreMultiplier})
+                    보조 젬 5슬롯 증폭 (%) · 곱연산 합계 ×{res.totalMoreMultiplier}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
                     {calc.supportMorePcts.map((pct, i) => (
-                      <div key={i} style={{ position: 'relative' }}>
-                        <input
-                          type="number"
-                          className="input num"
-                          style={{ paddingRight: 22 }}
-                          value={pct}
-                          aria-label={`보조 젬 ${i + 1} 증폭 %`}
-                          onChange={(e) => updateSupportMore(i, Number(e.target.value) || 0)}
-                        />
-                        <span
-                          style={{
-                            position: 'absolute',
-                            right: 8,
-                            top: '50%',
-                            transform: 'translateY(-50%)',
-                            fontSize: 12,
-                            color: 'var(--text-muted)',
-                            pointerEvents: 'none',
-                          }}
-                        >
-                          %
-                        </span>
-                      </div>
+                      <input
+                        key={i}
+                        type="number"
+                        className="input num"
+                        value={pct}
+                        aria-label={`보조 젬 ${i + 1} 증폭 %`}
+                        onChange={(e) => updateSupportMore(i, Number(e.target.value) || 0)}
+                      />
                     ))}
                   </div>
                 </div>
 
-                {/* Compact DPS Contribution Breakdown — eliminates empty stretched space cleanly */}
+                {/* Unified hairline-separated DPS breakdown strip (zero nested card boxes) */}
                 <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                    gap: 8,
-                    paddingTop: 4,
-                  }}
+                  className="metric-strip"
+                  style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', background: 'var(--bg-input)' }}
                 >
-                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">기본 평균 피해</div>
-                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+                  <div className="metric-cell" style={{ padding: '10px 12px' }}>
+                    <span className="kpi-label">기본 평균 피해</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 700 }}>
                       {Math.round((calc.baseMinDmg + calc.baseMaxDmg) / 2).toLocaleString()}
-                    </div>
+                    </span>
                   </div>
-                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">증가 합산</div>
-                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+                  <div className="metric-cell" style={{ padding: '10px 12px' }}>
+                    <span className="kpi-label">증가 합산</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 700 }}>
                       +{calc.increasedDmgPct}%
-                    </div>
+                    </span>
                   </div>
-                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">보조 곱연산</div>
-                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 2 }}>
+                  <div className="metric-cell" style={{ padding: '10px 12px' }}>
+                    <span className="kpi-label">보조 곱연산</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold-bright)' }}>
                       ×{res.totalMoreMultiplier}
-                    </div>
+                    </span>
                   </div>
-                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">치명타 기대</div>
-                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--jade)', marginTop: 2 }}>
+                  <div className="metric-cell" style={{ padding: '10px 12px' }}>
+                    <span className="kpi-label">치명타 기대</span>
+                    <span className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--jade)' }}>
                       {res.effectiveCritChancePct}% · ×{(res.effectiveCritMultiPct / 100).toFixed(2)}
-                    </div>
+                    </span>
                   </div>
                 </div>
               </div>
