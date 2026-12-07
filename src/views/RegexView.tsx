@@ -255,7 +255,7 @@ export function RegexView({ store }: RegexViewProps) {
                       key={opt.id}
                       type="button"
                       className={`toggle-chip ${active ? 'active-exclude' : ''}`}
-                      style={{ padding: '6px 10px' }}
+                      style={{ padding: '7px 11px' }}
                       onClick={() => toggleId(opt.id)}
                     >
                       <span className="toggle-chip-left">
@@ -303,7 +303,7 @@ export function RegexView({ store }: RegexViewProps) {
                     key={opt.id}
                     type="button"
                     className={`toggle-chip ${active ? 'active-include' : ''}`}
-                    style={{ padding: '6px 10px' }}
+                    style={{ padding: '7px 11px' }}
                     onClick={() => toggleId(opt.id)}
                   >
                     <span className="toggle-chip-left">

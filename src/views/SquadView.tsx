@@ -265,21 +265,25 @@ export function SquadView({ store }: SquadViewProps) {
             <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
               <div className="metric-cell">
                 <span className="kpi-label">서버 연결 상태</span>
-                <span style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>
-                  {hostDisplay}
-                </span>
+                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
+                  <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {hostDisplay}
+                  </span>
+                </div>
                 <span className="kpi-meta">SQLite 암호화 비밀번호 로그인 · 초대코드 기반 비공개 운영</span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">소규모 파티 정원</span>
-                <span className="kpi-value jade" style={{ fontSize: 20 }}>
-                  {store.squadMembers.length} / 10명
-                </span>
+                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
+                  <span className="kpi-value jade" style={{ fontSize: 20, lineHeight: 1 }}>
+                    {store.squadMembers.length} / 10명
+                  </span>
+                </div>
                 <span className="kpi-meta">개인별 캐릭터·리그 데이터셋 무제한 생성 및 전환</span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">자동 동기화 항목</span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
+                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span className="meta-chip">지휘관</span>
                   <span className="meta-chip">빌드 트리</span>
                   <span className="meta-chip">시세 알림</span>

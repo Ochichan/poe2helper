@@ -114,7 +114,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
     });
   }, [store.marketRates.items, marketCategory, marketQuery, marketSort]);
 
-  const PAGE_SIZE = 9;
+  const PAGE_SIZE = 8;
   const totalPages = Math.max(1, Math.ceil(filteredMarket.length / PAGE_SIZE));
   const safePage = Math.min(marketPage, totalPages);
   const pageStartIdx = (safePage - 1) * PAGE_SIZE;
@@ -489,7 +489,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         <td className={cand.isDesired ? 'cell-strong' : ''}>{cand.mod.labelKo}</td>
                         <td className="nowrap">
                           {cand.isHighValue ? (
-                            <span className="tag tag-gold">최상급</span>
+                            <span className="tag tag-jade">최상급</span>
                           ) : cand.isDesired ? (
                             <span className="tag tag-jade">유효타</span>
                           ) : (
@@ -627,13 +627,13 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </div>
 
           <div className="economy-split">
-            {/* Left: Paginated 9-Row Economy Table (flush bottom edge with right column!) */}
-            <section className="panel stretch-panel" aria-label="이코노미 실시간 시세표">
+            {/* Left: Paginated 8-Row Content-Hugging Economy Table */}
+            <section className="panel" aria-label="이코노미 실시간 시세표">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
                 <h2 className="panel-title">실시간 시세 현황</h2>
                 <span className="panel-hint num">{filteredMarket.length}종 · 10분 캐시</span>
               </div>
-              <div className="panel-grow">
+              <div>
                 <table className="data-table economy-table">
                 <thead>
                   <tr>
@@ -754,8 +754,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
             </section>
 
-            {/* Right Column: Multi-Currency Converter + Personal Price Alerts (stretches flush to table bottom!) */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%' }}>
+            {/* Right Column: Content-Hugging Multi-Currency Converter + Personal Price Alerts */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <section className="panel" aria-label="다중 화폐 환산기">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">다중 화폐 환산기</h2>
@@ -819,7 +819,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </section>
 
-              <section className="panel stretch-panel" style={{ flex: 1 }} aria-label="개인 목표가 알림">
+              <section className="panel" aria-label="개인 목표가 알림">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">목표가 감시 목록</h2>
                   <span className="panel-hint num">{store.priceAlerts.length}건 · 자동 저장</span>

@@ -417,16 +417,10 @@ export function CampaignView({ store }: CampaignViewProps) {
                         <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f5f2ec" fontSize="11.5" fontWeight="600">
                           {formatDuration(totalSec)}
                         </text>
-                        {words.length > 1 ? (
-                          <text x={cx} y={288} textAnchor="middle" fill="#dfe6f2" fontSize="11.5" fontWeight="500">
-                            <tspan x={cx} dy="0">{words[0]}</tspan>
-                            <tspan x={cx} dy="15">{words.slice(1).join(' ')}</tspan>
-                          </text>
-                        ) : (
-                          <text x={cx} y={288} textAnchor="middle" fill="#dfe6f2" fontSize="11.5" fontWeight="500">
-                            {fullZone}
-                          </text>
-                        )}
+                        <text x={cx} y={292} textAnchor="middle" fill="#dfe6f2" fontSize="12" fontWeight="500">
+                          <title>{fullZone}</title>
+                          {words[0].length > 5 ? words[0].slice(0, 5) : words[0]}
+                        </text>
                       </g>
                     );
                   })}

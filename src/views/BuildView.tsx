@@ -5,14 +5,11 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Gem,
   Plus,
   RotateCcw,
   Search,
   Share2,
-  Shield,
   Trash2,
-  TrendingUp,
   Upload,
 } from 'lucide-react';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
@@ -623,8 +620,7 @@ export function BuildView({ store }: BuildViewProps) {
               <section className="panel" aria-label="선택 노드 및 주얼 소켓 관리">
                 <div className="panel-header" style={{ padding: '10px 15px' }}>
                   <h2 className="panel-title">
-                    <Gem size={14} style={{ color: 'var(--gold)' }} />
-                    {activeNode?.kind === 'jewel' ? '주얼 소켓 장착 · 반경 관리' : '선택 노드 상세'}
+                    {activeNode?.kind === 'jewel' ? '주얼 소켓 · 반경 관리' : '선택 노드 상세'}
                   </h2>
                   {allocatedJewelSockets.length > 0 && (
                     <button
@@ -668,9 +664,7 @@ export function BuildView({ store }: BuildViewProps) {
                           {activeNodeJewel && (
                             <div
                               style={{
-                                padding: '8px 10px',
-                                borderRadius: 6,
-                                background: 'rgba(255, 255, 255, 0.035)',
+                                paddingLeft: 4,
                                 fontSize: 12.5,
                                 color: 'var(--text-secondary)',
                                 display: 'flex',
@@ -917,57 +911,55 @@ export function BuildView({ store }: BuildViewProps) {
                   </label>
                 </div>
 
-                {/* Jeweller's Orb Link Expansion Selector (2L -> 6L) */}
+                {/* Jeweller's Orb Link Expansion Selector (Unified borderless segmented track + plain checkboxes!) */}
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                      쥬얼러 오브 링크 확장 ({activeSetup.linkSockets}링크 = 보조 {activeSetup.linkSockets - 1}슬롯)
+                      쥬얼러 링크 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
                     </span>
-                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                    <div style={{ display: 'inline-flex', gap: 10 }}>
                       <button
                         type="button"
-                        className={`bool-toggle ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
+                        className={`plain-check ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
                         aria-pressed={pob.rule10ZeroTreeCrit}
-                        style={{ height: 26, fontSize: 12, padding: '0 9px' }}
                         onClick={() => store.setPob2State((p) => ({ ...p, rule10ZeroTreeCrit: !p.rule10ZeroTreeCrit }))}
                       >
-                        <span className="bool-toggle-box" aria-hidden="true">
-                          {pob.rule10ZeroTreeCrit && <Check size={9} strokeWidth={3} />}
+                        <span className="plain-check-box" aria-hidden="true">
+                          {pob.rule10ZeroTreeCrit && <Check size={10} strokeWidth={3} />}
                         </span>
-                        1.0 치확 0%
+                        트리 치확 제외
                       </button>
                       <button
                         type="button"
-                        className={`bool-toggle ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
+                        className={`plain-check ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
                         aria-pressed={pob.rule10AllowDupSupports}
-                        style={{ height: 26, fontSize: 12, padding: '0 9px' }}
                         onClick={() => store.setPob2State((p) => ({ ...p, rule10AllowDupSupports: !p.rule10AllowDupSupports }))}
                       >
-                        <span className="bool-toggle-box" aria-hidden="true">
-                          {pob.rule10AllowDupSupports && <Check size={9} strokeWidth={3} />}
+                        <span className="plain-check-box" aria-hidden="true">
+                          {pob.rule10AllowDupSupports && <Check size={10} strokeWidth={3} />}
                         </span>
                         중복 보조 허용
                       </button>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 }}>
+                  <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}>
                     {LINK_TIERS.map((lt) => (
                       <button
                         key={lt.links}
                         type="button"
-                        className={`filter-chip ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
-                        style={{ height: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                        className={`segmented-btn ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
+                        style={{ height: 38, padding: '2px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
                         onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
                       >
                         <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
-                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>{lt.orbKo}</span>
+                        <span style={{ fontSize: 11.5, color: activeSetup.linkSockets === lt.links ? '#dfe6f2' : 'var(--text-muted)', fontWeight: 500 }}>{lt.orbKo}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* Support Gem Search & 1..5 Linked Socket Pickers (Full-width aligned!) */}
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 2 }}>
+                {/* Support Gem Search & 1..5 Linked Socket Pickers (Clean gem names — ZERO duplicate stat text!) */}
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 }}>
                   <input
                     className="input"
                     style={{ height: 32, flex: 1 }}
@@ -977,12 +969,11 @@ export function BuildView({ store }: BuildViewProps) {
                   />
                   <button
                     type="button"
-                    className={`bool-toggle ${supportFilterMode === 'dps' ? 'checked' : ''}`}
+                    className={`plain-check ${supportFilterMode === 'dps' ? 'checked' : ''}`}
                     aria-pressed={supportFilterMode === 'dps'}
-                    style={{ height: 32 }}
                     onClick={() => setSupportFilterMode((m) => (m === 'dps' ? 'all' : 'dps'))}
                   >
-                    <span className="bool-toggle-box" aria-hidden="true">
+                    <span className="plain-check-box" aria-hidden="true">
                       {supportFilterMode === 'dps' && <Check size={10} strokeWidth={3} />}
                     </span>
                     {supportFilterMode === 'dps' ? `화력 보조만 (${dpsSupportTotalCount})` : `전체 보조 (${bundle.gems.supportGems.length})`}
@@ -1031,10 +1022,6 @@ export function BuildView({ store }: BuildViewProps) {
                           {filteredSupports.map((sup) => (
                             <option key={sup.id} value={sup.id}>
                               {sup.nameKo}
-                              {sup.moreDmgPct ? ` [증폭 ${sup.moreDmgPct > 0 ? '+' : ''}${sup.moreDmgPct}%]` : ''}
-                              {sup.incSpeedPct ? ` [속도 +${sup.incSpeedPct}%]` : ''}
-                              {sup.critMultiPct ? ` [치배 +${sup.critMultiPct}%]` : ''}
-                              {sup.penPct ? ` [관통 ${sup.penPct}%]` : ''}
                             </option>
                           ))}
                         </select>
@@ -1121,10 +1108,7 @@ export function BuildView({ store }: BuildViewProps) {
 
               <section className="panel" aria-label="최적 보조 젬 추천">
                 <div className="panel-header" style={{ padding: '9px 16px' }}>
-                  <h2 className="panel-title">
-                    <TrendingUp size={14} style={{ color: 'var(--text-secondary)' }} />
-                    추천 보조 젬 TOP 3
-                  </h2>
+                  <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
                   <span className="panel-hint">5번 홈 즉시 장착</span>
                 </div>
                 <div className="panel-body" style={{ padding: '5px 16px 8px' }}>
@@ -1196,7 +1180,7 @@ export function BuildView({ store }: BuildViewProps) {
                               </span>
                               <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
                             </span>
-                            <span className="num" style={{ fontSize: 12, color: s.enabled ? 'var(--jade)' : 'var(--text-muted)', paddingLeft: 22 }}>
+                            <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 22 }}>
                               정신력 {act.spiritCost}
                             </span>
                           </button>
@@ -1212,17 +1196,14 @@ export function BuildView({ store }: BuildViewProps) {
 
       {/* ═══════════════ SUB-TAB 3: 10 GEAR SLOTS + 305 REAL RUNES / SOUL CORES / TALISMANS ═══════════════ */}
       {store.buildSubTab === 'gear' && bundle && report && activeGear && (
-        <div className="equal-split">
-          {/* Left: 10 Equipped Gear Slots */}
-          <section className="panel stretch-panel" aria-label="장비 10부위 장착 목록">
+        <div className="two-col-split">
+          {/* Left: 10 Equipped Gear Slots (content-hugging — ZERO dead tail below last row!) */}
+          <section className="panel" aria-label="장비 10부위 장착 목록">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
-              <h2 className="panel-title">
-                <Shield size={14} style={{ color: 'var(--text-secondary)' }} />
-                장비 10부위
-              </h2>
+              <h2 className="panel-title">장비 10부위</h2>
               <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
             </div>
-            <div className="panel-grow">
+            <div>
               <table className="data-table compact">
                 <thead>
                   <tr>
@@ -1445,7 +1426,7 @@ export function BuildView({ store }: BuildViewProps) {
                             )}
                           </div>
                           {chosenMods.length > 0 && (
-                            <div style={{ fontSize: 12, color: 'var(--jade)', paddingLeft: 2 }}>
+                            <div style={{ fontSize: 13, color: 'var(--jade)', paddingLeft: 2, lineHeight: 1.45 }}>
                               적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
                             </div>
                           )}
@@ -1498,16 +1479,16 @@ export function BuildView({ store }: BuildViewProps) {
                       <div
                         key={st.label}
                         style={{
-                          padding: '7px 10px',
+                          padding: '8px 11px',
                           borderRadius: 6,
-                          background: 'rgba(255, 255, 255, 0.035)',
+                          background: 'rgba(255, 255, 255, 0.045)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          fontSize: 12.5,
+                          fontSize: 13,
                         }}
                       >
-                        <span style={{ color: 'var(--text-muted)' }}>{st.label}</span>
+                        <span style={{ color: 'var(--text-secondary)' }}>{st.label}</span>
                         <strong className="num" style={{ color: 'var(--text-primary)' }}>{st.value}</strong>
                       </div>
                     ))}
