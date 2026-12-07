@@ -198,6 +198,17 @@ fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
     Some((text, complete as u64))
 }
 
+/// Where to resume once the log got shorter (cleared, rotated or replaced). A short file is
+/// all new content, so it is read from the start. A long one is old history, so reading
+/// resumes after its last complete line instead of loading and replaying the whole file.
+fn offset_after_shrink(path: &Path, len: u64) -> u64 {
+    if len <= TAIL_READ_BYTES {
+        0
+    } else {
+        read_tail_lines(path, len, 0).1
+    }
+}
+
 #[tauri::command(async)]
 fn start_log_watcher(
     app: AppHandle,
@@ -229,7 +240,7 @@ fn start_log_watcher(
                 if let Ok(meta) = fs::metadata(&watch_path) {
                     let len = meta.len();
                     if len < offset {
-                        offset = 0;
+                        offset = offset_after_shrink(&watch_path, len);
                     }
                     if len > offset {
                         if let Some((text, consumed)) = read_complete_lines(&watch_path, offset) {
