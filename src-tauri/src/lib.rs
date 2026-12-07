@@ -141,15 +141,13 @@ fn detect_client_log() -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
-/// `preferred` is the folder the user saved last time. It wins while it exists. When no folder
-/// exists yet, Windows falls back to the documented location. macOS returns nothing, because
-/// the folder of the macOS client is not known and a save would create a folder the game may
-/// never read.
+/// `preferred` is the folder saved last time. It wins while it exists. When no folder exists,
+/// Windows falls back to the documented location. macOS returns nothing, because the folder of
+/// the macOS client is not known and a save would create a folder the game may never read.
 #[tauri::command(async)]
 fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
-    let preferred = preferred.filter(|dir| !dir.trim().is_empty());
-    if let Some(dir) = preferred.as_ref().filter(|dir| Path::new(dir).is_dir()) {
-        return Some(dir.clone());
+    if let Some(dir) = preferred.filter(|dir| !dir.trim().is_empty() && Path::new(dir).is_dir()) {
+        return Some(dir);
     }
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
@@ -177,9 +175,6 @@ fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
     }
     if let Some(found) = candidates.iter().find(|p| p.exists() && p.is_dir()) {
         return Some(found.to_string_lossy().to_string());
-    }
-    if preferred.is_some() {
-        return preferred;
     }
     if cfg!(target_os = "windows") {
         candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())

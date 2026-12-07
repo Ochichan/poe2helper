@@ -917,8 +917,10 @@ export function useAppStore() {
       if (watching) setLogWatchActive(true);
       const bpDir = await detectBuildPlannerDir(saved.buildPlannerDir);
       if (cancelled) return;
+      // No folder found: the field is cleared, so a save asks for the folder instead of
+      // creating one the game does not watch.
+      setBuildPlannerDir(bpDir ?? '');
       if (bpDir) {
-        setBuildPlannerDir(bpDir);
         const files = await listBuildFiles(bpDir);
         if (cancelled) return;
         setLocalBuildFiles(files);
