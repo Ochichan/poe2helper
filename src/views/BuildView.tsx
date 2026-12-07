@@ -246,22 +246,34 @@ export function BuildView({ store }: BuildViewProps) {
                     <circle cx={320} cy={204} r={146} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
                     <circle cx={320} cy={204} r={222} fill="none" stroke="#1b212e" strokeWidth={1} />
 
-                    {/* Layer 1: Connection edges */}
+                    {/* Layer 1: Connection edges + authentic PoE small travel passives */}
                     {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
                       const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
                       const b = PASSIVE_TREE_NODES.find((n) => n.id === bId)!;
                       const active = store.allocatedNodes.includes(aId) && store.allocatedNodes.includes(bId);
+                      const mx = (a.x + b.x) / 2;
+                      const my = (a.y + b.y) / 2;
                       return (
-                        <line
-                          key={`${aId}-${bId}`}
-                          x1={a.x}
-                          y1={a.y}
-                          x2={b.x}
-                          y2={b.y}
-                          stroke={active ? '#d4a853' : '#354159'}
-                          strokeWidth={active ? 2.2 : 1.4}
-                          strokeOpacity={active ? 0.72 : 0.78}
-                        />
+                        <g key={`${aId}-${bId}`}>
+                          <line
+                            x1={a.x}
+                            y1={a.y}
+                            x2={b.x}
+                            y2={b.y}
+                            stroke={active ? '#d4a853' : '#4a5772'}
+                            strokeWidth={active ? 2.4 : 1.3}
+                            strokeOpacity={active ? 0.85 : 0.32}
+                          />
+                          <circle
+                            cx={mx}
+                            cy={my}
+                            r={3.6}
+                            fill={active ? '#d4a853' : '#181f2c'}
+                            stroke={active ? '#f5dfaa' : '#586784'}
+                            strokeOpacity={active ? 0.95 : 0.55}
+                            strokeWidth={1.1}
+                          />
+                        </g>
                       );
                     })}
 
@@ -338,8 +350,8 @@ export function BuildView({ store }: BuildViewProps) {
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
                             ? 12
                             : 10.5;
-                      const labelW = Math.max(60, node.shortLabelKo.length * 11 + 16);
-                      const labelY = node.id === 'n-top-1' ? node.y - r - 11 : node.y + r + 16;
+                      const labelW = Math.max(58, node.shortLabelKo.length * 11 + 16);
+                      const labelY = node.y + r + 16;
 
                       return (
                         <g
@@ -359,8 +371,8 @@ export function BuildView({ store }: BuildViewProps) {
                             rx={5}
                             fill="#0d1118"
                             fillOpacity={0.96}
-                            stroke="#263044"
-                            strokeWidth={0.8}
+                            stroke={allocated ? '#3a3425' : '#263044'}
+                            strokeWidth={0.9}
                           />
                           <text
                             x={node.x}
@@ -443,9 +455,9 @@ export function BuildView({ store }: BuildViewProps) {
                   <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--gold-bright)', marginBottom: 7 }}>
                     {calc.mainSkillKo}
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                     {calc.supportGemsKo.map((gem, idx) => (
-                      <span key={`${gem}-${idx}`} className="tag">
+                      <span key={`${gem}-${idx}`} className="tag" style={{ padding: '0 7px' }}>
                         {gem} (+{calc.supportMorePcts[idx]}%)
                       </span>
                     ))}
@@ -610,15 +622,65 @@ export function BuildView({ store }: BuildViewProps) {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
                     {calc.supportMorePcts.map((pct, i) => (
-                      <input
-                        key={i}
-                        type="number"
-                        className="input num"
-                        value={pct}
-                        aria-label={`보조 젬 ${i + 1} 증폭 %`}
-                        onChange={(e) => updateSupportMore(i, Number(e.target.value) || 0)}
-                      />
+                      <div key={i} style={{ position: 'relative' }}>
+                        <input
+                          type="number"
+                          className="input num"
+                          style={{ paddingRight: 22 }}
+                          value={pct}
+                          aria-label={`보조 젬 ${i + 1} 증폭 %`}
+                          onChange={(e) => updateSupportMore(i, Number(e.target.value) || 0)}
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            right: 8,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            fontSize: 12,
+                            color: 'var(--text-muted)',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          %
+                        </span>
+                      </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* Compact DPS Contribution Breakdown — eliminates empty stretched space cleanly */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                    gap: 8,
+                    paddingTop: 4,
+                  }}
+                >
+                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">기본 평균 피해</div>
+                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+                      {Math.round((calc.baseMinDmg + calc.baseMaxDmg) / 2).toLocaleString()}
+                    </div>
+                  </div>
+                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">증가 합산</div>
+                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+                      +{calc.increasedDmgPct}%
+                    </div>
+                  </div>
+                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">보조 곱연산</div>
+                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 2 }}>
+                      ×{res.totalMoreMultiplier}
+                    </div>
+                  </div>
+                  <div style={{ padding: '10px 11px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">치명타 기대</div>
+                    <div className="num" style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--jade)', marginTop: 2 }}>
+                      {res.effectiveCritChancePct}% · ×{(res.effectiveCritMultiPct / 100).toFixed(2)}
+                    </div>
                   </div>
                 </div>
               </div>

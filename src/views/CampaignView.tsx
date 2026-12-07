@@ -409,18 +409,18 @@ export function CampaignView({ store }: CampaignViewProps) {
                     return (
                       <g key={run.id}>
                         <title>{`${run.zone} · 맵 ${formatDuration(run.durationSec)} + 은신처 ${formatDuration(run.hideoutBeforeSec)}`}</title>
-                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#877f72" rx={2} />
+                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#5b6577" rx={2} />
                         <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
                         <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f5f2ec" fontSize="11.5" fontWeight="600">
                           {formatDuration(totalSec)}
                         </text>
                         {words.length > 1 ? (
-                          <text x={cx} y={290} textAnchor="middle" fill="#dce3ef" fontSize="11.5" fontWeight="500">
+                          <text x={cx} y={288} textAnchor="middle" fill="#dfe6f2" fontSize="11.5" fontWeight="500">
                             <tspan x={cx} dy="0">{words[0]}</tspan>
                             <tspan x={cx} dy="15">{words.slice(1).join(' ')}</tspan>
                           </text>
                         ) : (
-                          <text x={cx} y={297} textAnchor="middle" fill="#dce3ef" fontSize="11.5" fontWeight="500">
+                          <text x={cx} y={288} textAnchor="middle" fill="#dfe6f2" fontSize="11.5" fontWeight="500">
                             {fullZone}
                           </text>
                         )}

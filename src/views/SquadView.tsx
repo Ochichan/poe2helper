@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Check, Download, Server } from 'lucide-react';
+import { Check, Copy, Download, Server } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
+import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 
 interface SquadViewProps {
@@ -17,6 +18,7 @@ const SHARED_KIND_LABEL = {
 export function SquadView({ store }: SquadViewProps) {
   const [subTab, setSubTab] = useState<'squad' | 'launch'>('squad');
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot'>('all');
+  const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
 
   const filteredShared =
     kindFilter === 'all'
@@ -31,6 +33,13 @@ export function SquadView({ store }: SquadViewProps) {
   const hostDisplay = isConnected
     ? store.serverUrl.replace(/^https?:\/\//, '')
     : '로컬 체험 모드 (로그인 시 동기화)';
+
+  const handleCopyInvite = async () => {
+    await writeClipboard('wraeclast10');
+    setCopiedInvite(true);
+    store.pushToast('jade', '파티 초대코드 복사 완료', '친구에게 초대코드(wraeclast10)와 서버 주소를 전달하세요.');
+    window.setTimeout(() => setCopiedInvite(false), 1800);
+  };
 
   return (
     <div className="view-container">
@@ -82,10 +91,10 @@ export function SquadView({ store }: SquadViewProps) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => store.setAuthModalOpen(true)}
+            onClick={() => void handleCopyInvite()}
           >
-            <Server size={14} />
-            {isConnected ? '계정 · 서버 관리' : '비밀번호 로그인'}
+            {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+            {copiedInvite ? '초대코드 복사됨' : '파티 초대코드 복사'}
           </button>
         </div>
       </div>
@@ -93,64 +102,77 @@ export function SquadView({ store }: SquadViewProps) {
       {subTab === 'squad' ? (
         <>
           <div className="two-col-split">
-            {/* Left: Content-Hugging Squad Roster (Max 10 Members — zero dead void) */}
-            <section className="panel">
-              <div className="panel-header">
-                <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
-                <span className="panel-hint">최대 10명 전용 비공개 서버</span>
-              </div>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>멤버</th>
-                    <th>주력 스타터</th>
-                    <th>상태</th>
-                    <th className="right">진행</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {store.squadMembers.map((m, idx) => (
-                    <tr key={m.id}>
-                      <td className="cell-strong nowrap">{m.displayName}</td>
-                      <td>{m.starterBuild}</td>
-                      <td className="nowrap">
-                        {isConnected ? (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              fontSize: 12.5,
-                              color: idx < 2 ? 'var(--jade)' : 'var(--text-muted)',
-                            }}
-                          >
-                            <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
-                            {idx < 2 ? '접속 중' : '최근 접속'}
-                          </span>
-                        ) : (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                            <span className="status-dot standby" />
-                            샘플 기록
-                          </span>
-                        )}
-                      </td>
-                      <td className="right num nowrap">
-                        <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
-                      </td>
+            {/* Left Column: Roster + Compact Join/Invite Card aligned cleanly with right Shared Board */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <section className="panel">
+                <div className="panel-header">
+                  <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
+                  <span className="panel-hint">최대 10명 전용 비공개 서버</span>
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>멤버</th>
+                      <th>주력 스타터</th>
+                      <th>상태</th>
+                      <th className="right">진행</th>
                     </tr>
-                  ))}
-                  <tr>
-                    <td colSpan={4} style={{ padding: '10px 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      여유 슬롯 {10 - store.squadMembers.length}석 남음 · 초대코드 입력으로 친구 계정 추가 가능
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-              <div className="panel-footer">
-                <span>개인 데이터셋은 각자 비밀번호 로그인 계정에 분리 저장됩니다.</span>
-              </div>
-            </section>
+                  </thead>
+                  <tbody>
+                    {store.squadMembers.map((m, idx) => (
+                      <tr key={m.id}>
+                        <td className="cell-strong nowrap">{m.displayName}</td>
+                        <td>{m.starterBuild}</td>
+                        <td className="nowrap">
+                          {isConnected ? (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                fontSize: 13,
+                                color: idx < 2 ? 'var(--jade)' : 'var(--text-secondary)',
+                              }}
+                            >
+                              <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
+                              {idx < 2 ? '접속 중' : '최근 접속'}
+                            </span>
+                          ) : (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 13, color: 'var(--text-secondary)' }}>
+                              <span className="status-dot" style={{ background: '#94a2ba' }} />
+                              샘플 기록
+                            </span>
+                          )}
+                        </td>
+                        <td className="right num nowrap">
+                          <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
 
-            {/* Right: Shared Squad Knowledge Board */}
+              <section className="panel panel-body" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    여유 슬롯 {10 - store.squadMembers.length}석 · 개인 데이터셋 즉시 분리 저장
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                    계정별 비밀번호 로그인으로 지휘관·트리·시세알림·퀵슬롯을 안전하게 보관합니다.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => store.setAuthModalOpen(true)}
+                >
+                  <Server size={13} />
+                  {isConnected ? '계정 관리' : '서버 로그인'}
+                </button>
+              </section>
+            </div>
+
+            {/* Right: Shared Squad Knowledge Board with Segmented Filter Control */}
             <section className="panel">
               <div
                 className="panel-header"
@@ -162,12 +184,15 @@ export function SquadView({ store }: SquadViewProps) {
                   </h2>
                   <span className="panel-hint">{filteredShared.length}건 공유됨</span>
                 </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div className="segmented" role="tablist" aria-label="공유 항목 종류 필터">
                   {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
                     <button
                       key={k}
                       type="button"
-                      className={`filter-chip ${kindFilter === k ? 'active' : ''}`}
+                      role="tab"
+                      aria-selected={kindFilter === k}
+                      className={`segmented-btn ${kindFilter === k ? 'active' : ''}`}
+                      style={{ padding: '4px 10px', fontSize: 12.5 }}
                       onClick={() => setKindFilter(k)}
                     >
                       {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}
@@ -211,7 +236,7 @@ export function SquadView({ store }: SquadViewProps) {
             </section>
           </div>
 
-          {/* Bottom Balanced Panel: Self-Hosted Party Server & Sync Status (100% consistent state) */}
+          {/* Bottom Balanced Panel: Self-Hosted Party Server & Sync Status */}
           <section className="panel" aria-label="개인 서버 동기화 현황">
             <div className="panel-header">
               <h2 className="panel-title">자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황</h2>

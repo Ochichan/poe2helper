@@ -150,7 +150,7 @@ export function AppShell({ store, children }: AppShellProps) {
           {store.squadUser ? (
             <button
               type="button"
-              className="topbar-btn"
+              className="topbar-btn-quiet"
               onClick={() => void store.logoutSquad()}
               title="클릭 시 로그아웃"
             >
@@ -161,13 +161,15 @@ export function AppShell({ store, children }: AppShellProps) {
           ) : (
             <button
               type="button"
-              className="topbar-btn"
+              className="topbar-btn-quiet"
               onClick={() => store.setAuthModalOpen(true)}
             >
               <User size={13} />
               <span>로그인 · 저장</span>
             </button>
           )}
+
+          <span className="telemetry-divider" />
 
           <button
             type="button"

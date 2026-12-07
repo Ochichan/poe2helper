@@ -11,8 +11,8 @@
   --border-strong: #48546d;
 
   --text-primary: #f5f2ec;
-  --text-secondary: #dce3ef;
-  --text-muted: #bec8da;
+  --text-secondary: #dfe6f2;
+  --text-muted: #c2cce0;
   --text-on-gold: #12100a;
   --text-on-jade: #091510;
 
@@ -30,7 +30,7 @@
   --crimson-border: rgba(224, 102, 102, 0.42);
 
   --steel: #86b0d6;
-  --steel-chart: #877f72;
+  --steel-chart: #5b6577;
   --steel-dim: rgba(134, 176, 214, 0.15);
   --steel-border: rgba(134, 176, 214, 0.36);
 

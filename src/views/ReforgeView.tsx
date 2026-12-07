@@ -128,19 +128,20 @@ export function ReforgeView({ store }: ReforgeViewProps) {
     const min = Math.min(...values);
     const max = Math.max(...values);
     const span = Math.max(max - min, 0.1);
-    const pts = values
-      .map((v, i) => {
-        const x = Math.round((i / Math.max(values.length - 1, 1)) * 58) + 3;
-        const y = Math.round(16 - ((v - min) / span) * 12) + 2;
-        return `${x},${y}`;
-      })
-      .join(' ');
+    const coords = values.map((v, i) => ({
+      x: Math.round((i / Math.max(values.length - 1, 1)) * 58) + 3,
+      y: Math.round(16 - ((v - min) / span) * 12) + 2,
+    }));
+    const pts = coords.map((p) => `${p.x},${p.y}`).join(' ');
+    const areaPts = `${coords[0].x},19 ${pts} ${coords[coords.length - 1].x},19`;
+    const color = positive ? '#47c994' : '#e06666';
     return (
-      <svg width="64" height="20" viewBox="0 0 64 20" aria-hidden="true">
+      <svg width="64" height="20" viewBox="0 0 64 20" aria-hidden="true" style={{ display: 'block', margin: '0 auto' }}>
+        <polygon points={areaPts} fill={color} fillOpacity="0.14" />
         <polyline
           fill="none"
-          stroke={positive ? '#47c994' : '#e06666'}
-          strokeWidth="1.7"
+          stroke={color}
+          strokeWidth="1.65"
           strokeLinecap="round"
           strokeLinejoin="round"
           points={pts}
@@ -290,8 +291,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           )}
 
           <div className="reforge-split">
-            {/* Left: Uniform 1px Gold Frame Item Inspector */}
-            <section className="item-frame stretch-panel" aria-label="아이템 옵션 선택">
+            {/* Left: Content-Hugging Uniform 1px Gold Frame Item Inspector */}
+            <section className="item-frame" aria-label="아이템 옵션 선택">
               <div className="item-frame-header">
                 <div>
                   <h2 className="item-title">{item.name}</h2>
@@ -324,7 +325,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)' }}>지울 옵션 클릭</span>
               </div>
 
-              <div className="mod-list panel-grow">
+              <div className="mod-list">
                 {item.mods.map((mod) => {
                   const isMarked = mod.kind === 'explicit' && store.markedModId === mod.id;
                   return (
@@ -379,7 +380,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </section>
 
             {/* Right: Reforge EV Result */}
-            <section className="panel stretch-panel" aria-label="재련 기댓값 판정">
+            <section className="panel" aria-label="재련 기댓값 판정">
               <div className={`verdict-banner ${evaluation.verdict}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -463,7 +464,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </div>
 
-              <div className="panel-grow">
+              <div>
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -621,7 +622,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       <th className="right">디바인</th>
                       <th className="right">24시간</th>
                       <th>유동성</th>
-                      <th className="right">7일</th>
+                      <th style={{ textAlign: 'center' }}>7일 추이</th>
                       <th className="right">알림</th>
                     </tr>
                   </thead>
@@ -658,7 +659,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                             )}
                           </td>
                           <td className="right num cell-strong nowrap">{row.priceEx.toLocaleString()} 엑잘</td>
-                          <td className="right num nowrap" style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>
+                          <td className="right num nowrap" style={{ color: '#dfc99b', fontWeight: 600 }}>
                             {(row.priceEx / Math.max(1, divineRate)).toFixed(2)} 디바
                           </td>
                           <td
@@ -680,12 +681,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                               {row.volumeLevel}
                             </span>
                           </td>
-                          <td className="right">{renderSparkline(row.trend, row.change24h >= 0)}</td>
+                          <td style={{ textAlign: 'center' }}>{renderSparkline(row.trend, row.change24h >= 0)}</td>
                           <td className="right nowrap">
                             <button
                               type="button"
                               className="btn btn-sm btn-ghost"
-                              style={{ width: 28, height: 28, padding: 0, color: hasAlert ? 'var(--jade)' : 'var(--text-muted)' }}
+                              style={{
+                                width: 28,
+                                height: 28,
+                                padding: 0,
+                                color: hasAlert ? 'var(--jade)' : 'var(--text-secondary)',
+                              }}
                               title={hasAlert ? '목표가 알림 등록됨 (클릭해 수정)' : '목표가 알림 대상에 선택'}
                               aria-label={`${row.nameKo} 알림 설정`}
                               onClick={() => {
@@ -693,7 +699,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                                 setAlertTargetEx(Math.max(1, Math.round(row.priceEx * 0.92)));
                               }}
                             >
-                              {hasAlert ? <Bell size={14} /> : <BellPlus size={14} />}
+                              {hasAlert ? <Bell size={15} /> : <BellPlus size={15} />}
                             </button>
                           </td>
                         </tr>
@@ -756,7 +762,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </div>
                     <div className="metric-cell">
                       <span className="kpi-label">신성한 오브</span>
-                      <span className="kpi-value gold" style={{ fontSize: 19 }}>
+                      <span className="kpi-value" style={{ fontSize: 19, color: '#dfc99b' }}>
                         {(convTotalEx / Math.max(1, divineRate)).toFixed(2)} 디바
                       </span>
                     </div>

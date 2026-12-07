@@ -254,7 +254,7 @@ export function CommandView({ store }: CommandViewProps) {
                   {cmd.status === 'ready_to_claim' && claimingId !== cmd.id && (
                     <button
                       type="button"
-                      className="btn btn-jade-outline"
+                      className="btn"
                       style={{ width: '100%' }}
                       onClick={() => openClaimForm(cmd.id, cmd.estimatedReturnEx, cmd.goldCost)}
                     >
@@ -307,7 +307,7 @@ export function CommandView({ store }: CommandViewProps) {
                   {cmd.status === 'active' && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn"
                       style={{ width: '100%' }}
                       onClick={() => store.completeCommanderNow(cmd.id)}
                     >
