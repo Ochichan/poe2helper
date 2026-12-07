@@ -197,36 +197,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="감정 및 이코노미 전환">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'appraise'}
-              className={`segmented-btn ${subTab === 'appraise' ? 'active' : ''}`}
-              onClick={() => setSubTab('appraise')}
-            >
-              감정 · 재련
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'market'}
-              className={`segmented-btn ${subTab === 'market' ? 'active' : ''}`}
-              onClick={() => setSubTab('market')}
-            >
-              이코노미 시세
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'bridge'}
-              className={`segmented-btn ${subTab === 'bridge' ? 'active' : ''}`}
-              onClick={() => setSubTab('bridge')}
-            >
-              한-영 사전 · 도감
-            </button>
-          </div>
-
           {subTab === 'market' ? (
             <button type="button" className="btn btn-primary" onClick={() => void store.refreshMarketRates()}>
               <RefreshCw size={14} />
@@ -240,6 +210,39 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           )}
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar */}
+      <nav className="page-tabbar" aria-label="감정 및 이코노미 전환">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'appraise'}
+            className={`underline-tab ${subTab === 'appraise' ? 'active' : ''}`}
+            onClick={() => setSubTab('appraise')}
+          >
+            감정 · 재련
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'market'}
+            className={`underline-tab ${subTab === 'market' ? 'active' : ''}`}
+            onClick={() => setSubTab('market')}
+          >
+            이코노미 시세
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'bridge'}
+            className={`underline-tab ${subTab === 'bridge' ? 'active' : ''}`}
+            onClick={() => setSubTab('bridge')}
+          >
+            한-영 사전 · 도감
+          </button>
+        </div>
+      </nav>
 
       {/* Sub-tab 1: Appraisal & 1.0 Reforge EV */}
       {subTab === 'appraise' && item && evaluation && (
@@ -863,7 +866,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="flat-list">
                     {store.priceAlerts.map((al) => {
                       const live = store.marketRates.items.find((i) => i.id === al.itemId);
                       const currentEx = live?.priceEx ?? 0;
@@ -871,19 +874,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         live !== undefined &&
                         (al.direction === 'below' ? currentEx <= al.targetEx : currentEx >= al.targetEx);
                       return (
-                        <div
-                          key={al.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '8px 10px',
-                            borderRadius: 6,
-                            background: 'var(--bg-input)',
-                            border: `1px solid ${triggered ? 'var(--jade-border)' : 'var(--border-subtle)'}`,
-                          }}
-                        >
+                        <div key={al.id} className="flat-list-row">
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 13, fontWeight: 600 }}>{al.itemNameKo}</div>
                             <div className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>

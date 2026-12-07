@@ -67,27 +67,6 @@ export function SquadView({ store }: SquadViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="파티 및 오픈런 전환">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'squad'}
-              className={`segmented-btn ${subTab === 'squad' ? 'active' : ''}`}
-              onClick={() => setSubTab('squad')}
-            >
-              파티 · 공유 보드
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={subTab === 'launch'}
-              className={`segmented-btn ${subTab === 'launch' ? 'active' : ''}`}
-              onClick={() => setSubTab('launch')}
-            >
-              1.0 오픈런 · 스타터
-            </button>
-          </div>
-
           <button
             type="button"
             className="btn btn-primary"
@@ -98,6 +77,30 @@ export function SquadView({ store }: SquadViewProps) {
           </button>
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar */}
+      <nav className="page-tabbar" aria-label="파티 및 오픈런 전환">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'squad'}
+            className={`underline-tab ${subTab === 'squad' ? 'active' : ''}`}
+            onClick={() => setSubTab('squad')}
+          >
+            파티 · 공유 보드
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'launch'}
+            className={`underline-tab ${subTab === 'launch' ? 'active' : ''}`}
+            onClick={() => setSubTab('launch')}
+          >
+            1.0 오픈런 · 스타터
+          </button>
+        </div>
+      </nav>
 
       {subTab === 'squad' ? (
         <>

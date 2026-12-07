@@ -18,7 +18,9 @@ import {
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import {
+  applyStatLine,
   computeTopNodePower,
+  createEmptyAccumulator,
   findAllocatedNodesInRadius,
   findShortestPassivePath,
   getSocketableModsForGearSlot,
@@ -177,6 +179,35 @@ export function BuildView({ store }: BuildViewProps) {
 
   const activeGear = pob.gear[selectedGearSlot];
 
+  // Live parsed stat summary for the selected equipment slot + its socketed Runes/Soul Cores
+  const activeGearSummary = useMemo(() => {
+    if (!activeGear || !bundle) return [];
+    const acc = createEmptyAccumulator();
+    if (activeGear.spirit) acc.spirit += activeGear.spirit;
+    for (const m of activeGear.modLines) applyStatLine(m, acc);
+    for (const sid of activeGear.socketedIds.slice(0, activeGear.maxSockets)) {
+      if (!sid) continue;
+      const rune = bundle.socketables.socketables.find((r) => r.id === sid);
+      if (!rune) continue;
+      for (const rm of getSocketableModsForGearSlot(rune, activeGear)) applyStatLine(rm, acc);
+    }
+    const items: Array<{ label: string; value: string }> = [];
+    if (acc.skillLevelBonus > 0) items.push({ label: '스킬 레벨', value: `+${acc.skillLevelBonus}` });
+    if (acc.incDmgPct > 0) items.push({ label: '피해 증가', value: `+${acc.incDmgPct}%` });
+    if (acc.extraDmgPct > 0) items.push({ label: '추가 원소', value: `+${acc.extraDmgPct}%` });
+    if (acc.incSpeedPct > 0) items.push({ label: '공/시전 속도', value: `+${acc.incSpeedPct}%` });
+    if (acc.critChanceIncPct > 0) items.push({ label: '치명타 확률', value: `+${acc.critChanceIncPct}%` });
+    if (acc.critMultiPct > 0) items.push({ label: '치명타 배율', value: `+${acc.critMultiPct}%` });
+    if (acc.flatLife > 0) items.push({ label: '생명력', value: `+${acc.flatLife}` });
+    if ((activeGear.energyShield ?? 0) + acc.flatEs > 0) {
+      items.push({ label: '에너지 보호막', value: `+${(activeGear.energyShield ?? 0) + acc.flatEs}` });
+    }
+    if (acc.spirit > 0) items.push({ label: '정신력', value: `+${acc.spirit}` });
+    if (acc.eleResPct > 0) items.push({ label: '원소 저항', value: `+${Math.round(acc.eleResPct)}%` });
+    if (acc.chaosResPct > 0) items.push({ label: '카오스 저항', value: `+${acc.chaosResPct}%` });
+    return items.slice(0, 6);
+  }, [activeGear, bundle]);
+
   const compatibleRunes = useMemo(() => {
     if (!bundle || !activeGear) return [];
     const q = runeSearch.trim().toLowerCase();
@@ -304,45 +335,6 @@ export function BuildView({ store }: BuildViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="PoB2 빌드 시뮬레이터 탭">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.buildSubTab === 'tree'}
-              className={`segmented-btn ${store.buildSubTab === 'tree' ? 'active' : ''}`}
-              onClick={() => store.setBuildSubTab('tree')}
-            >
-              전체 트리 · 주얼
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.buildSubTab === 'skills'}
-              className={`segmented-btn ${store.buildSubTab === 'skills' ? 'active' : ''}`}
-              onClick={() => store.setBuildSubTab('skills')}
-            >
-              스킬 · 링크 계산
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.buildSubTab === 'gear'}
-              className={`segmented-btn ${store.buildSubTab === 'gear' ? 'active' : ''}`}
-              onClick={() => store.setBuildSubTab('gear')}
-            >
-              장비 · 룬 · 핵
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.buildSubTab === 'guide'}
-              className={`segmented-btn ${store.buildSubTab === 'guide' ? 'active' : ''}`}
-              onClick={() => store.setBuildSubTab('guide')}
-            >
-              .build 가이드
-            </button>
-          </div>
-
           {store.buildSubTab === 'guide' ? (
             <button
               type="button"
@@ -372,6 +364,48 @@ export function BuildView({ store }: BuildViewProps) {
           )}
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar (cleanly separated from top-right gold CTA) */}
+      <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'tree'}
+            className={`underline-tab ${store.buildSubTab === 'tree' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('tree')}
+          >
+            전체 트리 · 주얼
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'skills'}
+            className={`underline-tab ${store.buildSubTab === 'skills' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('skills')}
+          >
+            스킬 · 링크 계산
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'gear'}
+            className={`underline-tab ${store.buildSubTab === 'gear' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('gear')}
+          >
+            장비 · 룬 · 핵
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'guide'}
+            className={`underline-tab ${store.buildSubTab === 'guide' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('guide')}
+          >
+            .build 가이드
+          </button>
+        </div>
+      </nav>
 
       {/* Loading State while full PoB2 JSON bundle loads (<80ms) */}
       {!bundle && store.buildSubTab !== 'guide' && (
@@ -511,9 +545,9 @@ export function BuildView({ store }: BuildViewProps) {
           <div className="tree-split">
             {/* Left: 60fps Full 4,892-Node Interactive PoE 2 Passive Tree Canvas (fills full card height!) */}
             <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
-              <div className="panel-header" style={{ padding: '11px 16px' }}>
+              <div className="panel-header" style={{ padding: '10px 16px' }}>
                 <h2 className="panel-title">
-                  PoE 2 전체 패시브 트리 ({Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · v{bundle.tree.version.replace('_', '.')})
+                  PoE 2 전체 패시브 트리 ({Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · 1.0 준비)
                 </h2>
                 <span className="panel-hint num">
                   일반 {report.allocatedPassiveCount}P · 전직 {report.allocatedAscendancyCount}P · 주얼 {report.socketedJewelCount}장
@@ -643,8 +677,7 @@ export function BuildView({ store }: BuildViewProps) {
                               style={{
                                 padding: '8px 10px',
                                 borderRadius: 6,
-                                background: 'var(--bg-input)',
-                                border: '1px solid var(--border-subtle)',
+                                background: 'rgba(255, 255, 255, 0.035)',
                                 fontSize: 12.5,
                                 color: 'var(--text-secondary)',
                                 display: 'flex',
@@ -1070,13 +1103,13 @@ export function BuildView({ store }: BuildViewProps) {
                         <tr
                           key={step.links}
                           style={{
-                            background: isCurrent ? 'rgba(212, 168, 83, 0.08)' : undefined,
+                            background: isCurrent ? 'rgba(255, 255, 255, 0.045)' : undefined,
                             cursor: 'pointer',
                           }}
                           onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: step.links })}
                         >
                           <td className="nowrap" style={{ padding: '7px 14px' }}>
-                            <span className={isCurrent ? 'cell-strong' : ''} style={{ color: isCurrent ? 'var(--gold-bright)' : undefined }}>
+                            <span className={isCurrent ? 'cell-strong' : ''}>
                               {step.orbNameKo}
                             </span>
                           </td>
@@ -1093,29 +1126,17 @@ export function BuildView({ store }: BuildViewProps) {
               </section>
 
               <section className="panel" aria-label="최적 다음 보조 젬 추천 및 정신력 오라">
-                <div className="panel-header" style={{ padding: '10px 16px' }}>
+                <div className="panel-header" style={{ padding: '9px 16px' }}>
                   <h2 className="panel-title">
-                    <TrendingUp size={14} style={{ color: 'var(--gold)' }} />
+                    <TrendingUp size={14} style={{ color: 'var(--text-secondary)' }} />
                     최적 보조 젬 추천 TOP 3
                   </h2>
                   <span className="panel-hint">클릭해 5번 홈 장착</span>
                 </div>
-                <div className="panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div className="panel-body" style={{ padding: '6px 16px 11px', display: 'flex', flexDirection: 'column', gap: 0 }}>
+                  <div className="flat-list">
                     {report.topNextSupports.slice(0, 3).map((rec) => (
-                      <div
-                        key={rec.gem.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          padding: '6px 10px',
-                          borderRadius: 6,
-                          background: 'var(--bg-input)',
-                          border: '1px solid var(--border-subtle)',
-                        }}
-                      >
+                      <div key={rec.gem.id} className="flat-list-row" style={{ padding: '7px 0' }}>
                         <div>
                           <span className="cell-strong" style={{ fontSize: 13 }}>{rec.gem.nameKo}</span>
                           <span className="num" style={{ fontSize: 12, color: 'var(--jade)', marginLeft: 8, fontWeight: 600 }}>
@@ -1141,8 +1162,17 @@ export function BuildView({ store }: BuildViewProps) {
                     ))}
                   </div>
 
-                  {/* Distinct Spirit Aura Sub-Section (3-col horizontal grid fits cleanly in 1440x900!) */}
-                  <div style={{ paddingTop: 9, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {/* Full-bleed 1px Section Divider + Spirit Aura Sub-Section (zero nested card borders!) */}
+                  <div
+                    style={{
+                      margin: '6px -16px 0',
+                      padding: '10px 16px 0',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
                       <strong style={{ color: 'var(--text-primary)' }}>정신력 오라</strong>
                       <span className="num" style={{ color: 'var(--text-muted)' }}>
@@ -1162,7 +1192,14 @@ export function BuildView({ store }: BuildViewProps) {
                               key={s.id}
                               type="button"
                               className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
-                              style={{ padding: '7px 9px', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}
+                              style={{
+                                padding: '6px 9px',
+                                flexDirection: 'column',
+                                alignItems: 'flex-start',
+                                gap: 2,
+                                border: 'none',
+                                background: s.enabled ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.025)',
+                              }}
                               onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
                             >
                               <span className="toggle-chip-left" style={{ gap: 6 }}>
@@ -1217,22 +1254,22 @@ export function BuildView({ store }: BuildViewProps) {
                         key={slotId}
                         style={{
                           cursor: 'pointer',
-                          background: selected ? 'rgba(212, 168, 83, 0.08)' : undefined,
+                          background: selected ? 'rgba(255, 255, 255, 0.05)' : undefined,
                         }}
                         onClick={() => setSelectedGearSlot(slotId)}
                       >
-                        <td className="nowrap">
-                          <span className={selected ? 'cell-strong' : ''} style={{ color: selected ? 'var(--gold-bright)' : undefined }}>
+                        <td className="nowrap" style={{ padding: '6px 16px' }}>
+                          <span className={selected ? 'cell-strong' : ''}>
                             {g.slotKo}
                           </span>
                         </td>
-                        <td>
+                        <td style={{ padding: '6px 16px' }}>
                           <div className="cell-strong">{g.nameKo}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             {g.baseType} · {g.itemLevel}레벨
                           </div>
                         </td>
-                        <td className="right nowrap">
+                        <td className="right nowrap" style={{ padding: '6px 16px' }}>
                           {g.maxSockets > 0 ? (
                             <span className={`tag num ${filled === g.maxSockets ? 'tag-jade' : 'tag-quiet'}`}>
                               {filled}/{g.maxSockets} 홈
@@ -1373,61 +1410,61 @@ export function BuildView({ store }: BuildViewProps) {
                 />
 
                 {activeGear.maxSockets > 0 ? (
-                  Array.from({ length: activeGear.maxSockets }, (_, idx) => {
-                    const currentId = activeGear.socketedIds[idx] ?? '';
-                    const chosen = bundle.socketables.socketables.find((r) => r.id === currentId);
-                    const chosenMods = chosen ? getSocketableModsForGearSlot(chosen, activeGear) : [];
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '9px 11px',
-                          borderRadius: 6,
-                          background: 'var(--bg-input)',
-                          border: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 6,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="meta-chip num">소켓 #{idx + 1}</span>
-                          <select
-                            className="select"
-                            style={{ flex: 1, width: '100%', height: 32 }}
-                            aria-label={`${activeGear.slotKo} 소켓 ${idx + 1} 장착물`}
-                            value={currentId}
-                            onChange={(e) => store.socketPob2GearRune(selectedGearSlot, idx, e.target.value)}
-                          >
-                            <option value="">(빈 홈)</option>
-                            {chosen && !compatibleRunes.some((r) => r.id === chosen.id) && (
-                              <option value={chosen.id}>{chosen.nameKo}</option>
-                            )}
-                            {compatibleRunes.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Talisman' ? '탈리스만' : '룬'}] {r.nameKo}
-                              </option>
-                            ))}
-                          </select>
-                          {currentId && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              aria-label="소켓 비우기"
-                              onClick={() => store.socketPob2GearRune(selectedGearSlot, idx, '')}
+                  <div className="flat-list">
+                    {Array.from({ length: activeGear.maxSockets }, (_, idx) => {
+                      const currentId = activeGear.socketedIds[idx] ?? '';
+                      const chosen = bundle.socketables.socketables.find((r) => r.id === currentId);
+                      const chosenMods = chosen ? getSocketableModsForGearSlot(chosen, activeGear) : [];
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            padding: '8px 0',
+                            borderBottom: idx < activeGear.maxSockets - 1 ? '1px solid var(--border-subtle)' : 'none',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 5,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span className="meta-chip num">소켓 #{idx + 1}</span>
+                            <select
+                              className="select"
+                              style={{ flex: 1, width: '100%', height: 32 }}
+                              aria-label={`${activeGear.slotKo} 소켓 ${idx + 1} 장착물`}
+                              value={currentId}
+                              onChange={(e) => store.socketPob2GearRune(selectedGearSlot, idx, e.target.value)}
                             >
-                              <Trash2 size={13} />
-                            </button>
+                              <option value="">(빈 홈)</option>
+                              {chosen && !compatibleRunes.some((r) => r.id === chosen.id) && (
+                                <option value={chosen.id}>{chosen.nameKo}</option>
+                              )}
+                              {compatibleRunes.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Talisman' ? '탈리스만' : '룬'}] {r.nameKo}
+                                </option>
+                              ))}
+                            </select>
+                            {currentId && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                aria-label="소켓 비우기"
+                                onClick={() => store.socketPob2GearRune(selectedGearSlot, idx, '')}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                          {chosenMods.length > 0 && (
+                            <div style={{ fontSize: 12, color: 'var(--jade)', paddingLeft: 2 }}>
+                              적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
+                            </div>
                           )}
                         </div>
-                        {chosenMods.length > 0 && (
-                          <div style={{ fontSize: 12, color: 'var(--jade)' }}>
-                            적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
+                      );
+                    })}
+                  </div>
                 ) : (
                   <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     장신구 부위는 기본 소켓이 없습니다. 위 [소켓 홈 수]를 늘리면 특수 타락/각인 소켓을 테스트할 수 있습니다.
@@ -1435,14 +1472,15 @@ export function BuildView({ store }: BuildViewProps) {
                 )}
               </div>
 
-              {/* Equipped Item Explicit Mods — flex-grows into full remaining height with ZERO clipping! */}
-              <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 170 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+              {/* Equipped Item Explicit Mods — content-hugging + live slot stat summary (ZERO dead interior!) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   현재 장착 옵션 (줄바꿈으로 직접 수정 가능)
                 </div>
                 <textarea
                   className="textarea"
-                  style={{ flex: 1, minHeight: 150, resize: 'none', lineHeight: 1.6 }}
+                  rows={5}
+                  style={{ height: 122, resize: 'none', lineHeight: 1.55 }}
                   value={activeGear.modLines.join('\n')}
                   onChange={(e) =>
                     store.updatePob2GearSlot(selectedGearSlot, {
@@ -1451,6 +1489,43 @@ export function BuildView({ store }: BuildViewProps) {
                   }
                 />
               </div>
+
+              {/* Live Parsed Slot Contribution Breakdown */}
+              {activeGearSummary.length > 0 && (
+                <div
+                  style={{
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>이 부위 + 소켓 합산 기여</strong>
+                    <span className="panel-hint">실시간 엔진 파싱 결과</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                    {activeGearSummary.map((st) => (
+                      <div
+                        key={st.label}
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          background: 'rgba(255, 255, 255, 0.035)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span style={{ color: 'var(--text-muted)' }}>{st.label}</span>
+                        <strong className="num" style={{ color: 'var(--text-primary)' }}>{st.value}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="panel-footer">

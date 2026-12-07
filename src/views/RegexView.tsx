@@ -85,36 +85,6 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="정규식 대상 선택">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'waystone'}
-              className={`segmented-btn ${mode === 'waystone' ? 'active' : ''}`}
-              onClick={() => setMode('waystone')}
-            >
-              경로석
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'vendor'}
-              className={`segmented-btn ${mode === 'vendor' ? 'active' : ''}`}
-              onClick={() => setMode('vendor')}
-            >
-              상인
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'tablet'}
-              className={`segmented-btn ${mode === 'tablet' ? 'active' : ''}`}
-              onClick={() => setMode('tablet')}
-            >
-              석판
-            </button>
-          </div>
-
           <button
             type="button"
             className="btn btn-primary"
@@ -125,6 +95,39 @@ export function RegexView({ store }: RegexViewProps) {
           </button>
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar */}
+      <nav className="page-tabbar" aria-label="정규식 대상 선택">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'waystone'}
+            className={`underline-tab ${mode === 'waystone' ? 'active' : ''}`}
+            onClick={() => setMode('waystone')}
+          >
+            경로석
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'vendor'}
+            className={`underline-tab ${mode === 'vendor' ? 'active' : ''}`}
+            onClick={() => setMode('vendor')}
+          >
+            상인
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'tablet'}
+            className={`underline-tab ${mode === 'tablet' ? 'active' : ''}`}
+            onClick={() => setMode('tablet')}
+          >
+            석판
+          </button>
+        </div>
+      </nav>
 
       {/* Hero Output & Quickslot Save Bar */}
       <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

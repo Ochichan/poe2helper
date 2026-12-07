@@ -118,27 +118,6 @@ export function CommandView({ store }: CommandViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="지휘관 및 비동기 거래 전환">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.commandSubTab === 'dispatch'}
-              className={`segmented-btn ${store.commandSubTab === 'dispatch' ? 'active' : ''}`}
-              onClick={() => store.setCommandSubTab('dispatch')}
-            >
-              지휘관 파견
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.commandSubTab === 'trade'}
-              className={`segmented-btn ${store.commandSubTab === 'trade' ? 'active' : ''}`}
-              onClick={() => store.setCommandSubTab('trade')}
-            >
-              비동기 거래
-            </button>
-          </div>
-
           {store.commandSubTab === 'dispatch' ? (
             store.goldStats.readyCount > 0 ? (
               <button
@@ -179,6 +158,30 @@ export function CommandView({ store }: CommandViewProps) {
           )}
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar */}
+      <nav className="page-tabbar" aria-label="지휘관 및 비동기 거래 전환">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.commandSubTab === 'dispatch'}
+            className={`underline-tab ${store.commandSubTab === 'dispatch' ? 'active' : ''}`}
+            onClick={() => store.setCommandSubTab('dispatch')}
+          >
+            지휘관 파견
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.commandSubTab === 'trade'}
+            className={`underline-tab ${store.commandSubTab === 'trade' ? 'active' : ''}`}
+            onClick={() => store.setCommandSubTab('trade')}
+          >
+            비동기 거래
+          </button>
+        </div>
+      </nav>
 
       {store.commandSubTab === 'dispatch' ? (
         <>

@@ -621,20 +621,22 @@ export function PassiveTreeCanvas({
     for (const n of majorUnalloc) drawNode(n);
     for (const n of allocList) drawNode(n);
 
-    // 7. Crisp Edge-Safe Korean Labels (strictly inside viewport margins & clear of bottom-right zoom bar!)
+    // 7. Crisp Dark-Pill-Backed Korean Labels (strictly inside viewport margins, strokes NEVER cross glyphs!)
     ctx.font = '600 12px Inter, "Noto Sans KR", sans-serif';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'middle';
     labelQueue.sort((a, b) => b.priority - a.priority);
     const drawnBoxes: Array<[number, number, number, number]> = [
       // Reserve bottom-right zoom control area so labels NEVER touch it
-      [size.width - 178, size.height - 46, 178, 46],
+      [size.width - 182, size.height - 48, 182, 48],
     ];
     for (const lbl of labelQueue.slice(0, 18)) {
-      const w = ctx.measureText(lbl.text).width + 14;
-      const h = 18;
+      const textW = ctx.measureText(lbl.text).width;
+      const padX = 9;
+      const w = textW + padX * 2;
+      const h = 22;
       const lx = lbl.sx - w / 2;
-      const ly = lbl.sy + lbl.r + 6;
+      const ly = lbl.sy + lbl.r + 10;
       // Suppress any label that would touch or clip any of the 4 canvas edges!
       if (lx < 12 || lx + w > size.width - 12 || ly < 10 || ly + h > size.height - 12) continue;
       const overlaps = drawnBoxes.some(
@@ -643,12 +645,27 @@ export function PassiveTreeCanvas({
       if (overlaps) continue;
       drawnBoxes.push([lx, ly, w, h]);
 
-      ctx.lineWidth = 4.5;
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(8, 10, 15, 0.96)';
-      ctx.strokeText(lbl.text, lbl.sx, ly);
-      ctx.fillStyle = lbl.active ? '#f5f2ec' : '#c6d1e4';
-      ctx.fillText(lbl.text, lbl.sx, ly);
+      // Compact translucent dark obsidian pill backdrop (radius 4px)
+      const rad = 4;
+      ctx.beginPath();
+      ctx.moveTo(lx + rad, ly);
+      ctx.lineTo(lx + w - rad, ly);
+      ctx.quadraticCurveTo(lx + w, ly, lx + w, ly + rad);
+      ctx.lineTo(lx + w, ly + h - rad);
+      ctx.quadraticCurveTo(lx + w, ly + h, lx + w - rad, ly + h);
+      ctx.lineTo(lx + rad, ly + h);
+      ctx.quadraticCurveTo(lx, ly + h, lx, ly + h - rad);
+      ctx.lineTo(lx, ly + rad);
+      ctx.quadraticCurveTo(lx, ly, lx + rad, ly);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(10, 13, 19, 0.90)';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = lbl.active ? 'rgba(212, 168, 83, 0.42)' : 'rgba(84, 98, 124, 0.36)';
+      ctx.stroke();
+
+      ctx.fillStyle = lbl.active ? '#f5f2ec' : '#d5deee';
+      ctx.fillText(lbl.text, lbl.sx, ly + h / 2 + 0.5);
     }
   }, [
     tree,

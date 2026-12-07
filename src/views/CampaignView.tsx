@@ -131,42 +131,45 @@ export function CampaignView({ store }: CampaignViewProps) {
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="캠페인 맵핑 사망 전환">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.campaignSubTab === 'campaign'}
-              className={`segmented-btn ${store.campaignSubTab === 'campaign' ? 'active' : ''}`}
-              onClick={() => store.setCampaignSubTab('campaign')}
-            >
-              캠페인 1~6막
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.campaignSubTab === 'atlas'}
-              className={`segmented-btn ${store.campaignSubTab === 'atlas' ? 'active' : ''}`}
-              onClick={() => store.setCampaignSubTab('atlas')}
-            >
-              맵핑 효율
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={store.campaignSubTab === 'deaths'}
-              className={`segmented-btn ${store.campaignSubTab === 'deaths' ? 'active' : ''}`}
-              onClick={() => store.setCampaignSubTab('deaths')}
-            >
-              사망 분석
-            </button>
-          </div>
-
           <button type="button" className="btn btn-primary" onClick={exportActiveData}>
             <Download size={14} />
             {store.campaignSubTab === 'campaign' ? '메모 백업' : '기록 내보내기'}
           </button>
         </div>
       </div>
+
+      {/* Left-Aligned Sub-Navigation Bar */}
+      <nav className="page-tabbar" aria-label="캠페인 맵핑 사망 전환">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.campaignSubTab === 'campaign'}
+            className={`underline-tab ${store.campaignSubTab === 'campaign' ? 'active' : ''}`}
+            onClick={() => store.setCampaignSubTab('campaign')}
+          >
+            캠페인 1~6막
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.campaignSubTab === 'atlas'}
+            className={`underline-tab ${store.campaignSubTab === 'atlas' ? 'active' : ''}`}
+            onClick={() => store.setCampaignSubTab('atlas')}
+          >
+            맵핑 효율
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.campaignSubTab === 'deaths'}
+            className={`underline-tab ${store.campaignSubTab === 'deaths' ? 'active' : ''}`}
+            onClick={() => store.setCampaignSubTab('deaths')}
+          >
+            사망 분석
+          </button>
+        </div>
+      </nav>
 
       {/* Sub-tab 1: Act 1–6 Campaign Tracker */}
       {store.campaignSubTab === 'campaign' && (
