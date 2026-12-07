@@ -102,48 +102,38 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       {subTab === 'appraise' && item && evaluation && (
         <>
           {/* Compact Single-Line Controls */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <select
-                className="select"
-                aria-label="기준 빌드 프리셋"
-                value={store.selectedBuildId}
-                onChange={(e) => store.setSelectedBuildId(e.target.value)}
-              >
-                {BUILD_REFORGE_PRESETS.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    빌드: {b.nameKo}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="select"
-                aria-label="샘플 아이템 선택"
-                defaultValue=""
-                onChange={(e) => {
-                  const found = SAMPLE_CLIPBOARD_ITEMS.find((s) => s.id === e.target.value);
-                  if (found) store.ingestClipboardItem(found.text);
-                }}
-              >
-                <option value="" disabled>
-                  샘플 아이템 불러오기
-                </option>
-                {SAMPLE_CLIPBOARD_ITEMS.map((sample) => (
-                  <option key={sample.id} value={sample.id}>
-                    {sample.labelKo}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={() => setPasteBoxOpen((v) => !v)}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <select
+              className="select"
+              aria-label="기준 빌드 프리셋"
+              value={store.selectedBuildId}
+              onChange={(e) => store.setSelectedBuildId(e.target.value)}
             >
-              {pasteBoxOpen ? '원문 닫기' : '원문 직접 붙여넣기'}
-            </button>
+              {BUILD_REFORGE_PRESETS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  빌드: {b.nameKo}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select"
+              aria-label="샘플 아이템 선택"
+              defaultValue=""
+              onChange={(e) => {
+                const found = SAMPLE_CLIPBOARD_ITEMS.find((s) => s.id === e.target.value);
+                if (found) store.ingestClipboardItem(found.text);
+              }}
+            >
+              <option value="" disabled>
+                샘플 아이템 불러오기
+              </option>
+              {SAMPLE_CLIPBOARD_ITEMS.map((sample) => (
+                <option key={sample.id} value={sample.id}>
+                  {sample.labelKo}
+                </option>
+              ))}
+            </select>
           </div>
 
           {pasteBoxOpen && (
@@ -166,19 +156,28 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   <h2 className="item-title">{item.name}</h2>
                   <div className="item-base">{item.baseType}</div>
                 </div>
-                <span className="tag tag-gold mono">{item.itemLevel}레벨</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="tag tag-gold num">{item.itemLevel}레벨</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setPasteBoxOpen((v) => !v)}
+                  >
+                    {pasteBoxOpen ? '원문 닫기' : '원문 편집'}
+                  </button>
+                </div>
               </div>
 
               <div className="item-stats-bar">
                 <span>
-                  접두 <strong className="mono">{item.prefixCount}/3</strong>
+                  접두 <strong className="num">{item.prefixCount}/3</strong>
                 </span>
                 <span>
-                  접미 <strong className="mono">{item.suffixCount}/3</strong>
+                  접미 <strong className="num">{item.suffixCount}/3</strong>
                 </span>
                 {item.totalDps && (
                   <span>
-                    초당 피해 <strong className="mono" style={{ color: 'var(--gold-bright)' }}>{item.totalDps}</strong>
+                    초당 피해 <strong className="num" style={{ color: 'var(--gold-bright)' }}>{item.totalDps}</strong>
                   </span>
                 )}
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)' }}>지울 옵션 클릭</span>
@@ -197,11 +196,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     >
                       <span className="mod-text">{mod.text}</span>
                       <span className="mod-meta-right">
-                        {mod.kind === 'implicit' && <span className="tag tag-steel">고정</span>}
+                        {mod.kind === 'implicit' && <span className="tag tag-quiet">고정</span>}
                         {mod.kind === 'fractured' && <span className="tag tag-gold">분열</span>}
                         {mod.kind === 'explicit' && (
                           <>
-                            <span className="mono">
+                            <span className="num">
                               {mod.slot === 'prefix' ? '접두' : mod.slot === 'suffix' ? '접미' : '기타'}
                               {mod.tier !== null ? ` · ${mod.tier}티어` : ''}
                             </span>
@@ -267,11 +266,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               >
                 <div className="inline-summary" style={{ fontSize: 12.5 }}>
                   <span>
-                    최상급 <strong className="mono gold">{evaluation.highValueProbability.toFixed(1)}%</strong>
+                    최상급 <strong className="num gold">{evaluation.highValueProbability.toFixed(1)}%</strong>
                   </span>
                   <span className="inline-dot" />
                   <span>
-                    기대 시도 <strong className="mono">{evaluation.expectedAttempts > 0 ? `${evaluation.expectedAttempts}회` : '-'}</strong>
+                    기대 시도 <strong className="num">{evaluation.expectedAttempts > 0 ? `${evaluation.expectedAttempts}회` : '-'}</strong>
                   </span>
                   <span className="inline-dot" />
                   <span>
@@ -323,11 +322,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         <div className="prob-bar-wrap">
                           <div className="prob-bar">
                             <div
-                              className={`progress-fill ${cand.isHighValue ? '' : cand.isDesired ? 'jade' : 'crimson'}`}
+                              className={`progress-fill ${cand.isHighValue ? '' : cand.isDesired ? 'jade' : 'neutral'}`}
                               style={{ width: `${Math.min(100, cand.probability * 2.2)}%` }}
                             />
                           </div>
-                          <span className="mono" style={{ width: 46, textAlign: 'right' }}>
+                          <span className="num" style={{ width: 46, textAlign: 'right' }}>
                             {cand.probability.toFixed(1)}%
                           </span>
                         </div>

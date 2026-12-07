@@ -63,8 +63,6 @@ export function RegexView({ store }: RegexViewProps) {
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const meterPct = Math.min(100, Math.round((result.charCount / POE2_REGEX_MAX_CHARS) * 100));
-
   return (
     <div className="view-container">
       {/* Focused Header */}
@@ -131,7 +129,15 @@ export function RegexView({ store }: RegexViewProps) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <strong style={{ fontSize: 14 }}>검색 문자열</strong>
-            <span className={`tag mono ${result.overLimit ? 'tag-crimson' : 'tag-jade'}`}>
+            <span
+              className={`tag num ${
+                result.overLimit
+                  ? 'tag-crimson'
+                  : result.charCount > 210
+                    ? 'tag-gold'
+                    : 'tag-jade'
+              }`}
+            >
               {result.charCount} / {POE2_REGEX_MAX_CHARS}자
             </span>
           </div>
@@ -163,13 +169,6 @@ export function RegexView({ store }: RegexViewProps) {
           {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
         </div>
 
-        <div className="progress-track">
-          <div
-            className={`progress-fill ${result.overLimit ? 'crimson' : meterPct > 75 ? '' : 'jade'}`}
-            style={{ width: `${meterPct}%` }}
-          />
-        </div>
-
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>프리셋</span>
           {STARTER_REGEX_PRESETS.map((p) => (
@@ -199,8 +198,13 @@ export function RegexView({ store }: RegexViewProps) {
                       className={`toggle-chip ${active ? 'active-exclude' : ''}`}
                       onClick={() => toggleId(opt.id)}
                     >
-                      <span>{opt.labelKo}</span>
-                      <span className="mono" style={{ fontSize: 12, color: active ? '#f3a1a1' : 'var(--text-muted)' }}>
+                      <span className="toggle-chip-left">
+                        <span className="toggle-box" aria-hidden="true">
+                          {active && <Check size={11} strokeWidth={3} />}
+                        </span>
+                        <span>{opt.labelKo}</span>
+                      </span>
+                      <span style={{ fontSize: 12, color: active ? '#f3a1a1' : 'var(--text-muted)' }}>
                         {active ? '제외' : '허용'}
                       </span>
                     </button>
@@ -239,8 +243,13 @@ export function RegexView({ store }: RegexViewProps) {
                     className={`toggle-chip ${active ? 'active-include' : ''}`}
                     onClick={() => toggleId(opt.id)}
                   >
-                    <span>{opt.labelKo}</span>
-                    <span className="mono" style={{ fontSize: 12, color: active ? 'var(--jade)' : 'var(--text-muted)' }}>
+                    <span className="toggle-chip-left">
+                      <span className="toggle-box" aria-hidden="true">
+                        {active && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span>{opt.labelKo}</span>
+                    </span>
+                    <span style={{ fontSize: 12, color: active ? 'var(--jade)' : 'var(--text-muted)' }}>
                       {active ? '포함' : '끄기'}
                     </span>
                   </button>

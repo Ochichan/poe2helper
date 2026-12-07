@@ -46,19 +46,19 @@ export function CommandView({ store }: CommandViewProps) {
           <h1 className="page-title">지휘관 파견 · 골드 수지</h1>
           <div className="inline-summary">
             <span>
-              요새 골드 <strong className="mono gold">{store.fortressGoldReserve.toLocaleString()}</strong>
+              요새 골드 <strong className="num gold">{store.fortressGoldReserve.toLocaleString()}</strong>
             </span>
             <span className="inline-dot" />
             <span>
               누적 순수익{' '}
-              <strong className={`mono ${store.goldStats.netGold >= 0 ? 'jade' : 'crimson'}`}>
+              <strong className={`num ${store.goldStats.netGold >= 0 ? 'jade' : 'crimson'}`}>
                 {store.goldStats.netGold >= 0 ? '+' : ''}
                 {store.goldStats.netGold.toLocaleString()} 골드
               </strong>
             </span>
             <span className="inline-dot" />
             <span>
-              화폐 환산 <strong className="mono">{store.goldStats.totalEx} 엑잘</strong>
+              화폐 환산 <strong className="num">{store.goldStats.totalEx} 엑잘</strong>
             </span>
           </div>
         </div>
@@ -122,7 +122,7 @@ export function CommandView({ store }: CommandViewProps) {
                         ? '대기'
                         : formatDuration(cmd.remainingSec)}
                   </span>
-                  <span className="mono" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                  <span className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     {cmd.waystoneTier}티어 · {progressPct}%
                   </span>
                 </div>
@@ -288,20 +288,20 @@ export function CommandView({ store }: CommandViewProps) {
                     <td className="mono nowrap">{row.timestamp}</td>
                     <td className="cell-strong nowrap">{row.commanderName}</td>
                     <td className="nowrap">
-                      <span className="mono" style={{ color: 'var(--gold-bright)', marginRight: 8 }}>
+                      <span className="num" style={{ color: 'var(--gold-bright)', marginRight: 8, fontWeight: 600 }}>
                         {row.waystoneTier}티어
                       </span>
                       {row.troopSetup}
                     </td>
                     <td>{row.notableDrop}</td>
                     <td
-                      className="right mono nowrap"
+                      className="right num nowrap"
                       style={{ color: net >= 0 ? 'var(--jade)' : '#eb7a7a', fontWeight: 600 }}
                     >
                       {net >= 0 ? '+' : ''}
                       {net.toLocaleString()}
                     </td>
-                    <td className="right mono cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
+                    <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
                   </tr>
                 );
               })}

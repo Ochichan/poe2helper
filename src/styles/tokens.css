@@ -28,9 +28,13 @@
   --crimson-dim: rgba(216, 92, 92, 0.14);
   --crimson-border: rgba(216, 92, 92, 0.38);
 
-  --steel: #68a6db;
-  --steel-dim: rgba(104, 166, 219, 0.14);
-  --steel-border: rgba(104, 166, 219, 0.35);
+  --steel: #7ba3c7;
+  --steel-chart: #4e6985;
+  --steel-dim: rgba(123, 163, 199, 0.13);
+  --steel-border: rgba(123, 163, 199, 0.32);
+
+  --neutral-bar: #4d5669;
+  --dot-idle: #687387;
 
   --amber: #df9a42;
   --amber-dim: rgba(223, 154, 66, 0.14);

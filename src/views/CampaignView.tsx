@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, MapPin, Plus } from 'lucide-react';
+import { Check, Download, MapPin, Pencil, Plus } from 'lucide-react';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
 
@@ -69,15 +69,15 @@ export function CampaignView({ store }: CampaignViewProps) {
             {store.campaignSubTab === 'campaign' ? (
               <>
                 <span>
-                  진행률 <strong className="mono gold">{summary.completed}/{summary.total} ({summary.percent}%)</strong>
+                  진행률 <strong className="num gold">{summary.completed}/{summary.total} ({summary.percent}%)</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  패시브 <strong className="mono jade">+{summary.passivesEarned} 포인트</strong>
+                  패시브 <strong className="num jade">+{summary.passivesEarned} 포인트</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  정신력 <strong className="mono">+{summary.spiritEarned}</strong>
+                  정신력 <strong className="num">+{summary.spiritEarned}</strong>
                 </span>
               </>
             ) : (
@@ -259,20 +259,21 @@ export function CampaignView({ store }: CampaignViewProps) {
                       step.rewardType === 'spirit' || step.rewardType === 'conquest'
                         ? 'tag-gold'
                         : step.rewardType === 'passive'
-                          ? 'tag-steel'
-                          : 'tag-jade'
+                          ? 'tag-jade'
+                          : 'tag-quiet'
                     }`}
                   >
                     {step.rewardBadge}
                   </span>
                   <button
                     type="button"
-                    className="btn btn-sm btn-ghost"
+                    className="btn btn-sm"
                     onClick={() => {
                       setEditingNoteId(editingNoteId === step.id ? null : step.id);
                       setNoteDraft(step.userNote ?? '');
                     }}
                   >
+                    <Pencil size={12} />
                     메모
                   </button>
                 </div>
@@ -309,7 +310,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                 <h2 className="panel-title">맵 사냥 vs 은신처 정비 시간</h2>
                 <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--steel)' }} />
+                    <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--steel-chart)' }} />
                     맵 사냥
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -323,21 +324,38 @@ export function CampaignView({ store }: CampaignViewProps) {
                   .slice(0, 8)
                   .reverse()
                   .map((run) => {
-                    const mapH = Math.max(14, Math.round((run.durationSec / maxRunTotalSec) * 136));
+                    const mapH = Math.max(16, Math.round((run.durationSec / maxRunTotalSec) * 136));
                     const hoH = Math.max(6, Math.round((run.hideoutBeforeSec / maxRunTotalSec) * 136));
                     return (
                       <div key={run.id} className="bar-col">
-                        <span className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {formatDuration(run.durationSec)}
-                        </span>
-                        <div className="bar-stack">
-                          <div className="bar-map" style={{ height: mapH }} />
-                          <div className="bar-hideout" style={{ height: hoH }} />
+                        <div className="bar-plot">
+                          <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            {formatDuration(run.durationSec)}
+                          </span>
+                          <div className="bar-stack">
+                            <div className="bar-map" style={{ height: mapH }} />
+                            <div className="bar-hideout" style={{ height: hoH }} />
+                          </div>
                         </div>
                         <span className="bar-label">{run.zone.split('(')[0].trim()}</span>
                       </div>
                     );
                   })}
+              </div>
+              <div
+                style={{
+                  borderTop: '1px solid var(--border-subtle)',
+                  padding: '12px 20px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 12.5,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span>최근 {atlas.totalMaps}회 누적</span>
+                <span className="num">
+                  총 활성 시간 {formatDuration(atlas.totalActiveSec)} · 평균 맵 {formatDuration(atlas.avgMapSec)}
+                </span>
               </div>
             </section>
 
@@ -355,14 +373,14 @@ export function CampaignView({ store }: CampaignViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {store.mapRuns.slice(0, 5).map((run) => (
+                  {store.mapRuns.slice(0, 7).map((run) => (
                     <tr key={run.id}>
                       <td className="cell-strong nowrap">{run.zone}</td>
-                      <td className="right mono nowrap">{formatDuration(run.durationSec)}</td>
-                      <td className="right mono nowrap" style={{ color: 'var(--gold-bright)' }}>
+                      <td className="right num nowrap">{formatDuration(run.durationSec)}</td>
+                      <td className="right num nowrap" style={{ color: 'var(--gold-bright)' }}>
                         {formatDuration(run.hideoutBeforeSec)}
                       </td>
-                      <td className="right mono nowrap" style={{ color: run.deaths > 0 ? '#eb7a7a' : 'var(--text-muted)' }}>
+                      <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#eb7a7a' : 'var(--text-muted)' }}>
                         {run.deaths}
                       </td>
                     </tr>

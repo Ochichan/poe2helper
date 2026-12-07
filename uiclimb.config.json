@@ -88,7 +88,7 @@
     ],
     "reviewers": {
       "codex": { "kind": "codex", "model": "gpt-6-luna" },
-      "gemini": { "kind": "agy", "model": "gemini-4-argon-high" },
+      "gemini": { "kind": "agy", "model": "gemini-4-neon-high" },
       "opus": { "kind": "claude", "model": "opus" },
       "grok": { "kind": "opencode", "model": "openrouter/~x-ai/grok-latest" }
     },

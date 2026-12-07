@@ -39,11 +39,11 @@ export function TradeView({ store }: TradeViewProps) {
           <h1 className="page-title">비동기 거래 맞춤 필터</h1>
           <div className="inline-summary">
             <span>
-              호출 여유 <strong className="mono jade">{store.rateLimit.remaining}/{store.rateLimit.limit}</strong>
+              호출 여유 <strong className="num jade">{store.rateLimit.remaining}/{store.rateLimit.limit}</strong>
             </span>
             <span className="inline-dot" />
             <span>
-              요새 가용 골드 <strong className="mono gold">{store.fortressGoldReserve.toLocaleString()}</strong>
+              요새 가용 골드 <strong className="num gold">{store.fortressGoldReserve.toLocaleString()}</strong>
             </span>
             <span className="inline-dot" />
             <span>상인 보관함 즉시 구매 전용</span>
@@ -53,7 +53,7 @@ export function TradeView({ store }: TradeViewProps) {
         <div className="page-actions">
           <button
             type="button"
-            className="btn"
+            className="btn btn-ghost"
             onClick={() => void store.syncTradePresetNow(activePreset)}
           >
             <RefreshCw size={14} />
@@ -207,13 +207,13 @@ export function TradeView({ store }: TradeViewProps) {
                       {item.highlights.join(' · ')}
                     </div>
                   </td>
-                  <td className="right mono cell-strong nowrap" style={{ color: 'var(--gold-bright)' }}>
+                  <td className="right num cell-strong nowrap" style={{ color: 'var(--gold-bright)' }}>
                     {item.weightedScore}
                   </td>
                   <td className="right nowrap">
-                    <div className="mono cell-strong">{item.priceAmount} 엑잘</div>
+                    <div className="num cell-strong">{item.priceAmount} 엑잘</div>
                     <div
-                      className="mono"
+                      className="num"
                       style={{
                         fontSize: 12,
                         color: item.deltaPercent <= -20 ? 'var(--jade)' : 'var(--text-muted)',
@@ -222,7 +222,7 @@ export function TradeView({ store }: TradeViewProps) {
                       하한 대비 {item.deltaPercent}%
                     </div>
                   </td>
-                  <td className="right mono nowrap">{item.goldFee.toLocaleString()} 골드</td>
+                  <td className="right num nowrap">{item.goldFee.toLocaleString()} 골드</td>
                   <td className="nowrap">
                     <span
                       className={`tag ${
@@ -239,7 +239,7 @@ export function TradeView({ store }: TradeViewProps) {
                   <td className="right nowrap">
                     <button
                       type="button"
-                      className="btn btn-sm btn-primary"
+                      className="btn btn-sm btn-gold-outline"
                       onClick={() => window.open(item.tradeUrl, '_blank', 'noopener,noreferrer')}
                     >
                       즉시 구매

@@ -132,7 +132,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            className="btn btn-sm"
             onClick={() => void store.toggleCompactHud()}
           >
             <Minimize2 size={13} />
