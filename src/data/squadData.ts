@@ -1,10 +1,6 @@
-export interface DeathLogEntry {
-  id: string;
-  timestamp: string;
-  zone: string;
-  damageType: '물리' | '화염' | '냉기' | '번개' | '카오스' | '지속피해(DoT)';
-  mapModNote: string;
-}
+import type { DeathLogEntry } from '../types/cheatsheet';
+
+export type { DeathLogEntry } from '../types/cheatsheet';
 
 export interface LaunchChecklistItem {
   id: string;
@@ -32,11 +28,11 @@ export interface KrEnModBridge {
 }
 
 export const INITIAL_DEATH_LOGS: DeathLogEntry[] = [
-  { id: 'd-1', timestamp: '14:35', zone: '진홍빛 해안 (15티어)', damageType: '카오스', mapModNote: '카오스 피해 추가 · 저주 중첩' },
-  { id: 'd-2', timestamp: '14:12', zone: '진흙 수렁 (14티어)', damageType: '지속피해(DoT)', mapModNote: '불타는 지대 + 회복 속도 감소' },
-  { id: 'd-3', timestamp: '13:44', zone: '사바나 (15티어)', damageType: '번개', mapModNote: '원소 관통 · 감전 폭발' },
-  { id: 'd-4', timestamp: '13:05', zone: '오리아스 사원 구역', damageType: '물리', mapModNote: '정복자 공성 보스 내려찍기' },
-  { id: 'd-5', timestamp: '12:20', zone: '만개한 들판 (14티어)', damageType: '카오스', mapModNote: '독성 장판 지속 피해' },
+  { id: 'd-1', timestamp: '14:35', zone: '진홍빛 해안 (15티어)', damageType: '카오스', mapModNote: '저주 중첩', contentId: 'map', modIds: ['ws-pen'] },
+  { id: 'd-2', timestamp: '14:12', zone: '진흙 수렁 (14티어)', damageType: '지속피해(DoT)', mapModNote: '', contentId: 'map', modIds: ['ws-burn', 'ws-recov'] },
+  { id: 'd-3', timestamp: '13:44', zone: '사바나 (15티어)', damageType: '번개', mapModNote: '감전 폭발', contentId: 'map', modIds: ['ws-pen'] },
+  { id: 'd-4', timestamp: '13:05', zone: '오리아스 사원 구역', damageType: '물리', mapModNote: '정복자 공성 보스 내려찍기', contentId: 'campaign' },
+  { id: 'd-5', timestamp: '12:20', zone: '만개한 들판 (14티어)', damageType: '카오스', mapModNote: '독성 장판', contentId: 'map', modIds: ['ws-recov'] },
 ];
 
 export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [

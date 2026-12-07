@@ -292,7 +292,7 @@ export function createSquadDb(dbPath) {
   }
 
   function createSharedItem(user, { kind, title, subtitle, payload }) {
-    const allowedKinds = ['poi', 'regex', 'build', 'snapshot'];
+    const allowedKinds = ['poi', 'regex', 'build', 'snapshot', 'cheat'];
     if (!allowedKinds.includes(kind)) {
       throw new Error('지원하지 않는 공유 항목 유형입니다.');
     }

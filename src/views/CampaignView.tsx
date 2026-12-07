@@ -1,15 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, MapPin, Pencil, Plus, Share2, Skull } from 'lucide-react';
+import { Check, Download, MapPin, Pencil, Plus, Share2 } from 'lucide-react';
 import { ZoneElapsed } from '../components/LiveClock';
-import type { DeathLogEntry } from '../data/squadData';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
+import { DeathAnalysisPanel } from './DeathAnalysisPanel';
 
 interface CampaignViewProps {
   store: AppStore;
 }
-
-const DAMAGE_TYPES: DeathLogEntry['damageType'][] = ['물리', '화염', '냉기', '번개', '카오스', '지속피해(DoT)'];
 
 function rewardTagClass(type: string) {
   if (type === 'passive') return 'tag-jade';
@@ -26,7 +24,6 @@ export function CampaignView({ store }: CampaignViewProps) {
   const [newPoiTitle, setNewPoiTitle] = useState<string>('');
   const [newPoiNote, setNewPoiNote] = useState<string>('');
   const [newPoiOpen, setNewPoiOpen] = useState<boolean>(false);
-  const [deathModNote, setDeathModNote] = useState<string>('');
 
   const summary = useMemo(() => computeCampaignSummary(store.campaignSteps), [store.campaignSteps]);
   const atlas = useMemo(() => computeMappingTelemetry(store.mapRuns), [store.mapRuns]);
@@ -42,15 +39,6 @@ export function CampaignView({ store }: CampaignViewProps) {
     () => store.campaignSteps.filter((s) => s.act === selectedAct),
     [store.campaignSteps, selectedAct],
   );
-
-  const deathBreakdown = useMemo(() => {
-    const counts = DAMAGE_TYPES.map((type) => ({
-      type,
-      count: store.deathLogs.filter((d) => d.damageType === type).length,
-    }));
-    const maxCount = Math.max(1, ...counts.map((c) => c.count));
-    return { counts, maxCount };
-  }, [store.deathLogs]);
 
   const exportActiveData = () => {
     const isAtlas = store.campaignSubTab === 'atlas';
@@ -92,7 +80,7 @@ export function CampaignView({ store }: CampaignViewProps) {
               ? '6막 캠페인 네비게이터'
               : store.campaignSubTab === 'atlas'
                 ? '아틀라스 맵핑 효율'
-                : '1.0 사망 요약 누적 분석기'}
+                : '사망 분석 · 취약점 진단'}
           </h1>
           <div className="inline-summary">
             {store.campaignSubTab === 'campaign' ? (
@@ -122,10 +110,19 @@ export function CampaignView({ store }: CampaignViewProps) {
             ) : (
               <>
                 <span>
-                  누적 기록 <strong className="num crimson">{store.deathLogs.length}회</strong>
+                  누적 기록 <strong className="num crimson">{store.deathAnalysis.total}회</strong>
                 </span>
                 <span className="inline-dot" />
-                <span>기본 사망 요약(Death Recap)에 빠진 지속피해·속성 통계 보완</span>
+                <span>
+                  미분류 <strong className="num gold">{store.deathAnalysis.unclassified}회</strong>
+                </span>
+                <span className="inline-dot" />
+                <span>
+                  지도 시간당 사망{' '}
+                  <strong className="num">
+                    {store.deathAnalysis.deathsPerHour === null ? '집계 전' : `${store.deathAnalysis.deathsPerHour}회`}
+                  </strong>
+                </span>
               </>
             )}
           </div>
@@ -502,88 +499,8 @@ export function CampaignView({ store }: CampaignViewProps) {
         </>
       )}
 
-      {/* Sub-tab 3: 1.0 Death Recap Companion & Vulnerability Analyzer */}
-      {store.campaignSubTab === 'deaths' && (
-        <div className="two-col-split">
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">
-                <Skull size={15} style={{ color: 'var(--crimson)' }} />
-                사망 원인 1초 기록 (피해 속성별 취약점)
-              </h2>
-            </div>
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <input
-                className="input"
-                placeholder="사망 당시 맵 모드 · 보스 패턴 메모 (예: 불타는 지대 + 원소 관통)"
-                value={deathModNote}
-                onChange={(e) => setDeathModNote(e.target.value)}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                {DAMAGE_TYPES.map((dmg) => (
-                  <button
-                    key={dmg}
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      store.addDeathLog(dmg, deathModNote);
-                      setDeathModNote('');
-                    }}
-                  >
-                    + {dmg} 사망 기록
-                  </button>
-                ))}
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
-                {deathBreakdown.counts.map((item) => (
-                  <div key={item.type} style={{ display: 'grid', gridTemplateColumns: '104px 1fr 42px', gap: 10, alignItems: 'center' }}>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>{item.type}</span>
-                    <div className="progress-track">
-                      <div
-                        className={`progress-fill ${item.count === deathBreakdown.maxCount && item.count > 0 ? 'crimson' : ''}`}
-                        style={{ width: `${Math.round((item.count / deathBreakdown.maxCount) * 100)}%` }}
-                      />
-                    </div>
-                    <span className="num" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>
-                      {item.count}회
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">최근 사망 누적 로그</h2>
-              <span className="panel-hint">Client.txt 사망 자동 감지 연동</span>
-            </div>
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>시각</th>
-                  <th>구역</th>
-                  <th>주 피해 속성</th>
-                  <th>메모</th>
-                </tr>
-              </thead>
-              <tbody>
-                {store.deathLogs.slice(0, 8).map((d) => (
-                  <tr key={d.id}>
-                    <td className="mono nowrap">{d.timestamp}</td>
-                    <td className="cell-strong nowrap">{d.zone}</td>
-                    <td className="nowrap">
-                      <span className="tag tag-crimson">{d.damageType}</span>
-                    </td>
-                    <td>{d.mapModNote}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        </div>
-      )}
+      {/* Sub-tab 3: death log, classification and weakness diagnosis */}
+      {store.campaignSubTab === 'deaths' && <DeathAnalysisPanel store={store} />}
     </div>
   );
 }

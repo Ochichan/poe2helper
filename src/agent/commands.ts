@@ -1,7 +1,7 @@
 import { DISPATCH_PRESETS } from '../data/conquestData';
 import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
 import { REGEX_OPTIONS } from '../data/regexData';
-import type { DeathLogEntry } from '../data/squadData';
+import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { parseClientLogLine } from '../engine/clientLogParser';
@@ -18,6 +18,7 @@ import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine
 import { writeClipboard } from '../services/nativeBridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
+import { BUILD_TAG_LABEL, DAMAGE_KINDS, GENERIC_DEATH_CONTENTS, type BuildTag, type DamageKind, type DeathDamageType } from '../types/cheatsheet';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, SkillLinkSetup } from '../types/pob2';
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -27,6 +28,7 @@ import { describeCommander, readAllSections, readSection, STATE_SECTIONS, type S
 const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
+  cheatsheet: [],
   build: ['tree', 'skills', 'gear', 'guide'],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
@@ -45,10 +47,16 @@ const GEAR_SLOTS: readonly GearSlotId[] = [
   'ring_2',
   'belt',
 ];
-const DAMAGE_TYPES: readonly DeathLogEntry['damageType'][] = ['물리', '화염', '냉기', '번개', '카오스', '지속피해(DoT)'];
+const DAMAGE_TYPES: readonly DamageKind[] = DAMAGE_KINDS;
+const DEATH_TYPES: readonly DeathDamageType[] = [...DAMAGE_KINDS, '미분류'];
+const DEATH_CONTENTS: readonly string[] = [
+  ...CHEAT_SHEETS.filter((sheet) => sheet.category !== 'basics').map((sheet) => sheet.id),
+  ...Object.keys(GENERIC_DEATH_CONTENTS),
+];
+const BUILD_TAGS = Object.keys(BUILD_TAG_LABEL) as BuildTag[];
 const MARKET_CATEGORIES: readonly MarketCategory[] = ['currency', 'conquest', 'essence_rune', 'omen_frag', 'unique'];
 const REGEX_MODES = ['waystone', 'vendor', 'tablet'] as const;
-const SHARED_KINDS: readonly SquadSharedItem['kind'][] = ['poi', 'regex', 'build', 'snapshot'];
+const SHARED_KINDS: readonly SquadSharedItem['kind'][] = ['poi', 'regex', 'build', 'snapshot', 'cheat'];
 
 function findById<T extends { id: string }>(list: readonly T[], id: string, what: string): T {
   const found = list.find((item) => item.id === id);
@@ -66,6 +74,16 @@ function requireItemText(text: string, store: AppStore): void {
   if (!hasHeader || !parsePoe2ItemText(text, store.selectedBuild)) {
     throw new AgentError('bad_argument', 'This is not PoE 2 item text. Copy the item in game with Ctrl+C and pass that text.');
   }
+}
+
+/** The waystone modifier ids a death can carry are the exclude options of the regex builder. */
+function requireDeathMods(value: unknown, store: AppStore): string[] | undefined {
+  if (value === undefined) return undefined;
+  const valid = Object.keys(store.deathModLabels);
+  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && valid.includes(id))) {
+    throw new AgentError('bad_argument', `mods is a JSON array of modifier ids. Valid ids: ${valid.join(', ')}`);
+  }
+  return value as string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -173,6 +191,17 @@ function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, u
     const modeValid = payload.mode === undefined || (REGEX_MODES as readonly unknown[]).includes(payload.mode);
     if (!isText(payload.regex) || payload.regex === '' || !modeValid) {
       throw new AgentError('bad_argument', 'A regex payload is {nameKo, mode: waystone|vendor|tablet, clientLang: ko|en, regex}.');
+    }
+  }
+  if (kind === 'cheat') {
+    const sheetKnown = CHEAT_SHEETS.some((sheet) => sheet.id === payload.sheetId);
+    if (!sheetKnown || !isText(payload.note) || payload.note.trim() === '') {
+      throw new AgentError(
+        'bad_argument',
+        use === 'publish'
+          ? `A cheat payload is {sheetId, note}. sheetId is one of: ${CHEAT_SHEETS.map((sheet) => sheet.id).join(', ')}. note is the text to share.`
+          : 'This cheat sheet note names a sheet this version does not have, or its note is empty, so it is not imported.',
+      );
     }
   }
   return payload;
@@ -737,12 +766,151 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Record a death in the current zone with the damage type that caused it.',
     args: [
       { name: 'type', type: 'string', required: true, choices: DAMAGE_TYPES },
-      { name: 'note', type: 'string', help: 'map mods or what happened' },
+      { name: 'note', type: 'string', help: 'what happened' },
+      { name: 'content', type: 'string', choices: DEATH_CONTENTS, help: 'default: guessed from the current zone' },
+      { name: 'mods', type: 'json', help: 'array of waystone modifier ids, see `state deaths` modifiers' },
     ],
     mutates: true,
-    run: async ({ type, note }, ctx) => {
-      ctx.store().addDeathLog(type as DeathLogEntry['damageType'], note ?? '');
+    run: async ({ type, note, content, mods }, ctx) => {
+      const store = ctx.store();
+      store.addDeathLog(type as DamageKind, note ?? '', { contentId: content, modIds: requireDeathMods(mods, store) });
       return (await settled(ctx)).deathLogs[0] ?? null;
+    },
+  }),
+  command({
+    name: 'death.update',
+    group: 'campaign',
+    summary: 'Classify or correct a recorded death: its damage type, content, map modifiers or note.',
+    args: [
+      { name: 'death', type: 'string', required: true, help: 'death id from `state deaths`' },
+      { name: 'type', type: 'string', choices: DEATH_TYPES },
+      { name: 'content', type: 'string', choices: DEATH_CONTENTS },
+      { name: 'mods', type: 'json', help: 'array of waystone modifier ids, see `state deaths` modifiers' },
+      { name: 'note', type: 'string' },
+    ],
+    mutates: true,
+    run: async ({ death, type, content, mods, note }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.deathLogs, death, 'death');
+      const patch: Parameters<AppStore['updateDeathLog']>[1] = {};
+      if (type !== undefined) patch.damageType = type as DeathDamageType;
+      if (content !== undefined) patch.contentId = content;
+      if (mods !== undefined) patch.modIds = requireDeathMods(mods, store);
+      if (note !== undefined) patch.mapModNote = note;
+      if (Object.keys(patch).length === 0) throw new AgentError('bad_argument', 'Pass at least one of type, content, mods, note.');
+      store.updateDeathLog(target.id, patch);
+      return (await settled(ctx)).deathLogs.find((entry) => entry.id === target.id) ?? null;
+    },
+  }),
+  command({
+    name: 'death.delete',
+    group: 'campaign',
+    summary: 'Remove a recorded death.',
+    args: [{ name: 'death', type: 'string', required: true }],
+    mutates: true,
+    run: ({ death }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.deathLogs, death, 'death');
+      store.deleteDeathLog(target.id);
+      return { deleted: target.id };
+    },
+  }),
+  command({
+    name: 'death.regex.save',
+    group: 'campaign',
+    summary: 'Save a waystone exclude regex quickslot for the map modifiers that keep showing up in deaths.',
+    args: [{ name: 'mods', type: 'json', required: true, help: 'array of waystone modifier ids, see `state deaths` modifiers' }],
+    mutates: true,
+    run: async ({ mods }, ctx) => {
+      const store = ctx.store();
+      const ids = requireDeathMods(mods, store) ?? [];
+      if (ids.length === 0) throw new AgentError('bad_argument', 'Pass at least one modifier id.');
+      const regex = store.saveDeathRegexSlot(ids);
+      if (regex === null) throw new AgentError('failed', 'No regex could be built for those modifier ids.');
+      // The same modifiers saved twice keep the first quickslot, so look it up by its regex.
+      return (await settled(ctx)).savedRegexSlots.find((slot) => slot.mode === 'waystone' && slot.regex === regex) ?? null;
+    },
+  }),
+
+  // ---------------------------------------------------------------- cheat sheets
+  command({
+    name: 'cheat.get',
+    group: 'cheatsheet',
+    summary: 'One league content cheat sheet in full: rules, dangers, rewards, sources, plus the player note and pins.',
+    args: [{ name: 'sheet', type: 'string', required: true, choices: CHEAT_SHEETS.map((sheet) => sheet.id) }],
+    run: ({ sheet }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.cheatSheets, sheet, 'cheat sheet');
+      return {
+        ...target,
+        note: store.cheatNotes[target.id] ?? '',
+        pins: store.cheatPins.filter((key) => key.startsWith(`${target.id}:`)).map((key) => key.slice(target.id.length + 1)),
+      };
+    },
+  }),
+  command({
+    name: 'cheat.open',
+    group: 'cheatsheet',
+    summary: 'Show a cheat sheet on screen.',
+    args: [{ name: 'sheet', type: 'string', required: true, choices: CHEAT_SHEETS.map((sheet) => sheet.id) }],
+    mutates: true,
+    run: ({ sheet }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.cheatSheets, sheet, 'cheat sheet');
+      store.setCheatSheetId(target.id);
+      store.setActiveView('cheatsheet');
+      return { view: 'cheatsheet', sheet: target.id };
+    },
+  }),
+  command({
+    name: 'cheat.note.set',
+    group: 'cheatsheet',
+    summary: 'Write the player note of a cheat sheet. An empty note clears it.',
+    args: [
+      { name: 'sheet', type: 'string', required: true, choices: CHEAT_SHEETS.map((sheet) => sheet.id) },
+      { name: 'note', type: 'string', required: true },
+    ],
+    mutates: true,
+    run: ({ sheet, note }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.cheatSheets, sheet, 'cheat sheet');
+      store.setCheatNote(target.id, note);
+      return { sheet: target.id, note };
+    },
+  }),
+  command({
+    name: 'cheat.pin',
+    group: 'cheatsheet',
+    summary: 'Pin or unpin a cheat sheet row. Pinned rows show on the mini overlay while the player is in that content.',
+    args: [
+      { name: 'sheet', type: 'string', required: true, choices: CHEAT_SHEETS.map((sheet) => sheet.id) },
+      { name: 'entry', type: 'string', required: true, help: 'entry id from `cheat.get`' },
+      { name: 'pinned', type: 'boolean', required: true },
+    ],
+    mutates: true,
+    run: ({ sheet, entry, pinned }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.cheatSheets, sheet, 'cheat sheet');
+      const entries = target.sections.flatMap((section) => section.entries ?? []);
+      const row = findById(entries, entry, 'cheat sheet entry');
+      const key = `${target.id}:${row.id}`;
+      if (store.cheatPins.includes(key) !== pinned) store.toggleCheatPin(key);
+      return { sheet: target.id, entry: row.id, pinned };
+    },
+  }),
+  command({
+    name: 'build.profile.set',
+    group: 'cheatsheet',
+    summary: 'Say what the build leans on, so cheat sheets flag the rows that are most dangerous for it.',
+    args: [
+      { name: 'tag', type: 'string', required: true, choices: BUILD_TAGS },
+      { name: 'enabled', type: 'boolean', required: true },
+    ],
+    mutates: true,
+    run: async ({ tag, enabled }, ctx) => {
+      const store = ctx.store();
+      if (store.buildProfile.includes(tag as BuildTag) !== enabled) store.toggleBuildTag(tag as BuildTag);
+      return { profile: (await settled(ctx)).buildProfile };
     },
   }),
 
@@ -1464,7 +1632,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       { name: 'kind', type: 'string', required: true, choices: SHARED_KINDS },
       { name: 'title', type: 'string', required: true },
       { name: 'subtitle', type: 'string' },
-      { name: 'payload', type: 'json', help: 'poi: {act, zoneKo, note}. regex: {nameKo, mode, clientLang, regex}' },
+      { name: 'payload', type: 'json', help: 'poi: {act, zoneKo, note}. regex: {nameKo, mode, clientLang, regex}. cheat: {sheetId, note}' },
     ],
     mutates: true,
     run: async ({ kind, title, subtitle, payload }, ctx) => {
@@ -1492,14 +1660,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'squad.import',
     group: 'squad',
-    summary: 'Apply an item from the squad share board to the app: a campaign note, regex, build snapshot or guide.',
+    summary: 'Apply an item from the squad share board to the app: a campaign note, regex, build snapshot, guide or cheat sheet note.',
     args: [{ name: 'item', type: 'string', required: true, help: 'shared item id from `state squad`' }],
     mutates: true,
     run: ({ item }, ctx) => {
       const store = ctx.store();
       const target = findById(store.sharedItems, item, 'shared item');
       requireSharedPayload(target.kind, target.payload, 'import');
-      store.importSharedItem(target);
+      if (store.importSharedItem(target) === false) {
+        throw new AgentError('failed', 'Nothing was imported: the note of that cheat sheet is full. Shorten it with cheat.note.set, then import again.');
+      }
       return { imported: target.id, kind: target.kind, title: target.title };
     },
   }),
@@ -1587,6 +1757,13 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   updateCampaignNote: 'campaign.note.set',
   addCustomPoiStep: 'campaign.poi.add',
   addDeathLog: 'death.add',
+  updateDeathLog: 'death.update',
+  deleteDeathLog: 'death.delete',
+  saveDeathRegexSlot: 'death.regex.save',
+  setCheatSheetId: 'cheat.open',
+  setCheatNote: 'cheat.note.set',
+  toggleCheatPin: 'cheat.pin',
+  toggleBuildTag: 'build.profile.set',
   togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
   setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
   setPob2State: 'build.set',

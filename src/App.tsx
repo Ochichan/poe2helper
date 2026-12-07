@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
 import { BuildView } from './views/BuildView';
 import { CampaignView } from './views/CampaignView';
+import { CheatsheetView } from './views/CheatsheetView';
 import { CommandView } from './views/CommandView';
 import { CompactHudView } from './views/CompactHudView';
 import { ReforgeView } from './views/ReforgeView';
@@ -24,6 +25,7 @@ export function App() {
       {store.activeView === 'build' && <BuildView store={store} />}
       {store.activeView === 'reforge' && <ReforgeView store={store} />}
       {store.activeView === 'campaign' && <CampaignView store={store} />}
+      {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
       {store.activeView === 'regex' && <RegexView store={store} />}
       {store.activeView === 'squad' && <SquadView store={store} />}
     </AppShell>

@@ -229,6 +229,8 @@ export interface Pob2CalcReport {
   effectiveDeflectPct: number;
   totalRunicWard: number;
   eleResPct: number;
+  /** The elemental resistance cap after bonuses to maximum resistances. */
+  maxEleResPct: number;
   chaosResPct: number;
   physMitigationPct: number;
   physMaxHit: number;

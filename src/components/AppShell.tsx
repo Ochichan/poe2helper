@@ -10,6 +10,7 @@ import {
   LogOut,
   MapPin,
   Minimize2,
+  NotebookText,
   Play,
   Plus,
   Shield,
@@ -39,6 +40,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'build', label: '빌드 · 트리 · 계산', icon: GitBranch },
   { id: 'reforge', label: '감정 · 재련 · 시세', icon: Hammer },
   { id: 'campaign', label: '캠페인 · 맵핑 · 사망', icon: Compass },
+  { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
   { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
   { id: 'squad', label: '오픈런 · 파티', icon: Users },
 ];
@@ -452,7 +454,17 @@ export function AppShell({ store, agent, children }: AppShellProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  style={{ gridColumn: '1 / 3' }}
+                  onClick={() => {
+                    store.ingestLogLine('2026/12/12 15:05:00 12345 [INFO Client 1] : 세케마의 시련에 입장했습니다.');
+                    store.setActiveView('cheatsheet');
+                    closePopover();
+                  }}
+                >
+                  세케마의 시련 입장
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
                   onClick={() => {
                     store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[1].text);
                     store.setActiveView('reforge');
