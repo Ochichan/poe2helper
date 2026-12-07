@@ -92,7 +92,8 @@ export function commanderEndsAtMs(cmd: CommanderSlot): number | null {
 export function commanderRemainingSec(cmd: CommanderSlot, nowMs: number): number {
   const endsAt = commanderEndsAtMs(cmd);
   if (endsAt === null) return cmd.remainingSec;
-  return Math.max(0, Math.ceil((endsAt - nowMs) / 1000));
+  // The clock hands over whole seconds, so clamp to the duration to avoid showing one second extra at the start.
+  return Math.min(cmd.durationSec, Math.max(0, Math.ceil((endsAt - nowMs) / 1000)));
 }
 
 /**

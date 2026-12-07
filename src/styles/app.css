@@ -1777,8 +1777,7 @@
 }
 
 /* ─────────────────────────── Narrow window (beside the game) ─────────────────────────── */
-/* Below 900px the rail keeps only its icons and the top bar keeps only its icons,
-   so the content column never clips at the right edge. */
+/* Below 900px the rail and the top bar keep only their icons, which leaves the width to the content. */
 @media (max-width: 900px) {
   :root {
     --rail-width: 56px;
@@ -1811,7 +1810,7 @@
   }
 
   /* The ready count becomes a plain jade dot on the icon's corner. */
-  .nav-badge {
+  .nav-badge.jade {
     position: absolute;
     top: 6px;
     right: 7px;
@@ -1848,6 +1847,11 @@
 
   .telemetry-pill {
     min-width: 0;
+  }
+
+  /* The zone name gives way first; the elapsed timer always stays whole. */
+  .telemetry-pill.num {
+    flex-shrink: 0;
   }
 
   .telemetry-pill strong {

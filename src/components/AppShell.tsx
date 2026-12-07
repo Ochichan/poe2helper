@@ -83,12 +83,13 @@ export function AppShell({ store, children }: AppShellProps) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = store.activeView === item.id;
+            const readyCount = item.id === 'command' ? store.goldStats.readyCount : 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 className={`nav-item ${isActive ? 'active' : ''}`}
-                aria-label={item.label}
+                aria-label={readyCount > 0 ? `${item.label}, 수령 대기 ${readyCount}건` : item.label}
                 aria-current={isActive ? 'page' : undefined}
                 title={item.label}
                 onClick={() => store.setActiveView(item.id)}
@@ -97,9 +98,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   <Icon size={16} strokeWidth={1.75} className="nav-icon" />
                   <span className="nav-label">{item.label}</span>
                 </span>
-                {item.id === 'command' && store.goldStats.readyCount > 0 && (
-                  <span className="nav-badge jade">{store.goldStats.readyCount}</span>
-                )}
+                {readyCount > 0 && <span className="nav-badge jade">{readyCount}</span>}
               </button>
             );
           })}

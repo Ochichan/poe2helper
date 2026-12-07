@@ -11,7 +11,8 @@ export function useDismiss(active: boolean, onDismiss: () => void, insideSelecto
   useEffect(() => {
     if (!active) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onDismissRef.current();
+      // Escape during IME composition cancels the composition, not the dialog.
+      if (event.key === 'Escape' && !event.isComposing) onDismissRef.current();
     };
     const handlePointerDown = (event: PointerEvent) => {
       if (insideSelector === null) return;

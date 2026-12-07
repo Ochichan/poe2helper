@@ -776,7 +776,8 @@ export function useAppStore() {
         .map(commanderEndsAtMs)
         .filter((endsAt): endsAt is number => endsAt !== null);
       if (ends.length === 0) return;
-      const delay = Math.min(Math.max(Math.min(...ends) - Date.now(), 250), 2_147_000_000);
+      // Re-check at least every 30 s: a timer does not count time the machine spent asleep.
+      const delay = Math.min(Math.max(Math.min(...ends) - Date.now(), 250), 30_000);
       timer = window.setTimeout(() => {
         settle();
         schedule();

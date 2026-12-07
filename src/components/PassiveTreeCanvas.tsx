@@ -735,7 +735,11 @@ export function PassiveTreeCanvas({
     if (dragRef.current.active) {
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
-      if (Math.hypot(dx, dy) > 4) dragRef.current.moved = true;
+      if (Math.hypot(dx, dy) > 4) {
+        dragRef.current.moved = true;
+        // Panning moves the node away from the pointer, so drop the hover tooltip.
+        setHoveredId(null);
+      }
       setCamera((c) => ({
         ...c,
         x: dragRef.current.camX - dx / c.zoom,

@@ -302,6 +302,9 @@ fn set_compact_hud(
             .set_size(Size::Logical(LogicalSize::new(980.0, 96.0)))
             .map_err(|e| e.to_string())?;
     } else if let Some(geometry) = *saved {
+        if window.is_maximized().unwrap_or(false) {
+            window.unmaximize().map_err(|e| e.to_string())?;
+        }
         window
             .set_size(Size::Physical(geometry.size))
             .map_err(|e| e.to_string())?;
