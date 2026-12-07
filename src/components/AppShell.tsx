@@ -19,15 +19,18 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { AgentControl } from '../agent/useAgentControl';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
+import { AgentStatusRow } from './AgentStatus';
 import { AuthModal } from './AuthModal';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
 import { useDismiss } from './useDismiss';
 
 interface AppShellProps {
   store: AppStore;
+  agent: AgentControl;
   children: ReactNode;
 }
 
@@ -40,7 +43,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'squad', label: '오픈런 · 파티', icon: Users },
 ];
 
-export function AppShell({ store, children }: AppShellProps) {
+export function AppShell({ store, agent, children }: AppShellProps) {
   // One popover at a time. Escape or a press outside the card and its trigger closes it.
   const [openPopover, setOpenPopover] = useState<'dataset' | 'setup' | 'sim' | null>(null);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
@@ -170,6 +173,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   : '로컬'}
             </span>
           </div>
+          {agent.supported && <AgentStatusRow agent={agent} />}
           <div className="tos-note">약관 3.30.0 준수 · GGG 비제휴</div>
         </div>
       </aside>
@@ -344,6 +348,27 @@ export function AppShell({ store, children }: AppShellProps) {
                   onChange={(e) => store.setHideoutSoundEnabled(e.target.checked)}
                 />
               </label>
+              {agent.supported && (
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                    <span>AI 에이전트 CLI 제어 (wl)</span>
+                    <input
+                      type="checkbox"
+                      checked={agent.enabled}
+                      onChange={(e) => agent.setEnabled(e.target.checked)}
+                    />
+                  </label>
+                  <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    {!agent.enabled
+                      ? '꺼져 있어 wl 명령을 받지 않습니다.'
+                      : agent.error
+                        ? `시작하지 못했습니다: ${agent.error}`
+                        : agent.port === null
+                          ? '시작하는 중입니다.'
+                          : `이 PC 안에서만 접속됩니다 (127.0.0.1:${agent.port}). 에이전트는 이 앱만 조작하고 게임에는 입력을 보내지 않습니다.`}
+                  </p>
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"

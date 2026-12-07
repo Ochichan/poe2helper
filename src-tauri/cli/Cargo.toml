@@ -1,0 +1,18 @@
+[package]
+name = "wraeclast-ctl"
+version = "0.2.0"
+description = "wl: command-line control of a running Wraeclast Ledger app, for AI agents and scripts"
+authors = ["Ochichan"]
+edition = "2021"
+
+[lib]
+name = "wraeclast_ctl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wl"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }

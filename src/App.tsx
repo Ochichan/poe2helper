@@ -1,3 +1,4 @@
+import { useAgentControl } from './agent/useAgentControl';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
 import { BuildView } from './views/BuildView';
@@ -10,13 +11,15 @@ import { SquadView } from './views/SquadView';
 
 export function App() {
   const store = useAppStore();
+  // Lives here and not in the shell, so the CLI keeps working while the mini overlay is shown.
+  const agent = useAgentControl(store);
 
   if (store.isCompactHud || store.activeView === 'hud') {
     return <CompactHudView store={store} />;
   }
 
   return (
-    <AppShell store={store}>
+    <AppShell store={store} agent={agent}>
       {store.activeView === 'command' && <CommandView store={store} />}
       {store.activeView === 'build' && <BuildView store={store} />}
       {store.activeView === 'reforge' && <ReforgeView store={store} />}

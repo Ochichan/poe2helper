@@ -1,7 +1,7 @@
 name: Build Windows Desktop App
 
-# Pull requests and main: verify, build the Windows app, attach it to the run as an artifact.
-# Tags (v*): the same build, then publish a GitHub Release with the two executables.
+# Pull requests and main: verify, build the Windows app and the wl CLI, attach them to the run as an artifact.
+# Tags (v*): the same build, then publish a GitHub Release with the executables.
 on:
   pull_request:
   push:
@@ -70,6 +70,14 @@ jobs:
       - name: Build Tauri v2 app and NSIS installer
         run: npx tauri build --bundles nsis
 
+      - name: Test the wl CLI
+        working-directory: src-tauri
+        run: cargo test -p wraeclast-ctl
+
+      - name: Build the wl CLI
+        working-directory: src-tauri
+        run: cargo build --release -p wraeclast-ctl --bin wl
+
       # Fixed file names keep the releases/latest/download/<name> links valid across versions.
       - name: Collect executables
         shell: pwsh
@@ -82,6 +90,9 @@ jobs:
           $setup = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe")
           if ($setup.Count -ne 1) { throw "Expected exactly one NSIS installer, found $($setup.Count)" }
           Copy-Item $setup[0].FullName "$out/Wraeclast-Ledger-windows-x64-setup.exe"
+          $cli = "src-tauri/target/release/wl.exe"
+          if (-not (Test-Path $cli)) { throw "Compiled CLI not found at $cli" }
+          Copy-Item $cli "$out/wl.exe"
           Get-ChildItem $out | Format-Table Name, Length
 
       - name: Upload build artifact
@@ -122,6 +133,8 @@ jobs:
           ### 다운로드
           - **포터블 (\`Wraeclast-Ledger-windows-x64-portable.exe\`)**: 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없습니다.
           - **설치형 (\`Wraeclast-Ledger-windows-x64-setup.exe\`)**: 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
+
+          - **AI 에이전트용 CLI (\`wl.exe\`)**: 실행 중인 앱을 터미널 명령으로 조작합니다. \`wl commands\`로 명령 목록을 봅니다.
 
           Windows 10/11 x64용입니다. 포터블 실행 파일은 Windows에 기본 포함된 WebView2 런타임을 사용합니다.
           서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.

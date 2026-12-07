@@ -1705,6 +1705,25 @@
   white-space: nowrap;
 }
 
+/* The notice gives way before the timers do when the strip is short on room. */
+.hud-notice {
+  flex: 0 10 300px;
+}
+
+.hud-group > svg {
+  flex-shrink: 0;
+}
+
+.hud-notice-text {
+  min-width: 0;
+}
+
+.hud-notice-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Trade drawer helpers */
 .preset-pill-row {
   display: flex;

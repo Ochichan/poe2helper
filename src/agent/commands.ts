@@ -1,0 +1,1612 @@
+import { DISPATCH_PRESETS } from '../data/conquestData';
+import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
+import { REGEX_OPTIONS } from '../data/regexData';
+import type { DeathLogEntry } from '../data/squadData';
+import type { OfficialBuildGuide } from '../data/buildData';
+import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import { parseClientLogLine } from '../engine/clientLogParser';
+import { parsePoe2ItemText } from '../engine/itemParser';
+import {
+  computeTopNodePower,
+  decodePob2BuildCode,
+  findShortestPassivePath,
+  getSocketableModsForGearSlot,
+  isSocketableCompatibleWithSlot,
+} from '../engine/pob2Engine';
+import { buildPoe2Regex } from '../engine/regexEngine';
+import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
+import { writeClipboard } from '../services/nativeBridge';
+import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type { AppStore } from '../store/useAppStore';
+import type { EquippedGearSlot, GearSlotId, Pob2BuildState, SkillLinkSetup } from '../types/pob2';
+import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
+import { describeCommander, readAllSections, readSection, STATE_SECTIONS, type StateSection } from './snapshot';
+
+const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
+  command: ['dispatch', 'trade'],
+  campaign: ['campaign', 'atlas', 'deaths'],
+  build: ['tree', 'skills', 'gear', 'guide'],
+  reforge: ['appraise', 'market', 'bridge'],
+  regex: [],
+  squad: [],
+};
+const VIEWS = Object.keys(VIEW_TABS) as Exclude<ViewId, 'hud'>[];
+const GEAR_SLOTS: readonly GearSlotId[] = [
+  'weapon',
+  'offhand',
+  'helmet',
+  'body_armour',
+  'gloves',
+  'boots',
+  'amulet',
+  'ring_1',
+  'ring_2',
+  'belt',
+];
+const DAMAGE_TYPES: readonly DeathLogEntry['damageType'][] = ['물리', '화염', '냉기', '번개', '카오스', '지속피해(DoT)'];
+const MARKET_CATEGORIES: readonly MarketCategory[] = ['currency', 'conquest', 'essence_rune', 'omen_frag', 'unique'];
+const REGEX_MODES = ['waystone', 'vendor', 'tablet'] as const;
+const SHARED_KINDS: readonly SquadSharedItem['kind'][] = ['poi', 'regex', 'build', 'snapshot'];
+
+function findById<T extends { id: string }>(list: readonly T[], id: string, what: string): T {
+  const found = list.find((item) => item.id === id);
+  if (found) return found;
+  const ids = list.slice(0, 30).map((item) => item.id);
+  throw new AgentError('not_found', `No ${what} "${id}". Valid ids: ${ids.join(', ')}${list.length > ids.length ? ', ...' : ''}`);
+}
+
+/**
+ * The item parser accepts any text so that a partial paste still shows something on screen.
+ * A command needs a firmer answer, so it asks for the header the game puts on every copied item.
+ */
+function requireItemText(text: string, store: AppStore): void {
+  const hasHeader = /^\s*(Item Class|아이템 종류|Rarity|아이템 희귀도)\s*:/im.test(text);
+  if (!hasHeader || !parsePoe2ItemText(text, store.selectedBuild)) {
+    throw new AgentError('bad_argument', 'This is not PoE 2 item text. Copy the item in game with Ctrl+C and pass that text.');
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+/**
+ * Checks a leveling guide in the app's own shape, the one build.guide.get returns. Anything
+ * else would be stored as a guide with no intervals and the build screen cannot draw that.
+ */
+function requireGuide(value: unknown): OfficialBuildGuide {
+  const fail = () =>
+    new AgentError(
+      'bad_argument',
+      'A guide is {name, class, ascendancy, version, level_intervals: [{id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note}]} with at least one interval. Start from the output of build.guide.get.',
+    );
+  if (!isRecord(value) || !Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
+  const { name, class: className, ascendancy, version } = value;
+  if (!isText(name) || !isText(className) || !isText(ascendancy) || !isText(version)) throw fail();
+  const intervals = value.level_intervals.map((item: unknown) => {
+    if (!isRecord(item)) throw fail();
+    const { id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note } = item;
+    const levelsValid =
+      Number.isInteger(min_level) && Number.isInteger(max_level) && (min_level as number) >= 1 && (min_level as number) <= (max_level as number) && (max_level as number) <= 100;
+    if (!levelsValid || ![id, title, skills_note, weapon_note, armour_note, ring_amulet_note].every(isText)) throw fail();
+    return { id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note } as OfficialBuildGuide['level_intervals'][number];
+  });
+  if (new Set(intervals.map((interval) => interval.id)).size !== intervals.length) throw fail();
+  return { name, class: className, ascendancy, version, level_intervals: intervals };
+}
+
+const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
+
+const inRange = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+const isWholeInRange = (value: unknown, min: number, max: number): value is number =>
+  Number.isInteger(value) && inRange(value, min, max);
+
+/**
+ * True for a build the screens can draw and the calculator can compute. The build screen makes
+ * one element per socket and per link, so a missing field throws there and a huge count hangs it.
+ */
+function isCompleteBuildState(value: unknown): value is Pob2BuildState {
+  if (!isRecord(value)) return false;
+  const { gear, skills } = value;
+  return (
+    isText(value.buildName) &&
+    isText(value.classId) &&
+    isText(value.ascendancyId) &&
+    isText(value.activeSkillSetupId) &&
+    inRange(value.level, 1, 100) &&
+    inRange(value.enemyLevel, 1, 200) &&
+    inRange(value.enemyResPct, -200, 200) &&
+    typeof value.rule10ZeroTreeCrit === 'boolean' &&
+    typeof value.rule10AllowDupSupports === 'boolean' &&
+    isTextList(value.allocatedNodeIds) &&
+    isRecord(value.socketedJewels) &&
+    Object.values(value.socketedJewels).every(isText) &&
+    isRecord(gear) &&
+    GEAR_SLOTS.every((slot) => {
+      const item = gear[slot];
+      return (
+        isRecord(item) &&
+        isText(item.nameKo) &&
+        isText(item.baseType) &&
+        isWholeInRange(item.maxSockets, 0, 6) &&
+        isTextList(item.runeSlotKeys) &&
+        isTextList(item.socketedIds) &&
+        isTextList(item.modLines)
+      );
+    }) &&
+    Array.isArray(skills) &&
+    skills.length > 0 &&
+    skills.every(
+      (setup) =>
+        isRecord(setup) &&
+        isText(setup.id) &&
+        isText(setup.nameKo) &&
+        isText(setup.activeSkillId) &&
+        isWholeInRange(setup.linkSockets, 2, 6) &&
+        inRange(setup.gemLevel, 1, 40) &&
+        inRange(setup.quality, 0, 40) &&
+        typeof setup.enabled === 'boolean' &&
+        isTextList(setup.supportIds),
+    )
+  );
+}
+
+/** What each kind of share board item must carry so that importing it cannot store broken data. */
+function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, use: 'publish' | 'import'): Record<string, unknown> {
+  if (!isRecord(payload)) throw new AgentError('bad_argument', 'The payload must be a JSON object.');
+  if (kind === 'snapshot' && !isCompleteBuildState(payload.pob2State)) {
+    throw new AgentError(
+      'bad_argument',
+      use === 'publish'
+        ? 'A snapshot payload is {"pob2State": <complete build>}. Omit --payload to share the current build.'
+        : 'This snapshot does not hold a complete build (it is in an older format or damaged), so it is not imported.',
+    );
+  }
+  if (kind === 'build') requireGuide(payload.guide);
+  if (kind === 'regex') {
+    const modeValid = payload.mode === undefined || (REGEX_MODES as readonly unknown[]).includes(payload.mode);
+    if (!isText(payload.regex) || payload.regex === '' || !modeValid) {
+      throw new AgentError('bad_argument', 'A regex payload is {nameKo, mode: waystone|vendor|tablet, clientLang: ko|en, regex}.');
+    }
+  }
+  return payload;
+}
+
+/**
+ * The app sends its saved session token to whatever server address is current. Changing the
+ * address while a token is held would hand that token, and the next data save, to the new address.
+ */
+function requireNoSession(store: AppStore, what: string): void {
+  if (store.hasSquadSession) {
+    throw new AgentError('bad_state', `${what} is refused while a squad session is held. Sign out first with squad.logout.`);
+  }
+}
+
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+function requireBundle(store: AppStore): LoadedPob2Bundle {
+  if (!store.pob2Bundle) {
+    throw new AgentError('not_ready', 'Build data is still loading. Try again in a second.');
+  }
+  return store.pob2Bundle;
+}
+
+function buildClass(store: AppStore, bundle: LoadedPob2Bundle) {
+  const cls = bundle.tree.classes.find((c) => c.id === store.pob2State.classId) ?? bundle.tree.classes[0];
+  const asc = cls.ascendancies.find((a) => a.id === store.pob2State.ascendancyId) ?? null;
+  return { cls, asc };
+}
+
+function matches(query: string | undefined, ...fields: (string | undefined)[]): boolean {
+  const q = query?.trim().toLowerCase();
+  return !q || fields.some((field) => field?.toLowerCase().includes(q));
+}
+
+function clampLimit(limit: number | undefined, fallback: number, max: number): number {
+  return Math.max(1, Math.min(max, Math.floor(limit ?? fallback)));
+}
+
+function buildNumbers(store: AppStore) {
+  const report = store.pob2Report;
+  return {
+    allocatedNodes: store.pob2State.allocatedNodeIds.length,
+    dps: report?.effectiveDps ?? null,
+    ehp: report?.overallEhp ?? null,
+    survival: report?.survivalGrade ?? null,
+  };
+}
+
+async function settled(ctx: AgentContext): Promise<AppStore> {
+  await ctx.settle();
+  return ctx.store();
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export const AGENT_COMMANDS: AgentCommand[] = [
+  // ---------------------------------------------------------------- general
+  command({
+    name: 'commands',
+    group: 'general',
+    summary: 'List the commands the app accepts, with their arguments.',
+    args: [{ name: 'filter', type: 'string', help: 'only commands whose name or group contains this text' }],
+    run: ({ filter }) =>
+      AGENT_COMMANDS.filter((cmd) => matches(filter, cmd.name, cmd.group)).map((cmd) => ({
+        name: cmd.name,
+        group: cmd.group,
+        summary: cmd.summary,
+        mutates: cmd.mutates,
+        args: cmd.args,
+      })),
+  }),
+  command({
+    name: 'state',
+    group: 'general',
+    summary: 'Read what the app shows now. Without a section: a short summary of everything.',
+    args: [{ name: 'section', type: 'string', choices: [...STATE_SECTIONS, 'all'] }],
+    run: ({ section }, ctx) =>
+      section === 'all'
+        ? readAllSections(ctx.store(), Date.now())
+        : readSection(ctx.store(), (section ?? 'summary') as StateSection, Date.now()),
+  }),
+  command({
+    name: 'events',
+    group: 'general',
+    summary:
+      'Events since a sequence number: zone changes, deaths, level ups, finished dispatches, app notices. Add --wait to block until one arrives.',
+    args: [
+      { name: 'since', type: 'number', help: 'the lastSeq of your previous call. Omit to get the most recent events' },
+      { name: 'limit', type: 'number', help: 'at most this many events (default 50)' },
+    ],
+    pendingWhen: (result) => (result as { events: unknown[] }).events.length === 0,
+    run: ({ since, limit }, ctx) => ctx.events.page(since, limit ?? 50),
+  }),
+  command({
+    name: 'say',
+    group: 'general',
+    summary: 'Show a short message to the player inside the app (also visible on the mini overlay).',
+    args: [
+      { name: 'text', type: 'string', required: true },
+      { name: 'title', type: 'string', help: 'bold first line (default "AI 에이전트")' },
+      { name: 'tone', type: 'string', choices: ['gold', 'jade', 'crimson'], help: 'gold = info, jade = good, crimson = warning' },
+    ],
+    mutates: true,
+    run: ({ text, title, tone }, ctx) => {
+      ctx.store().pushToast((tone ?? 'gold') as 'gold' | 'jade' | 'crimson', title ?? 'AI 에이전트', text);
+      return { shown: true };
+    },
+  }),
+  command({
+    name: 'toast.dismiss',
+    group: 'general',
+    summary: 'Hide the message currently shown to the player.',
+    args: [],
+    mutates: true,
+    run: (_args, ctx) => {
+      ctx.store().dismissToast();
+      return { dismissed: true };
+    },
+  }),
+  command({
+    name: 'clipboard.copy',
+    group: 'general',
+    summary: 'Put text on the clipboard so the player can paste it into the game with Ctrl+V. The clipboard is never read.',
+    args: [{ name: 'text', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ text }) => {
+      if (!(await writeClipboard(text))) throw new AgentError('failed', 'The clipboard is not available.');
+      return { copied: true, length: text.length };
+    },
+  }),
+
+  // ---------------------------------------------------------------- screens
+  command({
+    name: 'view.set',
+    group: 'view',
+    summary: 'Switch the screen the player sees, and optionally its tab.',
+    args: [
+      { name: 'view', type: 'string', required: true, choices: VIEWS },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide, reforge: appraise|market|bridge' },
+    ],
+    mutates: true,
+    run: async ({ view, tab }, ctx) => {
+      const target = view as Exclude<ViewId, 'hud'>;
+      if (tab !== undefined && !VIEW_TABS[target].includes(tab)) {
+        throw new AgentError('bad_argument', `${target} has ${VIEW_TABS[target].length ? `tabs: ${VIEW_TABS[target].join(', ')}` : 'no tabs'}`);
+      }
+      // Leaving the mini overlay has to restore the window size first.
+      if (ctx.store().isCompactHud) await ctx.store().toggleCompactHud();
+      const store = await settled(ctx);
+      store.setActiveView(target);
+      if (tab !== undefined) {
+        if (target === 'command') store.setCommandSubTab(tab as 'dispatch' | 'trade');
+        if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
+        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'guide');
+        if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge');
+      }
+      return { view: target, tab: tab ?? null };
+    },
+  }),
+  command({
+    name: 'hud.set',
+    group: 'view',
+    summary: 'Turn the always-on-top mini overlay on or off.',
+    args: [{ name: 'enabled', type: 'boolean', required: true }],
+    mutates: true,
+    run: async ({ enabled }, ctx) => {
+      if (ctx.store().isCompactHud !== enabled) await ctx.store().toggleCompactHud();
+      return { compactHud: enabled };
+    },
+  }),
+
+  // ---------------------------------------------------------------- game log
+  command({
+    name: 'log.watch',
+    group: 'log',
+    summary: 'Start or stop following the game log file (Client.txt).',
+    args: [{ name: 'enabled', type: 'boolean', required: true }],
+    mutates: true,
+    run: async ({ enabled }, ctx) => {
+      if (ctx.store().logWatchActive !== enabled) await ctx.store().toggleLogWatcher();
+      const store = await settled(ctx);
+      if (enabled && !store.logWatchActive) {
+        throw new AgentError('failed', `Cannot follow "${store.clientLogPath}". Set the right file with log.path.set.`);
+      }
+      return { logWatchActive: store.logWatchActive, path: store.clientLogPath };
+    },
+  }),
+  command({
+    name: 'log.path.set',
+    group: 'log',
+    summary: 'Set the path of the game log file. Takes effect the next time log.watch starts.',
+    args: [{ name: 'path', type: 'string', required: true }],
+    mutates: true,
+    run: ({ path }, ctx) => {
+      ctx.store().setClientLogPath(path);
+      return { path };
+    },
+  }),
+  command({
+    name: 'log.ingest',
+    group: 'log',
+    summary: 'Feed one Client.txt line to the app as if the game had written it. For rehearsals and tests.',
+    args: [{ name: 'line', type: 'string', required: true }],
+    mutates: true,
+    run: ({ line }, ctx) => {
+      const event = parseClientLogLine(line);
+      if (!event) {
+        throw new AgentError('bad_argument', 'The line is not a zone change, level up or death in Client.txt format.');
+      }
+      ctx.store().ingestLogLine(line);
+      return { type: event.type, zone: event.zone ?? null, level: event.level ?? null };
+    },
+  }),
+  command({
+    name: 'sound.set',
+    group: 'log',
+    summary: 'Turn the chime played on returning to the hideout with finished dispatches on or off.',
+    args: [{ name: 'enabled', type: 'boolean', required: true }],
+    mutates: true,
+    run: ({ enabled }, ctx) => {
+      ctx.store().setHideoutSoundEnabled(enabled);
+      return { hideoutSound: enabled };
+    },
+  }),
+
+  // ---------------------------------------------------------------- commanders
+  command({
+    name: 'commander.dispatch',
+    group: 'commander',
+    summary: 'Send an idle commander on a dispatch preset. Gold upkeep is deducted from the reserve.',
+    args: [
+      { name: 'commander', type: 'string', required: true, help: 'commander id from `state commanders`' },
+      { name: 'preset', type: 'string', required: true, help: 'preset id from `state commanders`' },
+    ],
+    mutates: true,
+    run: async ({ commander, preset }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.commanders, commander, 'commander');
+      const chosen = findById(DISPATCH_PRESETS, preset, 'dispatch preset');
+      const status = describeCommander(target, Date.now()).status;
+      if (status !== 'idle') {
+        throw new AgentError(
+          'bad_state',
+          status === 'active' ? `${target.name} is already on a dispatch.` : `${target.name} has a reward waiting. Claim it first.`,
+        );
+      }
+      store.dispatchCommander(target.id, chosen.id);
+      const next = await settled(ctx);
+      return {
+        commander: describeCommander(findById(next.commanders, target.id, 'commander'), Date.now()),
+        goldReserve: next.fortressGoldReserve,
+      };
+    },
+  }),
+  command({
+    name: 'commander.claim',
+    group: 'commander',
+    summary: 'Record the reward of a finished dispatch in the ledger and free the commander.',
+    args: [
+      { name: 'commander', type: 'string', required: true },
+      { name: 'gold', type: 'number', required: true, help: 'gold returned' },
+      { name: 'exalt', type: 'number', required: true, help: 'value of the drops in exalted orbs' },
+      { name: 'note', type: 'string', help: 'notable drop' },
+    ],
+    mutates: true,
+    run: async ({ commander, gold, exalt, note }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.commanders, commander, 'commander');
+      if (describeCommander(target, Date.now()).status !== 'ready_to_claim') {
+        throw new AgentError('bad_state', `${target.name} has no finished dispatch to claim.`);
+      }
+      if (gold < 0 || exalt < 0) throw new AgentError('bad_argument', '--gold and --exalt cannot be negative.');
+      store.claimCommander(target.id, Math.round(gold), exalt, note ?? '');
+      const next = await settled(ctx);
+      return { ledgerEntry: next.ledger[0] ?? null, goldReserve: next.fortressGoldReserve };
+    },
+  }),
+  command({
+    name: 'commander.complete',
+    group: 'commander',
+    summary: 'Mark an active dispatch as finished now, for when the in-game dispatch ended early.',
+    args: [{ name: 'commander', type: 'string', required: true }],
+    mutates: true,
+    run: ({ commander }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.commanders, commander, 'commander');
+      if (target.status !== 'active') throw new AgentError('bad_state', `${target.name} is not on a dispatch.`);
+      store.completeCommanderNow(target.id);
+      return { id: target.id, status: 'ready_to_claim' };
+    },
+  }),
+  command({
+    name: 'gold.set',
+    group: 'commander',
+    summary: 'Set the fortress gold reserve to the amount shown in game.',
+    args: [{ name: 'amount', type: 'number', required: true }],
+    mutates: true,
+    run: ({ amount }, ctx) => {
+      if (amount < 0) throw new AgentError('bad_argument', '--amount cannot be negative.');
+      ctx.store().setFortressGoldReserve(Math.round(amount));
+      return { goldReserve: Math.round(amount) };
+    },
+  }),
+  command({
+    name: 'gold.impact',
+    group: 'commander',
+    summary: 'Judge whether paying a gold fee now would endanger the fortress upkeep.',
+    args: [{ name: 'fee', type: 'number', required: true }],
+    run: ({ fee }, ctx) => {
+      const store = ctx.store();
+      return evaluateGoldImpact(fee, store.fortressGoldReserve, store.goldStats.activeHourlyUpkeep);
+    },
+  }),
+
+  // ---------------------------------------------------------------- trade
+  command({
+    name: 'trade.select',
+    group: 'trade',
+    summary: 'Choose the trade preset shown on the trade tab. "all" shows every preset.',
+    args: [{ name: 'preset', type: 'string', required: true }],
+    mutates: true,
+    run: ({ preset }, ctx) => {
+      const store = ctx.store();
+      if (preset !== 'all') findById(store.tradePresets, preset, 'trade preset');
+      store.setSelectedTradePresetId(preset);
+      return { selectedPresetId: preset };
+    },
+  }),
+  command({
+    name: 'trade.preset.update',
+    group: 'trade',
+    summary: 'Change fields of a trade search preset.',
+    args: [
+      { name: 'preset', type: 'string', required: true },
+      { name: 'patch', type: 'json', required: true, help: 'for example {"maxExaltPrice":40,"instantBuyoutOnly":true}' },
+    ],
+    mutates: true,
+    run: ({ preset, patch }, ctx) => {
+      const store = ctx.store();
+      const current = findById(store.tradePresets, preset, 'trade preset');
+      const changes = checkPatch<TradePreset>(
+        patch,
+        {
+          nameKo: 'string',
+          nameEn: 'string',
+          category: 'string',
+          league: 'string',
+          instantBuyoutOnly: 'boolean',
+          maxExaltPrice: 'number',
+          maxGoldFee: 'number',
+          requireOpenSuffix: 'boolean',
+          requireFractured: 'boolean',
+          minWeightedSum: 'number',
+          terms: 'json',
+        },
+        '--patch',
+      );
+      if (changes.terms !== undefined) {
+        const termsValid =
+          Array.isArray(changes.terms) &&
+          changes.terms.every(
+            (term) => term && typeof term.id === 'string' && typeof term.statId === 'string' && typeof term.weight === 'number',
+          );
+        if (!termsValid) throw new AgentError('bad_argument', '--patch.terms must be an array of {id, statId, labelKo, labelEn, weight}.');
+      }
+      const updated = { ...current, ...changes };
+      store.updateTradePreset(updated);
+      return updated;
+    },
+  }),
+  command({
+    name: 'trade.url',
+    group: 'trade',
+    summary: 'Build the official trade site link for a preset, for the player to open. The app itself queries the trade site only when the player clicks.',
+    args: [
+      { name: 'preset', type: 'string', required: true },
+      { name: 'site', type: 'string', choices: ['kr', 'global'], help: 'kr = Kakao Games site (default)' },
+    ],
+    run: ({ preset, site }, ctx) => ({
+      url: buildOfficialTradeUrl(findById(ctx.store().tradePresets, preset, 'trade preset'), site !== 'global'),
+    }),
+  }),
+
+  // ---------------------------------------------------------------- reforge and market
+  command({
+    name: 'item.appraise',
+    group: 'reforge',
+    summary: 'Appraise an item from the text the game copies with Ctrl+C. Returns the parsed item and its reforge odds.',
+    args: [{ name: 'text', type: 'string', required: true, help: 'item text. Use @file or @- to pass several lines' }],
+    mutates: true,
+    run: async ({ text }, ctx) => {
+      const store = ctx.store();
+      requireItemText(text, store);
+      store.ingestClipboardItem(text);
+      return readSection(await settled(ctx), 'reforge', Date.now());
+    },
+  }),
+  command({
+    name: 'reforge.build.set',
+    group: 'reforge',
+    summary: 'Choose the build that decides which item mods count as wanted.',
+    args: [{ name: 'build', type: 'string', required: true, choices: BUILD_REFORGE_PRESETS.map((b) => b.id) }],
+    mutates: true,
+    run: ({ build }, ctx) => {
+      ctx.store().setSelectedBuildId(build);
+      return { selectedBuildId: build };
+    },
+  }),
+  command({
+    name: 'reforge.bloodvial.set',
+    group: 'reforge',
+    summary: 'Choose the bloodvial used for the reforge odds.',
+    args: [{ name: 'bloodvial', type: 'string', required: true, choices: BLOODVIALS.map((v) => v.id) }],
+    mutates: true,
+    run: ({ bloodvial }, ctx) => {
+      ctx.store().setSelectedBloodvial(bloodvial as BloodvialId);
+      return { bloodvial };
+    },
+  }),
+  command({
+    name: 'reforge.mod.mark',
+    group: 'reforge',
+    summary: 'Choose which mod of the appraised item the reforge would replace. "none" clears the choice.',
+    args: [{ name: 'mod', type: 'string', required: true, help: 'mod id from `state reforge`' }],
+    mutates: true,
+    run: ({ mod }, ctx) => {
+      const store = ctx.store();
+      if (mod === 'none') {
+        store.setMarkedModId(null);
+        return { markedModId: null };
+      }
+      findById(store.parsedItem?.mods ?? [], mod, 'mod on the appraised item');
+      store.setMarkedModId(mod);
+      return { markedModId: mod };
+    },
+  }),
+  command({
+    name: 'market.refresh',
+    group: 'market',
+    summary: 'Fetch current market rates from the squad server, optionally for another league.',
+    args: [{ name: 'league', type: 'string' }],
+    mutates: true,
+    run: async ({ league }, ctx) => {
+      const before = ctx.store().marketRates.items;
+      await ctx.store().refreshMarketRates(league);
+      const next = await settled(ctx);
+      // On a failed fetch the store keeps the price list it had and only relabels the league.
+      if (next.marketRates.items === before) {
+        throw new AgentError('failed', `The squad server at ${next.serverUrl} did not answer. The prices shown are still the earlier ones.`);
+      }
+      return readSection(next, 'market', Date.now());
+    },
+  }),
+  command({
+    name: 'market.rates',
+    group: 'market',
+    summary: 'Price list in exalted orbs, filtered by name or category.',
+    args: [
+      { name: 'query', type: 'string' },
+      { name: 'category', type: 'string', choices: MARKET_CATEGORIES },
+      { name: 'limit', type: 'number', help: 'default 30' },
+    ],
+    run: ({ query, category, limit }, ctx) =>
+      ctx
+        .store()
+        .marketRates.items.filter((item) => !category || item.category === category)
+        .filter((item) => matches(query, item.id, item.nameKo, item.nameEn))
+        .slice(0, clampLimit(limit, 30, 500))
+        .map(({ trend: _trend, ...item }) => item),
+  }),
+  command({
+    name: 'market.alert.add',
+    group: 'market',
+    summary: 'Highlight a market item once its price crosses a target.',
+    args: [
+      { name: 'item', type: 'string', required: true, help: 'item id from `market.rates`' },
+      { name: 'direction', type: 'string', required: true, choices: ['below', 'above'] },
+      { name: 'target', type: 'number', required: true, help: 'price in exalted orbs' },
+    ],
+    mutates: true,
+    run: async ({ item, direction, target }, ctx) => {
+      const store = ctx.store();
+      const entry = findById(store.marketRates.items, item, 'market item');
+      if (target <= 0) throw new AgentError('bad_argument', '--target must be above 0.');
+      store.addPriceAlert(entry.id, entry.nameKo, direction as 'below' | 'above', target);
+      return { alerts: (await settled(ctx)).priceAlerts };
+    },
+  }),
+  command({
+    name: 'market.alert.delete',
+    group: 'market',
+    summary: 'Remove a price alert.',
+    args: [{ name: 'alert', type: 'string', required: true }],
+    mutates: true,
+    run: ({ alert }, ctx) => {
+      const store = ctx.store();
+      findById(store.priceAlerts, alert, 'price alert');
+      store.deletePriceAlert(alert);
+      return { deleted: alert };
+    },
+  }),
+
+  // ---------------------------------------------------------------- campaign
+  command({
+    name: 'campaign.step.set',
+    group: 'campaign',
+    summary: 'Mark a campaign reward step as done or not done.',
+    args: [
+      { name: 'step', type: 'string', required: true, help: 'step id from `state campaign`' },
+      { name: 'completed', type: 'boolean', required: true },
+    ],
+    mutates: true,
+    run: ({ step, completed }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.campaignSteps, step, 'campaign step');
+      if (target.completed !== completed) store.toggleCampaignStep(target.id);
+      return { id: target.id, title: target.titleKo, completed };
+    },
+  }),
+  command({
+    name: 'campaign.note.set',
+    group: 'campaign',
+    summary: 'Write the player note of a campaign step.',
+    args: [
+      { name: 'step', type: 'string', required: true },
+      { name: 'note', type: 'string', required: true },
+    ],
+    mutates: true,
+    run: ({ step, note }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.campaignSteps, step, 'campaign step');
+      store.updateCampaignNote(target.id, note);
+      return { id: target.id, note };
+    },
+  }),
+  command({
+    name: 'campaign.poi.add',
+    group: 'campaign',
+    summary: 'Add a custom point of interest to the act 5 or act 6 checklist.',
+    args: [
+      { name: 'act', type: 'number', required: true, help: '5 or 6' },
+      { name: 'zone', type: 'string', required: true },
+      { name: 'title', type: 'string', required: true },
+      { name: 'note', type: 'string' },
+    ],
+    mutates: true,
+    run: async ({ act, zone, title, note }, ctx) => {
+      if (act !== 5 && act !== 6) throw new AgentError('bad_argument', '--act must be 5 or 6.');
+      ctx.store().addCustomPoiStep(act, zone, title, note ?? '');
+      const steps = (await settled(ctx)).campaignSteps;
+      return { id: steps[steps.length - 1]?.id ?? null };
+    },
+  }),
+  command({
+    name: 'death.add',
+    group: 'campaign',
+    summary: 'Record a death in the current zone with the damage type that caused it.',
+    args: [
+      { name: 'type', type: 'string', required: true, choices: DAMAGE_TYPES },
+      { name: 'note', type: 'string', help: 'map mods or what happened' },
+    ],
+    mutates: true,
+    run: async ({ type, note }, ctx) => {
+      ctx.store().addDeathLog(type as DeathLogEntry['damageType'], note ?? '');
+      return (await settled(ctx)).deathLogs[0] ?? null;
+    },
+  }),
+
+  // ---------------------------------------------------------------- build planner
+  command({
+    name: 'build.class.list',
+    group: 'build',
+    summary: 'Classes and their ascendancies.',
+    args: [],
+    run: (_args, ctx) =>
+      requireBundle(ctx.store()).tree.classes.map((cls) => ({
+        id: cls.id,
+        name: cls.nameKo,
+        ascendancies: cls.ascendancies.map((asc) => ({ id: asc.id, name: asc.nameKo })),
+      })),
+  }),
+  command({
+    name: 'build.class.set',
+    group: 'build',
+    summary: 'Switch class and ascendancy. This replaces the passive tree with the class starting path.',
+    args: [
+      { name: 'class', type: 'string', required: true },
+      { name: 'ascendancy', type: 'string' },
+    ],
+    mutates: true,
+    run: async ({ class: classId, ascendancy }, ctx) => {
+      const store = ctx.store();
+      const cls = findById(requireBundle(store).tree.classes, classId, 'class');
+      if (ascendancy !== undefined) findById(cls.ascendancies, ascendancy, `ascendancy of ${cls.id}`);
+      store.setPob2ClassAndAscendancy(cls.id, ascendancy);
+      const next = await settled(ctx);
+      return { classId: next.pob2State.classId, ascendancyId: next.pob2State.ascendancyId, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.set',
+    group: 'build',
+    summary: 'Change build settings: name, level, enemy assumptions, rule switches, active skill setup.',
+    args: [{ name: 'patch', type: 'json', required: true, help: 'for example {"level":90,"buildName":"..."}' }],
+    mutates: true,
+    run: async ({ patch }, ctx) => {
+      const store = ctx.store();
+      const changes = checkPatch<Pob2BuildState>(
+        patch,
+        {
+          buildName: 'string',
+          level: 'number',
+          enemyResPct: 'number',
+          enemyLevel: 'number',
+          rule10ZeroTreeCrit: 'boolean',
+          rule10AllowDupSupports: 'boolean',
+          activeSkillSetupId: 'string',
+        },
+        '--patch',
+      );
+      if (changes.level !== undefined && (changes.level < 1 || changes.level > 100)) {
+        throw new AgentError('bad_argument', '--patch.level must be between 1 and 100.');
+      }
+      if (changes.activeSkillSetupId !== undefined) findById(store.pob2State.skills, changes.activeSkillSetupId, 'skill setup');
+      store.setPob2State((prev) => ({ ...prev, ...changes }));
+      const next = await settled(ctx);
+      return { ...changes, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.node.search',
+    group: 'build',
+    summary: 'Find passive tree nodes by name, stat text or id.',
+    args: [
+      { name: 'query', type: 'string', required: true },
+      { name: 'limit', type: 'number', help: 'default 15' },
+    ],
+    run: ({ query, limit }, ctx) => {
+      const store = ctx.store();
+      const allocated = new Set(store.pob2State.allocatedNodeIds);
+      const found = [];
+      const max = clampLimit(limit, 15, 100);
+      for (const node of Object.values(requireBundle(store).tree.nodes)) {
+        const nameKo = localizePoe2NodeNameKo(node);
+        if (!matches(query, node.id, node.name, nameKo, node.stats.join(' '))) continue;
+        found.push({
+          id: node.id,
+          name: nameKo,
+          nameEn: node.name,
+          kind: node.kind,
+          ascendancy: node.asc ?? null,
+          stats: node.stats.map(localizePoe2StatKo),
+          allocated: allocated.has(node.id),
+        });
+        if (found.length >= max) break;
+      }
+      return found;
+    },
+  }),
+  command({
+    name: 'build.node.allocate',
+    group: 'build',
+    summary: 'Allocate a passive node together with the shortest path that reaches it.',
+    args: [{ name: 'node', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ node }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      if (!bundle.tree.nodes[node]) throw new AgentError('not_found', `No passive node "${node}". Find ids with build.node.search.`);
+      const allocated = new Set(store.pob2State.allocatedNodeIds);
+      if (allocated.has(node)) return { added: [], ...buildNumbers(store) };
+      const { cls, asc } = buildClass(store, bundle);
+      const path = findShortestPassivePath(bundle.tree, allocated, node, cls.startNodeId, asc?.startNodeId ?? null);
+      const added = path.filter((id) => !allocated.has(id));
+      if (added.length === 0) {
+        throw new AgentError('bad_state', `Node "${node}" cannot be reached from the allocated tree of this class.`);
+      }
+      store.allocatePob2PassivePath(path);
+      return { added, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.node.unallocate',
+    group: 'build',
+    summary: 'Remove a passive node. Nodes that lose their connection to the start are removed too.',
+    args: [{ name: 'node', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ node }, ctx) => {
+      const store = ctx.store();
+      const { cls, asc } = buildClass(store, requireBundle(store));
+      if (!store.pob2State.allocatedNodeIds.includes(node)) {
+        throw new AgentError('bad_state', `Node "${node}" is not allocated.`);
+      }
+      if (node === cls.startNodeId || node === asc?.startNodeId) {
+        throw new AgentError('bad_state', 'A start node cannot be removed. Use build.class.set to change class.');
+      }
+      const before = store.pob2State.allocatedNodeIds.length;
+      store.unallocatePob2PassiveNode(node);
+      const next = await settled(ctx);
+      return { removed: before - next.pob2State.allocatedNodeIds.length, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.tree.reset',
+    group: 'build',
+    summary: 'Return every passive point and unsocket all jewels. Only the start nodes stay.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      requireBundle(ctx.store());
+      ctx.store().resetPob2PassiveTree();
+      return buildNumbers(await settled(ctx));
+    },
+  }),
+  command({
+    name: 'build.node.power',
+    group: 'build',
+    summary: 'Rank nearby unallocated notables and keystones by the damage and survivability they would add.',
+    args: [{ name: 'limit', type: 'number', help: 'default 6' }],
+    run: ({ limit }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      return computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, store.pob2State, clampLimit(limit, 6, 20));
+    },
+  }),
+  command({
+    name: 'build.jewel.list',
+    group: 'build',
+    summary: 'Jewel sockets on the allocated tree and the jewels that can go in them.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      const allocated = new Set(store.pob2State.allocatedNodeIds);
+      return {
+        sockets: bundle.tree.jewelSocketIds
+          .filter((id) => allocated.has(id))
+          .map((id) => ({ socket: id, jewel: store.pob2State.socketedJewels[id] ?? null })),
+        jewels: bundle.socketables.jewels.map((jewel) => ({
+          id: jewel.id,
+          name: jewel.nameKo,
+          rarity: jewel.rarity,
+          radius: jewel.radius,
+          stats: jewel.stats,
+        })),
+      };
+    },
+  }),
+  command({
+    name: 'build.jewel.socket',
+    group: 'build',
+    summary: 'Put a jewel into an allocated jewel socket. "none" empties the socket.',
+    args: [
+      { name: 'socket', type: 'string', required: true, help: 'socket node id from build.jewel.list' },
+      { name: 'jewel', type: 'string', required: true },
+    ],
+    mutates: true,
+    run: async ({ socket, jewel }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      if (!bundle.tree.jewelSocketIds.includes(socket) || !store.pob2State.allocatedNodeIds.includes(socket)) {
+        throw new AgentError('bad_state', `"${socket}" is not an allocated jewel socket. See build.jewel.list.`);
+      }
+      if (jewel !== 'none') findById(bundle.socketables.jewels, jewel, 'jewel');
+      store.socketPob2Jewel(socket, jewel === 'none' ? null : jewel);
+      return { socket, jewel: jewel === 'none' ? null : jewel, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.skill.search',
+    group: 'build',
+    summary: 'Find skill gems or support gems by name or tag.',
+    args: [
+      { name: 'query', type: 'string' },
+      { name: 'kind', type: 'string', choices: ['active', 'support'], help: 'default active' },
+      { name: 'limit', type: 'number', help: 'default 20' },
+    ],
+    run: ({ query, kind, limit }, ctx) => {
+      const gems = requireBundle(ctx.store()).gems;
+      const max = clampLimit(limit, 20, 200);
+      if (kind === 'support') {
+        return gems.supportGems
+          .filter((gem) => matches(query, gem.id, gem.name, gem.nameKo, gem.tagString))
+          .slice(0, max)
+          .map((gem) => ({ id: gem.id, name: gem.nameKo, nameEn: gem.name, tags: gem.tagString, desc: gem.desc }));
+      }
+      return gems.activeSkills
+        .filter((gem) => matches(query, gem.id, gem.name, gem.nameKo, gem.tagString))
+        .slice(0, max)
+        .map((gem) => ({
+          id: gem.id,
+          name: gem.nameKo,
+          nameEn: gem.name,
+          tags: gem.tagString,
+          spiritCost: gem.spiritCost,
+          isBuff: gem.isBuff,
+        }));
+    },
+  }),
+  command({
+    name: 'build.skill.add',
+    group: 'build',
+    summary: 'Add a skill setup for an active skill gem.',
+    args: [{ name: 'skill', type: 'string', required: true, help: 'active skill id from build.skill.search' }],
+    mutates: true,
+    run: async ({ skill }, ctx) => {
+      const store = ctx.store();
+      findById(requireBundle(store).gems.activeSkills, skill, 'active skill');
+      store.addPob2SkillSetup(skill);
+      const next = await settled(ctx);
+      return { setup: next.pob2State.skills[next.pob2State.skills.length - 1], ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.skill.update',
+    group: 'build',
+    summary: 'Change a skill setup: gem level, quality, link count, support gems, enabled.',
+    args: [
+      { name: 'setup', type: 'string', required: true, help: 'setup id from `state build`' },
+      { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"supportIds":["..."]}' },
+    ],
+    mutates: true,
+    run: async ({ setup, patch }, ctx) => {
+      const store = ctx.store();
+      const gems = requireBundle(store).gems;
+      const current = findById(store.pob2State.skills, setup, 'skill setup');
+      const changes = checkPatch<SkillLinkSetup>(
+        patch,
+        {
+          nameKo: 'string',
+          activeSkillId: 'string',
+          gemLevel: 'number',
+          quality: 'number',
+          linkSockets: 'number',
+          supportIds: 'string[]',
+          enabled: 'boolean',
+        },
+        '--patch',
+      );
+      if (changes.activeSkillId !== undefined) findById(gems.activeSkills, changes.activeSkillId, 'active skill');
+      if (changes.linkSockets !== undefined && ![2, 3, 4, 5, 6].includes(changes.linkSockets)) {
+        throw new AgentError('bad_argument', '--patch.linkSockets must be 2, 3, 4, 5 or 6.');
+      }
+      if (changes.gemLevel !== undefined && (changes.gemLevel < 1 || changes.gemLevel > 40)) {
+        throw new AgentError('bad_argument', '--patch.gemLevel must be between 1 and 40.');
+      }
+      if (changes.quality !== undefined && (changes.quality < 0 || changes.quality > 40)) {
+        throw new AgentError('bad_argument', '--patch.quality must be between 0 and 40.');
+      }
+      const supports = changes.supportIds ?? current.supportIds;
+      for (const id of changes.supportIds ?? []) findById(gems.supportGems, id, 'support gem');
+      const links = changes.linkSockets ?? current.linkSockets;
+      if (supports.length > links - 1) {
+        throw new AgentError('bad_argument', `${links} links hold ${links - 1} support gem(s), but ${supports.length} are set.`);
+      }
+      store.updatePob2SkillSetup(current.id, changes);
+      const next = await settled(ctx);
+      return { setup: findById(next.pob2State.skills, current.id, 'skill setup'), ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.skill.delete',
+    group: 'build',
+    summary: 'Remove a skill setup. The last one cannot be removed.',
+    args: [{ name: 'setup', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ setup }, ctx) => {
+      const store = ctx.store();
+      findById(store.pob2State.skills, setup, 'skill setup');
+      if (store.pob2State.skills.length <= 1) throw new AgentError('bad_state', 'A build needs at least one skill setup.');
+      store.deletePob2SkillSetup(setup);
+      return { deleted: setup, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.gear.update',
+    group: 'build',
+    summary: 'Change the stats of an equipped item by hand.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'patch', type: 'json', required: true, help: 'for example {"itemLevel":82,"modLines":["+120 to maximum Life"]}' },
+    ],
+    mutates: true,
+    run: async ({ slot, patch }, ctx) => {
+      const changes = checkPatch<EquippedGearSlot>(
+        patch,
+        {
+          nameKo: 'string',
+          baseType: 'string',
+          itemLevel: 'number',
+          physMin: 'number',
+          physMax: 'number',
+          eleMin: 'number',
+          eleMax: 'number',
+          attacksPerSec: 'number',
+          weaponCritPct: 'number',
+          armour: 'number',
+          evasion: 'number',
+          energyShield: 'number',
+          runicWard: 'number',
+          spirit: 'number',
+          maxSockets: 'number',
+          modLines: 'string[]',
+        },
+        '--patch',
+      );
+      if (changes.maxSockets !== undefined && (!Number.isInteger(changes.maxSockets) || changes.maxSockets < 0 || changes.maxSockets > 6)) {
+        throw new AgentError('bad_argument', '--patch.maxSockets must be a whole number from 0 to 6.');
+      }
+      ctx.store().updatePob2GearSlot(slot as GearSlotId, changes);
+      const next = await settled(ctx);
+      return { slot: next.pob2State.gear[slot as GearSlotId], ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.equip',
+    group: 'build',
+    summary: 'Equip an item into a gear slot from the text the game copies with Ctrl+C.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'text', type: 'string', required: true, help: 'item text. Use @file or @- to pass several lines' },
+    ],
+    mutates: true,
+    run: async ({ slot, text }, ctx) => {
+      const store = ctx.store();
+      requireItemText(text, store);
+      store.equipPastedItemToGearSlot(slot as GearSlotId, text);
+      const next = await settled(ctx);
+      return { slot: next.pob2State.gear[slot as GearSlotId], ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.rune.search',
+    group: 'build',
+    summary: 'Runes and soul cores that fit a gear slot, with the mods they give there.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'query', type: 'string' },
+      { name: 'limit', type: 'number', help: 'default 20' },
+    ],
+    run: ({ slot, query, limit }, ctx) => {
+      const store = ctx.store();
+      const gear = store.pob2State.gear[slot as GearSlotId];
+      return requireBundle(store)
+        .socketables.socketables.filter((rune) => isSocketableCompatibleWithSlot(rune, gear))
+        .map((rune) => ({
+          id: rune.id,
+          name: rune.nameKo,
+          nameEn: rune.name,
+          kind: rune.kind,
+          levelReq: rune.levelReq,
+          mods: getSocketableModsForGearSlot(rune, gear),
+        }))
+        .filter((rune) => matches(query, rune.id, rune.name, rune.nameEn, rune.mods.join(' ')))
+        .slice(0, clampLimit(limit, 20, 200));
+    },
+  }),
+  command({
+    name: 'build.gear.rune',
+    group: 'build',
+    summary: 'Put a rune or soul core into a socket of an equipped item. "none" empties the socket.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'socket', type: 'number', required: true, help: '1 is the first socket' },
+      { name: 'rune', type: 'string', required: true, help: 'id from build.rune.search, or none' },
+    ],
+    mutates: true,
+    run: async ({ slot, socket, rune }, ctx) => {
+      const store = ctx.store();
+      const gear = store.pob2State.gear[slot as GearSlotId];
+      if (!Number.isInteger(socket) || socket < 1 || socket > gear.maxSockets) {
+        throw new AgentError('bad_argument', `${slot} has ${gear.maxSockets} socket(s). --socket must be 1 to ${gear.maxSockets}.`);
+      }
+      if (rune !== 'none') {
+        const item = findById(requireBundle(store).socketables.socketables, rune, 'rune or soul core');
+        if (!isSocketableCompatibleWithSlot(item, gear)) {
+          throw new AgentError('bad_state', `${item.name} does not fit ${slot}. See build.rune.search --slot ${slot}.`);
+        }
+      }
+      store.socketPob2GearRune(slot as GearSlotId, socket - 1, rune === 'none' ? '' : rune);
+      const next = await settled(ctx);
+      return { slot, socketedIds: next.pob2State.gear[slot as GearSlotId].socketedIds, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.code.export',
+    group: 'build',
+    summary: 'Export the whole build as a share code.',
+    args: [],
+    run: (_args, ctx) => ({ code: ctx.store().exportPob2ShareCode() }),
+  }),
+  command({
+    name: 'build.code.import',
+    group: 'build',
+    summary: 'Replace the whole build with one from a share code (starts with WLP2:).',
+    args: [{ name: 'code', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ code }, ctx) => {
+      const invalid = () => new AgentError('bad_argument', 'Not a valid build share code. It starts with WLP2: and holds a complete build.');
+      if (!isCompleteBuildState(decodePob2BuildCode(code))) throw invalid();
+      if (!ctx.store().importPob2ShareCode(code.trim())) throw invalid();
+      const next = await settled(ctx);
+      return { name: next.pob2State.buildName, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.guide.get',
+    group: 'build',
+    summary: 'Read the leveling guide that is written to the in-game build planner.',
+    args: [],
+    run: (_args, ctx) => ctx.store().officialBuildGuide,
+  }),
+  command({
+    name: 'build.guide.set',
+    group: 'build',
+    summary: 'Replace the leveling guide. Send the full guide object in the format build.guide.get returns.',
+    args: [{ name: 'guide', type: 'json', required: true }],
+    mutates: true,
+    run: ({ guide }, ctx) => {
+      const checked = requireGuide(guide);
+      ctx.store().setOfficialBuildGuide(checked);
+      return { name: checked.name, intervals: checked.level_intervals.length };
+    },
+  }),
+  command({
+    name: 'build.guide.save',
+    group: 'build',
+    summary: 'Write the leveling guide as a .build file into the game build planner folder, where the game shows it.',
+    args: [{ name: 'file', type: 'string', required: true, help: 'file name without folders, for example my-starter.build' }],
+    mutates: true,
+    run: async ({ file }, ctx) => {
+      if (/[\\/]|\.\./.test(file) || file.trim() === '') {
+        throw new AgentError('bad_argument', '--file is a plain file name. Set the folder with build.guide.dir.set.');
+      }
+      const store = ctx.store();
+      const name = file.endsWith('.build') ? file : `${file}.build`;
+      await store.saveOfficialBuildToDisk(name);
+      const next = await settled(ctx);
+      // The store reports a failed write only as a notice, so confirm by reading the file back.
+      // Windows and macOS disks ignore case, so an existing file keeps its old spelling in the listing.
+      const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === name.toLowerCase());
+      const content = written ? await next.loadLocalBuildFile(written) : null;
+      if (content !== serializeOfficialBuildJson(next.officialBuildGuide)) {
+        throw new AgentError('failed', `Could not write ${name} into "${next.buildPlannerDir}". Check the folder with build.guide.dir.set.`);
+      }
+      return { file: written, folder: next.buildPlannerDir };
+    },
+  }),
+  command({
+    name: 'build.guide.dir.set',
+    group: 'build',
+    summary: 'Set the game build planner folder used by build.guide.save.',
+    args: [{ name: 'path', type: 'string', required: true }],
+    mutates: true,
+    run: ({ path }, ctx) => {
+      ctx.store().setBuildPlannerDir(path);
+      return { buildPlannerDir: path };
+    },
+  }),
+  command({
+    name: 'build.file.read',
+    group: 'build',
+    summary: 'Read a .build file from the build planner folder. Files are listed in `state build` under guide.localFiles.',
+    args: [{ name: 'path', type: 'string', required: true }],
+    run: async ({ path }, ctx) => {
+      const store = ctx.store();
+      if (!store.localBuildFiles.includes(path)) {
+        throw new AgentError('not_found', `"${path}" is not in the build planner folder. Listed files: ${store.localBuildFiles.join(', ') || '(none)'}`);
+      }
+      const raw = await store.loadLocalBuildFile(path);
+      if (raw === null) throw new AgentError('failed', `Cannot read "${path}".`);
+      const guide = parseOfficialBuildJson(raw);
+      return guide ? { path, guide } : { path, guide: null, raw };
+    },
+  }),
+
+  // ---------------------------------------------------------------- regex
+  command({
+    name: 'regex.options',
+    group: 'regex',
+    summary: 'Filter options a stash or vendor search regex can be built from.',
+    args: [{ name: 'mode', type: 'string', choices: REGEX_MODES }],
+    run: ({ mode }) =>
+      REGEX_OPTIONS.filter((option) => !mode || option.mode === mode).map((option) => ({
+        id: option.id,
+        mode: option.mode,
+        kind: option.kind,
+        label: option.labelKo,
+        severity: option.severity ?? null,
+      })),
+  }),
+  command({
+    name: 'regex.build',
+    group: 'regex',
+    summary: 'Build an in-game search regex (250 characters at most) from option ids and thresholds.',
+    args: [
+      { name: 'mode', type: 'string', required: true, choices: REGEX_MODES },
+      { name: 'ids', type: 'json', help: 'option ids from regex.options, as ["ws-pen","ws-burn"] or ws-pen,ws-burn' },
+      { name: 'lang', type: 'string', choices: ['ko', 'en'], help: 'game client language (default ko)' },
+      { name: 'minPackSize', type: 'number' },
+      { name: 'minRarity', type: 'number' },
+      { name: 'minWaystoneDrop', type: 'number' },
+      { name: 'include', type: 'string', help: 'extra text that must match' },
+      { name: 'exclude', type: 'string', help: 'extra text that must not match' },
+      { name: 'copy', type: 'boolean', help: 'also put the regex on the clipboard' },
+    ],
+    run: async ({ mode, ids, lang, minPackSize, minRarity, minWaystoneDrop, include, exclude, copy }) => {
+      const selectedIds = parseIdList(ids);
+      for (const id of selectedIds) {
+        const option = findById(REGEX_OPTIONS, id, 'regex option');
+        if (option.mode !== mode) throw new AgentError('bad_argument', `Option "${id}" belongs to mode ${option.mode}, not ${mode}.`);
+      }
+      const result = buildPoe2Regex({
+        mode: mode as (typeof REGEX_MODES)[number],
+        clientLang: (lang ?? 'ko') as 'ko' | 'en',
+        selectedIds,
+        minPackSize: minPackSize ?? 0,
+        minRarity: minRarity ?? 0,
+        minWaystoneDrop: minWaystoneDrop ?? 0,
+        customInclude: include ?? '',
+        customExclude: exclude ?? '',
+      });
+      return copy ? { ...result, copied: await writeClipboard(result.regex) } : result;
+    },
+  }),
+  command({
+    name: 'regex.save',
+    group: 'regex',
+    summary: 'Save a regex into the quick slots of the regex screen.',
+    args: [
+      { name: 'name', type: 'string', required: true },
+      { name: 'regex', type: 'string', required: true },
+      { name: 'mode', type: 'string', choices: REGEX_MODES, help: 'default waystone' },
+      { name: 'lang', type: 'string', choices: ['ko', 'en'], help: 'default ko' },
+    ],
+    mutates: true,
+    run: async ({ name, regex, mode, lang }, ctx) => {
+      ctx.store().saveRegexQuickslot({
+        nameKo: name,
+        mode: (mode ?? 'waystone') as (typeof REGEX_MODES)[number],
+        clientLang: (lang ?? 'ko') as 'ko' | 'en',
+        regex,
+      });
+      return (await settled(ctx)).savedRegexSlots[0] ?? null;
+    },
+  }),
+  command({
+    name: 'regex.delete',
+    group: 'regex',
+    summary: 'Delete a saved regex quick slot.',
+    args: [{ name: 'slot', type: 'string', required: true }],
+    mutates: true,
+    run: ({ slot }, ctx) => {
+      const store = ctx.store();
+      findById(store.savedRegexSlots, slot, 'regex slot');
+      store.deleteRegexQuickslot(slot);
+      return { deleted: slot };
+    },
+  }),
+
+  // ---------------------------------------------------------------- squad server
+  command({
+    name: 'squad.server.set',
+    group: 'squad',
+    summary: 'Set the address of the self-hosted squad server.',
+    args: [{ name: 'url', type: 'string', required: true }],
+    mutates: true,
+    run: ({ url }, ctx) => {
+      if (!/^https?:\/\//.test(url.trim())) throw new AgentError('bad_argument', '--url must start with http:// or https://.');
+      requireNoSession(ctx.store(), 'squad.server.set');
+      ctx.store().setServerUrl(url);
+      return { serverUrl: url.trim().replace(/\/+$/, '') };
+    },
+  }),
+  command({
+    name: 'squad.auth.open',
+    group: 'squad',
+    summary: 'Open or close the sign-in window, so the player types the password instead of the agent.',
+    args: [{ name: 'open', type: 'boolean', help: 'default true' }],
+    mutates: true,
+    run: ({ open }, ctx) => {
+      ctx.store().setAuthModalOpen(open ?? true);
+      return { open: open ?? true };
+    },
+  }),
+  command({
+    name: 'squad.login',
+    group: 'squad',
+    summary: 'Sign in to the squad server. Prefer squad.auth.open, which keeps the password out of the command line.',
+    args: [
+      { name: 'username', type: 'string', required: true },
+      { name: 'password', type: 'string', required: true },
+      { name: 'url', type: 'string', help: 'server address, when it differs from the saved one' },
+    ],
+    mutates: true,
+    run: async ({ username, password, url }, ctx) => {
+      if (url !== undefined) requireNoSession(ctx.store(), 'squad.login --url');
+      try {
+        await ctx.store().loginSquad(username, password, url);
+      } catch (err) {
+        throw new AgentError('failed', `Sign-in failed: ${errorText(err)}`);
+      }
+      return readSection(await settled(ctx), 'squad', Date.now());
+    },
+  }),
+  command({
+    name: 'squad.register',
+    group: 'squad',
+    summary: 'Create an account on the squad server with an invite code.',
+    args: [
+      { name: 'username', type: 'string', required: true },
+      { name: 'displayName', type: 'string', required: true },
+      { name: 'password', type: 'string', required: true },
+      { name: 'inviteCode', type: 'string', required: true },
+      { name: 'starterBuild', type: 'string' },
+      { name: 'url', type: 'string' },
+    ],
+    mutates: true,
+    run: async ({ username, displayName, password, inviteCode, starterBuild, url }, ctx) => {
+      const store = ctx.store();
+      if (url !== undefined) requireNoSession(store, 'squad.register --url');
+      try {
+        await store.registerSquad({
+          username,
+          displayName,
+          password,
+          inviteCode,
+          starterBuild: starterBuild ?? store.pob2State.buildName,
+          serverUrlOverride: url,
+        });
+      } catch (err) {
+        throw new AgentError('failed', `Registration failed: ${errorText(err)}`);
+      }
+      return readSection(await settled(ctx), 'squad', Date.now());
+    },
+  }),
+  command({
+    name: 'squad.logout',
+    group: 'squad',
+    summary: 'Sign out of the squad server and go back to local-only data.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      await ctx.store().logoutSquad();
+      return { user: null };
+    },
+  }),
+  command({
+    name: 'squad.dataset.switch',
+    group: 'squad',
+    summary: 'Load another saved dataset of the signed-in player. This replaces the current app data.',
+    args: [{ name: 'dataset', type: 'string', required: true }],
+    mutates: true,
+    run: ({ dataset }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.datasets, dataset, 'dataset');
+      store.switchDataset(target.id);
+      return { activeDatasetId: target.id, name: target.name };
+    },
+  }),
+  command({
+    name: 'squad.dataset.create',
+    group: 'squad',
+    summary: 'Save the current app data as a new dataset on the squad server.',
+    args: [{ name: 'name', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ name }, ctx) => {
+      const store = ctx.store();
+      if (!store.squadUser) throw new AgentError('bad_state', 'Sign in first (squad.auth.open or squad.login).');
+      try {
+        await store.createNewDataset(name);
+      } catch (err) {
+        throw new AgentError('failed', `Could not create the dataset: ${errorText(err)}`);
+      }
+      const next = await settled(ctx);
+      return { activeDatasetId: next.activeDatasetId, datasets: next.datasets.map((d) => ({ id: d.id, name: d.name })) };
+    },
+  }),
+  command({
+    name: 'squad.publish',
+    group: 'squad',
+    summary: 'Post to the squad share board. snapshot and build default to the current build and guide.',
+    args: [
+      { name: 'kind', type: 'string', required: true, choices: SHARED_KINDS },
+      { name: 'title', type: 'string', required: true },
+      { name: 'subtitle', type: 'string' },
+      { name: 'payload', type: 'json', help: 'poi: {act, zoneKo, note}. regex: {nameKo, mode, clientLang, regex}' },
+    ],
+    mutates: true,
+    run: async ({ kind, title, subtitle, payload }, ctx) => {
+      const store = ctx.store();
+      const sharedKind = kind as SquadSharedItem['kind'];
+      let body: Record<string, unknown>;
+      if (payload !== undefined) {
+        body = requireSharedPayload(sharedKind, payload, 'publish');
+      } else if (sharedKind === 'snapshot') {
+        body = { pob2State: store.pob2State };
+      } else if (sharedKind === 'build') {
+        body = { guide: store.officialBuildGuide };
+      } else {
+        throw new AgentError('missing_argument', `squad.publish --kind ${sharedKind} needs --payload.`);
+      }
+      try {
+        await store.publishSharedItem(sharedKind, title, subtitle ?? '', body);
+      } catch (err) {
+        throw new AgentError('failed', `Could not publish: ${errorText(err)}`);
+      }
+      const { payload: _payload, ...item } = (await settled(ctx)).sharedItems[0];
+      return item;
+    },
+  }),
+  command({
+    name: 'squad.import',
+    group: 'squad',
+    summary: 'Apply an item from the squad share board to the app: a campaign note, regex, build snapshot or guide.',
+    args: [{ name: 'item', type: 'string', required: true, help: 'shared item id from `state squad`' }],
+    mutates: true,
+    run: ({ item }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.sharedItems, item, 'shared item');
+      requireSharedPayload(target.kind, target.payload, 'import');
+      store.importSharedItem(target);
+      return { imported: target.id, kind: target.kind, title: target.title };
+    },
+  }),
+  command({
+    name: 'checklist.set',
+    group: 'squad',
+    summary: 'Mark a launch checklist item as done or not done.',
+    args: [
+      { name: 'item', type: 'string', required: true, help: 'item id from `state checklist`' },
+      { name: 'completed', type: 'boolean', required: true },
+    ],
+    mutates: true,
+    run: ({ item, completed }, ctx) => {
+      const store = ctx.store();
+      const target = findById(store.launchChecklist, item, 'checklist item');
+      if (target.completed !== completed) store.toggleLaunchCheck(target.id);
+      return { id: target.id, title: target.titleKo, completed };
+    },
+  }),
+];
+
+function parseIdList(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+  }
+  if (Array.isArray(value) && value.every((id) => typeof id === 'string')) return value;
+  throw new AgentError('bad_argument', '--ids must be a list of option ids such as ["ws-pen","ws-burn"] or ws-pen,ws-burn.');
+}
+
+export const COMMANDS_BY_NAME = new Map(AGENT_COMMANDS.map((cmd) => [cmd.name, cmd]));
+
+type StoreActionName = {
+  [K in keyof AppStore]-?: AppStore[K] extends (...args: never[]) => unknown ? K : never;
+}[keyof AppStore];
+
+/**
+ * Every action of the app store and the command that reaches it. The type lists all store
+ * actions, so adding one to the store without deciding its command here fails `npm run typecheck`.
+ */
+export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExposed: string }> = {
+  setActiveView: 'view.set',
+  setCommandSubTab: 'view.set',
+  setCampaignSubTab: 'view.set',
+  setBuildSubTab: 'view.set',
+  setReforgeSubTab: 'view.set',
+  toggleCompactHud: 'hud.set',
+  setServerUrl: 'squad.server.set',
+  setAuthModalOpen: 'squad.auth.open',
+  loginSquad: 'squad.login',
+  registerSquad: 'squad.register',
+  logoutSquad: 'squad.logout',
+  switchDataset: 'squad.dataset.switch',
+  createNewDataset: 'squad.dataset.create',
+  publishSharedItem: 'squad.publish',
+  importSharedItem: 'squad.import',
+  setClientLogPath: 'log.path.set',
+  setBuildPlannerDir: 'build.guide.dir.set',
+  toggleLogWatcher: 'log.watch',
+  setHideoutSoundEnabled: 'sound.set',
+  dismissToast: 'toast.dismiss',
+  pushToast: 'say',
+  ingestLogLine: 'log.ingest',
+  ingestClipboardItem: 'item.appraise',
+  setFortressGoldReserve: 'gold.set',
+  dispatchCommander: 'commander.dispatch',
+  claimCommander: 'commander.claim',
+  completeCommanderNow: 'commander.complete',
+  setSelectedTradePresetId: 'trade.select',
+  updateTradePreset: 'trade.preset.update',
+  syncTradePresetNow: {
+    notExposed: 'The official trade site is queried only when the player clicks, which is what the README promises for GGG policy 3.30.0.',
+  },
+  setSelectedBuildId: 'reforge.build.set',
+  setSelectedBloodvial: 'reforge.bloodvial.set',
+  setActiveItemText: 'item.appraise',
+  setMarkedModId: 'reforge.mod.mark',
+  refreshMarketRates: 'market.refresh',
+  addPriceAlert: 'market.alert.add',
+  deletePriceAlert: 'market.alert.delete',
+  toggleCampaignStep: 'campaign.step.set',
+  updateCampaignNote: 'campaign.note.set',
+  addCustomPoiStep: 'campaign.poi.add',
+  addDeathLog: 'death.add',
+  togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
+  setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
+  setPob2State: 'build.set',
+  setPob2ClassAndAscendancy: 'build.class.set',
+  allocatePob2PassivePath: 'build.node.allocate',
+  unallocatePob2PassiveNode: 'build.node.unallocate',
+  resetPob2PassiveTree: 'build.tree.reset',
+  socketPob2Jewel: 'build.jewel.socket',
+  updatePob2SkillSetup: 'build.skill.update',
+  addPob2SkillSetup: 'build.skill.add',
+  deletePob2SkillSetup: 'build.skill.delete',
+  updatePob2GearSlot: 'build.gear.update',
+  socketPob2GearRune: 'build.gear.rune',
+  equipPastedItemToGearSlot: 'build.gear.equip',
+  exportPob2ShareCode: 'build.code.export',
+  importPob2ShareCode: 'build.code.import',
+  setOfficialBuildGuide: 'build.guide.set',
+  saveOfficialBuildToDisk: 'build.guide.save',
+  loadLocalBuildFile: 'build.file.read',
+  saveRegexQuickslot: 'regex.save',
+  deleteRegexQuickslot: 'regex.delete',
+  toggleLaunchCheck: 'checklist.set',
+};

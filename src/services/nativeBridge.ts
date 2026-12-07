@@ -151,3 +151,32 @@ export async function subscribeLogEvents(onLogLine: (line: string) => void): Pro
     unLog();
   };
 }
+
+export interface AgentControlInfo {
+  port: number;
+  controlFile: string;
+}
+
+export interface AgentRequestEvent {
+  id: number;
+  request: unknown;
+}
+
+/** Opens the local control port for the `wl` CLI and publishes it in the per-user control file. */
+export function startAgentControl(): Promise<AgentControlInfo> {
+  return tauriInvoke<AgentControlInfo>('agent_control_start');
+}
+
+export async function stopAgentControl(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await tauriInvoke<void>('agent_control_stop');
+}
+
+export function replyAgentRequest(id: number, body: string): Promise<void> {
+  return tauriInvoke<void>('agent_control_reply', { id, body });
+}
+
+export async function subscribeAgentRequests(onRequest: (event: AgentRequestEvent) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AgentRequestEvent>('agent-request', (event) => onRequest(event.payload));
+}
