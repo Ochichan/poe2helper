@@ -31,6 +31,7 @@ import {
   detectBuildPlannerDir,
   detectClientLogPath,
   fetchOfficialTradeApi,
+  isMacPlatform,
   isTauriRuntime,
   listBuildFiles,
   readBuildFile,
@@ -251,7 +252,9 @@ function readSubTabParam(): string | null {
   return new URLSearchParams(window.location.search).get('tab');
 }
 
-function loadPersisted(): Partial<DatasetPayload & { clientLogPath: string; hideoutSoundEnabled: boolean }> {
+function loadPersisted(): Partial<
+  DatasetPayload & { clientLogPath: string; buildPlannerDir: string; hideoutSoundEnabled: boolean }
+> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -304,11 +307,14 @@ export function useAppStore() {
 
   // Native integration (GGG 3.30.0 Compliant: log tail + BuildPlanner folder ONLY, no clipboard polling)
   const isDesktop = isTauriRuntime();
+  // The macOS fields start empty: startup detection fills them, and a Windows path would mislead.
   const [clientLogPath, setClientLogPath] = useState<string>(
-    saved.clientLogPath ?? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
+    saved.clientLogPath ??
+      (isMacPlatform() ? '' : 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt'),
   );
   const [buildPlannerDir, setBuildPlannerDir] = useState<string>(
-    'C:\\Users\\사용자\\Documents\\My Games\\Path of Exile 2\\BuildPlanner',
+    saved.buildPlannerDir ??
+      (isMacPlatform() ? '' : 'C:\\Users\\사용자\\Documents\\My Games\\Path of Exile 2\\BuildPlanner'),
   );
   const [localBuildFiles, setLocalBuildFiles] = useState<string[]>([]);
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
@@ -480,12 +486,12 @@ export function useAppStore() {
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ ...snapshotPayload(), clientLogPath, hideoutSoundEnabled }),
+        JSON.stringify({ ...snapshotPayload(), clientLogPath, buildPlannerDir, hideoutSoundEnabled }),
       );
     } catch {
       // ignore quota errors
     }
-  }, [snapshotPayload, clientLogPath, hideoutSoundEnabled]);
+  }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled]);
 
   // Debounced auto-save to mini self-hosted SQLite server when logged in
   useEffect(() => {
@@ -895,15 +901,21 @@ export function useAppStore() {
     let cancelled = false;
     let unsub: (() => void) | null = null;
     void (async () => {
-      const detectedLog = await detectClientLogPath();
+      // The path saved last time wins while its file exists, so detection cannot replace a path
+      // the user typed. Detection runs on first launch and when that file is gone.
+      let watching = saved.clientLogPath ? (await startLogWatcher(saved.clientLogPath)).ok : false;
       if (cancelled) return;
-      if (detectedLog) {
-        setClientLogPath(detectedLog);
-        const res = await startLogWatcher(detectedLog);
+      if (!watching) {
+        const detectedLog = await detectClientLogPath();
         if (cancelled) return;
-        if (res.ok) setLogWatchActive(true);
+        if (detectedLog) {
+          setClientLogPath(detectedLog);
+          watching = (await startLogWatcher(detectedLog)).ok;
+          if (cancelled) return;
+        }
       }
-      const bpDir = await detectBuildPlannerDir();
+      if (watching) setLogWatchActive(true);
+      const bpDir = await detectBuildPlannerDir(saved.buildPlannerDir);
       if (cancelled) return;
       if (bpDir) {
         setBuildPlannerDir(bpDir);
@@ -919,7 +931,7 @@ export function useAppStore() {
       cancelled = true;
       unsub?.();
     };
-  }, [isDesktop, ingestLogLine]);
+  }, [isDesktop, ingestLogLine, saved.clientLogPath, saved.buildPlannerDir]);
 
   // Derived analyses
   const selectedBuild = useMemo(
@@ -1318,6 +1330,10 @@ export function useAppStore() {
       const json = serializeOfficialBuildJson(officialBuildGuide);
       const safeName = fileName.endsWith('.build') ? fileName : `${fileName}.build`;
       if (isDesktop) {
+        if (!buildPlannerDir.trim()) {
+          pushToast('crimson', 'BuildPlanner 폴더가 비어 있습니다', '우상단 [연동]에서 PoE 2 BuildPlanner 폴더를 지정하세요.');
+          return;
+        }
         const sep = buildPlannerDir.includes('\\') ? '\\' : '/';
         const fullPath = `${buildPlannerDir.replace(/[\\/]+$/, '')}${sep}${safeName}`;
         const res = await writeBuildFile(fullPath, json);

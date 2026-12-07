@@ -19,7 +19,9 @@
 
 ## 설치 및 실행 방법
 
-### 1. Windows 데스크톱 앱 (.exe) 설치 (권장)
+### 1. 데스크톱 앱 설치 (Windows · macOS, 권장)
+
+**Windows**
 1. 아래 링크에서 파일 하나를 내려받습니다. 두 링크는 항상 최신 정식 릴리스를 가리킵니다.
    - **포터블**: [Wraeclast-Ledger-windows-x64-portable.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-portable.exe). 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없어 PC방에서도 쓸 수 있습니다.
    - **설치형**: [Wraeclast-Ledger-windows-x64-setup.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-setup.exe). 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
@@ -27,10 +29,15 @@
 2. 서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
 3. 실행 후 우상단 **[연동]** 버튼에서 PoE 2 `Client.txt` 경로(Steam / 독립 클라이언트 / 카카오 자동 탐색 지원)와 `BuildPlanner` 폴더를 확인하면 은신처 복귀 알림과 `.build` 즉시 저장이 바로 동작합니다.
 
+**macOS (Apple silicon)**
+1. [Wraeclast-Ledger-macos-arm64.dmg](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-macos-arm64.dmg)를 내려받아 열고 `Wraeclast Ledger` 앱을 응용 프로그램 폴더로 옮깁니다. PoE 2 macOS 클라이언트처럼 Apple silicon Mac에서만 실행됩니다.
+2. Apple 공증을 받지 않은 앱이라 처음 열 때 macOS가 막습니다. **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누르거나, 터미널에서 `xattr -dr com.apple.quarantine "/Applications/Wraeclast Ledger.app"`을 실행합니다.
+3. 앱은 `~/Library/Caches`, `~/Library/Application Support`, 기본 Steam 라이브러리에서 이름에 Path of Exile 2가 들어간 폴더를 찾아 그 안의 `Client.txt`를 감시합니다. PoE 2 macOS 클라이언트는 2026년 12월 11일에 나오므로, 이 위치는 PoE 1 macOS 클라이언트를 기준으로 한 추정입니다. 찾지 못하면 우상단 **[연동]** 에 `Client.txt`의 전체 경로(`/Users/이름/...`)를 직접 입력합니다. `BuildPlanner` 폴더도 같은 곳에 직접 입력합니다. 앱은 입력한 경로를 저장하고, 그 파일과 폴더가 있는 동안 자동 탐색보다 먼저 씁니다.
+
 ### 2. AI 에이전트와 함께 쓰기 (`wl` CLI)
 Claude Code 같은 AI 에이전트가 터미널 명령으로 실행 중인 앱을 읽고 조작합니다. 사람이 게임을 하는 동안 에이전트가 파견 완료를 기다렸다가 알려 주고, 붙여 준 아이템을 감정하고, 정규식을 만들어 클립보드에 올려 둡니다.
 
-1. [wl.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/wl.exe)를 받아 에이전트가 실행할 수 있는 폴더에 둡니다.
+1. [wl.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/wl.exe)를 받아 에이전트가 실행할 수 있는 폴더에 둡니다. macOS에서는 `curl -fL -o wl https://github.com/Ochichan/poe2helper/releases/latest/download/wl-macos-arm64 && chmod +x wl`로 받습니다.
 2. 앱을 실행합니다. 우상단 **[연동]** 의 **AI 에이전트 CLI 제어**는 처음부터 켜져 있고, 같은 곳에서 끌 수 있습니다.
 3. 에이전트에게 `wl commands`부터 실행하라고 알려 줍니다. 모든 명령과 인자가 나옵니다.
 
@@ -48,7 +55,7 @@ wl say "은신처에서 카옴-바엘 보상을 수령하세요" --tone jade
 
 - 결과는 JSON으로 출력합니다. 종료 코드는 0 성공, 1 앱이 명령을 거부, 2 사용법 오류, 3 앱에 연결하지 못함입니다.
 - PowerShell은 `@`와 쉼표를 자체 문법으로 해석하므로 `"@item.txt"`, `"ws-pen,ws-burn"`처럼 큰따옴표로 감쌉니다. Windows PowerShell 5.1과 cmd는 JSON 값 안의 큰따옴표를 지우므로, `--patch` 같은 JSON 인자는 UTF-8 파일에 저장해 `--patch "@patch.json"`으로 넘깁니다.
-- 앱은 `127.0.0.1`의 임의 포트 하나만 엽니다. 포트와 접근 토큰은 `%LOCALAPPDATA%\WraeclastLedger\agent-control.json`에 기록하고 앱을 닫으면 지웁니다. 이 파일은 현재 Windows 사용자만 읽을 수 있습니다. 토큰이 없는 요청과 웹 페이지에서 온 요청은 거부합니다.
+- 앱은 `127.0.0.1`의 임의 포트 하나만 엽니다. 포트와 접근 토큰은 `%LOCALAPPDATA%\WraeclastLedger\agent-control.json`(macOS는 `~/Library/Application Support/WraeclastLedger/agent-control.json`)에 기록하고 앱을 닫으면 지웁니다. 이 파일은 앱을 실행한 OS 사용자만 읽을 수 있습니다. 토큰이 없는 요청과 웹 페이지에서 온 요청은 거부합니다.
 - `wl` 없이 직접 호출할 수도 있습니다. `POST http://127.0.0.1:<port>/v1/call`에 헤더 `Authorization: Bearer <token>`, 본문 `{"command":"state","args":{}}`를 보냅니다.
 - `wl`은 이 앱만 조작합니다. 게임에 키보드와 마우스 입력을 보내지 않고, 클립보드를 읽지 않으며, 공식 거래소 조회를 실행하지 않습니다.
 
