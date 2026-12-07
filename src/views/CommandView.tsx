@@ -64,15 +64,33 @@ export function CommandView({ store }: CommandViewProps) {
         </div>
 
         <div className="page-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() =>
-              store.ingestLogLine('2026/12/12 15:04:00 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.')
-            }
-          >
-            은신처 복귀 알림 테스트
-          </button>
+          {store.goldStats.readyCount > 0 ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const ready = store.commanders.filter((c) => c.status === 'ready_to_claim');
+                ready.forEach((c) =>
+                  store.claimCommander(c.id, Math.round(c.goldCost * 1.45), c.estimatedReturnEx, '일괄 수령 전리품'),
+                );
+              }}
+            >
+              <Coins size={14} />
+              완료 보상 일괄 수령 ({store.goldStats.readyCount})
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const idle = store.commanders.find((c) => c.status === 'idle');
+                if (idle) store.dispatchCommander(idle.id, DISPATCH_PRESETS[0].id);
+              }}
+            >
+              <Play size={14} />
+              대기 지휘관 빠른 파견
+            </button>
+          )}
         </div>
       </div>
 
@@ -225,7 +243,7 @@ export function CommandView({ store }: CommandViewProps) {
                   </select>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-gold-outline"
                     onClick={() =>
                       store.dispatchCommander(cmd.id, selectedPresets[cmd.id] ?? DISPATCH_PRESETS[0].id)
                     }
@@ -241,7 +259,7 @@ export function CommandView({ store }: CommandViewProps) {
       </section>
 
       {/* Single Calm Tabbed Panel Below */}
-      <section className="panel">
+      <section className="panel panel-flex" style={{ flex: 1 }}>
         <div className="panel-header">
           <div className="segmented" role="tablist" aria-label="하단 기록 보기 전환">
             <button
@@ -263,7 +281,7 @@ export function CommandView({ store }: CommandViewProps) {
               병종 상성 치트시트
             </button>
           </div>
-          <span className="tag tag-quiet">
+          <span className="panel-hint">
             {bottomTab === 'ledger' ? '최고 효율 · 15티어 화염 마법사' : '요새 공성 그리드 배치 기준'}
           </span>
         </div>

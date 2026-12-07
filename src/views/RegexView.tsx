@@ -180,13 +180,13 @@ export function RegexView({ store }: RegexViewProps) {
       </section>
 
       {/* Clean Balanced 2-Column Toggles */}
-      <div className="two-col-split">
-        <section className="panel">
+      <div className="two-col-split" style={{ flex: 1 }}>
+        <section className="panel panel-flex">
           <div className="panel-header">
             <h2 className="panel-title">제외할 위험 옵션</h2>
             <span className="tag tag-crimson">창고에서 숨김</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="panel-body" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
             {excludeOptions.length > 0 ? (
               <div className="chip-grid">
                 {excludeOptions.map((opt) => {
@@ -219,6 +219,7 @@ export function RegexView({ store }: RegexViewProps) {
 
             <input
               className="input"
+              style={{ marginTop: 'auto' }}
               placeholder="직접 제외할 키워드 입력 (쉼표 구분)"
               aria-label="직접 제외할 키워드"
               value={customExclude}
@@ -227,12 +228,12 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </section>
 
-        <section className="panel">
+        <section className="panel panel-flex">
           <div className="panel-header">
             <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치</h2>
             <span className="tag tag-jade">하이라이트</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="panel-body" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="chip-grid">
               {includeOptions.map((opt) => {
                 const active = selectedIds.includes(opt.id);
@@ -258,36 +259,36 @@ export function RegexView({ store }: RegexViewProps) {
             </div>
 
             {mode === 'waystone' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
                   최소 무리 규모 (%)
                   <input
                     type="number"
                     min={0}
                     max={200}
-                    className="input mono"
+                    className="input num"
                     value={minPackSize}
                     onChange={(e) => setMinPackSize(Number(e.target.value) || 0)}
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
                   최소 희귀도 (%)
                   <input
                     type="number"
                     min={0}
                     max={400}
-                    className="input mono"
+                    className="input num"
                     value={minRarity}
                     onChange={(e) => setMinRarity(Number(e.target.value) || 0)}
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
                   경로석 드랍 (%)
                   <input
                     type="number"
                     min={0}
                     max={500}
-                    className="input mono"
+                    className="input num"
                     value={minWaystoneDrop}
                     onChange={(e) => setMinWaystoneDrop(Number(e.target.value) || 0)}
                   />
@@ -297,6 +298,7 @@ export function RegexView({ store }: RegexViewProps) {
 
             <input
               className="input"
+              style={{ marginTop: 'auto' }}
               placeholder="직접 포함할 키워드 입력 (쉼표 구분)"
               aria-label="직접 포함할 키워드"
               value={customInclude}
@@ -304,6 +306,13 @@ export function RegexView({ store }: RegexViewProps) {
             />
           </div>
         </section>
+      </div>
+
+      <div className="panel panel-footer" style={{ marginTop: 0 }}>
+        <span>인게임 검색 문법 요약</span>
+        <span style={{ color: 'var(--text-muted)' }}>
+          &quot;...&quot; 조건 묶기 · ! 제외 · | 또는 · 공백으로 조건 모두 포함 · 최대 250자
+        </span>
       </div>
     </div>
   );

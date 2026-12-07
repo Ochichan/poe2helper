@@ -170,10 +170,10 @@ export function TradeView({ store }: TradeViewProps) {
       )}
 
       {/* Clean Full-Width Watchlist Table */}
-      <section className="panel" aria-label="포착된 저평가 비동기 매물">
+      <section className="panel panel-flex" style={{ flex: 1 }} aria-label="포착된 저평가 비동기 매물">
         <div className="panel-header">
           <h2 className="panel-title">포착된 저평가 매물</h2>
-          <span className="tag tag-quiet">시세 하한 대비 할인율 및 요새 골드 영향</span>
+          <span className="panel-hint">시세 하한 대비 할인율 및 요새 골드 영향</span>
         </div>
 
         <table className="data-table">
@@ -250,6 +250,10 @@ export function TradeView({ store }: TradeViewProps) {
             })}
           </tbody>
         </table>
+        <div className="panel-footer">
+          <span>비동기 상인 보관함(안지) 즉시 구매 매물 기준 · 호출 규칙 {store.rateLimit.ruleLabel}</span>
+          <span className="num">마지막 점검 {store.rateLimit.lastCheckedAt ?? '-'}</span>
+        </div>
       </section>
     </div>
   );

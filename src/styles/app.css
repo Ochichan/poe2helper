@@ -341,13 +341,15 @@
 }
 
 .btn-jade {
-  background: var(--jade-dim);
-  border-color: var(--jade-border);
-  color: var(--jade);
+  background: #36c289;
+  border-color: #36c289;
+  color: var(--text-on-jade);
 }
 
 .btn-jade:hover {
-  background: rgba(63, 182, 139, 0.22);
+  background: #45d198;
+  border-color: #45d198;
+  color: var(--text-on-jade);
 }
 
 .btn-ghost {
@@ -391,7 +393,7 @@
 
 .input::placeholder,
 .textarea::placeholder {
-  color: #8f99ad;
+  color: #9ba5b8;
   opacity: 1;
 }
 
@@ -413,50 +415,53 @@
   line-height: 1.5;
 }
 
-/* Badges & Tags */
+/* Static Status Badges (Distinct borderless pills vs rectangular buttons) */
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--radius-sm);
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid var(--border-default);
-  background: var(--bg-elevated);
+  border: none;
+  background: rgba(255, 255, 255, 0.07);
   color: var(--text-secondary);
   white-space: nowrap;
 }
 
 .tag-quiet {
-  background: transparent;
-  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.045);
   color: var(--text-muted);
   font-weight: 500;
 }
 
 .tag-gold {
-  background: var(--gold-dim);
-  border-color: var(--gold-border);
+  background: rgba(212, 168, 83, 0.16);
   color: var(--gold-bright);
 }
 
 .tag-jade {
-  background: var(--jade-dim);
-  border-color: var(--jade-border);
-  color: var(--jade);
+  background: rgba(63, 182, 139, 0.17);
+  color: #52d09f;
 }
 
 .tag-crimson {
-  background: var(--crimson-dim);
-  border-color: var(--crimson-border);
-  color: #eb7a7a;
+  background: rgba(216, 92, 92, 0.18);
+  color: #f08989;
 }
 
 .tag-steel {
-  background: var(--steel-dim);
-  border-color: var(--steel-border);
-  color: #8cc2f0;
+  background: rgba(123, 163, 199, 0.16);
+  color: #9ec5e6;
+}
+
+.panel-hint {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 /* Flat Panels */
@@ -464,6 +469,23 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
+}
+
+.panel-flex {
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
 }
 
 .panel-header {
@@ -593,10 +615,14 @@
 }
 
 .data-table td {
-  padding: 13px 18px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-secondary);
   vertical-align: middle;
+}
+
+.data-table.compact td {
+  padding: 10px 16px;
 }
 
 .data-table tr:last-child td {
@@ -734,6 +760,8 @@
   border-bottom: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .item-frame-header {
@@ -821,10 +849,17 @@
 .mod-meta-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
+}
+
+.mod-badge-slot {
+  width: 66px;
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .verdict-banner {
@@ -917,9 +952,10 @@
 }
 
 .act-pill.active {
-  background: var(--bg-elevated);
+  background: var(--gold-dim);
   border-color: var(--gold-border);
-  color: var(--text-primary);
+  color: var(--gold-bright);
+  font-weight: 700;
 }
 
 .step-row {
@@ -984,29 +1020,30 @@
 }
 
 .bar-chart {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   gap: 12px;
   align-items: end;
-  padding: 22px 20px 20px;
+  padding: 24px 20px 20px;
 }
 
 .bar-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   justify-content: flex-end;
 }
 
 .bar-plot {
-  height: 176px;
+  height: 224px;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 8px;
 }
 
 .bar-stack {

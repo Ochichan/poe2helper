@@ -31,15 +31,21 @@ export function CampaignView({ store }: CampaignViewProps) {
     [store.campaignSteps, selectedAct],
   );
 
-  const exportCampaignDb = () => {
-    const blob = new Blob([JSON.stringify(store.campaignSteps, null, 2)], { type: 'application/json' });
+  const exportActiveData = () => {
+    const isAtlas = store.campaignSubTab === 'atlas';
+    const data = isAtlas ? store.mapRuns : store.campaignSteps;
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'poe2-campaign-1.0-notes.json';
+    a.download = isAtlas ? 'poe2-atlas-session.json' : 'poe2-campaign-1.0-notes.json';
     a.click();
     URL.revokeObjectURL(url);
-    store.pushToast('jade', '공략 메모 백업 완료', '2회차 캐릭터 육성용 파일로 저장했습니다.');
+    store.pushToast(
+      'jade',
+      isAtlas ? '맵핑 기록 내보내기 완료' : '공략 메모 백업 완료',
+      isAtlas ? '현재 아틀라스 런 통계를 파일로 저장했습니다.' : '2회차 캐릭터 육성용 파일로 저장했습니다.',
+    );
   };
 
   const handleAddPoi = () => {
@@ -116,9 +122,9 @@ export function CampaignView({ store }: CampaignViewProps) {
             </button>
           </div>
 
-          <button type="button" className="btn" onClick={exportCampaignDb}>
+          <button type="button" className="btn" onClick={exportActiveData}>
             <Download size={14} />
-            메모 백업
+            {store.campaignSubTab === 'atlas' ? '기록 내보내기' : '메모 백업'}
           </button>
         </div>
       </div>
@@ -209,7 +215,7 @@ export function CampaignView({ store }: CampaignViewProps) {
           )}
 
           {/* Clean Spacious Checklist */}
-          <section className="panel">
+          <section className="panel panel-flex" style={{ flex: 1 }}>
             {visibleSteps.map((step) => (
               <div key={step.id} className={`step-row ${step.completed ? 'done' : ''}`}>
                 <button
@@ -304,11 +310,11 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
           </section>
 
-          <div className="two-col-split">
-            <section className="panel">
+          <div className="two-col-split" style={{ flex: 1 }}>
+            <section className="panel panel-flex">
               <div className="panel-header">
                 <h2 className="panel-title">맵 사냥 vs 은신처 정비 시간</h2>
-                <div style={{ display: 'flex', gap: 12, fontSize: 12, color: 'var(--text-secondary)' }}>
+                <div style={{ display: 'flex', gap: 12, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--steel-chart)' }} />
                     맵 사냥
@@ -324,8 +330,8 @@ export function CampaignView({ store }: CampaignViewProps) {
                   .slice(0, 8)
                   .reverse()
                   .map((run) => {
-                    const mapH = Math.max(16, Math.round((run.durationSec / maxRunTotalSec) * 136));
-                    const hoH = Math.max(6, Math.round((run.hideoutBeforeSec / maxRunTotalSec) * 136));
+                    const mapH = Math.max(22, Math.round((run.durationSec / maxRunTotalSec) * 184));
+                    const hoH = Math.max(8, Math.round((run.hideoutBeforeSec / maxRunTotalSec) * 184));
                     return (
                       <div key={run.id} className="bar-col">
                         <div className="bar-plot">
@@ -342,16 +348,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                     );
                   })}
               </div>
-              <div
-                style={{
-                  borderTop: '1px solid var(--border-subtle)',
-                  padding: '12px 20px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 12.5,
-                  color: 'var(--text-secondary)',
-                }}
-              >
+              <div className="panel-footer">
                 <span>최근 {atlas.totalMaps}회 누적</span>
                 <span className="num">
                   총 활성 시간 {formatDuration(atlas.totalActiveSec)} · 평균 맵 {formatDuration(atlas.avgMapSec)}
@@ -359,11 +356,12 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             </section>
 
-            <section className="panel">
+            <section className="panel panel-flex">
               <div className="panel-header">
                 <h2 className="panel-title">최근 아틀라스 기록</h2>
+                <span className="panel-hint">최근 {store.mapRuns.slice(0, 8).length}회 전체</span>
               </div>
-              <table className="data-table">
+              <table className="data-table compact">
                 <thead>
                   <tr>
                     <th>지도</th>
@@ -373,7 +371,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {store.mapRuns.slice(0, 7).map((run) => (
+                  {store.mapRuns.slice(0, 8).map((run) => (
                     <tr key={run.id}>
                       <td className="cell-strong nowrap">{run.zone}</td>
                       <td className="right num nowrap">{formatDuration(run.durationSec)}</td>

@@ -196,19 +196,31 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     >
                       <span className="mod-text">{mod.text}</span>
                       <span className="mod-meta-right">
-                        {mod.kind === 'implicit' && <span className="tag tag-quiet">고정</span>}
-                        {mod.kind === 'fractured' && <span className="tag tag-gold">분열</span>}
+                        {mod.kind === 'implicit' && (
+                          <span className="mod-badge-slot">
+                            <span className="tag tag-quiet">고정</span>
+                          </span>
+                        )}
+                        {mod.kind === 'fractured' && (
+                          <span className="mod-badge-slot">
+                            <span className="tag tag-gold">분열</span>
+                          </span>
+                        )}
                         {mod.kind === 'explicit' && (
                           <>
                             <span className="num">
                               {mod.slot === 'prefix' ? '접두' : mod.slot === 'suffix' ? '접미' : '기타'}
                               {mod.tier !== null ? ` · ${mod.tier}티어` : ''}
                             </span>
-                            {isMarked ? (
-                              <span className="tag tag-crimson">교체 대상</span>
-                            ) : mod.isCoreForBuild ? (
-                              <span className="tag tag-gold">핵심</span>
-                            ) : null}
+                            <span className="mod-badge-slot">
+                              {isMarked ? (
+                                <span className="tag tag-crimson">교체 대상</span>
+                              ) : mod.isCoreForBuild ? (
+                                <span className="tag tag-gold">핵심</span>
+                              ) : (
+                                <span className="tag tag-quiet">일반</span>
+                              )}
+                            </span>
                           </>
                         )}
                       </span>
@@ -216,10 +228,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   );
                 })}
               </div>
+
+              <div className="panel-footer">
+                <span>적용 각인 재료</span>
+                <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                  {evaluation.materialNameKo} · 아이템당 1회 영구 분열
+                </span>
+              </div>
             </section>
 
             {/* Right: Focused Reforge EV Result */}
-            <section className="panel" aria-label="재련 기댓값 판정">
+            <section className="panel panel-flex" aria-label="재련 기댓값 판정">
               <div className={`verdict-banner ${evaluation.verdict}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
