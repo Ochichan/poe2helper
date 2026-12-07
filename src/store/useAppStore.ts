@@ -146,6 +146,16 @@ const DEMO_SQUAD_MEMBERS: SquadUser[] = [
     createdAt: '2026-12-07T04:10:00Z',
     lastSeenAt: '2026-12-07T06:44:00Z',
   },
+  {
+    id: 'demo-4',
+    username: 'minji',
+    displayName: '민지',
+    starterBuild: '워브링어 (방패 · 토템 방어)',
+    currentAct: 4,
+    currentLevel: 62,
+    createdAt: '2026-12-07T04:15:00Z',
+    lastSeenAt: '2026-12-07T06:35:00Z',
+  },
 ];
 
 const DEMO_SHARED_ITEMS: SquadSharedItem[] = [
@@ -178,6 +188,16 @@ const DEMO_SHARED_ITEMS: SquadSharedItem[] = [
     subtitle: '이자로 프로토타입 반복 기폭 · EHP 52,000 · 룬 수호 1,220',
     payload: { allocatedNodes: INITIAL_ALLOCATED_NODES },
     createdAt: '2026-12-07T05:55:00Z',
+  },
+  {
+    id: 'sh-demo-4',
+    authorId: 'demo-4',
+    authorName: '민지',
+    kind: 'build',
+    title: '1.0 바라쉬타 진 스타터 1~90레벨 공식 .build 한글 가이드',
+    subtitle: '인게임 BuildPlanner 자동 표시 · 3구간 스왑·저항 경고 포함',
+    payload: { guide: INITIAL_OFFICIAL_BUILD_GUIDE },
+    createdAt: '2026-12-07T05:30:00Z',
   },
 ];
 

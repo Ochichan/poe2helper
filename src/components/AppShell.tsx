@@ -45,6 +45,9 @@ export function AppShell({ store, children }: AppShellProps) {
   const [newDatasetPrompt, setNewDatasetPrompt] = useState(false);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
 
+  const activeCommander = store.commanders.find((c) => c.status === 'active');
+  const divineItem = store.marketRates.items.find((i) => i.id === 'divine');
+
   return (
     <div className="app-shell">
       {/* Left Navigation Rail */}
@@ -81,6 +84,47 @@ export function AppShell({ store, children }: AppShellProps) {
             );
           })}
         </nav>
+
+        {/* Live Session Companion Summary (anchors sidebar rhythm cleanly) */}
+        <div className="rail-summary" aria-label="실시간 세션 요약">
+          <button
+            type="button"
+            className="rail-summary-row"
+            onClick={() => store.setActiveView('command')}
+          >
+            <div className="rail-summary-head">
+              <span>지휘관 파견</span>
+              <span className="num" style={{ color: store.goldStats.readyCount > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+                {store.goldStats.readyCount > 0 ? `완료 ${store.goldStats.readyCount}` : '진행 중'}
+              </span>
+            </div>
+            <div className="rail-summary-val num">
+              {activeCommander
+                ? `${activeCommander.name} · ${formatDuration(activeCommander.remainingSec)}`
+                : `요새 ${store.fortressGoldReserve.toLocaleString()} 골드`}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="rail-summary-row"
+            onClick={() => {
+              store.setReforgeSubTab('market');
+              store.setActiveView('reforge');
+            }}
+          >
+            <div className="rail-summary-head">
+              <span>신성한 오브 시세</span>
+              <span className="num" style={{ color: (divineItem?.change24h ?? 0) >= 0 ? 'var(--jade)' : '#f39595' }}>
+                {(divineItem?.change24h ?? 4.2) >= 0 ? '+' : ''}
+                {(divineItem?.change24h ?? 4.2).toFixed(1)}%
+              </span>
+            </div>
+            <div className="rail-summary-val num">
+              1 디바인 = {divineItem?.priceEx ?? 112} 엑잘
+            </div>
+          </button>
+        </div>
 
         <div className="rail-footer">
           <div className="status-row">

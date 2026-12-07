@@ -126,14 +126,23 @@ export function BuildView({ store }: BuildViewProps) {
             <span>
               <strong>{calc.ascendancyKo}</strong> · {calc.classNameKo} {calc.level}레벨
             </span>
-            <span className="inline-dot" />
-            <span>
-              초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
-            </span>
-            <span className="inline-dot" />
-            <span>
-              유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
-            </span>
+            {store.buildSubTab === 'tree' ? (
+              <>
+                <span className="inline-dot" />
+                <span>
+                  초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
+                </span>
+                <span className="inline-dot" />
+                <span>
+                  유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="inline-dot" />
+                <span>1.0 패시브 트리 치확 0% 모델 · 주얼 소켓 60개 군집 반영</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -243,18 +252,25 @@ export function BuildView({ store }: BuildViewProps) {
                   aria-label="패시브 트리 노드 맵"
                 >
                   <g transform={`translate(${270 * (1 - treeZoom)} ${151 * (1 - treeZoom)}) scale(${treeZoom})`}>
-                    {/* Subtle authentic passive-wheel concentric guide rings */}
-                    <circle cx={270} cy={158} r={58} fill="none" stroke="#222a38" strokeWidth={1} strokeDasharray="3 5" />
-                    <circle cx={270} cy={158} r={116} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
-                    <circle cx={270} cy={158} r={178} fill="none" stroke="#1b212e" strokeWidth={1} />
+                    {/* Subtle authentic PoE passive-wheel concentric arcs & cardinal spokes */}
+                    <circle cx={270} cy={158} r={58} fill="none" stroke="#232c3d" strokeWidth={1} strokeDasharray="3 5" />
+                    <circle cx={270} cy={158} r={116} fill="none" stroke="#1e2636" strokeWidth={1} strokeDasharray="4 6" />
+                    <circle cx={270} cy={158} r={178} fill="none" stroke="#1b2230" strokeWidth={1} />
+                    {/* Minor PoE constellation cluster arcs around major hubs */}
+                    <circle cx={270} cy={90} r={24} fill="none" stroke="#242e40" strokeWidth={1} strokeOpacity={0.6} />
+                    <circle cx={112} cy={158} r={24} fill="none" stroke="#242e40" strokeWidth={1} strokeOpacity={0.6} />
+                    <circle cx={428} cy={158} r={24} fill="none" stroke="#242e40" strokeWidth={1} strokeOpacity={0.6} />
+                    <circle cx={270} cy={230} r={24} fill="none" stroke="#242e40" strokeWidth={1} strokeOpacity={0.6} />
 
                     {/* Layer 1: Connection edges + authentic PoE small travel passives */}
                     {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
                       const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
                       const b = PASSIVE_TREE_NODES.find((n) => n.id === bId)!;
                       const active = store.allocatedNodes.includes(aId) && store.allocatedNodes.includes(bId);
-                      const mx = (a.x + b.x) / 2;
-                      const my = (a.y + b.y) / 2;
+                      const mx1 = a.x + (b.x - a.x) * 0.36;
+                      const my1 = a.y + (b.y - a.y) * 0.36;
+                      const mx2 = a.x + (b.x - a.x) * 0.64;
+                      const my2 = a.y + (b.y - a.y) * 0.64;
                       return (
                         <g key={`${aId}-${bId}`}>
                           <line
@@ -263,17 +279,26 @@ export function BuildView({ store }: BuildViewProps) {
                             x2={b.x}
                             y2={b.y}
                             stroke={active ? '#d4a853' : '#4a5772'}
-                            strokeWidth={active ? 2.2 : 1.2}
-                            strokeOpacity={active ? 0.82 : 0.32}
+                            strokeWidth={active ? 2.2 : 1.15}
+                            strokeOpacity={active ? 0.84 : 0.28}
                           />
                           <circle
-                            cx={mx}
-                            cy={my}
-                            r={3.2}
-                            fill={active ? '#d4a853' : '#181f2c'}
+                            cx={mx1}
+                            cy={my1}
+                            r={2.8}
+                            fill={active ? '#d4a853' : '#161d29'}
                             stroke={active ? '#f5dfaa' : '#586784'}
-                            strokeOpacity={active ? 0.95 : 0.55}
-                            strokeWidth={1}
+                            strokeOpacity={active ? 0.9 : 0.45}
+                            strokeWidth={0.9}
+                          />
+                          <circle
+                            cx={mx2}
+                            cy={my2}
+                            r={2.8}
+                            fill={active ? '#d4a853' : '#161d29'}
+                            stroke={active ? '#f5dfaa' : '#586784'}
+                            strokeOpacity={active ? 0.9 : 0.45}
+                            strokeWidth={0.9}
                           />
                         </g>
                       );
@@ -285,9 +310,9 @@ export function BuildView({ store }: BuildViewProps) {
                       const isFocused = hoveredNodeId === node.id;
                       const r =
                         node.kind === 'start'
-                          ? 11.5
+                          ? 12
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
-                            ? 10
+                            ? 10.5
                             : 8.5;
                       const fill = allocated
                         ? node.kind === 'ascendancy'
@@ -295,14 +320,14 @@ export function BuildView({ store }: BuildViewProps) {
                           : node.kind === 'jewel'
                             ? '#47c994'
                             : '#e4bd6e'
-                        : '#1b2230';
+                        : '#18202d';
                       const stroke = isFocused
                         ? '#f5f2ec'
                         : allocated
                           ? '#f5dfaa'
                           : node.kind === 'jewel'
                             ? '#47c994'
-                            : '#7b8aa8';
+                            : '#6f7e9c';
 
                       return (
                         <g
@@ -315,7 +340,7 @@ export function BuildView({ store }: BuildViewProps) {
                           }}
                         >
                           {allocated && (
-                            <circle cx={node.x} cy={node.y} r={r + 4.5} fill={fill} fillOpacity={0.14} />
+                            <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.14} />
                           )}
                           {node.kind === 'jewel' ? (
                             <rect
@@ -326,7 +351,7 @@ export function BuildView({ store }: BuildViewProps) {
                               rx={2.5}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2 : 1.5}
+                              strokeWidth={isFocused ? 2.2 : 1.5}
                               transform={`rotate(45 ${node.x} ${node.y})`}
                             />
                           ) : (
@@ -336,57 +361,43 @@ export function BuildView({ store }: BuildViewProps) {
                               r={r}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2 : 1.5}
+                              strokeWidth={isFocused ? 2.2 : 1.5}
                             />
                           )}
                         </g>
                       );
                     })}
 
-                    {/* Layer 3: 100% opaque obsidian pill labels rendered at true 1:1 11.5px above all edges */}
+                    {/* Layer 3: Unboxed halo-outlined labels on allocated & focused nodes (clean focal hierarchy) */}
                     {PASSIVE_TREE_NODES.map((node) => {
                       const allocated = store.allocatedNodes.includes(node.id);
+                      const isFocused = hoveredNodeId === node.id;
+                      const showLabel = allocated || isFocused || node.kind === 'keystone';
+                      if (!showLabel) return null;
                       const r =
                         node.kind === 'start'
-                          ? 11.5
+                          ? 12
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
-                            ? 10
+                            ? 10.5
                             : 8.5;
-                      const labelW = Math.max(52, node.shortLabelKo.length * 10.5 + 14);
                       const labelY = node.y + r + 14;
 
                       return (
-                        <g
+                        <text
                           key={`lbl-${node.id}`}
-                          style={{ cursor: node.kind === 'start' ? 'default' : 'pointer' }}
-                          onMouseEnter={() => setHoveredNodeId(node.id)}
-                          onClick={() => {
-                            setHoveredNodeId(node.id);
-                            store.togglePassiveNode(node.id);
-                          }}
+                          x={node.x}
+                          y={labelY}
+                          textAnchor="middle"
+                          fill={allocated || isFocused ? '#f5f2ec' : '#c2cce0'}
+                          fontSize="11.5"
+                          fontWeight={allocated || isFocused ? '600' : '500'}
+                          stroke="#0e121a"
+                          strokeWidth="4.5"
+                          strokeLinejoin="round"
+                          style={{ paintOrder: 'stroke', pointerEvents: 'none' }}
                         >
-                          <rect
-                            x={node.x - labelW / 2}
-                            y={labelY - 12}
-                            width={labelW}
-                            height={18}
-                            rx={5}
-                            fill="#0e121a"
-                            fillOpacity={1}
-                            stroke={allocated ? '#463d28' : '#2a3448'}
-                            strokeWidth={0.9}
-                          />
-                          <text
-                            x={node.x}
-                            y={labelY + 1}
-                            textAnchor="middle"
-                            fill={allocated ? '#f5f2ec' : '#d6dfee'}
-                            fontSize="11.5"
-                            fontWeight={allocated ? '600' : '500'}
-                          >
-                            {node.shortLabelKo}
-                          </text>
-                        </g>
+                          {node.shortLabelKo}
+                        </text>
                       );
                     })}
                   </g>

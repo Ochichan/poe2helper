@@ -393,7 +393,7 @@ export function CommandView({ store }: CommandViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {store.ledger.slice(0, 6).map((row) => {
+                  {store.ledger.slice(0, 7).map((row) => {
                     const net = row.goldReturned - row.goldSpent;
                     return (
                       <tr key={row.id}>

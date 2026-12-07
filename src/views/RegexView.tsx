@@ -254,7 +254,7 @@ export function RegexView({ store }: RegexViewProps) {
                         </span>
                         <span>{opt.labelKo}</span>
                       </span>
-                      <span style={{ fontSize: 12.5, color: active ? '#f39595' : 'var(--text-secondary)' }}>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                         {active ? '제외' : '허용'}
                       </span>
                     </button>

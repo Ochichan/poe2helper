@@ -291,8 +291,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           )}
 
           <div className="reforge-split">
-            {/* Left: Content-Hugging Uniform 1px Gold Frame Item Inspector */}
-            <section className="item-frame" aria-label="아이템 옵션 선택">
+            {/* Left: Matched-Height Item Inspector */}
+            <section className="item-frame stretch-panel" aria-label="아이템 옵션 선택">
               <div className="item-frame-header">
                 <div>
                   <h2 className="item-title">{item.name}</h2>
@@ -325,7 +325,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span style={{ marginLeft: 'auto', color: 'var(--text-muted)' }}>지울 옵션 클릭</span>
               </div>
 
-              <div className="mod-list">
+              <div className="mod-list panel-grow">
                 {item.mods.map((mod) => {
                   const isMarked = mod.kind === 'explicit' && store.markedModId === mod.id;
                   return (
@@ -380,7 +380,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </section>
 
             {/* Right: Reforge EV Result */}
-            <section className="panel" aria-label="재련 기댓값 판정">
+            <section className="panel stretch-panel" aria-label="재련 기댓값 판정">
               <div className={`verdict-banner ${evaluation.verdict}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -464,7 +464,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </div>
 
-              <div>
+              <div className="panel-grow">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -503,6 +503,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="panel-footer">
+                <span>PoE 2 1.0 베이스 모드 가중치 풀 기준</span>
+                <span className="num">상위 {Math.min(5, evaluation.candidates.length)}개 후보 표시</span>
               </div>
             </section>
           </div>
@@ -672,11 +676,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                           <td className="nowrap">
                             <span
                               className={`tag ${
-                                row.volumeLevel === '높음'
-                                  ? 'tag-jade'
-                                  : row.volumeLevel === '보통'
-                                    ? 'tag-quiet'
-                                    : 'tag-gold'
+                                row.volumeLevel === '높음' ? 'tag-jade' : 'tag-quiet'
                               }`}
                             >
                               {row.volumeLevel}

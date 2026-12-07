@@ -163,6 +163,30 @@ export const INITIAL_LEDGER: DispatchLedgerEntry[] = [
     exaltEquivalent: 18,
     notableDrop: '상급 가속의 에센스 1',
   },
+  {
+    id: 'led-6',
+    timestamp: '11:52',
+    commanderName: '자라 알-세케마',
+    waystoneTier: 12,
+    troopSetup: '성기사단 + 기병',
+    enemyType: '언데드 군단',
+    goldSpent: 8400,
+    goldReturned: 14600,
+    exaltEquivalent: 24,
+    notableDrop: '진홍빛 철 1 · 균열 파편 22',
+  },
+  {
+    id: 'led-7',
+    timestamp: '11:08',
+    commanderName: '카옴-바엘',
+    waystoneTier: 14,
+    troopSetup: '화염 마법사 + 방패병',
+    enemyType: '인간 중보병',
+    goldSpent: 12000,
+    goldReturned: 17400,
+    exaltEquivalent: 31,
+    notableDrop: '엘드라의 피의 약병 1 · 카오스 4',
+  },
 ];
 
 export const TROOP_COUNTER_MATRIX: TroopCounterRule[] = [
