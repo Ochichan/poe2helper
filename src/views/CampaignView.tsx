@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Download, MapPin, Pencil, Plus, Share2, Skull } from 'lucide-react';
+import { ZoneElapsed } from '../components/LiveClock';
 import type { DeathLogEntry } from '../data/squadData';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -194,7 +195,7 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             </div>
             <span className="num" style={{ fontSize: 16, fontWeight: 600, flexShrink: 0 }}>
-              {formatDuration(store.zoneElapsedSec)}
+              <ZoneElapsed enteredAt={store.zoneEnteredAt} />
             </span>
           </section>
 
@@ -351,7 +352,9 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
             <div className="metric-cell">
               <span className="kpi-label">현재 구역 · 체류 시간</span>
-              <span className="kpi-value num">{formatDuration(store.zoneElapsedSec)}</span>
+              <span className="kpi-value num">
+                <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+              </span>
               <span className="kpi-meta">{store.currentZone}</span>
             </div>
           </section>

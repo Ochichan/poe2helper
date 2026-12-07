@@ -1,22 +1,37 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, LogicalSize, Size, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size, State,
+    WebviewWindow,
+};
+
+const TAIL_READ_BYTES: u64 = 64 * 1024;
+
+#[derive(Clone, Copy)]
+struct WindowGeometry {
+    size: PhysicalSize<u32>,
+    position: PhysicalPosition<i32>,
+    maximized: bool,
+}
 
 struct AppState {
     log_stop: Mutex<Option<Arc<AtomicBool>>>,
+    // Window geometry from before compact HUD mode; `Some` only while compact.
+    expanded_geometry: Mutex<Option<WindowGeometry>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
             log_stop: Mutex::new(None),
+            expanded_geometry: Mutex::new(None),
         }
     }
 }
@@ -68,7 +83,7 @@ fn candidate_log_paths() -> Vec<PathBuf> {
     paths
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn detect_client_log() -> Option<String> {
     candidate_log_paths()
         .into_iter()
@@ -76,7 +91,7 @@ fn detect_client_log() -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn detect_build_planner_dir() -> Option<String> {
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
@@ -104,7 +119,7 @@ fn detect_build_planner_dir() -> Option<String> {
     candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_build_files(dir: String) -> Result<Vec<String>, String> {
     let path = PathBuf::from(&dir);
     if !path.exists() {
@@ -122,7 +137,7 @@ fn list_build_files(dir: String) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_build_file(path: String) -> Result<String, String> {
     let target = PathBuf::from(&path);
     if target.extension().and_then(|e| e.to_str()) != Some("build") {
@@ -131,7 +146,7 @@ fn read_build_file(path: String) -> Result<String, String> {
     fs::read_to_string(&target).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn write_build_file(path: String, content: String) -> Result<String, String> {
     let target = PathBuf::from(&path);
     if target.extension().and_then(|e| e.to_str()) != Some("build") {
@@ -146,24 +161,44 @@ fn write_build_file(path: String, content: String) -> Result<String, String> {
     Ok(path)
 }
 
-fn read_tail_lines(path: &Path, max_lines: usize) -> Vec<String> {
-    let Ok(file) = File::open(path) else {
-        return Vec::new();
-    };
-    let reader = BufReader::new(file);
-    let mut ring: Vec<String> = Vec::new();
-    for line in reader.lines().map_while(Result::ok) {
-        if !line.trim().is_empty() {
-            ring.push(line);
-            if ring.len() > max_lines {
-                ring.remove(0);
-            }
-        }
+/// Returns the last `max_lines` non-blank lines within the first `len` bytes,
+/// and the offset just past the last newline-terminated line.
+fn read_tail_lines(path: &Path, len: u64, max_lines: usize) -> (Vec<String>, u64) {
+    let start = len.saturating_sub(TAIL_READ_BYTES);
+    let mut bytes = Vec::new();
+    let read = File::open(path).and_then(|mut file| {
+        file.seek(SeekFrom::Start(start))?;
+        file.take(len - start).read_to_end(&mut bytes)
+    });
+    if read.is_err() {
+        return (Vec::new(), len);
     }
-    ring
+
+    // An unterminated last line is still being written; the watcher emits it once complete.
+    let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let mut lines: Vec<String> = String::from_utf8_lossy(&bytes[..complete])
+        .split_terminator('\n')
+        .skip(usize::from(start > 0))
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    let tail = lines.split_off(lines.len().saturating_sub(max_lines));
+    (tail, start + complete as u64)
 }
 
-#[tauri::command]
+/// Returns the newline-terminated text after `offset` and its length in bytes.
+fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let complete = bytes.iter().rposition(|&b| b == b'\n')? + 1;
+    let text = String::from_utf8_lossy(&bytes[..complete]).into_owned();
+    Some((text, complete as u64))
+}
+
+#[tauri::command(async)]
 fn start_log_watcher(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -181,14 +216,15 @@ fn start_log_watcher(
         let stop_flag = Arc::new(AtomicBool::new(false));
         *guard = Some(stop_flag.clone());
 
-        for line in read_tail_lines(&target, 25) {
+        let len = fs::metadata(&target).map_err(|e| e.to_string())?.len();
+        let (tail, mut offset) = read_tail_lines(&target, len, 25);
+        for line in tail {
             let _ = app.emit("client-log-line", line);
         }
 
         let watch_path = target.clone();
         let app_handle = app.clone();
         thread::spawn(move || {
-            let mut offset = fs::metadata(&watch_path).map(|m| m.len()).unwrap_or(0);
             while !stop_flag.load(Ordering::SeqCst) {
                 if let Ok(meta) = fs::metadata(&watch_path) {
                     let len = meta.len();
@@ -196,20 +232,12 @@ fn start_log_watcher(
                         offset = 0;
                     }
                     if len > offset {
-                        if let Ok(mut file) = File::open(&watch_path) {
-                            if file.seek(SeekFrom::Start(offset)).is_ok() {
-                                let mut reader = BufReader::new(file);
-                                let mut line = String::new();
-                                while let Ok(bytes) = reader.read_line(&mut line) {
-                                    if bytes == 0 {
-                                        break;
-                                    }
-                                    offset += bytes as u64;
-                                    let trimmed = line.trim_end_matches(&['\r', '\n'][..]).to_string();
-                                    if !trimmed.is_empty() {
-                                        let _ = app_handle.emit("client-log-line", trimmed);
-                                    }
-                                    line.clear();
+                        if let Some((text, consumed)) = read_complete_lines(&watch_path, offset) {
+                            offset += consumed;
+                            for line in text.split_terminator('\n') {
+                                let trimmed = line.trim_end_matches('\r');
+                                if !trimmed.is_empty() {
+                                    let _ = app_handle.emit("client-log-line", trimmed);
                                 }
                             }
                         }
@@ -247,20 +275,62 @@ fn write_clipboard_text(text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_compact_hud(window: WebviewWindow, enabled: bool) -> Result<bool, String> {
+fn set_compact_hud(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let mut saved = state.expanded_geometry.lock().map_err(|e| e.to_string())?;
     window
         .set_always_on_top(enabled)
         .map_err(|e| e.to_string())?;
     if enabled {
+        if saved.is_none() {
+            // A maximized window ignores set_size on Windows, so leave that state first
+            // and re-enter it when the HUD closes.
+            let maximized = window.is_maximized().unwrap_or(false);
+            if maximized {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            }
+            *saved = Some(WindowGeometry {
+                size: window.inner_size().map_err(|e| e.to_string())?,
+                position: window.outer_position().map_err(|e| e.to_string())?,
+                maximized,
+            });
+        }
         window
             .set_size(Size::Logical(LogicalSize::new(980.0, 96.0)))
             .map_err(|e| e.to_string())?;
+    } else if let Some(geometry) = *saved {
+        window
+            .set_size(Size::Physical(geometry.size))
+            .map_err(|e| e.to_string())?;
+        window
+            .set_position(Position::Physical(geometry.position))
+            .map_err(|e| e.to_string())?;
+        if geometry.maximized {
+            window.maximize().map_err(|e| e.to_string())?;
+        }
+        *saved = None;
     } else {
         window
             .set_size(Size::Logical(LogicalSize::new(1380.0, 860.0)))
             .map_err(|e| e.to_string())?;
     }
     Ok(enabled)
+}
+
+fn trade_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 #[tauri::command]
@@ -276,11 +346,7 @@ async fn fetch_trade_api(
         return Err("Only official PoE 2 Trade or public market endpoints are permitted.".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = trade_client()?;
 
     let mut req = match method.to_uppercase().as_str() {
         "POST" => client.post(&url),

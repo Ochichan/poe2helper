@@ -16,6 +16,7 @@ import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeDat
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
+import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../engine/telemetryEngine';
 import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
@@ -319,7 +320,6 @@ export function useAppStore() {
   const [characterLevel, setCharacterLevel] = useState<number>(84);
   const [sessionDeaths, setSessionDeaths] = useState<number>(1);
   const [zoneEnteredAt, setZoneEnteredAt] = useState<number>(() => Date.now() - 142_000);
-  const [zoneElapsedSec, setZoneElapsedSec] = useState<number>(142);
   const [recentEvents, setRecentEvents] = useState<ClientLogEvent[]>([]);
 
   const [toastMessage, setToastMessage] = useState<{
@@ -330,7 +330,9 @@ export function useAppStore() {
   } | null>(null);
 
   // Domain datasets
-  const [commanders, setCommanders] = useState<CommanderSlot[]>(saved.commanders ?? INITIAL_COMMANDERS);
+  const [commanders, setCommanders] = useState<CommanderSlot[]>(() =>
+    normalizeCommanders(saved.commanders ?? INITIAL_COMMANDERS, Date.now()),
+  );
   const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? INITIAL_LEDGER);
   const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 68400);
   const [troopCounters] = useState(TROOP_COUNTER_MATRIX);
@@ -388,6 +390,8 @@ export function useAppStore() {
   zoneEnteredAtRef.current = zoneEnteredAt;
   const hideoutSoundRef = useRef(hideoutSoundEnabled);
   hideoutSoundRef.current = hideoutSoundEnabled;
+  const pendingHideoutSecRef = useRef(pendingHideoutSec);
+  pendingHideoutSecRef.current = pendingHideoutSec;
   const hydratingRef = useRef(false);
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
@@ -448,7 +452,7 @@ export function useAppStore() {
 
   const applyDatasetPayload = useCallback((p: Partial<DatasetPayload>) => {
     hydratingRef.current = true;
-    if (Array.isArray(p.commanders)) setCommanders(p.commanders);
+    if (Array.isArray(p.commanders)) setCommanders(normalizeCommanders(p.commanders, Date.now()));
     if (Array.isArray(p.ledger)) setLedger(p.ledger);
     if (typeof p.fortressGoldReserve === 'number') setFortressGoldReserve(p.fortressGoldReserve);
     if (Array.isArray(p.campaignSteps)) setCampaignSteps(p.campaignSteps);
@@ -762,22 +766,33 @@ export function useAppStore() {
     await setCompactHudWindow(next);
   }, [isCompactHud]);
 
-  // 1s live timer
+  // Dispatch completion. Countdown text is rendered by leaf components from the wall clock
+  // (services/clock), so this state changes only when a dispatch finishes.
   useEffect(() => {
-    const interval = window.setInterval(() => {
-      setZoneElapsedSec(Math.max(0, Math.floor((Date.now() - zoneEnteredAtRef.current) / 1000)));
-      setCommanders((prev) =>
-        prev.map((cmd) => {
-          if (cmd.status !== 'active') return cmd;
-          const nextRemaining = Math.max(0, cmd.remainingSec - 1);
-          return nextRemaining === 0
-            ? { ...cmd, remainingSec: 0, status: 'ready_to_claim' }
-            : { ...cmd, remainingSec: nextRemaining };
-        }),
-      );
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, []);
+    let timer: number | null = null;
+    const settle = () => setCommanders((prev) => settleCommanders(prev, Date.now()));
+    const schedule = () => {
+      const ends = commandersRef.current
+        .map(commanderEndsAtMs)
+        .filter((endsAt): endsAt is number => endsAt !== null);
+      if (ends.length === 0) return;
+      const delay = Math.min(Math.max(Math.min(...ends) - Date.now(), 250), 2_147_000_000);
+      timer = window.setTimeout(() => {
+        settle();
+        schedule();
+      }, delay);
+    };
+    // Background windows throttle timers, so settle again as soon as the window is shown.
+    const handleVisibility = () => {
+      if (!document.hidden) settle();
+    };
+    schedule();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [commanders]);
 
   // Client.txt log ingestion
   const ingestLogLine = useCallback(
@@ -816,6 +831,7 @@ export function useAppStore() {
         if (wasHideout) {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
+          const hideoutBeforeSec = pendingHideoutSecRef.current;
           setMapRuns((prev) =>
             [
               {
@@ -824,7 +840,7 @@ export function useAppStore() {
                 tier: 15,
                 startedAt: evt.timestamp.slice(0, 5),
                 durationSec: elapsed,
-                hideoutBeforeSec: pendingHideoutSec,
+                hideoutBeforeSec,
                 deaths: 0,
                 completed: true,
               },
@@ -836,7 +852,6 @@ export function useAppStore() {
         setCurrentZone(evt.zone);
         setIsInHideout(Boolean(evt.isHideout));
         setZoneEnteredAt(Date.now());
-        setZoneElapsedSec(0);
 
         if (evt.isMap) setCampaignSubTab('atlas');
 
@@ -853,7 +868,7 @@ export function useAppStore() {
         }
       }
     },
-    [pendingHideoutSec, pushToast],
+    [pushToast],
   );
 
   // Manual single-shot item appraisal (GGG 3.30.0 100% compliant)
@@ -876,23 +891,33 @@ export function useAppStore() {
   // Desktop startup: auto-detect Client.txt & BuildPlanner folder (NO clipboard polling!)
   useEffect(() => {
     if (!isDesktop) return;
-    let unsub = () => {};
+    let cancelled = false;
+    let unsub: (() => void) | null = null;
     void (async () => {
       const detectedLog = await detectClientLogPath();
+      if (cancelled) return;
       if (detectedLog) {
         setClientLogPath(detectedLog);
         const res = await startLogWatcher(detectedLog);
+        if (cancelled) return;
         if (res.ok) setLogWatchActive(true);
       }
       const bpDir = await detectBuildPlannerDir();
+      if (cancelled) return;
       if (bpDir) {
         setBuildPlannerDir(bpDir);
         const files = await listBuildFiles(bpDir);
+        if (cancelled) return;
         setLocalBuildFiles(files);
       }
-      unsub = await subscribeLogEvents(ingestLogLine);
+      const off = await subscribeLogEvents(ingestLogLine);
+      if (cancelled) off();
+      else unsub = off;
     })();
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [isDesktop, ingestLogLine]);
 
   // Derived analyses
@@ -1430,7 +1455,7 @@ export function useAppStore() {
     isInHideout,
     characterLevel,
     sessionDeaths,
-    zoneElapsedSec,
+    zoneEnteredAt,
     recentEvents,
     toastMessage,
     dismissToast: () => setToastMessage(null),

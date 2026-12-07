@@ -3,6 +3,16 @@ import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
 import { App } from './App';
+import { isTauriRuntime } from './services/nativeBridge';
+
+// The desktop window is an app, not a web page: keep the webview's Back / Reload / Print menu
+// out of it. Text fields keep their native cut, copy and paste menu.
+if (isTauriRuntime()) {
+  document.addEventListener('contextmenu', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('input, textarea, [contenteditable="true"]')) event.preventDefault();
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

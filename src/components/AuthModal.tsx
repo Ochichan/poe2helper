@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Server, UserPlus, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
+import { useDismiss } from './useDismiss';
 
 interface AuthModalProps {
   store: AppStore;
@@ -16,6 +17,8 @@ export function AuthModal({ store }: AuthModalProps) {
   const [starterBuild, setStarterBuild] = useState('바라쉬타의 제자 (진 소환)');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useDismiss(store.authModalOpen, () => store.setAuthModalOpen(false), null);
 
   if (!store.authModalOpen) return null;
 
@@ -44,14 +47,27 @@ export function AuthModal({ store }: AuthModalProps) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="소규모 파티 서버 로그인">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="소규모 파티 서버 로그인"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) store.setAuthModalOpen(false);
+      }}
+    >
       <div className="modal-card">
         <div className="panel-header">
           <h2 className="panel-title">
             {mode === 'login' ? <Lock size={15} style={{ color: 'var(--gold)' }} /> : <UserPlus size={15} style={{ color: 'var(--gold)' }} />}
             {mode === 'login' ? '개인 데이터셋 로그인' : '파티 새 계정 만들기 (최대 10명)'}
           </h2>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => store.setAuthModalOpen(false)}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label="로그인 창 닫기"
+            onClick={() => store.setAuthModalOpen(false)}
+          >
             <X size={15} />
           </button>
         </div>
@@ -104,6 +120,7 @@ export function AuthModal({ store }: AuthModalProps) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="영문/한글 2~20자"
+                autoFocus
                 required
               />
             </label>

@@ -19,10 +19,11 @@
 ## 설치 및 실행 방법
 
 ### 1. Windows 데스크톱 앱 (.exe) 설치 (권장)
-1. 이 저장소의 우측 **[Releases](../../releases)** 페이지로 이동합니다.
-2. 최신 버전(`v0.1.0`)에서 아래 파일 중 하나를 내려받습니다.
-   - **설치형 (`NSIS .exe`)**: 바로 실행해 Windows 시작 메뉴에 설치합니다.
-   - **포터블 (`.zip`)**: 압축을 풀고 `poe2helper.exe`를 바로 실행합니다.
+1. 아래 링크에서 파일 하나를 내려받습니다. 두 링크는 항상 최신 정식 릴리스를 가리킵니다.
+   - **포터블**: [Wraeclast-Ledger-windows-x64-portable.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-portable.exe). 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없어 PC방에서도 쓸 수 있습니다.
+   - **설치형**: [Wraeclast-Ledger-windows-x64-setup.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-setup.exe). 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
+   - 이전 버전과 시험판은 **[Releases](../../releases)** 페이지에 있습니다.
+2. 서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
 3. 실행 후 우상단 **[연동]** 버튼에서 PoE 2 `Client.txt` 경로(Steam / 독립 클라이언트 / 카카오 자동 탐색 지원)와 `BuildPlanner` 폴더를 확인하면 은신처 복귀 알림과 `.build` 즉시 저장이 바로 동작합니다.
 
 ### 2. 로컬 개발 / 웹 서버 직접 실행

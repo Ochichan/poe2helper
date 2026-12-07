@@ -1,11 +1,20 @@
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSquadServer } from '../server/index.mjs';
+
+// Serve the checked-in public/ folder so the suite runs without a prior `npm run build`.
+const STATIC_FIXTURE_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
 let activeServer: ReturnType<typeof createSquadServer> | null = null;
 
 async function startTestServer() {
-  const instance = createSquadServer({ dbPath: ':memory:', inviteCode: 'test-squad', skipExternalFetch: true });
+  const instance = createSquadServer({
+    dbPath: ':memory:',
+    inviteCode: 'test-squad',
+    skipExternalFetch: true,
+    distDir: STATIC_FIXTURE_DIR,
+  });
   activeServer = instance;
   await new Promise<void>((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
   const addr = instance.server.address();

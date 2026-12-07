@@ -1,0 +1,143 @@
+name: Build Windows Desktop App
+
+# Pull requests and main: verify, build the Windows app, attach it to the run as an artifact.
+# Tags (v*): the same build, then publish a GitHub Release with the two executables.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, unit tests, frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build frontend bundle
+        run: npm run build
+
+  build-windows:
+    name: Windows x64 installer and portable exe
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust build cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri v2 app and NSIS installer
+        run: npx tauri build --bundles nsis
+
+      # Fixed file names keep the releases/latest/download/<name> links valid across versions.
+      - name: Collect executables
+        shell: pwsh
+        run: |
+          $out = "release-assets"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $portable = "src-tauri/target/release/poe2helper.exe"
+          if (-not (Test-Path $portable)) { throw "Compiled binary not found at $portable" }
+          Copy-Item $portable "$out/Wraeclast-Ledger-windows-x64-portable.exe"
+          $setup = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe")
+          if ($setup.Count -ne 1) { throw "Expected exactly one NSIS installer, found $($setup.Count)" }
+          Copy-Item $setup[0].FullName "$out/Wraeclast-Ledger-windows-x64-setup.exe"
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wraeclast-ledger-windows-x64
+          path: release-assets/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wraeclast-ledger-windows-x64
+          path: release-assets
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<NOTES
+          ## 레이클라스트 수첩 (Wraeclast Ledger) ${TAG}
+
+          **패스 오브 엑자일 2 (1.0 레이클라스트의 정복자들)** 한국어 올인원 동반자 데스크톱 앱입니다.
+
+          ### 다운로드
+          - **포터블 (\`Wraeclast-Ledger-windows-x64-portable.exe\`)**: 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없습니다.
+          - **설치형 (\`Wraeclast-Ledger-windows-x64-setup.exe\`)**: 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
+
+          Windows 10/11 x64용입니다. 포터블 실행 파일은 Windows에 기본 포함된 WebView2 런타임을 사용합니다.
+          서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
+
+          > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+          NOTES
+
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.exe --clobber
+          else
+            gh release create "$TAG" release-assets/*.exe \
+              --title "레이클라스트 수첩 ${TAG}" \
+              --notes-file notes.md \
+              --verify-tag \
+              "${flags[@]}"
+          fi

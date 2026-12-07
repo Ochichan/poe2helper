@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
 import { findAllocatedNodesInRadius, findShortestPassivePath } from '../engine/pob2Engine';
 import type { Pob2SocketablesData, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -18,6 +18,15 @@ interface PassiveTreeCanvasProps {
   onAllocatePath: (nodeIds: string[]) => void;
   onUnallocateNode: (nodeId: string) => void;
   onResetFocusMain?: () => void;
+}
+
+/** Runs `draw` on the next animation frame after `deps` change, so bursts of updates paint once. */
+function useAnimationFrameEffect(draw: () => void, deps: DependencyList): void {
+  useEffect(() => {
+    const frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
 }
 
 export function PassiveTreeCanvas({
@@ -229,8 +238,9 @@ export function PassiveTreeCanvas({
     wy: (sy - size.height / 2) / camera.zoom + camera.y,
   });
 
-  // 60fps Authentic PoE 2 / PoB2 Passive Tree Render Pass
-  useEffect(() => {
+  // Passive tree render pass, coalesced to one draw per animation frame. Nothing is drawn while
+  // the window is hidden, because the browser holds animation frames until it is shown again.
+  useAnimationFrameEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -722,10 +732,6 @@ export function PassiveTreeCanvas({
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (rect) {
-      setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-    }
     if (dragRef.current.active) {
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
@@ -739,6 +745,11 @@ export function PassiveTreeCanvas({
     }
     const hit = hitTestNode(e.clientX, e.clientY);
     setHoveredId(hit?.id ?? null);
+    // Only the tooltip reads the pointer position, so skip the state update when nothing is hovered.
+    const rect = hit ? canvasRef.current?.getBoundingClientRect() : null;
+    if (rect) {
+      setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    }
   };
 
   const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
