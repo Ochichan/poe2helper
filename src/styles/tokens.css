@@ -1,0 +1,110 @@
+:root {
+  --bg-ground: #0d0f13;
+  --bg-rail: #11141a;
+  --bg-surface: #151921;
+  --bg-elevated: #1c212b;
+  --bg-hover: #222835;
+  --bg-input: #0f1217;
+
+  --border-subtle: #232936;
+  --border-default: #2d3545;
+  --border-strong: #3e485c;
+
+  --text-primary: #f2efe9;
+  --text-secondary: #adb5c4;
+  --text-muted: #848e9f;
+  --text-on-gold: #12100a;
+
+  --gold: #d4a853;
+  --gold-bright: #e3ba68;
+  --gold-dim: rgba(212, 168, 83, 0.14);
+  --gold-border: rgba(212, 168, 83, 0.36);
+
+  --jade: #3fb68b;
+  --jade-dim: rgba(63, 182, 139, 0.14);
+  --jade-border: rgba(63, 182, 139, 0.36);
+
+  --crimson: #d85c5c;
+  --crimson-dim: rgba(216, 92, 92, 0.14);
+  --crimson-border: rgba(216, 92, 92, 0.38);
+
+  --steel: #68a6db;
+  --steel-dim: rgba(104, 166, 219, 0.14);
+  --steel-border: rgba(104, 166, 219, 0.35);
+
+  --amber: #df9a42;
+  --amber-dim: rgba(223, 154, 66, 0.14);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --font-sans: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Cinzel', 'Noto Sans KR', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --rail-width: 224px;
+  --topbar-height: 52px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-ground);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}

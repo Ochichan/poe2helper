@@ -1,0 +1,271 @@
+export type Locale = 'ko' | 'en';
+
+export type ViewId = 'command' | 'reforge' | 'campaign' | 'trade' | 'regex' | 'hud';
+
+export type FactionId = 'karui' | 'ezomyte' | 'maraketh';
+
+export type CommanderStatus = 'idle' | 'active' | 'ready_to_claim';
+
+export interface CommanderSlot {
+  id: string;
+  name: string;
+  titleKo: string;
+  titleEn: string;
+  faction: FactionId;
+  status: CommanderStatus;
+  waystoneTier: number;
+  tabletType: string;
+  troopComposition: string;
+  enemyType: string;
+  durationSec: number;
+  remainingSec: number;
+  goldCost: number;
+  estimatedReturnEx: number;
+  startedAt?: number;
+}
+
+export interface DispatchLedgerEntry {
+  id: string;
+  timestamp: string;
+  commanderName: string;
+  waystoneTier: number;
+  troopSetup: string;
+  enemyType: string;
+  goldSpent: number;
+  goldReturned: number;
+  exaltEquivalent: number;
+  notableDrop: string;
+}
+
+export interface TroopCounterRule {
+  id: string;
+  enemyKo: string;
+  enemyEn: string;
+  counterUnitKo: string;
+  counterUnitEn: string;
+  weakAgainstKo: string;
+  weakAgainstEn: string;
+  bonusTipKo: string;
+  bonusTipEn: string;
+  winRateBoost: string;
+}
+
+export type ItemCategory =
+  | 'bow'
+  | 'crossbow'
+  | 'spear'
+  | 'quarterstaff'
+  | 'wand'
+  | 'body_armour'
+  | 'gloves'
+  | 'boots'
+  | 'ring'
+  | 'amulet'
+  | 'unknown';
+
+export type ForgemarkMaterialId = 'crimson_iron' | 'scarlet_hide' | 'vermilion_gold';
+
+export type BloodvialId = 'none' | 'komaki' | 'eldra' | 'rithva';
+
+export interface ParsedModLine {
+  id: string;
+  text: string;
+  kind: 'implicit' | 'explicit' | 'fractured' | 'rune';
+  slot: 'prefix' | 'suffix' | 'unknown';
+  group: string;
+  tier: number | null;
+  isCoreForBuild: boolean;
+  numericValues: number[];
+}
+
+export interface ParsedItem {
+  rawText: string;
+  itemClass: string;
+  category: ItemCategory;
+  rarity: 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Unknown';
+  name: string;
+  baseType: string;
+  itemLevel: number;
+  quality: number;
+  corrupted: boolean;
+  hasFractured: boolean;
+  sockets: number;
+  physDps?: number;
+  eleDps?: number;
+  totalDps?: number;
+  mods: ParsedModLine[];
+  prefixCount: number;
+  suffixCount: number;
+}
+
+export interface ModPoolEntry {
+  id: string;
+  group: string;
+  slot: 'prefix' | 'suffix';
+  labelKo: string;
+  labelEn: string;
+  minIlvl: number;
+  weight: number;
+  tiers: number;
+  tags: string[];
+  bloodvials: BloodvialId[];
+  categories: ItemCategory[];
+  pattern: string;
+}
+
+export interface BuildReforgePreset {
+  id: string;
+  nameKo: string;
+  nameEn: string;
+  classTag: string;
+  preferredCategories: ItemCategory[];
+  desiredGroups: string[];
+  highValueGroups: string[];
+}
+
+export interface ReforgeCandidateOdd {
+  mod: ModPoolEntry;
+  probability: number;
+  isDesired: boolean;
+  isHighValue: boolean;
+}
+
+export interface ReforgeEvaluation {
+  material: ForgemarkMaterialId;
+  materialNameKo: string;
+  materialNameEn: string;
+  eligible: boolean;
+  ineligibleReasonKo?: string;
+  ineligibleReasonEn?: string;
+  targetSlot: 'prefix' | 'suffix' | 'any';
+  hitProbability: number;
+  highValueProbability: number;
+  expectedAttempts: number;
+  totalWeight: number;
+  verdict: 'GO' | 'RISKY' | 'SKIP';
+  candidates: ReforgeCandidateOdd[];
+}
+
+export interface CampaignRewardStep {
+  id: string;
+  act: 1 | 2 | 3 | 4 | 5 | 6;
+  zoneEn: string;
+  zoneKo: string;
+  rewardType: 'passive' | 'spirit' | 'resistance' | 'life' | 'ascendancy' | 'bench' | 'conquest' | 'choice';
+  rewardBadge: string;
+  titleKo: string;
+  titleEn: string;
+  detailKo: string;
+  detailEn: string;
+  completed: boolean;
+  userNote?: string;
+}
+
+export interface MapRunRecord {
+  id: string;
+  zone: string;
+  tier: number;
+  startedAt: string;
+  durationSec: number;
+  hideoutBeforeSec: number;
+  deaths: number;
+  completed: boolean;
+}
+
+export interface ClientLogEvent {
+  id: string;
+  timestamp: string;
+  type: 'zone_enter' | 'level_up' | 'death' | 'whisper' | 'system';
+  zone?: string;
+  isHideout?: boolean;
+  isTown?: boolean;
+  isMap?: boolean;
+  level?: number;
+  character?: string;
+  raw: string;
+}
+
+export interface TradeWeightTerm {
+  id: string;
+  statId: string;
+  labelKo: string;
+  labelEn: string;
+  weight: number;
+  minValue?: number;
+}
+
+export interface TradePreset {
+  id: string;
+  nameKo: string;
+  nameEn: string;
+  category: string;
+  league: string;
+  instantBuyoutOnly: boolean;
+  maxExaltPrice: number;
+  maxGoldFee: number;
+  requireOpenSuffix: boolean;
+  requireFractured: boolean;
+  minWeightedSum: number;
+  terms: TradeWeightTerm[];
+}
+
+export interface TradeWatchItem {
+  id: string;
+  presetId: string;
+  itemName: string;
+  baseType: string;
+  ilvl: number;
+  priceAmount: number;
+  priceCurrency: 'exalted' | 'divine' | 'chaos';
+  goldFee: number;
+  weightedScore: number;
+  marketFloorEx: number;
+  deltaPercent: number;
+  listedMinutesAgo: number;
+  asyncInstant: boolean;
+  sellerAccount: string;
+  highlights: string[];
+  tradeUrl: string;
+}
+
+export interface RateLimitBudget {
+  ruleLabel: string;
+  remaining: number;
+  limit: number;
+  windowSec: number;
+  retryAfterSec: number;
+  lastCheckedAt: string | null;
+}
+
+export interface RegexPreset {
+  id: string;
+  mode: 'waystone' | 'vendor' | 'tablet';
+  nameKo: string;
+  nameEn: string;
+  selectedIds: string[];
+  minPackSize: number;
+  minRarity: number;
+  minWaystoneDrop: number;
+  customInclude: string;
+  customExclude: string;
+}
+
+export interface RuneReference {
+  id: string;
+  nameKo: string;
+  nameEn: string;
+  kind: 'rune' | 'soul_core';
+  weaponEffect: string;
+  armourEffect: string;
+  tag: 'res' | 'dmg' | 'def' | 'util';
+}
+
+export interface ReforgeRecipeRef {
+  id: string;
+  inputKo: string;
+  inputEn: string;
+  outputKo: string;
+  outputEn: string;
+  noteKo: string;
+  noteEn: string;
+}

@@ -1,0 +1,275 @@
+import { MOD_POOL } from '../data/reforgeData';
+import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
+
+const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
+  { pattern: /crossbow|석궁/i, category: 'crossbow' },
+  { pattern: /\bbows?\b|활/i, category: 'bow' },
+  { pattern: /spear|창/i, category: 'spear' },
+  { pattern: /quartersta|육척봉/i, category: 'quarterstaff' },
+  { pattern: /wand|마법봉/i, category: 'wand' },
+  { pattern: /body armour|갑옷/i, category: 'body_armour' },
+  { pattern: /gloves|장갑/i, category: 'gloves' },
+  { pattern: /boots|장화/i, category: 'boots' },
+  { pattern: /rings?|반지/i, category: 'ring' },
+  { pattern: /amulets?|목걸이/i, category: 'amulet' },
+];
+
+export function detectItemCategory(itemClass: string, baseType: string): ItemCategory {
+  const combined = `${itemClass} ${baseType}`;
+  for (const entry of CLASS_MAP) {
+    if (entry.pattern.test(combined)) {
+      return entry.category;
+    }
+  }
+  return 'unknown';
+}
+
+function estimateModTier(values: number[], group: string): number {
+  const maxVal = values.length > 0 ? Math.max(...values) : 0;
+  if (group === 'phys_pct') {
+    if (maxVal >= 155) return 1;
+    if (maxVal >= 135) return 2;
+    if (maxVal >= 110) return 3;
+    if (maxVal >= 85) return 4;
+    return 5;
+  }
+  if (group === 'move_speed') {
+    if (maxVal >= 35) return 1;
+    if (maxVal >= 30) return 2;
+    if (maxVal >= 25) return 3;
+    return 4;
+  }
+  if (group === 'max_life') {
+    if (maxVal >= 100) return 1;
+    if (maxVal >= 85) return 2;
+    if (maxVal >= 70) return 3;
+    if (maxVal >= 55) return 4;
+    return 5;
+  }
+  if (group === 'ele_res') {
+    if (maxVal >= 42) return 1;
+    if (maxVal >= 36) return 2;
+    if (maxVal >= 30) return 3;
+    if (maxVal >= 24) return 4;
+    return 5;
+  }
+  if (group === 'attack_speed' || group === 'cast_speed') {
+    if (maxVal >= 22) return 1;
+    if (maxVal >= 18) return 2;
+    if (maxVal >= 14) return 3;
+    return 4;
+  }
+  if (group === 'lightning_flat' || group === 'cold_flat' || group === 'fire_flat') {
+    if (maxVal >= 200) return 1;
+    if (maxVal >= 140) return 2;
+    if (maxVal >= 90) return 3;
+    return 4;
+  }
+  if (group === 'phys_flat') {
+    if (maxVal >= 45) return 1;
+    if (maxVal >= 32) return 2;
+    if (maxVal >= 22) return 3;
+    return 4;
+  }
+  if (group === 'proj_skills' || group === 'melee_skills' || group === 'spell_skills') {
+    if (maxVal >= 4) return 1;
+    if (maxVal >= 3) return 2;
+    if (maxVal >= 2) return 3;
+    return 4;
+  }
+  if (group === 'crit_chance') {
+    if (maxVal >= 4) return 1;
+    if (maxVal >= 3) return 2;
+    return 3;
+  }
+  if (maxVal >= 30) return 3;
+  return 5;
+}
+
+function classifyModLine(
+  rawLine: string,
+  index: number,
+  preset?: BuildReforgePreset,
+): ParsedModLine {
+  const isImplicit = /\(implicit\)|\(고정\)/i.test(rawLine);
+  const isFractured = /\(fractured\)|\(분열\)/i.test(rawLine);
+  const isRune = /\(rune\)|\(룬\)/i.test(rawLine);
+  const cleanText = rawLine
+    .replace(/\s*\((implicit|fractured|rune|crafted|고정|분열|룬)\)/gi, '')
+    .trim();
+  const kind: ParsedModLine['kind'] = isFractured
+    ? 'fractured'
+    : isImplicit
+      ? 'implicit'
+      : isRune
+        ? 'rune'
+        : 'explicit';
+
+  const numbers = (cleanText.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+
+  let matchedGroup = 'misc';
+  let matchedSlot: ParsedModLine['slot'] = 'unknown';
+
+  for (const entry of MOD_POOL) {
+    const regex = new RegExp(entry.pattern, 'i');
+    if (regex.test(cleanText)) {
+      matchedGroup = entry.group;
+      matchedSlot = entry.slot;
+      break;
+    }
+  }
+
+  const tier = kind === 'explicit' || kind === 'fractured' ? estimateModTier(numbers, matchedGroup) : null;
+  const isCoreForBuild = preset ? preset.desiredGroups.includes(matchedGroup) : false;
+
+  return {
+    id: `mod-${index}`,
+    text: cleanText,
+    kind,
+    slot: matchedSlot,
+    group: matchedGroup,
+    tier,
+    isCoreForBuild,
+    numericValues: numbers,
+  };
+}
+
+function parseRarity(line: string): ParsedItem['rarity'] {
+  if (/rare|희귀/i.test(line)) return 'Rare';
+  if (/magic|마법/i.test(line)) return 'Magic';
+  if (/unique|고유/i.test(line)) return 'Unique';
+  if (/normal|일반/i.test(line)) return 'Normal';
+  if (/currency|화폐/i.test(line)) return 'Currency';
+  return 'Unknown';
+}
+
+function parseDamageRange(text: string): number {
+  const matches = [...text.matchAll(/(\d+)\s*[-~]\s*(\d+)/g)];
+  if (matches.length === 0) return 0;
+  return matches.reduce((sum, m) => sum + (Number(m[1]) + Number(m[2])) / 2, 0);
+}
+
+export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset): ParsedItem | null {
+  const normalized = rawText.replace(/\r\n/g, '\n').trim();
+  if (!normalized) return null;
+
+  const sections = normalized
+    .split(/\n-{4,}\n/)
+    .map((sec) =>
+      sec
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean),
+    )
+    .filter((lines) => lines.length > 0);
+
+  if (sections.length === 0) return null;
+
+  const header = sections[0];
+  let itemClass = '';
+  let rarity: ParsedItem['rarity'] = 'Unknown';
+  const nameLines: string[] = [];
+
+  for (const line of header) {
+    if (/^(Item Class|아이템 종류)\s*:/i.test(line)) {
+      itemClass = line.split(':').slice(1).join(':').trim();
+    } else if (/^(Rarity|아이템 희귀도)\s*:/i.test(line)) {
+      rarity = parseRarity(line);
+    } else {
+      nameLines.push(line);
+    }
+  }
+
+  const name = nameLines[0] ?? '미확인 아이템';
+  const baseType = nameLines[1] ?? nameLines[0] ?? '미확인 베이스';
+  const category = detectItemCategory(itemClass, baseType);
+
+  let itemLevel = 1;
+  let quality = 0;
+  let sockets = 0;
+  let corrupted = false;
+  let physAvg = 0;
+  let eleAvg = 0;
+  let aps = 0;
+
+  let modStartIndex = 1;
+  for (let i = 1; i < sections.length; i++) {
+    const sec = sections[i];
+    const joined = sec.join('\n');
+
+    if (/^(Corrupted|타락함)$/i.test(joined.trim())) {
+      corrupted = true;
+      continue;
+    }
+
+    let isMetaSection = false;
+    for (const line of sec) {
+      if (/^(Item Level|아이템 레벨)\s*:/i.test(line)) {
+        itemLevel = Number(line.match(/\d+/)?.[0] ?? 1);
+        isMetaSection = true;
+      } else if (/^(Quality|퀄리티)\s*:/i.test(line)) {
+        quality = Number(line.match(/\d+/)?.[0] ?? 0);
+        isMetaSection = true;
+      } else if (/^(Sockets|홈)\s*:/i.test(line)) {
+        const after = line.split(':')[1] ?? '';
+        sockets = (after.match(/[SRGBW]/gi) ?? []).length;
+        isMetaSection = true;
+      } else if (/^(Physical Damage|물리 피해)\s*:/i.test(line)) {
+        physAvg = parseDamageRange(line);
+        isMetaSection = true;
+      } else if (/^(Elemental Damage|원소 피해)\s*:/i.test(line)) {
+        eleAvg = parseDamageRange(line);
+        isMetaSection = true;
+      } else if (/^(Attacks per Second|초당 공격 횟수)\s*:/i.test(line)) {
+        aps = Number(line.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+        isMetaSection = true;
+      } else if (/^(Requirements|요구사항|Level|레벨|Str|Dex|Int|Armour|Evasion|Energy Shield|방어도|회피|에너지 보호막|Critical Hit Chance|치명타 명중 확률|Reload Time)\b/i.test(line)) {
+        isMetaSection = true;
+      }
+    }
+
+    if (isMetaSection) {
+      modStartIndex = i + 1;
+    }
+  }
+
+  const modSections = sections.slice(modStartIndex).filter((sec) => {
+    const txt = sec.join(' ').trim();
+    return !/^(Corrupted|타락함|Mirrored|복제됨|Note:|메모:)/i.test(txt);
+  });
+
+  const allRawMods = modSections.flat();
+  const mods = allRawMods.map((line, idx) => classifyModLine(line, idx, preset));
+
+  const explicitMods = mods.filter((m) => m.kind === 'explicit' || m.kind === 'fractured');
+  const prefixCount = explicitMods.filter((m) => m.slot === 'prefix').length;
+  const suffixCount = explicitMods.filter((m) => m.slot === 'suffix').length;
+  const hasFractured = mods.some((m) => m.kind === 'fractured');
+
+  const physDps = aps > 0 && physAvg > 0 ? Math.round(physAvg * aps) : undefined;
+  const eleDps = aps > 0 && eleAvg > 0 ? Math.round(eleAvg * aps) : undefined;
+  const totalDps =
+    physDps !== undefined || eleDps !== undefined
+      ? (physDps ?? 0) + (eleDps ?? 0)
+      : undefined;
+
+  return {
+    rawText: normalized,
+    itemClass: itemClass || 'Unknown',
+    category,
+    rarity,
+    name,
+    baseType,
+    itemLevel,
+    quality,
+    corrupted,
+    hasFractured,
+    sockets,
+    physDps,
+    eleDps,
+    totalDps,
+    mods,
+    prefixCount,
+    suffixCount,
+  };
+}

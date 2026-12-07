@@ -1,0 +1,115 @@
+{
+  "brief": "레이클라스트 수첩 (Wraeclast Ledger) is a local-first Korean-language desktop companion app (Tauri v2 window, 1440x900 typical) for Path of Exile 2 (1.0 Conquerors of Wraeclast). A single ARPG player runs it beside the game to manage 3 Conquest commander dispatch timers and gold balance, appraise Ctrl+C rare items for 1.0 Forgemark/Fracture Reforging odds, track Act 1-6 campaign rewards and Atlas mapping efficiency (Maps/hr and Hideout-is-Lava ratio), build weighted-sum async trade searches with gold budget checks, and generate 250-char in-game Waystone/Vendor/Tablet regex filters. The entire UI is intentionally 100% Korean in a calm dark 'Wraeclast Tactical Ledger' obsidian-and-burnished-gold aesthetic with WCAG 2.2 AA contrast, tabular numbers, zero nested cards, and zero emoji icons. Judge it as a shipped commercial desktop gaming utility.",
+  "app": {
+    "url": "http://127.0.0.1:{port}",
+    "start": "npx vite --host 127.0.0.1 --port {port} --strictPort",
+    "setup": "npm ci",
+    "readyTimeoutSec": 90,
+    "settleMs": 1200,
+    "errorSelectors": []
+  },
+  "pages": [
+    {
+      "name": "command",
+      "path": "/?view=command",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "reforge",
+      "path": "/?view=reforge",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "campaign",
+      "path": "/?view=campaign",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "atlas",
+      "path": "/?view=campaign&tab=atlas",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "trade",
+      "path": "/?view=trade",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "regex",
+      "path": "/?view=regex",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    }
+  ],
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1440,
+      "height": 900
+    }
+  ],
+  "themes": ["dark"],
+  "deviceScaleFactor": 1,
+  "references": [],
+  "target": 8,
+  "references_rule": "none",
+  "council": {
+    "tiers": [
+      {
+        "name": "screen",
+        "gateOffset": -0.5,
+        "reviewers": ["codex"]
+      },
+      {
+        "name": "panel",
+        "reviewers": ["gemini", "opus"]
+      },
+      {
+        "name": "final",
+        "reviewers": ["grok"]
+      }
+    ],
+    "reviewers": {
+      "codex": { "kind": "codex", "model": "gpt-6-luna" },
+      "gemini": { "kind": "agy", "model": "gemini-4-argon-high" },
+      "opus": { "kind": "claude", "model": "opus" },
+      "grok": { "kind": "opencode", "model": "openrouter/~x-ai/grok-latest" }
+    },
+    "timeoutSec": 300,
+    "resample": false
+  },
+  "maker": {
+    "kind": "claude",
+    "model": "opus",
+    "timeoutSec": 1800,
+    "maxBudgetUsd": 5,
+    "bash": ["npm run typecheck", "npm test"]
+  },
+  "scope": ["src/**"],
+  "checks": ["npm run typecheck", "npm test", "npm run build"],
+  "maxIterations": 6,
+  "patience": 3,
+  "epsilon": 0.5,
+  "revertOnRegression": true,
+  "contentLossThreshold": 0.2,
+  "maxConsecutiveErrors": 3,
+  "budgetUsd": null,
+  "maxIssues": 15
+}

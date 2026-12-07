@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../src/data/campaignData';
+import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
+import { INITIAL_TRADE_PRESETS } from '../src/data/tradeData';
+import { parseClientLogLine } from '../src/engine/clientLogParser';
+import { parsePoe2ItemText } from '../src/engine/itemParser';
+import { evaluateReforge, resolveForgemarkMaterial } from '../src/engine/reforgeEngine';
+import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../src/engine/regexEngine';
+import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../src/engine/telemetryEngine';
+import {
+  buildOfficialTradePayload,
+  buildOfficialTradeUrl,
+  evaluateGoldImpact,
+  parseRateLimitHeaders,
+} from '../src/engine/tradeEngine';
+
+describe('Client.txt 로그 파서 (한글·영문 지원)', () => {
+  it('영문 은신처 입장 로그를 정확히 감지한다', () => {
+    const evt = parseClientLogLine(
+      '2026/12/12 14:22:15 12345678 abc [INFO Client 4820] : You have entered Shoreline Hideout.',
+    );
+    expect(evt).not.toBeNull();
+    expect(evt?.type).toBe('zone_enter');
+    expect(evt?.zone).toBe('Shoreline Hideout');
+    expect(evt?.isHideout).toBe(true);
+    expect(evt?.isMap).toBe(false);
+  });
+
+  it('한글 은신처 및 오리아스 구역 입장 로그를 감지한다', () => {
+    const ho = parseClientLogLine(
+      '2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.',
+    );
+    expect(ho?.isHideout).toBe(true);
+    expect(ho?.zone).toBe('해안 은신처');
+
+    const oriath = parseClientLogLine(
+      '2026/12/12 15:02:10 12345 [INFO Client 1] : 오리아스 사원 구역에 입장했습니다.',
+    );
+    expect(oriath?.isHideout).toBe(false);
+    expect(oriath?.isMap).toBe(false);
+    expect(oriath?.zone).toBe('오리아스 사원 구역');
+  });
+
+  it('레벨업 및 사망 로그를 파싱한다', () => {
+    const lvl = parseClientLogLine('2026/12/12 15:05:00 [INFO Client 1] : 레인저님이 85 레벨이 되었습니다.');
+    expect(lvl?.type).toBe('level_up');
+    expect(lvl?.level).toBe(85);
+
+    const death = parseClientLogLine('2026/12/12 15:06:00 [INFO Client 1] : RangerHero has been slain.');
+    expect(death?.type).toBe('death');
+  });
+});
+
+describe('아이템 클립보드 파서 & 1.0 재련/분열 엔진', () => {
+  it('한글 활 아이템 텍스트를 파싱하고 DPS와 슬롯을 계산한다', () => {
+    const item = parsePoe2ItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, BUILD_REFORGE_PRESETS[0]);
+    expect(item).not.toBeNull();
+    expect(item?.category).toBe('bow');
+    expect(item?.rarity).toBe('Rare');
+    expect(item?.itemLevel).toBe(82);
+    expect(item?.totalDps).toBeGreaterThan(250);
+    expect(item?.prefixCount).toBe(3);
+    expect(item?.suffixCount).toBe(3);
+  });
+
+  it('부위별 1.0 각인 재료를 정확히 매핑한다', () => {
+    expect(resolveForgemarkMaterial('bow')).toBe('crimson_iron');
+    expect(resolveForgemarkMaterial('boots')).toBe('scarlet_hide');
+    expect(resolveForgemarkMaterial('ring')).toBe('vermilion_gold');
+  });
+
+  it('피의 약병 적용 시 타겟 적중 확률이 유의미하게 계산된다', () => {
+    const item = parsePoe2ItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, BUILD_REFORGE_PRESETS[0])!;
+    const badMod = item.mods.find((m) => m.group === 'stun_duration')!;
+    const baseEval = evaluateReforge(item, badMod.id, BUILD_REFORGE_PRESETS[0], 'none');
+    const komakiEval = evaluateReforge(item, badMod.id, BUILD_REFORGE_PRESETS[0], 'komaki');
+
+    expect(baseEval.eligible).toBe(true);
+    expect(baseEval.targetSlot).toBe('suffix');
+    expect(komakiEval.hitProbability).toBeGreaterThan(baseEval.hitProbability);
+    expect(komakiEval.verdict).toBe('GO');
+  });
+
+  it('이미 분열된 아이템은 재련 불가로 차단한다', () => {
+    const fracturedText = `${SAMPLE_CLIPBOARD_ITEMS[0].text}\n+40% to Fire Resistance (fractured)`;
+    const item = parsePoe2ItemText(fracturedText, BUILD_REFORGE_PRESETS[0])!;
+    const ev = evaluateReforge(item, null, BUILD_REFORGE_PRESETS[0], 'none');
+    expect(ev.eligible).toBe(false);
+    expect(ev.verdict).toBe('SKIP');
+  });
+});
+
+describe('정규식 250자 빌더', () => {
+  it('한글/영문 경로석 정규식을 250자 이내로 정확히 생성한다', () => {
+    const ko = buildPoe2Regex({
+      mode: 'waystone',
+      clientLang: 'ko',
+      selectedIds: ['ws-pen', 'ws-burn', 'ws-inc-rare'],
+      minPackSize: 30,
+      minRarity: 80,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+    });
+    expect(ko.regex).toContain('"!관통|불타는 지대"');
+    expect(ko.regex).toContain('"희귀 몬스터"');
+    expect(ko.overLimit).toBe(false);
+    expect(ko.charCount).toBeLessThanOrEqual(POE2_REGEX_MAX_CHARS);
+
+    const en = buildPoe2Regex({
+      mode: 'waystone',
+      clientLang: 'en',
+      selectedIds: ['ws-pen', 'ws-burn'],
+      minPackSize: 25,
+      minRarity: 0,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+    });
+    expect(en.regex).toContain('"!pene|burnin"');
+  });
+});
+
+describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () => {
+  it('공식 비동기 거래 쿼리 및 URL을 생성하고 골드 위험도를 판별한다', () => {
+    const preset = INITIAL_TRADE_PRESETS[0];
+    const payload = buildOfficialTradePayload(preset);
+    expect(payload.query.status.option).toBe('securable');
+    expect(payload.query.filters.misc_filters?.filters.fractured_item?.option).toBe('true');
+
+    const url = buildOfficialTradeUrl(preset, true);
+    expect(url).toContain('poe.game.daum.net/trade2/search/poe2/');
+
+    const safe = evaluateGoldImpact(5000, 70000, 14000);
+    expect(safe.level).toBe('safe');
+
+    const danger = evaluateGoldImpact(50000, 70000, 14000);
+    expect(danger.level).toBe('danger');
+
+    const rl = parseRateLimitHeaders(
+      { 'x-rate-limit-ip': '12:6:60', 'x-rate-limit-ip-state': '4:6:0' },
+      { ruleLabel: '12회 / 6초', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: null },
+    );
+    expect(rl.remaining).toBe(8);
+  });
+
+  it('캠페인 진행률 및 아틀라스 맵핑 통계를 정확히 집계한다', () => {
+    const camp = computeCampaignSummary(INITIAL_CAMPAIGN_STEPS);
+    expect(camp.total).toBeGreaterThan(15);
+    expect(camp.passivesEarned).toBeGreaterThan(0);
+
+    const atlas = computeMappingTelemetry(INITIAL_MAP_RUNS);
+    expect(atlas.totalMaps).toBe(INITIAL_MAP_RUNS.length);
+    expect(atlas.mapsPerHour).toBeGreaterThan(10);
+    expect(atlas.hideoutLavaPct).toBeGreaterThan(0);
+    expect(formatDuration(125)).toBe('02:05');
+  });
+});

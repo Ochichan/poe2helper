@@ -1,0 +1,83 @@
+import type { CampaignRewardStep, MapRunRecord } from '../types/poe2';
+
+export interface MappingTelemetrySummary {
+  totalMaps: number;
+  mapsPerHour: number;
+  avgMapSec: number;
+  avgHideoutSec: number;
+  hideoutLavaPct: number;
+  totalDeaths: number;
+  totalActiveSec: number;
+}
+
+export function computeMappingTelemetry(runs: MapRunRecord[]): MappingTelemetrySummary {
+  if (runs.length === 0) {
+    return {
+      totalMaps: 0,
+      mapsPerHour: 0,
+      avgMapSec: 0,
+      avgHideoutSec: 0,
+      hideoutLavaPct: 0,
+      totalDeaths: 0,
+      totalActiveSec: 0,
+    };
+  }
+
+  const totalMapSec = runs.reduce((s, r) => s + r.durationSec, 0);
+  const totalHideoutSec = runs.reduce((s, r) => s + r.hideoutBeforeSec, 0);
+  const totalSec = totalMapSec + totalHideoutSec;
+  const totalDeaths = runs.reduce((s, r) => s + r.deaths, 0);
+
+  const avgMapSec = Math.round(totalMapSec / runs.length);
+  const avgHideoutSec = Math.round(totalHideoutSec / runs.length);
+  const mapsPerHour = totalSec > 0 ? Math.round(((runs.length / totalSec) * 3600) * 10) / 10 : 0;
+  const hideoutLavaPct = totalSec > 0 ? Math.round((totalHideoutSec / totalSec) * 1000) / 10 : 0;
+
+  return {
+    totalMaps: runs.length,
+    mapsPerHour,
+    avgMapSec,
+    avgHideoutSec,
+    hideoutLavaPct,
+    totalDeaths,
+    totalActiveSec: totalSec,
+  };
+}
+
+export function computeCampaignSummary(steps: CampaignRewardStep[]) {
+  const total = steps.length;
+  const completed = steps.filter((s) => s.completed).length;
+  const passivesEarned = steps
+    .filter((s) => s.completed && s.rewardType === 'passive')
+    .length * 2;
+  const spiritEarned = steps
+    .filter((s) => s.completed && s.rewardType === 'spirit')
+    .reduce((sum, s) => sum + (s.rewardBadge.includes('40') ? 40 : 30), 0);
+
+  const byAct = ([1, 2, 3, 4, 5, 6] as const).map((act) => {
+    const list = steps.filter((s) => s.act === act);
+    const done = list.filter((s) => s.completed).length;
+    return { act, total: list.length, done };
+  });
+
+  return {
+    total,
+    completed,
+    percent: total > 0 ? Math.round((completed / total) * 100) : 0,
+    passivesEarned,
+    spiritEarned,
+    byAct,
+  };
+}
+
+export function formatDuration(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  if (m >= 60) {
+    const h = Math.floor(m / 60);
+    const rm = m % 60;
+    return `${h}:${String(rm).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
