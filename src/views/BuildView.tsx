@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator, Download, FileCode2, GitBranch, Share2, Upload } from 'lucide-react';
+import { Calculator, Check, Download, ExternalLink, FileCode2, GitBranch, Share2, Upload } from 'lucide-react';
 import { PASSIVE_TREE_EDGES, PASSIVE_TREE_NODES } from '../data/buildData';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -117,20 +117,20 @@ export function BuildView({ store }: BuildViewProps) {
           <h1 className="page-title">내 빌드 스냅샷 · 트리 · 1.0 계산기</h1>
           <div className="inline-summary">
             <span>
-              <strong>{calc.ascendancyKo}</strong> ({calc.classNameKo} · {calc.level}레벨)
+              <strong>{calc.ascendancyKo}</strong> · {calc.classNameKo} {calc.level}레벨
             </span>
-            <span className="inline-dot" />
-            <span>
-              예상 초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
-            </span>
-            <span className="inline-dot" />
-            <span>
-              유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
-            </span>
-            <span className="inline-dot" />
-            <span>
-              정신력 <strong className="num">{res.reservedSpirit}/{res.totalSpirit}</strong>
-            </span>
+            {store.buildSubTab === 'tree' && (
+              <>
+                <span className="inline-dot" />
+                <span>
+                  초당 피해 <strong className="num gold">{res.effectiveDps.toLocaleString()}</strong>
+                </span>
+                <span className="inline-dot" />
+                <span>
+                  유효 체력 <strong className="num jade">{res.overallEhp.toLocaleString()}</strong>
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -207,7 +207,7 @@ export function BuildView({ store }: BuildViewProps) {
             </div>
 
             <div className="tree-canvas-wrap">
-              <svg viewBox="0 0 620 340" width="100%" style={{ display: 'block', height: 320 }} role="img" aria-label="패시브 트리 노드 맵">
+              <svg viewBox="0 0 620 356" width="100%" style={{ display: 'block', height: 340 }} role="img" aria-label="패시브 트리 노드 맵">
                 {/* Connection edges */}
                 {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
                   const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
@@ -221,8 +221,8 @@ export function BuildView({ store }: BuildViewProps) {
                       x2={b.x}
                       y2={b.y}
                       stroke={active ? '#d4a853' : '#2a3345'}
-                      strokeWidth={active ? 2.4 : 1.3}
-                      strokeOpacity={active ? 0.85 : 0.7}
+                      strokeWidth={active ? 2.2 : 1.3}
+                      strokeOpacity={active ? 0.78 : 0.65}
                     />
                   );
                 })}
@@ -233,11 +233,11 @@ export function BuildView({ store }: BuildViewProps) {
                   const isFocused = hoveredNodeId === node.id;
                   const r =
                     node.kind === 'start'
-                      ? 15
+                      ? 14
                       : node.kind === 'keystone' || node.kind === 'ascendancy'
-                        ? 13
+                        ? 12
                         : node.kind === 'jewel'
-                          ? 11
+                          ? 10
                           : 10;
                   const fill = allocated
                     ? node.kind === 'ascendancy'
@@ -252,7 +252,9 @@ export function BuildView({ store }: BuildViewProps) {
                       ? '#f5dfaa'
                       : node.kind === 'jewel'
                         ? '#47c994'
-                        : '#4c5770';
+                        : '#5a6680';
+                  const labelW = Math.max(54, node.shortLabelKo.length * 10 + 14);
+                  const labelY = node.y + r + 15;
 
                   return (
                     <g
@@ -289,15 +291,24 @@ export function BuildView({ store }: BuildViewProps) {
                           strokeWidth={isFocused ? 2.2 : 1.6}
                         />
                       )}
+                      <rect
+                        x={node.x - labelW / 2}
+                        y={labelY - 11}
+                        width={labelW}
+                        height={16}
+                        rx={4}
+                        fill="#0d1016"
+                        fillOpacity={0.92}
+                      />
                       <text
                         x={node.x}
-                        y={node.y + r + 15}
+                        y={labelY}
                         textAnchor="middle"
-                        fill={allocated ? '#e8e4dc' : '#9ba5b8'}
-                        fontSize="10.5"
+                        fill={allocated ? '#f2efe9' : '#c2cbdb'}
+                        fontSize="11"
                         fontWeight={allocated ? '600' : '500'}
                       >
-                        {node.nameKo.split('(')[0].trim().slice(0, 10)}
+                        {node.shortLabelKo}
                       </text>
                     </g>
                   );
@@ -395,6 +406,28 @@ export function BuildView({ store }: BuildViewProps) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            <div className="panel-footer">
+              <span>랭커 빌드 탐색 (약관 준수 딥링크)</span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => window.open('https://poe.ninja/poe2/builds', '_blank', 'noopener,noreferrer')}
+                >
+                  <ExternalLink size={12} />
+                  poe.ninja 랭커
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => window.open('https://mobalytics.gg/poe-2/builds', '_blank', 'noopener,noreferrer')}
+                >
+                  <ExternalLink size={12} />
+                  Mobalytics
+                </button>
               </div>
             </div>
           </section>
@@ -550,9 +583,14 @@ export function BuildView({ store }: BuildViewProps) {
                         className={`toggle-chip ${aura.active ? 'active-include' : ''}`}
                         onClick={() => toggleAura(aura.id)}
                       >
-                        <span>{aura.nameKo}</span>
+                        <span className="toggle-chip-left">
+                          <span className="toggle-box" aria-hidden="true">
+                            {aura.active && <Check size={11} strokeWidth={3} />}
+                          </span>
+                          <span>{aura.nameKo}</span>
+                        </span>
                         <span className="num" style={{ color: aura.active ? 'var(--jade)' : 'var(--text-muted)' }}>
-                          정신력 {aura.spiritCost} · {aura.active ? '활성' : '끄기'}
+                          정신력 {aura.spiritCost} · {aura.active ? '활성' : '비활성'}
                         </span>
                       </button>
                     ))}

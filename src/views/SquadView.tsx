@@ -120,9 +120,17 @@ export function SquadView({ store }: SquadViewProps) {
 
           {/* Right: Shared Squad Knowledge Board */}
           <section className="panel">
-            <div className="panel-header">
-              <h2 className="panel-title">파티 공용 공략 · 프리셋 공유</h2>
-              <div style={{ display: 'flex', gap: 5 }}>
+            <div
+              className="panel-header"
+              style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
+            >
+              <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
+                  파티 공용 공략 · 프리셋 공유
+                </h2>
+                <span className="panel-hint">{filteredShared.length}건 공유됨</span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
                   <button
                     key={k}
@@ -138,16 +146,19 @@ export function SquadView({ store }: SquadViewProps) {
 
             <div>
               {filteredShared.map((item) => (
-                <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span className={`tag ${item.kind === 'poi' ? 'tag-gold' : item.kind === 'regex' ? 'tag-jade' : 'tag-quiet'}`}>
                         {SHARED_KIND_LABEL[item.kind]}
                       </span>
-                      <span className="step-title">{item.title}</span>
+                      <span className="nowrap" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        공유자: {item.authorName}
+                      </span>
                     </div>
-                    <div className="step-detail">
-                      {item.subtitle} · 공유자: {item.authorName}
+                    <div className="step-title">{item.title}</div>
+                    <div className="step-detail" style={{ marginTop: 0 }}>
+                      {item.subtitle}
                     </div>
                   </div>
 

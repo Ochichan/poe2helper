@@ -11,8 +11,8 @@
   --border-strong: #414c62;
 
   --text-primary: #f5f2ec;
-  --text-secondary: #d2d9e6;
-  --text-muted: #adb6c8;
+  --text-secondary: #d7deeb;
+  --text-muted: #b5bfd1;
   --text-on-gold: #12100a;
   --text-on-jade: #091510;
 
@@ -69,6 +69,8 @@ body,
   font-family: var(--font-sans);
   font-size: 13.5px;
   line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

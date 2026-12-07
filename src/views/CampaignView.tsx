@@ -161,7 +161,7 @@ export function CampaignView({ store }: CampaignViewProps) {
             </button>
           </div>
 
-          <button type="button" className="btn" onClick={exportActiveData}>
+          <button type="button" className="btn btn-primary" onClick={exportActiveData}>
             <Download size={14} />
             {store.campaignSubTab === 'campaign' ? '메모 백업' : '기록 내보내기'}
           </button>
@@ -371,43 +371,51 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
 
               <div className="atlas-chart-wrap">
-                <svg viewBox="0 0 560 315" width="100%" style={{ display: 'block', height: 304 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
+                <svg viewBox="0 0 560 326" width="100%" style={{ display: 'block', height: 312 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
                   {/* Horizontal Y-axis dashed gridlines */}
                   {yTicks.map((tickSec) => {
-                    const y = Math.round(272 - (tickSec / yMaxSec) * 238);
+                    const y = Math.round(268 - (tickSec / yMaxSec) * 234);
                     return (
                       <g key={tickSec}>
                         <line x1={46} y1={y} x2={550} y2={y} stroke="#2a3242" strokeDasharray="3 4" strokeWidth={1} />
-                        <text x={40} y={y + 4} textAnchor="end" fill="#adb6c8" fontSize="11">
+                        <text x={40} y={y + 4} textAnchor="end" fill="#b5bfd1" fontSize="11">
                           {formatDuration(tickSec)}
                         </text>
                       </g>
                     );
                   })}
-                  <line x1={46} y1={272} x2={550} y2={272} stroke="#364054" strokeWidth={1} />
+                  <line x1={46} y1={268} x2={550} y2={268} stroke="#364054" strokeWidth={1} />
 
-                  {/* 8 Stacked Cycle Bars */}
+                  {/* 8 Stacked Cycle Bars with Full Non-Truncated 2-Line Korean Labels */}
                   {chartRuns.map((run, idx) => {
                     const totalSec = run.durationSec + run.hideoutBeforeSec;
                     const colWidth = 62;
                     const cx = 56 + idx * colWidth + 24;
                     const barW = 34;
-                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 238));
-                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 238));
-                    const mapY = 272 - mapH;
+                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 234));
+                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 234));
+                    const mapY = 268 - mapH;
                     const hoY = mapY - hoH;
-                    const shortZone = run.zone.split('(')[0].trim();
+                    const fullZone = run.zone.split('(')[0].trim();
+                    const parts = fullZone.split(' ');
 
                     return (
                       <g key={run.id}>
                         <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#52708f" rx={2} />
                         <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
-                        <text x={cx} y={hoY - 7} textAnchor="middle" fill="#e5e1d9" fontSize="11" fontWeight="600">
+                        <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f2efe9" fontSize="11" fontWeight="600">
                           {formatDuration(totalSec)}
                         </text>
-                        <text x={cx} y={294} textAnchor="middle" fill="#cdd5e2" fontSize="11">
-                          {shortZone.length > 5 ? `${shortZone.slice(0, 5)}` : shortZone}
-                        </text>
+                        {parts.length > 1 ? (
+                          <text x={cx} y={288} textAnchor="middle" fill="#d7deeb" fontSize="11">
+                            <tspan x={cx} dy="0">{parts[0]}</tspan>
+                            <tspan x={cx} dy="14">{parts.slice(1).join(' ')}</tspan>
+                          </text>
+                        ) : (
+                          <text x={cx} y={292} textAnchor="middle" fill="#d7deeb" fontSize="11">
+                            {fullZone}
+                          </text>
+                        )}
                       </g>
                     );
                   })}
