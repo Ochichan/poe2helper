@@ -12,11 +12,12 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
 import { DISPATCH_PRESETS } from '../data/conquestData';
-import { formatDuration } from '../engine/telemetryEngine';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import type { CommanderSlot } from '../types/poe2';
 
 interface CommandViewProps {
   store: AppStore;
@@ -27,6 +28,45 @@ const FACTION_LABEL = {
   ezomyte: '에조미어',
   maraketh: '마라케스',
 } as const;
+
+function CommanderTimer({ commander }: { commander: CommanderSlot }) {
+  const progressPct = useCommanderProgressPct(commander);
+  return (
+    <div>
+      <div className="commander-timer-row">
+        <span
+          className={`timer-readout ${
+            commander.status === 'ready_to_claim' ? 'jade' : commander.status === 'idle' ? 'idle' : ''
+          }`}
+        >
+          {commander.status === 'ready_to_claim' ? (
+            '완료'
+          ) : commander.status === 'idle' ? (
+            '대기 중'
+          ) : (
+            <CommanderCountdown commander={commander} />
+          )}
+        </span>
+        <span className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+          {commander.waystoneTier}티어 · {progressPct}%
+        </span>
+      </div>
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label={`${commander.name} 파견 진행률`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progressPct}
+      >
+        <div
+          className={`progress-fill ${commander.status === 'ready_to_claim' ? 'jade' : ''}`}
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 export function CommandView({ store }: CommandViewProps) {
   const [bottomTab, setBottomTab] = useState<'ledger' | 'counters'>('ledger');
@@ -188,13 +228,6 @@ export function CommandView({ store }: CommandViewProps) {
           {/* 3 Commander Cards */}
           <section className="commander-grid" aria-label="지휘관 3슬롯 파견 현황">
             {store.commanders.map((cmd) => {
-              const progressPct =
-                cmd.status === 'ready_to_claim'
-                  ? 100
-                  : cmd.status === 'active'
-                    ? Math.min(100, Math.round(((cmd.durationSec - cmd.remainingSec) / Math.max(cmd.durationSec, 1)) * 100))
-                    : 0;
-
               const cardClass =
                 cmd.status === 'ready_to_claim' ? 'ready' : cmd.status === 'active' ? 'active' : '';
 
@@ -222,30 +255,7 @@ export function CommandView({ store }: CommandViewProps) {
                     {cmd.status === 'idle' && <span className="tag tag-quiet">대기</span>}
                   </div>
 
-                  <div>
-                    <div className="commander-timer-row">
-                      <span
-                        className={`timer-readout ${
-                          cmd.status === 'ready_to_claim' ? 'jade' : cmd.status === 'idle' ? 'idle' : ''
-                        }`}
-                      >
-                        {cmd.status === 'ready_to_claim'
-                          ? '완료'
-                          : cmd.status === 'idle'
-                            ? '대기 중'
-                            : formatDuration(cmd.remainingSec)}
-                      </span>
-                      <span className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        {cmd.waystoneTier}티어 · {progressPct}%
-                      </span>
-                    </div>
-                    <div className="progress-track">
-                      <div
-                        className={`progress-fill ${cmd.status === 'ready_to_claim' ? 'jade' : ''}`}
-                        style={{ width: `${progressPct}%` }}
-                      />
-                    </div>
-                  </div>
+                  <CommanderTimer commander={cmd} />
 
                   <div className="commander-brief">
                     <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{cmd.troopComposition}</div>

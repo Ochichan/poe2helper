@@ -1,8 +1,8 @@
 /* ─────────────────────────── Shell Layout ─────────────────────────── */
 .app-shell {
   display: grid;
-  grid-template-columns: var(--rail-width) 1fr;
-  grid-template-rows: var(--topbar-height) 1fr;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-height) minmax(0, 1fr);
   height: 100vh;
   width: 100vw;
   overflow: hidden;
@@ -1752,5 +1752,135 @@
   }
   .metric-strip {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ─────────────────────────── Desktop app behaviour ─────────────────────────── */
+/* Navigation and controls are not selectable text. Panel content stays selectable for copying. */
+.app-rail,
+.app-topbar,
+.page-tabbar,
+.underline-tabs,
+.btn,
+.hud-shell {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ─────────────────────────── Narrow window (beside the game) ─────────────────────────── */
+/* Below 900px the rail and the top bar keep only their icons, which leaves the width to the content. */
+@media (max-width: 900px) {
+  :root {
+    --rail-width: 56px;
+  }
+
+  .brand-header {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .brand-text,
+  .nav-label,
+  .rail-summary,
+  .tos-note,
+  .status-label {
+    display: none;
+  }
+
+  .rail-nav-wrap {
+    padding: 12px 8px;
+  }
+
+  .nav-item {
+    justify-content: center;
+    padding: 10px 0;
+  }
+
+  .nav-item.active::before {
+    left: 2px;
+  }
+
+  /* The ready count becomes a plain jade dot on the icon's corner. */
+  .nav-badge.jade {
+    position: absolute;
+    top: 6px;
+    right: 7px;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    font-size: 0;
+    background: var(--jade);
+  }
+
+  .rail-footer {
+    align-items: center;
+    padding: 12px 0 14px;
+    gap: 10px;
+  }
+
+  .status-row {
+    justify-content: center;
+  }
+
+  .status-dot {
+    margin-right: 0;
+  }
+
+  .app-topbar {
+    padding: 0 14px;
+    gap: 10px;
+  }
+
+  .topbar-telemetry {
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .telemetry-pill {
+    min-width: 0;
+  }
+
+  /* The zone name gives way first; the elapsed timer always stays whole. */
+  .telemetry-pill.num {
+    flex-shrink: 0;
+  }
+
+  .telemetry-pill strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-actions {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .topbar-btn-quiet {
+    padding: 0 8px;
+  }
+
+  .topbar-btn-quiet > span:not(.status-dot) {
+    display: none;
+  }
+
+  .app-main {
+    padding: 12px 14px 18px;
+  }
+
+  .page-header {
+    flex-wrap: wrap;
+  }
+
+  .popover-card {
+    width: min(360px, calc(100vw - var(--rail-width) - 28px));
   }
 }

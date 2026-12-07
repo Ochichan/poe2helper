@@ -1,5 +1,5 @@
 import { Maximize2, MapPin, Shield, Sparkles, Swords } from 'lucide-react';
-import { formatDuration } from '../engine/telemetryEngine';
+import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
 import type { AppStore } from '../store/useAppStore';
 
 interface CompactHudViewProps {
@@ -23,7 +23,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
               <MapPin size={13} style={{ color: 'var(--gold)' }} />
               <span>{store.currentZone}</span>
               <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                {formatDuration(store.zoneElapsedSec)}
+                <ZoneElapsed enteredAt={store.zoneEnteredAt} />
               </span>
             </div>
           </div>
@@ -47,11 +47,13 @@ export function CompactHudView({ store }: CompactHudViewProps) {
                         : 'var(--text-muted)',
                 }}
               >
-                {cmd.status === 'ready_to_claim'
-                  ? '수령 대기'
-                  : cmd.status === 'active'
-                    ? formatDuration(cmd.remainingSec)
-                    : '대기'}
+                {cmd.status === 'ready_to_claim' ? (
+                  '수령 대기'
+                ) : cmd.status === 'active' ? (
+                  <CommanderCountdown commander={cmd} />
+                ) : (
+                  '대기'
+                )}
               </span>
             </div>
           ))}

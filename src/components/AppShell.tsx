@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Cloud,
   CloudOff,
@@ -20,10 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
-import { formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
 import { AuthModal } from './AuthModal';
+import { CommanderCountdown, ZoneElapsed } from './LiveClock';
+import { useDismiss } from './useDismiss';
 
 interface AppShellProps {
   store: AppStore;
@@ -40,10 +41,26 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
 ];
 
 export function AppShell({ store, children }: AppShellProps) {
-  const [simOpen, setSimOpen] = useState(false);
-  const [logSetupOpen, setLogSetupOpen] = useState(false);
-  const [newDatasetPrompt, setNewDatasetPrompt] = useState(false);
+  // One popover at a time. Escape or a press outside the card and its trigger closes it.
+  const [openPopover, setOpenPopover] = useState<'dataset' | 'setup' | 'sim' | null>(null);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
+  const mainRef = useRef<HTMLElement | null>(null);
+  const togglePopover = (id: 'dataset' | 'setup' | 'sim') => setOpenPopover((prev) => (prev === id ? null : id));
+  const closePopover = () => setOpenPopover(null);
+  useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
+
+  // Each view starts at the top instead of inheriting the previous view's scroll offset.
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [store.activeView]);
+
+  const submitNewDataset = () => {
+    const name = datasetNameDraft.trim();
+    if (!name) return;
+    void store.createNewDataset(name);
+    setDatasetNameDraft('');
+    closePopover();
+  };
 
   const activeCommander = store.commanders.find((c) => c.status === 'active');
   const divineItem = store.marketRates.items.find((i) => i.id === 'divine');
@@ -66,20 +83,22 @@ export function AppShell({ store, children }: AppShellProps) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = store.activeView === item.id;
+            const readyCount = item.id === 'command' ? store.goldStats.readyCount : 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 className={`nav-item ${isActive ? 'active' : ''}`}
+                aria-label={readyCount > 0 ? `${item.label}, 수령 대기 ${readyCount}건` : item.label}
+                aria-current={isActive ? 'page' : undefined}
+                title={item.label}
                 onClick={() => store.setActiveView(item.id)}
               >
                 <span className="nav-item-left">
                   <Icon size={16} strokeWidth={1.75} className="nav-icon" />
-                  <span>{item.label}</span>
+                  <span className="nav-label">{item.label}</span>
                 </span>
-                {item.id === 'command' && store.goldStats.readyCount > 0 && (
-                  <span className="nav-badge jade">{store.goldStats.readyCount}</span>
-                )}
+                {readyCount > 0 && <span className="nav-badge jade">{readyCount}</span>}
               </button>
             );
           })}
@@ -99,9 +118,13 @@ export function AppShell({ store, children }: AppShellProps) {
               </span>
             </div>
             <div className="rail-summary-val num">
-              {activeCommander
-                ? `${activeCommander.name} · ${formatDuration(activeCommander.remainingSec)}`
-                : `요새 ${store.fortressGoldReserve.toLocaleString()} 골드`}
+              {activeCommander ? (
+                <>
+                  {activeCommander.name} · <CommanderCountdown commander={activeCommander} />
+                </>
+              ) : (
+                `요새 ${store.fortressGoldReserve.toLocaleString()} 골드`
+              )}
             </div>
           </button>
 
@@ -127,19 +150,19 @@ export function AppShell({ store, children }: AppShellProps) {
         </div>
 
         <div className="rail-footer">
-          <div className="status-row">
+          <div className="status-row" title={`게임 로그 ${store.logWatchActive ? '실시간 감시 중' : '대기'}`}>
             <span>
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
-              게임 로그
+              <span className="status-label">게임 로그</span>
             </span>
-            <span className="num">{store.logWatchActive ? '실시간' : '대기'}</span>
+            <span className="num status-label">{store.logWatchActive ? '실시간' : '대기'}</span>
           </div>
-          <div className="status-row">
+          <div className="status-row" title={`서버 저장 ${store.squadUser ? '연결됨' : '로컬'}`}>
             <span>
               <span className={`status-dot ${store.squadUser ? 'online' : 'standby'}`} />
-              서버 저장
+              <span className="status-label">서버 저장</span>
             </span>
-            <span className="num">
+            <span className="num status-label">
               {store.syncStatus === 'saved'
                 ? '동기화됨'
                 : store.syncStatus === 'syncing'
@@ -160,7 +183,9 @@ export function AppShell({ store, children }: AppShellProps) {
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
           </span>
           <span className="telemetry-divider" />
-          <span className="telemetry-pill num">{formatDuration(store.zoneElapsedSec)}</span>
+          <span className="telemetry-pill num">
+            <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+          </span>
 
           {store.squadUser && store.datasets.length > 0 && (
             <>
@@ -181,7 +206,10 @@ export function AppShell({ store, children }: AppShellProps) {
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={() => setNewDatasetPrompt((v) => !v)}
+                data-popover-trigger
+                aria-label="새 개인 데이터셋 만들기"
+                aria-expanded={openPopover === 'dataset'}
+                onClick={() => togglePopover('dataset')}
                 title="새 개인 데이터셋 만들기"
               >
                 <Plus size={13} />
@@ -195,6 +223,7 @@ export function AppShell({ store, children }: AppShellProps) {
             <button
               type="button"
               className="topbar-btn-quiet"
+              aria-label={`${store.squadUser.displayName} 로그아웃`}
               onClick={() => void store.logoutSquad()}
               title="클릭 시 로그아웃"
             >
@@ -206,6 +235,8 @@ export function AppShell({ store, children }: AppShellProps) {
             <button
               type="button"
               className="topbar-btn-quiet"
+              aria-label="로그인 · 저장"
+              title="파티 서버 로그인 · 개인 데이터셋 저장"
               onClick={() => store.setAuthModalOpen(true)}
             >
               <User size={13} />
@@ -218,10 +249,11 @@ export function AppShell({ store, children }: AppShellProps) {
           <button
             type="button"
             className="topbar-btn-quiet"
-            onClick={() => {
-              setLogSetupOpen((v) => !v);
-              setSimOpen(false);
-            }}
+            data-popover-trigger
+            aria-label="연동"
+            aria-expanded={openPopover === 'setup'}
+            title="게임 로그 · 빌드 플래너 · 서버 연동 설정"
+            onClick={() => togglePopover('setup')}
           >
             <SlidersHorizontal size={13} />
             <span>연동</span>
@@ -230,10 +262,11 @@ export function AppShell({ store, children }: AppShellProps) {
           <button
             type="button"
             className="topbar-btn-quiet"
-            onClick={() => {
-              setSimOpen((v) => !v);
-              setLogSetupOpen(false);
-            }}
+            data-popover-trigger
+            aria-label="체험"
+            aria-expanded={openPopover === 'sim'}
+            title="로그 이벤트 체험 시뮬레이터"
+            onClick={() => togglePopover('sim')}
           >
             <Play size={13} />
             <span>체험</span>
@@ -242,6 +275,8 @@ export function AppShell({ store, children }: AppShellProps) {
           <button
             type="button"
             className="topbar-btn-quiet"
+            aria-label="미니 오버레이"
+            title="항상 위에 표시되는 미니 오버레이로 전환"
             onClick={() => void store.toggleCompactHud()}
           >
             <Minimize2 size={13} />
@@ -249,11 +284,11 @@ export function AppShell({ store, children }: AppShellProps) {
           </button>
 
           {/* New Dataset Quick Input Popover */}
-          {newDatasetPrompt && (
+          {openPopover === 'dataset' && (
             <div className="popover-card" role="dialog" aria-label="새 데이터셋 만들기">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 13.5 }}>새 개인 데이터셋 만들기</strong>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setNewDatasetPrompt(false)}>
+                <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
                   <X size={14} />
                 </button>
               </div>
@@ -261,30 +296,25 @@ export function AppShell({ store, children }: AppShellProps) {
                 className="input"
                 placeholder="예: 2호기 쉐도우 침투자"
                 value={datasetNameDraft}
+                autoFocus
+                aria-label="새 데이터셋 이름"
                 onChange={(e) => setDatasetNameDraft(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  if (datasetNameDraft.trim()) {
-                    void store.createNewDataset(datasetNameDraft.trim());
-                    setDatasetNameDraft('');
-                    setNewDatasetPrompt(false);
-                  }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitNewDataset();
                 }}
-              >
+              />
+              <button type="button" className="btn btn-primary btn-sm" onClick={submitNewDataset}>
                 생성 및 저장
               </button>
             </div>
           )}
 
           {/* Client & Server Settings Popover */}
-          {logSetupOpen && (
+          {openPopover === 'setup' && (
             <div className="popover-card" role="dialog" aria-label="클라이언트 및 서버 연동 설정">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 14 }}>연동 설정 (약관 3.30.0 준수)</strong>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLogSetupOpen(false)}>
+                <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
                   <X size={14} />
                 </button>
               </div>
@@ -327,7 +357,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
-                    setLogSetupOpen(false);
+                    closePopover();
                     store.setAuthModalOpen(true);
                   }}
                 >
@@ -343,11 +373,11 @@ export function AppShell({ store, children }: AppShellProps) {
           )}
 
           {/* Demo Simulator Popover */}
-          {simOpen && (
+          {openPopover === 'sim' && (
             <div className="popover-card" role="dialog" aria-label="체험 시뮬레이터">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 14 }}>출시 전 체험 시뮬레이터</strong>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSimOpen(false)}>
+                <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
                   <X size={14} />
                 </button>
               </div>
@@ -357,7 +387,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   className="btn btn-sm btn-jade-outline"
                   onClick={() => {
                     store.ingestLogLine('2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.');
-                    setSimOpen(false);
+                    closePopover();
                   }}
                 >
                   은신처 복귀 알림
@@ -367,7 +397,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   className="btn btn-sm"
                   onClick={() => {
                     store.ingestLogLine('2026/12/12 15:02:10 12345 [INFO Client 1] : 오리아스 사원 구역에 입장했습니다.');
-                    setSimOpen(false);
+                    closePopover();
                   }}
                 >
                   5막 오리아스
@@ -377,7 +407,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   className="btn btn-sm"
                   onClick={() => {
                     store.ingestLogLine('2026/12/12 15:03:05 12345 [INFO Client 1] : 사바나 (15티어)에 입장했습니다.');
-                    setSimOpen(false);
+                    closePopover();
                   }}
                 >
                   15티어 맵 입장
@@ -389,7 +419,7 @@ export function AppShell({ store, children }: AppShellProps) {
                     store.ingestLogLine('2026/12/12 15:04:00 12345 [INFO Client 1] : 오치님이 사망했습니다.');
                     store.setCampaignSubTab('deaths');
                     store.setActiveView('campaign');
-                    setSimOpen(false);
+                    closePopover();
                   }}
                 >
                   사망 로그 감지
@@ -401,7 +431,7 @@ export function AppShell({ store, children }: AppShellProps) {
                   onClick={() => {
                     store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[1].text);
                     store.setActiveView('reforge');
-                    setSimOpen(false);
+                    closePopover();
                   }}
                 >
                   희귀 창 수동 감정 테스트
@@ -413,14 +443,16 @@ export function AppShell({ store, children }: AppShellProps) {
       </header>
 
       {/* Main Content */}
-      <main className="app-main">{children}</main>
+      <main className="app-main" ref={mainRef}>
+        {children}
+      </main>
 
       {/* Password Login Modal */}
       <AuthModal store={store} />
 
       {/* Smart Toast Notification */}
       {store.toastMessage && (
-        <div className={`toast-banner ${store.toastMessage.tone}`} role="status">
+        <div className={`toast-banner ${store.toastMessage.tone}`} role="status" aria-live="polite">
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <Flame size={16} style={{ marginTop: 2, color: 'var(--gold)', flexShrink: 0 }} />
             <div>
