@@ -1,5 +1,5 @@
 {
-  "brief": "레이클라스트 수첩 (Wraeclast Ledger) is a local-first Korean-language desktop companion app (Tauri v2 window, 1440x900 typical) for Path of Exile 2 (1.0 Conquerors of Wraeclast). A single ARPG player runs it beside the game to manage 3 Conquest commander dispatch timers and gold balance, appraise Ctrl+C rare items for 1.0 Forgemark/Fracture Reforging odds, track Act 1-6 campaign rewards and Atlas mapping efficiency (Maps/hr and Hideout-is-Lava ratio), build weighted-sum async trade searches with gold budget checks, and generate 250-char in-game Waystone/Vendor/Tablet regex filters. The entire UI is intentionally 100% Korean in a calm dark 'Wraeclast Tactical Ledger' obsidian-and-burnished-gold aesthetic with WCAG 2.2 AA contrast, tabular numbers, zero nested cards, and zero emoji icons. Judge it as a shipped commercial desktop gaming utility.",
+  "brief": "레이클라스트 수첩 (Wraeclast Ledger) is a local-first Korean-language desktop and web companion app (Tauri v2 window + self-hosted 10-member squad server, 1440x900 typical) for Path of Exile 2 (1.0 Conquerors of Wraeclast). It unifies Conquest commander timers & async trade, PoE Ninja-style interactive passive tree & 1.0 DPS/EHP/Spirit calculator & official .build Korean guide editor, manual-hotkey Forgemark/Fracture Reforging appraisal & live currency/material market rates, Act 1-6 campaign & Atlas mapping efficiency & death recap analytics, unlimited Korean/English 250-char regex quickslots, and a 10-player private squad shared board. The entire UI is 100% Korean in a calm obsidian-and-burnished-gold aesthetic with WCAG 2.2 AA contrast, tabular numbers, content-hugging panels, one solid primary gold CTA per screen, and zero emoji icons.",
   "app": {
     "url": "http://127.0.0.1:{port}",
     "start": "npx vite --host 127.0.0.1 --port {port} --strictPort",
@@ -18,16 +18,24 @@
       "actions": [{ "wait": 600 }]
     },
     {
-      "name": "reforge",
-      "path": "/?view=reforge",
+      "name": "build",
+      "path": "/?view=build",
       "waitFor": "main",
       "waitUntil": "load",
       "fullPage": false,
       "actions": [{ "wait": 600 }]
     },
     {
-      "name": "campaign",
-      "path": "/?view=campaign",
+      "name": "calc",
+      "path": "/?view=build&tab=calc",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "reforge",
+      "path": "/?view=reforge",
       "waitFor": "main",
       "waitUntil": "load",
       "fullPage": false,
@@ -42,16 +50,16 @@
       "actions": [{ "wait": 600 }]
     },
     {
-      "name": "trade",
-      "path": "/?view=trade",
+      "name": "regex",
+      "path": "/?view=regex",
       "waitFor": "main",
       "waitUntil": "load",
       "fullPage": false,
       "actions": [{ "wait": 600 }]
     },
     {
-      "name": "regex",
-      "path": "/?view=regex",
+      "name": "squad",
+      "path": "/?view=squad",
       "waitFor": "main",
       "waitUntil": "load",
       "fullPage": false,

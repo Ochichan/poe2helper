@@ -1,24 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  INITIAL_ALLOCATED_NODES,
+  INITIAL_BUILD_CALC,
+  INITIAL_OFFICIAL_BUILD_GUIDE,
+  type BuildCalculatorState,
+  type OfficialBuildGuide,
+} from '../data/buildData';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../data/campaignData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { STARTER_REGEX_PRESETS } from '../data/regexData';
+import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
+import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import {
+  detectBuildPlannerDir,
   detectClientLogPath,
   fetchOfficialTradeApi,
   isTauriRuntime,
-  setClipboardWatcher,
+  listBuildFiles,
+  readBuildFile,
   setCompactHudWindow,
   startLogWatcher,
   stopLogWatcher,
-  subscribeNativeEvents,
+  subscribeLogEvents,
+  writeBuildFile,
 } from '../services/nativeBridge';
 import { playHideoutChime } from '../services/soundAlert';
+import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import type {
   BloodvialId,
   CampaignRewardStep,
@@ -26,47 +39,163 @@ import type {
   CommanderSlot,
   DispatchLedgerEntry,
   MapRunRecord,
+  MarketRatesPayload,
   RateLimitBudget,
+  SavedRegexSlot,
+  SquadDatasetRecord,
+  SquadSharedItem,
+  SquadUser,
   TradePreset,
   TradeWatchItem,
   ViewId,
 } from '../types/poe2';
 
-const STORAGE_KEY = 'wraeclast_ledger_state_v1';
+const STORAGE_KEY = 'wraeclast_ledger_state_v2';
+const TOKEN_KEY = 'wraeclast_squad_token';
 
-interface PersistedState {
+const FALLBACK_MARKET: MarketRatesPayload = {
+  source: '1.0 초기 시세 스냅샷',
+  updatedAt: '2026-12-07T15:50:00.000Z',
+  items: [
+    { id: 'divine', nameKo: '신성한 오브', priceEx: 112, change24h: 4.2, trend: [98, 101, 104, 106, 109, 110, 112], category: 'currency' },
+    { id: 'chaos', nameKo: '카오스 오브', priceEx: 14.5, change24h: -1.8, trend: [15.5, 15.2, 15.0, 14.8, 14.9, 14.6, 14.5], category: 'currency' },
+    { id: 'chance', nameKo: '기회의 오브', priceEx: 7.2, change24h: 2.1, trend: [6.8, 6.9, 7.0, 7.0, 7.1, 7.1, 7.2], category: 'currency' },
+    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', priceEx: 34, change24h: 18.5, trend: [22, 24, 26, 28, 30, 32, 34], category: 'conquest' },
+    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', priceEx: 21, change24h: 9.4, trend: [17, 18, 18.5, 19, 20, 20.5, 21], category: 'conquest' },
+    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', priceEx: 28, change24h: 12.0, trend: [21, 22, 23, 25, 26, 27, 28], category: 'conquest' },
+    { id: 'vial-komaki', nameKo: '코마키의 피의 약병', priceEx: 58, change24h: 15.2, trend: [44, 46, 49, 51, 53, 56, 58], category: 'vial' },
+    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병', priceEx: 46, change24h: 6.8, trend: [40, 41, 42, 43, 44, 45, 46], category: 'vial' },
+    { id: 'vial-rithva', nameKo: '리스바의 피의 약병', priceEx: 39, change24h: -3.1, trend: [42, 41, 41, 40, 40, 39.5, 39], category: 'vial' },
+  ],
+};
+
+const INITIAL_SAVED_REGEX_SLOTS: SavedRegexSlot[] = [
+  {
+    id: 'slot-1',
+    nameKo: 'T15 안전 파밍 (관통·불장판 제외)',
+    mode: 'waystone',
+    clientLang: 'ko',
+    regex: '"!관통|최대.*저항|회복 속도 감|불타는 지대" "희귀 몬스터"',
+  },
+  {
+    id: 'slot-2',
+    nameKo: '1~4막 상인 고속 체크 (이속·홈·스킬)',
+    mode: 'vendor',
+    clientLang: 'ko',
+    regex: '"이동 속도|홈:|고급|스킬 레벨"',
+  },
+  {
+    id: 'slot-3',
+    nameKo: '정복자 골드·희귀 석판 선별',
+    mode: 'tablet',
+    clientLang: 'ko',
+    regex: '"수량|희귀 몬스터|무리 규모|골드"',
+  },
+];
+
+const DEMO_SQUAD_MEMBERS: SquadUser[] = [
+  {
+    id: 'demo-1',
+    username: 'ochi',
+    displayName: '오치',
+    starterBuild: '바라쉬타의 제자 (진 소환)',
+    currentAct: 5,
+    currentLevel: 84,
+    createdAt: '2026-12-07T04:00:00Z',
+    lastSeenAt: '2026-12-07T06:50:00Z',
+  },
+  {
+    id: 'demo-2',
+    username: 'kane',
+    displayName: '케인',
+    starterBuild: '오라클 (식물 · 주문 토템)',
+    currentAct: 5,
+    currentLevel: 79,
+    createdAt: '2026-12-07T04:05:00Z',
+    lastSeenAt: '2026-12-07T06:48:00Z',
+  },
+  {
+    id: 'demo-3',
+    username: 'sora',
+    displayName: '소라',
+    starterBuild: '침투자 (단검 · 덫 · 룬 수호)',
+    currentAct: 4,
+    currentLevel: 68,
+    createdAt: '2026-12-07T04:10:00Z',
+    lastSeenAt: '2026-12-07T06:44:00Z',
+  },
+];
+
+const DEMO_SHARED_ITEMS: SquadSharedItem[] = [
+  {
+    id: 'sh-demo-1',
+    authorId: 'demo-2',
+    authorName: '케인',
+    kind: 'poi',
+    title: '5막 폐허가 된 대성당 경내 — 영구 정신력 +40 보스 위치',
+    subtitle: '오리아스 중앙 분수대 기준 1시 방향 파괴된 성당 지하 제단',
+    payload: { act: 5, zoneKo: '폐허가 된 대성당 경내', note: '중앙 분수 1시 성당 지하 보스 처치 시 +40 정신력' },
+    createdAt: '2026-12-07T06:30:00Z',
+  },
+  {
+    id: 'sh-demo-2',
+    authorId: 'demo-1',
+    authorName: '오치',
+    kind: 'regex',
+    title: '카카오 한글 클라 50자 이내 초압축 상인 검색',
+    subtitle: '상인 레벨링 · 34자 · 이동속도/소켓/스킬레벨 동시 탐색',
+    payload: { nameKo: '파티 공유 상인 34자 압축', mode: 'vendor', clientLang: 'ko', regex: '"이동 속도|홈:|스킬 레벨|정신력"' },
+    createdAt: '2026-12-07T06:15:00Z',
+  },
+  {
+    id: 'sh-demo-3',
+    authorId: 'demo-3',
+    authorName: '소라',
+    kind: 'snapshot',
+    title: '쉐도우 침투자 룬 수호 84레벨 빌드 스냅샷',
+    subtitle: '이자로 프로토타입 반복 기폭 · EHP 52,000 · 룬 수호 1,220',
+    payload: { allocatedNodes: INITIAL_ALLOCATED_NODES },
+    createdAt: '2026-12-07T05:55:00Z',
+  },
+];
+
+export interface DatasetPayload {
   commanders: CommanderSlot[];
   ledger: DispatchLedgerEntry[];
   fortressGoldReserve: number;
   campaignSteps: CampaignRewardStep[];
   mapRuns: MapRunRecord[];
+  deathLogs: DeathLogEntry[];
   tradePresets: TradePreset[];
-  watchlist: TradeWatchItem[];
-  clientLogPath: string;
-  hideoutSoundEnabled: boolean;
   selectedBuildId: string;
   selectedBloodvial: BloodvialId;
   activeItemText: string;
   markedModId: string | null;
+  allocatedNodes: string[];
+  buildCalc: BuildCalculatorState;
+  officialBuildGuide: OfficialBuildGuide;
+  savedRegexSlots: SavedRegexSlot[];
+  launchChecklist: LaunchChecklistItem[];
 }
 
 function readInitialView(): ViewId {
   if (typeof window === 'undefined') return 'command';
   const param = new URLSearchParams(window.location.search).get('view');
-  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'trade', 'regex', 'hud'];
+  if (param === 'trade') return 'command';
+  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'build', 'regex', 'squad', 'hud'];
   return valid.includes(param as ViewId) ? (param as ViewId) : 'command';
 }
 
-function readCampaignSubTab(): 'campaign' | 'atlas' {
-  if (typeof window === 'undefined') return 'campaign';
-  return new URLSearchParams(window.location.search).get('tab') === 'atlas' ? 'atlas' : 'campaign';
+function readSubTabParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('tab');
 }
 
-function loadPersisted(): Partial<PersistedState> {
+function loadPersisted(): Partial<DatasetPayload & { clientLogPath: string; hideoutSoundEnabled: boolean }> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Partial<PersistedState>) : {};
+    return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
   }
@@ -74,18 +203,46 @@ function loadPersisted(): Partial<PersistedState> {
 
 export function useAppStore() {
   const saved = useMemo(() => loadPersisted(), []);
+  const initialTab = useMemo(() => readSubTabParam(), []);
 
   const [activeView, setActiveViewState] = useState<ViewId>(() => readInitialView());
-  const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas'>(() => readCampaignSubTab());
+  const [commandSubTab, setCommandSubTab] = useState<'dispatch' | 'trade'>(() =>
+    new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('view') === 'trade' ||
+    initialTab === 'trade'
+      ? 'trade'
+      : 'dispatch',
+  );
+  const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas' | 'deaths'>(() =>
+    initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
+  );
+  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'calc' | 'guide'>(() =>
+    initialTab === 'calc' ? 'calc' : initialTab === 'guide' ? 'guide' : 'tree',
+  );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
 
-  // Native integration state
+  // Auth & Mini Self-Hosted Server State
+  const [serverUrl, setServerUrlState] = useState<string>(() => getDefaultServerUrl());
+  const [squadToken, setSquadToken] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) ?? '' : '',
+  );
+  const [squadUser, setSquadUser] = useState<SquadUser | null>(null);
+  const [datasets, setDatasets] = useState<SquadDatasetRecord[]>([]);
+  const [activeDatasetId, setActiveDatasetId] = useState<string>('');
+  const [syncStatus, setSyncStatus] = useState<'offline' | 'syncing' | 'saved' | 'error'>('offline');
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [squadMembers, setSquadMembers] = useState<SquadUser[]>(DEMO_SQUAD_MEMBERS);
+  const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>(DEMO_SHARED_ITEMS);
+
+  // Native integration (GGG 3.30.0 Compliant: log tail + BuildPlanner folder ONLY, no clipboard polling)
   const isDesktop = isTauriRuntime();
   const [clientLogPath, setClientLogPath] = useState<string>(
     saved.clientLogPath ?? 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
   );
+  const [buildPlannerDir, setBuildPlannerDir] = useState<string>(
+    'C:\\Users\\사용자\\Documents\\My Games\\Path of Exile 2\\BuildPlanner',
+  );
+  const [localBuildFiles, setLocalBuildFiles] = useState<string[]>([]);
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
-  const [clipboardWatchActive, setClipboardWatchActive] = useState<boolean>(false);
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
 
   // Live location / session telemetry
@@ -95,30 +252,8 @@ export function useAppStore() {
   const [sessionDeaths, setSessionDeaths] = useState<number>(1);
   const [zoneEnteredAt, setZoneEnteredAt] = useState<number>(() => Date.now() - 142_000);
   const [zoneElapsedSec, setZoneElapsedSec] = useState<number>(142);
-  const [recentEvents, setRecentEvents] = useState<ClientLogEvent[]>([
-    {
-      id: 'init-1',
-      timestamp: '14:52:18',
-      type: 'zone_enter',
-      zone: '오리아스 사원 구역',
-      isHideout: false,
-      isTown: false,
-      isMap: false,
-      raw: '2026/12/12 14:52:18 [INFO Client] : 오리아스 사원 구역에 입장했습니다.',
-    },
-    {
-      id: 'init-2',
-      timestamp: '14:49:04',
-      type: 'zone_enter',
-      zone: '해안 은신처',
-      isHideout: true,
-      isTown: false,
-      isMap: false,
-      raw: '2026/12/12 14:49:04 [INFO Client] : 해안 은신처에 입장했습니다.',
-    },
-  ]);
+  const [recentEvents, setRecentEvents] = useState<ClientLogEvent[]>([]);
 
-  // Toast notifications (including Hideout-return smart banner)
   const [toastMessage, setToastMessage] = useState<{
     id: string;
     tone: 'gold' | 'jade' | 'crimson';
@@ -126,35 +261,25 @@ export function useAppStore() {
     detail: string;
   } | null>(null);
 
-  // Module 1: Conquest Commanders & Gold Ledger
+  // Domain datasets
   const [commanders, setCommanders] = useState<CommanderSlot[]>(saved.commanders ?? INITIAL_COMMANDERS);
   const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? INITIAL_LEDGER);
   const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 68400);
   const [troopCounters] = useState(TROOP_COUNTER_MATRIX);
 
-  // Module 2: Reforge & Fracture Calculator
-  const [selectedBuildId, setSelectedBuildId] = useState<string>(
-    saved.selectedBuildId ?? BUILD_REFORGE_PRESETS[0].id,
-  );
+  const [selectedBuildId, setSelectedBuildId] = useState<string>(saved.selectedBuildId ?? BUILD_REFORGE_PRESETS[0].id);
   const [selectedBloodvial, setSelectedBloodvial] = useState<BloodvialId>(saved.selectedBloodvial ?? 'none');
-  const [activeItemText, setActiveItemText] = useState<string>(
-    saved.activeItemText ?? SAMPLE_CLIPBOARD_ITEMS[0].text,
-  );
+  const [activeItemText, setActiveItemText] = useState<string>(saved.activeItemText ?? SAMPLE_CLIPBOARD_ITEMS[0].text);
   const [markedModId, setMarkedModId] = useState<string | null>(saved.markedModId ?? 'mod-5');
 
-  // Module 3: Campaign & Atlas Mapping
-  const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
-    saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS,
-  );
+  const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS);
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? INITIAL_MAP_RUNS);
+  const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(saved.deathLogs ?? INITIAL_DEATH_LOGS);
   const [pendingHideoutSec, setPendingHideoutSec] = useState<number>(36);
 
-  // Module 4: Async Trade & Gold Scanner
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
-  const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>(
-    (saved.tradePresets ?? INITIAL_TRADE_PRESETS)[0].id,
-  );
-  const [watchlist] = useState<TradeWatchItem[]>(saved.watchlist ?? INITIAL_TRADE_WATCHLIST);
+  const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
+  const [watchlist] = useState<TradeWatchItem[]>(INITIAL_TRADE_WATCHLIST);
   const [rateLimit, setRateLimit] = useState<RateLimitBudget>({
     ruleLabel: '12회 / 6초',
     remaining: 12,
@@ -164,8 +289,22 @@ export function useAppStore() {
     lastCheckedAt: '14:54:02',
   });
 
-  // Module 5: Regex Presets
+  // Build Tree + DPS/EHP Calculator + Official .build Editor
+  const [allocatedNodes, setAllocatedNodes] = useState<string[]>(saved.allocatedNodes ?? INITIAL_ALLOCATED_NODES);
+  const [buildCalc, setBuildCalc] = useState<BuildCalculatorState>(saved.buildCalc ?? INITIAL_BUILD_CALC);
+  const [officialBuildGuide, setOfficialBuildGuide] = useState<OfficialBuildGuide>(
+    saved.officialBuildGuide ?? INITIAL_OFFICIAL_BUILD_GUIDE,
+  );
+
+  // Unlimited Regex Quickslots + Market + Launch Checklist
   const [regexPresets] = useState(STARTER_REGEX_PRESETS);
+  const [savedRegexSlots, setSavedRegexSlots] = useState<SavedRegexSlot[]>(
+    saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
+  );
+  const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
+  const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
+    saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
+  );
 
   const commandersRef = useRef(commanders);
   commandersRef.current = commanders;
@@ -177,73 +316,332 @@ export function useAppStore() {
   zoneEnteredAtRef.current = zoneEnteredAt;
   const hideoutSoundRef = useRef(hideoutSoundEnabled);
   hideoutSoundRef.current = hideoutSoundEnabled;
+  const hydratingRef = useRef(false);
 
-  const pushToast = useCallback(
-    (tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
-      const id = `toast-${Date.now()}`;
-      setToastMessage({ id, tone, title, detail });
-    },
-    [],
-  );
+  const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
+    const id = `toast-${Date.now()}`;
+    setToastMessage({ id, tone, title, detail });
+  }, []);
 
-  // Auto-dismiss toast after 6s
   useEffect(() => {
     if (!toastMessage) return;
     const timer = window.setTimeout(() => {
       setToastMessage((prev) => (prev?.id === toastMessage.id ? null : prev));
-    }, 6000);
+    }, 5500);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  // Persist user state
+  const snapshotPayload = useCallback(
+    (): DatasetPayload => ({
+      commanders,
+      ledger,
+      fortressGoldReserve,
+      campaignSteps,
+      mapRuns,
+      deathLogs,
+      tradePresets,
+      selectedBuildId,
+      selectedBloodvial,
+      activeItemText,
+      markedModId,
+      allocatedNodes,
+      buildCalc,
+      officialBuildGuide,
+      savedRegexSlots,
+      launchChecklist,
+    }),
+    [
+      commanders,
+      ledger,
+      fortressGoldReserve,
+      campaignSteps,
+      mapRuns,
+      deathLogs,
+      tradePresets,
+      selectedBuildId,
+      selectedBloodvial,
+      activeItemText,
+      markedModId,
+      allocatedNodes,
+      buildCalc,
+      officialBuildGuide,
+      savedRegexSlots,
+      launchChecklist,
+    ],
+  );
+
+  const applyDatasetPayload = useCallback((p: Partial<DatasetPayload>) => {
+    hydratingRef.current = true;
+    if (Array.isArray(p.commanders)) setCommanders(p.commanders);
+    if (Array.isArray(p.ledger)) setLedger(p.ledger);
+    if (typeof p.fortressGoldReserve === 'number') setFortressGoldReserve(p.fortressGoldReserve);
+    if (Array.isArray(p.campaignSteps)) setCampaignSteps(p.campaignSteps);
+    if (Array.isArray(p.mapRuns)) setMapRuns(p.mapRuns);
+    if (Array.isArray(p.deathLogs)) setDeathLogs(p.deathLogs);
+    if (Array.isArray(p.tradePresets)) setTradePresets(p.tradePresets);
+    if (typeof p.selectedBuildId === 'string') setSelectedBuildId(p.selectedBuildId);
+    if (typeof p.selectedBloodvial === 'string') setSelectedBloodvial(p.selectedBloodvial as BloodvialId);
+    if (typeof p.activeItemText === 'string') setActiveItemText(p.activeItemText);
+    if (p.markedModId !== undefined) setMarkedModId(p.markedModId);
+    if (Array.isArray(p.allocatedNodes)) setAllocatedNodes(p.allocatedNodes);
+    if (p.buildCalc) setBuildCalc(p.buildCalc);
+    if (p.officialBuildGuide) setOfficialBuildGuide(p.officialBuildGuide);
+    if (Array.isArray(p.savedRegexSlots)) setSavedRegexSlots(p.savedRegexSlots);
+    if (Array.isArray(p.launchChecklist)) setLaunchChecklist(p.launchChecklist);
+    window.setTimeout(() => {
+      hydratingRef.current = false;
+    }, 300);
+  }, []);
+
+  // Local persistence
   useEffect(() => {
     try {
-      const payload: PersistedState = {
-        commanders,
-        ledger,
-        fortressGoldReserve,
-        campaignSteps,
-        mapRuns,
-        tradePresets,
-        watchlist,
-        clientLogPath,
-        hideoutSoundEnabled,
-        selectedBuildId,
-        selectedBloodvial,
-        activeItemText,
-        markedModId,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...snapshotPayload(), clientLogPath, hideoutSoundEnabled }),
+      );
     } catch {
-      // ignore storage quota issues
+      // ignore quota errors
     }
-  }, [
-    commanders,
-    ledger,
-    fortressGoldReserve,
-    campaignSteps,
-    mapRuns,
-    tradePresets,
-    watchlist,
-    clientLogPath,
-    hideoutSoundEnabled,
-    selectedBuildId,
-    selectedBloodvial,
-    activeItemText,
-    markedModId,
-  ]);
+  }, [snapshotPayload, clientLogPath, hideoutSoundEnabled]);
 
-  // View routing synced with query param (?view=...)
+  // Debounced auto-save to mini self-hosted SQLite server when logged in
+  useEffect(() => {
+    if (!squadToken || !activeDatasetId || !squadUser || hydratingRef.current) return;
+    setSyncStatus('syncing');
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const payload = snapshotPayload();
+          await squadApi.saveDataset(serverUrl, squadToken, activeDatasetId, {
+            starterBuild: buildCalc.buildName,
+            payload: payload as unknown as Record<string, unknown>,
+          });
+          setSyncStatus('saved');
+        } catch {
+          setSyncStatus('error');
+        }
+      })();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [squadToken, activeDatasetId, squadUser, serverUrl, snapshotPayload, buildCalc.buildName]);
+
+  // Restore session if token exists
+  const refreshSquadData = useCallback(
+    async (url: string, token: string) => {
+      const [meRes, dsRes, memRes, shRes] = await Promise.all([
+        squadApi.me(url, token),
+        squadApi.listDatasets(url, token),
+        squadApi.listMembers(url, token),
+        squadApi.listShared(url, token),
+      ]);
+      setSquadUser(meRes.user);
+      setDatasets(dsRes.datasets);
+      setSquadMembers(memRes.members);
+      setSharedItems(shRes.items);
+      if (dsRes.datasets.length > 0) {
+        const first = dsRes.datasets[0];
+        setActiveDatasetId(first.id);
+        if (first.payload && Object.keys(first.payload).length > 0) {
+          applyDatasetPayload(first.payload as Partial<DatasetPayload>);
+        }
+      }
+      setSyncStatus('saved');
+    },
+    [applyDatasetPayload],
+  );
+
+  useEffect(() => {
+    if (!squadToken) return;
+    void refreshSquadData(serverUrl, squadToken).catch(() => {
+      setSyncStatus('offline');
+    });
+  }, [squadToken, serverUrl, refreshSquadData]);
+
+  // Auth actions
+  const setServerUrl = useCallback((url: string) => {
+    const clean = setSavedServerUrl(url);
+    setServerUrlState(clean);
+  }, []);
+
+  const loginSquad = useCallback(
+    async (username: string, password: string, urlOverride?: string) => {
+      const targetUrl = urlOverride ? setSavedServerUrl(urlOverride) : serverUrl;
+      if (urlOverride) setServerUrlState(targetUrl);
+      const res = await squadApi.login(targetUrl, { username, password });
+      window.localStorage.setItem(TOKEN_KEY, res.token);
+      setSquadToken(res.token);
+      await refreshSquadData(targetUrl, res.token);
+      setAuthModalOpen(false);
+      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '개인 데이터셋을 mini 서버에서 불러왔습니다.');
+    },
+    [serverUrl, refreshSquadData, pushToast],
+  );
+
+  const registerSquad = useCallback(
+    async (payload: {
+      username: string;
+      displayName: string;
+      password: string;
+      inviteCode: string;
+      starterBuild: string;
+      serverUrlOverride?: string;
+    }) => {
+      const targetUrl = payload.serverUrlOverride ? setSavedServerUrl(payload.serverUrlOverride) : serverUrl;
+      if (payload.serverUrlOverride) setServerUrlState(targetUrl);
+      const res = await squadApi.register(targetUrl, payload);
+      window.localStorage.setItem(TOKEN_KEY, res.token);
+      setSquadToken(res.token);
+      // Immediately persist current dataset as starter
+      await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
+        name: '1호기 스타터',
+        starterBuild: payload.starterBuild,
+        payload: snapshotPayload() as unknown as Record<string, unknown>,
+      });
+      await refreshSquadData(targetUrl, res.token);
+      setAuthModalOpen(false);
+      pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '소규모 파티 서버에 개인 데이터셋이 생성되었습니다.');
+    },
+    [serverUrl, snapshotPayload, refreshSquadData, pushToast],
+  );
+
+  const logoutSquad = useCallback(async () => {
+    if (squadToken) {
+      await squadApi.logout(serverUrl, squadToken).catch(() => {});
+    }
+    window.localStorage.removeItem(TOKEN_KEY);
+    setSquadToken('');
+    setSquadUser(null);
+    setDatasets([]);
+    setActiveDatasetId('');
+    setSyncStatus('offline');
+    pushToast('gold', '로그아웃 완료', '로컬 오프라인 모드로 전환되었습니다.');
+  }, [serverUrl, squadToken, pushToast]);
+
+  const switchDataset = useCallback(
+    (dsId: string) => {
+      const found = datasets.find((d) => d.id === dsId);
+      if (!found) return;
+      setActiveDatasetId(found.id);
+      if (found.payload && Object.keys(found.payload).length > 0) {
+        applyDatasetPayload(found.payload as Partial<DatasetPayload>);
+      }
+      pushToast('gold', `데이터셋 전환 · ${found.name}`, '저장된 개인 설정을 불러왔습니다.');
+    },
+    [datasets, applyDatasetPayload, pushToast],
+  );
+
+  const createNewDataset = useCallback(
+    async (name: string) => {
+      if (!squadToken) {
+        pushToast('gold', '로그인 필요', '개인 데이터셋을 여러 개 저장하려면 먼저 파티 서버에 로그인하세요.');
+        setAuthModalOpen(true);
+        return;
+      }
+      const res = await squadApi.createDataset(serverUrl, squadToken, {
+        name,
+        starterBuild: buildCalc.buildName,
+        payload: snapshotPayload() as unknown as Record<string, unknown>,
+      });
+      setDatasets((prev) => [res.dataset, ...prev]);
+      setActiveDatasetId(res.dataset.id);
+      pushToast('jade', `새 데이터셋 생성 · ${res.dataset.name}`, '현재 상태가 새 데이터셋으로 저장되었습니다.');
+    },
+    [squadToken, serverUrl, buildCalc.buildName, snapshotPayload, pushToast],
+  );
+
+  const publishSharedItem = useCallback(
+    async (kind: SquadSharedItem['kind'], title: string, subtitle: string, payload: Record<string, unknown>) => {
+      if (!squadToken || !squadUser) {
+        const localItem: SquadSharedItem = {
+          id: `sh-local-${Date.now()}`,
+          authorId: 'local',
+          authorName: '나 (로컬)',
+          kind,
+          title,
+          subtitle,
+          payload,
+          createdAt: new Date().toISOString(),
+        };
+        setSharedItems((prev) => [localItem, ...prev]);
+        pushToast('gold', '로컬 공유 보드에 등록됨', '파티 서버에 로그인하면 최대 10명 파티원 전체와 동기화됩니다.');
+        return;
+      }
+      const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload });
+      setSharedItems((prev) => [res.item, ...prev]);
+      pushToast('jade', '파티 공유 보드 등록 완료', `${title} 항목을 파티원들과 공유했습니다.`);
+    },
+    [squadToken, squadUser, serverUrl, pushToast],
+  );
+
+  const importSharedItem = useCallback(
+    (item: SquadSharedItem) => {
+      if (item.kind === 'poi') {
+        const act = (Number(item.payload.act) === 6 ? 6 : 5) as 5 | 6;
+        const zoneKo = String(item.payload.zoneKo ?? item.title);
+        const note = String(item.payload.note ?? item.subtitle);
+        setCampaignSteps((prev) => [
+          ...prev,
+          {
+            id: `poi-sh-${Date.now()}`,
+            act,
+            zoneEn: zoneKo,
+            zoneKo,
+            rewardType: 'conquest',
+            rewardBadge: '파티 공유',
+            titleKo: item.title,
+            titleEn: item.title,
+            detailKo: item.subtitle,
+            detailEn: item.subtitle,
+            completed: false,
+            userNote: `${item.authorName} 공유: ${note}`,
+          },
+        ]);
+        pushToast('jade', '파티 공략 메모 가져오기 완료', `${act}막 체크리스트에 추가했습니다.`);
+      } else if (item.kind === 'regex') {
+        const slot: SavedRegexSlot = {
+          id: `slot-${Date.now()}`,
+          nameKo: String(item.payload.nameKo ?? item.title),
+          mode: (item.payload.mode as SavedRegexSlot['mode']) ?? 'waystone',
+          clientLang: (item.payload.clientLang as 'ko' | 'en') ?? 'ko',
+          regex: String(item.payload.regex ?? ''),
+        };
+        if (slot.regex) {
+          setSavedRegexSlots((prev) => [slot, ...prev]);
+          pushToast('jade', '파티 정규식 퀵슬롯 저장', slot.nameKo);
+        }
+      } else if (item.kind === 'snapshot' && Array.isArray(item.payload.allocatedNodes)) {
+        setAllocatedNodes(item.payload.allocatedNodes as string[]);
+        if (item.payload.buildCalc) {
+          setBuildCalc(item.payload.buildCalc as BuildCalculatorState);
+        }
+        pushToast('jade', '파티원 빌드 스냅샷 불러오기 완료', item.title);
+      } else if (item.kind === 'build' && item.payload.guide) {
+        setOfficialBuildGuide(item.payload.guide as OfficialBuildGuide);
+        pushToast('jade', '공식 .build 한글 가이드 적용 완료', item.title);
+      }
+    },
+    [pushToast],
+  );
+
+  const refreshMarketRates = useCallback(async () => {
+    try {
+      const data = await squadApi.marketRates(serverUrl);
+      setMarketRates(data);
+      pushToast('jade', '화폐 · 재료 시세 갱신 완료', data.source);
+    } catch {
+      pushToast('gold', '캐시 시세 유지', '서버 미연결 상태라 최신 내장 스냅샷을 표시합니다.');
+    }
+  }, [serverUrl, pushToast]);
+
+  // Routing
   const setActiveView = useCallback((view: ViewId) => {
     setActiveViewState(view);
-    if (view === 'hud') {
-      setIsCompactHud(true);
-    } else {
-      setIsCompactHud(false);
-    }
+    setIsCompactHud(view === 'hud');
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('view', view);
+      url.searchParams.delete('tab');
       window.history.replaceState({}, '', url.toString());
     }
   }, []);
@@ -255,7 +653,7 @@ export function useAppStore() {
     await setCompactHudWindow(next);
   }, [isCompactHud]);
 
-  // 1-second timer tick for active commander countdowns & current zone clock
+  // 1s live timer
   useEffect(() => {
     const interval = window.setInterval(() => {
       setZoneElapsedSec(Math.max(0, Math.floor((Date.now() - zoneEnteredAtRef.current) / 1000)));
@@ -263,33 +661,41 @@ export function useAppStore() {
         prev.map((cmd) => {
           if (cmd.status !== 'active') return cmd;
           const nextRemaining = Math.max(0, cmd.remainingSec - 1);
-          if (nextRemaining === 0) {
-            return { ...cmd, remainingSec: 0, status: 'ready_to_claim' };
-          }
-          return { ...cmd, remainingSec: nextRemaining };
+          return nextRemaining === 0
+            ? { ...cmd, remainingSec: 0, status: 'ready_to_claim' }
+            : { ...cmd, remainingSec: nextRemaining };
         }),
       );
     }, 1000);
     return () => window.clearInterval(interval);
   }, []);
 
-  // Process a parsed Client.txt log line (live OR demo simulator)
+  // Client.txt log ingestion
   const ingestLogLine = useCallback(
     (rawLine: string) => {
       const evt = parseClientLogLine(rawLine);
       if (!evt) return;
-
       setRecentEvents((prev) => [evt, ...prev].slice(0, 20));
 
       if (evt.type === 'level_up' && evt.level) {
         setCharacterLevel(evt.level);
-        pushToast('gold', `레벨 업 · Lv.${evt.level}`, `${evt.character ?? '캐릭터'} 성장 기록이 반영되었습니다.`);
+        pushToast('gold', `레벨 업 · ${evt.level}레벨`, `${evt.character ?? '캐릭터'} 성장이 반영되었습니다.`);
         return;
       }
 
       if (evt.type === 'death') {
         setSessionDeaths((d) => d + 1);
-        pushToast('crimson', '사망 기록 감지', `${currentZoneRef.current} 구역 사망 횟수가 세션 통계에 반영되었습니다.`);
+        setDeathLogs((prev) => [
+          {
+            id: `death-${Date.now()}`,
+            timestamp: evt.timestamp.slice(0, 5),
+            zone: currentZoneRef.current,
+            damageType: '지속피해(DoT)',
+            mapModNote: '사망 감지됨 — 속성 클릭해 분류',
+          },
+          ...prev,
+        ]);
+        pushToast('crimson', '사망 로그 감지', `${currentZoneRef.current} · 사망 분석 탭에서 피해 속성을 1초 기록하세요.`);
         return;
       }
 
@@ -301,18 +707,21 @@ export function useAppStore() {
         if (wasHideout) {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
-          // Returning from a map/zone to hideout: log map run if it wasn't town
-          const newRun: MapRunRecord = {
-            id: `run-${Date.now()}`,
-            zone: prevZone,
-            tier: 15,
-            startedAt: evt.timestamp.slice(0, 5),
-            durationSec: elapsed,
-            hideoutBeforeSec: pendingHideoutSec,
-            deaths: 0,
-            completed: true,
-          };
-          setMapRuns((prev) => [newRun, ...prev].slice(0, 30));
+          setMapRuns((prev) =>
+            [
+              {
+                id: `run-${Date.now()}`,
+                zone: prevZone,
+                tier: 15,
+                startedAt: evt.timestamp.slice(0, 5),
+                durationSec: elapsed,
+                hideoutBeforeSec: pendingHideoutSec,
+                deaths: 0,
+                completed: true,
+              },
+              ...prev,
+            ].slice(0, 30),
+          );
         }
 
         setCurrentZone(evt.zone);
@@ -320,17 +729,12 @@ export function useAppStore() {
         setZoneEnteredAt(Date.now());
         setZoneElapsedSec(0);
 
-        if (evt.isMap) {
-          setCampaignSubTab('atlas');
-        }
+        if (evt.isMap) setCampaignSubTab('atlas');
 
-        // Smart Hideout Return Alert for Completed Commander Dispatches!
         if (evt.isHideout) {
           const readyList = commandersRef.current.filter((c) => c.status === 'ready_to_claim');
           if (readyList.length > 0) {
-            if (hideoutSoundRef.current) {
-              playHideoutChime();
-            }
+            if (hideoutSoundRef.current) playHideoutChime();
             pushToast(
               'jade',
               `은신처 복귀 · 완료된 지휘관 파견 ${readyList.length}건`,
@@ -343,7 +747,7 @@ export function useAppStore() {
     [pendingHideoutSec, pushToast],
   );
 
-  // Process incoming PoE 2 Ctrl+C item text
+  // Manual single-shot item appraisal (GGG 3.30.0 100% compliant)
   const ingestClipboardItem = useCallback(
     (text: string) => {
       const preset = BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0];
@@ -355,53 +759,48 @@ export function useAppStore() {
         parsed.mods.filter((m) => m.kind === 'explicit').slice(-1)[0] ??
         null;
       setMarkedModId(worstExplicit?.id ?? null);
-      pushToast('gold', `아이템 감정 완료 · ${parsed.name}`, `${parsed.baseType} (아이템 레벨 ${parsed.itemLevel})`);
+      pushToast('gold', `아이템 감정 완료 · ${parsed.name}`, `${parsed.baseType} (${parsed.itemLevel}레벨)`);
     },
     [pushToast, selectedBuildId],
   );
 
-  // Wire Tauri v2 native listeners & auto-detect Client.txt on startup
+  // Desktop startup: auto-detect Client.txt & BuildPlanner folder (NO clipboard polling!)
   useEffect(() => {
     if (!isDesktop) return;
     let unsub = () => {};
-
     void (async () => {
-      const detected = await detectClientLogPath();
-      if (detected) {
-        setClientLogPath(detected);
-        const res = await startLogWatcher(detected);
+      const detectedLog = await detectClientLogPath();
+      if (detectedLog) {
+        setClientLogPath(detectedLog);
+        const res = await startLogWatcher(detectedLog);
         if (res.ok) setLogWatchActive(true);
       }
-      const clipOk = await setClipboardWatcher(true);
-      setClipboardWatchActive(clipOk);
-      unsub = await subscribeNativeEvents({
-        onLogLine: ingestLogLine,
-        onClipboardItem: ingestClipboardItem,
-      });
+      const bpDir = await detectBuildPlannerDir();
+      if (bpDir) {
+        setBuildPlannerDir(bpDir);
+        const files = await listBuildFiles(bpDir);
+        setLocalBuildFiles(files);
+      }
+      unsub = await subscribeLogEvents(ingestLogLine);
     })();
+    return () => unsub();
+  }, [isDesktop, ingestLogLine]);
 
-    return () => {
-      unsub();
-    };
-  }, [isDesktop, ingestLogLine, ingestClipboardItem]);
-
-  // Derived Reforge analysis
+  // Derived analyses
   const selectedBuild = useMemo(
     () => BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0],
     [selectedBuildId],
   );
-
-  const parsedItem = useMemo(
-    () => parsePoe2ItemText(activeItemText, selectedBuild),
-    [activeItemText, selectedBuild],
+  const parsedItem = useMemo(() => parsePoe2ItemText(activeItemText, selectedBuild), [activeItemText, selectedBuild]);
+  const reforgeEval = useMemo(
+    () => (parsedItem ? evaluateReforge(parsedItem, markedModId, selectedBuild, selectedBloodvial) : null),
+    [parsedItem, markedModId, selectedBuild, selectedBloodvial],
+  );
+  const buildCalcResult = useMemo(
+    () => calculateBuildStats(buildCalc, allocatedNodes),
+    [buildCalc, allocatedNodes],
   );
 
-  const reforgeEval = useMemo(() => {
-    if (!parsedItem) return null;
-    return evaluateReforge(parsedItem, markedModId, selectedBuild, selectedBloodvial);
-  }, [parsedItem, markedModId, selectedBuild, selectedBloodvial]);
-
-  // Derived Gold economy summary
   const goldStats = useMemo(() => {
     const totalSpent = ledger.reduce((s, r) => s + r.goldSpent, 0);
     const totalReturned = ledger.reduce((s, r) => s + r.goldReturned, 0);
@@ -421,7 +820,7 @@ export function useAppStore() {
     };
   }, [ledger, commanders]);
 
-  // Commander actions
+  // Actions
   const dispatchCommander = useCallback(
     (commanderId: string, presetId: string) => {
       const preset = DISPATCH_PRESETS.find((p) => p.id === presetId) ?? DISPATCH_PRESETS[0];
@@ -454,80 +853,147 @@ export function useAppStore() {
     (commanderId: string, goldReturned: number, exaltEquivalent: number, notableDrop: string) => {
       const target = commandersRef.current.find((c) => c.id === commanderId);
       if (!target) return;
-
-      const entry: DispatchLedgerEntry = {
-        id: `led-${Date.now()}`,
-        timestamp: new Date().toTimeString().slice(0, 5),
-        commanderName: target.name,
-        waystoneTier: target.waystoneTier,
-        troopSetup: target.troopComposition.split('·')[0]?.trim() || target.troopComposition,
-        enemyType: target.enemyType,
-        goldSpent: target.goldCost,
-        goldReturned,
-        exaltEquivalent,
-        notableDrop: notableDrop || '화폐 및 보급품',
-      };
-
-      setLedger((prev) => [entry, ...prev].slice(0, 40));
+      setLedger((prev) =>
+        [
+          {
+            id: `led-${Date.now()}`,
+            timestamp: new Date().toTimeString().slice(0, 5),
+            commanderName: target.name,
+            waystoneTier: target.waystoneTier,
+            troopSetup: target.troopComposition.split('·')[0]?.trim() || target.troopComposition,
+            enemyType: target.enemyType,
+            goldSpent: target.goldCost,
+            goldReturned,
+            exaltEquivalent,
+            notableDrop: notableDrop || '화폐 및 보급품',
+          },
+          ...prev,
+        ].slice(0, 40),
+      );
       setFortressGoldReserve((g) => g + goldReturned);
       setCommanders((prev) =>
-        prev.map((c) =>
-          c.id === commanderId ? { ...c, status: 'idle', remainingSec: c.durationSec } : c,
-        ),
+        prev.map((c) => (c.id === commanderId ? { ...c, status: 'idle', remainingSec: c.durationSec } : c)),
       );
-      pushToast(
-        'jade',
-        `${target.name} 보상 수령 완료`,
-        `+${goldReturned.toLocaleString()} 골드 · 약 ${exaltEquivalent} 엑잘 환산 수익 기록`,
-      );
+      pushToast('jade', `${target.name} 보상 수령 완료`, `+${goldReturned.toLocaleString()} 골드 · ${exaltEquivalent} 엑잘`);
     },
     [pushToast],
   );
 
   const completeCommanderNow = useCallback((commanderId: string) => {
     setCommanders((prev) =>
-      prev.map((c) =>
-        c.id === commanderId ? { ...c, status: 'ready_to_claim', remainingSec: 0 } : c,
-      ),
+      prev.map((c) => (c.id === commanderId ? { ...c, status: 'ready_to_claim', remainingSec: 0 } : c)),
     );
   }, []);
 
-  // Campaign actions
   const toggleCampaignStep = useCallback((stepId: string) => {
-    setCampaignSteps((prev) =>
-      prev.map((step) => (step.id === stepId ? { ...step, completed: !step.completed } : step)),
-    );
+    setCampaignSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, completed: !s.completed } : s)));
   }, []);
 
   const updateCampaignNote = useCallback((stepId: string, note: string) => {
-    setCampaignSteps((prev) =>
-      prev.map((step) => (step.id === stepId ? { ...step, userNote: note } : step)),
-    );
+    setCampaignSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, userNote: note } : s)));
   }, []);
 
   const addCustomPoiStep = useCallback(
     (act: 5 | 6, zoneKo: string, titleKo: string, note: string) => {
-      const newStep: CampaignRewardStep = {
-        id: `poi-${Date.now()}`,
-        act,
-        zoneEn: zoneKo,
-        zoneKo,
-        rewardType: 'conquest',
-        rewardBadge: '사용자 메모',
-        titleKo,
-        titleEn: titleKo,
-        detailKo: note || '출시 첫날 직접 기록한 오리아스 거점 정보',
-        detailEn: note,
-        completed: false,
-        userNote: note,
-      };
-      setCampaignSteps((prev) => [...prev, newStep]);
+      setCampaignSteps((prev) => [
+        ...prev,
+        {
+          id: `poi-${Date.now()}`,
+          act,
+          zoneEn: zoneKo,
+          zoneKo,
+          rewardType: 'conquest',
+          rewardBadge: '사용자 메모',
+          titleKo,
+          titleEn: titleKo,
+          detailKo: note || '직접 기록한 오리아스 거점 정보',
+          detailEn: note,
+          completed: false,
+          userNote: note,
+        },
+      ]);
       pushToast('gold', `${act}막 신규 메모 저장`, `${zoneKo} · ${titleKo}`);
     },
     [pushToast],
   );
 
-  // Trade actions
+  const addDeathLog = useCallback(
+    (damageType: DeathLogEntry['damageType'], mapModNote: string) => {
+      setDeathLogs((prev) => [
+        {
+          id: `death-${Date.now()}`,
+          timestamp: new Date().toTimeString().slice(0, 5),
+          zone: currentZoneRef.current,
+          damageType,
+          mapModNote: mapModNote || '사망 요약 수동 기록',
+        },
+        ...prev,
+      ]);
+      pushToast('crimson', `사망 기록 저장 · ${damageType}`, `${currentZoneRef.current} 취약 속성 통계에 반영되었습니다.`);
+    },
+    [pushToast],
+  );
+
+  const togglePassiveNode = useCallback((nodeId: string) => {
+    if (nodeId === 'n-start') return;
+    setAllocatedNodes((prev) => (prev.includes(nodeId) ? prev.filter((id) => id !== nodeId) : [...prev, nodeId]));
+  }, []);
+
+  const saveOfficialBuildToDisk = useCallback(
+    async (fileName: string) => {
+      const json = serializeOfficialBuildJson(officialBuildGuide);
+      const safeName = fileName.endsWith('.build') ? fileName : `${fileName}.build`;
+      if (isDesktop) {
+        const sep = buildPlannerDir.includes('\\') ? '\\' : '/';
+        const fullPath = `${buildPlannerDir.replace(/[\\/]+$/, '')}${sep}${safeName}`;
+        const res = await writeBuildFile(fullPath, json);
+        if (res.ok) {
+          pushToast('jade', '.build 인게임 가이드 저장 완료', `${safeName} · 게임 내 빌드 플래너에 즉시 반영됩니다.`);
+          const files = await listBuildFiles(buildPlannerDir);
+          setLocalBuildFiles(files);
+          return;
+        }
+        pushToast('crimson', '저장 실패', res.error ?? '경로를 확인해 주세요.');
+        return;
+      }
+      // Web fallback: download .build file
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      a.click();
+      URL.revokeObjectURL(url);
+      pushToast('jade', `${safeName} 다운로드 완료`, 'BuildPlanner 폴더에 넣으면 인게임에 자동 표시됩니다.');
+    },
+    [officialBuildGuide, isDesktop, buildPlannerDir, pushToast],
+  );
+
+  const loadLocalBuildFile = useCallback(
+    async (fullPath: string) => {
+      const raw = await readBuildFile(fullPath);
+      if (!raw) return null;
+      return raw;
+    },
+    [],
+  );
+
+  const saveRegexQuickslot = useCallback(
+    (slot: Omit<SavedRegexSlot, 'id'>) => {
+      setSavedRegexSlots((prev) => [{ ...slot, id: `slot-${Date.now()}` }, ...prev]);
+      pushToast('jade', '정규식 퀵슬롯 저장 완료', slot.nameKo);
+    },
+    [pushToast],
+  );
+
+  const deleteRegexQuickslot = useCallback((id: string) => {
+    setSavedRegexSlots((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const toggleLaunchCheck = useCallback((id: string) => {
+    setLaunchChecklist((prev) => prev.map((c) => (c.id === id ? { ...c, completed: !c.completed } : c)));
+  }, []);
+
   const updateTradePreset = useCallback((updated: TradePreset) => {
     setTradePresets((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
   }, []);
@@ -540,23 +1006,14 @@ export function useAppStore() {
           remaining: Math.max(1, prev.remaining - 1),
           lastCheckedAt: new Date().toTimeString().slice(0, 8),
         }));
-        pushToast(
-          'gold',
-          '비동기 거래 시세 점검 완료 (데모)',
-          `${preset.nameKo} 기준 레이트 리밋 안전 구간 내에서 스캔했습니다.`,
-        );
+        pushToast('gold', '비동기 거래 시세 점검 완료', `${preset.nameKo} · 호출 한도 안전 구간 내에서 스캔했습니다.`);
         return;
       }
-
       const url = `https://www.pathofexile.com/api/trade2/search/poe2/${encodeURIComponent(preset.league)}`;
       try {
         const resp = await fetchOfficialTradeApi(url, 'POST', JSON.stringify(buildOfficialTradePayload(preset)));
         setRateLimit((prev) => parseRateLimitHeaders(resp.headers, prev));
-        if (resp.status === 200) {
-          pushToast('jade', '공식 거래소 동기화 완료', '레이트 리밋 헤더를 정상 확인했습니다.');
-        } else {
-          pushToast('crimson', `거래소 응답 코드 ${resp.status}`, '리그명 또는 검색 조건을 확인해 주세요.');
-        }
+        pushToast(resp.status === 200 ? 'jade' : 'crimson', `공식 거래소 응답 ${resp.status}`, '호출 한도 헤더를 확인했습니다.');
       } catch (err) {
         pushToast('crimson', '거래소 연결 오류', String(err));
       }
@@ -564,7 +1021,6 @@ export function useAppStore() {
     [isDesktop, pushToast],
   );
 
-  // Native watcher toggles
   const toggleLogWatcher = useCallback(async () => {
     if (logWatchActive) {
       await stopLogWatcher();
@@ -574,41 +1030,50 @@ export function useAppStore() {
     const res = await startLogWatcher(clientLogPath);
     if (res.ok) {
       setLogWatchActive(true);
-      pushToast('jade', 'Client.txt 실시간 감시 시작', clientLogPath);
+      pushToast('jade', '게임 로그 실시간 감시 시작', clientLogPath);
     } else {
       pushToast('gold', '로그 감시 안내', res.error ?? '경로를 확인해 주세요.');
     }
   }, [clientLogPath, logWatchActive, pushToast]);
 
-  const toggleClipboardWatcher = useCallback(async () => {
-    const next = !clipboardWatchActive;
-    if (!isDesktop) {
-      setClipboardWatchActive(next);
-      pushToast(
-        'gold',
-        next ? '클립보드 감지 모드 켜짐' : '클립보드 감지 모드 꺼짐',
-        '웹 미리보기에서는 [클립보드 붙여넣기] 버튼이나 Ctrl+V로 감정할 수 있습니다.',
-      );
-      return;
-    }
-    const ok = await setClipboardWatcher(next);
-    setClipboardWatchActive(ok);
-  }, [clipboardWatchActive, isDesktop, pushToast]);
-
   return {
     activeView,
     setActiveView,
+    commandSubTab,
+    setCommandSubTab,
     campaignSubTab,
     setCampaignSubTab,
+    buildSubTab,
+    setBuildSubTab,
     isCompactHud,
     toggleCompactHud,
+    // Auth & Squad
+    serverUrl,
+    setServerUrl,
+    squadUser,
+    datasets,
+    activeDatasetId,
+    syncStatus,
+    authModalOpen,
+    setAuthModalOpen,
+    loginSquad,
+    registerSquad,
+    logoutSquad,
+    switchDataset,
+    createNewDataset,
+    squadMembers,
+    sharedItems,
+    publishSharedItem,
+    importSharedItem,
+    // Native
     isDesktop,
     clientLogPath,
     setClientLogPath,
+    buildPlannerDir,
+    setBuildPlannerDir,
+    localBuildFiles,
     logWatchActive,
     toggleLogWatcher,
-    clipboardWatchActive,
-    toggleClipboardWatcher,
     hideoutSoundEnabled,
     setHideoutSoundEnabled,
     currentZone,
@@ -622,7 +1087,7 @@ export function useAppStore() {
     pushToast,
     ingestLogLine,
     ingestClipboardItem,
-    // Module 1
+    // Module 1 & Trade
     commanders,
     ledger,
     fortressGoldReserve,
@@ -632,7 +1097,14 @@ export function useAppStore() {
     dispatchCommander,
     claimCommander,
     completeCommanderNow,
-    // Module 2
+    tradePresets,
+    selectedTradePresetId,
+    setSelectedTradePresetId,
+    updateTradePreset,
+    watchlist,
+    rateLimit,
+    syncTradePresetNow,
+    // Module 2: Reforge & Market
     selectedBuildId,
     setSelectedBuildId,
     selectedBuild,
@@ -644,22 +1116,34 @@ export function useAppStore() {
     setMarkedModId,
     parsedItem,
     reforgeEval,
-    // Module 3
+    marketRates,
+    refreshMarketRates,
+    // Module 3: Campaign, Atlas & Death Log
     campaignSteps,
     toggleCampaignStep,
     updateCampaignNote,
     addCustomPoiStep,
     mapRuns,
-    // Module 4
-    tradePresets,
-    selectedTradePresetId,
-    setSelectedTradePresetId,
-    updateTradePreset,
-    watchlist,
-    rateLimit,
-    syncTradePresetNow,
-    // Module 5
+    deathLogs,
+    addDeathLog,
+    // Module 4: PoE Ninja Build Tree, Calculator, .build Guide
+    allocatedNodes,
+    togglePassiveNode,
+    buildCalc,
+    setBuildCalc,
+    buildCalcResult,
+    officialBuildGuide,
+    setOfficialBuildGuide,
+    saveOfficialBuildToDisk,
+    loadLocalBuildFile,
+    // Module 5: Regex Unlimited Slots
     regexPresets,
+    savedRegexSlots,
+    saveRegexQuickslot,
+    deleteRegexQuickslot,
+    // Module 6: 1.0 Launch Checklist
+    launchChecklist,
+    toggleLaunchCheck,
   };
 }
 

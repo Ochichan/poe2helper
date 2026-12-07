@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { INITIAL_ALLOCATED_NODES, INITIAL_BUILD_CALC, INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../src/data/campaignData';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
 import { INITIAL_TRADE_PRESETS } from '../src/data/tradeData';
+import {
+  calculateBuildStats,
+  parseOfficialBuildJson,
+  parsePoe2RichText,
+  serializeOfficialBuildJson,
+} from '../src/engine/buildCalcEngine';
 import { parseClientLogLine } from '../src/engine/clientLogParser';
 import { parsePoe2ItemText } from '../src/engine/itemParser';
 import { evaluateReforge, resolveForgemarkMaterial } from '../src/engine/reforgeEngine';
@@ -154,5 +161,30 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(atlas.mapsPerHour).toBeGreaterThan(10);
     expect(atlas.hideoutLavaPct).toBeGreaterThan(0);
     expect(formatDuration(125)).toBe('02:05');
+  });
+
+  it('Generating level 구역 생성 로그와 1.0 DPS/EHP 계산기 및 .build 직렬화가 동작한다', () => {
+    const genEvt = parseClientLogLine(
+      '2026/12/12 15:10:00 12345 [DEBUG Client 1] Generating level 68 area "Oriath Temple District" with seed 999',
+    );
+    expect(genEvt?.type).toBe('zone_enter');
+    expect(genEvt?.zone).toBe('Oriath Temple District');
+    expect(genEvt?.level).toBe(68);
+
+    const baseRes = calculateBuildStats(INITIAL_BUILD_CALC, ['n-start']);
+    const fullRes = calculateBuildStats(INITIAL_BUILD_CALC, INITIAL_ALLOCATED_NODES);
+    expect(fullRes.effectiveDps).toBeGreaterThan(baseRes.effectiveDps);
+    expect(fullRes.overallEhp).toBeGreaterThan(baseRes.overallEhp);
+    expect(fullRes.totalRunicWard).toBeGreaterThan(baseRes.totalRunicWard);
+    expect(fullRes.totalSpirit).toBeGreaterThan(baseRes.totalSpirit);
+
+    const json = serializeOfficialBuildJson(INITIAL_OFFICIAL_BUILD_GUIDE);
+    const parsed = parseOfficialBuildJson(json);
+    expect(parsed?.name).toBe(INITIAL_OFFICIAL_BUILD_GUIDE.name);
+    expect(parsed?.level_intervals.length).toBe(3);
+
+    const segs = parsePoe2RichText('주의 <red>{ 저항 75% } 및 <gold>{ 핵심 스왑 }');
+    expect(segs.some((s) => s.style === 'red' && s.text === '저항 75%')).toBe(true);
+    expect(segs.some((s) => s.style === 'gold' && s.text === '핵심 스왑')).toBe(true);
   });
 });

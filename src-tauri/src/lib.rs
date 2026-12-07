@@ -1,6 +1,6 @@
 use serde::Serialize;
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,14 +11,12 @@ use tauri::{AppHandle, Emitter, LogicalSize, Size, State, WebviewWindow};
 
 struct AppState {
     log_stop: Mutex<Option<Arc<AtomicBool>>>,
-    clip_stop: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
             log_stop: Mutex::new(None),
-            clip_stop: Mutex::new(None),
         }
     }
 }
@@ -49,6 +47,9 @@ fn candidate_log_paths() -> Vec<PathBuf> {
                 "{drive}\\Program Files\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt"
             )));
             paths.push(PathBuf::from(format!(
+                "{drive}\\Daum Games\\Path of Exile 2\\logs\\Client.txt"
+            )));
+            paths.push(PathBuf::from(format!(
                 "{drive}\\Games\\Path of Exile 2\\logs\\Client.txt"
             )));
         }
@@ -73,6 +74,76 @@ fn detect_client_log() -> Option<String> {
         .into_iter()
         .find(|p| p.exists() && p.is_file())
         .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn detect_build_planner_dir() -> Option<String> {
+    let mut candidates = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            candidates.push(PathBuf::from(format!(
+                "{profile}\\Documents\\My Games\\Path of Exile 2\\BuildPlanner"
+            )));
+            candidates.push(PathBuf::from(format!(
+                "{profile}\\OneDrive\\Documents\\My Games\\Path of Exile 2\\BuildPlanner"
+            )));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(PathBuf::from(format!(
+                "{home}/Documents/My Games/Path of Exile 2/BuildPlanner"
+            )));
+        }
+    }
+    if let Some(found) = candidates.iter().find(|p| p.exists() && p.is_dir()) {
+        return Some(found.to_string_lossy().to_string());
+    }
+    candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn list_build_files(dir: String) -> Result<Vec<String>, String> {
+    let path = PathBuf::from(&dir);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let entries = fs::read_dir(&path).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("build") {
+            files.push(p.to_string_lossy().to_string());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+#[tauri::command]
+fn read_build_file(path: String) -> Result<String, String> {
+    let target = PathBuf::from(&path);
+    if target.extension().and_then(|e| e.to_str()) != Some("build") {
+        return Err("Only official PoE 2 .build files may be read.".to_string());
+    }
+    fs::read_to_string(&target).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn write_build_file(path: String, content: String) -> Result<String, String> {
+    let target = PathBuf::from(&path);
+    if target.extension().and_then(|e| e.to_str()) != Some("build") {
+        return Err("Only official PoE 2 .build files may be written.".to_string());
+    }
+    serde_json::from_str::<serde_json::Value>(&content)
+        .map_err(|e| format!("Invalid .build JSON: {e}"))?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&target, content).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 fn read_tail_lines(path: &Path, max_lines: usize) -> Vec<String> {
@@ -100,10 +171,9 @@ fn start_log_watcher(
 ) -> Result<String, String> {
     let target = PathBuf::from(&path);
     if !target.exists() || !target.is_file() {
-        return Err(format!("Client.txt file not found: {path}"));
+        return Err(format!("Client.txt 파일을 찾을 수 없습니다: {path}"));
     }
 
-    // Stop any previous watcher
     if let Ok(mut guard) = state.log_stop.lock() {
         if let Some(flag) = guard.take() {
             flag.store(true, Ordering::SeqCst);
@@ -111,7 +181,6 @@ fn start_log_watcher(
         let stop_flag = Arc::new(AtomicBool::new(false));
         *guard = Some(stop_flag.clone());
 
-        // Emit recent tail context so initial zone is synced immediately
         for line in read_tail_lines(&target, 25) {
             let _ = app.emit("client-log-line", line);
         }
@@ -119,12 +188,11 @@ fn start_log_watcher(
         let watch_path = target.clone();
         let app_handle = app.clone();
         thread::spawn(move || {
-            let mut offset = std::fs::metadata(&watch_path).map(|m| m.len()).unwrap_or(0);
+            let mut offset = fs::metadata(&watch_path).map(|m| m.len()).unwrap_or(0);
             while !stop_flag.load(Ordering::SeqCst) {
-                if let Ok(meta) = std::fs::metadata(&watch_path) {
+                if let Ok(meta) = fs::metadata(&watch_path) {
                     let len = meta.len();
                     if len < offset {
-                        // Log rotated or truncated
                         offset = 0;
                     }
                     if len > offset {
@@ -147,7 +215,7 @@ fn start_log_watcher(
                         }
                     }
                 }
-                thread::sleep(Duration::from_millis(400));
+                thread::sleep(Duration::from_millis(500));
             }
         });
     }
@@ -165,54 +233,7 @@ fn stop_log_watcher(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-fn looks_like_poe2_item(text: &str) -> bool {
-    let head = text.trim_start();
-    (head.starts_with("Item Class:") || head.starts_with("아이템 종류:"))
-        && text.contains("--------")
-}
-
-#[tauri::command]
-fn set_clipboard_watcher(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    enabled: bool,
-) -> Result<bool, String> {
-    if let Ok(mut guard) = state.clip_stop.lock() {
-        if let Some(flag) = guard.take() {
-            flag.store(true, Ordering::SeqCst);
-        }
-        if !enabled {
-            return Ok(false);
-        }
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        *guard = Some(stop_flag.clone());
-
-        let app_handle = app.clone();
-        thread::spawn(move || {
-            let mut last_seen = String::new();
-            if let Ok(mut clip) = arboard::Clipboard::new() {
-                if let Ok(initial) = clip.get_text() {
-                    last_seen = initial;
-                }
-            }
-            while !stop_flag.load(Ordering::SeqCst) {
-                if let Ok(mut clip) = arboard::Clipboard::new() {
-                    if let Ok(text) = clip.get_text() {
-                        if text != last_seen {
-                            last_seen = text.clone();
-                            if looks_like_poe2_item(&text) {
-                                let _ = app_handle.emit("clipboard-item", text);
-                            }
-                        }
-                    }
-                }
-                thread::sleep(Duration::from_millis(450));
-            }
-        });
-    }
-    Ok(true)
-}
-
+// GGG 3.30.0 Policy Compliant: Manual single-shot clipboard access ONLY (no background polling)
 #[tauri::command]
 fn read_clipboard_text() -> Result<String, String> {
     let mut clip = arboard::Clipboard::new().map_err(|e| e.to_string())?;
@@ -249,14 +270,15 @@ async fn fetch_trade_api(
     body: Option<String>,
 ) -> Result<TradeApiResponse, String> {
     let allowed = url.starts_with("https://www.pathofexile.com/api/trade2/")
-        || url.starts_with("https://poe.game.daum.net/api/trade2/");
+        || url.starts_with("https://poe.game.daum.net/api/trade2/")
+        || url.starts_with("https://poe2scout.com/api/");
     if !allowed {
-        return Err("Only official PoE 2 Trade API endpoints are permitted.".to_string());
+        return Err("Only official PoE 2 Trade or public market endpoints are permitted.".to_string());
     }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("WraeclastLedger/0.1.0 (https://github.com/Ochichan/poe2helper)")
+        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -298,9 +320,12 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
+            detect_build_planner_dir,
+            list_build_files,
+            read_build_file,
+            write_build_file,
             start_log_watcher,
             stop_log_watcher,
-            set_clipboard_watcher,
             read_clipboard_text,
             write_clipboard_text,
             set_compact_hud,

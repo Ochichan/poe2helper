@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, RotateCcw } from 'lucide-react';
+import { BookmarkPlus, Check, Copy, RotateCcw, Share2, Trash2 } from 'lucide-react';
 import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
 import { writeClipboard } from '../services/nativeBridge';
@@ -18,7 +18,8 @@ export function RegexView({ store }: RegexViewProps) {
   const [minWaystoneDrop, setMinWaystoneDrop] = useState<number>(0);
   const [customInclude, setCustomInclude] = useState<string>('');
   const [customExclude, setCustomExclude] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
+  const [slotNameDraft, setSlotNameDraft] = useState<string>('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const result = useMemo(
     () =>
@@ -55,12 +56,19 @@ export function RegexView({ store }: RegexViewProps) {
     setCustomExclude(preset.customExclude);
   };
 
-  const handleCopy = async () => {
+  const copyString = async (text: string, id: string) => {
+    if (!text) return;
+    await writeClipboard(text);
+    setCopiedId(id);
+    store.pushToast('jade', '정규식 복사 완료', '인게임 창고 · 상인 검색창(Ctrl+F)에 바로 붙여넣으세요.');
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
+  };
+
+  const handleSaveSlot = () => {
     if (!result.regex) return;
-    await writeClipboard(result.regex);
-    setCopied(true);
-    store.pushToast('jade', '정규식 복사 완료', '인게임 검색창(Ctrl+F)에 바로 붙여넣으세요.');
-    window.setTimeout(() => setCopied(false), 1800);
+    const title = slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : '석판'} 커스텀 (${result.charCount}자)`;
+    store.saveRegexQuickslot({ nameKo: title, mode, clientLang, regex: result.regex });
+    setSlotNameDraft('');
   };
 
   return (
@@ -68,9 +76,11 @@ export function RegexView({ store }: RegexViewProps) {
       {/* Focused Header */}
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">정규식 검색 빌더</h1>
+          <h1 className="page-title">한글 · 영문 정규식 퀵슬롯 빌더</h1>
           <div className="inline-summary">
-            <span>인게임 창고 · 상인 검색창(Ctrl+F) 최대 250자 제한 자동 관리</span>
+            <span>무제한 개인 슬롯 저장</span>
+            <span className="inline-dot" />
+            <span>50자 안전권고 · 250자 상한선 자동 검증</span>
           </div>
         </div>
 
@@ -124,28 +134,31 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </div>
 
-      {/* Hero Output Bar */}
-      <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+      {/* Hero Output & Quickslot Save Bar */}
+      <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <strong style={{ fontSize: 14 }}>검색 문자열</strong>
+            <strong style={{ fontSize: 14 }}>생성된 검색 문자열</strong>
             <span
               className={`tag num ${
                 result.overLimit
                   ? 'tag-crimson'
-                  : result.charCount > 210
+                  : result.charCount > 50
                     ? 'tag-gold'
                     : 'tag-jade'
               }`}
             >
               {result.charCount} / {POE2_REGEX_MAX_CHARS}자
             </span>
+            {result.charCount > 50 && !result.overLimit && (
+              <span className="panel-hint">50자 초과 · 일부 구형 필터창에선 축약 권장</span>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm btn-ghost"
               onClick={() => {
                 setSelectedIds([]);
                 setMinPackSize(0);
@@ -158,9 +171,29 @@ export function RegexView({ store }: RegexViewProps) {
               <RotateCcw size={13} />
               초기화
             </button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleCopy()}>
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? '복사됨' : '정규식 복사'}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() =>
+                result.regex &&
+                void store.publishSharedItem(
+                  'regex',
+                  slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${mode} 정규식 (${result.charCount}자)`,
+                  result.regex,
+                  { nameKo: slotNameDraft.trim() || '파티 공유 정규식', mode, clientLang, regex: result.regex },
+                )
+              }
+            >
+              <Share2 size={13} />
+              파티 공유
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => void copyString(result.regex, 'main')}
+            >
+              {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
+              {copiedId === 'main' ? '복사됨' : '정규식 복사'}
             </button>
           </div>
         </div>
@@ -169,24 +202,41 @@ export function RegexView({ store }: RegexViewProps) {
           {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>프리셋</span>
-          {STARTER_REGEX_PRESETS.map((p) => (
-            <button key={p.id} type="button" className="btn btn-sm" onClick={() => applyPreset(p.id)}>
-              {p.nameKo.split('(')[0].trim()}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span className="panel-hint">기본 프리셋</span>
+            {STARTER_REGEX_PRESETS.map((p) => (
+              <button key={p.id} type="button" className="btn btn-sm" onClick={() => applyPreset(p.id)}>
+                {p.nameKo.split('(')[0].trim()}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input
+              className="input"
+              style={{ width: 200, height: 30, padding: '0 10px', fontSize: 12.5 }}
+              placeholder="내 퀵슬롯 이름"
+              aria-label="내 퀵슬롯 이름"
+              value={slotNameDraft}
+              onChange={(e) => setSlotNameDraft(e.target.value)}
+            />
+            <button type="button" className="btn btn-sm" onClick={handleSaveSlot}>
+              <BookmarkPlus size={13} />
+              슬롯 저장
             </button>
-          ))}
+          </div>
         </div>
       </section>
 
-      {/* Clean Balanced 2-Column Toggles */}
-      <div className="two-col-split" style={{ flex: 1 }}>
-        <section className="panel panel-flex">
+      {/* Content-Hugging 2-Column Toggles (ZERO empty vertical gap above keyword inputs) */}
+      <div className="two-col-split">
+        <section className="panel">
           <div className="panel-header">
             <h2 className="panel-title">제외할 위험 옵션</h2>
             <span className="tag tag-crimson">창고에서 숨김</span>
           </div>
-          <div className="panel-body" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {excludeOptions.length > 0 ? (
               <div className="chip-grid">
                 {excludeOptions.map((opt) => {
@@ -204,7 +254,7 @@ export function RegexView({ store }: RegexViewProps) {
                         </span>
                         <span>{opt.labelKo}</span>
                       </span>
-                      <span style={{ fontSize: 12, color: active ? '#f3a1a1' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: 12, color: active ? '#f39595' : 'var(--text-muted)' }}>
                         {active ? '제외' : '허용'}
                       </span>
                     </button>
@@ -219,7 +269,6 @@ export function RegexView({ store }: RegexViewProps) {
 
             <input
               className="input"
-              style={{ marginTop: 'auto' }}
               placeholder="직접 제외할 키워드 입력 (쉼표 구분)"
               aria-label="직접 제외할 키워드"
               value={customExclude}
@@ -228,12 +277,12 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </section>
 
-        <section className="panel panel-flex">
+        <section className="panel">
           <div className="panel-header">
             <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치</h2>
             <span className="tag tag-jade">하이라이트</span>
           </div>
-          <div className="panel-body" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="chip-grid">
               {includeOptions.map((opt) => {
                 const active = selectedIds.includes(opt.id);
@@ -259,8 +308,8 @@ export function RegexView({ store }: RegexViewProps) {
             </div>
 
             {mode === 'waystone' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+                <label className="calc-field">
                   최소 무리 규모 (%)
                   <input
                     type="number"
@@ -271,7 +320,7 @@ export function RegexView({ store }: RegexViewProps) {
                     onChange={(e) => setMinPackSize(Number(e.target.value) || 0)}
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <label className="calc-field">
                   최소 희귀도 (%)
                   <input
                     type="number"
@@ -282,7 +331,7 @@ export function RegexView({ store }: RegexViewProps) {
                     onChange={(e) => setMinRarity(Number(e.target.value) || 0)}
                   />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <label className="calc-field">
                   경로석 드랍 (%)
                   <input
                     type="number"
@@ -298,7 +347,6 @@ export function RegexView({ store }: RegexViewProps) {
 
             <input
               className="input"
-              style={{ marginTop: 'auto' }}
               placeholder="직접 포함할 키워드 입력 (쉼표 구분)"
               aria-label="직접 포함할 키워드"
               value={customInclude}
@@ -308,12 +356,52 @@ export function RegexView({ store }: RegexViewProps) {
         </section>
       </div>
 
-      <div className="panel panel-footer" style={{ marginTop: 0 }}>
-        <span>인게임 검색 문법 요약</span>
-        <span style={{ color: 'var(--text-muted)' }}>
-          &quot;...&quot; 조건 묶기 · ! 제외 · | 또는 · 공백으로 조건 모두 포함 · 최대 250자
-        </span>
-      </div>
+      {/* Saved Unlimited Quickslots Shelf */}
+      <section className="panel" aria-label="저장된 개인 정규식 퀵슬롯">
+        <div className="panel-header">
+          <h2 className="panel-title">내 저장 퀵슬롯 ({store.savedRegexSlots.length}개 · 무제한)</h2>
+          <span className="panel-hint">1클릭 복사 · 개인 데이터셋에 자동 저장</span>
+        </div>
+        <table className="data-table compact">
+          <thead>
+            <tr>
+              <th>슬롯 이름</th>
+              <th>문자열</th>
+              <th className="right">복사 · 삭제</th>
+            </tr>
+          </thead>
+          <tbody>
+            {store.savedRegexSlots.map((slot) => (
+              <tr key={slot.id}>
+                <td className="cell-strong nowrap">{slot.nameKo}</td>
+                <td className="mono" style={{ fontSize: 12, color: 'var(--gold-bright)' }}>
+                  {slot.regex}
+                </td>
+                <td className="right nowrap">
+                  <div style={{ display: 'inline-flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-gold-outline"
+                      onClick={() => void copyString(slot.regex, slot.id)}
+                    >
+                      {copiedId === slot.id ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedId === slot.id ? '복사됨' : '복사'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`${slot.nameKo} 삭제`}
+                      onClick={() => store.deleteRegexQuickslot(slot.id)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 }

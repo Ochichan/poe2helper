@@ -1,10 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, MapPin, Pencil, Plus } from 'lucide-react';
+import { Check, Download, MapPin, Pencil, Plus, Share2, Skull } from 'lucide-react';
+import type { DeathLogEntry } from '../data/squadData';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
 
 interface CampaignViewProps {
   store: AppStore;
+}
+
+const DAMAGE_TYPES: DeathLogEntry['damageType'][] = ['물리', '화염', '냉기', '번개', '카오스', '지속피해(DoT)'];
+
+function rewardTagClass(type: string) {
+  if (type === 'passive') return 'tag-jade';
+  if (type === 'spirit' || type === 'conquest') return 'tag-gold';
+  if (type === 'choice') return 'tag-crimson';
+  return 'tag-quiet';
 }
 
 export function CampaignView({ store }: CampaignViewProps) {
@@ -15,6 +25,7 @@ export function CampaignView({ store }: CampaignViewProps) {
   const [newPoiTitle, setNewPoiTitle] = useState<string>('');
   const [newPoiNote, setNewPoiNote] = useState<string>('');
   const [newPoiOpen, setNewPoiOpen] = useState<boolean>(false);
+  const [deathModNote, setDeathModNote] = useState<string>('');
 
   const summary = useMemo(() => computeCampaignSummary(store.campaignSteps), [store.campaignSteps]);
   const atlas = useMemo(() => computeMappingTelemetry(store.mapRuns), [store.mapRuns]);
@@ -31,21 +42,27 @@ export function CampaignView({ store }: CampaignViewProps) {
     [store.campaignSteps, selectedAct],
   );
 
+  const deathBreakdown = useMemo(() => {
+    const counts = DAMAGE_TYPES.map((type) => ({
+      type,
+      count: store.deathLogs.filter((d) => d.damageType === type).length,
+    }));
+    const maxCount = Math.max(1, ...counts.map((c) => c.count));
+    return { counts, maxCount };
+  }, [store.deathLogs]);
+
   const exportActiveData = () => {
     const isAtlas = store.campaignSubTab === 'atlas';
-    const data = isAtlas ? store.mapRuns : store.campaignSteps;
+    const isDeaths = store.campaignSubTab === 'deaths';
+    const data = isDeaths ? store.deathLogs : isAtlas ? store.mapRuns : store.campaignSteps;
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = isAtlas ? 'poe2-atlas-session.json' : 'poe2-campaign-1.0-notes.json';
+    a.download = isDeaths ? 'poe2-death-recap.json' : isAtlas ? 'poe2-atlas-session.json' : 'poe2-campaign-notes.json';
     a.click();
     URL.revokeObjectURL(url);
-    store.pushToast(
-      'jade',
-      isAtlas ? '맵핑 기록 내보내기 완료' : '공략 메모 백업 완료',
-      isAtlas ? '현재 아틀라스 런 통계를 파일로 저장했습니다.' : '2회차 캐릭터 육성용 파일로 저장했습니다.',
-    );
+    store.pushToast('jade', '기록 내보내기 완료', '현재 탭 데이터를 JSON 파일로 저장했습니다.');
   };
 
   const handleAddPoi = () => {
@@ -58,18 +75,23 @@ export function CampaignView({ store }: CampaignViewProps) {
     setNewPoiOpen(false);
   };
 
-  const maxRunTotalSec = Math.max(
-    1,
-    ...store.mapRuns.slice(0, 8).map((r) => r.durationSec + r.hideoutBeforeSec),
-  );
+  // Atlas SVG Chart Scaling: Y-domain = ceil(maxCycle / 60) * 60 (e.g. 6:00 = 360s)
+  const chartRuns = useMemo(() => store.mapRuns.slice(0, 8).reverse(), [store.mapRuns]);
+  const maxCycleSec = Math.max(240, ...chartRuns.map((r) => r.durationSec + r.hideoutBeforeSec));
+  const yMaxSec = Math.ceil((maxCycleSec * 1.12) / 60) * 60;
+  const yTicks = [Math.round(yMaxSec / 3), Math.round((yMaxSec * 2) / 3), yMaxSec];
 
   return (
     <div className="view-container">
-      {/* Focused Header */}
+      {/* Header */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
-            {store.campaignSubTab === 'campaign' ? '6막 캠페인 네비게이터' : '아틀라스 맵핑 효율'}
+            {store.campaignSubTab === 'campaign'
+              ? '6막 캠페인 네비게이터'
+              : store.campaignSubTab === 'atlas'
+                ? '아틀라스 맵핑 효율'
+                : '1.0 사망 요약 누적 분석기'}
           </h1>
           <div className="inline-summary">
             {store.campaignSubTab === 'campaign' ? (
@@ -86,22 +108,30 @@ export function CampaignView({ store }: CampaignViewProps) {
                   정신력 <strong className="num">+{summary.spiritEarned}</strong>
                 </span>
               </>
-            ) : (
+            ) : store.campaignSubTab === 'atlas' ? (
               <>
                 <span>
-                  최근 완주 <strong className="mono">{atlas.totalMaps}맵</strong>
+                  최근 완주 <strong className="num">{atlas.totalMaps}맵</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  세션 사망 <strong className="mono crimson">{atlas.totalDeaths + store.sessionDeaths - 1}회</strong>
+                  세션 사망 <strong className="num crimson">{atlas.totalDeaths + store.sessionDeaths - 1}회</strong>
                 </span>
+              </>
+            ) : (
+              <>
+                <span>
+                  누적 기록 <strong className="num crimson">{store.deathLogs.length}회</strong>
+                </span>
+                <span className="inline-dot" />
+                <span>기본 사망 요약(Death Recap)에 빠진 지속피해·속성 통계 보완</span>
               </>
             )}
           </div>
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="캠페인 및 맵핑 모드 전환">
+          <div className="segmented" role="tablist" aria-label="캠페인 맵핑 사망 전환">
             <button
               type="button"
               role="tab"
@@ -120,25 +150,38 @@ export function CampaignView({ store }: CampaignViewProps) {
             >
               맵핑 효율
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={store.campaignSubTab === 'deaths'}
+              className={`segmented-btn ${store.campaignSubTab === 'deaths' ? 'active' : ''}`}
+              onClick={() => store.setCampaignSubTab('deaths')}
+            >
+              사망 분석
+            </button>
           </div>
 
           <button type="button" className="btn" onClick={exportActiveData}>
             <Download size={14} />
-            {store.campaignSubTab === 'atlas' ? '기록 내보내기' : '메모 백업'}
+            {store.campaignSubTab === 'campaign' ? '메모 백업' : '기록 내보내기'}
           </button>
         </div>
       </div>
 
-      {store.campaignSubTab === 'campaign' ? (
+      {/* Sub-tab 1: Act 1–6 Campaign Tracker */}
+      {store.campaignSubTab === 'campaign' && (
         <>
-          {/* Current Zone Spotlight */}
           <section className="zone-spotlight" aria-label="현재 구역 자동 안내">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <MapPin size={18} style={{ color: 'var(--gold)', flexShrink: 0 }} />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <strong style={{ fontSize: 15 }}>{store.currentZone}</strong>
-                  {currentZoneMatch && <span className="tag tag-gold">{currentZoneMatch.rewardBadge}</span>}
+                  {currentZoneMatch && (
+                    <span className={`tag ${rewardTagClass(currentZoneMatch.rewardType)}`}>
+                      {currentZoneMatch.rewardBadge}
+                    </span>
+                  )}
                 </div>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
                   {currentZoneMatch
@@ -152,7 +195,6 @@ export function CampaignView({ store }: CampaignViewProps) {
             </span>
           </section>
 
-          {/* Act Selector Pills */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div className="act-pills" role="tablist" aria-label="액트 선택">
               {summary.byAct.map((item) => (
@@ -165,13 +207,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                   onClick={() => setSelectedAct(item.act)}
                 >
                   <span>{item.act}막</span>
-                  <span
-                    className="mono"
-                    style={{
-                      fontSize: 12,
-                      color: item.done === item.total ? 'var(--jade)' : 'var(--text-muted)',
-                    }}
-                  >
+                  <span className="num" style={{ fontSize: 12, color: item.done === item.total ? 'var(--jade)' : undefined }}>
                     {item.done}/{item.total}
                   </span>
                 </button>
@@ -214,8 +250,7 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
           )}
 
-          {/* Clean Spacious Checklist */}
-          <section className="panel panel-flex" style={{ flex: 1 }}>
+          <section className="panel">
             {visibleSteps.map((step) => (
               <div key={step.id} className={`step-row ${step.completed ? 'done' : ''}`}>
                 <button
@@ -259,18 +294,8 @@ export function CampaignView({ store }: CampaignViewProps) {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span
-                    className={`tag ${
-                      step.rewardType === 'spirit' || step.rewardType === 'conquest'
-                        ? 'tag-gold'
-                        : step.rewardType === 'passive'
-                          ? 'tag-jade'
-                          : 'tag-quiet'
-                    }`}
-                  >
-                    {step.rewardBadge}
-                  </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className={`tag ${rewardTagClass(step.rewardType)}`}>{step.rewardBadge}</span>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -282,13 +307,31 @@ export function CampaignView({ store }: CampaignViewProps) {
                     <Pencil size={12} />
                     메모
                   </button>
+                  {step.act >= 5 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      title="이 오리아스 메모를 파티 공용 보드에 공유"
+                      onClick={() =>
+                        void store.publishSharedItem('poi', `${step.act}막 ${step.zoneKo} — ${step.titleKo}`, step.userNote || step.detailKo, {
+                          act: step.act,
+                          zoneKo: step.zoneKo,
+                          note: step.userNote || step.detailKo,
+                        })
+                      }
+                    >
+                      <Share2 size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </section>
         </>
-      ) : (
-        /* Focused Atlas Mapping Telemetry */
+      )}
+
+      {/* Sub-tab 2: Atlas Mapping Efficiency with Scaled SVG Chart + 8/8 Table */}
+      {store.campaignSubTab === 'atlas' && (
         <>
           <section className="metric-strip" aria-label="아틀라스 핵심 지표">
             <div className="metric-cell">
@@ -310,10 +353,11 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
           </section>
 
-          <div className="two-col-split" style={{ flex: 1 }}>
-            <section className="panel panel-flex">
+          <div className="two-col-split">
+            {/* Scaled SVG Stacked Bar Chart — Y-axis gridlines, total cycle label above bar, ZERO wasted vertical void */}
+            <section className="panel">
               <div className="panel-header">
-                <h2 className="panel-title">맵 사냥 vs 은신처 정비 시간</h2>
+                <h2 className="panel-title">맵 사냥 + 은신처 총 사이클 시간</h2>
                 <div style={{ display: 'flex', gap: 12, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--steel-chart)' }} />
@@ -325,38 +369,59 @@ export function CampaignView({ store }: CampaignViewProps) {
                   </span>
                 </div>
               </div>
-              <div className="bar-chart">
-                {store.mapRuns
-                  .slice(0, 8)
-                  .reverse()
-                  .map((run) => {
-                    const mapH = Math.max(22, Math.round((run.durationSec / maxRunTotalSec) * 184));
-                    const hoH = Math.max(8, Math.round((run.hideoutBeforeSec / maxRunTotalSec) * 184));
+
+              <div className="atlas-chart-wrap">
+                <svg viewBox="0 0 560 315" width="100%" style={{ display: 'block', height: 304 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
+                  {/* Horizontal Y-axis dashed gridlines */}
+                  {yTicks.map((tickSec) => {
+                    const y = Math.round(272 - (tickSec / yMaxSec) * 238);
                     return (
-                      <div key={run.id} className="bar-col">
-                        <div className="bar-plot">
-                          <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                            {formatDuration(run.durationSec)}
-                          </span>
-                          <div className="bar-stack">
-                            <div className="bar-map" style={{ height: mapH }} />
-                            <div className="bar-hideout" style={{ height: hoH }} />
-                          </div>
-                        </div>
-                        <span className="bar-label">{run.zone.split('(')[0].trim()}</span>
-                      </div>
+                      <g key={tickSec}>
+                        <line x1={46} y1={y} x2={550} y2={y} stroke="#2a3242" strokeDasharray="3 4" strokeWidth={1} />
+                        <text x={40} y={y + 4} textAnchor="end" fill="#adb6c8" fontSize="11">
+                          {formatDuration(tickSec)}
+                        </text>
+                      </g>
                     );
                   })}
+                  <line x1={46} y1={272} x2={550} y2={272} stroke="#364054" strokeWidth={1} />
+
+                  {/* 8 Stacked Cycle Bars */}
+                  {chartRuns.map((run, idx) => {
+                    const totalSec = run.durationSec + run.hideoutBeforeSec;
+                    const colWidth = 62;
+                    const cx = 56 + idx * colWidth + 24;
+                    const barW = 34;
+                    const mapH = Math.max(8, Math.round((run.durationSec / yMaxSec) * 238));
+                    const hoH = Math.max(5, Math.round((run.hideoutBeforeSec / yMaxSec) * 238));
+                    const mapY = 272 - mapH;
+                    const hoY = mapY - hoH;
+                    const shortZone = run.zone.split('(')[0].trim();
+
+                    return (
+                      <g key={run.id}>
+                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#52708f" rx={2} />
+                        <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
+                        <text x={cx} y={hoY - 7} textAnchor="middle" fill="#e5e1d9" fontSize="11" fontWeight="600">
+                          {formatDuration(totalSec)}
+                        </text>
+                        <text x={cx} y={294} textAnchor="middle" fill="#cdd5e2" fontSize="11">
+                          {shortZone.length > 5 ? `${shortZone.slice(0, 5)}` : shortZone}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
               </div>
+
               <div className="panel-footer">
-                <span>최근 {atlas.totalMaps}회 누적</span>
-                <span className="num">
-                  총 활성 시간 {formatDuration(atlas.totalActiveSec)} · 평균 맵 {formatDuration(atlas.avgMapSec)}
-                </span>
+                <span>최근 {atlas.totalMaps}회 누적 (상단 수치는 맵+은신처 합계)</span>
+                <span className="num">총 활성 {formatDuration(atlas.totalActiveSec)}</span>
               </div>
             </section>
 
-            <section className="panel panel-flex">
+            {/* Right Table: ALL 8/8 Completed Maps */}
+            <section className="panel">
               <div className="panel-header">
                 <h2 className="panel-title">최근 아틀라스 기록</h2>
                 <span className="panel-hint">최근 {store.mapRuns.slice(0, 8).length}회 전체</span>
@@ -378,7 +443,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                       <td className="right num nowrap" style={{ color: 'var(--gold-bright)' }}>
                         {formatDuration(run.hideoutBeforeSec)}
                       </td>
-                      <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#eb7a7a' : 'var(--text-muted)' }}>
+                      <td className="right num nowrap" style={{ color: run.deaths > 0 ? '#f39595' : 'var(--text-muted)' }}>
                         {run.deaths}
                       </td>
                     </tr>
@@ -388,6 +453,89 @@ export function CampaignView({ store }: CampaignViewProps) {
             </section>
           </div>
         </>
+      )}
+
+      {/* Sub-tab 3: 1.0 Death Recap Companion & Vulnerability Analyzer */}
+      {store.campaignSubTab === 'deaths' && (
+        <div className="two-col-split">
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <Skull size={15} style={{ color: 'var(--crimson)' }} />
+                사망 원인 1초 기록 (피해 속성별 취약점)
+              </h2>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <input
+                className="input"
+                placeholder="사망 당시 맵 모드 · 보스 패턴 메모 (예: 불타는 지대 + 원소 관통)"
+                value={deathModNote}
+                onChange={(e) => setDeathModNote(e.target.value)}
+              />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                {DAMAGE_TYPES.map((dmg) => (
+                  <button
+                    key={dmg}
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      store.addDeathLog(dmg, deathModNote);
+                      setDeathModNote('');
+                    }}
+                  >
+                    + {dmg} 사망 기록
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
+                {deathBreakdown.counts.map((item) => (
+                  <div key={item.type} style={{ display: 'grid', gridTemplateColumns: '104px 1fr 42px', gap: 10, alignItems: 'center' }}>
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>{item.type}</span>
+                    <div className="progress-track">
+                      <div
+                        className={`progress-fill ${item.count === deathBreakdown.maxCount && item.count > 0 ? 'crimson' : ''}`}
+                        style={{ width: `${Math.round((item.count / deathBreakdown.maxCount) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="num" style={{ textAlign: 'right', color: 'var(--text-secondary)' }}>
+                      {item.count}회
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">최근 사망 누적 로그</h2>
+              <span className="panel-hint">Client.txt 사망 자동 감지 연동</span>
+            </div>
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>시각</th>
+                  <th>구역</th>
+                  <th>주 피해 속성</th>
+                  <th>메모</th>
+                </tr>
+              </thead>
+              <tbody>
+                {store.deathLogs.slice(0, 8).map((d) => (
+                  <tr key={d.id}>
+                    <td className="mono nowrap">{d.timestamp}</td>
+                    <td className="cell-strong nowrap">{d.zone}</td>
+                    <td className="nowrap">
+                      <span className="tag tag-crimson">{d.damageType}</span>
+                    </td>
+                    <td>{d.mapModNote}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </div>
       )}
     </div>
   );

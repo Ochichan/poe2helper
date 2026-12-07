@@ -1,6 +1,59 @@
 export type Locale = 'ko' | 'en';
 
-export type ViewId = 'command' | 'reforge' | 'campaign' | 'trade' | 'regex' | 'hud';
+export type ViewId = 'command' | 'reforge' | 'campaign' | 'build' | 'regex' | 'squad' | 'hud';
+
+export interface SquadUser {
+  id: string;
+  username: string;
+  displayName: string;
+  starterBuild: string;
+  currentAct: number;
+  currentLevel: number;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export interface SquadDatasetRecord {
+  id: string;
+  name: string;
+  starterBuild: string;
+  payload: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export interface SquadSharedItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  kind: 'poi' | 'regex' | 'build' | 'snapshot';
+  title: string;
+  subtitle: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface MarketRateEntry {
+  id: string;
+  nameKo: string;
+  priceEx: number;
+  change24h: number;
+  trend: number[];
+  category: 'currency' | 'conquest' | 'vial';
+}
+
+export interface MarketRatesPayload {
+  source: string;
+  updatedAt: string;
+  items: MarketRateEntry[];
+}
+
+export interface SavedRegexSlot {
+  id: string;
+  nameKo: string;
+  mode: 'waystone' | 'vendor' | 'tablet';
+  clientLang: 'ko' | 'en';
+  regex: string;
+}
 
 export type FactionId = 'karui' | 'ezomyte' | 'maraketh';
 

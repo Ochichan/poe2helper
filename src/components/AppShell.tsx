@@ -1,22 +1,29 @@
 import { useState, type ReactNode } from 'react';
 import {
+  Cloud,
+  CloudOff,
   Compass,
   Filter,
   Flame,
+  GitBranch,
   Hammer,
+  LogOut,
   MapPin,
   Minimize2,
   Play,
+  Plus,
   Shield,
   SlidersHorizontal,
-  Store,
   Swords,
+  User,
+  Users,
   X,
 } from 'lucide-react';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
+import { AuthModal } from './AuthModal';
 
 interface AppShellProps {
   store: AppStore;
@@ -24,16 +31,19 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
-  { id: 'command', label: '지휘관 파견', icon: Swords },
-  { id: 'reforge', label: '재련 · 분열 감정', icon: Hammer },
-  { id: 'campaign', label: '캠페인 · 맵핑', icon: Compass },
-  { id: 'trade', label: '비동기 거래', icon: Store },
-  { id: 'regex', label: '정규식 빌더', icon: Filter },
+  { id: 'command', label: '지휘관 · 거래', icon: Swords },
+  { id: 'build', label: '빌드 · 트리 · 계산', icon: GitBranch },
+  { id: 'reforge', label: '감정 · 재련 · 시세', icon: Hammer },
+  { id: 'campaign', label: '캠페인 · 맵핑 · 사망', icon: Compass },
+  { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
+  { id: 'squad', label: '오픈런 · 파티', icon: Users },
 ];
 
 export function AppShell({ store, children }: AppShellProps) {
   const [simOpen, setSimOpen] = useState(false);
   const [logSetupOpen, setLogSetupOpen] = useState(false);
+  const [newDatasetPrompt, setNewDatasetPrompt] = useState(false);
+  const [datasetNameDraft, setDatasetNameDraft] = useState('');
 
   return (
     <div className="app-shell">
@@ -49,29 +59,27 @@ export function AppShell({ store, children }: AppShellProps) {
           </div>
         </div>
 
-        <nav aria-label="주요 기능 메뉴">
-          <div className="nav-list">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = store.activeView === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`nav-item ${isActive ? 'active' : ''}`}
-                  onClick={() => store.setActiveView(item.id)}
-                >
-                  <span className="nav-item-left">
-                    <Icon size={16} strokeWidth={1.75} className="nav-icon" />
-                    <span>{item.label}</span>
-                  </span>
-                  {item.id === 'command' && store.goldStats.readyCount > 0 && (
-                    <span className="nav-badge jade">{store.goldStats.readyCount}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <nav className="rail-nav-wrap" aria-label="주요 기능 메뉴">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = store.activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`nav-item ${isActive ? 'active' : ''}`}
+                onClick={() => store.setActiveView(item.id)}
+              >
+                <span className="nav-item-left">
+                  <Icon size={16} strokeWidth={1.75} className="nav-icon" />
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'command' && store.goldStats.readyCount > 0 && (
+                  <span className="nav-badge jade">{store.goldStats.readyCount}</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="rail-footer">
@@ -80,20 +88,26 @@ export function AppShell({ store, children }: AppShellProps) {
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
               게임 로그
             </span>
-            <span className="mono">{store.logWatchActive ? '연결됨' : '대기'}</span>
+            <span className="num">{store.logWatchActive ? '실시간' : '대기'}</span>
           </div>
           <div className="status-row">
             <span>
-              <span className={`status-dot ${store.clipboardWatchActive ? 'online' : 'standby'}`} />
-              자동 감정
+              <span className={`status-dot ${store.squadUser ? 'online' : 'standby'}`} />
+              서버 저장
             </span>
-            <span className="mono">{store.clipboardWatchActive ? '감시 중' : '수동'}</span>
+            <span className="num">
+              {store.syncStatus === 'saved'
+                ? '동기화됨'
+                : store.syncStatus === 'syncing'
+                  ? '저장 중'
+                  : '로컬'}
+            </span>
           </div>
-          <div className="tos-note">이용약관 안전 준수</div>
+          <div className="tos-note">약관 3.30.0 준수 · GGG 비제휴</div>
         </div>
       </aside>
 
-      {/* Calm Top Telemetry Strip */}
+      {/* Top Utility Strip (Exact 52px matching brand header) */}
       <header className="app-topbar">
         <div className="topbar-telemetry">
           <span className="telemetry-pill">
@@ -103,9 +117,58 @@ export function AppShell({ store, children }: AppShellProps) {
           </span>
           <span className="telemetry-divider" />
           <span className="telemetry-pill mono">{formatDuration(store.zoneElapsedSec)}</span>
+
+          {store.squadUser && store.datasets.length > 0 && (
+            <>
+              <span className="telemetry-divider" />
+              <select
+                className="select"
+                style={{ height: 30, fontSize: 12.5 }}
+                aria-label="내 데이터셋 전환"
+                value={store.activeDatasetId}
+                onChange={(e) => store.switchDataset(e.target.value)}
+              >
+                {store.datasets.map((ds) => (
+                  <option key={ds.id} value={ds.id}>
+                    데이터셋: {ds.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setNewDatasetPrompt((v) => !v)}
+                title="새 개인 데이터셋 만들기"
+              >
+                <Plus size={13} />
+              </button>
+            </>
+          )}
         </div>
 
         <div className="topbar-actions">
+          {store.squadUser ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void store.logoutSquad()}
+              title="클릭 시 로그아웃"
+            >
+              <Cloud size={13} style={{ color: 'var(--jade)' }} />
+              <span>{store.squadUser.displayName}</span>
+              <LogOut size={12} style={{ color: 'var(--text-muted)' }} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => store.setAuthModalOpen(true)}
+            >
+              <User size={13} />
+              <span>로그인 · 저장</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-sm btn-ghost"
@@ -115,7 +178,7 @@ export function AppShell({ store, children }: AppShellProps) {
             }}
           >
             <SlidersHorizontal size={14} />
-            <span>연동 설정</span>
+            <span>연동</span>
           </button>
 
           <button
@@ -127,7 +190,7 @@ export function AppShell({ store, children }: AppShellProps) {
             }}
           >
             <Play size={13} />
-            <span>시뮬레이터</span>
+            <span>체험</span>
           </button>
 
           <button
@@ -139,22 +202,62 @@ export function AppShell({ store, children }: AppShellProps) {
             <span>미니 오버레이</span>
           </button>
 
-          {/* Native Log & Alert Setup Popover */}
-          {logSetupOpen && (
-            <div className="popover-card" role="dialog" aria-label="클라이언트 연동 설정">
+          {/* New Dataset Quick Input Popover */}
+          {newDatasetPrompt && (
+            <div className="popover-card" role="dialog" aria-label="새 데이터셋 만들기">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14 }}>클라이언트 연동 설정</strong>
+                <strong style={{ fontSize: 13.5 }}>새 개인 데이터셋 만들기</strong>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setNewDatasetPrompt(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+              <input
+                className="input"
+                placeholder="예: 2호기 쉐도우 침투자"
+                value={datasetNameDraft}
+                onChange={(e) => setDatasetNameDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  if (datasetNameDraft.trim()) {
+                    void store.createNewDataset(datasetNameDraft.trim());
+                    setDatasetNameDraft('');
+                    setNewDatasetPrompt(false);
+                  }
+                }}
+              >
+                생성 및 저장
+              </button>
+            </div>
+          )}
+
+          {/* Client & Server Settings Popover */}
+          {logSetupOpen && (
+            <div className="popover-card" role="dialog" aria-label="클라이언트 및 서버 연동 설정">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 14 }}>연동 설정 (약관 3.30.0 준수)</strong>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLogSetupOpen(false)}>
                   <X size={14} />
                 </button>
               </div>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                게임 로그 파일 경로
+              <label className="calc-field">
+                게임 로그 파일 경로 (Client.txt)
                 <input
                   className="input mono"
                   style={{ fontSize: 12 }}
                   value={store.clientLogPath}
                   onChange={(e) => store.setClientLogPath(e.target.value)}
+                />
+              </label>
+              <label className="calc-field">
+                공식 빌드 플래너 폴더 (BuildPlanner)
+                <input
+                  className="input mono"
+                  style={{ fontSize: 12 }}
+                  value={store.buildPlannerDir}
+                  onChange={(e) => store.setBuildPlannerDir(e.target.value)}
                 />
               </label>
               <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
@@ -168,7 +271,7 @@ export function AppShell({ store, children }: AppShellProps) {
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
-                  className={`btn btn-sm ${store.logWatchActive ? 'btn-jade' : 'btn-primary'}`}
+                  className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
                   style={{ flex: 1 }}
                   onClick={() => void store.toggleLogWatcher()}
                 >
@@ -176,13 +279,20 @@ export function AppShell({ store, children }: AppShellProps) {
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-sm ${store.clipboardWatchActive ? 'btn-jade' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => void store.toggleClipboardWatcher()}
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setLogSetupOpen(false);
+                    store.setAuthModalOpen(true);
+                  }}
                 >
-                  {store.clipboardWatchActive ? '자동 감정 끄기' : '자동 감정 켜기'}
+                  {store.squadUser ? <Cloud size={13} /> : <CloudOff size={13} />}
+                  서버 설정
                 </button>
               </div>
+              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                클립보드 상시 감시는 GGG 3.30.0 정책에 따라 비활성화되어 있으며, 수동 버튼 클릭 1회당 1회만 읽습니다.
+                This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.
+              </p>
             </div>
           )}
 
@@ -190,24 +300,21 @@ export function AppShell({ store, children }: AppShellProps) {
           {simOpen && (
             <div className="popover-card" role="dialog" aria-label="체험 시뮬레이터">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14 }}>체험 시뮬레이터</strong>
+                <strong style={{ fontSize: 14 }}>출시 전 체험 시뮬레이터</strong>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSimOpen(false)}>
                   <X size={14} />
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                게임 실행 전에도 로그 이동과 아이템 감정을 바로 테스트할 수 있습니다.
-              </p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button
                   type="button"
-                  className="btn btn-sm btn-jade"
+                  className="btn btn-sm btn-jade-outline"
                   onClick={() => {
                     store.ingestLogLine('2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.');
                     setSimOpen(false);
                   }}
                 >
-                  은신처 복귀
+                  은신처 복귀 알림
                 </button>
                 <button
                   type="button"
@@ -233,12 +340,25 @@ export function AppShell({ store, children }: AppShellProps) {
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
+                    store.ingestLogLine('2026/12/12 15:04:00 12345 [INFO Client 1] : 오치님이 사망했습니다.');
+                    store.setCampaignSubTab('deaths');
+                    store.setActiveView('campaign');
+                    setSimOpen(false);
+                  }}
+                >
+                  사망 로그 감지
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ gridColumn: '1 / 3' }}
+                  onClick={() => {
                     store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[1].text);
                     store.setActiveView('reforge');
                     setSimOpen(false);
                   }}
                 >
-                  희귀 창 감정
+                  희귀 창 수동 감정 테스트
                 </button>
               </div>
             </div>
@@ -248,6 +368,9 @@ export function AppShell({ store, children }: AppShellProps) {
 
       {/* Main Content */}
       <main className="app-main">{children}</main>
+
+      {/* Password Login Modal */}
+      <AuthModal store={store} />
 
       {/* Smart Toast Notification */}
       {store.toastMessage && (
@@ -261,12 +384,7 @@ export function AppShell({ store, children }: AppShellProps) {
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={store.dismissToast}
-            aria-label="알림 닫기"
-          >
+          <button type="button" className="btn btn-sm btn-ghost" onClick={store.dismissToast} aria-label="알림 닫기">
             <X size={14} />
           </button>
         </div>

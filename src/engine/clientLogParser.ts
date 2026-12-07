@@ -80,9 +80,17 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   const timestamp = timeMatch ? timeMatch[2] : new Date().toTimeString().slice(0, 8);
   const id = idSeed ?? `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  // Extract message payload after PoE 2 log prefix: "... [INFO Client PID] : <message>"
-  const msgMatch = trimmed.match(/\]\s*:\s*(.+)$/);
+  // Extract message payload after PoE 2 log prefix: "... [INFO Client PID] : <message>" or "[DEBUG Client PID] Generating level ..."
+  const msgMatch = trimmed.match(/\]\s*:?\s*(.+)$/);
   const message = msgMatch ? msgMatch[1].trim() : trimmed;
+
+  // PoE 2 Area Generation log: Generating level 68 area "G2_Act5_TempleDistrict" with seed ...
+  const genMatch = message.match(/^Generating level (\d+) area "([^"]+)"/i);
+  if (genMatch) {
+    const zone = genMatch[2].trim();
+    const flags = classifyZone(zone);
+    return { id, timestamp, type: 'zone_enter', zone, level: Number(genMatch[1]), ...flags, raw: trimmed };
+  }
 
   // English zone enter: "You have entered Shoreline Hideout."
   const enZone = message.match(/^You have entered ([^.]+)\.?$/i);

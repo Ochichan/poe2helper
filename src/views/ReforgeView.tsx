@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ClipboardPaste, Sparkles } from 'lucide-react';
+import { ClipboardPaste, ExternalLink, RefreshCw, Sparkles, TrendingUp } from 'lucide-react';
 import {
   BLOODVIALS,
   BUILD_REFORGE_PRESETS,
@@ -7,6 +7,7 @@ import {
   RUNE_REFERENCES,
   SAMPLE_CLIPBOARD_ITEMS,
 } from '../data/reforgeData';
+import { KR_EN_MOD_BRIDGE } from '../data/squadData';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 
@@ -30,39 +31,78 @@ const VERDICT_COPY = {
 } as const;
 
 export function ReforgeView({ store }: ReforgeViewProps) {
-  const [subTab, setSubTab] = useState<'appraise' | 'recipes' | 'runes'>('appraise');
+  const [subTab, setSubTab] = useState<'appraise' | 'market' | 'bridge'>('appraise');
   const [pasteBoxOpen, setPasteBoxOpen] = useState(false);
+  const [exaltInput, setExaltInput] = useState<number>(112);
 
+  // GGG 3.30.0 Compliant: Manual 1-click single-shot clipboard read
   const handlePasteFromClipboard = async () => {
     const text = await readClipboard();
     if (text && text.trim().length > 10) {
       store.ingestClipboardItem(text);
     } else {
       setPasteBoxOpen(true);
-      store.pushToast('gold', '클립보드 직접 붙여넣기', '아래 입력창에 복사한 아이템 텍스트를 붙여넣어 주세요.');
+      store.pushToast('gold', '수동 클립보드 붙여넣기', '아래 입력창에 Ctrl+C로 복사한 아이템 원문을 붙여넣어 주세요.');
     }
   };
 
   const item = store.parsedItem;
   const evaluation = store.reforgeEval;
+  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? 112;
+
+  const openKoreanTradeForItem = () => {
+    const url = `https://poe.game.daum.net/trade2/search/poe2/${encodeURIComponent('Conquerors of Wraeclast')}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const renderSparkline = (values: number[], positive: boolean) => {
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = Math.max(max - min, 0.1);
+    const pts = values
+      .map((v, i) => {
+        const x = Math.round((i / Math.max(values.length - 1, 1)) * 74) + 3;
+        const y = Math.round(20 - ((v - min) / span) * 16) + 2;
+        return `${x},${y}`;
+      })
+      .join(' ');
+    return (
+      <svg width="80" height="24" viewBox="0 0 80 24" aria-hidden="true">
+        <polyline
+          fill="none"
+          stroke={positive ? '#47c994' : '#e06666'}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={pts}
+        />
+      </svg>
+    );
+  };
 
   return (
     <div className="view-container">
-      {/* Clean Page Header */}
+      {/* Focused Header */}
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">재련 · 분열 기댓값 감정</h1>
+          <h1 className="page-title">
+            {subTab === 'appraise'
+              ? '감정 · 1.0 재련 기댓값'
+              : subTab === 'market'
+                ? '화폐 · 1.0 재료 실시간 시세'
+                : '한-영 옵션 브릿지 · 3:1 도감'}
+          </h1>
           <div className="inline-summary">
             <span>
               기준 빌드 <strong>{store.selectedBuild.nameKo}</strong>
             </span>
             <span className="inline-dot" />
-            <span>단축키 Ctrl+C 복사 시 자동 감정</span>
+            <span>약관 3.30.0 준수 · 수동 1클릭 감정</span>
           </div>
         </div>
 
         <div className="page-actions">
-          <div className="segmented" role="tablist" aria-label="재련 도구 전환">
+          <div className="segmented" role="tablist" aria-label="감정 및 시세 도구 전환">
             <button
               type="button"
               role="tab"
@@ -70,70 +110,84 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               className={`segmented-btn ${subTab === 'appraise' ? 'active' : ''}`}
               onClick={() => setSubTab('appraise')}
             >
-              확률 감정
+              감정 · 재련
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={subTab === 'recipes'}
-              className={`segmented-btn ${subTab === 'recipes' ? 'active' : ''}`}
-              onClick={() => setSubTab('recipes')}
+              aria-selected={subTab === 'market'}
+              className={`segmented-btn ${subTab === 'market' ? 'active' : ''}`}
+              onClick={() => setSubTab('market')}
             >
-              3:1 레시피
+              화폐 · 재료 시세
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={subTab === 'runes'}
-              className={`segmented-btn ${subTab === 'runes' ? 'active' : ''}`}
-              onClick={() => setSubTab('runes')}
+              aria-selected={subTab === 'bridge'}
+              className={`segmented-btn ${subTab === 'bridge' ? 'active' : ''}`}
+              onClick={() => setSubTab('bridge')}
             >
-              룬 · 영혼 핵
+              한-영 사전 · 도감
             </button>
           </div>
 
-          <button type="button" className="btn btn-primary" onClick={() => void handlePasteFromClipboard()}>
-            <ClipboardPaste size={14} />
-            클립보드 감정
-          </button>
+          {subTab === 'market' ? (
+            <button type="button" className="btn btn-primary" onClick={() => void store.refreshMarketRates()}>
+              <RefreshCw size={14} />
+              시세 갱신
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => void handlePasteFromClipboard()}>
+              <ClipboardPaste size={14} />
+              클립보드 감정
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Sub-tab 1: Appraisal & 1.0 Reforge EV */}
       {subTab === 'appraise' && item && evaluation && (
         <>
-          {/* Compact Single-Line Controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <select
-              className="select"
-              aria-label="기준 빌드 프리셋"
-              value={store.selectedBuildId}
-              onChange={(e) => store.setSelectedBuildId(e.target.value)}
-            >
-              {BUILD_REFORGE_PRESETS.map((b) => (
-                <option key={b.id} value={b.id}>
-                  빌드: {b.nameKo}
-                </option>
-              ))}
-            </select>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <select
+                className="select"
+                aria-label="기준 빌드 프리셋"
+                value={store.selectedBuildId}
+                onChange={(e) => store.setSelectedBuildId(e.target.value)}
+              >
+                {BUILD_REFORGE_PRESETS.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    빌드: {b.nameKo}
+                  </option>
+                ))}
+              </select>
 
-            <select
-              className="select"
-              aria-label="샘플 아이템 선택"
-              defaultValue=""
-              onChange={(e) => {
-                const found = SAMPLE_CLIPBOARD_ITEMS.find((s) => s.id === e.target.value);
-                if (found) store.ingestClipboardItem(found.text);
-              }}
-            >
-              <option value="" disabled>
-                샘플 아이템 불러오기
-              </option>
-              {SAMPLE_CLIPBOARD_ITEMS.map((sample) => (
-                <option key={sample.id} value={sample.id}>
-                  {sample.labelKo}
+              <select
+                className="select"
+                aria-label="샘플 아이템 선택"
+                defaultValue=""
+                onChange={(e) => {
+                  const found = SAMPLE_CLIPBOARD_ITEMS.find((s) => s.id === e.target.value);
+                  if (found) store.ingestClipboardItem(found.text);
+                }}
+              >
+                <option value="" disabled>
+                  샘플 아이템 불러오기
                 </option>
-              ))}
-            </select>
+                {SAMPLE_CLIPBOARD_ITEMS.map((sample) => (
+                  <option key={sample.id} value={sample.id}>
+                    {sample.labelKo}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button type="button" className="btn btn-sm" onClick={openKoreanTradeForItem}>
+              <ExternalLink size={13} />
+              카카오 거래소 유사 매물 검색
+            </button>
           </div>
 
           {pasteBoxOpen && (
@@ -149,7 +203,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           )}
 
           <div className="reforge-split">
-            {/* Left: Calm Parsed Item Frame */}
+            {/* Left: Uniform 1px Gold Frame Item Inspector */}
             <section className="item-frame" aria-label="아이템 옵션 선택">
               <div className="item-frame-header">
                 <div>
@@ -237,8 +291,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
             </section>
 
-            {/* Right: Focused Reforge EV Result */}
-            <section className="panel panel-flex" aria-label="재련 기댓값 판정">
+            {/* Right: Reforge EV Result */}
+            <section className="panel" aria-label="재련 기댓값 판정">
               <div className={`verdict-banner ${evaluation.verdict}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -273,10 +327,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </div>
 
-              {/* Compact Bloodvial Row */}
+              {/* Bloodvial Selector — translucent gold chip active state (never solid CTA fill!) */}
               <div
                 style={{
-                  padding: '14px 20px',
+                  padding: '13px 18px',
                   borderBottom: '1px solid var(--border-subtle)',
                   display: 'flex',
                   flexDirection: 'column',
@@ -306,7 +360,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <button
                       key={vial.id}
                       type="button"
-                      className={`btn btn-sm ${store.selectedBloodvial === vial.id ? 'btn-primary' : ''}`}
+                      className={`btn btn-sm ${store.selectedBloodvial === vial.id ? 'btn-chip-active' : ''}`}
                       onClick={() => store.setSelectedBloodvial(vial.id)}
                       title={vial.focusKo}
                     >
@@ -359,62 +413,131 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </>
       )}
 
-      {subTab === 'recipes' && (
-        <section className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">재련 작업대 3:1 업그레이드 및 각인 레시피</h2>
-          </div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>투입 재료</th>
-                <th>결과물</th>
-                <th>활용 팁</th>
-              </tr>
-            </thead>
-            <tbody>
-              {REFORGE_RECIPES.map((rec) => (
-                <tr key={rec.id}>
-                  <td className="cell-strong">{rec.inputKo}</td>
-                  <td style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>{rec.outputKo}</td>
-                  <td>{rec.noteKo}</td>
+      {/* Sub-tab 2: Live Public Currency & 1.0 Material Market Tracker */}
+      {subTab === 'market' && (
+        <div className="two-col-split">
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">
+                <TrendingUp size={15} style={{ color: 'var(--gold)' }} />
+                핵심 화폐 · 1.0 정복자 크래프팅 재료 시세
+              </h2>
+              <span className="panel-hint">{store.marketRates.source}</span>
+            </div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>품목</th>
+                  <th className="right">현재가 (엑잘)</th>
+                  <th className="right">24시간 변동</th>
+                  <th className="right">추이</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody>
+                {store.marketRates.items.map((row) => (
+                  <tr key={row.id}>
+                    <td className="cell-strong">{row.nameKo}</td>
+                    <td className="right num cell-strong nowrap">{row.priceEx} 엑잘</td>
+                    <td
+                      className="right num nowrap"
+                      style={{ color: row.change24h >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                    >
+                      {row.change24h >= 0 ? `+${row.change24h}%` : `${row.change24h}%`}
+                    </td>
+                    <td className="right">{renderSparkline(row.trend, row.change24h >= 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">빠른 화폐 환산 계산기</h2>
+              <span className="panel-hint">1 디바인 = {divineRate} 엑잘 기준</span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <label className="calc-field">
+                엑잘티드 오브 수량 입력
+                <input
+                  type="number"
+                  className="input num"
+                  value={exaltInput}
+                  onChange={(e) => setExaltInput(Number(e.target.value) || 0)}
+                />
+              </label>
+              <div className="metric-strip" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <div className="metric-cell">
+                  <span className="kpi-label">신성한 오브 환산</span>
+                  <span className="kpi-value gold">{(exaltInput / Math.max(1, divineRate)).toFixed(2)} 디바인</span>
+                </div>
+                <div className="metric-cell">
+                  <span className="kpi-label">진홍빛 철 구매 가능</span>
+                  <span className="kpi-value jade">{Math.floor(exaltInput / 34)} 개</span>
+                </div>
+              </div>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                mini 개인 서버가 공개 화폐거래소 API(poe2scout · poe.ninja)를 10분 단위로 1회만 캐싱해 10명의 파티원이 안전하게 공유합니다.
+              </p>
+            </div>
+          </section>
+        </div>
       )}
 
-      {subTab === 'runes' && (
-        <section className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">핵심 룬 · 영혼 핵 빠른 참조표</h2>
-          </div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>이름</th>
-                <th>구분</th>
-                <th>무기 효과</th>
-                <th>방어구 효과</th>
-              </tr>
-            </thead>
-            <tbody>
-              {RUNE_REFERENCES.map((rune) => (
-                <tr key={rune.id}>
-                  <td className="cell-strong">{rune.nameKo}</td>
-                  <td>
-                    <span className={`tag ${rune.kind === 'soul_core' ? 'tag-gold' : 'tag-quiet'}`}>
-                      {rune.kind === 'soul_core' ? '영혼 핵' : '룬'}
-                    </span>
-                  </td>
-                  <td>{rune.weaponEffect}</td>
-                  <td style={{ color: 'var(--jade)' }}>{rune.armourEffect}</td>
+      {/* Sub-tab 3: KR-EN Mod Bridge + 3:1 Recipes & Runes */}
+      {subTab === 'bridge' && (
+        <div className="two-col-split">
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">한-영 핵심 옵션 매핑 브릿지</h2>
+              <span className="panel-hint">해외 가이드 · 거래소 필터 대응</span>
+            </div>
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>한글 클라이언트 표기</th>
+                  <th>영문 원본 표기</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody>
+                {KR_EN_MOD_BRIDGE.map((m) => (
+                  <tr key={m.tradeStatId}>
+                    <td className="cell-strong">{m.kr}</td>
+                    <td className="mono" style={{ fontSize: 12 }}>{m.en}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">재련 3:1 레시피 & 핵심 룬 · 영혼 핵</h2>
+            </div>
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>재료 / 룬</th>
+                  <th>효과 · 결과</th>
+                </tr>
+              </thead>
+              <tbody>
+                {REFORGE_RECIPES.map((rec) => (
+                  <tr key={rec.id}>
+                    <td className="cell-strong">{rec.inputKo}</td>
+                    <td style={{ color: 'var(--gold-bright)' }}>{rec.outputKo}</td>
+                  </tr>
+                ))}
+                {RUNE_REFERENCES.slice(0, 5).map((r) => (
+                  <tr key={r.id}>
+                    <td className="cell-strong">{r.nameKo}</td>
+                    <td>무기: {r.weaponEffect} / 방어구: {r.armourEffect}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </div>
       )}
     </div>
   );

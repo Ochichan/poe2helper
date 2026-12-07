@@ -6,49 +6,48 @@
   --bg-hover: #222835;
   --bg-input: #0f1217;
 
-  --border-subtle: #232936;
-  --border-default: #2d3545;
-  --border-strong: #3e485c;
+  --border-subtle: #242a37;
+  --border-default: #303849;
+  --border-strong: #414c62;
 
   --text-primary: #f5f2ec;
-  --text-secondary: #cdd5e2;
-  --text-muted: #a6b0c2;
+  --text-secondary: #d2d9e6;
+  --text-muted: #adb6c8;
   --text-on-gold: #12100a;
   --text-on-jade: #091510;
 
   --gold: #d4a853;
-  --gold-bright: #e3ba68;
-  --gold-dim: rgba(212, 168, 83, 0.14);
-  --gold-border: rgba(212, 168, 83, 0.36);
+  --gold-bright: #e4bd6e;
+  --gold-dim: rgba(212, 168, 83, 0.15);
+  --gold-border: rgba(212, 168, 83, 0.42);
 
-  --jade: #3fb68b;
-  --jade-dim: rgba(63, 182, 139, 0.14);
-  --jade-border: rgba(63, 182, 139, 0.36);
+  --jade: #47c994;
+  --jade-dim: rgba(71, 201, 148, 0.15);
+  --jade-border: rgba(71, 201, 148, 0.42);
 
-  --crimson: #d85c5c;
-  --crimson-dim: rgba(216, 92, 92, 0.14);
-  --crimson-border: rgba(216, 92, 92, 0.38);
+  --crimson: #e06666;
+  --crimson-dim: rgba(224, 102, 102, 0.15);
+  --crimson-border: rgba(224, 102, 102, 0.42);
 
-  --steel: #7ba3c7;
-  --steel-chart: #4e6985;
-  --steel-dim: rgba(123, 163, 199, 0.13);
-  --steel-border: rgba(123, 163, 199, 0.32);
+  --steel: #86b0d6;
+  --steel-chart: #52708f;
+  --steel-dim: rgba(134, 176, 214, 0.15);
+  --steel-border: rgba(134, 176, 214, 0.36);
 
-  --neutral-bar: #4d5669;
-  --dot-idle: #687387;
+  --neutral-bar: #535d72;
+  --dot-idle: #7c879c;
 
-  --amber: #df9a42;
-  --amber-dim: rgba(223, 154, 66, 0.14);
+  --amber: #e2a04a;
+  --amber-dim: rgba(226, 160, 74, 0.15);
 
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
 
   --font-sans: 'Inter', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-display: 'Cinzel', 'Noto Sans KR', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --rail-width: 224px;
+  --rail-width: 210px;
   --topbar-height: 52px;
 }
 
@@ -96,7 +95,9 @@ textarea:focus-visible {
 }
 
 .num {
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 ::-webkit-scrollbar {
