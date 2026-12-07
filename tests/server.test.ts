@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSquadServer } from '../server/index.mjs';
 
@@ -14,6 +15,7 @@ async function startTestServer() {
 
 afterEach(async () => {
   if (activeServer) {
+    activeServer.server.closeAllConnections?.();
     await new Promise<void>((resolve) => activeServer!.server.close(() => resolve()));
     activeServer.store.close();
     activeServer = null;
@@ -155,5 +157,30 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     expect(categories.has('essence_rune')).toBe(true);
     expect(categories.has('omen_frag')).toBe(true);
     expect(categories.has('unique')).toBe(true);
+  });
+
+  it('정적 PoB2 JSON 데이터를 gzip 압축으로 서빙하고 경로 탈출(path traversal)을 차단한다', async () => {
+    const base = await startTestServer();
+    const treeResp = await fetch(`${base}/data/poe2-tree.json`, {
+      headers: { 'Accept-Encoding': 'gzip' },
+    });
+    expect(treeResp.status).toBe(200);
+    expect(treeResp.headers.get('cache-control')).toContain('max-age=3600');
+    const treeJson = (await treeResp.json()) as { classes: unknown[] };
+    expect(treeJson.classes.length).toBe(9);
+
+    // Raw HTTP request (bypassing fetch URL normalization) must be blocked with 403
+    const u = new URL(base);
+    const rawStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.get(
+        { hostname: u.hostname, port: Number(u.port), path: '/%2e%2e/package.json' },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+    });
+    expect(rawStatus).toBe(403);
   });
 });

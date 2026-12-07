@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createSquadDb, MAX_SQUAD_USERS } from './db.mjs';
 
@@ -186,6 +187,11 @@ export function createSquadServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    const rawReqPath = (req.url || '/').split('?')[0];
+    if (/(?:^|\/)(?:\.\.|%2e%2e)(?:\/|$)/i.test(rawReqPath)) {
+      sendJson(res, 403, { error: '허용되지 않은 경로입니다.' });
+      return;
+    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
@@ -323,11 +329,22 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Static Web App (dist/) ──
-      const safeRel = path.normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.[/\\])+/, '');
-      let filePath = path.join(distDir, safeRel);
+      // ── Static Web App (dist/) with strict path-traversal guard ──
+      const resolvedDist = path.resolve(distDir);
+      let decodedPath = '/';
+      try {
+        decodedPath = decodeURIComponent(pathname);
+      } catch {
+        decodedPath = '/';
+      }
+      const rel = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+      let filePath = path.resolve(resolvedDist, rel);
+      if (!filePath.startsWith(resolvedDist + path.sep) && filePath !== resolvedDist) {
+        sendJson(res, 403, { error: '허용되지 않은 경로입니다.' });
+        return;
+      }
       if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(distDir, 'index.html');
+        filePath = path.join(resolvedDist, 'index.html');
       }
       if (!fs.existsSync(filePath)) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -335,8 +352,22 @@ export function createSquadServer(options = {}) {
         return;
       }
       const ext = path.extname(filePath);
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-      fs.createReadStream(filePath).pipe(res);
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const compressible = ext === '.json' || ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.html' || ext === '.svg';
+      const acceptsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+      const headers = { 'Content-Type': contentType };
+      if (pathname.startsWith('/data/') || pathname.startsWith('/assets/')) {
+        headers['Cache-Control'] = 'public, max-age=3600';
+      }
+      if (compressible && acceptsGzip) {
+        headers['Content-Encoding'] = 'gzip';
+        headers['Vary'] = 'Accept-Encoding';
+        res.writeHead(200, headers);
+        fs.createReadStream(filePath).pipe(zlib.createGzip({ level: 6 })).pipe(res);
+      } else {
+        res.writeHead(200, headers);
+        fs.createReadStream(filePath).pipe(res);
+      }
     } catch (err) {
       sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
     }
