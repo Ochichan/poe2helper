@@ -1,4 +1,4 @@
-import { Maximize2, MapPin, Shield, Sparkles, Swords } from 'lucide-react';
+import { Flame, Maximize2, MapPin, Shield, Sparkles, Swords } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
 import type { AppStore } from '../store/useAppStore';
 
@@ -9,6 +9,8 @@ interface CompactHudViewProps {
 export function CompactHudView({ store }: CompactHudViewProps) {
   const verdict = store.reforgeEval?.verdict ?? 'GO';
   const hitPct = store.reforgeEval?.hitProbability ?? 0;
+  const notice = store.toastMessage;
+  const noticeColor = notice?.tone === 'jade' ? 'var(--jade)' : notice?.tone === 'crimson' ? '#eb7a7a' : 'var(--gold)';
 
   return (
     <div className="hud-shell" data-tauri-drag-region>
@@ -61,24 +63,35 @@ export function CompactHudView({ store }: CompactHudViewProps) {
 
         <div className="hud-divider" />
 
-        <div className="hud-group">
-          <Sparkles size={15} style={{ color: verdict === 'GO' ? 'var(--jade)' : 'var(--gold)' }} />
-          <div>
-            <div className="hud-label">최근 클립보드 재련 판정</div>
-            <div className="hud-val">
-              {store.parsedItem?.name ?? '없음'}{' '}
-              <span
-                className="mono"
-                style={{
-                  color: verdict === 'GO' ? 'var(--jade)' : verdict === 'RISKY' ? 'var(--amber)' : '#eb7a7a',
-                  marginLeft: 4,
-                }}
-              >
-                {verdict === 'GO' ? '추천' : verdict === 'RISKY' ? '주의' : '패스'} {hitPct.toFixed(1)}%
-              </span>
+        {/* A notice (game event, or a message from an AI agent) takes this slot while it is shown. */}
+        {notice ? (
+          <div className="hud-group hud-notice" role="status" aria-live="polite" title={`${notice.title} · ${notice.detail}`}>
+            <Flame size={15} style={{ color: noticeColor }} />
+            <div className="hud-notice-text">
+              <div className="hud-label">{notice.title}</div>
+              <div className="hud-val">{notice.detail}</div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="hud-group">
+            <Sparkles size={15} style={{ color: verdict === 'GO' ? 'var(--jade)' : 'var(--gold)' }} />
+            <div>
+              <div className="hud-label">최근 클립보드 재련 판정</div>
+              <div className="hud-val">
+                {store.parsedItem?.name ?? '없음'}{' '}
+                <span
+                  className="mono"
+                  style={{
+                    color: verdict === 'GO' ? 'var(--jade)' : verdict === 'RISKY' ? 'var(--amber)' : '#eb7a7a',
+                    marginLeft: 4,
+                  }}
+                >
+                  {verdict === 'GO' ? '추천' : verdict === 'RISKY' ? '주의' : '패스'} {hitPct.toFixed(1)}%
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         <button
           type="button"

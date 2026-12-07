@@ -1,3 +1,5 @@
+mod agent_control;
+
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -8,8 +10,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, PhysicalPosition, PhysicalSize, Position, Size, State,
-    WebviewWindow,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, RunEvent,
+    Size, State, WebviewWindow,
 };
 
 const TAIL_READ_BYTES: u64 = 64 * 1024;
@@ -398,6 +400,7 @@ async fn fetch_trade_api(
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .manage(agent_control::AgentControl::default())
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
             detect_build_planner_dir,
@@ -409,8 +412,16 @@ pub fn run() {
             read_clipboard_text,
             write_clipboard_text,
             set_compact_hud,
-            fetch_trade_api
+            fetch_trade_api,
+            agent_control::agent_control_start,
+            agent_control::agent_control_stop,
+            agent_control::agent_control_reply
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Wraeclast Ledger");
+        .build(tauri::generate_context!())
+        .expect("error while running Wraeclast Ledger")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<agent_control::AgentControl>().shutdown();
+            }
+        });
 }

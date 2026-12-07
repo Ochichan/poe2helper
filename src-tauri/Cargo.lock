@@ -2464,15 +2464,17 @@ dependencies = [
 
 [[package]]
 name = "poe2helper"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "arboard",
+ "getrandom 0.3.4",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tokio",
+ "wraeclast-ctl",
 ]
 
 [[package]]
@@ -4629,6 +4631,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "wraeclast-ctl"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "writeable"

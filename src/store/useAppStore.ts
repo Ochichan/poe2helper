@@ -1427,6 +1427,8 @@ export function useAppStore() {
     serverUrl,
     setServerUrl,
     squadUser,
+    // True while a session token is held, including before the server has confirmed the user.
+    hasSquadSession: squadToken !== '',
     datasets,
     activeDatasetId,
     syncStatus,
