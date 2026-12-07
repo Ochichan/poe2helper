@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator, Check, Download, ExternalLink, FileCode2, GitBranch, Share2, Upload } from 'lucide-react';
+import { Check, Download, ExternalLink, FileCode2, Share2, Upload } from 'lucide-react';
 import { META_RANKER_REFS, PASSIVE_TREE_EDGES, PASSIVE_TREE_NODES } from '../data/buildData';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -201,10 +201,7 @@ export function BuildView({ store }: BuildViewProps) {
           <div className="equal-split">
             <section className="panel stretch-panel" aria-label="인터랙티브 패시브 트리 별자리">
               <div className="panel-header">
-                <h2 className="panel-title">
-                  <GitBranch size={15} style={{ color: 'var(--gold)' }} />
-                  패시브 핵심 군집 · 1.0 주얼 소켓 맵
-                </h2>
+                <h2 className="panel-title">패시브 핵심 군집 · 1.0 주얼 소켓 맵</h2>
                 <span className="panel-hint">노드 클릭 배정 · 해제 ({res.allocatedCount}/{PASSIVE_TREE_NODES.length})</span>
               </div>
 
@@ -237,19 +234,19 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
 
                 <svg
-                  viewBox="0 0 640 400"
+                  viewBox="0 0 640 390"
                   width="100%"
-                  style={{ display: 'block', height: 378 }}
+                  style={{ display: 'block', height: 296 }}
                   role="img"
                   aria-label="패시브 트리 노드 맵"
                 >
-                  <g transform={`translate(${320 * (1 - treeZoom)} ${200 * (1 - treeZoom)}) scale(${treeZoom})`}>
+                  <g transform={`translate(${320 * (1 - treeZoom)} ${195 * (1 - treeZoom)}) scale(${treeZoom})`}>
                     {/* Subtle authentic passive-wheel concentric guide rings */}
                     <circle cx={320} cy={204} r={74} fill="none" stroke="#222a38" strokeWidth={1} strokeDasharray="3 5" />
                     <circle cx={320} cy={204} r={146} fill="none" stroke="#1f2634" strokeWidth={1} strokeDasharray="4 6" />
                     <circle cx={320} cy={204} r={222} fill="none" stroke="#1b212e" strokeWidth={1} />
 
-                    {/* Connection edges */}
+                    {/* Layer 1: Connection edges */}
                     {PASSIVE_TREE_EDGES.map(([aId, bId]) => {
                       const a = PASSIVE_TREE_NODES.find((n) => n.id === aId)!;
                       const b = PASSIVE_TREE_NODES.find((n) => n.id === bId)!;
@@ -261,43 +258,41 @@ export function BuildView({ store }: BuildViewProps) {
                           y1={a.y}
                           x2={b.x}
                           y2={b.y}
-                          stroke={active ? '#d4a853' : '#2d374b'}
-                          strokeWidth={active ? 2.4 : 1.4}
-                          strokeOpacity={active ? 0.85 : 0.72}
+                          stroke={active ? '#d4a853' : '#354159'}
+                          strokeWidth={active ? 2.2 : 1.4}
+                          strokeOpacity={active ? 0.72 : 0.78}
                         />
                       );
                     })}
 
-                    {/* Passive nodes */}
+                    {/* Layer 2: Node glyphs */}
                     {PASSIVE_TREE_NODES.map((node) => {
                       const allocated = store.allocatedNodes.includes(node.id);
                       const isFocused = hoveredNodeId === node.id;
                       const r =
                         node.kind === 'start'
-                          ? 15
+                          ? 14
                           : node.kind === 'keystone' || node.kind === 'ascendancy'
-                            ? 13
-                            : 11;
+                            ? 12
+                            : 10.5;
                       const fill = allocated
                         ? node.kind === 'ascendancy'
                           ? '#d4a853'
                           : node.kind === 'jewel'
                             ? '#47c994'
                             : '#e4bd6e'
-                        : '#181e29';
+                        : '#1b2230';
                       const stroke = isFocused
                         ? '#f5f2ec'
                         : allocated
                           ? '#f5dfaa'
                           : node.kind === 'jewel'
                             ? '#47c994'
-                            : '#62708d';
-                      const labelW = Math.max(60, node.shortLabelKo.length * 11 + 14);
-                      const labelY = node.y + r + 16;
+                            : '#7b8aa8';
 
                       return (
                         <g
-                          key={node.id}
+                          key={`node-${node.id}`}
                           style={{ cursor: node.kind === 'start' ? 'default' : 'pointer' }}
                           onMouseEnter={() => setHoveredNodeId(node.id)}
                           onClick={() => {
@@ -306,7 +301,7 @@ export function BuildView({ store }: BuildViewProps) {
                           }}
                         >
                           {allocated && (
-                            <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.15} />
+                            <circle cx={node.x} cy={node.y} r={r + 5} fill={fill} fillOpacity={0.14} />
                           )}
                           {node.kind === 'jewel' ? (
                             <rect
@@ -317,7 +312,7 @@ export function BuildView({ store }: BuildViewProps) {
                               rx={3}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2.2 : 1.6}
+                              strokeWidth={isFocused ? 2.2 : 1.7}
                               transform={`rotate(45 ${node.x} ${node.y})`}
                             />
                           ) : (
@@ -327,23 +322,51 @@ export function BuildView({ store }: BuildViewProps) {
                               r={r}
                               fill={fill}
                               stroke={stroke}
-                              strokeWidth={isFocused ? 2.2 : 1.6}
+                              strokeWidth={isFocused ? 2.2 : 1.7}
                             />
                           )}
+                        </g>
+                      );
+                    })}
+
+                    {/* Layer 3: High-contrast pill labels rendered cleanly ABOVE all edges */}
+                    {PASSIVE_TREE_NODES.map((node) => {
+                      const allocated = store.allocatedNodes.includes(node.id);
+                      const r =
+                        node.kind === 'start'
+                          ? 14
+                          : node.kind === 'keystone' || node.kind === 'ascendancy'
+                            ? 12
+                            : 10.5;
+                      const labelW = Math.max(60, node.shortLabelKo.length * 11 + 16);
+                      const labelY = node.id === 'n-top-1' ? node.y - r - 11 : node.y + r + 16;
+
+                      return (
+                        <g
+                          key={`lbl-${node.id}`}
+                          style={{ cursor: node.kind === 'start' ? 'default' : 'pointer' }}
+                          onMouseEnter={() => setHoveredNodeId(node.id)}
+                          onClick={() => {
+                            setHoveredNodeId(node.id);
+                            store.togglePassiveNode(node.id);
+                          }}
+                        >
                           <rect
                             x={node.x - labelW / 2}
-                            y={labelY - 12}
+                            y={labelY - 13}
                             width={labelW}
-                            height={18}
-                            rx={4}
-                            fill="#0d1016"
-                            fillOpacity={0.94}
+                            height={19}
+                            rx={5}
+                            fill="#0d1118"
+                            fillOpacity={0.96}
+                            stroke="#263044"
+                            strokeWidth={0.8}
                           />
                           <text
                             x={node.x}
                             y={labelY + 1}
                             textAnchor="middle"
-                            fill={allocated ? '#f5f2ec' : '#cbd4e3'}
+                            fill={allocated ? '#f5f2ec' : '#d2dceb'}
                             fontSize="12"
                             fontWeight={allocated ? '600' : '500'}
                           >
@@ -364,7 +387,7 @@ export function BuildView({ store }: BuildViewProps) {
                     <span className="tag tag-gold">{NODE_KIND_LABEL[focusedNode.kind]}</span>
                     <span className="tag tag-jade num">상위 채택률 {focusedNode.pickRatePct}%</span>
                   </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
                     {focusedNode.summaryKo}
                   </div>
                 </div>
@@ -389,24 +412,24 @@ export function BuildView({ store }: BuildViewProps) {
                 </span>
               </div>
 
-              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-                {/* Defense Summary Grid */}
+              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {/* Defense Summary Grid — consistent '/' separator & thousands commas */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">생명력 · ES</div>
-                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, marginTop: 3 }}>
+                  <div style={{ padding: '9px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">생명력 / ES</div>
+                    <div className="num" style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
                       {res.totalLife.toLocaleString()} / {res.totalEs.toLocaleString()}
                     </div>
                   </div>
-                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">굴절 · 룬 수호</div>
-                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--jade)', marginTop: 3 }}>
-                      {res.effectiveDeflectPct}% · {res.totalRunicWard}
+                  <div style={{ padding: '9px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">굴절 / 룬 수호</div>
+                    <div className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--jade)', marginTop: 2 }}>
+                      {res.effectiveDeflectPct}% / {res.totalRunicWard.toLocaleString()}
                     </div>
                   </div>
-                  <div style={{ padding: '11px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
-                    <div className="kpi-label">원소 · 카오스 저항</div>
-                    <div className="num" style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 3 }}>
+                  <div style={{ padding: '9px 12px', background: 'var(--bg-input)', borderRadius: 6 }}>
+                    <div className="kpi-label">원소 / 카오스 저항</div>
+                    <div className="num" style={{ fontSize: 15, fontWeight: 700, color: 'var(--gold-bright)', marginTop: 2 }}>
                       {res.effectiveEleResPct}% / {res.effectiveChaosResPct}%
                     </div>
                   </div>
@@ -538,17 +561,14 @@ export function BuildView({ store }: BuildViewProps) {
             </div>
           </section>
 
-          <div className="two-col-split">
+          <div className="equal-split">
             {/* Offense Inputs */}
-            <section className="panel">
+            <section className="panel stretch-panel">
               <div className="panel-header">
-                <h2 className="panel-title">
-                  <Calculator size={15} style={{ color: 'var(--gold)' }} />
-                  공격 · 주문 화력 변수 (1.0 트리 치확 0% 반영)
-                </h2>
+                <h2 className="panel-title">공격 · 주문 화력 변수 (1.0 트리 치확 0% 반영)</h2>
                 <span className="panel-hint">트리 노드 보너스 자동 합산</span>
               </div>
-              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="calc-grid">
                   <label className="calc-field">
                     기본 최소 피해
@@ -611,14 +631,14 @@ export function BuildView({ store }: BuildViewProps) {
             </section>
 
             {/* Defense & Spirit Panel */}
-            <section className="panel">
+            <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">생존력 (회피·굴절·룬 수호) 및 정신력</h2>
                 <span className={`tag ${res.survivalGrade === '안정' ? 'tag-jade' : res.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
                   {res.survivalGrade}
                 </span>
               </div>
-              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="calc-grid">
                   <label className="calc-field">
                     기본 최대 생명력
@@ -633,7 +653,7 @@ export function BuildView({ store }: BuildViewProps) {
                     <input type="number" className="input num" value={calc.armour} onChange={(e) => updateCalc('armour', Number(e.target.value) || 0)} />
                   </label>
                   <label className="calc-field">
-                    장비 룬 수호 (Runic Ward)
+                    장비 룬 수호 수치
                     <input type="number" className="input num" value={calc.runicWard} onChange={(e) => updateCalc('runicWard', Number(e.target.value) || 0)} />
                   </label>
                   <label className="calc-field">
@@ -671,6 +691,10 @@ export function BuildView({ store }: BuildViewProps) {
                     ))}
                   </div>
                 </div>
+              </div>
+              <div className="panel-footer">
+                <span>1.0 엔드게임 권장</span>
+                <span className="num">원소 75% · 카오스 40%+ · 굴절·룬 수호 우선</span>
               </div>
             </section>
           </div>

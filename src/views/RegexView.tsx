@@ -166,7 +166,7 @@ export function RegexView({ store }: RegexViewProps) {
             </div>
             <button
               type="button"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm"
               onClick={() => {
                 setSelectedIds([]);
                 setMinPackSize(0);
@@ -229,14 +229,14 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </section>
 
-      {/* Content-Hugging 2-Column Toggles (ZERO empty vertical gap above keyword inputs) */}
-      <div className="two-col-split">
-        <section className="panel">
+      {/* Equal-Height 2-Column Toggles */}
+      <div className="equal-split">
+        <section className="panel stretch-panel">
           <div className="panel-header">
             <h2 className="panel-title">제외할 위험 옵션</h2>
             <span className="tag tag-crimson">창고에서 숨김</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}>
             {excludeOptions.length > 0 ? (
               <div className="chip-grid">
                 {excludeOptions.map((opt) => {
@@ -277,12 +277,12 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </section>
 
-        <section className="panel">
+        <section className="panel stretch-panel">
           <div className="panel-header">
             <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치</h2>
             <span className="tag tag-jade">하이라이트</span>
           </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}>
             <div className="chip-grid">
               {includeOptions.map((opt) => {
                 const active = selectedIds.includes(opt.id);
@@ -374,7 +374,7 @@ export function RegexView({ store }: RegexViewProps) {
             {store.savedRegexSlots.map((slot) => (
               <tr key={slot.id}>
                 <td className="cell-strong nowrap">{slot.nameKo}</td>
-                <td className="mono regex-col-cell" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }} title={slot.regex}>
+                <td className="regex-col-cell" style={{ fontSize: 13, color: 'var(--gold-bright)', fontWeight: 500 }} title={slot.regex}>
                   {slot.regex}
                 </td>
                 <td className="right nowrap">

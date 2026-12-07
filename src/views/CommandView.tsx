@@ -393,11 +393,11 @@ export function CommandView({ store }: CommandViewProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {store.ledger.slice(0, 5).map((row) => {
+                  {store.ledger.slice(0, 6).map((row) => {
                     const net = row.goldReturned - row.goldSpent;
                     return (
                       <tr key={row.id}>
-                        <td className="mono nowrap">{row.timestamp}</td>
+                        <td className="num nowrap">{row.timestamp}</td>
                         <td className="cell-strong nowrap">{row.commanderName}</td>
                         <td className="nowrap">
                           <span className="num" style={{ color: 'var(--gold-bright)', marginRight: 8, fontWeight: 600 }}>

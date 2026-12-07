@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Download, Server, ShieldAlert, Users } from 'lucide-react';
+import { Check, Download, Server } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
 import type { AppStore } from '../store/useAppStore';
 
@@ -27,6 +27,11 @@ export function SquadView({ store }: SquadViewProps) {
   const prepItems = store.launchChecklist.filter((c) => c.group === 'prep_5day');
   const completedCount = store.launchChecklist.filter((c) => c.completed).length;
 
+  const isConnected = Boolean(store.squadUser);
+  const hostDisplay = isConnected
+    ? store.serverUrl.replace(/^https?:\/\//, '')
+    : '로컬 체험 모드 (로그인 시 동기화)';
+
   return (
     <div className="view-container">
       <div className="page-header">
@@ -36,7 +41,10 @@ export function SquadView({ store }: SquadViewProps) {
           </h1>
           <div className="inline-summary">
             <span>
-              연결 서버 <strong className="mono">{store.serverUrl.replace(/^https?:\/\//, '')}</strong>
+              동기화 상태{' '}
+              <strong className={isConnected ? 'jade' : ''}>
+                {isConnected ? `서버 연결됨 (${hostDisplay})` : '로컬 저장 모드'}
+              </strong>
             </span>
             <span className="inline-dot" />
             <span>
@@ -77,60 +85,73 @@ export function SquadView({ store }: SquadViewProps) {
             onClick={() => store.setAuthModalOpen(true)}
           >
             <Server size={14} />
-            {store.squadUser ? '계정 · 서버 관리' : '비밀번호 로그인'}
+            {isConnected ? '계정 · 서버 관리' : '비밀번호 로그인'}
           </button>
         </div>
       </div>
 
       {subTab === 'squad' ? (
         <>
-          <div className="equal-split">
-            {/* Left: Squad Roster (Max 10 Members) */}
-            <section className="panel stretch-panel">
+          <div className="two-col-split">
+            {/* Left: Content-Hugging Squad Roster (Max 10 Members — zero dead void) */}
+            <section className="panel">
               <div className="panel-header">
-                <h2 className="panel-title">
-                  <Users size={15} style={{ color: 'var(--gold)' }} />
-                  파티원 스타터 및 진행 현황
-                </h2>
+                <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
                 <span className="panel-hint">최대 10명 전용 비공개 서버</span>
               </div>
-              <div className="panel-grow">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>멤버</th>
-                      <th>주력 스타터</th>
-                      <th>상태</th>
-                      <th className="right">진행</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {store.squadMembers.map((m, idx) => (
-                      <tr key={m.id}>
-                        <td className="cell-strong nowrap">{m.displayName}</td>
-                        <td>{m.starterBuild}</td>
-                        <td className="nowrap">
-                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12.5, color: idx === 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>멤버</th>
+                    <th>주력 스타터</th>
+                    <th>상태</th>
+                    <th className="right">진행</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {store.squadMembers.map((m, idx) => (
+                    <tr key={m.id}>
+                      <td className="cell-strong nowrap">{m.displayName}</td>
+                      <td>{m.starterBuild}</td>
+                      <td className="nowrap">
+                        {isConnected ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              fontSize: 12.5,
+                              color: idx < 2 ? 'var(--jade)' : 'var(--text-muted)',
+                            }}
+                          >
                             <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
-                            {idx < 2 ? '접속 중' : '6분 전'}
+                            {idx < 2 ? '접속 중' : '최근 접속'}
                           </span>
-                        </td>
-                        <td className="right num nowrap">
-                          <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        ) : (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                            <span className="status-dot standby" />
+                            샘플 기록
+                          </span>
+                        )}
+                      </td>
+                      <td className="right num nowrap">
+                        <span className="tag tag-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                      </td>
+                    </tr>
+                  ))}
+                  <tr>
+                    <td colSpan={4} style={{ padding: '10px 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      여유 슬롯 {10 - store.squadMembers.length}석 남음 · 초대코드 입력으로 친구 계정 추가 가능
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
               <div className="panel-footer">
                 <span>개인 데이터셋은 각자 비밀번호 로그인 계정에 분리 저장됩니다.</span>
-                <span className="num">여유 슬롯 {10 - store.squadMembers.length}석</span>
               </div>
             </section>
 
             {/* Right: Shared Squad Knowledge Board */}
-            <section className="panel stretch-panel">
+            <section className="panel">
               <div
                 className="panel-header"
                 style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
@@ -146,7 +167,7 @@ export function SquadView({ store }: SquadViewProps) {
                     <button
                       key={k}
                       type="button"
-                      className={`btn btn-sm ${kindFilter === k ? 'btn-chip-active' : 'btn-ghost'}`}
+                      className={`filter-chip ${kindFilter === k ? 'active' : ''}`}
                       onClick={() => setKindFilter(k)}
                     >
                       {k === 'all' ? '전체' : SHARED_KIND_LABEL[k]}
@@ -155,7 +176,7 @@ export function SquadView({ store }: SquadViewProps) {
                 </div>
               </div>
 
-              <div className="panel-grow">
+              <div>
                 {filteredShared.map((item) => (
                   <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -190,37 +211,37 @@ export function SquadView({ store }: SquadViewProps) {
             </section>
           </div>
 
-          {/* Bottom Balanced Panel: Self-Hosted mini Server Sync & Dataset Isolation Status */}
-          <section className="panel" aria-label="mini 개인 서버 동기화 현황">
+          {/* Bottom Balanced Panel: Self-Hosted Party Server & Sync Status (100% consistent state) */}
+          <section className="panel" aria-label="개인 서버 동기화 현황">
             <div className="panel-header">
-              <h2 className="panel-title">
-                <Server size={15} style={{ color: 'var(--gold)' }} />
-                mini 자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황
-              </h2>
-              <span className={`tag ${store.squadUser ? 'tag-jade' : 'tag-quiet'}`}>
-                {store.squadUser ? `로그인됨 · ${store.squadUser.displayName}` : '로컬 오프라인 모드'}
+              <h2 className="panel-title">자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황</h2>
+              <span className={`tag ${isConnected ? 'tag-jade' : 'tag-quiet'}`}>
+                {isConnected ? `동기화됨 · ${store.squadUser?.displayName}` : '로컬 오프라인 모드'}
               </span>
             </div>
             <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
               <div className="metric-cell">
-                <span className="kpi-label">서버 주소 · 저장소</span>
-                <span className="kpi-value" style={{ fontSize: 16.5 }}>
-                  {store.serverUrl.replace(/^https?:\/\//, '')}
+                <span className="kpi-label">서버 연결 상태</span>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text-primary)', marginTop: 2 }}>
+                  {hostDisplay}
                 </span>
-                <span className="kpi-meta">SQLite WAL 암호화 인증 · 초대코드 기반 비공개 운영</span>
+                <span className="kpi-meta">SQLite 암호화 비밀번호 로그인 · 초대코드 기반 비공개 운영</span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">소규모 파티 정원</span>
-                <span className="kpi-value jade" style={{ fontSize: 19 }}>
+                <span className="kpi-value jade" style={{ fontSize: 20 }}>
                   {store.squadMembers.length} / 10명
                 </span>
                 <span className="kpi-meta">개인별 캐릭터·리그 데이터셋 무제한 생성 및 전환</span>
               </div>
               <div className="metric-cell">
-                <span className="kpi-label">자동 동기화 범위</span>
-                <span className="kpi-value gold" style={{ fontSize: 16.5 }}>
-                  지휘관 · 트리 · 시세알림 · 퀵슬롯
-                </span>
+                <span className="kpi-label">자동 동기화 항목</span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
+                  <span className="tag tag-quiet">지휘관</span>
+                  <span className="tag tag-quiet">빌드 트리</span>
+                  <span className="tag tag-quiet">시세 알림</span>
+                  <span className="tag tag-quiet">퀵슬롯</span>
+                </div>
                 <span className="kpi-meta">변경 후 1.5초 자동 저장 · 데스크톱/웹 동시 지원</span>
               </div>
             </div>
@@ -259,10 +280,7 @@ export function SquadView({ store }: SquadViewProps) {
 
           <section className="panel">
             <div className="panel-header">
-              <h2 className="panel-title">
-                <ShieldAlert size={15} style={{ color: 'var(--gold)' }} />
-                1.0 스타터 트랙 A·B·C 스코어카드
-              </h2>
+              <h2 className="panel-title">1.0 스타터 트랙 A·B·C 스코어카드</h2>
               <span className="panel-hint">0.1 복귀 베테랑 기준</span>
             </div>
             <div>
@@ -271,7 +289,7 @@ export function SquadView({ store }: SquadViewProps) {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span className="step-title">{st.nameKo}</span>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{st.classKo}</span>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{st.classKo}</span>
                     </div>
                     <div className="step-detail">{st.summaryKo}</div>
                     <div className="step-note">점검: {st.patchCheckKo}</div>

@@ -171,7 +171,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="topbar-btn"
+            className="topbar-btn-quiet"
             onClick={() => {
               setLogSetupOpen((v) => !v);
               setSimOpen(false);
@@ -183,7 +183,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="topbar-btn"
+            className="topbar-btn-quiet"
             onClick={() => {
               setSimOpen((v) => !v);
               setLogSetupOpen(false);
@@ -195,7 +195,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="topbar-btn"
+            className="topbar-btn-quiet"
             onClick={() => void store.toggleCompactHud()}
           >
             <Minimize2 size={13} />
