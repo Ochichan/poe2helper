@@ -96,24 +96,24 @@ export function evaluateGoldImpact(
   const hoursOfUpkeep = Math.round((goldFee / safeUpkeep) * 10) / 10;
   const remainingAfter = fortressGoldReserve - goldFee;
 
-  if (remainingAfter < hourlyGoldUpkeep * 2 || goldFee > fortressGoldReserve * 0.45) {
+  if (remainingAfter < hourlyGoldUpkeep || goldFee > fortressGoldReserve * 0.45) {
     return {
       level: 'danger',
       hoursOfUpkeep,
-      labelKo: `요새 유지 위험 (유지비 ${hoursOfUpkeep}시간분)`,
+      labelKo: `요새 유지 위험 (${hoursOfUpkeep}시간분)`,
     };
   }
-  if (goldFee > fortressGoldReserve * 0.22) {
+  if (remainingAfter < hourlyGoldUpkeep * 2 || goldFee > fortressGoldReserve * 0.22) {
     return {
       level: 'caution',
       hoursOfUpkeep,
-      labelKo: `골드 주의 (유지비 ${hoursOfUpkeep}시간분)`,
+      labelKo: `골드 주의 (${hoursOfUpkeep}시간분)`,
     };
   }
   return {
     level: 'safe',
     hoursOfUpkeep,
-    labelKo: `안전 범위 (유지비 ${hoursOfUpkeep}시간분)`,
+    labelKo: `안전 범위 (${hoursOfUpkeep}시간분)`,
   };
 }
 

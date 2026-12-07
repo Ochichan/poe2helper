@@ -35,6 +35,7 @@ const KO_TOKENS: Record<string, string> = {
   'ws-inc-rare': '희귀 몬스터',
   'ws-inc-magic': '마법 몬스터',
   'ws-inc-deli': '환영',
+  'ws-inc-boss': '지도 보스|방사능',
   'vd-ms': '이동 속도',
   'vd-sock': '홈:',
   'vd-qual': '고급',

@@ -1,7 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Bell,
-  BellOff,
   Compass,
   Filter,
   Flame,
@@ -26,11 +24,11 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
-  { id: 'command', label: '지휘관 파견 · 골드', icon: Swords },
+  { id: 'command', label: '지휘관 파견', icon: Swords },
   { id: 'reforge', label: '재련 · 분열 감정', icon: Hammer },
-  { id: 'campaign', label: '캠페인 · 맵핑 효율', icon: Compass },
-  { id: 'trade', label: '비동기 거래 필터', icon: Store },
-  { id: 'regex', label: '정규식 · 도감', icon: Filter },
+  { id: 'campaign', label: '캠페인 · 맵핑', icon: Compass },
+  { id: 'trade', label: '비동기 거래', icon: Store },
+  { id: 'regex', label: '정규식 빌더', icon: Filter },
 ];
 
 export function AppShell({ store, children }: AppShellProps) {
@@ -43,7 +41,7 @@ export function AppShell({ store, children }: AppShellProps) {
       <aside className="app-rail">
         <div className="brand-header">
           <div className="brand-emblem" aria-hidden="true">
-            <Shield size={17} strokeWidth={1.85} />
+            <Shield size={16} strokeWidth={1.85} />
           </div>
           <div className="brand-text">
             <span className="brand-title">레이클라스트 수첩</span>
@@ -52,7 +50,6 @@ export function AppShell({ store, children }: AppShellProps) {
         </div>
 
         <nav aria-label="주요 기능 메뉴">
-          <div className="nav-section-label">실전 워크벤치</div>
           <div className="nav-list">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -81,71 +78,37 @@ export function AppShell({ store, children }: AppShellProps) {
           <div className="status-row">
             <span>
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
-              로그 연동
+              게임 로그
             </span>
-            <span className="mono">{store.logWatchActive ? '실시간' : '대기'}</span>
+            <span className="mono">{store.logWatchActive ? '연결됨' : '대기'}</span>
           </div>
           <div className="status-row">
             <span>
               <span className={`status-dot ${store.clipboardWatchActive ? 'online' : 'standby'}`} />
-              클립보드 감정
+              자동 감정
             </span>
             <span className="mono">{store.clipboardWatchActive ? '감시 중' : '수동'}</span>
           </div>
-          <div className="tos-note">
-            GGG 이용약관 준수: 로그 읽기·클립보드 파싱·공식 거래 API만 사용합니다.
-          </div>
+          <div className="tos-note">이용약관 안전 준수</div>
         </div>
       </aside>
 
-      {/* Top Live Telemetry Strip */}
+      {/* Calm Top Telemetry Strip */}
       <header className="app-topbar">
         <div className="topbar-telemetry">
           <span className="telemetry-pill">
             <MapPin size={14} strokeWidth={1.8} style={{ color: 'var(--gold)' }} />
-            <span>현재 구역</span>
             <strong>{store.currentZone}</strong>
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
           </span>
-
           <span className="telemetry-divider" />
-
-          <span className="telemetry-pill">
-            <span>체류</span>
-            <strong className="mono">{formatDuration(store.zoneElapsedSec)}</strong>
-          </span>
-
-          <span className="telemetry-divider" />
-
-          <span className="telemetry-pill">
-            <span>레벨</span>
-            <strong className="mono">{store.characterLevel}</strong>
-          </span>
-
-          <span className="telemetry-divider" />
-
-          <span className="telemetry-pill">
-            <span>요새 골드</span>
-            <strong className="mono" style={{ color: 'var(--gold-bright)' }}>
-              {store.fortressGoldReserve.toLocaleString()}
-            </strong>
-          </span>
+          <span className="telemetry-pill mono">{formatDuration(store.zoneElapsedSec)}</span>
         </div>
 
         <div className="topbar-actions">
           <button
             type="button"
             className="btn btn-sm btn-ghost"
-            onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
-            title="은신처 복귀 시 완료 알림음 켜기/끄기"
-          >
-            {store.hideoutSoundEnabled ? <Bell size={14} /> : <BellOff size={14} />}
-            <span>은신처 알림</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-sm"
             onClick={() => {
               setLogSetupOpen((v) => !v);
               setSimOpen(false);
@@ -157,7 +120,7 @@ export function AppShell({ store, children }: AppShellProps) {
 
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn btn-sm btn-ghost"
             onClick={() => {
               setSimOpen((v) => !v);
               setLogSetupOpen(false);
@@ -171,28 +134,35 @@ export function AppShell({ store, children }: AppShellProps) {
             type="button"
             className="btn btn-sm btn-primary"
             onClick={() => void store.toggleCompactHud()}
-            title="게임 화면 위에 띄우는 초슬림 미니 HUD 모드로 전환"
           >
             <Minimize2 size={13} />
-            <span>미니 HUD</span>
+            <span>미니 오버레이</span>
           </button>
 
-          {/* Native Log & Clipboard Setup Popover */}
+          {/* Native Log & Alert Setup Popover */}
           {logSetupOpen && (
-            <div className="popover-card" role="dialog" aria-label="로그 및 클립보드 연동 설정">
+            <div className="popover-card" role="dialog" aria-label="클라이언트 연동 설정">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13.5 }}>클라이언트 연동 설정</strong>
+                <strong style={{ fontSize: 14 }}>클라이언트 연동 설정</strong>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLogSetupOpen(false)}>
                   <X size={14} />
                 </button>
               </div>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text-secondary)' }}>
-                Client.txt 경로
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                게임 로그 파일 경로
                 <input
                   className="input mono"
-                  style={{ fontSize: 11.5 }}
+                  style={{ fontSize: 12 }}
                   value={store.clientLogPath}
                   onChange={(e) => store.setClientLogPath(e.target.value)}
+                />
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+                <span>은신처 복귀 시 완료 알림음</span>
+                <input
+                  type="checkbox"
+                  checked={store.hideoutSoundEnabled}
+                  onChange={(e) => store.setHideoutSoundEnabled(e.target.checked)}
                 />
               </label>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -210,28 +180,25 @@ export function AppShell({ store, children }: AppShellProps) {
                   style={{ flex: 1 }}
                   onClick={() => void store.toggleClipboardWatcher()}
                 >
-                  {store.clipboardWatchActive ? '클립보드 감시 중' : '클립보드 감시 켜기'}
+                  {store.clipboardWatchActive ? '자동 감정 끄기' : '자동 감정 켜기'}
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Windows 데스크톱 앱(.exe)에서는 Steam/독립 클라이언트 경로를 자동으로 탐색합니다.
-              </p>
             </div>
           )}
 
-          {/* Demo / Sandbox Simulator Popover */}
+          {/* Demo Simulator Popover */}
           {simOpen && (
-            <div className="popover-card" role="dialog" aria-label="데모 이벤트 시뮬레이터">
+            <div className="popover-card" role="dialog" aria-label="체험 시뮬레이터">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13.5 }}>출시 전 체험 시뮬레이터</strong>
+                <strong style={{ fontSize: 14 }}>체험 시뮬레이터</strong>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSimOpen(false)}>
                   <X size={14} />
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
-                게임을 켜지 않아도 로그 이벤트와 아이템 복사를 즉시 테스트할 수 있습니다.
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                게임 실행 전에도 로그 이동과 아이템 감정을 바로 테스트할 수 있습니다.
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button
                   type="button"
                   className="btn btn-sm btn-jade"
@@ -240,7 +207,7 @@ export function AppShell({ store, children }: AppShellProps) {
                     setSimOpen(false);
                   }}
                 >
-                  은신처 복귀 (알림)
+                  은신처 복귀
                 </button>
                 <button
                   type="button"
@@ -250,7 +217,7 @@ export function AppShell({ store, children }: AppShellProps) {
                     setSimOpen(false);
                   }}
                 >
-                  5막 오리아스 입장
+                  5막 오리아스
                 </button>
                 <button
                   type="button"
@@ -271,7 +238,7 @@ export function AppShell({ store, children }: AppShellProps) {
                     setSimOpen(false);
                   }}
                 >
-                  희귀 창 Ctrl+C 모사
+                  희귀 창 감정
                 </button>
               </div>
             </div>
@@ -288,8 +255,8 @@ export function AppShell({ store, children }: AppShellProps) {
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <Flame size={16} style={{ marginTop: 2, color: 'var(--gold)', flexShrink: 0 }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{store.toastMessage.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              <div style={{ fontWeight: 600, fontSize: 13.5 }}>{store.toastMessage.title}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                 {store.toastMessage.detail}
               </div>
             </div>

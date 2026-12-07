@@ -14,9 +14,9 @@ export const INITIAL_TRADE_PRESETS: TradePreset[] = [
     requireFractured: true,
     minWeightedSum: 360,
     terms: [
-      { id: 't1', statId: 'explicit.stat_phys_dps', labelKo: '물리 DPS', labelEn: 'Physical DPS', weight: 1.0, minValue: 260 },
+      { id: 't1', statId: 'explicit.stat_phys_dps', labelKo: '물리 초당 피해', labelEn: 'Physical DPS', weight: 1.0, minValue: 260 },
       { id: 't2', statId: 'explicit.stat_attack_speed', labelKo: '공격 속도 %', labelEn: 'Attack Speed %', weight: 4.5, minValue: 14 },
-      { id: 't3', statId: 'explicit.stat_proj_skills', labelKo: '투사체 스킬 +Lv', labelEn: '+Projectile Skills', weight: 35, minValue: 2 },
+      { id: 't3', statId: 'explicit.stat_proj_skills', labelKo: '투사체 스킬 레벨', labelEn: '+Projectile Skills', weight: 35, minValue: 2 },
     ],
   },
   {
@@ -39,7 +39,7 @@ export const INITIAL_TRADE_PRESETS: TradePreset[] = [
   },
   {
     id: 'tp-es-boots',
-    nameKo: '이속 30% + ES + 저항 장화 (비동기 즉시구매)',
+    nameKo: '이속 30% + 보호막 + 저항 장화 (즉시구매)',
     nameEn: '30% MS + ES + Res Boots (Instant Buyout)',
     category: 'armour.boots',
     league: 'Conquerors of Wraeclast',
@@ -127,7 +127,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     listedMinutesAgo: 15,
     asyncInstant: true,
     sellerAccount: '레이클라스트무기고',
-    highlights: ['분열 공속 18%', '물리 DPS 318', '2홈 완료'],
+    highlights: ['분열 공속 18%', '물리 피해 318', '2홈 완료'],
     tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
   },
 ];

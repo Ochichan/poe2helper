@@ -25,6 +25,7 @@ export const REGEX_OPTIONS: RegexOption[] = [
   { id: 'ws-inc-rare', mode: 'waystone', kind: 'include', labelKo: '희귀 몬스터 수 증가', labelEn: 'Increased Rare Monsters', token: 'rare m', severity: 'value' },
   { id: 'ws-inc-magic', mode: 'waystone', kind: 'include', labelKo: '마법 몬스터 무리 증가', labelEn: 'Magic Pack Size', token: 'magic m', severity: 'value' },
   { id: 'ws-inc-deli', mode: 'waystone', kind: 'include', labelKo: '환영 도포됨', labelEn: 'Delirious Layer', token: 'delir', severity: 'value' },
+  { id: 'ws-inc-boss', mode: 'waystone', kind: 'include', labelKo: '지도 보스 · 방사능 구역', labelEn: 'Map Boss / Irradiated', token: 'boss|irrad', severity: 'value' },
 
   // Vendor Leveling Includes
   { id: 'vd-ms', mode: 'vendor', kind: 'include', labelKo: '이동 속도 신발', labelEn: 'Movement Speed Boots', token: 'ent sp', severity: 'value' },
