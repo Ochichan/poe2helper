@@ -523,26 +523,26 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
           {/* Bottom 1.0 Reforging Materials & Bloodvial Quick Reference */}
           <section className="panel" aria-label="1.0 정복자 재련 재료 기준표">
-            <div className="panel-header">
-              <h2 className="panel-title">1.0 정복자 재련 작업대 · 각인 재료 및 약병 시세 요약</h2>
+            <div className="panel-header" style={{ padding: '9px 16px' }}>
+              <h2 className="panel-title">1.0 정복자 재련 재료 시세</h2>
               <span className="panel-hint">현재 이코노미 기준 · 1회 시도당 예상 원가</span>
             </div>
             <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
-              <div className="metric-cell">
+              <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">진홍빛 철 (무기 각인)</span>
                 <span className="kpi-value gold" style={{ fontSize: 18 }}>
                   {crimsonRate} 엑잘
                 </span>
                 <span className="kpi-meta">활 · 쇠뇌 · 창 · 육척봉 · 마법봉 전용</span>
               </div>
-              <div className="metric-cell">
+              <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">주홍빛 가죽 / 주사빛 황금</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
                   21 / 28 엑잘
                 </span>
                 <span className="kpi-meta">방어구(가죽) · 반지/목걸이(황금) 전용</span>
               </div>
-              <div className="metric-cell">
+              <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">피의 약병 3종 (코마키 · 엘드라 · 리스바)</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
                   58 / 46 / 39 엑잘
@@ -691,7 +691,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         <td className="nowrap">
                           <span
                             className={`tag ${
-                              row.volumeLevel === '높음' ? 'tag-jade' : 'tag-quiet'
+                              row.volumeLevel === '높음'
+                                ? 'tag-jade'
+                                : row.volumeLevel === '낮음'
+                                  ? 'tag-gold'
+                                  : 'tag-quiet'
                             }`}
                           >
                             {row.volumeLevel}
@@ -755,7 +759,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </section>
 
             {/* Right Column: Content-Hugging Multi-Currency Converter + Personal Price Alerts */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
               <section className="panel" aria-label="다중 화폐 환산기">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">다중 화폐 환산기</h2>

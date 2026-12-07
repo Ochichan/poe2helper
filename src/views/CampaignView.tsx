@@ -373,8 +373,8 @@ export function CampaignView({ store }: CampaignViewProps) {
                 </div>
               </div>
 
-              <div className="atlas-chart-wrap panel-grow">
-                <svg viewBox="0 0 560 328" width="100%" style={{ display: 'block', height: 320 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
+              <div className="atlas-chart-wrap panel-grow" style={{ padding: '10px 16px 8px' }}>
+                <svg viewBox="0 0 560 312" width="100%" style={{ display: 'block', height: 288 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
                   {/* Horizontal Y-axis gridlines with round 2:00 intervals and 00:00 baseline */}
                   {yTicks.map((tickSec) => {
                     const y = Math.round(268 - (tickSec / yMaxSec) * 234);
@@ -412,7 +412,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                     return (
                       <g key={run.id}>
                         <title>{`${run.zone} · 맵 ${formatDuration(run.durationSec)} + 은신처 ${formatDuration(run.hideoutBeforeSec)}`}</title>
-                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#5b6577" rx={2} />
+                        <rect x={cx - barW / 2} y={mapY} width={barW} height={mapH} fill="#57524a" rx={2} />
                         <rect x={cx - barW / 2} y={hoY} width={barW} height={hoH} fill="#d4a853" rx={2} />
                         <text x={cx} y={hoY - 7} textAnchor="middle" fill="#f5f2ec" fontSize="11.5" fontWeight="600">
                           {formatDuration(totalSec)}

@@ -792,7 +792,7 @@ export function BuildView({ store }: BuildViewProps) {
             </div>
             <div className="metric-cell">
               <span className="kpi-label">유효 체력 (EHP · 회피/굴절/룬수호)</span>
-              <span className="kpi-value jade">{report.overallEhp.toLocaleString()}</span>
+              <span className="kpi-value">{report.overallEhp.toLocaleString()}</span>
               <span className="kpi-meta">
                 물리 최대피격 {report.physMaxHit.toLocaleString()} · 원소 {report.eleMaxHit.toLocaleString()} · 굴절 {report.effectiveDeflectPct}%
               </span>
@@ -1227,18 +1227,18 @@ export function BuildView({ store }: BuildViewProps) {
                         }}
                         onClick={() => setSelectedGearSlot(slotId)}
                       >
-                        <td className="nowrap" style={{ padding: '6px 16px' }}>
+                        <td className="nowrap" style={{ padding: '8px 16px' }}>
                           <span className={selected ? 'cell-strong' : ''}>
                             {g.slotKo}
                           </span>
                         </td>
-                        <td style={{ padding: '6px 16px' }}>
+                        <td style={{ padding: '8px 16px' }}>
                           <div className="cell-strong">{g.nameKo}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             {g.baseType} · {g.itemLevel}레벨
                           </div>
                         </td>
-                        <td className="right nowrap" style={{ padding: '6px 16px' }}>
+                        <td className="right nowrap" style={{ padding: '8px 16px' }}>
                           {g.maxSockets > 0 ? (
                             <span className={`tag num ${filled === g.maxSockets ? 'tag-jade' : 'tag-quiet'}`}>
                               {filled}/{g.maxSockets} 홈
@@ -1271,7 +1271,7 @@ export function BuildView({ store }: BuildViewProps) {
               </button>
             </div>
 
-            <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+            <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
               {gearPasteOpen && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <textarea
@@ -1449,7 +1449,7 @@ export function BuildView({ store }: BuildViewProps) {
                 <textarea
                   className="textarea"
                   rows={5}
-                  style={{ height: 122, resize: 'none', lineHeight: 1.55 }}
+                  style={{ height: 108, resize: 'none', lineHeight: 1.5 }}
                   value={activeGear.modLines.join('\n')}
                   onChange={(e) =>
                     store.updatePob2GearSlot(selectedGearSlot, {

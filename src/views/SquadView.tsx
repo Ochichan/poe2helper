@@ -275,7 +275,7 @@ export function SquadView({ store }: SquadViewProps) {
               <div className="metric-cell">
                 <span className="kpi-label">소규모 파티 정원</span>
                 <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
-                  <span className="kpi-value jade" style={{ fontSize: 20, lineHeight: 1 }}>
+                  <span className="kpi-value" style={{ fontSize: 20, lineHeight: 1 }}>
                     {store.squadMembers.length} / 10명
                   </span>
                 </div>
