@@ -148,17 +148,19 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ display: 'inline-flex', gap: 5 }} role="group" aria-label="게임 클라이언트 언어">
+            <div className="segmented" role="group" aria-label="게임 클라이언트 언어">
               <button
                 type="button"
-                className={`filter-chip ${clientLang === 'ko' ? 'active' : ''}`}
+                className={`segmented-btn ${clientLang === 'ko' ? 'active' : ''}`}
+                style={{ padding: '4px 10px', fontSize: 12.5 }}
                 onClick={() => setClientLang('ko')}
               >
                 한글 클라
               </button>
               <button
                 type="button"
-                className={`filter-chip ${clientLang === 'en' ? 'active' : ''}`}
+                className={`segmented-btn ${clientLang === 'en' ? 'active' : ''}`}
+                style={{ padding: '4px 10px', fontSize: 12.5 }}
                 onClick={() => setClientLang('en')}
               >
                 영문 클라

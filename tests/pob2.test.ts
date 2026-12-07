@@ -39,6 +39,17 @@ describe('PoB2-Parity Real Dataset Integrity', () => {
     for (const jid of tree.jewelSocketIds) {
       expect(tree.nodes[jid]?.adj.length).toBeGreaterThan(0);
     }
+
+    // Strict geometric projection invariant: 1-indexed PoB2 group lookup guarantees ZERO cross-tree glitch edges!
+    const sorcStart = tree.nodes['54447'];
+    expect(sorcStart.x).toBe(0);
+    expect(sorcStart.y).toBeLessThan(-1000);
+    for (const edge of tree.edges) {
+      const a = tree.nodes[edge[0]];
+      const b = tree.nodes[edge[1]];
+      if (!a || !b || a.asc || b.asc) continue;
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(2000);
+    }
   });
 
   it('contains real active skills, support gems, and 305 runes/soul cores/talismans', () => {
@@ -139,7 +150,7 @@ describe('Jewels, Runes, Soul Cores & Hybrid Defense Parsing', () => {
 
     const timeLostState = { ...baseState, socketedJewels: { [socketId]: 'jewel-timelost-large' } };
     const timeLostReport = calculatePob2Build(tree, gems, socketables, timeLostState);
-    const inside = findAllocatedNodesInRadius(tree, new Set(init.allocatedNodeIds), socketId, 1650);
+    const inside = findAllocatedNodesInRadius(tree, new Set(init.allocatedNodeIds), socketId, 1750);
     expect(inside.smallCount + inside.notableCount).toBeGreaterThan(0);
     expect(timeLostReport.radiusAmplifiedNodes).toBe(inside.smallCount + inside.notableCount);
     expect(timeLostReport.effectiveDps).toBeGreaterThan(baseReport.effectiveDps);

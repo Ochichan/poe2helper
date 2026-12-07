@@ -500,7 +500,7 @@
 
 .input::placeholder,
 .textarea::placeholder {
-  color: #b2bdd2;
+  color: #b8c3d7;
   opacity: 1;
 }
 
@@ -530,45 +530,41 @@
   line-height: 1.5;
 }
 
-/* Unified 4-Token Live Status Pills (1px matching-hue border + tinted fill across all variants) */
+/* Read-Only Status Tags (Borderless soft-tinted rectangular 5px badges — clearly distinct from interactive controls) */
 .tag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   height: 22px;
-  padding: 0 9px;
-  border-radius: 999px;
+  padding: 0 8px;
+  border-radius: 5px;
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text-secondary);
   white-space: nowrap;
 }
 
 .tag-quiet {
-  border-color: rgba(194, 204, 224, 0.2);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.065);
   color: var(--text-secondary);
   font-weight: 500;
 }
 
 .tag-gold {
-  border-color: rgba(212, 168, 83, 0.36);
-  background: rgba(212, 168, 83, 0.14);
+  background: rgba(212, 168, 83, 0.18);
   color: var(--gold-bright);
 }
 
 .tag-jade {
-  border-color: rgba(71, 201, 148, 0.38);
-  background: rgba(71, 201, 148, 0.14);
+  background: rgba(71, 201, 148, 0.17);
   color: #5ee0a9;
 }
 
 .tag-crimson {
-  border-color: rgba(224, 102, 102, 0.4);
-  background: rgba(224, 102, 102, 0.14);
+  background: rgba(224, 102, 102, 0.18);
   color: #f39595;
 }
 
@@ -986,6 +982,13 @@
   grid-template-columns: 1.58fr 1fr;
   gap: 16px;
   align-items: start;
+}
+
+.tree-split {
+  display: grid;
+  grid-template-columns: 1.56fr 1fr;
+  gap: 16px;
+  align-items: stretch;
 }
 
 .quiet-toolbar {
@@ -1463,6 +1466,52 @@
   color: var(--gold-bright);
 }
 
+/* Explicit Boolean Toggle Button (Checkbox box + pressed state — distinct from static tags and single-select tabs) */
+.bool-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--bg-input);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.bool-toggle:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.bool-toggle.checked {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.bool-toggle-box {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-ground);
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-on-jade);
+  flex-shrink: 0;
+}
+
+.bool-toggle.checked .bool-toggle-box {
+  background: var(--jade);
+  border-color: var(--jade);
+}
+
 /* ─────────────────────────── Modal, Popover & Toast ─────────────────────────── */
 .modal-backdrop {
   position: fixed;
@@ -1614,6 +1663,7 @@
   .two-col-split,
   .equal-split,
   .economy-split,
+  .tree-split,
   .reforge-split,
   .trade-drawer-grid {
     grid-template-columns: 1fr;

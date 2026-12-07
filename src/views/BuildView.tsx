@@ -27,6 +27,7 @@ import {
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
 interface BuildViewProps {
   store: AppStore;
@@ -114,7 +115,7 @@ export function BuildView({ store }: BuildViewProps) {
 
   const nodePowerList = useMemo(() => {
     if (!bundle || !showNodePower || store.buildSubTab !== 'tree') return [];
-    return computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, pob, 4);
+    return computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, pob, 3);
   }, [bundle, showNodePower, store.buildSubTab, pob]);
 
   const powerHighlightIds = useMemo(
@@ -295,7 +296,7 @@ export function BuildView({ store }: BuildViewProps) {
               <>
                 <span className="inline-dot" />
                 <span>
-                  실제 {bundle ? bundle.gems.activeSkills.length : 397}종 스킬 · {bundle ? bundle.gems.supportGems.length : 567}종 보조 젬 · 2~6링크 실시간 시뮬레이션
+                  {bundle ? bundle.gems.activeSkills.length : 397}종 스킬 · {bundle ? bundle.gems.supportGems.length : 567}종 보조 젬 · 2~6링크
                 </span>
               </>
             )}
@@ -410,17 +411,19 @@ export function BuildView({ store }: BuildViewProps) {
                 ))}
               </select>
 
-              <div style={{ display: 'inline-flex', gap: 5 }}>
+              <div className="segmented" role="group" aria-label="트리 표시 모드">
                 <button
                   type="button"
-                  className={`filter-chip ${treeFocus === 'main' ? 'active' : ''}`}
+                  className={`segmented-btn ${treeFocus === 'main' ? 'active' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 12.5 }}
                   onClick={() => setTreeFocus('main')}
                 >
                   전체 트리
                 </button>
                 <button
                   type="button"
-                  className={`filter-chip ${treeFocus === 'ascendancy' ? 'active' : ''}`}
+                  className={`segmented-btn ${treeFocus === 'ascendancy' ? 'active' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 12.5 }}
                   onClick={() => setTreeFocus('ascendancy')}
                 >
                   전직 트리
@@ -442,7 +445,7 @@ export function BuildView({ store }: BuildViewProps) {
                 <input
                   className="input"
                   style={{ paddingLeft: 30, height: 34 }}
-                  placeholder="노드 · 스탯 검색 (ES, Spirit)"
+                  placeholder="노드 · 스탯 검색 (주문, 보호막)"
                   aria-label="패시브 노드 검색"
                   value={treeSearch}
                   onChange={(e) => setTreeSearch(e.target.value)}
@@ -453,9 +456,13 @@ export function BuildView({ store }: BuildViewProps) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
                 type="button"
-                className={`filter-chip ${showNodePower ? 'active' : ''}`}
+                className={`bool-toggle ${showNodePower ? 'checked' : ''}`}
+                aria-pressed={showNodePower}
                 onClick={() => setShowNodePower((v) => !v)}
               >
+                <span className="bool-toggle-box" aria-hidden="true">
+                  {showNodePower && <Check size={10} strokeWidth={3} />}
+                </span>
                 추천 노드 표시
               </button>
               <button type="button" className="btn btn-sm" onClick={() => setShareModalOpen((v) => !v)}>
@@ -501,10 +508,10 @@ export function BuildView({ store }: BuildViewProps) {
             </section>
           )}
 
-          <div className="economy-split">
-            {/* Left: 60fps Full 4,903-Node Interactive PoE 2 Passive Tree Canvas */}
+          <div className="tree-split">
+            {/* Left: 60fps Full 4,892-Node Interactive PoE 2 Passive Tree Canvas (fills full card height!) */}
             <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
-              <div className="panel-header">
+              <div className="panel-header" style={{ padding: '11px 16px' }}>
                 <h2 className="panel-title">
                   PoE 2 전체 패시브 트리 ({Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · v{bundle.tree.version.replace('_', '.')})
                 </h2>
@@ -528,13 +535,10 @@ export function BuildView({ store }: BuildViewProps) {
                 onAllocatePath={store.allocatePob2PassivePath}
                 onUnallocateNode={store.unallocatePob2PassiveNode}
                 onResetFocusMain={() => setTreeFocus('main')}
-                height={514}
               />
 
-              <div className="panel-footer">
-                <span>
-                  1.0 치확 0% 룰 {pob.rule10ZeroTreeCrit ? '적용 중' : '해제'} · 반경 증폭 노드 {report.radiusAmplifiedNodes}개
-                </span>
+              <div className="panel-footer" style={{ padding: '9px 16px' }}>
+                <span>드래그 이동 · 휠 확대 · 좌클릭 최단 경로 배정 · 우클릭 해제</span>
                 <div style={{ display: 'inline-flex', gap: 6 }}>
                   <button
                     type="button"
@@ -556,32 +560,32 @@ export function BuildView({ store }: BuildViewProps) {
               </div>
             </section>
 
-            {/* Right: Node & Jewel Socket Inspector + PoB Node Power Top 4 */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Right: Node & Jewel Socket Inspector + PoB Node Power Top 3 (flush height inside 1440x900) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {/* Live Character Snapshot Strip */}
               <section className="panel">
-                <div className="panel-header">
+                <div className="panel-header" style={{ padding: '10px 15px' }}>
                   <h2 className="panel-title">실시간 빌드 스냅샷</h2>
                   <span className={`tag ${report.survivalGrade === '안정' ? 'tag-jade' : report.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
                     생존 {report.survivalGrade}
                   </span>
                 </div>
                 <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
-                  <div className="metric-cell" style={{ padding: '11px 14px' }}>
+                  <div className="metric-cell" style={{ padding: '9px 13px' }}>
                     <span className="kpi-label">생명력 / ES</span>
-                    <span className="num" style={{ fontSize: 15, fontWeight: 700 }}>
+                    <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
                       {report.totalLife.toLocaleString()} / {report.totalEs.toLocaleString()}
                     </span>
                   </div>
-                  <div className="metric-cell" style={{ padding: '11px 14px' }}>
+                  <div className="metric-cell" style={{ padding: '9px 13px' }}>
                     <span className="kpi-label">원소 / 카오스 저항</span>
-                    <span className="num" style={{ fontSize: 15, fontWeight: 700, color: '#e6dcc8' }}>
+                    <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
                       {report.eleResPct}% / {report.chaosResPct}%
                     </span>
                   </div>
-                  <div className="metric-cell" style={{ padding: '11px 14px' }}>
+                  <div className="metric-cell" style={{ padding: '9px 13px' }}>
                     <span className="kpi-label">힘 · 민 · 지</span>
-                    <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
+                    <span className="num" style={{ fontSize: 14, fontWeight: 700 }}>
                       {report.str} / {report.dex} / {report.int}
                     </span>
                   </div>
@@ -590,7 +594,7 @@ export function BuildView({ store }: BuildViewProps) {
 
               {/* Selected Node & Passive Jewel Socket Manager */}
               <section className="panel" aria-label="선택 노드 및 주얼 소켓 관리">
-                <div className="panel-header">
+                <div className="panel-header" style={{ padding: '10px 15px' }}>
                   <h2 className="panel-title">
                     <Gem size={14} style={{ color: 'var(--gold)' }} />
                     {activeNode?.kind === 'jewel' ? '주얼 소켓 장착 · 반경 관리' : '선택 노드 상세'}
@@ -606,20 +610,20 @@ export function BuildView({ store }: BuildViewProps) {
                   )}
                 </div>
 
-                <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="panel-body" style={{ padding: '11px 15px', display: 'flex', flexDirection: 'column', gap: 9 }}>
                   {activeNode ? (
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <strong style={{ fontSize: 14 }}>{activeNode.name}</strong>
+                        <strong style={{ fontSize: 13.5 }}>{localizePoe2NodeNameKo(activeNode)}</strong>
                         <span className={`tag ${allocatedSet.has(activeNode.id) ? 'tag-jade' : 'tag-quiet'}`}>
                           {allocatedSet.has(activeNode.id) ? '배정됨' : '미배정'}
                         </span>
                       </div>
 
                       {activeNode.kind === 'jewel' ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           <label className="calc-field">
-                            이 소켓에 장착할 주얼 선택 (루비 · 에메랄드 · 사파이어 · 시간 상실 · 고유)
+                            장착 주얼 선택 (루비 · 에메랄드 · 사파이어 · 시간 상실 · 고유)
                             <select
                               className="select"
                               style={{ width: '100%' }}
@@ -637,7 +641,7 @@ export function BuildView({ store }: BuildViewProps) {
                           {activeNodeJewel && (
                             <div
                               style={{
-                                padding: '9px 11px',
+                                padding: '8px 10px',
                                 borderRadius: 6,
                                 background: 'var(--bg-input)',
                                 border: '1px solid var(--border-subtle)',
@@ -649,10 +653,10 @@ export function BuildView({ store }: BuildViewProps) {
                               }}
                             >
                               {activeNodeJewel.stats.map((s, idx) => (
-                                <div key={idx}>• {s}</div>
+                                <div key={idx}>• {localizePoe2StatKo(s)}</div>
                               ))}
                               {activeNodeRadiusStats && (
-                                <div style={{ color: 'var(--jade)', fontWeight: 600, marginTop: 3 }}>
+                                <div style={{ color: 'var(--jade)', fontWeight: 600, marginTop: 2 }}>
                                   반경 실시간 감지: 소형 {activeNodeRadiusStats.smallCount}개 · 주요 {activeNodeRadiusStats.notableCount}개 증폭 중
                                 </div>
                               )}
@@ -663,7 +667,7 @@ export function BuildView({ store }: BuildViewProps) {
                         <>
                           <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
                             {activeNode.stats.length > 0 ? (
-                              activeNode.stats.slice(0, 4).map((s, idx) => <div key={idx}>• {s}</div>)
+                              activeNode.stats.slice(0, 4).map((s, idx) => <div key={idx}>• {localizePoe2StatKo(s)}</div>)
                             ) : (
                               <div>스타팅 또는 연결 거점 노드입니다.</div>
                             )}
@@ -699,10 +703,10 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
               </section>
 
-              {/* PoB Node Power Top 4 Recommendations */}
+              {/* PoB Node Power Top 3 Recommendations */}
               <section className="panel" aria-label="다음 추천 효율 노드">
-                <div className="panel-header">
-                  <h2 className="panel-title">다음 투자 효율 TOP 노드 (Node Power)</h2>
+                <div className="panel-header" style={{ padding: '10px 15px' }}>
+                  <h2 className="panel-title">다음 투자 효율 TOP 3 노드</h2>
                   <span className="panel-hint">포인트당 DPS · EHP</span>
                 </div>
                 <table className="data-table compact">
@@ -710,13 +714,13 @@ export function BuildView({ store }: BuildViewProps) {
                     {nodePowerList.length > 0 ? (
                       nodePowerList.map((np) => (
                         <tr key={np.nodeId}>
-                          <td>
+                          <td style={{ padding: '7px 15px' }}>
                             <div className="cell-strong" style={{ fontSize: 13 }}>{np.name}</div>
                             <div className="num" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                               {np.pathLen}포인트 · DPS +{np.dpsGainPct}% · EHP +{np.ehpGainPct}%
                             </div>
                           </td>
-                          <td className="right nowrap">
+                          <td className="right nowrap" style={{ padding: '7px 15px' }}>
                             <button
                               type="button"
                               className="btn btn-sm"
@@ -740,7 +744,7 @@ export function BuildView({ store }: BuildViewProps) {
                       ))
                     ) : (
                       <tr>
-                        <td style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>
+                        <td style={{ color: 'var(--text-muted)', fontSize: 12.5, padding: '10px 15px' }}>
                           상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.
                         </td>
                       </tr>
@@ -808,14 +812,14 @@ export function BuildView({ store }: BuildViewProps) {
                 </div>
               </div>
 
-              <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
-                {/* Searchable Active Skill Picker (397 real skills) */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 10 }}>
+              <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {/* Searchable Active Skill Picker */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.45fr', gap: 10 }}>
                   <label className="calc-field">
                     액티브 스킬 검색 ({activeDamageSkillsCount}종)
                     <input
                       className="input"
-                      placeholder="예: 아크, 번개 화살, 혜성, Arc"
+                      placeholder="예: 아크, 번개 화살, 혜성"
                       value={activeSkillQuery}
                       onChange={(e) => setActiveSkillQuery(e.target.value)}
                     />
@@ -832,12 +836,12 @@ export function BuildView({ store }: BuildViewProps) {
                     >
                       {!filteredActiveSkills.some((g) => g.id === activeSetup.activeSkillId) && report.activeSkill && (
                         <option value={report.activeSkill.id}>
-                          {report.activeSkill.nameKo} ({report.activeSkill.name})
+                          {report.activeSkill.nameKo} · {report.activeSkill.isAttack ? '공격' : '주문'}
                         </option>
                       )}
                       {filteredActiveSkills.map((sk) => (
                         <option key={sk.id} value={sk.id}>
-                          {sk.nameKo} {sk.nameKo !== sk.name ? `(${sk.name})` : ''} · {sk.isAttack ? '공격' : '주문'}
+                          {sk.nameKo} · {sk.isAttack ? '공격' : '주문'}
                         </option>
                       ))}
                     </select>
@@ -889,26 +893,34 @@ export function BuildView({ store }: BuildViewProps) {
 
                 {/* Jeweller's Orb Link Expansion Selector (2L -> 6L) */}
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                      쥬얼러 오브 링크 수 확장 (현재 {activeSetup.linkSockets}링크 = 보조 {activeSetup.linkSockets - 1}슬롯)
+                      쥬얼러 오브 링크 확장 ({activeSetup.linkSockets}링크 = 보조 {activeSetup.linkSockets - 1}슬롯)
                     </span>
                     <div style={{ display: 'inline-flex', gap: 6 }}>
                       <button
                         type="button"
-                        className={`filter-chip ${pob.rule10ZeroTreeCrit ? 'active' : ''}`}
-                        style={{ height: 24, fontSize: 11.5 }}
+                        className={`bool-toggle ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
+                        aria-pressed={pob.rule10ZeroTreeCrit}
+                        style={{ height: 26, fontSize: 12, padding: '0 9px' }}
                         onClick={() => store.setPob2State((p) => ({ ...p, rule10ZeroTreeCrit: !p.rule10ZeroTreeCrit }))}
                       >
-                        1.0 트리 치확 0%
+                        <span className="bool-toggle-box" aria-hidden="true">
+                          {pob.rule10ZeroTreeCrit && <Check size={9} strokeWidth={3} />}
+                        </span>
+                        1.0 치확 0%
                       </button>
                       <button
                         type="button"
-                        className={`filter-chip ${pob.rule10AllowDupSupports ? 'active' : ''}`}
-                        style={{ height: 24, fontSize: 11.5 }}
+                        className={`bool-toggle ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
+                        aria-pressed={pob.rule10AllowDupSupports}
+                        style={{ height: 26, fontSize: 12, padding: '0 9px' }}
                         onClick={() => store.setPob2State((p) => ({ ...p, rule10AllowDupSupports: !p.rule10AllowDupSupports }))}
                       >
-                        1.0 중복 보조 허용
+                        <span className="bool-toggle-box" aria-hidden="true">
+                          {pob.rule10AllowDupSupports && <Check size={9} strokeWidth={3} />}
+                        </span>
+                        중복 보조 허용
                       </button>
                     </div>
                   </div>
@@ -918,17 +930,17 @@ export function BuildView({ store }: BuildViewProps) {
                         key={lt.links}
                         type="button"
                         className={`filter-chip ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
-                        style={{ height: 42, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                        style={{ height: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
                         onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
                       >
                         <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>{lt.orbKo}</span>
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>{lt.orbKo}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {/* Support Gem Search & 1..5 Linked Socket Pickers */}
+                {/* Support Gem Search & 1..5 Linked Socket Pickers (Full-width aligned!) */}
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input
                     className="input"
@@ -939,34 +951,39 @@ export function BuildView({ store }: BuildViewProps) {
                   />
                   <button
                     type="button"
-                    className={`filter-chip ${supportFilterMode === 'dps' ? 'active' : ''}`}
+                    className={`bool-toggle ${supportFilterMode === 'dps' ? 'checked' : ''}`}
+                    aria-pressed={supportFilterMode === 'dps'}
+                    style={{ height: 32 }}
                     onClick={() => setSupportFilterMode((m) => (m === 'dps' ? 'all' : 'dps'))}
                   >
+                    <span className="bool-toggle-box" aria-hidden="true">
+                      {supportFilterMode === 'dps' && <Check size={10} strokeWidth={3} />}
+                    </span>
                     {supportFilterMode === 'dps' ? `화력 보조만 (${dpsSupportTotalCount})` : `전체 보조 (${bundle.gems.supportGems.length})`}
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {Array.from({ length: activeSetup.linkSockets - 1 }, (_, idx) => {
                     const currentSupId = activeSetup.supportIds[idx] ?? '';
                     const chosenGem = bundle.gems.supportGems.find((g) => g.id === currentSupId);
                     const statSummary = chosenGem
                       ? [
                           chosenGem.moreDmgPct ? `증폭 ${chosenGem.moreDmgPct > 0 ? '+' : ''}${chosenGem.moreDmgPct}%` : '',
-                          chosenGem.moreSpeedPct ? `속도 증폭 ${chosenGem.moreSpeedPct > 0 ? '+' : ''}${chosenGem.moreSpeedPct}%` : '',
+                          chosenGem.moreSpeedPct ? `속증 ${chosenGem.moreSpeedPct > 0 ? '+' : ''}${chosenGem.moreSpeedPct}%` : '',
                           chosenGem.incSpeedPct ? `속도 +${chosenGem.incSpeedPct}%` : '',
                           chosenGem.critMultiPct ? `치배 +${chosenGem.critMultiPct}%` : '',
                           chosenGem.penPct ? `관통 ${chosenGem.penPct}%` : '',
                           chosenGem.extraDmgPct ? `추가 ${chosenGem.extraDmgPct}%` : '',
                         ]
                           .filter(Boolean)
-                          .join(' · ') || '유틸 · 조건부 보조'
-                      : '빈 보조 소켓';
+                          .join(' · ') || '유틸 보조'
+                      : '빈 소켓';
 
                     return (
                       <div
                         key={idx}
-                        style={{ display: 'grid', gridTemplateColumns: '54px 1fr 145px', gap: 8, alignItems: 'center' }}
+                        style={{ display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr) 86px', gap: 10, alignItems: 'center' }}
                       >
                         <span className="meta-chip num">홈 #{idx + 1}</span>
                         <select
@@ -983,13 +1000,11 @@ export function BuildView({ store }: BuildViewProps) {
                         >
                           <option value="">(보조 젬 비우기)</option>
                           {chosenGem && !filteredSupports.some((g) => g.id === chosenGem.id) && (
-                            <option value={chosenGem.id}>
-                              {chosenGem.nameKo} ({chosenGem.name})
-                            </option>
+                            <option value={chosenGem.id}>{chosenGem.nameKo}</option>
                           )}
                           {filteredSupports.map((sup) => (
                             <option key={sup.id} value={sup.id}>
-                              {sup.nameKo} {sup.nameKo !== sup.name ? `(${sup.name})` : ''}
+                              {sup.nameKo}
                               {sup.moreDmgPct ? ` [증폭 ${sup.moreDmgPct > 0 ? '+' : ''}${sup.moreDmgPct}%]` : ''}
                               {sup.incSpeedPct ? ` [속도 +${sup.incSpeedPct}%]` : ''}
                               {sup.critMultiPct ? ` [치배 +${sup.critMultiPct}%]` : ''}
@@ -997,7 +1012,7 @@ export function BuildView({ store }: BuildViewProps) {
                             </option>
                           ))}
                         </select>
-                        <span className="num nowrap" style={{ fontSize: 12, color: 'var(--text-secondary)', textAlign: 'right' }}>
+                        <span className="num nowrap" style={{ fontSize: 12.5, color: 'var(--text-secondary)', textAlign: 'right' }}>
                           {statSummary}
                         </span>
                       </div>
@@ -1032,20 +1047,20 @@ export function BuildView({ store }: BuildViewProps) {
               </div>
             </section>
 
-            {/* Right Column: 2L->6L Link Scaling Table + Top Next Supports + Spirit Buffs */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Right Column: 2L->6L Link Scaling Table + Top Next Supports + Spirit Buffs (fits inside 1440x900!) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
-                <div className="panel-header">
+                <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">링크 수 확장당 DPS 상승 시뮬레이션 (2L → 6L)</h2>
                   <span className="panel-hint">쥬얼러 오브 단계별 효율</span>
                 </div>
                 <table className="data-table compact">
                   <thead>
                     <tr>
-                      <th>링크 단계</th>
-                      <th>추가 보조 젬</th>
-                      <th className="right">예상 DPS</th>
-                      <th className="right">단계 상승</th>
+                      <th style={{ padding: '7px 14px' }}>링크 단계</th>
+                      <th style={{ padding: '7px 14px' }}>추가 보조 젬</th>
+                      <th className="right" style={{ padding: '7px 14px' }}>예상 DPS</th>
+                      <th className="right" style={{ padding: '7px 14px' }}>단계 상승</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1060,14 +1075,14 @@ export function BuildView({ store }: BuildViewProps) {
                           }}
                           onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: step.links })}
                         >
-                          <td className="nowrap">
+                          <td className="nowrap" style={{ padding: '7px 14px' }}>
                             <span className={isCurrent ? 'cell-strong' : ''} style={{ color: isCurrent ? 'var(--gold-bright)' : undefined }}>
                               {step.orbNameKo}
                             </span>
                           </td>
-                          <td style={{ fontSize: 12.5 }}>{step.addedSupportNameKo}</td>
-                          <td className="right num cell-strong nowrap">{step.dps.toLocaleString()}</td>
-                          <td className="right num nowrap" style={{ color: step.gainFromPrevPct > 0 ? 'var(--jade)' : 'var(--text-muted)', fontWeight: 600 }}>
+                          <td style={{ fontSize: 12.5, padding: '7px 14px' }}>{step.addedSupportNameKo}</td>
+                          <td className="right num cell-strong nowrap" style={{ padding: '7px 14px' }}>{step.dps.toLocaleString()}</td>
+                          <td className="right num nowrap" style={{ padding: '7px 14px', color: step.gainFromPrevPct > 0 ? 'var(--jade)' : 'var(--text-muted)', fontWeight: 600 }}>
                             {step.links === 2 ? '기준' : `+${step.gainFromPrevPct.toFixed(1)}%`}
                           </td>
                         </tr>
@@ -1077,16 +1092,16 @@ export function BuildView({ store }: BuildViewProps) {
                 </table>
               </section>
 
-              <section className="panel" aria-label="최적 다음 보조 젬 추천 및 정신력 버프">
-                <div className="panel-header">
+              <section className="panel" aria-label="최적 다음 보조 젬 추천 및 정신력 오라">
+                <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">
                     <TrendingUp size={14} style={{ color: 'var(--gold)' }} />
-                    최적 보조 젬 추천 TOP 3 · 정신력 오라
+                    최적 보조 젬 추천 TOP 3
                   </h2>
                   <span className="panel-hint">클릭해 5번 홈 장착</span>
                 </div>
-                <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                     {report.topNextSupports.slice(0, 3).map((rec) => (
                       <div
                         key={rec.gem.id}
@@ -1095,7 +1110,7 @@ export function BuildView({ store }: BuildViewProps) {
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: 8,
-                          padding: '7px 10px',
+                          padding: '6px 10px',
                           borderRadius: 6,
                           background: 'var(--bg-input)',
                           border: '1px solid var(--border-subtle)',
@@ -1110,6 +1125,7 @@ export function BuildView({ store }: BuildViewProps) {
                         <button
                           type="button"
                           className="btn btn-sm"
+                          style={{ height: 26 }}
                           onClick={() => {
                             const maxSlot = Math.max(0, activeSetup.linkSockets - 2);
                             const next = [...activeSetup.supportIds];
@@ -1125,34 +1141,43 @@ export function BuildView({ store }: BuildViewProps) {
                     ))}
                   </div>
 
-                  {/* Persistent Spirit Skills Toggle */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid var(--border-subtle)' }}>
-                    {pob.skills
-                      .filter((s) => {
-                        const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
-                        return Boolean(act && act.spiritCost > 0);
-                      })
-                      .map((s) => {
-                        const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
-                            onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
-                          >
-                            <span className="toggle-chip-left">
-                              <span className="toggle-box" aria-hidden="true">
-                                {s.enabled && <Check size={11} strokeWidth={3} />}
+                  {/* Distinct Spirit Aura Sub-Section (3-col horizontal grid fits cleanly in 1440x900!) */}
+                  <div style={{ paddingTop: 9, borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                      <strong style={{ color: 'var(--text-primary)' }}>정신력 오라</strong>
+                      <span className="num" style={{ color: 'var(--text-muted)' }}>
+                        점유 {report.reservedSpirit} / {report.totalSpirit}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+                      {pob.skills
+                        .filter((s) => {
+                          const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
+                          return Boolean(act && act.spiritCost > 0);
+                        })
+                        .map((s) => {
+                          const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
+                              style={{ padding: '7px 9px', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}
+                              onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
+                            >
+                              <span className="toggle-chip-left" style={{ gap: 6 }}>
+                                <span className="toggle-box" aria-hidden="true">
+                                  {s.enabled && <Check size={10} strokeWidth={3} />}
+                                </span>
+                                <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
                               </span>
-                              <span>{act.nameKo}</span>
-                            </span>
-                            <span className="num" style={{ color: s.enabled ? 'var(--jade)' : 'var(--text-muted)' }}>
-                              정신력 {act.spiritCost} · {s.enabled ? '활성' : '비활성'}
-                            </span>
-                          </button>
-                        );
-                      })}
+                              <span className="num" style={{ fontSize: 12, color: s.enabled ? 'var(--jade)' : 'var(--text-muted)', paddingLeft: 22 }}>
+                                정신력 {act.spiritCost}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
                 </div>
               </section>
@@ -1342,7 +1367,7 @@ export function BuildView({ store }: BuildViewProps) {
                 <input
                   className="input"
                   style={{ height: 32 }}
-                  placeholder="룬 · 영혼 핵 검색 (예: 영혼 핵, Iron, Resistance, Spirit)"
+                  placeholder="룬 · 영혼 핵 검색 (예: 영혼 핵, 강철, 폭풍, 정신력)"
                   value={runeSearch}
                   onChange={(e) => setRuneSearch(e.target.value)}
                 />
@@ -1397,7 +1422,7 @@ export function BuildView({ store }: BuildViewProps) {
                         </div>
                         {chosenMods.length > 0 && (
                           <div style={{ fontSize: 12, color: 'var(--jade)' }}>
-                            적용 효과 ({activeGear.slotKo}): {chosenMods.join(' · ')}
+                            적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
                           </div>
                         )}
                       </div>
@@ -1410,14 +1435,14 @@ export function BuildView({ store }: BuildViewProps) {
                 )}
               </div>
 
-              {/* Equipped Item Explicit Mods */}
-              <div>
+              {/* Equipped Item Explicit Mods — flex-grows into full remaining height with ZERO clipping! */}
+              <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 170 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
                   현재 장착 옵션 (줄바꿈으로 직접 수정 가능)
                 </div>
                 <textarea
                   className="textarea"
-                  rows={4}
+                  style={{ flex: 1, minHeight: 150, resize: 'none', lineHeight: 1.6 }}
                   value={activeGear.modLines.join('\n')}
                   onChange={(e) =>
                     store.updatePob2GearSlot(selectedGearSlot, {

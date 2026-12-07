@@ -13,6 +13,7 @@ import type {
   SkillLinkSetup,
   SupportRecommendation,
 } from '../types/pob2';
+import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 
 export interface StatAccumulator {
   str: number;
@@ -113,7 +114,7 @@ export function applyStatLine(
   // Skill Level Bonuses (+X to Level of ... Skills)
   const lvlM =
     line.match(/\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?(?:[\w\s]+\s+)?(?:skills|skill\s+gems|main\s+skill)/i) ||
-    line.match(/스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/);
+    line.match(/(?:모든\s*)?(?:주문|공격|소환수|주력)?\s*스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/);
   if (lvlM) {
     acc.skillLevelBonus += Number(lvlM[1]);
   }
@@ -144,8 +145,12 @@ export function applyStatLine(
     if (body.includes('evasion')) acc.incEvasionPct += val;
     if (body.includes('energy shield')) acc.incEsPct += val;
   } else {
-    const incEsKo = line.match(/에너지\s*보호막\s*(-?\d+)%\s*증가/);
+    const incEsKo = line.match(/(?:최대\s*)?에너지\s*보호막\s*(-?\d+)%\s*증가/);
     if (incEsKo) acc.incEsPct += Number(incEsKo[1]);
+    const incArmKo = line.match(/방어도\s*(-?\d+)%\s*증가/);
+    if (incArmKo) acc.incArmourPct += Number(incArmKo[1]);
+    const incEvaKo = line.match(/회피\s*(-?\d+)%\s*증가/);
+    if (incEvaKo) acc.incEvasionPct += Number(incEvaKo[1]);
   }
 
   const deflM = line.match(/\+?(\d+)%\s+(?:chance\s+to\s+deflect|to\s+deflect)/i) || line.match(/굴절(?:\s*확률)?\s*\+?(\d+)%/);
@@ -218,10 +223,10 @@ export function applyStatLine(
   // Attack / Cast / Skill Speed
   const speedIncM =
     line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed/i) ||
-    line.match(/(?:공격|시전)\s*속도\s*(\d+)%\s*증가/);
-  if (speedIncM && !lower.includes('movement')) {
-    const isAtkMod = lower.includes('attack') && !lower.includes('cast');
-    const isCastMod = lower.includes('cast') && !lower.includes('attack');
+    line.match(/(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/);
+  if (speedIncM && !lower.includes('movement') && !line.includes('이동')) {
+    const isAtkMod = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
+    const isCastMod = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
     if (
       opts.isAttackSkill === undefined ||
       (!isAtkMod && !isCastMod) ||
@@ -235,10 +240,10 @@ export function applyStatLine(
   // Generic Increased Damage (spell / attack / elemental / physical / chaos / minion / area / projectile / melee)
   const incDmgM =
     line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage/i) ||
-    line.match(/(?:물리|원소|주문|공격|소환수|카오스|모든)?\s*피해\s*(\d+)%\s*증가/);
-  if (incDmgM && !lower.includes('taken') && !lower.includes('critical damage') && !lower.includes('ailment')) {
-    const isSpellOnly = lower.includes('spell damage') && !lower.includes('attack');
-    const isAttackOnly = lower.includes('attack damage') && !lower.includes('spell');
+    line.match(/(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/);
+  if (incDmgM && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
+    const isSpellOnly = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
+    const isAttackOnly = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
     if (
       opts.isAttackSkill === undefined ||
       (!isSpellOnly && !isAttackOnly) ||
@@ -744,6 +749,7 @@ export function calculatePob2Build(
   const topNextSupports: SupportRecommendation[] = [];
   if (activeSkill && activeSetup) {
     const usedIds = new Set(activeSupports.map((s) => s.id));
+    const activeTagSet = new Set(activeSkill.tags.map((t) => t.toLowerCase()));
     const candidates = gemsData.supportGems.filter((g) => {
       if (!state.rule10AllowDupSupports && usedIds.has(g.id)) return false;
       const hasOffensiveStat =
@@ -751,6 +757,13 @@ export function calculatePob2Build(
       if (!hasOffensiveStat) return false;
       const tags = new Set(g.tags.map((t) => t.toLowerCase()));
       const ts = g.tagString.toLowerCase();
+      const nl = g.name.toLowerCase();
+      // Exclude niche archetype-locked supports (Totem / Warcry / Mark / Banner / Shapeshift / Combo / Retaliate) unless active skill matches
+      if ((tags.has('totem') || nl.includes('totem')) && !activeTagSet.has('totem')) return false;
+      if ((tags.has('warcry') || nl.includes('warcry')) && !activeTagSet.has('warcry')) return false;
+      if ((nl.includes('retaliat') || nl.includes('combo finisher') || nl.includes('alignment') || nl.includes('long fuse')) && !activeSkill.isAttack) {
+        return false;
+      }
       if (activeSkill.isAttack) {
         if ((tags.has('spell') || ts.includes('spell')) && !tags.has('attack')) return false;
       } else {
@@ -930,7 +943,7 @@ export function computeTopNodePower(
       const node = tree.nodes[cand.id];
       results.push({
         nodeId: cand.id,
-        name: node.name,
+        name: localizePoe2NodeNameKo(node),
         kind: node.kind,
         pathLen: path.length,
         dpsGainPct,

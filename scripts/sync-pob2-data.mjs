@@ -193,6 +193,48 @@ const SUPPORT_NAME_KO = {
   'Fist of War I': '전쟁의 주먹 I',
   'Fist of War II': '전쟁의 주먹 II',
   'Rising Tempest': '솟구치는 폭풍',
+  'Considered Casting': '신중한 시전',
+  "Zerphi's Infamy": '제르피의 악명',
+  'Alignment I': '정렬 I',
+  'Alignment II': '정렬 II',
+  'Momentum': '추진력',
+  'Exploit Weakness': '약점 공략',
+  'Heavy Swing': '강타 휘두르기',
+  'Long Fuse I': '긴 도화선 I',
+  'Long Fuse II': '긴 도화선 II',
+  'Retaliate I': '반격 I',
+  'Retaliate II': '반격 II',
+  'Combo Finisher I': '연계 마무리 I',
+  'Combo Finisher II': '연계 마무리 II',
+  'Urgent Totems I': '긴급 토템 I',
+  'Urgent Totems II': '긴급 토템 II',
+  'Urgent Totems III': '긴급 토템 III',
+  'Overabundance': '과잉',
+  'Arcane Surge': '비전 쇄도',
+  'Spell Echo': '주문 메아리',
+  'Unleash': '해방',
+  'Inspiration': '영감',
+  'Hourglass': '모래시계',
+  'Execute': '처형',
+  'Biting Frost': '혹한의 서리',
+  'Immolate': '제물',
+  'Innervate': '자극',
+  'Deliberation': '심사숙고',
+  'Wildshards': '야생 파편',
+  'Ricochet': '도탄',
+  'Conduction': '전도',
+  'Glaciation': '빙결화',
+  'Searing Flame': '타오르는 화염',
+  'Ambush': '매복',
+  'Deadly Poison': '치명적인 중독',
+  'Upheaval': '격변',
+  'Fist of War': '전쟁의 주먹',
+  'Lightning Mastery': '번개 숙련',
+  'Fire Mastery': '화염 숙련',
+  'Cold Mastery': '냉기 숙련',
+  'Physical Mastery': '물리 숙련',
+  'Chaos Mastery': '카오스 숙련',
+  'Minion Mastery': '소환수 숙련',
 };
 
 // ── 1. Build Compact Passive Skill Tree ──
@@ -204,16 +246,29 @@ async function buildTree() {
   const skillsPerOrbit = t.constants.skillsPerOrbit;
   const orbitAnglesByOrbit = t.constants.orbitAnglesByOrbit;
 
+  // PoB2 Lua tables are 1-indexed; when exported as a JSON array, group ID `g` lives at `t.groups[g - 1]`!
+  const groupById = new Map();
+  if (Array.isArray(t.groups)) {
+    for (let i = 0; i < t.groups.length; i++) {
+      const g = t.groups[i];
+      if (g && typeof g.x === 'number') groupById.set(String(i + 1), g);
+    }
+  } else {
+    for (const [gid, g] of Object.entries(t.groups)) {
+      if (g && typeof g.x === 'number') groupById.set(String(gid), g);
+    }
+  }
+
   const nodes = {};
   const edgeSet = new Set();
   const edges = [];
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
-  // Precompute valid nodes and coordinates
+  // Precompute valid nodes and exact PoB2 coordinates
   for (const [id, n] of Object.entries(t.nodes)) {
     if (id === 'root') continue;
-    const grp = t.groups[String(n.group)];
+    const grp = groupById.get(String(n.group));
     if (!grp) continue;
     const orbit = n.orbit ?? 0;
     const orbitIndex = n.orbitIndex ?? 0;
@@ -257,35 +312,40 @@ async function buildTree() {
     };
   }
 
-  // Build undirected adjacency and unique edges
+  // Build undirected adjacency and unique same-layer visual edges matching official PoB2 PassiveTree:BuildConnector
   for (const [id, n] of Object.entries(t.nodes)) {
     if (!nodes[id] || !Array.isArray(n.connections)) continue;
     for (const conn of n.connections) {
       const targetId = String(conn.id);
       if (!nodes[targetId] || targetId === id) continue;
-      // Do not connect ascendancy nodes to main tree directly if marked weirdly
       const aNode = nodes[id];
       const bNode = nodes[targetId];
       if (!aNode.adj.includes(targetId)) aNode.adj.push(targetId);
       if (!bNode.adj.includes(id)) bNode.adj.push(id);
 
+      // Official PoB2 rule: never draw visual connectors across ascendancy boundaries
+      if ((aNode.asc || '') !== (bNode.asc || '')) continue;
+
       const pairKey = id < targetId ? `${id}:${targetId}` : `${targetId}:${id}`;
       if (!edgeSet.has(pairKey)) {
         edgeSet.add(pairKey);
-        const sameOrbit =
-          aNode.group === bNode.group &&
-          aNode.orbit === bNode.orbit &&
-          aNode.orbit > 0 &&
-          conn.orbit !== 0;
-        edges.push(sameOrbit ? [id, targetId, aNode.group, aNode.orbit] : [id, targetId]);
+        const connOrbit = Number(conn.orbit || 0);
+        if (connOrbit !== 0 && orbitRadii[Math.abs(connOrbit)]) {
+          // Signed inter-group / highway orbit arc (preserve directed [id, targetId] order for sign!)
+          edges.push([id, targetId, 0, connOrbit]);
+        } else if (aNode.group === bNode.group && aNode.orbit === bNode.orbit && aNode.orbit > 0 && connOrbit === 0) {
+          // Same-group circular orbit arc around groupCenters[group]
+          edges.push([id, targetId, aNode.group, aNode.orbit]);
+        } else {
+          edges.push([id, targetId]);
+        }
       }
     }
   }
 
-  // Group centers for curved orbit arcs
+  // Group centers for curved orbit arcs & cluster backdrop discs (1-indexed group IDs)
   const groupCenters = {};
-  for (const [gid, g] of Object.entries(t.groups)) {
-    if (!g || typeof g.x !== 'number') continue;
+  for (const [gid, g] of groupById.entries()) {
     groupCenters[gid] = [Math.round(g.x), Math.round(g.y)];
   }
 
@@ -678,7 +738,29 @@ async function buildGems() {
 }
 
 // ── 3. Parse ModRunes.lua (305 real Runes, Soul Cores, Talismans) + Jewel Catalog ──
+const SOUL_CORE_KO = {
+  Azcapa: '아즈카파',
+  Citaqualotl: '시타쿠알로틀',
+  Tacati: '타카티',
+  Opiloti: '오필로티',
+  Jiquani: '지쿠아니',
+  Zalatl: '잘라틀',
+  Zantipi: '잔티피',
+  Topotante: '토포탄테',
+  Ticaba: '티카바',
+  Atmohua: '아트모후아',
+  Cholotl: '촐로틀',
+  Puhuarte: '푸후아르테',
+  Tzamoto: '차모토',
+  Xopec: '쇼펙',
+  Quipolatl: '키폴라틀',
+};
+
 function localizeRuneName(name) {
+  const scMatch = name.match(/^Soul Core of (\w+)$/i);
+  if (scMatch && SOUL_CORE_KO[scMatch[1]]) {
+    return `${SOUL_CORE_KO[scMatch[1]]} 영혼 핵`;
+  }
   return name
     .replace(/^Greater /, '상급 ')
     .replace(/^Lesser /, '하급 ')
@@ -752,7 +834,7 @@ async function buildSocketables() {
       nameEn: 'Ruby Jewel (Physical & Life)',
       rarity: 'rare',
       radius: 0,
-      stats: ['+18% increased Attack Damage', '+14% increased Armour', '+45 to maximum Life', '+12% to Fire Resistance'],
+      stats: ['공격 피해 18% 증가', '방어도 14% 증가', '최대 생명력 +45', '화염 저항 +12%'],
     },
     {
       id: 'jewel-emerald-crit',
@@ -760,7 +842,7 @@ async function buildSocketables() {
       nameEn: 'Emerald Jewel (Crit & Speed)',
       rarity: 'rare',
       radius: 0,
-      stats: ['+18% increased Critical Hit Chance', '+22% to Critical Damage Bonus', '+6% increased Attack Speed', '+14% increased Evasion Rating'],
+      stats: ['치명타 확률 18% 증가', '치명타 피해 보너스 +22%', '공격 속도 6% 증가', '회피 14% 증가'],
     },
     {
       id: 'jewel-sapphire-es',
@@ -768,7 +850,7 @@ async function buildSocketables() {
       nameEn: 'Sapphire Jewel (Spell & ES)',
       rarity: 'rare',
       radius: 0,
-      stats: ['+20% increased Spell Damage', '+16% increased maximum Energy Shield', '+6% increased Cast Speed', '+18% to Critical Damage Bonus'],
+      stats: ['주문 피해 20% 증가', '에너지 보호막 16% 증가', '시전 속도 6% 증가', '치명타 피해 보너스 +18%'],
     },
     {
       id: 'jewel-sapphire-minion',
@@ -776,27 +858,27 @@ async function buildSocketables() {
       nameEn: 'Sapphire Jewel (Minion & Crit)',
       rarity: 'rare',
       radius: 0,
-      stats: ['+22% increased Minion Damage', '+24% to Critical Damage Bonus', '+14% increased maximum Energy Shield', '+10% to all Elemental Resistances'],
+      stats: ['소환수 피해 22% 증가', '치명타 피해 보너스 +24%', '에너지 보호막 14% 증가', '모든 원소 저항 +10%'],
     },
     {
       id: 'jewel-timelost-small',
       nameKo: '시간 상실 사파이어 (중형 반경 · 노드당 주문/ES 증폭)',
       nameEn: 'Time-Lost Sapphire (Medium Radius)',
       rarity: 'timelost',
-      radius: 1100,
-      perAllocatedSmall: '+4% increased Spell Damage',
-      perAllocatedNotable: '+8% increased maximum Energy Shield',
-      stats: ['반경 내 배정 소형 노드당 주문 피해 +4%', '반경 내 배정 주요 노드당 최대 ES +8%', '+12% to Critical Damage Bonus'],
+      radius: 1300,
+      perAllocatedSmall: '주문 피해 4% 증가',
+      perAllocatedNotable: '에너지 보호막 8% 증가',
+      stats: ['반경 내 배정 소형 노드당 주문 피해 +4%', '반경 내 배정 주요 노드당 최대 ES +8%', '치명타 피해 보너스 +12%'],
     },
     {
       id: 'jewel-timelost-large',
       nameKo: '시간 상실 에메랄드 (대형 반경 · 노드당 치확/속도)',
       nameEn: 'Time-Lost Emerald (Large Radius)',
       rarity: 'timelost',
-      radius: 1550,
-      perAllocatedSmall: '+2% increased Attack and Cast Speed',
-      perAllocatedNotable: '+15% increased Critical Hit Chance',
-      stats: ['반경 내 배정 소형 노드당 공속/시속 +2%', '반경 내 배정 주요 노드당 치명타 확률 +15%', '+15% increased Evasion Rating'],
+      radius: 1750,
+      perAllocatedSmall: '공격 및 시전 속도 2% 증가',
+      perAllocatedNotable: '치명타 확률 15% 증가',
+      stats: ['반경 내 배정 소형 노드당 공속/시속 +2%', '반경 내 배정 주요 노드당 치명타 확률 +15%', '회피 15% 증가'],
     },
     {
       id: 'jewel-prism-belief',
@@ -805,26 +887,26 @@ async function buildSocketables() {
       rarity: 'unique',
       radius: 0,
       skillLevelBonus: 3,
-      stats: ['+3 to Level of Main Skill Gem', '+15% increased Damage'],
+      stats: ['스킬 젬 레벨 +3', '모든 피해 15% 증가'],
     },
     {
       id: 'jewel-against-darkness',
-      nameKo: '어둠에 맞서 (대형 반경 · 주요 노드당 추가 번개 4% & 정신력 +12)',
+      nameKo: '어둠에 맞서 (대형 반경 · 주요 노드당 정신력 +12 & 원소 4%)',
       nameEn: 'Against the Darkness (Large Radius)',
       rarity: 'unique',
-      radius: 1550,
-      perAllocatedNotable: '+12 to Spirit',
-      perAllocatedSmall: '+4% increased Elemental Damage',
-      stats: ['반경 내 배정 주요 노드당 정신력 +12', '반경 내 배정 소형 노드당 원소 피해 +4%', '+12% to Chaos Resistance'],
+      radius: 1750,
+      perAllocatedNotable: '정신력 +12',
+      perAllocatedSmall: '원소 피해 4% 증가',
+      stats: ['반경 내 배정 주요 노드당 정신력 +12', '반경 내 배정 소형 노드당 원소 피해 +4%', '카오스 저항 +12%'],
     },
     {
       id: 'jewel-controlled-meta',
       nameKo: '제어된 변태 (대형 링 반경 · 치명타 배율 & 저항)',
       nameEn: 'Controlled Metamorphosis (Large Ring)',
       rarity: 'unique',
-      radius: 1550,
-      perAllocatedNotable: '+14% to Critical Damage Bonus',
-      stats: ['대형 반경 내 주요 노드당 치명타 배율 +14%', '-8% to all Elemental Resistances', '+20% increased Critical Hit Chance'],
+      radius: 1750,
+      perAllocatedNotable: '치명타 피해 보너스 +14%',
+      stats: ['대형 반경 내 주요 노드당 치명타 배율 +14%', '모든 원소 저항 -8%', '치명타 확률 20% 증가'],
     },
   ];
 
