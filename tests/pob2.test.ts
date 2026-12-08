@@ -330,4 +330,289 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
       expect(rec.gem.tags).not.toContain('spell');
     }
   });
+
+  it('applies Chaos Inoculation, Hollow Palm Technique, and per-slot armour cross-scaling from tree node stats', () => {
+    const ciNode = Object.values(tree.nodes).find((n) => !n.asc && n.name === 'Chaos Inoculation')!;
+    const hpNode = Object.values(tree.nodes).find((n) => !n.asc && n.name === 'Hollow Palm Technique')!;
+    const maskNode = Object.values(tree.nodes).find((n) => !n.asc && n.name === 'Subterfuge Mask')!;
+    const wardNode = Object.values(tree.nodes).find((n) => !n.asc && n.name === 'Spectral Ward')!;
+    expect(ciNode && hpNode && maskNode && wardNode).toBeTruthy();
+
+    const base = createInitialPob2State();
+    base.classId = 'Monk';
+    base.ascendancyId = 'Acolyte of Chayula';
+    base.gear = {
+      ...base.gear,
+      weapon: {
+        ...base.gear.weapon,
+        physMin: 0,
+        physMax: 0,
+        eleMin: 0,
+        eleMax: 0,
+        socketedIds: [],
+        modLines: [],
+      },
+      offhand: {
+        ...base.gear.offhand,
+        armour: 0,
+        evasion: 0,
+        energyShield: 0,
+        runicWard: 0,
+        socketedIds: [],
+        modLines: [],
+      },
+      helmet: { ...base.gear.helmet, energyShield: 500, evasion: 0, socketedIds: [], modLines: [] },
+      body_armour: { ...base.gear.body_armour, evasion: 1200, energyShield: 500, socketedIds: [], modLines: [] },
+      gloves: { ...base.gear.gloves, evasion: 300, energyShield: 200, socketedIds: [], modLines: [] },
+      boots: { ...base.gear.boots, evasion: 0, energyShield: 0, socketedIds: [], modLines: [] },
+    };
+    base.skills = base.skills.map((s) =>
+      s.id === base.activeSkillSetupId ? { ...s, activeSkillId: 'TempestFlurryPlayer', supportIds: [] } : s,
+    );
+
+    const plain = calculatePob2Build(tree, gems, socketables, { ...base, allocatedNodeIds: [] });
+    const withAll = calculatePob2Build(tree, gems, socketables, {
+      ...base,
+      allocatedNodeIds: [ciNode.id, hpNode.id, maskNode.id, wardNode.id],
+    });
+
+    expect(withAll.totalLife).toBe(1);
+    expect(withAll.chaosResPct).toBe(100);
+    // Helmet ES 500 -> +500 Evasion via Subterfuge Mask; Body Evasion 1200 -> +100 ES via Spectral Ward
+    expect(withAll.totalEvasion).toBeGreaterThanOrEqual(plain.totalEvasion + 500);
+    expect(withAll.totalEs).toBeGreaterThanOrEqual(plain.totalEs + 100);
+    // Item ES 1200 -> +12% flat crit; Item Evasion 1500 -> 20% more attack speed
+    expect(withAll.effectiveCritChancePct).toBeGreaterThanOrEqual(17);
+    expect(withAll.actionsPerSec).toBeGreaterThan(plain.actionsPerSec);
+  });
+
+  it('applies Baryanic Leylines radius, Sacred Rituals ES-to-Armour, Stalking Panther, and Coal Stoker generically', () => {
+    const baryanic = Object.values(tree.nodes).find((n) => n.asc === 'Disciple of Varashta' && n.name === 'Baryanic Leylines')!;
+    const sacred = Object.values(tree.nodes).find((n) => n.asc === 'Disciple of Varashta' && n.name === 'Sacred Rituals')!;
+    const panther = Object.values(tree.nodes).find((n) => n.asc === 'Amazon' && n.name === 'Stalking Panther')!;
+    const stoker = Object.values(tree.nodes).find((n) => n.asc === 'Smith of Kitava' && n.name === 'Coal Stoker')!;
+    const tantalum = Object.values(tree.nodes).find((n) => n.asc === 'Smith of Kitava' && n.name === 'Tantalum Alloy')!;
+    expect(baryanic && sacred && panther && stoker && tantalum).toBeTruthy();
+
+    // 1. Sacred Rituals + Baryanic Leylines on Varashta
+    const init = buildInitialAllocatedNodesForClass(tree, 'Sorceress', 'Disciple of Varashta');
+    const socketId = init.defaultJewelSocketId!;
+    const baseVar = {
+      ...createInitialPob2State(),
+      allocatedNodeIds: init.allocatedNodeIds,
+      socketedJewels: { [socketId]: 'jewel-timelost-small' },
+    };
+    const plainVar = calculatePob2Build(tree, gems, socketables, baseVar);
+    const boostedVar = calculatePob2Build(tree, gems, socketables, {
+      ...baseVar,
+      allocatedNodeIds: [...init.allocatedNodeIds, baryanic.id, sacred.id],
+    });
+    expect(boostedVar.radiusAmplifiedNodes).toBeGreaterThanOrEqual(plainVar.radiusAmplifiedNodes);
+    expect(boostedVar.totalArmour).toBeGreaterThanOrEqual(plainVar.totalArmour + Math.round(boostedVar.totalEs * 0.55));
+
+    // 2. Stalking Panther: 0-evasion body gives pure gain on helmet/gloves/boots
+    const panBase = {
+      ...createInitialPob2State(),
+      classId: 'Huntress',
+      ascendancyId: 'Amazon',
+      allocatedNodeIds: [],
+      gear: {
+        ...createInitialPob2State().gear,
+        helmet: { ...createInitialPob2State().gear.helmet, evasion: 600, socketedIds: [], modLines: [] },
+        body_armour: { ...createInitialPob2State().gear.body_armour, evasion: 0, energyShield: 700, socketedIds: [], modLines: [] },
+        gloves: { ...createInitialPob2State().gear.gloves, evasion: 400, socketedIds: [], modLines: [] },
+        boots: { ...createInitialPob2State().gear.boots, evasion: 400, socketedIds: [], modLines: [] },
+      },
+    };
+    const panOff = calculatePob2Build(tree, gems, socketables, panBase);
+    const panOn = calculatePob2Build(tree, gems, socketables, { ...panBase, allocatedNodeIds: [panther.id] });
+    expect(panOn.totalEvasion - panOff.totalEvasion).toBe(1400);
+
+    // 3. Coal Stoker + Tantalum Alloy (+75% Fire Res shared at 50% to Cold & Lightning = +50% avg eleRes)
+    const emptyGear = structuredClone(createInitialPob2State().gear);
+    for (const slot of Object.values(emptyGear)) {
+      slot.socketedIds = [];
+      slot.modLines = [];
+    }
+    const smithBase = {
+      ...createInitialPob2State(),
+      classId: 'Warrior',
+      ascendancyId: 'Smith of Kitava',
+      level: 80,
+      allocatedNodeIds: [tantalum.id],
+      gear: emptyGear,
+    };
+    const withoutStoker = calculatePob2Build(tree, gems, socketables, smithBase);
+    const withStoker = calculatePob2Build(tree, gems, socketables, {
+      ...smithBase,
+      allocatedNodeIds: [tantalum.id, stoker.id],
+    });
+    expect(withStoker.eleResPct - withoutStoker.eleResPct).toBe(25);
+  });
+
+  it('applies Hulking Form small passive scaling, Mysterious Lineage more Life, Giant\'s Blood Str-to-Life halving, and Tactician defense/reservation rules generically', () => {
+    const hulking = Object.values(tree.nodes).find((n) => n.asc === 'Titan' && n.name === 'Hulking Form')!;
+    const lineage = Object.values(tree.nodes).find((n) => n.asc === 'Titan' && n.name === 'Mysterious Lineage')!;
+    const giantsBlood = Object.values(tree.nodes).find((n) => !n.asc && n.name === "Giant's Blood")!;
+    const solidPlan = Object.values(tree.nodes).find((n) => n.asc === 'Tactician' && n.name === 'A Solid Plan')!;
+    const stayLight = Object.values(tree.nodes).find((n) => n.asc === 'Tactician' && n.name === 'Stay Light, Use Cover')!;
+    const polishGear = Object.values(tree.nodes).find((n) => n.asc === 'Tactician' && n.name === 'Polish That Gear')!;
+    const smallArmour = Object.values(tree.nodes).find(
+      (n) => !n.asc && n.kind === 'small' && n.stats.some((s) => /\d+%\s+increased\s+armour/i.test(s)),
+    )!;
+    expect(hulking && lineage && giantsBlood && solidPlan && stayLight && polishGear && smallArmour).toBeTruthy();
+
+    // 1. Hulking Form boosts small non-ascendancy passives by 50%
+    const emptyGear = structuredClone(createInitialPob2State().gear);
+    for (const slot of Object.values(emptyGear)) {
+      slot.socketedIds = [];
+      slot.modLines = [];
+      slot.armour = 0;
+      slot.evasion = 0;
+      slot.energyShield = 0;
+    }
+    emptyGear.body_armour.armour = 1000;
+    const baseTitan = {
+      ...createInitialPob2State(),
+      classId: 'Warrior',
+      ascendancyId: 'Titan',
+      allocatedNodeIds: [smallArmour.id],
+      gear: emptyGear,
+    };
+    const plainSmall = calculatePob2Build(tree, gems, socketables, baseTitan);
+    const hulkedSmall = calculatePob2Build(tree, gems, socketables, {
+      ...baseTitan,
+      allocatedNodeIds: [smallArmour.id, hulking.id],
+    });
+    expect(hulkedSmall.totalArmour).toBeGreaterThan(plainSmall.totalArmour);
+
+    // 2. Mysterious Lineage grants 15% more Life; Giant's Blood halves Str -> Life
+    const withLineage = calculatePob2Build(tree, gems, socketables, {
+      ...baseTitan,
+      allocatedNodeIds: [lineage.id],
+    });
+    expect(withLineage.totalLife).toBeGreaterThan(Math.round(plainSmall.totalLife * 1.13));
+
+    const withGiants = calculatePob2Build(tree, gems, socketables, {
+      ...baseTitan,
+      allocatedNodeIds: [giantsBlood.id],
+    });
+    expect(withGiants.totalLife).toBeLessThan(plainSmall.totalLife);
+
+    // 3. Tactician: A Solid Plan halves persistent buff reservation, Polish That Gear adds Armour->Deflect, Stay Light doubles defend Armour
+    const tactGear = structuredClone(emptyGear);
+    tactGear.body_armour.armour = 4000;
+    const tactBase = {
+      ...createInitialPob2State(),
+      classId: 'Mercenary',
+      ascendancyId: 'Tactician',
+      allocatedNodeIds: [],
+      gear: tactGear,
+      skills: [
+        {
+          id: 't-main',
+          nameKo: '지원 사격',
+          activeSkillId: 'SupportingFirePlayer',
+          gemLevel: 20,
+          quality: 0,
+          linkSockets: 2 as const,
+          supportIds: [],
+          enabled: true,
+        },
+        {
+          id: 't-buff',
+          nameKo: '재의 전령',
+          activeSkillId: 'HeraldOfAshPlayer',
+          gemLevel: 20,
+          quality: 0,
+          linkSockets: 2 as const,
+          supportIds: [],
+          enabled: true,
+        },
+      ],
+      activeSkillSetupId: 't-main',
+    };
+    const tactOff = calculatePob2Build(tree, gems, socketables, tactBase);
+    const tactOn = calculatePob2Build(tree, gems, socketables, {
+      ...tactBase,
+      allocatedNodeIds: [solidPlan.id, polishGear.id, stayLight.id],
+    });
+    expect(tactOn.effectiveDeflectPct).toBeGreaterThan(tactOff.effectiveDeflectPct);
+    expect(tactOn.physMitigationPct).toBeGreaterThan(tactOff.physMitigationPct);
+    expect(tactOn.reservedSpirit).toBeLessThanOrEqual(tactOff.reservedSpirit);
+  });
+
+  it('never leaks Minion, Companion, Totem, Ally, or Enemy stats into player Life, Resistances, or unrelated skill DPS', () => {
+    const nonPlayerDefenseLines = [
+      'Minions have 40% increased maximum Life',
+      '소환수 생명력 40% 증가',
+      '소환수 최대 생명력 40% 증가',
+      '소환수 최대 생명력 +200',
+      'Companions have 20% increased maximum Life',
+      '동반자 최대 생명력 20% 증가',
+      'Minions have +20% to all Elemental Resistances',
+      'Minions have +23% to Chaos Resistance',
+      'Minions have +3% to Maximum Cold Resistances',
+      'Minions have 25% increased Evasion Rating',
+      'Totems gain +20% to all Elemental Resistances',
+      'Totems gain +2% to all Maximum Elemental Resistances',
+      'Allies in your Presence have +12% to all Elemental Resistances',
+      'Enemies Frozen by you have -8% to Cold Resistance',
+      'Enemies you Curse have -5% to Chaos Resistance',
+      'Enemies affected by your Hazards Recently have 25% reduced Armour',
+      'Enemies affected by your Hazards Recently have 25% reduced Evasion Rating',
+      'Hits against you have 20% reduced Critical Damage Bonus',
+    ];
+    const defAcc = createEmptyAccumulator();
+    for (const line of nonPlayerDefenseLines) {
+      applyStatLine(line, defAcc, { isAttackSkill: false, isMinionSkill: true, isTotemSkill: true });
+    }
+    expect(defAcc.flatLife).toBe(0);
+    expect(defAcc.incLifePct).toBe(0);
+    expect(defAcc.moreLifeMult).toBe(1);
+    expect(defAcc.eleResPct).toBe(0);
+    expect(defAcc.maxEleResBonus).toBe(0);
+    expect(defAcc.chaosResPct).toBe(0);
+    expect(defAcc.incArmourPct).toBe(0);
+    expect(defAcc.incEvasionPct).toBe(0);
+    expect(defAcc.critMultiPct).toBe(0);
+
+    // Minion / Ally offensive lines only apply to minion/totem skills, not regular spells/attacks
+    const nonMinionAcc = createEmptyAccumulator();
+    applyStatLine('Minions deal 20% increased Damage', nonMinionAcc, { isAttackSkill: false, isMinionSkill: false, isTotemSkill: false });
+    applyStatLine('Allies in your Presence deal 40% increased Damage', nonMinionAcc, { isAttackSkill: false, isMinionSkill: false, isTotemSkill: false });
+    applyStatLine('소환수 피해 22% 증가', nonMinionAcc, { isAttackSkill: false, isMinionSkill: false, isTotemSkill: false });
+    expect(nonMinionAcc.incDmgPct).toBe(0);
+
+    const minionAcc = createEmptyAccumulator();
+    applyStatLine('Minions deal 20% increased Damage', minionAcc, { isAttackSkill: false, isMinionSkill: true, isTotemSkill: false });
+    applyStatLine('Allies in your Presence deal 40% increased Damage', minionAcc, { isAttackSkill: false, isMinionSkill: true, isTotemSkill: false });
+    expect(minionAcc.incDmgPct).toBe(60);
+
+    // Player-subject conditionals mentioning Minions/Companions still apply to the player
+    const condAcc = createEmptyAccumulator();
+    applyStatLine('10% increased Armour, Evasion and Energy Shield while your Companion is in your Presence', condAcc, {
+      isAttackSkill: false,
+      isMinionSkill: false,
+      isTotemSkill: false,
+    });
+    applyStatLine('40% increased Spell Damage if one of your Minions has died Recently', condAcc, {
+      isAttackSkill: false,
+      isMinionSkill: false,
+      isTotemSkill: false,
+    });
+    expect(condAcc.incArmourPct).toBe(10);
+    expect(condAcc.incEvasionPct).toBe(10);
+    expect(condAcc.incEsPct).toBe(10);
+    expect(condAcc.incDmgPct).toBe(40);
+
+    // End-to-end check on real tree node: Necrotised Flesh ("Minions have 40% increased maximum Life")
+    const necrotised = Object.values(tree.nodes).find((n) => !n.asc && n.name === 'Necrotised Flesh')!;
+    expect(necrotised).toBeDefined();
+    const baseState = createInitialPob2State();
+    const before = calculatePob2Build(tree, gems, socketables, { ...baseState, allocatedNodeIds: [] });
+    const after = calculatePob2Build(tree, gems, socketables, { ...baseState, allocatedNodeIds: [necrotised.id] });
+    expect(after.totalLife).toBe(before.totalLife);
+    expect(after.overallEhp).toBe(before.overallEhp);
+  });
 });
