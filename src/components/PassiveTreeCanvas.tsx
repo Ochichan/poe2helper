@@ -809,7 +809,7 @@ export function PassiveTreeCanvas({
         onContextMenu={handleContextMenu}
       />
 
-      {/* Empty Ascendancy Coordinate Notice (Shadow 1.0 before Dec 12 official tree sync) */}
+      {/* Empty Ascendancy Coordinate Notice (Shadow 1.0, until the 1.0 tree data is published and synced) */}
       {focusMode === 'ascendancy' && visibleNodes.length === 0 && (
         <div
           style={{
@@ -839,7 +839,7 @@ export function PassiveTreeCanvas({
               {asc?.nameKo ?? '1.0 신규 전직'} 전용 노드 좌표 동기화 대기
             </strong>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              쉐도우 1.0 전직 노드 좌표는 12월 12일 정식 오픈 직후 공식 트리 데이터 동기화 시 자동 반영됩니다.
+              쉐도우 1.0 전직 노드 좌표는 아직 공개되지 않았습니다. 1.0 패시브 트리 데이터가 공개되면 앱 업데이트로 반영합니다.
               지금은 <strong>전체 트리</strong>에서 쉐도우 시작점(44683)과 {Object.keys(tree.nodes).length.toLocaleString()}개 전체 패시브를 바로 시뮬레이션할 수 있습니다.
             </div>
             {onResetFocusMain && (

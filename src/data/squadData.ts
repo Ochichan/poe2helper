@@ -53,8 +53,8 @@ export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [
   {
     id: 'p-3',
     group: 'patch_5min',
-    titleKo: '신규 전직 1일차 공개 여부 (어쌔신 · 무기 전문가)',
-    detailKo: '쉐도우 침투자·듀얼리스트 기사 외 2차 전직 1일차 출시 확정 및 노드 수치 점검.',
+    titleKo: '신규 전직 4종 1일차 출시 확정 (기사 · 무기 전문가 · 암살자 · 침투자)',
+    detailKo: '1.0.0 패치 노트 확인: 듀얼리스트는 기사와 무기 전문가, 쉐도우는 암살자와 침투자가 출시와 함께 나옵니다. 노드 수치는 패치 노트에 없어 출시 후 점검.',
     completed: false,
   },
   {

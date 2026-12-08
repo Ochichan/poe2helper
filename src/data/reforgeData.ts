@@ -671,7 +671,7 @@ export const REFORGE_RECIPES: ReforgeRecipeRef[] = [
   {
     id: 'rec-forgemark',
     inputKo: '각인된 희귀 아이템 + 재련 작업대',
-    inputEn: 'Forgemarked Rare + Reforging Bench',
+    inputEn: "Forgemarked Rare + Forgemaster's Bench",
     outputKo: '지정 옵션 1개 → 영구 분열(Fractured) 교체',
     outputEn: 'Marked affix → Permanent Fractured mod (1x/item)',
     noteKo: '진홍빛 철(무기) · 주홍빛 가죽(방어구) · 주사빛 황금(장신구)',
