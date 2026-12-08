@@ -5,8 +5,9 @@ import type { CheatEntry, CheatSheet } from '../types/cheatsheet';
  *
  * Every row comes from the sources listed on its sheet, read on 2026-12-07 against patch 0.5.5.
  * Rows that only one third-party guide states, or that two sources disagree on, are left out.
- * The 1.0 patch notes were not published when this was written, so the 1.0 league sheet is
- * marked 'preview' and the others 'partial' until they are rechecked.
+ * On 2026-12-08 the rows were compared with the official 1.0.0 patch notes and every row the notes
+ * contradict was changed. The notes list changes only, so rows they do not mention still rest on the
+ * 0.5.5 sources. Every sheet stays 'partial' until it is checked in the 1.0.0 client.
  *
  * Korean names follow poe2db.tw/kr. Where it has no Korean name (mostly boss attack names),
  * the Korean label describes the attack and nameEn carries the name guides use.
@@ -28,6 +29,7 @@ const SRC = {
   conquerorsDb: { label: 'poe2db 정복자 리그', url: 'https://poe2db.tw/kr/Conquerors_of_Wraeclast' },
   patch050: { label: 'GGG 0.5.0 패치 노트', url: 'https://www.pathofexile.com/forum/view-thread/3932540' },
   patch055: { label: 'Maxroll 0.5.5 패치 노트', url: 'https://maxroll.gg/poe2/news/0-5-5-forbidden-rites-patch-notes' },
+  patch100: { label: 'GGG 1.0.0 패치 노트', url: 'https://pathofexile2.com/community/post/683' },
   breachDb: { label: 'poe2db 균열', url: 'https://poe2db.tw/kr/Breach' },
   breachMaxroll: { label: 'Maxroll 균열', url: 'https://maxroll.gg/poe2/resources/breach' },
   xeshtMaxroll: { label: 'Maxroll 제쉬트', url: 'https://maxroll.gg/poe2/bosses/xesht' },
@@ -71,8 +73,8 @@ const CONQUERORS: CheatSheet = {
   category: 'league',
   summaryKo:
     '1.0 출시 리그입니다. 세 세력 중 하나를 골라 성채를 짓고, 병력을 모아 캠페인 전투와 아틀라스 공성전을 치릅니다. 지휘관에게 병력과 경로석을 주면 지도를 대신 돌아 줍니다.',
-  patch: '1.0 출시 전',
-  verification: 'preview',
+  patch: '1.0.0',
+  verification: 'partial',
   zoneKeywords: [],
   keyFacts: [
     { label: '출시', value: '12월 12일 (한국 시간)' },
@@ -80,6 +82,7 @@ const CONQUERORS: CheatSheet = {
     { label: '지휘관', value: '최대 3명' },
     { label: '아틀라스 성', value: '100개 이상' },
     { label: '캠페인 전투', value: '23회' },
+    { label: '캠페인 거점', value: '70곳 이상' },
   ],
   sections: [
     {
@@ -90,10 +93,12 @@ const CONQUERORS: CheatSheet = {
         row('pick-faction', '세력 선택', '카루이(섬 성채), 에조미어(강변 요새), 마라케스(사막 성벽) 중 하나를 고릅니다.', {
           note: '세력마다 건물과 업그레이드가 20개 이상 있습니다.',
         }),
-        row('supplies', '보급품 수집', '캠페인 각 지역의 보급 상자에서 보급품을 모읍니다. 건물을 짓고 병력을 유지하는 데 씁니다.'),
+        row('supplies', '보급품 수집', '캠페인 각 지역의 보급 상자에서 보급품을 모읍니다. 건물을 짓고 병력을 유지하는 데 씁니다.', {
+          note: '상자는 몬스터가 지키고 있습니다. 보급품을 챙겨 돌아가면 다음 전투를 계획합니다.',
+        }),
         row('recruit', '병력 모집과 배치', '골드로 병력을 모집하고, 전투 전에 지도 위에 직접 배치합니다.'),
         row('battles', '캠페인 전투', '전투 끝의 보스가 지휘관 보물고 열쇠를 떨어뜨립니다. 보물고에는 골드와 장비가 있습니다.', {
-          note: '재련 재료는 이 보물고에서만 나옵니다.',
+          note: '재련 재료는 점령한 성의 보물고에서 자주 나옵니다.',
         }),
         row('commanders', '지휘관 파견', '지휘관에게 병력과 경로석을 주면 실시간으로 지도를 돕니다. 걸리는 시간은 지도 난이도와 거리에 따라 달라집니다.', {
           note: '발견한 아이템은 플레이어가 받고, 골드는 지휘관이 가져갑니다.',
@@ -113,6 +118,9 @@ const CONQUERORS: CheatSheet = {
           note: '성을 보유한 세력은 희귀도 보너스가 더 크고, 같은 세력의 다른 플레이어는 작은 보너스를 받습니다.',
         }),
         row('story', '리그 목표', '경쟁 세력 셋을 꺾은 뒤 고대 흡혈귀 군주 세베라의 요새를 공격합니다.'),
+        row('global-siege', '세력 공성전 개방', '엔드게임 스토리를 끝내면 같은 세력의 모든 플레이어와 함께 성을 공략하는 공성전이 열립니다.'),
+        row('launch-point', '아틀라스 출발점', '내 세력이 보유한 성에서 아틀라스 탐험을 시작할 수 있습니다.'),
+        row('hardcore', '하드코어', '하드코어 정복자 리그에서 죽은 캐릭터는 스탠다드 정복자 리그에서 계속 플레이합니다.'),
       ],
     },
     {
@@ -147,25 +155,27 @@ const CONQUERORS: CheatSheet = {
       entries: [
         row('mark', '재련 표식', '재련 재료를 쓰면 내가 고른 속성 하나가 재련 표식으로 바뀝니다.', { nameEn: 'Forgemark' }),
         row('bench', '재련대', '표식이 붙은 아이템을 재련하면 그 속성이 무작위 새 속성으로 바뀌고 분열 속성이 됩니다.', {
-          note: '분열 속성은 영구히 고정되어 이후 제작으로 바뀌지 않습니다.',
+          nameEn: "Forgemaster's Bench",
+          note: '분열 속성은 영구히 고정되어 이후 제작으로 바뀌지 않습니다. 영문 이름은 1.0.0에서 Reforging Bench에서 바뀌었습니다.',
         }),
         row('blood', '피를 주입한 재료', '원하는 계열의 속성이 나오도록 유도하는 재료가 따로 있습니다.', {
-          note: '이름이 출처마다 달라 패치 노트에서 확인해야 합니다.',
+          note: '이름이 출처마다 다르고 1.0.0 패치 노트에도 나오지 않습니다.',
         }),
       ],
     },
     {
       id: 'unknown',
-      titleKo: '아직 공개되지 않은 것',
+      titleKo: '1.0.0 패치 노트에 없는 것',
       kind: 'tips',
       entries: [
+        row('unknown-names', '세력 이름과 수치', '패치 노트는 세력이 셋이라는 것만 적고 있습니다. 세력 이름, 지휘관 3명, 캠페인 전투 23회, 재련 재료 이름은 출시 전 발표 내용입니다.'),
         row('unknown-costs', '파견 시간과 비용', '지휘관 파견 시간, 골드 비용, 성채 단계별 지휘관 슬롯 수치는 발표되지 않았습니다.'),
         row('unknown-reforge', '재련 비용', '재련대 비용과 재료 드롭률은 발표되지 않았습니다.'),
         row('unknown-siege', '공성 병기', '전투 코끼리, 투석기, 공성 병기, 쌍두 키메라가 등장한다는 것만 공개되었습니다.'),
       ],
     },
   ],
-  sources: [SRC.conquerorsReveal, SRC.conquerorsMaxroll, SRC.conquerorsVault, SRC.conquerorsDb],
+  sources: [SRC.patch100, SRC.conquerorsReveal, SRC.conquerorsMaxroll, SRC.conquerorsVault, SRC.conquerorsDb],
 };
 
 const BREACH: CheatSheet = {
@@ -175,7 +185,7 @@ const BREACH: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '균열의 손을 밟아 불안정한 균열을 열고, 시간 안에 몬스터를 충분히 잡아 안정화합니다. 얻은 벌레집 피와 생명의 결실은 기원의 나무에서 장신구와 화폐로 바꿉니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['breachdomain', 'twisted domain', '뒤틀린 영역'],
   keyFacts: [
@@ -244,7 +254,9 @@ const BREACH: CheatSheet = {
       entries: [
         row('timer', '제한 시간', '45초로 시작하고 몬스터를 잡으면 시간이 늘어납니다. 시간을 채우면 경기장으로 걸어 들어갑니다.'),
         row('no-splinter', '파편 미드롭', '뒤틀린 영역 안의 몬스터는 균열 파편을 떨어뜨리지 않습니다.'),
-        row('points', '균열 패시브 포인트', '제쉬트를 잡을 때마다 균열 아틀라스 패시브 포인트 6점을 받습니다.'),
+        row('points', '균열 패시브 포인트', '제쉬트를 잡을 때마다 균열 아틀라스 패시브 포인트 3점을 받습니다.', {
+          note: '1.0.0 이전에는 6점이었습니다.',
+        }),
         row('frost-wall', '얼음 벽 활용', '얼음 벽은 삼연속 폭발을 막지만 손가락 사격은 막지 못합니다.', { nameEn: 'Frost Wall' }),
       ],
     },
@@ -261,7 +273,7 @@ const BREACH: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.breachDb, SRC.breachMaxroll, SRC.xeshtMaxroll, SRC.twistedDomainDb],
+  sources: [SRC.breachDb, SRC.breachMaxroll, SRC.xeshtMaxroll, SRC.twistedDomainDb, SRC.patch100],
 };
 
 const RITUAL: CheatSheet = {
@@ -271,7 +283,7 @@ const RITUAL: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '제단 원 안에서 죽은 몬스터가 제단을 발동하면 되살아납니다. 다시 잡아 공물 점수를 모으고 헌정품을 삽니다. 남은 공물은 왕에게 바쳐 왕 알현으로 바꿀 수 있습니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['ritualleagueboss', 'crux of nothingness', '허무의 핵심'],
   keyFacts: [
@@ -375,7 +387,7 @@ const DELIRIUM: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '환영 거울을 지나면 안개가 퍼지고, 안개 안의 몬스터가 강해지면서 보상이 늘어납니다. 환영도가 100%인 지도는 복제된 영토로 바꿀 수 있습니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['simulacrum', '복제된 영토', 'withered willow', '시든 버드나무'],
   keyFacts: [
@@ -434,7 +446,10 @@ const DELIRIUM: CheatSheet = {
       titleKo: '보상과 쓰임새',
       kind: 'rewards',
       entries: [
-        row('splinter', '복제된 영토 파편', '환영 몬스터가 떨어뜨립니다. 300개를 합치면 복제된 영토 1개가 됩니다.', { nameEn: 'Simulacrum Splinter' }),
+        row('splinter', '복제된 영토 파편', '환영 몬스터가 떨어뜨립니다. 300개를 합치면 복제된 영토 1개가 됩니다.', {
+          nameEn: 'Simulacrum Splinter',
+          note: '1.0.0부터 환영 조우가 끝날 때까지 미뤄지지 않고 바로 떨어집니다.',
+        }),
         row('emotion', '액체 감정', '지도의 환영도를 정하고, 목걸이에 주요 패시브를 주입합니다.', { nameEn: 'Liquid Emotions' }),
         row('tablet', '환영 서판', '지도에 환영 거울을 추가합니다. 10회 사용할 수 있습니다.', { nameEn: 'Delirium Tablet' }),
         row('clear-skies', '맑은 하늘', '고유 환영 서판입니다. 안개가 사라지지 않습니다.', { nameEn: 'Clear Skies' }),
@@ -454,7 +469,7 @@ const DELIRIUM: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.deliriumDb, SRC.deliriumMaxroll, SRC.simulacrumDb, SRC.ravenDb, SRC.patch050],
+  sources: [SRC.deliriumDb, SRC.deliriumMaxroll, SRC.simulacrumDb, SRC.ravenDb, SRC.patch050, SRC.patch100],
 };
 
 const EXPEDITION: CheatSheet = {
@@ -464,7 +479,7 @@ const EXPEDITION: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '폭약을 깔아 유물, 룬 몬스터, 상자를 파냅니다. 유물의 룬 하나마다 몬스터 웨이브가 하나씩 늘어나니, 감당할 수 있는 만큼만 터뜨립니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['obscure island', '후미진 섬', 'verisium crater'],
   keyFacts: [
@@ -565,7 +580,7 @@ const ABYSS: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '구덩이 주변의 약해진 몬스터를 잡아 균열을 닫으면 구덩이가 열리고 심연 몬스터가 쏟아집니다. 뼈로 장비에 훼손된 속성을 붙이는 제작이 핵심 보상입니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['well of souls', '영혼의 우물', 'abyssal depths', '심연 지하'],
   keyFacts: [
@@ -646,6 +661,9 @@ const ABYSS: CheatSheet = {
         row('omen-echoes', '심연의 메아리의 징조', '공개된 세 속성을 한 번 다시 뽑습니다.', { nameEn: 'Omen of Abyssal Echoes' }),
         row('omen-necromancy', '좌측과 우측 강령술의 징조', '다음 훼손을 접두어 또는 접미어로 제한합니다.', { nameEn: 'Omen of Sinistral / Dextral Necromancy' }),
         row('omen-lich', '군주, 군왕, 검은 피의 징조', '다음 무기나 장신구 훼손에 울라만, 아마나무, 쿠르갈 속성을 보장합니다.'),
+        row('omen-drop', '징조 드롭 확률', '1.0.0부터 심연 징조는 기본 드롭 확률이 낮아지고 아이템 수량 속성의 영향을 받습니다.', {
+          note: "확정으로 나오던 Amanamu's Void의 징조도 확률 드롭으로 바뀌었습니다.",
+        }),
       ],
     },
     {
@@ -660,7 +678,7 @@ const ABYSS: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.abyssDb, SRC.abyssMaxroll, SRC.kulemakDb, SRC.patch050, SRC.patch055],
+  sources: [SRC.abyssDb, SRC.abyssMaxroll, SRC.kulemakDb, SRC.patch050, SRC.patch055, SRC.patch100],
 };
 
 const VAAL_TEMPLE: CheatSheet = {
@@ -670,7 +688,7 @@ const VAAL_TEMPLE: CheatSheet = {
   category: 'mechanic',
   summaryKo:
     '바알 원에서 몬스터를 잡아 활성 수정을 모으고, 사원 조작판에 방을 놓아 사원을 설계합니다. 나갈 때 불안정화로 배치 일부가 사라지므로 지킬 방을 정해 두어야 합니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['incursiontemple', "atziri's temple", '앗지리의 사원', 'vaal ruins'],
   keyFacts: [
@@ -753,8 +771,8 @@ const ATLAS: CheatSheet = {
   nameEn: 'Atlas, Pinnacle Bosses',
   category: 'pinnacle',
   summaryKo:
-    '0.5에서 엔드게임은 선도자 요새, 아틀라스의 주인들, 고대 속성, 서판 규칙을 중심으로 다시 짜였습니다. 최종 보스마다 정해진 입장 재료가 있고, 1.0에서는 아틀라스 패시브 트리가 70개 노드로 줄어듭니다.',
-  patch: '0.5.5',
+    '0.5에서 엔드게임은 선도자 요새, 아틀라스의 주인들, 고대 속성, 서판 규칙을 중심으로 다시 짜였습니다. 최종 보스마다 정해진 입장 재료가 있고, 1.0.0에서 핵심 아틀라스 트리는 75포인트면 전부 찍도록 줄었습니다.',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['mapfortress', 'origin tower', '기원의 탑', 'burning monolith', '불타는 거석'],
   keyFacts: [
@@ -762,7 +780,7 @@ const ATLAS: CheatSheet = {
     { label: '입장 재료', value: '기원 핵 (전기불꽃 + 요람)' },
     { label: '성채 입장', value: '경로석 15티어 이상' },
     { label: '고대 속성', value: '40종 이상' },
-    { label: '1.0 아틀라스 트리', value: '70개 노드' },
+    { label: '핵심 아틀라스 트리', value: '75포인트로 완성' },
   ],
   sections: [
     {
@@ -789,17 +807,17 @@ const ATLAS: CheatSheet = {
       titleKo: '신성의 중재자로 가는 길',
       kind: 'steps',
       entries: [
-        row('fortress', '선도자 요새', '첫 탑을 완료하면 선도자 요새가 솟아오릅니다. 요새 안의 지도는 아틀라스 패시브 포인트를 줍니다.', {
+        row('fortress', '선도자 요새', '첫 탑을 완료하면 선도자 요새가 솟아오릅니다. 요새 안에서 아이콘이 붙은 지도와 퀘스트 목표가 핵심 아틀라스 포인트를 줍니다.', {
           nameEn: 'Precursor Fortress',
         }),
         row('halls', '가부장과 가모장의 전당', '전당 보스가 기원 전기불꽃과 기원 요람을 떨어뜨립니다.', {
           nameEn: 'Patriarch / Matriarch Halls',
-          note: '경로석 드롭 확률을 올리는 서판을 쓰면 한 번에 조각이 여러 개 나올 수 있습니다.',
+          note: '1.0.0부터 서판의 경로석 증가 속성은 전기불꽃, 요람, 위기 조각의 드롭 확률을 올리지 않습니다. 경로석 자체의 경로석 확률 속성만 적용됩니다.',
         }),
         row('core', '기원 핵 제작', '기원의 탑에서 전기불꽃과 요람을 합쳐 기원 핵을 만듭니다.', { nameEn: 'Origin Core' }),
         row('fight', '신성의 중재자', '승강기를 타고 올라가 기원 핵을 씁니다.', {
           nameEn: 'Arbiter of Divinity',
-          note: '퀘스트용이 아닌 기원 핵으로 잡으면 지도 주인의 선도자 요새 전체가 완료됩니다.',
+          note: '요새 지도를 대신 완료해 포인트를 주던 기능은 1.0.0에서 없어졌습니다.',
         }),
       ],
     },
@@ -815,6 +833,9 @@ const ATLAS: CheatSheet = {
         row('calamity', '대재난 조각', '1차, 2차, 3차 대재난 조각은 더 이상 얻을 수 없습니다.'),
         row('difficulty', '보스 난이도', '아틀라스 패시브의 보스 전용 노드를 찍으면 지역 레벨이 1 오르고 보스가 강해집니다.', {
           note: '시련의 대가와 자로크는 해당하지 않습니다.',
+        }),
+        row('league-points', '리그 최종 보스 포인트', '리그 최종 보스를 잡으면 그 리그의 아틀라스 패시브 포인트 3점을 받습니다. 탐험은 예외입니다.', {
+          note: '1.0.0 이전에는 6점이었습니다.',
         }),
         row('cap-first', '도전 전 확인', '원소 저항을 75%까지 채운 뒤 도전합니다.'),
       ],
@@ -843,7 +864,9 @@ const ATLAS: CheatSheet = {
         row('combine', '같은 종류 합산', '같은 종류의 서판을 여러 개 넣으면 그 콘텐츠가 더 커지거나 더 많이 나옵니다.'),
         row('empty-slot', '빈 슬롯', '비워 둔 서판 슬롯마다 서판에 없는 리그 콘텐츠가 무작위로 붙습니다. 슬롯을 다 채우면 서판 콘텐츠만 나옵니다.'),
         row('identify', '감정 필수', '경로석은 감정해야 지도 장치에 넣을 수 있습니다.'),
-        row('failed-map', '실패한 지도', '실패한 지도는 다시 돌 수 있지만 추가 콘텐츠가 없고 서판을 쓸 수 없습니다.'),
+        row('failed-map', '실패한 지도', '실패한 지도는 다시 돌 수 있지만 추가 콘텐츠가 없고 서판을 쓸 수 없습니다.', {
+          note: '1.0.0부터 The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, 가부장의 전당, 가모장의 전당도 실패할 수 있습니다. 죽으면 다시 시도할 수 없습니다.',
+        }),
         row('boss-waystone', '상위 경로석', '강한 지도 보스는 한 티어 높은 경로석을 자주 떨어뜨립니다.'),
       ],
     },
@@ -854,24 +877,33 @@ const ATLAS: CheatSheet = {
       entries: [
         row('active', '한 명만 활성', '자도, 힐다, 도리아니 중 한 명을 활성화하고 자유롭게 바꿀 수 있습니다.', { nameEn: 'Jado, Hilda, Doryani' }),
         row('doryani', '도리아니', '지도에서 부활 횟수를 한 번 더 받을 수 있습니다.'),
-        row('ancient', '고대 속성', '요새 밖의 어떤 지도에도 붙을 수 있습니다. 콘텐츠를 추가하는 속성이 붙으면 그 콘텐츠가 지도에 나옵니다.', {
+        row('ancient', '고대 속성', '요새 밖의 지도에 붙습니다. 콘텐츠를 추가하는 속성이 붙으면 그 콘텐츠가 지도에 나옵니다.', {
           nameEn: 'Ancient Modifiers',
+          note: '1.0.0부터 도시 생물 군계에는 붙지 않습니다.',
         }),
       ],
     },
     {
       id: 'v1',
-      titleKo: '1.0에서 바뀌는 것',
+      titleKo: '1.0.0에서 바뀐 것',
       kind: 'tips',
       entries: [
-        row('tree70', '아틀라스 트리 축소', '300개가 넘던 노드가 더 강한 70개로 줄고, 여러 선택지 중 하나를 고르는 노드가 생깁니다.'),
-        row('points', '포인트 획득', '특수 지도마다 1점, 반응로와 탑과 요새 보스는 더 많이 줍니다. 최종 보스 시점에 약 50점이 예상됩니다.'),
-        row('hubs', '콘텐츠 거점 이동', '리그 콘텐츠 거점으로 바로 이동할 수 있습니다.'),
-        row('maps', '새 지도', '엔드게임 지도 25종이 추가됩니다.'),
+        row('tree', '핵심 아틀라스 트리 축소', '기존 보너스를 훨씬 적은 노드로 합쳤고, 전부 찍는 데 75포인트가 듭니다.', {
+          note: '난이도를 올리던 노드 일부는 여러 선택지 중 하나를 고르는 노드가 되어 난이도 상승을 피할 수 있습니다.',
+        }),
+        row('points', '포인트 획득', '요새 안에서 아이콘이 붙은 지도와 퀘스트 목표만 포인트를 줍니다. 필요한 75점보다 많이 나오므로 대부분은 건너뛰어도 됩니다.', {
+          note: '요새의 최종 보스를 잡을 즈음 트리가 완성되도록 맞춰져 있습니다.',
+        }),
+        row('hubs', '콘텐츠 거점 이동', '리그 콘텐츠 거점으로 바로 이동할 수 있습니다.', {
+          note: '출시 전 발표 내용이고 1.0.0 패치 노트에는 없습니다.',
+        }),
+        row('maps', '새 지도', '엔드게임 지도 25종이 추가됩니다.', {
+          note: '출시 전 발표 내용이고 1.0.0 패치 노트에는 없습니다.',
+        }),
       ],
     },
   ],
-  sources: [SRC.patch050, SRC.patch055, SRC.bossLoot, SRC.waystonesDb, SRC.tabletsDb, SRC.atlasMaxroll, SRC.conquerorsMaxroll],
+  sources: [SRC.patch100, SRC.patch050, SRC.patch055, SRC.bossLoot, SRC.waystonesDb, SRC.tabletsDb, SRC.atlasMaxroll, SRC.conquerorsMaxroll],
 };
 
 const SEKHEMAS: CheatSheet = {
@@ -881,7 +913,7 @@ const SEKHEMAS: CheatSheet = {
   category: 'trial',
   summaryKo:
     '명예가 0이 되면 실패하는 로그라이크 전직 시련입니다. 명예는 플라스크, 재생, 흡수로 회복되지 않으므로 맞지 않는 것이 전부입니다. 방마다 은혜와 고난이 쌓입니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['g2_13', 'sanctum_', 'trial of the sekhemas', '세케마의 시련'],
   keyFacts: [
@@ -1013,7 +1045,7 @@ const SEKHEMAS: CheatSheet = {
           nameEn: 'Rattlecage, the Earthbreaker',
           severity: 'caution',
           damage: ['화염'],
-          note: '냉기에 약합니다. 화염 비가 시작되기 전에 몰아서 잡습니다.',
+          note: '냉기에 약합니다. 화염 비가 시작되기 전에 몰아서 잡습니다. 1.0.0부터 처음 잡으면 미가공 정신력 젬을 떨어뜨립니다.',
         }),
         row('twins', '2층 불타는 강의 하디, 얼어붙은 샘의 라피크', '한쪽이 먼저 죽으면 석상이 강해지고, 남은 쪽이 10초 뒤 회복합니다.', {
           nameEn: 'Hadi, Rafiq',
@@ -1040,7 +1072,9 @@ const SEKHEMAS: CheatSheet = {
       titleKo: '명예 규칙',
       kind: 'rules',
       entries: [
-        row('honour-bar', '명예', '생명력이나 에너지 보호막에 피해를 받으면 명예도 함께 깎입니다. 0이 되면 시련이 끝납니다.'),
+        row('honour-bar', '명예', '생명력, 에너지 보호막, 룬 수호에 피해를 받으면 명예도 함께 깎입니다. 0이 되면 시련이 끝납니다.', {
+          note: '룬 수호가 받은 피해는 1.0.0부터 명예를 깎습니다.',
+        }),
         row('no-restore', '회복 불가', '플라스크, 재생, 흡수로는 명예가 회복되지 않습니다. 유물, 은혜, 방 보상 성소로만 회복합니다.'),
         row('resistance', '명예 저항', '맞을 때 잃는 명예를 줄입니다. 75%면 피해 100에 명예 25를 잃습니다.', {
           note: '유물에서 가장 먼저 채울 수치입니다.',
@@ -1076,7 +1110,7 @@ const SEKHEMAS: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.sekhemasDb, SRC.trialsMaxroll, SRC.bossLoot, SRC.patch050],
+  sources: [SRC.sekhemasDb, SRC.trialsMaxroll, SRC.bossLoot, SRC.patch050, SRC.patch100],
 };
 
 const CHAOS_TRIAL: CheatSheet = {
@@ -1086,7 +1120,7 @@ const CHAOS_TRIAL: CheatSheet = {
   category: 'trial',
   summaryKo:
     '라운드마다 부정 속성 셋 중 하나를 골라 끝까지 안고 가는 전직 시련입니다. 같은 속성을 다시 고르면 단계가 오릅니다. 내 빌드의 약점을 건드리는 속성을 피하는 것이 전부입니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: ['g3_10', 'trial of chaos', 'temple of chaos', '혼돈의 시련', '혼돈의 사원'],
   keyFacts: [
@@ -1299,7 +1333,7 @@ const SURVIVAL: CheatSheet = {
   category: 'basics',
   summaryKo:
     '지도의 몬스터 피해는 저항 75%를 전제로 맞춰져 있습니다. 죽었다면 저항, 한 방을 버티는 총량, 지도 속성 순서로 확인합니다. 1.0의 사망 요약은 받은 피해를 속성별로 보여 줍니다.',
-  patch: '0.5.5',
+  patch: '1.0.0',
   verification: 'partial',
   zoneKeywords: [],
   keyFacts: [
@@ -1321,7 +1355,9 @@ const SURVIVAL: CheatSheet = {
           damage: ['화염', '냉기', '번개'],
         }),
         row('chaos', '카오스 저항', '0%에서 시작하고 상한은 같은 75%입니다.', { damage: ['카오스'] }),
-        row('overcap', '초과분', '저주와 노출에 대비해 75%를 넘겨 여유분을 둡니다.'),
+        row('overcap', '초과분', '저주와 노출에 대비해 75%를 넘겨 여유분을 둡니다.', {
+          note: '노출은 1.0.0부터 기본으로 원소 저항을 30% 깎습니다. 이전에는 20%였습니다.',
+        }),
       ],
     },
     {
@@ -1358,6 +1394,12 @@ const SURVIVAL: CheatSheet = {
           note: '카오스 피해는 에너지 보호막을 두 배로 깎습니다.',
         }),
         row('ward', '룬 수호', '죽을 피해를 받으면 생명력이 1로 남고 나머지를 룬 수호가 받습니다. 기본으로 초당 5% 재생합니다.'),
+        row('charms', '호신부 슬롯', '1.0.0부터 호신부 슬롯을 최대 6개까지 늘릴 수 있습니다. 이전 상한은 3개였습니다.', { nameEn: 'Charm Slots' }),
+        row('corrupted-blood', '타락한 피', '1.0.0에서 피해를 받을 때 생명력을 추가로 잃게 하는 디버프로 바뀌었습니다. 최대 생명력의 절반까지만 쌓입니다.', {
+          nameEn: 'Corrupted Blood',
+          buildTags: ['life'],
+          note: '피해로 생명력을 잃으면 같은 양의 타락한 피가 사라지면서 잃는 생명력이 두 배가 됩니다. 넘치는 생명력 회복은 타락한 피를 없앱니다.',
+        }),
         row('block', '막기', '피해를 완전히 막지만 기절은 걸릴 수 있습니다. 붉게 빛나고 소리 신호가 나는 보스 기술은 막을 수 없습니다.'),
         row('deflect', '튕겨내기', '튕겨내면 타격 피해의 40%를 막습니다.', { buildTags: ['evasion'] }),
         row('dodge', '구르기', '동작의 약 80% 동안 타격과 투사체를 피합니다. 범위 피해는 피하지 못합니다.', {
@@ -1366,6 +1408,7 @@ const SURVIVAL: CheatSheet = {
         }),
         row('ailments', '상태 이상', '감전되면 받는 피해가 20% 증가합니다. 출혈은 움직이는 동안 두 배가 됩니다.', {
           damage: ['번개', '지속피해(DoT)'],
+          note: '1.0.0에서 출혈 기본 피해가 맞은 물리 피해의 초당 15%에서 30%로, 중독 기본 지속 시간이 2초에서 4초로, 점화가 4초에서 5초로 늘었습니다.',
         }),
       ],
     },
@@ -1448,7 +1491,7 @@ const SURVIVAL: CheatSheet = {
       ],
     },
   ],
-  sources: [SRC.defenceMaxroll, SRC.waystonesDb, SRC.monsterModsDb, SRC.deathRecap],
+  sources: [SRC.defenceMaxroll, SRC.waystonesDb, SRC.monsterModsDb, SRC.deathRecap, SRC.patch100],
 };
 
 export const CHEAT_SHEETS: CheatSheet[] = [
