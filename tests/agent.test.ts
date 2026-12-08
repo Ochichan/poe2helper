@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { AGENT_COMMANDS, COMMANDS_BY_NAME, STORE_ACTION_COMMANDS } from '../src/agent/commands';
 import { AgentEventLog } from '../src/agent/eventLog';
 import { AgentError, checkPatch, resolveArgs } from '../src/agent/protocol';
 import { createAgentRuntime } from '../src/agent/runtime';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
+import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS } from '../src/data/conquestData';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { encodePob2BuildCode } from '../src/engine/pob2Engine';
@@ -157,6 +160,33 @@ describe('agent runtime', () => {
     const full = encodePob2BuildCode(createInitialPob2State());
     expect(await runtime.handle({ command: 'build.code.import', args: { code: full } })).toMatchObject({ ok: true });
     expect(store.importPob2ShareCode).toHaveBeenCalledWith(full);
+  });
+
+  it('lists the build presets and applies one by id, naming the passives the tree lacks', async () => {
+    const tree = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public', 'data', 'poe2-tree.json'), 'utf8'));
+    const store = {
+      commanders: [],
+      pob2Bundle: { tree },
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      applyBuildPreset: vi.fn(() => true),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    const listed = await runtime.handle({ command: 'build.preset.list', args: {} });
+    expect(listed).toMatchObject({ ok: true });
+    expect((listed as { result: Array<{ id: string }> }).result.map((p) => p.id)).toEqual(BUILD_PRESETS.map((p) => p.id));
+
+    expect(await runtime.handle({ command: 'build.preset.apply', args: { id: 'no-such-build' } })).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+    expect(store.applyBuildPreset).not.toHaveBeenCalled();
+
+    const targetPresetId = BUILD_PRESETS[0].id;
+    const applied = await runtime.handle({ command: 'build.preset.apply', args: { id: targetPresetId } });
+    expect(applied).toMatchObject({ ok: true, result: { missingPassives: [] } });
+    expect(store.applyBuildPreset).toHaveBeenCalledWith(targetPresetId);
   });
 
   it('runs state-changing commands one at a time, so two identical calls do not undo each other', async () => {

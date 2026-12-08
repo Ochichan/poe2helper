@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ClipboardPaste,
   Copy,
@@ -13,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
+import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import {
   applyStatLine,
@@ -78,6 +80,11 @@ export function BuildView({ store }: BuildViewProps) {
   const [buildFileName, setBuildFileName] = useState<string>('varashta-1.0-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
+
+  // Ready-made 1.0 build presets
+  const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
+  const [presetDraftId, setPresetDraftId] = useState<string>(BUILD_PRESETS[0].id);
+  const presetDraft = BUILD_PRESETS.find((p) => p.id === presetDraftId) ?? BUILD_PRESETS[0];
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -358,7 +365,7 @@ export function BuildView({ store }: BuildViewProps) {
       </div>
 
       {/* Left-Aligned Sub-Navigation Bar (cleanly separated from top-right gold CTA) */}
-      <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭">
+      <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
         <div className="underline-tabs" role="tablist">
           <button
             type="button"
@@ -397,7 +404,86 @@ export function BuildView({ store }: BuildViewProps) {
             .build 가이드
           </button>
         </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-expanded={presetPanelOpen}
+          aria-controls="build-preset-panel"
+          onClick={() => setPresetPanelOpen((v) => !v)}
+        >
+          <BookOpen size={13} />
+          추천 빌드 {BUILD_PRESETS.length}종
+        </button>
       </nav>
+
+      {presetPanelOpen && (
+        <section
+          id="build-preset-panel"
+          className="panel panel-body"
+          aria-label="1.0 추천 빌드 프리셋"
+          style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <select
+                className="select"
+                aria-label="추천 빌드 선택"
+                value={presetDraft.id}
+                onChange={(e) => setPresetDraftId(e.target.value)}
+              >
+                {BUILD_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nameKo}
+                  </option>
+                ))}
+              </select>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {BUILD_RATING_LABELS.map(({ key, labelKo }) => (
+                  <span key={key} className={`tag ${presetDraft.ratings[key] >= 5 ? 'tag-gold' : 'tag-quiet'}`}>
+                    {labelKo} <span className="num">{presetDraft.ratings[key]}/5</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                if (!store.applyBuildPreset(presetDraft.id)) return;
+                setSelectedIntervalIdx(0);
+                setBuildFileName(`${presetDraft.id}.build`);
+                setPresetPanelOpen(false);
+              }}
+            >
+              <Download size={13} />
+              현재 빌드를 이 프리셋으로 교체
+            </button>
+          </div>
+
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>{presetDraft.taglineKo}</p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+            {[
+              { titleKo: '강점', items: presetDraft.strengthsKo },
+              { titleKo: '약점', items: presetDraft.weaknessesKo },
+              { titleKo: '출시 후 확인', items: presetDraft.pendingKo },
+            ].map((group) => (
+              <div key={group.titleKo}>
+                <strong style={{ fontSize: 12.5 }}>{group.titleKo}</strong>
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
+                  {group.items.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+            점수는 1.0.0 패치 노트를 읽고 매긴 추정이며 실측이 아닙니다. 적용하면 패시브, 주얼, 장비 10부위, 스킬 링크, 레벨링 가이드가 모두 바뀝니다. 트리와 젬 데이터는 아직 0.5 기준입니다.
+          </p>
+        </section>
+      )}
 
       {/* Loading State while full PoB2 JSON bundle loads (<80ms) */}
       {!bundle && store.buildSubTab !== 'guide' && (
@@ -817,7 +903,8 @@ export function BuildView({ store }: BuildViewProps) {
                   {pob.skills
                     .filter((s) => {
                       const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
-                      return !act?.spiritCost;
+                      // Persistent minions reserve spirit but still take supports, so they stay selectable.
+                      return !act?.spiritCost || s.supportIds.length > 0 || s.id === pob.activeSkillSetupId;
                     })
                     .map((s) => (
                       <button

@@ -3,7 +3,9 @@ import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
 import { REGEX_OPTIONS } from '../data/regexData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
+import { BUILD_PRESETS } from '../data/buildPresets';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import {
@@ -1352,6 +1354,37 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.preset.list',
+    group: 'build',
+    summary: 'List the ready-made 1.0 builds with their ratings and what the bundled data cannot model yet.',
+    args: [],
+    run: () =>
+      BUILD_PRESETS.map((preset) => ({
+        id: preset.id,
+        name: preset.nameKo,
+        tagline: preset.taglineKo,
+        class: preset.classId,
+        ascendancy: preset.ascendancyId,
+        level: preset.level,
+        ratings: preset.ratings,
+        pending: preset.pendingKo,
+      })),
+  }),
+  command({
+    name: 'build.preset.apply',
+    group: 'build',
+    summary: 'Replace the whole build and the leveling guide with a ready-made build. See build.preset.list.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const preset = findById(BUILD_PRESETS, id, 'build preset');
+      const { missingPassives, missingAscendancy } = resolveBuildPreset(requireBundle(ctx.store()).tree, preset);
+      if (!ctx.store().applyBuildPreset(preset.id)) throw new AgentError('bad_state', 'The build preset could not be applied.');
+      const next = await settled(ctx);
+      return { name: next.pob2State.buildName, ...buildNumbers(next), missingPassives, missingAscendancy };
+    },
+  }),
+  command({
     name: 'build.guide.get',
     group: 'build',
     summary: 'Read the leveling guide that is written to the in-game build planner.',
@@ -1780,6 +1813,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   equipPastedItemToGearSlot: 'build.gear.equip',
   exportPob2ShareCode: 'build.code.export',
   importPob2ShareCode: 'build.code.import',
+  applyBuildPreset: 'build.preset.apply',
   setOfficialBuildGuide: 'build.guide.set',
   saveOfficialBuildToDisk: 'build.guide.save',
   loadLocalBuildFile: 'build.file.read',

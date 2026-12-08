@@ -9,12 +9,14 @@ import {
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../data/campaignData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
+import { BUILD_PRESETS } from '../data/buildPresets';
 import { createInitialPob2State } from '../data/pob2Defaults';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
@@ -1346,6 +1348,34 @@ export function useAppStore() {
     [pushToast],
   );
 
+  const applyBuildPreset = useCallback(
+    (presetId: string) => {
+      const preset = BUILD_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return false;
+      if (!pob2Bundle) {
+        pushToast('crimson', '프리셋 적용 실패', '트리 데이터를 불러온 뒤 다시 시도해 주세요.');
+        return false;
+      }
+      const resolved = resolveBuildPreset(pob2Bundle.tree, preset);
+      if (!resolved.classFound) {
+        pushToast('crimson', '프리셋 적용 실패', `트리 데이터에 ${preset.classId} 클래스가 없습니다.`);
+        return false;
+      }
+      const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
+      setPob2State(resolved.state);
+      setOfficialBuildGuide(structuredClone(preset.guide));
+      pushToast(
+        'jade',
+        `빌드 프리셋 적용 · ${preset.nameKo}`,
+        missingCount > 0
+          ? `패시브 ${resolved.mainPointCount}점과 전직 ${resolved.ascendancyPointCount}점을 찍었습니다. 1.0 신규 노드 ${missingCount}개는 트리 데이터가 갱신된 뒤 프리셋을 다시 적용하면 찍힙니다.`
+          : `패시브 ${resolved.mainPointCount}점, 전직 ${resolved.ascendancyPointCount}점, 장비 10부위, 스킬 ${preset.skills.length}개, 레벨링 가이드를 적용했습니다.`,
+      );
+      return true;
+    },
+    [pob2Bundle, pushToast],
+  );
+
   const goldStats = useMemo(() => {
     const totalSpent = ledger.reduce((s, r) => s + r.goldSpent, 0);
     const totalReturned = ledger.reduce((s, r) => s + r.goldReturned, 0);
@@ -1812,6 +1842,7 @@ export function useAppStore() {
     equipPastedItemToGearSlot,
     exportPob2ShareCode,
     importPob2ShareCode,
+    applyBuildPreset,
     officialBuildGuide,
     setOfficialBuildGuide,
     saveOfficialBuildToDisk,
