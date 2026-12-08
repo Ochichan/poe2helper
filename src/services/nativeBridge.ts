@@ -8,6 +8,10 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export function isMacPlatform(): boolean {
+  return typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent);
+}
+
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(cmd, args);
@@ -22,10 +26,11 @@ export async function detectClientLogPath(): Promise<string | null> {
   }
 }
 
-export async function detectBuildPlannerDir(): Promise<string | null> {
+/** `preferred` is the folder saved last time. It wins over detection while it exists. */
+export async function detectBuildPlannerDir(preferred?: string): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   try {
-    return await tauriInvoke<string | null>('detect_build_planner_dir');
+    return await tauriInvoke<string | null>('detect_build_planner_dir', { preferred: preferred ?? null });
   } catch {
     return null;
   }
@@ -63,7 +68,7 @@ export async function writeBuildFile(path: string, content: string): Promise<{ o
 
 export async function startLogWatcher(path: string): Promise<{ ok: boolean; error?: string }> {
   if (!isTauriRuntime()) {
-    return { ok: false, error: '웹 모드에서는 시뮬레이터로 테스트하거나 Windows 앱(.exe)에서 자동 로그 감시를 사용하세요.' };
+    return { ok: false, error: '웹 모드에서는 시뮬레이터로 테스트하거나 데스크톱 앱(Windows, macOS)에서 자동 로그 감시를 사용하세요.' };
   }
   try {
     await tauriInvoke<string>('start_log_watcher', { path });
