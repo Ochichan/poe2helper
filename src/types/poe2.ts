@@ -1,6 +1,6 @@
 export type Locale = 'ko' | 'en';
 
-export type ViewId = 'command' | 'reforge' | 'campaign' | 'build' | 'regex' | 'squad' | 'hud';
+export type ViewId = 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'regex' | 'squad' | 'hud';
 
 export interface SquadUser {
   id: string;
@@ -25,7 +25,7 @@ export interface SquadSharedItem {
   id: string;
   authorId: string;
   authorName: string;
-  kind: 'poi' | 'regex' | 'build' | 'snapshot';
+  kind: 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat';
   title: string;
   subtitle: string;
   payload: Record<string, unknown>;

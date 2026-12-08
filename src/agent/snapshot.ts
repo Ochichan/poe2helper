@@ -106,6 +106,33 @@ function market(store: AppStore) {
   };
 }
 
+function deaths(store: AppStore) {
+  return {
+    analysis: store.deathAnalysis,
+    modifiers: store.deathModLabels,
+    logs: store.deathLogs,
+  };
+}
+
+function cheatsheets(store: AppStore) {
+  return {
+    open: store.cheatSheetId,
+    currentZoneSheet: store.zoneCheatSheet?.id ?? null,
+    buildProfile: store.buildProfile,
+    pins: store.cheatPins,
+    sheets: store.cheatSheets.map((sheet) => ({
+      id: sheet.id,
+      name: sheet.nameKo,
+      nameEn: sheet.nameEn,
+      category: sheet.category,
+      patch: sheet.patch,
+      verification: sheet.verification,
+      summary: sheet.summaryKo,
+      hasNote: Boolean(store.cheatNotes[sheet.id]),
+    })),
+  };
+}
+
 function campaign(store: AppStore) {
   return {
     summary: computeCampaignSummary(store.campaignSteps),
@@ -256,7 +283,8 @@ const SECTION_BUILDERS = {
   market,
   campaign,
   maps,
-  deaths: (store: AppStore) => store.deathLogs,
+  deaths,
+  cheatsheets,
   build,
   regex,
   squad,

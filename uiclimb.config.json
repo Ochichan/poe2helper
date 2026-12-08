@@ -66,6 +66,30 @@
       "actions": [{ "wait": 600 }]
     },
     {
+      "name": "deaths",
+      "path": "/?view=campaign&tab=deaths",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "cheatsheet",
+      "path": "/?view=cheatsheet&sheet=sekhemas",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
+      "name": "cheatsheet-league",
+      "path": "/?view=cheatsheet&sheet=conquerors",
+      "waitFor": "main",
+      "waitUntil": "load",
+      "fullPage": false,
+      "actions": [{ "wait": 600 }]
+    },
+    {
       "name": "regex",
       "path": "/?view=regex",
       "waitFor": "main",

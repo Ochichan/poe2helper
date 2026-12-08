@@ -13,11 +13,12 @@ const SHARED_KIND_LABEL = {
   regex: '한글 정규식',
   build: '.build 가이드',
   snapshot: '빌드 스냅샷',
+  cheat: '치트시트 메모',
 } as const;
 
 export function SquadView({ store }: SquadViewProps) {
   const [subTab, setSubTab] = useState<'squad' | 'launch'>('squad');
-  const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot'>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
 
   const filteredShared =
@@ -204,7 +205,7 @@ export function SquadView({ store }: SquadViewProps) {
                   <span className="panel-hint">{filteredShared.length}건 공유됨</span>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="공유 항목 종류 필터">
-                  {(['all', 'poi', 'regex', 'snapshot', 'build'] as const).map((k) => (
+                  {(['all', 'poi', 'regex', 'snapshot', 'build', 'cheat'] as const).map((k) => (
                     <button
                       key={k}
                       type="button"

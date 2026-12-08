@@ -1,5 +1,6 @@
-import { Flame, Maximize2, MapPin, Shield, Sparkles, Swords } from 'lucide-react';
+import { Flame, Maximize2, MapPin, NotebookText, Shield, Sparkles, Swords } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
+import { topDangers } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
 
 interface CompactHudViewProps {
@@ -11,6 +12,17 @@ export function CompactHudView({ store }: CompactHudViewProps) {
   const hitPct = store.reforgeEval?.hitProbability ?? 0;
   const notice = store.toastMessage;
   const noticeColor = notice?.tone === 'jade' ? 'var(--jade)' : notice?.tone === 'crimson' ? '#eb7a7a' : 'var(--gold)';
+
+  // Inside a league content area the last slot names what to watch for: pinned rows first, then the worst dangers.
+  const zoneSheet = store.zoneCheatSheet;
+  const zonePinned = zoneSheet
+    ? zoneSheet.sections
+        .flatMap((section) => section.entries ?? [])
+        .filter((entry) => store.cheatPins.includes(`${zoneSheet.id}:${entry.id}`))
+    : [];
+  // A pinned row can be something to pick up, so pinned rows are not labelled as warnings.
+  const zoneWarningsPinned = zonePinned.length > 0;
+  const zoneWarnings = zoneSheet ? (zoneWarningsPinned ? zonePinned : topDangers(zoneSheet, 3, store.buildProfile)).slice(0, 3) : [];
 
   return (
     <div className="hud-shell" data-tauri-drag-region>
@@ -70,6 +82,14 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             <div className="hud-notice-text">
               <div className="hud-label">{notice.title}</div>
               <div className="hud-val">{notice.detail}</div>
+            </div>
+          </div>
+        ) : zoneSheet && zoneWarnings.length > 0 ? (
+          <div className="hud-group hud-notice" title={zoneWarnings.map((entry) => `${entry.nameKo}: ${entry.text}`).join('\n')}>
+            <NotebookText size={15} style={{ color: 'var(--gold)' }} />
+            <div className="hud-notice-text">
+              <div className="hud-label">{zoneSheet.nameKo} {zoneWarningsPinned ? '고정 항목' : '주의'}</div>
+              <div className="hud-val">{zoneWarnings.map((entry) => entry.nameKo).join(' · ')}</div>
             </div>
           </div>
         ) : (

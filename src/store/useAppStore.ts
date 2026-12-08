@@ -7,15 +7,19 @@ import {
   type OfficialBuildGuide,
 } from '../data/buildData';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../data/campaignData';
+import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { createInitialPob2State } from '../data/pob2Defaults';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
-import { STARTER_REGEX_PRESETS } from '../data/regexData';
+import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
-import { parseClientLogLine } from '../engine/clientLogParser';
+import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
+import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
+import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
+import { buildPoe2Regex } from '../engine/regexEngine';
 import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../engine/telemetryEngine';
 import {
   buildInitialAllocatedNodesForClass,
@@ -68,7 +72,17 @@ import type {
   ViewId,
 } from '../types/poe2';
 
+import { CHEAT_NOTE_MAX, type BuildTag, type DeathDamageType, type DeathDefenceSnapshot } from '../types/cheatsheet';
+
 const STORAGE_KEY = 'wraeclast_ledger_state_v2';
+
+/** Waystone options a death can be tagged with, and their labels for the death analysis. */
+const DEATH_MOD_LABELS: Record<string, string> = Object.fromEntries(
+  REGEX_OPTIONS.filter((opt) => opt.mode === 'waystone' && opt.kind === 'exclude').map((opt) => [opt.id, opt.labelKo]),
+);
+const CHAOS_RES_CAP_PCT = 75;
+/** A note shared by a party member is appended to the user's own note, so it gets a smaller share. */
+const SHARED_CHEAT_NOTE_MAX = 1000;
 const TOKEN_KEY = 'wraeclast_squad_token';
 
 const FALLBACK_MARKET: MarketRatesPayload = {
@@ -237,14 +251,23 @@ export interface DatasetPayload {
   launchChecklist: LaunchChecklistItem[];
   priceAlerts: MarketPriceAlert[];
   pob2State?: Pob2BuildState;
+  cheatNotes?: Record<string, string>;
+  cheatPins?: string[];
+  buildProfile?: BuildTag[];
 }
 
 function readInitialView(): ViewId {
   if (typeof window === 'undefined') return 'command';
   const param = new URLSearchParams(window.location.search).get('view');
   if (param === 'trade') return 'command';
-  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'build', 'regex', 'squad', 'hud'];
+  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'cheatsheet', 'build', 'regex', 'squad', 'hud'];
   return valid.includes(param as ViewId) ? (param as ViewId) : 'command';
+}
+
+function readSheetParam(): string | null {
+  if (typeof window === 'undefined') return null;
+  const param = new URLSearchParams(window.location.search).get('sheet');
+  return CHEAT_SHEETS.some((sheet) => sheet.id === param) ? param : null;
 }
 
 function readSubTabParam(): string | null {
@@ -350,7 +373,15 @@ export function useAppStore() {
 
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS);
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? INITIAL_MAP_RUNS);
-  const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(saved.deathLogs ?? INITIAL_DEATH_LOGS);
+  // Runs created since this page load. Their deaths are already inside sessionDeaths, so the atlas header subtracts them.
+  const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
+  const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? INITIAL_DEATH_LOGS));
+  const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
+  // Counts requests to show a sheet, so the view can tell a repeated request for the same sheet from no request.
+  const [cheatOpenSeq, setCheatOpenSeq] = useState(0);
+  const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(saved.cheatNotes ?? {});
+  const [cheatPins, setCheatPins] = useState<string[]>(saved.cheatPins ?? []);
+  const [buildProfile, setBuildProfile] = useState<BuildTag[]>(saved.buildProfile ?? []);
   const [pendingHideoutSec, setPendingHideoutSec] = useState<number>(36);
 
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
@@ -398,6 +429,21 @@ export function useAppStore() {
   hideoutSoundRef.current = hideoutSoundEnabled;
   const pendingHideoutSecRef = useRef(pendingHideoutSec);
   pendingHideoutSecRef.current = pendingHideoutSec;
+  const characterLevelRef = useRef(characterLevel);
+  characterLevelRef.current = characterLevel;
+  const buildProfileRef = useRef(buildProfile);
+  buildProfileRef.current = buildProfile;
+  // Filled further down, once the build report exists.
+  const defenceRef = useRef<DeathDefenceSnapshot | null>(null);
+  // Death ids from the zone the player is in now. Cleared on every zone change; only a hideout entry copies them onto a run.
+  const zoneDeathIdsRef = useRef<string[]>([]);
+  // Ingested deaths this page load. Manual logs and deaths loaded from a saved dataset are not in here.
+  const countedDeathIdsRef = useRef<Set<string>>(new Set());
+  // death id → map run id for deaths linked to a run during this page load. Saved logs carry runId themselves.
+  const deathRunIdsRef = useRef<Map<string, string>>(new Map());
+  const deathSeqRef = useRef(0);
+  const deathLogsRef = useRef(deathLogs);
+  deathLogsRef.current = deathLogs;
   const hydratingRef = useRef(false);
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
@@ -433,6 +479,9 @@ export function useAppStore() {
       launchChecklist,
       priceAlerts,
       pob2State,
+      cheatNotes,
+      cheatPins,
+      buildProfile,
     }),
     [
       commanders,
@@ -453,6 +502,9 @@ export function useAppStore() {
       launchChecklist,
       priceAlerts,
       pob2State,
+      cheatNotes,
+      cheatPins,
+      buildProfile,
     ],
   );
 
@@ -463,7 +515,7 @@ export function useAppStore() {
     if (typeof p.fortressGoldReserve === 'number') setFortressGoldReserve(p.fortressGoldReserve);
     if (Array.isArray(p.campaignSteps)) setCampaignSteps(p.campaignSteps);
     if (Array.isArray(p.mapRuns)) setMapRuns(p.mapRuns);
-    if (Array.isArray(p.deathLogs)) setDeathLogs(p.deathLogs);
+    if (Array.isArray(p.deathLogs)) setDeathLogs(migrateDeathLogs(p.deathLogs));
     if (Array.isArray(p.tradePresets)) setTradePresets(p.tradePresets);
     if (typeof p.selectedBuildId === 'string') setSelectedBuildId(p.selectedBuildId);
     if (typeof p.selectedBloodvial === 'string') setSelectedBloodvial(p.selectedBloodvial as BloodvialId);
@@ -476,6 +528,9 @@ export function useAppStore() {
     if (Array.isArray(p.launchChecklist)) setLaunchChecklist(p.launchChecklist);
     if (Array.isArray(p.priceAlerts)) setPriceAlerts(p.priceAlerts);
     if (p.pob2State) setPob2State(p.pob2State);
+    if (p.cheatNotes && typeof p.cheatNotes === 'object') setCheatNotes(p.cheatNotes);
+    if (Array.isArray(p.cheatPins)) setCheatPins(p.cheatPins);
+    if (Array.isArray(p.buildProfile)) setBuildProfile(p.buildProfile);
     window.setTimeout(() => {
       hydratingRef.current = false;
     }, 300);
@@ -662,8 +717,9 @@ export function useAppStore() {
     [squadToken, squadUser, serverUrl, pushToast],
   );
 
+  /** Returns false when the item was refused and nothing was applied. */
   const importSharedItem = useCallback(
-    (item: SquadSharedItem) => {
+    (item: SquadSharedItem): false | void => {
       if (item.kind === 'poi') {
         const act = (Number(item.payload.act) === 6 ? 6 : 5) as 5 | 6;
         const zoneKo = String(item.payload.zoneKo ?? item.title);
@@ -712,9 +768,28 @@ export function useAppStore() {
       } else if (item.kind === 'build' && item.payload.guide) {
         setOfficialBuildGuide(item.payload.guide as OfficialBuildGuide);
         pushToast('jade', '공식 .build 한글 가이드 적용 완료', item.title);
+      } else if (item.kind === 'cheat') {
+        const sheet = CHEAT_SHEETS.find((entry) => entry.id === item.payload.sheetId);
+        const note = String(item.payload.note ?? '').trim();
+        if (!sheet || !note) {
+          pushToast('crimson', '치트시트 메모를 가져오지 못했습니다', '이 버전에 없는 콘텐츠이거나 메모가 비어 있습니다.');
+          return false;
+        }
+        const line = `${item.authorName} 공유: ${note.slice(0, SHARED_CHEAT_NOTE_MAX)}`;
+        const existing = cheatNotes[sheet.id] ?? '';
+        if (`\n${existing}\n`.includes(`\n${line}\n`)) {
+          pushToast('gold', '이미 가져온 메모입니다', `${sheet.nameKo} 메모에 같은 내용이 있습니다.`);
+          return;
+        }
+        if (existing.length + line.length + 1 > CHEAT_NOTE_MAX) {
+          pushToast('crimson', '치트시트 메모가 가득 찼습니다', `${sheet.nameKo} 메모를 정리한 뒤 다시 가져오세요.`);
+          return false;
+        }
+        setCheatNotes((prev) => ({ ...prev, [sheet.id]: prev[sheet.id] ? `${prev[sheet.id]}\n${line}` : line }));
+        pushToast('jade', '파티 치트시트 메모 가져오기 완료', `${sheet.nameKo} 메모에 추가했습니다.`);
       }
     },
-    [pushToast],
+    [pushToast, cheatNotes],
   );
 
   const refreshMarketRates = useCallback(
@@ -815,18 +890,27 @@ export function useAppStore() {
       }
 
       if (evt.type === 'death') {
+        const deathZone = currentZoneRef.current;
+        const now = Date.now();
+        const id = `death-${now}-${deathSeqRef.current++}`;
+        countedDeathIdsRef.current.add(id);
+        zoneDeathIdsRef.current.push(id);
         setSessionDeaths((d) => d + 1);
         setDeathLogs((prev) => [
           {
-            id: `death-${Date.now()}`,
+            id,
             timestamp: evt.timestamp.slice(0, 5),
-            zone: currentZoneRef.current,
-            damageType: '지속피해(DoT)',
-            mapModNote: '사망 감지됨 — 속성 클릭해 분류',
+            zone: deathZone,
+            damageType: '미분류',
+            mapModNote: '',
+            at: now,
+            contentId: guessDeathContent(CHEAT_SHEETS, deathZone),
+            level: characterLevelRef.current,
+            defence: defenceRef.current ?? undefined,
           },
           ...prev,
         ]);
-        pushToast('crimson', '사망 로그 감지', `${currentZoneRef.current} · 사망 분석 탭에서 피해 속성을 1초 기록하세요.`);
+        pushToast('crimson', '사망 로그 감지', `${deathZone} · 사망 분석 탭에서 피해 속성을 분류하세요.`);
         return;
       }
 
@@ -839,16 +923,28 @@ export function useAppStore() {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
           const hideoutBeforeSec = pendingHideoutSecRef.current;
+          // Campaign and trial deaths stay in the death log and the session count, but not on a map run,
+          // so deaths per hour in maps counts map deaths only.
+          const prevWasMap =
+            classifyZone(prevZone).isMap && matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category !== 'trial';
+          const zoneDeathIds = prevWasMap ? [...zoneDeathIdsRef.current] : [];
+          const runId = `run-${Date.now()}`;
+          for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
+          if (zoneDeathIds.length > 0) {
+            const stamped = new Set(zoneDeathIds);
+            setDeathLogs((prev) => prev.map((log) => (stamped.has(log.id) && !log.runId ? { ...log, runId } : log)));
+          }
+          setSessionRunIds((prev) => [...prev, runId]);
           setMapRuns((prev) =>
             [
               {
-                id: `run-${Date.now()}`,
+                id: runId,
                 zone: prevZone,
                 tier: 15,
                 startedAt: evt.timestamp.slice(0, 5),
                 durationSec: elapsed,
                 hideoutBeforeSec,
-                deaths: 0,
+                deaths: zoneDeathIds.length,
                 completed: true,
               },
               ...prev,
@@ -858,9 +954,29 @@ export function useAppStore() {
 
         setCurrentZone(evt.zone);
         setIsInHideout(Boolean(evt.isHideout));
+        // The watcher delivers a batch of lines before React renders, so the next line reads these refs.
+        currentZoneRef.current = evt.zone;
+        isInHideoutRef.current = Boolean(evt.isHideout);
         setZoneEnteredAt(Date.now());
+        zoneDeathIdsRef.current = [];
 
         if (evt.isMap) setCampaignSubTab('atlas');
+
+        // Entering a content area selects its cheat sheet and names the rows most likely to kill this build.
+        // The view the player has open stays as it is.
+        // Moving between rooms of the same content does neither again.
+        const zoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, evt.zone);
+        const prevZoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, prevZone);
+        if (zoneSheet && zoneSheet.id !== prevZoneSheet?.id) {
+          setCheatSheetIdState(zoneSheet.id);
+          setCheatOpenSeq((seq) => seq + 1);
+          const dangers = topDangers(zoneSheet, 2, buildProfileRef.current);
+          pushToast(
+            'gold',
+            `${zoneSheet.nameKo} 치트시트 준비됨`,
+            dangers.length > 0 ? `먼저 볼 위험: ${dangers.map((d) => d.nameKo).join(', ')}` : zoneSheet.summaryKo,
+          );
+        }
 
         if (evt.isHideout) {
           const readyList = commandersRef.current.filter((c) => c.status === 'ready_to_claim');
@@ -986,6 +1102,47 @@ export function useAppStore() {
         : null,
     [pob2Bundle, pob2State],
   );
+
+  const defenceNow = useMemo<DeathDefenceNow | null>(
+    () =>
+      pob2Report
+        ? {
+            eleResPct: pob2Report.eleResPct,
+            eleResCapPct: pob2Report.maxEleResPct,
+            chaosResPct: pob2Report.chaosResPct,
+            chaosResCapPct: CHAOS_RES_CAP_PCT,
+            physMitigationPct: Math.round(pob2Report.physMitigationPct),
+            physMaxHit: pob2Report.physMaxHit,
+            eleMaxHit: pob2Report.eleMaxHit,
+            life: pob2Report.totalLife,
+            es: pob2Report.totalEs,
+          }
+        : null,
+    [pob2Report],
+  );
+  defenceRef.current = defenceNow
+    ? {
+        eleResPct: defenceNow.eleResPct,
+        chaosResPct: defenceNow.chaosResPct,
+        life: defenceNow.life,
+        es: defenceNow.es,
+        physMaxHit: defenceNow.physMaxHit,
+        eleMaxHit: defenceNow.eleMaxHit,
+      }
+    : null;
+
+  const deathAnalysis = useMemo(
+    () => analyzeDeaths({ logs: deathLogs, defence: defenceNow, mapRuns, modLabels: DEATH_MOD_LABELS, sheets: CHEAT_SHEETS }),
+    [deathLogs, defenceNow, mapRuns],
+  );
+
+  // Map-run deaths recorded since this page loaded. They are also included in sessionDeaths.
+  const sessionDeathsOnRuns = useMemo(
+    () => mapRuns.reduce((sum, run) => (sessionRunIds.includes(run.id) ? sum + run.deaths : sum), 0),
+    [mapRuns, sessionRunIds],
+  );
+
+  const zoneCheatSheet = useMemo(() => matchCheatSheetForZone(CHEAT_SHEETS, currentZone), [currentZone]);
 
   // Full PoB2 Simulator Actions
   const setPob2ClassAndAscendancy = useCallback(
@@ -1306,21 +1463,109 @@ export function useAppStore() {
   );
 
   const addDeathLog = useCallback(
-    (damageType: DeathLogEntry['damageType'], mapModNote: string) => {
+    (damageType: DeathDamageType, mapModNote: string, extra?: { contentId?: string; modIds?: string[] }) => {
+      const zone = currentZoneRef.current;
+      const now = Date.now();
       setDeathLogs((prev) => [
         {
-          id: `death-${Date.now()}`,
-          timestamp: new Date().toTimeString().slice(0, 5),
-          zone: currentZoneRef.current,
+          id: `death-${now}-${prev.length}`,
+          timestamp: new Date(now).toTimeString().slice(0, 5),
+          zone,
           damageType,
-          mapModNote: mapModNote || '사망 요약 수동 기록',
+          mapModNote,
+          at: now,
+          contentId: extra?.contentId ?? guessDeathContent(CHEAT_SHEETS, zone),
+          modIds: extra?.modIds?.length ? extra.modIds : undefined,
+          level: characterLevelRef.current,
+          defence: defenceRef.current ?? undefined,
         },
         ...prev,
       ]);
-      pushToast('crimson', `사망 기록 저장 · ${damageType}`, `${currentZoneRef.current} 취약 속성 통계에 반영되었습니다.`);
+      pushToast('crimson', `사망 기록 저장 · ${damageType}`, `${zone} 기록이 취약점 진단에 반영되었습니다.`);
     },
     [pushToast],
   );
+
+  const updateDeathLog = useCallback(
+    (id: string, patch: Partial<Pick<DeathLogEntry, 'damageType' | 'contentId' | 'modIds' | 'mapModNote'>>) => {
+      setDeathLogs((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
+    },
+    [],
+  );
+
+  const deleteDeathLog = useCallback((id: string) => {
+    const entry = deathLogsRef.current.find((log) => log.id === id);
+    if (!entry) return;
+    deathLogsRef.current = deathLogsRef.current.filter((log) => log.id !== id);
+    setDeathLogs((prev) => prev.filter((log) => log.id !== id));
+
+    const runId = deathRunIdsRef.current.get(id) ?? entry.runId;
+    // sessionDeaths starts at 1 so the atlas header can subtract that baseline. Never drop the baseline itself.
+    if (countedDeathIdsRef.current.delete(id)) setSessionDeaths((d) => Math.max(1, d - 1));
+    const zoneIndex = zoneDeathIdsRef.current.indexOf(id);
+    if (zoneIndex >= 0) zoneDeathIdsRef.current.splice(zoneIndex, 1);
+    if (runId) {
+      deathRunIdsRef.current.delete(id);
+      setMapRuns((prev) => prev.map((run) => (run.id === runId && run.deaths > 0 ? { ...run, deaths: run.deaths - 1 } : run)));
+    }
+  }, []);
+
+  /**
+   * Turns the waystone modifiers that keep showing up in deaths into an exclude regex quickslot.
+   * Returns the regex of the quickslot, or null when none of the ids is a known modifier.
+   */
+  const saveDeathRegexSlot = useCallback(
+    (modIds: string[]) => {
+      const selectedIds = modIds.filter((id) => Object.hasOwn(DEATH_MOD_LABELS, id));
+      if (selectedIds.length === 0) {
+        pushToast('crimson', '제외 정규식을 만들지 못했습니다', '선택한 지도 속성이 정규식 목록에 없습니다.');
+        return null;
+      }
+      const built = buildPoe2Regex({
+        mode: 'waystone',
+        clientLang: 'ko',
+        selectedIds,
+        minPackSize: 0,
+        minRarity: 0,
+        minWaystoneDrop: 0,
+        customInclude: '',
+        customExclude: '',
+      });
+      const nameKo = `사망 기록 기반 제외 (${selectedIds.map((id) => DEATH_MOD_LABELS[id]).join(', ')})`;
+      if (savedRegexSlots.some((slot) => slot.mode === 'waystone' && slot.regex === built.regex)) {
+        pushToast('gold', '이미 저장한 제외 정규식입니다', '정규식 탭 퀵슬롯에 같은 문자열이 있습니다.');
+        return built.regex;
+      }
+      setSavedRegexSlots((prev) => [{ id: `slot-${Date.now()}`, nameKo, mode: 'waystone', clientLang: 'ko', regex: built.regex }, ...prev]);
+      pushToast('jade', '제외 정규식 퀵슬롯 저장', `${built.charCount}자 · 정규식 탭 퀵슬롯에서 복사해 창고 검색창에 붙여 넣으세요.`);
+      return built.regex;
+    },
+    [pushToast, savedRegexSlots],
+  );
+
+  const setCheatSheetId = useCallback((id: string) => {
+    if (!CHEAT_SHEETS.some((sheet) => sheet.id === id)) return;
+    setCheatSheetIdState(id);
+    setCheatOpenSeq((seq) => seq + 1);
+  }, []);
+
+  const setCheatNote = useCallback((sheetId: string, note: string) => {
+    setCheatNotes((prev) => {
+      const next = { ...prev };
+      if (note.trim()) next[sheetId] = note.slice(0, CHEAT_NOTE_MAX);
+      else delete next[sheetId];
+      return next;
+    });
+  }, []);
+
+  /** A pin key is `<sheetId>:<entryId>`. */
+  const toggleCheatPin = useCallback((key: string) => {
+    setCheatPins((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  }, []);
+
+  const toggleBuildTag = useCallback((tag: BuildTag) => {
+    setBuildProfile((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }, []);
 
   const togglePassiveNode = useCallback((nodeId: string) => {
     if (nodeId === 'n-start') return;
@@ -1476,6 +1721,7 @@ export function useAppStore() {
     isInHideout,
     characterLevel,
     sessionDeaths,
+    sessionDeathsOnRuns,
     zoneEnteredAt,
     recentEvents,
     toastMessage,
@@ -1526,6 +1772,23 @@ export function useAppStore() {
     mapRuns,
     deathLogs,
     addDeathLog,
+    updateDeathLog,
+    deleteDeathLog,
+    saveDeathRegexSlot,
+    deathAnalysis,
+    deathModLabels: DEATH_MOD_LABELS,
+    // Module 3b: League content cheat sheets
+    cheatSheets: CHEAT_SHEETS,
+    cheatSheetId,
+    cheatOpenSeq,
+    setCheatSheetId,
+    zoneCheatSheet,
+    cheatNotes,
+    setCheatNote,
+    cheatPins,
+    toggleCheatPin,
+    buildProfile,
+    toggleBuildTag,
     // Module 4: Full PoB2 Parity Simulator + .build Guide
     allocatedNodes,
     togglePassiveNode,

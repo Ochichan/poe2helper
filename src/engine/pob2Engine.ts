@@ -861,6 +861,7 @@ export function calculatePob2Build(
     effectiveDeflectPct,
     totalRunicWard,
     eleResPct,
+    maxEleResPct: maxEleCap,
     chaosResPct,
     physMitigationPct: Math.round(physMitRatio * 1000) / 10,
     physMaxHit,
