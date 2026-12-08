@@ -16,7 +16,7 @@ import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type 
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
-import { parseClientLogLine } from '../engine/clientLogParser';
+import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { buildPoe2Regex } from '../engine/regexEngine';
@@ -917,7 +917,11 @@ export function useAppStore() {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
           const hideoutBeforeSec = pendingHideoutSecRef.current;
-          const zoneDeathIds = [...zoneDeathIdsRef.current];
+          // Campaign and trial deaths stay in the death log and the session count, but not on a map run,
+          // so deaths per hour in maps counts map deaths only.
+          const prevWasMap =
+            classifyZone(prevZone).isMap && matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category !== 'trial';
+          const zoneDeathIds = prevWasMap ? [...zoneDeathIdsRef.current] : [];
           const runId = `run-${Date.now()}`;
           for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
           if (zoneDeathIds.length > 0) {
@@ -952,7 +956,8 @@ export function useAppStore() {
 
         if (evt.isMap) setCampaignSubTab('atlas');
 
-        // Entering a content area opens its cheat sheet and names the rows most likely to kill this build.
+        // Entering a content area selects its cheat sheet and names the rows most likely to kill this build.
+        // The view the player has open stays as it is.
         // Moving between rooms of the same content does neither again.
         const zoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, evt.zone);
         const prevZoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, prevZone);
