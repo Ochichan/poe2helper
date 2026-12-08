@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "아마존 · 회피 0 갑옷 날먹 명중률 확정 치명타 창",
+  "class": "Huntress",
+  "ascendancy": "Amazon",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 명중률 창 + Critical Strike 조기 치확",
+      "skills": {
+        "additional_text": "번개 창과 폭풍 창으로 빠르게 진행한다. 1차 전직 Critical Strike를 찍으면 1.0 트리 치확이 없어도 명중률만으로 치명타가 터지기 시작한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "물리 피해가 조금 낮더라도 명중률(Accuracy)이 높게 붙은 창을 최우선으로 고른다."
+        },
+        "BodyArmour": {
+          "additional_text": "초반에는 일반 회피 장비를 입다가 3차 전직 Stalking Panther 직전에 순수 ES 갑옷을 준비한다."
+        },
+        "Ring": {
+          "additional_text": "명중률과 번개 추가 피해 반지가 초반 화력을 가장 크게 올린다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Penetrate(명중→물리) + Stalking Panther(회피 0 갑옷 스왑)",
+      "skills": {
+        "additional_text": "2차 전직 Penetrate를 찍는 순간 창의 명중률 +500이 고정 물리 피해 +125로 변한다. 천둥의 전령 + 유령 무용 + 바람의 무희 3오라를 켠다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "창에 상급 시야 룬(+120 명중률 · +1% 기본 치확)과 강철 룬을 박는다."
+        },
+        "BodyArmour": {
+          "additional_text": "3차 전직 Stalking Panther를 찍고 갑옷만 회피 0 순수 ES 갑옷으로 갈아입어 페널티를 0으로 만든다. 투구·장갑·장화는 최고 순수 회피 베이스로 맞추고 투구에 Ulaman's Gaze(회피→명중률 1:1)를 박는다."
+        },
+        "Ring": {
+          "additional_text": "4막 전에 원소 저항 75%를 채우고 Cooked(+60% 치배)를 찍는다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 아틀라스: Predatory Instinct 약점 50% 증폭 보스 삭제",
+      "skills": {
+        "additional_text": "4차 전직 Predatory Instinct로 보스 약점 방향에 폭풍 창 + 저격수의 징표를 꽂으면 50% 곱연산 증폭 치명타가 들어간다. 매핑은 1.0 이동 페널티가 완화된 번개 창 + 천둥의 전령으로 날아다닌다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "거래소에서 남들이 외면하는 '명중률 T1 + 물리/공속' 창을 헐값에 사서 종결로 쓴다."
+        },
+        "BodyArmour": {
+          "additional_text": "순수 ES 갑옷에 Craiceann's Rune of Recovery를 박아 기절·상태이상 한계치를 ES의 50%만큼 끌어올리고, 버클러 Idol of Greust로 회피의 20%를 굴절로 돌린다."
+        },
+        "Ring": {
+          "additional_text": "투구와 반지 한쪽에서 카오스 저항을 채운다."
+        }
+      }
+    }
+  ]
+}

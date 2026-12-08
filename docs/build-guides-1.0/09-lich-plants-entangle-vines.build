@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "플랜츠(엉킴·덩굴) 어비설 리치 (DEADRABB1T)",
+  "class": "Witch",
+  "ascendancy": "Lich",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 1레벨 엉킴 + 천둥폭풍으로 막힘 없는 스타터 직진",
+      "skills": {
+        "additional_text": "1막부터 엉킴(Entangle)과 휘몰아치는 덩굴에 천둥폭풍을 겹쳐 과성장(Accelerated Growth) 폭발을 터뜨린다. 1차 전직 Soulless Form으로 최대 생명력 비례 마나 재생을 얻어 마나 걱정을 끝낸다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "+물리 주문 스킬 레벨과 주문 피해·시전 속도가 붙은 지팡이를 최우선으로 교체한다."
+        },
+        "BodyArmour": {
+          "additional_text": "Pure Energy·Dampening Shield·Rapid Recharge로 에너지 보호막과 재충전 속도를 초반부터 끌어올린다."
+        },
+        "Ring": {
+          "additional_text": "원소 저항과 최대 생명력(Soulless Form 마나 재생 원천)을 함께 챙긴다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Eternal Life 불사 세팅 & 뼈 폭풍 보스 돌파",
+      "skills": {
+        "additional_text": "2차 전직 Eternal Life를 찍으면 ES가 남아 있는 한 생명력이 변동하지 않아 생존력이 수직 상승한다. 보스전은 취약성 저주 + 천둥폭풍 + 휘몰아치는 덩굴 + 뼈 폭풍 채널링으로 녹인다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "지팡이에 상급 강철 룬(주문 피해 +30% · 방어구 파쇄)을 박아 물리 주문 효율을 극대화한다."
+        },
+        "BodyArmour": {
+          "additional_text": "아찌리의 경멸(Atziri's Disdain) 투구를 구하면 생명력 25%가 추가 ES로 전환되어 체급이 2배로 뛴다."
+        },
+        "Ring": {
+          "additional_text": "장화에 Idol of Yeena(1.0 엉킴 버그 수정 완료)를 박아 식물 25% 즉시 과성장과 지속시간 30%를 챙긴다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 심연 쿨레막 격파 → 심연의 리치(Abyssal Lich) 완성",
+      "skills": {
+        "additional_text": "Boundless Growth·Return to Nature·Cut to the Bone까지 연결해 과성장 식물이 적 방어구를 산산조각 내도록 완성한다. 심연 보스 쿨레막(Kulemak)을 처치해 히든 전직 심연의 리치로 전환하고 Rupture the Flesh 물리 시체 폭파를 해금한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "+4 물리 주문 지팡이와 뼈 폭풍 전용 스왑 지팡이를 분리하면 델리리움·심연·피너클 보스 모두 안정적으로 소화한다."
+        },
+        "BodyArmour": {
+          "additional_text": "로브에 Craiceann의 회복 룬(ES 재충전 30% + ES 50% 기절/상태이상 한계치)을 박아 Eternal Life 탱킹을 완성한다."
+        },
+        "Ring": {
+          "additional_text": "원소 저항 75%·카오스 저항 70%+를 맞추고 회복기(Convalescence)를 비상 ES 재충전 버튼으로 둔다."
+        }
+      }
+    }
+  ]
+}

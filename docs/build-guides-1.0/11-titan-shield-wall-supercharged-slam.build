@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "방패벽 · 슈퍼차지 강타 타이탄 (1.0 버프 근접 국밥)",
+  "class": "Warrior",
+  "ascendancy": "Titan",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 구르기 강타 → 22레벨 방패벽 + 함성 폭파 전환",
+      "skills": {
+        "additional_text": "초반은 구르기 강타·뼈 산산조각으로 진행하다 22레벨에 방패벽(Shield Wall) + 요새화의 함성/지옥불 함성을 열면 방패벽을 깔고 함성으로 터뜨려 팩 전체를 지운다. 1차 전직 Earthbreaker(1.0 여진 35%)로 강타 화력을 뻥튀기한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "방패벽 딜은 방패 방어도에 직결되므로 상점·드랍에서 방어도가 제일 높은 타워 실드를 최우선으로 바꾼다."
+        },
+        "BodyArmour": {
+          "additional_text": "판금 갑옷과 최대 생명력·힘 옵션을 우선 챙겨 캠페인 보스 패턴을 탱킹한다."
+        },
+        "Ring": {
+          "additional_text": "물리 추가 피해와 힘·공격 속도가 붙은 반지·장갑이 공격 템포를 크게 개선한다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Hulking Form 개방 & 슈퍼차지 강타 이동 차징 합류",
+      "skills": {
+        "additional_text": "2~3차 전직 Colossal Capacity → Hulking Form(소형 패시브 효과 +50%)을 찍는 순간 생명력·방어도·힘·강타 피해가 폭발적으로 뛴다. 1.0에서 이동 중 차징이 가능해진 슈퍼차지 강타를 보스 주력기로 합류시킨다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "아직 힘이 450 미만이라면 한손 철퇴+고방어 방패를 유지하다, 힘 요구치 3배를 충족하는 시점에 Giant's Blood를 찍고 초고물리 양손 철퇴로 갈아탄다."
+        },
+        "BodyArmour": {
+          "additional_text": "방패에 Idol of Greust(+25% 방어도→원소 적용)와 황소 우상(막기+불운한 적 피해)을 박아 원소 탱킹까지 닫는다."
+        },
+        "Ring": {
+          "additional_text": "장갑에 멧돼지 우상(근접 적중 분노+1 · 함성 쿨감 25%)을 박아 함성·분노 순환을 완성한다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 피너클 보스: 거인의 피 + 여진 35% 원펀치 분쇄",
+      "skills": {
+        "additional_text": "4차 전직 Mysterious Lineage(최대 생명력 15% 증폭)로 Giant's Blood의 힘→생명력 절반 페널티를 완전히 상쇄한다. 매핑은 방패벽(Ahn's Citadel·Kaom's Madness) + 요새화의 함성·도약 강타 연쇄 폭파로 밀고, 보스는 지옥불 함성 → 이동 차징 슈퍼차지 강타 풀스택 + 여진 35%로 마무리한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "양손 철퇴에 파룰의 사냥 룬(희귀/고유 피해 +50% · 공격 스킬 +1)과 상급 강철 룬을 박는다."
+        },
+        "BodyArmour": {
+          "additional_text": "갑옷에 표범 우상(방어도→카오스 적용 + 카오스 저항)과 지쿠아니 영혼핵(생명력 +5%)을 박고 Sturdy Metal(+80% 갑옷 방어도)로 방어도를 극대화한다."
+        },
+        "Ring": {
+          "additional_text": "더 극단적인 보스 기절 원콤을 원한다면 Mysterious Lineage 대신 Crushing Impacts(강기절 적 25% 증폭 + 분쇄 타격) 변형도 가능하다."
+        }
+      }
+    }
+  ]
+}

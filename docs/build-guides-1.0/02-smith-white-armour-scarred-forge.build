@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "키타바의 대장장이 · 흰 갑옷 방어→ES 역충전 400% 화염",
+  "class": "Warrior",
+  "ascendancy": "Smith of Kitava",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 상점 흰 갑옷 장착 + Coal Stoker 저항 날먹",
+      "skills": {
+        "additional_text": "도약 강타와 구르기 강타로 진행한다. 1차 전직에서 Smith's Masterwork + Tantalum Alloy(+75% 화저)를 찍고 상점에서 가장 방어도 높은 흰색(노말) 판금 갑옷을 바로 입는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "물리 피해가 높은 양손 철퇴를 우선으로 교체한다."
+        },
+        "BodyArmour": {
+          "additional_text": "갑옷에는 절대 희귀 아이템을 쓰지 말고(전직 조건!) 흰색 베이스에 품질과 룬 홈 2개만 뚫는다."
+        },
+        "Ring": {
+          "additional_text": "화염 저항이 붙은 루비 반지만 모아 두면 2차 전직(Coal Stoker) 순간 3원소 저항이 한 번에 해결된다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Heat of the Forge 400% 자동 화염 폭격 개통",
+      "skills": {
+        "additional_text": "Heat of the Forge(Fire Spell on Hit, 1.0 20~400% 버프)를 찍고 1.0에서 쿨타임이 삭제된 화염 폭발 또는 개체별 살아있는 폭탄을 연결한다. 도약 강타로 찍기만 해도 화염 주문이 연쇄 발동한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "철퇴에 Rune of Vital Flame과 강철 룬을 박아 화염·물리 기반을 올린다."
+        },
+        "BodyArmour": {
+          "additional_text": "Flowing Metal(방어도 50% 원소 적용)과 Sturdy Metal(갑옷 방어도 +80%)을 챙기고, 신발만 순수 ES 신발로 바꿔 Iron Slippers(ES→방어도 2배)를 발동시킨다."
+        },
+        "Ring": {
+          "additional_text": "힘과 화염 저항만 보면 되므로 반지·허리띠 가격이 매우 싸다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 아틀라스: Scarred Faith 불사신 완성",
+      "skills": {
+        "additional_text": "Dedication to Kitava(+100% 방어도 카오스 적용)까지 찍으면 물리·원소·카오스 전부를 방어도로 막는다. 도약 강타 + 자동 400% 화염 폭격 + 재의 전령으로 매핑과 보스를 동시에 밀어붙인다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "장갑 Legacy of Facebreaker(힘→방어도 & 피해)로 힘 스탯을 3중 압축한다."
+        },
+        "BodyArmour": {
+          "additional_text": "투구·갑옷에 Emergent Vigour를 박아 힘 요구치 50%만큼 최대 ES를 확보한 뒤 Scarred Faith를 찍으면, 맞을수록 물리 방어 경감량만큼 ES가 역충전된다."
+        },
+        "Ring": {
+          "additional_text": "화염 저항을 150%+ 오버캡해 두면 원소 약화 저주 지도도 무효화된다."
+        }
+      }
+    }
+  ]
+}

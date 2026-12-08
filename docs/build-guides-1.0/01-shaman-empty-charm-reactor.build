@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "샤먼 · 빈 호신부 460 정신력 분노 토템 원자로",
+  "class": "Druid",
+  "ascendancy": "Shaman",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 일반 주문 진행 → 1차 전직 Sacred Flow 개통",
+      "skills": {
+        "additional_text": "전직 전에는 스파크·서리 폭탄·살아있는 폭탄으로 밀고, 1차 전직에서 Sacred Flow를 찍자마자 호신부를 전부 빼 정신력을 확보한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "주문 피해와 마나 재생이 붙은 양손 지팡이를 우선으로 갈아 낀다."
+        },
+        "BodyArmour": {
+          "additional_text": "호신부가 없으므로 방어도+ES 베이스로 기절·동결 안정성을 챙긴다."
+        },
+        "Ring": {
+          "additional_text": "마나 재생 속도가 곧 2~3차 전직 이후 분노 재생 속도가 되므로 반지·목걸이에서 꾸준히 챙긴다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Furious Wellspring + Ancestral Bond 토템 공장 가동",
+      "skills": {
+        "additional_text": "Druidic Champion → Furious Wellspring과 Ancestral Bond를 연결하면 차지 조건 없이 주문 토템을 3~4대씩 깔 수 있다. Anger Management의 자연 감소 페널티는 완전히 무효화된다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "지팡이에 Thane Girt's Rune of Wildness(분노당 주문 피해 + 25% 투사체 +2)와 Jiquani 자동화 핵(+1 토템 레벨)을 넣는다."
+        },
+        "BodyArmour": {
+          "additional_text": "4막 전에 원소 저항 75%를 맞추고 Resolution·Against the Elements로 상태이상을 방어한다."
+        },
+        "Ring": {
+          "additional_text": "정신력이 붙은 태양 목걸이를 구해 토템 동시 설치 한도를 1대 더 늘린다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 아틀라스: 빈 호신부 8칸 · 정신력 460 완전체",
+      "skills": {
+        "additional_text": "Turning of the Seasons로 주변 적 자동 원소 노출(-30%)을 걸고 1.0 노쿨 겨울의 눈 토템 5~6대 + 살아있는 폭탄 자동 주입을 쏟아붓는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "분노 52 유지 시 Druidic Champion(+26% 주문 증폭) + 지팡이 룬(+52% 주문 피해)이 상시 적용된다."
+        },
+        "BodyArmour": {
+          "additional_text": "갑옷과 장화에 Amanamu's Gaze를 박으면 정신력만으로 방어도 +900과 이속 +30~40%가 고정돼 장화 이속 옵션이 아예 필요 없다. 투구 Legacy of Elevore·갑옷 Idol of Maxarius로 빈 호신부 슬롯을 8칸까지 확장한다."
+        },
+        "Ring": {
+          "additional_text": "카오스 저항을 투구·반지에서 채워 마무리한다."
+        }
+      }
+    }
+  ]
+}

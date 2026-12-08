@@ -1,0 +1,71 @@
+{
+  "version": "1.0.0",
+  "name": "차율라 · 얼음 결정 계주 (1.0 실험)",
+  "class": "Monk",
+  "ascendancy": "Acolyte of Chayula",
+  "level_intervals": [
+    {
+      "level_interval": [
+        1,
+        30
+      ],
+      "title": "동료 없이 결정 거리 익히기",
+      "skills": {
+        "additional_text": "얼음 일격을 익힌다. Frozen Locus와 Glacial Cascade가 열리면 결정에서 뒤로 빠진 뒤 폭포의 마지막 가시만 결정에 닿도록 거리를 맞춘다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "물리 피해·공속이 무난한 희귀 육척봉 한 자루. 소켓에 넣을 것은 육척봉 공격 스킬이다."
+        },
+        "BodyArmour": {
+          "additional_text": "회피·에너지 보호막과 이동 속도. 적에게 접근할 때 빠질 방향 하나를 남긴다."
+        },
+        "Ring": {
+          "additional_text": "냉기 추가 공격 피해는 선택, 저항과 생명력이 우선."
+        }
+      }
+    },
+    {
+      "level_interval": [
+        31,
+        60
+      ],
+      "title": "동료에게 기폭 맡기기",
+      "skills": {
+        "additional_text": "Order of the Keepers를 배운 뒤 동료 슬롯에 Glacial Cascade를 넣어 본다. 본체는 얼음 일격으로 적을 붙잡고, 적 앞에서 Frozen Locus로 물러나 결정을 남긴다. 동료 마지막 가시가 결정과 적을 함께 맞히는지 본다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "동료가 새 공격을 얼마나 자주 쓰는지 확인할 때까지 기존 봉을 유지한다."
+        },
+        "BodyArmour": {
+          "additional_text": "회피·보호막을 유지하고 원소 저항을 먼저 채운다. 점유량은 출시 클라이언트 기준으로 맞춘다."
+        },
+        "Ring": {
+          "additional_text": "카오스·냉기 이중 접두나 전용 고유품을 사지 않는다."
+        }
+      }
+    },
+    {
+      "level_interval": [
+        61,
+        100
+      ],
+      "title": "실험 및 실패 시 역할 교대",
+      "skills": {
+        "additional_text": "Shared Teachings의 Dreamer's Path로 동료 위치가 안전할 때만 재진입한다. 상호 근접 적중으로 공격에 추가 카오스 피해를 주는 중첩을 받는다. Waking Dream → Unravelling을 함께 갈 수 있으면 카오스 피해의 빙결 축적 옵션을 선택한다. 일반 무리 10번 중 7번 이상 결정이 의도대로 터지는지 본다. 동료의 마지막 타격과 적 공격으로 깨진 결정을 구분한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "동료 AI나 결정 소유권이 걸리면 동료에 폭풍 연타, 본체에 Glacial Cascade를 준다. 이때는 본체가 만든 결정을 직접 기폭한다."
+        },
+        "BodyArmour": {
+          "additional_text": "몸 폭발까지 결정에 맞아야 성립하는 설계가 아니다. 빙결을 소모하는 순간 보스가 다시 움직이므로 회피할 자리부터 본다."
+        },
+        "Ring": {
+          "additional_text": "빙결 옵션은 플레이어 기준으로만 예상한다. 동료 상속·보스 중첩 가동률은 확인 전까지 화력 계산에서 뺀다."
+        }
+      }
+    }
+  ]
+}
