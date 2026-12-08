@@ -155,9 +155,9 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     rewardType: 'bench',
     rewardBadge: '재련 작업대',
     titleKo: '용광로 군주 멕툴 처치 (재련 작업대)',
-    titleEn: 'Defeat Mektul (Unlock Reforging Bench)',
+    titleEn: "Defeat Mektul (Unlock Forgemaster's Bench)",
     detailKo: '1.0 Forgemark/분열 재련 & 3:1 업그레이드 작업대 필수 해금.',
-    detailEn: 'Unlocks the Reforging Bench used for 1.0 Forgemark & 3-to-1 recipes.',
+    detailEn: "Unlocks the Forgemaster's Bench used for 1.0 Forgemark & 3-to-1 recipes.",
     completed: true,
   },
   {
