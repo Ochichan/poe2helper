@@ -1,7 +1,7 @@
-name: Build Windows Desktop App
+name: Build Desktop App
 
-# Pull requests and main: verify, build the Windows app and the wl CLI, attach them to the run as an artifact.
-# Tags (v*): the same build, then publish a GitHub Release with the executables.
+# Pull requests and main: verify, build the Windows and macOS apps and the wl CLI, attach them to the run as artifacts.
+# Tags (v*): the same builds, then publish a GitHub Release with the downloads.
 on:
   pull_request:
   push:
@@ -103,9 +103,79 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-macos:
+    name: macOS Apple silicon dmg
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust build cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri v2 app and dmg
+        run: npx tauri build --bundles dmg
+
+      - name: Test the macOS Client.txt detection
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib
+
+      - name: Test the wl CLI
+        working-directory: src-tauri
+        run: cargo test -p wraeclast-ctl
+
+      - name: Build the wl CLI
+        working-directory: src-tauri
+        run: cargo build --release -p wraeclast-ctl --bin wl
+
+      # Fixed file names keep the releases/latest/download/<name> links valid across versions.
+      - name: Collect downloads
+        run: |
+          set -euo pipefail
+          out="release-assets"
+          mkdir -p "$out"
+          shopt -s nullglob
+          dmgs=(src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then echo "Expected exactly one dmg, found ${#dmgs[@]}"; exit 1; fi
+          # Tauri deletes the .app after packing it, so check the copy inside the dmg.
+          mount="$RUNNER_TEMP/dmg"
+          mkdir -p "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "${dmgs[0]}"
+          app="$mount/Wraeclast Ledger.app"
+          codesign --verify --deep --strict "$app"
+          archs="$(lipo -archs "$app/Contents/MacOS/poe2helper")"
+          hdiutil detach "$mount" || hdiutil detach -force "$mount"
+          if [ "$archs" != "arm64" ]; then echo "Expected an arm64 app, got $archs"; exit 1; fi
+          cp "${dmgs[0]}" "$out/Wraeclast-Ledger-macos-arm64.dmg"
+          cp "src-tauri/target/release/wl" "$out/wl-macos-arm64"
+          ls -l "$out"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wraeclast-ledger-macos-arm64
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Publish GitHub Release
-    needs: build-windows
+    needs: [build-windows, build-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -114,10 +184,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download build artifact
+      - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: wraeclast-ledger-windows-x64
+          pattern: wraeclast-ledger-*
+          merge-multiple: true
           path: release-assets
 
       - name: Create or update the release
@@ -134,10 +205,12 @@ jobs:
           - **포터블 (\`Wraeclast-Ledger-windows-x64-portable.exe\`)**: 받아서 바로 실행합니다. 설치와 관리자 권한이 필요 없습니다.
           - **설치형 (\`Wraeclast-Ledger-windows-x64-setup.exe\`)**: 현재 사용자 계정에 설치하고 시작 메뉴에 등록합니다. WebView2 런타임이 없으면 함께 설치합니다.
 
-          - **AI 에이전트용 CLI (\`wl.exe\`)**: 실행 중인 앱을 터미널 명령으로 조작합니다. \`wl commands\`로 명령 목록을 봅니다.
+          - **macOS (\`Wraeclast-Ledger-macos-arm64.dmg\`)**: Apple silicon Mac용입니다. 열어서 앱을 응용 프로그램 폴더로 옮깁니다.
+          - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 실행 중인 앱을 터미널 명령으로 조작합니다. \`wl commands\`로 명령 목록을 봅니다.
 
-          Windows 10/11 x64용입니다. 포터블 실행 파일은 Windows에 기본 포함된 WebView2 런타임을 사용합니다.
+          Windows 실행 파일은 Windows 10/11 x64용이고, 포터블 실행 파일은 Windows에 기본 포함된 WebView2 런타임을 사용합니다.
           서명되지 않은 실행 파일이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**을 누르세요.
+          macOS 앱은 Apple 공증을 받지 않았습니다. 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요.
 
           > This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
           NOTES
@@ -146,9 +219,9 @@ jobs:
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/*.exe --clobber
+            gh release upload "$TAG" release-assets/* --clobber
           else
-            gh release create "$TAG" release-assets/*.exe \
+            gh release create "$TAG" release-assets/* \
               --title "레이클라스트 수첩 ${TAG}" \
               --notes-file notes.md \
               --verify-tag \

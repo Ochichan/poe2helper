@@ -73,13 +73,61 @@ fn candidate_log_paths() -> Vec<PathBuf> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        if let Ok(home) = std::env::var("HOME") {
-            paths.push(PathBuf::from(format!(
-                "{home}/Library/Application Support/Steam/steamapps/common/Path of Exile 2/logs/Client.txt"
-            )));
-            paths.push(PathBuf::from(format!(
-                "{home}/Library/Application Support/Path of Exile 2/logs/Client.txt"
-            )));
+        if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+            paths.extend(mac_log_candidates(Path::new(&home)));
+        }
+    }
+    paths
+}
+
+/// Folders under the home directory where macOS keeps per-app data and Steam games.
+#[cfg(not(target_os = "windows"))]
+const MAC_DATA_PARENTS: [&str; 3] = [
+    "Library/Caches",
+    "Library/Application Support",
+    "Library/Application Support/Steam/steamapps/common",
+];
+
+/// Where Client.txt sits inside a PoE 2 data folder. PoE 1 on macOS writes
+/// `~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt`, and the Windows client writes
+/// `logs/Client.txt` in the install folder.
+#[cfg(not(target_os = "windows"))]
+const MAC_LOG_SUBPATHS: [&str; 3] = ["Logs/Client.txt", "logs/Client.txt", "Cache/Logs/Client.txt"];
+
+/// True for "Path of Exile 2" and bundle ids such as "com.GGG.PathOfExile2", false for PoE 1.
+#[cfg(not(target_os = "windows"))]
+fn is_poe2_folder_name(name: &str) -> bool {
+    let normalized: String = name
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    normalized.contains("pathofexile2")
+}
+
+/// Every Client.txt location inside a PoE 2 folder under the macOS data folders of `home`.
+#[cfg(not(target_os = "windows"))]
+fn mac_log_candidates(home: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for parent in MAC_DATA_PARENTS {
+        let Ok(entries) = fs::read_dir(home.join(parent)) else {
+            continue;
+        };
+        let mut folders: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(is_poe2_folder_name)
+                    && path.is_dir()
+            })
+            .collect();
+        folders.sort();
+        for folder in folders {
+            for subpath in MAC_LOG_SUBPATHS {
+                paths.push(folder.join(subpath));
+            }
         }
     }
     paths
@@ -93,8 +141,14 @@ fn detect_client_log() -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
+/// `preferred` is the folder saved last time. It wins while it exists. When no folder exists,
+/// Windows falls back to the documented location. macOS returns nothing, because the folder of
+/// the macOS client is not known and a save would create a folder the game may never read.
 #[tauri::command(async)]
-fn detect_build_planner_dir() -> Option<String> {
+fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
+    if let Some(dir) = preferred.filter(|dir| !dir.trim().is_empty() && Path::new(dir).is_dir()) {
+        return Some(dir);
+    }
     let mut candidates = Vec::new();
     #[cfg(target_os = "windows")]
     {
@@ -110,6 +164,10 @@ fn detect_build_planner_dir() -> Option<String> {
     #[cfg(not(target_os = "windows"))]
     {
         if let Ok(home) = std::env::var("HOME") {
+            // PoE 1 on macOS keeps its "My Games" files in Application Support.
+            candidates.push(PathBuf::from(format!(
+                "{home}/Library/Application Support/Path of Exile 2/BuildPlanner"
+            )));
             candidates.push(PathBuf::from(format!(
                 "{home}/Documents/My Games/Path of Exile 2/BuildPlanner"
             )));
@@ -118,7 +176,11 @@ fn detect_build_planner_dir() -> Option<String> {
     if let Some(found) = candidates.iter().find(|p| p.exists() && p.is_dir()) {
         return Some(found.to_string_lossy().to_string());
     }
-    candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())
+    if cfg!(target_os = "windows") {
+        candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())
+    } else {
+        None
+    }
 }
 
 #[tauri::command(async)]
@@ -424,4 +486,59 @@ pub fn run() {
                 app.state::<agent_control::AgentControl>().shutdown();
             }
         });
+}
+
+#[cfg(all(test, not(target_os = "windows")))]
+mod tests {
+    use super::*;
+
+    fn scratch_home(name: &str) -> PathBuf {
+        let home = std::env::temp_dir().join(format!("wl-mac-log-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        home
+    }
+
+    fn touch(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+
+    /// The file detection would pick, with the spelling the disk stores.
+    fn detected(home: &Path) -> Option<PathBuf> {
+        mac_log_candidates(home)
+            .into_iter()
+            .find(|path| path.is_file())
+            .map(|path| fs::canonicalize(path).unwrap())
+    }
+
+    #[test]
+    fn finds_client_txt_in_the_poe2_cache_folder() {
+        let home = scratch_home("cache");
+        let log = home.join("Library/Caches/com.GGG.PathOfExile2/Logs/Client.txt");
+        touch(&log);
+        touch(&home.join("Library/Caches/com.GGG.PathOfExile/Logs/Client.txt"));
+
+        assert_eq!(detected(&home), Some(fs::canonicalize(&log).unwrap()));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn finds_client_txt_in_the_steam_install_folder() {
+        let home = scratch_home("steam");
+        let log = home.join("Library/Application Support/Steam/steamapps/common/Path of Exile 2/logs/Client.txt");
+        touch(&log);
+
+        assert_eq!(detected(&home), Some(fs::canonicalize(&log).unwrap()));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_home_without_poe2_has_no_candidates() {
+        let home = scratch_home("empty");
+        touch(&home.join("Library/Caches/com.GGG.PathOfExile/Logs/Client.txt"));
+        touch(&home.join("Library/Application Support/dev.ochichan.poe2helper/Logs/Client.txt"));
+
+        assert_eq!(mac_log_candidates(&home), Vec::<PathBuf>::new());
+        fs::remove_dir_all(&home).unwrap();
+    }
 }

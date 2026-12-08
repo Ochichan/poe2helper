@@ -1641,9 +1641,9 @@ export function BuildView({ store }: BuildViewProps) {
               </div>
 
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                Windows 데스크톱 앱에서 <strong>[.build 저장]</strong>을 누르면{' '}
+                데스크톱 앱에서 <strong>[.build 저장]</strong>을 누르면{' '}
                 <span className="mono" style={{ fontSize: 12, color: 'var(--gold-bright)' }}>
-                  Documents\My Games\Path of Exile 2\BuildPlanner\
+                  {store.buildPlannerDir || 'BuildPlanner'}
                 </span>{' '}
                 폴더에 즉시 저장되며, PoE 2 내장 파일 감시기가 자동으로 게임 내 툴팁을 갱신합니다.
               </div>

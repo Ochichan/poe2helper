@@ -328,6 +328,7 @@ export function AppShell({ store, agent, children }: AppShellProps) {
                   className="input mono"
                   style={{ fontSize: 12 }}
                   value={store.clientLogPath}
+                  placeholder="Client.txt 파일의 전체 경로"
                   onChange={(e) => store.setClientLogPath(e.target.value)}
                 />
               </label>
