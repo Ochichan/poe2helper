@@ -117,4 +117,56 @@ describe('AiMarkdown GFM renderer', () => {
     expect(html).not.toContain('<img');
     expect(html).toContain('<span class="ai-md-img-fallback">[이미지: 보스 패턴]</span>');
   });
+
+  it('preserves ordered list start offsets and avoids treating 4-space indented code blocks as fences', () => {
+    const orderedMd = '3. 세 번째\n4. 네 번째';
+    expect(renderMd(orderedMd)).toContain('<ol start="3" class="ai-md-list ai-md-olist">');
+
+    const indentedMd = [
+      '설명 문단',
+      '',
+      '    ```lua',
+      '    • indented code keeps bullet',
+      '    ```',
+      '',
+      '• 이후 실제 불릿',
+    ].join('\n');
+    const normalized = normalizeMarkdownBullets(indentedMd);
+    expect(normalized).toContain('    • indented code keeps bullet');
+    expect(normalized).toContain('\n- 이후 실제 불릿');
+
+    const html = renderMd(indentedMd);
+    expect(html).toContain('• indented code keeps bullet');
+    expect(html).toContain('<li class="ai-md-li">이후 실제 불릿</li>');
+  });
+
+  it('protects fences nested under lists and normalizes tab-indented bullets', () => {
+    const tightListFence = [
+      '1. 설치',
+      '    ```text',
+      '    • 코드 안 불릿',
+      '    ```',
+      '2. 다음',
+    ].join('\n');
+    expect(normalizeMarkdownBullets(tightListFence)).toBe(tightListFence);
+    expect(renderMd(tightListFence)).toContain('• 코드 안 불릿');
+
+    const looseListFence = [
+      '1. 설치',
+      '',
+      '    ```text',
+      '    • 코드 안 불릿',
+      '    ```',
+      '',
+      '• 이후 불릿',
+    ].join('\n');
+    const looseNormalized = normalizeMarkdownBullets(looseListFence);
+    expect(looseNormalized).toContain('    • 코드 안 불릿');
+    expect(looseNormalized).toContain('\n- 이후 불릿');
+    const looseHtml = renderMd(looseListFence);
+    expect(looseHtml).toContain('<code>• 코드 안 불릿</code>');
+    expect(looseHtml).toContain('<li class="ai-md-li">이후 불릿</li>');
+
+    expect(normalizeMarkdownBullets('• 상위\n\t• 하위')).toBe('- 상위\n\t- 하위');
+  });
 });

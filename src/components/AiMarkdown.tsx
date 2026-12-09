@@ -10,32 +10,86 @@ interface AiMarkdownProps {
 
 const REMARK_PLUGINS = [remarkGfm];
 
+const LIST_ITEM_START_RE = /^(?:[-*+]|•|\d+[.)])[ \t]+/;
+
+function indentColumns(prefix: string): number {
+  let cols = 0;
+  for (const ch of prefix) {
+    cols = ch === '\t' ? cols + (4 - (cols % 4)) : cols + 1;
+  }
+  return cols;
+}
+
 export function normalizeMarkdownBullets(content: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   let fenceChar: string | null = null;
   let fenceLen = 0;
+  let fenceMaxCloseCols = 3;
+  let listContentCols = 0;
+  let inIndentedCode = false;
+  let prevWasBlankOrStart = true;
 
   return lines
     .map((line) => {
-      const trimmed = line.trim();
-      if (!fenceChar) {
-        const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+      if (fenceChar) {
+        const closeMatch = line.match(/^([ \t]*)(`{3,}|~{3,})[ \t]*$/);
+        if (
+          closeMatch &&
+          indentColumns(closeMatch[1]) <= fenceMaxCloseCols &&
+          closeMatch[2][0] === fenceChar &&
+          closeMatch[2].length >= fenceLen
+        ) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+        prevWasBlankOrStart = false;
+        return line;
+      }
+
+      if (!line.trim()) {
+        prevWasBlankOrStart = true;
+        return line;
+      }
+
+      const leadMatch = line.match(/^([ \t]*)/);
+      const leadPrefix = leadMatch ? leadMatch[1] : '';
+      const leadCols = indentColumns(leadPrefix);
+      const rest = line.slice(leadPrefix.length);
+
+      if (listContentCols > 0 && leadCols < listContentCols && !LIST_ITEM_START_RE.test(rest)) {
+        listContentCols = 0;
+        inIndentedCode = false;
+      }
+
+      if ((inIndentedCode || prevWasBlankOrStart) && leadCols >= listContentCols + 4) {
+        inIndentedCode = true;
+        prevWasBlankOrStart = false;
+        return line;
+      }
+      inIndentedCode = false;
+
+      if (leadCols <= listContentCols + 3) {
+        const openMatch = rest.match(/^(`{3,}|~{3,})(.*)$/);
         if (openMatch) {
           const marker = openMatch[1];
-          if (marker[0] !== '`' || !trimmed.slice(marker.length).includes('`')) {
+          const info = openMatch[2];
+          if (marker[0] !== '`' || !info.includes('`')) {
             fenceChar = marker[0];
             fenceLen = marker.length;
+            fenceMaxCloseCols = listContentCols + 3;
+            prevWasBlankOrStart = false;
+            return line;
           }
-          return line;
         }
-        return line.replace(/^(\s*)•\s+/, '$1- ');
       }
-      const closeMatch = trimmed.match(/^(`{3,}|~{3,})\s*$/);
-      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
-        fenceChar = null;
-        fenceLen = 0;
+
+      const rewritten = line.replace(/^([ \t]*)•[ \t]+/, '$1- ');
+      const listMatch = rewritten.match(/^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)/);
+      if (listMatch) {
+        listContentCols = indentColumns(listMatch[1] + listMatch[2]);
       }
-      return line;
+      prevWasBlankOrStart = false;
+      return rewritten;
     })
     .join('\n');
 }
@@ -165,8 +219,11 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ className, children }) => (
     <ul className={className ? `ai-md-list ${className}` : 'ai-md-list'}>{children}</ul>
   ),
-  ol: ({ className, children }) => (
-    <ol className={className ? `ai-md-list ai-md-olist ${className}` : 'ai-md-list ai-md-olist'}>
+  ol: ({ className, start, children }) => (
+    <ol
+      start={start}
+      className={className ? `ai-md-list ai-md-olist ${className}` : 'ai-md-list ai-md-olist'}
+    >
       {children}
     </ol>
   ),
