@@ -9,6 +9,9 @@ export default defineConfig({
     strictPort: false,
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  esbuild: {
+    legalComments: 'eof',
+  },
   build: {
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari15',
     minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,

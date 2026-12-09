@@ -64,10 +64,7 @@ fn is_o_series_model(lower: &str) -> bool {
 
 fn gpt_major_version(lower: &str) -> Option<u32> {
     let rest = lower.strip_prefix("gpt-")?;
-    let digit_len = rest
-        .bytes()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
+    let digit_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
     if digit_len == 0 {
         return None;
     }
@@ -175,7 +172,8 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
                 label_ko: format!("{display} ({tag_suffix})"),
                 summary_ko: desc.chars().take(120).collect(),
                 supports_web_search: true,
-                supports_reasoning_effort: has_siwc_reasoning_meta || supports_openai_reasoning(slug),
+                supports_reasoning_effort: has_siwc_reasoning_meta
+                    || supports_openai_reasoning(slug),
             });
         }
         if !out.is_empty() {

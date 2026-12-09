@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
+import { computeOptimalSupportLinks } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
 
 interface BuildSkillsPanelProps {
@@ -28,6 +29,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   const skillsSummary = useMemo(
     () => (bundle ? evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
+    [bundle, pob],
+  );
+  const optimalLinks = useMemo(
+    () => (bundle ? computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
     [bundle, pob],
   );
 
@@ -666,7 +671,26 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           <section className="panel" aria-label="최적 보조 젬 추천">
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
-              <span className="panel-hint">빈 홈에 즉시 장착</span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {optimalLinks && optimalLinks.steps[activeSetup.linkSockets - 2]?.supports.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ height: 24, fontSize: 11.5 }}
+                    title={`567개 보조 젬 전체 탐색 최적 ${activeSetup.linkSockets}L 조합 (${optimalLinks.steps[activeSetup.linkSockets - 2].dps.toLocaleString()} DPS)`}
+                    onClick={() => {
+                      const best = optimalLinks.steps[activeSetup.linkSockets - 2];
+                      if (!best) return;
+                      const next = best.supports.map((g) => g.id);
+                      while (next.length < 5) next.push('');
+                      store.updatePob2SkillSetup(activeSetup.id, { supportIds: next, disabledSupportIndices: [] });
+                    }}
+                  >
+                    <Sparkles size={11} />
+                    최적 {activeSetup.linkSockets}L 적용 ({optimalLinks.steps[activeSetup.linkSockets - 2].dps.toLocaleString()})
+                  </button>
+                )}
+              </div>
             </div>
             <div className="panel-body" style={{ padding: '5px 16px 8px' }}>
               <div className="flat-list">

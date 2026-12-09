@@ -44,7 +44,7 @@ Mechanical, behavior-preserving fixes from the first run (18 errors):
 
 - `scripts/sync-pob2-data.mjs` had 11 object keys written twice. JavaScript keeps the later value. The earlier entries were removed, including `Biting Frost` and `Immolate`, whose earlier Korean strings were already overwritten at runtime.
 - `matched.slice(0, 12)` was copied with a spread that `slice` already returns.
-- `Boolean(nextNode.asc)` in a condition is the same test as the value itself.
+- `Boolean(nextNode.asc)` in a condition was the same test as the value itself. #15 replaced that path search, so the merge keeps main's stat-compiler lines and the `Boolean` site is gone.
 - `{...conditions}` and `{...saved.displayPrefs}` match `{...(x ?? {})}` because object spread ignores null and undefined.
 - The eval fixture's `?.startNodeId!` is now a throw when the foreign class start is missing. The success path is the same string.
 
