@@ -82,8 +82,17 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            <strong>{branchDef.labelKo}</strong> — {branchDef.descKo} (할당 {summary.byBranch[branchDef.id]} / {branchDef.maxPoints}P · 클릭하면 선행 노드와 함께 자동 배정/해제됩니다)
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              <strong>{branchDef.labelKo}</strong> — {branchDef.descKo} (할당 {summary.byBranch[branchDef.id]} / {branchDef.maxPoints}P · 클릭하면 선행 노드와 함께 자동 배정/해제됩니다)
+            </div>
+            <span
+              className="tag tag-quiet"
+              style={{ fontSize: 10.5 }}
+              title="실제 인게임 아틀라스 노드 그래프가 아닌 핵심 전략 요약 트래커입니다. 누적 수치는 선택 노드 기준 추정치입니다."
+            >
+              요약형 트래커 · 추정 보너스
+            </span>
           </div>
 
           {budgetErrorKo && (

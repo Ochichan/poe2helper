@@ -34,7 +34,8 @@ import {
   findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { writeClipboard } from '../services/nativeBridge';
+import { resolveBuildImportInput } from '../services/buildUrlImport';
+import { isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { BuildAtlasPanel } from './BuildAtlasPanel';
@@ -79,14 +80,17 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [treeSpecDraft, setTreeSpecDraft] = useState<string>('');
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [shareCodeDraft, setShareCodeDraft] = useState<string>('');
+  const [importingCode, setImportingCode] = useState<boolean>(false);
   const [calcsEngine, setCalcsEngine] = useState<'pob2' | 'estimate'>('pob2');
   const [statTarget, setStatTarget] = useState<PobBreakdownTarget | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
 
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
-  const [buildFileName, setBuildFileName] = useState<string>('varashta-1.0-kr.build');
+  const [buildFileName, setBuildFileName] = useState<string>('arc-stormweaver-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
+  const [folderBuildFiles, setFolderBuildFiles] = useState<string[]>([]);
+  const [scanningBuildFiles, setScanningBuildFiles] = useState<boolean>(false);
 
   const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
   const [presetDraftId, setPresetDraftId] = useState<string>(BUILD_PRESETS[0].id);
@@ -318,33 +322,111 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     }
   };
 
+  const handleCreateBuildShortLink = async () => {
+    const code = store.exportPob2ShareCode();
+    const summary = `${currentClass?.nameKo ?? pob.classId} · ${currentAsc?.nameKo ?? pob.ascendancyId} Lv.${pob.level}`;
+    await store.createPublicShortLink('build', pob.buildName, summary, { code });
+  };
+
   const handleUniversalImport = async () => {
     const raw = shareCodeDraft.trim();
-    if (!raw) return;
-    if (raw.startsWith('WLP2:')) {
-      if (store.importPob2ShareCode(raw)) {
-        setShareCodeDraft('');
-        setShareModalOpen(false);
-        setImportWarnings([]);
-      }
-      return;
-    }
-    let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
+    if (!raw || importingCode) return;
+    setImportingCode(true);
     try {
-      res = await importUniversalBuildCode(raw, bundle);
-    } catch {
-      res = null;
+      const resolved = await resolveBuildImportInput(raw, store.serverUrl);
+      if (!resolved.ok) {
+        store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
+        return;
+      }
+      const codeText = resolved.codeText;
+      if (codeText.startsWith('WLP2:')) {
+        if (store.importPob2ShareCode(codeText)) {
+          setShareCodeDraft('');
+          setShareModalOpen(false);
+          setImportWarnings([]);
+        }
+        return;
+      }
+      let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
+      try {
+        res = await importUniversalBuildCode(codeText, bundle);
+      } catch {
+        res = null;
+      }
+      if (!res) {
+        store.pushToast(
+          'crimson',
+          '빌드 코드 오류',
+          'pobb.in URL, 공유 링크(/b/...), WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
+        );
+        return;
+      }
+      importedNowRef.current = true;
+      store.setPob2State(res.state);
+      setShareCodeDraft('');
+      setShareModalOpen(false);
+      setImportWarnings(res.warnings ?? []);
+      store.pushToast(
+        'jade',
+        `${resolved.sourceLabel} 불러오기 완료 · ${res.state.buildName}`,
+        '트리, 장비, 스킬, 메모를 복원했습니다.',
+      );
+    } finally {
+      setImportingCode(false);
     }
-    if (!res) {
-      store.pushToast('crimson', '빌드 코드 오류', 'WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.');
+  };
+
+  const refreshBuildPlannerFiles = async () => {
+    if (!isTauriRuntime() || !store.buildPlannerDir) {
+      setFolderBuildFiles([]);
       return;
     }
-    importedNowRef.current = true;
-    store.setPob2State(res.state);
-    setShareCodeDraft('');
-    setShareModalOpen(false);
-    setImportWarnings(res.warnings ?? []);
-    store.pushToast('jade', `PoB2 빌드 불러오기 완료 · ${res.state.buildName}`, '트리, 장비, 스킬, 메모를 복원했습니다.');
+    setScanningBuildFiles(true);
+    try {
+      const files = await listBuildFiles(store.buildPlannerDir);
+      setFolderBuildFiles(files);
+    } finally {
+      setScanningBuildFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    if (store.buildSubTab === 'guide' && isTauriRuntime() && store.buildPlannerDir) {
+      void refreshBuildPlannerFiles();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.buildSubTab, store.buildPlannerDir]);
+
+  const handleLoadBuildFileFromPath = async (fullPath: string) => {
+    const content = await readBuildFile(fullPath);
+    if (!content) {
+      store.pushToast('crimson', '.build 파일 읽기 실패', fullPath);
+      return;
+    }
+    const parsed = parseOfficialBuildJson(content);
+    if (!parsed) {
+      store.pushToast('crimson', '.build JSON 형식 오류', '공식 PoE 2 .build 파일 내용을 확인해 주세요.');
+      return;
+    }
+    store.setOfficialBuildGuide(parsed);
+    setSelectedIntervalIdx(0);
+    const baseName = fullPath.split(/[\\/]/).pop();
+    if (baseName) setBuildFileName(baseName);
+    store.pushToast('jade', '인게임 .build 파일 불러오기 완료', parsed.name);
+  };
+
+  const handleUploadLocalBuildFile = async (file: File | null) => {
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseOfficialBuildJson(text);
+    if (!parsed) {
+      store.pushToast('crimson', '.build JSON 형식 오류', '올바른 공식 PoE 2 .build 파일이 아닙니다.');
+      return;
+    }
+    store.setOfficialBuildGuide(parsed);
+    setSelectedIntervalIdx(0);
+    setBuildFileName(file.name.endsWith('.build') ? file.name : `${file.name}.build`);
+    store.pushToast('jade', '로컬 .build 파일 불러오기 완료', parsed.name);
   };
 
   const updateIntervalField = (
@@ -425,17 +507,61 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   return (
     <div className="view-container">
+      {store.activePublicShare?.kind === 'build' && (
+        <section
+          className="panel panel-body"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            borderColor: 'var(--gold-border)',
+            background: 'rgba(212, 168, 83, 0.08)',
+          }}
+        >
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <span className="tag tag-gold" style={{ marginRight: 8 }}>공유 링크 열람 중</span>
+            <strong style={{ color: 'var(--text-primary)' }}>{store.activePublicShare.title}</strong>
+            {' · '}
+            {store.activePublicShare.authorName} · 조회 {store.activePublicShare.views}회
+          </div>
+          <div style={{ display: 'inline-flex', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                store.saveCurrentBuildToVault(store.activePublicShare?.title || pob.buildName, ['공유']);
+                store.dismissPublicShare();
+              }}
+            >
+              내 보관함에 저장
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={store.dismissPublicShare}>
+              닫기
+            </button>
+          </div>
+        </section>
+      )}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">{pageTitle}</h1>
           <div className="inline-summary">
             <span>
-              <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '바라쉬타의 제자'} {pob.level}레벨
+              <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '스톰위버'} {pob.level}레벨
+            </span>
+            <span className="inline-dot" />
+            <span
+              className="tag tag-quiet"
+              style={{ fontSize: 10.5 }}
+              title="현재 내장된 PoB2 계산 엔진과 패시브 트리·젬 데이터는 0.5 기준입니다. 1.0 공식 PoB2 업데이트 공개 시 동기화됩니다."
+            >
+              PoB2 0.5 데이터
             </span>
             {(pob.patchMode ?? '0.5') === '1.0' && (
               <>
                 <span className="inline-dot" />
-                <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 프리뷰</span>
+                <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 규칙 프리뷰</span>
               </>
             )}
             {pob.activeWeaponSet === 2 && (
@@ -1129,8 +1255,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           {shareModalOpen && (
             <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <strong style={{ fontSize: 13.5 }}>빌드 코드 공유 · 가져오기 (WLP2 / PoB2 XML 호환)</strong>
-                <div style={{ display: 'inline-flex', gap: 6 }}>
+                <strong style={{ fontSize: 13.5 }}>빌드 코드 · pobb.in URL 가져오기 및 공유 (WLP2 / PoB2 XML 호환)</strong>
+                <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-sm" onClick={() => void handleCopyShareCode()}>
                     <Copy size={13} />
                     WLP2 코드 복사
@@ -1139,17 +1265,29 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <Download size={13} />
                     PoB2 / pobb.in 코드 복사
                   </button>
+                  <button type="button" className="btn btn-sm" onClick={() => void handleCreateBuildShortLink()}>
+                    <Share2 size={13} />
+                    짧은 링크 공유 (/b/...)
+                  </button>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="input mono"
-                  placeholder="WLP2:... 코드, PoB2/pobb.in 코드, 또는 <PathOfBuilding> XML을 붙여넣으세요"
+                  placeholder="https://pobb.in/..., 공유 링크(/b/...), WLP2:..., PoB2 코드, 또는 <PathOfBuilding> XML"
                   value={shareCodeDraft}
                   onChange={(e) => setShareCodeDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleUniversalImport();
+                  }}
                 />
-                <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleUniversalImport()}>
-                  불러오기
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={importingCode || !shareCodeDraft.trim()}
+                  onClick={() => void handleUniversalImport()}
+                >
+                  {importingCode ? '가져오는 중...' : '불러오기'}
                 </button>
               </div>
             </section>
@@ -1720,6 +1858,64 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             </div>
 
             <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 6, background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    인게임 BuildPlanner 폴더 (.build 파일 {folderBuildFiles.length}개)
+                  </span>
+                  <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                    {isTauriRuntime() && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={scanningBuildFiles}
+                        onClick={() => void refreshBuildPlannerFiles()}
+                      >
+                        <RefreshCw size={12} />
+                        {scanningBuildFiles ? '스캔 중...' : '폴더 새로고침'}
+                      </button>
+                    )}
+                    <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                      <Upload size={12} />
+                      PC 파일 열기
+                      <input
+                        type="file"
+                        accept=".build,.json"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          void handleUploadLocalBuildFile(e.target.files?.[0] ?? null);
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                {folderBuildFiles.length > 0 ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {folderBuildFiles.map((fp) => {
+                      const label = fp.split(/[\\/]/).pop() || fp;
+                      return (
+                        <button
+                          key={fp}
+                          type="button"
+                          className={`filter-chip ${label === buildFileName ? 'active' : ''}`}
+                          onClick={() => void handleLoadBuildFileFromPath(fp)}
+                          title={fp}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    {isTauriRuntime()
+                      ? '연동된 BuildPlanner 폴더에서 .build 파일을 찾지 못했습니다. 상단 [연동]에서 경로를 지정하거나 [PC 파일 열기]로 불러오세요.'
+                      : '웹 모드에서는 [PC 파일 열기] 또는 [해외 .build 불러오기]로 인게임 빌드 가이드 파일을 열 수 있습니다.'}
+                  </div>
+                )}
+              </div>
+
               {importTextOpen && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <textarea

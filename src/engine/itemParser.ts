@@ -102,11 +102,11 @@ function classifyModLine(
   index: number,
   preset?: BuildReforgePreset,
 ): ParsedModLine {
-  const isImplicit = /\(implicit\)|\(고정\)/i.test(rawLine);
+  const isImplicit = /\(implicit\)|\(고정\)|\(enchant\)|\(인챈트\)/i.test(rawLine);
   const isFractured = /\(fractured\)|\(분열\)/i.test(rawLine);
   const isRune = /\(rune\)|\(룬\)/i.test(rawLine);
   const cleanText = rawLine
-    .replace(/\s*\((implicit|fractured|rune|crafted|고정|분열|룬)\)/gi, '')
+    .replace(/\s*\((implicit|fractured|rune|crafted|enchant|고정|분열|룬|인챈트)\)/gi, '')
     .trim();
   const kind: ParsedModLine['kind'] = isFractured
     ? 'fractured'

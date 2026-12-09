@@ -54,6 +54,8 @@ jobs:
     name: Windows x64 installer and portable exe
     needs: verify
     runs-on: windows-latest
+    outputs:
+      windows_signed: ${{ steps.win_sign.outputs.enabled || 'false' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -112,6 +114,89 @@ jobs:
           if (-not (Test-Path $cli)) { throw "Compiled CLI not found at $cli" }
           Copy-Item $cli "$out/wl.exe"
           Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Check Windows SignPath code signing configuration
+        id: win_sign
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $vals = @(
+            $env:SIGNPATH_API_TOKEN,
+            $env:SIGNPATH_ORGANIZATION_ID,
+            $env:SIGNPATH_PROJECT_SLUG,
+            $env:SIGNPATH_SIGNING_POLICY_SLUG
+          )
+          $present = @($vals | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+          if ($present -eq 0) {
+            Write-Host "SignPath secrets not configured; publishing unsigned Windows binaries."
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          if ($present -lt 4) {
+            Write-Error "SignPath signing is partially configured ($present/4 secrets set). Set all 4 of SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG."
+            exit 1
+          }
+          "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # Artifact name intentionally does NOT match `wraeclast-ledger-*` so the release job only downloads the final signed bundle.
+      - name: Upload unsigned Windows executables for SignPath
+        id: upload-unsigned-windows
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpath-unsigned-windows-x64
+          path: release-assets/*.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows executables with SignPath Foundation
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-windows.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-windows-assets
+
+      - name: Verify signed Windows executables
+        if: steps.win_sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $stage = "signed-windows-extracted"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $zips = @(Get-ChildItem "signed-windows-assets" -Filter "*.zip" -Recurse)
+          if ($zips.Count -gt 0) {
+            foreach ($z in $zips) {
+              Expand-Archive -Path $z.FullName -DestinationPath $stage -Force
+            }
+          } else {
+            Get-ChildItem "signed-windows-assets" -Filter "*.exe" -Recurse | Copy-Item -Destination $stage -Force
+          }
+          $expected = @(
+            "Wraeclast-Ledger-windows-x64-portable.exe",
+            "Wraeclast-Ledger-windows-x64-setup.exe",
+            "wl.exe"
+          )
+          foreach ($name in $expected) {
+            $found = @(Get-ChildItem $stage -Filter $name -Recurse)
+            if ($found.Count -ne 1) {
+              throw "Expected 1 signed file named $name in SignPath output, found $($found.Count)"
+            }
+            $sig = Get-AuthenticodeSignature -FilePath $found[0].FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Invalid Authenticode signature on $($found[0].FullName): $($sig.Status) ($($sig.StatusMessage))"
+            }
+            Copy-Item $found[0].FullName "release-assets/$name" -Force
+          }
+          Get-ChildItem "release-assets" | Format-Table Name, Length
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -416,9 +501,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          WINDOWS_SIGNED: ${{ needs.build-windows.outputs.windows_signed }}
           MACOS_SIGNED: ${{ needs.build-macos.outputs.macos_signed }}
           MACOS_NOTARIZED: ${{ needs.build-macos.outputs.macos_notarized }}
         run: |
+          if [ "${WINDOWS_SIGNED:-false}" = "true" ]; then
+            windows_note="Windows 실행 파일은 **SignPath.io / SignPath Foundation** 오픈소스 코드 서명이 적용되어 SmartScreen 경고 없이 바로 실행됩니다."
+          else
+            windows_note='Windows 실행 파일은 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다(**추가 정보 → 실행**). 아래 해시 및 VirusTotal 링크로 파일을 검증할 수 있습니다.'
+          fi
+
           if [ "${MACOS_NOTARIZED:-false}" = "true" ]; then
             macos_note="macOS 앱은 Apple Developer ID 서명 및 공증(Notarization)이 완료되어 별도 보안 해제 없이 바로 실행됩니다."
           elif [ "${MACOS_SIGNED:-false}" = "true" ]; then
@@ -446,7 +538,7 @@ jobs:
           - **AI 에이전트용 CLI (\`wl.exe\`, \`wl-macos-arm64\`)**: 개발자/파워유저용(앱 내 **연동 → AI 에이전트 CLI 제어**에서 옵트인으로 활성화).
 
           ### 보안 · 무결성 검증 (SHA-256)
-          Windows 실행 파일은 코드 서명이 없어 "Windows의 PC 보호" 창이 뜰 수 있습니다(**추가 정보 → 실행**). 아래 해시 및 VirusTotal 링크로 파일을 검증할 수 있습니다.
+          ${windows_note}
           ${macos_note}
 
           | 파일 | SHA-256 | 검사 |

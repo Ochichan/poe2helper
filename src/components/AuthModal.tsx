@@ -13,8 +13,8 @@ export function AuthModal({ store }: AuthModalProps) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
-  const [inviteCode, setInviteCode] = useState('wraeclast10');
-  const [starterBuild, setStarterBuild] = useState('바라쉬타의 제자 (진 소환)');
+  const [inviteCode, setInviteCode] = useState('');
+  const [starterBuild, setStarterBuild] = useState('소서리스 아크 번개 주문 스타터');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -51,7 +51,7 @@ export function AuthModal({ store }: AuthModalProps) {
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="소규모 파티 서버 로그인"
+      aria-label="파티 및 동기화 서버 로그인"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) store.setAuthModalOpen(false);
       }}
@@ -60,7 +60,7 @@ export function AuthModal({ store }: AuthModalProps) {
         <div className="panel-header">
           <h2 className="panel-title">
             {mode === 'login' ? <Lock size={15} style={{ color: 'var(--gold)' }} /> : <UserPlus size={15} style={{ color: 'var(--gold)' }} />}
-            {mode === 'login' ? '개인 데이터셋 로그인' : '파티 새 계정 만들기 (최대 10명)'}
+            {mode === 'login' ? '개인 데이터셋 로그인' : '새 계정 만들기 · 파티 합류'}
           </h2>
           <button
             type="button"
@@ -100,14 +100,14 @@ export function AuthModal({ store }: AuthModalProps) {
 
           <label className="calc-field">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <Server size={12} /> mini 개인 서버 주소
+              <Server size={12} /> 동기화 · 공유 서버 주소
             </span>
             <input
               className="input mono"
               style={{ fontSize: 12 }}
               value={serverInput}
               onChange={(e) => setServerInput(e.target.value)}
-              placeholder="https://mini.taildab666.ts.net:8443"
+              placeholder="http://127.0.0.1:8787 또는 공개 서버 URL"
               required
             />
           </label>
@@ -150,12 +150,12 @@ export function AuthModal({ store }: AuthModalProps) {
                   />
                 </label>
                 <label className="calc-field">
-                  파티 초대코드
+                  파티 초대코드 (공개 서버는 비워두기 가능)
                   <input
                     className="input mono"
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
-                    required
+                    placeholder="예: wraeclast10 또는 방 코드"
                   />
                 </label>
               </div>

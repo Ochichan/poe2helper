@@ -1,19 +1,26 @@
-import type { MarketRatesPayload, SquadDatasetRecord, SquadSharedItem, SquadUser } from '../types/poe2';
+import type {
+  MarketRatesPayload,
+  PublicShareRecord,
+  SquadDatasetRecord,
+  SquadRoomInfo,
+  SquadSharedItem,
+  SquadUser,
+} from '../types/poe2';
 import { isTauriRuntime } from './nativeBridge';
 
-const DEFAULT_MINI_SERVER_URL = 'https://mini.taildab666.ts.net:8443';
+const DEFAULT_SELF_HOST_SERVER_URL = 'http://127.0.0.1:8787';
 
 export function getDefaultServerUrl(): string {
-  if (typeof window === 'undefined') return DEFAULT_MINI_SERVER_URL;
+  if (typeof window === 'undefined') return DEFAULT_SELF_HOST_SERVER_URL;
   const saved = window.localStorage.getItem('wraeclast_server_url');
   if (saved) return saved;
   if (!isTauriRuntime() && window.location.protocol.startsWith('http')) {
-    // When served directly by the mini Node server, use same origin automatically
+    // When served directly by the Node server, use same origin automatically
     if (!['5173', '1420'].includes(window.location.port) && !window.location.hostname.startsWith('127.0.0.1')) {
       return window.location.origin;
     }
   }
-  return DEFAULT_MINI_SERVER_URL;
+  return DEFAULT_SELF_HOST_SERVER_URL;
 }
 
 export function setSavedServerUrl(url: string): string {
@@ -48,23 +55,28 @@ async function apiRequest<T>(
 
 export const squadApi = {
   health(serverUrl: string) {
-    return apiRequest<{ ok: boolean; version: string; usersCount: number; maxUsers: number }>(
-      serverUrl,
-      '/api/health',
-    );
+    return apiRequest<{
+      ok: boolean;
+      version: string;
+      usersCount: number;
+      maxUsers: number;
+      maxSquadMembers?: number;
+      inviteRequired?: boolean;
+      publicSharesEnabled?: boolean;
+    }>(serverUrl, '/api/health');
   },
   register(
     serverUrl: string,
     payload: { username: string; displayName: string; password: string; inviteCode: string; starterBuild: string },
   ) {
-    return apiRequest<{ token: string; user: SquadUser; defaultDatasetId: string }>(
+    return apiRequest<{ token: string; user: SquadUser; defaultDatasetId: string; squad?: SquadRoomInfo }>(
       serverUrl,
       '/api/auth/register',
       { method: 'POST', body: payload },
     );
   },
   login(serverUrl: string, payload: { username: string; password: string }) {
-    return apiRequest<{ token: string; user: SquadUser }>(serverUrl, '/api/auth/login', {
+    return apiRequest<{ token: string; user: SquadUser; squad?: SquadRoomInfo }>(serverUrl, '/api/auth/login', {
       method: 'POST',
       body: payload,
     });
@@ -73,7 +85,7 @@ export const squadApi = {
     return apiRequest<{ ok: boolean }>(serverUrl, '/api/auth/logout', { method: 'POST', token });
   },
   me(serverUrl: string, token: string) {
-    return apiRequest<{ user: SquadUser }>(serverUrl, '/api/auth/me', { token });
+    return apiRequest<{ user: SquadUser; squad?: SquadRoomInfo }>(serverUrl, '/api/auth/me', { token });
   },
   updateProfile(
     serverUrl: string,
@@ -114,8 +126,33 @@ export const squadApi = {
       token,
     });
   },
+  squadInfo(serverUrl: string, token: string) {
+    return apiRequest<{ squad: SquadRoomInfo }>(serverUrl, '/api/squad/info', { token });
+  },
+  createSquadRoom(
+    serverUrl: string,
+    token: string,
+    payload: { name: string; maxMembers?: number; inviteCode?: string },
+  ) {
+    return apiRequest<{ squad: SquadRoomInfo }>(serverUrl, '/api/squad/rooms', {
+      method: 'POST',
+      token,
+      body: payload,
+    });
+  },
+  joinSquadRoom(serverUrl: string, token: string, inviteCode: string) {
+    return apiRequest<{ squad: SquadRoomInfo }>(serverUrl, '/api/squad/join', {
+      method: 'POST',
+      token,
+      body: { inviteCode },
+    });
+  },
   listMembers(serverUrl: string, token: string) {
-    return apiRequest<{ members: SquadUser[]; maxUsers: number }>(serverUrl, '/api/squad/members', { token });
+    return apiRequest<{ members: SquadUser[]; maxUsers: number; squad?: SquadRoomInfo }>(
+      serverUrl,
+      '/api/squad/members',
+      { token },
+    );
   },
   listShared(serverUrl: string, token: string, kind?: string) {
     const q = kind ? `?kind=${encodeURIComponent(kind)}` : '';
@@ -137,6 +174,26 @@ export const squadApi = {
       method: 'DELETE',
       token,
     });
+  },
+  createPublicShare(
+    serverUrl: string,
+    payload: {
+      kind: PublicShareRecord['kind'];
+      title: string;
+      subtitle: string;
+      authorName?: string;
+      payload: Record<string, unknown>;
+    },
+    token?: string,
+  ) {
+    return apiRequest<{ id: string; path: string; share: PublicShareRecord }>(serverUrl, '/api/share', {
+      method: 'POST',
+      token: token || undefined,
+      body: payload,
+    });
+  },
+  getPublicShare(serverUrl: string, id: string) {
+    return apiRequest<{ share: PublicShareRecord }>(serverUrl, `/api/share/${encodeURIComponent(id)}`);
   },
   marketRates(serverUrl: string, league?: string) {
     const q = league ? `?league=${encodeURIComponent(league)}` : '';

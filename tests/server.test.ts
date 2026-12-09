@@ -8,12 +8,14 @@ const STATIC_FIXTURE_DIR = fileURLToPath(new URL('../public', import.meta.url));
 
 let activeServer: ReturnType<typeof createSquadServer> | null = null;
 
-async function startTestServer() {
+async function startTestServer(overrides: Parameters<typeof createSquadServer>[0] = {}) {
   const instance = createSquadServer({
     dbPath: ':memory:',
     inviteCode: 'test-squad',
     skipExternalFetch: true,
+    disableRateLimit: true,
     distDir: STATIC_FIXTURE_DIR,
+    ...overrides,
   });
   activeServer = instance;
   await new Promise<void>((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
@@ -31,7 +33,7 @@ afterEach(async () => {
   }
 });
 
-describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔드', () => {
+describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
   it('초대코드 검증, 회원가입, 로그인 및 개인 데이터셋 격리 저장이 동작한다', async () => {
     const base = await startTestServer();
 
@@ -50,7 +52,7 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
         displayName: '오치',
         password: 'mypassword',
         inviteCode: 'test-squad',
-        starterBuild: '바라쉬타의 제자',
+        starterBuild: '소서리스 아크 스타터',
       }),
     });
     expect(reg1.status).toBe(201);
@@ -64,7 +66,7 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
         Authorization: `Bearer ${data1.token}`,
       },
       body: JSON.stringify({
-        name: '1호기 바라쉬타',
+        name: '1호기 아크',
         payload: { fortressGoldReserve: 99999 },
       }),
     });
@@ -129,22 +131,163 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     expect(loginFail.status).toBe(400);
   });
 
-  it('소규모 파티 10명 정원 제한을 정확히 강제한다', async () => {
-    const base = await startTestServer();
-    for (let i = 1; i <= 10; i++) {
+  it('기본 설정에서는 10명 제한이 해제되어 12명 이상 가입할 수 있고, 공개 모드에서는 초대코드 없이 가입된다', async () => {
+    const base = await startTestServer({ inviteCode: '' });
+    const health = (await (await fetch(`${base}/api/health`)).json()) as {
+      maxUsers: number;
+      inviteRequired: boolean;
+      publicSharesEnabled: boolean;
+    };
+    expect(health.maxUsers).toBe(0);
+    expect(health.inviteRequired).toBe(false);
+    expect(health.publicSharesEnabled).toBe(true);
+
+    for (let i = 1; i <= 12; i++) {
       const r = await fetch(`${base}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: `member${i}`, password: 'pass', inviteCode: 'test-squad' }),
+        body: JSON.stringify({ username: `exile${i}`, password: 'pass' }),
       });
       expect(r.status).toBe(201);
     }
-    const eleventh = await fetch(`${base}/api/auth/register`, {
+  });
+
+  it('명시적으로 maxUsers를 지정하면 해당 정원을 강제한다', async () => {
+    const base = await startTestServer({ maxUsers: 3, maxSquadMembers: 3 });
+    for (let i = 1; i <= 3; i++) {
+      const r = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: `cap${i}`, password: 'pass', inviteCode: 'test-squad' }),
+      });
+      expect(r.status).toBe(201);
+    }
+    const fourth = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'member11', password: 'pass', inviteCode: 'test-squad' }),
+      body: JSON.stringify({ username: 'cap4', password: 'pass', inviteCode: 'test-squad' }),
     });
-    expect(eleventh.status).toBe(400);
+    expect(fourth.status).toBe(400);
+  });
+
+  it('파티 방을 새로 만들고 방별 멤버와 공유 보드가 격리된다', async () => {
+    const base = await startTestServer();
+    const r1 = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'alpha', password: 'pass', inviteCode: 'test-squad' }),
+    });
+    const u1 = (await r1.json()) as { token: string };
+
+    const r2 = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'beta', password: 'pass', inviteCode: 'test-squad' }),
+    });
+    const u2 = (await r2.json()) as { token: string };
+
+    // alpha creates a new isolated party room
+    const roomRes = await fetch(`${base}/api/squad/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ name: '길드 1팀', inviteCode: 'guild-team-1' }),
+    });
+    expect(roomRes.status).toBe(201);
+    const { squad } = (await roomRes.json()) as { squad: { id: string; inviteCode: string; memberCount: number } };
+    expect(squad.inviteCode).toBe('guild-team-1');
+    expect(squad.memberCount).toBe(1);
+
+    // alpha posts to guild-team-1 shared board
+    await fetch(`${base}/api/squad/shared`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({ kind: 'regex', title: '길드 비밀 정규식', subtitle: 'T15', payload: { regex: '"희귀"' } }),
+    });
+
+    // beta (still in default room) cannot see guild-team-1 shared board or alpha
+    const betaShared = (await (
+      await fetch(`${base}/api/squad/shared`, { headers: { Authorization: `Bearer ${u2.token}` } })
+    ).json()) as { items: unknown[] };
+    expect(betaShared.items).toHaveLength(0);
+
+    // gamma registers directly using guild-team-1 invite code and sees alpha's item
+    const r3 = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'gamma', password: 'pass', inviteCode: 'guild-team-1' }),
+    });
+    expect(r3.status).toBe(201);
+    const u3 = (await r3.json()) as { token: string };
+    const gammaShared = (await (
+      await fetch(`${base}/api/squad/shared`, { headers: { Authorization: `Bearer ${u3.token}` } })
+    ).json()) as { items: Array<{ title: string }> };
+    expect(gammaShared.items).toHaveLength(1);
+    expect(gammaShared.items[0].title).toBe('길드 비밀 정규식');
+  });
+
+  it('비로그인 공개 단축 공유 링크(/b/:id)를 생성하고 조회·조회수 집계를 수행한다', async () => {
+    const base = await startTestServer();
+    const createRes = await fetch(`${base}/api/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'build',
+        title: '아크 스톰위버 1.0 스타터',
+        subtitle: '소서리스 · 스톰위버 Lv.84',
+        authorName: '갤럼유배자',
+        payload: { code: 'WLP2:eyJ0ZXN0IjoxfQ==' },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string; path: string };
+    expect(created.path).toBe(`/b/${created.id}`);
+
+    const getRes = await fetch(`${base}/api/share/${created.id}`);
+    expect(getRes.status).toBe(200);
+    const fetched = (await getRes.json()) as { share: { title: string; views: number; payload: { code: string } } };
+    expect(fetched.share.title).toBe('아크 스톰위버 1.0 스타터');
+    expect(fetched.share.views).toBe(1);
+    expect(fetched.share.payload.code).toBe('WLP2:eyJ0ZXN0IjoxfQ==');
+
+    // Direct HTML visit to /b/:id works even without dist/index.html
+    const htmlRes = await fetch(`${base}/b/${created.id}`);
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain('아크 스톰위버 1.0 스타터');
+
+    // Invalid share kind is rejected
+    const badKind = await fetch(`${base}/api/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'executable', title: 'bad', payload: {} }),
+    });
+    expect(badKind.status).toBe(400);
+  });
+
+  it('pobb.in 프록시는 허용되지 않은 URL을 차단하고 레이트 리밋을 적용한다', async () => {
+    const base = await startTestServer({ disableRateLimit: false });
+    const bad1 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://evil.com/abc/raw')}`);
+    expect(bad1.status).toBe(400);
+    const bad2 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc/raw?x=1')}`);
+    expect(bad2.status).toBe(400);
+    // Valid URL hits skipExternalFetch guard cleanly (503) rather than 400
+    const okFormat = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc123/raw')}`);
+    expect(okFormat.status).toBe(503);
+
+    // Exceeding share rate limit (20/min) triggers 429
+    let saw429 = false;
+    for (let i = 0; i < 25; i++) {
+      const res = await fetch(`${base}/api/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'regex', title: `rx-${i}`, payload: { regex: '"희귀"' } }),
+      });
+      if (res.status === 429) {
+        saw429 = true;
+        break;
+      }
+    }
+    expect(saw429).toBe(true);
   });
 
   it('이코노미 시세 API가 5개 카테고리 23종 품목과 리그명을 반환한다', async () => {

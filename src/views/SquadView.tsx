@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Download, Server } from 'lucide-react';
+import { Check, Copy, Download, Plus, Server, Users } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -20,6 +20,10 @@ export function SquadView({ store }: SquadViewProps) {
   const [subTab, setSubTab] = useState<'squad' | 'launch'>('squad');
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
+  const [newRoomName, setNewRoomName] = useState<string>('');
+  const [joinCodeDraft, setJoinCodeDraft] = useState<string>('');
+  const [roomActionBusy, setRoomActionBusy] = useState<boolean>(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
 
   const filteredShared =
     kindFilter === 'all'
@@ -33,13 +37,51 @@ export function SquadView({ store }: SquadViewProps) {
   const isConnected = Boolean(store.squadUser);
   const hostDisplay = isConnected
     ? store.serverUrl.replace(/^https?:\/\//, '')
-    : '로컬 체험 모드 (로그인 시 동기화)';
+    : '로컬 단독 모드 (로그인 시 동기화)';
+
+  const activeRoom = store.squadRoom;
+  const activeInviteCode = activeRoom?.inviteCode || 'wraeclast10';
+  const maxMembers = activeRoom?.maxMembers ?? 0;
+  const memberCapLabel =
+    maxMembers > 0 ? `${store.squadMembers.length} / ${maxMembers}명` : `${store.squadMembers.length}명 (정원 무제한)`;
+  const remainingLabel =
+    maxMembers > 0 ? `여유 슬롯 ${Math.max(0, maxMembers - store.squadMembers.length)}석` : '파티 정원 제한 없음';
 
   const handleCopyInvite = async () => {
-    await writeClipboard('wraeclast10');
+    await writeClipboard(activeInviteCode);
     setCopiedInvite(true);
-    store.pushToast('jade', '파티 초대코드 복사 완료', '친구에게 초대코드(wraeclast10)와 서버 주소를 전달하세요.');
+    store.pushToast('jade', '파티 초대코드 복사 완료', `친구에게 초대코드(${activeInviteCode})와 서버 주소를 전달하세요.`);
     window.setTimeout(() => setCopiedInvite(false), 1800);
+  };
+
+  const handleCreateRoom = async () => {
+    const title = newRoomName.trim();
+    if (!title || roomActionBusy) return;
+    setRoomError(null);
+    setRoomActionBusy(true);
+    try {
+      await store.createSquadRoom(title);
+      setNewRoomName('');
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRoomActionBusy(false);
+    }
+  };
+
+  const handleJoinRoom = async () => {
+    const code = joinCodeDraft.trim();
+    if (!code || roomActionBusy) return;
+    setRoomError(null);
+    setRoomActionBusy(true);
+    try {
+      await store.joinSquadRoom(code);
+      setJoinCodeDraft('');
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRoomActionBusy(false);
+    }
   };
 
   return (
@@ -47,7 +89,7 @@ export function SquadView({ store }: SquadViewProps) {
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
-            {subTab === 'squad' ? '10인 소규모 파티 · 공유 보드' : '1.0 오픈런 체크리스트 · 스타터 가이드'}
+            {subTab === 'squad' ? '파티 방 · 공략 공유 보드' : '1.0 오픈런 체크리스트 · 스타터 가이드'}
           </h1>
           <div className="inline-summary">
             <span>
@@ -58,7 +100,8 @@ export function SquadView({ store }: SquadViewProps) {
             </span>
             <span className="inline-dot" />
             <span>
-              파티원 <strong className="num jade">{store.squadMembers.length} / 10명</strong>
+              {activeRoom ? `${activeRoom.name} · ` : '파티원 '}
+              <strong className="num jade">{memberCapLabel}</strong>
             </span>
             <span className="inline-dot" />
             <span>
@@ -109,7 +152,7 @@ export function SquadView({ store }: SquadViewProps) {
               <section className="panel">
                 <div className="panel-header">
                   <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
-                  <span className="panel-hint">최대 10명 전용 비공개 서버</span>
+                  <span className="panel-hint">{activeRoom ? activeRoom.name : '파티 방 기반 격리 동기화'}</span>
                 </div>
                 <table className="data-table">
                   <thead>
@@ -124,7 +167,7 @@ export function SquadView({ store }: SquadViewProps) {
                     {store.squadMembers.length === 0 ? (
                       <tr>
                         <td colSpan={isConnected ? 4 : 3} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
-                          아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 10인 비공개 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
+                          아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 동기화 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
                         </td>
                       </tr>
                     ) : (
@@ -159,7 +202,7 @@ export function SquadView({ store }: SquadViewProps) {
 
               <section className="panel stretch-panel" style={{ flex: 1 }}>
                 <div className="panel-header">
-                  <h2 className="panel-title">여유 슬롯 {10 - store.squadMembers.length}석 · 계정 합류 안내</h2>
+                  <h2 className="panel-title">{remainingLabel} · 파티 방 관리</h2>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -171,10 +214,53 @@ export function SquadView({ store }: SquadViewProps) {
                 </div>
                 <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    <div>1. 상단 <strong style={{ color: 'var(--text-primary)' }}>[파티 초대코드 복사]</strong>로 코드를 친구에게 공유하세요.</div>
-                    <div>2. 각자 아이디·비밀번호를 만들면 개인 데이터셋이 독립적으로 생성됩니다.</div>
-                    <div>3. 오리아스 5~6막 메모, 한글 정규식, .build 가이드를 원클릭으로 나눌 수 있습니다.</div>
+                    <div>1. 파티 방마다 독립된 멤버 목록·공유 보드가 운영되며, 서버 정원(`MAX_USERS`)은 환경변수로 자유롭게 설정합니다.</div>
+                    <div>2. 새 파티 방을 만들거나 친구의 방 초대코드를 입력해 즉시 합류할 수 있습니다.</div>
+                    <div>3. 비로그인 공개 공유가 필요하면 빌드/정규식 화면의 <strong style={{ color: 'var(--text-primary)' }}>[짧은 링크 공유]</strong>로 `/b/...` URL을 만드세요.</div>
                   </div>
+                  {isConnected && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          className="input"
+                          style={{ flex: 1, fontSize: 12.5 }}
+                          placeholder="새 파티 방 이름 (예: 길드 오픈런 1팀)"
+                          value={newRoomName}
+                          onChange={(e) => setNewRoomName(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={roomActionBusy || !newRoomName.trim()}
+                          onClick={() => void handleCreateRoom()}
+                        >
+                          <Plus size={12} />
+                          방 만들기
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <input
+                          className="input mono"
+                          style={{ flex: 1, fontSize: 12.5 }}
+                          placeholder="다른 파티 초대코드 입력 (예: wl-a1b2c3d4)"
+                          value={joinCodeDraft}
+                          onChange={(e) => setJoinCodeDraft(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={roomActionBusy || !joinCodeDraft.trim()}
+                          onClick={() => void handleJoinRoom()}
+                        >
+                          <Users size={12} />
+                          방 합류
+                        </button>
+                      </div>
+                      {roomError && (
+                        <div style={{ fontSize: 12, color: '#f39595' }}>{roomError}</div>
+                      )}
+                    </div>
+                  )}
                   <div
                     style={{
                       display: 'flex',
@@ -188,10 +274,10 @@ export function SquadView({ store }: SquadViewProps) {
                     }}
                   >
                     <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      초대코드 <strong className="mono" style={{ color: 'var(--gold-bright)', marginLeft: 6 }}>wraeclast10</strong>
+                      현재 방 코드 <strong className="mono" style={{ color: 'var(--gold-bright)', marginLeft: 6 }}>{activeInviteCode}</strong>
                     </span>
                     <span className="num" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      현재 {store.squadMembers.length} / 10석 사용 중
+                      {memberCapLabel}
                     </span>
                   </div>
                 </div>
@@ -284,10 +370,10 @@ export function SquadView({ store }: SquadViewProps) {
                 <span className="kpi-meta">SQLite 암호화 비밀번호 로그인 · 초대코드 기반 비공개 운영</span>
               </div>
               <div className="metric-cell">
-                <span className="kpi-label">소규모 파티 정원</span>
+                <span className="kpi-label">현재 파티 방 정원</span>
                 <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
                   <span className="kpi-value" style={{ fontSize: 20, lineHeight: 1 }}>
-                    {store.squadMembers.length} / 10명
+                    {memberCapLabel}
                   </span>
                 </div>
                 <span className="kpi-meta">개인별 캐릭터·리그 데이터셋 무제한 생성 및 전환</span>

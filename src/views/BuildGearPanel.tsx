@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  GEAR_SLOT_LABELS_KO,
   POE2_AFFIX_TEMPLATES,
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -20,7 +21,10 @@ import {
   createDefaultCharms,
   createDefaultFlasks,
   equipUniqueToSlot,
+  guessGearSlotFromItemText,
 } from '../data/poe2ItemCatalog';
+import { parsePoe2ItemText } from '../engine/itemParser';
+import { hasHangul, translateModLineToPob } from '../engine/pobKoToEn';
 import {
   applyStatLine,
   createEmptyAccumulator,
@@ -59,6 +63,15 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [gearPasteOpen, setGearPasteOpen] = useState<boolean>(false);
   const [gearPasteDraft, setGearPasteDraft] = useState<string>('');
   const [pobEditorOpen, setPobEditorOpen] = useState<boolean>(false);
+  const [batchWizardOpen, setBatchWizardOpen] = useState<boolean>(false);
+  const [batchEquippedSlots, setBatchEquippedSlots] = useState<GearSlotId[]>([]);
+  const [batchTargetMode, setBatchTargetMode] = useState<'auto' | GearSlotId>('auto');
+  const [batchPasteDraft, setBatchPasteDraft] = useState<string>('');
+  const [batchLastSummary, setBatchLastSummary] = useState<{
+    slotKo: string;
+    itemName: string;
+    untranslatedMods: string[];
+  } | null>(null);
 
   const [craftBaseId, setCraftBaseId] = useState<string>(POE2_ITEM_BASES[0].id);
   const [craftNameDraft, setCraftNameDraft] = useState<string>('');
@@ -187,6 +200,53 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     } else {
       setGearPasteOpen(true);
       store.pushToast('gold', '수동 아이템 붙여넣기', '인게임에서 Ctrl+C한 아이템 원문을 아래 입력창에 붙여넣어 주세요.');
+    }
+  };
+
+  const applyBatchItemText = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (trimmed.length < 10) {
+      store.pushToast('gold', '아이템 원문 필요', '인게임에서 아이템 위에 커서를 올리고 Ctrl+C한 뒤 버튼을 눌러 주세요.');
+      return;
+    }
+    const parsed = parsePoe2ItemText(trimmed, store.selectedBuild);
+    if (!parsed) {
+      store.pushToast('crimson', '아이템 파싱 실패', 'PoE 2 인게임 Ctrl+C 아이템 원문 형식이 아닙니다.');
+      return;
+    }
+    let slotId: GearSlotId;
+    if (batchTargetMode !== 'auto') {
+      slotId = batchTargetMode;
+    } else {
+      const guessed = guessGearSlotFromItemText(trimmed);
+      if (guessed === 'ring_1' && batchEquippedSlots.includes('ring_1') && !batchEquippedSlots.includes('ring_2')) {
+        slotId = 'ring_2';
+      } else {
+        slotId = guessed;
+      }
+    }
+    const untranslatedMods = parsed.mods
+      .map((m) => m.text)
+      .filter((line) => hasHangul(line) && translateModLineToPob(line) === null);
+
+    store.equipPastedItemToGearSlot(slotId, trimmed);
+    setSelectedGearSlot(slotId);
+    setBatchEquippedSlots((prev) => (prev.includes(slotId) ? prev : [...prev, slotId]));
+    setBatchLastSummary({
+      slotKo: GEAR_SLOT_LABELS_KO[slotId],
+      itemName: parsed.name,
+      untranslatedMods,
+    });
+    setBatchPasteDraft('');
+  };
+
+  // Manual single-shot clipboard read on direct click (GGG ToS 3.30.0 compliant).
+  const handleBatchClipboardClick = async () => {
+    const text = await readClipboard();
+    if (text && text.trim().length >= 10) {
+      applyBatchItemText(text);
+    } else {
+      store.pushToast('gold', '클립보드 비어 있음', '인게임에서 아이템을 Ctrl+C한 뒤 다시 누르거나 아래 입력창에 붙여넣어 주세요.');
     }
   };
 
@@ -336,12 +396,127 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
       <div className="two-col-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="장비 10부위 장착 목록">
-            <div className="panel-header" style={{ padding: '10px 16px' }}>
+            <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
               <h2 className="panel-title">
                 장비 10부위 {activeWeaponSet === 2 ? '· 무기 세트 II 활성' : '· 무기 세트 I'}
               </h2>
-              <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${batchWizardOpen ? 'btn-primary' : ''}`}
+                  onClick={() => setBatchWizardOpen((v) => !v)}
+                >
+                  <ClipboardPaste size={12} />
+                  10부위 빠른 등록 ({batchEquippedSlots.length}/10)
+                </button>
+              </div>
             </div>
+            {batchWizardOpen && (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-input)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <strong>내 캐릭터 10부위 빠른 등록 (수동 1클릭)</strong> — 인게임에서 장비를 <span className="mono">Ctrl+C</span>한 뒤 버튼을 누르면 부위를 자동 판별해 연속 장착합니다. (약관 3.30.0 준수 · 백그라운드 감시 없음)
+                  </div>
+                  {batchEquippedSlots.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setBatchEquippedSlots([]);
+                        setBatchLastSummary(null);
+                      }}
+                    >
+                      진행 초기화
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`filter-chip ${batchTargetMode === 'auto' ? 'active' : ''}`}
+                    onClick={() => setBatchTargetMode('auto')}
+                  >
+                    자동 부위 판별
+                  </button>
+                  {GEAR_SLOT_ORDER.map((sid) => {
+                    const done = batchEquippedSlots.includes(sid);
+                    return (
+                      <button
+                        key={sid}
+                        type="button"
+                        className={`filter-chip ${batchTargetMode === sid ? 'active' : ''}`}
+                        onClick={() => setBatchTargetMode(sid)}
+                        style={done ? { borderColor: 'var(--jade)', color: 'var(--jade)' } : undefined}
+                      >
+                        {done && <Check size={10} style={{ marginRight: 3 }} />}
+                        {GEAR_SLOT_LABELS_KO[sid]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => void handleBatchClipboardClick()}
+                  >
+                    <ClipboardPaste size={13} />
+                    {batchTargetMode === 'auto'
+                      ? '클립보드에서 자동 부위 판별 장착'
+                      : `클립보드 → ${GEAR_SLOT_LABELS_KO[batchTargetMode]} 장착`}
+                  </button>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    반지 2개는 자동 판별 시 반지 1 → 반지 2 순서로 채워집니다.
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <textarea
+                    className="textarea mono"
+                    rows={2}
+                    style={{ fontSize: 11.5 }}
+                    placeholder="클립보드 접근이 막힌 웹 환경에서는 여기에 Ctrl+V 후 [붙여넣기 장착]을 누르세요"
+                    value={batchPasteDraft}
+                    onChange={(e) => setBatchPasteDraft(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={batchPasteDraft.trim().length < 10}
+                    onClick={() => applyBatchItemText(batchPasteDraft)}
+                  >
+                    붙여넣기 장착
+                  </button>
+                </div>
+                {batchLastSummary && (
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div>
+                      <span className="tag tag-jade" style={{ marginRight: 6 }}>최근 장착</span>
+                      <strong>{batchLastSummary.slotKo}</strong> · {batchLastSummary.itemName}
+                    </div>
+                    {batchLastSummary.untranslatedMods.length > 0 ? (
+                      <div style={{ color: 'var(--gold-bright)', fontSize: 11.5 }}>
+                        PoB2 미변환 한글 옵션 ({batchLastSummary.untranslatedMods.length}줄):{' '}
+                        {batchLastSummary.untranslatedMods.join(' / ')}
+                      </div>
+                    ) : (
+                      <div style={{ color: 'var(--jade)', fontSize: 11.5 }}>
+                        모든 한글 옵션이 PoB2 영문 계산식으로 정상 변환되었습니다.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <table className="data-table compact">
                 <thead>

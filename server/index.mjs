@@ -3,11 +3,12 @@ import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { createSquadDb, MAX_SQUAD_USERS } from './db.mjs';
+import { createSquadDb, DEFAULT_SQUAD_ID } from './db.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_POBB_PROXY_BYTES = 1024 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -63,6 +64,15 @@ function sendJson(res, status, data) {
   res.end(payload);
 }
 
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -97,12 +107,70 @@ function getBearerToken(req) {
   return '';
 }
 
+function getClientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return forwarded || req.socket?.remoteAddress || 'unknown';
+}
+
+function normalizePobbRawUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || /(?:^|\/)\.\.(?:\/|$)|[%\s\\]/.test(trimmed)) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'pobb.in') return null;
+  if (parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) return null;
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  const segOk = (s) => /^[A-Za-z0-9_-]{1,48}$/.test(s);
+  if (parts.length === 2 && parts[1] === 'raw' && segOk(parts[0])) {
+    return `https://pobb.in/${parts[0]}/raw`;
+  }
+  if (parts.length === 4 && parts[0] === 'u' && parts[3] === 'raw' && segOk(parts[1]) && segOk(parts[2])) {
+    return `https://pobb.in/u/${parts[1]}/${parts[2]}/raw`;
+  }
+  return null;
+}
+
+function createRateLimiter(disabled) {
+  const buckets = new Map();
+  return function check(key, limit, windowMs = 60_000) {
+    if (disabled) return true;
+    const now = Date.now();
+    const list = (buckets.get(key) ?? []).filter((ts) => now - ts < windowMs);
+    if (list.length >= limit) {
+      buckets.set(key, list);
+      return false;
+    }
+    list.push(now);
+    buckets.set(key, list);
+    if (buckets.size > 4000) {
+      for (const [k, v] of buckets) {
+        if (v.length === 0 || now - v[v.length - 1] >= windowMs) buckets.delete(k);
+      }
+    }
+    return true;
+  };
+}
+
 export function createSquadServer(options = {}) {
-  const inviteCode = options.inviteCode ?? process.env.SQUAD_INVITE_CODE ?? 'wraeclast10';
+  const inviteCode =
+    options.inviteCode !== undefined
+      ? String(options.inviteCode).trim()
+      : String(process.env.SQUAD_INVITE_CODE ?? 'wraeclast10').trim();
   const distDir = options.distDir ?? DEFAULT_DIST_DIR;
   const skipExternalFetch = Boolean(options.skipExternalFetch);
-  const store = createSquadDb(options.dbPath);
+  const disableRateLimit = Boolean(options.disableRateLimit);
+  const store = createSquadDb(options.dbPath, {
+    maxUsers: options.maxUsers,
+    maxSquadMembers: options.maxSquadMembers,
+    minPasswordLength: options.minPasswordLength,
+    defaultInviteCode: inviteCode,
+  });
 
+  const checkRateLimit = createRateLimiter(disableRateLimit);
   const marketCacheByLeague = new Map();
 
   async function getMarketRates(league = 'Conquerors of Wraeclast') {
@@ -118,7 +186,7 @@ export function createSquadServer(options = {}) {
       const timeout = setTimeout(() => controller.abort(), 4500);
       try {
         const resp = await fetch(targetUrl, {
-          headers: { 'User-Agent': 'WraeclastLedger/2.0 (self-hosted 10-user squad cache)' },
+          headers: { 'User-Agent': 'WraeclastLedger/2.1 (self-hosted companion cache)' },
           signal: controller.signal,
         });
         if (!resp.ok) return null;
@@ -240,6 +308,7 @@ export function createSquadServer(options = {}) {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
+    const clientIp = getClientIp(req);
 
     if (method === 'OPTIONS') {
       res.writeHead(204, {
@@ -255,10 +324,12 @@ export function createSquadServer(options = {}) {
       if (pathname === '/api/health' && method === 'GET') {
         sendJson(res, 200, {
           ok: true,
-          version: '2.0.0',
+          version: '2.1.0',
           usersCount: store.countUsers(),
-          maxUsers: MAX_SQUAD_USERS,
+          maxUsers: store.maxUsers,
+          maxSquadMembers: store.maxSquadMembers,
           inviteRequired: Boolean(inviteCode),
+          publicSharesEnabled: true,
         });
         return;
       }
@@ -270,18 +341,117 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      if (pathname === '/api/auth/register' && method === 'POST') {
+      if (pathname === '/api/import/pobb' && method === 'GET') {
+        if (!checkRateLimit(`pobb:${clientIp}`, 30)) {
+          sendJson(res, 429, { error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const rawTarget = url.searchParams.get('url') || '';
+        const normalized = normalizePobbRawUrl(rawTarget);
+        if (!normalized) {
+          sendJson(res, 400, { error: '유효한 pobb.in /raw URL만 허용됩니다.' });
+          return;
+        }
+        if (skipExternalFetch) {
+          sendJson(res, 503, { error: '외부 네트워크 조회가 비활성화된 서버입니다.' });
+          return;
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          const resp = await fetch(normalized, {
+            redirect: 'manual',
+            headers: {
+              Accept: 'text/plain, */*',
+              'User-Agent': 'WraeclastLedger/2.1 (pobb.in build importer)',
+            },
+            signal: controller.signal,
+          });
+          if (resp.status < 200 || resp.status >= 300) {
+            sendJson(res, 502, { error: `pobb.in 응답 오류 (HTTP ${resp.status})` });
+            return;
+          }
+          const buf = Buffer.from(await resp.arrayBuffer());
+          if (buf.byteLength > MAX_POBB_PROXY_BYTES) {
+            sendJson(res, 413, { error: 'pobb.in 응답 크기가 1MB 제한을 초과했습니다.' });
+            return;
+          }
+          sendJson(res, 200, { code: buf.toString('utf8').trim() });
+          return;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      if (pathname === '/api/share' && method === 'POST') {
+        if (!checkRateLimit(`share:${clientIp}`, 20)) {
+          sendJson(res, 429, { error: '단축 링크 생성 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
         const body = await readJsonBody(req);
-        if (inviteCode && String(body.inviteCode || '').trim() !== inviteCode) {
+        const authedUser = store.getUserByToken(getBearerToken(req));
+        const share = store.createPublicShare({
+          kind: body.kind,
+          title: body.title,
+          subtitle: body.subtitle,
+          authorName: authedUser?.displayName || body.authorName || '익명 유배자',
+          payload: body.payload,
+        });
+        sendJson(res, 201, { id: share.id, path: `/b/${share.id}`, share });
+        return;
+      }
+
+      const publicShareMatch = pathname.match(/^\/api\/share\/([^/]+)$/);
+      if (publicShareMatch && method === 'GET') {
+        const share = store.getPublicShare(decodeURIComponent(publicShareMatch[1]));
+        if (!share) {
+          sendJson(res, 404, { error: '존재하지 않거나 만료된 공유 링크입니다.' });
+          return;
+        }
+        sendJson(res, 200, { share });
+        return;
+      }
+
+      if (pathname === '/api/shares' && method === 'GET') {
+        const kind = url.searchParams.get('kind') || undefined;
+        const limit = url.searchParams.get('limit') || 30;
+        sendJson(res, 200, { shares: store.listPublicShares(kind, limit) });
+        return;
+      }
+
+      if (pathname === '/api/auth/register' && method === 'POST') {
+        if (!checkRateLimit(`auth:${clientIp}`, 30)) {
+          sendJson(res, 429, { error: '인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const submittedCode = String(body.inviteCode || '').trim();
+        let targetSquadId = DEFAULT_SQUAD_ID;
+        if (submittedCode) {
+          const matchedSquad = store.findSquadByInviteCode(submittedCode);
+          if (matchedSquad) {
+            targetSquadId = matchedSquad.id;
+          } else if (inviteCode && submittedCode !== inviteCode) {
+            sendJson(res, 403, { error: '파티 초대코드가 올바르지 않습니다.' });
+            return;
+          } else if (!inviteCode) {
+            sendJson(res, 403, { error: '해당 초대코드의 파티 방을 찾을 수 없습니다.' });
+            return;
+          }
+        } else if (inviteCode) {
           sendJson(res, 403, { error: '파티 초대코드가 올바르지 않습니다.' });
           return;
         }
-        const result = store.registerUser(body);
+        const result = store.registerUser({ ...body, squadId: targetSquadId });
         sendJson(res, 201, result);
         return;
       }
 
       if (pathname === '/api/auth/login' && method === 'POST') {
+        if (!checkRateLimit(`auth:${clientIp}`, 30)) {
+          sendJson(res, 429, { error: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
         const body = await readJsonBody(req);
         const result = store.loginUser(body);
         sendJson(res, 200, result);
@@ -302,7 +472,7 @@ export function createSquadServer(options = {}) {
         }
 
         if (pathname === '/api/auth/me' && method === 'GET') {
-          sendJson(res, 200, { user });
+          sendJson(res, 200, { user, squad: store.getSquadInfo(user.squadId) });
           return;
         }
 
@@ -341,14 +511,38 @@ export function createSquadServer(options = {}) {
           }
         }
 
+        if (pathname === '/api/squad/info' && method === 'GET') {
+          sendJson(res, 200, { squad: store.getSquadInfo(user.squadId) });
+          return;
+        }
+
+        if (pathname === '/api/squad/rooms' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const squad = store.createSquadRoom(user.id, body);
+          sendJson(res, 201, { squad });
+          return;
+        }
+
+        if (pathname === '/api/squad/join' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const squad = store.joinSquadRoom(user.id, body.inviteCode);
+          sendJson(res, 200, { squad });
+          return;
+        }
+
         if (pathname === '/api/squad/members' && method === 'GET') {
-          sendJson(res, 200, { members: store.listSquadMembers(), maxUsers: MAX_SQUAD_USERS });
+          const squad = store.getSquadInfo(user.squadId);
+          sendJson(res, 200, {
+            members: store.listSquadMembers(user.squadId),
+            maxUsers: squad?.maxMembers ?? store.maxSquadMembers,
+            squad,
+          });
           return;
         }
 
         if (pathname === '/api/squad/shared' && method === 'GET') {
           const kind = url.searchParams.get('kind') || undefined;
-          sendJson(res, 200, { items: store.listSharedItems(kind) });
+          sendJson(res, 200, { items: store.listSharedItems(kind, user.squadId) });
           return;
         }
 
@@ -387,6 +581,18 @@ export function createSquadServer(options = {}) {
         filePath = path.join(resolvedDist, 'index.html');
       }
       if (!fs.existsSync(filePath)) {
+        const shortShareMatch = pathname.match(/^\/b\/([A-Za-z0-9_-]{4,32})\/?$/);
+        if (shortShareMatch) {
+          const share = store.getPublicShare(shortShareMatch[1]);
+          if (share) {
+            const snippet = String(share.payload?.code || share.payload?.regex || '').slice(0, 4000);
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(
+              `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(share.title)} — 레이클라스트 수첩</title></head><body><h1>${escapeHtml(share.title)}</h1><p>${escapeHtml(share.subtitle)} (${escapeHtml(share.authorName)})</p><pre>${escapeHtml(snippet)}</pre></body></html>`,
+            );
+            return;
+          }
+        }
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('프론트엔드 빌드 파일(dist/index.html)이 없습니다. npm run build를 먼저 실행하세요.');
         return;
@@ -419,9 +625,12 @@ export function createSquadServer(options = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';
-  const { server } = createSquadServer();
+  const { server, store } = createSquadServer();
+  const inviteLabel = process.env.SQUAD_INVITE_CODE === '' ? 'open (no invite required)' : process.env.SQUAD_INVITE_CODE || 'wraeclast10';
+  const maxLabel = store.maxUsers > 0 ? `${store.maxUsers} users` : 'unlimited users';
+  const roomLabel = store.maxSquadMembers > 0 ? `${store.maxSquadMembers} per room` : 'unlimited per room';
   server.listen(port, host, () => {
-    console.log(`[Wraeclast Ledger Squad Server] listening on http://${host}:${port}`);
-    console.log(`[Invite Code] ${process.env.SQUAD_INVITE_CODE || 'wraeclast10'} (max ${MAX_SQUAD_USERS} users)`);
+    console.log(`[Wraeclast Ledger Server] listening on http://${host}:${port}`);
+    console.log(`[Config] invite=${inviteLabel}, capacity=${maxLabel}, squad=${roomLabel}`);
   });
 }

@@ -9,6 +9,7 @@ import {
   Layers,
   Plus,
   Save,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -18,6 +19,7 @@ import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { calculatePob2Build } from '../engine/pob2Engine';
+import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences, Pob2PatchMode } from '../types/pob2';
@@ -71,14 +73,30 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (!universalCodeDraft.trim()) return;
     setImportingCode(true);
     try {
-      const res = await importUniversalBuildCode(universalCodeDraft, bundle);
+      const resolved = await resolveBuildImportInput(universalCodeDraft, store.serverUrl);
+      if (!resolved.ok) {
+        store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
+        return;
+      }
+      const res = await importUniversalBuildCode(resolved.codeText, bundle);
       if (!res) {
-        store.pushToast('crimson', '빌드 코드 인식 실패', 'WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML 형식을 확인해 주세요.');
+        store.pushToast(
+          'crimson',
+          '빌드 코드 인식 실패',
+          'pobb.in URL, 공유 링크(/b/...), WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML 형식을 확인해 주세요.',
+        );
         return;
       }
       store.setPob2State(res.state);
       setUniversalCodeDraft('');
-      const fmtLabel = res.format === 'wlp2' ? 'WLP2 코드' : res.format === 'pob2_xml' ? 'PoB2 XML' : 'PoB2 공유 코드';
+      const fmtLabel =
+        resolved.sourceLabel !== '붙여넣기 코드'
+          ? resolved.sourceLabel
+          : res.format === 'wlp2'
+            ? 'WLP2 코드'
+            : res.format === 'pob2_xml'
+              ? 'PoB2 XML'
+              : 'PoB2 공유 코드';
       const warnings = res.warnings ?? [];
       store.pushToast(
         warnings.length > 0 ? 'gold' : 'jade',
@@ -254,9 +272,9 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="WLP2 및 PoB2 XML 코드 공유 가져오기">
             <div className="panel-header">
-              <h2 className="panel-title">
+                <h2 className="panel-title">
                 <Upload size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                빌드 코드 가져오기 · 내보내기 (WLP2 / PoB2 XML)
+                빌드 코드 · pobb.in URL 가져오기 및 내보내기
               </h2>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -269,12 +287,27 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   <Download size={12} />
                   PoB2 / pobb.in 코드 복사
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    void store.createPublicShortLink(
+                      'build',
+                      pob.buildName,
+                      `${pob.classId} · ${pob.ascendancyId} Lv.${pob.level}`,
+                      { code: store.exportPob2ShareCode() },
+                    )
+                  }
+                >
+                  <Share2 size={12} />
+                  짧은 링크 공유 (/b/...)
+                </button>
               </div>
               <textarea
                 className="textarea mono"
                 rows={3}
                 aria-label="통합 빌드 코드 입력"
-                placeholder="WLP2:... 코드, PoB2/pobb.in 공유 코드(eJz...), 또는 <PathOfBuilding> XML을 붙여넣으세요"
+                placeholder="https://pobb.in/..., 공유 링크(/b/...), WLP2:... 코드, PoB2 코드(eJz...), 또는 <PathOfBuilding> XML을 붙여넣으세요"
                 value={universalCodeDraft}
                 onChange={(e) => setUniversalCodeDraft(e.target.value)}
               />

@@ -10,7 +10,7 @@ import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../data/campaignData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { BUILD_PRESETS } from '../data/buildPresets';
-import { createInitialPob2State } from '../data/pob2Defaults';
+import { createAppStartupPob2State } from '../data/pob2Defaults';
 import { tryToggleAtlasNodeWithDeps } from '../data/poe2AtlasTree';
 import {
   createDefaultCharms,
@@ -56,6 +56,7 @@ import {
   isSocketableCompatibleWithSlot,
   removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
+import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
@@ -133,9 +134,11 @@ import type {
   MapRunRecord,
   MarketPriceAlert,
   MarketRatesPayload,
+  PublicShareRecord,
   RateLimitBudget,
   SavedRegexSlot,
   SquadDatasetRecord,
+  SquadRoomInfo,
   SquadSharedItem,
   SquadUser,
   TradePreset,
@@ -574,8 +577,11 @@ export function useAppStore() {
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
   const [syncStatus, setSyncStatus] = useState<'offline' | 'syncing' | 'saved' | 'error'>('offline');
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [squadRoom, setSquadRoom] = useState<SquadRoomInfo | null>(null);
   const [squadMembers, setSquadMembers] = useState<SquadUser[]>([]);
   const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>([]);
+  const [activePublicShare, setActivePublicShare] = useState<PublicShareRecord | null>(null);
+  const publicShareLoadedRef = useRef<boolean>(false);
   const [isDemoDataActive, setIsDemoDataActive] = useState<boolean>(false);
   const isDemoDataActiveRef = useRef<boolean>(false);
   const demoBackupRef = useRef<{
@@ -670,7 +676,7 @@ export function useAppStore() {
     saved.officialBuildGuide ?? INITIAL_OFFICIAL_BUILD_GUIDE,
   );
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
-  const [pob2State, setPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createInitialPob2State());
+  const [pob2State, setPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createAppStartupPob2State());
   const [savedBuilds, setSavedBuilds] = useState<SavedBuildEntry[]>(() =>
     Array.isArray(saved.savedBuilds) ? saved.savedBuilds : [],
   );
@@ -896,6 +902,7 @@ export function useAppStore() {
         squadApi.listShared(url, token),
       ]);
       setSquadUser(meRes.user);
+      setSquadRoom(memRes.squad ?? meRes.squad ?? null);
       setDatasets(dsRes.datasets);
       setSquadMembers(memRes.members);
       setSharedItems(shRes.items);
@@ -932,7 +939,7 @@ export function useAppStore() {
       setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
-      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '개인 데이터셋을 mini 서버에서 불러왔습니다.');
+      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '개인 데이터셋을 서버에서 불러왔습니다.');
     },
     [serverUrl, refreshSquadData, pushToast],
   );
@@ -958,7 +965,7 @@ export function useAppStore() {
       });
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
-      pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '소규모 파티 서버에 개인 데이터셋이 생성되었습니다.');
+      pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '파티 서버에 개인 데이터셋이 생성되었습니다.');
     },
     [serverUrl, snapshotPayload, refreshSquadData, pushToast],
   );
@@ -970,11 +977,91 @@ export function useAppStore() {
     window.localStorage.removeItem(TOKEN_KEY);
     setSquadToken('');
     setSquadUser(null);
+    setSquadRoom(null);
     setDatasets([]);
     setActiveDatasetId('');
     setSyncStatus('offline');
     pushToast('gold', '로그아웃 완료', '로컬 오프라인 모드로 전환되었습니다.');
   }, [serverUrl, squadToken, pushToast]);
+
+  const createSquadRoom = useCallback(
+    async (name: string, maxMembers?: number, customInviteCode?: string) => {
+      if (!squadToken) {
+        setAuthModalOpen(true);
+        pushToast('gold', '로그인 필요', '새 파티 방을 만들려면 먼저 동기화 서버에 로그인해 주세요.');
+        return null;
+      }
+      const res = await squadApi.createSquadRoom(serverUrl, squadToken, {
+        name,
+        maxMembers,
+        inviteCode: customInviteCode,
+      });
+      await refreshSquadData(serverUrl, squadToken);
+      await writeClipboard(res.squad.inviteCode).catch(() => false);
+      pushToast(
+        'jade',
+        `파티 방 생성 완료 · ${res.squad.name}`,
+        `새 초대코드(${res.squad.inviteCode})가 클립보드에 복사되었습니다.`,
+      );
+      return res.squad;
+    },
+    [squadToken, serverUrl, refreshSquadData, pushToast],
+  );
+
+  const joinSquadRoom = useCallback(
+    async (inviteCodeInput: string) => {
+      if (!squadToken) {
+        setAuthModalOpen(true);
+        pushToast('gold', '로그인 필요', '다른 파티 방에 합류하려면 먼저 동기화 서버에 로그인해 주세요.');
+        return null;
+      }
+      const res = await squadApi.joinSquadRoom(serverUrl, squadToken, inviteCodeInput.trim());
+      await refreshSquadData(serverUrl, squadToken);
+      pushToast('jade', `파티 합류 완료 · ${res.squad.name}`, `현재 파티원 ${res.squad.memberCount}명과 연결되었습니다.`);
+      return res.squad;
+    },
+    [squadToken, serverUrl, refreshSquadData, pushToast],
+  );
+
+  const createPublicShortLink = useCallback(
+    async (
+      kind: PublicShareRecord['kind'],
+      title: string,
+      subtitle: string,
+      payload: Record<string, unknown>,
+    ): Promise<string | null> => {
+      const targetBase = serverUrl.replace(/\/+$/, '');
+      try {
+        const res = await squadApi.createPublicShare(
+          targetBase,
+          {
+            kind,
+            title,
+            subtitle,
+            authorName: squadUser?.displayName,
+            payload,
+          },
+          squadToken || undefined,
+        );
+        const fullUrl = `${targetBase}${res.path}`;
+        await writeClipboard(fullUrl);
+        pushToast('jade', '단축 공유 링크 복사 완료', `${fullUrl} (비로그인으로도 바로 열람 가능)`);
+        return fullUrl;
+      } catch (err) {
+        pushToast(
+          'crimson',
+          '단축 공유 링크 생성 실패',
+          `${err instanceof Error ? err.message : '공유 서버에 연결할 수 없습니다.'} (연동된 서버: ${targetBase})`,
+        );
+        return null;
+      }
+    },
+    [serverUrl, squadUser?.displayName, squadToken, pushToast],
+  );
+
+  const dismissPublicShare = useCallback(() => {
+    setActivePublicShare(null);
+  }, []);
 
   const switchDataset = useCallback(
     (dsId: string) => {
@@ -1022,7 +1109,7 @@ export function useAppStore() {
           createdAt: new Date().toISOString(),
         };
         setSharedItems((prev) => [localItem, ...prev]);
-        pushToast('gold', '로컬 공유 보드에 등록됨', '파티 서버에 로그인하면 최대 10명 파티원 전체와 동기화됩니다.');
+        pushToast('gold', '로컬 공유 보드에 등록됨', '파티 서버에 로그인하면 같은 파티 방 멤버 전체와 동기화됩니다.');
         return;
       }
       const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload });
@@ -1559,6 +1646,54 @@ export function useAppStore() {
       mounted = false;
     };
   }, []);
+
+  // Auto-open a public short share link (`/b/<id>`) when accessed directly in a web browser.
+  useEffect(() => {
+    if (publicShareLoadedRef.current || typeof window === 'undefined' || !pob2Bundle) return;
+    const match = /^\/b\/([A-Za-z0-9_-]{4,32})\/?$/.exec(window.location.pathname);
+    if (!match) return;
+    publicShareLoadedRef.current = true;
+    const shareId = match[1];
+    const origin = window.location.origin;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await squadApi.getPublicShare(origin, shareId);
+        if (cancelled || !res.share) return;
+        const share = res.share;
+        setActivePublicShare(share);
+        if (share.kind === 'build' && typeof share.payload?.code === 'string') {
+          const code = share.payload.code.trim();
+          const imported = await importUniversalBuildCode(code, pob2Bundle).catch(() => null);
+          if (cancelled) return;
+          if (imported) {
+            baselineNextRef.current = true;
+            setPob2State(imported.state);
+            setActiveView('build');
+            setBuildSubTab('tree');
+            pushToast('jade', `공유 빌드 불러오기 · ${share.title}`, `${share.authorName}님의 빌드를 열었습니다.`);
+          }
+        } else if (share.kind === 'regex' && typeof share.payload?.regex === 'string') {
+          const regexStr = share.payload.regex;
+          const modeVal = share.payload.mode === 'vendor' || share.payload.mode === 'tablet' ? share.payload.mode : 'waystone';
+          const langVal = share.payload.clientLang === 'en' ? 'en' : 'ko';
+          setSavedRegexSlots((prev) => {
+            if (prev.some((s) => s.regex === regexStr)) return prev;
+            return [{ id: `rx-pub-${share.id}`, nameKo: share.title, mode: modeVal, clientLang: langVal, regex: regexStr }, ...prev];
+          });
+          setActiveView('regex');
+          pushToast('jade', `공유 정규식 불러오기 · ${share.title}`, '개인 퀵슬롯 맨 위에 추가했습니다.');
+        }
+      } catch {
+        if (!cancelled) {
+          pushToast('crimson', '공유 링크 열기 실패', '존재하지 않거나 만료된 단축 링크입니다.');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pob2Bundle, pushToast]);
 
   const pob2Report = useMemo(
     () =>
@@ -2251,7 +2386,7 @@ export function useAppStore() {
 
   const createBlankBuildInVault = useCallback(
     (nameKo?: string) => {
-      const fresh = createInitialPob2State();
+      const fresh = createAppStartupPob2State();
       if (pob2Bundle) {
         const init = buildInitialAllocatedNodesForClass(pob2Bundle.tree, fresh.classId, fresh.ascendancyId);
         fresh.allocatedNodeIds = init.allocatedNodeIds;
@@ -3638,6 +3773,12 @@ export function useAppStore() {
     loginSquad,
     registerSquad,
     logoutSquad,
+    squadRoom,
+    createSquadRoom,
+    joinSquadRoom,
+    activePublicShare,
+    dismissPublicShare,
+    createPublicShortLink,
     switchDataset,
     createNewDataset,
     squadMembers,

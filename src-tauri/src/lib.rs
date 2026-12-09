@@ -398,6 +398,8 @@ fn set_compact_hud(
     Ok(enabled)
 }
 
+const MAX_TRADE_API_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+
 fn trade_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
@@ -411,31 +413,85 @@ fn trade_client() -> Result<&'static reqwest::Client, String> {
     Ok(CLIENT.get_or_init(|| client))
 }
 
+fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("WraeclastLedger/2.0.0 (https://github.com/Ochichan/poe2helper)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
+fn is_valid_pobb_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg.len() <= 48
+        && seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Strictly matches GET-only raw PoB export endpoints on pobb.in:
+/// - `https://pobb.in/<id>/raw`
+/// - `https://pobb.in/u/<username>/<id>/raw`
+pub(crate) fn is_allowed_pobb_in_raw_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://pobb.in/") else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts.as_slice() {
+        [id, "raw"] => is_valid_pobb_segment(id),
+        ["u", user, id, "raw"] => is_valid_pobb_segment(user) && is_valid_pobb_segment(id),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
+    let is_get = method.eq_ignore_ascii_case("GET");
+    url.starts_with("https://www.pathofexile.com/api/trade2/")
+        || url.starts_with("https://poe.game.daum.net/api/trade2/")
+        || (is_get && url.starts_with("https://poe2scout.com/api/"))
+        || (is_get && url.starts_with("https://api.poe2scout.com/items/"))
+        || (is_get && url.starts_with("https://poe.ninja/poe2/api/economy/"))
+        || (is_get && is_allowed_pobb_in_raw_url(url))
+}
+
 #[tauri::command]
 async fn fetch_trade_api(
     url: String,
     method: String,
     body: Option<String>,
 ) -> Result<TradeApiResponse, String> {
-    let is_get = method.eq_ignore_ascii_case("GET");
-    let allowed = url.starts_with("https://www.pathofexile.com/api/trade2/")
-        || url.starts_with("https://poe.game.daum.net/api/trade2/")
-        || (is_get && url.starts_with("https://poe2scout.com/api/"))
-        || (is_get && url.starts_with("https://api.poe2scout.com/items/"))
-        || (is_get && url.starts_with("https://poe.ninja/poe2/api/economy/"));
-    if !allowed {
+    if !is_allowed_trade_or_market_url(&url, &method) {
         return Err(
-            "Only official PoE 2 Trade or public market endpoints are permitted.".to_string(),
+            "Only official PoE 2 Trade, public market, or pobb.in raw build endpoints are permitted."
+                .to_string(),
         );
     }
 
-    let client = trade_client()?;
+    let is_pobb = is_allowed_pobb_in_raw_url(&url);
+    let client = if is_pobb {
+        no_redirect_client()?
+    } else {
+        trade_client()?
+    };
 
     let mut req = match method.to_uppercase().as_str() {
         "POST" => client.post(&url),
         _ => client.get(&url),
     };
-    req = req.header("Accept", "application/json");
+    req = req.header(
+        "Accept",
+        if is_pobb {
+            "text/plain, */*"
+        } else {
+            "application/json"
+        },
+    );
     if let Some(payload) = body {
         req = req.header("Content-Type", "application/json").body(payload);
     }
@@ -453,7 +509,11 @@ async fn fetch_trade_api(
             headers.insert(key.to_string(), val.to_string());
         }
     }
-    let body_text = resp.text().await.map_err(|e| e.to_string())?;
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_TRADE_API_RESPONSE_BYTES {
+        return Err("Response exceeded 2 MiB safety limit.".to_string());
+    }
+    let body_text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(TradeApiResponse {
         status,
         body: body_text,
@@ -595,5 +655,42 @@ mod client_txt_is_read_only {
             "Client.txt is opened read-only; a write on that handle must fail"
         );
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod trade_allowlist_tests {
+    use super::{is_allowed_pobb_in_raw_url, is_allowed_trade_or_market_url};
+
+    #[test]
+    fn allows_valid_pobb_in_raw_get_urls_only() {
+        assert!(is_allowed_pobb_in_raw_url(
+            "https://pobb.in/abc123XYZ_-/raw"
+        ));
+        assert!(is_allowed_pobb_in_raw_url(
+            "https://pobb.in/u/exile_1/build-9/raw"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://pobb.in/abc123/raw",
+            "GET"
+        ));
+
+        // Must reject POST, non-raw, query strings, fragments, traversal, and spoofed hosts.
+        assert!(!is_allowed_trade_or_market_url(
+            "https://pobb.in/abc123/raw",
+            "POST"
+        ));
+        assert!(!is_allowed_pobb_in_raw_url("https://pobb.in/abc123"));
+        assert!(!is_allowed_pobb_in_raw_url(
+            "https://pobb.in/abc123/raw?x=1"
+        ));
+        assert!(!is_allowed_pobb_in_raw_url(
+            "https://pobb.in/abc123/raw#frag"
+        ));
+        assert!(!is_allowed_pobb_in_raw_url("https://pobb.in/../secret/raw"));
+        assert!(!is_allowed_pobb_in_raw_url(
+            "https://pobb.in.evil.com/abc/raw"
+        ));
+        assert!(!is_allowed_pobb_in_raw_url("http://pobb.in/abc123/raw"));
     }
 }

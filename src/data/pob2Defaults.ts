@@ -266,3 +266,75 @@ export function createInitialPob2State(): Pob2BuildState {
     enemyLevel: 82,
   };
 }
+
+/**
+ * Default build loaded on a fresh app launch or "new blank build".
+ * Uses 100% PoB2 0.5-compatible skills and translatable Korean gear mods so the
+ * embedded PoB2 LuaJIT engine calculates real DPS with zero missing-gem warnings
+ * on first launch (while keeping `createInitialPob2State()` intact for legacy fixtures).
+ */
+export const APP_STARTUP_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
+  ...INITIAL_POB2_GEAR,
+  body_armour: {
+    ...INITIAL_POB2_GEAR.body_armour,
+    modLines: [
+      '최대 생명력 +120',
+      '정신력 +48',
+      '모든 원소 저항 +28%',
+      '굴절 등급 22% 증가',
+    ],
+  },
+};
+
+export const APP_STARTUP_POB2_SKILLS: SkillLinkSetup[] = [
+  {
+    id: 'sk-main-arc',
+    nameKo: '주력 6링크 주문 (아크)',
+    activeSkillId: 'ArcPlayer',
+    gemLevel: 20,
+    quality: 20,
+    linkSockets: 6,
+    supportIds: [
+      'SupportElementalFocusPlayer',
+      'SupportLightningPenetrationPlayer',
+      'SupportRapidCastingPlayerTwo',
+      'SupportConsideredCastingPlayer',
+      'SupportIncreasedCriticalDamagePlayer',
+    ],
+    enabled: true,
+  },
+  {
+    id: 'sk-sub-spark',
+    nameKo: '보조 맵핑 스킬 (스파크 5링크)',
+    activeSkillId: 'SparkPlayer',
+    gemLevel: 20,
+    quality: 15,
+    linkSockets: 5,
+    supportIds: [
+      'SupportElementalFocusPlayer',
+      'SupportLightningPenetrationPlayer',
+      'SupportRapidCastingPlayerTwo',
+      'SupportIncreasedCriticalDamagePlayer',
+    ],
+    enabled: true,
+  },
+  ...INITIAL_POB2_SKILLS.slice(2),
+];
+
+export function createAppStartupPob2State(): Pob2BuildState {
+  return {
+    buildName: '소서리스 아크 번개 주문 스타터',
+    classId: 'Sorceress',
+    ascendancyId: 'Stormweaver',
+    level: 84,
+    rule10ZeroTreeCrit: false,
+    rule10AllowDupSupports: true,
+    allocatedNodeIds: [],
+    socketedJewels: {},
+    gear: structuredClone(APP_STARTUP_POB2_GEAR),
+    skills: structuredClone(APP_STARTUP_POB2_SKILLS),
+    activeSkillSetupId: 'sk-main-arc',
+    enemyResPct: 30,
+    enemyLevel: 82,
+  };
+}
