@@ -1,0 +1,41 @@
+{
+  "gates": [
+    {
+      "id": "install",
+      "cmd": "npm ci",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in .github/workflows/build.yml (verify, build-windows, build-macos). last_run: exit 0 on 2026-12-09, Node v24.23.0."
+    },
+    {
+      "id": "typecheck",
+      "cmd": "npm run typecheck",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json; step in build.yml verify job. last_run: exit 0 on 2026-12-09."
+    },
+    {
+      "id": "unit",
+      "cmd": "npm test",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (98 tests)."
+    },
+    {
+      "id": "build",
+      "cmd": "npm run build",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json (`tsc -b && vite build`); step in build.yml verify job. last_run: exit 0 on 2026-12-09."
+    },
+    {
+      "id": "rust-cli-test",
+      "cmd": "cd src-tauri && cargo test -p wraeclast-ctl",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in build.yml build-windows and build-macos (`cargo test -p wraeclast-ctl` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 (4 tests)."
+    },
+    {
+      "id": "rust-lib-test",
+      "cmd": "cd src-tauri && cargo test -p poe2helper --lib",
+      "provenance": "READ-VERIFIED",
+      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). Attempt on 2026-12-09 exited 101: Rust 1.83 cannot parse an edition2024 crate, and Rust 1.100.1 then fails in gdk-sys because pkg-config has no gdk-3.0 (WebKitGTK stack is not installed). Not RUN-VERIFIED."
+    }
+  ],
+  "last_green": null
+}
