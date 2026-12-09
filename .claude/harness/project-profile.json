@@ -16,7 +16,7 @@
       "id": "unit",
       "cmd": "npm test",
       "provenance": "RUN-VERIFIED",
-      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (298 tests across 15 files)."
+      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (301 tests across 16 files)."
     },
     {
       "id": "build",
@@ -34,7 +34,7 @@
       "id": "rust-lib-test",
       "cmd": "cd src-tauri && cargo test -p poe2helper --lib",
       "provenance": "RUN-VERIFIED",
-      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 on macOS (27 tests)."
+      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 on macOS (28 tests)."
     },
     {
       "id": "tos-guard",

@@ -24,6 +24,16 @@
     "fetch_trade_api",
     "agent_control::agent_control_start",
     "agent_control::agent_control_stop",
-    "agent_control::agent_control_reply"
+    "agent_control::agent_control_reply",
+    "ai_bridge::ai_auth_status",
+    "ai_bridge::ai_claude_cli_probe",
+    "ai_bridge::ai_openai_siwc_login",
+    "ai_bridge::ai_auth_save_api_key",
+    "ai_bridge::ai_auth_disconnect",
+    "ai_bridge::ai_fetch_models",
+    "ai_bridge::ai_open_external_url",
+    "ai_bridge::ai_chat_start",
+    "ai_bridge::ai_chat_cancel",
+    "ai_bridge::ai_mcp_tool_reply"
   ]
 }

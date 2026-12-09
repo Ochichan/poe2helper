@@ -79,6 +79,7 @@ rules:
     paths:
       include:
         - src/agent/**
+        - src/ai/**
         - .semgrep/tests/must-fail/agent/**
     pattern-either:
       - pattern: readClipboard(...)

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_COMMANDS } from '../src/agent/commands';
+import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
 
 // `command()` wraps `run`, so Function#toString on the registry is only the wrapper.
 // The source of src/agent/commands.ts is what the wrapper calls.
 const SOURCE = readFileSync(new URL('../src/agent/commands.ts', import.meta.url), 'utf8');
+const AI_TOOLS_SOURCE = readFileSync(new URL('../src/ai/toolRegistry.ts', import.meta.url), 'utf8');
 const CLIPBOARD_READ = /readClipboard|read_clipboard_text|navigator\.clipboard\.read|\.readText\(/;
 const TRADE_FETCH = /fetchTradeApi|fetch_trade_api|fetchOfficialTradeApi/;
 
@@ -29,5 +31,13 @@ describe('ToS agent command registry', () => {
     expect(block).toContain('writeClipboard');
     expect(block).not.toMatch(CLIPBOARD_READ);
     expect(block).not.toMatch(/readText|get_text/);
+  });
+
+  it('AI / MCP tool registry exposes no clipboard-read or trade-fetch tool', () => {
+    expect(AI_TOOLS_SOURCE).not.toMatch(CLIPBOARD_READ);
+    expect(AI_TOOLS_SOURCE).not.toMatch(TRADE_FETCH);
+    for (const tool of AI_TOOL_DEFS) {
+      expect(tool.name, tool.name).not.toMatch(/clipboard|trade_fetch|fetch_trade/);
+    }
   });
 });
