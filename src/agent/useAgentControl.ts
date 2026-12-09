@@ -13,9 +13,9 @@ const ENABLED_KEY = 'wraeclast_agent_control';
 
 function readEnabled(): boolean {
   try {
-    return window.localStorage.getItem(ENABLED_KEY) !== 'off';
+    return window.localStorage.getItem(ENABLED_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 

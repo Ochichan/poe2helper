@@ -112,6 +112,13 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="a2ui-alert a2ui-alert-jade" role="note" style={{ fontSize: 12, lineHeight: 1.55 }}>
+            <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>보안 및 개인정보 안내</strong> · 로그인 토큰과 API 키는 내 PC의 OS 키체인에만 저장되며 개발자나 제3자 중계 서버로 전송되지 않습니다. 외부 계정을 연결하지 않아도 <strong>내장 오프라인 빌드 코치</strong>를 바로 사용할 수 있고, 게임 화면 캡처나 입력 전송 기능은 전혀 없습니다.
+            </div>
+          </div>
+
           <div className="segmented" style={{ width: '100%' }}>
             <button
               type="button"

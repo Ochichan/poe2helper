@@ -162,8 +162,9 @@ export function createSquadServer(options = {}) {
 
     const merged = {
       league: cleanLeague,
-      source: liveSource || `1.0 기준 이코노미 스냅샷 (${cleanLeague} · 오픈 후 자동 실시간 연동)`,
+      source: liveSource || `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
       updatedAt: new Date().toISOString(),
+      isLive: Boolean(liveSource),
       items: FALLBACK_MARKET_RATES.items.map((item) => {
         if (priceByName.size === 0) return item;
         const enLower = (item.nameEn || '').toLowerCase();

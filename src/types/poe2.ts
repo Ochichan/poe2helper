@@ -62,6 +62,7 @@ export interface MarketRatesPayload {
   league: string;
   source: string;
   updatedAt: string;
+  isLive?: boolean;
   items: MarketRateEntry[];
 }
 
@@ -127,9 +128,18 @@ export type ItemCategory =
   | 'spear'
   | 'quarterstaff'
   | 'wand'
+  | 'mace'
+  | 'staff'
+  | 'dagger'
+  | 'sceptre'
+  | 'quiver'
   | 'body_armour'
+  | 'helmet'
   | 'gloves'
   | 'boots'
+  | 'belt'
+  | 'shield'
+  | 'focus'
   | 'ring'
   | 'amulet'
   | 'unknown';

@@ -42,13 +42,13 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
-  { id: 'command', label: '지휘관 · 거래', icon: Swords },
   { id: 'build', label: '빌드 · 트리 · 계산', icon: GitBranch },
   { id: 'ai', label: 'AI 빌드 코치', icon: Sparkles },
+  { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
+  { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
   { id: 'reforge', label: '감정 · 재련 · 시세', icon: Hammer },
   { id: 'campaign', label: '캠페인 · 맵핑 · 사망', icon: Compass },
-  { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
-  { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
+  { id: 'command', label: '지휘관 · 거래', icon: Swords },
   { id: 'squad', label: '오픈런 · 파티', icon: Users },
 ];
 
@@ -145,7 +145,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <div className="rail-summary-head">
               <span>지휘관 파견</span>
               <span className="num" style={{ color: store.goldStats.readyCount > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
-                {store.goldStats.readyCount > 0 ? `완료 ${store.goldStats.readyCount}` : '진행 중'}
+                {store.goldStats.readyCount > 0
+                  ? `완료 ${store.goldStats.readyCount}`
+                  : activeCommander
+                    ? '진행 중'
+                    : '대기'}
               </span>
             </div>
             <div className="rail-summary-val num">
@@ -153,8 +157,10 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                 <>
                   {activeCommander.name} · <CommanderCountdown commander={activeCommander} />
                 </>
-              ) : (
+              ) : store.fortressGoldReserve > 0 ? (
                 `요새 ${store.fortressGoldReserve.toLocaleString()} 골드`
+              ) : (
+                '수동 타이머 대기 중'
               )}
             </div>
           </button>
@@ -169,13 +175,19 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           >
             <div className="rail-summary-head">
               <span>신성한 오브 시세</span>
-              <span className="num" style={{ color: (divineItem?.change24h ?? 0) >= 0 ? 'var(--jade)' : '#f39595' }}>
-                {(divineItem?.change24h ?? 4.2) >= 0 ? '+' : ''}
-                {(divineItem?.change24h ?? 4.2).toFixed(1)}%
-              </span>
+              {store.marketRates.isLive ? (
+                <span className="num" style={{ color: (divineItem?.change24h ?? 0) >= 0 ? 'var(--jade)' : '#f39595' }}>
+                  {(divineItem?.change24h ?? 0) >= 0 ? '+' : ''}
+                  {(divineItem?.change24h ?? 0).toFixed(1)}%
+                </span>
+              ) : (
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>참고값</span>
+              )}
             </div>
             <div className="rail-summary-val num">
-              1 디바인 = {divineItem?.priceEx ?? 112} 엑잘
+              {store.marketRates.isLive
+                ? `1 디바인 = ${divineItem?.priceEx ?? '-'} 엑잘`
+                : `스냅샷 · ${divineItem?.priceEx ?? 112} 엑잘`}
             </div>
           </button>
         </div>
@@ -201,7 +213,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   : '로컬'}
             </span>
           </div>
-          {agent.supported && <AgentStatusRow agent={agent} />}
+          {agent.supported && agent.enabled && <AgentStatusRow agent={agent} />}
           <div className="tos-note">약관 3.30.0 준수 · GGG 비제휴</div>
         </div>
       </aside>
@@ -212,10 +224,15 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <MapPin size={14} strokeWidth={1.8} style={{ color: 'var(--gold)' }} />
             <strong>{store.currentZone}</strong>
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
+            {store.isDemoDataActive && <span className="tag tag-gold">예시 데이터</span>}
           </span>
           <span className="telemetry-divider" />
           <span className="telemetry-pill num">
-            <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+            {store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중' ? (
+              <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+            ) : (
+              <span style={{ color: 'var(--text-muted)' }}>미연동</span>
+            )}
           </span>
 
           {store.squadUser && store.datasets.length > 0 && (
@@ -409,7 +426,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               {agent.supported && (
                 <div>
                   <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span>AI 에이전트 CLI 제어 (wl)</span>
+                    <span>AI 에이전트 CLI 제어 (wl · 개발자용)</span>
                     <input
                       type="checkbox"
                       checked={agent.enabled}
@@ -418,7 +435,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   </label>
                   <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                     {!agent.enabled
-                      ? '꺼져 있어 wl 명령을 받지 않습니다.'
+                      ? '기본값 꺼짐 — 로컬 제어 포트를 열지 않습니다. Claude Code·Cursor 등 외부 에이전트를 연결할 때만 켜세요.'
                       : agent.error
                         ? `시작하지 못했습니다: ${agent.error}`
                         : agent.port === null
@@ -458,11 +475,41 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           {openPopover === 'sim' && (
             <div className="popover-card" role="dialog" aria-label="체험 시뮬레이터">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 14 }}>출시 전 체험 시뮬레이터</strong>
+                <strong style={{ fontSize: 14 }}>기능 체험 · 예시 데이터</strong>
                 <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
                   <X size={14} />
                 </button>
               </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {store.isDemoDataActive ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-crimson-outline"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      store.clearDemoData();
+                      closePopover();
+                    }}
+                  >
+                    예시 데이터 비우기 (초기화)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      store.loadDemoData();
+                      closePopover();
+                    }}
+                  >
+                    예시 데이터로 화면 채워보기
+                  </button>
+                )}
+              </div>
+              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                아래 버튼은 게임 로그(Client.txt) 감시 동작을 미리 체험하는 가상 이벤트입니다.
+              </p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button
                   type="button"

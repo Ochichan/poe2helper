@@ -20,6 +20,7 @@ import {
   evaluateGoldImpact,
   parseRateLimitHeaders,
 } from '../src/engine/tradeEngine';
+import { mergeMarketPrices, parsePoe2ScoutEconomy, parsePoeNinjaEconomy } from '../src/services/marketRates';
 
 describe('Client.txt 로그 파서 (한글·영문 지원)', () => {
   it('영문 은신처 입장 로그를 정확히 감지한다', () => {
@@ -186,5 +187,59 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     const segs = parsePoe2RichText('주의 <red>{ 저항 75% } 및 <gold>{ 핵심 스왑 }');
     expect(segs.some((s) => s.style === 'red' && s.text === '저항 75%')).toBe(true);
     expect(segs.some((s) => s.style === 'gold' && s.text === '핵심 스왑')).toBe(true);
+  });
+
+  it('확장된 한글 장비군 파싱과 재련 재료 매핑 및 데스크톱 시세 파서가 동작한다', () => {
+    const helmetText = [
+      '아이템 종류: 투구',
+      '아이템 희귀도: 희귀',
+      '영원의 왕관',
+      '고대 티아라',
+      '--------',
+      '아이템 레벨: 82',
+      '--------',
+      '최대 에너지 보호막 +140',
+      '화염 저항 +41%',
+    ].join('\n');
+    const parsedHelmet = parsePoe2ItemText(helmetText);
+    expect(parsedHelmet?.category).toBe('helmet');
+    expect(resolveForgemarkMaterial('helmet')).toBe('scarlet_hide');
+    expect(resolveForgemarkMaterial('quiver')).toBe('crimson_iron');
+
+    const ninja = parsePoeNinjaEconomy({
+      lines: [{ currencyTypeName: 'Divine Orb', chaosEquivalent: 135 }],
+    });
+    expect(ninja.get('divine orb')).toBe(135);
+
+    const scout = parsePoe2ScoutEconomy({
+      items: [{ text: 'Chaos Orb', currentPrice: 12.4 }],
+    });
+    expect(scout.get('chaos orb')).toBe(12.4);
+
+    const merged = mergeMarketPrices(
+      {
+        league: 'Standard',
+        source: 'snapshot',
+        updatedAt: '2026-01-01T00:00:00Z',
+        isLive: false,
+        items: [
+          {
+            id: 'divine',
+            nameKo: '신성한 오브',
+            nameEn: 'Divine Orb',
+            priceEx: 112,
+            change24h: 0,
+            volumeLevel: '높음',
+            trend: [100],
+            category: 'currency',
+          },
+        ],
+      },
+      'Standard',
+      ninja,
+      'poe.ninja',
+    );
+    expect(merged.isLive).toBe(true);
+    expect(merged.items[0].priceEx).toBe(135);
   });
 });

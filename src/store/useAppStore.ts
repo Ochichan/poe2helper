@@ -107,6 +107,7 @@ import {
   type BuildProposal,
 } from '../types/ai';
 import { playHideoutChime } from '../services/soundAlert';
+import { fetchStandaloneDesktopMarketRates } from '../services/marketRates';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import { usePobPrecise } from './usePobPrecise';
 import type {
@@ -159,8 +160,9 @@ const TOKEN_KEY = 'wraeclast_squad_token';
 
 const FALLBACK_MARKET: MarketRatesPayload = {
   league: 'Conquerors of Wraeclast',
-  source: '1.0 이코노미 스냅샷 (mini 서버 연동 시 poe.ninja · poe2scout 10분 자동 갱신)',
+  source: '오프라인 참고 스냅샷 (실시간 시세 갱신 전)',
   updatedAt: '2026-12-07T15:50:00.000Z',
+  isLive: false,
   items: [
     { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [101, 98, 105, 103, 109, 107, 112], category: 'currency' },
     { id: 'annul', nameKo: '소멸의 오브', nameEn: 'Orb of Annulment', priceEx: 38, change24h: 6.5, volumeLevel: '높음', trend: [33, 35, 32, 34, 37, 36, 38], category: 'currency' },
@@ -338,12 +340,25 @@ const DEFAULT_DISPLAY_PREFS: DisplayPreferences = {
   showEnglishNames: false,
 };
 
+function createCleanCommanders(): CommanderSlot[] {
+  return INITIAL_COMMANDERS.map((c) => ({
+    ...c,
+    status: 'idle',
+    remainingSec: c.durationSec,
+    startedAt: undefined,
+  }));
+}
+
+function createCleanCampaignSteps(): CampaignRewardStep[] {
+  return INITIAL_CAMPAIGN_STEPS.map((s) => ({ ...s, completed: false }));
+}
+
 function readInitialView(): ViewId {
-  if (typeof window === 'undefined') return 'command';
+  if (typeof window === 'undefined') return 'build';
   const param = new URLSearchParams(window.location.search).get('view');
   if (param === 'trade') return 'command';
   const valid: ViewId[] = ['command', 'reforge', 'campaign', 'cheatsheet', 'build', 'ai', 'regex', 'squad', 'hud'];
-  return valid.includes(param as ViewId) ? (param as ViewId) : 'command';
+  return valid.includes(param as ViewId) ? (param as ViewId) : 'build';
 }
 
 function createEmptyAiThread(buildNameTag: string, titleKo = '새 PoE 2 빌드 상담'): AiChatThread {
@@ -559,8 +574,9 @@ export function useAppStore() {
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
   const [syncStatus, setSyncStatus] = useState<'offline' | 'syncing' | 'saved' | 'error'>('offline');
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
-  const [squadMembers, setSquadMembers] = useState<SquadUser[]>(DEMO_SQUAD_MEMBERS);
-  const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>(DEMO_SHARED_ITEMS);
+  const [squadMembers, setSquadMembers] = useState<SquadUser[]>([]);
+  const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>([]);
+  const [isDemoDataActive, setIsDemoDataActive] = useState<boolean>(false);
 
   const isDesktop = isTauriRuntime();
   // Leave macOS paths empty so startup detection fills them.
@@ -576,11 +592,11 @@ export function useAppStore() {
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
 
-  const [currentZone, setCurrentZone] = useState<string>('오리아스 사원 구역');
+  const [currentZone, setCurrentZone] = useState<string>('로그 감시 대기 중');
   const [isInHideout, setIsInHideout] = useState<boolean>(false);
-  const [characterLevel, setCharacterLevel] = useState<number>(84);
-  const [sessionDeaths, setSessionDeaths] = useState<number>(1);
-  const [zoneEnteredAt, setZoneEnteredAt] = useState<number>(() => Date.now() - 142_000);
+  const [characterLevel, setCharacterLevel] = useState<number>(1);
+  const [sessionDeaths, setSessionDeaths] = useState<number>(0);
+  const [zoneEnteredAt, setZoneEnteredAt] = useState<number>(() => Date.now());
   const [recentEvents, setRecentEvents] = useState<ClientLogEvent[]>([]);
 
   const [toastMessage, setToastMessage] = useState<{
@@ -591,40 +607,42 @@ export function useAppStore() {
   } | null>(null);
 
   const [commanders, setCommanders] = useState<CommanderSlot[]>(() =>
-    normalizeCommanders(saved.commanders ?? INITIAL_COMMANDERS, Date.now()),
+    normalizeCommanders(saved.commanders ?? createCleanCommanders(), Date.now()),
   );
-  const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? INITIAL_LEDGER);
-  const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 68400);
+  const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? []);
+  const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 0);
   const [troopCounters] = useState(TROOP_COUNTER_MATRIX);
 
   const [selectedBuildId, setSelectedBuildId] = useState<string>(saved.selectedBuildId ?? BUILD_REFORGE_PRESETS[0].id);
   const [selectedBloodvial, setSelectedBloodvial] = useState<BloodvialId>(saved.selectedBloodvial ?? 'none');
-  const [activeItemText, setActiveItemText] = useState<string>(saved.activeItemText ?? SAMPLE_CLIPBOARD_ITEMS[0].text);
-  const [markedModId, setMarkedModId] = useState<string | null>(saved.markedModId ?? 'mod-5');
+  const [activeItemText, setActiveItemText] = useState<string>(saved.activeItemText ?? '');
+  const [markedModId, setMarkedModId] = useState<string | null>(saved.markedModId ?? null);
 
-  const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS);
-  const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? INITIAL_MAP_RUNS);
+  const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
+    saved.campaignSteps ?? createCleanCampaignSteps(),
+  );
+  const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? []);
   // Track post-load runs whose deaths are already counted in sessionDeaths.
   const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
-  const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? INITIAL_DEATH_LOGS));
+  const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? []));
   const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
   // Monotonic trigger so views notice repeated opens of the same sheet.
   const [cheatOpenSeq, setCheatOpenSeq] = useState(0);
   const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(saved.cheatNotes ?? {});
   const [cheatPins, setCheatPins] = useState<string[]>(saved.cheatPins ?? []);
   const [buildProfile, setBuildProfile] = useState<BuildTag[]>(saved.buildProfile ?? []);
-  const [pendingHideoutSec, setPendingHideoutSec] = useState<number>(36);
+  const [pendingHideoutSec, setPendingHideoutSec] = useState<number>(0);
 
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
   const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
-  const [watchlist] = useState<TradeWatchItem[]>(INITIAL_TRADE_WATCHLIST);
+  const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
   const [rateLimit, setRateLimit] = useState<RateLimitBudget>({
     ruleLabel: '12회 / 6초',
     remaining: 12,
     limit: 12,
     windowSec: 6,
     retryAfterSec: 0,
-    lastCheckedAt: '14:54:02',
+    lastCheckedAt: null,
   });
 
   const [allocatedNodes, setAllocatedNodes] = useState<string[]>(saved.allocatedNodes ?? INITIAL_ALLOCATED_NODES);
@@ -653,7 +671,7 @@ export function useAppStore() {
   );
   const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
   const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
-  const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(saved.priceAlerts ?? INITIAL_PRICE_ALERTS);
+  const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(saved.priceAlerts ?? []);
   const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
     saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
   );
@@ -1061,17 +1079,54 @@ export function useAppStore() {
     async (leagueOverride?: string) => {
       const targetLeague = leagueOverride ?? selectedLeague;
       if (leagueOverride) setSelectedLeague(leagueOverride);
+
+      if (isTauriRuntime()) {
+        const direct = await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: true });
+        if (direct && direct.isLive) {
+          setMarketRates(direct);
+          pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
+          return;
+        }
+      }
+
       try {
         const data = await squadApi.marketRates(serverUrl, targetLeague);
         setMarketRates(data);
-        pushToast('jade', `이코노미 시세 갱신 완료 (${data.league})`, data.source);
+        pushToast(
+          data.isLive ? 'jade' : 'gold',
+          data.isLive ? `이코노미 시세 갱신 완료 (${data.league})` : `참고 스냅샷 표시 중 (${data.league})`,
+          data.source,
+        );
       } catch {
-        setMarketRates((prev) => ({ ...prev, league: targetLeague }));
-        pushToast('gold', '내장 이코노미 스냅샷 유지', `${targetLeague} · mini 서버 연결 시 자동 실시간 갱신됩니다.`);
+        setMarketRates((prev) => ({
+          ...prev,
+          league: targetLeague,
+          isLive: false,
+          source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
+        }));
+        pushToast(
+          'gold',
+          '오프라인 참고 스냅샷 유지',
+          `${targetLeague} · 현재 외부 시세 API 응답이 없어 참고값을 표시합니다.`,
+        );
       }
     },
     [serverUrl, selectedLeague, pushToast],
   );
+
+  // Silently fetch live economy rates once on desktop startup.
+  useEffect(() => {
+    if (!isDesktop) return;
+    let cancelled = false;
+    void fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET).then((direct) => {
+      if (!cancelled && direct && direct.isLive) {
+        setMarketRates(direct);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, selectedLeague]);
 
   const addPriceAlert = useCallback(
     (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {
@@ -1108,9 +1163,54 @@ export function useAppStore() {
   const toggleCompactHud = useCallback(async () => {
     const next = !isCompactHud;
     setIsCompactHud(next);
-    setActiveViewState(next ? 'hud' : 'command');
+    setActiveViewState(next ? 'hud' : 'build');
     await setCompactHudWindow(next);
   }, [isCompactHud]);
+
+  const loadDemoData = useCallback(() => {
+    setCommanders(normalizeCommanders(INITIAL_COMMANDERS, Date.now()));
+    setLedger(INITIAL_LEDGER);
+    setFortressGoldReserve(68400);
+    setActiveItemText(SAMPLE_CLIPBOARD_ITEMS[0].text);
+    setMarkedModId('mod-5');
+    setCampaignSteps(INITIAL_CAMPAIGN_STEPS);
+    setMapRuns(INITIAL_MAP_RUNS);
+    setDeathLogs(migrateDeathLogs(INITIAL_DEATH_LOGS));
+    setWatchlist(INITIAL_TRADE_WATCHLIST);
+    if (!squadUser) {
+      setSquadMembers(DEMO_SQUAD_MEMBERS);
+      setSharedItems(DEMO_SHARED_ITEMS);
+    }
+    setPriceAlerts(INITIAL_PRICE_ALERTS);
+    setCurrentZone('오리아스 사원 구역');
+    setZoneEnteredAt(Date.now() - 142_000);
+    setIsDemoDataActive(true);
+    pushToast('gold', '예시 데이터 불러옴', '체험용 가상 기록이 채워졌습니다. [체험] 메뉴에서 언제든 비울 수 있습니다.');
+  }, [squadUser, pushToast]);
+
+  const clearDemoData = useCallback(() => {
+    setCommanders(createCleanCommanders());
+    setLedger([]);
+    setFortressGoldReserve(0);
+    setActiveItemText('');
+    setMarkedModId(null);
+    setCampaignSteps(createCleanCampaignSteps());
+    setMapRuns([]);
+    setDeathLogs([]);
+    setWatchlist([]);
+    if (!squadUser) {
+      setSquadMembers([]);
+      setSharedItems([]);
+    }
+    setPriceAlerts([]);
+    if (!logWatchActive) {
+      setCurrentZone('로그 감시 대기 중');
+      setZoneEnteredAt(Date.now());
+    }
+    setSessionDeaths(0);
+    setIsDemoDataActive(false);
+    pushToast('jade', '예시 데이터 초기화 완료', '모든 체험용 가상 기록을 비웠습니다.');
+  }, [squadUser, logWatchActive, pushToast]);
 
   // Renderers read clock via services/clock; state updates only on completion.
   useEffect(() => {
@@ -3436,6 +3536,9 @@ export function useAppStore() {
     createNewDataset,
     squadMembers,
     sharedItems,
+    isDemoDataActive,
+    loadDemoData,
+    clearDemoData,
     publishSharedItem,
     importSharedItem,
     isDesktop,

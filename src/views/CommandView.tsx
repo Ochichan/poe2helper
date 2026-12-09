@@ -143,6 +143,8 @@ export function CommandView({ store }: CommandViewProps) {
                 <span>
                   화폐 환산 <strong className="num">{store.goldStats.totalEx} 엑잘</strong>
                 </span>
+                <span className="inline-dot" />
+                <span>수동 타이머 · Client.txt 은신처 복귀 시 완료 알림</span>
               </>
             ) : (
               <>
@@ -403,30 +405,38 @@ export function CommandView({ store }: CommandViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {store.ledger.slice(0, 7).map((row) => {
-                      const net = row.goldReturned - row.goldSpent;
-                      return (
-                        <tr key={row.id}>
-                          <td className="num nowrap">{row.timestamp}</td>
-                          <td className="cell-strong nowrap">{row.commanderName}</td>
-                          <td className="nowrap">
-                            <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
-                              {row.waystoneTier}티어
-                            </span>
-                            {row.troopSetup}
-                          </td>
-                          <td>{row.notableDrop}</td>
-                          <td
-                            className="right num nowrap"
-                            style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
-                          >
-                            {net >= 0 ? '+' : ''}
-                            {net.toLocaleString()}
-                          </td>
-                          <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
-                        </tr>
-                      );
-                    })}
+                    {store.ledger.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
+                          아직 기록된 파견 수익이 없습니다. 위 슬롯에서 파견 타이머를 시작하고 보상을 수령하면 이곳에 누적됩니다.
+                        </td>
+                      </tr>
+                    ) : (
+                      store.ledger.slice(0, 7).map((row) => {
+                        const net = row.goldReturned - row.goldSpent;
+                        return (
+                          <tr key={row.id}>
+                            <td className="num nowrap">{row.timestamp}</td>
+                            <td className="cell-strong nowrap">{row.commanderName}</td>
+                            <td className="nowrap">
+                              <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
+                                {row.waystoneTier}티어
+                              </span>
+                              {row.troopSetup}
+                            </td>
+                            <td>{row.notableDrop}</td>
+                            <td
+                              className="right num nowrap"
+                              style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                            >
+                              {net >= 0 ? '+' : ''}
+                              {net.toLocaleString()}
+                            </td>
+                            <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -599,25 +609,32 @@ export function CommandView({ store }: CommandViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {visibleWatchlist.map((item) => {
-                  const goldImpact = evaluateGoldImpact(
-                    item.goldFee,
-                    store.fortressGoldReserve,
-                    store.goldStats.activeHourlyUpkeep,
-                  );
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <div className="cell-strong">
-                          {item.itemName}{' '}
-                          <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
-                            · {item.baseType} ({item.ilvl}레벨)
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                          {item.highlights.join(' · ')}
-                        </div>
-                      </td>
+                {visibleWatchlist.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)' }}>
+                      표시할 매물이 없습니다. 위 프리셋을 고른 뒤 <strong>[공식 거래소 열기]</strong>로 바로 검색하거나, 상단 <strong>[체험]</strong>에서 예시 데이터를 확인할 수 있습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleWatchlist.map((item) => {
+                    const goldImpact = evaluateGoldImpact(
+                      item.goldFee,
+                      store.fortressGoldReserve,
+                      store.goldStats.activeHourlyUpkeep,
+                    );
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <div className="cell-strong">
+                            {item.itemName}{' '}
+                            <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
+                              · {item.baseType} ({item.ilvl}레벨)
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                            {item.highlights.join(' · ')}
+                          </div>
+                        </td>
                       <td className="right num cell-strong nowrap" style={{ color: 'var(--gold-bright)' }}>
                         {item.weightedScore}
                       </td>
@@ -656,9 +673,10 @@ export function CommandView({ store }: CommandViewProps) {
                           즉시 구매
                         </button>
                       </td>
-                    </tr>
-                  );
-                })}
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
             <div className="panel-footer">
