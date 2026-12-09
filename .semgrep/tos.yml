@@ -1,0 +1,210 @@
+# GGG ToS 3.30.0. Tighten these rules only.
+#
+# Production scan (must exit 0):
+#   semgrep --error --config .semgrep/tos.yml --metrics=off src src-tauri
+# Fixture scan (must find every rule id below):
+#   semgrep --config .semgrep/tos.yml --metrics=off .semgrep/tests/must-fail
+# Do not point --error at .semgrep/tests/must-fail; those files are supposed to match.
+rules:
+  - id: tos-clipboard-read-outside-bridge
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      navigator.clipboard.readText and navigator.clipboard.read are allowed
+      only in src/services/nativeBridge.ts (one manual read). Do not add another call site.
+    paths:
+      exclude:
+        - src/services/nativeBridge.ts
+    pattern-either:
+      - pattern: navigator.clipboard.readText(...)
+      - pattern: navigator.clipboard?.readText(...)
+      - pattern: $NAV.clipboard.readText(...)
+      - pattern: $NAV.clipboard?.readText(...)
+      - pattern: navigator.clipboard.read(...)
+      - pattern: navigator.clipboard?.read(...)
+      - pattern: $NAV.clipboard.read(...)
+      - pattern: $NAV.clipboard?.read(...)
+
+  - id: tos-clipboard-read-only-in-bridge-fn
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Inside src/services/nativeBridge.ts, navigator.clipboard.readText and
+      navigator.clipboard.read are allowed only inside readClipboard().
+    paths:
+      include:
+        - src/services/nativeBridge.ts
+        - .semgrep/tests/must-fail/native-bridge-extra.ts
+    patterns:
+      - pattern-either:
+          - pattern: navigator.clipboard.readText(...)
+          - pattern: navigator.clipboard?.readText(...)
+          - pattern: $NAV.clipboard.readText(...)
+          - pattern: $NAV.clipboard?.readText(...)
+          - pattern: navigator.clipboard.read(...)
+          - pattern: navigator.clipboard?.read(...)
+          - pattern: $NAV.clipboard.read(...)
+          - pattern: $NAV.clipboard?.read(...)
+      - pattern-not-inside: |
+          async function readClipboard(...) { ... }
+
+  - id: tos-clipboard-read-in-background
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A clipboard read inside a timer, animation frame, effect, or a focus /
+      visibilitychange / copy listener is background clipboard watching, which
+      GGG ToS 3.30.0 forbids. Read only from a direct user action.
+    patterns:
+      - pattern-either:
+          - pattern: navigator.clipboard.readText(...)
+          - pattern: navigator.clipboard?.readText(...)
+          - pattern: $NAV.clipboard.readText(...)
+          - pattern: $NAV.clipboard?.readText(...)
+          - pattern: navigator.clipboard.read(...)
+          - pattern: navigator.clipboard?.read(...)
+          - pattern: $NAV.clipboard.read(...)
+          - pattern: $NAV.clipboard?.read(...)
+          - pattern: readClipboard(...)
+          - pattern: read_clipboard_text(...)
+          - pattern: invoke("read_clipboard_text", ...)
+          - pattern: invoke('read_clipboard_text', ...)
+          - pattern: $INVOKE("read_clipboard_text", ...)
+          - pattern: $INVOKE('read_clipboard_text', ...)
+      - pattern-either:
+          - pattern-inside: setInterval(...)
+          - pattern-inside: setTimeout(...)
+          - pattern-inside: requestAnimationFrame(...)
+          - pattern-inside: useEffect(...)
+          - pattern-inside: $W.setInterval(...)
+          - pattern-inside: $W.setTimeout(...)
+          - pattern-inside: $W.requestAnimationFrame(...)
+          - pattern-inside: $R.useEffect(...)
+          - pattern-inside: $T.addEventListener("focus", ...)
+          - pattern-inside: $T.addEventListener("visibilitychange", ...)
+          - pattern-inside: $T.addEventListener("copy", ...)
+          - pattern-inside: $T.addEventListener('focus', ...)
+          - pattern-inside: $T.addEventListener('visibilitychange', ...)
+          - pattern-inside: $T.addEventListener('copy', ...)
+          - pattern-inside: |
+              $T.onfocus = ...
+          - pattern-inside: |
+              $T.onvisibilitychange = ...
+          - pattern-inside: |
+              $T.oncopy = ...
+
+  - id: tos-agent-no-clipboard-or-trade-fetch
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Agent commands must not read the clipboard or call the trade API.
+      clipboard.copy is write-only. The player fetches trade results by clicking.
+    paths:
+      include:
+        - src/agent/**
+        - src/ai/**
+        - .semgrep/tests/must-fail/agent/**
+    pattern-either:
+      - pattern: readClipboard(...)
+      - pattern: read_clipboard_text
+      - pattern: fetchTradeApi(...)
+      - pattern: fetch_trade_api
+      - pattern: fetchOfficialTradeApi(...)
+      - pattern: |
+          "read_clipboard_text"
+      - pattern: |
+          'read_clipboard_text'
+      - pattern: |
+          "fetch_trade_api"
+      - pattern: |
+          'fetch_trade_api'
+      - pattern: |
+          "fetchTradeApi"
+      - pattern: |
+          'fetchTradeApi'
+
+  - id: tos-no-screen-capture-or-ocr
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Screen capture and OCR are forbidden (getDisplayMedia, html2canvas,
+      tesseract, desktopCapturer). GGG ToS 3.30.0.
+    pattern-either:
+      - pattern: getDisplayMedia(...)
+      - pattern: $M.getDisplayMedia(...)
+      - pattern: $M?.getDisplayMedia(...)
+      - pattern: html2canvas(...)
+      - pattern: html2canvas
+      - pattern: desktopCapturer
+      - pattern: tesseract
+      - pattern: Tesseract
+      - pattern: |
+          import $X from "html2canvas"
+      - pattern: |
+          import "html2canvas"
+      - pattern: |
+          require("html2canvas")
+      - pattern: |
+          import $X from "tesseract.js"
+      - pattern: |
+          import "tesseract.js"
+      - pattern: |
+          require("tesseract.js")
+
+  - id: tos-rust-banned-process-and-input-apis
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      Process memory, ptrace, and input or screen injection APIs are forbidden
+      by GGG ToS 3.30.0.
+    pattern-either:
+      - pattern: ReadProcessMemory
+      - pattern: WriteProcessMemory
+      - pattern: OpenProcess
+      - pattern: process_vm_readv
+      - pattern: ptrace
+      - pattern: task_for_pid
+      - pattern: mach_vm_read
+      - pattern: SendInput
+      - pattern: keybd_event
+      - pattern: mouse_event
+      - pattern: CGEventPost
+      - pattern: CGEventCreateKeyboardEvent
+      - pattern: CGWindowListCreateImage
+      - pattern: BitBlt
+      - pattern: SCStream
+      - pattern: SetWindowsHookEx
+
+  - id: tos-arboard-gettext-only-in-command
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      arboard get_text is allowed only inside the read_clipboard_text Tauri command.
+    patterns:
+      - pattern-either:
+          - pattern: $CLIP.get_text(...)
+          - pattern: $CLIP::get_text(...)
+      - pattern-not-inside: |
+          fn read_clipboard_text(...) { ... }
+
+  - id: tos-arboard-gettext-not-in-background
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      arboard get_text must not run inside thread::spawn, tokio::spawn, or a loop.
+      That is background clipboard watching.
+    patterns:
+      - pattern-either:
+          - pattern: $CLIP.get_text(...)
+          - pattern: $CLIP::get_text(...)
+      - pattern-either:
+          - pattern-inside: thread::spawn(...)
+          - pattern-inside: std::thread::spawn(...)
+          - pattern-inside: tokio::spawn(...)
+          - pattern-inside: tokio::task::spawn(...)
+          - pattern-inside: |
+              loop { ... }
+          - pattern-inside: |
+              while ... { ... }
+          - pattern-inside: |
+              for $ITEM in $ITER { ... }

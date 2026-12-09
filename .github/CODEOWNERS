@@ -1,0 +1,11 @@
+# ToS guard and the harness contract. Last matching pattern wins.
+.semgrep/ @Ochichan
+src-tauri/deny.toml @Ochichan
+scripts/tos-guard.mjs @Ochichan
+scripts/fixtures/ @Ochichan
+.claude/harness/ @Ochichan
+src-tauri/capabilities/ @Ochichan
+/AGENTS.md @Ochichan
+/.github/CODEOWNERS @Ochichan
+/.github/workflows/tos-guard.yml @Ochichan
+/tests/tos.test.ts @Ochichan

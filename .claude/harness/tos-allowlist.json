@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "note": "Baseline of Tauri capability permissions and generate_handler! commands. scripts/tos-guard.mjs fails when a permission or command is added. Removals are allowed.",
+  "capabilities": {
+    "default.json": [
+      "core:default",
+      "core:window:allow-set-always-on-top",
+      "core:window:allow-set-size",
+      "core:window:allow-set-min-size",
+      "core:window:allow-start-dragging"
+    ]
+  },
+  "commands": [
+    "detect_client_log",
+    "detect_build_planner_dir",
+    "list_build_files",
+    "read_build_file",
+    "write_build_file",
+    "start_log_watcher",
+    "stop_log_watcher",
+    "read_clipboard_text",
+    "write_clipboard_text",
+    "set_compact_hud",
+    "fetch_trade_api",
+    "agent_control::agent_control_start",
+    "agent_control::agent_control_stop",
+    "agent_control::agent_control_reply",
+    "ai_bridge::ai_auth_status",
+    "ai_bridge::ai_claude_cli_probe",
+    "ai_bridge::ai_openai_siwc_login",
+    "ai_bridge::ai_auth_save_api_key",
+    "ai_bridge::ai_auth_disconnect",
+    "ai_bridge::ai_fetch_models",
+    "ai_bridge::ai_open_external_url",
+    "ai_bridge::ai_chat_start",
+    "ai_bridge::ai_chat_cancel",
+    "ai_bridge::ai_mcp_tool_reply"
+  ]
+}

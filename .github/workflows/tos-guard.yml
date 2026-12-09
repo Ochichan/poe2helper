@@ -1,0 +1,62 @@
+name: tos-guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tos-guard:
+    name: tos-guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install semgrep
+        run: python3 -m pip install 'semgrep==1.188.0'
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-deny
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/cargo-deny.tar.gz \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
+          mkdir -p "$HOME/.local/bin"
+          install -m 755 /tmp/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny "$HOME/.local/bin/cargo-deny"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/cargo-deny" --version
+
+      - name: npm lockfile, capability allowlist, semgrep fixtures
+        run: node scripts/tos-guard.mjs
+
+      - name: Semgrep production sources
+        run: semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri
+
+      - name: ToS vitest
+        run: npx vitest run tests/tos.test.ts
+
+      - name: cargo-deny bans
+        run: cargo deny --manifest-path src-tauri/Cargo.toml check bans

@@ -555,3 +555,38 @@ mod tests {
         fs::remove_dir_all(&home).unwrap();
     }
 }
+
+#[cfg(test)]
+mod client_txt_is_read_only {
+    use super::read_tail_lines;
+    use std::fs::File;
+    use std::io::Write;
+
+    /// The log watcher uses `File::open`, which is read-only. Tailing must not
+    /// change Client.txt, and a handle opened the same way must refuse writes.
+    #[test]
+    fn log_tail_reads_client_txt_without_writing() {
+        let path = std::env::temp_dir().join(format!(
+            "wl-client-txt-ro-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let original = b"2024/01/01 00:00:00 1 a [INFO Client 1] : You have entered Hideout.\n";
+        std::fs::write(&path, original).unwrap();
+
+        let (lines, offset) = read_tail_lines(&path, original.len() as u64, 25);
+        assert!(lines.iter().any(|line| line.contains("Hideout")));
+        assert!(offset > 0);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        let mut file = File::open(&path).unwrap();
+        assert!(
+            file.write_all(b"x").is_err(),
+            "Client.txt is opened read-only; a write on that handle must fail"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+}
