@@ -89,6 +89,7 @@ import {
   AI_MODELS,
   DEFAULT_AI_AUTH_STATUS,
   DEFAULT_AI_SETTINGS,
+  isValidModelId,
   supportsReasoningModel,
   type AiAuthStatus,
   type AiChatMessage,
@@ -2562,14 +2563,14 @@ export function useAppStore() {
     let nextModel = prevSettings.model;
     if (patch.model !== undefined) {
       const cleaned = patch.model.trim();
-      const validModel =
-        cleaned.length > 0 &&
-        cleaned.length <= 120 &&
-        !/[\s]/.test(cleaned) &&
-        !cleaned.includes('::') &&
-        !cleaned.startsWith('-');
-      if (validModel) {
+      if (isValidModelId(cleaned)) {
         nextModel = cleaned;
+      } else {
+        pushToast(
+          'gold',
+          '모델 ID 형식 확인',
+          '모델 ID는 공백·`::`·선행 하이픈(-) 없이 1~120자여야 합니다.',
+        );
       }
     } else if (patch.provider) {
       const firstForProvider = aiModelsRef.current.find((m) => m.provider === nextProvider);
@@ -2580,7 +2581,7 @@ export function useAppStore() {
     if (
       patch.model !== undefined &&
       nextProvider !== 'local_coach' &&
-      nextModel === patch.model.trim() &&
+      isValidModelId(patch.model) &&
       !aiModelsRef.current.some((m) => m.provider === nextProvider && m.id === nextModel)
     ) {
       const providerTag =
@@ -2621,7 +2622,7 @@ export function useAppStore() {
     };
     aiSettingsRef.current = mergedNext;
     setAiSettings(mergedNext);
-  }, []);
+  }, [pushToast]);
 
   const refreshAiModels = useCallback(
     async (

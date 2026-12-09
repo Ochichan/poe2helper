@@ -12,7 +12,7 @@ import { buildInitialAllocatedNodesForClass, calculatePob2Build } from '../src/e
 import { setMockAiStreamHandler } from '../src/services/aiBridge';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { AppStore } from '../src/store/useAppStore';
-import { AI_MODELS, DEFAULT_AI_SETTINGS, supportsReasoningModel, type BuildProposal } from '../src/types/ai';
+import { AI_MODELS, DEFAULT_AI_SETTINGS, isValidModelId, supportsReasoningModel, type BuildProposal } from '../src/types/ai';
 
 const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
 const bundle: LoadedPob2Bundle = {
@@ -413,5 +413,13 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(supportsReasoningModel('claude_cli', 'sonnet')).toBe(true);
     expect(supportsReasoningModel('claude_cli', 'haiku')).toBe(false);
     expect(supportsReasoningModel('local_coach', 'poe2-local-coach')).toBe(false);
+
+    expect(isValidModelId('gpt-6.2-astra')).toBe(true);
+    expect(isValidModelId('o5-mini')).toBe(true);
+    expect(isValidModelId('')).toBe(false);
+    expect(isValidModelId('bad model')).toBe(false);
+    expect(isValidModelId('openai_siwc::gpt-6')).toBe(false);
+    expect(isValidModelId('--flag-injection')).toBe(false);
+    expect(isValidModelId('a'.repeat(121))).toBe(false);
   });
 });

@@ -1,12 +1,13 @@
 import { runAiStreamRequest } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
-import type {
-  AiChatMessage,
-  AiSettings,
-  AiToolCallPayload,
-  AiToolTrace,
-  AiWireMessage,
-  BuildProposal,
+import {
+  supportsReasoningModel,
+  type AiChatMessage,
+  type AiSettings,
+  type AiToolCallPayload,
+  type AiToolTrace,
+  type AiWireMessage,
+  type BuildProposal,
 } from '../types/ai';
 import { applyA2uiEnvelopes, extractA2uiFromMarkdown } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
@@ -592,6 +593,13 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
 
   const patchMode = store.pob2State.patchMode ?? '0.5';
   const systemPrompt = `${buildPoE2SystemPrompt(patchMode, settings.webSearchMode)}\n\n### 실시간 앱 컨텍스트\n${buildAiContextBlock(store, settings.contextSlices)}`;
+  const catalogEntry = store.aiModels?.find(
+    (m) => m.provider === settings.provider && m.id === settings.model,
+  );
+  const supportsReasoning =
+    catalogEntry?.supportsReasoningEffort ??
+    supportsReasoningModel(settings.provider, settings.model);
+  const effectiveReasoningEffort = supportsReasoning ? settings.reasoningEffort : undefined;
 
   const wireMessages: AiWireMessage[] = history
     .filter((m) => m.status === 'done' && (m.role === 'user' || m.role === 'assistant'))
@@ -628,7 +636,8 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
         messages: wireMessages,
         tools: AI_TOOL_DEFS,
         webSearchEnabled: settings.webSearchMode !== 'off',
-        reasoningEffort: settings.reasoningEffort,
+        reasoningEffort: effectiveReasoningEffort,
+        reasoningSupported: supportsReasoning,
       },
       (ev) => {
         if (ev.kind === 'text_delta' && ev.text) {
@@ -757,7 +766,8 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
         messages: wireMessages,
         tools: AI_TOOL_DEFS,
         webSearchEnabled: settings.webSearchMode !== 'off',
-        reasoningEffort: settings.reasoningEffort,
+        reasoningEffort: effectiveReasoningEffort,
+        reasoningSupported: supportsReasoning,
       },
       (ev) => {
         if (ev.kind === 'text_delta' && ev.text) {

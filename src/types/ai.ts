@@ -26,6 +26,18 @@ export interface AiModelDef {
   isCustom?: boolean;
 }
 
+/** Validates a user- or CLI-supplied AI model ID (1..120 chars, no whitespace, `::`, or leading `-`). */
+export function isValidModelId(raw: string): boolean {
+  const cleaned = raw.trim();
+  return (
+    cleaned.length > 0 &&
+    cleaned.length <= 120 &&
+    !/[\s]/.test(cleaned) &&
+    !cleaned.includes('::') &&
+    !cleaned.startsWith('-')
+  );
+}
+
 /** Detects whether a model ID supports configurable reasoning effort (`low` / `medium` / `high`). */
 export function supportsReasoningModel(provider: AiProviderId, modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();

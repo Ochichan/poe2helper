@@ -73,7 +73,10 @@ pub fn build_openai_responses_body(req: &AiChatRequest) -> Value {
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
-    if super::models::supports_openai_reasoning(&req.model) {
+    let reasoning_allowed = req
+        .reasoning_supported
+        .unwrap_or_else(|| super::models::supports_openai_reasoning_with_meta(&req.model));
+    if reasoning_allowed {
         if let Some(effort) = req.reasoning_effort.as_deref() {
             if matches!(effort, "low" | "medium" | "high") {
                 body["reasoning"] = json!({ "effort": effort });
@@ -373,6 +376,7 @@ mod tests {
             tools: vec![],
             web_search_enabled: true,
             reasoning_effort: Some("high".into()),
+            reasoning_supported: None,
         };
         let body = build_openai_responses_body(&gpt6_req);
         assert_eq!(body.get("store").and_then(Value::as_bool), Some(false));
@@ -386,9 +390,52 @@ mod tests {
 
         let legacy_req = AiChatRequest {
             model: "gpt-4.1".into(),
-            ..gpt6_req
+            ..gpt6_req.clone()
         };
         let legacy_body = build_openai_responses_body(&legacy_req);
         assert!(legacy_body.get("reasoning").is_none());
+
+        // SIWC catalog metadata advertising `supported_reasoning_levels` also enables reasoning
+        // even for future model slugs that don't match the name heuristic.
+        let siwc_meta = json!({
+            "models": [
+                {
+                    "slug": "nova-alpha-reasoning",
+                    "display_name": "Nova Alpha",
+                    "visibility": "list",
+                    "supported_reasoning_levels": ["low", "medium", "high"]
+                }
+            ]
+        });
+        let parsed = super::super::models::parse_openai_models_response(&siwc_meta, "openai_siwc");
+        assert!(parsed[0].supports_reasoning_effort);
+        let meta_req = AiChatRequest {
+            model: "nova-alpha-reasoning".into(),
+            ..gpt6_req.clone()
+        };
+        let meta_body = build_openai_responses_body(&meta_req);
+        assert_eq!(
+            meta_body
+                .get("reasoning")
+                .and_then(|r| r.get("effort"))
+                .and_then(Value::as_str),
+            Some("high")
+        );
+
+        // Explicit catalog capability flag carried on AiChatRequest also controls the gate
+        // (e.g., cached SIWC models loaded before the next /v1/models refresh).
+        let explicit_req = AiChatRequest {
+            model: "future-custom-model".into(),
+            reasoning_supported: Some(true),
+            ..gpt6_req
+        };
+        let explicit_body = build_openai_responses_body(&explicit_req);
+        assert_eq!(
+            explicit_body
+                .get("reasoning")
+                .and_then(|r| r.get("effort"))
+                .and_then(Value::as_str),
+            Some("high")
+        );
     }
 }

@@ -18,6 +18,7 @@ import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import {
+  isValidModelId,
   supportsReasoningModel,
   type AiProviderId,
   type AiReasoningEffort,
@@ -159,13 +160,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
 
   const applyCustomModel = () => {
     const cleaned = customModelDraft.trim();
-    if (
-      !cleaned ||
-      cleaned.length > 120 ||
-      /[\s]/.test(cleaned) ||
-      cleaned.includes('::') ||
-      cleaned.startsWith('-')
-    ) {
+    if (!isValidModelId(cleaned)) {
       store.pushToast(
         'gold',
         '모델 ID 형식 확인',

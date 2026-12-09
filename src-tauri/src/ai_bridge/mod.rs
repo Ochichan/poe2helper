@@ -121,6 +121,8 @@ pub struct AiChatRequest {
     #[serde(default)]
     pub web_search_enabled: bool,
     pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub reasoning_supported: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

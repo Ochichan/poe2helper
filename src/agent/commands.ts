@@ -80,10 +80,11 @@ import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId 
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
 import { AI_TOOL_DEFS } from '../ai/toolRegistry';
-import type {
-  AiProviderId,
-  AiReasoningEffort,
-  AiWebSearchMode,
+import {
+  isValidModelId,
+  type AiProviderId,
+  type AiReasoningEffort,
+  type AiWebSearchMode,
 } from '../types/ai';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
@@ -2926,13 +2927,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (provider !== undefined) patch.provider = provider as AiProviderId;
       if (model !== undefined) {
         const cleaned = String(model).trim();
-        if (
-          !cleaned ||
-          cleaned.length > 120 ||
-          /[\s]/.test(cleaned) ||
-          cleaned.includes('::') ||
-          cleaned.startsWith('-')
-        ) {
+        if (!isValidModelId(cleaned)) {
           throw new AgentError(
             'bad_argument',
             '모델 ID는 공백·`::`·선행 하이픈(-) 없이 1~120자여야 합니다.',

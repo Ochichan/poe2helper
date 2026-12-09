@@ -21,6 +21,7 @@ export interface AiStreamStartRequest {
   tools: AiToolDef[];
   webSearchEnabled: boolean;
   reasoningEffort?: AiReasoningEffort;
+  reasoningSupported?: boolean;
 }
 
 export type AiMcpToolCallHandler = (

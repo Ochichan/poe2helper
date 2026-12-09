@@ -6,8 +6,31 @@ use super::openai_siwc;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
+use std::sync::{Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
+
+fn siwc_reasoning_slugs() -> &'static StdMutex<HashSet<String>> {
+    static SLUGS: OnceLock<StdMutex<HashSet<String>>> = OnceLock::new();
+    SLUGS.get_or_init(|| StdMutex::new(HashSet::new()))
+}
+
+fn record_siwc_reasoning_slug(slug: &str) {
+    if let Ok(mut guard) = siwc_reasoning_slugs().lock() {
+        guard.insert(slug.trim().to_ascii_lowercase());
+    }
+}
+
+pub fn supports_openai_reasoning_with_meta(id: &str) -> bool {
+    if supports_openai_reasoning(id) {
+        return true;
+    }
+    let key = id.trim().to_ascii_lowercase();
+    siwc_reasoning_slugs()
+        .lock()
+        .map(|guard| guard.contains(&key))
+        .unwrap_or(false)
+}
 
 const OPENAI_MODELS_URL: &str = "https://api.openai.com/v1/models";
 const ANTHROPIC_MODELS_URL: &str = "https://api.anthropic.com/v1/models?limit=50";
@@ -143,6 +166,9 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
                     .get("default_reasoning_level")
                     .and_then(Value::as_str)
                     .is_some_and(|s| !s.trim().is_empty());
+            if has_siwc_reasoning_meta {
+                record_siwc_reasoning_slug(slug);
+            }
             out.push(RemoteModelInfo {
                 id: slug.to_string(),
                 provider: provider.to_string(),
