@@ -26,15 +26,18 @@ export interface AiModelDef {
   isCustom?: boolean;
 }
 
-/** Validates a user- or CLI-supplied AI model ID (1..120 chars, no whitespace, `::`, or leading `-`). */
+/**
+ * Validates a user- or CLI-supplied AI model ID, matching Rust `sanitize_claude_model`:
+ * 1..=80 ASCII chars from `[A-Za-z0-9._:-]`, no leading `-`, and no `::`.
+ */
 export function isValidModelId(raw: string): boolean {
   const cleaned = raw.trim();
   return (
     cleaned.length > 0 &&
-    cleaned.length <= 120 &&
-    !/[\s]/.test(cleaned) &&
+    cleaned.length <= 80 &&
+    !cleaned.startsWith('-') &&
     !cleaned.includes('::') &&
-    !cleaned.startsWith('-')
+    /^[A-Za-z0-9._:-]+$/.test(cleaned)
   );
 }
 

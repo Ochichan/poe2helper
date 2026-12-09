@@ -2569,7 +2569,7 @@ export function useAppStore() {
         pushToast(
           'gold',
           '모델 ID 형식 확인',
-          '모델 ID는 공백·`::`·선행 하이픈(-) 없이 1~120자여야 합니다.',
+          '모델 ID는 영문·숫자·(-_.:)만 사용한 1~80자여야 합니다.',
         );
       }
     } else if (patch.provider) {
@@ -2645,14 +2645,18 @@ export function useAppStore() {
 
       setAiModelsLoading(true);
       try {
-        let nextCatalog = aiModelsRef.current;
-        const updatedProviders: AiProviderId[] = [];
+        const fetchedEntries: Array<[AiProviderId, AiModelDef[]]> = [];
         for (const p of providersToFetch) {
           const fetched = await fetchProviderModels(p);
           if (fetched.length > 0) {
-            nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
-            updatedProviders.push(p);
+            fetchedEntries.push([p, fetched]);
           }
+        }
+        const updatedProviders = fetchedEntries.map(([p]) => p);
+        // Merge onto the live catalog AFTER awaits so custom models added mid-flight are preserved.
+        let nextCatalog = aiModelsRef.current;
+        for (const [p, fetched] of fetchedEntries) {
+          nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
         }
         if (updatedProviders.length > 0) {
           aiModelsRef.current = nextCatalog;

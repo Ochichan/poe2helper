@@ -2930,7 +2930,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         if (!isValidModelId(cleaned)) {
           throw new AgentError(
             'bad_argument',
-            '모델 ID는 공백·`::`·선행 하이픈(-) 없이 1~120자여야 합니다.',
+            '모델 ID는 영문·숫자·(-_.:)만 사용한 1~80자여야 하며 선행 하이픈(-)과 `::`를 쓸 수 없습니다.',
           );
         }
         patch.model = cleaned;

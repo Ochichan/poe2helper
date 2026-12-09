@@ -416,10 +416,13 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
 
     expect(isValidModelId('gpt-6.2-astra')).toBe(true);
     expect(isValidModelId('o5-mini')).toBe(true);
+    expect(isValidModelId('ft:gpt-4.1:org:v1')).toBe(true);
     expect(isValidModelId('')).toBe(false);
     expect(isValidModelId('bad model')).toBe(false);
     expect(isValidModelId('openai_siwc::gpt-6')).toBe(false);
     expect(isValidModelId('--flag-injection')).toBe(false);
-    expect(isValidModelId('a'.repeat(121))).toBe(false);
+    expect(isValidModelId('claude/invalid')).toBe(false);
+    expect(isValidModelId('한글모델')).toBe(false);
+    expect(isValidModelId('a'.repeat(81))).toBe(false);
   });
 });

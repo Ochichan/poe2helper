@@ -164,7 +164,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
       store.pushToast(
         'gold',
         '모델 ID 형식 확인',
-        '공백이나 선행 하이픈(-) 없이 120자 이내의 정확한 모델 ID(예: gpt-6.2-astra, o5-mini)를 입력하세요.',
+        '영문·숫자·(-_.:)만 사용한 1~80자 모델 ID(선행 하이픈·:: 제외, 예: gpt-6.2-astra)를 입력하세요.',
       );
       return;
     }

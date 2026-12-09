@@ -105,6 +105,7 @@ pub struct AiWireMessage {
     pub content: String,
     #[serde(default)]
     pub tool_calls: Vec<AiToolCallPayload>,
+    #[serde(default)]
     pub tool_call_id: Option<String>,
 }
 
@@ -120,6 +121,7 @@ pub struct AiChatRequest {
     pub tools: Vec<AiToolDef>,
     #[serde(default)]
     pub web_search_enabled: bool,
+    #[serde(default)]
     pub reasoning_effort: Option<String>,
     #[serde(default)]
     pub reasoning_supported: Option<bool>,
@@ -454,5 +456,21 @@ mod tests {
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
         assert!(validate_external_url("javascript:alert(1)").is_err());
         assert!(validate_external_url("https://evil.example.com/phish").is_err());
+    }
+
+    #[test]
+    fn chat_request_deserializes_when_optional_reasoning_fields_are_omitted() {
+        let json = r#"{
+            "requestId": "req-1",
+            "provider": "anthropic_api",
+            "model": "claude-sonnet-4-6",
+            "systemPrompt": "sys",
+            "messages": [{"role": "user", "content": "hi"}]
+        }"#;
+        let parsed: AiChatRequest = serde_json::from_str(json).expect("must deserialize");
+        assert_eq!(parsed.reasoning_effort, None);
+        assert_eq!(parsed.reasoning_supported, None);
+        assert_eq!(parsed.messages[0].tool_call_id, None);
+        assert!(!parsed.web_search_enabled);
     }
 }
