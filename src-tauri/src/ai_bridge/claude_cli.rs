@@ -21,13 +21,37 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command as AsyncCommand;
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn probe_cache() -> &'static StdMutex<Option<ClaudeCliProbeResult>> {
+    static CACHE: OnceLock<StdMutex<Option<ClaudeCliProbeResult>>> = OnceLock::new();
+    CACHE.get_or_init(|| StdMutex::new(None))
+}
+
+pub fn invalidate_claude_cli_probe_cache() {
+    if let Ok(mut guard) = probe_cache().lock() {
+        *guard = None;
+    }
+}
+
+/// Returns a cached ready probe (`installed && logged_in`) to avoid spawning 2 subprocesses
+/// before every chat turn; otherwise runs a fresh probe and updates the cache.
+pub fn probe_claude_cli_cached() -> ClaudeCliProbeResult {
+    if let Ok(guard) = probe_cache().lock() {
+        if let Some(cached) = guard.as_ref() {
+            if cached.installed && cached.logged_in {
+                return cached.clone();
+            }
+        }
+    }
+    probe_claude_cli_sync()
+}
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -161,6 +185,10 @@ pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
         let version = if ver_text.is_empty() { None } else { Some(ver_text) };
 
         let auth_out = run_std_command_with_timeout(&bin, &["auth", "status", "--json"], Duration::from_secs(4))
+            .filter(|o| {
+                let s = String::from_utf8_lossy(&o.stdout);
+                o.status.success() || s.contains("loggedIn")
+            })
             .or_else(|| run_std_command_with_timeout(&bin, &["auth", "status"], Duration::from_secs(4)));
         let auth = auth_out
             .as_ref()
@@ -187,7 +215,7 @@ pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
             "공식 Claude CLI는 설치되어 있으나 로그인되지 않았습니다. 터미널에서 `claude auth login` 실행 후 [다시 탐지]를 눌러 주세요.".to_string()
         };
 
-        return ClaudeCliProbeResult {
+        let result = ClaudeCliProbeResult {
             installed: true,
             logged_in: auth.logged_in,
             binary_path: Some(bin),
@@ -198,9 +226,13 @@ pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
             auth_method: auth.auth_method,
             stage2_note,
         };
+        if let Ok(mut guard) = probe_cache().lock() {
+            *guard = Some(result.clone());
+        }
+        return result;
     }
 
-    ClaudeCliProbeResult {
+    let missing = ClaudeCliProbeResult {
         installed: false,
         logged_in: false,
         binary_path: None,
@@ -210,7 +242,11 @@ pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
         plan_tier: None,
         auth_method: None,
         stage2_note: "공식 Claude Code CLI 미설치 · 설치 후 `claude auth login`으로 구독 연결하거나, API 키 탭에서 Anthropic 키를 등록하세요.".to_string(),
+    };
+    if let Ok(mut guard) = probe_cache().lock() {
+        *guard = Some(missing.clone());
     }
+    missing
 }
 
 pub fn sanitize_claude_model(raw: &str) -> String {
@@ -453,7 +489,7 @@ pub async fn stream_claude_cli(
     pending_mcp_calls: PendingMcpCalls,
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let probe = tokio::task::spawn_blocking(probe_claude_cli_sync)
+    let probe = tokio::task::spawn_blocking(probe_claude_cli_cached)
         .await
         .map_err(|e| format!("Claude CLI 상태 확인 실패: {e}"))?;
     let bin_path = probe.binary_path.ok_or_else(|| {
@@ -529,15 +565,21 @@ pub async fn stream_claude_cli(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Claude CLI 실행 실패 ({bin_path}): {e}"))?;
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            invalidate_claude_cli_probe_cache();
+            return Err(format!("Claude CLI 실행 실패 ({bin_path}): {e}"));
+        }
+    };
 
-    // Pipe prompt over stdin so long Korean history never hits OS command-line length limits.
+    // Pipe prompt over stdin in a background task so large prompts never deadlock against stdout.
     if let Some(mut stdin) = child.stdin.take() {
         let prompt_text = format_conversation_prompt(&req.messages);
-        let _ = stdin.write_all(prompt_text.as_bytes()).await;
-        let _ = stdin.shutdown().await;
+        tokio::spawn(async move {
+            let _ = stdin.write_all(prompt_text.as_bytes()).await;
+            let _ = stdin.shutdown().await;
+        });
     }
 
     let mut stdout = child
@@ -610,6 +652,7 @@ pub async fn stream_claude_cli(
         return Ok(());
     }
     if !saw_terminal {
+        invalidate_claude_cli_probe_cache();
         let detail = stderr_text.trim();
         let code_info = exit_status
             .and_then(|s| s.code())

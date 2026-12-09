@@ -155,7 +155,7 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
                 let reasoning = supports_openai_reasoning(&id);
                 RemoteModelInfo {
                     label_ko: format!("{id} ({tag_suffix})"),
-                    summary_ko: format!("OpenAI 실시간 모델 목록 동기화 · Responses API"),
+                    summary_ko: "OpenAI 실시간 모델 목록 동기화 · Responses API".to_string(),
                     supports_web_search: true,
                     supports_reasoning_effort: reasoning,
                     id,

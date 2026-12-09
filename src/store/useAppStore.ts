@@ -59,7 +59,8 @@ import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/trad
 import { runAiTurn } from '../ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../ai/toolRegistry';
-import type { A2uiActionDispatch } from '../ai/a2ui/types';
+import { applyA2uiEnvelopes } from '../ai/a2ui/processor';
+import type { A2uiActionDispatch, A2uiSurfaceState } from '../ai/a2ui/types';
 import {
   disconnectAiProvider,
   fetchAiAuthStatus,
@@ -2775,7 +2776,14 @@ export function useAppStore() {
     (name: string, args: Record<string, unknown>) => {
       const liveStore = storeSelfRef.current;
       if (!liveStore) {
-        return { ok: false, labelKo: name, summaryKo: '스토어 초기화 중', data: { error: 'store not ready' } };
+        return {
+          ok: false,
+          labelKo: name,
+          summaryKo: '스토어 초기화 중',
+          data: { error: 'store not ready' },
+          proposalId: null as string | null,
+          a2uiSurfaceCount: 0,
+        };
       }
       if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
         return {
@@ -2783,11 +2791,64 @@ export function useAppStore() {
           labelKo: name,
           summaryKo: `허용되지 않은 AI/MCP 도구: ${name}`,
           data: { error: `tool not allowed: ${name}` },
+          proposalId: null as string | null,
+          a2uiSurfaceCount: 0,
         };
       }
       const res = executeAiTool(name, args, liveStore);
       if (res.createdProposal) {
         setAiProposals((prev) => [res.createdProposal!, ...prev].slice(0, 40));
+      }
+      const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
+      let dispatchedSurfaces: A2uiSurfaceState[] = [];
+      if (a2uiEnvelopes.length > 0) {
+        let threadId = activeAiThreadIdRef.current;
+        const thread = aiThreadsRef.current.find((t) => t.id === threadId);
+        const lastMsg = thread?.messages[thread.messages.length - 1];
+        const isExistingMcpMsg = Boolean(lastMsg && lastMsg.id.startsWith('msg-mcp-'));
+        const baseSurfaces = isExistingMcpMsg && lastMsg ? lastMsg.surfaces : [];
+        dispatchedSurfaces = applyA2uiEnvelopes(baseSurfaces, a2uiEnvelopes);
+        const now = Date.now();
+        if (isExistingMcpMsg && lastMsg) {
+          setAiThreads((prev) =>
+            prev.map((t) =>
+              t.id === threadId
+                ? {
+                    ...t,
+                    updatedAt: now,
+                    messages: t.messages.map((m) =>
+                      m.id === lastMsg.id ? { ...m, surfaces: dispatchedSurfaces } : m,
+                    ),
+                  }
+                : t,
+            ),
+          );
+        } else if (dispatchedSurfaces.length > 0) {
+          if (!thread) {
+            threadId = createAiThread('외부 MCP 위젯');
+          }
+          const widgetMsg: AiChatMessage = {
+            id: `msg-mcp-${now}-${Math.floor(Math.random() * 1000)}`,
+            role: 'assistant',
+            content: '',
+            createdAt: now,
+            status: 'done',
+            toolTraces: [],
+            surfaces: dispatchedSurfaces,
+            proposalIds: [],
+          };
+          setAiThreads((prev) =>
+            prev.map((t) =>
+              t.id === threadId
+                ? {
+                    ...t,
+                    updatedAt: now,
+                    messages: [...t.messages, widgetMsg],
+                  }
+                : t,
+            ),
+          );
+        }
       }
       return {
         ok: res.ok,
@@ -2795,10 +2856,16 @@ export function useAppStore() {
         summaryKo: res.summaryKo,
         data: res.data,
         proposalId: res.createdProposal?.id ?? null,
-        a2uiSurfaceCount: res.a2uiEnvelopes?.length ?? 0,
+        a2uiSurfaceCount: dispatchedSurfaces.length,
+        ...(a2uiEnvelopes.length > 0
+          ? {
+              a2uiEnvelopes,
+              a2uiSurfaceIds: dispatchedSurfaces.map((s) => s.surfaceId),
+            }
+          : {}),
       };
     },
-    [],
+    [createAiThread],
   );
 
   const rejectAiProposal = useCallback(

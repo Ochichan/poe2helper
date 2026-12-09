@@ -3164,12 +3164,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       { name: 'name', type: 'string', required: true, choices: AI_TOOL_DEFS.map((t) => t.name) },
       { name: 'args', type: 'json' },
     ],
-    mutates: false,
+    mutates: true,
     run: async ({ name, args }, ctx) => {
       const parsedArgs =
         args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
       const res = ctx.store().executeAiToolCommand(name, parsedArgs);
-      if (res.proposalId) {
+      if (res.proposalId || (res.a2uiSurfaceCount ?? 0) > 0) {
         await settled(ctx);
       }
       return res;

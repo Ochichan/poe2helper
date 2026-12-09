@@ -593,13 +593,15 @@ function createStatefulMockStore() {
       if (res.createdProposal) {
         store.aiProposals = [res.createdProposal, ...store.aiProposals];
       }
+      const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
       return {
         ok: res.ok,
         labelKo: res.labelKo,
         summaryKo: res.summaryKo,
         data: res.data,
         proposalId: res.createdProposal?.id ?? null,
-        a2uiSurfaceCount: res.a2uiEnvelopes?.length ?? 0,
+        a2uiSurfaceCount: a2uiEnvelopes.length,
+        ...(a2uiEnvelopes.length > 0 ? { a2uiEnvelopes } : {}),
       };
     },
     dispatchA2uiAction: async (dispatch: A2uiActionDispatch) => {

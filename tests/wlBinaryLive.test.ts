@@ -397,13 +397,15 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
         if (res.createdProposal) {
           store.aiProposals = [res.createdProposal, ...store.aiProposals];
         }
+        const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
         return {
           ok: res.ok,
           labelKo: res.labelKo,
           summaryKo: res.summaryKo,
           data: res.data,
           proposalId: res.createdProposal?.id ?? null,
-          a2uiSurfaceCount: res.a2uiEnvelopes?.length ?? 0,
+          a2uiSurfaceCount: a2uiEnvelopes.length,
+          ...(a2uiEnvelopes.length > 0 ? { a2uiEnvelopes } : {}),
         };
       },
       dispatchA2uiAction: async (d: A2uiActionDispatch) => ({ ok: Boolean(d.call.function) }),
@@ -565,12 +567,22 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(JSON.parse(wlExec.stdout).ok).toBe(true);
 
     // Pipe real MCP JSON-RPC 2.0 session directly into `wl mcp-bridge` stdin/stdout
+    const a2uiEnvelope = {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: 'mcp-live-card',
+        rootId: 'root',
+        components: [{ id: 'root', type: 'Text', props: { text: 'MCP A2UI live check' } }],
+      },
+    };
     const mcpLines = [
       JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
       JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
       JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
       JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'Bash', arguments: {} } }),
       JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_calcs_breakdown', arguments: { section: 'defense' } } }),
+      JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'render_a2ui_surface', arguments: { envelopes: [a2uiEnvelope] } } }),
     ].join('\n') + '\n';
 
     const mcpBridgeRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
@@ -591,12 +603,17 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       .trim()
       .split('\n')
       .map((l) => JSON.parse(l));
-    expect(mcpReplies).toHaveLength(4); // notification produces no reply
+    expect(mcpReplies).toHaveLength(5); // notification produces no reply
     expect(mcpReplies[0].result.serverInfo.name).toBe('wraeclast-poe2');
     expect(mcpReplies[1].result.tools.length).toBe(AI_TOOL_DEFS.length);
     expect(mcpReplies[2].error.code).toBe(-32601); // Bash strictly blocked!
     expect(mcpReplies[3].result.isError).toBe(false);
     expect(JSON.parse(mcpReplies[3].result.content[0].text).ok).toBe(true);
+    expect(mcpReplies[4].result.isError).toBe(false);
+    const renderedPayload = JSON.parse(mcpReplies[4].result.content[0].text);
+    expect(renderedPayload.ok).toBe(true);
+    expect(renderedPayload.a2uiSurfaceCount).toBe(1);
+    expect(renderedPayload.a2uiEnvelopes).toEqual([a2uiEnvelope]);
     expect(JSON.parse(a2uiDisp.stdout).ok).toBe(true);
 
     // Exit 1: rejected command (bad argument / unknown command)

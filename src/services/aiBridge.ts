@@ -288,6 +288,10 @@ export async function runAiStreamRequest(
   signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
+    if (signal?.aborted) {
+      onEvent({ requestId: req.requestId, kind: 'cancelled' });
+      return;
+    }
     await tauriInvoke<void>('ai_chat_start', { request: req });
     if (!finished) {
       await waitDone;

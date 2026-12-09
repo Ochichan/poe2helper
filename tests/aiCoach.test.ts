@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from '../src/ai/contextBuilder';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState, simulateBuildProposal } from '../src/ai/proposalEngine';
-import { executeAiTool } from '../src/ai/toolRegistry';
+import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
@@ -384,5 +384,17 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(result.surfaces).toHaveLength(1);
     expect(result.surfaces[0].components.root.componentType).toBe('BuildDiffCard');
     expect(result.usage).toEqual({ inputTokens: 1180, outputTokens: 210 });
+  });
+
+  it('keeps Rust wraeclast_ctl::mcp::ALLOWED_MCP_TOOLS strictly in sync with TypeScript AI_TOOL_DEFS', () => {
+    const mcpRs = fs.readFileSync(
+      path.resolve(process.cwd(), 'src-tauri', 'cli', 'src', 'mcp.rs'),
+      'utf8',
+    );
+    const match = mcpRs.match(/pub const ALLOWED_MCP_TOOLS:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/);
+    expect(match).not.toBeNull();
+    const rustTools = [...match![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const tsTools = AI_TOOL_DEFS.map((t) => t.name);
+    expect(rustTools).toEqual(tsTools);
   });
 });

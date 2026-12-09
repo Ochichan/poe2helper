@@ -20,25 +20,9 @@ const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const TOOL_EXEC_TIMEOUT: Duration = Duration::from_secs(25);
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
-/// Strict hard-coded allowlist of PoE 2 read/compute/proposal/A2UI tools exposed over MCP.
-/// Destructive build/vault/file commands are NEVER allowed through this bridge.
-pub const ALLOWED_MCP_TOOLS: &[&str] = &[
-    "get_calcs_breakdown",
-    "rank_passive_nodes",
-    "search_passive_nodes",
-    "search_gems_and_gear",
-    "evaluate_all_skills",
-    "compute_trade_weights",
-    "compare_item_text",
-    "generate_vendor_regex",
-    "search_poe2_knowledge",
-    "propose_build_changes",
-    "render_a2ui_surface",
-];
-
-pub fn is_allowed_mcp_tool(name: &str) -> bool {
-    ALLOWED_MCP_TOOLS.contains(&name)
-}
+/// Single source of truth for the PoE 2 read/compute/proposal/A2UI MCP allowlist,
+/// shared with the standalone `wl mcp-bridge` CLI (`wraeclast_ctl::mcp`).
+use wraeclast_ctl::mcp::is_allowed_mcp_tool;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,14 +251,14 @@ async fn dispatch_webview_tool(
     outcome
 }
 
-struct ParsedHttpReq {
+struct ParsedHttpHead {
     method: String,
     path: String,
     headers: Vec<(String, String)>,
-    body: Vec<u8>,
+    body_start: Vec<u8>,
 }
 
-impl ParsedHttpReq {
+impl ParsedHttpHead {
     fn single_header(&self, name: &str) -> Option<&str> {
         let mut iter = self
             .headers
@@ -290,8 +274,10 @@ impl ParsedHttpReq {
     }
 }
 
-async fn read_http_request(stream: &mut TcpStream) -> Result<ParsedHttpReq, (u16, &'static str)> {
-    let deadline = tokio::time::Instant::now() + HTTP_READ_TIMEOUT;
+async fn read_http_head(
+    stream: &mut TcpStream,
+    deadline: tokio::time::Instant,
+) -> Result<ParsedHttpHead, (u16, &'static str)> {
     let mut buf = Vec::with_capacity(2048);
     let mut chunk = [0u8; 4096];
 
@@ -335,44 +321,60 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<ParsedHttpReq, (u16
         headers.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
     }
 
-    let req_head = ParsedHttpReq {
+    Ok(ParsedHttpHead {
         method: method.to_string(),
         path: target.split('?').next().unwrap_or("").to_string(),
         headers,
-        body: Vec::new(),
-    };
+        body_start: buf[head_end + 4..].to_vec(),
+    })
+}
 
-    let is_chunked = req_head
+async fn read_http_body(
+    stream: &mut TcpStream,
+    head: ParsedHttpHead,
+    deadline: tokio::time::Instant,
+) -> Result<Vec<u8>, (u16, &'static str)> {
+    let mut chunk = [0u8; 4096];
+    let has_te = head.has_header("transfer-encoding");
+    let has_cl = head.has_header("content-length");
+    if has_te && has_cl {
+        return Err((400, "conflicting transfer-encoding and content-length"));
+    }
+    let is_chunked = head
         .headers
         .iter()
         .any(|(k, v)| k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked"));
+    if has_te && !is_chunked {
+        return Err((400, "unsupported transfer-encoding"));
+    }
 
-    let mut body = buf[head_end + 4..].to_vec();
     if is_chunked {
-        body = read_chunked_body(stream, body, deadline, &mut chunk).await?;
-    } else {
-        let content_len = match req_head.single_header("content-length") {
-            Some(raw) => raw.parse::<usize>().map_err(|_| (400, "invalid content-length"))?,
-            None => 0,
-        };
-        if content_len > MAX_HTTP_BODY_BYTES {
-            return Err((413, "request body too large"));
+        return read_chunked_body(stream, head.body_start, deadline, &mut chunk).await;
+    }
+
+    let content_len = match head.single_header("content-length") {
+        Some(raw) => raw.parse::<usize>().map_err(|_| (400, "invalid content-length"))?,
+        None if has_cl => return Err((400, "duplicate content-length")),
+        None => 0,
+    };
+    if content_len > MAX_HTTP_BODY_BYTES {
+        return Err((413, "request body too large"));
+    }
+    let mut body = head.body_start;
+    body.truncate(content_len);
+    while body.len() < content_len {
+        let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if rem.is_zero() {
+            return Err((400, "request body timeout"));
         }
-        body.truncate(content_len);
-        while body.len() < content_len {
-            let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if rem.is_zero() {
-                return Err((400, "request body timeout"));
-            }
-            let want = (content_len - body.len()).min(chunk.len());
-            match tokio::time::timeout(rem, stream.read(&mut chunk[..want])).await {
-                Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return Err((400, "incomplete request body")),
-                Ok(Ok(n)) => body.extend_from_slice(&chunk[..n]),
-            }
+        let want = (content_len - body.len()).min(chunk.len());
+        match tokio::time::timeout(rem, stream.read(&mut chunk[..want])).await {
+            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return Err((400, "incomplete request body")),
+            Ok(Ok(n)) => body.extend_from_slice(&chunk[..n]),
         }
     }
 
-    Ok(ParsedHttpReq { body, ..req_head })
+    Ok(body)
 }
 
 async fn read_chunked_body(
@@ -475,8 +477,9 @@ pub(crate) async fn handle_http_connection<F, Fut>(
     F: FnOnce(String, Value) -> Fut,
     Fut: std::future::Future<Output = McpToolReplyPayload>,
 {
-    let req = match read_http_request(&mut stream).await {
-        Ok(r) => r,
+    let deadline = tokio::time::Instant::now() + HTTP_READ_TIMEOUT;
+    let head = match read_http_head(&mut stream, deadline).await {
+        Ok(h) => h,
         Err((code, msg)) => {
             let body = json!({ "error": msg }).to_string();
             write_http_response(&mut stream, code, &body).await;
@@ -484,19 +487,19 @@ pub(crate) async fn handle_http_connection<F, Fut>(
         }
     };
 
-    // Block browser cross-origin requests and unexpected Host headers (DNS rebinding defense).
-    if req.has_header("origin") {
+    // Enforce Origin, Host, and Bearer auth BEFORE reading up to 1 MiB of request body.
+    if head.has_header("origin") {
         write_http_response(&mut stream, 403, r#"{"error":"origin_forbidden"}"#).await;
         return;
     }
-    let host_ok = req
+    let host_ok = head
         .single_header("host")
         .is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"));
     if !host_ok {
         write_http_response(&mut stream, 403, r#"{"error":"invalid_host"}"#).await;
         return;
     }
-    let authorized = req
+    let authorized = head
         .single_header("authorization")
         .and_then(|v| v.strip_prefix("Bearer "))
         .is_some_and(|given| constant_time_eq(given.as_bytes(), expected_token.as_bytes()));
@@ -505,16 +508,25 @@ pub(crate) async fn handle_http_connection<F, Fut>(
         return;
     }
 
-    if req.path != "/mcp" {
+    if head.path != "/mcp" {
         write_http_response(&mut stream, 404, r#"{"error":"not_found"}"#).await;
         return;
     }
-    if req.method != "POST" {
+    if head.method != "POST" {
         write_http_response(&mut stream, 405, r#"{"error":"method_not_allowed"}"#).await;
         return;
     }
 
-    let payload: Value = match serde_json::from_slice(&req.body) {
+    let body = match read_http_body(&mut stream, head, deadline).await {
+        Ok(b) => b,
+        Err((code, msg)) => {
+            let err_body = json!({ "error": msg }).to_string();
+            write_http_response(&mut stream, code, &err_body).await;
+            return;
+        }
+    };
+
+    let payload: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
             let body = json!({
@@ -610,7 +622,8 @@ where
                 .cloned()
                 .unwrap_or_else(|| json!({}));
 
-            if !is_allowed_mcp_tool(&tool_name) {
+            let advertised = tools.iter().any(|t| t.name == tool_name);
+            if !is_allowed_mcp_tool(&tool_name) || !advertised {
                 return (
                     200,
                     Some(json!({
@@ -618,7 +631,7 @@ where
                         "id": id_val,
                         "error": {
                             "code": -32601,
-                            "message": format!("Tool not allowed in Wraeclast read/simulate MCP sandbox: {tool_name}")
+                            "message": format!("Tool not allowed or not enabled in this turn's MCP sandbox: {tool_name}")
                         }
                     })),
                 );
@@ -706,6 +719,19 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(body.unwrap()["error"]["code"], -32601);
 
+        // Also verify allowlisted tools omitted from this turn's `tools` list cannot be invoked.
+        let omitted_req = json!({
+            "jsonrpc": "2.0",
+            "id": 22,
+            "method": "tools/call",
+            "params": { "name": "generate_vendor_regex", "arguments": {} }
+        });
+        let (_, omitted_body) = process_mcp_jsonrpc(&omitted_req, &tools, |_, _| async {
+            unreachable!("omitted tool must never dispatch")
+        })
+        .await;
+        assert_eq!(omitted_body.unwrap()["error"]["code"], -32601);
+
         let ok_req = json!({
             "jsonrpc": "2.0",
             "id": 3,
@@ -734,7 +760,7 @@ mod tests {
         let tools = sample_tools();
 
         let server = tokio::spawn(async move {
-            for _ in 0..4 {
+            for _ in 0..5 {
                 let (stream, _) = listener.accept().await.unwrap();
                 handle_http_connection(stream, port, "tok-secret-123", &tools, |_, _| async {
                     McpToolReplyPayload {
@@ -800,6 +826,17 @@ mod tests {
         .await;
         assert!(r4.starts_with("HTTP/1.1 200"));
         assert!(r4.contains(r#""result":{}"#));
+
+        // 5) Conflicting Transfer-Encoding + Content-Length smuggling attempt -> 400
+        let r5 = send_raw(
+            port,
+            &format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer tok-secret-123\r\nTransfer-Encoding: chunked\r\nContent-Length: {}\r\n\r\n{chunked_body}",
+                body.len()
+            ),
+        )
+        .await;
+        assert!(r5.starts_with("HTTP/1.1 400"));
 
         server.await.unwrap();
     }
