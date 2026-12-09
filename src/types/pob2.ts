@@ -345,6 +345,51 @@ export interface Pob2NodePowerEntry {
   dpsPerPoint: number;
 }
 
+export interface Pob2HeatmapNodeEntry {
+  nodeId: string;
+  pathLen: number;
+  dpsGainPct: number;
+  ehpGainPct: number;
+  lifeGainPct: number;
+  esGainPct: number;
+  scorePerPoint: number;
+  /** Normalized intensity in [0, 1] relative to the peak positive node in the tree. */
+  intensity: number;
+}
+
+export interface Pob2TreeHeatmapResult {
+  metric: 'dps' | 'ehp' | 'life' | 'es';
+  /** Top ranked unallocated notables & keystones across the entire tree (uncapped). */
+  topNodes: Pob2NodePowerEntry[];
+  /** Total reachable unallocated nodes evaluated across the tree. */
+  evaluatedNodeCount: number;
+  /** Dense per-node-index normalized intensity [0, 1] for zero-overhead canvas heatmap rendering. */
+  intensities: Float32Array;
+  /** Maps nodeId -> dense index into `intensities`. */
+  idToIdx: ReadonlyMap<string, number>;
+  /** O(1) lookup of full metrics for any evaluated node (e.g. hover tooltip). */
+  getNode: (nodeId: string) => Pob2HeatmapNodeEntry | null;
+  /** O(pathLen) shortest-path reconstruction from the precomputed BFS parent tree. */
+  getShortestPath: (targetNodeId: string) => string[];
+}
+
+export interface Pob2OptimalSupportLinkStep {
+  links: 2 | 3 | 4 | 5 | 6;
+  supportCount: number;
+  supports: Pob2SupportGem[];
+  dps: number;
+  gainFromBasePct: number;
+  gainFromPrevPct: number;
+  manaCostPerCast: number;
+}
+
+export interface Pob2OptimalSupportLinksResult {
+  activeSkillId: string;
+  baseUnlinkedDps: number;
+  compatibleCandidateCount: number;
+  steps: Pob2OptimalSupportLinkStep[];
+}
+
 export interface Pob2CalcReport {
   activeSkill: Pob2ActiveSkill | null;
   activeSetup: SkillLinkSetup | null;

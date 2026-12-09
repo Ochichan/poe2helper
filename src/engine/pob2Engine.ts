@@ -3,1153 +3,781 @@ import type {
   GearSlotId,
   LinkExpansionStep,
   Pob2ActiveSkill,
+  Pob2BuildConfig,
   Pob2BuildState,
   Pob2CalcReport,
+  Pob2ClassDef,
   Pob2GemsData,
+  Pob2HeatmapNodeEntry,
+  Pob2JewelItem,
   Pob2NodePowerEntry,
+  Pob2OptimalSupportLinkStep,
+  Pob2OptimalSupportLinksResult,
   Pob2SocketableItem,
   Pob2SocketablesData,
   Pob2SupportGem,
   Pob2TreeData,
+  Pob2TreeHeatmapResult,
+  Pob2TreeNode,
   SkillLinkSetup,
   SupportRecommendation,
 } from '../types/pob2';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
-import { isStatLineActive, resistPenaltyPct, resolveBuildConfig } from './buildConfigEngine';
+import {
+  compileConditionMask,
+  DEFAULT_BUILD_CONFIG,
+  encodeConditionsMask,
+  isConditionMaskActive,
+  resistPenaltyPct,
+  resolveBuildConfig,
+  type CompiledConditionMask,
+} from './buildConfigEngine';
 import { isCompleteBuildState } from './buildStateGuard';
 
-const MAX_SAFE_STAT_MAGNITUDE = 1_000_000;
-const MAX_SAFE_MULT = 1_000_000;
-
-function safeFinite(v: number, fallback = 0): number {
-  return Number.isFinite(v) ? v : fallback;
-}
-
-function safeModNum(raw: string | undefined, maxAbs = MAX_SAFE_STAT_MAGNITUDE): number {
+const MAX_SAFE = 1_000_000;
+const safeFinite = (v: number, fb = 0) => (Number.isFinite(v) ? v : fb);
+const safeModNum = (raw: string | undefined, cap = MAX_SAFE) => {
   if (!raw) return 0;
   const n = Number(raw);
-  if (!Number.isFinite(n)) return 0;
-  return Math.max(-maxAbs, Math.min(maxAbs, n));
-}
-
-function clampMult(v: number, min = 0.05, max = MAX_SAFE_MULT): number {
-  if (!Number.isFinite(v)) return 1;
-  return Math.max(min, Math.min(max, v));
-}
+  return Number.isFinite(n) ? Math.max(-cap, Math.min(cap, n)) : 0;
+};
+const clampMult = (v: number, min = 0.05, max = MAX_SAFE) => (Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : 1);
 
 export type CalcSourceCategory =
-  | 'base'
-  | 'quest'
-  | 'tree'
-  | 'ascendancy'
-  | 'anoint'
-  | 'jewel'
-  | 'gearBase'
-  | 'gearMod'
-  | 'rune'
-  | 'flask'
-  | 'charm'
-  | 'support'
-  | 'custom'
-  | 'derived';
+  | 'base' | 'quest' | 'tree' | 'ascendancy' | 'anoint' | 'jewel'
+  | 'gearBase' | 'gearMod' | 'rune' | 'flask' | 'charm' | 'support' | 'custom' | 'derived';
 
 /** Resolves the effective gear map for the currently active weapon set (I or II). */
 export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
-  if (state.activeWeaponSet === 2 && state.weaponSet2) {
-    return {
-      ...state.gear,
-      weapon: state.weaponSet2.weapon,
-      offhand: state.weaponSet2.offhand,
-    };
-  }
-  return state.gear;
+  return state.activeWeaponSet === 2 && state.weaponSet2
+    ? { ...state.gear, weapon: state.weaponSet2.weapon, offhand: state.weaponSet2.offhand }
+    : state.gear;
 }
 
 /** Resolves the effective allocated passive node IDs including the active weapon set passives. */
 export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
   const ws = state.weaponSetNodes;
   if (!ws) return state.allocatedNodeIds;
-  const activeWsNodes = state.activeWeaponSet === 2 ? ws.set2 : ws.set1;
-  if (!activeWsNodes || activeWsNodes.length === 0) return state.allocatedNodeIds;
-  return [...new Set([...state.allocatedNodeIds, ...activeWsNodes])];
+  const a = state.activeWeaponSet === 2 ? ws.set2 : ws.set1;
+  return !a || a.length === 0 ? state.allocatedNodeIds : [...new Set([...state.allocatedNodeIds, ...a])];
 }
 
 export interface CalcSourceEntry {
-  category: CalcSourceCategory;
-  sourceKo: string;
-  detailKo: string;
-  value: number;
-  rawLine?: string;
+  category: CalcSourceCategory; sourceKo: string; detailKo: string; value: number; rawLine?: string;
 }
-
 export interface SpiritReservationTrace {
-  setupId: string;
-  skillNameKo: string;
-  baseCost: number;
-  afterMultCost: number;
-  supportAdd: number;
-  totalCost: number;
+  setupId: string; skillNameKo: string; baseCost: number; afterMultCost: number; supportAdd: number; totalCost: number;
 }
-
 export interface OffenseTrace {
-  skillId: string;
-  skillNameKo: string;
-  isAttack: boolean;
-  unarmedQuarterstaff: boolean;
-  baseGemLevel: number;
-  skillLevelBonus: number;
-  effectiveGemLevel: number;
-  quality: number;
-  qualityIncPct: number;
-  rawBaseAvg: number;
-  flatAddMin: number;
-  flatAddMax: number;
-  rawIncDmgPct: number;
-  totalIncDmgPct: number;
-  totalMoreMult: number;
-  totalExtraDmgPct: number;
-  baseCritPct: number;
-  critIncPct: number;
-  flatCritBonusPct: number;
-  critMoreMult: number;
-  critsDisabled: boolean;
-  effectiveCritChancePct: number;
-  effectiveCritMultiPct: number;
-  critAvgMult: number;
-  enemyResPct: number;
-  totalPenPct: number;
-  effectiveEnemyResPct: number;
-  resMult: number;
-  enemyDamageTakenIncPct: number;
-  enemyTakenMult: number;
-  baseSpeed: number;
-  incSpeedPct: number;
-  moreSpeedMult: number;
-  actionsPerSec: number;
-  avgHit: number;
-  effectiveDps: number;
-  manaCostPerCast: number;
-  manaPerSec: number;
-  supportIncDmg: CalcSourceEntry[];
-  supportMoreDmg: CalcSourceEntry[];
-  supportExtraDmg: CalcSourceEntry[];
-  supportPen: CalcSourceEntry[];
-  supportCritInc: CalcSourceEntry[];
-  supportCritMore: CalcSourceEntry[];
-  supportCritMulti: CalcSourceEntry[];
-  supportIncSpeed: CalcSourceEntry[];
-  supportMoreSpeed: CalcSourceEntry[];
+  skillId: string; skillNameKo: string; isAttack: boolean; unarmedQuarterstaff: boolean;
+  baseGemLevel: number; skillLevelBonus: number; effectiveGemLevel: number; quality: number; qualityIncPct: number;
+  rawBaseAvg: number; flatAddMin: number; flatAddMax: number; rawIncDmgPct: number; totalIncDmgPct: number;
+  totalMoreMult: number; totalExtraDmgPct: number; baseCritPct: number; critIncPct: number; flatCritBonusPct: number;
+  critMoreMult: number; critsDisabled: boolean; effectiveCritChancePct: number; effectiveCritMultiPct: number;
+  critAvgMult: number; enemyResPct: number; totalPenPct: number; effectiveEnemyResPct: number; resMult: number;
+  enemyDamageTakenIncPct: number; enemyTakenMult: number; baseSpeed: number; incSpeedPct: number;
+  moreSpeedMult: number; actionsPerSec: number; avgHit: number; effectiveDps: number;
+  manaCostPerCast: number; manaPerSec: number;
+  supportIncDmg: CalcSourceEntry[]; supportMoreDmg: CalcSourceEntry[]; supportExtraDmg: CalcSourceEntry[];
+  supportPen: CalcSourceEntry[]; supportCritInc: CalcSourceEntry[]; supportCritMore: CalcSourceEntry[];
+  supportCritMulti: CalcSourceEntry[]; supportIncSpeed: CalcSourceEntry[]; supportMoreSpeed: CalcSourceEntry[];
 }
-
 export interface Pob2CalcTrace {
-  config: ReturnType<typeof resolveBuildConfig>;
-  level: number;
-  rule10ZeroTreeCrit: boolean;
-  smallPassiveEffectPct: number;
-  hasChaosInoculation: boolean;
-  doubleChaosRes: boolean;
-  forgedInFlame: boolean;
-  strLifePerPoint: number;
-  esAddedToArmourPct: number;
-  esAddedToArmour: number;
-  esAddedToArmourLabels: string[];
-  fireResSharePct: number;
-  fireResShareLabels: string[];
-  defendArmourMult: number;
-  maxPhysMitRatioCap: number;
-  deflectFromArmourPct: number;
-  armourToElePct: number;
-  armourToFirePct: number;
-  armourToColdPct: number;
-  armourToLightningPct: number;
-  armourToChaosPct: number;
-  hasShieldEquipped: boolean;
-  incBlockPct: number;
-  maxBlockBonus: number;
-  maxBlockPct: number;
-  effectiveBlockPct: number;
-  blockMult: number;
-  persistentBuffResMult: number;
-  // Raw accumulator totals before post-processing / rounding
-  rawStr: number;
-  incStrPct: number;
-  rawDex: number;
-  incDexPct: number;
-  rawInt: number;
-  incIntPct: number;
-  flatLife: number;
-  incLifePct: number;
-  moreLifeMult: number;
-  flatEs: number;
-  incEsPct: number;
-  flatArmour: number;
-  incArmourPct: number;
-  flatEvasion: number;
-  incEvasionPct: number;
-  runicWard: number;
-  directDeflectPct: number;
-  deflectPool: number;
-  evaDeflectBonus: number;
-  deflectEhpMult: number;
-  rawEvadeChance: number;
-  avoidMult: number;
-  hitPool: number;
-  physMitRatio: number;
-  effectiveEleMit: number;
-  avgMit: number;
-  rawSpirit: number;
-  incSpiritPct: number;
-  spiritReservations: SpiritReservationTrace[];
-  // Per-element raw sums & max-res bonuses
-  fireResRaw: number;
-  coldResRaw: number;
-  lightningResRaw: number;
-  chaosResAdditive: number;
-  maxFireResBonus: number;
-  maxColdResBonus: number;
-  maxLightningResBonus: number;
-  maxChaosResBonus: number;
-  // Detailed source entries
+  config: ReturnType<typeof resolveBuildConfig>; level: number; rule10ZeroTreeCrit: boolean;
+  smallPassiveEffectPct: number; hasChaosInoculation: boolean; doubleChaosRes: boolean; forgedInFlame: boolean;
+  strLifePerPoint: number; esAddedToArmourPct: number; esAddedToArmour: number; esAddedToArmourLabels: string[];
+  fireResSharePct: number; fireResShareLabels: string[]; defendArmourMult: number; maxPhysMitRatioCap: number;
+  deflectFromArmourPct: number; armourToElePct: number; armourToFirePct: number; armourToColdPct: number;
+  armourToLightningPct: number; armourToChaosPct: number; hasShieldEquipped: boolean; incBlockPct: number;
+  maxBlockBonus: number; maxBlockPct: number; effectiveBlockPct: number; blockMult: number;
+  persistentBuffResMult: number; rawStr: number; incStrPct: number; rawDex: number; incDexPct: number;
+  rawInt: number; incIntPct: number; flatLife: number; incLifePct: number; moreLifeMult: number;
+  flatEs: number; incEsPct: number; flatArmour: number; incArmourPct: number; flatEvasion: number;
+  incEvasionPct: number; runicWard: number; directDeflectPct: number; deflectPool: number;
+  evaDeflectBonus: number; deflectEhpMult: number; rawEvadeChance: number; avoidMult: number;
+  hitPool: number; physMitRatio: number; effectiveEleMit: number; avgMit: number;
+  rawSpirit: number; incSpiritPct: number; spiritReservations: SpiritReservationTrace[];
+  fireResRaw: number; coldResRaw: number; lightningResRaw: number; chaosResAdditive: number;
+  maxFireResBonus: number; maxColdResBonus: number; maxLightningResBonus: number; maxChaosResBonus: number;
   sources: {
-    str: CalcSourceEntry[];
-    incStr: CalcSourceEntry[];
-    dex: CalcSourceEntry[];
-    incDex: CalcSourceEntry[];
-    int: CalcSourceEntry[];
-    incInt: CalcSourceEntry[];
-    flatLife: CalcSourceEntry[];
-    incLife: CalcSourceEntry[];
-    moreLife: CalcSourceEntry[];
-    flatEs: CalcSourceEntry[];
-    incEs: CalcSourceEntry[];
-    flatArmour: CalcSourceEntry[];
-    incArmour: CalcSourceEntry[];
-    flatEvasion: CalcSourceEntry[];
-    incEvasion: CalcSourceEntry[];
-    runicWard: CalcSourceEntry[];
-    deflect: CalcSourceEntry[];
-    incBlock: CalcSourceEntry[];
-    maxBlock: CalcSourceEntry[];
-    spirit: CalcSourceEntry[];
-    incSpirit: CalcSourceEntry[];
-    fireRes: CalcSourceEntry[];
-    coldRes: CalcSourceEntry[];
-    lightningRes: CalcSourceEntry[];
-    chaosRes: CalcSourceEntry[];
-    maxFireRes: CalcSourceEntry[];
-    maxColdRes: CalcSourceEntry[];
-    maxLightningRes: CalcSourceEntry[];
-    maxChaosRes: CalcSourceEntry[];
-    skillLevel: CalcSourceEntry[];
-    flatAdd: CalcSourceEntry[];
-    incDmg: CalcSourceEntry[];
-    moreDmg: CalcSourceEntry[];
-    extraDmg: CalcSourceEntry[];
-    pen: CalcSourceEntry[];
-    critInc: CalcSourceEntry[];
-    flatCrit: CalcSourceEntry[];
-    critMore: CalcSourceEntry[];
-    critMulti: CalcSourceEntry[];
-    incSpeed: CalcSourceEntry[];
-    moreSpeed: CalcSourceEntry[];
+    str: CalcSourceEntry[]; incStr: CalcSourceEntry[]; dex: CalcSourceEntry[]; incDex: CalcSourceEntry[];
+    int: CalcSourceEntry[]; incInt: CalcSourceEntry[]; flatLife: CalcSourceEntry[]; incLife: CalcSourceEntry[];
+    moreLife: CalcSourceEntry[]; flatEs: CalcSourceEntry[]; incEs: CalcSourceEntry[]; flatArmour: CalcSourceEntry[];
+    incArmour: CalcSourceEntry[]; flatEvasion: CalcSourceEntry[]; incEvasion: CalcSourceEntry[]; runicWard: CalcSourceEntry[];
+    deflect: CalcSourceEntry[]; incBlock: CalcSourceEntry[]; maxBlock: CalcSourceEntry[]; spirit: CalcSourceEntry[];
+    incSpirit: CalcSourceEntry[]; fireRes: CalcSourceEntry[]; coldRes: CalcSourceEntry[]; lightningRes: CalcSourceEntry[];
+    chaosRes: CalcSourceEntry[]; maxFireRes: CalcSourceEntry[]; maxColdRes: CalcSourceEntry[];
+    maxLightningRes: CalcSourceEntry[]; maxChaosRes: CalcSourceEntry[]; skillLevel: CalcSourceEntry[];
+    flatAdd: CalcSourceEntry[]; incDmg: CalcSourceEntry[]; moreDmg: CalcSourceEntry[]; extraDmg: CalcSourceEntry[];
+    pen: CalcSourceEntry[]; critInc: CalcSourceEntry[]; flatCrit: CalcSourceEntry[]; critMore: CalcSourceEntry[];
+    critMulti: CalcSourceEntry[]; incSpeed: CalcSourceEntry[]; moreSpeed: CalcSourceEntry[];
   };
   offense: OffenseTrace | null;
 }
-
-function createEmptyTrace(
-  config: ReturnType<typeof resolveBuildConfig>,
-  state: Pob2BuildState,
-): Pob2CalcTrace {
-  return {
-    config,
-    level: state.level,
-    rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
-    smallPassiveEffectPct: 0,
-    hasChaosInoculation: false,
-    doubleChaosRes: false,
-    forgedInFlame: false,
-    strLifePerPoint: 2,
-    esAddedToArmourPct: 0,
-    esAddedToArmour: 0,
-    esAddedToArmourLabels: [],
-    fireResSharePct: 0,
-    fireResShareLabels: [],
-    defendArmourMult: 1,
-    maxPhysMitRatioCap: 0.9,
-    deflectFromArmourPct: 0,
-    armourToElePct: 0,
-    armourToFirePct: 0,
-    armourToColdPct: 0,
-    armourToLightningPct: 0,
-    armourToChaosPct: 0,
-    hasShieldEquipped: false,
-    incBlockPct: 0,
-    maxBlockBonus: 0,
-    maxBlockPct: 50,
-    effectiveBlockPct: 0,
-    blockMult: 1,
-    persistentBuffResMult: 1,
-    rawStr: 0,
-    incStrPct: 0,
-    rawDex: 0,
-    incDexPct: 0,
-    rawInt: 0,
-    incIntPct: 0,
-    flatLife: 0,
-    incLifePct: 0,
-    moreLifeMult: 1,
-    flatEs: 0,
-    incEsPct: 0,
-    flatArmour: 0,
-    incArmourPct: 0,
-    flatEvasion: 0,
-    incEvasionPct: 0,
-    runicWard: 0,
-    directDeflectPct: 0,
-    deflectPool: 0,
-    evaDeflectBonus: 0,
-    deflectEhpMult: 1,
-    rawEvadeChance: 0,
-    avoidMult: 1,
-    hitPool: 0,
-    physMitRatio: 0,
-    effectiveEleMit: 0,
-    avgMit: 0,
-    rawSpirit: 0,
-    incSpiritPct: 0,
-    spiritReservations: [],
-    fireResRaw: 0,
-    coldResRaw: 0,
-    lightningResRaw: 0,
-    chaosResAdditive: 0,
-    maxFireResBonus: 0,
-    maxColdResBonus: 0,
-    maxLightningResBonus: 0,
-    maxChaosResBonus: 0,
-    sources: {
-      str: [],
-      incStr: [],
-      dex: [],
-      incDex: [],
-      int: [],
-      incInt: [],
-      flatLife: [],
-      incLife: [],
-      moreLife: [],
-      flatEs: [],
-      incEs: [],
-      flatArmour: [],
-      incArmour: [],
-      flatEvasion: [],
-      incEvasion: [],
-      runicWard: [],
-      deflect: [],
-      incBlock: [],
-      maxBlock: [],
-      spirit: [],
-      incSpirit: [],
-      fireRes: [],
-      coldRes: [],
-      lightningRes: [],
-      chaosRes: [],
-      maxFireRes: [],
-      maxColdRes: [],
-      maxLightningRes: [],
-      maxChaosRes: [],
-      skillLevel: [],
-      flatAdd: [],
-      incDmg: [],
-      moreDmg: [],
-      extraDmg: [],
-      pen: [],
-      critInc: [],
-      flatCrit: [],
-      critMore: [],
-      critMulti: [],
-      incSpeed: [],
-      moreSpeed: [],
-    },
-    offense: null,
-  };
-}
-
-interface TraceSourceMeta {
-  category: CalcSourceCategory;
-  sourceKo: string;
-  detailKo: string;
-  rawLine?: string;
-}
-
-function recordAccDeltaToTrace(trace: Pob2CalcTrace, meta: TraceSourceMeta, delta: StatAccumulator, scale: number): void {
-  const push = (list: CalcSourceEntry[], value: number) => {
-    if (value !== 0) list.push({ ...meta, value });
-  };
-  const pushMult = (list: CalcSourceEntry[], rawMult: number) => {
-    if (rawMult !== 1) list.push({ ...meta, value: 1 + (rawMult - 1) * scale });
-  };
-
-  push(trace.sources.str, delta.str * scale);
-  push(trace.sources.incStr, delta.incStrPct * scale);
-  push(trace.sources.dex, delta.dex * scale);
-  push(trace.sources.incDex, delta.incDexPct * scale);
-  push(trace.sources.int, delta.int * scale);
-  push(trace.sources.incInt, delta.incIntPct * scale);
-  push(trace.sources.flatLife, delta.flatLife * scale);
-  push(trace.sources.incLife, delta.incLifePct * scale);
-  pushMult(trace.sources.moreLife, delta.moreLifeMult);
-  push(trace.sources.flatEs, delta.flatEs * scale);
-  push(trace.sources.incEs, delta.incEsPct * scale);
-  push(trace.sources.flatArmour, delta.flatArmour * scale);
-  push(trace.sources.incArmour, delta.incArmourPct * scale);
-  push(trace.sources.flatEvasion, delta.flatEvasion * scale);
-  push(trace.sources.incEvasion, delta.incEvasionPct * scale);
-  push(trace.sources.runicWard, delta.runicWard * scale);
-  push(trace.sources.deflect, delta.deflectPct * scale);
-  push(trace.sources.chaosRes, delta.chaosResPct * scale);
-  if (delta.maxEleResBonus !== 0) {
-    const val = delta.maxEleResBonus * scale;
-    trace.maxFireResBonus += val;
-    trace.maxColdResBonus += val;
-    trace.maxLightningResBonus += val;
-    trace.sources.maxFireRes.push({ ...meta, value: val });
-    trace.sources.maxColdRes.push({ ...meta, value: val });
-    trace.sources.maxLightningRes.push({ ...meta, value: val });
-  }
-  if (delta.maxChaosResBonus !== 0) {
-    const val = delta.maxChaosResBonus * scale;
-    trace.maxChaosResBonus += val;
-    trace.sources.maxChaosRes.push({ ...meta, value: val });
-  }
-  push(trace.sources.spirit, delta.spirit * scale);
-  push(trace.sources.incSpirit, delta.incSpiritPct * scale);
-  push(trace.sources.skillLevel, delta.skillLevelBonus);
-  if (delta.flatAddMin !== 0 || delta.flatAddMax !== 0) {
-    const min = delta.flatAddMin * scale;
-    const max = delta.flatAddMax * scale;
-    trace.sources.flatAdd.push({ ...meta, detailKo: `${meta.detailKo} (${Math.round(min)}~${Math.round(max)})`, value: (min + max) / 2 });
-  }
-  push(trace.sources.incDmg, delta.incDmgPct * scale);
-  pushMult(trace.sources.moreDmg, delta.moreDmgMult);
-  push(trace.sources.extraDmg, delta.extraDmgPct * scale);
-  push(trace.sources.pen, delta.penPct * scale);
-  push(trace.sources.critInc, delta.critChanceIncPct * scale);
-  push(trace.sources.flatCrit, delta.flatCritBonusPct * scale);
-  pushMult(trace.sources.critMore, delta.critChanceMoreMult);
-  push(trace.sources.critMulti, delta.critMultiPct * scale);
-  push(trace.sources.incSpeed, delta.incSpeedPct * scale);
-  pushMult(trace.sources.moreSpeed, delta.moreSpeedMult);
-}
-
-/**
- * Records per-element resistances and per-element maximum resistance bonuses into the trace
- * using the same player-subject filter and regex rules as `applyStatLine`.
- */
-function recordPerElementResistLine(
-  trace: Pob2CalcTrace,
-  rawLine: string,
-  meta: TraceSourceMeta,
-  scale: number,
-  alreadyCountedAllMaxEle: boolean,
-): void {
-  const line = rawLine.trim();
-  if (!line || classifyStatLineSubject(line) !== 'player') return;
-  const lower = line.toLowerCase();
-  const isConditionalCount = /\b(?:per\s+\d+|if\s+you\s+have\s+at\s+least)\b/i.test(line);
-
-  if (alreadyCountedAllMaxEle) return;
-
-  const maxAllEleM =
-    line.match(/([+-]?\d+)%\s+to\s+all\s+maximum\s+elemental\s+resistances?/i) ||
-    line.match(/최대\s*모든\s*원소\s*저항\s*([+-]?\d+)%/);
-  if (maxAllEleM && !isConditionalCount) {
-    const val = Number(maxAllEleM[1]) * scale;
-    if (val !== 0) {
-      trace.maxFireResBonus += val;
-      trace.maxColdResBonus += val;
-      trace.maxLightningResBonus += val;
-      trace.sources.maxFireRes.push({ ...meta, value: val });
-      trace.sources.maxColdRes.push({ ...meta, value: val });
-      trace.sources.maxLightningRes.push({ ...meta, value: val });
-    }
-    return;
-  }
-
-  const maxSingleEleM =
-    line.match(/([+-]?\d+)%\s+to\s+maximum\s+(fire|cold|lightning)\s+resistance/i) ||
-    line.match(/최대\s*(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
-  if (maxSingleEleM && !isConditionalCount) {
-    const isKo = maxSingleEleM[1] === '화염' || maxSingleEleM[1] === '냉기' || maxSingleEleM[1] === '번개';
-    const val = Number(isKo ? maxSingleEleM[2] : maxSingleEleM[1]) * scale;
-    const elem = isKo ? maxSingleEleM[1] : maxSingleEleM[2].toLowerCase();
-    if (val !== 0) {
-      if (elem === 'fire' || elem === '화염') {
-        trace.maxFireResBonus += val;
-        trace.sources.maxFireRes.push({ ...meta, value: val });
-      } else if (elem === 'cold' || elem === '냉기') {
-        trace.maxColdResBonus += val;
-        trace.sources.maxColdRes.push({ ...meta, value: val });
-      } else {
-        trace.maxLightningResBonus += val;
-        trace.sources.maxLightningRes.push({ ...meta, value: val });
-      }
-    }
-    return;
-  }
-
-  const allEleM =
-    line.match(/([+-]?\d+)%\s+to\s+all\s+elemental\s+resistances/i) ||
-    line.match(/모든\s*원소\s*저항\s*([+-]?\d+)%/);
-  if (allEleM) {
-    const val = Number(allEleM[1]) * scale;
-    if (val !== 0) {
-      trace.fireResRaw += val;
-      trace.coldResRaw += val;
-      trace.lightningResRaw += val;
-      trace.sources.fireRes.push({ ...meta, value: val });
-      trace.sources.coldRes.push({ ...meta, value: val });
-      trace.sources.lightningRes.push({ ...meta, value: val });
-    }
-    return;
-  }
-
-  if (!lower.includes('maximum') && !line.includes('최대')) {
-    const singleEle =
-      line.match(/([+-]?\d+)%\s+to\s+(fire|cold|lightning)\s+resistance/i) ||
-      line.match(/(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
-    if (singleEle) {
-      const isKo = singleEle[1] === '화염' || singleEle[1] === '냉기' || singleEle[1] === '번개';
-      const val = Number(isKo ? singleEle[2] : singleEle[1]) * scale;
-      const elem = isKo ? singleEle[1] : singleEle[2].toLowerCase();
-      if (val !== 0) {
-        if (elem === 'fire' || elem === '화염') {
-          trace.fireResRaw += val;
-          trace.sources.fireRes.push({ ...meta, value: val });
-        } else if (elem === 'cold' || elem === '냉기') {
-          trace.coldResRaw += val;
-          trace.sources.coldRes.push({ ...meta, value: val });
-        } else {
-          trace.lightningResRaw += val;
-          trace.sources.lightningRes.push({ ...meta, value: val });
-        }
-      }
-    }
-  }
-}
-
 export interface StatAccumulator {
-  str: number;
-  dex: number;
-  int: number;
-  incStrPct: number;
-  incDexPct: number;
-  incIntPct: number;
-  flatLife: number;
-  incLifePct: number;
-  moreLifeMult: number;
-  flatEs: number;
-  incEsPct: number;
-  flatArmour: number;
-  incArmourPct: number;
-  flatEvasion: number;
-  incEvasionPct: number;
-  deflectPct: number;
-  runicWard: number;
-  eleResPct: number;
-  fireResPct: number;
-  maxEleResBonus: number;
-  chaosResPct: number;
-  maxChaosResBonus: number;
-  spirit: number;
-  incSpiritPct: number;
-  incDmgPct: number;
-  moreDmgMult: number;
-  incSpeedPct: number;
-  moreSpeedMult: number;
-  critChanceIncPct: number;
-  critChanceMoreMult: number;
-  flatCritBonusPct: number;
-  critMultiPct: number;
-  penPct: number;
-  extraDmgPct: number;
-  flatAddMin: number;
-  flatAddMax: number;
-  skillLevelBonus: number;
+  str: number; dex: number; int: number; incStrPct: number; incDexPct: number; incIntPct: number;
+  flatLife: number; incLifePct: number; moreLifeMult: number; flatEs: number; incEsPct: number;
+  flatArmour: number; incArmourPct: number; flatEvasion: number; incEvasionPct: number;
+  deflectPct: number; runicWard: number; eleResPct: number; fireResPct: number; maxEleResBonus: number;
+  chaosResPct: number; maxChaosResBonus: number; spirit: number; incSpiritPct: number;
+  incDmgPct: number; moreDmgMult: number; incSpeedPct: number; moreSpeedMult: number;
+  critChanceIncPct: number; critChanceMoreMult: number; flatCritBonusPct: number; critMultiPct: number;
+  penPct: number; extraDmgPct: number; flatAddMin: number; flatAddMax: number; skillLevelBonus: number;
 }
+
+// ─── Flat Float64Array Stat Buffer (stride = 40) ──────────────────────────────
+// 0:str 1:dex 2:int 3:incStr 4:incDex 5:incInt 6:flatLife 7:incLife 8:moreLife 9:flatEs 10:incEs
+// 11:flatArm 12:incArm 13:flatEva 14:incEva 15:deflect 16:ward 17:eleRes 18:fireRes 19:maxEle
+// 20:chaosRes 21:maxChaos 22:spirit 23:incSpirit 24:incDmg 25:moreDmg 26:incSpd 27:moreSpd
+// 28:critInc 29:critMore 30:flatCrit 31:critMulti 32:pen 33:extra 34:addMin 35:addMax 36:skillLvl
+// 37:incBlk 38:maxBlk 39:armEle | ops: 40:spdAtk 41:spdCast 42:dmgAtk 43:dmgSpell 44:moreLife 45:moreDmg
+const STRIDE = 40;
+const ACC_KEYS = 'str,dex,int,incStrPct,incDexPct,incIntPct,flatLife,incLifePct,moreLifeMult,flatEs,incEsPct,flatArmour,incArmourPct,flatEvasion,incEvasionPct,deflectPct,runicWard,eleResPct,fireResPct,maxEleResBonus,chaosResPct,maxChaosResBonus,spirit,incSpiritPct,incDmgPct,moreDmgMult,incSpeedPct,moreSpeedMult,critChanceIncPct,critChanceMoreMult,flatCritBonusPct,critMultiPct,penPct,extraDmgPct,flatAddMin,flatAddMax,skillLevelBonus'.split(',') as Array<keyof StatAccumulator>;
 
 export function createEmptyAccumulator(): StatAccumulator {
-  return {
-    str: 0,
-    dex: 0,
-    int: 0,
-    incStrPct: 0,
-    incDexPct: 0,
-    incIntPct: 0,
-    flatLife: 0,
-    incLifePct: 0,
-    moreLifeMult: 1,
-    flatEs: 0,
-    incEsPct: 0,
-    flatArmour: 0,
-    incArmourPct: 0,
-    flatEvasion: 0,
-    incEvasionPct: 0,
-    deflectPct: 0,
-    runicWard: 0,
-    eleResPct: 0,
-    fireResPct: 0,
-    maxEleResBonus: 0,
-    chaosResPct: 0,
-    maxChaosResBonus: 0,
-    spirit: 0,
-    incSpiritPct: 0,
-    incDmgPct: 0,
-    moreDmgMult: 1,
-    incSpeedPct: 0,
-    moreSpeedMult: 1,
-    critChanceIncPct: 0,
-    critChanceMoreMult: 1,
-    flatCritBonusPct: 0,
-    critMultiPct: 0,
-    penPct: 0,
-    extraDmgPct: 0,
-    flatAddMin: 0,
-    flatAddMax: 0,
-    skillLevelBonus: 0,
+  const a = {} as Record<keyof StatAccumulator, number>;
+  for (let i = 0; i < ACC_KEYS.length; i++) a[ACC_KEYS[i]] = 0;
+  a.moreLifeMult = a.moreDmgMult = a.moreSpeedMult = a.critChanceMoreMult = 1;
+  return a;
+}
+
+const TRACE_SRC_KEYS = 'str,incStr,dex,incDex,int,incInt,flatLife,incLife,moreLife,flatEs,incEs,flatArmour,incArmour,flatEvasion,incEvasion,runicWard,deflect,incBlock,maxBlock,spirit,incSpirit,fireRes,coldRes,lightningRes,chaosRes,maxFireRes,maxColdRes,maxLightningRes,maxChaosRes,skillLevel,flatAdd,incDmg,moreDmg,extraDmg,pen,critInc,flatCrit,critMore,critMulti,incSpeed,moreSpeed'.split(',') as Array<keyof Pob2CalcTrace['sources']>;
+const TRACE_ZERO_KEYS = 'smallPassiveEffectPct,esAddedToArmourPct,esAddedToArmour,fireResSharePct,deflectFromArmourPct,armourToElePct,armourToFirePct,armourToColdPct,armourToLightningPct,armourToChaosPct,incBlockPct,maxBlockBonus,effectiveBlockPct,rawStr,incStrPct,rawDex,incDexPct,rawInt,incIntPct,flatLife,incLifePct,flatEs,incEsPct,flatArmour,incArmourPct,flatEvasion,incEvasionPct,runicWard,directDeflectPct,deflectPool,evaDeflectBonus,rawEvadeChance,hitPool,physMitRatio,effectiveEleMit,avgMit,rawSpirit,incSpiritPct,fireResRaw,coldResRaw,lightningResRaw,chaosResAdditive,maxFireResBonus,maxColdResBonus,maxLightningResBonus,maxChaosResBonus'.split(',');
+
+function createEmptyTrace(config: Pob2BuildConfig, state: Pob2BuildState): Pob2CalcTrace {
+  const sources = {} as Record<string, CalcSourceEntry[]>;
+  for (const k of TRACE_SRC_KEYS) sources[k] = [];
+  const t: Record<string, unknown> = {
+    config, level: state.level, rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+    hasChaosInoculation: false, doubleChaosRes: false, forgedInFlame: false, hasShieldEquipped: false,
+    strLifePerPoint: 2, maxPhysMitRatioCap: 0.9, maxBlockPct: 50,
+    defendArmourMult: 1, blockMult: 1, persistentBuffResMult: 1, moreLifeMult: 1, deflectEhpMult: 1, avoidMult: 1,
+    esAddedToArmourLabels: [], fireResShareLabels: [], spiritReservations: [], sources, offense: null,
   };
+  for (const k of TRACE_ZERO_KEYS) t[k] = 0;
+  return t as unknown as Pob2CalcTrace;
 }
 
-function addScaledAccumulator(target: StatAccumulator, delta: StatAccumulator, mult: number): void {
-  target.str += delta.str * mult;
-  target.dex += delta.dex * mult;
-  target.int += delta.int * mult;
-  target.incStrPct += delta.incStrPct * mult;
-  target.incDexPct += delta.incDexPct * mult;
-  target.incIntPct += delta.incIntPct * mult;
-  target.flatLife += delta.flatLife * mult;
-  target.incLifePct += delta.incLifePct * mult;
-  target.flatEs += delta.flatEs * mult;
-  target.incEsPct += delta.incEsPct * mult;
-  target.flatArmour += delta.flatArmour * mult;
-  target.incArmourPct += delta.incArmourPct * mult;
-  target.flatEvasion += delta.flatEvasion * mult;
-  target.incEvasionPct += delta.incEvasionPct * mult;
-  target.deflectPct += delta.deflectPct * mult;
-  target.runicWard += delta.runicWard * mult;
-  target.eleResPct += delta.eleResPct * mult;
-  target.fireResPct += delta.fireResPct * mult;
-  target.maxEleResBonus += delta.maxEleResBonus * mult;
-  target.chaosResPct += delta.chaosResPct * mult;
-  target.maxChaosResBonus += delta.maxChaosResBonus * mult;
-  target.spirit += delta.spirit * mult;
-  target.incSpiritPct += delta.incSpiritPct * mult;
-  target.incDmgPct += delta.incDmgPct * mult;
-  target.incSpeedPct += delta.incSpeedPct * mult;
-  target.critChanceIncPct += delta.critChanceIncPct * mult;
-  target.flatCritBonusPct += delta.flatCritBonusPct * mult;
-  target.critMultiPct += delta.critMultiPct * mult;
-  target.penPct += delta.penPct * mult;
-  target.extraDmgPct += delta.extraDmgPct * mult;
-  target.flatAddMin += delta.flatAddMin * mult;
-  target.flatAddMax += delta.flatAddMax * mult;
-  target.skillLevelBonus += delta.skillLevelBonus;
-  if (delta.moreLifeMult !== 1) target.moreLifeMult = clampMult(target.moreLifeMult * (1 + (delta.moreLifeMult - 1) * mult));
-  if (delta.moreDmgMult !== 1) target.moreDmgMult = clampMult(target.moreDmgMult * (1 + (delta.moreDmgMult - 1) * mult));
-  if (delta.moreSpeedMult !== 1) target.moreSpeedMult = clampMult(target.moreSpeedMult * (1 + (delta.moreSpeedMult - 1) * mult));
-  if (delta.critChanceMoreMult !== 1) {
-    target.critChanceMoreMult = clampMult(target.critChanceMoreMult * (1 + (delta.critChanceMoreMult - 1) * mult));
-  }
-}
-
+interface TraceMeta { category: CalcSourceCategory; sourceKo: string; detailKo: string; rawLine?: string; }
 type StatLineSubject = 'player' | 'minion' | 'totem' | 'ally' | 'enemy';
 
-/**
- * Determine which entity a PoE 2 stat line applies to so non-player stats
- * (Minions, Companions, Totems, Allies, Enemies) never leak into player defenses
- * or unrelated player skill DPS.
- */
+const RX_E = /^(?:(?:cursed|burning|frozen|shocked|ignited|chilled|blinded|pinned)\s+)?(?:enemies|monsters?)\b|^hits\s+against\s+you\b|\bdamage\s+of\s+enemies\s+hitting\s+you\b|^(?:(?:저주받은|불타는|동결된|감전된|점화된|냉각된|실명된)\s*)?(?:적(?:이|은|의|에게)?|몬스터(?:가|는|의)?|당신에게\s*가해지는\s*명중)(?:\s|$)/i;
+const RX_M = /^(?:minions?|companions?)\b|\b(?:minion|companion)\s+(?:maximum\s+)?(?:life|energy\s+shield|armour|evasion|resistances?|damage|attack|cast|skill|critical)|^(?:소환수|동반자)(?:의|는|가|에게)?(?:\s|$)|(?:소환수|동반자)(?:의)?\s*(?:최대\s*)?(?:생명력|에너지\s*보호막|방어도|회피|원소\s*저항|화염\s*저항|냉기\s*저항|번개\s*저항|카오스\s*저항|저항|피해|공격|시전|치명타|스킬)/i;
+const RX_T = /^(?:totems?|(?:spells|attacks|skills)\s+(?:cast|used)\s+by\s+totems?)\b|\btotem\s+(?:maximum\s+)?(?:life|energy\s+shield|armour|evasion|resistances?|damage|attack|cast|skill|critical)|^(?:토템(?:의|은|이|이\s*사용하는)?)(?:\s|$)|토템(?:의)?\s*(?:최대\s*)?(?:생명력|에너지\s*보호막|방어도|회피|원소\s*저항|화염\s*저항|냉기\s*저항|번개\s*저항|카오스\s*저항|저항|피해|공격|시전|치명타|스킬)/i;
+const RX_A = /^allies\b|^(?:존재\s*범위\s*내\s*)?아군(?:의|은|이|에게)?(?:\s|$)/i;
+const subjectCode = (t: string): 0 | 1 | 2 | 3 | 4 => (!t ? 0 : RX_E.test(t) ? 4 : RX_M.test(t) ? 1 : RX_T.test(t) ? 2 : RX_A.test(t) ? 3 : 0);
+
 export function classifyStatLineSubject(rawLine: string): StatLineSubject {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return 'player';
-
-  // Hostile / enemy-scoped lines (e.g. "Enemies Frozen by you have -8% to Cold Resistance",
-  // "Enemies affected by your Hazards Recently have 25% reduced Armour", "Hits against you have ...")
-  if (
-    /^(?:(?:cursed|burning|frozen|shocked|ignited|chilled|blinded|pinned)\s+)?(?:enemies|monsters?)\b/i.test(trimmed) ||
-    /^hits\s+against\s+you\b/i.test(trimmed) ||
-    /\bdamage\s+of\s+enemies\s+hitting\s+you\b/i.test(trimmed) ||
-    /^(?:(?:저주받은|불타는|동결된|감전된|점화된|냉각된|실명된)\s*)?(?:적(?:이|은|의|에게)?|몬스터(?:가|는|의)?|당신에게\s*가해지는\s*명중)(?:\s|$)/.test(
-      trimmed,
-    )
-  ) {
-    return 'enemy';
-  }
-
-  // Minion / Companion-scoped lines (keep player-subject conditionals like
-  // "10% increased Armour... while your Companion is in your Presence" as 'player')
-  if (
-    /^(?:minions?|companions?)\b/i.test(trimmed) ||
-    /^(?:소환수|동반자)(?:의|는|가|에게)?(?:\s|$)/.test(trimmed) ||
-    /\b(?:minion|companion)\s+(?:maximum\s+)?(?:life|energy\s+shield|armour|evasion|resistances?|damage|attack|cast|skill|critical)/i.test(
-      trimmed,
-    ) ||
-    /(?:소환수|동반자)(?:의)?\s*(?:최대\s*)?(?:생명력|에너지\s*보호막|방어도|회피|원소\s*저항|화염\s*저항|냉기\s*저항|번개\s*저항|카오스\s*저항|저항|피해|공격|시전|치명타|스킬)/.test(
-      trimmed,
-    )
-  ) {
-    return 'minion';
-  }
-
-  // Totem-scoped lines (keep player-subject conditionals like "25% increased Damage while you have a Totem" as 'player')
-  if (
-    /^(?:totems?|(?:spells|attacks|skills)\s+(?:cast|used)\s+by\s+totems?)\b/i.test(trimmed) ||
-    /^(?:토템(?:의|은|이|이\s*사용하는)?)(?:\s|$)/.test(trimmed) ||
-    /\btotem\s+(?:maximum\s+)?(?:life|energy\s+shield|armour|evasion|resistances?|damage|attack|cast|skill|critical)/i.test(
-      trimmed,
-    ) ||
-    /토템(?:의)?\s*(?:최대\s*)?(?:생명력|에너지\s*보호막|방어도|회피|원소\s*저항|화염\s*저항|냉기\s*저항|번개\s*저항|카오스\s*저항|저항|피해|공격|시전|치명타|스킬)/.test(
-      trimmed,
-    )
-  ) {
-    return 'totem';
-  }
-
-  // Allies-only lines (in PoE 2 you do not count as your own Ally;
-  // lines starting with "While you... you and Allies..." stay 'player')
-  if (/^allies\b/i.test(trimmed) || /^(?:존재\s*범위\s*내\s*)?아군(?:의|은|이|에게)?(?:\s|$)/.test(trimmed)) {
-    return 'ally';
-  }
-
-  return 'player';
+  return (['player', 'minion', 'totem', 'ally', 'enemy'] as const)[subjectCode(rawLine.trim())];
 }
 
-/**
- * Parse a real PoE 2 English or Korean stat string from passive nodes, jewels, runes, soul cores, or gear.
- */
-export function applyStatLine(
-  rawLine: string,
-  acc: StatAccumulator,
-  opts: {
-    isPassiveTree?: boolean;
-    rule10ZeroTreeCrit?: boolean;
-    isAttackSkill?: boolean;
-    isMinionSkill?: boolean;
-    isTotemSkill?: boolean;
-  } = {},
-): void {
+const SLOT_IDS = ['helmet', 'body_armour', 'gloves', 'boots', 'offhand'] as const;
+const SLOT_KO = ['투구', '갑옷', '장갑', '장화', '보조 장비'] as const;
+const slotCodeOf = (s: string) => (s === 'helmet' ? 0 : s === 'body armour' ? 1 : s === 'gloves' ? 2 : s === 'boots' ? 3 : 4);
+const mNum = (m: RegExpMatchArray, cap = MAX_SAFE) => safeModNum(m[1] ?? m[2], cap);
+
+interface CompiledLine {
+  raw: string; subj: 0 | 1 | 2 | 3 | 4; cond: CompiledConditionMask;
+  ops: number[]; pEnd: number; dOps: number[] | null; dTier: 0 | 1 | 2 | 3;
+}
+
+const lineCache = new Map<string, CompiledLine>();
+const EMPTY_LINE: CompiledLine = { raw: '', subj: 0, cond: compileConditionMask(''), ops: [], pEnd: 0, dOps: null, dTier: 0 };
+
+const RX_ALL_ELE = /([+-]?\d+)%\s+to\s+all\s+elemental\s+resistances|모든\s*원소\s*저항\s*([+-]?\d+)%/i;
+const RX_ONE_ELE = /([+-]?\d+)%\s+to\s+(fire|cold|lightning)\s+resistance|(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/i;
+const ATTR_RX: ReadonlyArray<[RegExp, RegExp, number]> = [
+  [/\+?(\d+)\s+to\s+strength|힘\s*\+(\d+)/i, /(-?\d+)%\s+increased\s+strength|힘\s*(-?\d+)%\s*증가/i, 0],
+  [/\+?(\d+)\s+to\s+dexterity|민첩\s*\+(\d+)/i, /(-?\d+)%\s+increased\s+dexterity|민첩\s*(-?\d+)%\s*증가/i, 1],
+  [/\+?(\d+)\s+to\s+intelligence|지능\s*\+(\d+)/i, /(-?\d+)%\s+increased\s+intelligence|지능\s*(-?\d+)%\s*증가/i, 2],
+];
+// [rx, op, flags, cap]: bit 1 = !isPer, bit 2 = moreLife (1+v/100)
+const PLAYER_SIMPLE_RX: ReadonlyArray<[RegExp, number, number, number]> = [
+  [/([+-]?\d+)\s+to\s+maximum\s+life|최대\s*생명력\s*([+-]?\d+)/i, 6, 1, 100_000],
+  [/(-?\d+)%\s+increased\s+maximum\s+life|최대\s*생명력\s*(-?\d+)%\s*증가/i, 7, 0, 10_000],
+  [/(\d+)%\s+more\s+maximum\s+life|최대\s*생명력\s*(\d+)%\s*증폭/i, 44, 2, 500],
+  [/([+-]?\d+)\s+to\s+maximum\s+energy\s+shield|최대\s*에너지\s*보호막\s*([+-]?\d+)/i, 9, 1, 100_000],
+  [/([+-]?\d+)\s+to\s+evasion\s+rating/i, 13, 1, 200_000],
+  [/\+?(\d+)%\s+(?:chance\s+to\s+deflect|to\s+deflect)|굴절(?:\s*확률)?\s*\+?(\d+)%/i, 15, 0, 1000],
+  [/([+-]?\d+)\s+to\s+runic\s+ward|룬\s*수호\s*([+-]?\d+)/i, 16, 0, 100_000],
+  [/\+?(\d+)\s+to\s+(?:maximum\s+)?spirit|정신력\s*\+(\d+)/i, 22, 0, 10_000],
+  [/(-?\d+)%\s+increased\s+(?:maximum\s+)?spirit|정신력\s*(-?\d+)%\s*증가/i, 23, 1, 10_000],
+];
+const OFFENSE_SIMPLE_RX: ReadonlyArray<[RegExp, number, number]> = [
+  [/\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?(?:[\w\s]+\s+)?(?:skills|skill\s+gems|main\s+skill)|(?:모든\s*)?(?:주문|공격|근접|투사체|소환수|주력)?\s*스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/i, 36, 50],
+  [/gain\s+(\d+)%\s+of\s+(?:[\w\s]+\s+)?damage\s+as\s+extra/i, 33, 10_000],
+  [/penetrates?\s+(\d+)%\s+(?:elemental|fire|cold|lightning|chaos)/i, 32, 500],
+  [/(-?\d+)%\s+increased\s+(?:[\w\s]+\s+)?critical\s+(?:hit|strike)\s+chance|치명타\s*(?:명중\s*)?확률\s*(\d+)%\s*증가/i, 28, 10_000],
+  [/\+?(-?\d+)%\s+(?:to|increased)\s+critical\s+(?:damage\s+bonus|strike\s+multiplier)|치명타\s*피해\s*보너스\s*\+?(\d+)%/i, 31, 10_000],
+];
+const DERIVED_SIMPLE_RX: ReadonlyArray<[RegExp, number, 1 | 3, number]> = [
+  [/^maximum life is 1$|immune to chaos damage/i, 1, 3, -1],
+  [/^chaos resistance is doubled$/i, 2, 3, -1],
+  [/can attack as though using a quarterstaff while both of your hand slots are empty/i, 3, 3, -1],
+  [/evasion\s+rating\s+from\s+equipped\s+helmet,\s*gloves\s+and\s+boots\s+is\s+doubled/i, 10, 3, -1],
+  [/evasion\s+rating\s+from\s+equipped\s+body\s+armour\s+is\s+halved/i, 11, 3, -1],
+  [/inherent\s+life\s+granted\s+by\s+strength\s+is\s+halved/i, 17, 3, -1],
+  [/modifiers\s+to\s+maximum\s+fire\s+resistance\s+also\s+grant\s+maximum\s+cold\s+and\s+lightning\s+resistance/i, 9, 1, -1],
+  [/non-unique\s+time-lost\s+jewels\s+have\s+(\d+)%\s+increased\s+radius/i, 6, 3, 100],
+  [/(\d+)%\s+of\s+your\s+current\s+energy\s+shield\s+is\s+added\s+to\s+your\s+armour/i, 7, 3, 1],
+  [/modifiers\s+to\s+fire\s+resistance\s+also\s+grant\s+cold\s+and\s+lightning\s+resistance\s+at\s+(\d+)%\s+of\s+their\s+value/i, 8, 3, 1],
+  [/\+?(\d+)\s+to\s+armour\s+per\s+strength/i, 15, 3, 1],
+  [/(\d+)%\s+increased\s+effect\s+of\s+small\s+passive\s+skills/i, 18, 3, 1],
+  [/^defend\s+with\s+(\d+)%\s+of\s+armour$/i, 20, 3, 100],
+  [/maximum\s+physical\s+damage\s+reduction\s+is\s+(\d+)%/i, 21, 3, 100],
+  [/gain\s+deflection\s+rating\s+equal\s+to\s+(\d+)%\s+of\s+armour/i, 22, 3, 1],
+  [/\+?(\d+)%\s+to\s+maximum\s+block\s+chance/i, 26, 1, 1],
+];
+
+function compileStatLine(rawLine: string): CompiledLine {
+  const hit = lineCache.get(rawLine);
+  if (hit) return hit;
   const line = rawLine.trim();
-  if (!line) return;
+  if (!line) return EMPTY_LINE;
+
+  const cond = compileConditionMask(rawLine), subj = subjectCode(line);
+  if (subj === 4) {
+    const res: CompiledLine = { raw: rawLine, subj, cond, ops: [], pEnd: 0, dOps: null, dTier: 0 };
+    if (lineCache.size >= 16384) lineCache.clear();
+    lineCache.set(rawLine, res);
+    return res;
+  }
+
   const lower = line.toLowerCase();
-  const subject = classifyStatLineSubject(line);
+  const isPer = /\bper\s+(?:\d+\s+)?(?:item|spirit|strength|dexterity|intelligence|armour|evasion|energy\s+shield|summoned\s+totem|idol|minion)\b|\bfor\s+each\b/i.test(line);
+  const ops: number[] = [];
+  let dOps: number[] | null = null, dTier: 0 | 1 | 2 | 3 = 0, m: RegExpMatchArray | null;
+  const pushD = (tier: 1 | 2 | 3, ...vals: number[]) => { (dOps ??= []).push(...vals); if (tier > dTier) dTier = tier; };
 
-  // Enemy-scoped debuffs / enemy stats never apply directly to player stats
-  if (subject === 'enemy') return;
+  if (subj === 0) {
+    if ((m = line.match(/\+?(\d+)\s+to\s+all\s+attributes|모든\s*능력치\s*\+(\d+)/i))) { const v = mNum(m, 10_000); ops.push(0, v, 1, v, 2, v); }
+    else for (const [rx, , op] of ATTR_RX) if ((m = line.match(rx))) ops.push(op, mNum(m, 10_000));
+    if ((m = line.match(/(-?\d+)%\s+increased\s+(?:all\s+)?attributes|모든\s*능력치\s*(-?\d+)%\s*증가/i))) { const v = mNum(m, 10_000); ops.push(3, v, 4, v, 5, v); }
+    else for (const [, rx, op] of ATTR_RX) if ((m = line.match(rx))) ops.push(op + 3, mNum(m, 10_000));
 
-  const isPlayerLine = subject === 'player';
-  const allowOffense =
-    isPlayerLine ||
-    (subject === 'minion' && opts.isMinionSkill !== false) ||
-    (subject === 'totem' && opts.isTotemSkill !== false) ||
-    (subject === 'ally' &&
-      (opts.isMinionSkill === true ||
-        opts.isTotemSkill === true ||
-        (opts.isMinionSkill === undefined && opts.isTotemSkill === undefined)));
-
-  const isPerScaling =
-    /\bper\s+(?:\d+\s+)?(?:item|spirit|strength|dexterity|intelligence|armour|evasion|energy\s+shield|summoned\s+totem|idol|minion)\b/i.test(
-      line,
-    ) || /\bfor\s+each\b/i.test(line);
-
-  // Player-only core stats & defenses: NEVER accept Minion / Companion / Totem / Ally lines!
-  if (isPlayerLine) {
-    // Attributes (flat + percentage increased)
-    const allAttr = line.match(/\+?(\d+)\s+to\s+all\s+attributes/i) || line.match(/모든\s*능력치\s*\+(\d+)/);
-    if (allAttr) {
-      const v = safeModNum(allAttr[1], 10_000);
-      acc.str += v;
-      acc.dex += v;
-      acc.int += v;
-    } else {
-      const strM = line.match(/\+?(\d+)\s+to\s+strength/i) || line.match(/힘\s*\+(\d+)/);
-      if (strM) acc.str += safeModNum(strM[1], 10_000);
-      const dexM = line.match(/\+?(\d+)\s+to\s+dexterity/i) || line.match(/민첩\s*\+(\d+)/);
-      if (dexM) acc.dex += safeModNum(dexM[1], 10_000);
-      const intM = line.match(/\+?(\d+)\s+to\s+intelligence/i) || line.match(/지능\s*\+(\d+)/);
-      if (intM) acc.int += safeModNum(intM[1], 10_000);
+    for (const [rx, op, fl, cap] of PLAYER_SIMPLE_RX) {
+      if ((fl & 1) && isPer) continue;
+      if ((m = line.match(rx))) { const v = mNum(m, cap); ops.push(op, (fl & 2) ? 1 + v / 100 : v); }
     }
-    const incAllAttrM =
-      line.match(/(-?\d+)%\s+increased\s+(?:all\s+)?attributes/i) || line.match(/모든\s*능력치\s*(-?\d+)%\s*증가/);
-    if (incAllAttrM) {
-      const v = safeModNum(incAllAttrM[1], 10_000);
-      acc.incStrPct += v;
-      acc.incDexPct += v;
-      acc.incIntPct += v;
-    } else {
-      const incStrM = line.match(/(-?\d+)%\s+increased\s+strength/i) || line.match(/힘\s*(-?\d+)%\s*증가/);
-      if (incStrM) acc.incStrPct += safeModNum(incStrM[1], 10_000);
-      const incDexM = line.match(/(-?\d+)%\s+increased\s+dexterity/i) || line.match(/민첩\s*(-?\d+)%\s*증가/);
-      if (incDexM) acc.incDexPct += safeModNum(incDexM[1], 10_000);
-      const incIntM = line.match(/(-?\d+)%\s+increased\s+intelligence/i) || line.match(/지능\s*(-?\d+)%\s*증가/);
-      if (incIntM) acc.incIntPct += safeModNum(incIntM[1], 10_000);
-    }
-
-    // Life & ES
-    const flatLifeM = line.match(/([+-]?\d+)\s+to\s+maximum\s+life/i) || line.match(/최대\s*생명력\s*([+-]?\d+)/);
-    if (flatLifeM && !isPerScaling) acc.flatLife += safeModNum(flatLifeM[1], 100_000);
-
-    const incLifeM = line.match(/(-?\d+)%\s+increased\s+maximum\s+life/i) || line.match(/최대\s*생명력\s*(-?\d+)%\s*증가/);
-    if (incLifeM) acc.incLifePct += safeModNum(incLifeM[1], 10_000);
-
-    const moreLifeM = line.match(/(\d+)%\s+more\s+maximum\s+life/i) || line.match(/최대\s*생명력\s*(\d+)%\s*증폭/);
-    if (moreLifeM) acc.moreLifeMult = clampMult(acc.moreLifeMult * (1 + safeModNum(moreLifeM[1], 500) / 100));
-
-    const flatEsM =
-      line.match(/([+-]?\d+)\s+to\s+maximum\s+energy\s+shield/i) || line.match(/최대\s*에너지\s*보호막\s*([+-]?\d+)/);
-    if (flatEsM && !isPerScaling) acc.flatEs += safeModNum(flatEsM[1], 100_000);
-
-    // Armour / Evasion / Energy Shield (handles single AND combined hybrid defense mods!)
-    const flatArmM = line.match(/([+-]?\d+)\s+to\s+armour/i);
-    if (flatArmM && !lower.includes('applies') && !isPerScaling) acc.flatArmour += safeModNum(flatArmM[1], 200_000);
-
-    const flatEvaM = line.match(/([+-]?\d+)\s+to\s+evasion\s+rating/i);
-    if (flatEvaM && !isPerScaling) acc.flatEvasion += safeModNum(flatEvaM[1], 200_000);
-
-    const isSlotScopedDef = /\bfrom\s+equipped\b/i.test(line);
-    const hybridDefM = line.match(
-      /(-?\d+)%\s+increased\s+((?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield)(?:(?:\s*,\s*|\s+and\s+)(?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield))*)/i,
-    );
-    if (hybridDefM && !isSlotScopedDef) {
-      const val = safeModNum(hybridDefM[1], 10_000);
-      const body = hybridDefM[2].toLowerCase();
-      if (body.includes('armour')) acc.incArmourPct += val;
-      if (body.includes('evasion')) acc.incEvasionPct += val;
-      if (body.includes('energy shield')) acc.incEsPct += val;
-    } else if (!isSlotScopedDef) {
-      const incEsKo = line.match(/(?:최대\s*)?에너지\s*보호막\s*(-?\d+)%\s*증가/);
-      if (incEsKo) acc.incEsPct += safeModNum(incEsKo[1], 10_000);
-      const incArmKo = line.match(/방어도\s*(-?\d+)%\s*증가/);
-      if (incArmKo) acc.incArmourPct += safeModNum(incArmKo[1], 10_000);
-      const incEvaKo = line.match(/회피\s*(-?\d+)%\s*증가/);
-      if (incEvaKo) acc.incEvasionPct += safeModNum(incEvaKo[1], 10_000);
-    }
-
-    const deflM =
-      line.match(/\+?(\d+)%\s+(?:chance\s+to\s+deflect|to\s+deflect)/i) || line.match(/굴절(?:\s*확률)?\s*\+?(\d+)%/);
-    if (deflM) acc.deflectPct += safeModNum(deflM[1], 1000);
-
-    const wardM = line.match(/([+-]?\d+)\s+to\s+runic\s+ward/i) || line.match(/룬\s*수호\s*([+-]?\d+)/);
-    if (wardM) acc.runicWard += safeModNum(wardM[1], 100_000);
-
-    // Resistances (+Maximum Resistance & All / Single Elemental / Chaos)
-    const maxEleResM = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(?:all\s+)?elemental\s+resistances?/i);
-    if (maxEleResM) {
-      acc.maxEleResBonus += safeModNum(maxEleResM[1], 100);
-    } else {
-      const allEleM =
-        line.match(/([+-]?\d+)%\s+to\s+all\s+elemental\s+resistances/i) ||
-        line.match(/모든\s*원소\s*저항\s*([+-]?\d+)%/);
-      if (allEleM) {
-        acc.eleResPct += safeModNum(allEleM[1], 1000);
-      } else if (!lower.includes('maximum') && !line.includes('최대')) {
-        const singleEle =
-          line.match(/([+-]?\d+)%\s+to\s+(fire|cold|lightning)\s+resistance/i) ||
-          line.match(/(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
-        if (singleEle) {
-          const isKo = singleEle[1] === '화염' || singleEle[1] === '냉기' || singleEle[1] === '번개';
-          const val = safeModNum(isKo ? singleEle[2] : singleEle[1], 1000);
-          acc.eleResPct += val / 3;
-          if ((isKo && singleEle[1] === '화염') || (!isKo && singleEle[2].toLowerCase() === 'fire')) {
-            acc.fireResPct += val;
-          }
-        }
-      }
-    }
-    const maxChaosResM = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i);
-    if (maxChaosResM) {
-      acc.maxChaosResBonus += safeModNum(maxChaosResM[1], 100);
-    } else if (!lower.includes('maximum') && !line.includes('최대')) {
-      const chaosM =
-        line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance/i) || line.match(/카오스\s*저항\s*([+-]?\d+)%/);
-      if (chaosM) acc.chaosResPct += safeModNum(chaosM[1], 1000);
-    }
-
-    // Spirit
-    const spiritM = line.match(/\+?(\d+)\s+to\s+(?:maximum\s+)?spirit/i) || line.match(/정신력\s*\+(\d+)/);
-    if (spiritM) acc.spirit += safeModNum(spiritM[1], 10_000);
-    const incSpiritM =
-      line.match(/(-?\d+)%\s+increased\s+(?:maximum\s+)?spirit/i) || line.match(/정신력\s*(-?\d+)%\s*증가/);
-    if (incSpiritM && !isPerScaling) acc.incSpiritPct += safeModNum(incSpiritM[1], 10_000);
-  }
-
-  if (!allowOffense) return;
-
-  // Skill Level Bonuses (+X to Level of ... Skills)
-  const lvlM =
-    line.match(/\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?(?:[\w\s]+\s+)?(?:skills|skill\s+gems|main\s+skill)/i) ||
-    line.match(/(?:모든\s*)?(?:주문|공격|근접|투사체|소환수|주력)?\s*스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/);
-  if (lvlM) {
-    acc.skillLevelBonus += safeModNum(lvlM[1], 50);
-  }
-
-  // Flat Added Damage
-  const addRange =
-    line.match(/adds\s+(\d+)\s+to\s+(\d+)\s+(?:physical|fire|cold|lightning|chaos)\s+damage/i) ||
-    line.match(/(?:물리|화염|냉기|번개|카오스)\s*피해\s*(\d+)~(\d+)\s*추가/);
-  if (addRange) {
-    acc.flatAddMin += safeModNum(addRange[1], 100_000);
-    acc.flatAddMax += safeModNum(addRange[2], 100_000);
-  }
-
-  // Gain as Extra Damage
-  const extraM = line.match(/gain\s+(\d+)%\s+of\s+(?:[\w\s]+\s+)?damage\s+as\s+extra/i);
-  if (extraM) acc.extraDmgPct += safeModNum(extraM[1], 10_000);
-
-  // Penetration
-  const penM = line.match(/penetrates?\s+(\d+)%\s+(?:elemental|fire|cold|lightning|chaos)/i);
-  if (penM) acc.penPct += safeModNum(penM[1], 500);
-
-  // Critical Chance (1.0 rule: passive tree crit chance disabled when rule10ZeroTreeCrit is ON!)
-  const critIncM =
-    line.match(/(-?\d+)%\s+increased\s+(?:[\w\s]+\s+)?critical\s+(?:hit|strike)\s+chance/i) ||
-    line.match(/치명타\s*(?:명중\s*)?확률\s*(\d+)%\s*증가/);
-  if (critIncM) {
-    if (!(opts.isPassiveTree && opts.rule10ZeroTreeCrit)) {
-      acc.critChanceIncPct += safeModNum(critIncM[1], 10_000);
-    }
-  }
-
-  // Critical Damage Bonus / Multiplier
-  const critMultiM =
-    line.match(/\+?(-?\d+)%\s+(?:to|increased)\s+critical\s+(?:damage\s+bonus|strike\s+multiplier)/i) ||
-    line.match(/치명타\s*피해\s*보너스\s*\+?(\d+)%/);
-  if (critMultiM) acc.critMultiPct += safeModNum(critMultiM[1], 10_000);
-
-  // Attack / Cast / Skill Speed
-  const speedIncM =
-    line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed/i) ||
-    line.match(/(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/);
-  if (speedIncM && !lower.includes('movement') && !line.includes('이동')) {
-    const isAtkMod = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
-    const isCastMod = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
-    if (
-      opts.isAttackSkill === undefined ||
-      (!isAtkMod && !isCastMod) ||
-      (isAttackSkillCheck(isAtkMod, opts.isAttackSkill)) ||
-      (isCastMod && !opts.isAttackSkill)
-    ) {
-      acc.incSpeedPct += safeModNum(speedIncM[1], 10_000);
-    }
-  }
-
-  // Generic Increased Damage (spell / attack / elemental / physical / chaos / minion / area / projectile / melee)
-  const incDmgM =
-    line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage/i) ||
-    line.match(/(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/);
-  if (incDmgM && !isPerScaling && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
-    const isSpellOnly = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
-    const isAttackOnly = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
-    if (
-      opts.isAttackSkill === undefined ||
-      (!isSpellOnly && !isAttackOnly) ||
-      (isAttackOnly && opts.isAttackSkill) ||
-      (isSpellOnly && !opts.isAttackSkill)
-    ) {
-      acc.incDmgPct += safeModNum(incDmgM[1], 50_000);
-    }
-  }
-
-  // More / Less Damage
-  const moreDmgM = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i);
-  if (moreDmgM && !lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
-    const val = safeModNum(moreDmgM[1], 500);
-    if (val <= 60) acc.moreDmgMult = clampMult(acc.moreDmgMult * (1 + val / 100));
-  }
-  const lessDmgM = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i);
-  if (lessDmgM && !lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
-    const val = safeModNum(lessDmgM[1], 500);
-    if (val <= 60) acc.moreDmgMult = clampMult(acc.moreDmgMult * Math.max(0.25, 1 - val / 100));
-  }
-}
-
-function isAttackSkillCheck(isAtkMod: boolean, isAttackSkill: boolean | undefined): boolean {
-  return Boolean(isAtkMod && isAttackSkill);
-}
-
-/**
- * BFS shortest path from any currently allocated node (or class/ascendancy start) to targetId.
- */
-export function findShortestPassivePath(
-  tree: Pob2TreeData,
-  allocatedIds: Set<string>,
-  targetId: string,
-  classStartId: string,
-  ascStartId: string | null,
-): string[] {
-  const target = tree.nodes[targetId];
-  if (!target) return [];
-  if (allocatedIds.has(targetId)) return [targetId];
-
-  const isTargetAsc = Boolean(target.asc);
-  // Never allocate another class's start node or an ascendancy node whose ascendancy start doesn't match.
-  if (!isTargetAsc && target.kind === 'start' && targetId !== classStartId) return [];
-  const ascStartNode = ascStartId ? tree.nodes[ascStartId] : undefined;
-  if (isTargetAsc) {
-    if (!ascStartId || !ascStartNode || ascStartNode.asc !== target.asc) return [];
-  }
-
-  const seeds: string[] = [];
-
-  for (const id of allocatedIds) {
-    const n = tree.nodes[id];
-    if (!n) continue;
-    if (isTargetAsc ? n.asc === target.asc : !n.asc) {
-      seeds.push(id);
-    }
-  }
-
-  if (seeds.length === 0) {
-    if (isTargetAsc && ascStartId && ascStartNode && ascStartNode.asc === target.asc) {
-      seeds.push(ascStartId);
-    } else if (!isTargetAsc && tree.nodes[classStartId]) {
-      seeds.push(classStartId);
-    }
-  }
-  if (seeds.length === 0) return [];
-
-  const parent = new Map<string, string | null>();
-  const queue: string[] = [];
-  for (const s of seeds) {
-    parent.set(s, null);
-    queue.push(s);
-  }
-
-  let head = 0;
-  let found = false;
-  while (head < queue.length) {
-    const curr = queue[head++];
-    if (curr === targetId) {
-      found = true;
-      break;
-    }
-    const currNode = tree.nodes[curr];
-    if (!currNode) continue;
-    for (const nextId of currNode.adj) {
-      if (parent.has(nextId)) continue;
-      const nextNode = tree.nodes[nextId];
-      if (!nextNode) continue;
-      // Keep BFS inside main tree for main nodes (never crossing other classes' start nodes),
-      // or inside matching ascendancy for asc nodes.
-      if (isTargetAsc) {
-        if (nextNode.asc !== target.asc) continue;
+    if (!isPer && !lower.includes('applies') && (m = line.match(/([+-]?\d+)\s+to\s+armour/i))) ops.push(11, safeModNum(m[1], 200_000));
+    if (!/\bfrom\s+equipped\b/i.test(line)) {
+      if ((m = line.match(/(-?\d+)%\s+increased\s+((?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield)(?:(?:\s*,\s*|\s+and\s+)(?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield))*)/i))) {
+        const val = safeModNum(m[1], 10_000), body = m[2].toLowerCase();
+        if (body.includes('armour')) ops.push(12, val);
+        if (body.includes('evasion')) ops.push(14, val);
+        if (body.includes('energy shield')) ops.push(10, val);
       } else {
-        if (Boolean(nextNode.asc)) continue;
-        if (nextNode.kind === 'start' && nextId !== classStartId) continue;
+        if ((m = line.match(/(?:최대\s*)?에너지\s*보호막\s*(-?\d+)%\s*증가/))) ops.push(10, safeModNum(m[1], 10_000));
+        if ((m = line.match(/방어도\s*(-?\d+)%\s*증가/))) ops.push(12, safeModNum(m[1], 10_000));
+        if ((m = line.match(/회피\s*(-?\d+)%\s*증가/))) ops.push(14, safeModNum(m[1], 10_000));
       }
-      parent.set(nextId, curr);
-      queue.push(nextId);
+    }
+    if (lower.includes('resistan') || line.includes('저항')) {
+      const noMax = !lower.includes('maximum') && !line.includes('최대');
+      if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(?:all\s+)?elemental\s+resistances?/i))) ops.push(19, safeModNum(m[1], 100));
+      else if ((m = line.match(RX_ALL_ELE))) ops.push(17, mNum(m, 1000));
+      else if (noMax && (m = line.match(RX_ONE_ELE))) {
+        const val = safeModNum(m[1] ?? m[4], 1000);
+        ops.push(17, val / 3);
+        if (m[2]?.toLowerCase() === 'fire' || m[3] === '화염') ops.push(18, val);
+      }
+      if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i))) ops.push(21, safeModNum(m[1], 100));
+      else if (noMax && (m = line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance|카오스\s*저항\s*([+-]?\d+)%/i))) ops.push(20, mNum(m, 1000));
+    }
+
+    for (const [rx, dOp, tier, div] of DERIVED_SIMPLE_RX) if ((m = line.match(rx))) pushD(tier, ...(div < 0 ? [dOp] : [dOp, +m[1] / div]));
+    if ((m = line.match(/\+?(\d+(?:\.\d+)?)%\s+to\s+critical\s+hit\s+chance\s+per\s+(\d+)\s+item\s+energy\s+shield\s+on\s+equipped\s+armour/i))) pushD(3, 4, +m[1], +m[2]);
+    if ((m = line.match(/(\d+(?:\.\d+)?)%\s+more\s+attack\s+speed\s+per\s+(\d+)\s+item\s+evasion\s+on\s+equipped\s+armour/i))) pushD(3, 5, +m[1], +m[2]);
+    if ((m = line.match(/(\d+)%\s+reduced\s+bonuses\s+gained\s+from\s+equipped\s+focus/i))) pushD(3, 12, Math.max(0, 1 - +m[1] / 100));
+    if ((m = line.match(/\+?(\d+)\s+to\s+armour\s+for\s+each\s+connected\s+notable\s+passive\s+skill\s+allocated/i))) pushD(3, 13, +m[1]);
+    if ((m = line.match(/\+?(\d+)\s+to\s+armour\s+per\s+(\d+)\s+spirit/i))) pushD(3, 14, +m[1] / Math.max(1, +m[2]));
+    if ((m = line.match(/(\d+)%\s+increased\s+(spell\s+)?damage\s+per\s+(\d+)\s+strength/i))) pushD(3, 16, +m[1], +m[3], m[2] ? 1 : 0);
+    if ((m = line.match(/persistent\s+buffs\s+have\s+(\d+)%\s+less\s+reservation/i))) pushD(3, 19, Math.max(0.1, 1 - +m[1] / 100));
+    if ((m = line.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+elemental\s+damage/i))) pushD(1, 23, +m[1], /while\s+shapeshifted/i.test(line) ? 1 : 0);
+    if ((m = line.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+(fire|cold|lightning|chaos)\s+damage/i))) {
+      const t = m[2].toLowerCase();
+      pushD(1, 24, +m[1], t === 'fire' ? 0 : t === 'cold' ? 1 : t === 'lightning' ? 2 : 3, /while\s+shapeshifted/i.test(line) ? 1 : 0);
+    }
+    if ((m = line.match(/(\d+)%\s+increased\s+block\s+chance|막기\s*확률\s*(\d+)%\s*증가/i))) pushD(1, 25, mNum(m), /while\s+your\s+companion/i.test(line) ? 1 : 0);
+    if ((m = line.match(/(\d+)%\s+increased\s+damage\s+per\s+(\d+)\s+of\s+your\s+lowest\s+attribute/i))) pushD(3, 27, +m[1], +m[2]);
+    if ((m = line.match(/(\d+)%\s+(?:increased|more)\s+(armour|evasion(?:\s+rating)?|energy\s+shield)\s+from\s+equipped\s+(helmet|body\s+armour|gloves|boots|focus)/i))) {
+      const sr = m[2].toLowerCase();
+      pushD(2, 28, +m[1], sr.includes('armour') ? 0 : sr.includes('evasion') ? 1 : 2, slotCodeOf(m[3].toLowerCase()));
+    }
+    if ((m = line.match(/\+?(\d+)\s+to\s+(evasion\s+rating|maximum\s+energy\s+shield|armour|maximum\s+life)\s+per\s+(\d+)\s+(?:item\s+)?(energy\s+shield|evasion(?:\s+rating)?|armour)\s+on\s+equipped\s+(helmet|body\s+armour|gloves|boots)/i))) {
+      const tr = m[2].toLowerCase(), sr = m[4].toLowerCase();
+      pushD(2, 29, +m[1], tr.includes('evasion') ? 1 : tr.includes('energy') ? 2 : tr.includes('life') ? 3 : 0, +m[3], sr.includes('evasion') ? 1 : sr.includes('armour') ? 0 : 2, slotCodeOf(m[5].toLowerCase()));
     }
   }
 
-  if (!found) return [];
-
-  const path: string[] = [];
-  let cur: string | null = targetId;
-  while (cur !== null) {
-    if (!allocatedIds.has(cur)) path.push(cur);
-    cur = parent.get(cur) ?? null;
+  const pEnd = ops.length;
+  for (const [rx, op, cap] of OFFENSE_SIMPLE_RX) if ((m = line.match(rx))) ops.push(op, mNum(m, cap));
+  if ((m = line.match(/adds\s+(\d+)\s+to\s+(\d+)\s+(?:physical|fire|cold|lightning|chaos)\s+damage|(?:물리|화염|냉기|번개|카오스)\s*피해\s*(\d+)~(\d+)\s*추가/i))) {
+    ops.push(34, safeModNum(m[1] ?? m[3], 100_000), 35, safeModNum(m[2] ?? m[4], 100_000));
   }
-  path.reverse();
-  return path;
+  if (!lower.includes('movement') && !line.includes('이동') && (m = line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed|(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/i))) {
+    const isAtk = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
+    const isCast = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
+    ops.push(isAtk ? 40 : isCast ? 41 : 26, mNum(m, 10_000));
+  }
+  if (!isPer && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
+    if ((m = line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage|(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/i))) {
+      const isSp = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
+      const isAt = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
+      ops.push(isAt ? 42 : isSp ? 43 : 24, mNum(m, 50_000));
+    }
+  }
+  if (!lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
+    if ((m = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, 1 + v / 100); }
+    if ((m = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, Math.max(0.25, 1 - v / 100)); }
+  }
+
+  const res: CompiledLine = { raw: rawLine, subj, cond, ops, pEnd, dOps, dTier };
+  if (lineCache.size >= 16384) lineCache.clear();
+  lineCache.set(rawLine, res);
+  return res;
 }
 
-/**
- * After unallocating a node, prune any downstream nodes disconnected from classStartId / ascStartId.
- */
+const allowOff = (subj: 0 | 1 | 2 | 3 | 4, isMin?: boolean, isTot?: boolean) =>
+  subj === 0 || (subj === 1 ? isMin !== false : subj === 2 ? isTot !== false : subj === 3 && (isMin === true || isTot === true || (isMin === undefined && isTot === undefined)));
+
+function initBuf(buf: Float64Array, off: number): void {
+  buf.fill(0, off, off + STRIDE);
+  buf[off + 8] = buf[off + 25] = buf[off + 27] = buf[off + 29] = 1;
+}
+
+function applyLineToBuf(
+  cl: CompiledLine, buf: Float64Array, off: number, scale: number, skipCrit: boolean,
+  isAtk?: boolean, isMin?: boolean, isTot?: boolean, multOut?: [number, number],
+): void {
+  const ops = cl.ops, pEnd = cl.pEnd;
+  for (let i = 0; i < pEnd; i += 2) {
+    const op = ops[i], v = ops[i + 1];
+    if (op === 44) { if (multOut) multOut[0] = clampMult(multOut[0] * v); else buf[off + 8] = clampMult(buf[off + 8] * v); }
+    else buf[off + op] += v * scale;
+  }
+  if (pEnd < ops.length && allowOff(cl.subj, isMin, isTot)) {
+    for (let i = pEnd; i < ops.length; i += 2) {
+      const op = ops[i], v = ops[i + 1];
+      if (op < 36) { if (op !== 28 || !skipCrit) buf[off + op] += v * scale; }
+      else if (op === 36) buf[off + 36] += v;
+      else if (op === 40) { if (isAtk !== false) buf[off + 26] += v * scale; }
+      else if (op === 41) { if (isAtk !== true) buf[off + 26] += v * scale; }
+      else if (op === 42) { if (isAtk !== false) buf[off + 24] += v * scale; }
+      else if (op === 43) { if (isAtk !== true) buf[off + 24] += v * scale; }
+      else if (op === 45) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
+    }
+  }
+}
+
+const MULT_PAIR: [number, number] = [1, 1];
+function applyScaledNodeLines(
+  lines: CompiledLine[], buf: Float64Array, off: number, scale: number, skipCrit: boolean,
+  isAtk: boolean | undefined, isMin: boolean | undefined, isTot: boolean | undefined,
+  cMask: readonly [number, number] | null,
+): number {
+  let skipped = 0;
+  MULT_PAIR[0] = MULT_PAIR[1] = 1;
+  for (let i = 0; i < lines.length; i++) {
+    const cl = lines[i];
+    if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) { skipped++; continue; }
+    applyLineToBuf(cl, buf, off, scale, skipCrit, isAtk, isMin, isTot, MULT_PAIR);
+  }
+  if (MULT_PAIR[0] !== 1) buf[off + 8] = clampMult(buf[off + 8] * (1 + (MULT_PAIR[0] - 1) * scale));
+  if (MULT_PAIR[1] !== 1) buf[off + 25] = clampMult(buf[off + 25] * (1 + (MULT_PAIR[1] - 1) * scale));
+  return skipped;
+}
+
+const TMP_ACC_BUF = new Float64Array(STRIDE);
+export function applyStatLine(
+  rawLine: string, acc: StatAccumulator,
+  opts: { isPassiveTree?: boolean; rule10ZeroTreeCrit?: boolean; isAttackSkill?: boolean; isMinionSkill?: boolean; isTotemSkill?: boolean } = {},
+): void {
+  const cl = compileStatLine(rawLine);
+  if (cl.ops.length === 0) return;
+  initBuf(TMP_ACC_BUF, 0);
+  applyLineToBuf(cl, TMP_ACC_BUF, 0, 1, Boolean(opts.isPassiveTree && opts.rule10ZeroTreeCrit), opts.isAttackSkill, opts.isMinionSkill, opts.isTotemSkill);
+  const rec = acc as unknown as Record<string, number>;
+  for (let i = 0; i < ACC_KEYS.length; i++) {
+    const v = TMP_ACC_BUF[i];
+    if (i === 8 || i === 25 || i === 27 || i === 29) { if (v !== 1) rec[ACC_KEYS[i]] = clampMult(rec[ACC_KEYS[i]] * v); }
+    else if (v !== 0) rec[ACC_KEYS[i]] += v;
+  }
+}
+
+// ─── Cold Trace Helpers (kept outside executePob2Build for small hot bytecode) ─
+const TRACE_SLOTS: ReadonlyArray<[number, keyof Pob2CalcTrace['sources']]> = [
+  [0, 'str'], [3, 'incStr'], [1, 'dex'], [4, 'incDex'], [2, 'int'], [5, 'incInt'], [6, 'flatLife'], [7, 'incLife'],
+  [9, 'flatEs'], [10, 'incEs'], [11, 'flatArmour'], [12, 'incArmour'], [13, 'flatEvasion'], [14, 'incEvasion'],
+  [16, 'runicWard'], [15, 'deflect'], [20, 'chaosRes'], [22, 'spirit'], [23, 'incSpirit'],
+  [24, 'incDmg'], [33, 'extraDmg'], [32, 'pen'], [28, 'critInc'], [30, 'flatCrit'], [31, 'critMulti'], [26, 'incSpeed'],
+];
+const ELE_KEYS = [['fireRes', 'fireResRaw', 'maxFireRes', 'maxFireResBonus'], ['coldRes', 'coldResRaw', 'maxColdRes', 'maxColdResBonus'], ['lightningRes', 'lightningResRaw', 'maxLightningRes', 'maxLightningResBonus']] as const;
+
+const T_BUF = new Float64Array(STRIDE);
+function addSrc(trace: Pob2CalcTrace, k: keyof Pob2CalcTrace['sources'], cat: CalcSourceCategory, src: string, det: string, val: number, raw?: string): void {
+  if (val !== 0) trace.sources[k].push(raw !== undefined ? { category: cat, sourceKo: src, detailKo: det, value: val, rawLine: raw } : { category: cat, sourceKo: src, detailKo: det, value: val });
+}
+const addDer = (trace: Pob2CalcTrace, k: keyof Pob2CalcTrace['sources'], det: string, val: number) => addSrc(trace, k, 'derived', '파생 규칙', det, val);
+
+function recordBufToTrace(trace: Pob2CalcTrace, meta: TraceMeta, buf: Float64Array, sc: number): void {
+  const s = trace.sources;
+  for (let i = 0; i < TRACE_SLOTS.length; i++) { const v = buf[TRACE_SLOTS[i][0]] * sc; if (v !== 0) s[TRACE_SLOTS[i][1]].push({ ...meta, value: v }); }
+  if (buf[8] !== 1) s.moreLife.push({ ...meta, value: 1 + (buf[8] - 1) * sc });
+  if (buf[19] !== 0) {
+    const v = buf[19] * sc;
+    for (let i = 0; i < 3; i++) { trace[ELE_KEYS[i][3]] += v; s[ELE_KEYS[i][2]].push({ ...meta, value: v }); }
+  }
+  if (buf[21] !== 0) { const v = buf[21] * sc; trace.maxChaosResBonus += v; s.maxChaosRes.push({ ...meta, value: v }); }
+  if (buf[36] !== 0) s.skillLevel.push({ ...meta, value: buf[36] });
+  if (buf[34] !== 0 || buf[35] !== 0) {
+    const mn = buf[34] * sc, mx = buf[35] * sc;
+    s.flatAdd.push({ ...meta, detailKo: `${meta.detailKo} (${Math.round(mn)}~${Math.round(mx)})`, value: (mn + mx) / 2 });
+  }
+  if (buf[25] !== 1) s.moreDmg.push({ ...meta, value: 1 + (buf[25] - 1) * sc });
+  if (buf[29] !== 1) s.critMore.push({ ...meta, value: 1 + (buf[29] - 1) * sc });
+  if (buf[27] !== 1) s.moreSpeed.push({ ...meta, value: 1 + (buf[27] - 1) * sc });
+}
+
+function recordPerElemResist(trace: Pob2CalcTrace, rawLine: string, meta: TraceMeta, sc: number, hasAllMax: boolean): void {
+  const line = rawLine.trim();
+  if (!line || subjectCode(line) !== 0 || hasAllMax) return;
+  const lower = line.toLowerCase(), isCond = /\b(?:per\s+\d+|if\s+you\s+have\s+at\s+least)\b/i.test(line);
+  const push = (idx: number, v: number, mx: boolean) => {
+    if (!v) return;
+    const ek = ELE_KEYS[idx];
+    if (mx) { trace[ek[3]] += v; trace.sources[ek[2]].push({ ...meta, value: v }); }
+    else { trace[ek[1]] += v; trace.sources[ek[0]].push({ ...meta, value: v }); }
+  };
+  const eIdx = (el: string) => (el === 'fire' || el === '화염' ? 0 : el === 'cold' || el === '냉기' ? 1 : 2);
+  let m = line.match(/([+-]?\d+)%\s+to\s+all\s+maximum\s+elemental\s+resistances?|최대\s*모든\s*원소\s*저항\s*([+-]?\d+)%/i);
+  if (m && !isCond) { const v = mNum(m, 100) * sc; push(0, v, true); push(1, v, true); push(2, v, true); return; }
+  m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(fire|cold|lightning)\s+resistance|최대\s*(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/i);
+  if (m && !isCond) { push(eIdx((m[2] ?? m[3]).toLowerCase()), safeModNum(m[1] ?? m[4], 100) * sc, true); return; }
+  if ((m = line.match(RX_ALL_ELE))) { const v = mNum(m, 1000) * sc; push(0, v, false); push(1, v, false); push(2, v, false); return; }
+  if (!lower.includes('maximum') && !line.includes('최대') && (m = line.match(RX_ONE_ELE))) push(eIdx((m[2] ?? m[3]).toLowerCase()), safeModNum(m[1] ?? m[4], 1000) * sc, false);
+}
+
+function traceLine(trace: Pob2CalcTrace, cl: CompiledLine, skipC: boolean, isAtk: boolean, isMin: boolean, isTot: boolean, meta: TraceMeta, sc: number): void {
+  initBuf(T_BUF, 0);
+  applyLineToBuf(cl, T_BUF, 0, 1, skipC, isAtk, isMin, isTot);
+  recordBufToTrace(trace, meta, T_BUF, sc);
+  recordPerElemResist(trace, cl.raw, meta, sc, T_BUF[19] !== 0);
+}
+
+function emitInitTrace(trace: Pob2CalcTrace, cls: Pob2ClassDef | undefined, state: Pob2BuildState, cfg: Pob2BuildConfig, bStr: number, bDex: number, bInt: number, lvlLife: number, penPct: number): void {
+  const cn = cls?.nameKo ?? state.classId;
+  addSrc(trace, 'str', 'base', '기본', `${cn} 기본 힘`, bStr);
+  addSrc(trace, 'dex', 'base', '기본', `${cn} 기본 민첩`, bDex);
+  addSrc(trace, 'int', 'base', '기본', `${cn} 기본 지능`, bInt);
+  addSrc(trace, 'flatLife', 'base', '기본', `레벨 ${state.level} 기본 생명력 (28 + ${state.level} × 12)`, lvlLife);
+  addSrc(trace, 'flatLife', 'quest', '퀘스트 보상', '캠페인 영구 생명력', cfg.quest.life);
+  addSrc(trace, 'spirit', 'quest', '퀘스트 보상', '캠페인 영구 정신력', cfg.quest.spirit);
+  const pd = cfg.resistPenaltyActs === null ? `캠페인 저항 페널티 (자동 · 레벨 ${state.level})` : `캠페인 저항 페널티 (${cfg.resistPenaltyActs}막 완료)`;
+  const qVals = [cfg.quest.fireResPct, cfg.quest.coldResPct, cfg.quest.lightningResPct];
+  const qLbls = ['캠페인 영구 화염 저항', '캠페인 영구 냉기 저항', '캠페인 영구 번개 저항'];
+  for (let i = 0; i < 3; i++) {
+    if (penPct) { trace[ELE_KEYS[i][1]] += penPct; addSrc(trace, ELE_KEYS[i][0], 'base', '캠페인 페널티', pd, penPct); }
+    if (qVals[i]) { trace[ELE_KEYS[i][1]] += qVals[i]; addSrc(trace, ELE_KEYS[i][0], 'quest', '퀘스트 보상', qLbls[i], qVals[i]); }
+  }
+}
+
+function emitDerivedTrace(
+  trace: Pob2CalcTrace, buf: Float64Array, gear: Record<GearSlotId, EquippedGearSlot>, isAtk: boolean,
+  dDblEva: number, dHalfEva: number, dFocus: number, hpCritB: number, hpSpdM: number, hpEs: number, hpEva: number,
+): void {
+  trace.rawStr = buf[0]; trace.incStrPct = buf[3]; trace.rawDex = buf[1]; trace.incDexPct = buf[4]; trace.rawInt = buf[2]; trace.incIntPct = buf[5];
+  const strV = Math.round(buf[0] * (1 + buf[3] / 100)), dexV = Math.round(buf[1] * (1 + buf[4] / 100)), intV = Math.round(buf[2] * (1 + buf[5] / 100));
+  addDer(trace, 'flatLife', `힘 보정 (${strV} × ${D[15]}${D[15] === 1 ? ' · 거인의 피' : ''})`, strV * D[15]);
+  if (D[11] > 0 && buf[18] > 0) {
+    const sh = buf[18] * (D[11] / 100), det = `${trace.fireResShareLabels[0] ?? '화염 저항 공유'} (화염 저항 +${Math.round(buf[18])}%의 ${D[11]}%)`;
+    trace.coldResRaw += sh; trace.lightningResRaw += sh; addDer(trace, 'coldRes', det, sh); addDer(trace, 'lightningRes', det, sh);
+  }
+  if (dDblEva) addDer(trace, 'flatEvasion', `${DR.dblEvaLbl} (투구·장갑·장화 회피 2배)`, dDblEva);
+  if (dHalfEva) addDer(trace, 'flatEvasion', `${DR.halfEvaLbl} (갑옷 회피 절반)`, dHalfEva);
+  if (dFocus) addDer(trace, 'flatEs', `${DR.focusLbl} (집중구 보너스 감소)`, dFocus);
+  if (D[13] > 0) addDer(trace, 'flatArmour', `${DR.armSpLbl?.join(', ') || '정신력 기반 방어도'} (정신력 비례 방어도)`, Math.round(buf[22] * (1 + buf[23] / 100) * D[13]));
+  if (D[14] > 0) addDer(trace, 'flatArmour', `${DR.armStrLbl?.join(', ') || '힘 기반 방어도'} (힘 ${strV} × ${D[14]})`, Math.round(strV * D[14]));
+  if (DR.dmgStr) for (let i = 0; i < DR.dmgStr.length; i++) { const [pct, div, spO] = DR.dmgStr[i]; if (!(spO && isAtk)) addDer(trace, 'incDmg', `${DR.dmgStrLbl?.[i] ?? '힘 비례 피해'} (힘 ${strV}, ${div}당 +${pct}%)`, Math.floor(strV / Math.max(1, div)) * pct); }
+  if (DR.dmgLow) { const lo = Math.min(strV, dexV, intV); for (let i = 0; i < DR.dmgLow.length; i++) { const [pct, div] = DR.dmgLow[i]; addDer(trace, 'incDmg', `${DR.dmgLowLbl?.[i] ?? '최저 능력치 비례 피해'} (최저 ${lo}, ${div}당 +${pct}%)`, Math.floor(lo / Math.max(1, div)) * pct); } }
+  if (DR.slotRules) {
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < DR.slotRules.length; i++) {
+      const r = DR.slotRules[i];
+      if (r[0] !== (pass === 0)) continue;
+      const res = applySlotRule(r[0], r[1], r[2], r[3], r[4], r[5], gear, null, 0);
+      if (res && res[1]) addDer(trace, res[0], `${r[6] ?? (r[0] ? (r[2] === 0 ? '부위 방어도 증폭' : r[2] === 1 ? '부위 회피 증폭' : '부위 ES 증폭') : '부위 교차 스케일링')} (${res[2]})`, res[1]);
+    }
+  }
+  if (hpCritB) addDer(trace, 'flatCrit', `공허한 손바닥 기법 (방어구 ES ${hpEs})`, hpCritB);
+  if (hpSpdM !== 1) addDer(trace, 'moreSpeed', `공허한 손바닥 기법 (방어구 회피 ${hpEva})`, hpSpdM);
+}
+
+function emitOffenseTrace(
+  trace: Pob2CalcTrace, sk: Pob2ActiveSkill, setup: SkillLinkSetup, actSups: CSup[], buf: Float64Array,
+  unarmed: boolean, sNoCrit: boolean, enemyResPct: number, enemyTakenPct: number,
+  rawInc: number, totInc: number, totMore: number, totExt: number, totPen: number,
+  effERes: number, resMult: number, effCritCh: number, effCritM: number, critAvg: number,
+  aps: number, avgHit: number, effDps: number, manaCast: number,
+): void {
+  const sInc: CalcSourceEntry[] = [], sMore: CalcSourceEntry[] = [], sEx: CalcSourceEntry[] = [], sPn: CalcSourceEntry[] = [];
+  const sCI: CalcSourceEntry[] = [], sCM: CalcSourceEntry[] = [], sCMu: CalcSourceEntry[] = [], sIS: CalcSourceEntry[] = [], sMS: CalcSourceEntry[] = [];
+  if (SB_OUT[1]) sInc.push({ category: 'support', sourceKo: '스킬 퀄리티', detailKo: `젬 퀄리티 ${setup.quality}%`, value: SB_OUT[1] });
+  for (const cs of actSups) {
+    const g = cs.g, meta = { category: 'support' as const, sourceKo: '보조 젬', detailKo: g.nameKo };
+    if (g.incDmgPct) sInc.push({ ...meta, value: g.incDmgPct });
+    if (g.moreDmgPct) sMore.push({ ...meta, value: cs.mDmg });
+    if (g.extraDmgPct) sEx.push({ ...meta, value: g.extraDmgPct });
+    if (g.penPct) sPn.push({ ...meta, value: g.penPct });
+    if (g.critChancePct) sCI.push({ ...meta, value: g.critChancePct });
+    if (g.critChanceMorePct) sCM.push({ ...meta, value: cs.cMore });
+    if (g.critMultiPct) sCMu.push({ ...meta, value: g.critMultiPct });
+    if (g.incSpeedPct) sIS.push({ ...meta, value: g.incSpeedPct });
+    if (g.moreSpeedPct) sMS.push({ ...meta, value: cs.mSpd });
+  }
+  trace.offense = {
+    skillId: sk.id, skillNameKo: sk.nameKo, isAttack: sk.isAttack, unarmedQuarterstaff: unarmed,
+    baseGemLevel: setup.gemLevel, skillLevelBonus: buf[36], effectiveGemLevel: SB_OUT[0],
+    quality: setup.quality, qualityIncPct: SB_OUT[1], rawBaseAvg: SB_OUT[2],
+    flatAddMin: buf[34], flatAddMax: buf[35], rawIncDmgPct: rawInc,
+    totalIncDmgPct: totInc, totalMoreMult: totMore, totalExtraDmgPct: totExt,
+    baseCritPct: SB_OUT[4], critIncPct: buf[28] + SUP_V[4], flatCritBonusPct: buf[30],
+    critMoreMult: buf[29] * SUP_V[5], critsDisabled: sNoCrit, effectiveCritChancePct: effCritCh,
+    effectiveCritMultiPct: effCritM, critAvgMult: critAvg, enemyResPct,
+    totalPenPct: totPen, effectiveEnemyResPct: effERes, resMult,
+    enemyDamageTakenIncPct: enemyTakenPct, enemyTakenMult: SB_OUT[6],
+    baseSpeed: SB_OUT[3], incSpeedPct: buf[26] + SUP_V[3], moreSpeedMult: buf[27] * SUP_V[2],
+    actionsPerSec: aps, avgHit, effectiveDps: effDps, manaCostPerCast: manaCast, manaPerSec: Math.round(manaCast * aps),
+    supportIncDmg: sInc, supportMoreDmg: sMore, supportExtraDmg: sEx, supportPen: sPn,
+    supportCritInc: sCI, supportCritMore: sCM, supportCritMulti: sCMu, supportIncSpeed: sIS, supportMoreSpeed: sMS,
+  };
+}
+
+function finalizeTrace(trace: Pob2CalcTrace, buf: Float64Array, shield: boolean): void {
+  const d = DEF_OUT;
+  Object.assign(trace, {
+    smallPassiveEffectPct: D[16], hasChaosInoculation: D[0] !== 0, doubleChaosRes: D[1] !== 0, strLifePerPoint: D[15],
+    esAddedToArmourPct: D[10], esAddedToArmour: d[2], fireResSharePct: D[11], defendArmourMult: D[18],
+    maxPhysMitRatioCap: D[19], deflectFromArmourPct: D[20], armourToElePct: buf[39],
+    hasShieldEquipped: shield, incBlockPct: buf[37], maxBlockBonus: buf[38], maxBlockPct: d[21], effectiveBlockPct: d[22], blockMult: d[23],
+    persistentBuffResMult: D[17], flatLife: buf[6], incLifePct: buf[7], moreLifeMult: buf[8],
+    flatEs: buf[9], incEsPct: buf[10], flatArmour: buf[11], incArmourPct: buf[12], flatEvasion: buf[13], incEvasionPct: buf[14],
+    runicWard: buf[16], directDeflectPct: buf[15], deflectPool: d[6], evaDeflectBonus: d[7], deflectEhpMult: d[20],
+    rawEvadeChance: d[18], avoidMult: d[19], hitPool: d[12], physMitRatio: d[13], effectiveEleMit: d[15], avgMit: d[17],
+    rawSpirit: buf[22], incSpiritPct: buf[23], chaosResAdditive: buf[20],
+  });
+}
+
+// ─── WeakMap Compiled Dataset Indexes ─────────────────────────────────────────
+interface TreeIdx {
+  n: number; id2i: Map<string, number>; i2id: string[]; nodes: Pob2TreeNode[];
+  kind: Uint8Array; asc: Uint8Array; ascN: (string | undefined)[];
+  x: Float64Array; y: Float64Array; aOff: Int32Array; aTgt: Int32Array;
+  clsMap: Map<string, Pob2ClassDef>; lines: (CompiledLine[] | undefined)[];
+  dTier: Uint8Array; allDone: boolean;
+  bEp: number; bSeen: Int32Array; bQ: Int32Array; bPar: Int32Array; bDist: Int32Array; bCpx: Uint8Array;
+  aEp: number; aSeen: Int32Array; tmpNodes: Int32Array; sBuf: Float64Array | null;
+}
+const treeIdxCache = new WeakMap<Pob2TreeData, TreeIdx>();
+function getTreeIdx(tree: Pob2TreeData): TreeIdx {
+  const hit = treeIdxCache.get(tree);
+  if (hit) return hit;
+  const i2id = Object.keys(tree.nodes), n = i2id.length, id2i = new Map<string, number>();
+  const nodes: Pob2TreeNode[] = new Array(n), kind = new Uint8Array(n), asc = new Uint8Array(n);
+  const ascN: (string | undefined)[] = new Array(n), x = new Float64Array(n), y = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const id = i2id[i], nd = tree.nodes[id];
+    id2i.set(id, i); nodes[i] = nd; x[i] = nd.x; y[i] = nd.y; asc[i] = nd.asc ? 1 : 0; ascN[i] = nd.asc;
+    kind[i] = nd.kind === 'small' ? 1 : nd.kind === 'notable' ? 2 : nd.kind === 'keystone' ? 3
+      : nd.kind === 'jewel' ? 4 : nd.kind === 'start' ? 0 : nd.kind === 'ascStart' ? 5 : nd.kind === 'ascSmall' ? 6 : 7;
+  }
+  let tot = 0;
+  for (let i = 0; i < n; i++) tot += nodes[i].adj.length;
+  const aOff = new Int32Array(n + 1), aTgt = new Int32Array(tot);
+  let cur = 0;
+  for (let i = 0; i < n; i++) {
+    aOff[i] = cur;
+    for (const aj of nodes[i].adj) { const t = id2i.get(aj); if (t !== undefined) aTgt[cur++] = t; }
+  }
+  aOff[n] = cur;
+  const ti: TreeIdx = {
+    n, id2i, i2id, nodes, kind, asc, ascN, x, y, aOff, aTgt: cur === tot ? aTgt : aTgt.subarray(0, cur),
+    clsMap: new Map(tree.classes.map((c) => [c.id, c])), lines: new Array(n), dTier: new Uint8Array(n), allDone: false,
+    bEp: 0, bSeen: new Int32Array(n), bQ: new Int32Array(n), bPar: new Int32Array(n), bDist: new Int32Array(n),
+    bCpx: new Uint8Array(n), aEp: 0, aSeen: new Int32Array(n), tmpNodes: new Int32Array(n), sBuf: null,
+  };
+  treeIdxCache.set(tree, ti);
+  return ti;
+}
+
+function nodeLines(ti: TreeIdx, u: number): CompiledLine[] {
+  const hit = ti.lines[u];
+  if (hit) return hit;
+  const stats = ti.nodes[u].stats;
+  if (stats.length === 0) return (ti.lines[u] = []);
+  const arr = new Array<CompiledLine>(stats.length);
+  let tier = 0;
+  for (let i = 0; i < stats.length; i++) { const cl = compileStatLine(stats[i]); arr[i] = cl; if (cl.dTier > tier) tier = cl.dTier; }
+  ti.dTier[u] = tier;
+  return (ti.lines[u] = arr);
+}
+
+interface CSup { g: Pob2SupportGem; idx: number; mDmg: number; mSpd: number; cMore: number; mana: number; fl: number; }
+interface CAct { sk: Pob2ActiveSkill; min: boolean; tot: boolean; totTag: boolean; wcTag: boolean; }
+interface GemsIdx { actMap: Map<string, CAct>; firstAct: CAct | null; supMap: Map<string, CSup>; topNext: CSup[]; anyPos: CSup[]; topBySk: Map<string, CSup[]>; }
+const gemsIdxCache = new WeakMap<Pob2GemsData, GemsIdx>();
+function getGemsIdx(data: Pob2GemsData): GemsIdx {
+  const hit = gemsIdxCache.get(data);
+  if (hit) return hit;
+  const actMap = new Map<string, CAct>();
+  let firstAct: CAct | null = null;
+  for (let i = 0; i < data.activeSkills.length; i++) {
+    const sk = data.activeSkills[i], low = sk.tags.map((t) => t.toLowerCase());
+    const ca: CAct = { sk, min: sk.tags.includes('minion'), tot: sk.tags.includes('totem'), totTag: low.includes('totem'), wcTag: low.includes('warcry') };
+    actMap.set(sk.id, ca);
+    if (i === 0) firstAct = ca;
+  }
+  const supMap = new Map<string, CSup>(), topNext: CSup[] = [], anyPos: CSup[] = [];
+  for (let i = 0; i < data.supportGems.length; i++) {
+    const g = data.supportGems[i];
+    const hasTop = g.moreDmgPct > 0 || g.moreSpeedPct > 0 || g.incSpeedPct > 0 || g.critMultiPct > 0 || g.penPct > 0 || g.extraDmgPct > 0;
+    const hasPos = hasTop || g.incDmgPct > 0 || g.critChancePct > 0 || g.critChanceMorePct > 0;
+    const tags = new Set(g.tags.map((t) => t.toLowerCase())), ts = g.tagString.toLowerCase(), nl = g.name.toLowerCase();
+    let fl = 0;
+    if (tags.has('totem') || nl.includes('totem')) fl |= 1;
+    if (tags.has('warcry') || nl.includes('warcry')) fl |= 2;
+    if (nl.includes('retaliat') || nl.includes('combo finisher') || nl.includes('alignment') || nl.includes('long fuse')) fl |= 4;
+    if ((tags.has('spell') || ts.includes('spell')) && !tags.has('attack')) fl |= 8;
+    if ((tags.has('melee') || tags.has('attack') || ts.includes('melee') || ts.includes('attack')) && !tags.has('spell')) fl |= 16;
+    if (g.id === 'SupportControlledDestructionPlayer' || g.desc.toLowerCase().includes('preventing them from dealing critical hits')) fl |= 32;
+    const cs: CSup = { g, idx: i, mDmg: Math.max(0.25, 1 + g.moreDmgPct / 100), mSpd: Math.max(0.35, 1 + g.moreSpeedPct / 100), cMore: Math.max(0.2, 1 + g.critChanceMorePct / 100), mana: Math.max(0.5, g.manaMult / 100), fl };
+    supMap.set(g.id, cs);
+    if (hasTop) topNext.push(cs);
+    if (hasPos) anyPos.push(cs);
+  }
+  const gi: GemsIdx = { actMap, firstAct, supMap, topNext, anyPos, topBySk: new Map() };
+  gemsIdxCache.set(data, gi);
+  return gi;
+}
+
+const supCompat = (cs: CSup, ca: CAct) =>
+  ((cs.fl & 1) === 0 || ca.totTag) && ((cs.fl & 2) === 0 || ca.wcTag) && (ca.sk.isAttack ? (cs.fl & 8) === 0 : (cs.fl & 20) === 0);
+
+interface CJewel { j: Pob2JewelItem; hasLvl: boolean; tl: boolean; st: CompiledLine[]; pS: CompiledLine | null; pN: CompiledLine | null; }
+interface CRune { item: Pob2SocketableItem; slots: Record<string, CompiledLine[]>; }
+interface SockIdx { jMap: Map<string, CJewel>; rMap: Map<string, CRune>; }
+const sockIdxCache = new WeakMap<Pob2SocketablesData, SockIdx>();
+function getSockIdx(data: Pob2SocketablesData): SockIdx {
+  const hit = sockIdxCache.get(data);
+  if (hit) return hit;
+  const jMap = new Map<string, CJewel>(), rMap = new Map<string, CRune>();
+  for (const j of data.jewels) {
+    jMap.set(j.id, {
+      j, hasLvl: j.stats.some((st) => /\+\d+\s+to\s+level\s+of|스킬\s*(?:젬\s*)?레벨\s*\+/i.test(st)),
+      tl: j.id.includes('timelost') || j.nameKo.includes('시간 상실'), st: j.stats.map(compileStatLine),
+      pS: j.perAllocatedSmall ? compileStatLine(j.perAllocatedSmall) : null,
+      pN: j.perAllocatedNotable ? compileStatLine(j.perAllocatedNotable) : null,
+    });
+  }
+  for (const item of data.socketables) {
+    const slots: Record<string, CompiledLine[]> = {};
+    for (const k in item.slots) slots[k] = item.slots[k].map(compileStatLine);
+    rMap.set(item.id, { item, slots });
+  }
+  const si: SockIdx = { jMap, rMap };
+  sockIdxCache.set(data, si);
+  return si;
+}
+
+// ─── Graph Algorithms (CSR Typed-Array Fast Path) ─────────────────────────────
+export function findShortestPassivePath(
+  tree: Pob2TreeData, allocatedIds: Set<string>, targetId: string, classStartId: string, ascStartId: string | null,
+): string[] {
+  const ti = getTreeIdx(tree), tgt = ti.id2i.get(targetId);
+  if (tgt === undefined) return [];
+  if (allocatedIds.has(targetId)) return [targetId];
+  const tAsc = ti.ascN[tgt], isTAsc = Boolean(tAsc);
+  if (!isTAsc && ti.kind[tgt] === 0 && targetId !== classStartId) return [];
+  const ascIdx = ascStartId ? ti.id2i.get(ascStartId) : undefined;
+  if (isTAsc && (ascIdx === undefined || ti.ascN[ascIdx] !== tAsc)) return [];
+  const clsIdx = ti.id2i.get(classStartId);
+
+  const ep = ++ti.bEp, seen = ti.bSeen, q = ti.bQ, par = ti.bPar;
+  let tail = 0;
+  for (const id of allocatedIds) {
+    const u = ti.id2i.get(id);
+    if (u !== undefined && (isTAsc ? ti.ascN[u] === tAsc : ti.asc[u] === 0) && seen[u] !== ep) { seen[u] = ep; par[u] = -1; q[tail++] = u; }
+  }
+  if (tail === 0) {
+    const s = isTAsc ? ascIdx : clsIdx;
+    if (s !== undefined) { seen[s] = ep; par[s] = -1; q[tail++] = s; }
+  }
+  if (tail === 0) return [];
+  let found = false;
+  for (let h = 0; h < tail; ) {
+    const curr = q[h++];
+    if (curr === tgt) { found = true; break; }
+    for (let e = ti.aOff[curr], end = ti.aOff[curr + 1]; e < end; e++) {
+      const nx = ti.aTgt[e];
+      if (seen[nx] === ep) continue;
+      if (isTAsc ? ti.ascN[nx] !== tAsc : ti.asc[nx] !== 0 || (ti.kind[nx] === 0 && nx !== clsIdx)) continue;
+      seen[nx] = ep; par[nx] = curr; q[tail++] = nx;
+    }
+  }
+  if (!found) return [];
+  const path: string[] = [];
+  for (let cur = tgt; cur !== -1; cur = par[cur]) { const id = ti.i2id[cur]; if (!allocatedIds.has(id)) path.push(id); }
+  return path.reverse();
+}
+
 export function removeNodeAndPruneOrphans(
-  tree: Pob2TreeData,
-  allocatedIds: string[],
-  removeId: string,
-  classStartId: string,
-  ascStartId: string | null,
+  tree: Pob2TreeData, allocatedIds: string[], removeId: string, classStartId: string, ascStartId: string | null,
 ): string[] {
   if (removeId === classStartId || removeId === ascStartId) return allocatedIds;
-  const remaining = new Set(allocatedIds.filter((id) => id !== removeId));
-  const keep = new Set<string>();
-
-  const bfsKeep = (seedId: string | null, isAsc: boolean) => {
-    if (!seedId || !remaining.has(seedId) || !tree.nodes[seedId]) return;
-    const seedAsc = tree.nodes[seedId]?.asc ?? null;
-    const q = [seedId];
-    keep.add(seedId);
-    let head = 0;
-    while (head < q.length) {
-      const curr = q[head++];
-      const node = tree.nodes[curr];
-      if (!node) continue;
-      for (const nextId of node.adj) {
-        if (keep.has(nextId) || !remaining.has(nextId)) continue;
-        const next = tree.nodes[nextId];
-        if (!next) continue;
-        if (isAsc ? next.asc !== seedAsc : Boolean(next.asc)) continue;
-        keep.add(nextId);
-        q.push(nextId);
+  const ti = getTreeIdx(tree), remEp = ++ti.aEp, aSeen = ti.aSeen;
+  for (const id of allocatedIds) if (id !== removeId) { const u = ti.id2i.get(id); if (u !== undefined) aSeen[u] = remEp; }
+  const keepEp = ++ti.bEp, seen = ti.bSeen, q = ti.bQ;
+  for (let p = 0; p < 2; p++) {
+    const sid = p === 0 ? classStartId : ascStartId, s = sid ? ti.id2i.get(sid) : undefined;
+    if (s === undefined || aSeen[s] !== remEp) continue;
+    const sAsc = ti.ascN[s];
+    seen[s] = keepEp; q[0] = s;
+    for (let h = 0, t = 1; h < t; ) {
+      const c = q[h++];
+      for (let e = ti.aOff[c], end = ti.aOff[c + 1]; e < end; e++) {
+        const nx = ti.aTgt[e];
+        if (seen[nx] === keepEp || aSeen[nx] !== remEp) continue;
+        if (p === 1 ? ti.ascN[nx] !== sAsc : ti.asc[nx] !== 0) continue;
+        seen[nx] = keepEp; q[t++] = nx;
       }
     }
-  };
-
-  bfsKeep(classStartId, false);
-  bfsKeep(ascStartId, true);
-
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const id of allocatedIds) {
-    if (keep.has(id) && !seen.has(id)) {
-      seen.add(id);
-      out.push(id);
-    }
+  }
+  const out: string[] = [], dedupEp = ++ti.aEp;
+  for (let i = 0; i < allocatedIds.length; i++) {
+    const id = allocatedIds[i], u = ti.id2i.get(id);
+    if (u !== undefined && seen[u] === keepEp && aSeen[u] !== dedupEp) { aSeen[u] = dedupEp; out.push(id); }
   }
   return out;
 }
 
-/**
- * Find allocated small & notable nodes geometrically inside a Jewel Socket's radius (for Time-Lost / Against the Darkness).
- */
 export function findAllocatedNodesInRadius(
-  tree: Pob2TreeData,
-  allocatedSet: Set<string>,
-  socketNodeId: string,
-  radius: number,
+  tree: Pob2TreeData, allocatedSet: Set<string>, socketNodeId: string, radius: number,
 ): { smallCount: number; notableCount: number; nodeIds: string[] } {
   const socket = tree.nodes[socketNodeId];
   if (!socket || radius <= 0) return { smallCount: 0, notableCount: 0, nodeIds: [] };
-  const r2 = radius * radius;
-  let smallCount = 0;
-  let notableCount = 0;
-  const nodeIds: string[] = [];
-
+  const r2 = radius * radius, nodeIds: string[] = [];
+  let smallCount = 0, notableCount = 0;
   for (const id of allocatedSet) {
     if (id === socketNodeId) continue;
     const n = tree.nodes[id];
     if (!n || n.asc) continue;
-    const dx = n.x - socket.x;
-    const dy = n.y - socket.y;
-    if (dx * dx + dy * dy <= r2) {
-      nodeIds.push(id);
-      if (n.kind === 'small') smallCount++;
-      else if (n.kind === 'notable') notableCount++;
-    }
+    const dx = n.x - socket.x, dy = n.y - socket.y;
+    if (dx * dx + dy * dy <= r2) { nodeIds.push(id); if (n.kind === 'small') smallCount++; else if (n.kind === 'notable') notableCount++; }
   }
   return { smallCount, notableCount, nodeIds };
 }
 
-/**
- * Resolve compatible mods of a Rune / Soul Core / Talisman when socketed into a specific gear slot.
- */
 export function getSocketableModsForGearSlot(item: Pob2SocketableItem, slot: EquippedGearSlot): string[] {
-  for (const key of slot.runeSlotKeys) {
-    if (item.slots[key] && item.slots[key].length > 0) {
-      return item.slots[key];
-    }
-  }
+  for (const k of slot.runeSlotKeys) if (item.slots[k]?.length) return item.slots[k];
   return [];
 }
 
@@ -1157,1793 +785,966 @@ export function isSocketableCompatibleWithSlot(item: Pob2SocketableItem, slot: E
   return slot.runeSlotKeys.some((k) => Boolean(item.slots[k]?.length));
 }
 
-/**
- * Compute spell or attack skill base average hit & actions/sec for a given skill setup and accumulated stats.
- */
-function computeSkillDpsFromSetup(
-  skill: Pob2ActiveSkill,
-  setup: SkillLinkSetup,
-  activeSupports: Pob2SupportGem[],
-  baseAcc: StatAccumulator,
-  weapon: EquippedGearSlot,
-  enemyResPct: number,
-  unarmedQuarterstaff = false,
-  enemyDamageTakenIncPct = 0,
-): {
-  dps: number;
-  avgHit: number;
-  actionsPerSec: number;
-  effectiveCritChancePct: number;
-  effectiveCritMultiPct: number;
-  totalMoreMult: number;
-  totalIncDmgPct: number;
-  totalPenPct: number;
-  totalExtraDmgPct: number;
-  manaCostPerCast: number;
-  effectiveGemLevel: number;
-  rawBaseAvg: number;
-  baseSpeed: number;
-  baseCrit: number;
-  qualityIncPct: number;
-  rawIncDmgPct: number;
-  critAvgMult: number;
-  effectiveEnemyRes: number;
-  resMult: number;
-  disableCrits: boolean;
-  supIncDmg: number;
-  supMoreDmg: number;
-  supIncSpeed: number;
-  supMoreSpeed: number;
-  supCritInc: number;
-  supCritMore: number;
-  supCritMulti: number;
-  supPen: number;
-  supExtra: number;
-} {
-  const effectiveGemLevel = Math.min(35, Math.max(1, setup.gemLevel + baseAcc.skillLevelBonus));
-  const levelDiff = effectiveGemLevel - 20;
-
-  // Support gem cumulative stats
-  let supMoreDmg = 1;
-  let supIncDmg = 0;
-  let supMoreSpeed = 1;
-  let supIncSpeed = 0;
-  let supCritInc = 0;
-  let supCritMore = 1;
-  let supCritMulti = 0;
-  let supPen = 0;
-  let supExtra = 0;
-  let supManaMult = 1;
-  let disableCrits = false;
-
-  for (const sup of activeSupports) {
-    supMoreDmg *= Math.max(0.25, 1 + sup.moreDmgPct / 100);
-    supIncDmg += sup.incDmgPct;
-    supMoreSpeed *= Math.max(0.35, 1 + sup.moreSpeedPct / 100);
-    supIncSpeed += sup.incSpeedPct;
-    supCritInc += sup.critChancePct;
-    supCritMore *= Math.max(0.2, 1 + sup.critChanceMorePct / 100);
-    supCritMulti += sup.critMultiPct;
-    supPen += sup.penPct;
-    supExtra += sup.extraDmgPct;
-    supManaMult *= Math.max(0.5, sup.manaMult / 100);
-    if (
-      sup.id === 'SupportControlledDestructionPlayer' ||
-      sup.desc.toLowerCase().includes('preventing them from dealing critical hits')
-    ) {
-      disableCrits = true;
-    }
-  }
-
-  // Quality bonus (typical PoE 2: +1% increased damage or +0.5% more per 1% quality)
-  const qualityIncPct = Math.round(setup.quality * 1.0);
-
-  let rawBaseAvg = 0;
-  let baseSpeed = 1 / Math.max(0.2, skill.castTime);
-  let baseCrit = skill.baseCrit;
-
-  if (skill.isAttack) {
-    if (unarmedQuarterstaff) {
-      // Hollow Palm Technique: base unarmed physical damage scales with Quarterstaff attack skill gem level
-      const unarmedScale = Math.pow(1.08, levelDiff);
-      const wMin = 155 * unarmedScale + baseAcc.flatAddMin;
-      const wMax = 235 * unarmedScale + baseAcc.flatAddMax;
-      const skillMultPct = (skill.dmgMultLv20 || 210) * Math.pow(1.06, levelDiff);
-      rawBaseAvg = ((wMin + wMax) / 2) * (skillMultPct / 100);
-      baseSpeed = 1.4;
-      baseCrit = 5;
-    } else {
-      const wMin = (weapon.physMin ?? 110) + (weapon.eleMin ?? 45) + baseAcc.flatAddMin;
-      const wMax = (weapon.physMax ?? 210) + (weapon.eleMax ?? 95) + baseAcc.flatAddMax;
-      const skillMultPct = (skill.dmgMultLv20 || 210) * Math.pow(1.06, levelDiff);
-      rawBaseAvg = ((wMin + wMax) / 2) * (skillMultPct / 100);
-      baseSpeed = weapon.attacksPerSec ?? 1.45;
-      baseCrit = weapon.weaponCritPct ?? skill.baseCrit;
-    }
+// ─── Unified Offense + Defense Scalar Evaluators (Zero-Alloc Scratch Buffers) ─
+const SB_OUT = new Float64Array(7);
+function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
+  const lvl = Math.min(35, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
+  let rawAvg = 0, spd = 1 / Math.max(0.2, sk.castTime), crit = sk.baseCrit;
+  if (sk.isAttack) {
+    const sM = (sk.dmgMultLv20 || 210) * Math.pow(1.06, diff);
+    if (unarmed) { const u = Math.pow(1.08, diff); rawAvg = ((155 * u + mn + 235 * u + mx) / 2) * (sM / 100); spd = 1.4; crit = 5; }
+    else { rawAvg = (((wpn.physMin ?? 110) + (wpn.eleMin ?? 45) + mn + (wpn.physMax ?? 210) + (wpn.eleMax ?? 95) + mx) / 2) * (sM / 100); spd = wpn.attacksPerSec ?? 1.45; crit = wpn.weaponCritPct ?? sk.baseCrit; }
   } else {
-    // Spell / Minion base scaling: ~11.5% exponential per gem level around Lv 20
-    const lvlScale = Math.pow(1.115, levelDiff);
-    const sMin = (skill.baseMinLv20 || 420) * lvlScale + baseAcc.flatAddMin * 0.85;
-    const sMax = (skill.baseMaxLv20 || 720) * lvlScale + baseAcc.flatAddMax * 0.85;
-    rawBaseAvg = (sMin + sMax) / 2;
+    const ls = Math.pow(1.115, diff);
+    rawAvg = ((sk.baseMinLv20 || 420) * ls + mn * 0.85 + (sk.baseMaxLv20 || 720) * ls + mx * 0.85) / 2;
   }
+  out[0] = lvl; out[1] = Math.round(setup.quality); out[2] = rawAvg; out[3] = spd; out[4] = crit;
+  out[5] = sk.manaCost * Math.pow(1.05, diff); out[6] = Math.max(0.1, 1 + safeFinite(eTakenPct) / 100);
+}
 
-  const rawIncDmgPct = safeFinite(baseAcc.incDmgPct + supIncDmg + qualityIncPct);
-  const totalIncDmgPct = Math.max(0, rawIncDmgPct);
-  const totalMoreMult = clampMult(baseAcc.moreDmgMult * supMoreDmg);
-  const totalExtraDmgPct = Math.max(0, safeFinite(baseAcc.extraDmgPct + supExtra));
-  const totalPenPct = safeFinite(baseAcc.penPct + supPen);
+function evalDps(sb: Float64Array, rawAvg: number, incD: number, mD: number, incS: number, mS: number, cInc: number, fC: number, cM: number, cMu: number, pen: number, ext: number, eRes: number, noC: boolean): number {
+  const effRes = Math.max(-50, Math.min(75, safeFinite(eRes) - safeFinite(pen)));
+  const resM = Math.max(0.25, 1 - effRes / 100);
+  const cCh = noC ? 0 : Math.min(100, Math.max(0, safeFinite((sb[4] * Math.max(0, 1 + cInc / 100) + fC) * clampMult(cM, 0, 1000))));
+  const cAvg = 1 + (cCh / 100) * (Math.max(100, safeFinite(200 + cMu, 200)) / 100 - 1);
+  const aps = Math.max(0.2, safeFinite(sb[3] * Math.max(0.1, 1 + incS / 100) * clampMult(mS, 0.1, 1000), 0.2));
+  const hit = Math.max(0, safeFinite(Math.max(0, safeFinite(rawAvg)) * (1 + Math.max(0, safeFinite(incD + sb[1])) / 100) * clampMult(mD) * (1 + Math.max(0, safeFinite(ext)) / 100) * resM * cAvg * sb[6]));
+  return Math.round(Math.max(0, safeFinite(hit * aps)));
+}
 
-  const effectiveEnemyRes = Math.max(-50, Math.min(75, safeFinite(enemyResPct) - totalPenPct));
-  const resMult = Math.max(0.25, 1 - effectiveEnemyRes / 100);
+// D[0..20]: 0:CI 1:dblChaos 2:hollow 3:dblEva 4:halfEva 5:hpCPer 6:hpCDiv 7:hpSPer 8:hpSDiv 9:tlRadM
+// 10:esArmPct 11:fireShare 12:focusScale 13:armSpirit 14:armStr 15:strLife 16:smEffPct 17:buffResM 18:defArmM 19:maxPhysC 20:deflArm
+const D = new Float64Array(21);
+const DR: {
+  dmgStr: Array<[number, number, number]> | null; dmgStrLbl: string[] | null;
+  dmgLow: Array<[number, number]> | null; dmgLowLbl: string[] | null;
+  slotRules: Array<[boolean, number, number, number, number, number, string | undefined]> | null;
+  connNodes: number[] | null; armSpLbl: string[] | null; armStrLbl: string[] | null;
+  dblEvaLbl: string; halfEvaLbl: string; focusLbl: string;
+} = { dmgStr: null, dmgStrLbl: null, dmgLow: null, dmgLowLbl: null, slotRules: null, connNodes: null, armSpLbl: null, armStrLbl: null, dblEvaLbl: '', halfEvaLbl: '', focusLbl: '' };
 
-  const effectiveCritChancePct = disableCrits
-    ? 0
-    : Math.min(
-        100,
-        Math.max(
-          0,
-          safeFinite(
-            (baseCrit * Math.max(0, 1 + (baseAcc.critChanceIncPct + supCritInc) / 100) + baseAcc.flatCritBonusPct) *
-              clampMult(baseAcc.critChanceMoreMult * supCritMore, 0, 1000),
-          ),
-        ),
-      );
-  // PoE 2 base crit damage bonus is +100% (2.0x total)
-  const effectiveCritMultiPct = Math.max(100, safeFinite(200 + baseAcc.critMultiPct + supCritMulti, 200));
-  const critAvgMult = 1 + (effectiveCritChancePct / 100) * (effectiveCritMultiPct / 100 - 1);
+function resetDer(): void {
+  D.fill(0); D[6] = 10; D[8] = 75; D[9] = D[12] = D[17] = D[18] = 1; D[15] = 2; D[19] = 0.9;
+  DR.dmgStr = DR.dmgStrLbl = DR.dmgLow = DR.dmgLowLbl = DR.slotRules = DR.connNodes = DR.armSpLbl = DR.armStrLbl = null;
+  DR.dblEvaLbl = '투구·장갑·장화 회피 2배'; DR.halfEvaLbl = '갑옷 회피 절반'; DR.focusLbl = '집중구 보너스 감소';
+}
 
-  const actionsPerSec = Math.max(
-    0.2,
-    safeFinite(
-      baseSpeed * Math.max(0.1, 1 + (baseAcc.incSpeedPct + supIncSpeed) / 100) * clampMult(baseAcc.moreSpeedMult * supMoreSpeed, 0.1, 1000),
-      0.2,
-    ),
-  );
+const DEF_OUT = new Float64Array(25);
+function evalDefense(buf: Float64Array, off: number, fLife: number, fArm: number, eResRaw: number, d: Float64Array, shield: boolean, inPhys: number): void {
+  const hasCI = d[0] !== 0;
+  const life = hasCI ? 1 : Math.max(1, Math.round(safeFinite(Math.max(1, fLife) * Math.max(0, 1 + buf[off + 7] / 100) * clampMult(buf[off + 8]), 1)));
+  const es = Math.max(0, Math.round(safeFinite(Math.max(0, buf[off + 9]) * Math.max(0, 1 + buf[off + 10] / 100))));
+  const esArm = d[10] > 0 ? Math.round(es * (d[10] / 100)) : 0;
+  const arm = Math.max(0, Math.round(safeFinite(Math.max(0, fArm) * Math.max(0, 1 + buf[off + 12] / 100))) + esArm);
+  const eva = Math.max(0, Math.round(safeFinite(Math.max(0, buf[off + 13]) * Math.max(0, 1 + buf[off + 14] / 100))));
+  const ward = Math.max(0, Math.round(safeFinite(buf[off + 16])));
+  const dPool = Math.max(0, eva + Math.round(arm * (Math.max(0, d[20]) / 100)));
+  const evaDefl = dPool > 0 ? Math.min(48, Math.round((dPool / (dPool + 9500)) * 55)) : 0;
+  const defl = Math.max(0, Math.min(95, Math.round(safeFinite(buf[off + 15]) + evaDefl)));
+  const maxEle = Math.max(-60, Math.min(90, 75 + Math.round(safeFinite(buf[off + 19]))));
+  const eleRes = Math.min(maxEle, Math.max(-60, Math.round(safeFinite(eResRaw))));
+  const maxCh = Math.max(-60, Math.min(90, 75 + Math.round(safeFinite(buf[off + 21]))));
+  const rawCh = d[1] !== 0 ? safeFinite(buf[off + 20]) * 2 : safeFinite(buf[off + 20]);
+  const chaos = hasCI ? 100 : Math.min(maxCh, Math.max(-60, Math.round(rawCh)));
+  const hitP = Math.max(1, life + es + ward), inP = Math.max(1, safeFinite(inPhys, 2500)), effArm = Math.max(0, arm * Math.max(0, d[18]));
+  const pMit = effArm > 0 ? Math.min(d[19], effArm / (effArm + 12 * inP)) : 0;
+  const bEle = Math.max(-0.6, eleRes / 100), inEle = inP * (1 - Math.max(0, bEle));
+  const ePool = effArm * (Math.max(0, buf[off + 39]) / 100);
+  const eArmM = ePool > 0 ? Math.min(0.75, ePool / (ePool + 12 * Math.max(400, inEle))) : 0;
+  const eMit = Math.min(0.95, 1 - (1 - bEle) * (1 - eArmM)), avgM = (pMit + Math.max(0, eMit) * 3) / 4;
+  const rEva = eva > 0 ? Math.min(0.75, eva / (eva + 3200)) : 0;
+  const avM = 1 / Math.max(0.35, 1 - rEva * 0.45), dM = 1 / Math.max(0.25, 1 - (defl / 100) * 0.4);
+  const mxBlk = Math.min(75, Math.max(0, 50 + buf[off + 38]));
+  const efBlk = shield ? Math.max(0, Math.min(mxBlk, 25 * Math.max(0, 1 + buf[off + 37] / 100))) : 0;
+  const bM = 1 / Math.max(0.45, 1 - (efBlk / 100) * 0.65);
 
-  const safeRawBaseAvg = Math.max(0, safeFinite(rawBaseAvg));
-  const enemyTakenMult = Math.max(0.1, 1 + safeFinite(enemyDamageTakenIncPct) / 100);
-  const avgHit = Math.max(
-    0,
-    safeFinite(safeRawBaseAvg * (1 + totalIncDmgPct / 100) * totalMoreMult * (1 + totalExtraDmgPct / 100) * resMult * critAvgMult * enemyTakenMult),
-  );
-  const dps = Math.max(0, safeFinite(avgHit * actionsPerSec));
-  const manaCostPerCast = Math.max(0, Math.round(safeFinite(skill.manaCost * Math.pow(1.05, levelDiff) * supManaMult)));
+  DEF_OUT[0] = life; DEF_OUT[1] = es; DEF_OUT[2] = esArm; DEF_OUT[3] = arm; DEF_OUT[4] = eva; DEF_OUT[5] = ward;
+  DEF_OUT[6] = dPool; DEF_OUT[7] = evaDefl; DEF_OUT[8] = defl; DEF_OUT[9] = maxEle; DEF_OUT[10] = eleRes; DEF_OUT[11] = chaos;
+  DEF_OUT[12] = hitP; DEF_OUT[13] = pMit; DEF_OUT[14] = Math.max(1, Math.round(hitP / Math.max(0.1, 1 - pMit)));
+  DEF_OUT[15] = eMit; DEF_OUT[16] = Math.max(1, Math.round(hitP / Math.max(0.05, 1 - eMit))); DEF_OUT[17] = avgM;
+  DEF_OUT[18] = rEva; DEF_OUT[19] = avM; DEF_OUT[20] = dM; DEF_OUT[21] = mxBlk; DEF_OUT[22] = efBlk; DEF_OUT[23] = bM;
+  DEF_OUT[24] = Math.max(1, Math.round((hitP / Math.max(0.12, 1 - avgM)) * avM * dM * bM));
+}
 
-  return {
-    dps: Math.round(dps),
-    avgHit: Math.round(avgHit),
-    actionsPerSec: Math.round(actionsPerSec * 100) / 100,
-    effectiveCritChancePct: Math.round(effectiveCritChancePct * 10) / 10,
-    effectiveCritMultiPct: Math.round(effectiveCritMultiPct),
-    totalMoreMult: Math.round(totalMoreMult * 100) / 100,
-    totalIncDmgPct: Math.round(totalIncDmgPct),
-    totalPenPct: Math.round(totalPenPct),
-    totalExtraDmgPct: Math.round(totalExtraDmgPct),
-    manaCostPerCast: Math.max(0, manaCostPerCast),
-    effectiveGemLevel,
-    rawBaseAvg,
-    baseSpeed,
-    baseCrit,
-    qualityIncPct,
-    rawIncDmgPct,
-    critAvgMult,
-    effectiveEnemyRes,
-    resMult,
-    disableCrits,
-    supIncDmg,
-    supMoreDmg,
-    supIncSpeed,
-    supMoreSpeed,
-    supCritInc,
-    supCritMore,
-    supCritMulti,
-    supPen,
-    supExtra,
-  };
+const FIN_OUT = new Float64Array(7);
+function finalizeDerived(buf: Float64Array, off: number, d: Float64Array, isAtk: boolean, dmgStr: Array<[number, number, number]> | null, dmgLow: Array<[number, number]> | null): void {
+  const s = Math.round(buf[off] * (1 + buf[off + 3] / 100));
+  const dx = Math.round(buf[off + 1] * (1 + buf[off + 4] / 100));
+  const n = Math.round(buf[off + 2] * (1 + buf[off + 5] / 100));
+  let eRes = buf[off + 17];
+  if (d[11] > 0 && buf[off + 18] > 0) eRes += (buf[off + 18] * (d[11] / 100) * 2) / 3;
+  let fArm = buf[off + 11];
+  if (d[13] > 0) fArm += Math.round(buf[off + 22] * (1 + buf[off + 23] / 100) * d[13]);
+  if (d[14] > 0) fArm += Math.round(s * d[14]);
+  let incD = buf[off + 24];
+  if (dmgStr) for (let i = 0; i < dmgStr.length; i++) if (!(dmgStr[i][2] && isAtk)) incD += Math.floor(s / Math.max(1, dmgStr[i][1])) * dmgStr[i][0];
+  if (dmgLow) { const lo = Math.min(s, dx, n); for (let i = 0; i < dmgLow.length; i++) incD += Math.floor(lo / Math.max(1, dmgLow[i][1])) * dmgLow[i][0]; }
+  FIN_OUT[0] = buf[off + 6] + s * d[15]; FIN_OUT[1] = fArm; FIN_OUT[2] = eRes; FIN_OUT[3] = incD;
+  FIN_OUT[4] = s; FIN_OUT[5] = dx; FIN_OUT[6] = n;
+}
+
+function applySlotRule(
+  isInc: boolean, a: number, b: number, c: number, d: number, e: number,
+  gear: Record<GearSlotId, EquippedGearSlot>, buf: Float64Array | null, off: number,
+): [keyof Pob2CalcTrace['sources'], number, string] | null {
+  const slot = gear[SLOT_IDS[isInc ? c : e]];
+  if (!slot || (!isInc && c <= 0)) return null;
+  if (isInc) {
+    const val = Math.round((b === 0 ? (slot.armour ?? 0) : b === 1 ? (slot.evasion ?? 0) : (slot.energyShield ?? 0)) * (a / 100));
+    if (buf) buf[off + (b === 0 ? 11 : b === 1 ? 13 : 9)] += val;
+    return [b === 0 ? 'flatArmour' : b === 1 ? 'flatEvasion' : 'flatEs', val, `${SLOT_KO[c]} +${a}%`];
+  }
+  const src = d === 1 ? (slot.evasion ?? 0) : d === 0 ? (slot.armour ?? 0) : (slot.energyShield ?? 0);
+  const val = Math.floor(src / c) * a;
+  if (buf) buf[off + (b === 1 ? 13 : b === 2 ? 9 : b === 3 ? 6 : 11)] += val;
+  return [b === 1 ? 'flatEvasion' : b === 2 ? 'flatEs' : b === 3 ? 'flatLife' : 'flatArmour', val, `${SLOT_KO[e]} ${d === 1 ? '회피' : d === 0 ? '방어도' : 'ES'} ${src}`];
+}
+
+function applyDOps(
+  dOps: number[], ownerIdx: number, ti: TreeIdx, aSeen: Int32Array, aEp: number,
+  buf: Float64Array, cMask: readonly [number, number] | null, trace: Pob2CalcTrace | null, meta?: TraceMeta, raw?: string,
+): void {
+  for (let i = 0; i < dOps.length; ) {
+    switch (dOps[i++]) {
+      case 1: D[0] = 1; break;
+      case 2: D[1] = 1; break;
+      case 3: D[2] = 1; break;
+      case 4: D[5] = dOps[i++]; D[6] = dOps[i++]; break;
+      case 5: D[7] = dOps[i++]; D[8] = dOps[i++]; break;
+      case 6: D[9] += dOps[i++]; break;
+      case 7: D[10] += dOps[i++]; if (trace && meta) trace.esAddedToArmourLabels.push(meta.detailKo); break;
+      case 8: D[11] += dOps[i++]; if (trace && meta) trace.fireResShareLabels.push(meta.detailKo); break;
+      case 9: if (trace) trace.forgedInFlame = true; break;
+      case 10: D[3] = 1; if (trace && meta) DR.dblEvaLbl = meta.detailKo; break;
+      case 11: D[4] = 1; if (trace && meta) DR.halfEvaLbl = meta.detailKo; break;
+      case 12: D[12] *= dOps[i++]; if (trace && meta) DR.focusLbl = meta.detailKo; break;
+      case 13: {
+        const per = dOps[i++];
+        if (ownerIdx >= 0) {
+          (DR.connNodes ??= []).push(ownerIdx);
+          let cnt = 0;
+          for (let e = ti.aOff[ownerIdx], end = ti.aOff[ownerIdx + 1]; e < end; e++) {
+            const aj = ti.aTgt[e];
+            if (aSeen[aj] === aEp && (ti.kind[aj] === 2 || ti.kind[aj] === 7)) cnt++;
+          }
+          const delta = cnt * per;
+          buf[11] += delta;
+          if (trace && delta && meta) trace.sources.flatArmour.push({ ...meta, detailKo: `${meta.detailKo} (연결 주요 노드 ${cnt}개 × +${per})`, value: delta, rawLine: raw?.trim() });
+        }
+        break;
+      }
+      case 14: D[13] += dOps[i++]; if (trace && meta) (DR.armSpLbl ??= []).push(meta.detailKo); break;
+      case 15: D[14] += dOps[i++]; if (trace && meta) (DR.armStrLbl ??= []).push(meta.detailKo); break;
+      case 16: (DR.dmgStr ??= []).push([dOps[i++], dOps[i++], dOps[i++]]); if (trace) (DR.dmgStrLbl ??= []).push(meta?.detailKo ?? '힘 비례 피해'); break;
+      case 17: D[15] = 1; break;
+      case 18: D[16] += dOps[i++]; break;
+      case 19: D[17] *= dOps[i++]; break;
+      case 20: D[18] = Math.max(D[18], dOps[i++]); break;
+      case 21: D[19] = Math.min(D[19], dOps[i++]); break;
+      case 22: D[20] += dOps[i++]; break;
+      case 23: { const v = dOps[i++], skN = dOps[i++]; if (!(cMask === null && skN)) buf[39] += v; break; }
+      case 24: {
+        const v = dOps[i++], el = dOps[i++], skN = dOps[i++];
+        if (trace && !(cMask === null && skN)) {
+          if (el === 0) trace.armourToFirePct += v; else if (el === 1) trace.armourToColdPct += v; else if (el === 2) trace.armourToLightningPct += v; else trace.armourToChaosPct += v;
+        }
+        break;
+      }
+      case 25: { const v = dOps[i++], skN = dOps[i++]; if (!(cMask === null && skN)) { buf[37] += v; if (trace && meta) trace.sources.incBlock.push({ ...meta, value: v, rawLine: raw?.trim() }); } break; }
+      case 26: { const v = dOps[i++]; buf[38] += v; if (trace && meta) trace.sources.maxBlock.push({ ...meta, value: v, rawLine: raw?.trim() }); break; }
+      case 27: (DR.dmgLow ??= []).push([dOps[i++], dOps[i++]]); if (trace) (DR.dmgLowLbl ??= []).push(meta?.detailKo ?? '최저 능력치 비례 피해'); break;
+      case 28: (DR.slotRules ??= []).push([true, dOps[i++], dOps[i++], dOps[i++], 0, 0, meta?.detailKo]); break;
+      case 29: (DR.slotRules ??= []).push([false, dOps[i++], dOps[i++], dOps[i++], dOps[i++], dOps[i++], meta?.detailKo]); break;
+    }
+  }
+}
+
+function applyNonTree(
+  cl: CompiledLine, runD: boolean, ti: TreeIdx, aSeen: Int32Array, aEp: number, buf: Float64Array,
+  cMask: readonly [number, number] | null, isAtk: boolean, isMin: boolean, isTot: boolean,
+  trace: Pob2CalcTrace | null, cat: CalcSourceCategory, src: string, det: string,
+): number {
+  if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) return 1;
+  const meta: TraceMeta | undefined = trace ? { category: cat, sourceKo: src, detailKo: det, rawLine: cl.raw } : undefined;
+  if (runD && cl.dOps) applyDOps(cl.dOps, -1, ti, aSeen, aEp, buf, cMask, trace, meta, cl.raw);
+  applyLineToBuf(cl, buf, 0, 1, false, isAtk, isMin, isTot);
+  if (trace && meta) traceLine(trace, cl, false, isAtk, isMin, isTot, meta, 1);
+  return 0;
 }
 
 const LINK_ORB_NAMES: Record<2 | 3 | 4 | 5 | 6, string> = {
-  2: '2링크 (보조 1홈)',
-  3: '기본 3링크 (보조 2홈)',
-  4: '하급 쥬얼러 · 4링크 (3홈)',
-  5: '상급 쥬얼러 · 5링크 (4홈)',
-  6: '완벽한 쥬얼러 · 6링크 (5홈)',
+  2: '2링크 (보조 1홈)', 3: '기본 3링크 (보조 2홈)', 4: '하급 쥬얼러 · 4링크 (3홈)',
+  5: '상급 쥬얼러 · 5링크 (4홈)', 6: '완벽한 쥬얼러 · 6링크 (5홈)',
 };
+const fmtNode = (nd: Pob2TreeNode) => { const ko = localizePoe2NodeNameKo(nd); return ko === nd.name ? ko : `${ko} (${nd.name})`; };
 
-/**
- * Full unified PoB2 build calculation engine:
- * Passive Tree (4,903 nodes) + Jewel Sockets (incl. Time-Lost Radius) + 10 Gear Slots + 305 Runes/Soul Cores + Active Skill & 2~6L Support Scaling.
- */
-export function calculatePob2Build(
-  tree: Pob2TreeData,
-  gemsData: Pob2GemsData,
-  socketablesData: Pob2SocketablesData,
-  state: Pob2BuildState,
-): Pob2CalcReport {
-  return executePob2Build(tree, gemsData, socketablesData, state, false).report;
+const SUP_V = new Float64Array(10), PROG_V = new Float64Array(10);
+function resetSupV(v: Float64Array): void { v.fill(0); v[0] = v[2] = v[5] = v[9] = 1; }
+function addSupV(v: Float64Array, cs: CSup): boolean {
+  const g = cs.g;
+  v[0] *= cs.mDmg; v[1] += g.incDmgPct; v[2] *= cs.mSpd; v[3] += g.incSpeedPct;
+  v[4] += g.critChancePct; v[5] *= cs.cMore; v[6] += g.critMultiPct; v[7] += g.penPct; v[8] += g.extraDmgPct; v[9] *= cs.mana;
+  return (cs.fl & 32) !== 0;
 }
 
-/**
- * Runs the exact same calculation as `calculatePob2Build` while capturing per-source trace entries
- * for the Calcs breakdown tab. Skips the 567-support upgrade scan because the breakdown does not use it.
- */
-export function executePob2BuildWithTrace(
-  tree: Pob2TreeData,
-  gemsData: Pob2GemsData,
-  socketablesData: Pob2SocketablesData,
-  state: Pob2BuildState,
-): { report: Pob2CalcReport; trace: Pob2CalcTrace } {
-  const result = executePob2Build(tree, gemsData, socketablesData, state, true);
-  return { report: result.report, trace: result.trace! };
+interface CoreSnap {
+  buf: Float64Array; d: Float64Array; ti: TreeIdx; gi: GemsIdx; cls: Pob2ClassDef; setup: SkillLinkSetup | null; cAct: CAct | null;
+  cfg: Pob2BuildConfig; cMask: readonly [number, number] | null; gear: Record<GearSlotId, EquippedGearSlot>;
+  nIdx: Int32Array; nLen: number; aEp: number; anointIdx: number; smMult: number; unarmed: boolean; shield: boolean;
+  dmgStr: Array<[number, number, number]> | null; dmgLow: Array<[number, number]> | null;
+  radJewels: Array<{ si: number; sx: number; sy: number; r2: number; pS: CompiledLine | null; pN: CompiledLine | null }> | null;
+  connNodes: number[] | null; supV: Float64Array; sNoCrit: boolean;
 }
 
-function formatNodeDetail(node: Pob2TreeData['nodes'][string]): string {
-  const ko = localizePoe2NodeNameKo(node);
-  return ko === node.name ? ko : `${ko} (${node.name})`;
+const EXEC_BUF = new Float64Array(STRIDE);
+
+export function calculatePob2Build(tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState): Pob2CalcReport {
+  return executePob2Build(tree, gemsData, socketablesData, state, false, false).report;
 }
 
-const SLOT_LABEL_KO: Record<'helmet' | 'body_armour' | 'gloves' | 'boots' | 'offhand', string> = {
-  helmet: '투구',
-  body_armour: '갑옷',
-  gloves: '장갑',
-  boots: '장화',
-  offhand: '보조 장비',
-};
+export function executePob2BuildWithTrace(tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState): { report: Pob2CalcReport; trace: Pob2CalcTrace } {
+  const r = executePob2Build(tree, gemsData, socketablesData, state, true, false);
+  return { report: r.report, trace: r.trace! };
+}
 
 function executePob2Build(
-  tree: Pob2TreeData,
-  gemsData: Pob2GemsData,
-  socketablesData: Pob2SocketablesData,
-  state: Pob2BuildState,
-  collectTrace: boolean,
+  tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState,
+  collectTrace: boolean, skipExtras: boolean, extraPath?: number[], capture?: { out: CoreSnap | null },
 ): { report: Pob2CalcReport; trace: Pob2CalcTrace | null } {
-  const cls = tree.classes.find((c) => c.id === state.classId) ?? tree.classes[0];
-  const activeSetup = state.skills.find((s) => s.id === state.activeSkillSetupId) ?? state.skills[0] ?? null;
-  const activeSkill =
-    (activeSetup ? gemsData.activeSkills.find((g) => g.id === activeSetup.activeSkillId) : null) ??
-    gemsData.activeSkills[0] ??
-    null;
+  const ti = getTreeIdx(tree), gi = getGemsIdx(gemsData), si = getSockIdx(socketablesData);
+  const cls = ti.clsMap.get(state.classId) ?? tree.classes[0];
+  let setup: SkillLinkSetup | null = null;
+  for (let i = 0; i < state.skills.length; i++) if (state.skills[i].id === state.activeSkillSetupId) { setup = state.skills[i]; break; }
+  if (!setup && state.skills.length > 0) setup = state.skills[0];
+  const cAct = (setup ? gi.actMap.get(setup.activeSkillId) : undefined) ?? gi.firstAct;
+  const sk = cAct?.sk ?? null, isAtk = sk ? sk.isAttack : false, isMin = cAct ? cAct.min : false, isTot = cAct ? cAct.tot : false;
 
-  const isAttackSkill = activeSkill ? activeSkill.isAttack : false;
-  const isMinionSkill = activeSkill ? activeSkill.tags.includes('minion') : false;
-  const isTotemSkill = activeSkill ? activeSkill.tags.includes('totem') : false;
-  const acc = createEmptyAccumulator();
-  const config = resolveBuildConfig(state.config);
-  const trace = collectTrace ? createEmptyTrace(config, state) : null;
-  const conditions = config.conditions;
-  let conditionalLinesSkipped = 0;
-  const isLineActive = (line: string): boolean => conditions === null || isStatLineActive(line, conditions);
+  const cfg = state.config === undefined ? (collectTrace ? resolveBuildConfig(undefined) : DEFAULT_BUILD_CONFIG) : resolveBuildConfig(state.config);
+  const trace = collectTrace ? createEmptyTrace(cfg, state) : null;
+  const cMask = encodeConditionsMask(cfg.conditions, !capture);
+  let condSkipped = 0;
 
-  const traceLine = (
-    line: string,
-    opts: Parameters<typeof applyStatLine>[2],
-    meta: TraceSourceMeta,
-    scale = 1,
-  ) => {
-    if (!trace) return;
-    const lineAcc = createEmptyAccumulator();
-    applyStatLine(line, lineAcc, opts);
-    recordAccDeltaToTrace(trace, meta, lineAcc, scale);
-    recordPerElementResistLine(trace, line, meta, scale, lineAcc.maxEleResBonus !== 0);
-  };
+  const buf = capture ? new Float64Array(STRIDE) : EXEC_BUF;
+  initBuf(buf, 0);
+  resetDer();
 
-  // Base class attributes + level life + PoE 2 campaign resistance penalty
-  const baseStr = cls?.baseStr ?? 10;
-  const baseDex = cls?.baseDex ?? 10;
-  const baseInt = cls?.baseInt ?? 10;
-  const baseLevelLife = 28 + state.level * 12;
-  acc.str += baseStr;
-  acc.dex += baseDex;
-  acc.int += baseInt;
-  acc.flatLife += baseLevelLife;
-  acc.flatLife += config.quest.life;
-  acc.spirit += config.quest.spirit;
-  const penaltyPct = resistPenaltyPct(config.resistPenaltyActs, state.level);
-  acc.eleResPct += penaltyPct;
-  // A single-element resistance line adds a third to the elemental total, and fire also feeds the fire-share rule.
-  acc.eleResPct += config.quest.fireResPct / 3;
-  acc.fireResPct += config.quest.fireResPct;
-  acc.eleResPct += config.quest.coldResPct / 3;
-  acc.eleResPct += config.quest.lightningResPct / 3;
+  const bStr = cls?.baseStr ?? 10, bDex = cls?.baseDex ?? 10, bInt = cls?.baseInt ?? 10;
+  const lvlLife = 28 + state.level * 12, penPct = resistPenaltyPct(cfg.resistPenaltyActs, state.level);
+  buf[0] = bStr; buf[1] = bDex; buf[2] = bInt;
+  buf[6] = lvlLife + cfg.quest.life; buf[22] = cfg.quest.spirit;
+  buf[17] = penPct + cfg.quest.fireResPct / 3 + cfg.quest.coldResPct / 3 + cfg.quest.lightningResPct / 3;
+  buf[18] = cfg.quest.fireResPct;
+  if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
-  if (trace) {
-    const classNameKo = cls?.nameKo ?? state.classId;
-    trace.sources.str.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 힘`, value: baseStr });
-    trace.sources.dex.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 민첩`, value: baseDex });
-    trace.sources.int.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 지능`, value: baseInt });
-    trace.sources.flatLife.push({
-      category: 'base',
-      sourceKo: '기본',
-      detailKo: `레벨 ${state.level} 기본 생명력 (28 + ${state.level} × 12)`,
-      value: baseLevelLife,
-    });
-    if (config.quest.life !== 0) {
-      trace.sources.flatLife.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 생명력', value: config.quest.life });
+  const gear = resolveEffectiveGear(state), actWs: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const aEp = ++ti.aEp, aSeen = ti.aSeen;
+  const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (state.weaponSetNodes ? 48 : 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
+  let nLen = 0;
+  for (let i = 0; i < state.allocatedNodeIds.length; i++) {
+    const u = ti.id2i.get(state.allocatedNodeIds[i]);
+    if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
+  }
+  if (state.weaponSetNodes) {
+    const ws = actWs === 2 ? state.weaponSetNodes.set2 : state.weaponSetNodes.set1;
+    if (ws) for (let i = 0; i < ws.length; i++) {
+      const u = ti.id2i.get(ws[i]);
+      if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
     }
-    if (config.quest.spirit !== 0) {
-      trace.sources.spirit.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 정신력', value: config.quest.spirit });
+  }
+  if (extraPath) for (let i = 0; i < extraPath.length; i++) { const u = extraPath[i]; if (aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; } }
+  let anointIdx = -1;
+  if (state.anointedNodeId) { const idx = ti.id2i.get(state.anointedNodeId); if (idx !== undefined && aSeen[idx] !== aEp) anointIdx = idx; }
+
+  // 1a. Derived rules pre-pass
+  for (let i = 0; i < nLen; i++) {
+    const u = nArr[i], lines = nodeLines(ti, u);
+    if (ti.dTier[u] === 0 && !trace) continue;
+    let meta: TraceMeta | undefined;
+    for (let j = 0; j < lines.length; j++) {
+      const cl = lines[j];
+      if (!cl.dOps || (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1]))) continue;
+      if (trace && !meta) { const nd = ti.nodes[u]; meta = { category: nd.asc ? 'ascendancy' : 'tree', sourceKo: nd.asc ? '전직 패시브' : '패시브 트리', detailKo: fmtNode(nd) }; }
+      applyDOps(cl.dOps, u, ti, aSeen, aEp, buf, cMask, trace, meta, cl.raw);
     }
-    if (penaltyPct !== 0) {
-      const penaltyDetail =
-        config.resistPenaltyActs === null
-          ? `캠페인 저항 페널티 (자동 · 레벨 ${state.level})`
-          : `캠페인 저항 페널티 (${config.resistPenaltyActs}막 완료)`;
-      trace.fireResRaw += penaltyPct;
-      trace.coldResRaw += penaltyPct;
-      trace.lightningResRaw += penaltyPct;
-      trace.sources.fireRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
-      trace.sources.coldRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
-      trace.sources.lightningRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
+  }
+  if (anointIdx >= 0) {
+    const lines = nodeLines(ti, anointIdx);
+    const meta: TraceMeta | undefined = trace ? { category: 'anoint', sourceKo: '목걸이 성유', detailKo: `${fmtNode(ti.nodes[anointIdx])} (성유)` } : undefined;
+    for (let j = 0; j < lines.length; j++) {
+      const cl = lines[j];
+      if (cl.dOps && (cMask === null || isConditionMaskActive(cl.cond, cMask[0], cMask[1]))) applyDOps(cl.dOps, -1, ti, aSeen, aEp, buf, cMask, trace, meta, cl.raw);
     }
-    if (config.quest.fireResPct !== 0) {
-      trace.fireResRaw += config.quest.fireResPct;
-      trace.sources.fireRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 화염 저항', value: config.quest.fireResPct });
-    }
-    if (config.quest.coldResPct !== 0) {
-      trace.coldResRaw += config.quest.coldResPct;
-      trace.sources.coldRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 냉기 저항', value: config.quest.coldResPct });
-    }
-    if (config.quest.lightningResPct !== 0) {
-      trace.lightningResRaw += config.quest.lightningResPct;
-      trace.sources.lightningRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 번개 저항', value: config.quest.lightningResPct });
+  }
+  const cCustom = cfg.customModLines.length > 0 ? cfg.customModLines.map(compileStatLine) : null;
+  if (cCustom) for (let j = 0; j < cCustom.length; j++) {
+    const cl = cCustom[j];
+    if (cl.dOps && (cMask === null || isConditionMaskActive(cl.cond, cMask[0], cMask[1]))) {
+      applyDOps(cl.dOps, -1, ti, aSeen, aEp, buf, cMask, trace, trace ? { category: 'custom', sourceKo: '사용자 지정', detailKo: cl.raw, rawLine: cl.raw } : undefined, cl.raw);
     }
   }
 
-  const effectiveGear = resolveEffectiveGear(state);
-  const effectiveNodeIds = resolveEffectiveAllocatedNodeIds(state);
-  const allocatedSet = new Set(effectiveNodeIds);
-  const activeWeaponSet: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
-  const anointedNode =
-    state.anointedNodeId && !allocatedSet.has(state.anointedNodeId)
-      ? tree.nodes[state.anointedNodeId] ?? null
-      : null;
-  let allocatedPassiveCount = 0;
-  let allocatedAscendancyCount = 0;
-
-  // 1. Passive Tree 4,903-node real stat aggregation
-  let hasChaosInoculation = false;
-  let doubleChaosRes = false;
-  let hasHollowPalm = false;
-  let hollowPalmCritPer = 0;
-  let hollowPalmCritDiv = 10;
-  let hollowPalmSpeedPer = 0;
-  let hollowPalmSpeedDiv = 75;
-  let timeLostRadiusMult = 1;
-  let esAddedToArmourPct = 0;
-  let fireResSharePct = 0;
-  let doubleHelmGloveBootEva = false;
-  let halveBodyEva = false;
-  let focusBonusScale = 1;
-  let armourPerSpirit = 0;
-  let armourPerStr = 0;
-  let strLifePerPoint = 2;
-  let smallPassiveEffectPct = 0;
-  let persistentBuffResMult = 1;
-  let defendArmourMult = 1;
-  let maxPhysMitRatioCap = 0.9;
-  let deflectFromArmourPct = 0;
-  let armourToElePct = 0;
-  let incBlockPct = 0;
-  let maxBlockBonus = 0;
-  const incDmgPerLowestAttr: Array<{ pct: number; div: number; label?: string }> = [];
-  const incDmgPerStr: Array<{ pct: number; div: number; spellOnly: boolean; label?: string }> = [];
-  const slotIncBonuses: Array<{
-    pct: number;
-    stat: 'armour' | 'evasion' | 'es';
-    slotId: 'helmet' | 'body_armour' | 'gloves' | 'boots' | 'offhand';
-    label?: string;
-  }> = [];
-  const slotCrossScalings: Array<{
-    target: 'evasion' | 'es' | 'armour' | 'life';
-    amount: number;
-    divisor: number;
-    sourceStat: 'es' | 'evasion' | 'armour';
-    slotId: 'helmet' | 'body_armour' | 'gloves' | 'boots';
-    label?: string;
-  }> = [];
-  const armourPerSpiritLabels: string[] = [];
-  const armourPerStrLabels: string[] = [];
-  let doubleHelmGloveBootEvaLabel = '투구·장갑·장화 회피 2배';
-  let halveBodyEvaLabel = '갑옷 회피 절반';
-  let focusBonusScaleLabel = '집중구 보너스 감소';
-
-  const collectDerivedRule = (raw: string, ownerNodeId?: string, ruleMeta?: TraceSourceMeta) => {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    if (classifyStatLineSubject(trimmed) !== 'player') return;
-    if (/^maximum life is 1$/i.test(trimmed) || /immune to chaos damage/i.test(trimmed)) {
-      hasChaosInoculation = true;
-    }
-    if (/^chaos resistance is doubled$/i.test(trimmed)) {
-      doubleChaosRes = true;
-    }
-    if (/can attack as though using a quarterstaff while both of your hand slots are empty/i.test(trimmed)) {
-      hasHollowPalm = true;
-    }
-    const hpCritM = trimmed.match(
-      /\+?(\d+(?:\.\d+)?)%\s+to\s+critical\s+hit\s+chance\s+per\s+(\d+)\s+item\s+energy\s+shield\s+on\s+equipped\s+armour/i,
-    );
-    if (hpCritM) {
-      hollowPalmCritPer = Number(hpCritM[1]);
-      hollowPalmCritDiv = Number(hpCritM[2]);
-    }
-    const hpSpeedM = trimmed.match(
-      /(\d+(?:\.\d+)?)%\s+more\s+attack\s+speed\s+per\s+(\d+)\s+item\s+evasion\s+on\s+equipped\s+armour/i,
-    );
-    if (hpSpeedM) {
-      hollowPalmSpeedPer = Number(hpSpeedM[1]);
-      hollowPalmSpeedDiv = Number(hpSpeedM[2]);
-    }
-    const tlRadM = trimmed.match(/non-unique\s+time-lost\s+jewels\s+have\s+(\d+)%\s+increased\s+radius/i);
-    if (tlRadM) timeLostRadiusMult += Number(tlRadM[1]) / 100;
-
-    const esArmM = trimmed.match(/(\d+)%\s+of\s+your\s+current\s+energy\s+shield\s+is\s+added\s+to\s+your\s+armour/i);
-    if (esArmM) {
-      esAddedToArmourPct += Number(esArmM[1]);
-      if (trace && ruleMeta) trace.esAddedToArmourLabels.push(ruleMeta.detailKo);
-    }
-
-    const fireShareM = trimmed.match(
-      /modifiers\s+to\s+fire\s+resistance\s+also\s+grant\s+cold\s+and\s+lightning\s+resistance\s+at\s+(\d+)%\s+of\s+their\s+value/i,
-    );
-    if (fireShareM) {
-      fireResSharePct += Number(fireShareM[1]);
-      if (trace && ruleMeta) trace.fireResShareLabels.push(ruleMeta.detailKo);
-    }
-
-    if (
-      trace &&
-      /modifiers\s+to\s+maximum\s+fire\s+resistance\s+also\s+grant\s+maximum\s+cold\s+and\s+lightning\s+resistance/i.test(trimmed)
-    ) {
-      trace.forgedInFlame = true;
-    }
-
-    if (/evasion\s+rating\s+from\s+equipped\s+helmet,\s*gloves\s+and\s+boots\s+is\s+doubled/i.test(trimmed)) {
-      doubleHelmGloveBootEva = true;
-      if (trace && ruleMeta) doubleHelmGloveBootEvaLabel = ruleMeta.detailKo;
-    }
-    if (/evasion\s+rating\s+from\s+equipped\s+body\s+armour\s+is\s+halved/i.test(trimmed)) {
-      halveBodyEva = true;
-      if (trace && ruleMeta) halveBodyEvaLabel = ruleMeta.detailKo;
-    }
-    const focusRedM = trimmed.match(/(\d+)%\s+reduced\s+bonuses\s+gained\s+from\s+equipped\s+focus/i);
-    if (focusRedM) {
-      focusBonusScale *= Math.max(0, 1 - Number(focusRedM[1]) / 100);
-      if (trace && ruleMeta) focusBonusScaleLabel = ruleMeta.detailKo;
-    }
-
-    if (ownerNodeId) {
-      const connArmM = trimmed.match(
-        /\+?(\d+)\s+to\s+armour\s+for\s+each\s+connected\s+notable\s+passive\s+skill\s+allocated/i,
-      );
-      if (connArmM) {
-        const adjNotables = (tree.nodes[ownerNodeId]?.adj ?? []).filter(
-          (adjId) =>
-            allocatedSet.has(adjId) &&
-            (tree.nodes[adjId]?.kind === 'notable' || tree.nodes[adjId]?.kind === 'ascNotable'),
-        ).length;
-        const delta = adjNotables * Number(connArmM[1]);
-        acc.flatArmour += delta;
-        if (trace && delta !== 0 && ruleMeta) {
-          trace.sources.flatArmour.push({
-            ...ruleMeta,
-            detailKo: `${ruleMeta.detailKo} (연결 주요 노드 ${adjNotables}개 × +${connArmM[1]})`,
-            value: delta,
-            rawLine: trimmed,
-          });
-        }
-      }
-    }
-
-    const armSpiritM = trimmed.match(/\+?(\d+)\s+to\s+armour\s+per\s+(\d+)\s+spirit/i);
-    if (armSpiritM) {
-      armourPerSpirit += Number(armSpiritM[1]) / Math.max(1, Number(armSpiritM[2]));
-      if (trace && ruleMeta) armourPerSpiritLabels.push(ruleMeta.detailKo);
-    }
-
-    const armStrM = trimmed.match(/\+?(\d+)\s+to\s+armour\s+per\s+strength/i);
-    if (armStrM) {
-      armourPerStr += Number(armStrM[1]);
-      if (trace && ruleMeta) armourPerStrLabels.push(ruleMeta.detailKo);
-    }
-
-    const dmgStrM = trimmed.match(/(\d+)%\s+increased\s+(spell\s+)?damage\s+per\s+(\d+)\s+strength/i);
-    if (dmgStrM) {
-      incDmgPerStr.push({
-        pct: Number(dmgStrM[1]),
-        div: Number(dmgStrM[3]),
-        spellOnly: Boolean(dmgStrM[2]),
-        label: ruleMeta?.detailKo,
-      });
-    }
-
-    if (/inherent\s+life\s+granted\s+by\s+strength\s+is\s+halved/i.test(trimmed)) {
-      strLifePerPoint = 1;
-    }
-
-    const smallEffM = trimmed.match(/(\d+)%\s+increased\s+effect\s+of\s+small\s+passive\s+skills/i);
-    if (smallEffM) smallPassiveEffectPct += Number(smallEffM[1]);
-
-    const buffResM = trimmed.match(/persistent\s+buffs\s+have\s+(\d+)%\s+less\s+reservation/i);
-    if (buffResM) persistentBuffResMult *= Math.max(0.1, 1 - Number(buffResM[1]) / 100);
-
-    const defArmM = trimmed.match(/^defend\s+with\s+(\d+)%\s+of\s+armour$/i);
-    if (defArmM) defendArmourMult = Math.max(defendArmourMult, Number(defArmM[1]) / 100);
-
-    const maxPhysM = trimmed.match(/maximum\s+physical\s+damage\s+reduction\s+is\s+(\d+)%/i);
-    if (maxPhysM) maxPhysMitRatioCap = Math.min(maxPhysMitRatioCap, Number(maxPhysM[1]) / 100);
-
-    const deflArmM = trimmed.match(/gain\s+deflection\s+rating\s+equal\s+to\s+(\d+)%\s+of\s+armour/i);
-    if (deflArmM) deflectFromArmourPct += Number(deflArmM[1]);
-
-    const armEleM = trimmed.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+elemental\s+damage/i);
-    if (armEleM && !(conditions === null && /while\s+shapeshifted/i.test(trimmed))) armourToElePct += Number(armEleM[1]);
-
-    if (trace) {
-      const armSpecificM = trimmed.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+(fire|cold|lightning|chaos)\s+damage/i);
-      if (armSpecificM && !(conditions === null && /while\s+shapeshifted/i.test(trimmed))) {
-        const val = Number(armSpecificM[1]);
-        const target = armSpecificM[2].toLowerCase();
-        if (target === 'fire') trace.armourToFirePct += val;
-        else if (target === 'cold') trace.armourToColdPct += val;
-        else if (target === 'lightning') trace.armourToLightningPct += val;
-        else trace.armourToChaosPct += val;
-      }
-    }
-
-    const blkIncM =
-      trimmed.match(/(\d+)%\s+increased\s+block\s+chance/i) || trimmed.match(/막기\s*확률\s*(\d+)%\s*증가/);
-    if (blkIncM && !(conditions === null && /while\s+your\s+companion/i.test(trimmed))) {
-      const val = Number(blkIncM[1]);
-      incBlockPct += val;
-      if (trace && ruleMeta) trace.sources.incBlock.push({ ...ruleMeta, value: val, rawLine: trimmed });
-    }
-
-    const maxBlkM = trimmed.match(/\+?(\d+)%\s+to\s+maximum\s+block\s+chance/i);
-    if (maxBlkM) {
-      const val = Number(maxBlkM[1]);
-      maxBlockBonus += val;
-      if (trace && ruleMeta) trace.sources.maxBlock.push({ ...ruleMeta, value: val, rawLine: trimmed });
-    }
-
-    const lowAttrM = trimmed.match(/(\d+)%\s+increased\s+damage\s+per\s+(\d+)\s+of\s+your\s+lowest\s+attribute/i);
-    if (lowAttrM) incDmgPerLowestAttr.push({ pct: Number(lowAttrM[1]), div: Number(lowAttrM[2]), label: ruleMeta?.detailKo });
-
-    const slotIncM = trimmed.match(
-      /(\d+)%\s+(?:increased|more)\s+(armour|evasion(?:\s+rating)?|energy\s+shield)\s+from\s+equipped\s+(helmet|body\s+armour|gloves|boots|focus)/i,
-    );
-    if (slotIncM) {
-      const statRaw = slotIncM[2].toLowerCase();
-      const slotRaw = slotIncM[3].toLowerCase();
-      slotIncBonuses.push({
-        pct: Number(slotIncM[1]),
-        stat: statRaw.includes('armour') ? 'armour' : statRaw.includes('evasion') ? 'evasion' : 'es',
-        slotId: slotRaw === 'focus' ? 'offhand' : (slotRaw.replace(' ', '_') as 'helmet' | 'body_armour' | 'gloves' | 'boots'),
-        label: ruleMeta?.detailKo,
-      });
-    }
-
-    const crossM = trimmed.match(
-      /\+?(\d+)\s+to\s+(evasion\s+rating|maximum\s+energy\s+shield|armour|maximum\s+life)\s+per\s+(\d+)\s+(?:item\s+)?(energy\s+shield|evasion(?:\s+rating)?|armour)\s+on\s+equipped\s+(helmet|body\s+armour|gloves|boots)/i,
-    );
-    if (crossM) {
-      const targetRaw = crossM[2].toLowerCase();
-      const srcRaw = crossM[4].toLowerCase();
-      const slotKey = crossM[5].toLowerCase().replace(' ', '_') as 'helmet' | 'body_armour' | 'gloves' | 'boots';
-      slotCrossScalings.push({
-        amount: Number(crossM[1]),
-        target: targetRaw.includes('evasion')
-          ? 'evasion'
-          : targetRaw.includes('energy')
-            ? 'es'
-            : targetRaw.includes('life')
-              ? 'life'
-              : 'armour',
-        divisor: Number(crossM[3]),
-        sourceStat: srcRaw.includes('evasion') ? 'evasion' : srcRaw.includes('armour') ? 'armour' : 'es',
-        slotId: slotKey,
-        label: ruleMeta?.detailKo,
-      });
-    }
-  };
-
-  // First collect derived rules (e.g. small passive effect multiplier) before aggregating node stats
-  for (const nodeId of allocatedSet) {
-    const node = tree.nodes[nodeId];
-    if (!node) continue;
-    const nodeMeta: TraceSourceMeta | undefined = trace
-      ? {
-          category: node.asc ? 'ascendancy' : 'tree',
-          sourceKo: node.asc ? '전직 패시브' : '패시브 트리',
-          detailKo: formatNodeDetail(node),
-        }
-      : undefined;
-    for (const statLine of node.stats) {
-      if (!isLineActive(statLine)) continue;
-      collectDerivedRule(statLine, nodeId, nodeMeta);
-    }
-  }
-  if (anointedNode) {
-    const anointMeta: TraceSourceMeta | undefined = trace
-      ? {
-          category: 'anoint',
-          sourceKo: '목걸이 성유',
-          detailKo: `${formatNodeDetail(anointedNode)} (성유)`,
-        }
-      : undefined;
-    for (const statLine of anointedNode.stats) {
-      if (!isLineActive(statLine)) continue;
-      collectDerivedRule(statLine, undefined, anointMeta);
-    }
-  }
-  for (const line of config.customModLines) {
-    if (!isLineActive(line)) continue;
-    const customMeta: TraceSourceMeta | undefined = trace
-      ? { category: 'custom', sourceKo: '사용자 지정', detailKo: line, rawLine: line }
-      : undefined;
-    collectDerivedRule(line, undefined, customMeta);
-  }
-
-  const smallPassiveMult = 1 + smallPassiveEffectPct / 100;
-  for (const nodeId of allocatedSet) {
-    const node = tree.nodes[nodeId];
-    if (!node) continue;
-    if (node.kind !== 'start' && node.kind !== 'ascStart') {
-      if (node.asc) allocatedAscendancyCount++;
-      else allocatedPassiveCount++;
-    }
-    const baseOpts = {
-      isPassiveTree: true,
-      rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
-      isAttackSkill,
-      isMinionSkill,
-      isTotemSkill,
-    };
-    const isScaledSmall = node.kind === 'small' && !node.asc && smallPassiveMult !== 1;
-    const nodeLabel = trace
-      ? isScaledSmall
-        ? `${formatNodeDetail(node)} (소형 ×${smallPassiveMult})`
-        : formatNodeDetail(node)
-      : '';
-    const nodeCategory: CalcSourceCategory = node.asc ? 'ascendancy' : 'tree';
-    const nodeSourceKo = node.asc ? '전직 패시브' : '패시브 트리';
-
-    if (isScaledSmall) {
-      const smallAcc = createEmptyAccumulator();
-      for (const statLine of node.stats) {
-        if (!isLineActive(statLine)) {
-          conditionalLinesSkipped++;
-          continue;
-        }
-        applyStatLine(statLine, smallAcc, baseOpts);
-        if (trace) {
-          traceLine(
-            statLine,
-            baseOpts,
-            { category: nodeCategory, sourceKo: nodeSourceKo, detailKo: nodeLabel, rawLine: statLine },
-            smallPassiveMult,
-          );
-        }
-      }
-      addScaledAccumulator(acc, smallAcc, smallPassiveMult);
-    } else {
-      for (const statLine of node.stats) {
-        if (!isLineActive(statLine)) {
-          conditionalLinesSkipped++;
-          continue;
-        }
-        applyStatLine(statLine, acc, baseOpts);
-        if (trace) {
-          traceLine(
-            statLine,
-            baseOpts,
-            { category: nodeCategory, sourceKo: nodeSourceKo, detailKo: nodeLabel, rawLine: statLine },
-            1,
-          );
-        }
-      }
-    }
-  }
-
-  // 1b. Amulet Anointed Notable (grants notable stats without costing passive points)
-  if (anointedNode) {
-    const anointOpts = {
-      isPassiveTree: true,
-      rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
-      isAttackSkill,
-      isMinionSkill,
-      isTotemSkill,
-    };
-    const anointLabel = trace ? `${formatNodeDetail(anointedNode)} (성유)` : '';
-    for (const statLine of anointedNode.stats) {
-      if (!isLineActive(statLine)) {
-        conditionalLinesSkipped++;
-        continue;
-      }
-      applyStatLine(statLine, acc, anointOpts);
+  // 1b. Passive node stats + anoint
+  const smMult = 1 + D[16] / 100, skipC = state.rule10ZeroTreeCrit;
+  let allocPas = 0, allocAsc = 0;
+  for (let i = 0; i < nLen; i++) {
+    const u = nArr[i], kc = ti.kind[u], isA = ti.asc[u];
+    if (kc !== 0 && kc !== 5) { if (isA) allocAsc++; else allocPas++; }
+    const lines = nodeLines(ti, u);
+    if (lines.length === 0) continue;
+    if (kc === 1 && isA === 0 && smMult !== 1) {
+      condSkipped += applyScaledNodeLines(lines, buf, 0, smMult, skipC, isAtk, isMin, isTot, cMask);
       if (trace) {
-        traceLine(
-          statLine,
-          anointOpts,
-          { category: 'anoint', sourceKo: '목걸이 성유', detailKo: anointLabel, rawLine: statLine },
-          1,
-        );
-      }
-    }
-  }
-
-  // 2. Socketed Jewels (including Time-Lost / Against the Darkness radius scans!)
-  let socketedJewelCount = 0;
-  let radiusAmplifiedNodes = 0;
-  const jewelMap = new Map(socketablesData.jewels.map((j) => [j.id, j]));
-  const nonTreeOpts = { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill };
-
-  for (const [socketId, jewelId] of Object.entries(state.socketedJewels)) {
-    if (!jewelId || !allocatedSet.has(socketId)) continue;
-    const jewel = jewelMap.get(jewelId);
-    if (!jewel) continue;
-    socketedJewelCount++;
-
-    const statsHasLevelLine = jewel.stats.some((st) =>
-      /\+\d+\s+to\s+level\s+of|스킬\s*(?:젬\s*)?레벨\s*\+/i.test(st),
-    );
-    if (jewel.skillLevelBonus && !statsHasLevelLine) {
-      acc.skillLevelBonus += jewel.skillLevelBonus;
-      if (trace) {
-        trace.sources.skillLevel.push({
-          category: 'jewel',
-          sourceKo: '주얼',
-          detailKo: jewel.nameKo,
-          value: jewel.skillLevelBonus,
-        });
-      }
-    }
-
-    for (const st of jewel.stats) {
-      if (!isLineActive(st)) {
-        conditionalLinesSkipped++;
-        continue;
-      }
-      applyStatLine(st, acc, nonTreeOpts);
-      if (trace) {
-        traceLine(st, nonTreeOpts, { category: 'jewel', sourceKo: '주얼', detailKo: jewel.nameKo, rawLine: st }, 1);
-      }
-    }
-
-    if (jewel.radius > 0) {
-      const isTimeLost = jewel.id.includes('timelost') || jewel.nameKo.includes('시간 상실');
-      const effectiveRadius = isTimeLost ? jewel.radius * timeLostRadiusMult : jewel.radius;
-      const inside = findAllocatedNodesInRadius(tree, allocatedSet, socketId, effectiveRadius);
-      radiusAmplifiedNodes += inside.smallCount + inside.notableCount;
-      if (jewel.perAllocatedSmall && !isLineActive(jewel.perAllocatedSmall)) {
-        if (inside.smallCount > 0) conditionalLinesSkipped++;
-      } else if (jewel.perAllocatedSmall) {
-        const radiusAcc = trace && inside.smallCount > 0 ? createEmptyAccumulator() : null;
-        for (let i = 0; i < inside.smallCount; i++) {
-          applyStatLine(jewel.perAllocatedSmall, acc, nonTreeOpts);
-          if (radiusAcc) applyStatLine(jewel.perAllocatedSmall, radiusAcc, nonTreeOpts);
+        const det = `${fmtNode(ti.nodes[u])} (소형 ×${smMult})`;
+        for (let j = 0; j < lines.length; j++) if (cMask === null || isConditionMaskActive(lines[j].cond, cMask[0], cMask[1])) {
+          traceLine(trace, lines[j], skipC, isAtk, isMin, isTot, { category: 'tree', sourceKo: '패시브 트리', detailKo: det, rawLine: lines[j].raw }, smMult);
         }
-        if (trace && radiusAcc) {
-          const meta: TraceSourceMeta = {
-            category: 'jewel',
-            sourceKo: '주얼 반경',
-            detailKo: `${jewel.nameKo} (반경 내 소형 ${inside.smallCount}개)`,
-            rawLine: jewel.perAllocatedSmall,
-          };
-          recordAccDeltaToTrace(trace, meta, radiusAcc, 1);
-          recordPerElementResistLine(trace, jewel.perAllocatedSmall, meta, inside.smallCount, radiusAcc.maxEleResBonus !== 0);
-        }
-      }
-      if (jewel.perAllocatedNotable && !isLineActive(jewel.perAllocatedNotable)) {
-        if (inside.notableCount > 0) conditionalLinesSkipped++;
-      } else if (jewel.perAllocatedNotable) {
-        const radiusAcc = trace && inside.notableCount > 0 ? createEmptyAccumulator() : null;
-        for (let i = 0; i < inside.notableCount; i++) {
-          applyStatLine(jewel.perAllocatedNotable, acc, nonTreeOpts);
-          if (radiusAcc) applyStatLine(jewel.perAllocatedNotable, radiusAcc, nonTreeOpts);
-        }
-        if (trace && radiusAcc) {
-          const meta: TraceSourceMeta = {
-            category: 'jewel',
-            sourceKo: '주얼 반경',
-            detailKo: `${jewel.nameKo} (반경 내 주요 ${inside.notableCount}개)`,
-            rawLine: jewel.perAllocatedNotable,
-          };
-          recordAccDeltaToTrace(trace, meta, radiusAcc, 1);
-          recordPerElementResistLine(trace, jewel.perAllocatedNotable, meta, inside.notableCount, radiusAcc.maxEleResBonus !== 0);
-        }
-      }
-    }
-  }
-
-  // 3. 10 Equipment Slots + 305 real Runes / Soul Cores / Talismans (respecting active Weapon Set I/II)
-  let socketedRuneCount = 0;
-  const runeMap = new Map(socketablesData.socketables.map((r) => [r.id, r]));
-
-  for (const slot of Object.values(effectiveGear)) {
-    const slotDetail = slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo;
-    if (slot.armour) {
-      acc.flatArmour += slot.armour;
-      if (trace) trace.sources.flatArmour.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.armour });
-    }
-    if (slot.evasion) {
-      acc.flatEvasion += slot.evasion;
-      if (trace) trace.sources.flatEvasion.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.evasion });
-    }
-    if (slot.energyShield) {
-      acc.flatEs += slot.energyShield;
-      if (trace) trace.sources.flatEs.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.energyShield });
-    }
-    if (slot.runicWard) {
-      acc.runicWard += slot.runicWard;
-      if (trace) trace.sources.runicWard.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.runicWard });
-    }
-    if (slot.spirit) {
-      acc.spirit += slot.spirit;
-      if (trace) trace.sources.spirit.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.spirit });
-    }
-
-    for (const modLine of slot.modLines) {
-      if (!isLineActive(modLine)) {
-        conditionalLinesSkipped++;
-        continue;
-      }
-      const modMeta: TraceSourceMeta | undefined = trace
-        ? { category: 'gearMod', sourceKo: `장비 · ${slot.slotKo}`, detailKo: slotDetail, rawLine: modLine }
-        : undefined;
-      collectDerivedRule(modLine, undefined, modMeta);
-      applyStatLine(modLine, acc, nonTreeOpts);
-      if (trace && modMeta) traceLine(modLine, nonTreeOpts, modMeta, 1);
-    }
-
-    for (const sockId of slot.socketedIds.slice(0, slot.maxSockets)) {
-      if (!sockId) continue;
-      const rune = runeMap.get(sockId);
-      if (!rune || !isSocketableCompatibleWithSlot(rune, slot)) continue;
-      socketedRuneCount++;
-      const mods = getSocketableModsForGearSlot(rune, slot);
-      for (const mLine of mods) {
-        if (!isLineActive(mLine)) {
-          conditionalLinesSkipped++;
-          continue;
-        }
-        const runeMeta: TraceSourceMeta | undefined = trace
-          ? { category: 'rune', sourceKo: '룬 · 영혼 핵', detailKo: `${rune.nameKo} (${slot.slotKo})`, rawLine: mLine }
-          : undefined;
-        collectDerivedRule(mLine, undefined, runeMeta);
-        applyStatLine(mLine, acc, nonTreeOpts);
-        if (trace && runeMeta) traceLine(mLine, nonTreeOpts, runeMeta, 1);
-      }
-    }
-  }
-
-  // 3b. Active Flasks (Life / Mana) & Charms (PoE 2)
-  if (state.flasks) {
-    for (const flask of state.flasks) {
-      if (!flask.enabled) continue;
-      for (const modLine of flask.modLines) {
-        if (!isLineActive(modLine)) {
-          conditionalLinesSkipped++;
-          continue;
-        }
-        const flaskMeta: TraceSourceMeta | undefined = trace
-          ? { category: 'flask', sourceKo: '플라스크', detailKo: flask.nameKo, rawLine: modLine }
-          : undefined;
-        collectDerivedRule(modLine, undefined, flaskMeta);
-        applyStatLine(modLine, acc, nonTreeOpts);
-        if (trace && flaskMeta) traceLine(modLine, nonTreeOpts, flaskMeta, 1);
-      }
-    }
-  }
-  if (state.charms) {
-    const maxActiveCharmSlots = state.patchMode === '1.0' ? 6 : 3;
-    for (const charm of state.charms.slice(0, maxActiveCharmSlots)) {
-      if (!charm.enabled) continue;
-      for (const modLine of charm.modLines) {
-        if (!isLineActive(modLine)) {
-          conditionalLinesSkipped++;
-          continue;
-        }
-        const charmMeta: TraceSourceMeta | undefined = trace
-          ? { category: 'charm', sourceKo: '호신부', detailKo: charm.nameKo, rawLine: modLine }
-          : undefined;
-        collectDerivedRule(modLine, undefined, charmMeta);
-        applyStatLine(modLine, acc, nonTreeOpts);
-        if (trace && charmMeta) traceLine(modLine, nonTreeOpts, charmMeta, 1);
-      }
-    }
-  }
-
-  for (const line of config.customModLines) {
-    if (!isLineActive(line)) {
-      conditionalLinesSkipped++;
-      continue;
-    }
-    applyStatLine(line, acc, nonTreeOpts);
-    if (trace) {
-      traceLine(line, nonTreeOpts, { category: 'custom', sourceKo: '사용자 지정', detailKo: line, rawLine: line }, 1);
-    }
-  }
-
-  // Apply percentage increased attributes & derived Life (PoE 2: 1 Str = +2 Life, halved by Giant's Blood)
-  if (trace) {
-    trace.rawStr = acc.str;
-    trace.incStrPct = acc.incStrPct;
-    trace.rawDex = acc.dex;
-    trace.incDexPct = acc.incDexPct;
-    trace.rawInt = acc.int;
-    trace.incIntPct = acc.incIntPct;
-  }
-  acc.str = Math.round(acc.str * (1 + acc.incStrPct / 100));
-  acc.dex = Math.round(acc.dex * (1 + acc.incDexPct / 100));
-  acc.int = Math.round(acc.int * (1 + acc.incIntPct / 100));
-  const strLifeBonus = acc.str * strLifePerPoint;
-  acc.flatLife += strLifeBonus;
-  if (trace && strLifeBonus !== 0) {
-    trace.sources.flatLife.push({
-      category: 'derived',
-      sourceKo: '파생 규칙',
-      detailKo: `힘 보정 (${acc.str} × ${strLifePerPoint}${strLifePerPoint === 1 ? ' · 거인의 피' : ''})`,
-      value: strLifeBonus,
-    });
-  }
-
-  // Derived gear cross-scalings (Subterfuge Mask, Spectral Ward, Iron Slippers, Emergent Vigour, Atmohua, Stalking Panther, Coal Stoker, etc.)
-  if (fireResSharePct > 0 && acc.fireResPct > 0) {
-    acc.eleResPct += (acc.fireResPct * (fireResSharePct / 100) * 2) / 3;
-    if (trace) {
-      const shared = acc.fireResPct * (fireResSharePct / 100);
-      const label = trace.fireResShareLabels[0] ?? '화염 저항 공유';
-      const detail = `${label} (화염 저항 +${Math.round(acc.fireResPct)}%의 ${fireResSharePct}%)`;
-      trace.coldResRaw += shared;
-      trace.lightningResRaw += shared;
-      trace.sources.coldRes.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: shared });
-      trace.sources.lightningRes.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: shared });
-    }
-  }
-  if (doubleHelmGloveBootEva) {
-    const delta =
-      (effectiveGear.helmet?.evasion ?? 0) + (effectiveGear.gloves?.evasion ?? 0) + (effectiveGear.boots?.evasion ?? 0);
-    acc.flatEvasion += delta;
-    if (trace && delta !== 0) {
-      trace.sources.flatEvasion.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${doubleHelmGloveBootEvaLabel} (투구·장갑·장화 회피 2배)`,
-        value: delta,
-      });
-    }
-  }
-  if (halveBodyEva && effectiveGear.body_armour?.evasion) {
-    const delta = -Math.round(effectiveGear.body_armour.evasion * 0.5);
-    acc.flatEvasion += delta;
-    if (trace && delta !== 0) {
-      trace.sources.flatEvasion.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${halveBodyEvaLabel} (갑옷 회피 절반)`,
-        value: delta,
-      });
-    }
-  }
-  if (focusBonusScale < 1 && effectiveGear.offhand?.energyShield && effectiveGear.offhand.runeSlotKeys.includes('focus')) {
-    const delta = -Math.round(effectiveGear.offhand.energyShield * (1 - focusBonusScale));
-    acc.flatEs += delta;
-    if (trace && delta !== 0) {
-      trace.sources.flatEs.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${focusBonusScaleLabel} (집중구 보너스 감소)`,
-        value: delta,
-      });
-    }
-  }
-  if (armourPerSpirit > 0) {
-    const delta = Math.round(acc.spirit * (1 + acc.incSpiritPct / 100) * armourPerSpirit);
-    acc.flatArmour += delta;
-    if (trace && delta !== 0) {
-      const label = armourPerSpiritLabels.join(', ') || '정신력 기반 방어도';
-      trace.sources.flatArmour.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${label} (정신력 비례 방어도)`,
-        value: delta,
-      });
-    }
-  }
-  if (armourPerStr > 0) {
-    const delta = Math.round(acc.str * armourPerStr);
-    acc.flatArmour += delta;
-    if (trace && delta !== 0) {
-      const label = armourPerStrLabels.join(', ') || '힘 기반 방어도';
-      trace.sources.flatArmour.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${label} (힘 ${acc.str} × ${armourPerStr})`,
-        value: delta,
-      });
-    }
-  }
-  for (const ds of incDmgPerStr) {
-    if (ds.spellOnly && isAttackSkill) continue;
-    const delta = Math.floor(acc.str / Math.max(1, ds.div)) * ds.pct;
-    acc.incDmgPct += delta;
-    if (trace && delta !== 0) {
-      trace.sources.incDmg.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${ds.label ?? '힘 비례 피해'} (힘 ${acc.str}, ${ds.div}당 +${ds.pct}%)`,
-        value: delta,
-      });
-    }
-  }
-  const lowestAttr = Math.min(acc.str, acc.dex, acc.int);
-  for (const la of incDmgPerLowestAttr) {
-    const delta = Math.floor(lowestAttr / Math.max(1, la.div)) * la.pct;
-    acc.incDmgPct += delta;
-    if (trace && delta !== 0) {
-      trace.sources.incDmg.push({
-        category: 'derived',
-        sourceKo: '파생 규칙',
-        detailKo: `${la.label ?? '최저 능력치 비례 피해'} (최저 ${lowestAttr}, ${la.div}당 +${la.pct}%)`,
-        value: delta,
-      });
-    }
-  }
-  for (const sb of slotIncBonuses) {
-    const slot = effectiveGear[sb.slotId];
-    if (!slot) continue;
-    const baseVal = sb.stat === 'armour' ? (slot.armour ?? 0) : sb.stat === 'evasion' ? (slot.evasion ?? 0) : (slot.energyShield ?? 0);
-    const delta = Math.round(baseVal * (sb.pct / 100));
-    if (sb.stat === 'armour') {
-      acc.flatArmour += delta;
-      if (trace && delta !== 0) {
-        trace.sources.flatArmour.push({
-          category: 'derived',
-          sourceKo: '파생 규칙',
-          detailKo: `${sb.label ?? '부위 방어도 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
-          value: delta,
-        });
-      }
-    } else if (sb.stat === 'evasion') {
-      acc.flatEvasion += delta;
-      if (trace && delta !== 0) {
-        trace.sources.flatEvasion.push({
-          category: 'derived',
-          sourceKo: '파생 규칙',
-          detailKo: `${sb.label ?? '부위 회피 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
-          value: delta,
-        });
       }
     } else {
-      acc.flatEs += delta;
-      if (trace && delta !== 0) {
-        trace.sources.flatEs.push({
-          category: 'derived',
-          sourceKo: '파생 규칙',
-          detailKo: `${sb.label ?? '부위 ES 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
-          value: delta,
-        });
+      const det = trace ? fmtNode(ti.nodes[u]) : '', cat: CalcSourceCategory = isA ? 'ascendancy' : 'tree', src = isA ? '전직 패시브' : '패시브 트리';
+      for (let j = 0; j < lines.length; j++) {
+        const cl = lines[j];
+        if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) { condSkipped++; continue; }
+        applyLineToBuf(cl, buf, 0, 1, skipC, isAtk, isMin, isTot);
+        if (trace) traceLine(trace, cl, skipC, isAtk, isMin, isTot, { category: cat, sourceKo: src, detailKo: det, rawLine: cl.raw }, 1);
       }
     }
   }
-  for (const sc of slotCrossScalings) {
-    const srcSlot = effectiveGear[sc.slotId];
-    if (!srcSlot || sc.divisor <= 0) continue;
-    const srcVal =
-      sc.sourceStat === 'evasion'
-        ? (srcSlot.evasion ?? 0)
-        : sc.sourceStat === 'armour'
-          ? (srcSlot.armour ?? 0)
-          : (srcSlot.energyShield ?? 0);
-    const bonus = Math.floor(srcVal / sc.divisor) * sc.amount;
-    const srcStatKo = sc.sourceStat === 'evasion' ? '회피' : sc.sourceStat === 'armour' ? '방어도' : 'ES';
-    const detail = `${sc.label ?? '부위 교차 스케일링'} (${SLOT_LABEL_KO[sc.slotId]} ${srcStatKo} ${srcVal})`;
-    if (sc.target === 'evasion') {
-      acc.flatEvasion += bonus;
-      if (trace && bonus !== 0) trace.sources.flatEvasion.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
-    } else if (sc.target === 'es') {
-      acc.flatEs += bonus;
-      if (trace && bonus !== 0) trace.sources.flatEs.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
-    } else if (sc.target === 'life') {
-      acc.flatLife += bonus;
-      if (trace && bonus !== 0) trace.sources.flatLife.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
-    } else {
-      acc.flatArmour += bonus;
-      if (trace && bonus !== 0) trace.sources.flatArmour.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
+  if (anointIdx >= 0) {
+    const det = trace ? `${fmtNode(ti.nodes[anointIdx])} (성유)` : '', lines = nodeLines(ti, anointIdx);
+    for (let j = 0; j < lines.length; j++) {
+      const cl = lines[j];
+      if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) { condSkipped++; continue; }
+      applyLineToBuf(cl, buf, 0, 1, skipC, isAtk, isMin, isTot);
+      if (trace) traceLine(trace, cl, skipC, isAtk, isMin, isTot, { category: 'anoint', sourceKo: '목걸이 성유', detailKo: det, rawLine: cl.raw }, 1);
     }
   }
 
-  const mainWeapon = effectiveGear.weapon;
-  const offhandSlot = effectiveGear.offhand;
-  const handsEmpty =
-    !(mainWeapon.physMin || mainWeapon.physMax || mainWeapon.eleMin || mainWeapon.eleMax) &&
-    !(offhandSlot.armour || offhandSlot.evasion || offhandSlot.energyShield || offhandSlot.physMin || offhandSlot.eleMin);
-  const unarmedQuarterstaff = hasHollowPalm && handsEmpty;
-  if (unarmedQuarterstaff) {
-    const armourSlotIds = ['helmet', 'body_armour', 'gloves', 'boots'] as const;
-    let totalItemEs = 0;
-    let totalItemEvasion = 0;
-    for (const sid of armourSlotIds) {
-      totalItemEs += effectiveGear[sid]?.energyShield ?? 0;
-      totalItemEvasion += effectiveGear[sid]?.evasion ?? 0;
-    }
-    if (hollowPalmCritPer > 0 && hollowPalmCritDiv > 0) {
-      const critBonus = Math.floor(totalItemEs / hollowPalmCritDiv) * hollowPalmCritPer;
-      acc.flatCritBonusPct += critBonus;
-      if (trace && critBonus !== 0) {
-        trace.sources.flatCrit.push({
-          category: 'derived',
-          sourceKo: '파생 규칙',
-          detailKo: `공허한 손바닥 기법 (방어구 ES ${totalItemEs})`,
-          value: critBonus,
-        });
+  // 2. Socketed Jewels & Time-Lost Radius
+  let sockJewels = 0, radAmp = 0;
+  let radJewels: CoreSnap['radJewels'] = null;
+  for (const sockId in state.socketedJewels) {
+    const jId = state.socketedJewels[sockId];
+    if (!jId) continue;
+    const sIdx = ti.id2i.get(sockId);
+    if (sIdx === undefined || aSeen[sIdx] !== aEp) continue;
+    const cj = si.jMap.get(jId);
+    if (!cj) continue;
+    const jw = cj.j; sockJewels++;
+    if (jw.skillLevelBonus && !cj.hasLvl) { buf[36] += jw.skillLevelBonus; if (trace) addSrc(trace, 'skillLevel', 'jewel', '주얼', jw.nameKo, jw.skillLevelBonus); }
+    for (let j = 0; j < cj.st.length; j++) condSkipped += applyNonTree(cj.st[j], false, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'jewel', '주얼', jw.nameKo);
+    if (jw.radius > 0) {
+      const effR = cj.tl ? jw.radius * D[9] : jw.radius, r2 = effR * effR, sx = ti.x[sIdx], sy = ti.y[sIdx];
+      let smC = 0, nbC = 0;
+      for (let i = 0; i < nLen; i++) {
+        const u = nArr[i];
+        if (u === sIdx || ti.asc[u] !== 0) continue;
+        const dx = ti.x[u] - sx, dy = ti.y[u] - sy;
+        if (dx * dx + dy * dy <= r2) { if (ti.kind[u] === 1) smC++; else if (ti.kind[u] === 2) nbC++; }
       }
-    }
-    if (hollowPalmSpeedPer > 0 && hollowPalmSpeedDiv > 0) {
-      const speedMult = 1 + (Math.floor(totalItemEvasion / hollowPalmSpeedDiv) * hollowPalmSpeedPer) / 100;
-      acc.moreSpeedMult *= speedMult;
-      if (trace && speedMult !== 1) {
-        trace.sources.moreSpeed.push({
-          category: 'derived',
-          sourceKo: '파생 규칙',
-          detailKo: `공허한 손바닥 기법 (방어구 회피 ${totalItemEvasion})`,
-          value: speedMult,
-        });
+      radAmp += smC + nbC;
+      let pSOn = false, pNOn = false;
+      for (let pass = 0; pass < 2; pass++) {
+        const cl = pass === 0 ? cj.pS : cj.pN, cnt = pass === 0 ? smC : nbC;
+        if (!cl) continue;
+        if (cMask !== null && !isConditionMaskActive(cl.cond, cMask[0], cMask[1])) { if (cnt > 0) condSkipped++; continue; }
+        if (pass === 0) pSOn = true; else pNOn = true;
+        if (cnt > 0) {
+          if (trace) initBuf(T_BUF, 0);
+          for (let k = 0; k < cnt; k++) { applyLineToBuf(cl, buf, 0, 1, false, isAtk, isMin, isTot); if (trace) applyLineToBuf(cl, T_BUF, 0, 1, false, isAtk, isMin, isTot); }
+          if (trace) {
+            const meta: TraceMeta = { category: 'jewel', sourceKo: '주얼 반경', detailKo: `${jw.nameKo} (반경 내 ${pass === 0 ? '소형' : '주요'} ${cnt}개)`, rawLine: pass === 0 ? jw.perAllocatedSmall : jw.perAllocatedNotable };
+            recordBufToTrace(trace, meta, T_BUF, 1); recordPerElemResist(trace, cl.raw, meta, cnt, T_BUF[19] !== 0);
+          }
+        }
       }
+      if (capture) (radJewels ??= []).push({ si: sIdx, sx, sy, r2, pS: pSOn ? cj.pS : null, pN: pNOn ? cj.pN : null });
     }
   }
 
-  // 4. Active Skill & Support Gems (2L–6L Jeweller's Orb Scaling + 1.0 Duplicate Rule Enforcement)
-  const supportMap = new Map(gemsData.supportGems.map((g) => [g.id, g]));
-  const maxSupportSlots = activeSetup ? Math.max(1, activeSetup.linkSockets - 1) : 5;
-  const resolveEffectiveSupports = (rawIds: string[], limit: number, disabledIndices?: number[]): Pob2SupportGem[] => {
-    const out: Pob2SupportGem[] = [];
-    const seen = new Set<string>();
-    const disabled = disabledIndices && disabledIndices.length > 0 ? new Set(disabledIndices) : null;
-    for (let idx = 0; idx < Math.min(rawIds.length, limit); idx++) {
-      if (disabled?.has(idx)) continue;
-      const gem = supportMap.get(rawIds[idx]);
-      if (!gem) continue;
-      if (!state.rule10AllowDupSupports && seen.has(gem.id)) continue;
-      seen.add(gem.id);
-      out.push(gem);
+  // 3. Gear + Runes + Flasks + Charms + Custom
+  let sockRunes = 0;
+  for (const skey in gear) {
+    const slot = gear[skey as GearSlotId], det = trace ? (slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo) : '';
+    if (slot.armour) { buf[11] += slot.armour; if (trace) addSrc(trace, 'flatArmour', 'gearBase', '장비 기본', det, slot.armour); }
+    if (slot.evasion) { buf[13] += slot.evasion; if (trace) addSrc(trace, 'flatEvasion', 'gearBase', '장비 기본', det, slot.evasion); }
+    if (slot.energyShield) { buf[9] += slot.energyShield; if (trace) addSrc(trace, 'flatEs', 'gearBase', '장비 기본', det, slot.energyShield); }
+    if (slot.runicWard) { buf[16] += slot.runicWard; if (trace) addSrc(trace, 'runicWard', 'gearBase', '장비 기본', det, slot.runicWard); }
+    if (slot.spirit) { buf[22] += slot.spirit; if (trace) addSrc(trace, 'spirit', 'gearBase', '장비 기본', det, slot.spirit); }
+    const gSrc = trace ? `장비 · ${slot.slotKo}` : '';
+    for (let i = 0; i < slot.modLines.length; i++) condSkipped += applyNonTree(compileStatLine(slot.modLines[i]), true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'gearMod', gSrc, det);
+    for (let i = 0, mx = Math.min(slot.socketedIds.length, slot.maxSockets); i < mx; i++) {
+      const r = slot.socketedIds[i] ? si.rMap.get(slot.socketedIds[i]) : undefined;
+      if (!r) continue;
+      let mods: CompiledLine[] | undefined;
+      for (let k = 0; k < slot.runeSlotKeys.length; k++) { const mL = r.slots[slot.runeSlotKeys[k]]; if (mL?.length) { mods = mL; break; } }
+      if (!mods) continue;
+      sockRunes++;
+      const rDet = trace ? `${r.item.nameKo} (${slot.slotKo})` : '';
+      for (let j = 0; j < mods.length; j++) condSkipped += applyNonTree(mods[j], true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'rune', '룬 · 영혼 핵', rDet);
     }
-    return out;
-  };
-  const activeSupports: Pob2SupportGem[] = activeSetup
-    ? resolveEffectiveSupports(activeSetup.supportIds, maxSupportSlots, activeSetup.disabledSupportIndices)
-    : [];
+  }
+  if (state.flasks) for (let i = 0; i < state.flasks.length; i++) if (state.flasks[i].enabled) for (const l of state.flasks[i].modLines) condSkipped += applyNonTree(compileStatLine(l), true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'flask', '플라스크', state.flasks[i].nameKo);
+  if (state.charms) for (let i = 0, lim = Math.min(state.charms.length, state.patchMode === '1.0' ? 6 : 3); i < lim; i++) if (state.charms[i].enabled) for (const l of state.charms[i].modLines) condSkipped += applyNonTree(compileStatLine(l), true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'charm', '호신부', state.charms[i].nameKo);
+  if (cCustom) for (let i = 0; i < cCustom.length; i++) condSkipped += applyNonTree(cCustom[i], false, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'custom', '사용자 지정', cCustom[i].raw);
 
-  const mainResult =
-    activeSkill && activeSetup
-      ? computeSkillDpsFromSetup(
-          activeSkill,
-          activeSetup,
-          activeSupports,
-          acc,
-          mainWeapon,
-          state.enemyResPct,
-          unarmedQuarterstaff,
-          config.enemyDamageTakenIncPct,
-        )
-      : {
-          dps: 0,
-          avgHit: 0,
-          actionsPerSec: 1,
-          effectiveCritChancePct: 0,
-          effectiveCritMultiPct: 200,
-          totalMoreMult: 1,
-          totalIncDmgPct: acc.incDmgPct,
-          totalPenPct: acc.penPct,
-          totalExtraDmgPct: acc.extraDmgPct,
-          manaCostPerCast: 0,
-          effectiveGemLevel: 20,
-          rawBaseAvg: 0,
-          baseSpeed: 1,
-          baseCrit: 0,
-          qualityIncPct: 0,
-          rawIncDmgPct: acc.incDmgPct,
-          critAvgMult: 1,
-          effectiveEnemyRes: state.enemyResPct,
-          resMult: 1,
-          disableCrits: false,
-          supIncDmg: 0,
-          supMoreDmg: 1,
-          supIncSpeed: 0,
-          supMoreSpeed: 1,
-          supCritInc: 0,
-          supCritMore: 1,
-          supCritMulti: 0,
-          supPen: 0,
-          supExtra: 0,
-        };
+  // Gear-fixed derived math
+  const dDblEva = D[3] ? (gear.helmet?.evasion ?? 0) + (gear.gloves?.evasion ?? 0) + (gear.boots?.evasion ?? 0) : 0;
+  const dHalfEva = D[4] && gear.body_armour?.evasion ? -Math.round(gear.body_armour.evasion * 0.5) : 0;
+  const dFocus = D[12] < 1 && gear.offhand?.energyShield && gear.offhand.runeSlotKeys.includes('focus') ? -Math.round(gear.offhand.energyShield * (1 - D[12])) : 0;
+  buf[13] += dDblEva + dHalfEva; buf[9] += dFocus;
+  if (DR.slotRules) for (let i = 0; i < DR.slotRules.length; i++) { const r = DR.slotRules[i]; applySlotRule(r[0], r[1], r[2], r[3], r[4], r[5], gear, buf, 0); }
+  const wpn = gear.weapon, offh = gear.offhand;
+  const unarmed = D[2] !== 0 && !(wpn.physMin || wpn.physMax || wpn.eleMin || wpn.eleMax) && !(offh.armour || offh.evasion || offh.energyShield || offh.physMin || offh.eleMin);
+  let hpCritB = 0, hpSpdM = 1, hpEs = 0, hpEva = 0;
+  if (unarmed) {
+    hpEs = (gear.helmet?.energyShield ?? 0) + (gear.body_armour?.energyShield ?? 0) + (gear.gloves?.energyShield ?? 0) + (gear.boots?.energyShield ?? 0);
+    hpEva = (gear.helmet?.evasion ?? 0) + (gear.body_armour?.evasion ?? 0) + (gear.gloves?.evasion ?? 0) + (gear.boots?.evasion ?? 0);
+    if (D[5] > 0 && D[6] > 0) { hpCritB = Math.floor(hpEs / D[6]) * D[5]; buf[30] += hpCritB; }
+    if (D[7] > 0 && D[8] > 0) { hpSpdM = 1 + (Math.floor(hpEva / D[8]) * D[7]) / 100; buf[27] *= hpSpdM; }
+  }
+  const shield = (offh.runeSlotKeys.includes('shield') || offh.runeSlotKeys.includes('buckler')) && Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
 
-  if (trace && activeSkill && activeSetup) {
-    const supportIncDmg: CalcSourceEntry[] = [];
-    const supportMoreDmg: CalcSourceEntry[] = [];
-    const supportExtraDmg: CalcSourceEntry[] = [];
-    const supportPen: CalcSourceEntry[] = [];
-    const supportCritInc: CalcSourceEntry[] = [];
-    const supportCritMore: CalcSourceEntry[] = [];
-    const supportCritMulti: CalcSourceEntry[] = [];
-    const supportIncSpeed: CalcSourceEntry[] = [];
-    const supportMoreSpeed: CalcSourceEntry[] = [];
-
-    if (mainResult.qualityIncPct !== 0) {
-      supportIncDmg.push({
-        category: 'support',
-        sourceKo: '스킬 퀄리티',
-        detailKo: `젬 퀄리티 ${activeSetup.quality}%`,
-        value: mainResult.qualityIncPct,
-      });
+  // Active supports
+  const actSups: CSup[] = [];
+  resetSupV(SUP_V);
+  let sNoCrit = false;
+  if (setup) {
+    const dis = setup.disabledSupportIndices;
+    for (let i = 0, lim = Math.min(setup.supportIds.length, Math.max(1, setup.linkSockets - 1)); i < lim; i++) {
+      if (dis?.length && dis.includes(i)) continue;
+      const cs = gi.supMap.get(setup.supportIds[i]);
+      if (!cs) continue;
+      if (!state.rule10AllowDupSupports) { let dup = false; for (let k = 0; k < actSups.length; k++) if (actSups[k].g.id === cs.g.id) { dup = true; break; } if (dup) continue; }
+      actSups.push(cs);
+      if (addSupV(SUP_V, cs)) sNoCrit = true;
     }
-    for (const sup of activeSupports) {
-      const meta = { category: 'support' as const, sourceKo: '보조 젬', detailKo: sup.nameKo };
-      if (sup.incDmgPct !== 0) supportIncDmg.push({ ...meta, value: sup.incDmgPct });
-      if (sup.moreDmgPct !== 0) supportMoreDmg.push({ ...meta, value: Math.max(0.25, 1 + sup.moreDmgPct / 100) });
-      if (sup.extraDmgPct !== 0) supportExtraDmg.push({ ...meta, value: sup.extraDmgPct });
-      if (sup.penPct !== 0) supportPen.push({ ...meta, value: sup.penPct });
-      if (sup.critChancePct !== 0) supportCritInc.push({ ...meta, value: sup.critChancePct });
-      if (sup.critChanceMorePct !== 0) supportCritMore.push({ ...meta, value: Math.max(0.2, 1 + sup.critChanceMorePct / 100) });
-      if (sup.critMultiPct !== 0) supportCritMulti.push({ ...meta, value: sup.critMultiPct });
-      if (sup.incSpeedPct !== 0) supportIncSpeed.push({ ...meta, value: sup.incSpeedPct });
-      if (sup.moreSpeedPct !== 0) supportMoreSpeed.push({ ...meta, value: Math.max(0.35, 1 + sup.moreSpeedPct / 100) });
-    }
+  }
 
-    trace.offense = {
-      skillId: activeSkill.id,
-      skillNameKo: activeSkill.nameKo,
-      isAttack: activeSkill.isAttack,
-      unarmedQuarterstaff,
-      baseGemLevel: activeSetup.gemLevel,
-      skillLevelBonus: acc.skillLevelBonus,
-      effectiveGemLevel: mainResult.effectiveGemLevel,
-      quality: activeSetup.quality,
-      qualityIncPct: mainResult.qualityIncPct,
-      rawBaseAvg: mainResult.rawBaseAvg,
-      flatAddMin: acc.flatAddMin,
-      flatAddMax: acc.flatAddMax,
-      rawIncDmgPct: mainResult.rawIncDmgPct,
-      totalIncDmgPct: mainResult.totalIncDmgPct,
-      totalMoreMult: mainResult.totalMoreMult,
-      totalExtraDmgPct: mainResult.totalExtraDmgPct,
-      baseCritPct: mainResult.baseCrit,
-      critIncPct: acc.critChanceIncPct + mainResult.supCritInc,
-      flatCritBonusPct: acc.flatCritBonusPct,
-      critMoreMult: acc.critChanceMoreMult * mainResult.supCritMore,
-      critsDisabled: mainResult.disableCrits,
-      effectiveCritChancePct: mainResult.effectiveCritChancePct,
-      effectiveCritMultiPct: mainResult.effectiveCritMultiPct,
-      critAvgMult: mainResult.critAvgMult,
-      enemyResPct: state.enemyResPct,
-      totalPenPct: mainResult.totalPenPct,
-      effectiveEnemyResPct: mainResult.effectiveEnemyRes,
-      resMult: mainResult.resMult,
-      enemyDamageTakenIncPct: config.enemyDamageTakenIncPct,
-      enemyTakenMult: 1 + config.enemyDamageTakenIncPct / 100,
-      baseSpeed: mainResult.baseSpeed,
-      incSpeedPct: acc.incSpeedPct + mainResult.supIncSpeed,
-      moreSpeedMult: acc.moreSpeedMult * mainResult.supMoreSpeed,
-      actionsPerSec: mainResult.actionsPerSec,
-      avgHit: mainResult.avgHit,
-      effectiveDps: mainResult.dps,
-      manaCostPerCast: mainResult.manaCostPerCast,
-      manaPerSec: Math.round(mainResult.manaCostPerCast * mainResult.actionsPerSec),
-      supportIncDmg,
-      supportMoreDmg,
-      supportExtraDmg,
-      supportPen,
-      supportCritInc,
-      supportCritMore,
-      supportCritMulti,
-      supportIncSpeed,
-      supportMoreSpeed,
+  if (capture) {
+    const snap = new Float64Array(STRIDE); snap.set(buf);
+    const sv = new Float64Array(10); sv.set(SUP_V);
+    capture.out = {
+      buf: snap, d: D.slice(), ti, gi, cls, setup, cAct, cfg, cMask, gear, nIdx: nArr, nLen, aEp, anointIdx, smMult,
+      unarmed, shield, dmgStr: DR.dmgStr, dmgLow: DR.dmgLow, radJewels, connNodes: DR.connNodes, supV: sv, sNoCrit,
     };
   }
 
-  // Link Expansion Simulator Table (2L → 3L → 4L → 5L → 6L)
-  const linkProgression: LinkExpansionStep[] = [];
-  if (!collectTrace && activeSkill && activeSetup) {
-    let prevDps = 0;
-    for (const links of [2, 3, 4, 5, 6] as const) {
-      const needed = links - 1;
-      const slice = resolveEffectiveSupports(activeSetup.supportIds, needed, activeSetup.disabledSupportIndices);
-      const stepRes = computeSkillDpsFromSetup(
-        activeSkill,
-        activeSetup,
-        slice,
-        acc,
-        mainWeapon,
-        state.enemyResPct,
-        unarmedQuarterstaff,
-        config.enemyDamageTakenIncPct,
-      );
-      const gainFromPrevPct = prevDps > 0 ? Math.round(((stepRes.dps - prevDps) / prevDps) * 1000) / 10 : 0;
-      const rawGem = supportMap.get(activeSetup.supportIds[needed - 1] ?? '');
-      const isIgnoredDup =
-        Boolean(rawGem) &&
-        !state.rule10AllowDupSupports &&
-        activeSetup.supportIds.slice(0, needed - 1).includes(rawGem!.id);
-      linkProgression.push({
-        links,
-        orbNameKo: LINK_ORB_NAMES[links],
-        supportCount: slice.length,
-        addedSupportNameKo: rawGem
-          ? isIgnoredDup
-            ? `${rawGem.nameKo} (중복 제외)`
-            : rawGem.nameKo
-          : '빈 슬롯 (보조 젬 선택)',
-        dps: stepRes.dps,
-        gainFromPrevPct,
-        manaCost: stepRes.manaCostPerCast,
-      });
-      prevDps = stepRes.dps;
+  if (trace) emitDerivedTrace(trace, buf, gear, isAtk, dDblEva, dHalfEva, dFocus, hpCritB, hpSpdM, hpEs, hpEva);
+  finalizeDerived(buf, 0, D, isAtk, DR.dmgStr, DR.dmgLow);
+  buf[6] = FIN_OUT[0]; buf[11] = FIN_OUT[1]; buf[17] = FIN_OUT[2]; buf[24] = FIN_OUT[3];
+  buf[0] = FIN_OUT[4]; buf[1] = FIN_OUT[5]; buf[2] = FIN_OUT[6];
+
+  // 4. Offense, Link Progression & Top 5 Next Supports
+  let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, effCritCh = 0, effCritM = 200;
+  let totMore = 1, totInc = buf[24], totPen = buf[32], totExt = buf[33], manaCast = 0;
+  const linkProgression: LinkExpansionStep[] = [], topNextSupports: SupportRecommendation[] = [];
+
+  if (sk && setup) {
+    calcSkillBaseInto(SB_OUT, sk, setup, buf[36], buf[34], buf[35], wpn, unarmed, cfg.enemyDamageTakenIncPct);
+    effGemLvl = SB_OUT[0];
+    const rawInc = safeFinite(buf[24] + SUP_V[1] + SB_OUT[1]), rTotInc = Math.max(0, rawInc), rTotMore = clampMult(buf[25] * SUP_V[0]);
+    const rTotExt = Math.max(0, safeFinite(buf[33] + SUP_V[8])), rTotPen = safeFinite(buf[32] + SUP_V[7]);
+    const effERes = Math.max(-50, Math.min(75, safeFinite(state.enemyResPct) - rTotPen)), resMult = Math.max(0.25, 1 - effERes / 100);
+    const rCritCh = sNoCrit ? 0 : Math.min(100, Math.max(0, safeFinite((SB_OUT[4] * Math.max(0, 1 + (buf[28] + SUP_V[4]) / 100) + buf[30]) * clampMult(buf[29] * SUP_V[5], 0, 1000))));
+    const rCritM = Math.max(100, safeFinite(200 + buf[31] + SUP_V[6], 200));
+    const critAvg = 1 + (rCritCh / 100) * (rCritM / 100 - 1);
+    const rAps = Math.max(0.2, safeFinite(SB_OUT[3] * Math.max(0.1, 1 + (buf[26] + SUP_V[3]) / 100) * clampMult(buf[27] * SUP_V[2], 0.1, 1000), 0.2));
+    const rHit = Math.max(0, safeFinite(Math.max(0, safeFinite(SB_OUT[2])) * (1 + rTotInc / 100) * rTotMore * (1 + rTotExt / 100) * resMult * critAvg * SB_OUT[6]));
+    effDps = Math.round(Math.max(0, safeFinite(rHit * rAps))); avgHit = Math.round(rHit); aps = Math.round(rAps * 100) / 100;
+    effCritCh = Math.round(rCritCh * 10) / 10; effCritM = Math.round(rCritM);
+    totMore = Math.round(rTotMore * 100) / 100; totInc = Math.round(rTotInc); totPen = Math.round(rTotPen); totExt = Math.round(rTotExt);
+    manaCast = Math.max(0, Math.round(safeFinite(SB_OUT[5] * SUP_V[9])));
+
+    if (trace) emitOffenseTrace(trace, sk, setup, actSups, buf, unarmed, sNoCrit, state.enemyResPct, cfg.enemyDamageTakenIncPct, rawInc, totInc, totMore, totExt, totPen, effERes, resMult, effCritCh, effCritM, critAvg, aps, avgHit, effDps, manaCast);
+
+    if (!collectTrace && !skipExtras) {
+      resetSupV(PROG_V);
+      let pNC = false, pCnt = 0, prevD = 0;
+      const dis = setup.disabledSupportIndices, seenIds: string[] = [];
+      for (let needed = 1; needed <= 5; needed++) {
+        const links = (needed + 1) as 2 | 3 | 4 | 5 | 6, sIdx = needed - 1;
+        const rawCs = setup.supportIds[sIdx] ? gi.supMap.get(setup.supportIds[sIdx]) : undefined;
+        let isDup = false;
+        if (rawCs) {
+          if (!state.rule10AllowDupSupports) for (let k = 0; k < sIdx; k++) if (setup.supportIds[k] === rawCs.g.id) { isDup = true; break; }
+          if (!(dis?.length && dis.includes(sIdx)) && (state.rule10AllowDupSupports || !seenIds.includes(rawCs.g.id))) {
+            seenIds.push(rawCs.g.id);
+            if (addSupV(PROG_V, rawCs)) pNC = true;
+            pCnt++;
+          }
+        }
+        const sDps = evalDps(SB_OUT, SB_OUT[2], buf[24] + PROG_V[1], buf[25] * PROG_V[0], buf[26] + PROG_V[3], buf[27] * PROG_V[2], buf[28] + PROG_V[4], buf[30], buf[29] * PROG_V[5], buf[31] + PROG_V[6], buf[32] + PROG_V[7], buf[33] + PROG_V[8], state.enemyResPct, pNC);
+        linkProgression.push({
+          links, orbNameKo: LINK_ORB_NAMES[links], supportCount: pCnt,
+          addedSupportNameKo: rawCs ? (isDup ? `${rawCs.g.nameKo} (중복 제외)` : rawCs.g.nameKo) : '빈 슬롯 (보조 젬 선택)',
+          dps: sDps, gainFromPrevPct: prevD > 0 ? Math.round(((sDps - prevD) / prevD) * 1000) / 10 : 0, manaCost: Math.max(0, Math.round(safeFinite(SB_OUT[5] * PROG_V[9]))),
+        });
+        prevD = sDps;
+      }
+
+      if (effDps > 0 && cAct) {
+        let pool = gi.topBySk.get(sk.id);
+        if (!pool) { pool = gi.topNext.filter((cs) => supCompat(cs, cAct)); gi.topBySk.set(sk.id, pool); }
+        const allowDup = state.rule10AllowDupSupports;
+        const bI = buf[24] + SUP_V[1], bM = buf[25] * SUP_V[0], bIS = buf[26] + SUP_V[3], bMS = buf[27] * SUP_V[2];
+        const bCI = buf[28] + SUP_V[4], bFC = buf[30], bCM = buf[29] * SUP_V[5], bCMu = buf[31] + SUP_V[6], bP = buf[32] + SUP_V[7], bE = buf[33] + SUP_V[8];
+        for (let i = 0; i < pool.length; i++) {
+          const cs = pool[i], g = cs.g;
+          if (!allowDup) { let has = false; for (let k = 0; k < actSups.length; k++) if (actSups[k].g.id === g.id) { has = true; break; } if (has) continue; }
+          const tDps = evalDps(SB_OUT, SB_OUT[2], bI + g.incDmgPct, bM * cs.mDmg, bIS + g.incSpeedPct, bMS * cs.mSpd, bCI + g.critChancePct, bFC, bCM * cs.cMore, bCMu + g.critMultiPct, bP + g.penPct, bE + g.extraDmgPct, state.enemyResPct, sNoCrit || (cs.fl & 32) !== 0);
+          const gPct = Math.round(((tDps - effDps) / effDps) * 1000) / 10;
+          if (gPct > 0 && (topNextSupports.length < 5 || gPct > topNextSupports[4].gainPct)) {
+            let pos = topNextSupports.length;
+            while (pos > 0 && gPct > topNextSupports[pos - 1].gainPct) pos--;
+            if (pos < 5) { topNextSupports.splice(pos, 0, { gem: g, projectedDps: tDps, gainPct: gPct }); if (topNextSupports.length > 5) topNextSupports.length = 5; }
+          }
+        }
+      }
     }
   }
 
-  // Best Next Support Gem Recommendation (Top 5 DPS upgrades across all 567 real supports, filtered by Spell/Attack compatibility)
-  const topNextSupports: SupportRecommendation[] = [];
-  if (!collectTrace && activeSkill && activeSetup) {
-    const usedIds = new Set(activeSupports.map((s) => s.id));
-    const activeTagSet = new Set(activeSkill.tags.map((t) => t.toLowerCase()));
-    const candidates = gemsData.supportGems.filter((g) => {
-      if (!state.rule10AllowDupSupports && usedIds.has(g.id)) return false;
-      const hasOffensiveStat =
-        g.moreDmgPct > 0 || g.moreSpeedPct > 0 || g.incSpeedPct > 0 || g.critMultiPct > 0 || g.penPct > 0 || g.extraDmgPct > 0;
-      if (!hasOffensiveStat) return false;
-      const tags = new Set(g.tags.map((t) => t.toLowerCase()));
-      const ts = g.tagString.toLowerCase();
-      const nl = g.name.toLowerCase();
-      // Exclude niche archetype-locked supports (Totem / Warcry / Mark / Banner / Shapeshift / Combo / Retaliate) unless active skill matches
-      if ((tags.has('totem') || nl.includes('totem')) && !activeTagSet.has('totem')) return false;
-      if ((tags.has('warcry') || nl.includes('warcry')) && !activeTagSet.has('warcry')) return false;
-      if ((nl.includes('retaliat') || nl.includes('combo finisher') || nl.includes('alignment') || nl.includes('long fuse')) && !activeSkill.isAttack) {
-        return false;
+  // 5. Spirit Reservation
+  let resSpirit = 0;
+  if (!skipExtras) {
+    for (let i = 0; i < state.skills.length; i++) {
+      const s = state.skills[i];
+      if (!s.enabled || (s.weaponSet && s.weaponSet !== 'both' && s.weaponSet !== actWs)) continue;
+      const act = gi.actMap.get(s.activeSkillId)?.sk;
+      if (!act || act.spiritCost <= 0) continue;
+      const bSp = Math.max(0, act.isBuff ? Math.round(act.spiritCost * D[17]) : act.spiritCost);
+      let sAdd = 0;
+      const dis = s.disabledSupportIndices, seenSup: string[] = [];
+      for (let j = 0, mx = Math.min(s.supportIds.length, Math.max(0, s.linkSockets - 1)); j < mx; j++) {
+        if (dis?.length && dis.includes(j)) continue;
+        const sup = gi.supMap.get(s.supportIds[j])?.g;
+        if (!sup) continue;
+        if (!state.rule10AllowDupSupports && seenSup.includes(sup.id)) continue;
+        seenSup.push(sup.id);
+        if (sup.spiritAdd > 0) sAdd += sup.spiritAdd;
       }
-      if (activeSkill.isAttack) {
-        if ((tags.has('spell') || ts.includes('spell')) && !tags.has('attack')) return false;
+      resSpirit += bSp + sAdd;
+      if (trace) trace.spiritReservations.push({ setupId: s.id, skillNameKo: act.nameKo, baseCost: act.spiritCost, afterMultCost: bSp, supportAdd: sAdd, totalCost: bSp + sAdd });
+    }
+  }
+
+  // 6. Defenses & EHP
+  evalDefense(buf, 0, buf[6], buf[11], buf[17], D, shield, cfg.enemyHitDamage);
+  const d = DEF_OUT;
+  const survivalGrade: '안정' | '주의' | '위험' = d[10] < 70 || d[12] < 2800 || d[24] < 14000 ? '위험' : d[10] < 75 || d[11] < 20 || d[24] < 22000 ? '주의' : '안정';
+  const totalSpirit = Math.max(0, Math.round(safeFinite(Math.max(0, buf[22]) * Math.max(0, 1 + buf[23] / 100))));
+  if (trace) finalizeTrace(trace, buf, shield);
+
+  return {
+    trace,
+    report: {
+      activeSkill: sk, activeSetup: setup, effectiveGemLevel: effGemLvl, effectiveDps: effDps,
+      avgHit, actionsPerSec: aps, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
+      totalMoreMult: totMore, totalIncDmgPct: totInc, totalPenPct: totPen, totalExtraDmgPct: totExt,
+      manaCostPerCast: manaCast, manaPerSec: Math.round(manaCast * aps), linkProgression, topNextSupports,
+      totalLife: d[0], totalEs: d[1], totalArmour: d[3], totalEvasion: d[4], effectiveDeflectPct: d[8],
+      totalRunicWard: d[5], eleResPct: d[10], maxEleResPct: d[9], chaosResPct: d[11],
+      physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16],
+      overallEhp: d[24], survivalGrade, str: Math.round(buf[0]), dex: Math.round(buf[1]), int: Math.round(buf[2]),
+      totalSpirit, reservedSpirit: resSpirit, freeSpirit: totalSpirit - resSpirit,
+      allocatedPassiveCount: allocPas, allocatedAscendancyCount: allocAsc,
+      socketedJewelCount: sockJewels, socketedRuneCount: sockRunes, radiusAmplifiedNodes: radAmp,
+      resistPenaltyPct: penPct, conditionalLinesSkipped: condSkipped,
+    },
+  };
+}
+
+// ─── Full-Tree Incremental Prefix-Delta Heatmap & Uncapped Node Power ─────────
+function runTreeSweep(
+  tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState, metric: 'dps' | 'ehp' | 'life' | 'es', topLimit: number, fullHm: boolean,
+) {
+  const ti = getTreeIdx(tree);
+  if (!ti.allDone) { for (let i = 0; i < ti.n; i++) if (!ti.lines[i]) nodeLines(ti, i); ti.allDone = true; }
+  const cls = ti.clsMap.get(state.classId) ?? tree.classes[0];
+  if (!cls) return null;
+  const clsStartIdx = ti.id2i.get(cls.startNodeId) ?? -1;
+
+  const cap: { out: CoreSnap | null } = { out: null };
+  const baseRep = executePob2Build(tree, gemsData, socketablesData, state, false, true, undefined, cap).report;
+  const c = cap.out as CoreSnap, N = ti.n;
+  const sBuf = ti.sBuf && ti.sBuf.length >= N * STRIDE ? ti.sBuf : (ti.sBuf = new Float64Array(N * STRIDE));
+  const pLenA = fullHm ? new Int16Array(N) : new Int16Array(0);
+  const metA = fullHm ? new Float32Array(N * 5) : new Float32Array(0);
+  const inten = fullHm ? new Float32Array(N) : new Float32Array(0);
+  const parSnap = fullHm ? new Int32Array(N).fill(-1) : new Int32Array(0);
+
+  const cpxTrig = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (ti.dTier[i] === 3) cpxTrig[i] = 1;
+  for (const sockId in state.socketedJewels) {
+    if (!state.socketedJewels[sockId]) continue;
+    const u = ti.id2i.get(sockId);
+    if (u !== undefined && ti.aSeen[u] !== c.aEp) cpxTrig[u] = 1;
+  }
+  if (c.connNodes) {
+    const cns: number[] = c.connNodes;
+    for (let i = 0; i < cns.length; i++) {
+      const cn: number = cns[i];
+      for (let e: number = ti.aOff[cn], end: number = ti.aOff[cn + 1]; e < end; e++) {
+        const aj = ti.aTgt[e];
+        if (ti.kind[aj] === 2 || ti.kind[aj] === 7) cpxTrig[aj] = 1;
+      }
+    }
+  }
+
+  const baseSB = new Float64Array(7), tmpSB = new Float64Array(7);
+  const hasSk = Boolean(c.cAct && c.setup);
+  if (c.cAct && c.setup) calcSkillBaseInto(baseSB, c.cAct.sk, c.setup, c.buf[36], c.buf[34], c.buf[35], c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
+  const bLvl = c.buf[36], bMin = c.buf[34], bMax = c.buf[35], sv = c.supV;
+  const isAtk = c.cAct?.sk.isAttack ?? false, isMin = c.cAct?.min ?? false, isTot = c.cAct?.tot ?? false;
+  const skipC = state.rule10ZeroTreeCrit, cMask = c.cMask;
+  const bDps = baseRep.effectiveDps, bEhp = baseRep.overallEhp, bLife = baseRep.totalLife, bEs = baseRep.totalEs;
+
+  const applyNode = (u: number, off: number) => {
+    const kc = ti.kind[u], isA = ti.asc[u];
+    if (u !== c.anointIdx) {
+      const lines = nodeLines(ti, u);
+      if (kc === 1 && isA === 0 && c.smMult !== 1) applyScaledNodeLines(lines, sBuf, off, c.smMult, skipC, isAtk, isMin, isTot, cMask);
+      else for (let j = 0; j < lines.length; j++) if (cMask === null || isConditionMaskActive(lines[j].cond, cMask[0], cMask[1])) applyLineToBuf(lines[j], sBuf, off, 1, skipC, isAtk, isMin, isTot);
+      if (ti.dTier[u] === 1 || ti.dTier[u] === 2) {
+        for (let j = 0; j < lines.length; j++) {
+          const dOps = lines[j].dOps;
+          if (!dOps || (cMask !== null && !isConditionMaskActive(lines[j].cond, cMask[0], cMask[1]))) continue;
+          for (let k = 0; k < dOps.length; ) {
+            switch (dOps[k++]) {
+              case 25: { const v = dOps[k++], skN = dOps[k++]; if (!(cMask === null && skN)) sBuf[off + 37] += v; break; }
+              case 26: sBuf[off + 38] += dOps[k++]; break;
+              case 23: { const v = dOps[k++], skN = dOps[k++]; if (!(cMask === null && skN)) sBuf[off + 39] += v; break; }
+              case 24: k += 3; break;
+              case 9: break;
+              case 28: applySlotRule(true, dOps[k++], dOps[k++], dOps[k++], 0, 0, c.gear, sBuf, off); break;
+              case 29: applySlotRule(false, dOps[k++], dOps[k++], dOps[k++], dOps[k++], dOps[k++], c.gear, sBuf, off); break;
+            }
+          }
+        }
+      }
+    }
+    if (isA === 0 && (kc === 1 || kc === 2) && c.radJewels) {
+      const ux = ti.x[u], uy = ti.y[u];
+      for (let j = 0; j < c.radJewels.length; j++) {
+        const rj = c.radJewels[j];
+        if (u === rj.si) continue;
+        const dx = ux - rj.sx, dy = uy - rj.sy;
+        if (dx * dx + dy * dy <= rj.r2) { const bl = kc === 1 ? rj.pS : rj.pN; if (bl) applyLineToBuf(bl, sBuf, off, 1, false, isAtk, isMin, isTot); }
+      }
+    }
+  };
+
+  const ranked: Array<Pob2NodePowerEntry & { sc: number }> = [];
+  let evalCnt = 0, maxScore = 0;
+
+  const sweep = (wantAsc: number, ascName: string | undefined, fallbackId: string | null, rankNK: boolean) => {
+    const ep = ++ti.bEp, seen = ti.bSeen, q = ti.bQ, par = ti.bPar, dist = ti.bDist, cpx = ti.bCpx;
+    let tail = 0;
+    for (let i = 0; i < c.nLen; i++) {
+      const u = c.nIdx[i];
+      if ((wantAsc ? ti.ascN[u] === ascName : ti.asc[u] === 0) && seen[u] !== ep) {
+        seen[u] = ep; par[u] = -1; dist[u] = 0; cpx[u] = 0; sBuf.set(c.buf, u * STRIDE); q[tail++] = u;
+      }
+    }
+    if (tail === 0 && fallbackId) {
+      const s = ti.id2i.get(fallbackId);
+      if (s !== undefined) {
+        seen[s] = ep; par[s] = -1; dist[s] = 1; cpx[s] = cpxTrig[s]; sBuf.set(c.buf, s * STRIDE);
+        if (cpx[s] === 0) applyNode(s, s * STRIDE);
+        q[tail++] = s;
+      }
+    }
+    if (tail === 0) return;
+    for (let h = 0; h < tail; ) {
+      const curr = q[h++], nd = dist[curr] + 1;
+      for (let e = ti.aOff[curr], end = ti.aOff[curr + 1]; e < end; e++) {
+        const nx = ti.aTgt[e];
+        if (seen[nx] === ep) continue;
+        if (wantAsc ? ti.ascN[nx] !== ascName : ti.asc[nx] !== 0 || (ti.kind[nx] === 0 && nx !== clsStartIdx)) continue;
+        seen[nx] = ep; par[nx] = curr; dist[nx] = nd; q[tail++] = nx;
+      }
+    }
+
+    const pBuf: number[] = [];
+    for (let qi = 0; qi < tail; qi++) {
+      const u = q[qi], pLen = dist[u];
+      if (pLen === 0) continue;
+      const p = par[u];
+      if (fullHm) parSnap[u] = p;
+      const isCpx = (p >= 0 ? cpx[p] : 0) | cpxTrig[u];
+      cpx[u] = isCpx;
+      const uOff = u * STRIDE;
+      if (isCpx === 0 && p >= 0) { sBuf.copyWithin(uOff, p * STRIDE, p * STRIDE + STRIDE); applyNode(u, uOff); }
+      const kc = ti.kind[u], isNK = (kc === 2 || kc === 3) && ti.nodes[u].stats.length > 0;
+      if (!fullHm && !(rankNK && isNK)) continue;
+
+      let nDps = 0, nEhp = 0, nLife = 0, nEs = 0;
+      if (isCpx === 0) {
+        finalizeDerived(sBuf, uOff, c.d, isAtk, c.dmgStr, c.dmgLow);
+        if (hasSk && c.cAct && c.setup) {
+          const lv = sBuf[uOff + 36], mn = sBuf[uOff + 34], mx = sBuf[uOff + 35];
+          let rAvg = baseSB[2];
+          if (lv !== bLvl || mn !== bMin || mx !== bMax) { calcSkillBaseInto(tmpSB, c.cAct.sk, c.setup, lv, mn, mx, c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct); rAvg = tmpSB[2]; }
+          nDps = evalDps(baseSB, rAvg, FIN_OUT[3] + sv[1], sBuf[uOff + 25] * sv[0], sBuf[uOff + 26] + sv[3], sBuf[uOff + 27] * sv[2], sBuf[uOff + 28] + sv[4], sBuf[uOff + 30], sBuf[uOff + 29] * sv[5], sBuf[uOff + 31] + sv[6], sBuf[uOff + 32] + sv[7], sBuf[uOff + 33] + sv[8], state.enemyResPct, c.sNoCrit);
+        }
+        evalDefense(sBuf, uOff, FIN_OUT[0], FIN_OUT[1], FIN_OUT[2], c.d, c.shield, c.cfg.enemyHitDamage);
+        nEhp = DEF_OUT[24]; nLife = DEF_OUT[0]; nEs = DEF_OUT[1];
       } else {
-        if ((tags.has('melee') || tags.has('attack') || ts.includes('melee') || ts.includes('attack')) && !tags.has('spell')) {
-          return false;
+        pBuf.length = 0;
+        for (let cur = u; cur !== -1; cur = par[cur]) if (dist[cur] > 0) pBuf.push(cur);
+        pBuf.reverse();
+        const r = executePob2Build(tree, gemsData, socketablesData, state, false, true, pBuf).report;
+        nDps = r.effectiveDps; nEhp = r.overallEhp; nLife = r.totalLife; nEs = r.totalEs;
+      }
+
+      const dG = bDps > 0 ? Math.round(((nDps - bDps) / bDps) * 1000) / 10 : 0;
+      const eG = bEhp > 0 ? Math.round(((nEhp - bEhp) / bEhp) * 1000) / 10 : 0;
+      const lG = bLife > 0 ? Math.round(((nLife - bLife) / bLife) * 1000) / 10 : 0;
+      const sG = bEs > 0 ? Math.round(((nEs - bEs) / bEs) * 1000) / 10 : 0;
+      const dpp = Math.round((dG / pLen) * 10) / 10;
+      const sc = metric === 'ehp' ? eG / pLen : metric === 'life' ? lG / pLen : metric === 'es' ? sG / pLen : dpp;
+
+      if (fullHm) {
+        evalCnt++; pLenA[u] = pLen;
+        const mOff = u * 5;
+        metA[mOff] = dG; metA[mOff + 1] = eG; metA[mOff + 2] = lG; metA[mOff + 3] = sG; metA[mOff + 4] = sc;
+        if (sc > maxScore) maxScore = sc;
+      }
+      if (rankNK && isNK && (metric === 'life' ? lG > 0.2 : metric === 'es' ? sG > 0.2 : metric === 'ehp' ? eG > 0.3 : dG > 0.2 || eG > 0.5)) {
+        const nd = ti.nodes[u];
+        ranked.push({ nodeId: nd.id, name: localizePoe2NodeNameKo(nd), kind: nd.kind, pathLen: pLen, dpsGainPct: dG, ehpGainPct: eG, dpsPerPoint: dpp, sc });
+      }
+    }
+  };
+
+  sweep(0, undefined, cls.startNodeId, true);
+  if (fullHm) {
+    const asc = cls.ascendancies.find((a) => a.id === state.ascendancyId);
+    if (asc?.startNodeId) sweep(1, asc.name, asc.startNodeId, false);
+    if (maxScore > 0) {
+      const inv = 1 / maxScore;
+      for (let i = 0; i < N; i++) { const s = metA[i * 5 + 4]; if (s > 0 && pLenA[i] > 0) inten[i] = Math.min(1, Math.sqrt(s * inv)); }
+    }
+  }
+  ranked.sort((a, b) => b.sc - a.sc || b.dpsPerPoint - a.dpsPerPoint || b.ehpGainPct - a.ehpGainPct);
+  return { topNodes: ranked.slice(0, topLimit).map(({ sc: _s, ...e }) => e), evalCnt, pLenA, metA, inten, parSnap, ti };
+}
+
+export function computeTopNodePower(
+  tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState, limit = 6, metric: 'dps' | 'ehp' | 'life' | 'es' = 'dps',
+): Pob2NodePowerEntry[] {
+  return runTreeSweep(tree, gemsData, socketablesData, state, metric, limit, false)?.topNodes ?? [];
+}
+
+export function computeFullTreeNodeHeatmap(
+  tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState, metric: 'dps' | 'ehp' | 'life' | 'es' = 'dps', topLimit = 6,
+): Pob2TreeHeatmapResult {
+  const sw = runTreeSweep(tree, gemsData, socketablesData, state, metric, topLimit, true);
+  if (!sw) {
+    const ti = getTreeIdx(tree);
+    return { metric, topNodes: [], evaluatedNodeCount: 0, intensities: new Float32Array(ti.n), idToIdx: ti.id2i, getNode: () => null, getShortestPath: () => [] };
+  }
+  const { ti, pLenA, metA, inten, parSnap } = sw;
+  return {
+    metric, topNodes: sw.topNodes, evaluatedNodeCount: sw.evalCnt, intensities: inten, idToIdx: ti.id2i,
+    getNode(nodeId: string): Pob2HeatmapNodeEntry | null {
+      const u = ti.id2i.get(nodeId);
+      if (u === undefined || pLenA[u] <= 0) return null;
+      const o = u * 5;
+      return {
+        nodeId, pathLen: pLenA[u],
+        dpsGainPct: Math.round(metA[o] * 10) / 10, ehpGainPct: Math.round(metA[o + 1] * 10) / 10,
+        lifeGainPct: Math.round(metA[o + 2] * 10) / 10, esGainPct: Math.round(metA[o + 3] * 10) / 10,
+        scorePerPoint: Math.round(metA[o + 4] * 10) / 10, intensity: inten[u],
+      };
+    },
+    getShortestPath(targetNodeId: string): string[] {
+      const t = ti.id2i.get(targetNodeId);
+      if (t === undefined || pLenA[t] <= 0) return [];
+      const out: string[] = [];
+      for (let cur = t; cur !== -1 && pLenA[cur] > 0; cur = parSnap[cur]) out.push(ti.i2id[cur]);
+      return out.reverse();
+    },
+  };
+}
+
+// ─── Exact Globally Optimal 567-Support 2L~6L Combination Solver ──────────────
+interface SupClass { v: Float64Array; nc: boolean; gems: CSup[]; cap: number; }
+
+export function computeOptimalSupportLinks(
+  tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState,
+): Pob2OptimalSupportLinksResult {
+  const cap: { out: CoreSnap | null } = { out: null };
+  executePob2Build(tree, gemsData, socketablesData, state, false, true, undefined, cap);
+  const c = cap.out as CoreSnap;
+  if (!c.cAct || !c.setup) return { activeSkillId: '', baseUnlinkedDps: 0, compatibleCandidateCount: 0, steps: [] };
+
+  const sk = c.cAct.sk, b = c.buf, sb = new Float64Array(7);
+  finalizeDerived(b, 0, c.d, sk.isAttack, c.dmgStr, c.dmgLow);
+  const baseIncD = FIN_OUT[3];
+  calcSkillBaseInto(sb, sk, c.setup, b[36], b[34], b[35], c.gear.weapon, c.unarmed, c.cfg.enemyDamageTakenIncPct);
+  const evalC = (mD: number, iD: number, mS: number, iS: number, cI: number, cM: number, cMu: number, p: number, e: number, nc: boolean) =>
+    evalDps(sb, sb[2], baseIncD + iD, b[25] * mD, b[26] + iS, b[27] * mS, b[28] + cI, b[30], b[29] * cM, b[31] + cMu, b[32] + p, b[33] + e, state.enemyResPct, nc);
+  const baseDps = evalC(1, 0, 1, 0, 0, 1, 0, 0, 0, false);
+
+  const allowDup = state.rule10AllowDupSupports, clsMap = new Map<string, SupClass>();
+  let compatCnt = 0;
+  for (const cs of c.gi.anyPos) {
+    if (!supCompat(cs, c.cAct)) continue;
+    compatCnt++;
+    const g = cs.g, nc = (cs.fl & 32) !== 0;
+    const key = `${g.moreDmgPct}|${g.incDmgPct}|${g.moreSpeedPct}|${g.incSpeedPct}|${g.critChancePct}|${g.critChanceMorePct}|${g.critMultiPct}|${g.penPct}|${g.extraDmgPct}|${nc ? 1 : 0}`;
+    let sc = clsMap.get(key);
+    if (!sc) { sc = { v: new Float64Array([cs.mDmg, g.incDmgPct, cs.mSpd, g.incSpeedPct, g.critChancePct, cs.cMore, g.critMultiPct, g.penPct, g.extraDmgPct]), nc, gems: [cs], cap: 1 }; clsMap.set(key, sc); }
+    else sc.gems.push(cs);
+  }
+
+  const critRaw: SupClass[] = [], ncRaw: SupClass[] = [];
+  for (const sc of clsMap.values()) {
+    sc.gems.sort((a, x) => a.mana - x.mana || a.idx - x.idx);
+    sc.cap = allowDup ? 5 : Math.min(5, sc.gems.length);
+    (sc.nc ? ncRaw : critRaw).push(sc);
+  }
+
+  const prune = (pool: SupClass[], ignC: boolean) => pool
+    .filter((bCls, i) => {
+      const bv = bCls.v;
+      let dom = 0;
+      for (let j = 0; j < pool.length; j++) {
+        if (i === j) continue;
+        const av = pool[j].v;
+        if (av[0] >= bv[0] && av[1] >= bv[1] && av[2] >= bv[2] && av[3] >= bv[3] && av[7] >= bv[7] && av[8] >= bv[8] && (ignC || (av[4] >= bv[4] && av[5] >= bv[5] && av[6] >= bv[6]))) {
+          if ((dom += pool[j].cap) >= 5) return false;
         }
       }
       return true;
-    });
+    })
+    .sort((a, x) => evalC(x.v[0], x.v[1], x.v[2], x.v[3], x.v[4], x.v[5], x.v[6], x.v[7], x.v[8], ignC) - evalC(a.v[0], a.v[1], a.v[2], a.v[3], a.v[4], a.v[5], a.v[6], a.v[7], a.v[8], ignC));
 
-    for (const cand of candidates) {
-      const testRes = computeSkillDpsFromSetup(
-        activeSkill,
-        activeSetup,
-        [...activeSupports, cand],
-        acc,
-        mainWeapon,
-        state.enemyResPct,
-        unarmedQuarterstaff,
-        config.enemyDamageTakenIncPct,
-      );
-      const gainPct = mainResult.dps > 0 ? Math.round(((testRes.dps - mainResult.dps) / mainResult.dps) * 1000) / 10 : 0;
-      if (gainPct > 0) {
-        topNextSupports.push({ gem: cand, projectedDps: testRes.dps, gainPct });
-      }
+  const bestDps = new Float64Array(6), bestMana = new Float64Array(6), bestPicks: CSup[][] = [[], [], [], [], [], []];
+  const solve = (pool: SupClass[], forceNC: boolean, mustNC: boolean) => {
+    const M = pool.length;
+    if (M === 0) return;
+    const sMax = new Float64Array((M + 1) * 9);
+    for (let i = 0; i <= M; i++) sMax[i * 9] = sMax[i * 9 + 2] = sMax[i * 9 + 5] = 1;
+    for (let i = M - 1; i >= 0; i--) { const v = pool[i].v, o = i * 9; for (let d = 0; d < 9; d++) sMax[o + d] = Math.max(sMax[o + 9 + d], v[d]); }
+    const cnts = new Int8Array(M), maxK = Math.min(5, allowDup ? 5 : pool.reduce((s, p) => s + p.cap, 0));
+    for (let k = 1; k <= maxK; k++) {
+      const dfs = (i: number, dep: number, hasNC: boolean, mD: number, iD: number, mS: number, iS: number, cI: number, cM: number, cMu: number, pen: number, ext: number, mn: number) => {
+        if (dep === k) {
+          if (mustNC && !hasNC) return;
+          const dps = evalC(mD, iD, mS, iS, cI, cM, cMu, pen, ext, forceNC);
+          if (dps > bestDps[k] || (dps === bestDps[k] && mn < bestMana[k])) {
+            bestDps[k] = dps; bestMana[k] = mn;
+            const picks: CSup[] = [];
+            for (let j = 0; j < M; j++) for (let r = 0; r < cnts[j]; r++) picks.push(allowDup ? pool[j].gems[0] : pool[j].gems[r]);
+            bestPicks[k] = picks;
+          }
+          return;
+        }
+        if (i >= M) return;
+        const rem = k - dep;
+        if (bestDps[k] > 0) {
+          const o = i * 9;
+          if (evalC(mD * Math.pow(sMax[o], rem), iD + sMax[o + 1] * rem, mS * Math.pow(sMax[o + 2], rem), iS + sMax[o + 3] * rem, forceNC ? 0 : cI + sMax[o + 4] * rem, forceNC ? 1 : cM * Math.pow(sMax[o + 5], rem), forceNC ? 0 : cMu + sMax[o + 6] * rem, pen + sMax[o + 7] * rem, ext + sMax[o + 8] * rem, forceNC) < bestDps[k]) return;
+        }
+        const p = pool[i], v = p.v;
+        for (let t = Math.min(rem, p.cap); t >= 0; t--) {
+          cnts[i] = t;
+          let nmD = mD, nmS = mS, ncM = cM, nMn = mn;
+          for (let r = 0; r < t; r++) { nmD *= v[0]; nmS *= v[2]; ncM *= v[5]; nMn *= (allowDup ? p.gems[0] : p.gems[r]).mana; }
+          dfs(i + 1, dep + t, hasNC || (t > 0 && p.nc), nmD, iD + v[1] * t, nmS, iS + v[3] * t, cI + v[4] * t, ncM, cMu + v[6] * t, pen + v[7] * t, ext + v[8] * t, nMn);
+        }
+        cnts[i] = 0;
+      };
+      dfs(0, 0, false, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1);
     }
-    topNextSupports.sort((a, b) => b.gainPct - a.gainPct);
-  }
-
-  // 5. Spirit Reservation across all enabled Spirit/Aura skills + support spiritAdd
-  let reservedSpirit = 0;
-  for (const sk of state.skills) {
-    if (!sk.enabled) continue;
-    if (sk.weaponSet && sk.weaponSet !== 'both' && sk.weaponSet !== activeWeaponSet) continue;
-    const act = gemsData.activeSkills.find((g) => g.id === sk.activeSkillId);
-    if (act && act.spiritCost > 0) {
-      const baseSpirit = Math.max(0, act.isBuff ? Math.round(act.spiritCost * persistentBuffResMult) : act.spiritCost);
-      let supportAdd = 0;
-      const disabledSup = sk.disabledSupportIndices?.length ? new Set(sk.disabledSupportIndices) : null;
-      const seenSup = new Set<string>();
-      for (let sIdx = 0; sIdx < Math.min(sk.supportIds.length, Math.max(0, sk.linkSockets - 1)); sIdx++) {
-        if (disabledSup?.has(sIdx)) continue;
-        const sup = supportMap.get(sk.supportIds[sIdx]);
-        if (!sup) continue;
-        if (!state.rule10AllowDupSupports && seenSup.has(sup.id)) continue;
-        seenSup.add(sup.id);
-        if (sup.spiritAdd > 0) supportAdd += sup.spiritAdd;
-      }
-      reservedSpirit += baseSpirit + supportAdd;
-      if (trace) {
-        trace.spiritReservations.push({
-          setupId: sk.id,
-          skillNameKo: act.nameKo,
-          baseCost: act.spiritCost,
-          afterMultCost: baseSpirit,
-          supportAdd,
-          totalCost: baseSpirit + supportAdd,
-        });
-      }
-    }
-  }
-
-  // 6. Defenses & EHP (PoE 2 1.0 Armour + Evasion/Deflect + Runic Ward + Resistances)
-  const totalLife = hasChaosInoculation
-    ? 1
-    : Math.max(1, Math.round(safeFinite(Math.max(1, acc.flatLife) * Math.max(0, 1 + acc.incLifePct / 100) * clampMult(acc.moreLifeMult), 1)));
-  const totalEs = Math.max(0, Math.round(safeFinite(Math.max(0, acc.flatEs) * Math.max(0, 1 + acc.incEsPct / 100))));
-  const esAddedToArmour = esAddedToArmourPct > 0 ? Math.round(totalEs * (esAddedToArmourPct / 100)) : 0;
-  const totalArmour = Math.max(
-    0,
-    Math.round(safeFinite(Math.max(0, acc.flatArmour) * Math.max(0, 1 + acc.incArmourPct / 100))) + esAddedToArmour,
-  );
-  const totalEvasion = Math.max(0, Math.round(safeFinite(Math.max(0, acc.flatEvasion) * Math.max(0, 1 + acc.incEvasionPct / 100))));
-  const totalRunicWard = Math.max(0, Math.round(safeFinite(acc.runicWard)));
-
-  const deflectPool = Math.max(0, totalEvasion + Math.round(totalArmour * (Math.max(0, deflectFromArmourPct) / 100)));
-  const evaDeflectBonus = deflectPool > 0 ? Math.min(48, Math.round((deflectPool / (deflectPool + 9500)) * 55)) : 0;
-  const effectiveDeflectPct = Math.max(0, Math.min(95, Math.round(safeFinite(acc.deflectPct) + evaDeflectBonus)));
-  const maxEleCap = Math.max(-60, Math.min(90, 75 + Math.round(safeFinite(acc.maxEleResBonus))));
-  const eleResPct = Math.min(maxEleCap, Math.max(-60, Math.round(safeFinite(acc.eleResPct))));
-  const maxChaosCap = Math.max(-60, Math.min(90, 75 + Math.round(safeFinite(acc.maxChaosResBonus))));
-  const rawChaosRes = doubleChaosRes ? safeFinite(acc.chaosResPct) * 2 : safeFinite(acc.chaosResPct);
-  const chaosResPct = hasChaosInoculation ? 100 : Math.min(maxChaosCap, Math.max(-60, Math.round(rawChaosRes)));
-
-  const hitPool = Math.max(1, totalLife + totalEs + totalRunicWard);
-  const incomingPhys = Math.max(1, safeFinite(config.enemyHitDamage, 2500));
-  const effectiveDefendArmour = Math.max(0, totalArmour * Math.max(0, defendArmourMult));
-  const physMitRatio =
-    effectiveDefendArmour > 0
-      ? Math.min(maxPhysMitRatioCap, effectiveDefendArmour / (effectiveDefendArmour + 12 * incomingPhys))
-      : 0;
-  const physMaxHit = Math.max(1, Math.round(hitPool / Math.max(0.1, 1 - physMitRatio)));
-
-  const baseEleResMit = Math.max(-0.6, eleResPct / 100);
-  const incomingEleAfterRes = incomingPhys * (1 - Math.max(0, baseEleResMit));
-  const eleArmourPool = effectiveDefendArmour * (Math.max(0, armourToElePct) / 100);
-  const eleArmourMit =
-    eleArmourPool > 0 ? Math.min(0.75, eleArmourPool / (eleArmourPool + 12 * Math.max(400, incomingEleAfterRes))) : 0;
-  const effectiveEleMit = Math.min(0.95, 1 - (1 - baseEleResMit) * (1 - eleArmourMit));
-  const eleMaxHit = Math.max(1, Math.round(hitPool / Math.max(0.05, 1 - effectiveEleMit)));
-
-  const avgMit = (physMitRatio + Math.max(0, effectiveEleMit) * 3) / 4;
-  // PoE 2 Evasion avoidance against Lv82 enemy accuracy (~1400), conservatively weighted at 50% for mixed spell/attack incoming damage
-  const rawEvadeChance = totalEvasion > 0 ? Math.min(0.75, totalEvasion / (totalEvasion + 3200)) : 0;
-  const avoidMult = 1 / Math.max(0.35, 1 - rawEvadeChance * 0.45);
-  const deflectEhpMult = 1 / Math.max(0.25, 1 - (effectiveDeflectPct / 100) * 0.4);
-  const hasShieldEquipped =
-    (offhandSlot.runeSlotKeys.includes('shield') || offhandSlot.runeSlotKeys.includes('buckler')) &&
-    Boolean((offhandSlot.armour ?? 0) > 0 || (offhandSlot.evasion ?? 0) > 0 || (offhandSlot.energyShield ?? 0) > 0);
-  const maxBlockPct = Math.min(75, Math.max(0, 50 + maxBlockBonus));
-  const effectiveBlockPct = hasShieldEquipped ? Math.max(0, Math.min(maxBlockPct, 25 * Math.max(0, 1 + incBlockPct / 100))) : 0;
-  const blockMult = 1 / Math.max(0.45, 1 - (effectiveBlockPct / 100) * 0.65);
-  const overallEhp = Math.max(1, Math.round((hitPool / Math.max(0.12, 1 - avgMit)) * avoidMult * deflectEhpMult * blockMult));
-
-  let survivalGrade: '안정' | '주의' | '위험' = '안정';
-  if (eleResPct < 70 || hitPool < 2800 || overallEhp < 14000) survivalGrade = '위험';
-  else if (eleResPct < 75 || chaosResPct < 20 || overallEhp < 22000) survivalGrade = '주의';
-
-  const totalSpirit = Math.max(0, Math.round(safeFinite(Math.max(0, acc.spirit) * Math.max(0, 1 + acc.incSpiritPct / 100))));
-
-  if (trace) {
-    trace.smallPassiveEffectPct = smallPassiveEffectPct;
-    trace.hasChaosInoculation = hasChaosInoculation;
-    trace.doubleChaosRes = doubleChaosRes;
-    trace.strLifePerPoint = strLifePerPoint;
-    trace.esAddedToArmourPct = esAddedToArmourPct;
-    trace.esAddedToArmour = esAddedToArmour;
-    trace.fireResSharePct = fireResSharePct;
-    trace.defendArmourMult = defendArmourMult;
-    trace.maxPhysMitRatioCap = maxPhysMitRatioCap;
-    trace.deflectFromArmourPct = deflectFromArmourPct;
-    trace.armourToElePct = armourToElePct;
-    trace.hasShieldEquipped = hasShieldEquipped;
-    trace.incBlockPct = incBlockPct;
-    trace.maxBlockBonus = maxBlockBonus;
-    trace.maxBlockPct = maxBlockPct;
-    trace.effectiveBlockPct = effectiveBlockPct;
-    trace.blockMult = blockMult;
-    trace.persistentBuffResMult = persistentBuffResMult;
-    trace.flatLife = acc.flatLife;
-    trace.incLifePct = acc.incLifePct;
-    trace.moreLifeMult = acc.moreLifeMult;
-    trace.flatEs = acc.flatEs;
-    trace.incEsPct = acc.incEsPct;
-    trace.flatArmour = acc.flatArmour;
-    trace.incArmourPct = acc.incArmourPct;
-    trace.flatEvasion = acc.flatEvasion;
-    trace.incEvasionPct = acc.incEvasionPct;
-    trace.runicWard = acc.runicWard;
-    trace.directDeflectPct = acc.deflectPct;
-    trace.deflectPool = deflectPool;
-    trace.evaDeflectBonus = evaDeflectBonus;
-    trace.deflectEhpMult = deflectEhpMult;
-    trace.rawEvadeChance = rawEvadeChance;
-    trace.avoidMult = avoidMult;
-    trace.hitPool = hitPool;
-    trace.physMitRatio = physMitRatio;
-    trace.effectiveEleMit = effectiveEleMit;
-    trace.avgMit = avgMit;
-    trace.rawSpirit = acc.spirit;
-    trace.incSpiritPct = acc.incSpiritPct;
-    trace.chaosResAdditive = acc.chaosResPct;
-  }
-
-  const report: Pob2CalcReport = {
-    activeSkill,
-    activeSetup,
-    effectiveGemLevel: mainResult.effectiveGemLevel,
-    effectiveDps: mainResult.dps,
-    avgHit: mainResult.avgHit,
-    actionsPerSec: mainResult.actionsPerSec,
-    effectiveCritChancePct: mainResult.effectiveCritChancePct,
-    effectiveCritMultiPct: mainResult.effectiveCritMultiPct,
-    totalMoreMult: mainResult.totalMoreMult,
-    totalIncDmgPct: mainResult.totalIncDmgPct,
-    totalPenPct: mainResult.totalPenPct,
-    totalExtraDmgPct: mainResult.totalExtraDmgPct,
-    manaCostPerCast: mainResult.manaCostPerCast,
-    manaPerSec: Math.round(mainResult.manaCostPerCast * mainResult.actionsPerSec),
-    linkProgression,
-    topNextSupports: topNextSupports.slice(0, 5),
-    totalLife,
-    totalEs,
-    totalArmour,
-    totalEvasion,
-    effectiveDeflectPct,
-    totalRunicWard,
-    eleResPct,
-    maxEleResPct: maxEleCap,
-    chaosResPct,
-    physMitigationPct: Math.round(physMitRatio * 1000) / 10,
-    physMaxHit,
-    eleMaxHit,
-    overallEhp,
-    survivalGrade,
-    str: Math.round(acc.str),
-    dex: Math.round(acc.dex),
-    int: Math.round(acc.int),
-    totalSpirit,
-    reservedSpirit,
-    freeSpirit: totalSpirit - reservedSpirit,
-    allocatedPassiveCount,
-    allocatedAscendancyCount,
-    socketedJewelCount,
-    socketedRuneCount,
-    radiusAmplifiedNodes,
-    resistPenaltyPct: penaltyPct,
-    conditionalLinesSkipped,
   };
 
-  return { report, trace };
+  solve(prune(critRaw, false), false, false);
+  if (ncRaw.length > 0) solve(prune([...critRaw, ...ncRaw], true), true, true);
+
+  const steps: Pob2OptimalSupportLinkStep[] = [];
+  let prev = baseDps;
+  for (let k = 1; k <= 5; k++) {
+    const picks = bestPicks[k], dps = picks.length > 0 ? bestDps[k] : baseDps;
+    steps.push({
+      links: (k + 1) as 2 | 3 | 4 | 5 | 6, supportCount: picks.length, supports: picks.map((p) => p.g), dps,
+      gainFromBasePct: baseDps > 0 ? Math.round(((dps - baseDps) / baseDps) * 1000) / 10 : 0,
+      gainFromPrevPct: prev > 0 ? Math.round(((dps - prev) / prev) * 1000) / 10 : 0,
+      manaCostPerCast: Math.max(0, Math.round(safeFinite(sb[5] * (picks.length > 0 ? bestMana[k] : 1)))),
+    });
+    prev = dps;
+  }
+  return { activeSkillId: sk.id, baseUnlinkedDps: baseDps, compatibleCandidateCount: compatCnt, steps };
 }
 
-/**
- * PoB-style "Show Node Power": rank nearby unallocated notables/keystones by DPS%, EHP%, Life or ES per point.
- */
-export function computeTopNodePower(
-  tree: Pob2TreeData,
-  gemsData: Pob2GemsData,
-  socketablesData: Pob2SocketablesData,
-  state: Pob2BuildState,
-  limit = 6,
-  metric: 'dps' | 'ehp' | 'life' | 'es' = 'dps',
-): Pob2NodePowerEntry[] {
-  const base = calculatePob2Build(tree, gemsData, socketablesData, state);
-  const allocatedSet = new Set(resolveEffectiveAllocatedNodeIds(state));
-  const cls = tree.classes.find((c) => c.id === state.classId) ?? tree.classes[0];
-  const asc = cls?.ascendancies.find((a) => a.id === state.ascendancyId);
-  if (!cls) return [];
-
-  // BFS up to 5 hops from allocated nodes to gather nearby candidate notables/keystones
-  const dist = new Map<string, number>();
-  const queue: string[] = [];
-  for (const id of allocatedSet) {
-    const n = tree.nodes[id];
-    if (!n || n.asc) continue;
-    dist.set(id, 0);
-    queue.push(id);
-  }
-  let head = 0;
-  const candidates: Array<{ id: string; dist: number }> = [];
-  while (head < queue.length) {
-    const curr = queue[head++];
-    const d = dist.get(curr) ?? 0;
-    if (d >= 5) continue;
-    const node = tree.nodes[curr];
-    if (!node) continue;
-    for (const nextId of node.adj) {
-      if (dist.has(nextId)) continue;
-      const next = tree.nodes[nextId];
-      if (!next || next.asc) continue;
-      dist.set(nextId, d + 1);
-      queue.push(nextId);
-      if ((next.kind === 'notable' || next.kind === 'keystone') && !allocatedSet.has(nextId) && next.stats.length > 0) {
-        candidates.push({ id: nextId, dist: d + 1 });
-      }
-    }
-  }
-
-  const results: Array<Pob2NodePowerEntry & { score: number }> = [];
-  for (const cand of candidates.slice(0, 35)) {
-    const path = findShortestPassivePath(tree, allocatedSet, cand.id, cls.startNodeId, asc?.startNodeId ?? null);
-    if (path.length === 0) continue;
-    const testState: Pob2BuildState = {
-      ...state,
-      allocatedNodeIds: [...state.allocatedNodeIds, ...path],
-    };
-    const nextReport = calculatePob2Build(tree, gemsData, socketablesData, testState);
-    const dpsGainPct =
-      base.effectiveDps > 0 ? Math.round(((nextReport.effectiveDps - base.effectiveDps) / base.effectiveDps) * 1000) / 10 : 0;
-    const ehpGainPct =
-      base.overallEhp > 0 ? Math.round(((nextReport.overallEhp - base.overallEhp) / base.overallEhp) * 1000) / 10 : 0;
-    const lifeGainPct =
-      base.totalLife > 0 ? Math.round(((nextReport.totalLife - base.totalLife) / base.totalLife) * 1000) / 10 : 0;
-    const esGainPct =
-      base.totalEs > 0 ? Math.round(((nextReport.totalEs - base.totalEs) / base.totalEs) * 1000) / 10 : 0;
-    const include =
-      metric === 'life'
-        ? lifeGainPct > 0.2
-        : metric === 'es'
-          ? esGainPct > 0.2
-          : metric === 'ehp'
-            ? ehpGainPct > 0.3
-            : dpsGainPct > 0.2 || ehpGainPct > 0.5;
-    if (include) {
-      const node = tree.nodes[cand.id];
-      const dpsPerPoint = Math.round((dpsGainPct / Math.max(1, path.length)) * 10) / 10;
-      const score =
-        metric === 'ehp'
-          ? ehpGainPct / Math.max(1, path.length)
-          : metric === 'life'
-            ? lifeGainPct / Math.max(1, path.length)
-            : metric === 'es'
-              ? esGainPct / Math.max(1, path.length)
-              : dpsPerPoint;
-      results.push({
-        nodeId: cand.id,
-        name: localizePoe2NodeNameKo(node),
-        kind: node.kind,
-        pathLen: path.length,
-        dpsGainPct,
-        ehpGainPct,
-        dpsPerPoint,
-        score,
-      });
-    }
-  }
-
-  results.sort((a, b) => b.score - a.score || b.dpsPerPoint - a.dpsPerPoint || b.ehpGainPct - a.ehpGainPct);
-  return results.slice(0, limit).map(({ score: _score, ...entry }) => entry);
-}
-
-/**
- * Compact URL-safe Build Share Code (PoB2-style export/import).
- */
 export function encodePob2BuildCode(state: Pob2BuildState): string {
-  const json = JSON.stringify(state);
-  const bytes = new TextEncoder().encode(json);
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return 'WLP2:' + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let bin = '';
+  for (const b of new TextEncoder().encode(JSON.stringify(state))) bin += String.fromCharCode(b);
+  return 'WLP2:' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export function decodePob2BuildCode(code: string): Pob2BuildState | null {
   try {
     const trimmed = code.trim();
     if (!trimmed.startsWith('WLP2:')) return null;
-    const clean = trimmed.slice('WLP2:'.length);
-    if (!clean || clean.length > 2_000_000 || !/^[A-Za-z0-9_-]+={0,2}$/.test(clean) || clean.length % 4 === 1) {
-      return null;
-    }
+    const clean = trimmed.slice(5);
+    if (!clean || clean.length > 2_000_000 || !/^[A-Za-z0-9_-]+={0,2}$/.test(clean) || clean.length % 4 === 1) return null;
     const b64 = clean.replace(/-/g, '+').replace(/_/g, '/');
-    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
-    const binary = atob(b64 + pad);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    const parsed: unknown = JSON.parse(jsonText);
-    if (!isCompleteBuildState(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+    const bin = atob(b64 + (b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return isCompleteBuildState(parsed) ? parsed : null;
+  } catch { return null; }
 }
 
-/**
- * Build realistic starter allocated path from a class's real starting node to its nearest connected Jewel Socket + nearby notables.
- */
 export function buildInitialAllocatedNodesForClass(
-  tree: Pob2TreeData,
-  classId: string,
-  ascendancyId: string,
+  tree: Pob2TreeData, classId: string, ascendancyId: string,
 ): { allocatedNodeIds: string[]; defaultJewelSocketId: string | null } {
-  const cls = tree.classes.find((c) => c.id === classId) ?? tree.classes[0];
-  if (!cls || !tree.nodes[cls.startNodeId]) return { allocatedNodeIds: [], defaultJewelSocketId: null };
-  const startId = cls.startNodeId;
-  const allocated = new Set<string>([startId]);
-
-  // 1. BFS from startId to find the nearest real connected Jewel Socket (~10 hops on PoE 2 tree)
-  let nearestJewel: string | null = null;
-  {
-    const parent = new Map<string, string | null>([[startId, null]]);
-    const q: string[] = [startId];
-    let head = 0;
-    while (head < q.length) {
-      const curr = q[head++];
-      const node = tree.nodes[curr];
-      if (!node) continue;
-      if (node.kind === 'jewel' && node.adj.length > 0 && curr !== startId) {
-        nearestJewel = curr;
-        break;
-      }
-      for (const nextId of node.adj) {
-        if (parent.has(nextId)) continue;
-        const next = tree.nodes[nextId];
-        if (!next || next.asc) continue;
-        parent.set(nextId, curr);
-        q.push(nextId);
-      }
-    }
-    if (nearestJewel) {
-      let cur: string | null = nearestJewel;
-      while (cur !== null) {
-        allocated.add(cur);
-        cur = parent.get(cur) ?? null;
-      }
+  const ti = getTreeIdx(tree), cls = ti.clsMap.get(classId) ?? tree.classes[0];
+  const sIdx = cls ? ti.id2i.get(cls.startNodeId) : undefined;
+  if (!cls || sIdx === undefined) return { allocatedNodeIds: [], defaultJewelSocketId: null };
+  const ep = ++ti.bEp, seen = ti.bSeen, q = ti.bQ, par = ti.bPar;
+  seen[sIdx] = ep; par[sIdx] = -1; q[0] = sIdx;
+  let jIdx = -1;
+  for (let h = 0, t = 1; h < t; ) {
+    const c = q[h++];
+    if (ti.kind[c] === 4 && ti.aOff[c + 1] > ti.aOff[c] && c !== sIdx) { jIdx = c; break; }
+    for (let e = ti.aOff[c], end = ti.aOff[c + 1]; e < end; e++) {
+      const nx = ti.aTgt[e];
+      if (seen[nx] !== ep && ti.asc[nx] === 0) { seen[nx] = ep; par[nx] = c; q[t++] = nx; }
     }
   }
+  const allocated = new Set<string>([cls.startNodeId]);
+  for (let cur = jIdx; cur !== -1; cur = par[cur]) allocated.add(ti.i2id[cur]);
+  const nearestJewel = jIdx >= 0 ? ti.i2id[jIdx] : null;
 
-  // 2. Expand ~14 additional connected notables/small passives near the jewel socket & starting branch
-  const expandSeeds = nearestJewel ? [nearestJewel, startId] : [startId];
-  const eq: string[] = [...expandSeeds];
-  const visited = new Set<string>(allocated);
-  let head = 0;
-  const targetMainCount = 24;
-
-  while (head < eq.length && allocated.size < targetMainCount) {
-    const curr = eq[head++];
-    const node = tree.nodes[curr];
-    if (!node) continue;
-    const sortedAdj = [...node.adj].sort((a, b) => {
-      const na = tree.nodes[a];
-      const nb = tree.nodes[b];
-      const score = (n?: { kind: string }) => (n?.kind === 'notable' ? 3 : n?.kind === 'small' ? 2 : 1);
-      return score(nb) - score(na);
-    });
-    for (const nextId of sortedAdj) {
-      if (visited.has(nextId)) continue;
-      const next = tree.nodes[nextId];
-      if (!next || next.asc || next.kind === 'keystone') continue;
-      visited.add(nextId);
-      allocated.add(nextId);
-      eq.push(nextId);
-      if (allocated.size >= targetMainCount) break;
+  const eq = nearestJewel ? [nearestJewel, cls.startNodeId] : [cls.startNodeId], vis = new Set(allocated);
+  for (let h = 0; h < eq.length && allocated.size < 24; ) {
+    const nd = tree.nodes[eq[h++]];
+    if (!nd) continue;
+    for (const nx of [...nd.adj].sort((a, b) => (tree.nodes[b]?.kind === 'notable' ? 3 : tree.nodes[b]?.kind === 'small' ? 2 : 1) - (tree.nodes[a]?.kind === 'notable' ? 3 : tree.nodes[a]?.kind === 'small' ? 2 : 1))) {
+      const next = tree.nodes[nx];
+      if (vis.has(nx) || !next || next.asc || next.kind === 'keystone') continue;
+      vis.add(nx); allocated.add(nx); eq.push(nx);
+      if (allocated.size >= 24) break;
     }
   }
-
-  // 3. Allocate ascendancy start + 4 connected ascendancy nodes (2 ascendancy notables = 4 points)
   const asc = cls.ascendancies.find((a) => a.id === ascendancyId);
   if (asc?.startNodeId && tree.nodes[asc.startNodeId]) {
-    const ascStart = asc.startNodeId;
-    allocated.add(ascStart);
-    const aq = [ascStart];
-    const avis = new Set([ascStart]);
-    let ah = 0;
-    let ascAdded = 0;
-    while (ah < aq.length && ascAdded < 4) {
-      const curr = aq[ah++];
-      const n = tree.nodes[curr];
-      if (!n) continue;
-      for (const nextId of n.adj) {
-        if (avis.has(nextId)) continue;
-        const next = tree.nodes[nextId];
-        if (!next || next.asc !== asc.name) continue;
-        avis.add(nextId);
-        allocated.add(nextId);
-        aq.push(nextId);
-        ascAdded++;
-        if (ascAdded >= 4) break;
+    allocated.add(asc.startNodeId);
+    const aq = [asc.startNodeId], avis = new Set([asc.startNodeId]);
+    for (let h = 0, added = 0; h < aq.length && added < 4; ) {
+      for (const nx of tree.nodes[aq[h++]]?.adj ?? []) {
+        if (avis.has(nx) || tree.nodes[nx]?.asc !== asc.name) continue;
+        avis.add(nx); allocated.add(nx); aq.push(nx);
+        if (++added >= 4) break;
       }
     }
   }
-
   return { allocatedNodeIds: [...allocated], defaultJewelSocketId: nearestJewel };
 }
