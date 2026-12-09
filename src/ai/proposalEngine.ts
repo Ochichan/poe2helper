@@ -444,6 +444,30 @@ export function applyProposalOperationsToClone(
   return { nextState: next, changesKo, warningsKo };
 }
 
+export function buildProposalDeltas(
+  before: Pob2CalcReport,
+  after: Pob2CalcReport,
+): BuildProposalDelta[] {
+  const deltas: BuildProposalDelta[] = [];
+  for (const spec of DELTA_SPECS) {
+    const bVal = Number(before[spec.key]);
+    const aVal = Number(after[spec.key]);
+    const delta = aVal - bVal;
+    if (delta === 0 && spec.key !== 'effectiveDps' && spec.key !== 'overallEhp') continue;
+    const deltaPct = bVal === 0 ? null : Math.round(((aVal - bVal) / Math.abs(bVal)) * 1000) / 10;
+    deltas.push({
+      key: spec.key,
+      labelKo: spec.labelKo,
+      before: bVal,
+      after: aVal,
+      delta,
+      deltaPct,
+      unit: spec.unit,
+    });
+  }
+  return deltas;
+}
+
 export function simulateBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
@@ -470,24 +494,7 @@ export function simulateBuildProposal(
 
   const before = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, currentState);
   const after = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, nextState);
-
-  const deltas: BuildProposalDelta[] = [];
-  for (const spec of DELTA_SPECS) {
-    const bVal = Number(before[spec.key]);
-    const aVal = Number(after[spec.key]);
-    const delta = aVal - bVal;
-    if (delta === 0 && spec.key !== 'effectiveDps' && spec.key !== 'overallEhp') continue;
-    const deltaPct = bVal === 0 ? null : Math.round(((aVal - bVal) / Math.abs(bVal)) * 1000) / 10;
-    deltas.push({
-      key: spec.key,
-      labelKo: spec.labelKo,
-      before: bVal,
-      after: aVal,
-      delta,
-      deltaPct,
-      unit: spec.unit,
-    });
-  }
+  const deltas = buildProposalDeltas(before, after);
 
   const proposal: BuildProposal = {
     id: `prop-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
@@ -503,6 +510,132 @@ export function simulateBuildProposal(
   };
 
   return { ok: true, proposal, warningsKo };
+}
+
+export interface ProposalPreviewResult {
+  proposalId: string;
+  isStale: boolean;
+  canRebase: boolean;
+  simulatedState: Pob2BuildState;
+  beforeReport: Pob2CalcReport;
+  afterReport: Pob2CalcReport;
+  deltas: BuildProposalDelta[];
+  changesKo: string[];
+  warningsKo: string[];
+  addedNodeIds: string[];
+  removedNodeIds: string[];
+  anointNodeId: string | null;
+  focusNodeId: string | null;
+}
+
+/**
+ * Computes a live preview of `proposal` against `currentState` without mutating `currentState`.
+ * Works even for persisted proposals whose `simulatedState` was stripped, and for sibling
+ * proposals whose base build changed after another proposal was applied.
+ */
+export function previewProposalOnState(
+  bundle: LoadedPob2Bundle,
+  currentState: Pob2BuildState,
+  proposal: BuildProposal,
+): ProposalPreviewResult {
+  const isStale = fingerprintBuildState(currentState) !== proposal.baseFingerprint;
+  const beforeReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, currentState);
+
+  let simulatedState: Pob2BuildState;
+  let changesKo: string[];
+  let warningsKo: string[];
+  let canRebase = true;
+
+  if (!isStale && proposal.simulatedState) {
+    simulatedState = proposal.simulatedState;
+    changesKo = proposal.changesKo;
+    warningsKo = [];
+  } else {
+    const applied = applyProposalOperationsToClone(bundle, currentState, proposal.operations);
+    simulatedState = applied.nextState;
+    changesKo = applied.changesKo.length > 0 ? applied.changesKo : proposal.changesKo;
+    warningsKo = applied.warningsKo;
+    canRebase = applied.changesKo.length > 0;
+  }
+
+  const afterReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, simulatedState);
+  const deltas =
+    !isStale && proposal.deltas.length > 0
+      ? proposal.deltas
+      : buildProposalDeltas(beforeReport, afterReport);
+
+  const curNodes = new Set(currentState.allocatedNodeIds);
+  const nextNodes = new Set(simulatedState.allocatedNodeIds);
+  const addedNodeIds = simulatedState.allocatedNodeIds.filter((id) => !curNodes.has(id));
+  const removedNodeIds = currentState.allocatedNodeIds.filter((id) => !nextNodes.has(id));
+  const anointNodeId =
+    simulatedState.anointedNodeId && simulatedState.anointedNodeId !== currentState.anointedNodeId
+      ? simulatedState.anointedNodeId
+      : null;
+
+  let focusNodeId: string | null = null;
+  for (const op of proposal.operations) {
+    if (op.kind === 'allocate_node_path' || op.kind === 'unallocate_node') {
+      if (bundle.tree.nodes[op.nodeId]) {
+        focusNodeId = op.nodeId;
+        break;
+      }
+    } else if (op.kind === 'set_anoint' && op.nodeId && bundle.tree.nodes[op.nodeId]) {
+      focusNodeId = op.nodeId;
+      break;
+    } else if (op.kind === 'socket_jewel' && bundle.tree.nodes[op.socketNodeId]) {
+      focusNodeId = op.socketNodeId;
+      break;
+    }
+  }
+  if (!focusNodeId) {
+    const priorityAdded = addedNodeIds.find((id) => {
+      const k = bundle.tree.nodes[id]?.kind;
+      return k === 'keystone' || k === 'notable' || k === 'ascNotable' || k === 'jewel';
+    });
+    focusNodeId = priorityAdded ?? addedNodeIds[0] ?? removedNodeIds[0] ?? anointNodeId;
+  }
+
+  return {
+    proposalId: proposal.id,
+    isStale,
+    canRebase,
+    simulatedState,
+    beforeReport,
+    afterReport,
+    deltas,
+    changesKo,
+    warningsKo,
+    addedNodeIds,
+    removedNodeIds,
+    anointNodeId,
+    focusNodeId,
+  };
+}
+
+/** Re-simulates an existing proposal against `currentState`, keeping its ID for clean UI tracking. */
+export function rebaseBuildProposal(
+  bundle: LoadedPob2Bundle,
+  currentState: Pob2BuildState,
+  proposal: BuildProposal,
+): ProposalSimulationResult {
+  const sim = simulateBuildProposal(
+    bundle,
+    currentState,
+    proposal.titleKo,
+    proposal.summaryKo,
+    proposal.operations,
+  );
+  if (!sim.ok || !sim.proposal) return sim;
+  return {
+    ok: true,
+    warningsKo: sim.warningsKo,
+    proposal: {
+      ...sim.proposal,
+      id: proposal.id,
+      createdAt: proposal.createdAt,
+    },
+  };
 }
 
 export interface ApplyBuildProposalResult {

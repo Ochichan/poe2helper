@@ -3,7 +3,14 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from '../src/ai/contextBuilder';
 import { runAiTurn } from '../src/ai/orchestrator';
-import { applyProposalOperationsToClone, fingerprintBuildState, simulateBuildProposal } from '../src/ai/proposalEngine';
+import {
+  applyBuildProposal,
+  applyProposalOperationsToClone,
+  fingerprintBuildState,
+  previewProposalOnState,
+  rebaseBuildProposal,
+  simulateBuildProposal,
+} from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
@@ -420,5 +427,135 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(isValidModelId('claude/invalid')).toBe(false);
     expect(isValidModelId('한글모델')).toBe(false);
     expect(isValidModelId('a'.repeat(81))).toBe(false);
+  });
+
+  it('rejects unrenderable render_a2ui_surface envelopes so the model gets immediate error feedback', () => {
+    const store = makeMinimalStore();
+    const bad = executeAiTool('render_a2ui_surface', {
+      envelopes: [{ unknownKey: { foo: 'bar' } }, { createSurface: { surfaceId: 'empty-only' } }],
+    }, store);
+    expect(bad.ok).toBe(false);
+    expect((bad.data as { rendered: number; error: string }).rendered).toBe(0);
+    expect((bad.data as { error: string }).error).toContain('createSurface');
+
+    const good = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { createSurface: { surfaceId: 'consult-3env', rootId: 'card' } },
+        {
+          updateComponents: {
+            surfaceId: 'consult-3env',
+            components: [
+              { id: 'card', component: 'Card', title: '1.0 상담 폼', child: 'chips' },
+              { id: 'chips', component: 'ChoiceChips', label: '목표', value: '@path:/goal', options: ['맵핑', '보스'] },
+            ],
+          },
+        },
+        { updateDataModel: { surfaceId: 'consult-3env', dataModel: { goal: '보스' } } },
+      ],
+    }, store);
+    expect(good.ok).toBe(true);
+    expect((good.data as { rendered: number }).rendered).toBe(1);
+  });
+
+  it('previews and rebases stale sibling proposals cleanly without weakening stale apply rejection', () => {
+    const store = makeMinimalStore();
+    const unallocNotables = Object.values(bundle.tree.nodes)
+      .filter((n) => n.kind === 'notable' && !n.asc && !store.pob2State.allocatedNodeIds.includes(n.id))
+      .slice(0, 2);
+    expect(unallocNotables.length).toBe(2);
+
+    const simA = simulateBuildProposal(bundle, store.pob2State, '1안', '첫 번째 경로', [
+      { kind: 'allocate_node_path', nodeId: unallocNotables[0].id },
+    ]);
+    const simB = simulateBuildProposal(bundle, store.pob2State, '2안', '두 번째 경로', [
+      { kind: 'allocate_node_path', nodeId: unallocNotables[1].id },
+    ]);
+    expect(simA.ok && simA.proposal).toBeTruthy();
+    expect(simB.ok && simB.proposal).toBeTruthy();
+
+    // Apply proposal A -> current build changes -> proposal B becomes stale
+    const afterA = applyBuildProposal(bundle, store.pob2State, simA.proposal!);
+    expect(afterA.ok && afterA.nextState).toBeTruthy();
+    const staleTryB = applyBuildProposal(bundle, afterA.nextState!, simB.proposal!);
+    expect(staleTryB.ok).toBe(false);
+    expect(staleTryB.stale).toBe(true);
+
+    // Live preview still computes accurate tree diff and stats on the new build
+    const previewB = previewProposalOnState(bundle, afterA.nextState!, simB.proposal!);
+    expect(previewB.isStale).toBe(true);
+    expect(previewB.addedNodeIds).toContain(unallocNotables[1].id);
+    expect(previewB.focusNodeId).toBe(unallocNotables[1].id);
+
+    // Explicit rebase updates baseFingerprint and lets proposal B apply cleanly
+    const rebasedB = rebaseBuildProposal(bundle, afterA.nextState!, simB.proposal!);
+    expect(rebasedB.ok && rebasedB.proposal).toBeTruthy();
+    expect(rebasedB.proposal!.id).toBe(simB.proposal!.id);
+    expect(rebasedB.proposal!.baseFingerprint).toBe(fingerprintBuildState(afterA.nextState!));
+    const appliedB = applyBuildProposal(bundle, afterA.nextState!, rebasedB.proposal!);
+    expect(appliedB.ok && appliedB.nextState).toBeTruthy();
+  });
+
+  it('auto-attaches BuildDiffCard surfaces and runs a final synthesis pass when tool rounds are exhausted', async () => {
+    const store = makeMinimalStore();
+    const proposals: BuildProposal[] = [];
+    let callCount = 0;
+
+    setMockAiStreamHandler(async (req, emit) => {
+      callCount++;
+      if (req.tools.length === 0) {
+        emit({
+          requestId: req.requestId,
+          kind: 'text_delta',
+          text: '시뮬레이션 결과를 종합해 핵심 변경안을 정리했습니다.',
+        });
+        emit({ requestId: req.requestId, kind: 'done', inputTokens: 100, outputTokens: 40 });
+        return;
+      }
+      if (callCount === 1) {
+        emit({
+          requestId: req.requestId,
+          kind: 'tool_call',
+          toolCall: {
+            callId: 'call_p1',
+            name: 'propose_build_changes',
+            argumentsJson: JSON.stringify({
+              titleKo: '1.0 규칙 전환 제안',
+              summaryKo: '패치 모드를 1.0으로 전환합니다.',
+              operations: [{ kind: 'switch_patch_mode', mode: '1.0' }],
+            }),
+          },
+        });
+        emit({ requestId: req.requestId, kind: 'done', inputTokens: 100, outputTokens: 20 });
+        return;
+      }
+      // Keep calling read tools until MAX_TOOL_ROUNDS triggers the synthesis pass
+      emit({
+        requestId: req.requestId,
+        kind: 'tool_call',
+        toolCall: {
+          callId: `call_read_${callCount}`,
+          name: 'get_calcs_breakdown',
+          argumentsJson: JSON.stringify({ section: 'all' }),
+        },
+      });
+      emit({ requestId: req.requestId, kind: 'done', inputTokens: 80, outputTokens: 15 });
+    });
+
+    const result = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'openai_siwc', model: 'gpt-6.2-sol' },
+      history: [],
+      userText: '여러 빌드 비교안을 만들어 줘',
+      onUpdate: () => {},
+      onRegisterProposal: (p) => proposals.push(p),
+    });
+
+    expect(result.status).toBe('done');
+    expect(result.content).toContain('시뮬레이션 결과를 종합해');
+    expect(proposals).toHaveLength(1);
+    const hasAutoDiffCard = result.surfaces.some((s) =>
+      s.ready && Object.values(s.components).some((c) => c.componentType === 'BuildDiffCard'),
+    );
+    expect(hasAutoDiffCard).toBe(true);
   });
 });

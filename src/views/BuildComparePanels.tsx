@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Pin, Redo2, RotateCcw, Undo2, X } from 'lucide-react';
+import { Check, GitBranch, Pin, Redo2, RefreshCw, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
+import { AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import {
   BUILD_HISTORY_LIMIT,
@@ -63,6 +64,7 @@ export function BuildComparePanel({ store }: PanelProps) {
   const [codeDraft, setCodeDraft] = useState('');
   const [presetDraftId, setPresetDraftId] = useState(BUILD_PRESETS[0]?.id ?? '');
   const [vaultDraftId, setVaultDraftId] = useState('');
+  const [proposalDraftId, setProposalDraftId] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
 
   const bundle = store.pob2Bundle;
@@ -70,10 +72,25 @@ export function BuildComparePanel({ store }: PanelProps) {
   const reference = store.pob2CompareRef;
   const referenceReport = store.pob2CompareReport;
 
-  const rows = useMemo(
-    () => (report && referenceReport ? compareBuildReports(report, referenceReport) : []),
-    [report, referenceReport],
+  const comparedProposal = useMemo(
+    () => (reference?.proposalId ? store.aiProposals.find((p) => p.id === reference.proposalId) ?? null : null),
+    [reference?.proposalId, store.aiProposals],
   );
+  const isProposalCompare = Boolean(comparedProposal);
+  const isComparedProposalStale = Boolean(
+    comparedProposal &&
+      comparedProposal.status === 'pending' &&
+      comparedProposal.baseFingerprint !== store.currentBuildFingerprint,
+  );
+
+  // When inspecting an AI proposal, show `proposal - current` so positive deltas always mean proposal gains.
+  const rows = useMemo(() => {
+    if (!report || !referenceReport) return [];
+    return isProposalCompare
+      ? compareBuildReports(referenceReport, report)
+      : compareBuildReports(report, referenceReport);
+  }, [report, referenceReport, isProposalCompare]);
+
   const structure = useMemo(() => {
     if (!bundle || !reference) return null;
     return compareBuildStructure(bundle.tree, store.pob2State, reference.state, {
@@ -86,9 +103,32 @@ export function BuildComparePanel({ store }: PanelProps) {
     });
   }, [bundle, reference, store.pob2State]);
   const shownRows = changedOnly ? rows.filter((row) => row.delta !== 0) : rows;
+  const effectiveProposalDraftId = proposalDraftId || store.aiProposals[0]?.id || '';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {store.aiProposals.length > 0 && (
+        <section className="panel panel-body" aria-label="AI 빌드 코치 제안 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Sparkles size={15} style={{ color: 'var(--gold)' }} />
+              <strong style={{ fontSize: 14 }}>AI 빌드 코치 제안 한눈에 비교 ({store.aiProposals.length})</strong>
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              세부 비교를 누르면 아래 25개 수치·패시브·스킬·장비 차이표가 즉시 열립니다.
+            </span>
+          </div>
+          <AiProposalCompareMatrix
+            store={store}
+            onSelectProposalForDetail={(proposalId) => {
+              setProposalDraftId(proposalId);
+              store.setPob2CompareFromProposal(proposalId);
+              setChangedOnly(true);
+            }}
+          />
+        </section>
+      )}
+
       <section className="panel panel-body" aria-label="비교 기준 빌드" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div>
@@ -98,16 +138,93 @@ export function BuildComparePanel({ store }: PanelProps) {
                 ? reference.labelKo
                 : '기준 빌드는 고정된 참고용입니다. 편집은 지금 빌드에만 적용됩니다.'}
             </p>
+            {comparedProposal?.summaryKo && (
+              <p style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                {comparedProposal.summaryKo}
+              </p>
+            )}
           </div>
-          {reference && (
-            <button type="button" className="btn btn-sm" onClick={() => store.clearPob2Compare()}>
-              <X size={13} />
-              기준 해제
-            </button>
-          )}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {comparedProposal && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    void store.dispatchA2uiAction({
+                      surfaceId: 'compare-panel',
+                      call: { function: 'previewProposalOnTree', arguments: { proposalId: comparedProposal.id } },
+                      resolvedArgs: { proposalId: comparedProposal.id },
+                    })
+                  }
+                >
+                  <GitBranch size={12} />
+                  트리 미리보기
+                </button>
+                {comparedProposal.status === 'pending' && !isComparedProposalStale && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => store.applyAiProposal(comparedProposal.id)}
+                  >
+                    <Check size={12} />
+                    이 제안 적용
+                  </button>
+                )}
+                {comparedProposal.status === 'pending' && isComparedProposalStale && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      const res = store.rebaseAiProposal(comparedProposal.id);
+                      if (res.ok) store.setPob2CompareFromProposal(comparedProposal.id);
+                    }}
+                  >
+                    <RefreshCw size={12} />
+                    현재 빌드로 재계산
+                  </button>
+                )}
+              </>
+            )}
+            {reference && (
+              <button type="button" className="btn btn-sm" onClick={() => store.clearPob2Compare()}>
+                <X size={13} />
+                기준 해제
+              </button>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+          {store.aiProposals.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label htmlFor="compare-proposal" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                AI 제안과 비교
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <select
+                  id="compare-proposal"
+                  className="select"
+                  style={{ minWidth: 0, flex: 1 }}
+                  value={effectiveProposalDraftId}
+                  onChange={(e) => setProposalDraftId(e.target.value)}
+                >
+                  {store.aiProposals.map((prop) => (
+                    <option key={prop.id} value={prop.id}>
+                      {prop.titleKo} ({prop.status === 'applied' ? '적용됨' : prop.status === 'rejected' ? '기각됨' : '대기'})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => store.setPob2CompareFromProposal(effectiveProposalDraftId)}
+                >
+                  설정
+                </button>
+              </div>
+            </div>
+          )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label htmlFor="compare-code" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               공유 코드와 비교
@@ -223,13 +340,13 @@ export function BuildComparePanel({ store }: PanelProps) {
                   <tr>
                     <th scope="col">항목</th>
                     <th scope="col" className="right">
-                      지금 빌드
+                      {isProposalCompare ? '현재 빌드' : '지금 빌드'}
                     </th>
                     <th scope="col" className="right">
-                      기준 빌드
+                      {isProposalCompare ? 'AI 제안 적용 후' : '기준 빌드'}
                     </th>
                     <th scope="col" className="right">
-                      차이
+                      {isProposalCompare ? '제안 변화' : '차이'}
                     </th>
                   </tr>
                 </thead>
@@ -248,10 +365,12 @@ export function BuildComparePanel({ store }: PanelProps) {
                           <th scope="row" style={{ fontWeight: 400, color: 'var(--text-secondary)', fontSize: 13.5, padding: '8px 18px' }}>
                             {row.labelKo}
                           </th>
-                          <td className="right num" style={{ color: 'var(--text-primary)' }}>
-                            {formatStat(row.current, row.unit)}
+                          <td className="right num" style={{ color: isProposalCompare ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
+                            {formatStat(isProposalCompare ? row.reference : row.current, row.unit)}
                           </td>
-                          <td className="right num">{formatStat(row.reference, row.unit)}</td>
+                          <td className="right num" style={{ color: isProposalCompare ? 'var(--text-primary)' : undefined }}>
+                            {formatStat(isProposalCompare ? row.current : row.reference, row.unit)}
+                          </td>
                           <td className="right num" style={{ color: deltaColor(row) }}>
                             {formatDelta(row)}
                           </td>
@@ -284,14 +403,14 @@ export function BuildComparePanel({ store }: PanelProps) {
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
                 <NameList
-                  titleKo="지금 빌드에만 있는 패시브"
-                  names={structure.passivesOnlyCurrent}
-                  total={structure.passiveCountOnlyCurrent}
+                  titleKo={isProposalCompare ? '제안에서 추가되는 패시브' : '지금 빌드에만 있는 패시브'}
+                  names={isProposalCompare ? structure.passivesOnlyReference : structure.passivesOnlyCurrent}
+                  total={isProposalCompare ? structure.passiveCountOnlyReference : structure.passiveCountOnlyCurrent}
                 />
                 <NameList
-                  titleKo="기준 빌드에만 있는 패시브"
-                  names={structure.passivesOnlyReference}
-                  total={structure.passiveCountOnlyReference}
+                  titleKo={isProposalCompare ? '제안에서 빠지는 패시브' : '기준 빌드에만 있는 패시브'}
+                  names={isProposalCompare ? structure.passivesOnlyCurrent : structure.passivesOnlyReference}
+                  total={isProposalCompare ? structure.passiveCountOnlyCurrent : structure.passiveCountOnlyReference}
                 />
                 <div>
                   <strong style={{ fontSize: 12.5 }}>스킬 구성</strong>
@@ -299,11 +418,11 @@ export function BuildComparePanel({ store }: PanelProps) {
                     <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>같은 스킬 구성입니다.</p>
                   ) : (
                     <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-                      {structure.skillsOnlyCurrent.map((name) => (
-                        <li key={`current-${name}`}>지금 빌드에만: {name}</li>
+                      {(isProposalCompare ? structure.skillsOnlyReference : structure.skillsOnlyCurrent).map((name) => (
+                        <li key={`a-${name}`}>{isProposalCompare ? '제안에서 추가' : '지금 빌드에만'}: {name}</li>
                       ))}
-                      {structure.skillsOnlyReference.map((name) => (
-                        <li key={`reference-${name}`}>기준 빌드에만: {name}</li>
+                      {(isProposalCompare ? structure.skillsOnlyCurrent : structure.skillsOnlyReference).map((name) => (
+                        <li key={`b-${name}`}>{isProposalCompare ? '제안에서 제거' : '기준 빌드에만'}: {name}</li>
                       ))}
                     </ul>
                   )}
@@ -316,8 +435,8 @@ export function BuildComparePanel({ store }: PanelProps) {
                     <thead>
                       <tr>
                         <th scope="col">부위</th>
-                        <th scope="col">지금 빌드</th>
-                        <th scope="col">기준 빌드</th>
+                        <th scope="col">{isProposalCompare ? '현재 빌드' : '지금 빌드'}</th>
+                        <th scope="col">{isProposalCompare ? 'AI 제안 적용 후' : '기준 빌드'}</th>
                       </tr>
                     </thead>
                     <tbody>

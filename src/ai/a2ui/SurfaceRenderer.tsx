@@ -7,6 +7,8 @@ import {
   Copy,
   ExternalLink,
   GitBranch,
+  GitCompareArrows,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Sparkles,
@@ -16,6 +18,7 @@ import type { BuildProposal } from '../../types/ai';
 import {
   ALLOWED_A2UI_COMPONENTS,
   MAX_A2UI_RENDER_DEPTH,
+  extractBindPointer,
   extractCallSpec,
   getByJsonPointer,
   resolveA2uiValue,
@@ -26,6 +29,7 @@ import type { A2uiActionDispatch, A2uiComponentNode, A2uiSurfaceState } from './
 interface SurfaceRendererProps {
   surface: A2uiSurfaceState;
   proposals: readonly BuildProposal[];
+  currentBuildFingerprint?: string;
   canUndoProposalId?: string | null;
   onDispatchAction: (dispatch: A2uiActionDispatch) => void;
   onUpdateDataModel?: (surfaceId: string, nextDataModel: Record<string, unknown>) => void;
@@ -59,6 +63,7 @@ function toneClass(tone: string): string {
 export function A2uiSurfaceRenderer({
   surface,
   proposals,
+  currentBuildFingerprint,
   canUndoProposalId,
   onDispatchAction,
   onUpdateDataModel,
@@ -84,7 +89,14 @@ export function A2uiSurfaceRenderer({
   const triggerCall = (props?: Record<string, unknown>) => {
     const call = extractCallSpec(props);
     if (!call) return;
-    const resolvedArgs = (resolveA2uiValue(call.arguments ?? {}, dataModel) ?? {}) as Record<string, unknown>;
+    let resolvedArgs = (resolveA2uiValue(call.arguments ?? {}, dataModel) ?? {}) as Record<string, unknown>;
+    if (
+      call.function === 'submitFormReply' &&
+      Object.keys(resolvedArgs).length === 0 &&
+      Object.keys(dataModel).length > 0
+    ) {
+      resolvedArgs = structuredClone(dataModel);
+    }
     onDispatchAction({
       surfaceId: surface.surfaceId,
       call,
@@ -159,8 +171,8 @@ export function A2uiSurfaceRenderer({
       }
 
       case 'Text': {
-        const variant = asString(props.variant, 'body');
-        const value = asString(props.value ?? props.text);
+        const variant = asString(props.variant ?? props.usageHint, 'body');
+        const value = asString(props.value ?? props.text ?? props.content ?? props.label);
         return (
           <div key={node.id} className={`a2ui-text a2ui-text-${variant}`}>
             {value}
@@ -171,7 +183,7 @@ export function A2uiSurfaceRenderer({
       case 'Badge':
         return (
           <span key={node.id} className={`tag ${toneClass(asString(props.tone, 'quiet'))}`}>
-            {asString(props.label ?? props.value)}
+            {asString(props.label ?? props.value ?? props.text)}
           </span>
         );
 
@@ -240,14 +252,14 @@ export function A2uiSurfaceRenderer({
             <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
             <div style={{ minWidth: 0 }}>
               {props.title ? <div style={{ fontWeight: 600, marginBottom: 2 }}>{asString(props.title)}</div> : null}
-              <div>{asString(props.message ?? props.text)}</div>
+              <div>{asString(props.message ?? props.text ?? props.value)}</div>
             </div>
           </div>
         );
       }
 
       case 'Button': {
-        const variant = asString(props.variant, 'default');
+        const variant = asString(props.variant ?? (props.primary ? 'primary' : 'default'), 'default');
         const btnClass =
           variant === 'primary'
             ? 'btn btn-sm btn-primary'
@@ -256,6 +268,8 @@ export function A2uiSurfaceRenderer({
               : variant === 'danger'
                 ? 'btn btn-sm btn-danger'
                 : 'btn btn-sm';
+        const explicitLabel = asString(props.label ?? props.text);
+        const hasChildContent = childNodes.some((c) => c !== null && c !== undefined);
         return (
           <button
             key={node.id}
@@ -264,18 +278,14 @@ export function A2uiSurfaceRenderer({
             disabled={asBool(props.disabled, false)}
             onClick={() => triggerCall(rawProps)}
           >
-            {asString(props.label, '실행')}
+            {explicitLabel || (hasChildContent ? childNodes : '실행')}
           </button>
         );
       }
 
       case 'TextField': {
-        const bindPath = typeof rawProps.value === 'string' && rawProps.value.startsWith('@path:')
-          ? rawProps.value
-          : typeof rawProps.bindPath === 'string'
-            ? rawProps.bindPath
-            : `/field_${node.id}`;
-        const curVal = asString(getByJsonPointer(dataModel, bindPath) ?? props.value ?? '');
+        const bindPath = extractBindPointer(rawProps, `/field_${node.id}`);
+        const curVal = asString(getByJsonPointer(dataModel, bindPath) ?? props.value ?? props.text ?? '');
         return (
           <label key={node.id} className="calc-field">
             {asString(props.label)}
@@ -290,13 +300,16 @@ export function A2uiSurfaceRenderer({
       }
 
       case 'Select': {
-        const bindPath = typeof rawProps.value === 'string' && rawProps.value.startsWith('@path:')
-          ? rawProps.value
-          : typeof rawProps.bindPath === 'string'
-            ? rawProps.bindPath
-            : `/select_${node.id}`;
-        const curVal = asString(getByJsonPointer(dataModel, bindPath) ?? props.value ?? '');
+        const bindPath = extractBindPointer(rawProps, `/select_${node.id}`);
         const options = Array.isArray(props.options) ? props.options : [];
+        const normalizedOpts = options.map((opt) => {
+          const val = isRecord(opt) ? asString(opt.value ?? opt.id) : asString(opt);
+          const lbl = isRecord(opt) ? asString(opt.label ?? opt.text ?? opt.name, val) : val;
+          return { val, lbl };
+        });
+        const curVal = asString(
+          getByJsonPointer(dataModel, bindPath) ?? props.value ?? normalizedOpts[0]?.val ?? '',
+        );
         return (
           <label key={node.id} className="calc-field">
             {asString(props.label)}
@@ -305,43 +318,58 @@ export function A2uiSurfaceRenderer({
               value={curVal}
               onChange={(e) => updatePointer(bindPath, e.target.value)}
             >
-              {options.map((opt, idx) => {
-                const val = isRecord(opt) ? asString(opt.value) : asString(opt);
-                const lbl = isRecord(opt) ? asString(opt.label, val) : val;
-                return (
-                  <option key={idx} value={val}>
-                    {lbl}
-                  </option>
-                );
-              })}
+              {normalizedOpts.map((opt, idx) => (
+                <option key={idx} value={opt.val}>
+                  {opt.lbl}
+                </option>
+              ))}
             </select>
           </label>
         );
       }
 
       case 'ChoiceChips': {
-        const bindPath = typeof rawProps.value === 'string' && rawProps.value.startsWith('@path:')
-          ? rawProps.value
-          : typeof rawProps.bindPath === 'string'
-            ? rawProps.bindPath
-            : `/choice_${node.id}`;
-        const curVal = asString(getByJsonPointer(dataModel, bindPath) ?? props.value ?? '');
+        const bindPath = extractBindPointer(rawProps, `/choice_${node.id}`);
+        const rawBound = getByJsonPointer(dataModel, bindPath) ?? props.value ?? props.selections;
+        const maxSel = typeof props.maxAllowedSelections === 'number' ? props.maxAllowedSelections : 1;
+        const isMulti =
+          asBool(props.multiple, false) ||
+          asBool(props.multi, false) ||
+          maxSel > 1 ||
+          Array.isArray(rawBound);
+        const selectedArr = isMulti
+          ? (Array.isArray(rawBound)
+              ? rawBound.map((v) => asString(v)).filter(Boolean)
+              : asString(rawBound)
+                ? [asString(rawBound)]
+                : [])
+          : [];
+        const curVal = isMulti ? '' : asString(rawBound ?? '');
         const options = Array.isArray(props.options) ? props.options : [];
         return (
           <div key={node.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {props.label ? <span className="a2ui-field-label">{asString(props.label)}</span> : null}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {options.map((opt, idx) => {
-                const val = isRecord(opt) ? asString(opt.value) : asString(opt);
-                const lbl = isRecord(opt) ? asString(opt.label, val) : val;
-                const active = curVal === val;
+                const val = isRecord(opt) ? asString(opt.value ?? opt.id) : asString(opt);
+                const lbl = isRecord(opt) ? asString(opt.label ?? opt.text ?? opt.name, val) : val;
+                const active = isMulti ? selectedArr.includes(val) : curVal === val;
                 return (
                   <button
                     key={idx}
                     type="button"
                     aria-pressed={active}
                     className={`filter-chip ${active ? 'active' : ''}`}
-                    onClick={() => updatePointer(bindPath, val)}
+                    onClick={() => {
+                      if (!isMulti) {
+                        updatePointer(bindPath, val);
+                        return;
+                      }
+                      const nextArr = active
+                        ? selectedArr.filter((v) => v !== val)
+                        : [...selectedArr, val];
+                      updatePointer(bindPath, nextArr);
+                    }}
                   >
                     {lbl}
                   </button>
@@ -353,12 +381,11 @@ export function A2uiSurfaceRenderer({
       }
 
       case 'Toggle': {
-        const bindPath = typeof rawProps.value === 'string' && rawProps.value.startsWith('@path:')
-          ? rawProps.value
-          : typeof rawProps.bindPath === 'string'
-            ? rawProps.bindPath
-            : `/toggle_${node.id}`;
-        const checked = asBool(getByJsonPointer(dataModel, bindPath) ?? props.value, false);
+        const bindPath = extractBindPointer(rawProps, `/toggle_${node.id}`);
+        const checked = asBool(
+          getByJsonPointer(dataModel, bindPath) ?? props.value ?? props.checked,
+          false,
+        );
         return (
           <button
             key={node.id}
@@ -370,19 +397,15 @@ export function A2uiSurfaceRenderer({
             <span className="plain-check-box" aria-hidden="true">
               {checked && <Check size={10} strokeWidth={3} />}
             </span>
-            <span>{asString(props.label)}</span>
+            <span>{asString(props.label ?? props.text)}</span>
           </button>
         );
       }
 
       case 'Slider': {
-        const bindPath = typeof rawProps.value === 'string' && rawProps.value.startsWith('@path:')
-          ? rawProps.value
-          : typeof rawProps.bindPath === 'string'
-            ? rawProps.bindPath
-            : `/slider_${node.id}`;
-        const min = asNumber(props.min, 0);
-        const max = asNumber(props.max, 100);
+        const bindPath = extractBindPointer(rawProps, `/slider_${node.id}`);
+        const min = asNumber(props.min ?? props.minValue, 0);
+        const max = asNumber(props.max ?? props.maxValue, 100);
         const step = asNumber(props.step, 1);
         const unit = asString(props.unit);
         const curVal = asNumber(getByJsonPointer(dataModel, bindPath) ?? props.value, min);
@@ -415,27 +438,67 @@ export function A2uiSurfaceRenderer({
         const changes = proposal?.changesKo ?? (Array.isArray(props.changes) ? props.changes.map((c) => asString(c)) : []);
         const deltas = proposal?.deltas ?? [];
         const status = proposal?.status ?? 'pending';
+        const isStale = Boolean(
+          proposal &&
+            status === 'pending' &&
+            currentBuildFingerprint &&
+            proposal.baseFingerprint !== currentBuildFingerprint,
+        );
+        const hasTreeOps = Boolean(
+          proposal?.operations.some(
+            (op) =>
+              op.kind === 'allocate_node_path' ||
+              op.kind === 'unallocate_node' ||
+              op.kind === 'set_anoint' ||
+              op.kind === 'socket_jewel',
+          ),
+        );
+        const highlightDeltas = deltas.slice(0, 4);
 
         return (
           <div key={node.id} className="a2ui-card a2ui-diff-card" data-proposal-id={proposalId}>
             <div className="a2ui-card-head">
               <div style={{ minWidth: 0 }}>
                 <div className="a2ui-card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={13} style={{ color: 'var(--gold)' }} />
-                  {title}
+                  <Sparkles size={13} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+                  <span>{title}</span>
                 </div>
                 {summary && <div className="a2ui-card-sub">{summary}</div>}
               </div>
-              <span
-                className={`tag ${
-                  status === 'applied' ? 'tag-jade' : status === 'rejected' ? 'tag-crimson' : 'tag-gold'
-                }`}
-              >
-                {status === 'applied' ? '적용됨' : status === 'rejected' ? '기각됨' : '승인 대기'}
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                {isStale && <span className="tag tag-quiet">기준 변경됨</span>}
+                <span
+                  className={`tag ${
+                    status === 'applied' ? 'tag-jade' : status === 'rejected' ? 'tag-crimson' : 'tag-gold'
+                  }`}
+                >
+                  {status === 'applied' ? '적용됨' : status === 'rejected' ? '기각됨' : '승인 대기'}
+                </span>
+              </div>
             </div>
 
             <div className="a2ui-card-body">
+              {highlightDeltas.length > 0 && (
+                <div className="a2ui-delta-strip">
+                  {highlightDeltas.map((d) => {
+                    const sign = d.delta > 0 ? '+' : '';
+                    const tone = d.delta > 0 ? 'jade' : d.delta < 0 ? 'crimson' : '';
+                    return (
+                      <div key={d.key} className="a2ui-delta-pill">
+                        <span className="a2ui-delta-label">{d.labelKo}</span>
+                        <span className={`a2ui-delta-val num ${tone}`}>
+                          {d.delta === 0
+                            ? `${d.after.toLocaleString()}${d.unit}`
+                            : `${sign}${d.delta.toLocaleString()}${d.unit}${
+                                d.deltaPct !== null ? ` (${d.deltaPct > 0 ? '+' : ''}${d.deltaPct.toFixed(1)}%)` : ''
+                              }`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {changes.length > 0 && (
                 <ul className="a2ui-change-list">
                   {changes.map((ch, idx) => (
@@ -486,39 +549,93 @@ export function A2uiSurfaceRenderer({
                 </div>
               )}
 
+              {isStale && (
+                <div className="a2ui-stale-note">
+                  다른 변경 이후 기준 빌드가 바뀌었습니다. 현재 빌드로 재계산하거나 비교 탭에서 바로 대조할 수 있습니다.
+                </div>
+              )}
+
               {proposalId && (
                 <div className="a2ui-action-bar">
+                  {status === 'pending' && !isStale && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'applyProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <Check size={12} />
+                      변경 사항 적용
+                    </button>
+                  )}
+                  {status === 'pending' && isStale && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'rebaseProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <RefreshCw size={12} />
+                      현재 빌드로 재계산
+                    </button>
+                  )}
+                  {proposal && hasTreeOps && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'previewProposalOnTree', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <GitBranch size={12} />
+                      트리 미리보기
+                    </button>
+                  )}
+                  {proposal && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'compareProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <GitCompareArrows size={12} />
+                      상세 비교
+                    </button>
+                  )}
                   {status === 'pending' && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        onClick={() =>
-                          onDispatchAction({
-                            surfaceId: surface.surfaceId,
-                            call: { function: 'applyProposal', arguments: { proposalId } },
-                            resolvedArgs: { proposalId },
-                          })
-                        }
-                      >
-                        <Check size={12} />
-                        변경 사항 적용
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() =>
-                          onDispatchAction({
-                            surfaceId: surface.surfaceId,
-                            call: { function: 'rejectProposal', arguments: { proposalId } },
-                            resolvedArgs: { proposalId },
-                          })
-                        }
-                      >
-                        <X size={12} />
-                        기각
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'rejectProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <X size={12} />
+                      기각
+                    </button>
                   )}
                   {status === 'applied' && (
                     <button

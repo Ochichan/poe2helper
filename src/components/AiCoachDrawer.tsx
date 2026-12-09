@@ -1,6 +1,8 @@
-import { Maximize2, MessageSquarePlus, Sparkles, X } from 'lucide-react';
+import { useState } from 'react';
+import { GitCompareArrows, Maximize2, MessageSquarePlus, Sparkles, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { AiChatPane } from './AiChatPane';
+import { AiProposalCard } from './AiProposalDeck';
 import { useDismiss } from './useDismiss';
 
 interface AiCoachDrawerProps {
@@ -9,9 +11,12 @@ interface AiCoachDrawerProps {
 }
 
 export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
+  const [drawerTab, setDrawerTab] = useState<'chat' | 'proposals'>('chat');
   useDismiss(store.aiDrawerOpen, () => store.setAiDrawerOpen(false), '.ai-drawer, [data-ai-drawer-trigger]');
 
   if (!store.aiDrawerOpen) return null;
+
+  const pendingCount = store.aiProposals.filter((p) => p.status === 'pending').length;
 
   return (
     <div className="ai-drawer-backdrop" aria-hidden="false">
@@ -36,7 +41,10 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
               className="btn btn-sm btn-ghost"
               title="새 대화 시작"
               aria-label="드로어 새 대화"
-              onClick={() => store.createAiThread()}
+              onClick={() => {
+                setDrawerTab('chat');
+                store.createAiThread();
+              }}
             >
               <MessageSquarePlus size={13} />
             </button>
@@ -63,8 +71,69 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
           </div>
         </div>
 
+        <div className="ai-drawer-tabs" role="tablist" aria-label="AI 드로어 보기 전환">
+          <div className="segmented" style={{ flex: 1 }}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'chat'}
+              className={`segmented-btn ${drawerTab === 'chat' ? 'active' : ''}`}
+              style={{ flex: 1, padding: '4px 8px', fontSize: 12 }}
+              onClick={() => setDrawerTab('chat')}
+            >
+              대화
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === 'proposals'}
+              className={`segmented-btn ${drawerTab === 'proposals' ? 'active' : ''}`}
+              style={{ flex: 1, padding: '4px 8px', fontSize: 12 }}
+              onClick={() => setDrawerTab('proposals')}
+            >
+              제안 {store.aiProposals.length}
+              {pendingCount > 0 ? ` (대기 ${pendingCount})` : ''}
+            </button>
+          </div>
+          {store.aiProposals.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="빌드 비교 탭에서 모든 AI 제안을 표로 비교합니다"
+              onClick={() => {
+                store.setBuildSubTab('compare');
+                store.setActiveView('build');
+                store.setAiDrawerOpen(false);
+              }}
+            >
+              <GitCompareArrows size={12} />
+              비교
+            </button>
+          )}
+        </div>
+
         <div className="ai-drawer-body">
-          <AiChatPane store={store} compact onJumpToTreeNode={onJumpToTreeNode} />
+          {drawerTab === 'chat' ? (
+            <AiChatPane store={store} compact onJumpToTreeNode={onJumpToTreeNode} />
+          ) : (
+            <div className="ai-drawer-proposals" aria-label="AI 빌드 변경 제안 목록">
+              {store.aiProposals.length === 0 ? (
+                <div className="ai-prop-empty">
+                  아직 생성된 빌드 변경 제안이 없습니다. 대화 탭에서 AI 코치에게 패시브·스킬·장비 개선안을 요청해 보세요.
+                </div>
+              ) : (
+                store.aiProposals.slice(0, 12).map((prop) => (
+                  <AiProposalCard
+                    key={prop.id}
+                    proposal={prop}
+                    store={store}
+                    compact
+                    onJumpToTreeNode={onJumpToTreeNode}
+                  />
+                ))
+              )}
+            </div>
+          )}
         </div>
       </aside>
     </div>

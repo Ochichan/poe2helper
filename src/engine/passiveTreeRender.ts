@@ -154,6 +154,8 @@ export interface TreeRenderFrameArgs {
   hoverPathSet: Set<string>;
   searchMatches: Set<string>;
   powerHighlightIds: Set<string>;
+  proposalAddedIds?: Set<string>;
+  proposalRemovedIds?: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
   selectedNodeId: string | null;
   hoveredId: string | null;
@@ -169,13 +171,17 @@ const EDGE_STYLES: ReadonlyArray<[string, number, number, string, number, number
   ['rgba(226,109,90,0.30)', 5.8, 90, '#f08675', 2.2, 36],
   ['rgba(79,209,165,0.30)', 5.8, 90, '#6fe6be', 2.2, 36],
   ['rgba(218,174,86,0.30)', 6.2, 95, '#e8c170', 2.4, 38],
+  ['rgba(88,196,255,0.34)', 6.4, 96, '#7dd3fc', 2.5, 40],
 ];
+
+const EMPTY_ID_SET = new Set<string>();
 
 export function renderTreeFrame(a: TreeRenderFrameArgs): void {
   const {
     ctx, tree, cache, size, dpr, camera, focusMode, allocatedSet: al, ws1Set: w1, ws2Set: w2,
     effectiveAllocForHover: ef, anointedNodeId: anoId, hoverPathSet: hp, searchMatches: sm,
-    powerHighlightIds: pw, heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelMap, cls,
+    powerHighlightIds: pw, proposalAddedIds: pAdd = EMPTY_ID_SET, proposalRemovedIds: pRem = EMPTY_ID_SET,
+    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelMap, cls,
   } = a;
 
   const w = size.width, h = size.height, hw = w * 0.5, hh = h * 0.5, cx = camera.x, cy = camera.y, z = camera.zoom;
@@ -239,8 +245,8 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (t > 0) { ctx.moveTo(sxOf(eGeo[g + 5]), syOf(eGeo[g + 6])); ctx.arc(sxOf(eGeo[g]), syOf(eGeo[g + 1]), eGeo[g + 2] * z, eGeo[g + 3], eGeo[g + 4], t === 2); }
     else { ctx.moveTo(sxOf(eGeo[g]), syOf(eGeo[g + 1])); ctx.lineTo(sxOf(eGeo[g + 2]), syOf(eGeo[g + 3])); }
   };
-  const hiE: number[][] = [[], [], [], []];
-  const h1 = w1.size > 0, h2 = w2.size > 0, hh0 = hp.size > 0;
+  const hiE: number[][] = [[], [], [], [], []];
+  const h1 = w1.size > 0, h2 = w2.size > 0, hh0 = hp.size > 0, hasPAdd = pAdd.size > 0;
   ctx.lineCap = 'round'; ctx.beginPath();
   let anyBase = false;
   for (let i = 0; i < cache.edgeCount; i++) {
@@ -248,13 +254,14 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (eBnd[b + 1] < vMinX || eBnd[b] > vMaxX || eBnd[b + 3] < vMinY || eBnd[b + 2] > vMaxY) continue;
     const u = eAId[i], v = eBId[i], uA = al.has(u), vA = al.has(v);
     if (uA && vA) hiE[3].push(i);
+    else if (hasPAdd && (uA || pAdd.has(u)) && (vA || pAdd.has(v)) && (pAdd.has(u) || pAdd.has(v))) hiE[4].push(i);
     else if (h1 && (w1.has(u) || uA) && (w1.has(v) || vA) && (w1.has(u) || w1.has(v))) hiE[1].push(i);
     else if (h2 && (w2.has(u) || uA) && (w2.has(v) || vA) && (w2.has(u) || w2.has(v))) hiE[2].push(i);
     else if (hh0 && (ef.has(u) || hp.has(u)) && (ef.has(v) || hp.has(v)) && (hp.has(u) || hp.has(v))) hiE[0].push(i);
     else { addE(i); anyBase = true; }
   }
   if (anyBase) { ctx.strokeStyle = 'rgba(78,92,118,0.36)'; ctx.lineWidth = Math.max(1.05, 18 * z); ctx.stroke(); }
-  for (let g = 0; g < 4; g++) {
+  for (let g = 0; g < 5; g++) {
     const list = hiE[g];
     if (list.length === 0) continue;
     const [bl, bMin, bMul, cr, cMin, cMul] = EDGE_STYLES[g];
@@ -293,7 +300,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const n = nodes[i], id = n.id;
     if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
     if (al.has(id) || w1.has(id) || w2.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
-    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id);
+    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
     } else if (!spec && n.kind === 'notable') plainNb.push(n);
@@ -315,14 +322,16 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       const n = list[li], sx = sxOf(n.x), sy = syOf(n.y), id = n.id, k = n.kind;
       const alloc = al.has(id), in1 = w1.has(id), in2 = w2.has(id), ano = anoId === id;
       const mat = sm.has(id), pow = pw.has(id), sel = selId === id, hov = hovId === id;
+      const propAdd = pAdd.has(id), propRem = pRem.has(id);
       const actS = k === 'start' && id === cls?.startNodeId, hasJ = k === 'jewel' && Boolean(sj[id]);
       const isNb = k === 'notable' || k === 'ascNotable';
       const r = Math.max(k === 'small' || k === 'ascSmall' ? 2.5 : k === 'notable' ? 4.8 : 6.0,
         (k === 'start' ? 140 : k === 'keystone' ? 102 : k === 'jewel' ? 88 : isNb || k === 'ascStart' ? 76 : 42) * z);
 
-      if (ano || in1 || in2 || mat || pow || sel || hov || hasJ || actS || (alloc && k !== 'small')) {
-        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
-        ctx.fillStyle = ano ? 'rgba(192,132,252,0.36)' : mat ? 'rgba(71,201,148,0.34)' : in1 ? 'rgba(226,109,90,0.28)'
+      if (ano || in1 || in2 || mat || pow || sel || hov || hasJ || actS || propAdd || propRem || (alloc && k !== 'small')) {
+        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : propAdd || propRem ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
+        ctx.fillStyle = ano ? 'rgba(192,132,252,0.36)' : propAdd ? 'rgba(88,196,255,0.40)' : propRem ? 'rgba(240,104,104,0.40)'
+          : mat ? 'rgba(71,201,148,0.34)' : in1 ? 'rgba(226,109,90,0.28)'
           : in2 ? 'rgba(79,209,165,0.28)' : hasJ ? 'rgba(71,201,148,0.28)' : pow ? 'rgba(228,189,110,0.34)'
           : hov || sel ? 'rgba(245,242,236,0.26)' : 'rgba(224,180,92,0.22)';
         ctx.fill();
@@ -335,12 +344,12 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.closePath();
       } else ctx.arc(sx, sy, r, 0, PI2);
 
-      ctx.fillStyle = ano ? '#b983ff' : in1 ? '#e26d5a' : in2 ? '#4fd1a5'
+      ctx.fillStyle = ano ? '#b983ff' : propAdd ? '#38bdf8' : propRem ? '#e05a5a' : in1 ? '#e26d5a' : in2 ? '#4fd1a5'
         : alloc || actS ? (k === 'jewel' ? (hasJ ? '#3ec28d' : '#d4a853') : k === 'keystone' || actS ? '#e8c272' : isNb ? '#d8ae58' : '#cfa34e')
         : hp.has(id) ? '#39a77a' : k === 'keystone' ? '#1b202c' : isNb || k === 'jewel' ? '#161b26' : '#10141d';
       ctx.fill();
-      ctx.lineWidth = hov || sel ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
-      ctx.strokeStyle = hov || sel ? '#f5f2ec' : mat ? '#5ee0a9'
+      ctx.lineWidth = hov || sel || propAdd || propRem ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
+      ctx.strokeStyle = hov || sel ? '#f5f2ec' : propAdd ? '#bae6fd' : propRem ? '#fecaca' : mat ? '#5ee0a9'
         : k === 'jewel' ? (hasJ ? '#7ff3c3' : alloc ? '#f3d89b' : '#578779')
         : alloc || actS ? '#fae5b4' : k === 'keystone' ? '#9c824e' : isNb ? '#65728b' : '#313a4d';
       ctx.stroke();
@@ -357,6 +366,8 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       if (hov || sel) labels.push([sx, sy, actS && cls ? `${cls.nameKo} 시작점` : localizePoe2NodeNameKo(n), 100, true, r]);
       else if (actS && cls) labels.push([sx, sy, `${cls.nameKo} 시작점`, 95, true, r]);
       else if (ano) labels.push([sx, sy, `성유: ${localizePoe2NodeNameKo(n)}`, 92, true, r]);
+      else if (propAdd && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI +${localizePoe2NodeNameKo(n)}`, 93, true, r]);
+      else if (propRem && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI -${localizePoe2NodeNameKo(n)}`, 91, true, r]);
       else if (k === 'jewel' && (hasJ || alloc)) labels.push([sx, sy, hasJ ? jewelMap.get(sj[id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓', 90, true, r]);
       else if (mat) labels.push([sx, sy, localizePoe2NodeNameKo(n), 85, true, r]);
       else if (z >= 0.085 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);

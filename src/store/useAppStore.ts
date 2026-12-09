@@ -59,7 +59,12 @@ import {
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
-import { applyBuildProposal, fingerprintBuildState } from '../ai/proposalEngine';
+import {
+  applyBuildProposal,
+  fingerprintBuildState,
+  previewProposalOnState,
+  rebaseBuildProposal,
+} from '../ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../ai/toolRegistry';
 import { applyA2uiEnvelopes } from '../ai/a2ui/processor';
 import type { A2uiActionDispatch, A2uiSurfaceState } from '../ai/a2ui/types';
@@ -353,6 +358,16 @@ function createEmptyAiThread(buildNameTag: string, titleKo = '새 PoE 2 빌드 �
   };
 }
 
+function healPersistedSurface(surface: A2uiSurfaceState): A2uiSurfaceState {
+  if (!surface || typeof surface !== 'object') return surface;
+  const comps = surface.components && typeof surface.components === 'object' ? surface.components : {};
+  const keys = Object.keys(comps);
+  if (keys.length === 0) return surface;
+  const rootId = surface.rootId && comps[surface.rootId] ? surface.rootId : comps.root ? 'root' : keys[0];
+  if (surface.ready && surface.rootId === rootId) return surface;
+  return { ...surface, rootId, ready: true };
+}
+
 function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
   if (typeof window === 'undefined') return [createEmptyAiThread(fallbackBuildName)];
   try {
@@ -360,7 +375,15 @@ function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
     if (!raw) return [createEmptyAiThread(fallbackBuildName)];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.slice(0, 30);
+      return (parsed as AiChatThread[]).slice(0, 30).map((t) => ({
+        ...t,
+        messages: Array.isArray(t.messages)
+          ? t.messages.map((m) => ({
+              ...m,
+              surfaces: Array.isArray(m.surfaces) ? m.surfaces.map(healPersistedSurface) : [],
+            }))
+          : [],
+      }));
     }
   } catch {
   }
@@ -671,7 +694,11 @@ export function useAppStore() {
   const baselineNextRef = useRef(false);
   /** The state object that undo, redo or restore produced. It is not an edit. */
   const restoredStateRef = useRef<Pob2BuildState | null>(null);
-  const [pob2CompareRef, setPob2CompareRefState] = useState<{ labelKo: string; state: Pob2BuildState } | null>(null);
+  const [pob2CompareRef, setPob2CompareRefState] = useState<{
+    labelKo: string;
+    state: Pob2BuildState;
+    proposalId?: string;
+  } | null>(null);
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
     const id = `toast-${Date.now()}`;
@@ -2160,6 +2187,28 @@ export function useAppStore() {
     setPob2CompareRefState({ labelKo: `고정한 현재 빌드 · ${hhmm}`, state: structuredClone(pob2StateRef.current) });
   }, []);
 
+  const setPob2CompareFromProposal = useCallback(
+    (proposalId: string) => {
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal) {
+        pushToast('crimson', '비교 대상 지정 실패', '해당 AI 제안을 찾을 수 없습니다.');
+        return false;
+      }
+      if (!pob2Bundle) {
+        pushToast('crimson', '비교 대상 지정 실패', '트리 데이터를 불러온 뒤 다시 시도해 주세요.');
+        return false;
+      }
+      const preview = previewProposalOnState(pob2Bundle, pob2StateRef.current, proposal);
+      setPob2CompareRefState({
+        labelKo: `AI 제안 · ${proposal.titleKo}`,
+        state: structuredClone(preview.simulatedState),
+        proposalId: proposal.id,
+      });
+      return true;
+    },
+    [pob2Bundle, pushToast],
+  );
+
   const clearPob2Compare = useCallback(() => setPob2CompareRefState(null), []);
 
   const setPob2Notes = useCallback((text: string) => {
@@ -2517,6 +2566,7 @@ export function useAppStore() {
   } | null>(null);
   const [aiStreaming, setAiStreaming] = useState<boolean>(false);
   const [aiTreeJumpRequest, setAiTreeJumpRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
+  const [previewAiProposalId, setPreviewAiProposalId] = useState<string | null>(null);
 
   const aiThreadsRef = useRef(aiThreads);
   aiThreadsRef.current = aiThreads;
@@ -2575,14 +2625,16 @@ export function useAppStore() {
     }
   }, [aiModels]);
 
+  const currentBuildFingerprint = useMemo(() => fingerprintBuildState(pob2State), [pob2State]);
+
   const canUndoProposalId = useMemo(() => {
     if (!lastAppliedProposalUndo) return null;
     const latestEntry = pob2HistoryState.past[pob2HistoryState.past.length - 1];
     if (!latestEntry) return null;
-    const matchesCurrent = fingerprintBuildState(pob2State) === lastAppliedProposalUndo.afterFingerprint;
+    const matchesCurrent = currentBuildFingerprint === lastAppliedProposalUndo.afterFingerprint;
     const matchesBefore = fingerprintBuildState(latestEntry.state) === lastAppliedProposalUndo.beforeFingerprint;
     return matchesCurrent && matchesBefore ? lastAppliedProposalUndo.proposalId : null;
-  }, [lastAppliedProposalUndo, pob2HistoryState.past, pob2State]);
+  }, [lastAppliedProposalUndo, pob2HistoryState.past, currentBuildFingerprint]);
 
   const updateAiSettings = useCallback((patch: Partial<AiSettings>) => {
     const prevSettings = aiSettingsRef.current;
@@ -2960,9 +3012,58 @@ export function useAppStore() {
       setAiProposals((prev) =>
         prev.map((p) => (p.id === proposalId && p.status === 'pending' ? { ...p, status: 'rejected' } : p)),
       );
+      setPreviewAiProposalId((prev) => (prev === proposalId ? null : prev));
       pushToast('gold', 'AI 제안 기각', '해당 빌드 변경 제안을 적용하지 않고 닫았습니다.');
     },
     [pushToast],
+  );
+
+  const rebaseAiProposal = useCallback(
+    (proposalId: string): { ok: boolean; errorKo?: string } => {
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal) {
+        return { ok: false, errorKo: `제안(${proposalId})을 찾을 수 없습니다.` };
+      }
+      if (!pob2Bundle) {
+        return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
+      }
+      const res = rebaseBuildProposal(pob2Bundle, pob2StateRef.current, proposal);
+      if (!res.ok || !res.proposal) {
+        const errMsg = res.errorKo ?? '현재 빌드 기준으로 제안을 재계산할 수 없습니다.';
+        pushToast('gold', '제안 재계산 불가', errMsg);
+        return { ok: false, errorKo: errMsg };
+      }
+      setAiProposals((prev) => prev.map((p) => (p.id === proposalId ? res.proposal! : p)));
+      pushToast(
+        'jade',
+        `현재 빌드 기준 재계산 완료 · ${proposal.titleKo}`,
+        '최신 수치가 반영되었습니다. 비교 후 바로 적용할 수 있습니다.',
+      );
+      return { ok: true };
+    },
+    [pob2Bundle, pushToast],
+  );
+
+  const updateA2uiSurfaceDataModel = useCallback(
+    (messageId: string, surfaceId: string, nextDataModel: Record<string, unknown>) => {
+      const cloned = structuredClone(nextDataModel);
+      setAiThreads((prev) =>
+        prev.map((t) => ({
+          ...t,
+          messages: t.messages.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  surfaces: m.surfaces.map((s) =>
+                    s.surfaceId === surfaceId ? { ...s, dataModel: cloned } : s,
+                  ),
+                }
+              : m,
+          ),
+        })),
+      );
+    },
+    [],
   );
 
   const sendAiMessage = useCallback(
@@ -3102,12 +3203,51 @@ export function useAppStore() {
         case 'applyProposal': {
           const id = String(resolvedArgs.proposalId ?? '');
           const res = applyAiProposal(id);
+          if (res.ok) {
+            setPreviewAiProposalId((prev) => (prev === id ? null : prev));
+          }
           return { ok: res.ok, messageKo: res.errorKo ?? '빌드 제안을 적용했습니다.' };
         }
         case 'rejectProposal': {
           const id = String(resolvedArgs.proposalId ?? '');
           rejectAiProposal(id);
           return { ok: true, messageKo: '제안을 기각했습니다.' };
+        }
+        case 'rebaseProposal': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          const res = rebaseAiProposal(id);
+          return { ok: res.ok, messageKo: res.errorKo ?? '현재 빌드 기준으로 제안을 재계산했습니다.' };
+        }
+        case 'compareProposal': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          const ok = setPob2CompareFromProposal(id);
+          if (ok) {
+            setBuildSubTab('compare');
+            setActiveView('build');
+          }
+          return {
+            ok,
+            messageKo: ok ? '비교 탭에서 AI 제안을 열었습니다.' : '해당 제안을 비교할 수 없습니다.',
+          };
+        }
+        case 'previewProposalOnTree': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          const prop = aiProposalsRef.current.find((p) => p.id === id);
+          if (!prop) return { ok: false, messageKo: '해당 제안을 찾을 수 없습니다.' };
+          setPreviewAiProposalId(id);
+          setBuildSubTab('tree');
+          setActiveView('build');
+          if (pob2Bundle) {
+            const preview = previewProposalOnState(pob2Bundle, pob2StateRef.current, prop);
+            if (preview.focusNodeId) {
+              setAiTreeJumpRequest((prev) => ({
+                nodeId: preview.focusNodeId!,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }));
+              helpers?.onJumpToTreeNode?.(preview.focusNodeId);
+            }
+          }
+          return { ok: true, messageKo: `패시브 트리에서 "${prop.titleKo}" 미리보기를 열었습니다.` };
         }
         case 'undoLastBuildChange': {
           const propId = typeof resolvedArgs.proposalId === 'string' ? resolvedArgs.proposalId : '';
@@ -3211,8 +3351,19 @@ export function useAppStore() {
         }
         case 'submitFormReply': {
           const entries = Object.entries(resolvedArgs)
-            .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
-            .map(([k, v]) => `${k}: ${String(v)}`);
+            .filter(([, v]) => {
+              if (v === undefined || v === null) return false;
+              if (Array.isArray(v)) return v.length > 0;
+              return String(v).trim() !== '';
+            })
+            .map(([k, v]) => {
+              const formatted = Array.isArray(v)
+                ? v.map((item) => String(item)).join(', ')
+                : typeof v === 'object'
+                  ? JSON.stringify(v)
+                  : String(v);
+              return `${k}: ${formatted}`;
+            });
           const summaryPrompt =
             entries.length > 0
               ? `[빌드 상담 선택 조건] ${entries.join(' · ')} — 이 조건에 맞춰 현재 빌드 최적화 제안을 시뮬레이션해 줘.`
@@ -3232,6 +3383,9 @@ export function useAppStore() {
     [
       applyAiProposal,
       rejectAiProposal,
+      rebaseAiProposal,
+      setPob2CompareFromProposal,
+      pob2Bundle,
       undoPob2Build,
       setBuildSubTab,
       setActiveView,
@@ -3419,6 +3573,7 @@ export function useAppStore() {
     pob2CompareReport,
     setPob2CompareFromCode,
     setPob2CompareFromPreset,
+    setPob2CompareFromProposal,
     pinPob2CompareFromCurrent,
     clearPob2Compare,
     setPob2Notes,
@@ -3448,10 +3603,13 @@ export function useAppStore() {
     aiModelsUpdatedAt,
     refreshAiModels,
     canUndoProposalId,
+    currentBuildFingerprint,
     loginAiOpenAiSiwc,
     saveAiProviderApiKey,
     disconnectAiProviderAccount,
     aiProposals,
+    previewAiProposalId,
+    setPreviewAiProposalId,
     aiStreaming,
     aiTreeJumpRequest,
     createAiThread,
@@ -3461,6 +3619,8 @@ export function useAppStore() {
     cancelAiMessage,
     applyAiProposal,
     rejectAiProposal,
+    rebaseAiProposal,
+    updateA2uiSurfaceDataModel,
     executeAiToolCommand,
     dispatchA2uiAction,
   };

@@ -14,7 +14,9 @@ import {
   Square,
   Wrench,
 } from 'lucide-react';
+import { isSurfaceRenderable } from '../ai/a2ui/processor';
 import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
+import { AiProposalCard } from './AiProposalDeck';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import {
@@ -424,21 +426,52 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     </div>
                   )}
 
-                  {!isUser && msg.surfaces.length > 0 && (
-                    <div className="ai-surfaces-stack">
-                      {msg.surfaces.map((surface) => (
-                        <A2uiSurfaceRenderer
-                          key={surface.surfaceId}
-                          surface={surface}
-                          proposals={store.aiProposals}
-                          canUndoProposalId={store.canUndoProposalId}
-                          onDispatchAction={(dispatch) => {
-                            void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  {!isUser && (() => {
+                    const renderableSurfaces = msg.surfaces.filter(isSurfaceRenderable);
+                    const coveredProposalIds = new Set<string>();
+                    for (const surf of renderableSurfaces) {
+                      for (const comp of Object.values(surf.components)) {
+                        if (comp.componentType === 'BuildDiffCard') {
+                          const pid = comp.properties?.proposalId;
+                          if (typeof pid === 'string' && pid.trim()) coveredProposalIds.add(pid.trim());
+                        }
+                      }
+                    }
+                    const orphanProposals = msg.proposalIds
+                      .filter((id) => !coveredProposalIds.has(id))
+                      .map((id) => store.aiProposals.find((p) => p.id === id))
+                      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+                    if (renderableSurfaces.length === 0 && orphanProposals.length === 0) return null;
+                    return (
+                      <div className="ai-surfaces-stack">
+                        {renderableSurfaces.map((surface) => (
+                          <A2uiSurfaceRenderer
+                            key={surface.surfaceId}
+                            surface={surface}
+                            proposals={store.aiProposals}
+                            currentBuildFingerprint={store.currentBuildFingerprint}
+                            canUndoProposalId={store.canUndoProposalId}
+                            onDispatchAction={(dispatch) => {
+                              void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
+                            }}
+                            onUpdateDataModel={(surfaceId, nextDataModel) => {
+                              store.updateA2uiSurfaceDataModel(msg.id, surfaceId, nextDataModel);
+                            }}
+                          />
+                        ))}
+                        {orphanProposals.map((prop) => (
+                          <AiProposalCard
+                            key={prop.id}
+                            proposal={prop}
+                            store={store}
+                            compact={compact}
+                            onJumpToTreeNode={onJumpToTreeNode}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             })}

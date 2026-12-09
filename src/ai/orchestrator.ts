@@ -18,12 +18,60 @@ import {
 } from '../types/ai';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
-import { applyA2uiEnvelopes, extractA2uiFromMarkdown } from './a2ui/processor';
+import { applyA2uiEnvelopes, extractA2uiFromMarkdown, isSurfaceRenderable } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
 import { AI_TOOL_DEFS, executeAiTool, getAiToolLabelKo } from './toolRegistry';
 
-const MAX_TOOL_ROUNDS = 6;
+const MAX_TOOL_ROUNDS = 10;
+
+function ensureProposalDiffSurfaces(
+  surfaces: readonly A2uiSurfaceState[],
+  createdProposals: readonly BuildProposal[],
+): A2uiSurfaceState[] {
+  if (createdProposals.length === 0) return [...surfaces];
+  const coveredIds = new Set<string>();
+  for (const surf of surfaces) {
+    if (!isSurfaceRenderable(surf)) continue;
+    for (const comp of Object.values(surf.components)) {
+      if (comp.componentType !== 'BuildDiffCard') continue;
+      const pid = comp.properties?.proposalId;
+      if (typeof pid === 'string' && pid.trim()) {
+        coveredIds.add(pid.trim());
+      }
+    }
+  }
+  const missing = createdProposals.filter((p) => !coveredIds.has(p.id));
+  if (missing.length === 0) return [...surfaces];
+
+  const childIds = missing.map((_, idx) => `diff_${idx}`);
+  const components = [
+    {
+      id: 'root',
+      componentType: 'Column',
+      properties: { gap: 10 },
+      children: childIds,
+    },
+    ...missing.map((prop, idx) => ({
+      id: childIds[idx],
+      '@catalogId': 'wraeclast-poe2' as const,
+      componentType: 'BuildDiffCard',
+      properties: { proposalId: prop.id },
+    })),
+  ];
+
+  return applyA2uiEnvelopes(surfaces, [
+    {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: `auto-proposals-${Date.now()}`,
+        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        components,
+      },
+    },
+  ]);
+}
 
 export interface RunAiTurnParams {
   store: AppStore;
@@ -1228,6 +1276,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
   const traces: AiToolTrace[] = [];
   let surfaces: A2uiSurfaceState[] = [];
   const proposalIds: string[] = [];
+  const createdProposals: BuildProposal[] = [];
   let accumulatedText = '';
   let usage: { inputTokens?: number; outputTokens?: number } | undefined;
 
@@ -1310,6 +1359,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
         if (res.createdProposal) {
           onRegisterProposal(res.createdProposal);
           proposalIds.push(res.createdProposal.id);
+          createdProposals.push(res.createdProposal);
         }
         if (res.a2uiEnvelopes && res.a2uiEnvelopes.length > 0) {
           surfaces = applyA2uiEnvelopes(surfaces, res.a2uiEnvelopes);
@@ -1339,6 +1389,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
     if (parsedFinal.envelopes.length > 0) {
       surfaces = applyA2uiEnvelopes(surfaces, parsedFinal.envelopes);
     }
+    surfaces = ensureProposalDiffSurfaces(surfaces, createdProposals);
     const finalContent = parsedFinal.cleanText || 'MCP 도구 실행 결과를 A2UI 카드로 정리했습니다.';
     onUpdate({
       content: finalContent,
@@ -1358,6 +1409,8 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
       usage,
     };
   }
+
+  let endedOnToolCalls = false;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     if (signal?.aborted) {
@@ -1426,9 +1479,11 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
     }
 
     if (roundToolCalls.length === 0) {
+      endedOnToolCalls = false;
       break;
     }
 
+    endedOnToolCalls = true;
     wireMessages.push({
       role: 'assistant',
       content: roundText,
@@ -1467,6 +1522,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
       if (res.createdProposal) {
         onRegisterProposal(res.createdProposal);
         proposalIds.push(res.createdProposal.id);
+        createdProposals.push(res.createdProposal);
       }
       if (res.a2uiEnvelopes && res.a2uiEnvelopes.length > 0) {
         surfaces = applyA2uiEnvelopes(surfaces, res.a2uiEnvelopes);
@@ -1485,10 +1541,63 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
     }
   }
 
+  // If tool rounds reached MAX_TOOL_ROUNDS with pending tool outputs and no final prose, run one final synthesis pass.
+  if (endedOnToolCalls && !signal?.aborted) {
+    onUpdate({ statusNote: '계산 및 제안 결과 요약 작성 중…' });
+    const synthRequestId = `aireq-synth-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    let synthText = '';
+    let synthCancelled = false;
+    let synthErrorText: string | null = null;
+    await runAiStreamRequest(
+      {
+        requestId: synthRequestId,
+        provider: settings.provider,
+        model: settings.model,
+        systemPrompt: `${systemPrompt}\n\n(도구 호출 단계가 완료되었습니다. 더 이상 도구를 호출하지 말고, 지금까지 계산·생성된 빌드 제안과 장단점을 한국어로 가독성 좋게 정리해 주세요.)`,
+        messages: wireMessages,
+        tools: [],
+        webSearchEnabled: false,
+        reasoningEffort: effectiveReasoningEffort,
+        reasoningSupported: supportsReasoning,
+      },
+      (ev) => {
+        if (ev.kind === 'text_delta' && ev.text) {
+          synthText += ev.text;
+          const preview = extractA2uiFromMarkdown(accumulatedText ? `${accumulatedText}\n\n${synthText}` : synthText);
+          onUpdate({
+            content: preview.cleanText,
+            statusNote: undefined,
+            surfaces: preview.envelopes.length > 0 ? applyA2uiEnvelopes(surfaces, preview.envelopes) : surfaces,
+          });
+        } else if (ev.kind === 'done') {
+          if (ev.inputTokens !== null && ev.inputTokens !== undefined) {
+            usage = {
+              inputTokens: (usage?.inputTokens ?? 0) + ev.inputTokens,
+              outputTokens: (usage?.outputTokens ?? 0) + (ev.outputTokens ?? 0),
+            };
+          }
+        } else if (ev.kind === 'error') {
+          synthErrorText = ev.text || null;
+        } else if (ev.kind === 'cancelled') {
+          synthCancelled = true;
+        }
+      },
+      signal,
+    );
+    if (synthCancelled || signal?.aborted) {
+      onUpdate({ status: 'cancelled', statusNote: undefined });
+      return { content: accumulatedText, status: 'cancelled', toolTraces: traces, surfaces, proposalIds, usage };
+    }
+    if (!synthErrorText && synthText.trim()) {
+      accumulatedText = accumulatedText ? `${accumulatedText}\n\n${synthText}` : synthText;
+    }
+  }
+
   const parsedFinal = extractA2uiFromMarkdown(accumulatedText);
   if (parsedFinal.envelopes.length > 0) {
     surfaces = applyA2uiEnvelopes(surfaces, parsedFinal.envelopes);
   }
+  surfaces = ensureProposalDiffSurfaces(surfaces, createdProposals);
   const finalContent = parsedFinal.cleanText || '도구 실행 결과를 A2UI 카드로 정리했습니다.';
 
   onUpdate({

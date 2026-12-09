@@ -38,6 +38,9 @@ export const ALLOWED_A2UI_COMPONENTS = new Set<A2uiComponentType>([
 export const ALLOWED_A2UI_ACTIONS = new Set<A2uiActionFunction>([
   'applyProposal',
   'rejectProposal',
+  'rebaseProposal',
+  'compareProposal',
+  'previewProposalOnTree',
   'undoLastBuildChange',
   'jumpToTreeNode',
   'navigateView',
@@ -48,8 +51,49 @@ export const ALLOWED_A2UI_ACTIONS = new Set<A2uiActionFunction>([
   'askFollowUp',
 ]);
 
+const A2UI_COMPONENT_ALIASES: Record<
+  string,
+  { type: A2uiComponentType; defaultProps?: Record<string, unknown> }
+> = {
+  MultipleChoice: { type: 'ChoiceChips' },
+  MultiSelect: { type: 'ChoiceChips', defaultProps: { multiple: true } },
+  RadioGroup: { type: 'ChoiceChips' },
+  SegmentedControl: { type: 'ChoiceChips' },
+  CheckBox: { type: 'Toggle' },
+  Checkbox: { type: 'Toggle' },
+  Switch: { type: 'Toggle' },
+  Dropdown: { type: 'Select' },
+  TextInput: { type: 'TextField' },
+  Input: { type: 'TextField' },
+  Stack: { type: 'Column' },
+  VStack: { type: 'Column' },
+  Form: { type: 'Column' },
+  Section: { type: 'Column' },
+  Box: { type: 'Column' },
+  HStack: { type: 'Row' },
+  Heading: { type: 'Text', defaultProps: { variant: 'title' } },
+};
+
+const COMPONENT_META_KEYS = new Set([
+  'id',
+  '@catalogId',
+  'catalogId',
+  'componentType',
+  'component',
+  'type',
+  'children',
+  'child',
+  'properties',
+  'props',
+  'weight',
+]);
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+export function isSurfaceRenderable(surface: A2uiSurfaceState): boolean {
+  return Boolean(surface.ready && surface.components[surface.rootId]);
 }
 
 export function parseJsonPointer(pointer: string): string[] {
@@ -138,6 +182,39 @@ export function setByJsonPointer(
   return clone;
 }
 
+function isA2uiBoundValueObject(obj: Record<string, unknown>): boolean {
+  const keys = Object.keys(obj);
+  if (keys.length === 0 || keys.length > 2) return false;
+  return keys.every(
+    (k) =>
+      k === 'path' ||
+      k === 'literalString' ||
+      k === 'literalNumber' ||
+      k === 'literalBoolean' ||
+      k === 'literalArray',
+  );
+}
+
+export function extractBindPointer(rawProps: Record<string, unknown> | undefined, fallback: string): string {
+  if (!rawProps) return fallback;
+  const candidates = [rawProps.value, rawProps.selections, rawProps.checked];
+  for (const cand of candidates) {
+    if (typeof cand === 'string' && cand.startsWith('@path:')) {
+      return cand;
+    }
+    if (isRecord(cand) && typeof cand.path === 'string' && cand.path.trim()) {
+      return cand.path.trim();
+    }
+  }
+  for (const key of ['bindPath', 'path', 'dataBinding'] as const) {
+    const val = rawProps[key];
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return fallback;
+}
+
 export function resolveA2uiValue(value: unknown, dataModel: Record<string, unknown>, depth = 0): unknown {
   if (depth > 8) return value;
   if (typeof value === 'string' && value.startsWith('@path:')) {
@@ -147,6 +224,25 @@ export function resolveA2uiValue(value: unknown, dataModel: Record<string, unkno
     return value.map((item) => resolveA2uiValue(item, dataModel, depth + 1));
   }
   if (isRecord(value)) {
+    if (isA2uiBoundValueObject(value)) {
+      const literalFallback =
+        typeof value.literalString === 'string'
+          ? value.literalString
+          : typeof value.literalNumber === 'number'
+            ? value.literalNumber
+            : typeof value.literalBoolean === 'boolean'
+              ? value.literalBoolean
+              : Array.isArray(value.literalArray)
+                ? resolveA2uiValue(value.literalArray, dataModel, depth + 1)
+                : undefined;
+      if (typeof value.path === 'string' && value.path.trim()) {
+        const resolved = getByJsonPointer(dataModel, value.path);
+        return resolved !== undefined ? resolved : literalFallback;
+      }
+      if (literalFallback !== undefined) {
+        return literalFallback;
+      }
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       out[k] = resolveA2uiValue(v, dataModel, depth + 1);
@@ -158,49 +254,201 @@ export function resolveA2uiValue(value: unknown, dataModel: Record<string, unkno
 
 export function extractCallSpec(properties?: Record<string, unknown>): A2uiCallSpec | null {
   if (!properties) return null;
-  const raw = properties['@call'] ?? properties.action;
+  const raw = properties['@call'] ?? properties.action ?? properties.onClick;
   if (!isRecord(raw)) return null;
-  const fn = raw.function ?? raw.name;
+  const fn = raw.function ?? raw.name ?? raw.type;
   if (typeof fn !== 'string' || !ALLOWED_A2UI_ACTIONS.has(fn as A2uiActionFunction)) {
     return null;
   }
-  const args = isRecord(raw.arguments) ? raw.arguments : isRecord(raw.context) ? raw.context : {};
+  let args: Record<string, unknown> = {};
+  if (isRecord(raw.arguments)) {
+    args = raw.arguments;
+  } else if (isRecord(raw.args)) {
+    args = raw.args;
+  } else if (isRecord(raw.context)) {
+    args = raw.context;
+  } else if (Array.isArray(raw.context)) {
+    const mapped: Record<string, unknown> = {};
+    for (const item of raw.context) {
+      if (isRecord(item) && typeof item.key === 'string' && item.key.trim()) {
+        mapped[item.key.trim()] = item.value;
+      }
+    }
+    args = mapped;
+  }
   return {
     function: fn as A2uiActionFunction,
     arguments: args,
   };
 }
 
-function normalizeComponent(raw: unknown): A2uiComponentNode | null {
-  if (!isRecord(raw)) return null;
-  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-  const componentType =
-    typeof raw.componentType === 'string'
-      ? raw.componentType.trim()
-      : typeof raw.component === 'string'
-        ? raw.component.trim()
-        : '';
-  if (!id || !componentType) return null;
+function parseA2uiValueMapEntry(entry: Record<string, unknown>): unknown {
+  if ('valueString' in entry && typeof entry.valueString === 'string') return entry.valueString;
+  if ('valueNumber' in entry && typeof entry.valueNumber === 'number') return entry.valueNumber;
+  if ('valueBoolean' in entry && typeof entry.valueBoolean === 'boolean') return entry.valueBoolean;
+  if ('valueMap' in entry && Array.isArray(entry.valueMap)) return parseA2uiValueMapArray(entry.valueMap);
+  if ('valueArray' in entry && Array.isArray(entry.valueArray)) {
+    return entry.valueArray.map((item) => (isRecord(item) ? parseA2uiValueMapEntry(item) : item));
+  }
+  if ('value' in entry) return entry.value;
+  return undefined;
+}
 
-  const catalogRaw = raw['@catalogId'];
-  const catalogId: A2uiCatalogId | undefined =
-    catalogRaw === 'basic' || catalogRaw === 'wraeclast-poe2' ? catalogRaw : undefined;
-  const children = Array.isArray(raw.children)
-    ? raw.children.filter((c): c is string => typeof c === 'string')
-    : undefined;
-  const properties = isRecord(raw.properties)
-    ? raw.properties
-    : isRecord(raw.props)
-      ? raw.props
+function parseA2uiValueMapArray(entries: unknown[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
+  for (const item of entries) {
+    if (!isRecord(item) || typeof item.key !== 'string') continue;
+    const key = item.key.trim();
+    if (!key || forbidden.has(key)) continue;
+    out[key] = parseA2uiValueMapEntry(item);
+  }
+  return out;
+}
+
+function resolveCatalogIds(raw: unknown): A2uiCatalogId[] {
+  if (Array.isArray(raw)) {
+    const valid = raw.filter((id): id is A2uiCatalogId => id === 'basic' || id === 'wraeclast-poe2');
+    if (valid.length > 0) return valid;
+  }
+  return ['basic', 'wraeclast-poe2'];
+}
+
+function resolveComponentTypeAndProps(raw: Record<string, unknown>): {
+  componentType: string;
+  properties: Record<string, unknown> | undefined;
+  embeddedChildren: unknown;
+} {
+  let rawType = '';
+  let explicitProps: Record<string, unknown> | undefined;
+
+  if (typeof raw.componentType === 'string' && raw.componentType.trim()) {
+    rawType = raw.componentType.trim();
+  } else if (typeof raw.component === 'string' && raw.component.trim()) {
+    rawType = raw.component.trim();
+  } else if (isRecord(raw.component)) {
+    // Official A2UI v0.8 component format: { id, component: { Card: { title, child } } }
+    const keys = Object.keys(raw.component);
+    if (keys.length > 0) {
+      rawType = keys[0].trim();
+      const body = raw.component[keys[0]];
+      if (isRecord(body)) {
+        explicitProps = { ...body };
+      }
+    }
+  } else if (typeof raw.type === 'string' && raw.type.trim()) {
+    rawType = raw.type.trim();
+  }
+
+  if (!explicitProps) {
+    if (isRecord(raw.properties)) {
+      explicitProps = { ...raw.properties };
+    } else if (isRecord(raw.props)) {
+      explicitProps = { ...raw.props };
+    }
+  }
+
+  // Merge flat A2UI v0.9/v1.0 component properties placed directly on the node.
+  const flatExtras: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!COMPONENT_META_KEYS.has(k)) {
+      flatExtras[k] = v;
+    }
+  }
+  let mergedProps: Record<string, unknown> | undefined =
+    explicitProps || Object.keys(flatExtras).length > 0
+      ? { ...flatExtras, ...(explicitProps ?? {}) }
       : undefined;
 
-  return {
+  let embeddedChildren: unknown = undefined;
+  if (mergedProps) {
+    if ('children' in mergedProps && raw.children === undefined) {
+      embeddedChildren = mergedProps.children;
+      delete mergedProps.children;
+    } else if ('child' in mergedProps && raw.child === undefined && raw.children === undefined) {
+      embeddedChildren = mergedProps.child;
+      delete mergedProps.child;
+    }
+    if (Object.keys(mergedProps).length === 0) {
+      mergedProps = undefined;
+    }
+  }
+
+  const alias = A2UI_COMPONENT_ALIASES[rawType];
+  if (alias) {
+    rawType = alias.type;
+    if (alias.defaultProps) {
+      mergedProps = { ...alias.defaultProps, ...(mergedProps ?? {}) };
+    }
+  }
+
+  return { componentType: rawType, properties: mergedProps, embeddedChildren };
+}
+
+function collectComponentIntoMap(
+  raw: unknown,
+  next: Record<string, A2uiComponentNode>,
+  fallbackId?: string,
+  depth = 0,
+): string | null {
+  if (depth > MAX_A2UI_RENDER_DEPTH || !isRecord(raw)) return null;
+  if (Object.keys(next).length >= MAX_A2UI_COMPONENTS_PER_SURFACE) return null;
+
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : (fallbackId ?? '');
+  const { componentType, properties, embeddedChildren } = resolveComponentTypeAndProps(raw);
+  if (!id || !componentType) return null;
+
+  const catalogRaw = raw['@catalogId'] ?? raw.catalogId;
+  const catalogId: A2uiCatalogId | undefined =
+    catalogRaw === 'basic' || catalogRaw === 'wraeclast-poe2' ? catalogRaw : undefined;
+
+  const rawChildrenSource =
+    raw.children !== undefined
+      ? raw.children
+      : raw.child !== undefined
+        ? raw.child
+        : embeddedChildren;
+
+  let children: string[] | undefined;
+  const pushChildSource = (entry: unknown, idx: number) => {
+    if (typeof entry === 'string' && entry.trim()) {
+      if (!children) children = [];
+      children.push(entry.trim());
+    } else if (isRecord(entry)) {
+      const childId = collectComponentIntoMap(entry, next, `${id}_c${idx}`, depth + 1);
+      if (childId) {
+        if (!children) children = [];
+        children.push(childId);
+      }
+    }
+  };
+
+  if (Array.isArray(rawChildrenSource)) {
+    rawChildrenSource.forEach((entry, idx) => pushChildSource(entry, idx));
+  } else if (typeof rawChildrenSource === 'string' && rawChildrenSource.trim()) {
+    children = [rawChildrenSource.trim()];
+  } else if (isRecord(rawChildrenSource)) {
+    if (Array.isArray(rawChildrenSource.explicitList)) {
+      rawChildrenSource.explicitList.forEach((entry, idx) => pushChildSource(entry, idx));
+    } else if (Array.isArray(rawChildrenSource.list)) {
+      rawChildrenSource.list.forEach((entry, idx) => pushChildSource(entry, idx));
+    } else {
+      pushChildSource(rawChildrenSource, 0);
+    }
+  }
+
+  if (Object.keys(next).length >= MAX_A2UI_COMPONENTS_PER_SURFACE && !next[id]) {
+    return null;
+  }
+
+  next[id] = {
     id,
     ...(catalogId ? { '@catalogId': catalogId } : {}),
     componentType,
-    ...(children ? { children } : {}),
+    ...(children && children.length > 0 ? { children } : {}),
     ...(properties ? { properties } : {}),
   };
+  return id;
 }
 
 function mergeComponents(
@@ -208,12 +456,74 @@ function mergeComponents(
   incoming: unknown[],
 ): Record<string, A2uiComponentNode> {
   const next = { ...existing };
-  for (const raw of incoming) {
+  for (let i = 0; i < incoming.length; i++) {
     if (Object.keys(next).length >= MAX_A2UI_COMPONENTS_PER_SURFACE) break;
-    const norm = normalizeComponent(raw);
-    if (norm) next[norm.id] = norm;
+    collectComponentIntoMap(incoming[i], next, undefined, 0);
   }
   return next;
+}
+
+function resolveRootId(
+  compMap: Record<string, A2uiComponentNode>,
+  preferredIds: Array<string | undefined>,
+): string {
+  for (const cand of preferredIds) {
+    if (typeof cand === 'string' && cand.trim() && compMap[cand.trim()]) {
+      return cand.trim();
+    }
+  }
+  if (compMap.root) return 'root';
+  const firstId = Object.keys(compMap)[0];
+  if (firstId) return firstId;
+  for (const cand of preferredIds) {
+    if (typeof cand === 'string' && cand.trim()) return cand.trim();
+  }
+  return 'root';
+}
+
+function applyDataModelPatch(
+  current: Record<string, unknown>,
+  patch: {
+    path?: unknown;
+    value?: unknown;
+    dataModel?: unknown;
+    contents?: unknown;
+  },
+): Record<string, unknown> {
+  const pathStr = typeof patch.path === 'string' ? patch.path.trim() : '';
+  const hasSubPath = pathStr.length > 0 && pathStr !== '/';
+
+  const parseObjectPayload = (raw: unknown): Record<string, unknown> | null => {
+    if (isRecord(raw)) return structuredClone(raw);
+    if (Array.isArray(raw)) {
+      const parsed = parseA2uiValueMapArray(raw);
+      return Object.keys(parsed).length > 0 ? parsed : null;
+    }
+    return null;
+  };
+
+  if (hasSubPath) {
+    if (patch.value !== undefined) {
+      const val = Array.isArray(patch.value) && patch.value.every((v) => isRecord(v) && 'key' in v)
+        ? parseA2uiValueMapArray(patch.value)
+        : patch.value;
+      return setByJsonPointer(current, pathStr, val);
+    }
+    const obj = parseObjectPayload(patch.contents) ?? parseObjectPayload(patch.dataModel);
+    if (obj) {
+      return setByJsonPointer(current, pathStr, obj);
+    }
+    return current;
+  }
+
+  const rootPatch =
+    parseObjectPayload(patch.dataModel) ??
+    parseObjectPayload(patch.contents) ??
+    parseObjectPayload(patch.value);
+  if (rootPatch) {
+    return { ...current, ...rootPatch };
+  }
+  return current;
 }
 
 export function applyA2uiEnvelope(
@@ -222,7 +532,12 @@ export function applyA2uiEnvelope(
 ): A2uiSurfaceState[] {
   if (!isRecord(envelope)) return [...surfaces];
   const env = envelope as A2uiEnvelope;
-  const version = typeof env.protocolVersion === 'string' ? env.protocolVersion : '1.0';
+  const version =
+    typeof env.protocolVersion === 'string'
+      ? env.protocolVersion
+      : typeof env.version === 'string'
+        ? env.version
+        : '1.0';
   const next = [...surfaces];
 
   const upsert = (id: string, updater: (prev: A2uiSurfaceState | null) => A2uiSurfaceState | null) => {
@@ -237,122 +552,160 @@ export function applyA2uiEnvelope(
     }
   };
 
-  if (env.agent_to_renderer && isRecord(env.agent_to_renderer)) {
-    const msg = env.agent_to_renderer;
-    if (msg.type === 'createSurface' && typeof msg.surfaceId === 'string' && msg.surfaceId.trim()) {
-      const componentsList = Array.isArray(msg.components) ? msg.components : [];
-      const compMap = mergeComponents({}, componentsList);
-      const firstId = Object.keys(compMap)[0] ?? 'root';
-      const rootId = typeof msg.rootId === 'string' && compMap[msg.rootId] ? msg.rootId : compMap.root ? 'root' : firstId;
-      upsert(msg.surfaceId, () => ({
-        surfaceId: msg.surfaceId,
-        protocolVersion: version,
+  const applyCreateSurface = (msg: Record<string, unknown>, ver: string) => {
+    const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
+    if (!sid) return;
+    const componentsList = Array.isArray(msg.components) ? msg.components : [];
+    const compMap = mergeComponents({}, componentsList);
+    const explicitRoot =
+      typeof msg.rootId === 'string' && msg.rootId.trim()
+        ? msg.rootId.trim()
+        : typeof msg.root === 'string' && msg.root.trim()
+          ? msg.root.trim()
+          : undefined;
+    upsert(sid, (prev) => {
+      const mergedComps = Object.keys(compMap).length > 0 ? compMap : (prev?.components ?? {});
+      const rootId = resolveRootId(mergedComps, [explicitRoot, prev?.rootId]);
+      const baseData = prev?.dataModel ?? {};
+      const nextData = applyDataModelPatch(baseData, {
+        dataModel: msg.dataModel,
+        contents: msg.contents,
+      });
+      return {
+        surfaceId: sid,
+        protocolVersion: ver,
         rootId,
-        supportedCatalogIds: Array.isArray(msg.supportedCatalogIds) && msg.supportedCatalogIds.length > 0
-          ? msg.supportedCatalogIds
-          : ['basic', 'wraeclast-poe2'],
-        components: compMap,
-        dataModel: isRecord(msg.dataModel) ? structuredClone(msg.dataModel) : {},
-        ready: Object.keys(compMap).length > 0,
-      }));
-      return next;
-    }
+        supportedCatalogIds: resolveCatalogIds(msg.supportedCatalogIds),
+        components: mergedComps,
+        dataModel: nextData,
+        ready: Object.keys(mergedComps).length > 0 && Boolean(mergedComps[rootId]),
+      };
+    });
+  };
 
-    if (msg.type === 'updateComponents' && typeof msg.surfaceId === 'string') {
-      upsert(msg.surfaceId, (prev) => {
-        const compMap = mergeComponents(prev?.components ?? {}, Array.isArray(msg.components) ? msg.components : []);
-        const firstId = Object.keys(compMap)[0] ?? 'root';
-        const rootId = prev?.rootId && compMap[prev.rootId] ? prev.rootId : compMap.root ? 'root' : firstId;
-        return {
-          surfaceId: msg.surfaceId,
-          protocolVersion: prev?.protocolVersion ?? version,
-          rootId,
-          supportedCatalogIds: prev?.supportedCatalogIds ?? ['basic', 'wraeclast-poe2'],
-          components: compMap,
-          dataModel: prev?.dataModel ?? {},
-          ready: prev?.ready ?? Object.keys(compMap).length > 0,
-        };
-      });
-      return next;
-    }
-
-    if (msg.type === 'updateDataModel' && typeof msg.surfaceId === 'string') {
-      upsert(msg.surfaceId, (prev) => {
-        if (!prev) return null;
-        let dataModel = prev.dataModel;
-        if (typeof msg.path === 'string' && msg.path.trim()) {
-          dataModel = setByJsonPointer(dataModel, msg.path, msg.value);
-        } else if (isRecord(msg.dataModel)) {
-          dataModel = { ...dataModel, ...structuredClone(msg.dataModel) };
-        }
-        return { ...prev, dataModel };
-      });
-      return next;
-    }
-
-    if (msg.type === 'deleteSurface' && typeof msg.surfaceId === 'string') {
-      upsert(msg.surfaceId, () => null);
-      return next;
-    }
-  }
-
-  if (env.surfaceUpdate && isRecord(env.surfaceUpdate) && typeof env.surfaceUpdate.surfaceId === 'string') {
-    const sid = env.surfaceUpdate.surfaceId;
+  const applyUpdateComponents = (msg: Record<string, unknown>, ver: string, markReadyWhenPopulated: boolean) => {
+    const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
+    if (!sid) return;
+    const explicitRoot =
+      typeof msg.rootId === 'string' && msg.rootId.trim()
+        ? msg.rootId.trim()
+        : typeof msg.root === 'string' && msg.root.trim()
+          ? msg.root.trim()
+          : undefined;
     upsert(sid, (prev) => {
       const compMap = mergeComponents(
         prev?.components ?? {},
-        Array.isArray(env.surfaceUpdate?.components) ? env.surfaceUpdate.components : [],
+        Array.isArray(msg.components) ? msg.components : [],
       );
-      const firstId = Object.keys(compMap)[0] ?? 'root';
+      const rootId = resolveRootId(compMap, [explicitRoot, prev?.rootId]);
+      const hasRenderableRoot = Object.keys(compMap).length > 0 && Boolean(compMap[rootId]);
       return {
         surfaceId: sid,
-        protocolVersion: prev?.protocolVersion ?? '0.8',
-        rootId: prev?.rootId ?? (compMap.root ? 'root' : firstId),
-        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        protocolVersion: prev?.protocolVersion ?? ver,
+        rootId,
+        supportedCatalogIds: prev?.supportedCatalogIds ?? ['basic', 'wraeclast-poe2'],
         components: compMap,
         dataModel: prev?.dataModel ?? {},
-        ready: prev?.ready ?? false,
+        ready: Boolean(prev?.ready) || (markReadyWhenPopulated && hasRenderableRoot),
       };
     });
-  }
+  };
 
-  if (env.dataModelUpdate && isRecord(env.dataModelUpdate) && typeof env.dataModelUpdate.surfaceId === 'string') {
-    const sid = env.dataModelUpdate.surfaceId;
+  const applyUpdateDataModel = (msg: Record<string, unknown>, ver: string) => {
+    const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
+    if (!sid) return;
     upsert(sid, (prev) => {
       const base: A2uiSurfaceState = prev ?? {
         surfaceId: sid,
-        protocolVersion: '0.8',
+        protocolVersion: ver,
         rootId: 'root',
         supportedCatalogIds: ['basic', 'wraeclast-poe2'],
         components: {},
         dataModel: {},
         ready: false,
       };
-      let dataModel = base.dataModel;
-      if (typeof env.dataModelUpdate?.path === 'string' && env.dataModelUpdate.path.trim()) {
-        dataModel = setByJsonPointer(dataModel, env.dataModelUpdate.path, env.dataModelUpdate.value);
-      } else if (isRecord(env.dataModelUpdate?.contents)) {
-        dataModel = { ...dataModel, ...structuredClone(env.dataModelUpdate.contents) };
-      }
+      const dataModel = applyDataModelPatch(base.dataModel, {
+        path: msg.path,
+        value: msg.value,
+        dataModel: msg.dataModel,
+        contents: msg.contents,
+      });
       return { ...base, dataModel };
+    });
+  };
+
+  const applyDeleteSurface = (msg: Record<string, unknown>) => {
+    const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
+    if (!sid) return;
+    upsert(sid, () => null);
+  };
+
+  // 1) Wrapped v1.0 (`agent_to_renderer`) or flat top-level v1.0 (`type: 'createSurface' | ...`)
+  const v1Msg =
+    env.agent_to_renderer && isRecord(env.agent_to_renderer)
+      ? (env.agent_to_renderer as Record<string, unknown>)
+      : typeof env.type === 'string' && typeof env.surfaceId === 'string'
+        ? (env as unknown as Record<string, unknown>)
+        : null;
+
+  if (v1Msg) {
+    if (v1Msg.type === 'createSurface') {
+      applyCreateSurface(v1Msg, version);
+      return next;
+    }
+    if (v1Msg.type === 'updateComponents') {
+      applyUpdateComponents(v1Msg, version, true);
+      return next;
+    }
+    if (v1Msg.type === 'updateDataModel') {
+      applyUpdateDataModel(v1Msg, version);
+      return next;
+    }
+    if (v1Msg.type === 'deleteSurface') {
+      applyDeleteSurface(v1Msg);
+      return next;
+    }
+  }
+
+  // 2) Official A2UI v0.9/v1.0 keyed envelopes (`createSurface`, `updateComponents`, `updateDataModel`)
+  if (env.createSurface && isRecord(env.createSurface)) {
+    applyCreateSurface(env.createSurface as Record<string, unknown>, version);
+  }
+  if (env.updateComponents && isRecord(env.updateComponents)) {
+    applyUpdateComponents(env.updateComponents as Record<string, unknown>, version, true);
+  }
+  if (env.updateDataModel && isRecord(env.updateDataModel)) {
+    applyUpdateDataModel(env.updateDataModel as Record<string, unknown>, version);
+  }
+
+  // 3) Official A2UI v0.8 keyed envelopes (`surfaceUpdate`, `dataModelUpdate`, `beginRendering`)
+  if (env.surfaceUpdate && isRecord(env.surfaceUpdate)) {
+    applyUpdateComponents(env.surfaceUpdate as Record<string, unknown>, '0.8', false);
+  }
+  if (env.dataModelUpdate && isRecord(env.dataModelUpdate)) {
+    applyUpdateDataModel(env.dataModelUpdate as Record<string, unknown>, '0.8');
+  }
+  if (env.beginRendering && isRecord(env.beginRendering) && typeof env.beginRendering.surfaceId === 'string') {
+    const sid = env.beginRendering.surfaceId.trim();
+    const explicitRoot =
+      typeof env.beginRendering.root === 'string' && env.beginRendering.root.trim()
+        ? env.beginRendering.root.trim()
+        : typeof env.beginRendering.rootId === 'string' && env.beginRendering.rootId.trim()
+          ? env.beginRendering.rootId.trim()
+          : undefined;
+    upsert(sid, (prev) => {
+      if (!prev) return null;
+      const rootId = resolveRootId(prev.components, [explicitRoot, prev.rootId]);
+      return {
+        ...prev,
+        rootId,
+        ready: Object.keys(prev.components).length > 0 && Boolean(prev.components[rootId]),
+      };
     });
   }
 
-  if (env.beginRendering && isRecord(env.beginRendering) && typeof env.beginRendering.surfaceId === 'string') {
-    const sid = env.beginRendering.surfaceId;
-    upsert(sid, (prev) =>
-      prev
-        ? {
-            ...prev,
-            rootId: typeof env.beginRendering?.root === 'string' ? env.beginRendering.root : prev.rootId,
-            ready: true,
-          }
-        : null,
-    );
-  }
-
-  if (env.deleteSurface && isRecord(env.deleteSurface) && typeof env.deleteSurface.surfaceId === 'string') {
-    upsert(env.deleteSurface.surfaceId, () => null);
+  if (env.deleteSurface && isRecord(env.deleteSurface)) {
+    applyDeleteSurface(env.deleteSurface as Record<string, unknown>);
   }
 
   return next;
@@ -363,12 +716,28 @@ export function applyA2uiEnvelopes(
   envelopes: readonly unknown[],
 ): A2uiSurfaceState[] {
   let acc = [...surfaces];
-  for (const item of envelopes) {
+  for (const rawItem of envelopes) {
+    let item = rawItem;
+    if (typeof item === 'string') {
+      try {
+        item = JSON.parse(item);
+      } catch {
+        continue;
+      }
+    }
     if (isRecord(item)) {
       acc = applyA2uiEnvelope(acc, item);
     }
   }
-  return acc;
+
+  // Finalize any batch surface that received components (e.g. v0.8 surfaceUpdate without beginRendering).
+  return acc.map((surface) => {
+    if (surface.ready && surface.components[surface.rootId]) return surface;
+    const keys = Object.keys(surface.components);
+    if (keys.length === 0) return surface;
+    const rootId = resolveRootId(surface.components, [surface.rootId]);
+    return surface.components[rootId] ? { ...surface, rootId, ready: true } : surface;
+  });
 }
 
 export function extractA2uiFromMarkdown(markdown: string): {
