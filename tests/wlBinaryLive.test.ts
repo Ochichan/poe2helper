@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -10,6 +10,7 @@ import { createAgentRuntime } from '../src/agent/runtime';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
   AI_MODELS,
@@ -388,6 +389,25 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
         return { ok: true };
       },
       rejectAiProposal: (id: string) => { store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p)); },
+      executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
+        if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
+          return { ok: false, labelKo: name, summaryKo: 'blocked', data: { error: 'not allowed' } };
+        }
+        const res = executeAiTool(name, args, store as unknown as AppStore);
+        if (res.createdProposal) {
+          store.aiProposals = [res.createdProposal, ...store.aiProposals];
+        }
+        const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
+        return {
+          ok: res.ok,
+          labelKo: res.labelKo,
+          summaryKo: res.summaryKo,
+          data: res.data,
+          proposalId: res.createdProposal?.id ?? null,
+          a2uiSurfaceCount: a2uiEnvelopes.length,
+          ...(a2uiEnvelopes.length > 0 ? { a2uiEnvelopes } : {}),
+        };
+      },
       dispatchA2uiAction: async (d: A2uiActionDispatch) => ({ ok: Boolean(d.call.function) }),
     };
     recompute();
@@ -536,6 +556,64 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
 
     const a2uiDisp = await runWl(['ai.a2ui.dispatch', '--surfaceId', 'live-s', '--fn', 'jumpToTreeNode', '--args', '{"nodeId":"1"}', '--compact']);
     expect(a2uiDisp.status).toBe(0);
+
+    // Stage 2: real wl binary ai.tool.list / ai.tool.exec + live `wl mcp-bridge` stdio JSON-RPC 2.0 server!
+    const wlTools = await runWl(['ai.tool.list', '--compact']);
+    expect(wlTools.status).toBe(0);
+    expect(JSON.parse(wlTools.stdout).count).toBe(AI_TOOL_DEFS.length);
+
+    const wlExec = await runWl(['ai.tool.exec', '--name', 'rank_passive_nodes', '--args', '{"metric":"dps","limit":2}', '--compact']);
+    expect(wlExec.status).toBe(0);
+    expect(JSON.parse(wlExec.stdout).ok).toBe(true);
+
+    // Pipe real MCP JSON-RPC 2.0 session directly into `wl mcp-bridge` stdin/stdout
+    const a2uiEnvelope = {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: 'mcp-live-card',
+        rootId: 'root',
+        components: [{ id: 'root', type: 'Text', props: { text: 'MCP A2UI live check' } }],
+      },
+    };
+    const mcpLines = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'Bash', arguments: {} } }),
+      JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_calcs_breakdown', arguments: { section: 'defense' } } }),
+      JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'render_a2ui_surface', arguments: { envelopes: [a2uiEnvelope] } } }),
+    ].join('\n') + '\n';
+
+    const mcpBridgeRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(WL_BIN, ['mcp-bridge'], {
+        env: { ...process.env, WL_CONTROL_FILE: controlFile },
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
+      child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout, stderr }));
+      child.stdin.write(mcpLines);
+      child.stdin.end();
+    });
+    expect(mcpBridgeRes.status).toBe(0);
+    const mcpReplies = mcpBridgeRes.stdout
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(mcpReplies).toHaveLength(5); // notification produces no reply
+    expect(mcpReplies[0].result.serverInfo.name).toBe('wraeclast-poe2');
+    expect(mcpReplies[1].result.tools.length).toBe(AI_TOOL_DEFS.length);
+    expect(mcpReplies[2].error.code).toBe(-32601); // Bash strictly blocked!
+    expect(mcpReplies[3].result.isError).toBe(false);
+    expect(JSON.parse(mcpReplies[3].result.content[0].text).ok).toBe(true);
+    expect(mcpReplies[4].result.isError).toBe(false);
+    const renderedPayload = JSON.parse(mcpReplies[4].result.content[0].text);
+    expect(renderedPayload.ok).toBe(true);
+    expect(renderedPayload.a2uiSurfaceCount).toBe(1);
+    expect(renderedPayload.a2uiEnvelopes).toEqual([a2uiEnvelope]);
     expect(JSON.parse(a2uiDisp.stdout).ok).toBe(true);
 
     // Exit 1: rejected command (bad argument / unknown command)

@@ -1,5 +1,7 @@
 //! Shared by the desktop app (which writes the control file) and the `wl` CLI (which reads it).
 
+pub mod mcp;
+
 use std::env;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};

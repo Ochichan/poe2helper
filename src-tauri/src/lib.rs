@@ -488,7 +488,8 @@ pub fn run() {
             ai_bridge::ai_fetch_models,
             ai_bridge::ai_open_external_url,
             ai_bridge::ai_chat_start,
-            ai_bridge::ai_chat_cancel
+            ai_bridge::ai_chat_cancel,
+            ai_bridge::ai_mcp_tool_reply
         ])
         .build(tauri::generate_context!())
         .expect("error while running Wraeclast Ledger")

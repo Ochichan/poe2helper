@@ -23,6 +23,7 @@ START HERE
   wl events --since <lastSeq> --wait 30
                            Events after that number, waiting up to 30 s for the first one
   wl info                  Show where the app publishes its port, and whether it answers
+  wl mcp-bridge            Run a read/simulate-only MCP stdio JSON-RPC server for Claude/MCP hosts
 
 ARGUMENTS
   --name value             Named argument. --socket-node-id becomes socketNodeId
@@ -79,6 +80,15 @@ struct Envelope<'a> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("mcp-bridge") {
+        return match wraeclast_ctl::mcp::run_stdio_bridge() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("wl: MCP stdio bridge error: {err}");
+                ExitCode::from(3)
+            }
+        };
+    }
     match run(&args) {
         Ok(text) => {
             // A closed pipe (for example `wl state | head`) is not an error worth reporting.

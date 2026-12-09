@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  Copy,
   ExternalLink,
   KeyRound,
   Loader2,
   LogIn,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { openAllowedExternalUrl } from '../services/aiBridge';
+import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
 
@@ -130,7 +133,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 setErrorKo(null);
               }}
             >
-              Claude CLI (2단계)
+              Claude CLI (구독)
             </button>
             <button
               type="button"
@@ -230,25 +233,101 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
               <div className="ai-conn-status-row">
                 <div>
                   <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Terminal size={14} /> Anthropic Claude Pro/Max/Ultra 로컬 CLI 브릿지
+                    <Terminal size={14} style={{ flexShrink: 0 }} /> Anthropic Claude Pro · Max · Ultra 로컬 CLI 샌드박스 브릿지
                   </strong>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    Anthropic 2026 정책상 제3자 앱의 소비자 OAuth 토큰 직접 호출이 금지되어, 유저 PC의 공식 <code className="mono">claude</code> CLI를 파일/쉘 차단 샌드박스 + 읽기 전용 MCP로 연동합니다.
+                    유저 PC에 설치된 공식 <code className="mono">claude</code> CLI를 빈 샌드박스 디렉토리에서 실행해 별도 API 과금 없이 구독제를 사용합니다.
                   </div>
                 </div>
-                <span className={`tag ${auth.claudeCli.installed ? 'tag-gold' : 'tag-quiet'}`}>
-                  {auth.claudeCli.installed ? 'CLI 감지됨' : '미설치'}
+                <span
+                  className={`tag ${
+                    auth.claudeCli.installed && auth.claudeCli.loggedIn
+                      ? 'tag-jade'
+                      : auth.claudeCli.installed
+                        ? 'tag-gold'
+                        : 'tag-quiet'
+                  }`}
+                >
+                  {auth.claudeCli.installed && auth.claudeCli.loggedIn
+                    ? `구독 연결됨${auth.claudeCli.planTier ? ` · ${auth.claudeCli.planTier}` : ''}`
+                    : auth.claudeCli.installed
+                      ? '로그인 필요'
+                      : '미설치'}
                 </span>
               </div>
 
-              <div className="ai-conn-detail" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+              <div className="ai-conn-detail" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
                 <div>
-                  상태: <strong>{auth.claudeCli.installed ? `${auth.claudeCli.version ?? '설치됨'} (${auth.claudeCli.binaryPath})` : '감지되지 않음'}</strong>
+                  바이너리:{' '}
+                  <strong>
+                    {auth.claudeCli.installed
+                      ? `${auth.claudeCli.version ?? '설치됨'} (${auth.claudeCli.binaryPath})`
+                      : '감지되지 않음'}
+                  </strong>
                 </div>
+                {auth.claudeCli.loggedIn && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <CheckCircle2 size={13} style={{ color: 'var(--jade)' }} />
+                    <span>
+                      계정: <strong>{auth.claudeCli.accountEmail ?? 'Claude 구독 사용자'}</strong>
+                      {auth.claudeCli.subscriptionType ? ` (${auth.claudeCli.subscriptionType})` : ''}
+                    </span>
+                  </div>
+                )}
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{auth.claudeCli.stage2Note}</div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  보안 격리: 빈 작업 폴더(<code className="mono">ai-sandbox</code>) · 파일/쉘 도구 전면 차단(<code className="mono">--tools "" --disallowedTools Bash,Read,Write,Edit…</code>) · 1회성 Bearer 토큰 로컬 MCP 화이트리스트(11개 PoE 2 읽기/시뮬레이션 도구만 허용)
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {auth.claudeCli.installed && auth.claudeCli.loggedIn && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const topClaude =
+                        store.aiModels.find((m) => m.provider === 'claude_cli')?.id ?? 'sonnet';
+                      store.updateAiSettings({ provider: 'claude_cli', model: topClaude });
+                      store.setAiConnectionModalOpen(false);
+                      store.pushToast(
+                        'jade',
+                        'Claude CLI 구독 코치 활성화',
+                        `최신 ${topClaude} 별칭 + PoE 2 읽기/시뮬레이션 MCP 샌드박스로 전환했습니다.`,
+                      );
+                    }}
+                  >
+                    <Sparkles size={12} />
+                    Claude 구독으로 사용하기
+                  </button>
+                )}
+                {auth.claudeCli.installed && !auth.claudeCli.loggedIn && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={async () => {
+                      await writeClipboard('claude auth login');
+                      store.pushToast(
+                        'gold',
+                        '로그인 명령어 복사 완료',
+                        '터미널에 `claude auth login`을 붙여넣어 로그인한 뒤 [다시 탐지]를 눌러 주세요.',
+                      );
+                    }}
+                  >
+                    <Copy size={12} />
+                    `claude auth login` 복사
+                  </button>
+                )}
+                {!auth.claudeCli.installed && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void openAllowedExternalUrl('https://code.claude.com/docs/en/overview')}
+                  >
+                    <ExternalLink size={12} />
+                    Claude Code CLI 설치 가이드
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn"
@@ -260,10 +339,10 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 </button>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-ghost"
                   onClick={() => setTab('byok')}
                 >
-                  지금 Anthropic API 키로 연결
+                  Anthropic API 키 탭
                 </button>
               </div>
             </div>

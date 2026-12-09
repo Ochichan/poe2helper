@@ -7,6 +7,7 @@ import { STATE_SECTIONS } from '../src/agent/snapshot';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
   AI_MODELS,
@@ -584,6 +585,25 @@ function createStatefulMockStore() {
     rejectAiProposal: (id: string) => {
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p));
     },
+    executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
+      if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
+        return { ok: false, labelKo: name, summaryKo: 'blocked', data: { error: 'not allowed' } };
+      }
+      const res = executeAiTool(name, args, store as unknown as AppStore);
+      if (res.createdProposal) {
+        store.aiProposals = [res.createdProposal, ...store.aiProposals];
+      }
+      const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
+      return {
+        ok: res.ok,
+        labelKo: res.labelKo,
+        summaryKo: res.summaryKo,
+        data: res.data,
+        proposalId: res.createdProposal?.id ?? null,
+        a2uiSurfaceCount: a2uiEnvelopes.length,
+        ...(a2uiEnvelopes.length > 0 ? { a2uiEnvelopes } : {}),
+      };
+    },
     dispatchA2uiAction: async (dispatch: A2uiActionDispatch) => {
       if (dispatch.call.function === 'applyProposal') return store.applyAiProposal(String(dispatch.resolvedArgs.proposalId));
       if (dispatch.call.function === 'rejectProposal') { store.rejectAiProposal(String(dispatch.resolvedArgs.proposalId)); return { ok: true }; }
@@ -833,9 +853,13 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('squad.import', { item: pub.id });
     await call('checklist.set', { item: INITIAL_LAUNCH_CHECKLIST[0].id, completed: true });
 
-    // 15. AI Build Coach & A2UI v1.0 (19 ai.* commands)
+    // 15. AI Build Coach, A2UI v1.0 & Stage 2 MCP Tool Bridge (21 ai.* commands)
     await call('ai.status');
     await call('ai.provider.list');
+    const toolList = await call('ai.tool.list');
+    expect(toolList.count).toBe(AI_TOOL_DEFS.length);
+    const toolExec = await call('ai.tool.exec', { name: 'get_calcs_breakdown', args: { section: 'defense' } });
+    expect(toolExec.ok).toBe(true);
     const modRefresh = await call('ai.models.refresh', { provider: 'claude_cli' });
     expect(modRefresh.count).toBeGreaterThan(0);
     await call('ai.provider.select', {

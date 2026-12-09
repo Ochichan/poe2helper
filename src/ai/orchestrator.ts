@@ -589,11 +589,6 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
   if (settings.provider === 'local_coach') {
     return runLocalOfflineCoach(params);
   }
-  if (settings.provider === 'claude_cli') {
-    throw new Error(
-      '로컬 Claude CLI 샌드박스 구독 브릿지는 2단계 PR에서 활성화됩니다. 지금은 [ChatGPT 구독 로그인], [Anthropic API 키], 또는 [내장 로컬 빌드 코치]를 선택해 주세요.',
-    );
-  }
 
   const patchMode = store.pob2State.patchMode ?? '0.5';
   const systemPrompt = `${buildPoE2SystemPrompt(patchMode, settings.webSearchMode)}\n\n### 실시간 앱 컨텍스트\n${buildAiContextBlock(store, settings.contextSlices)}`;
@@ -612,6 +607,134 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
   const proposalIds: string[] = [];
   let accumulatedText = '';
   let usage: { inputTokens?: number; outputTokens?: number } | undefined;
+
+  // Sandboxed local official `claude` CLI runs its own internal multi-turn MCP tool loop via our
+  // ephemeral Bearer-authenticated read/simulate/propose MCP server (`ai-mcp-tool-request`).
+  if (settings.provider === 'claude_cli') {
+    if (signal?.aborted) {
+      onUpdate({ status: 'cancelled', statusNote: undefined });
+      return { content: '', status: 'cancelled', toolTraces: traces, surfaces, proposalIds };
+    }
+    const requestId = `aicli-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    let cancelled = false;
+    let streamErrorText: string | null = null;
+
+    await runAiStreamRequest(
+      {
+        requestId,
+        provider: 'claude_cli',
+        model: settings.model,
+        systemPrompt,
+        messages: wireMessages,
+        tools: AI_TOOL_DEFS,
+        webSearchEnabled: settings.webSearchMode !== 'off',
+        reasoningEffort: settings.reasoningEffort,
+      },
+      (ev) => {
+        if (ev.kind === 'text_delta' && ev.text) {
+          accumulatedText += ev.text;
+          const preview = extractA2uiFromMarkdown(accumulatedText);
+          onUpdate({
+            content: preview.cleanText,
+            statusNote: undefined,
+            surfaces:
+              preview.envelopes.length > 0
+                ? applyA2uiEnvelopes(surfaces, preview.envelopes)
+                : surfaces,
+          });
+        } else if (ev.kind === 'status' && ev.text) {
+          onUpdate({ statusNote: ev.text });
+        } else if (ev.kind === 'done') {
+          if (ev.inputTokens !== null && ev.inputTokens !== undefined) {
+            usage = {
+              inputTokens: ev.inputTokens,
+              outputTokens: ev.outputTokens ?? undefined,
+            };
+          }
+        } else if (ev.kind === 'error') {
+          streamErrorText = ev.text || 'Claude CLI 실행 중 오류가 발생했습니다.';
+        } else if (ev.kind === 'cancelled') {
+          cancelled = true;
+        }
+      },
+      signal,
+      async (mcpReq) => {
+        const start = performance.now();
+        const traceId = `tr-${mcpReq.callId}`;
+        const runningTrace: AiToolTrace = {
+          id: traceId,
+          name: mcpReq.name,
+          labelKo: getAiToolLabelKo(mcpReq.name),
+          status: 'running',
+        };
+        traces.push(runningTrace);
+        onUpdate({ toolTraces: [...traces], statusNote: `${runningTrace.labelKo} (MCP) 실행 중…` });
+
+        const parsedArgs =
+          mcpReq.arguments && typeof mcpReq.arguments === 'object' && !Array.isArray(mcpReq.arguments)
+            ? mcpReq.arguments
+            : {};
+        const res = executeAiTool(mcpReq.name, parsedArgs, store);
+        const idx = traces.findIndex((t) => t.id === traceId);
+        if (idx >= 0) {
+          traces[idx] = {
+            ...runningTrace,
+            status: res.ok ? 'ok' : 'error',
+            durationMs: Math.max(1, Math.round(performance.now() - start)),
+            summaryKo: res.summaryKo,
+          };
+        }
+        if (res.createdProposal) {
+          onRegisterProposal(res.createdProposal);
+          proposalIds.push(res.createdProposal.id);
+        }
+        if (res.a2uiEnvelopes && res.a2uiEnvelopes.length > 0) {
+          surfaces = applyA2uiEnvelopes(surfaces, res.a2uiEnvelopes);
+        }
+        onUpdate({
+          toolTraces: [...traces],
+          surfaces: [...surfaces],
+          proposalIds: [...proposalIds],
+        });
+
+        return {
+          resultJson: JSON.stringify({ ok: res.ok, summaryKo: res.summaryKo, data: res.data }),
+          isError: !res.ok,
+        };
+      },
+    );
+
+    if (streamErrorText) {
+      throw new Error(streamErrorText);
+    }
+    if (cancelled || signal?.aborted) {
+      onUpdate({ status: 'cancelled', statusNote: undefined });
+      return { content: accumulatedText, status: 'cancelled', toolTraces: traces, surfaces, proposalIds, usage };
+    }
+
+    const parsedFinal = extractA2uiFromMarkdown(accumulatedText);
+    if (parsedFinal.envelopes.length > 0) {
+      surfaces = applyA2uiEnvelopes(surfaces, parsedFinal.envelopes);
+    }
+    const finalContent = parsedFinal.cleanText || 'MCP 도구 실행 결과를 A2UI 카드로 정리했습니다.';
+    onUpdate({
+      content: finalContent,
+      status: 'done',
+      statusNote: undefined,
+      toolTraces: [...traces],
+      surfaces: [...surfaces],
+      proposalIds: [...proposalIds],
+      usage,
+    });
+    return {
+      content: finalContent,
+      status: 'done',
+      toolTraces: traces,
+      surfaces,
+      proposalIds,
+      usage,
+    };
+  }
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     if (signal?.aborted) {
