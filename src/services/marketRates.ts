@@ -4,6 +4,22 @@ import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const desktopMarketCache = new Map<string, { fetchedAt: number; data: MarketRatesPayload }>();
 
+/** Explicit short API id -> canonical lowercase English item name (never fuzzy substring). */
+const MARKET_ID_ALIASES: Readonly<Record<string, string>> = {
+  divine: 'divine orb',
+  annul: 'orb of annulment',
+  chaos: 'chaos orb',
+  chance: 'orb of chance',
+  vaal: 'vaal orb',
+  exalted: 'exalted orb',
+};
+
+function normalizeMarketKey(raw: unknown): string {
+  const cleaned = String(raw ?? '').trim().toLowerCase();
+  if (!cleaned) return '';
+  return MARKET_ID_ALIASES[cleaned] ?? cleaned;
+}
+
 export function parsePoeNinjaEconomy(json: unknown): Map<string, number> {
   const priceByName = new Map<string, number>();
   if (!json || typeof json !== 'object') return priceByName;
@@ -13,11 +29,14 @@ export function parsePoeNinjaEconomy(json: unknown): Map<string, number> {
   for (const raw of lines) {
     if (!raw || typeof raw !== 'object') continue;
     const line = raw as Record<string, unknown>;
-    const key = String(line.id || line.currencyTypeName || line.name || '').trim().toLowerCase();
     const val = Number(line.primaryValue ?? line.chaosEquivalent ?? 0);
-    if (key && Number.isFinite(val) && val > 0) {
-      priceByName.set(key, val);
-    }
+    if (!Number.isFinite(val) || val <= 0) continue;
+
+    // Prefer full display names over short ids, and map known short ids explicitly.
+    const primaryKey = normalizeMarketKey(line.currencyTypeName || line.name || line.id);
+    if (primaryKey) priceByName.set(primaryKey, val);
+    const idKey = normalizeMarketKey(line.id);
+    if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, val);
   }
   return priceByName;
 }
@@ -31,11 +50,13 @@ export function parsePoe2ScoutEconomy(json: unknown): Map<string, number> {
   for (const raw of items) {
     if (!raw || typeof raw !== 'object') continue;
     const row = raw as Record<string, unknown>;
-    const key = String(row.text || row.apiId || '').trim().toLowerCase();
     const val = Number(row.currentPrice ?? 0);
-    if (key && Number.isFinite(val) && val > 0) {
-      priceByName.set(key, val);
-    }
+    if (!Number.isFinite(val) || val <= 0) continue;
+
+    const primaryKey = normalizeMarketKey(row.text || row.apiId);
+    if (primaryKey) priceByName.set(primaryKey, val);
+    const idKey = normalizeMarketKey(row.apiId);
+    if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, val);
   }
   return priceByName;
 }
@@ -46,26 +67,25 @@ export function mergeMarketPrices(
   priceByName: Map<string, number>,
   liveSource: string,
 ): MarketRatesPayload {
+  let matchedCount = 0;
+  const items = base.items.map((item) => {
+    if (priceByName.size === 0) return item;
+    const enLower = normalizeMarketKey(item.nameEn);
+    const idAlias = MARKET_ID_ALIASES[item.id.toLowerCase()];
+    const matched = (enLower ? priceByName.get(enLower) : undefined) ?? (idAlias ? priceByName.get(idAlias) : undefined);
+    if (matched !== undefined) {
+      matchedCount += 1;
+      return { ...item, priceEx: Math.round(matched * 10) / 10 };
+    }
+    return item;
+  });
+
   return {
     league,
-    source: liveSource,
+    source: matchedCount > 0 ? liveSource : base.source,
     updatedAt: new Date().toISOString(),
-    isLive: priceByName.size > 0,
-    items: base.items.map((item) => {
-      if (priceByName.size === 0) return item;
-      const enLower = (item.nameEn || '').trim().toLowerCase();
-      if (!enLower) return item;
-      const exact = priceByName.get(enLower);
-      if (exact !== undefined) {
-        return { ...item, priceEx: Math.round(exact * 10) / 10 };
-      }
-      for (const [k, v] of priceByName.entries()) {
-        if (k.includes(enLower) || enLower.includes(k)) {
-          return { ...item, priceEx: Math.round(v * 10) / 10 };
-        }
-      }
-      return item;
-    }),
+    isLive: matchedCount > 0,
+    items,
   };
 }
 
@@ -125,6 +145,7 @@ export async function fetchStandaloneDesktopMarketRates(
   if (priceByName.size === 0) return null;
 
   const merged = mergeMarketPrices(base, cleanLeague, priceByName, liveSource);
+  if (!merged.isLive) return null;
   desktopMarketCache.set(cleanLeague, { fetchedAt: now, data: merged });
   return merged;
 }

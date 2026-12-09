@@ -175,12 +175,8 @@ jobs:
           fi
 
           if [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; then
-            echo "::warning::APPLE_CERTIFICATE is set, but APPLE_CERTIFICATE_PASSWORD is missing; falling back to ad-hoc signature"
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "notarized=false" >> "$GITHUB_OUTPUT"
-            echo "MACOS_SIGNED=false" >> "$GITHUB_ENV"
-            echo "MACOS_NOTARIZED=false" >> "$GITHUB_ENV"
-            exit 0
+            echo "::error::APPLE_CERTIFICATE is set, but APPLE_CERTIFICATE_PASSWORD is missing"
+            exit 1
           fi
 
           has_api_key=false
@@ -410,7 +406,6 @@ jobs:
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
-        continue-on-error: true
         with:
           subject-path: |
             release-assets/*.exe

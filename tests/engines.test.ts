@@ -207,9 +207,13 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(resolveForgemarkMaterial('quiver')).toBe('crimson_iron');
 
     const ninja = parsePoeNinjaEconomy({
-      lines: [{ currencyTypeName: 'Divine Orb', chaosEquivalent: 135 }],
+      lines: [
+        { id: 'divine', currencyTypeName: 'Divine Orb', chaosEquivalent: 135 },
+        { id: 'annul', chaosEquivalent: 42 },
+      ],
     });
     expect(ninja.get('divine orb')).toBe(135);
+    expect(ninja.get('orb of annulment')).toBe(42);
 
     const scout = parsePoe2ScoutEconomy({
       items: [{ text: 'Chaos Orb', currentPrice: 12.4 }],
@@ -233,6 +237,26 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
             trend: [100],
             category: 'currency',
           },
+          {
+            id: 'annul',
+            nameKo: '소멸의 오브',
+            nameEn: 'Orb of Annulment',
+            priceEx: 38,
+            change24h: 0,
+            volumeLevel: '높음',
+            trend: [35],
+            category: 'currency',
+          },
+          {
+            id: 'omen-sinistral',
+            nameKo: '좌측 소멸의 징조',
+            nameEn: 'Omen of Sinistral Annulment',
+            priceEx: 295,
+            change24h: 0,
+            volumeLevel: '낮음',
+            trend: [290],
+            category: 'omen_frag',
+          },
         ],
       },
       'Standard',
@@ -241,5 +265,35 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     );
     expect(merged.isLive).toBe(true);
     expect(merged.items[0].priceEx).toBe(135);
+    expect(merged.items[1].priceEx).toBe(42);
+    // Short id "annul" must never fuzzy-match "Omen of Sinistral Annulment".
+    expect(merged.items[2].priceEx).toBe(295);
+
+    const unmatched = mergeMarketPrices(
+      {
+        league: 'Standard',
+        source: 'snapshot',
+        updatedAt: '2026-01-01T00:00:00Z',
+        isLive: false,
+        items: [
+          {
+            id: 'uniq-astramentis',
+            nameKo: '아스트라멘티스',
+            nameEn: 'Astramentis',
+            priceEx: 2450,
+            change24h: 0,
+            volumeLevel: '낮음',
+            trend: [2400],
+            category: 'unique',
+          },
+        ],
+      },
+      'Standard',
+      ninja,
+      'poe.ninja',
+    );
+    expect(unmatched.isLive).toBe(false);
+    expect(unmatched.source).toBe('snapshot');
+    expect(unmatched.items[0].priceEx).toBe(2450);
   });
 });
