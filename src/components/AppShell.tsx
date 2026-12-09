@@ -16,6 +16,7 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Swords,
   User,
   Users,
@@ -26,6 +27,8 @@ import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
 import { AgentStatusRow } from './AgentStatus';
+import { AiCoachDrawer } from './AiCoachDrawer';
+import { AiConnectionModal } from './AiConnectionModal';
 import { AuthModal } from './AuthModal';
 import { CommandPalette } from './CommandPalette';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
@@ -41,6 +44,7 @@ interface AppShellProps {
 const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'command', label: '지휘관 · 거래', icon: Swords },
   { id: 'build', label: '빌드 · 트리 · 계산', icon: GitBranch },
+  { id: 'ai', label: 'AI 빌드 코치', icon: Sparkles },
   { id: 'reforge', label: '감정 · 재련 · 시세', icon: Hammer },
   { id: 'campaign', label: '캠페인 · 맵핑 · 사망', icon: Compass },
   { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
@@ -58,18 +62,23 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const closePopover = () => setOpenPopover(null);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
 
-  // Global Ctrl+K / Cmd+K opens quick search & command palette
+  // Global Ctrl+K / Cmd+K opens quick search & Ctrl+L / Cmd+L toggles AI Coach drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setOpenPopover(null);
+        setPaletteOpen(false);
+        store.setAiDrawerOpen(!store.aiDrawerOpen);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [store]);
 
   // Each view starts at the top instead of inheriting the previous view's scroll offset.
   useEffect(() => {
@@ -246,6 +255,22 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         </div>
 
         <div className="topbar-actions">
+          <button
+            type="button"
+            className={`topbar-btn-quiet ${store.aiDrawerOpen ? 'active' : ''}`}
+            data-ai-drawer-trigger
+            aria-label="AI 빌드 코치 드로어 열기 (Ctrl+L)"
+            aria-expanded={store.aiDrawerOpen}
+            title="AI 빌드 코치 드로어 (Ctrl+L)"
+            onClick={() => {
+              setOpenPopover(null);
+              store.setAiDrawerOpen(!store.aiDrawerOpen);
+            }}
+          >
+            <Sparkles size={13} style={{ color: 'var(--gold)' }} />
+            <span>AI 코치</span>
+          </button>
+
           <button
             type="button"
             className="topbar-btn-quiet"
@@ -524,6 +549,12 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
       {/* Password Login Modal */}
       <AuthModal store={store} />
+
+      {/* AI Subscription & API Connection Modal */}
+      <AiConnectionModal store={store} />
+
+      {/* Global Ctrl+L AI Coach Right Slide-Over Drawer */}
+      <AiCoachDrawer store={store} onJumpToTreeNode={onJumpToTreeNode} />
 
       {/* Global Ctrl+K Quick Search & Command Palette */}
       <CommandPalette

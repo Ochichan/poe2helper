@@ -110,10 +110,50 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
     setQuery('');
     setCursor(0);
     window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
     const entries: PaletteEntry[] = [
+      // AI Build Coach & A2UI
+      {
+        id: 'nav-ai-coach',
+        groupKo: 'AI 빌드 코치',
+        titleKo: 'AI 빌드 코치 · A2UI 워크스테이션 열기',
+        subtitleKo: 'ChatGPT 구독 OAuth · API 키 · 실시간 계산기 + A2UI 제안',
+        keywords: 'ai coach chat a2ui openai chatgpt claude 빌드 코치 채팅 상담',
+        run: () => store.setActiveView('ai'),
+      },
+      {
+        id: 'act-ai-drawer',
+        groupKo: 'AI 빌드 코치',
+        titleKo: 'AI 코치 우측 드로어 토글 (Ctrl+L)',
+        subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
+        keywords: 'ai drawer ctrl+l 드로어 사이드 채팅',
+        run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
+      },
+      {
+        id: 'act-ai-connect',
+        groupKo: 'AI 빌드 코치',
+        titleKo: 'AI 구독 · API 키 연결 설정 열기',
+        subtitleKo: 'OpenAI Sign in with ChatGPT · Claude CLI · OS 키체인 API 키',
+        keywords: 'ai oauth login subscription key api chatgpt claude 연결 로그인',
+        run: () => store.setAiConnectionModalOpen(true),
+      },
+      {
+        id: 'act-ai-consult-form',
+        groupKo: 'AI 빌드 코치',
+        titleKo: 'AI 1.0 맞춤 빌드 상담 폼 열기 (A2UI)',
+        subtitleKo: '목표·방어 계층·예산을 인터랙티브 카드로 선택',
+        keywords: 'ai build consult form a2ui 상담 폼 추천',
+        run: () => {
+          void store.sendAiMessage('새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.', { openDrawer: true });
+        },
+      },
       // Build tabs
       {
         id: 'nav-build-vault',

@@ -1,0 +1,261 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildAiContextBlock, buildPoE2SystemPrompt } from '../src/ai/contextBuilder';
+import { runAiTurn } from '../src/ai/orchestrator';
+import { applyProposalOperationsToClone, fingerprintBuildState, simulateBuildProposal } from '../src/ai/proposalEngine';
+import { executeAiTool } from '../src/ai/toolRegistry';
+import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
+import { SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
+import { buildInitialAllocatedNodesForClass, calculatePob2Build } from '../src/engine/pob2Engine';
+import { setMockAiStreamHandler } from '../src/services/aiBridge';
+import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
+import type { AppStore } from '../src/store/useAppStore';
+import { DEFAULT_AI_SETTINGS, type BuildProposal } from '../src/types/ai';
+
+const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
+const bundle: LoadedPob2Bundle = {
+  tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-tree.json'), 'utf8')),
+  gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
+  socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
+};
+
+function makeMinimalStore(): AppStore {
+  const base = createInitialPob2State();
+  const init = buildInitialAllocatedNodesForClass(bundle.tree, base.classId, base.ascendancyId);
+  const pob2State = { ...base, allocatedNodeIds: init.allocatedNodeIds };
+  const pob2Report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, pob2State);
+
+  return {
+    activeView: 'ai',
+    buildSubTab: 'tree',
+    selectedLeague: 'Conquerors of Wraeclast',
+    pob2Bundle: bundle,
+    pob2State,
+    pob2Report,
+    deathLogs: [
+      {
+        id: 'd-1',
+        timestamp: '15:10',
+        zone: 'T15 정복자 요새',
+        damageType: '카오스',
+        mapModNote: '카오스 피해 추가',
+      },
+    ],
+    deathAnalysis: { total: 1, unclassified: 0, deathsPerHour: 1.5, byDamage: [], byContent: [], byMod: [], gaps: [] },
+    parsedItem: null,
+    marketRates: {
+      league: 'Conquerors of Wraeclast',
+      source: 'test',
+      updatedAt: '2026-12-09T00:00:00Z',
+      items: [{ id: 'divine', nameKo: '신성한 오브', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [110, 112], category: 'currency' }],
+    },
+  } as unknown as AppStore;
+}
+
+afterEach(() => {
+  setMockAiStreamHandler(null);
+});
+
+describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orchestrator', () => {
+  it('builds PoE 2 1.0 system prompt and respects context slice toggles', () => {
+    const store = makeMinimalStore();
+    const prompt = buildPoE2SystemPrompt('1.0', 'auto');
+    expect(prompt).toContain('1.0');
+    expect(prompt).toContain('propose_build_changes');
+    expect(prompt).toContain('render_a2ui_surface');
+
+    const fullCtx = buildAiContextBlock(store, {
+      buildSummary: true,
+      gearAndGaps: true,
+      recentDeaths: true,
+      appraisedItem: false,
+    });
+    expect(fullCtx).toContain('[현재 빌드 요약]');
+    expect(fullCtx).toContain('[장비 요약 & 결손]');
+    expect(fullCtx).toContain('[최근 사망 로그');
+
+    const slimCtx = buildAiContextBlock(store, {
+      buildSummary: false,
+      gearAndGaps: false,
+      recentDeaths: false,
+      appraisedItem: false,
+    });
+    expect(slimCtx).not.toContain('[현재 빌드 요약]');
+    expect(slimCtx).not.toContain('[최근 사망 로그');
+  });
+
+  it('simulates declarative build proposals with verified Before/After deltas and rejects invalid ops safely', () => {
+    const store = makeMinimalStore();
+    const notable = Object.values(bundle.tree.nodes).find(
+      (n) => n.kind === 'notable' && !n.asc && !store.pob2State.allocatedNodeIds.includes(n.id),
+    )!;
+    const headhunter = POE2_UNIQUE_ITEMS.find((u) => u.id === 'uniq-headhunter')!;
+
+    const sim = simulateBuildProposal(
+      bundle,
+      store.pob2State,
+      '성유 + 고유 허리띠 업그레이드',
+      '생존력과 DPS 변화를 검증했습니다.',
+      [
+        { kind: 'set_anoint', nodeId: notable.id },
+        { kind: 'equip_unique', slotId: 'belt', uniqueId: headhunter.id },
+        { kind: 'switch_patch_mode', mode: '1.0' },
+      ],
+    );
+
+    expect(sim.ok).toBe(true);
+    expect(sim.proposal).toBeDefined();
+    expect(sim.proposal!.changesKo).toHaveLength(3);
+    expect(sim.proposal!.deltas.length).toBeGreaterThanOrEqual(2);
+    expect(sim.proposal!.baseFingerprint).toBe(fingerprintBuildState(store.pob2State));
+    expect(sim.proposal!.simulatedState?.patchMode).toBe('1.0');
+    expect(sim.proposal!.simulatedState?.anointedNodeId).toBe(notable.id);
+    expect(sim.proposal!.simulatedState?.gear.belt.nameKo).toContain('헤드헌터');
+
+    // Applying to clone again yields matching state
+    const reapplied = applyProposalOperationsToClone(bundle, store.pob2State, sim.proposal!.operations);
+    expect(reapplied.nextState.anointedNodeId).toBe(notable.id);
+
+    // Invalid operation returns ok: false with clear Korean error
+    const bad = simulateBuildProposal(bundle, store.pob2State, '잘못된 제안', '', [
+      { kind: 'allocate_node_path', nodeId: 'nonexistent-node-999999' },
+    ]);
+    expect(bad.ok).toBe(false);
+    expect(bad.errorKo).toBeTruthy();
+  });
+
+  it('executes every curated read/compute/proposal/A2UI tool cleanly against live PoE 2 data', () => {
+    const store = makeMinimalStore();
+    expect(executeAiTool('get_calcs_breakdown', { section: 'all' }, store).ok).toBe(true);
+    expect(executeAiTool('rank_passive_nodes', { metric: 'dps', limit: 4 }, store).ok).toBe(true);
+    expect(executeAiTool('search_passive_nodes', { query: 'chaos', limit: 4 }, store).ok).toBe(true);
+    expect(executeAiTool('search_gems_and_gear', { kind: 'unique', query: 'headhunter' }, store).ok).toBe(true);
+    expect(executeAiTool('search_gems_and_gear', { kind: 'support', query: 'lightning' }, store).ok).toBe(true);
+    expect(executeAiTool('evaluate_all_skills', {}, store).ok).toBe(true);
+    expect(executeAiTool('compute_trade_weights', { slotId: 'weapon', objective: 'dps' }, store).ok).toBe(true);
+    expect(executeAiTool('compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }, store).ok).toBe(true);
+    expect(executeAiTool('generate_vendor_regex', { lang: 'ko' }, store).ok).toBe(true);
+    expect(executeAiTool('search_poe2_knowledge', { topic: 'cheatsheets' }, store).ok).toBe(true);
+    expect(executeAiTool('search_poe2_knowledge', { topic: 'deaths' }, store).ok).toBe(true);
+    expect(executeAiTool('search_poe2_knowledge', { topic: 'atlas' }, store).ok).toBe(true);
+    expect(executeAiTool('search_poe2_knowledge', { topic: 'market' }, store).ok).toBe(true);
+  });
+
+  it('runs a full multi-turn tool-calling + A2UI + BuildProposal streaming turn via mock LLM transport', async () => {
+    const store = makeMinimalStore();
+    const proposals: BuildProposal[] = [];
+    let turnCount = 0;
+
+    setMockAiStreamHandler(async (req, emit) => {
+      turnCount++;
+      if (turnCount === 1) {
+        emit({ requestId: req.requestId, kind: 'status', text: '패시브 효율 계산 중…' });
+        emit({
+          requestId: req.requestId,
+          kind: 'tool_call',
+          toolCall: {
+            callId: 'call_rank_1',
+            name: 'rank_passive_nodes',
+            argumentsJson: JSON.stringify({ metric: 'dps', limit: 3 }),
+          },
+        });
+        emit({ requestId: req.requestId, kind: 'done', inputTokens: 320, outputTokens: 45 });
+        return;
+      }
+      if (turnCount === 2) {
+        // Parse previous tool output to pick real top node ID
+        const lastToolMsg = [...req.messages].reverse().find((m) => m.role === 'tool');
+        const parsed = JSON.parse(lastToolMsg!.content);
+        const topNodeId = parsed.data.nodes[0].nodeId as string;
+        emit({
+          requestId: req.requestId,
+          kind: 'tool_call',
+          toolCall: {
+            callId: 'call_prop_2',
+            name: 'propose_build_changes',
+            argumentsJson: JSON.stringify({
+              titleKo: '실측 1순위 패시브 경로',
+              summaryKo: 'DPS 최상위 노드를 할당합니다.',
+              operations: [{ kind: 'allocate_node_path', nodeId: topNodeId }],
+            }),
+          },
+        });
+        emit({ requestId: req.requestId, kind: 'done', inputTokens: 610, outputTokens: 70 });
+        return;
+      }
+      // Round 3: render A2UI BuildDiffCard + final streaming prose
+      const propToolMsg = [...req.messages].reverse().find((m) => m.role === 'tool');
+      const propId = JSON.parse(propToolMsg!.content).data.proposalId as string;
+      emit({
+        requestId: req.requestId,
+        kind: 'text_delta',
+        text: '실측 계산기 기준으로 가장 효율이 높은 패시브 경로를 시뮬레이션했습니다.\n\n```a2ui\n' +
+          JSON.stringify({
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: 'mock-diff-surface',
+              components: [
+                {
+                  id: 'root',
+                  '@catalogId': 'wraeclast-poe2',
+                  componentType: 'BuildDiffCard',
+                  properties: { proposalId: propId },
+                },
+              ],
+            },
+          }) +
+          '\n```',
+      });
+      emit({ requestId: req.requestId, kind: 'done', inputTokens: 820, outputTokens: 110 });
+    });
+
+    const result = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'openai_siwc', model: 'gpt-5.4' },
+      history: [],
+      userText: 'DPS 가장 많이 오르는 다음 패시브 추천하고 제안해 줘',
+      onUpdate: () => {},
+      onRegisterProposal: (p) => proposals.push(p),
+    });
+
+    expect(turnCount).toBe(3);
+    expect(result.status).toBe('done');
+    expect(result.toolTraces).toHaveLength(2);
+    expect(proposals).toHaveLength(1);
+    expect(result.proposalIds).toEqual([proposals[0].id]);
+    expect(result.surfaces).toHaveLength(1);
+    expect(result.surfaces[0].components.root.componentType).toBe('BuildDiffCard');
+    expect(result.content).toContain('실측 계산기 기준');
+    expect(result.content).not.toContain('```a2ui');
+    expect(result.usage?.inputTokens).toBe(320 + 610 + 820);
+  });
+
+  it('runs built-in local_coach across consultation form, death analysis, trade weights, and passive proposal intents', async () => {
+    const store = makeMinimalStore();
+    const prompts = [
+      '새 빌드 상담 폼 열어 줘',
+      '최근 사망 로그 분석해 줘',
+      '무기 업그레이드 거래 가중치 계산해 줘',
+      '1.0 정복자 보스 치트시트 알려 줘',
+      '서포트 젬 링크 최적화해 줘',
+      '다음 패시브 포인트 DPS 효율 추천해 줘',
+    ];
+    for (const prompt of prompts) {
+      const registered: BuildProposal[] = [];
+      const res = await runAiTurn({
+        store,
+        settings: DEFAULT_AI_SETTINGS,
+        history: [],
+        userText: prompt,
+        onUpdate: () => {},
+        onRegisterProposal: (p) => registered.push(p),
+      });
+      expect(res.status).toBe('done');
+      expect(res.surfaces.length).toBeGreaterThan(0);
+      expect(res.toolTraces.length).toBeGreaterThan(0);
+    }
+  });
+});

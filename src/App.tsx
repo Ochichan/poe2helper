@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
+import { AiCoachView } from './views/AiCoachView';
 import { BuildView } from './views/BuildView';
 import { CampaignView } from './views/CampaignView';
 import { CheatsheetView } from './views/CheatsheetView';
@@ -17,6 +18,15 @@ export function App() {
   const agent = useAgentControl(store);
   const [jumpNode, setJumpNode] = useState<{ id: string; nonce: number } | null>(null);
 
+  useEffect(() => {
+    if (store.aiTreeJumpRequest) {
+      setJumpNode({ id: store.aiTreeJumpRequest.nodeId, nonce: store.aiTreeJumpRequest.nonce });
+    }
+  }, [store.aiTreeJumpRequest]);
+
+  const handleJumpToTreeNode = (id: string) =>
+    setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
+
   if (store.isCompactHud || store.activeView === 'hud') {
     return <CompactHudView store={store} />;
   }
@@ -25,10 +35,11 @@ export function App() {
     <AppShell
       store={store}
       agent={agent}
-      onJumpToTreeNode={(id) => setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }))}
+      onJumpToTreeNode={handleJumpToTreeNode}
     >
       {store.activeView === 'command' && <CommandView store={store} />}
       {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
+      {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
       {store.activeView === 'reforge' && <ReforgeView store={store} />}
       {store.activeView === 'campaign' && <CampaignView store={store} />}
       {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
