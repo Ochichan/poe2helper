@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Loader2, Search } from 'lucide-react';
+import { AlertTriangle, Copy, Loader2, Search } from 'lucide-react';
 import { pobCalcLabelKo, pobWarningKo } from '../../data/pobLabelsKo';
+import { writeClipboard } from '../../services/nativeBridge';
 import type { AppStore } from '../../store/useAppStore';
 import type {
   PobCalcMode,
@@ -339,6 +340,27 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
                 계산에서 빠진 옵션 <span className="pobx-count num">{notCounted.length}</span>
                 <span className="pobx-notice-hint">PoB2가 읽지 못한 줄입니다. 아래 수치에 들어가지 않았습니다.</span>
               </summary>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const report = notCounted
+                      .map((line) => `[${line.source}${line.slot ? `/${line.slot}` : ''}] ${line.line}`)
+                      .join('\n');
+                    void writeClipboard(report).then(() => {
+                      store.pushToast(
+                        'jade',
+                        '제외 옵션 복사 완료',
+                        'GitHub 이슈나 커뮤니티에 붙여넣어 번역 누락을 제보할 수 있습니다.',
+                      );
+                    });
+                  }}
+                >
+                  <Copy size={12} />
+                  누락 옵션 복사 (제보용)
+                </button>
+              </div>
               <ul className="pobx-notice-list">
                 {notCounted.map((line, i) => (
                   <li key={`${line.slot}-${i}`}>

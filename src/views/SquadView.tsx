@@ -121,30 +121,38 @@ export function SquadView({ store }: SquadViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {store.squadMembers.map((m, idx) => (
-                      <tr key={m.id}>
-                        <td className="cell-strong nowrap">{m.displayName}</td>
-                        <td>{m.starterBuild}</td>
-                        {isConnected && (
-                          <td className="nowrap">
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                fontSize: 13,
-                                color: idx < 2 ? 'var(--jade)' : 'var(--text-secondary)',
-                              }}
-                            >
-                              <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
-                              {idx < 2 ? '접속 중' : '최근 접속'}
-                            </span>
-                          </td>
-                        )}
-                        <td className="right num nowrap">
-                          <span className="meta-chip meta-chip-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                    {store.squadMembers.length === 0 ? (
+                      <tr>
+                        <td colSpan={isConnected ? 4 : 3} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
+                          아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 10인 비공개 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      store.squadMembers.map((m, idx) => (
+                        <tr key={m.id}>
+                          <td className="cell-strong nowrap">{m.displayName}</td>
+                          <td>{m.starterBuild}</td>
+                          {isConnected && (
+                            <td className="nowrap">
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  fontSize: 13,
+                                  color: idx < 2 ? 'var(--jade)' : 'var(--text-secondary)',
+                                }}
+                              >
+                                <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
+                                {idx < 2 ? '접속 중' : '최근 접속'}
+                              </span>
+                            </td>
+                          )}
+                          <td className="right num nowrap">
+                            <span className="meta-chip meta-chip-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </section>
@@ -218,33 +226,39 @@ export function SquadView({ store }: SquadViewProps) {
               </div>
 
               <div className="panel-grow">
-                {filteredShared.map((item) => (
-                  <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className={`meta-chip ${item.kind === 'poi' ? 'meta-chip-gold' : item.kind === 'regex' ? 'meta-chip-jade' : ''}`}>
-                          {SHARED_KIND_LABEL[item.kind]}
-                        </span>
-                        <span className="nowrap" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                          공유자: {item.authorName}
-                        </span>
-                      </div>
-                      <div className="step-title">{item.title}</div>
-                      <div className="step-detail" style={{ marginTop: 0 }}>
-                        {item.subtitle}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => store.importSharedItem(item)}
-                    >
-                      <Download size={13} />
-                      내 데이터셋에 담기
-                    </button>
+                {filteredShared.length === 0 ? (
+                  <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                    공유된 항목이 없습니다. 파티 서버에 로그인하면 파티원의 공략 메모·한글 정규식·빌드 스냅샷이 이곳에 표시됩니다.
                   </div>
-                ))}
+                ) : (
+                  filteredShared.map((item) => (
+                    <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className={`meta-chip ${item.kind === 'poi' ? 'meta-chip-gold' : item.kind === 'regex' ? 'meta-chip-jade' : ''}`}>
+                            {SHARED_KIND_LABEL[item.kind]}
+                          </span>
+                          <span className="nowrap" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                            공유자: {item.authorName}
+                          </span>
+                        </div>
+                        <div className="step-title">{item.title}</div>
+                        <div className="step-detail" style={{ marginTop: 0 }}>
+                          {item.subtitle}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => store.importSharedItem(item)}
+                      >
+                        <Download size={13} />
+                        내 데이터셋에 담기
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="panel-footer">
                 <span>오리아스 5~6막 동선 · 정규식 · .build · 스냅샷 원클릭 공유</span>

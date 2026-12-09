@@ -61,16 +61,22 @@ const ELEMENTS: ReadonlyArray<[string, string]> = [
 ];
 
 const LEVEL_GROUPS: ReadonlyArray<[string, string]> = [
-  ['주문', 'Spell'],
-  ['공격', 'Attack'],
-  ['근접', 'Melee'],
-  ['투사체', 'Projectile'],
-  ['소환수', 'Minion'],
   ['물리 주문', 'Physical Spell'],
   ['화염 주문', 'Fire Spell'],
   ['냉기 주문', 'Cold Spell'],
   ['번개 주문', 'Lightning Spell'],
   ['카오스 주문', 'Chaos Spell'],
+  ['주문', 'Spell'],
+  ['공격', 'Attack'],
+  ['근접', 'Melee'],
+  ['투사체', 'Projectile'],
+  ['소환수', 'Minion'],
+  ['물리', 'Physical'],
+  ['화염', 'Fire'],
+  ['냉기', 'Cold'],
+  ['번개', 'Lightning'],
+  ['카오스', 'Chaos'],
+  ['원소', 'Elemental'],
 ];
 
 const DAMAGE_KINDS: ReadonlyArray<[string, string]> = [
@@ -132,6 +138,8 @@ function buildPatterns(): KoModPattern[] {
     push([re(`${ko}\\s*저항\\s*${PLAIN}%\\s*관통`), `Damage Penetrates $1% ${plural}`]);
   }
   for (const [ko, en] of [['물리', 'Physical'], ...ELEMENTS]) {
+    push([re(`공격\\s*시\\s*${ko}\\s*피해\\s*${PLAIN}\\s*[~-]\\s*${PLAIN}\\s*추가`), `Adds $1 to $2 ${en} Damage to Attacks`]);
+    push([re(`주문\\s*시\\s*${ko}\\s*피해\\s*${PLAIN}\\s*[~-]\\s*${PLAIN}\\s*추가`), `Adds $1 to $2 ${en} Damage to Spells`]);
     push([re(`${ko}\\s*피해\\s*${PLAIN}\\s*[~-]\\s*${PLAIN}\\s*추가`), `Adds $1 to $2 ${en} Damage`]);
   }
 
@@ -193,15 +201,23 @@ function buildPatterns(): KoModPattern[] {
 
   push(...increased('주문\\s*치명타\\s*확률', 'Critical Hit Chance for Spells'));
   push(...increased('공격\\s*치명타\\s*확률', 'Critical Hit Chance for Attacks'));
-  push(...increased('치명타\\s*확률', 'Critical Hit Chance'));
+  push(percentTo('치명타\\s*명중\\s*확률', 'Critical Hit Chance'));
+  push(...increased('치명타\\s*(?:명중\\s*)?확률', 'Critical Hit Chance'));
+  push(percentTo('주문\\s*치명타\\s*(?:피해\\s*보너스|배율)', 'Critical Damage Bonus for Spells'));
+  push(percentTo('공격\\s*치명타\\s*(?:피해\\s*보너스|배율)', 'Critical Damage Bonus for Attacks'));
   push(percentTo('치명타\\s*(?:피해\\s*보너스|배율)', 'Critical Damage Bonus'));
   push(...increased('치명타\\s*피해\\s*보너스', 'Critical Damage Bonus'));
   push(flat('명중률?', 'Accuracy Rating'), ...increased('명중률?', 'Accuracy Rating'));
 
   push(...increased('마나\\s*재생(?:\\s*속도)?', 'Mana Regeneration Rate'));
   push(...increased('생명력\\s*재생(?:\\s*속도)?', 'Life Regeneration rate'));
+  push([re(`초당\\s*최대\\s*생명력의\\s*${PLAIN}%\\s*재생`), 'Regenerate $1% of Life per second']);
   push([re(`초당\\s*생명력\\s*${PLAIN}\\s*재생`), 'Regenerate $1 Life per second']);
   push([re(`초당\\s*마나\\s*${PLAIN}\\s*재생`), 'Regenerate $1 Mana per second']);
+  push([re(`적\\s*처치\\s*시\\s*생명력\\s*${PLAIN}\\s*획득`), 'Gain $1 Life per Enemy Killed']);
+  push([re(`적\\s*처치\\s*시\\s*마나\\s*${PLAIN}\\s*획득`), 'Gain $1 Mana per Enemy Killed']);
+  push([re(`공격\\s*명중\\s*시\\s*생명력\\s*${PLAIN}\\s*획득`), 'Gain $1 Life per Enemy Hit with Attacks']);
+  push([re(`공격\\s*명중\\s*시\\s*마나\\s*${PLAIN}\\s*획득`), 'Gain $1 Mana per Enemy Hit with Attacks']);
   push(...increased('에너지\\s*보호막\\s*재충전\\s*속도', 'Energy Shield Recharge Rate'));
   push([re(`에너지\\s*보호막\\s*재충전\\s*시작\\s*속도\\s*${PLAIN}%\\s*증가`), '$1% faster start of Energy Shield Recharge']);
   push([re(`플라스크\\s*충전\\s*초당\\s*${PLAIN}\\s*획득`), 'Flasks gain $1 charges per Second']);
@@ -210,10 +226,25 @@ function buildPatterns(): KoModPattern[] {
   push(...increased('플라스크\\s*효과\\s*지속시간', 'Flask Effect Duration'));
   push(...increased('플라스크\\s*충전\\s*획득', 'Flask Charges gained'));
   push(...increased('아이템\\s*희귀도', 'Rarity of Items found'));
+  push(...increased('획득하는\\s*골드', 'Gold found'));
+  push(...increased('빛\\s*반경', 'Light Radius'));
+  push([re(`능력치\\s*요구사항\\s*${PLAIN}%\\s*감소`), '$1% reduced Attribute Requirements']);
 
   push(...increased('동결\\s*축적', 'Freeze Buildup'));
+  push(...increased('기절\\s*축적', 'Stun Buildup'));
+  push(...increased('기절\\s*지속시간', 'Stun Duration'));
+  push(...increased('점화\\s*확률', 'Chance to Ignite'));
+  push(...increased('감전\\s*확률', 'Chance to Shock'));
+  push(...increased('출혈\\s*확률', 'Chance to Bleed'));
+  push(...increased('중독\\s*확률', 'Chance to Poison'));
+  push(...increased('원소\\s*상태\\s*이상\\s*확률', 'Elemental Ailment Chance'));
   push(...increased('점화\\s*강도', 'Ignite Magnitude'));
   push(...increased('유발하는\\s*감전\\s*강도', 'Magnitude of Shock you inflict'));
+  push(...increased('유발하는\\s*출혈\\s*강도', 'Magnitude of Bleeding you inflict'));
+  push(...increased('유발하는\\s*중독\\s*강도', 'Magnitude of Poison you inflict'));
+  push(...increased('상태\\s*이상\\s*지속시간', 'Ailment Duration on Enemies'));
+  push([re(`소환수\\s*모든\\s*원소\\s*저항\\s*${SIGNED}%`), (m) => `Minions have ${signed(m[1], m[2])}% to all Elemental Resistances`]);
+  push([re(`소환수\\s*치명타\\s*확률\\s*${PLAIN}%\\s*증가`), 'Minions have $1% increased Critical Hit Chance']);
 
   return out;
 }

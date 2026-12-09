@@ -20,6 +20,7 @@ import {
   evaluateGoldImpact,
   parseRateLimitHeaders,
 } from '../src/engine/tradeEngine';
+import { mergeMarketPrices, parsePoe2ScoutEconomy, parsePoeNinjaEconomy } from '../src/services/marketRates';
 
 describe('Client.txt 로그 파서 (한글·영문 지원)', () => {
   it('영문 은신처 입장 로그를 정확히 감지한다', () => {
@@ -186,5 +187,137 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     const segs = parsePoe2RichText('주의 <red>{ 저항 75% } 및 <gold>{ 핵심 스왑 }');
     expect(segs.some((s) => s.style === 'red' && s.text === '저항 75%')).toBe(true);
     expect(segs.some((s) => s.style === 'gold' && s.text === '핵심 스왑')).toBe(true);
+  });
+
+  it('확장된 한글 장비군 파싱과 재련 재료 매핑 및 데스크톱 시세 파서가 동작한다', () => {
+    const helmetText = [
+      '아이템 종류: 투구',
+      '아이템 희귀도: 희귀',
+      '영원의 왕관',
+      '고대 티아라',
+      '--------',
+      '아이템 레벨: 82',
+      '--------',
+      '최대 에너지 보호막 +140',
+      '화염 저항 +41%',
+    ].join('\n');
+    const parsedHelmet = parsePoe2ItemText(helmetText);
+    expect(parsedHelmet?.category).toBe('helmet');
+    expect(resolveForgemarkMaterial('helmet')).toBe('scarlet_hide');
+    expect(resolveForgemarkMaterial('quiver')).toBe('crimson_iron');
+
+    const daggerfootBoots = parsePoe2ItemText(
+      [
+        'Item Class: Boots',
+        'Rarity: Rare',
+        'Storm Stride',
+        'Daggerfoot Shoes',
+        '--------',
+        'Item Level: 81',
+        '--------',
+        '30% increased Movement Speed',
+      ].join('\n'),
+    );
+    expect(daggerfootBoots?.category).toBe('boots');
+    expect(resolveForgemarkMaterial(daggerfootBoots!.category)).toBe('scarlet_hide');
+
+    // PoE 2 poe.ninja API reports primaryValue in divine (core.primary) and converts via core.rates.exalted.
+    const ninja = parsePoeNinjaEconomy({
+      core: { primary: 'divine', rates: { exalted: 140 } },
+      lines: [
+        { id: 'divine', primaryValue: 1 },
+        { id: 'annul', primaryValue: 0.3 },
+      ],
+    });
+    expect(ninja.get('divine orb')).toBe(140);
+    expect(ninja.get('orb of annulment')).toBeCloseTo(42, 5);
+
+    // Without an exalted conversion rate, divine-denominated primaryValue must not be treated as exalted.
+    const ninjaNoRate = parsePoeNinjaEconomy({
+      core: { primary: 'divine' },
+      lines: [{ id: 'divine', primaryValue: 1 }],
+    });
+    expect(ninjaNoRate.size).toBe(0);
+
+    const scout = parsePoe2ScoutEconomy({
+      items: [{ text: 'Chaos Orb', currentPrice: 12.4 }],
+    });
+    expect(scout.get('chaos orb')).toBe(12.4);
+
+    const merged = mergeMarketPrices(
+      {
+        league: 'Standard',
+        source: 'snapshot',
+        updatedAt: '2026-01-01T00:00:00Z',
+        isLive: false,
+        items: [
+          {
+            id: 'divine',
+            nameKo: '신성한 오브',
+            nameEn: 'Divine Orb',
+            priceEx: 112,
+            change24h: 0,
+            volumeLevel: '높음',
+            trend: [100],
+            category: 'currency',
+          },
+          {
+            id: 'annul',
+            nameKo: '소멸의 오브',
+            nameEn: 'Orb of Annulment',
+            priceEx: 38,
+            change24h: 0,
+            volumeLevel: '높음',
+            trend: [35],
+            category: 'currency',
+          },
+          {
+            id: 'omen-sinistral',
+            nameKo: '좌측 소멸의 징조',
+            nameEn: 'Omen of Sinistral Annulment',
+            priceEx: 295,
+            change24h: 0,
+            volumeLevel: '낮음',
+            trend: [290],
+            category: 'omen_frag',
+          },
+        ],
+      },
+      'Standard',
+      ninja,
+      'poe.ninja',
+    );
+    expect(merged.isLive).toBe(true);
+    expect(merged.items[0].priceEx).toBe(140);
+    expect(merged.items[1].priceEx).toBe(42);
+    // Short id "annul" must never fuzzy-match "Omen of Sinistral Annulment".
+    expect(merged.items[2].priceEx).toBe(295);
+
+    const unmatched = mergeMarketPrices(
+      {
+        league: 'Standard',
+        source: 'snapshot',
+        updatedAt: '2026-01-01T00:00:00Z',
+        isLive: false,
+        items: [
+          {
+            id: 'uniq-astramentis',
+            nameKo: '아스트라멘티스',
+            nameEn: 'Astramentis',
+            priceEx: 2450,
+            change24h: 0,
+            volumeLevel: '낮음',
+            trend: [2400],
+            category: 'unique',
+          },
+        ],
+      },
+      'Standard',
+      ninja,
+      'poe.ninja',
+    );
+    expect(unmatched.isLive).toBe(false);
+    expect(unmatched.source).toBe('snapshot');
+    expect(unmatched.items[0].priceEx).toBe(2450);
   });
 });

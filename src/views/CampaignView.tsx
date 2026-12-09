@@ -102,7 +102,10 @@ export function CampaignView({ store }: CampaignViewProps) {
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  세션 사망 <strong className="num crimson">{atlas.totalDeaths + store.sessionDeaths - store.sessionDeathsOnRuns - 1}회</strong>
+                  세션 사망{' '}
+                  <strong className="num crimson">
+                    {Math.max(0, atlas.totalDeaths + store.sessionDeaths - store.sessionDeathsOnRuns)}회
+                  </strong>
                 </span>
               </>
             ) : (

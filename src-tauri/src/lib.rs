@@ -417,9 +417,12 @@ async fn fetch_trade_api(
     method: String,
     body: Option<String>,
 ) -> Result<TradeApiResponse, String> {
+    let is_get = method.eq_ignore_ascii_case("GET");
     let allowed = url.starts_with("https://www.pathofexile.com/api/trade2/")
         || url.starts_with("https://poe.game.daum.net/api/trade2/")
-        || url.starts_with("https://poe2scout.com/api/");
+        || (is_get && url.starts_with("https://poe2scout.com/api/"))
+        || (is_get && url.starts_with("https://api.poe2scout.com/items/"))
+        || (is_get && url.starts_with("https://poe.ninja/poe2/api/economy/"));
     if !allowed {
         return Err(
             "Only official PoE 2 Trade or public market endpoints are permitted.".to_string(),

@@ -3445,6 +3445,8 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   setBuildSubTab: 'view.set',
   setReforgeSubTab: 'view.set',
   toggleCompactHud: 'hud.set',
+  loadDemoData: { notExposed: 'UI demo data toggle for first-time players exploring the app.' },
+  clearDemoData: { notExposed: 'UI demo data reset for first-time players exploring the app.' },
   setServerUrl: 'squad.server.set',
   setAuthModalOpen: 'squad.auth.open',
   loginSquad: 'squad.login',

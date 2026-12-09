@@ -95,6 +95,14 @@ describe('translateModLineToPob', () => {
     expect(translateModLineToPob('번개 피해 6~58 추가')).toEqual({ text: 'Adds 6 to 58 Lightning Damage', translated: true });
     expect(translateModLineToPob('최대 생명력 +1,200')).toEqual({ text: '+1200 to maximum Life', translated: true });
     expect(translateModLineToPob('마나 재생 속도 12.5% 증가')).toEqual({ text: '12.5% increased Mana Regeneration Rate', translated: true });
+    expect(translateModLineToPob('공격 시 번개 피해 12~45 추가')).toEqual({ text: 'Adds 12 to 45 Lightning Damage to Attacks', translated: true });
+    expect(translateModLineToPob('주문 시 화염 피해 8~16 추가')).toEqual({ text: 'Adds 8 to 16 Fire Damage to Spells', translated: true });
+    expect(translateModLineToPob('모든 화염 스킬 레벨 +3')).toEqual({ text: '+3 to Level of all Fire Skills', translated: true });
+    expect(translateModLineToPob('치명타 명중 확률 +2.5%')).toEqual({ text: '+2.5% to Critical Hit Chance', translated: true });
+    expect(translateModLineToPob('적 처치 시 생명력 18 획득')).toEqual({ text: 'Gain 18 Life per Enemy Killed', translated: true });
+    expect(translateModLineToPob('초당 최대 생명력의 1.5% 재생')).toEqual({ text: 'Regenerate 1.5% of Life per second', translated: true });
+    expect(translateModLineToPob('유발하는 출혈 강도 22% 증가')).toEqual({ text: '22% increased Magnitude of Bleeding you inflict', translated: true });
+    expect(translateModLineToPob('소환수 모든 원소 저항 +12%')).toEqual({ text: 'Minions have +12% to all Elemental Resistances', translated: true });
   });
 
   it('writes a percentage range as its middle value', () => {

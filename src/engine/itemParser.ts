@@ -2,23 +2,34 @@ import { MOD_POOL } from '../data/reforgeData';
 import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
 
 const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
-  { pattern: /crossbow|석궁/i, category: 'crossbow' },
+  { pattern: /\bcrossbows?\b|석궁|쇠뇌/i, category: 'crossbow' },
+  { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
-  { pattern: /spear|창/i, category: 'spear' },
-  { pattern: /quartersta|육척봉/i, category: 'quarterstaff' },
-  { pattern: /wand|마법봉/i, category: 'wand' },
-  { pattern: /body armour|갑옷/i, category: 'body_armour' },
-  { pattern: /gloves|장갑/i, category: 'gloves' },
-  { pattern: /boots|장화/i, category: 'boots' },
-  { pattern: /rings?|반지/i, category: 'ring' },
-  { pattern: /amulets?|목걸이/i, category: 'amulet' },
+  { pattern: /\bspears?\b|창/i, category: 'spear' },
+  { pattern: /\bquartersta\w*|육척봉|쿼터스태프/i, category: 'quarterstaff' },
+  { pattern: /\bstaves?\b|\bstaff\b|지팡이/i, category: 'staff' },
+  { pattern: /\bsceptres?\b|셉터/i, category: 'sceptre' },
+  { pattern: /\bwands?\b|마법봉/i, category: 'wand' },
+  { pattern: /\bmaces?\b|철퇴/i, category: 'mace' },
+  { pattern: /\bbody armour\b|갑옷/i, category: 'body_armour' },
+  { pattern: /\bhelmets?\b|투구/i, category: 'helmet' },
+  { pattern: /\bgloves\b|장갑/i, category: 'gloves' },
+  { pattern: /\bboots\b|\bshoes\b|\bgreaves\b|\bsandals\b|\bsabatons\b|장화/i, category: 'boots' },
+  { pattern: /\bbelts?\b|허리띠/i, category: 'belt' },
+  { pattern: /\bshields?\b|\bbucklers?\b|방패|버클러/i, category: 'shield' },
+  { pattern: /\bfoci\b|\bfocus\b|집중구/i, category: 'focus' },
+  { pattern: /\brings?\b|반지/i, category: 'ring' },
+  { pattern: /\bamulets?\b|목걸이/i, category: 'amulet' },
+  { pattern: /\bdaggers?\b|단검/i, category: 'dagger' },
 ];
 
 export function detectItemCategory(itemClass: string, baseType: string): ItemCategory {
-  const combined = `${itemClass} ${baseType}`;
-  for (const entry of CLASS_MAP) {
-    if (entry.pattern.test(combined)) {
-      return entry.category;
+  for (const source of [itemClass, baseType]) {
+    if (!source) continue;
+    for (const entry of CLASS_MAP) {
+      if (entry.pattern.test(source)) {
+        return entry.category;
+      }
     }
   }
   return 'unknown';
@@ -223,7 +234,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
       } else if (/^(Attacks per Second|초당 공격 횟수)\s*:/i.test(line)) {
         aps = Number(line.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
         isMetaSection = true;
-      } else if (/^(?:Requirements|요구사항|Level|레벨|Str|Dex|Int|힘|민첩|지능|Armour|Evasion Rating|Evasion|Energy Shield|Runic Ward|Ward|Spirit|Block chance|방어도|회피|에너지 보호막|룬 수호|정신력|막기 확률|Critical Hit Chance|치명타 명중 확률|Reload Time)\s*:/i.test(line)) {
+      } else if (/^(?:Requirements|요구사항|요구 레벨|Level|레벨|Str|Dex|Int|힘|민첩|지능|Armour|Evasion Rating|Evasion|Energy Shield|Runic Ward|Ward|Spirit|Block chance|방어도|회피|에너지 보호막|룬 수호|정신력|막기 확률|Critical Hit Chance|치명타 명중 확률|Reload Time|재장전 시간|Weapon Range|무기 사거리|Chaos Damage|카오스 피해)\s*:/i.test(line)) {
         isMetaSection = true;
       }
     }
@@ -235,7 +246,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
 
   const modSections = sections.slice(modStartIndex).filter((sec) => {
     const txt = sec.join(' ').trim();
-    return !/^(Corrupted|타락함|Mirrored|복제됨|Note:|메모:)/i.test(txt);
+    return !/^(Corrupted|타락함|Mirrored|복제됨|Unidentified|미확인|Note:|메모:)/i.test(txt);
   });
 
   const allRawMods = modSections.flat();

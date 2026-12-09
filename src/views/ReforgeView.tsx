@@ -91,6 +91,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? 112;
   const chaosRate = store.marketRates.items.find((i) => i.id === 'chaos')?.priceEx ?? 14.5;
   const crimsonRate = store.marketRates.items.find((i) => i.id === 'crimson-iron')?.priceEx ?? 34;
+  const scarletRate = store.marketRates.items.find((i) => i.id === 'scarlet-hide')?.priceEx ?? 21;
+  const vermilionRate = store.marketRates.items.find((i) => i.id === 'vermilion-gold')?.priceEx ?? 28;
+  const komakiRate = store.marketRates.items.find((i) => i.id === 'vial-komaki')?.priceEx ?? 58;
+  const eldraRate = store.marketRates.items.find((i) => i.id === 'vial-eldra')?.priceEx ?? 46;
+  const rithvaRate = store.marketRates.items.find((i) => i.id === 'vial-rithva')?.priceEx ?? 39;
 
   const currentLeagueLabel =
     LEAGUE_OPTIONS.find((l) => l.slug === store.selectedLeague)?.labelKo ?? '정복자 리그 1.0';
@@ -182,6 +187,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span>
                   등록 품목 <strong className="num">{store.marketRates.items.length}종</strong>
                 </span>
+                <span className="inline-dot" />
+                <span className={`tag ${store.marketRates.isLive ? 'tag-jade' : 'tag-quiet'}`}>
+                  {store.marketRates.isLive ? '실시간 연동' : '오프라인 참고 스냅샷'}
+                </span>
               </>
             ) : (
               <>
@@ -190,6 +199,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </span>
                 <span className="inline-dot" />
                 <span>약관 3.30.0 준수 · 수동 1클릭 감정</span>
+                <span className="inline-dot" />
+                <span className="tag tag-gold">1.0 추정 가중치 모델</span>
               </>
             )}
           </div>
@@ -259,6 +270,42 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </button>
         </div>
       </nav>
+
+      {subTab === 'appraise' && (!item || !evaluation) && (
+        <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '24px 20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <h2 className="panel-title" style={{ marginBottom: 4 }}>감정할 아이템을 붙여넣어 주세요</h2>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                게임에서 아이템 위에 마우스를 올리고 <kbd>Ctrl+C</kbd>를 누른 뒤 우상단 <strong>[클립보드 감정]</strong>을 클릭하거나 아래 입력창에 붙여넣으면 옵션 분석과 1.0 재련 기댓값을 계산합니다.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void handlePasteFromClipboard()}>
+                <ClipboardPaste size={13} />
+                클립보드에서 바로 감정
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[0].text)}
+              >
+                샘플 아이템으로 체험
+              </button>
+            </div>
+          </div>
+          <textarea
+            className="textarea mono"
+            rows={6}
+            placeholder="게임에서 Ctrl+C로 복사한 한글/영문 아이템 텍스트를 여기에 붙여넣으세요..."
+            value={store.activeItemText}
+            onChange={(e) => store.ingestClipboardItem(e.target.value)}
+          />
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            ※ 1.0 재련 기댓값은 공식 데이터마이닝 확정 전 추정 가중치 기반 참고치이며, 1.0 정식 데이터 공개 시 업데이트됩니다.
+          </div>
+        </section>
+      )}
 
       {subTab === 'appraise' && item && evaluation && (
         <>
@@ -549,14 +596,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">주홍빛 가죽 / 주사빛 황금</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
-                  21 / 28 엑잘
+                  {scarletRate} / {vermilionRate} 엑잘
                 </span>
                 <span className="kpi-meta">방어구(가죽) · 반지/목걸이(황금) 전용</span>
               </div>
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">피의 약병 3종 (코마키 · 엘드라 · 리스바)</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
-                  58 / 46 / 39 엑잘
+                  {komakiRate} / {eldraRate} / {rithvaRate} 엑잘
                 </span>
                 <span className="kpi-meta">원하는 태그 가중치 집중 · 기댓값 2배 이상 상승</span>
               </div>
@@ -639,8 +686,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           <div className="economy-split">
             <section className="panel" aria-label="이코노미 실시간 시세표">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
-                <h2 className="panel-title">실시간 시세 현황</h2>
-                <span className="panel-hint num">{filteredMarket.length}종 · 10분 캐시</span>
+                <h2 className="panel-title">
+                  {store.marketRates.isLive ? '실시간 시세 현황' : '참고 시세 현황 (오프라인 스냅샷)'}
+                </h2>
+                <span className="panel-hint num">{store.marketRates.source}</span>
               </div>
               <div>
                 <table className="data-table economy-table">

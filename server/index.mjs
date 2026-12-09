@@ -138,13 +138,56 @@ export function createSquadServer(options = {}) {
 
     let liveSource = null;
     const priceByName = new Map();
+    const idAliases = {
+      divine: 'divine orb',
+      annul: 'orb of annulment',
+      chaos: 'chaos orb',
+      chance: 'orb of chance',
+      vaal: 'vaal orb',
+      exalted: 'exalted orb',
+    };
+    const normalizeKey = (raw) => {
+      const cleaned = String(raw || '').trim().toLowerCase();
+      return idAliases[cleaned] ?? cleaned;
+    };
 
     if (ninjaJson && Array.isArray(ninjaJson.lines) && ninjaJson.lines.length > 0) {
       liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
+      const corePrimary = String(ninjaJson.core?.primary ?? '').trim().toLowerCase();
+      const rateExalted = Number(ninjaJson.core?.rates?.exalted ?? 0);
+      let exaltedPerPrimary = null;
+      if (corePrimary === 'exalted') {
+        exaltedPerPrimary = 1;
+      } else if (Number.isFinite(rateExalted) && rateExalted > 0) {
+        exaltedPerPrimary = rateExalted;
+      } else {
+        for (const line of ninjaJson.lines) {
+          const key = normalizeKey(line.currencyTypeName || line.name || line.id);
+          const pv = Number(line.primaryValue ?? 0);
+          if (key === 'exalted orb' && Number.isFinite(pv) && pv > 0) {
+            exaltedPerPrimary = 1 / pv;
+            break;
+          }
+        }
+      }
       for (const line of ninjaJson.lines) {
-        const key = String(line.id || line.currencyTypeName || line.name || '').toLowerCase();
-        const val = Number(line.primaryValue ?? line.chaosEquivalent ?? 0);
-        if (key && val > 0) priceByName.set(key, val);
+        let valEx = 0;
+        if (line.primaryValue !== undefined && line.primaryValue !== null) {
+          const pv = Number(line.primaryValue);
+          if (!Number.isFinite(pv) || pv <= 0 || exaltedPerPrimary === null) continue;
+          valEx = pv * exaltedPerPrimary;
+        } else {
+          const legacy = Number(line.chaosEquivalent ?? 0);
+          if (!Number.isFinite(legacy) || legacy <= 0) continue;
+          valEx = legacy;
+        }
+        const key = normalizeKey(line.currencyTypeName || line.name || line.id);
+        if (key) priceByName.set(key, valEx);
+        const idKey = normalizeKey(line.id);
+        if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, valEx);
+      }
+      if (corePrimary === 'divine' && exaltedPerPrimary !== null && exaltedPerPrimary > 0) {
+        priceByName.set('divine orb', exaltedPerPrimary);
       }
     } else if (!skipExternalFetch) {
       const scoutJson = await tryFetchJson(
@@ -153,27 +196,35 @@ export function createSquadServer(options = {}) {
       if (scoutJson && Array.isArray(scoutJson.items) && scoutJson.items.length > 0) {
         liveSource = `poe2scout 공개 API (${cleanLeague} · 10분 캐시)`;
         for (const row of scoutJson.items) {
-          const key = String(row.text || row.apiId || '').toLowerCase();
           const val = Number(row.currentPrice ?? 0);
-          if (key && val > 0) priceByName.set(key, val);
+          if (!Number.isFinite(val) || val <= 0) continue;
+          const key = normalizeKey(row.text || row.apiId);
+          if (key) priceByName.set(key, val);
+          const idKey = normalizeKey(row.apiId);
+          if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, val);
         }
       }
     }
 
+    let matchedCount = 0;
+    const items = FALLBACK_MARKET_RATES.items.map((item) => {
+      if (priceByName.size === 0) return item;
+      const enLower = normalizeKey(item.nameEn);
+      const matched = enLower ? priceByName.get(enLower) : undefined;
+      if (matched !== undefined) {
+        matchedCount += 1;
+        return { ...item, priceEx: Math.round(matched * 10) / 10 };
+      }
+      return item;
+    });
+
+    const isLive = Boolean(liveSource) && matchedCount > 0;
     const merged = {
       league: cleanLeague,
-      source: liveSource || `1.0 기준 이코노미 스냅샷 (${cleanLeague} · 오픈 후 자동 실시간 연동)`,
+      source: isLive ? liveSource : `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
       updatedAt: new Date().toISOString(),
-      items: FALLBACK_MARKET_RATES.items.map((item) => {
-        if (priceByName.size === 0) return item;
-        const enLower = (item.nameEn || '').toLowerCase();
-        for (const [k, v] of priceByName.entries()) {
-          if (enLower && (k.includes(enLower) || enLower.includes(k))) {
-            return { ...item, priceEx: Math.round(v * 10) / 10 };
-          }
-        }
-        return item;
-      }),
+      isLive,
+      items,
     };
 
     marketCacheByLeague.set(cleanLeague, { fetchedAt: now, data: merged });

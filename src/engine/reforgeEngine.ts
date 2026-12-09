@@ -10,13 +10,23 @@ import type {
 } from '../types/poe2';
 
 export function resolveForgemarkMaterial(category: ItemCategory): ForgemarkMaterialId {
-  if (['body_armour', 'gloves', 'boots'].includes(category)) {
+  if (['body_armour', 'helmet', 'gloves', 'boots', 'belt', 'shield', 'focus'].includes(category)) {
     return 'scarlet_hide';
   }
   if (['ring', 'amulet'].includes(category)) {
     return 'vermilion_gold';
   }
   return 'crimson_iron';
+}
+
+function mapCategoryToPoolKey(category: ItemCategory): ItemCategory {
+  if (category === 'helmet' || category === 'belt' || category === 'shield' || category === 'focus') {
+    return 'body_armour';
+  }
+  if (category === 'mace' || category === 'dagger') return 'spear';
+  if (category === 'staff' || category === 'sceptre') return 'wand';
+  if (category === 'quiver' || category === 'unknown') return 'bow';
+  return category;
 }
 
 export function evaluateReforge(
@@ -97,7 +107,7 @@ export function evaluateReforge(
     targetSlot = 'prefix';
   }
 
-  const effectiveCategory: ItemCategory = item.category === 'unknown' ? 'bow' : item.category;
+  const effectiveCategory: ItemCategory = mapCategoryToPoolKey(item.category);
 
   let pool = MOD_POOL.filter((entry) => {
     if (!entry.categories.includes(effectiveCategory)) return false;
