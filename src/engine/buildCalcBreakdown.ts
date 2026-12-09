@@ -601,7 +601,7 @@ export function calculatePob2Breakdown(
     survivalReasonsKo.push('평균 원소 저항 75% 이상, 카오스 저항 20% 이상, 피격 풀 2,800 이상, 유효 체력 22,000 이상을 충족합니다.');
   }
 
-  const computedLife = Math.round(trace.flatLife * (1 + trace.incLifePct / 100) * trace.moreLifeMult);
+  const computedLife = Math.max(1, Math.round(Math.max(1, trace.flatLife) * Math.max(0, 1 + trace.incLifePct / 100) * Math.max(0.05, trace.moreLifeMult)));
   const lifePool: StatPoolBreakdown = {
     key: 'life',
     labelKo: '최대 생명력',

@@ -6,7 +6,7 @@ import { createAgentRuntime } from '../src/agent/runtime';
 import { STATE_SECTIONS } from '../src/agent/snapshot';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
-import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import { applyBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
@@ -571,13 +571,9 @@ function createStatefulMockStore() {
     applyAiProposal: (id: string) => {
       const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
       if (!prop) return { ok: false, errorKo: 'not found' };
-      if (prop.status === 'applied') return { ok: false, errorKo: 'already applied' };
-      if (prop.status === 'rejected') return { ok: false, errorKo: 'already rejected' };
-      const next =
-        fingerprintBuildState(store.pob2State) === prop.baseFingerprint && prop.simulatedState
-          ? structuredClone(prop.simulatedState)
-          : applyProposalOperationsToClone(bundle, store.pob2State, prop.operations).nextState;
-      setPob(next);
+      const res = applyBuildProposal(bundle, store.pob2State, prop);
+      if (!res.ok || !res.nextState) return { ok: false, errorKo: res.errorKo };
+      setPob(res.nextState);
       store.canUndoProposalId = id;
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'applied' } : p));
       return { ok: true };

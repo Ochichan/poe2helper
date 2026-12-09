@@ -517,9 +517,16 @@ export function buildVendorRegexFromBuild(
     tokens.push(isKo ? '홈:|고급' : 'sockets:|superior');
   }
 
-  let regex = `"${tokens.join('|')}"`;
-  if (regex.length > 250) {
-    regex = `"${tokens.slice(0, 4).join('|')}"`.slice(0, 250);
+  const fitted: string[] = [];
+  let innerLen = 0;
+  for (const tok of tokens) {
+    const cleanTok = tok.replace(/"/g, '').trim();
+    if (!cleanTok) continue;
+    const addLen = fitted.length === 0 ? cleanTok.length : 1 + cleanTok.length;
+    if (2 + innerLen + addLen > 250) continue;
+    fitted.push(cleanTok);
+    innerLen += addLen;
   }
+  const regex = fitted.length > 0 ? `"${fitted.join('|')}"` : '';
   return { regex, charCount: regex.length, reasonsKo };
 }

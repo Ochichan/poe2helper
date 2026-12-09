@@ -232,10 +232,12 @@ export type ProposalOp =
   | { kind: 'allocate_node_path'; nodeId: string }
   | { kind: 'unallocate_node'; nodeId: string }
   | { kind: 'set_anoint'; nodeId: string | null }
+  | { kind: 'socket_jewel'; socketNodeId: string; jewelId: string | null }
   | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string }
   | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[] }
   | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string }
   | { kind: 'update_skill_supports'; setupId?: string; supportGemIds: string[]; disabledSupportIndices?: number[] }
+  | { kind: 'toggle_skill'; setupId: string; enabled: boolean }
   | { kind: 'add_skill_setup'; activeSkillId: string; nameKo?: string; supportGemIds?: string[]; includeInFullDps?: boolean }
   | { kind: 'update_config'; patch: Pob2BuildConfigPatch }
   | { kind: 'toggle_flask'; flaskId: string; enabled: boolean }

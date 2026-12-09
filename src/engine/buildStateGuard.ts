@@ -29,10 +29,27 @@ const inRange = (value: unknown, min: number, max: number): value is number =>
 const isWholeInRange = (value: unknown, min: number, max: number): value is number =>
   Number.isInteger(value) && inRange(value, min, max);
 
+const isOptionalFiniteNumber = (value: unknown): boolean =>
+  value === undefined || (typeof value === 'number' && Number.isFinite(value));
+
 const isGearSlotItem = (item: unknown): boolean =>
   isRecord(item) &&
   isText(item.nameKo) &&
   isText(item.baseType) &&
+  (item.slotId === undefined || GEAR_SLOTS.includes(item.slotId as GearSlotId)) &&
+  (item.slotKo === undefined || isText(item.slotKo)) &&
+  isOptionalFiniteNumber(item.itemLevel) &&
+  isOptionalFiniteNumber(item.physMin) &&
+  isOptionalFiniteNumber(item.physMax) &&
+  isOptionalFiniteNumber(item.eleMin) &&
+  isOptionalFiniteNumber(item.eleMax) &&
+  isOptionalFiniteNumber(item.attacksPerSec) &&
+  isOptionalFiniteNumber(item.weaponCritPct) &&
+  isOptionalFiniteNumber(item.armour) &&
+  isOptionalFiniteNumber(item.evasion) &&
+  isOptionalFiniteNumber(item.energyShield) &&
+  isOptionalFiniteNumber(item.runicWard) &&
+  isOptionalFiniteNumber(item.spirit) &&
   isWholeInRange(item.maxSockets, 0, 6) &&
   isTextList(item.runeSlotKeys) &&
   isTextList(item.socketedIds) &&
