@@ -202,6 +202,17 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 {auth.openaiSiwcConnected && (
                   <button
                     type="button"
+                    className="btn"
+                    disabled={busy !== null || store.aiModelsLoading}
+                    onClick={() => void store.refreshAiModels('openai_siwc')}
+                  >
+                    <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
+                    최신 모델 동기화 ({store.aiModels.filter((m) => m.provider === 'openai_siwc').length})
+                  </button>
+                )}
+                {auth.openaiSiwcConnected && (
+                  <button
+                    type="button"
                     className="btn btn-danger"
                     disabled={busy !== null}
                     onClick={() => void handleDisconnect('openai_siwc')}

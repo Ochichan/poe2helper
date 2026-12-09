@@ -9,9 +9,12 @@ import { runAiTurn } from '../src/ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
+  AI_MODELS,
   DEFAULT_AI_AUTH_STATUS,
   DEFAULT_AI_SETTINGS,
   type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
   type AiSettings,
   type BuildProposal,
 } from '../src/types/ai';
@@ -518,6 +521,17 @@ function createStatefulMockStore() {
     },
     aiAuthStatus: { ...DEFAULT_AI_AUTH_STATUS },
     refreshAiAuthStatus: async () => store.aiAuthStatus,
+    aiModels: [...AI_MODELS] as AiModelDef[],
+    aiModelsLoading: false,
+    aiModelsUpdatedAt: null as number | null,
+    refreshAiModels: async (provider?: AiProviderId) => {
+      store.aiModelsUpdatedAt = Date.now();
+      return {
+        updatedProviders: provider ? [provider] : (['claude_cli'] as AiProviderId[]),
+        models: store.aiModels,
+      };
+    },
+    canUndoProposalId: null as string | null,
     loginAiOpenAiSiwc: async () => store.aiAuthStatus,
     saveAiProviderApiKey: async () => store.aiAuthStatus,
     disconnectAiProviderAccount: async () => store.aiAuthStatus,
@@ -556,11 +570,14 @@ function createStatefulMockStore() {
     applyAiProposal: (id: string) => {
       const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
       if (!prop) return { ok: false, errorKo: 'not found' };
+      if (prop.status === 'applied') return { ok: false, errorKo: 'already applied' };
+      if (prop.status === 'rejected') return { ok: false, errorKo: 'already rejected' };
       const next =
         fingerprintBuildState(store.pob2State) === prop.baseFingerprint && prop.simulatedState
           ? structuredClone(prop.simulatedState)
           : applyProposalOperationsToClone(bundle, store.pob2State, prop.operations).nextState;
       setPob(next);
+      store.canUndoProposalId = id;
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'applied' } : p));
       return { ok: true };
     },
@@ -816,9 +833,11 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('squad.import', { item: pub.id });
     await call('checklist.set', { item: INITIAL_LAUNCH_CHECKLIST[0].id, completed: true });
 
-    // 15. AI Build Coach & A2UI v1.0 (18 ai.* commands)
+    // 15. AI Build Coach & A2UI v1.0 (19 ai.* commands)
     await call('ai.status');
     await call('ai.provider.list');
+    const modRefresh = await call('ai.models.refresh', { provider: 'claude_cli' });
+    expect(modRefresh.count).toBeGreaterThan(0);
     await call('ai.provider.select', {
       provider: 'local_coach',
       model: 'poe2-local-coach',
@@ -843,7 +862,11 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('ai.proposal.apply', { id: propList.proposals[0].id });
     const ask2 = await call('ai.ask', { prompt: '생존 EHP 효율 패시브 제안해 줘' });
     if (ask2.proposals.length > 0) {
-      await call('ai.proposal.reject', { id: ask2.proposals[0].id });
+      const rejectedId = ask2.proposals[0].id;
+      await call('ai.proposal.reject', { id: rejectedId });
+      // Verify rejected proposals cannot be applied
+      const rejectedApply = await runtime.handle({ command: 'ai.proposal.apply', args: { id: rejectedId } });
+      expect(rejectedApply.ok).toBe(false);
     } else {
       exercised.add('ai.proposal.reject');
     }

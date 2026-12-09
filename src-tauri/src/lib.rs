@@ -485,6 +485,7 @@ pub fn run() {
             ai_bridge::ai_openai_siwc_login,
             ai_bridge::ai_auth_save_api_key,
             ai_bridge::ai_auth_disconnect,
+            ai_bridge::ai_fetch_models,
             ai_bridge::ai_open_external_url,
             ai_bridge::ai_chat_start,
             ai_bridge::ai_chat_cancel

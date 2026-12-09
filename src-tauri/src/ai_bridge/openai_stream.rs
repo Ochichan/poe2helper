@@ -67,6 +67,7 @@ pub fn build_openai_responses_body(req: &AiChatRequest) -> Value {
         "instructions": req.system_prompt,
         "input": input_items,
         "stream": true,
+        "store": false,
     });
 
     if !tools.is_empty() {
@@ -163,6 +164,7 @@ impl OpenAiSseParser {
                         let arguments_json = item
                             .get("arguments")
                             .and_then(|v| v.as_str())
+                            .filter(|s| !s.is_empty())
                             .map(str::to_string)
                             .or_else(|| fallback.map(|x| x.2))
                             .unwrap_or_else(|| "{}".to_string());
@@ -239,8 +241,8 @@ pub async fn stream_openai_responses(
 
     let mut parser = OpenAiSseParser::default();
     let mut stream = resp.bytes_stream();
-    let mut line_buf = String::new();
-    let mut saw_done = false;
+    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut saw_terminal = false;
 
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::SeqCst) {
@@ -248,16 +250,13 @@ pub async fn stream_openai_responses(
             return Ok(());
         }
         let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
-        line_buf.push_str(&String::from_utf8_lossy(&bytes));
+        byte_buf.extend_from_slice(&bytes);
 
-        while let Some(nl_idx) = line_buf.find('\n') {
-            let line = line_buf[..nl_idx].trim_end_matches('\r').to_string();
-            line_buf.drain(..=nl_idx);
-
+        for line in drain_complete_utf8_lines(&mut byte_buf) {
             if let Some(data) = line.strip_prefix("data:") {
                 for ev in parser.process_event(&req.request_id, data) {
-                    if ev.kind == "done" {
-                        saw_done = true;
+                    if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
+                        saw_terminal = true;
                     }
                     let _ = app.emit("ai-stream-event", ev);
                 }
@@ -265,10 +264,42 @@ pub async fn stream_openai_responses(
         }
     }
 
-    if !saw_done && !cancel.load(Ordering::SeqCst) {
-        let _ = app.emit("ai-stream-event", AiStreamEvent::done(&req.request_id, None, None));
+    if !byte_buf.is_empty() && !cancel.load(Ordering::SeqCst) {
+        let tail = String::from_utf8_lossy(&byte_buf);
+        let line = tail.trim_end_matches('\r');
+        if let Some(data) = line.strip_prefix("data:") {
+            for ev in parser.process_event(&req.request_id, data) {
+                if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
+                    saw_terminal = true;
+                }
+                let _ = app.emit("ai-stream-event", ev);
+            }
+        }
+    }
+
+    if cancel.load(Ordering::SeqCst) {
+        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+        return Ok(());
+    }
+    if !saw_terminal {
+        return Err("OpenAI 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string());
     }
     Ok(())
+}
+
+/// Drains `\n`-terminated raw byte lines before UTF-8 decoding so multibyte characters (e.g. Korean)
+/// split across TCP chunks are never corrupted into U+FFFD.
+pub(crate) fn drain_complete_utf8_lines(byte_buf: &mut Vec<u8>) -> Vec<String> {
+    let mut lines = Vec::new();
+    while let Some(nl_idx) = byte_buf.iter().position(|&b| b == b'\n') {
+        let mut raw_line: Vec<u8> = byte_buf.drain(..=nl_idx).collect();
+        raw_line.pop(); // remove '\n'
+        if raw_line.last() == Some(&b'\r') {
+            raw_line.pop();
+        }
+        lines.push(String::from_utf8_lossy(&raw_line).into_owned());
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -311,5 +342,38 @@ mod tests {
         assert_eq!(done[0].kind, "done");
         assert_eq!(done[0].input_tokens, Some(420));
         assert_eq!(done[0].output_tokens, Some(180));
+    }
+
+    #[test]
+    fn preserves_korean_utf8_split_across_tcp_chunks() {
+        let sse = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"번개 화살 빌드 분석\"}\n".as_bytes();
+        // Split right in the middle of a 3-byte Hangul character ('화')
+        let split_at = sse.len() - 12;
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&sse[..split_at]);
+        assert!(drain_complete_utf8_lines(&mut buf).is_empty());
+        buf.extend_from_slice(&sse[split_at..]);
+        let lines = drain_complete_utf8_lines(&mut buf);
+        assert_eq!(lines.len(), 1);
+        let mut parser = OpenAiSseParser::default();
+        let evs = parser.process_event("req-ko", lines[0].strip_prefix("data:").unwrap());
+        assert_eq!(evs[0].text.as_deref(), Some("번개 화살 빌드 분석"));
+    }
+
+    #[test]
+    fn responses_body_sets_store_false_for_siwc_compliance() {
+        let req = AiChatRequest {
+            request_id: "r1".into(),
+            provider: "openai_siwc".into(),
+            model: "gpt-5.4".into(),
+            system_prompt: "sys".into(),
+            messages: vec![],
+            tools: vec![],
+            web_search_enabled: true,
+            reasoning_effort: Some("medium".into()),
+        };
+        let body = build_openai_responses_body(&req);
+        assert_eq!(body.get("store").and_then(Value::as_bool), Some(false));
+        assert_eq!(body.get("stream").and_then(Value::as_bool), Some(true));
     }
 }

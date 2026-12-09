@@ -2,6 +2,7 @@ import { isTauriRuntime } from './nativeBridge';
 import {
   DEFAULT_AI_AUTH_STATUS,
   type AiAuthStatus,
+  type AiModelDef,
   type AiProviderId,
   type AiReasoningEffort,
   type AiStreamEvent,
@@ -27,10 +28,18 @@ export type MockAiStreamHandler = (
 ) => Promise<void>;
 
 let mockStreamHandler: MockAiStreamHandler | null = null;
+let mockModelsFetcher: ((provider: AiProviderId) => Promise<AiModelDef[]>) | null = null;
 
 /** Test/dev seam for deterministic streaming & multi-turn tool calling without external network calls. */
 export function setMockAiStreamHandler(handler: MockAiStreamHandler | null): void {
   mockStreamHandler = handler;
+}
+
+/** Test/dev seam for deterministic remote model catalog refresh without external network calls. */
+export function setMockModelsFetcher(
+  fetcher: ((provider: AiProviderId) => Promise<AiModelDef[]>) | null,
+): void {
+  mockModelsFetcher = fetcher;
 }
 
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -149,6 +158,21 @@ export async function disconnectAiProvider(
   return { ...res, desktopRuntime: true };
 }
 
+export async function fetchProviderModels(provider: AiProviderId): Promise<AiModelDef[]> {
+  if (mockModelsFetcher) {
+    return mockModelsFetcher(provider);
+  }
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  try {
+    const models = await tauriInvoke<AiModelDef[]>('ai_fetch_models', { provider });
+    return Array.isArray(models) ? models : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function runAiStreamRequest(
   req: AiStreamStartRequest,
   onEvent: (event: AiStreamEvent) => void,
@@ -159,7 +183,16 @@ export async function runAiStreamRequest(
       onEvent({ requestId: req.requestId, kind: 'cancelled' });
       return;
     }
-    await mockStreamHandler(req, onEvent);
+    let mockError: Error | null = null;
+    await mockStreamHandler(req, (ev) => {
+      onEvent(ev);
+      if (ev.kind === 'error') {
+        mockError = new Error(ev.text || 'AI 응답 중 오류가 발생했습니다.');
+      }
+    });
+    if (mockError) {
+      throw mockError;
+    }
     return;
   }
 
@@ -171,11 +204,10 @@ export async function runAiStreamRequest(
 
   const { listen } = await import('@tauri-apps/api/event');
   let finished = false;
+  let streamError: Error | null = null;
   let resolveDone: (() => void) | null = null;
-  let rejectDone: ((err: Error) => void) | null = null;
-  const waitDone = new Promise<void>((resolve, reject) => {
+  const waitDone = new Promise<void>((resolve) => {
     resolveDone = resolve;
-    rejectDone = reject;
   });
 
   const unlisten = await listen<AiStreamEvent>('ai-stream-event', (ev) => {
@@ -185,8 +217,9 @@ export async function runAiStreamRequest(
       finished = true;
       resolveDone?.();
     } else if (ev.payload.kind === 'error') {
+      streamError = new Error(ev.payload.text || 'AI 응답 중 오류가 발생했습니다.');
       finished = true;
-      rejectDone?.(new Error(ev.payload.text || 'AI 응답 중 오류가 발생했습니다.'));
+      resolveDone?.();
     }
   });
 
@@ -199,6 +232,9 @@ export async function runAiStreamRequest(
     await tauriInvoke<void>('ai_chat_start', { request: req });
     if (!finished) {
       await waitDone;
+    }
+    if (streamError) {
+      throw streamError;
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);

@@ -12,9 +12,12 @@ import { runAiTurn } from '../src/ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
+  AI_MODELS,
   DEFAULT_AI_AUTH_STATUS,
   DEFAULT_AI_SETTINGS,
   type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
   type BuildProposal,
 } from '../src/types/ai';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
@@ -335,6 +338,17 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       updateAiSettings: (patch: any) => { store.aiSettings = { ...store.aiSettings, ...patch }; },
       aiAuthStatus: { ...DEFAULT_AI_AUTH_STATUS },
       refreshAiAuthStatus: async () => store.aiAuthStatus,
+      aiModels: [...AI_MODELS] as AiModelDef[],
+      aiModelsLoading: false,
+      aiModelsUpdatedAt: null as number | null,
+      refreshAiModels: async (provider?: AiProviderId) => {
+        store.aiModelsUpdatedAt = Date.now();
+        return {
+          updatedProviders: provider ? [provider] : (['claude_cli'] as AiProviderId[]),
+          models: store.aiModels,
+        };
+      },
+      canUndoProposalId: null as string | null,
       disconnectAiProviderAccount: async () => store.aiAuthStatus,
       aiProposals: [] as BuildProposal[],
       aiStreaming: false,
@@ -505,6 +519,10 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     const aiStat = await runWl(['ai.status', '--compact']);
     expect(aiStat.status).toBe(0);
     expect(JSON.parse(aiStat.stdout).settings.provider).toBe('local_coach');
+
+    const aiModels = await runWl(['ai.models.refresh', '--provider', 'claude_cli', '--compact']);
+    expect(aiModels.status).toBe(0);
+    expect(JSON.parse(aiModels.stdout).count).toBeGreaterThan(0);
 
     const aiAsk = await runWl(['ai.ask', '--prompt', '다음 패시브 포인트 DPS 효율 추천해 줘', '--compact']);
     expect(aiAsk.status).toBe(0);

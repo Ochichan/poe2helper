@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,6 +26,7 @@ import type { A2uiActionDispatch, A2uiComponentNode, A2uiSurfaceState } from './
 interface SurfaceRendererProps {
   surface: A2uiSurfaceState;
   proposals: readonly BuildProposal[];
+  canUndoProposalId?: string | null;
   onDispatchAction: (dispatch: A2uiActionDispatch) => void;
   onUpdateDataModel?: (surfaceId: string, nextDataModel: Record<string, unknown>) => void;
 }
@@ -58,14 +59,15 @@ function toneClass(tone: string): string {
 export function A2uiSurfaceRenderer({
   surface,
   proposals,
+  canUndoProposalId,
   onDispatchAction,
   onUpdateDataModel,
 }: SurfaceRendererProps) {
   const [localModel, setLocalModel] = useState<Record<string, unknown>>(surface.dataModel);
-  const dataModel = useMemo(
-    () => ({ ...surface.dataModel, ...localModel }),
-    [surface.dataModel, localModel],
-  );
+  useEffect(() => {
+    setLocalModel(surface.dataModel);
+  }, [surface.surfaceId, surface.dataModel]);
+  const dataModel = localModel;
 
   const proposalMap = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 
@@ -524,6 +526,12 @@ export function A2uiSurfaceRenderer({
                     <button
                       type="button"
                       className="btn btn-sm"
+                      disabled={canUndoProposalId !== undefined && canUndoProposalId !== proposalId}
+                      title={
+                        canUndoProposalId !== undefined && canUndoProposalId !== proposalId
+                          ? '이후 다른 빌드 변경이 있어 이 제안만 단독 실행 취소할 수 없습니다. 빌드 기록 탭을 이용해 주세요.'
+                          : '이 제안의 빌드 변경 사항을 즉시 되돌립니다.'
+                      }
                       onClick={() =>
                         onDispatchAction({
                           surfaceId: surface.surfaceId,

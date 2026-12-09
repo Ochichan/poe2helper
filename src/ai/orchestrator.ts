@@ -74,8 +74,130 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   let markdown = '';
 
-  // 1) Interactive Build Consultation Form (A2UI Form + @path + @call submitFormReply)
-  if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
+  // 0) Submitted A2UI Consultation Form reply — drive a tailored proposal + trade search instead of re-showing the form!
+  if (q.includes('[빌드 상담 선택 조건]')) {
+    const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
+    const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
+    const budgetMatch = userText.match(/budgetEx:\s*(\d+)/i);
+    const chosenGoal = goalMatch?.[1]?.trim() || '매핑+보스 밸런스';
+    const chosenDefense = defenseMatch?.[1]?.trim() || '균형 방어';
+    const budgetEx = Math.max(10, Math.min(5000, Number(budgetMatch?.[1] ?? 80) || 80));
+
+    const metric: 'dps' | 'ehp' | 'life' | 'es' = /에너지\s*보호막|ci|es/i.test(chosenDefense)
+      ? 'es'
+      : /생명력|방어도|룬\s*수호/i.test(chosenDefense)
+        ? 'ehp'
+        : /보스|고속\s*맵핑/i.test(chosenGoal)
+          ? 'dps'
+          : 'ehp';
+    const tradeObjective: 'balanced' | 'dps' | 'ehp' =
+      metric === 'dps' ? 'dps' : /밸런스/i.test(chosenGoal) ? 'balanced' : 'ehp';
+    const slotId = metric === 'dps' ? 'weapon' : 'body_armour';
+
+    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
+    const rankRes = runTool('rank_passive_nodes', { metric, limit: 3 });
+    const tradeRes = runTool('compute_trade_weights', { slotId, objective: tradeObjective, maxExalt: budgetEx });
+    const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
+      nodeId: string;
+      nameKo: string;
+      nameEn: string;
+      dpsGainPct: number;
+      ehpGainPct: number;
+      pathCost: number;
+      stats: string[];
+    }>;
+    const tradeData = tradeRes.data as {
+      slotKo: string;
+      tradeUrlKr: string;
+      tradeUrlGlobal: string;
+      weights: Array<{ labelKo: string; tradeWeight: number; dpsGainPct: number; ehpGainPct: number }>;
+    };
+
+    const topNode = ranked[0];
+    const propRes = topNode
+      ? runTool('propose_build_changes', {
+          titleKo: `${chosenGoal} · ${chosenDefense} 맞춤 패시브 제안`,
+          summaryKo: `선택하신 목표(${chosenGoal})·방어(${chosenDefense})·예산(${budgetEx} Ex) 기준으로 효율 1위 "${topNode.nameKo}" 경로를 시뮬레이션했습니다.`,
+          operations: [{ kind: 'allocate_node_path', nodeId: topNode.nodeId }],
+        })
+      : null;
+
+    const childIds: string[] = [];
+    const components: Array<Record<string, unknown>> = [];
+    if (propRes?.createdProposal) {
+      childIds.push('diff_card');
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: propRes.createdProposal.id },
+      });
+    }
+    if (topNode) {
+      childIds.push('pnode_top');
+      components.push({
+        id: 'pnode_top',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'PassiveNodeCard',
+        properties: {
+          nodeId: topNode.nodeId,
+          nameKo: topNode.nameKo,
+          nameEn: topNode.nameEn,
+          dpsGainPct: topNode.dpsGainPct,
+          ehpGainPct: topNode.ehpGainPct,
+          pathCost: topNode.pathCost,
+          stats: topNode.stats,
+        },
+      });
+    }
+    if (tradeData?.weights?.length) {
+      childIds.push('trade_card');
+      components.push({
+        id: 'trade_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'TradeSearchCard',
+        properties: {
+          slotKo: `${tradeData.slotKo} (예산 ${budgetEx} Ex)`,
+          tradeUrlKr: tradeData.tradeUrlKr,
+          tradeUrlGlobal: tradeData.tradeUrlGlobal,
+          weights: tradeData.weights.slice(0, 5),
+        },
+      });
+    }
+
+    if (childIds.length > 0) {
+      runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `consult-result-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                {
+                  id: 'root',
+                  componentType: 'Column',
+                  properties: { gap: 10 },
+                  children: childIds,
+                },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+
+    markdown = [
+      `선택하신 상담 조건(**${chosenGoal}** · **${chosenDefense}** · 예산 **${budgetEx} Ex**)에 맞춰 현재 빌드(${bdRes.summaryKo}) 최적화안을 시뮬레이션했습니다.`,
+      topNode
+        ? `- **1순위 패시브 제안:** **${topNode.nameKo}** (${topNode.pathCost}P, DPS ${topNode.dpsGainPct >= 0 ? '+' : ''}${topNode.dpsGainPct.toFixed(1)}% · EHP ${topNode.ehpGainPct >= 0 ? '+' : ''}${topNode.ehpGainPct.toFixed(1)}%)`
+        : '- 현재 트리 기준 핵심 보강 노드를 확인했습니다.',
+      `- **예산 ${budgetEx} Ex 맞춤 거래 가중치:** **${tradeData?.slotKo ?? '핵심 부위'}** 공식 거래소 필터를 함께 생성했습니다.`,
+      '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.',
+    ].join('\n');
+  } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
     const presetRes = runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
     const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];
     const formEnv: A2uiEnvelope = {
@@ -501,6 +623,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
     let roundText = '';
     const roundToolCalls: AiToolCallPayload[] = [];
     let cancelled = false;
+    let streamErrorText: string | null = null;
 
     await runAiStreamRequest(
       {
@@ -533,12 +656,18 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
               outputTokens: (usage?.outputTokens ?? 0) + (ev.outputTokens ?? 0),
             };
           }
+        } else if (ev.kind === 'error') {
+          streamErrorText = ev.text || 'AI 응답 중 오류가 발생했습니다.';
         } else if (ev.kind === 'cancelled') {
           cancelled = true;
         }
       },
       signal,
     );
+
+    if (streamErrorText) {
+      throw new Error(streamErrorText);
+    }
 
     if (cancelled || signal?.aborted) {
       onUpdate({ status: 'cancelled', statusNote: undefined });

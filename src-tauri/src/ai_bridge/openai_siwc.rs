@@ -4,7 +4,7 @@
 //! callback, PKCE S256, CSRF state, OIDC nonce, persistent `ext_agent_host_id`, and verifies the
 //! `chatgpt.tokens.use.direct` scope for ChatGPT Plus/Pro/Team subscription plan sharing.
 
-use super::keyring_store::{CredentialVault, OpenAiSiwcSession};
+use super::keyring_store::{normalize_host_id, CredentialVault, OpenAiSiwcSession};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::Deserialize;
@@ -84,6 +84,7 @@ pub fn build_authorize_url(
     let mut url = Url::parse(authorize_endpoint)
         .map_err(|e| format!("invalid OpenAI authorize endpoint: {e}"))?;
     validate_openai_auth_url(&url)?;
+    let normalized_host = normalize_host_id(host_id);
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("response_type", "code");
@@ -95,7 +96,7 @@ pub fn build_authorize_url(
         q.append_pair("nonce", nonce);
         q.append_pair("code_challenge", code_challenge);
         q.append_pair("code_challenge_method", "S256");
-        q.append_pair("ext_agent_host_id", host_id);
+        q.append_pair("ext_agent_host_id", &normalized_host);
         if client_id == OPENAI_DYNAMIC_CLIENT_ID {
             q.append_pair("agent_name_hint", AGENT_NAME_HINT);
         }
@@ -123,22 +124,26 @@ pub fn parse_scopes(scope_str: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// Extracts display metadata (`email`, `name`) from an OIDC JWT payload.
+/// Extracts display metadata (`email`, `name`, `nonce`) from an OIDC JWT payload.
 /// Signature validation is not relied upon for authorization — only the token endpoint's HTTPS
 /// response over TLS is trusted for the bearer access token.
-pub fn parse_id_token_claims(id_token: &str) -> Option<(Option<String>, Option<String>)> {
+pub fn parse_id_token_claims(
+    id_token: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
     let payload_b64 = id_token.split('.').nth(1)?;
     let decoded = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
     let val: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
     let email = val.get("email").and_then(|v| v.as_str()).map(str::to_string);
     let name = val.get("name").and_then(|v| v.as_str()).map(str::to_string);
-    Some((email, name))
+    let nonce = val.get("nonce").and_then(|v| v.as_str()).map(str::to_string);
+    Some((email, name, nonce))
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CallbackParams {
     pub code: Option<String>,
     pub state: Option<String>,
+    pub client_id: Option<String>,
     pub error: Option<String>,
     pub error_description: Option<String>,
 }
@@ -156,6 +161,10 @@ pub fn parse_callback_request_target(request_line: &str) -> Result<CallbackParam
     Ok(CallbackParams {
         code: params.get("code").cloned(),
         state: params.get("state").cloned(),
+        client_id: params
+            .get("client_id")
+            .cloned()
+            .filter(|s| !s.trim().is_empty()),
         error: params.get("error").cloned(),
         error_description: params.get("error_description").cloned(),
     })
@@ -227,13 +236,14 @@ pub async fn run_siwc_login(
 
     super::open_system_browser(&auth_url)?;
 
-    let code = wait_for_oauth_callback(&listener, &expected_state).await?;
+    let (code, callback_client_id) = wait_for_oauth_callback(&listener, &expected_state).await?;
+    let exchange_client_id = callback_client_id.unwrap_or_else(|| existing_client_id.clone());
 
     let mut form = HashMap::new();
     form.insert("grant_type", "authorization_code".to_string());
     form.insert("code", code);
     form.insert("redirect_uri", redirect_uri);
-    form.insert("client_id", existing_client_id.clone());
+    form.insert("client_id", exchange_client_id.clone());
     form.insert("code_verifier", pkce.verifier);
     form.insert("ext_agent_host_id", host_id.clone());
     form.insert("resource", OPENAI_RESOURCE_URI.to_string());
@@ -262,16 +272,21 @@ pub async fn run_siwc_login(
 
     let scopes = parse_scopes(tok.scope.as_deref());
     let plan_usage_granted = has_plan_usage_scope(&scopes);
-    let (account_email, account_name) = tok
+    let (account_email, account_name, token_nonce) = tok
         .id_token
         .as_deref()
         .and_then(parse_id_token_claims)
-        .unwrap_or((None, None));
+        .unwrap_or((None, None, None));
+    if let Some(ref got_nonce) = token_nonce {
+        if got_nonce != &nonce {
+            return Err("OIDC nonce 검증에 실패했습니다. 로그인을 다시 시도해 주세요.".to_string());
+        }
+    }
     let expires_in_sec = tok.expires_in.unwrap_or(3600).max(60);
     let issued_client_id = tok
         .client_id
         .filter(|id| !id.trim().is_empty())
-        .unwrap_or(existing_client_id);
+        .unwrap_or(exchange_client_id);
 
     let session = OpenAiSiwcSession {
         client_id: issued_client_id,
@@ -292,7 +307,7 @@ pub async fn run_siwc_login(
 async fn wait_for_oauth_callback(
     listener: &TcpListener,
     expected_state: &str,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -305,16 +320,23 @@ async fn wait_for_oauth_callback(
             .map_err(|e| format!("콜백 연결 오류: {e}"))?;
 
         let (mut stream, _) = accepted;
-        let mut buf = [0u8; 8192];
-        let n = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .unwrap_or(0);
-        if n == 0 {
+        let mut req_bytes = Vec::with_capacity(2048);
+        let mut chunk = [0u8; 2048];
+        let read_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while req_bytes.len() < 16_384 && !req_bytes.windows(2).any(|w| w == b"\r\n") {
+            let left = read_deadline.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match tokio::time::timeout(left, stream.read(&mut chunk)).await {
+                Ok(Ok(0)) | Err(_) | Ok(Err(_)) => break,
+                Ok(Ok(n)) => req_bytes.extend_from_slice(&chunk[..n]),
+            }
+        }
+        if req_bytes.is_empty() {
             continue;
         }
-        let req_text = String::from_utf8_lossy(&buf[..n]);
+        let req_text = String::from_utf8_lossy(&req_bytes);
         let first_line = req_text.lines().next().unwrap_or("");
         if first_line.contains("/favicon.ico") {
             let _ = write_http_html(&mut stream, 404, "Not Found").await;
@@ -349,7 +371,7 @@ async fn wait_for_oauth_callback(
                         "<h1>ChatGPT 구독 연결 완료</h1><p>이 브라우저 탭을 닫고 <strong>레이클라스트 수첩</strong>으로 돌아가세요.</p>",
                     )
                     .await;
-                    return Ok(code);
+                    return Ok((code, params.client_id));
                 }
                 let _ = write_http_html(&mut stream, 400, "<h1>인증 코드가 없습니다</h1>").await;
                 return Err("OAuth 콜백에 authorization code가 없습니다.".to_string());
@@ -366,7 +388,11 @@ async fn write_http_html(
     status: u16,
     inner_html: &str,
 ) -> Result<(), std::io::Error> {
-    let reason = if status == 200 { "OK" } else { "Bad Request" };
+    let reason = match status {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Bad Request",
+    };
     let body = format!(
         "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><title>Wraeclast Ledger</title><style>body{{background:#0d0f12;color:#e6e8ec;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}}.card{{background:#141820;border:1px solid #d4a85355;border-radius:12px;padding:28px 34px;max-width:440px;text-align:center}}h1{{color:#ecc97c;font-size:20px;margin:0 0 10px}}p{{color:#aab2c0;font-size:14px;line-height:1.5;margin:0}}</style></head><body><div class=\"card\">{inner_html}</div></body></html>"
     );
@@ -486,7 +512,10 @@ mod tests {
         let parsed = Url::parse(&url_str).unwrap();
         let q: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
         assert_eq!(q.get("client_id").map(String::as_str), Some("dynamic_agent_client"));
-        assert_eq!(q.get("ext_agent_host_id").map(String::as_str), Some("host-uuid-123"));
+        assert_eq!(
+            q.get("ext_agent_host_id").map(String::as_str),
+            Some("urn:uuid:host-uuid-123")
+        );
         assert!(q.get("agent_name_hint").is_some());
         assert!(q.get("scope").unwrap().contains(OPENAI_PLAN_USAGE_SCOPE));
         assert_eq!(q.get("code_challenge_method").map(String::as_str), Some("S256"));
@@ -507,10 +536,14 @@ mod tests {
     }
 
     #[test]
-    fn parses_callback_code_state_and_errors() {
-        let ok = parse_callback_request_target("GET /oauth/callback?code=abc123&state=st99 HTTP/1.1").unwrap();
+    fn parses_callback_code_state_client_id_and_errors() {
+        let ok = parse_callback_request_target(
+            "GET /oauth/callback?code=abc123&state=st99&client_id=oaiapp_xyz HTTP/1.1",
+        )
+        .unwrap();
         assert_eq!(ok.code.as_deref(), Some("abc123"));
         assert_eq!(ok.state.as_deref(), Some("st99"));
+        assert_eq!(ok.client_id.as_deref(), Some("oaiapp_xyz"));
 
         let err = parse_callback_request_target("GET /oauth/callback?error=access_denied&error_description=User+denied HTTP/1.1").unwrap();
         assert_eq!(err.error.as_deref(), Some("access_denied"));
@@ -526,10 +559,11 @@ mod tests {
         assert!(!has_plan_usage_scope(&parse_scopes(Some("openid email"))));
 
         let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
-        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"exile@example.com","name":"Exile"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"exile@example.com","name":"Exile","nonce":"n-123"}"#);
         let jwt = format!("{header}.{payload}.sig");
-        let (email, name) = parse_id_token_claims(&jwt).unwrap();
+        let (email, name, nonce) = parse_id_token_claims(&jwt).unwrap();
         assert_eq!(email.as_deref(), Some("exile@example.com"));
         assert_eq!(name.as_deref(), Some("Exile"));
+        assert_eq!(nonce.as_deref(), Some("n-123"));
     }
 }

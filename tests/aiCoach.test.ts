@@ -258,4 +258,61 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       expect(res.toolTraces.length).toBeGreaterThan(0);
     }
   });
+
+  it('detects single-node swaps and in-place gear mod edits in fingerprintBuildState', () => {
+    const store = makeMinimalStore();
+    const fpBase = fingerprintBuildState(store.pob2State);
+
+    const swappedNodes = structuredClone(store.pob2State);
+    const otherNode = Object.keys(bundle.tree.nodes).find(
+      (id) => !swappedNodes.allocatedNodeIds.includes(id),
+    )!;
+    swappedNodes.allocatedNodeIds[swappedNodes.allocatedNodeIds.length - 1] = otherNode;
+    expect(fingerprintBuildState(swappedNodes)).not.toBe(fpBase);
+
+    const editedMod = structuredClone(store.pob2State);
+    editedMod.gear.weapon.modLines = [...editedMod.gear.weapon.modLines];
+    editedMod.gear.weapon.modLines[0] = '+999 to maximum Life';
+    expect(fingerprintBuildState(editedMod)).not.toBe(fpBase);
+  });
+
+  it('turns submitted consultation form conditions into a simulated BuildDiffCard instead of re-displaying the form', async () => {
+    const store = makeMinimalStore();
+    const proposals: BuildProposal[] = [];
+    const res = await runAiTurn({
+      store,
+      settings: DEFAULT_AI_SETTINGS,
+      history: [],
+      userText:
+        '[빌드 상담 선택 조건] goal: 피나클 보스 특화 · defense: 에너지 보호막 + 회피 · budgetEx: 150 — 이 조건에 맞춰 현재 빌드 최적화 제안을 시뮬레이션해 줘.',
+      onUpdate: () => {},
+      onRegisterProposal: (p) => proposals.push(p),
+    });
+    expect(res.status).toBe('done');
+    expect(proposals.length).toBeGreaterThan(0);
+    const compTypes = Object.values(res.surfaces[0].components).map((c) => c.componentType);
+    expect(compTypes).toContain('BuildDiffCard');
+    expect(compTypes).toContain('TradeSearchCard');
+    expect(compTypes).not.toContain('ChoiceChips');
+    expect(res.content).toContain('150 Ex');
+  });
+
+  it('rejects runAiTurn when an in-band stream error event arrives', async () => {
+    const store = makeMinimalStore();
+    setMockAiStreamHandler(async (req, emit) => {
+      emit({ requestId: req.requestId, kind: 'text_delta', text: '부분 텍스트' });
+      emit({ requestId: req.requestId, kind: 'error', text: 'Upstream quota exceeded' });
+    });
+
+    await expect(
+      runAiTurn({
+        store,
+        settings: { ...DEFAULT_AI_SETTINGS, provider: 'openai_siwc', model: 'gpt-5.4' },
+        history: [],
+        userText: '테스트 오류 확인',
+        onUpdate: () => {},
+        onRegisterProposal: () => {},
+      }),
+    ).rejects.toThrow('Upstream quota exceeded');
+  });
 });

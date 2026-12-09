@@ -16,28 +16,37 @@ import {
 import {
   calculatePob2Build,
   findShortestPassivePath,
-  resolveEffectiveGear,
 } from '../engine/pob2Engine';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { BuildProposal, BuildProposalDelta, ProposalOp } from '../types/ai';
 import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 
-/** Lightweight deterministic fingerprint to detect if user edited the build before approving a proposal. */
+function canonicalSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalSerialize(item)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const entries: string[] = [];
+  for (const key of keys) {
+    const v = record[key];
+    if (v === undefined) continue;
+    entries.push(`${JSON.stringify(key)}:${canonicalSerialize(v)}`);
+  }
+  return `{${entries.join(',')}}`;
+}
+
+/**
+ * Complete deterministic fingerprint of the full `Pob2BuildState` so any intervening user edit
+ * (swapping a node, editing a mod line, changing flasks/charms/jewels/config/etc.) invalidates
+ * the cached `simulatedState` and triggers clean re-simulation instead of clobbering edits.
+ */
 export function fingerprintBuildState(state: Pob2BuildState): string {
-  const sig = {
-    c: state.classId,
-    a: state.ascendancyId,
-    l: state.level,
-    m: state.patchMode ?? '0.5',
-    ws: state.activeWeaponSet ?? 1,
-    n: state.allocatedNodeIds.length,
-    an: state.anointedNodeId ?? null,
-    at: (state.atlasNodeIds ?? []).length,
-    s: state.skills.map((sk) => `${sk.id}:${sk.activeSkillId}:${sk.supportIds.join(',')}`),
-    g: Object.values(resolveEffectiveGear(state)).map((g) => `${g.slotId}:${g.nameKo}:${g.modLines.length}`),
-  };
-  return JSON.stringify(sig);
+  return canonicalSerialize(state);
 }
 
 const DELTA_SPECS: Array<{

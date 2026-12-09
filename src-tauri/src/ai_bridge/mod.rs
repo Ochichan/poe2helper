@@ -3,6 +3,7 @@
 
 pub mod anthropic_stream;
 pub mod keyring_store;
+pub mod models;
 pub mod openai_siwc;
 pub mod openai_stream;
 
@@ -366,6 +367,16 @@ pub fn ai_auth_disconnect(provider: String) -> Result<AiAuthStatus, String> {
     let vault = CredentialVault::default_app_vault();
     vault.delete_secret(slot)?;
     Ok(build_auth_status(&vault))
+}
+
+#[tauri::command]
+pub async fn ai_fetch_models(
+    state: State<'_, AiBridgeState>,
+    provider: String,
+) -> Result<Vec<models::RemoteModelInfo>, String> {
+    let vault = CredentialVault::default_app_vault();
+    let client = ai_http_client()?;
+    models::fetch_provider_models(&vault, client, &state.siwc_refresh_lock, &provider).await
 }
 
 #[tauri::command]

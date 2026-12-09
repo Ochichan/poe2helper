@@ -167,4 +167,24 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     expect(isAllowedExternalUrl('http://poe.game.daum.net/trade2')).toBe(false);
     expect(isAllowedExternalUrl('https://evil.example.com/trade2')).toBe(false);
   });
+
+  it('preserves arrays when writing nested JSON Pointer paths via setByJsonPointer', () => {
+    const base = {
+      items: [
+        { id: 'a', name: '초기 A' },
+        { id: 'b', name: '초기 B' },
+      ],
+      tags: ['dps', 'ehp'],
+    };
+    const updated1 = setByJsonPointer(base, '/items/1/name', '갱신 B');
+    expect(Array.isArray(updated1.items)).toBe(true);
+    expect((updated1.items as Array<{ id: string; name: string }>)[0]).toEqual({ id: 'a', name: '초기 A' });
+    expect((updated1.items as Array<{ id: string; name: string }>)[1]).toEqual({ id: 'b', name: '갱신 B' });
+
+    const updated2 = setByJsonPointer(updated1, '/tags/-', 'chaos');
+    expect(updated2.tags).toEqual(['dps', 'ehp', 'chaos']);
+    // Original object remains untouched
+    expect(base.items[1].name).toBe('초기 B');
+    expect(base.tags).toEqual(['dps', 'ehp']);
+  });
 });

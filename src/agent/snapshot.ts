@@ -308,6 +308,8 @@ function ai(store: AppStore) {
   return {
     settings: store.aiSettings,
     auth: store.aiAuthStatus,
+    modelCount: store.aiModels.length,
+    modelsUpdatedAt: store.aiModelsUpdatedAt,
     drawerOpen: store.aiDrawerOpen,
     connectionModalOpen: store.aiConnectionModalOpen,
     streaming: store.aiStreaming,

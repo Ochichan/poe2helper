@@ -246,6 +246,12 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                             <button
                               type="button"
                               className="btn btn-sm"
+                              disabled={store.canUndoProposalId !== prop.id}
+                              title={
+                                store.canUndoProposalId !== prop.id
+                                  ? '이후 다른 빌드 변경이 있어 이 제안만 단독 실행 취소할 수 없습니다.'
+                                  : '이 제안의 빌드 변경 사항을 즉시 되돌립니다.'
+                              }
                               onClick={() =>
                                 void store.dispatchA2uiAction({
                                   surfaceId: 'inspector',

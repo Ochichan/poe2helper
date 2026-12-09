@@ -62,6 +62,7 @@ import type { A2uiActionDispatch } from '../ai/a2ui/types';
 import {
   disconnectAiProvider,
   fetchAiAuthStatus,
+  fetchProviderModels,
   loginOpenAiSiwc,
   openAllowedExternalUrl,
   saveAiApiKey,
@@ -89,6 +90,8 @@ import {
   type AiAuthStatus,
   type AiChatMessage,
   type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
   type AiSettings,
   type BuildProposal,
 } from '../types/ai';
@@ -133,6 +136,7 @@ const STORAGE_KEY = 'wraeclast_ledger_state_v2';
 const STORAGE_KEY_AI_THREADS = 'wraeclast_ai_threads_v1';
 const STORAGE_KEY_AI_SETTINGS = 'wraeclast_ai_settings_v1';
 const STORAGE_KEY_AI_PROPOSALS = 'wraeclast_ai_proposals_v1';
+const STORAGE_KEY_AI_MODELS = 'wraeclast_ai_models_v1';
 
 /** Waystone options a death can be tagged with, and their labels for the death analysis. */
 const DEATH_MOD_LABELS: Record<string, string> = Object.fromEntries(
@@ -394,6 +398,64 @@ function loadPersistedAiProposals(): BuildProposal[] {
     // ignore
   }
   return [];
+}
+
+function mergeProviderModelCatalog(
+  base: readonly AiModelDef[],
+  provider: AiProviderId,
+  incoming: readonly AiModelDef[],
+): AiModelDef[] {
+  if (incoming.length === 0) return [...base];
+  const providerOrder: AiProviderId[] = [
+    'openai_siwc',
+    'openai_api',
+    'anthropic_api',
+    'claude_cli',
+    'local_coach',
+  ];
+  const byProvider = new Map<AiProviderId, AiModelDef[]>();
+  for (const p of providerOrder) byProvider.set(p, []);
+  for (const m of base) {
+    if (m.provider !== provider) {
+      byProvider.get(m.provider)?.push(m);
+    }
+  }
+  byProvider.set(provider, [...incoming]);
+  return providerOrder.flatMap((p) => byProvider.get(p) ?? []);
+}
+
+function loadPersistedAiModels(): AiModelDef[] {
+  if (typeof window === 'undefined') return [...AI_MODELS];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_AI_MODELS);
+    if (!raw) return [...AI_MODELS];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const valid = parsed.filter(
+        (m): m is AiModelDef =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          typeof m.id === 'string' &&
+          typeof m.provider === 'string' &&
+          typeof m.labelKo === 'string',
+      );
+      if (valid.length > 0) {
+        // Always ensure every known provider still has at least its default fallback entries.
+        let merged = [...AI_MODELS];
+        const providers: AiProviderId[] = ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli'];
+        for (const p of providers) {
+          const cachedForP = valid.filter((m) => m.provider === p);
+          if (cachedForP.length > 0) {
+            merged = mergeProviderModelCatalog(merged, p, cachedForP);
+          }
+        }
+        return merged;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [...AI_MODELS];
 }
 
 function readSheetParam(): string | null {
@@ -2406,6 +2468,14 @@ export function useAppStore() {
     desktopRuntime: isTauriRuntime(),
   }));
   const [aiProposals, setAiProposals] = useState<BuildProposal[]>(() => loadPersistedAiProposals());
+  const [aiModels, setAiModels] = useState<AiModelDef[]>(() => loadPersistedAiModels());
+  const [aiModelsLoading, setAiModelsLoading] = useState<boolean>(false);
+  const [aiModelsUpdatedAt, setAiModelsUpdatedAt] = useState<number | null>(null);
+  const [lastAppliedProposalUndo, setLastAppliedProposalUndo] = useState<{
+    proposalId: string;
+    beforeFingerprint: string;
+    afterFingerprint: string;
+  } | null>(null);
   const [aiStreaming, setAiStreaming] = useState<boolean>(false);
   const [aiTreeJumpRequest, setAiTreeJumpRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
 
@@ -2417,6 +2487,12 @@ export function useAppStore() {
   aiSettingsRef.current = aiSettings;
   const aiProposalsRef = useRef(aiProposals);
   aiProposalsRef.current = aiProposals;
+  const aiModelsRef = useRef(aiModels);
+  aiModelsRef.current = aiModels;
+  const aiAuthStatusRef = useRef(aiAuthStatus);
+  aiAuthStatusRef.current = aiAuthStatus;
+  const lastAppliedProposalUndoRef = useRef(lastAppliedProposalUndo);
+  lastAppliedProposalUndoRef.current = lastAppliedProposalUndo;
   const aiAbortRef = useRef<AbortController | null>(null);
   const storeSelfRef = useRef<AppStore | null>(null);
 
@@ -2455,22 +2531,30 @@ export function useAppStore() {
     }
   }, [aiProposals]);
 
-  const refreshAiAuthStatus = useCallback(async () => {
-    const status = await fetchAiAuthStatus();
-    setAiAuthStatus(status);
-    return status;
-  }, []);
-
   useEffect(() => {
-    void refreshAiAuthStatus();
-  }, [refreshAiAuthStatus]);
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
+    } catch {
+      // ignore
+    }
+  }, [aiModels]);
+
+  const canUndoProposalId = useMemo(() => {
+    if (!lastAppliedProposalUndo) return null;
+    const latestEntry = pob2HistoryState.past[pob2HistoryState.past.length - 1];
+    if (!latestEntry) return null;
+    const matchesCurrent = fingerprintBuildState(pob2State) === lastAppliedProposalUndo.afterFingerprint;
+    const matchesBefore = fingerprintBuildState(latestEntry.state) === lastAppliedProposalUndo.beforeFingerprint;
+    return matchesCurrent && matchesBefore ? lastAppliedProposalUndo.proposalId : null;
+  }, [lastAppliedProposalUndo, pob2HistoryState.past, pob2State]);
 
   const updateAiSettings = useCallback((patch: Partial<AiSettings>) => {
     setAiSettings((prev) => {
       const nextProvider = patch.provider ?? prev.provider;
       let nextModel = patch.model ?? prev.model;
       if (patch.provider && !patch.model) {
-        const firstForProvider = AI_MODELS.find((m) => m.provider === nextProvider);
+        const firstForProvider = aiModelsRef.current.find((m) => m.provider === nextProvider);
         if (firstForProvider) nextModel = firstForProvider.id;
       }
       return {
@@ -2485,15 +2569,82 @@ export function useAppStore() {
     });
   }, []);
 
+  const refreshAiModels = useCallback(
+    async (
+      targetProvider?: AiProviderId,
+      authOverride?: AiAuthStatus,
+    ): Promise<{ updatedProviders: AiProviderId[]; models: AiModelDef[] }> => {
+      const auth = authOverride ?? aiAuthStatusRef.current;
+      const providersToFetch: AiProviderId[] = targetProvider
+        ? [targetProvider]
+        : ([
+            auth.openaiSiwcConnected && auth.openaiSiwcPlanUsageGranted ? 'openai_siwc' : null,
+            auth.openaiApiKeySet ? 'openai_api' : null,
+            auth.anthropicApiKeySet ? 'anthropic_api' : null,
+            'claude_cli',
+          ].filter(Boolean) as AiProviderId[]);
+
+      if (providersToFetch.length === 0) {
+        return { updatedProviders: [], models: aiModelsRef.current };
+      }
+
+      setAiModelsLoading(true);
+      try {
+        let nextCatalog = aiModelsRef.current;
+        const updatedProviders: AiProviderId[] = [];
+        for (const p of providersToFetch) {
+          const fetched = await fetchProviderModels(p);
+          if (fetched.length > 0) {
+            nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
+            updatedProviders.push(p);
+          }
+        }
+        if (updatedProviders.length > 0) {
+          aiModelsRef.current = nextCatalog;
+          setAiModels(nextCatalog);
+          setAiModelsUpdatedAt(Date.now());
+          // If the currently active provider was refreshed and the selected model disappeared, switch to the top live model.
+          const curSettings = aiSettingsRef.current;
+          if (updatedProviders.includes(curSettings.provider)) {
+            const forActive = nextCatalog.filter((m) => m.provider === curSettings.provider);
+            if (forActive.length > 0 && !forActive.some((m) => m.id === curSettings.model)) {
+              updateAiSettings({ model: forActive[0].id });
+            }
+          }
+        }
+        return { updatedProviders, models: nextCatalog };
+      } finally {
+        setAiModelsLoading(false);
+      }
+    },
+    [updateAiSettings],
+  );
+
+  const refreshAiAuthStatus = useCallback(async () => {
+    const status = await fetchAiAuthStatus();
+    aiAuthStatusRef.current = status;
+    setAiAuthStatus(status);
+    void refreshAiModels(undefined, status);
+    return status;
+  }, [refreshAiModels]);
+
+  useEffect(() => {
+    void refreshAiAuthStatus();
+  }, [refreshAiAuthStatus]);
+
   const loginAiOpenAiSiwc = useCallback(async () => {
     const status = await loginOpenAiSiwc();
+    aiAuthStatusRef.current = status;
     setAiAuthStatus(status);
     if (status.openaiSiwcConnected && status.openaiSiwcPlanUsageGranted) {
-      updateAiSettings({ provider: 'openai_siwc', model: 'gpt-5.4' });
+      const refreshed = await refreshAiModels('openai_siwc', status);
+      const topModel =
+        refreshed.models.find((m) => m.provider === 'openai_siwc')?.id ?? 'gpt-5.4';
+      updateAiSettings({ provider: 'openai_siwc', model: topModel });
       pushToast(
         'jade',
         'ChatGPT 구독 연결 완료',
-        `${status.openaiSiwcAccount ?? 'OpenAI 계정'} 구독 할당량(chatgpt.tokens.use.direct)이 활성화되었습니다.`,
+        `${status.openaiSiwcAccount ?? 'OpenAI 계정'} 연결 및 최신 모델(${topModel}) 동기화가 완료되었습니다.`,
       );
     } else if (status.openaiSiwcConnected) {
       pushToast(
@@ -2503,24 +2654,28 @@ export function useAppStore() {
       );
     }
     return status;
-  }, [updateAiSettings, pushToast]);
+  }, [refreshAiModels, updateAiSettings, pushToast]);
 
   const saveAiProviderApiKey = useCallback(
     async (provider: 'openai_api' | 'anthropic_api', apiKey: string) => {
       const status = await saveAiApiKey(provider, apiKey);
+      aiAuthStatusRef.current = status;
       setAiAuthStatus(status);
+      const refreshed = await refreshAiModels(provider, status);
+      const fallback = provider === 'openai_api' ? 'gpt-5.4' : 'claude-sonnet-4-6';
+      const topModel = refreshed.models.find((m) => m.provider === provider)?.id ?? fallback;
       updateAiSettings({
         provider,
-        model: provider === 'openai_api' ? 'gpt-5.4' : 'claude-sonnet-4-6',
+        model: topModel,
       });
       pushToast(
         'jade',
         `${provider === 'openai_api' ? 'OpenAI' : 'Anthropic'} API 키 OS 키체인 저장 완료`,
-        '렌더러에 평문 노출 없이 Rust 백엔드에서 안전하게 사용됩니다.',
+        `최신 모델(${topModel}) 동기화 완료 · 키는 Rust 백엔드 키체인에만 보관됩니다.`,
       );
       return status;
     },
-    [updateAiSettings, pushToast],
+    [refreshAiModels, updateAiSettings, pushToast],
   );
 
   const disconnectAiProviderAccount = useCallback(
@@ -2581,15 +2736,26 @@ export function useAppStore() {
       if (proposal.status === 'applied') {
         return { ok: false, errorKo: '이미 적용된 제안입니다.' };
       }
+      if (proposal.status === 'rejected') {
+        return { ok: false, errorKo: '이미 기각된 제안은 적용할 수 없습니다.' };
+      }
       if (!pob2Bundle) {
         return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
       }
-      const sameBase = fingerprintBuildState(pob2StateRef.current) === proposal.baseFingerprint;
+      const beforeFingerprint = fingerprintBuildState(pob2StateRef.current);
+      const sameBase = beforeFingerprint === proposal.baseFingerprint;
       const targetState =
         sameBase && proposal.simulatedState
           ? structuredClone(proposal.simulatedState)
           : applyProposalOperationsToClone(pob2Bundle, pob2StateRef.current, proposal.operations).nextState;
 
+      const appliedRecord = {
+        proposalId,
+        beforeFingerprint,
+        afterFingerprint: fingerprintBuildState(targetState),
+      };
+      lastAppliedProposalUndoRef.current = appliedRecord;
+      setLastAppliedProposalUndo(appliedRecord);
       setPob2State(targetState);
       setAiProposals((prev) =>
         prev.map((p) => (p.id === proposalId ? { ...p, status: 'applied' } : p)),
@@ -2760,11 +2926,44 @@ export function useAppStore() {
           return { ok: true, messageKo: '제안을 기각했습니다.' };
         }
         case 'undoLastBuildChange': {
-          const undone = undoPob2Build();
           const propId = typeof resolvedArgs.proposalId === 'string' ? resolvedArgs.proposalId : '';
-          if (undone && propId) {
+          if (propId) {
+            const tracked = lastAppliedProposalUndoRef.current;
+            const latestEntry = pob2HistoryRef.current.past[pob2HistoryRef.current.past.length - 1];
+            const matchesLatest =
+              tracked !== null &&
+              latestEntry !== undefined &&
+              tracked.proposalId === propId &&
+              fingerprintBuildState(pob2StateRef.current) === tracked.afterFingerprint &&
+              fingerprintBuildState(latestEntry.state) === tracked.beforeFingerprint;
+            if (!matchesLatest) {
+              const msg =
+                '이후 다른 빌드 변경이 있어 이 제안만 단독으로 되돌릴 수 없습니다. 상단 빌드 기록 탭을 이용해 주세요.';
+              pushToast('gold', '제안 실행 취소 불가', msg);
+              return { ok: false, messageKo: msg };
+            }
+            const undone = undoPob2Build();
+            if (undone) {
+              lastAppliedProposalUndoRef.current = null;
+              setLastAppliedProposalUndo(null);
+              setAiProposals((prev) =>
+                prev.map((p) => (p.id === propId && p.status === 'applied' ? { ...p, status: 'pending' } : p)),
+              );
+            }
+            return {
+              ok: undone,
+              messageKo: undone ? '적용한 AI 빌드 제안을 실행 취소했습니다.' : '되돌릴 기록이 없습니다.',
+            };
+          }
+          const undone = undoPob2Build();
+          if (undone && lastAppliedProposalUndoRef.current) {
+            const revertedPropId = lastAppliedProposalUndoRef.current.proposalId;
+            lastAppliedProposalUndoRef.current = null;
+            setLastAppliedProposalUndo(null);
             setAiProposals((prev) =>
-              prev.map((p) => (p.id === propId && p.status === 'applied' ? { ...p, status: 'pending' } : p)),
+              prev.map((p) =>
+                p.id === revertedPropId && p.status === 'applied' ? { ...p, status: 'pending' } : p,
+              ),
             );
           }
           return { ok: undone, messageKo: undone ? '직전 빌드 변경을 실행 취소했습니다.' : '되돌릴 기록이 없습니다.' };
@@ -3066,6 +3265,11 @@ export function useAppStore() {
     updateAiSettings,
     aiAuthStatus,
     refreshAiAuthStatus,
+    aiModels,
+    aiModelsLoading,
+    aiModelsUpdatedAt,
+    refreshAiModels,
+    canUndoProposalId,
     loginAiOpenAiSiwc,
     saveAiProviderApiKey,
     disconnectAiProviderAccount,

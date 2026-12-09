@@ -79,11 +79,10 @@ import type {
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
-import {
-  AI_MODELS,
-  type AiProviderId,
-  type AiReasoningEffort,
-  type AiWebSearchMode,
+import type {
+  AiProviderId,
+  AiReasoningEffort,
+  AiWebSearchMode,
 } from '../types/ai';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
@@ -2862,12 +2861,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'ai.provider.list',
     group: 'ai',
-    summary: 'List supported AI providers and models with current readiness.',
+    summary: 'List supported AI providers and live-synced models with current readiness.',
     args: [],
     run: (_args, ctx) => {
-      const auth = ctx.store().aiAuthStatus;
+      const store = ctx.store();
+      const auth = store.aiAuthStatus;
       return {
-        models: AI_MODELS.map((m) => ({
+        updatedAt: store.aiModelsUpdatedAt,
+        models: store.aiModels.map((m) => ({
           ...m,
           ready:
             m.provider === 'local_coach'
@@ -2880,6 +2881,28 @@ export const AGENT_COMMANDS: AgentCommand[] = [
                     ? auth.anthropicApiKeySet
                     : false,
         })),
+      };
+    },
+  }),
+  command({
+    name: 'ai.models.refresh',
+    group: 'ai',
+    summary: 'Fetch the latest live model list from connected AI providers (/v1/models).',
+    args: [
+      {
+        name: 'provider',
+        type: 'string',
+        choices: ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli', 'local_coach'],
+      },
+    ],
+    mutates: true,
+    run: async ({ provider }, ctx) => {
+      const res = await ctx.store().refreshAiModels(provider as AiProviderId | undefined);
+      await settled(ctx);
+      return {
+        updatedProviders: res.updatedProviders,
+        count: res.models.length,
+        models: res.models,
       };
     },
   }),
@@ -3282,6 +3305,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   setAiConnectionModalOpen: 'ai.connection.open',
   updateAiSettings: 'ai.provider.select',
   refreshAiAuthStatus: 'ai.auth.probe',
+  refreshAiModels: 'ai.models.refresh',
   loginAiOpenAiSiwc: {
     notExposed: 'Interactive OpenAI Sign in with ChatGPT OAuth requires explicit browser consent by the user.',
   },

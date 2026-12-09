@@ -78,7 +78,13 @@ export function getByJsonPointer(root: Record<string, unknown>, pointer: string)
   return cur;
 }
 
-/** Immutable copy-on-write JSON Pointer setter (guards against prototype pollution). */
+function parseArrayIndex(seg: string): number | null {
+  if (!/^(0|[1-9]\d*)$/.test(seg)) return null;
+  const idx = Number(seg);
+  return Number.isSafeInteger(idx) && idx >= 0 && idx < 10_000 ? idx : null;
+}
+
+/** Immutable copy-on-write JSON Pointer setter (array-safe and guarded against prototype pollution). */
 export function setByJsonPointer(
   root: Record<string, unknown>,
   pointer: string,
@@ -92,16 +98,44 @@ export function setByJsonPointer(
   if (segs.some((s) => forbidden.has(s))) return root;
 
   const clone = structuredClone(root);
-  let cur: Record<string, unknown> = clone;
+  let cur: unknown = clone;
   for (let i = 0; i < segs.length - 1; i++) {
     const key = segs[i];
-    const next = cur[key];
-    if (!isRecord(next)) {
-      cur[key] = {};
+    const nextSeg = segs[i + 1];
+    const nextWantsArray = parseArrayIndex(nextSeg) !== null || nextSeg === '-';
+    if (Array.isArray(cur)) {
+      const idx = parseArrayIndex(key);
+      if (idx === null) return root;
+      const existing = cur[idx];
+      if (!Array.isArray(existing) && !isRecord(existing)) {
+        cur[idx] = nextWantsArray ? [] : {};
+      }
+      cur = cur[idx];
+    } else if (isRecord(cur)) {
+      const existing = cur[key];
+      if (!Array.isArray(existing) && !isRecord(existing)) {
+        cur[key] = nextWantsArray ? [] : {};
+      }
+      cur = cur[key];
+    } else {
+      return root;
     }
-    cur = cur[key] as Record<string, unknown>;
   }
-  cur[segs[segs.length - 1]] = value;
+
+  const last = segs[segs.length - 1];
+  if (Array.isArray(cur)) {
+    if (last === '-') {
+      cur.push(value);
+    } else {
+      const idx = parseArrayIndex(last);
+      if (idx === null) return root;
+      cur[idx] = value;
+    }
+  } else if (isRecord(cur)) {
+    cur[last] = value;
+  } else {
+    return root;
+  }
   return clone;
 }
 

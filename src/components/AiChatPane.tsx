@@ -7,6 +7,7 @@ import {
   Globe,
   KeyRound,
   Loader2,
+  RefreshCw,
   Send,
   Sparkles,
   Square,
@@ -15,7 +16,7 @@ import {
 import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import { AI_MODELS, type AiProviderId, type AiWebSearchMode } from '../types/ai';
+import { type AiProviderId, type AiWebSearchMode } from '../types/ai';
 import { AiMarkdown } from './AiMarkdown';
 
 interface AiChatPaneProps {
@@ -142,12 +143,23 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               store.updateAiSettings({ provider, model });
             }}
           >
-            {AI_MODELS.map((m) => (
+            {store.aiModels.map((m) => (
               <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
                 {m.labelKo} {providerReady(m.provider) ? '✓' : '(미연결)'}
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label="최신 AI 모델 목록 동기화"
+            title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
+            disabled={store.aiModelsLoading}
+            onClick={() => void store.refreshAiModels()}
+          >
+            <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
+          </button>
 
           <button
             type="button"
@@ -310,6 +322,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                           key={surface.surfaceId}
                           surface={surface}
                           proposals={store.aiProposals}
+                          canUndoProposalId={store.canUndoProposalId}
                           onDispatchAction={(dispatch) => {
                             void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
                           }}

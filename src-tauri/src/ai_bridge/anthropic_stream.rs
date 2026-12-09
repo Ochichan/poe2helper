@@ -2,6 +2,7 @@
 //! Supports BYOK Anthropic API keys (including Claude Max/Ultra monthly Console credits) and is
 //! structured to accept Linked Billing tokens cleanly without exposing credentials to the webview.
 
+use super::openai_stream::drain_complete_utf8_lines;
 use super::{AiChatRequest, AiStreamEvent, AiToolCallPayload};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -254,8 +255,8 @@ pub async fn stream_anthropic_messages(
 
     let mut parser = AnthropicSseParser::default();
     let mut stream = resp.bytes_stream();
-    let mut line_buf = String::new();
-    let mut saw_done = false;
+    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut saw_terminal = false;
 
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::SeqCst) {
@@ -263,16 +264,13 @@ pub async fn stream_anthropic_messages(
             return Ok(());
         }
         let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
-        line_buf.push_str(&String::from_utf8_lossy(&bytes));
+        byte_buf.extend_from_slice(&bytes);
 
-        while let Some(nl_idx) = line_buf.find('\n') {
-            let line = line_buf[..nl_idx].trim_end_matches('\r').to_string();
-            line_buf.drain(..=nl_idx);
-
+        for line in drain_complete_utf8_lines(&mut byte_buf) {
             if let Some(data) = line.strip_prefix("data:") {
                 for ev in parser.process_event(&req.request_id, data) {
-                    if ev.kind == "done" {
-                        saw_done = true;
+                    if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
+                        saw_terminal = true;
                     }
                     let _ = app.emit("ai-stream-event", ev);
                 }
@@ -280,8 +278,25 @@ pub async fn stream_anthropic_messages(
         }
     }
 
-    if !saw_done && !cancel.load(Ordering::SeqCst) {
-        let _ = app.emit("ai-stream-event", AiStreamEvent::done(&req.request_id, None, None));
+    if !byte_buf.is_empty() && !cancel.load(Ordering::SeqCst) {
+        let tail = String::from_utf8_lossy(&byte_buf);
+        let line = tail.trim_end_matches('\r');
+        if let Some(data) = line.strip_prefix("data:") {
+            for ev in parser.process_event(&req.request_id, data) {
+                if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
+                    saw_terminal = true;
+                }
+                let _ = app.emit("ai-stream-event", ev);
+            }
+        }
+    }
+
+    if cancel.load(Ordering::SeqCst) {
+        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+        return Ok(());
+    }
+    if !saw_terminal {
+        return Err("Anthropic 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string());
     }
     Ok(())
 }
