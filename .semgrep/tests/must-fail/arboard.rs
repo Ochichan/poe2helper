@@ -27,6 +27,19 @@ fn for_poll() {
     }
 }
 
+fn ufcs_outside() {
+    let mut clip = Clipboard;
+    let _ = Clipboard::get_text(&mut clip);
+}
+
+fn ufcs_in_loop() {
+    loop {
+        let mut clip = Clipboard;
+        let _ = Clipboard::get_text(&mut clip);
+        break;
+    }
+}
+
 fn spawned() {
     std::thread::spawn(|| {
         let mut clip = Clipboard;

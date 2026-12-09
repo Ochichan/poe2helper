@@ -158,8 +158,8 @@ rules:
       arboard get_text is allowed only inside the read_clipboard_text Tauri command.
     patterns:
       - pattern-either:
-          - pattern: $CLIP.get_text()
-          - pattern: $CLIP::get_text()
+          - pattern: $CLIP.get_text(...)
+          - pattern: $CLIP::get_text(...)
       - pattern-not-inside: |
           fn read_clipboard_text(...) { ... }
 
@@ -171,8 +171,8 @@ rules:
       That is background clipboard watching.
     patterns:
       - pattern-either:
-          - pattern: $CLIP.get_text()
-          - pattern: $CLIP::get_text()
+          - pattern: $CLIP.get_text(...)
+          - pattern: $CLIP::get_text(...)
       - pattern-either:
           - pattern-inside: thread::spawn(...)
           - pattern-inside: std::thread::spawn(...)

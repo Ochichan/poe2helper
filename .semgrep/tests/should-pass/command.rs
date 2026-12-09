@@ -1,6 +1,7 @@
 fn read_clipboard_text() -> Result<String, String> {
     let mut clip = Clipboard;
-    clip.get_text().map_err(|e| e.to_string())
+    let _ = clip.get_text().map_err(|e| e.to_string());
+    Clipboard::get_text(&mut clip)
 }
 
 fn tail_like_the_log_watcher() {

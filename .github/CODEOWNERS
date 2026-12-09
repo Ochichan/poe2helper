@@ -5,3 +5,6 @@ scripts/tos-guard.mjs @Ochichan
 .claude/harness/ @Ochichan
 src-tauri/capabilities/ @Ochichan
 /AGENTS.md @Ochichan
+/.github/CODEOWNERS @Ochichan
+/.github/workflows/tos-guard.yml @Ochichan
+/tests/tos.test.ts @Ochichan
