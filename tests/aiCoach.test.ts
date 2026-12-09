@@ -507,7 +507,7 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(deleteThenBrokenCreateSameId.ok).toBe(false);
     expect((deleteThenBrokenCreateSameId.data as { failedSurfaceIds?: string[] }).failedSurfaceIds).toEqual(['a']);
 
-    // Partial failure: one valid surface + one broken surface must still fail on the broken surface
+    // Partial failure: one valid surface + one broken surface must reject the whole batch and report rendered: 0
     const partialBroken = executeAiTool('render_a2ui_surface', {
       envelopes: [
         { createSurface: { surfaceId: 'ok-s', components: [{ id: 'root', component: 'Text', text: 'hi' }] } },
@@ -515,6 +515,8 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       ],
     }, store);
     expect(partialBroken.ok).toBe(false);
+    expect(partialBroken.a2uiEnvelopes).toBeUndefined();
+    expect((partialBroken.data as { rendered: number }).rendered).toBe(0);
     expect((partialBroken.data as { failedSurfaceIds?: string[] }).failedSurfaceIds).toEqual(['bad-s']);
 
     // Same-surface create then delete is exempt, and delete old + valid create new succeeds
