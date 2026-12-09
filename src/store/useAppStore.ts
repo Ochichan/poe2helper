@@ -577,6 +577,25 @@ export function useAppStore() {
   const [squadMembers, setSquadMembers] = useState<SquadUser[]>([]);
   const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>([]);
   const [isDemoDataActive, setIsDemoDataActive] = useState<boolean>(false);
+  const isDemoDataActiveRef = useRef<boolean>(false);
+  const demoBackupRef = useRef<{
+    commanders: CommanderSlot[];
+    ledger: DispatchLedgerEntry[];
+    fortressGoldReserve: number;
+    activeItemText: string;
+    markedModId: string | null;
+    campaignSteps: CampaignRewardStep[];
+    mapRuns: MapRunRecord[];
+    deathLogs: DeathLogEntry[];
+    watchlist: TradeWatchItem[];
+    squadMembers: SquadUser[];
+    sharedItems: SquadSharedItem[];
+    priceAlerts: MarketPriceAlert[];
+    currentZone: string;
+    zoneEnteredAt: number;
+    sessionDeaths: number;
+  } | null>(null);
+  const marketRequestSeqRef = useRef<number>(0);
 
   const isDesktop = isTauriRuntime();
   // Leave macOS paths empty so startup detection fills them.
@@ -788,6 +807,9 @@ export function useAppStore() {
 
   const applyDatasetPayload = useCallback((p: Partial<DatasetPayload>) => {
     hydratingRef.current = true;
+    isDemoDataActiveRef.current = false;
+    setIsDemoDataActive(false);
+    demoBackupRef.current = null;
     if (Array.isArray(p.commanders)) setCommanders(normalizeCommanders(p.commanders, Date.now()));
     if (Array.isArray(p.ledger)) setLedger(p.ledger);
     if (typeof p.fortressGoldReserve === 'number') setFortressGoldReserve(p.fortressGoldReserve);
@@ -823,8 +845,9 @@ export function useAppStore() {
     }, 300);
   }, []);
 
-  // Local persistence
+  // Local persistence (paused while previewing demo data so saved progress is never overwritten)
   useEffect(() => {
+    if (isDemoDataActive || isDemoDataActiveRef.current) return;
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
@@ -833,10 +856,19 @@ export function useAppStore() {
     } catch {
       // ignore quota errors
     }
-  }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled]);
+  }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled, isDemoDataActive]);
 
   useEffect(() => {
-    if (!squadToken || !activeDatasetId || !squadUser || hydratingRef.current) return;
+    if (
+      !squadToken ||
+      !activeDatasetId ||
+      !squadUser ||
+      hydratingRef.current ||
+      isDemoDataActive ||
+      isDemoDataActiveRef.current
+    ) {
+      return;
+    }
     setSyncStatus('syncing');
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -1079,9 +1111,11 @@ export function useAppStore() {
     async (leagueOverride?: string) => {
       const targetLeague = leagueOverride ?? selectedLeague;
       if (leagueOverride) setSelectedLeague(leagueOverride);
+      const requestSeq = ++marketRequestSeqRef.current;
 
       if (isTauriRuntime()) {
         const direct = await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: true });
+        if (requestSeq !== marketRequestSeqRef.current) return;
         if (direct && direct.isLive) {
           setMarketRates(direct);
           pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
@@ -1091,6 +1125,7 @@ export function useAppStore() {
 
       try {
         const data = await squadApi.marketRates(serverUrl, targetLeague);
+        if (requestSeq !== marketRequestSeqRef.current) return;
         setMarketRates(data);
         pushToast(
           data.isLive ? 'jade' : 'gold',
@@ -1098,6 +1133,7 @@ export function useAppStore() {
           data.source,
         );
       } catch {
+        if (requestSeq !== marketRequestSeqRef.current) return;
         setMarketRates((prev) => ({
           ...prev,
           league: targetLeague,
@@ -1114,12 +1150,13 @@ export function useAppStore() {
     [serverUrl, selectedLeague, pushToast],
   );
 
-  // Silently fetch live economy rates once on desktop startup.
+  // Silently fetch live economy rates once on desktop startup without racing manual refreshes.
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
+    const requestSeq = ++marketRequestSeqRef.current;
     void fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET).then((direct) => {
-      if (!cancelled && direct && direct.isLive) {
+      if (!cancelled && requestSeq === marketRequestSeqRef.current && direct && direct.isLive) {
         setMarketRates(direct);
       }
     });
@@ -1168,6 +1205,27 @@ export function useAppStore() {
   }, [isCompactHud]);
 
   const loadDemoData = useCallback(() => {
+    if (!isDemoDataActiveRef.current) {
+      demoBackupRef.current = {
+        commanders,
+        ledger,
+        fortressGoldReserve,
+        activeItemText,
+        markedModId,
+        campaignSteps,
+        mapRuns,
+        deathLogs,
+        watchlist,
+        squadMembers,
+        sharedItems,
+        priceAlerts,
+        currentZone,
+        zoneEnteredAt,
+        sessionDeaths,
+      };
+    }
+    isDemoDataActiveRef.current = true;
+    setIsDemoDataActive(true);
     setCommanders(normalizeCommanders(INITIAL_COMMANDERS, Date.now()));
     setLedger(INITIAL_LEDGER);
     setFortressGoldReserve(68400);
@@ -1184,11 +1242,61 @@ export function useAppStore() {
     setPriceAlerts(INITIAL_PRICE_ALERTS);
     setCurrentZone('오리아스 사원 구역');
     setZoneEnteredAt(Date.now() - 142_000);
-    setIsDemoDataActive(true);
-    pushToast('gold', '예시 데이터 불러옴', '체험용 가상 기록이 채워졌습니다. [체험] 메뉴에서 언제든 비울 수 있습니다.');
-  }, [squadUser, pushToast]);
+    pushToast(
+      'gold',
+      '예시 데이터 불러옴 (저장 일시 중지)',
+      '기존 진행도는 보관되며 예시 데이터는 저장되지 않습니다. [체험]에서 언제든 원래 상태로 복원할 수 있습니다.',
+    );
+  }, [
+    commanders,
+    ledger,
+    fortressGoldReserve,
+    activeItemText,
+    markedModId,
+    campaignSteps,
+    mapRuns,
+    deathLogs,
+    watchlist,
+    squadMembers,
+    sharedItems,
+    priceAlerts,
+    currentZone,
+    zoneEnteredAt,
+    sessionDeaths,
+    squadUser,
+    pushToast,
+  ]);
 
   const clearDemoData = useCallback(() => {
+    const backup = demoBackupRef.current;
+    demoBackupRef.current = null;
+    isDemoDataActiveRef.current = false;
+    setIsDemoDataActive(false);
+
+    if (backup) {
+      setCommanders(normalizeCommanders(backup.commanders, Date.now()));
+      setLedger(backup.ledger);
+      setFortressGoldReserve(backup.fortressGoldReserve);
+      setActiveItemText(backup.activeItemText);
+      setMarkedModId(backup.markedModId);
+      setCampaignSteps(backup.campaignSteps);
+      setMapRuns(backup.mapRuns);
+      setDeathLogs(backup.deathLogs);
+      setWatchlist(backup.watchlist);
+      if (!squadUser) {
+        setSquadMembers(backup.squadMembers);
+        setSharedItems(backup.sharedItems);
+      }
+      setPriceAlerts(backup.priceAlerts);
+      if (!logWatchActive) {
+        setCurrentZone(backup.currentZone);
+        setZoneEnteredAt(backup.zoneEnteredAt);
+      }
+      setSessionDeaths(backup.sessionDeaths);
+      pushToast('jade', '예시 데이터 종료 · 기존 진행도 복원', '체험 전 저장되어 있던 상태로 복원했습니다.');
+      return;
+    }
+
     setCommanders(createCleanCommanders());
     setLedger([]);
     setFortressGoldReserve(0);
@@ -1208,7 +1316,6 @@ export function useAppStore() {
       setZoneEnteredAt(Date.now());
     }
     setSessionDeaths(0);
-    setIsDemoDataActive(false);
     pushToast('jade', '예시 데이터 초기화 완료', '모든 체험용 가상 기록을 비웠습니다.');
   }, [squadUser, logWatchActive, pushToast]);
 
@@ -2476,8 +2583,7 @@ export function useAppStore() {
     setDeathLogs((prev) => prev.filter((log) => log.id !== id));
 
     const runId = deathRunIdsRef.current.get(id) ?? entry.runId;
-    // sessionDeaths starts at 1 so the atlas header can subtract that baseline. Never drop the baseline itself.
-    if (countedDeathIdsRef.current.delete(id)) setSessionDeaths((d) => Math.max(1, d - 1));
+    if (countedDeathIdsRef.current.delete(id)) setSessionDeaths((d) => Math.max(0, d - 1));
     const zoneIndex = zoneDeathIdsRef.current.indexOf(id);
     if (zoneIndex >= 0) zoneDeathIdsRef.current.splice(zoneIndex, 1);
     if (runId) {

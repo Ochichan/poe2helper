@@ -153,13 +153,41 @@ export function createSquadServer(options = {}) {
 
     if (ninjaJson && Array.isArray(ninjaJson.lines) && ninjaJson.lines.length > 0) {
       liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
+      const corePrimary = String(ninjaJson.core?.primary ?? '').trim().toLowerCase();
+      const rateExalted = Number(ninjaJson.core?.rates?.exalted ?? 0);
+      let exaltedPerPrimary = null;
+      if (corePrimary === 'exalted') {
+        exaltedPerPrimary = 1;
+      } else if (Number.isFinite(rateExalted) && rateExalted > 0) {
+        exaltedPerPrimary = rateExalted;
+      } else {
+        for (const line of ninjaJson.lines) {
+          const key = normalizeKey(line.currencyTypeName || line.name || line.id);
+          const pv = Number(line.primaryValue ?? 0);
+          if (key === 'exalted orb' && Number.isFinite(pv) && pv > 0) {
+            exaltedPerPrimary = 1 / pv;
+            break;
+          }
+        }
+      }
       for (const line of ninjaJson.lines) {
-        const val = Number(line.primaryValue ?? line.chaosEquivalent ?? 0);
-        if (!Number.isFinite(val) || val <= 0) continue;
+        let valEx = 0;
+        if (line.primaryValue !== undefined && line.primaryValue !== null) {
+          const pv = Number(line.primaryValue);
+          if (!Number.isFinite(pv) || pv <= 0 || exaltedPerPrimary === null) continue;
+          valEx = pv * exaltedPerPrimary;
+        } else {
+          const legacy = Number(line.chaosEquivalent ?? 0);
+          if (!Number.isFinite(legacy) || legacy <= 0) continue;
+          valEx = legacy;
+        }
         const key = normalizeKey(line.currencyTypeName || line.name || line.id);
-        if (key) priceByName.set(key, val);
+        if (key) priceByName.set(key, valEx);
         const idKey = normalizeKey(line.id);
-        if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, val);
+        if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, valEx);
+      }
+      if (corePrimary === 'divine' && exaltedPerPrimary !== null && exaltedPerPrimary > 0) {
+        priceByName.set('divine orb', exaltedPerPrimary);
       }
     } else if (!skipExternalFetch) {
       const scoutJson = await tryFetchJson(

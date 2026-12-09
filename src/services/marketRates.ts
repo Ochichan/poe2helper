@@ -23,20 +23,59 @@ function normalizeMarketKey(raw: unknown): string {
 export function parsePoeNinjaEconomy(json: unknown): Map<string, number> {
   const priceByName = new Map<string, number>();
   if (!json || typeof json !== 'object') return priceByName;
-  const lines = (json as { lines?: unknown }).lines;
+  const payload = json as {
+    core?: { primary?: unknown; rates?: Record<string, unknown> };
+    lines?: unknown;
+  };
+  const lines = payload.lines;
   if (!Array.isArray(lines)) return priceByName;
+
+  // PoE 2 poe.ninja economy API reports `primaryValue` in `core.primary` (usually `divine`).
+  // Convert to Exalted Orbs using `core.rates.exalted` (or 1 / exalted.primaryValue).
+  const corePrimary = String(payload.core?.primary ?? '').trim().toLowerCase();
+  const rateExalted = Number(payload.core?.rates?.exalted ?? 0);
+  let exaltedPerPrimary: number | null = null;
+  if (corePrimary === 'exalted') {
+    exaltedPerPrimary = 1;
+  } else if (Number.isFinite(rateExalted) && rateExalted > 0) {
+    exaltedPerPrimary = rateExalted;
+  } else {
+    for (const raw of lines) {
+      if (!raw || typeof raw !== 'object') continue;
+      const line = raw as Record<string, unknown>;
+      const key = normalizeMarketKey(line.currencyTypeName || line.name || line.id);
+      const pv = Number(line.primaryValue ?? 0);
+      if (key === 'exalted orb' && Number.isFinite(pv) && pv > 0) {
+        exaltedPerPrimary = 1 / pv;
+        break;
+      }
+    }
+  }
 
   for (const raw of lines) {
     if (!raw || typeof raw !== 'object') continue;
     const line = raw as Record<string, unknown>;
-    const val = Number(line.primaryValue ?? line.chaosEquivalent ?? 0);
-    if (!Number.isFinite(val) || val <= 0) continue;
+    let valEx = 0;
+    if (line.primaryValue !== undefined && line.primaryValue !== null) {
+      const pv = Number(line.primaryValue);
+      // Do not emit raw divine-denominated values as exalted if conversion rate is unknown.
+      if (!Number.isFinite(pv) || pv <= 0 || exaltedPerPrimary === null) continue;
+      valEx = pv * exaltedPerPrimary;
+    } else {
+      const legacy = Number(line.chaosEquivalent ?? 0);
+      if (!Number.isFinite(legacy) || legacy <= 0) continue;
+      valEx = legacy;
+    }
 
     // Prefer full display names over short ids, and map known short ids explicitly.
     const primaryKey = normalizeMarketKey(line.currencyTypeName || line.name || line.id);
-    if (primaryKey) priceByName.set(primaryKey, val);
+    if (primaryKey) priceByName.set(primaryKey, valEx);
     const idKey = normalizeMarketKey(line.id);
-    if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, val);
+    if (idKey && !priceByName.has(idKey)) priceByName.set(idKey, valEx);
+  }
+
+  if (corePrimary === 'divine' && exaltedPerPrimary !== null && exaltedPerPrimary > 0) {
+    priceByName.set('divine orb', exaltedPerPrimary);
   }
   return priceByName;
 }

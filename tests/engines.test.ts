@@ -206,14 +206,38 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(resolveForgemarkMaterial('helmet')).toBe('scarlet_hide');
     expect(resolveForgemarkMaterial('quiver')).toBe('crimson_iron');
 
+    const daggerfootBoots = parsePoe2ItemText(
+      [
+        'Item Class: Boots',
+        'Rarity: Rare',
+        'Storm Stride',
+        'Daggerfoot Shoes',
+        '--------',
+        'Item Level: 81',
+        '--------',
+        '30% increased Movement Speed',
+      ].join('\n'),
+    );
+    expect(daggerfootBoots?.category).toBe('boots');
+    expect(resolveForgemarkMaterial(daggerfootBoots!.category)).toBe('scarlet_hide');
+
+    // PoE 2 poe.ninja API reports primaryValue in divine (core.primary) and converts via core.rates.exalted.
     const ninja = parsePoeNinjaEconomy({
+      core: { primary: 'divine', rates: { exalted: 140 } },
       lines: [
-        { id: 'divine', currencyTypeName: 'Divine Orb', chaosEquivalent: 135 },
-        { id: 'annul', chaosEquivalent: 42 },
+        { id: 'divine', primaryValue: 1 },
+        { id: 'annul', primaryValue: 0.3 },
       ],
     });
-    expect(ninja.get('divine orb')).toBe(135);
-    expect(ninja.get('orb of annulment')).toBe(42);
+    expect(ninja.get('divine orb')).toBe(140);
+    expect(ninja.get('orb of annulment')).toBeCloseTo(42, 5);
+
+    // Without an exalted conversion rate, divine-denominated primaryValue must not be treated as exalted.
+    const ninjaNoRate = parsePoeNinjaEconomy({
+      core: { primary: 'divine' },
+      lines: [{ id: 'divine', primaryValue: 1 }],
+    });
+    expect(ninjaNoRate.size).toBe(0);
 
     const scout = parsePoe2ScoutEconomy({
       items: [{ text: 'Chaos Orb', currentPrice: 12.4 }],
@@ -264,7 +288,7 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
       'poe.ninja',
     );
     expect(merged.isLive).toBe(true);
-    expect(merged.items[0].priceEx).toBe(135);
+    expect(merged.items[0].priceEx).toBe(140);
     expect(merged.items[1].priceEx).toBe(42);
     // Short id "annul" must never fuzzy-match "Omen of Sinistral Annulment".
     expect(merged.items[2].priceEx).toBe(295);
