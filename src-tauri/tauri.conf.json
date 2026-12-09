@@ -24,7 +24,20 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self' customprotocol: asset:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost https: http://127.0.0.1:* http://localhost:*",
+        "img-src": "'self' asset: http://asset.localhost blob: data:",
+        "font-src": "'self' https://fonts.gstatic.com",
+        "style-src": "'self' https://fonts.googleapis.com",
+        "style-src-attr": "'unsafe-inline'",
+        "script-src": "'self'",
+        "script-src-attr": "'unsafe-inline'",
+        "base-uri": "'self'",
+        "object-src": "'none'",
+        "frame-src": "'none'"
+      },
+      "devCsp": null
     }
   },
   "bundle": {
