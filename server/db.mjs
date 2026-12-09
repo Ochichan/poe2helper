@@ -38,7 +38,7 @@ function generateShortShareId() {
 }
 
 function generateRoomInviteCode() {
-  return `wl-${crypto.randomBytes(4).toString('hex')}`;
+  return `wl-${crypto.randomBytes(8).toString('hex')}`;
 }
 
 export function createSquadDb(dbPath, options = {}) {
@@ -147,18 +147,27 @@ export function createSquadDb(dbPath, options = {}) {
 
   const nowSeed = new Date().toISOString();
   const seedInvite = defaultInviteCode || 'open-lobby';
-  const existingDefaultSquad = db.prepare('SELECT id FROM squads WHERE id = ?').get(DEFAULT_SQUAD_ID);
+  const existingDefaultSquad = db.prepare('SELECT id, invite_code FROM squads WHERE id = ?').get(DEFAULT_SQUAD_ID);
   if (!existingDefaultSquad) {
+    const collision = db.prepare('SELECT id FROM squads WHERE invite_code = ?').get(seedInvite);
+    const safeInvite = collision ? `default-${crypto.randomBytes(4).toString('hex')}` : seedInvite;
     db.prepare(
       `INSERT INTO squads (id, name, invite_code, owner_user_id, max_members, created_at)
        VALUES (?, ?, ?, NULL, ?, ?)`,
-    ).run(DEFAULT_SQUAD_ID, '기본 파티 로비', seedInvite, maxSquadMembers, nowSeed);
+    ).run(DEFAULT_SQUAD_ID, '기본 파티 로비', safeInvite, maxSquadMembers, nowSeed);
   } else {
-    db.prepare('UPDATE squads SET invite_code = ?, max_members = ? WHERE id = ?').run(
-      seedInvite,
-      maxSquadMembers,
-      DEFAULT_SQUAD_ID,
-    );
+    const collision = db
+      .prepare('SELECT id FROM squads WHERE invite_code = ? AND id != ?')
+      .get(seedInvite, DEFAULT_SQUAD_ID);
+    if (collision) {
+      db.prepare('UPDATE squads SET max_members = ? WHERE id = ?').run(maxSquadMembers, DEFAULT_SQUAD_ID);
+    } else {
+      db.prepare('UPDATE squads SET invite_code = ?, max_members = ? WHERE id = ?').run(
+        seedInvite,
+        maxSquadMembers,
+        DEFAULT_SQUAD_ID,
+      );
+    }
   }
 
   function countUsers() {
@@ -317,15 +326,21 @@ export function createSquadDb(dbPath, options = {}) {
   function createSquadRoom(userId, { name, maxMembers, inviteCode }) {
     const cleanName = String(name || '').trim().slice(0, 40) || '새 파티 방';
     const requestedMax = parseNonNegativeInt(maxMembers, maxSquadMembers);
+    // When the server enforces a positive per-room cap, `0` must clamp to that cap rather than unlocking unlimited.
     const clampedMax =
-      maxSquadMembers > 0 && requestedMax > 0
-        ? Math.min(requestedMax, maxSquadMembers)
+      maxSquadMembers > 0
+        ? requestedMax > 0
+          ? Math.min(requestedMax, maxSquadMembers)
+          : maxSquadMembers
         : requestedMax;
 
     let code = String(inviteCode || '').trim();
     if (code) {
       if (!/^[a-zA-Z0-9_-]{4,32}$/.test(code)) {
         throw new Error('초대코드는 4~32자의 영문, 숫자, 하이픈(-), 밑줄(_)만 사용할 수 있습니다.');
+      }
+      if (code === 'open-lobby' || (defaultInviteCode && code === defaultInviteCode)) {
+        throw new Error('예약된 기본 초대코드는 새 파티 방에 사용할 수 없습니다.');
       }
       const dup = db.prepare('SELECT id FROM squads WHERE invite_code = ?').get(code);
       if (dup) throw new Error('이미 사용 중인 파티 초대코드입니다.');

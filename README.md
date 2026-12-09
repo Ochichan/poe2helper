@@ -173,6 +173,7 @@ wl cheat.get sekhemas                         # 치트시트 한 장 전체 조�
 | `MAX_USERS` | `0` | 전체 서버 최대 사용자 수 (`0` = 무제한) |
 | `MAX_SQUAD_MEMBERS` | `50` | 파티 방당 최대 인원 (`0` = 무제한) |
 | `MIN_PASSWORD_LENGTH` | `4` | 최소 비밀번호 길이 (공개 서버는 `8` 권장) |
+| `TRUST_PROXY` | `false` | 리버스 프록시 뒤에서 `X-Forwarded-For` 클라이언트 IP 신뢰 여부 (`true`/`1`일 때만 사용) |
 | `POE2_DB_PATH` | `./server/squad.db` | SQLite 데이터베이스 파일 저장 경로 |
 
 ### 3. 로컬 개발 · 검증 게이트 · 1.0 PoB2 데이터 동기화

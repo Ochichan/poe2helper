@@ -496,7 +496,7 @@ async fn fetch_trade_api(
         req = req.header("Content-Type", "application/json").body(payload);
     }
 
-    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let mut resp = req.send().await.map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let mut headers = HashMap::new();
     for key in [
@@ -509,9 +509,17 @@ async fn fetch_trade_api(
             headers.insert(key.to_string(), val.to_string());
         }
     }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_TRADE_API_RESPONSE_BYTES {
-        return Err("Response exceeded 2 MiB safety limit.".to_string());
+    if let Some(declared) = resp.content_length() {
+        if declared > MAX_TRADE_API_RESPONSE_BYTES as u64 {
+            return Err("Response exceeded 2 MiB safety limit.".to_string());
+        }
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_TRADE_API_RESPONSE_BYTES {
+            return Err("Response exceeded 2 MiB safety limit.".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let body_text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(TradeApiResponse {

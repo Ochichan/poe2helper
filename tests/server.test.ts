@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSquadServer } from '../server/index.mjs';
@@ -274,12 +277,15 @@ describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
     const okFormat = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc123/raw')}`);
     expect(okFormat.status).toBe(503);
 
-    // Exceeding share rate limit (20/min) triggers 429
+    // Exceeding share rate limit (20/min) triggers 429 even when caller spoofs X-Forwarded-For (trustProxy=false)
     let saw429 = false;
     for (let i = 0; i < 25; i++) {
       const res = await fetch(`${base}/api/share`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': `203.0.113.${i + 1}`,
+        },
         body: JSON.stringify({ kind: 'regex', title: `rx-${i}`, payload: { regex: '"희귀"' } }),
       });
       if (res.status === 429) {
@@ -288,6 +294,69 @@ describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
       }
     }
     expect(saw429).toBe(true);
+  });
+
+  it('maxMembers: 0으로 방 정원 상한을 우회할 수 없으며, 재시작 시 기본 초대코드 충돌로 크래시하지 않는다', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-squad-reboot-'));
+    const dbFile = path.join(tmpDir, 'squad.db');
+    try {
+      const base = await startTestServer({ dbPath: dbFile, inviteCode: 'first-code', maxSquadMembers: 5 });
+      const reg = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'owner1', password: 'pass', inviteCode: 'first-code' }),
+      });
+      const { token } = (await reg.json()) as { token: string };
+
+      // Passing maxMembers: 0 must clamp to server cap (5), never 0 (unlimited)
+      const room0 = await fetch(`${base}/api/squad/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: '상한 우회 시도', maxMembers: 0 }),
+      });
+      expect(room0.status).toBe(201);
+      const room0Json = (await room0.json()) as { squad: { maxMembers: number; inviteCode: string } };
+      expect(room0Json.squad.maxMembers).toBe(5);
+      expect(room0Json.squad.inviteCode).toMatch(/^wl-[0-9a-f]{16}$/);
+
+      // Reserved 'open-lobby' invite code is rejected
+      const reserved = await fetch(`${base}/api/squad/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: '예약어 테스트', inviteCode: 'open-lobby' }),
+      });
+      expect(reserved.status).toBe(400);
+
+      // User creates a room with invite code 'next-operator-code'
+      const colliding = await fetch(`${base}/api/squad/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: '선점 방', inviteCode: 'next-operator-code' }),
+      });
+      expect(colliding.status).toBe(201);
+
+      // Shut down and reboot server with SQUAD_INVITE_CODE='next-operator-code' — must NOT crash!
+      activeServer!.server.closeAllConnections?.();
+      await new Promise<void>((resolve) => activeServer!.server.close(() => resolve()));
+      activeServer!.store.close();
+      activeServer = null;
+
+      const rebootBase = await startTestServer({
+        dbPath: dbFile,
+        inviteCode: 'next-operator-code',
+        maxSquadMembers: 8,
+      });
+      const health = await fetch(`${rebootBase}/api/health`);
+      expect(health.status).toBe(200);
+    } finally {
+      if (activeServer) {
+        activeServer.server.closeAllConnections?.();
+        await new Promise<void>((resolve) => activeServer!.server.close(() => resolve()));
+        activeServer.store.close();
+        activeServer = null;
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('이코노미 시세 API가 5개 카테고리 23종 품목과 리그명을 반환한다', async () => {

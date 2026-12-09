@@ -225,8 +225,7 @@ function buildPatterns(): KoModPattern[] {
   push([re(`소환수\\s*치명타\\s*피해\\s*보너스\\s*${SIGNED}%`), (m) => `Minions have ${signed(m[1], m[2])}% to Critical Damage Bonus`]);
   push([re(`공격\\s*시\\s*물리\\s*피해의\\s*${PLAIN}%를?\\s*생명력으로\\s*흡수`), 'Leeches $1% of Physical Damage as Life']);
   push([re(`공격\\s*시\\s*물리\\s*피해의\\s*${PLAIN}%를?\\s*마나로\\s*흡수`), 'Leeches $1% of Physical Damage as Mana']);
-  push([re(`모든\\s*원소\\s*저항\\s*${SIGNED}%\\s*증가`), (m) => `${signed(m[1], m[2])}% to all Elemental Resistances`]);
-  push([re(`최대\\s*생명력\\s*${PLAIN}%\\s*회복`), '$1% increased Life Recovery rate']);
+  push(...increased('생명력\\s*회복\\s*속도', 'Life Recovery rate'));
   push([re(`마나\\s*소모량\\s*${PLAIN}%\\s*감소`), '$1% reduced Mana Cost of Skills']);
   push([re(`스킬\\s*마나\\s*소모\\s*${PLAIN}%\\s*감소`), '$1% reduced Mana Cost of Skills']);
   push([re(`플라스크\\s*충전\\s*초당\\s*${PLAIN}\\s*획득`), 'Flasks gain $1 charges per Second']);

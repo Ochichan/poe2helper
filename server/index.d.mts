@@ -9,6 +9,7 @@ export function createSquadServer(options?: {
   dbPath?: string;
   skipExternalFetch?: boolean;
   disableRateLimit?: boolean;
+  trustProxy?: boolean;
 }): {
   server: http.Server;
   store: { close: () => void };

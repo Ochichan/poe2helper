@@ -227,7 +227,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     }
     const untranslatedMods = parsed.mods
       .map((m) => m.text)
-      .filter((line) => hasHangul(line) && translateModLineToPob(line) === null);
+      .filter((line) => hasHangul(line) && !translateModLineToPob(line).translated);
 
     store.equipPastedItemToGearSlot(slotId, trimmed);
     setSelectedGearSlot(slotId);

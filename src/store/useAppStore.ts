@@ -894,7 +894,8 @@ export function useAppStore() {
   }, [squadToken, activeDatasetId, squadUser, serverUrl, snapshotPayload, pob2State.buildName]);
 
   const refreshSquadData = useCallback(
-    async (url: string, token: string) => {
+    async (url: string, token: string, options?: { reloadDataset?: boolean }) => {
+      const reloadDataset = options?.reloadDataset ?? true;
       const [meRes, dsRes, memRes, shRes] = await Promise.all([
         squadApi.me(url, token),
         squadApi.listDatasets(url, token),
@@ -906,7 +907,7 @@ export function useAppStore() {
       setDatasets(dsRes.datasets);
       setSquadMembers(memRes.members);
       setSharedItems(shRes.items);
-      if (dsRes.datasets.length > 0) {
+      if (reloadDataset && dsRes.datasets.length > 0) {
         const first = dsRes.datasets[0];
         setActiveDatasetId(first.id);
         if (first.payload && Object.keys(first.payload).length > 0) {
@@ -996,7 +997,7 @@ export function useAppStore() {
         maxMembers,
         inviteCode: customInviteCode,
       });
-      await refreshSquadData(serverUrl, squadToken);
+      await refreshSquadData(serverUrl, squadToken, { reloadDataset: false });
       await writeClipboard(res.squad.inviteCode).catch(() => false);
       pushToast(
         'jade',
@@ -1016,7 +1017,7 @@ export function useAppStore() {
         return null;
       }
       const res = await squadApi.joinSquadRoom(serverUrl, squadToken, inviteCodeInput.trim());
-      await refreshSquadData(serverUrl, squadToken);
+      await refreshSquadData(serverUrl, squadToken, { reloadDataset: false });
       pushToast('jade', `파티 합류 완료 · ${res.squad.name}`, `현재 파티원 ${res.squad.memberCount}명과 연결되었습니다.`);
       return res.squad;
     },

@@ -107,9 +107,41 @@ function getBearerToken(req) {
   return '';
 }
 
-function getClientIp(req) {
-  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return forwarded || req.socket?.remoteAddress || 'unknown';
+function getClientIp(req, trustProxy) {
+  if (trustProxy) {
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+async function readResponseWithByteLimit(resp, maxBytes) {
+  const declaredLen = Number(resp.headers.get('content-length') || 0);
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    return null;
+  }
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    const buf = Buffer.from(await resp.arrayBuffer());
+    return buf.byteLength > maxBytes ? null : buf;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function normalizePobbRawUrl(raw) {
@@ -163,6 +195,9 @@ export function createSquadServer(options = {}) {
   const distDir = options.distDir ?? DEFAULT_DIST_DIR;
   const skipExternalFetch = Boolean(options.skipExternalFetch);
   const disableRateLimit = Boolean(options.disableRateLimit);
+  const trustProxy = Boolean(
+    options.trustProxy ?? (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true'),
+  );
   const store = createSquadDb(options.dbPath, {
     maxUsers: options.maxUsers,
     maxSquadMembers: options.maxSquadMembers,
@@ -308,7 +343,7 @@ export function createSquadServer(options = {}) {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
-    const clientIp = getClientIp(req);
+    const clientIp = getClientIp(req, trustProxy);
 
     if (method === 'OPTIONS') {
       res.writeHead(204, {
@@ -371,8 +406,8 @@ export function createSquadServer(options = {}) {
             sendJson(res, 502, { error: `pobb.in 응답 오류 (HTTP ${resp.status})` });
             return;
           }
-          const buf = Buffer.from(await resp.arrayBuffer());
-          if (buf.byteLength > MAX_POBB_PROXY_BYTES) {
+          const buf = await readResponseWithByteLimit(resp, MAX_POBB_PROXY_BYTES);
+          if (!buf) {
             sendJson(res, 413, { error: 'pobb.in 응답 크기가 1MB 제한을 초과했습니다.' });
             return;
           }

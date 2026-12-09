@@ -398,10 +398,19 @@ describe('Kakao Korean PoE 2 item corpus (20 slots/classes)', () => {
       expect(parsed!.mods.length, tc.label).toBe(tc.expectedModCount);
 
       for (const mod of parsed!.mods) {
-        const translated = translateModLineToPob(mod.text);
-        expect(translated, `${tc.label} :: "${mod.text}"`).not.toBeNull();
+        const res = translateModLineToPob(mod.text);
+        expect(res.translated, `${tc.label} :: "${mod.text}"`).toBe(true);
       }
     }
+  });
+
+  it('does not mis-map increased resistance as flat or percent life recovery as recovery rate', () => {
+    expect(translateModLineToPob('모든 원소 저항 10% 증가').translated).toBe(false);
+    expect(translateModLineToPob('최대 생명력 5% 회복').translated).toBe(false);
+    expect(translateModLineToPob('생명력 회복 속도 15% 증가')).toEqual({
+      text: '15% increased Life Recovery rate',
+      translated: true,
+    });
   });
 });
 
