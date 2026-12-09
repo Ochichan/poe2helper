@@ -1,0 +1,48 @@
+# GGG ToS 3.30.0 bans. Tighten only: do not drop a crate or a windows feature
+# from this file to make `cargo deny check bans` pass.
+#
+# tauri-plugin-global-shortcut is intentionally not banned. A global app
+# shortcut sends nothing to the game.
+#
+# multiple-versions is allow so this check reports the bans below, not
+# pre-existing duplicate crates in the Tauri graph.
+
+[graph]
+targets = [
+  "x86_64-pc-windows-msvc",
+  "aarch64-apple-darwin",
+  "x86_64-unknown-linux-gnu",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+workspace-default-features = "allow"
+external-default-features = "allow"
+
+deny = [
+  { crate = "enigo", reason = "GGG ToS 3.30.0: no game input injection" },
+  { crate = "rdev", reason = "GGG ToS 3.30.0: no game input injection" },
+  { crate = "inputbot", reason = "GGG ToS 3.30.0: no game input injection" },
+  { crate = "autopilot", reason = "GGG ToS 3.30.0: no game input injection" },
+  { crate = "device_query", reason = "GGG ToS 3.30.0: no game input injection" },
+  { crate = "xcap", reason = "GGG ToS 3.30.0: no screen capture" },
+  { crate = "screenshots", reason = "GGG ToS 3.30.0: no screen capture" },
+  { crate = "scrap", reason = "GGG ToS 3.30.0: no screen capture" },
+  { crate = "captrs", reason = "GGG ToS 3.30.0: no screen capture" },
+  { crate = "windows-capture", reason = "GGG ToS 3.30.0: no screen capture" },
+  { crate = "read-process-memory", reason = "GGG ToS 3.30.0: no process memory access" },
+  { crate = "process-memory", reason = "GGG ToS 3.30.0: no process memory access" },
+  { crate = "tauri-plugin-clipboard-manager", reason = "GGG ToS 3.30.0: clipboard reads stay in the read_clipboard_text command" },
+  { crate = "tauri-plugin-screenshots", reason = "GGG ToS 3.30.0: no screen capture" },
+]
+
+# These feature modules of the windows crate export ReadProcessMemory /
+# WriteProcessMemory and SendInput / keybd_event / mouse_event.
+[[bans.features]]
+crate = "windows"
+deny = [
+  "Win32_System_Diagnostics_Debug",
+  "Win32_UI_Input_KeyboardAndMouse",
+]
+reason = "GGG ToS 3.30.0: do not enable process-memory or input-injection APIs. Do not delete these feature names to turn the check green."

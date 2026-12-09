@@ -38,4 +38,4 @@ Out of bounds: background clipboard watching, screen reading, capture, or OCR, p
 
 In bounds, because nothing is sent to the game: a global app shortcut, and a read-only tail of `Client.txt`. `tauri-plugin-global-shortcut` is not banned. `File::open` on the log is read-only.
 
-Do not weaken a tos-guard rule to make a change pass. Tighten only.
+The `tos-guard` gate (`.semgrep/tos.yml`, `scripts/tos-guard.mjs`, `src-tauri/deny.toml`, `tests/tos.test.ts`) enforces this boundary. Do not weaken a tos-guard rule to make a change pass. Tighten only.

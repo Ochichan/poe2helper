@@ -35,6 +35,12 @@
       "cmd": "cd src-tauri && cargo test -p poe2helper --lib",
       "provenance": "RUN-VERIFIED",
       "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 on macOS (27 tests)."
+    },
+    {
+      "id": "tos-guard",
+      "cmd": "node scripts/tos-guard.mjs && semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri && cargo deny --manifest-path src-tauri/Cargo.toml check bans && npx vitest run tests/tos.test.ts",
+      "provenance": "GUESSED",
+      "notes": "Not RUN-VERIFIED. On 2026-12-09 the compound command exited 2. node scripts/tos-guard.mjs exit 0; semgrep --error on src and src-tauri exit 0; npx vitest run tests/tos.test.ts exit 0. cargo deny --manifest-path src-tauri/Cargo.toml check bans exit 2: windows 0.62.2 enables Win32_System_Diagnostics_Debug via tao 0.38.0 (tauri-runtime-wry, tauri, poe2helper) and Win32_UI_Input_KeyboardAndMouse (tao 0.38.0 and wry 0.58.2 both request that feature). The feature ban was not removed."
     }
   ],
   "last_green": "2026-12-09"
