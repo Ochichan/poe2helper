@@ -40,4 +40,22 @@ describe('ToS agent command registry', () => {
       expect(tool.name, tool.name).not.toMatch(/clipboard|trade_fetch|fetch_trade/);
     }
   });
+
+  it('nativeBridge.ts keeps exactly one manual clipboard read site inside readClipboard()', () => {
+    const bridge = readFileSync(new URL('../src/services/nativeBridge.ts', import.meta.url), 'utf8');
+    const readTextCalls = bridge.match(/\.readText\s*\(/g) ?? [];
+    const readCalls = bridge.match(/clipboard\??\.read\s*\(/g) ?? [];
+    const tauriReadCalls = bridge.match(/read_clipboard_text/g) ?? [];
+    expect(readTextCalls).toHaveLength(1);
+    expect(readCalls).toHaveLength(0);
+    expect(tauriReadCalls).toHaveLength(1);
+
+    const start = bridge.indexOf('export async function readClipboard(');
+    const end = bridge.indexOf('export async function writeClipboard(');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const fnBody = bridge.slice(start, end);
+    expect(fnBody.match(/\.readText\s*\(/g) ?? []).toHaveLength(1);
+    expect(fnBody.match(/read_clipboard_text/g) ?? []).toHaveLength(1);
+  });
 });

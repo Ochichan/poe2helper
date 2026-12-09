@@ -29,6 +29,7 @@ const BANNED_NPM = [
 
 const RULE_IDS = [
   'tos-clipboard-read-outside-bridge',
+  'tos-clipboard-read-only-in-bridge-fn',
   'tos-clipboard-read-in-background',
   'tos-agent-no-clipboard-or-trade-fetch',
   'tos-no-screen-capture-or-ocr',

@@ -25,6 +25,29 @@ rules:
       - pattern: $NAV.clipboard.read(...)
       - pattern: $NAV.clipboard?.read(...)
 
+  - id: tos-clipboard-read-only-in-bridge-fn
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Inside src/services/nativeBridge.ts, navigator.clipboard.readText and
+      navigator.clipboard.read are allowed only inside readClipboard().
+    paths:
+      include:
+        - src/services/nativeBridge.ts
+        - .semgrep/tests/must-fail/native-bridge-extra.ts
+    patterns:
+      - pattern-either:
+          - pattern: navigator.clipboard.readText(...)
+          - pattern: navigator.clipboard?.readText(...)
+          - pattern: $NAV.clipboard.readText(...)
+          - pattern: $NAV.clipboard?.readText(...)
+          - pattern: navigator.clipboard.read(...)
+          - pattern: navigator.clipboard?.read(...)
+          - pattern: $NAV.clipboard.read(...)
+          - pattern: $NAV.clipboard?.read(...)
+      - pattern-not-inside: |
+          async function readClipboard(...) { ... }
+
   - id: tos-clipboard-read-in-background
     languages: [typescript, javascript]
     severity: ERROR
