@@ -42,6 +42,14 @@ jobs:
       - name: Build frontend bundle
         run: npm run build
 
+      # The embedded Path of Building 2 bundle is committed. This fails when it no longer matches its pin.
+      - name: Verify the embedded PoB2 bundle against PIN.json
+        run: node scripts/vendor-pob2.mjs --verify
+
+      # Rebuilds the bundle from the pinned upstream commit and fails when the committed file differs.
+      - name: Verify the embedded PoB2 bundle against its upstream commit
+        run: node scripts/vendor-pob2.mjs --check-source
+
   build-windows:
     name: Windows x64 installer and portable exe
     needs: verify
@@ -69,6 +77,16 @@ jobs:
 
       - name: Build Tauri v2 app and NSIS installer
         run: npx tauri build --bundles nsis
+
+      # The shipped Windows binary embeds a LuaJIT VM. Boot it and compare its numbers with the golden fixtures.
+      - name: Test the embedded PoB2 engine
+        working-directory: src-tauri
+        run: cargo test -p poe2helper --lib pob2_bridge
+
+      # cargo test uses the dev profile. This runs the same engine under the release profile (opt-level = "s", lto = true, panic = "unwind").
+      - name: Self-test the embedded PoB2 engine in the release profile
+        working-directory: src-tauri
+        run: cargo run --release --example pob2_selftest
 
       - name: Test the wl CLI
         working-directory: src-tauri
@@ -134,6 +152,11 @@ jobs:
       - name: Test the macOS Client.txt detection
         working-directory: src-tauri
         run: cargo test -p poe2helper --lib
+
+      # cargo test uses the dev profile. This runs the embedded PoB2 engine under the release profile (opt-level = "s", lto = true, panic = "unwind").
+      - name: Self-test the embedded PoB2 engine in the release profile
+        working-directory: src-tauri
+        run: cargo run --release --example pob2_selftest
 
       - name: Test the wl CLI
         working-directory: src-tauri

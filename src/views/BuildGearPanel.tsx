@@ -29,6 +29,8 @@ import {
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
 import { readClipboard } from '../services/nativeBridge';
+import { PobItemEditor } from './build/PobItemEditor';
+import { fmtCompact, fmtInt, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -56,6 +58,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [runeSearch, setRuneSearch] = useState<string>('');
   const [gearPasteOpen, setGearPasteOpen] = useState<boolean>(false);
   const [gearPasteDraft, setGearPasteDraft] = useState<string>('');
+  const [pobEditorOpen, setPobEditorOpen] = useState<boolean>(false);
 
   // Craft-from-base draft
   const [craftBaseId, setCraftBaseId] = useState<string>(POE2_ITEM_BASES[0].id);
@@ -75,6 +78,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+  const precisePlayer = store.pobPrecise.view.outputs?.player ?? null;
   const activeWeaponSet: 1 | 2 = pob.activeWeaponSet === 2 ? 2 : 1;
 
   const effectiveGear = useMemo(() => resolveEffectiveGear(pob), [pob]);
@@ -407,8 +411,17 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               </table>
             </div>
             <div className="panel-footer">
-              <span>방어 {report.totalArmour.toLocaleString()} · 회피 {report.totalEvasion.toLocaleString()} · 룬 수호 {report.totalRunicWard.toLocaleString()}</span>
-              <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
+              {precisePlayer ? (
+                <span className="num">
+                  PoB2 정밀 · 방어 {fmtInt(pobNum(precisePlayer, 'Armour'))} · 회피 {fmtInt(pobNum(precisePlayer, 'Evasion'))} · 에너지 보호막{' '}
+                  {fmtInt(pobNum(precisePlayer, 'EnergyShield'))}
+                </span>
+              ) : (
+                <>
+                  <span>방어 {report.totalArmour.toLocaleString()} · 회피 {report.totalEvasion.toLocaleString()} · 룬 수호 {report.totalRunicWard.toLocaleString()}</span>
+                  <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
+                </>
+              )}
             </div>
           </section>
 
@@ -572,11 +585,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
         {/* Right Column: Mode-driven Inspector / Base Crafter / Uniques Library / Item Stash */}
         {rightMode === 'edit' && (
           <section className="panel stretch-panel" aria-label="선택 장비 소켓 장착 관리">
-            <div className="panel-header">
-              <h2 className="panel-title">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title" style={{ flex: '1 1 220px', minWidth: 0 }}>
                 {activeGear.slotKo} · {activeGear.nameKo}
               </h2>
-              <div style={{ display: 'inline-flex', gap: 6 }}>
+              <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -589,6 +602,12 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   <ClipboardPaste size={13} />
                   Ctrl+C 아이템 장착
                 </button>
+                {store.pobPrecise.view.available && (
+                  <button type="button" className="btn btn-sm btn-gold-outline" onClick={() => setPobEditorOpen(true)}>
+                    <Hammer size={13} />
+                    PoB2 아이템 편집기
+                  </button>
+                )}
               </div>
             </div>
 
@@ -876,7 +895,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
             <div className="panel-footer">
               <span>룬·영혼 핵·플라스크·호신부 변경 시 DPS와 방어 수치가 즉시 재계산됩니다.</span>
-              <span className="num">유효 DPS {report.effectiveDps.toLocaleString()}</span>
+              <span className="num">
+                {precisePlayer
+                  ? `PoB2 정밀 DPS ${fmtCompact(headlineDps(precisePlayer, store.pobPrecise.view.outputs?.minion ?? null).value)}`
+                  : `유효 DPS ${report.effectiveDps.toLocaleString()}`}
+              </span>
             </div>
           </section>
         )}
@@ -1183,6 +1206,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
           </section>
         )}
       </div>
+      {pobEditorOpen && <PobItemEditor store={store} slotId={selectedGearSlot} onClose={() => setPobEditorOpen(false)} />}
     </div>
   );
 }

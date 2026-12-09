@@ -1,0 +1,31 @@
+{
+  "fixture": "witch-lich-skeletalwarrior",
+  "player": {
+    "Life": 2044,
+    "EnergyShield": 1491,
+    "Mana": 674,
+    "Spirit": 248,
+    "Armour": 0,
+    "Evasion": 7,
+    "FireResist": -50,
+    "ColdResist": -50,
+    "LightningResist": -50,
+    "ChaosResist": 28,
+    "TotalDPS": 0,
+    "CombinedDPS": 0,
+    "FullDPS": 0,
+    "TotalDot": 0,
+    "CritChance": 0,
+    "Speed": 0,
+    "TotalEHP": 3404.4519854793,
+    "PhysicalMaximumHitTaken": 4828,
+    "FireMaximumHitTaken": 3218,
+    "ChaosMaximumHitTaken": 5555,
+    "Str": 126,
+    "Dex": 7,
+    "Int": 71
+  },
+  "minion": {
+    "TotalDPS": 1772.4298843486
+  }
+}

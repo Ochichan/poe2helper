@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Sorceress" ascendClassName="Disciple of Varashta" mainSocketGroup="1" buildName="바라쉬타 무진(無精靈) 쌍수 지팡이+집중구 · ES방어 60% 대마법사"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="54447,44871,30346,29695,43736,2254,14666,9642,4748,17973,13769,59636,3242,51184,47307,36302,517,61027,39037,11672,48030,62436,3215,44359,116,58115,52241,94,27234,16790,57710,4456,4776,14363,61338,7333,18086,8616,46819,21560,44405,60878,36746,40691,25893,51169,43576,7971,1468,14324,34058,31644,8349,56564,42077,60685,42736,4203,30555,53960,49220,14725,34233,36778,36479,47177,8569,46034,10552,18895,12661,41029,25827,55241,38614,47555,53697,3041,59795,10156,28950,61419,8305,35880,20701,30265,46091,64223,56857,56783,36891"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="매핑 주력: 겨울의 눈 (1.0 노쿨 · 쌍수 지팡이+집중구)" includeInFullDPS="false">
+      <Gem nameSpec="Eye of Winter" skillId="EyeOfWinterPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cold Penetration" skillId="SupportColdPenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Casting II" skillId="SupportRapidCastingPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Considered Casting" skillId="SupportConsideredCastingPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cold Mastery" skillId="SupportColdMasteryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="보스 폭딜: 번개 전도 (1.0 노쿨)" includeInFullDPS="false">
+      <Gem nameSpec="Lightning Conduit" skillId="LightningConduitPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Lightning Penetration" skillId="SupportLightningPenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="자동 주입/감전: 폭풍의 보주 (1.0 자동 회수)" includeInFullDPS="false">
+      <Gem nameSpec="Orb of Storms" skillId="OrbOfStormsPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Lightning Exposure" skillId="SupportLightningExposurePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area I" skillId="SupportMagnifiedAreaPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="자동 주입/노출: 서리 폭탄 (1.0 자동 회수)" includeInFullDPS="false">
+      <Gem nameSpec="Frost Bomb" skillId="FrostBombPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Cold Exposure" skillId="SupportColdExposurePlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 대마법사" includeInFullDPS="false">
+      <Gem nameSpec="Archmage" skillId="ArchmagePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 음산한 연회" includeInFullDPS="false">
+      <Gem nameSpec="Grim Feast" skillId="GrimFeastPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+쌍수용 양손 지팡이 (집중구 동시 장착!)
+양손 지팡이
+Item Level: 80
+모든 주문 스킬 레벨 +4
+주문 피해 115% 증가
+시전 속도 24% 증가
+최대 마나 +140
+마나 재생 속도 45% 증가
+    </Item>
+    <Item id="2">
+Rarity: RARE
+상호 ES 복사 집중구 (Instruments of Power)
+타살리오 집중구
+Item Level: 80
+Energy Shield: 420
+모든 주문 스킬 레벨 +2
+주문 피해 68% 증가
+시전 속도 16% 증가
+모든 원소 저항 +22%
+    </Item>
+    <Item id="3">
+Rarity: RARE
+고ES · 마나 투구
+에너지 보호막 투구
+Item Level: 80
+Energy Shield: 420
+최대 생명력 +120
+최대 에너지 보호막 +80
+번개 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+상호 ES 복사 갑옷 (Atmohua → ES→방어도 60%)
+에너지 보호막 갑옷
+Item Level: 80
+Energy Shield: 780
+최대 생명력 +160
+정신력 +45
+화염 저항 +38%
+냉기 저항 +38%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+시전 속도 · ES 장갑
+에너지 보호막 장갑
+Item Level: 80
+Energy Shield: 240
+최대 생명력 +110
+시전 속도 14% 증가
+번개 저항 +36%
+지능 +28
+    </Item>
+    <Item id="6">
+Rarity: RARE
+이동 속도 · ES 장화
+에너지 보호막 장화
+Item Level: 80
+Energy Shield: 250
+이동 속도 30% 증가
+최대 생명력 +120
+화염 저항 +36%
+냉기 저항 +36%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+정신력 · 주문 레벨 목걸이
+태양 목걸이
+Item Level: 80
+모든 주문 스킬 레벨 +2
+정신력 +30
+에너지 보호막 24% 증가
+모든 원소 저항 +16%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+마나 · 시전 속도 반지
+사파이어 반지
+Item Level: 80
+최대 생명력 +80
+시전 속도 14% 증가
+화염 저항 +36%
+모든 원소 저항 +12%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+원소 피해 · 카오스 저항 반지
+자수정 반지
+Item Level: 80
+원소 피해 32% 증가
+최대 생명력 +80
+냉기 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+ES · 저항 허리띠
+크리스탈 허리띠
+Item Level: 80
+Energy Shield: 140
+최대 생명력 +135
+최대 에너지 보호막 +80
+번개 저항 +36%
+지능 +30
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

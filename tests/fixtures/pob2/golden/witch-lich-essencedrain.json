@@ -1,0 +1,28 @@
+{
+  "fixture": "witch-lich-essencedrain",
+  "player": {
+    "Life": 1891,
+    "EnergyShield": 4196,
+    "Mana": 749,
+    "Spirit": 100,
+    "Armour": 0,
+    "Evasion": 8,
+    "FireResist": -50,
+    "ColdResist": -50,
+    "LightningResist": -50,
+    "ChaosResist": 28,
+    "TotalDPS": 4340.3125,
+    "CombinedDPS": 4895.8725,
+    "FullDPS": 4895.8725,
+    "TotalDot": 0,
+    "CritChance": 0,
+    "Speed": 1.1875,
+    "TotalEHP": 5191.7180917883,
+    "PhysicalMaximumHitTaken": 7214,
+    "FireMaximumHitTaken": 4809,
+    "ChaosMaximumHitTaken": 7106,
+    "Str": 106,
+    "Dex": 7,
+    "Int": 126
+  }
+}

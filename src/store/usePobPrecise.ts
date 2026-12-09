@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { exportPob2XmlDetailed } from '../engine/pob2XmlCodec';
+import { hasPob2Engine, pob2Exclusive, pob2Status } from '../services/pob2Bridge';
+import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type { Pob2BuildState } from '../types/pob2';
+import type { PobLoadResult, PobOutputs, PobPreciseView } from '../types/pobPrecise';
+
+/** Runs engine calls against the build that is on screen. */
+export type PobEngineJob<T> = (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>;
+
+export interface PobPreciseApi {
+  view: PobPreciseView;
+  /**
+   * Makes sure the engine holds the current build, then runs `job` with no other caller in between.
+   * Rejects when the engine is unavailable.
+   */
+  withBuild: <T>(job: PobEngineJob<T>) => Promise<T>;
+  /** Recalculates now, without waiting for the debounce. */
+  refresh: () => void;
+}
+
+const DEBOUNCE_MS = 220;
+
+// FNV-1a over UTF-16 code units. It only has to tell two exported builds apart.
+export function fingerprintOf(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${text.length.toString(36)}-${(h >>> 0).toString(36)}`;
+}
+
+type EngineCall = <R>(method: string, args?: unknown) => Promise<R>;
+
+// The engine holds one build. This records which one, across every hook instance and panel.
+let loadedFingerprint: string | null = null;
+let loadedMeta: { fingerprint: string; result: PobLoadResult } | null = null;
+
+/** Tests reset the module state between cases. */
+export function resetPobPreciseForTests(): void {
+  loadedFingerprint = null;
+  loadedMeta = null;
+}
+
+async function ensureLoaded(
+  call: EngineCall,
+  xml: string,
+  fingerprint: string,
+): Promise<PobLoadResult | null> {
+  if (loadedFingerprint === fingerprint) {
+    return loadedMeta?.fingerprint === fingerprint ? loadedMeta.result : null;
+  }
+  loadedFingerprint = null;
+  loadedMeta = null;
+  const loaded = await call<PobLoadResult>('loadBuild', { xml });
+  loadedFingerprint = fingerprint;
+  loadedMeta = { fingerprint, result: loaded };
+  return loaded;
+}
+
+/**
+ * Loads the build when the engine does not hold it, then runs `job`. The backend replaces its VM
+ * after a timeout or a memory failure, and a fresh VM answers "no build is loaded". In that case
+ * the build is loaded again and the job runs once more.
+ */
+async function runWithBuild<T>(
+  call: EngineCall,
+  xml: string,
+  fingerprint: string,
+  job: (call: EngineCall, loaded: PobLoadResult | null) => Promise<T>,
+): Promise<T> {
+  const loaded = await ensureLoaded(call, xml, fingerprint);
+  try {
+    return await job(call, loaded);
+  } catch (err) {
+    if (!(err instanceof Error) || !/no build is loaded|was restarted|thread stopped/.test(err.message)) throw err;
+    loadedFingerprint = null;
+    loadedMeta = null;
+    const reloaded = await ensureLoaded(call, xml, fingerprint);
+    return job(call, reloaded ?? loaded);
+  }
+}
+
+const INITIAL_VIEW: PobPreciseView = {
+  engine: 'pob2',
+  state: 'unavailable',
+  available: false,
+  stale: false,
+  outputs: null,
+  summary: null,
+  loadWarnings: [],
+  error: null,
+  calcMs: null,
+  pobCommit: null,
+  epoch: 0,
+};
+
+export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | null, enabled = true): PobPreciseApi {
+  const available = useMemo(() => hasPob2Engine(), []);
+  const [view, setView] = useState<PobPreciseView>(() => ({
+    ...INITIAL_VIEW,
+    available,
+    state: available ? 'idle' : 'unavailable',
+  }));
+  const [nonce, setNonce] = useState(0);
+  // `refresh` turns the engine on even when the caller left `enabled` false, for example when the
+  // `wl` CLI asks for precise numbers while another screen is open.
+  const [forced, setForced] = useState(false);
+
+  // The export is the engine's whole input, so its fingerprint decides when to recalculate.
+  const exported = useMemo(() => {
+    if (!available || !(enabled || forced) || !bundle) return null;
+    try {
+      const res = exportPob2XmlDetailed(state, bundle);
+      return { xml: res.xml, fingerprint: fingerprintOf(res.xml), warnings: res.warnings };
+    } catch (err) {
+      return { xml: '', fingerprint: `error:${String(err)}`, warnings: [] as string[] };
+    }
+  }, [available, enabled, forced, bundle, state]);
+
+  const exportedRef = useRef(exported);
+  exportedRef.current = exported;
+  const resultFingerprint = useRef<string | null>(null);
+  const activeRef = useRef(enabled || forced);
+  activeRef.current = enabled || forced;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+
+  // Build edits while another view is active invalidate prior outputs so returning or querying
+  // via `wl build.precise.get` does not serve stale numbers.
+  useEffect(() => {
+    if (!activeRef.current && resultFingerprint.current !== null) {
+      resultFingerprint.current = null;
+      setView((v) => (v.outputs ? { ...v, stale: true } : v));
+    }
+  }, [state]);
+
+  useEffect(() => {
+    if (!available) return;
+    let cancelled = false;
+    void pob2Status().then((status) => {
+      if (!cancelled) setView((v) => ({ ...v, pobCommit: status.pobCommit, error: v.error ?? status.lastError }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [available]);
+
+  useEffect(() => {
+    if (!exported) return;
+    if (!exported.xml) {
+      setView((v) => ({ ...v, state: 'error', error: 'PoB2 XML을 만들지 못했습니다.', stale: true }));
+      return;
+    }
+    // `refresh` clears the stored fingerprint, so a forced run passes this check.
+    if (resultFingerprint.current === exported.fingerprint) {
+      setView((v) => (v.state === 'ready' && !v.stale ? v : { ...v, state: 'ready', stale: false, error: null }));
+      if (!enabledRef.current) setForced(false);
+      return;
+    }
+    setView((v) => ({ ...v, stale: resultFingerprint.current !== exported.fingerprint, state: 'calculating' }));
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const started = performance.now();
+      pob2Exclusive((call) =>
+        runWithBuild(call, exported.xml, exported.fingerprint, async (run, loaded) => ({
+          loaded,
+          outputs: await run<PobOutputs>('outputs'),
+        })),
+      )
+        .then(({ loaded, outputs }) => {
+          if (cancelled) return;
+          resultFingerprint.current = exported.fingerprint;
+          setView((v) => ({
+            ...v,
+            state: 'ready',
+            stale: false,
+            outputs,
+            summary: loaded?.summary ?? v.summary,
+            loadWarnings: [...new Set([...exported.warnings, ...(loaded?.warnings ?? v.loadWarnings)])],
+            error: null,
+            calcMs: Math.round(performance.now() - started),
+            epoch: v.epoch + 1,
+          }));
+          if (!enabledRef.current) setForced(false);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          loadedFingerprint = null;
+          loadedMeta = null;
+          setView((v) => ({ ...v, state: 'error', stale: true, error: err instanceof Error ? err.message : String(err) }));
+          if (!enabledRef.current) setForced(false);
+        });
+    }, DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [exported, nonce]);
+
+  const withBuild = useCallback(<T,>(job: PobEngineJob<T>): Promise<T> => {
+    const current = exportedRef.current;
+    if (!current || !current.xml) return Promise.reject(new Error('PoB2 엔진을 쓸 수 없습니다.'));
+    return pob2Exclusive((call) => runWithBuild(call, current.xml, current.fingerprint, (run) => job(run)));
+  }, []);
+
+  const refresh = useCallback(() => {
+    loadedFingerprint = null;
+    loadedMeta = null;
+    resultFingerprint.current = null;
+    setForced(true);
+    setNonce((n) => n + 1);
+  }, []);
+
+  return useMemo(() => ({ view, withBuild, refresh }), [view, withBuild, refresh]);
+}

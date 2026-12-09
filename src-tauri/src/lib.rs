@@ -1,5 +1,6 @@
 mod agent_control;
 mod ai_bridge;
+pub mod pob2_bridge;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -472,6 +473,7 @@ pub fn run() {
         .manage(AppState::default())
         .manage(agent_control::AgentControl::default())
         .manage(ai_bridge::AiBridgeState::default())
+        .manage(pob2_bridge::Pob2State::default())
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
             detect_build_planner_dir,
@@ -496,7 +498,9 @@ pub fn run() {
             ai_bridge::ai_open_external_url,
             ai_bridge::ai_chat_start,
             ai_bridge::ai_chat_cancel,
-            ai_bridge::ai_mcp_tool_reply
+            ai_bridge::ai_mcp_tool_reply,
+            pob2_bridge::pob2_status,
+            pob2_bridge::pob2_call
         ])
         .build(tauri::generate_context!())
         .expect("error while running Wraeclast Ledger")
@@ -504,6 +508,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 app.state::<agent_control::AgentControl>().shutdown();
                 app.state::<ai_bridge::AiBridgeState>().shutdown();
+                app.state::<pob2_bridge::Pob2State>().shutdown();
             }
         });
 }

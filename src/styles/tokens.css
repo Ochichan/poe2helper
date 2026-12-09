@@ -63,6 +63,16 @@
   --amber: #e2a04a;
   --amber-dim: rgba(226, 160, 74, 0.15);
 
+  /* Damage type colours, used for resistances and per-type damage. */
+  --fire: #f0875f;
+  --cold: #7cc3ee;
+  --lightning: #efd16c;
+  --chaos: #c392ea;
+  /* Item rarity name colours, as the game shows them. */
+  --rarity-unique: #e0975a;
+  --rarity-rare: #f1dc77;
+  --rarity-magic: #8f9dff;
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;

@@ -208,3 +208,49 @@ rules:
               while ... { ... }
           - pattern-inside: |
               for $ITEM in $ITER { ... }
+
+  - id: tos-lua-vm-restricted-stdlib
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      The embedded Path of Building 2 VM must be created with the safe mlua
+      constructor and without the io, debug, and ffi libraries. Those libraries
+      give Lua code file, process, and raw memory access. Use Lua::new_with
+      with an explicit list (coroutine, table, string, math, bit, os, package, jit).
+    pattern-either:
+      - pattern: Lua::unsafe_new(...)
+      - pattern: Lua::unsafe_new_with(...)
+      - pattern: mlua::Lua::unsafe_new(...)
+      - pattern: mlua::Lua::unsafe_new_with(...)
+      - pattern: $LUA::unsafe_new(...)
+      - pattern: $LUA::unsafe_new_with(...)
+      - pattern: Lua::new()
+      - pattern: mlua::Lua::new()
+      - pattern: mlua::prelude::Lua::new()
+      - pattern: StdLib::ALL
+      - pattern: StdLib::ALL_SAFE
+      - pattern: StdLib::IO
+      - pattern: StdLib::DEBUG
+      - pattern: StdLib::FFI
+      - pattern: StdLib::all()
+      - pattern: StdLib::from_bits(...)
+      - pattern: StdLib::from_bits_truncate(...)
+      - pattern: StdLib::from_bits_retain(...)
+      - pattern: mlua::StdLib::ALL
+      - pattern: mlua::StdLib::ALL_SAFE
+      - pattern: mlua::StdLib::IO
+      - pattern: mlua::StdLib::DEBUG
+      - pattern: mlua::StdLib::FFI
+      - pattern: mlua::StdLib::all()
+      - pattern: mlua::StdLib::from_bits(...)
+      - pattern: mlua::StdLib::from_bits_truncate(...)
+      - pattern: mlua::StdLib::from_bits_retain(...)
+      - pattern: mlua::prelude::StdLib::ALL
+      - pattern: mlua::prelude::StdLib::ALL_SAFE
+      - pattern: mlua::prelude::StdLib::IO
+      - pattern: mlua::prelude::StdLib::DEBUG
+      - pattern: mlua::prelude::StdLib::FFI
+      - pattern: mlua::prelude::StdLib::all()
+      - pattern: mlua::prelude::StdLib::from_bits(...)
+      - pattern: mlua::prelude::StdLib::from_bits_truncate(...)
+      - pattern: mlua::prelude::StdLib::from_bits_retain(...)

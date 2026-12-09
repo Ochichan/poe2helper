@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="Acolyte of Chayula" mainSocketGroup="1" buildName="차율라 쌍둥이 꿈길 수도승"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="44683,10364,55342,17248,53960,49220,21336,62984,36778,36479,30555,4203,42736,60685,2254,14666,9642,8975,61196,56045,38676,27910,64056,36931,11604,17088,42750,50635,25971,37691,56453,24647,43691,21746,46782,53698,20916,32701,43877,51522,56493,26598,54176,55463,27875,50469,29479,24825,16460,28992,14658,12253,41017,45012,64462,53150,35696,11504,30839,35671,31172,2408,42118,24269,1448,32183,49996,33463,58593,26556,59657,58329,31950,7405,4850,35503,23764,8569,47177,39987,18913,12419,56063,11672,40783,15358,10320,14548,34520,23738,46034,41029,25557,24165,8908,13711,30562,4328,44628,20820,40166,61834,74,1347,50098,17923,18826,47344,3781"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="진입: 차율라의 손 (절망 장착)" includeInFullDPS="false">
+      <Gem nameSpec="Hand of Chayula" skillId="HandOfChayulaPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Withering Touch" skillId="SupportWitheringTouchPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Close Combat II" skillId="SupportCloseCombatPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Heft" skillId="SupportHeftPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Chaos Mastery" skillId="SupportChaosMasteryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="유지: 폭풍 연타" includeInFullDPS="false">
+      <Gem nameSpec="Tempest Flurry" skillId="TempestFlurryPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Chaos Attunement" skillId="SupportAddedChaosDamagePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks I" skillId="SupportRapidAttacksPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Crescendo II" skillId="SupportCrescendoPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Close Combat I" skillId="SupportCloseCombatPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="저주: 절망" includeInFullDPS="false">
+      <Gem nameSpec="Despair" skillId="DespairPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Heightened Curse" skillId="SupportCurseEffectPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="전직: Into the Breach" includeInFullDPS="false">
+      <Gem nameSpec="Into the Breach" skillId="IntoTheBreachPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 바람의 무희" includeInFullDPS="false">
+      <Gem nameSpec="Wind Dancer" skillId="WindDancerPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: Ghost Dance" includeInFullDPS="false">
+      <Gem nameSpec="Ghost Dance" skillId="GhostDancePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: Combat Frenzy" includeInFullDPS="false">
+      <Gem nameSpec="Combat Frenzy" skillId="CombatFrenzyPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+고물리 쿼터스태프
+쿼터스태프
+Item Level: 80
+Physical Damage: 210-390
+Attacks per Second: 1.4
+Critical Hit Chance: 13%
+국부 물리 피해 증가와 물리 추가 피해 접두 2개
+민첩 +30
+    </Item>
+    <Item id="2">
+Rarity: RARE
+비움 (양손 무기)
+보조 장비 없음
+Item Level: 80
+    </Item>
+    <Item id="3">
+Rarity: RARE
+회피와 보호막 투구
+회피 · 에너지 보호막 투구
+Item Level: 80
+Evasion: 300
+Energy Shield: 120
+최대 생명력 +140
+번개 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+회피와 보호막 갑옷
+회피 · 에너지 보호막 갑옷
+Item Level: 80
+Evasion: 900
+Energy Shield: 330
+최대 생명력 +210
+화염 저항 +36%
+냉기 저항 +36%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+Withered 장갑
+회피 · 에너지 보호막 장갑
+Item Level: 80
+Evasion: 230
+Energy Shield: 90
+최대 생명력 +120
+공격 속도 12% 증가
+물리 피해 14~24 추가
+번개 저항 +36%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+이동 속도 장화
+회피 · 에너지 보호막 장화
+Item Level: 80
+Evasion: 250
+Energy Shield: 95
+이동 속도 30% 증가
+최대 생명력 +130
+냉기 저항 +36%
+번개 저항 +36%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+근접 스킬 레벨 목걸이
+목걸이
+Item Level: 80
+모든 근접 스킬 레벨 +2
+카오스 피해 30% 증가
+모든 원소 저항 +16%
+최대 생명력 +100
+    </Item>
+    <Item id="8">
+Rarity: RARE
+카오스 피해 반지
+자수정 반지
+Item Level: 80
+카오스 피해 35% 증가
+최대 생명력 +80
+화염 저항 +36%
+모든 원소 저항 +12%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+물리 추가 피해 반지
+철 반지
+Item Level: 80
+물리 피해 10~18 추가
+최대 생명력 +80
+냉기 저항 +36%
+모든 원소 저항 +12%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+생명력 허리띠
+Rawhide Belt
+Item Level: 80
+플라스크 생명력 회복 30~40% 증가 (암시)
+최대 생명력 +150
+화염 저항 +36%
+카오스 저항 +24%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

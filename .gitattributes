@@ -1,0 +1,7 @@
+# The embedded Path of Building 2 bundle is hashed against src-tauri/pob2/PIN.json, and the engine
+# fixtures are compared with golden numbers. A Windows checkout must not rewrite their line endings.
+src-tauri/pob2/pob2-bundle.bin binary
+src-tauri/pob2/**/*.lua text eol=lf
+src-tauri/pob2/PIN.json text eol=lf
+tests/fixtures/pob2/** text eol=lf
+tests/fixtures/pob2-codec/** text eol=lf

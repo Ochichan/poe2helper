@@ -1,0 +1,28 @@
+{
+  "fixture": "sorceress-stormweaver-spark-es",
+  "player": {
+    "Life": 1937,
+    "EnergyShield": 3155,
+    "Mana": 703,
+    "Spirit": 100,
+    "Armour": 0,
+    "Evasion": 12,
+    "FireResist": -50,
+    "ColdResist": -50,
+    "LightningResist": -50,
+    "ChaosResist": 28,
+    "TotalDPS": 2940.3,
+    "CombinedDPS": 2940.3,
+    "FullDPS": 2940.3,
+    "TotalDot": 0,
+    "CritChance": 0,
+    "Speed": 2.2,
+    "TotalEHP": 4809.561702316,
+    "PhysicalMaximumHitTaken": 6703,
+    "FireMaximumHitTaken": 4469,
+    "ChaosMaximumHitTaken": 7119,
+    "Str": 116,
+    "Dex": 17,
+    "Int": 116
+  }
+}

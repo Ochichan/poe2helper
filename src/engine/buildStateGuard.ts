@@ -1,6 +1,13 @@
-import type { GearSlotId, Pob2BuildState } from '../types/pob2';
+import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
 export const BUILD_NOTES_MAX_CHARS = 20000;
+/** Longest PoB2 item text kept on a slot or jewel. A real item is under 4000 characters. */
+export const BUILD_ITEM_TEXT_MAX_CHARS = 4000;
+/** Item text kept across the whole state: gear, weapon set 2, flasks, charms, jewels, tree specs, stash and gear sets. */
+export const BUILD_ITEM_TEXT_TOTAL_MAX_CHARS = 400000;
+const POB_CONFIG_MAX_ENTRIES = 600;
+const JEWEL_ITEMS_MAX_ENTRIES = 50;
+const ATTRIBUTE_CHOICES_MAX_ENTRIES = 600;
 
 const GEAR_SLOTS: readonly GearSlotId[] = [
   'weapon',
@@ -32,6 +39,43 @@ const isWholeInRange = (value: unknown, min: number, max: number): value is numb
 const isOptionalFiniteNumber = (value: unknown): boolean =>
   value === undefined || (typeof value === 'number' && Number.isFinite(value));
 
+const isOptionalItemText = (value: unknown): boolean =>
+  value === undefined || (isText(value) && value.length <= BUILD_ITEM_TEXT_MAX_CHARS);
+
+const isOptionalTextKey = (value: unknown): boolean => value === undefined || (isText(value) && value.length <= 64);
+
+const isNodeId = (key: string): boolean => /^\d{1,10}$/.test(key);
+
+/** Corruption changes a gem level by one in the game. PoB2 accepts any whole number. */
+const isCorruptLevel = (value: unknown): boolean => isWholeInRange(value, -10, 10);
+
+const isOptionalNumberList = (value: unknown, maxLength: number, min: number, max: number): boolean =>
+  value === undefined ||
+  (Array.isArray(value) && value.length <= maxLength && value.every((n) => inRange(n, min, max)));
+
+const isJewelItems = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= JEWEL_ITEMS_MAX_ENTRIES &&
+    Object.entries(value).every(([key, text]) => isNodeId(key) && isText(text) && text.length <= BUILD_ITEM_TEXT_MAX_CHARS));
+
+const isAttributeNodeChoices = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= ATTRIBUTE_CHOICES_MAX_ENTRIES &&
+    Object.entries(value).every(([key, choice]) => isNodeId(key) && (choice === 'str' || choice === 'dex' || choice === 'int')));
+
+const isPobConfig = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= POB_CONFIG_MAX_ENTRIES &&
+    Object.entries(value).every(
+      ([key, v]) =>
+        key.length > 0 &&
+        key.length <= 100 &&
+        ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' || (isText(v) && v.length <= 1000)),
+    ));
+
 const isGearSlotItem = (item: unknown): boolean =>
   isRecord(item) &&
   isText(item.nameKo) &&
@@ -53,7 +97,9 @@ const isGearSlotItem = (item: unknown): boolean =>
   isWholeInRange(item.maxSockets, 0, 6) &&
   isTextList(item.runeSlotKeys) &&
   isTextList(item.socketedIds) &&
-  isTextList(item.modLines);
+  isTextList(item.modLines) &&
+  isOptionalItemText(item.rawText) &&
+  isOptionalTextKey(item.rawTextKey);
 
 const isFlaskList = (value: unknown): boolean =>
   value === undefined ||
@@ -67,7 +113,9 @@ const isFlaskList = (value: unknown): boolean =>
         isText(f.nameKo) &&
         isText(f.baseType) &&
         typeof f.enabled === 'boolean' &&
-        isTextList(f.modLines),
+        isTextList(f.modLines) &&
+        isOptionalItemText(f.rawText) &&
+        isOptionalTextKey(f.rawTextKey),
     ));
 
 const isCharmList = (value: unknown): boolean =>
@@ -81,7 +129,9 @@ const isCharmList = (value: unknown): boolean =>
         isText(c.nameKo) &&
         isText(c.baseType) &&
         typeof c.enabled === 'boolean' &&
-        isTextList(c.modLines),
+        isTextList(c.modLines) &&
+        isOptionalItemText(c.rawText) &&
+        isOptionalTextKey(c.rawTextKey),
     ));
 
 const isWeaponSetNodes = (value: unknown): boolean =>
@@ -153,10 +203,16 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isRecord(spec.socketedJewels) &&
             Object.values(spec.socketedJewels).every(isText) &&
             isWeaponSetNodes(spec.weaponSetNodes) &&
+            isJewelItems(spec.jewelItems) &&
+            isAttributeNodeChoices(spec.attributeNodeChoices) &&
             (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
         ))) &&
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
     (value.atlasNodeIds === undefined || (isTextList(value.atlasNodeIds) && value.atlasNodeIds.length <= 200)) &&
+    isJewelItems(value.jewelItems) &&
+    isAttributeNodeChoices(value.attributeNodeChoices) &&
+    isPobConfig(value.pobConfig) &&
+    isPobConfig(value.pobMappedAtImport) &&
     isTextList(value.allocatedNodeIds) &&
     isRecord(value.socketedJewels) &&
     Object.values(value.socketedJewels).every(isText) &&
@@ -175,6 +231,11 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
         inRange(setup.quality, 0, 40) &&
         typeof setup.enabled === 'boolean' &&
         isTextList(setup.supportIds) &&
+        isOptionalNumberList(setup.supportLevels, 5, 1, 40) &&
+        isOptionalNumberList(setup.supportQualities, 5, 0, 40) &&
+        (setup.corruptLevel === undefined || isCorruptLevel(setup.corruptLevel)) &&
+        (setup.supportCorruptLevels === undefined ||
+          (Array.isArray(setup.supportCorruptLevels) && setup.supportCorruptLevels.length <= 5 && setup.supportCorruptLevels.every(isCorruptLevel))) &&
         (setup.groupName === undefined || isText(setup.groupName)) &&
         (setup.includeInFullDps === undefined || typeof setup.includeInFullDps === 'boolean') &&
         (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2) &&
@@ -185,4 +246,108 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
         (setup.count === undefined || isWholeInRange(setup.count, 1, 50)),
     )
   );
+}
+
+interface HasItemText {
+  rawText?: string;
+  rawTextKey?: string;
+}
+
+/**
+ * Keeps the item text of a state under `BUILD_ITEM_TEXT_TOTAL_MAX_CHARS` in total. Entries are visited in a fixed
+ * order, and an entry whose text would pass the budget loses its text. A gear, flask or charm slot keeps its
+ * structured fields and exports from them. A jewel that exists only as text is removed. The input is not changed,
+ * and the same object comes back when nothing was dropped.
+ */
+export function capItemTextBudget(
+  state: Pob2BuildState,
+  budget: number = BUILD_ITEM_TEXT_TOTAL_MAX_CHARS,
+): { state: Pob2BuildState; droppedCount: number } {
+  let used = 0;
+  let droppedCount = 0;
+  const fits = (text: string): boolean => {
+    if (used + text.length > budget) {
+      droppedCount++;
+      return false;
+    }
+    used += text.length;
+    return true;
+  };
+  const fitSlot = <T extends HasItemText>(slot: T): T => {
+    if (slot.rawText === undefined || fits(slot.rawText)) return slot;
+    const next = { ...slot };
+    delete next.rawText;
+    delete next.rawTextKey;
+    return next;
+  };
+  const fitList = <T extends HasItemText>(list: T[] | undefined): T[] | undefined => {
+    if (!list) return list;
+    const next = list.map(fitSlot);
+    return next.some((slot, idx) => slot !== list[idx]) ? next : list;
+  };
+  const fitGear = (gear: Record<GearSlotId, EquippedGearSlot>): Record<GearSlotId, EquippedGearSlot> => {
+    let changed = false;
+    const next = { ...gear };
+    for (const slotId of GEAR_SLOTS) {
+      const slot = gear[slotId];
+      if (!slot) continue;
+      const fitted = fitSlot(slot);
+      if (fitted !== slot) {
+        next[slotId] = fitted;
+        changed = true;
+      }
+    }
+    return changed ? next : gear;
+  };
+  const fitPair = (pair: Pob2BuildState['weaponSet2']): Pob2BuildState['weaponSet2'] => {
+    if (!pair) return pair;
+    const weapon = fitSlot(pair.weapon);
+    const offhand = fitSlot(pair.offhand);
+    return weapon === pair.weapon && offhand === pair.offhand ? pair : { weapon, offhand };
+  };
+  const fitJewels = (jewels: Record<string, string> | undefined): Record<string, string> | undefined => {
+    if (!jewels) return jewels;
+    const next: Record<string, string> = {};
+    for (const [nodeId, text] of Object.entries(jewels)) if (fits(text)) next[nodeId] = text;
+    return Object.keys(next).length === Object.keys(jewels).length ? jewels : next;
+  };
+
+  const gear = fitGear(state.gear);
+  const weaponSet2 = fitPair(state.weaponSet2);
+  const flasks = fitList(state.flasks);
+  const charms = fitList(state.charms);
+  const jewelItems = fitJewels(state.jewelItems);
+  const treeSpecs = state.treeSpecs?.map((spec) => {
+    const specJewels = fitJewels(spec.jewelItems);
+    return specJewels === spec.jewelItems ? spec : { ...spec, jewelItems: specJewels };
+  });
+  const itemStash = state.itemStash?.map((entry) => {
+    const item = fitSlot(entry.item);
+    return item === entry.item ? entry : { ...entry, item };
+  });
+  const gearSets = state.gearSets?.map((set) => {
+    const setGear = fitGear(set.gear);
+    const setPair = fitPair(set.weaponSet2);
+    const setFlasks = fitList(set.flasks);
+    const setCharms = fitList(set.charms);
+    return setGear === set.gear && setPair === set.weaponSet2 && setFlasks === set.flasks && setCharms === set.charms
+      ? set
+      : { ...set, gear: setGear, weaponSet2: setPair, flasks: setFlasks, charms: setCharms };
+  });
+
+  if (droppedCount === 0) return { state, droppedCount };
+  return {
+    state: {
+      ...state,
+      gear,
+      ...(weaponSet2 ? { weaponSet2 } : {}),
+      ...(flasks ? { flasks } : {}),
+      ...(charms ? { charms } : {}),
+      ...(jewelItems ? { jewelItems: Object.keys(jewelItems).length > 0 ? jewelItems : undefined } : {}),
+      ...(treeSpecs ? { treeSpecs } : {}),
+      ...(itemStash ? { itemStash } : {}),
+      ...(gearSets ? { gearSets } : {}),
+    },
+    droppedCount,
+  };
 }

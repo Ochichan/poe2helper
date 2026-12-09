@@ -24,6 +24,19 @@ Security invariants:
 - `claude_cli.rs` runs in an empty `ai-sandbox` directory with `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, `--strict-mcp-config`, built-in file/shell tools disabled via `--disallowedTools`, and API keys stripped from the child environment.
 - `ai_open_external_url` enforces a strict HTTPS host allowlist.
 
+## `src-tauri/src/pob2_bridge/` and `src-tauri/pob2/`
+
+The embedded Path of Building 2 engine runs about 39 MB of third-party Lua inside the app process. The Lua is pinned by commit and hash (`src-tauri/pob2/PIN.json`), and the build inputs a webview passes to it (build XML, item text) are untrusted.
+
+Security invariants:
+- The VM is created with `Lua::new_with` and an explicit library list. No `io`, `debug`, or `ffi`. `sandbox.lua` replaces `require`, `loadfile`, and `dofile` with versions that read only the embedded bundle and reject bytecode.
+- The host gives Lua two functions, a bundle read and the pin commit. It starts no process, opens no socket, and reads or writes no file for Lua.
+- `pob2_call` accepts only names in `POB2_METHODS`. Arguments are capped at 4 MiB and replies at 32 MiB. Each call has a deadline: the instruction hook stops the script, and the watchdog abandons a VM that still does not return. At most three VM threads exist at once.
+- The release profile must keep `panic = "unwind"`. Under abort a Lua error that crosses a Rust frame ends the app.
+- A new method, a new host function, a wider library list, or a new bundle commit needs a human review. Rebuild the bundle only with `scripts/vendor-pob2.mjs`, and read the upstream diff before raising the pin.
+
+The engine uses about 300 MiB of memory once booted. It boots on the first precise calculation, not at app start.
+
 ## `csp: null`
 
 `src-tauri/tauri.conf.json` sets `app.security.csp` to `null`, so the webview has no Content-Security-Policy. A script that runs in that webview can `invoke` every command in `generate_handler!`, including `read_clipboard_text`. The CSP pull request is what closes that gap. Until it merges, treat any new webview script or remote asset as a clipboard-read risk.

@@ -1159,15 +1159,18 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     return out;
   }
 
-  it('statically verifies src/agent, src/ai, src-tauri/cli, and src-tauri/src/ai_bridge contain zero banned input/clipboard-read/trade-fetch paths', () => {
+  it('statically verifies src/agent, src/ai, src-tauri/cli, src-tauri/src/ai_bridge, and the PoB2 bridge contain zero banned input/clipboard-read/trade-fetch paths', () => {
     const root = process.cwd();
     const files = [
       ...walkSourceFiles(path.join(root, 'src', 'agent'), ['.ts', '.tsx']),
       ...walkSourceFiles(path.join(root, 'src', 'ai'), ['.ts', '.tsx']),
       ...walkSourceFiles(path.join(root, 'src-tauri', 'cli', 'src'), ['.rs']),
       ...walkSourceFiles(path.join(root, 'src-tauri', 'src', 'ai_bridge'), ['.rs']),
+      ...walkSourceFiles(path.join(root, 'src-tauri', 'src', 'pob2_bridge'), ['.rs']),
+      ...walkSourceFiles(path.join(root, 'src-tauri', 'pob2'), ['.lua']),
+      path.join(root, 'src', 'services', 'pob2Bridge.ts'),
     ];
-    expect(files.length).toBeGreaterThanOrEqual(15);
+    expect(files.length).toBeGreaterThanOrEqual(26);
 
     for (const file of files) {
       const src = fs.readFileSync(file, 'utf8');

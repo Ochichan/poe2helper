@@ -1,0 +1,28 @@
+{
+  "fixture": "witch-infernalist-fireball",
+  "player": {
+    "Life": 2047,
+    "EnergyShield": 1360,
+    "Mana": 724,
+    "Spirit": 100,
+    "Armour": 0,
+    "Evasion": 7,
+    "FireResist": -50,
+    "ColdResist": -50,
+    "LightningResist": -50,
+    "ChaosResist": 28,
+    "TotalDPS": 4895.1,
+    "CombinedDPS": 4895.1,
+    "FullDPS": 4895.1,
+    "TotalDot": 0,
+    "CritChance": 0,
+    "Speed": 1.2333333333333,
+    "TotalEHP": 3108.9508592329,
+    "PhysicalMaximumHitTaken": 4167,
+    "FireMaximumHitTaken": 3023,
+    "ChaosMaximumHitTaken": 5353,
+    "Str": 141,
+    "Dex": 7,
+    "Int": 81
+  }
+}

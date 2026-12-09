@@ -1,0 +1,227 @@
+import { useMemo, useState } from 'react';
+import { Loader2, RotateCcw, Search } from 'lucide-react';
+import { POB_CONFIG_TOOLTIP_KO, pobChoiceKo, pobConfigLabelKo, pobSectionKo } from '../../data/pobLabelsKo';
+import type { AppStore } from '../../store/useAppStore';
+import type { PobConfigOption, PobScalar } from '../../types/pobPrecise';
+import { usePobQuery } from './usePobQuery';
+
+interface Props {
+  store: AppStore;
+}
+
+type ConfigValue = number | boolean | string | null;
+
+function currentValue(option: PobConfigOption): PobScalar {
+  return option.value ?? option.default ?? null;
+}
+
+function tooltipOf(option: PobConfigOption): string | undefined {
+  const ko = Object.prototype.hasOwnProperty.call(POB_CONFIG_TOOLTIP_KO, option.var) ? POB_CONFIG_TOOLTIP_KO[option.var] : null;
+  return ko ?? option.tooltip ?? undefined;
+}
+
+function OptionControl({
+  option,
+  labelKo,
+  onChange,
+}: {
+  option: PobConfigOption;
+  labelKo: string;
+  onChange: (value: ConfigValue) => void;
+}) {
+  const value = currentValue(option);
+  if (option.type === 'check') {
+    const on = value === true;
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-label={labelKo}
+        aria-checked={on}
+        className={`pobx-switch ${on ? 'is-on' : ''}`}
+        onClick={() => onChange(!on)}
+      >
+        <span className="pobx-switch-knob" />
+      </button>
+    );
+  }
+  if (option.type === 'list' && option.list) {
+    const index = option.list.findIndex((entry) => entry.val === value);
+    return (
+      <select
+        className="select pobx-config-select"
+        aria-label={labelKo}
+        value={index < 0 ? 0 : index}
+        onChange={(e) => {
+          const picked = option.list?.[Number(e.target.value)];
+          if (picked) onChange(picked.val as ConfigValue);
+        }}
+      >
+        {option.list.map((entry, i) => (
+          <option key={i} value={i}>
+            {pobChoiceKo(entry.label)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (option.type === 'text') {
+    return (
+      <input
+        className="input pobx-config-number"
+        aria-label={labelKo}
+        style={{ width: 160 }}
+        value={typeof value === 'string' ? value : ''}
+        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+      />
+    );
+  }
+  const allowZero = option.type === 'countAllowZero' || option.type === 'integer' || option.type === 'float';
+  return (
+    <input
+      className="input num pobx-config-number"
+      aria-label={labelKo}
+      type="number"
+      inputMode={option.type === 'float' ? 'decimal' : 'numeric'}
+      step={option.type === 'float' ? 'any' : 1}
+      min={option.type === 'count' || option.type === 'countAllowZero' ? 0 : undefined}
+      value={typeof value === 'number' && (allowZero || value !== 0 || option.value !== null) ? value : ''}
+      placeholder={typeof option.default === 'number' && option.default !== 0 ? String(option.default) : '—'}
+      onChange={(e) => {
+        const text = e.target.value;
+        if (text === '') return onChange(null);
+        const parsed = Number(text);
+        if (Number.isFinite(parsed)) onChange(option.type === 'float' ? parsed : Math.trunc(parsed));
+      }}
+    />
+  );
+}
+
+export function PobConfigPanel({ store }: Props) {
+  const precise = store.pobPrecise;
+  const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useState('');
+  const overrides = useMemo(() => store.pob2State.pobConfig ?? {}, [store.pob2State.pobConfig]);
+  const overrideCount = Object.keys(overrides).length;
+
+  const query = usePobQuery<PobConfigOption[]>(precise, showAll ? 'all' : 'relevant', (call) =>
+    call<PobConfigOption[]>('configOptions', { showAll }),
+  );
+
+  const needle = search.trim().toLowerCase();
+  const sections = useMemo(() => {
+    const out = new Map<string, PobConfigOption[]>();
+    for (const option of query.data ?? []) {
+      if (!showAll && !option.shown && !Object.prototype.hasOwnProperty.call(overrides, option.var)) continue;
+      if (needle) {
+        const hay = `${option.label} ${pobConfigLabelKo(option)} ${option.var}`.toLowerCase();
+        if (!hay.includes(needle)) continue;
+      }
+      const list = out.get(option.section);
+      if (list) list.push(option);
+      else out.set(option.section, [option]);
+    }
+    return [...out.entries()];
+  }, [query.data, showAll, needle, overrides]);
+
+  const total = query.data?.length ?? 0;
+  const visible = sections.reduce((sum, [, list]) => sum + list.length, 0);
+
+  // A value the player sets is kept even when it equals the PoB2 default, because the app's own
+  // settings can also feed this option and the player's choice has to win. The reset button removes it.
+  const setValue = (option: PobConfigOption, value: ConfigValue) => {
+    store.setPobConfigValues({ [option.var]: value });
+  };
+
+  if (!precise.view.available) return null;
+
+  return (
+    <section className="panel" aria-label="PoB2 계산 옵션">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <h2 className="panel-title">PoB2 계산 옵션</h2>
+        <span className="panel-hint num">
+          {showAll ? `전체 ${total}개` : `이 빌드에 영향을 주는 ${visible}개`}
+          {overrideCount > 0 ? ` · 바꾼 값 ${overrideCount}개` : ''}
+        </span>
+      </div>
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="pobx-sheet-toolbar">
+          <div className="segmented" role="group" aria-label="표시할 옵션 범위">
+            <button
+              type="button"
+              className={`segmented-btn ${!showAll ? 'active' : ''}`}
+              onClick={() => setShowAll(false)}
+            >
+              관련 옵션만
+            </button>
+            <button type="button" className={`segmented-btn ${showAll ? 'active' : ''}`} onClick={() => setShowAll(true)}>
+              전체 옵션
+            </button>
+          </div>
+          <div className="pobx-search">
+            <Search size={13} aria-hidden />
+            <input
+              className="input"
+              type="search"
+              value={search}
+              placeholder="옵션 검색 (예: 감전, 보스, 충전)"
+              aria-label="PoB2 계산 옵션 검색"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={overrideCount === 0}
+            onClick={() => store.setPobConfigValues(Object.fromEntries(Object.keys(overrides).map((key) => [key, null])))}
+          >
+            <RotateCcw size={12} /> 바꾼 값 모두 되돌리기
+          </button>
+        </div>
+
+        {query.error && <p className="pobx-error">{query.error}</p>}
+        {!query.data && !query.error && (
+          <p className="pobx-muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Loader2 size={13} className="spin" /> PoB2 옵션을 불러오는 중
+          </p>
+        )}
+        {query.data && visible === 0 && <p className="pobx-muted">검색과 일치하는 옵션이 없습니다.</p>}
+
+        <div className={`pobx-config-grid ${precise.view.stale ? 'is-stale' : ''}`}>
+          {sections.map(([section, options]) => (
+            <article key={section} className="pobx-config-card">
+              <h3 className="pobx-config-title">
+                {pobSectionKo(section)} <span className="pobx-count num">{options.length}</span>
+              </h3>
+              <ul className="pobx-config-list">
+                {options.map((option) => {
+                  const changed = Object.prototype.hasOwnProperty.call(overrides, option.var);
+                  const labelKo = pobConfigLabelKo(option);
+                  return (
+                    <li key={option.var} className={`pobx-config-row ${changed ? 'is-changed' : ''}`} title={tooltipOf(option)}>
+                      <span className="pobx-config-label">{labelKo}</span>
+                      <span className="pobx-config-control">
+                        {changed && (
+                          <button
+                            type="button"
+                            className="pobx-config-reset"
+                            aria-label={`${labelKo} 기본값으로`}
+                            title="기본값으로"
+                            onClick={() => store.setPobConfigValues({ [option.var]: null })}
+                          >
+                            <RotateCcw size={11} />
+                          </button>
+                        )}
+                        <OptionControl option={option} labelKo={labelKo} onChange={(value) => setValue(option, value)} />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="84" targetVersion="0_1" className="Sorceress" ascendClassName="Disciple of Varashta" mainSocketGroup="1" buildName="1.0 바라쉬타 진 명령 스타터"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes=""/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="주력 6링크 딜링 스킬" includeInFullDPS="false">
+      <Gem nameSpec="Kelari Djinn Command" skillId="VarashtaKelariCommand10" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Lightning Penetration" skillId="SupportLightningPenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Casting II" skillId="SupportRapidCastingPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Supercritical" skillId="SupportIncreasedCriticalDamagePlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="보조 맵핑 스킬 (아크 5링크)" includeInFullDPS="false">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="15" enabled="true" count="1"/>
+      <Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Lightning Penetration" skillId="SupportLightningPenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Casting II" skillId="SupportRapidCastingPlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력 버프: 바람의 무희" includeInFullDPS="false">
+      <Gem nameSpec="Wind Dancer" skillId="WindDancerPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력 버프: 음산한 연회" includeInFullDPS="false">
+      <Gem nameSpec="Grim Feast" skillId="GrimFeastPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력 버프: 대마법사" includeInFullDPS="false">
+      <Gem nameSpec="Archmage" skillId="ArchmagePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+심연의 시선 (조율 마법봉)
+조율 마법봉
+Item Level: 82
+Physical Damage: 48-84
+Attacks per Second: 1.5
+Critical Hit Chance: 10.5%
+모든 주문 스킬 레벨 +4
+주문 피해 92% 증가
+시전 속도 22% 증가
+치명타 확률 45% 증가
+치명타 피해 보너스 +38%
+    </Item>
+    <Item id="2">
+Rarity: RARE
+오리아스 성물 집중구
+타살리오 집중구
+Item Level: 81
+Energy Shield: 310
+모든 주문 스킬 레벨 +2
+주문 피해 68% 증가
+시전 속도 18% 증가
+모든 원소 저항 +24%
+    </Item>
+    <Item id="3">
+Rarity: RARE
+성소의 왕관
+카마산 티아라
+Item Level: 81
+Evasion: 420
+Energy Shield: 280
+최대 생명력 +85
+최대 에너지 보호막 +110
+지능 +32
+카오스 저항 +28%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+정복자의 룬 수호 예복
+사악한 예복
+Item Level: 83
+Armour: 1450
+Evasion: 1850
+Energy Shield: 620
+최대 생명력 +120
+정신력 +48
+모든 원소 저항 +28%
+굴절 확률 +22%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+신속의 비단 장갑
+정교한 장갑
+Item Level: 80
+Evasion: 680
+Energy Shield: 190
+최대 생명력 +74
+공격 및 시전 속도 14% 증가
+치명타 피해 보너스 +28%
+카오스 저항 +18%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+질풍 발걸음 장화
+세케마 샌들
+Item Level: 81
+Evasion: 760
+Energy Shield: 210
+최대 생명력 +88
+이동 속도 30% 증가
+모든 원소 저항 +22%
+민첩 +24
+    </Item>
+    <Item id="7">
+Rarity: RARE
+바라쉬타 성좌 목걸이
+태양 목걸이
+Item Level: 82
+모든 주문 스킬 레벨 +3
+정신력 +35
+치명타 피해 보너스 +36%
+모든 능력치 +38
+    </Item>
+    <Item id="8">
+Rarity: RARE
+폭풍의 서약 반지
+사파이어 반지
+Item Level: 80
+최대 생명력 +72
+시전 속도 14% 증가
+모든 원소 저항 +22%
+카오스 저항 +16%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+천둥 각인 반지
+자수정 반지
+Item Level: 80
+최대 생명력 +68
+원소 피해 34% 증가
+치명타 확률 25% 증가
+카오스 저항 +18%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+수호자의 중량 허리띠
+실용 허리띠
+Item Level: 81
+Armour: 520
+최대 생명력 +105
+힘 +34
+모든 원소 저항 +22%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

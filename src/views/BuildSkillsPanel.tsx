@@ -3,6 +3,29 @@ import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import { computeOptimalSupportLinks } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
+import type { SkillLinkSetup } from '../types/pob2';
+import { fmtInt, pobNum } from './build/pobFormat';
+
+function syncSupportMeta(
+  list: number[] | undefined,
+  prevLen: number,
+  nextLen: number,
+  idx: number,
+  fallback: number,
+): number[] | undefined {
+  if (!list) return undefined;
+  const aligned = list.length === prevLen ? list : [];
+  const next = Array.from({ length: nextLen }, (_, i) => (i === idx ? fallback : (aligned[i] ?? fallback)));
+  return next.every((v) => v === fallback) ? undefined : next;
+}
+
+function resetSupportMetaForSwap(setup: SkillLinkSetup, idx: number, nextLen: number) {
+  return {
+    supportLevels: syncSupportMeta(setup.supportLevels, setup.supportIds.length, nextLen, idx, 20),
+    supportQualities: syncSupportMeta(setup.supportQualities, setup.supportIds.length, nextLen, idx, 0),
+    supportCorruptLevels: syncSupportMeta(setup.supportCorruptLevels, setup.supportIds.length, nextLen, idx, 0),
+  };
+}
 
 interface BuildSkillsPanelProps {
   store: AppStore;
@@ -97,38 +120,41 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
-        <div className="metric-cell">
-          <span className="kpi-label">
-            주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
-          </span>
-          <span className="kpi-value gold">{report.effectiveDps.toLocaleString()}</span>
-          <span className="kpi-meta">
-            평균 단발 {report.avgHit.toLocaleString()} · 초당 {report.actionsPerSec}회 · 치확 {report.effectiveCritChancePct}% · 치배 {report.effectiveCritMultiPct}%
-            {activeRow && activeRow.estimatedDotDps > 0 && ` · 추정 ${activeRow.dotKindKo} +${activeRow.estimatedDotDps.toLocaleString()}`}
-          </span>
-        </div>
-        <div className="metric-cell">
-          <span className="kpi-label">
-            합산 Full DPS ({skillsSummary.fullDpsSkillCount > 0 ? `${skillsSummary.fullDpsSkillCount}개 스킬 합산` : '포함 체크 시 집계'})
-          </span>
-          <span className="kpi-value jade">
-            {(skillsSummary.fullDps > 0 ? skillsSummary.fullDps : report.effectiveDps).toLocaleString()}
-          </span>
-          <span className="kpi-meta">
-            유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {pob.activeWeaponSet === 2 ? 'II' : 'I'}
-          </span>
-        </div>
-        <div className="metric-cell">
-          <span className="kpi-label">정신력 잔여 · 초당 마나 소모</span>
-          <span className={`kpi-value ${report.freeSpirit < 0 ? 'crimson' : ''}`}>
-            {report.freeSpirit >= 0 ? `+${report.freeSpirit}` : report.freeSpirit} 정신력
-          </span>
-          <span className="kpi-meta">
-            점유 {report.reservedSpirit}/{report.totalSpirit} · 시전당 {report.manaCostPerCast} 마나 (초당 {report.manaPerSec})
-          </span>
-        </div>
-      </section>
+      {/* With the PoB2 engine running, the stat bar above carries these figures. */}
+      {!store.pobPrecise.view.outputs && (
+        <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
+          <div className="metric-cell">
+            <span className="kpi-label">
+              주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
+            </span>
+            <span className="kpi-value gold">{report.effectiveDps.toLocaleString()}</span>
+            <span className="kpi-meta">
+              평균 단발 {report.avgHit.toLocaleString()} · 초당 {report.actionsPerSec}회 · 치확 {report.effectiveCritChancePct}% · 치배 {report.effectiveCritMultiPct}%
+              {activeRow && activeRow.estimatedDotDps > 0 && ` · 추정 ${activeRow.dotKindKo} +${activeRow.estimatedDotDps.toLocaleString()}`}
+            </span>
+          </div>
+          <div className="metric-cell">
+            <span className="kpi-label">
+              합산 Full DPS ({skillsSummary.fullDpsSkillCount > 0 ? `${skillsSummary.fullDpsSkillCount}개 스킬 합산` : '포함 체크 시 집계'})
+            </span>
+            <span className="kpi-value jade">
+              {(skillsSummary.fullDps > 0 ? skillsSummary.fullDps : report.effectiveDps).toLocaleString()}
+            </span>
+            <span className="kpi-meta">
+              유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {pob.activeWeaponSet === 2 ? 'II' : 'I'}
+            </span>
+          </div>
+          <div className="metric-cell">
+            <span className="kpi-label">정신력 잔여 · 초당 마나 소모</span>
+            <span className={`kpi-value ${report.freeSpirit < 0 ? 'crimson' : ''}`}>
+              {report.freeSpirit >= 0 ? `+${report.freeSpirit}` : report.freeSpirit} 정신력
+            </span>
+            <span className="kpi-meta">
+              점유 {report.reservedSpirit}/{report.totalSpirit} · 시전당 {report.manaCostPerCast} 마나 (초당 {report.manaPerSec})
+            </span>
+          </div>
+        </section>
+      )}
 
       {/* Skill Groups Manager Strip */}
       <section className="panel" aria-label="스킬 그룹 목록 및 활성화 관리">
@@ -163,7 +189,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <th>무기 세트</th>
                 <th>Full DPS</th>
                 <th className="right">링크/보조</th>
-                <th className="right">예상 DPS</th>
+                <th className="right">간이 추정 DPS</th>
                 <th className="right">정렬/삭제</th>
               </tr>
             </thead>
@@ -581,7 +607,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         const next = [...activeSetup.supportIds];
                         while (next.length < 5) next.push('');
                         next[idx] = e.target.value;
-                        store.updatePob2SkillSetup(activeSetup.id, { supportIds: next });
+                        store.updatePob2SkillSetup(activeSetup.id, {
+                          supportIds: next,
+                          ...resetSupportMetaForSwap(activeSetup, idx, next.length),
+                        });
                       }}
                     >
                       <option value="">(보조 젬 비우기)</option>
@@ -604,7 +633,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </div>
 
           <div className="panel-footer">
-            <span>누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
+            <span>간이 추정 · 누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
             <span className="num">마나 {report.manaCostPerCast}/회</span>
           </div>
         </section>
@@ -614,7 +643,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">링크별 DPS 변화</h2>
-              <span className="panel-hint">2L → 6L 쥬얼러 효율</span>
+              <span className="panel-hint">간이 추정 · 2L → 6L 쥬얼러 효율</span>
             </div>
             <div className="table-x-scroll">
               <table className="data-table compact">
@@ -672,6 +701,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {store.pobPrecise.view.available && <span className="panel-hint">간이 추정</span>}
                 {optimalLinks && optimalLinks.steps[activeSetup.linkSockets - 2]?.supports.length > 0 && (
                   <button
                     type="button"
@@ -683,7 +713,13 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       if (!best) return;
                       const next = best.supports.map((g) => g.id);
                       while (next.length < 5) next.push('');
-                      store.updatePob2SkillSetup(activeSetup.id, { supportIds: next, disabledSupportIndices: [] });
+                      store.updatePob2SkillSetup(activeSetup.id, {
+                        supportIds: next,
+                        disabledSupportIndices: [],
+                        supportLevels: undefined,
+                        supportQualities: undefined,
+                        supportCorruptLevels: undefined,
+                      });
                     }}
                   >
                     <Sparkles size={11} />
@@ -711,8 +747,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         const next = [...activeSetup.supportIds];
                         while (next.length < 5) next.push('');
                         const emptyIdx = next.slice(0, activeSetup.linkSockets - 1).findIndex((x) => !x);
-                        next[emptyIdx >= 0 ? emptyIdx : maxSlot] = rec.gem.id;
-                        store.updatePob2SkillSetup(activeSetup.id, { supportIds: next });
+                        const targetIdx = emptyIdx >= 0 ? emptyIdx : maxSlot;
+                        next[targetIdx] = rec.gem.id;
+                        store.updatePob2SkillSetup(activeSetup.id, {
+                          supportIds: next,
+                          ...resetSupportMetaForSwap(activeSetup, targetIdx, next.length),
+                        });
                       }}
                     >
                       장착
@@ -727,7 +767,15 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">정신력 오라 빠른 전환</h2>
               <span className="panel-hint num">
-                점유 {report.reservedSpirit} / {report.totalSpirit}
+                {(() => {
+                  const p = store.pobPrecise.view.outputs?.player;
+                  if (p) {
+                    const total = pobNum(p, 'Spirit') ?? 0;
+                    const free = pobNum(p, 'SpiritUnreserved') ?? 0;
+                    return `PoB2 정밀 · 점유 ${fmtInt(Math.max(0, total - free))} / ${fmtInt(total)}`;
+                  }
+                  return `${store.pobPrecise.view.available ? '간이 추정 · ' : ''}점유 ${report.reservedSpirit} / ${report.totalSpirit}`;
+                })()}
               </span>
             </div>
             <div className="panel-body panel-grow" style={{ padding: '6px 16px', display: 'flex', alignItems: 'center' }}>

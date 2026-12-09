@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="Lich" mainSocketGroup="1" buildName="플랜츠(엉킴·덩굴) 어비설 리치 (DEADRABB1T)"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="54447,44871,30346,29695,43736,2254,14666,9642,4748,17973,517,39037,11672,48030,62436,3215,44359,116,57710,53975,33254,55104,19125,8616,36746,40691,25893,51169,4456,34058,31644,8349,56564,42077,59376,46358,30979,20718,13294,39990,50423,56547,12189,32859,15114,47177,8569,8540,45230,28229,50485,31950,58329,61196,32545,34233,19240,3041,59795,10156,28950,19873,13233,41838,25429,44733,1433,15782,46628,20848,16721,32239,9009,34840,29148,11679,61042,37608,53524,32727,12851,32507,46819,61419,31238,48552,7960,44872,11248,21568,26196,23710,33141,33570,36696,28431,39241,58932,62797,23352"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="매핑 주력: 엉킴 (과성장 식물 연쇄 폭파)" includeInFullDPS="false">
+      <Gem nameSpec="Entangle" skillId="EntanglePlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Accelerated Growth II" skillId="SupportExplosiveGrowthPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Brutality I" skillId="SupportBrutalityPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Spell Cascade" skillId="SupportSpellCascadePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Physical Mastery" skillId="SupportPhysicalMasteryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="보스·지속딜: 휘몰아치는 덩굴" includeInFullDPS="false">
+      <Gem nameSpec="Thrashing Vines" skillId="ThrashingVinesPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Accelerated Growth" skillId="SupportExplosiveGrowthPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Unleash" skillId="SupportUnleashPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Execute II" skillId="SupportExecutePlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="과성장 기폭: 천둥폭풍 (적 적심 + 식물 폭파)" includeInFullDPS="false">
+      <Gem nameSpec="Thunderstorm" skillId="ThunderstormPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Magnified Area I" skillId="SupportMagnifiedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Arcane Surge" skillId="SupportArcaneSurgePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Cooldown Recovery I" skillId="SupportCooldownRecoveryPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="단일 극딜: 뼈 폭풍 (무기 스왑 채널링)" includeInFullDPS="false">
+      <Gem nameSpec="Bonestorm" skillId="BonestormPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Brutality I" skillId="SupportBrutalityPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Controlled Destruction" skillId="SupportControlledDestructionPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Execute I" skillId="SupportExecutePlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="물리 저주: 취약성" includeInFullDPS="false">
+      <Gem nameSpec="Vulnerability" skillId="VulnerabilityPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Heightened Curse" skillId="SupportCurseEffectPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 가시덤불 지대 (식물 지속 보조)" includeInFullDPS="false">
+      <Gem nameSpec="Briarpatch" skillId="BriarpatchPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 회복기 (ES 즉시 재충전)" includeInFullDPS="false">
+      <Gem nameSpec="Convalescence" skillId="ConvalescencePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+물리 주문 식물 지팡이 (강철 룬 ×2 · 방어구 파쇄)
+양손 지팡이 (Staff)
+Item Level: 80
+모든 물리 주문 스킬 레벨 +4
+주문 피해 115% 증가
+물리 피해 48% 증가
+시전 속도 22% 증가
+최대 마나 +130
+    </Item>
+    <Item id="2">
+Rarity: RARE
+양손 지팡이 장착 중 (보스 스왑용 뼈 폭풍 지팡이)
+빈 슬롯 (양손 지팡이)
+Item Level: 80
+보스전 무기 스왑으로 뼈 폭풍(Bonestorm) 특화 지팡이 운용
+    </Item>
+    <Item id="3">
+Rarity: RARE
+아찌리의 경멸 (Atziri&apos;s Disdain · ES+생명력 이중 방어)
+에너지 보호막 투구
+Item Level: 80
+Energy Shield: 540
+최대 생명력 +120
+최대 생명력의 25%를 추가 최대 에너지 보호막으로 획득 (시뮬레이터 미반영)
+모든 원소 저항 +22%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+초고 ES 리치 로브 (Craiceann 회복 룬 · 기절/상태이상 한계치)
+에너지 보호막 로브
+Item Level: 80
+Energy Shield: 1050
+최대 생명력 +160
+정신력 +55
+화염 저항 +42%
+냉기 저항 +42%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+시전 속도 · ES 장갑 (Fenumus 회전 룬)
+에너지 보호막 장갑
+Item Level: 80
+Energy Shield: 310
+최대 생명력 +95
+시전 속도 12% 증가
+번개 저항 +40%
+화염 저항 +36%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+Yeena의 우상 식물 과성장 장화 (1.0 버그 수정 코어)
+에너지 보호막 장화
+Item Level: 80
+Energy Shield: 300
+이동 속도 30% 증가
+최대 생명력 +110
+냉기 저항 +40%
+번개 저항 +40%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+물리 주문 · 정신력 · ES 목걸이
+목걸이
+Item Level: 80
+모든 주문 스킬 레벨 +3
+최대 생명력 +125
+정신력 +45
+에너지 보호막 32% 증가
+모든 원소 저항 +16%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+시전 속도 · 생명력 반지
+자수정 반지
+Item Level: 80
+최대 생명력 +105
+시전 속도 11% 증가
+화염 저항 +38%
+카오스 저항 +24%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+생명력 · 저항 반지
+사파이어 반지
+Item Level: 80
+최대 생명력 +105
+번개 저항 +38%
+냉기 저항 +38%
+카오스 저항 +22%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+고생명력 · 저항 허리띠
+허리띠
+Item Level: 80
+최대 생명력 +155
+화염 저항 +35%
+냉기 저항 +35%
+번개 저항 +35%
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

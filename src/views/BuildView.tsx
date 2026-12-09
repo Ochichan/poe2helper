@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -39,11 +39,29 @@ import { BuildGearPanel } from './BuildGearPanel';
 import { BuildSkillsPanel } from './BuildSkillsPanel';
 import { BuildTradePanel } from './BuildTradePanel';
 import { BuildVaultPanel } from './BuildVaultPanel';
+import { PobBreakdownDrawer, type PobBreakdownTarget } from './build/PobBreakdownDrawer';
+import { PobCalcsSheet } from './build/PobCalcsSheet';
+import { PobConfigPanel } from './build/PobConfigPanel';
+import { PobStatBar } from './build/PobStatBar';
+import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './build/pobFormat';
+import { usePobNodePower } from './build/usePobNodePower';
 
 interface BuildViewProps {
   store: AppStore;
   jumpNode?: { id: string; nonce: number } | null;
 }
+
+// Sub-tabs that show the build's headline numbers above their content.
+const ATTRIBUTE_NODE_STAT = '+5 to any Attribute';
+const ATTRIBUTE_CHOICES = [
+  { id: 'str', labelKo: '힘' },
+  { id: 'dex', labelKo: '민첩' },
+  { id: 'int', labelKo: '지능' },
+] as const;
+
+// Tabs that show the PoB2 stat bar. Compare and the vault list numbers from the built-in estimate,
+// so they keep that calculator for the whole screen.
+const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trade']);
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
   // Tree state
@@ -58,6 +76,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [treeSpecDraft, setTreeSpecDraft] = useState<string>('');
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [shareCodeDraft, setShareCodeDraft] = useState<string>('');
+  // The Calcs tab shows one calculator at a time, never numbers from both.
+  const [calcsEngine, setCalcsEngine] = useState<'pob2' | 'estimate'>('pob2');
+  const [statTarget, setStatTarget] = useState<PobBreakdownTarget | null>(null);
+  // What the last import could not carry over. Shown until the player closes it.
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
 
   // Official .build Guide state
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
@@ -73,10 +96,41 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+  // One screen shows one calculator. When the PoB2 engine has a result, every headline number comes from it.
+  const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
+  const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
+  const precisePlayer = preciseOutputs?.player ?? null;
+  const headline = useMemo(() => {
+    if (precisePlayer) {
+      const dps = headlineDps(precisePlayer, preciseOutputs?.minion ?? null);
+      return {
+        dpsLabel: dps.labelKo,
+        ehpLabel: '유효 생명력',
+        dps: fmtCompact(dps.value),
+        ehp: fmtCompact(pobNum(precisePlayer, 'TotalEHP')),
+      };
+    }
+    return {
+      dpsLabel: '유효 DPS',
+      ehpLabel: '유효 체력',
+      dps: report ? report.effectiveDps.toLocaleString() : '—',
+      ehp: report ? report.overallEhp.toLocaleString() : '—',
+    };
+  }, [precisePlayer, preciseOutputs, report]);
   const guide = store.officialBuildGuide;
   const activeInterval = guide.level_intervals[selectedIntervalIdx] ?? guide.level_intervals[0];
   const wsNodes = useMemo(() => normalizeWeaponSetNodes(pob.weaponSetNodes), [pob.weaponSetNodes]);
   const treeSpecs = pob.treeSpecs ?? [];
+
+  // Clear import warnings when switching to another build unless this render is the import itself.
+  const importedNowRef = useRef(false);
+  useEffect(() => {
+    if (importedNowRef.current) {
+      importedNowRef.current = false;
+      return;
+    }
+    setImportWarnings([]);
+  }, [store.activeSavedBuildId, pob.buildName]);
 
   // Respond to Ctrl+K tree node jump
   useEffect(() => {
@@ -87,6 +141,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     setSelectedNodeId(node.id);
     setFocusNode({ id: node.id, nonce: jumpNode.nonce });
   }, [jumpNode, bundle]);
+
+  const jumpToTreeNode = (nodeId: string) => {
+    const node = bundle?.tree.nodes[nodeId];
+    if (!node) return;
+    setStatTarget(null);
+    store.setBuildSubTab('tree');
+    setTreeFocus(node.asc ? 'ascendancy' : 'main');
+    setSelectedNodeId(node.id);
+    setFocusNode((prev) => ({ id: node.id, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
 
   const currentClass = useMemo(
     () => bundle?.tree.classes.find((c) => c.id === pob.classId) ?? bundle?.tree.classes[0] ?? null,
@@ -101,6 +165,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   );
 
   const allocatedSet = useMemo(() => new Set(pob.allocatedNodeIds), [pob.allocatedNodeIds]);
+
+  // Travel nodes that grant +5 to an attribute of the player's choice. PoB2 counts only the chosen ones.
+  const attributeNodes = useMemo(() => {
+    const choices = pob.attributeNodeChoices ?? {};
+    const all = bundle ? pob.allocatedNodeIds.filter((id) => bundle.tree.nodes[id]?.stats.includes(ATTRIBUTE_NODE_STAT)) : [];
+    const count = { str: 0, dex: 0, int: 0 };
+    const unset: string[] = [];
+    for (const id of all) {
+      const choice = choices[id];
+      if (choice) count[choice] += 1;
+      else unset.push(id);
+    }
+    return { all, unset, count, choices };
+  }, [bundle, pob.allocatedNodeIds, pob.attributeNodeChoices]);
 
   const allocatedJewelSockets = useMemo(() => {
     if (!bundle) return [];
@@ -158,7 +236,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     return computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
   }, [bundle, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
 
-  const nodePowerList = treeHeatmap?.topNodes ?? [];
+  // A finished PoB2 sweep replaces the estimate on the canvas and in the list until the build changes.
+  const nodePower = usePobNodePower(store.pobPrecise, bundle?.tree ?? null, treeHeatmap, nodePowerMetric, 5);
+  const shownHeatmap = nodePower.heatmap ?? treeHeatmap;
+  const nodePowerList = nodePower.fresh ? nodePower.top : (treeHeatmap?.topNodes ?? []);
 
   const powerHighlightIds = useMemo(
     () => new Set(nodePowerList.map((n) => n.nodeId)),
@@ -218,17 +299,25 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       if (store.importPob2ShareCode(raw)) {
         setShareCodeDraft('');
         setShareModalOpen(false);
+        setImportWarnings([]);
       }
       return;
     }
-    const res = await importUniversalBuildCode(raw, bundle);
+    let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
+    try {
+      res = await importUniversalBuildCode(raw, bundle);
+    } catch {
+      res = null;
+    }
     if (!res) {
       store.pushToast('crimson', '빌드 코드 오류', 'WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.');
       return;
     }
+    importedNowRef.current = true;
     store.setPob2State(res.state);
     setShareCodeDraft('');
     setShareModalOpen(false);
+    setImportWarnings(res.warnings ?? []);
     store.pushToast('jade', `PoB2 빌드 불러오기 완료 · ${res.state.buildName}`, '트리, 장비, 스킬, 메모를 복원했습니다.');
   };
 
@@ -334,12 +423,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             {report && store.buildSubTab !== 'skills' && (
               <>
                 <span className="inline-dot" />
+                {!precisePlayer && store.pobPrecise.view.available && (
+                  <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
+                )}
                 <span>
-                  유효 DPS <strong className="num gold">{report.effectiveDps.toLocaleString()}</strong>
+                  {headline.dpsLabel} <strong className="num gold">{headline.dps}</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  유효 체력 <strong className="num jade">{report.overallEhp.toLocaleString()}</strong>
+                  {headline.ehpLabel} <strong className="num jade">{headline.ehp}</strong>
                 </span>
               </>
             )}
@@ -385,6 +477,39 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </div>
       </div>
 
+      {bundle && report && SUMMARY_TABS.has(store.buildSubTab) && (
+        <PobStatBar
+          store={store}
+          report={report}
+          forceEstimate={forceEstimateCalcs}
+          onInspect={(stat, titleKo) => setStatTarget({ kind: 'stat', stat, titleKo })}
+          onShowNotCounted={() => {
+            setCalcsEngine('pob2');
+            store.setBuildSubTab('calcs');
+          }}
+        />
+      )}
+      <PobBreakdownDrawer store={store} target={statTarget} onClose={() => setStatTarget(null)} onJumpNode={jumpToTreeNode} />
+      {importWarnings.length > 0 && (
+        <section className="pobx-notice" aria-label="불러오면서 옮기지 못한 항목">
+          <div className="pobx-notice-block">
+            <h3 className="pobx-notice-title" style={{ justifyContent: 'space-between' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                불러오면서 옮기지 못한 항목 <span className="pobx-count num">{importWarnings.length}</span>
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setImportWarnings([])}>
+                닫기
+              </button>
+            </h3>
+            <ul className="pobx-notice-list">
+              {importWarnings.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
       {/* Optional Sticky Workstation Build Summary Strip */}
       {store.displayPrefs.showStickyBuildSummary && report && (
         <section
@@ -406,15 +531,44 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             boxShadow: '0 8px 18px rgba(0, 0, 0, 0.45)',
           }}
         >
-          <span className="num">
-            DPS <strong className="gold">{report.effectiveDps.toLocaleString()}</strong> · EHP{' '}
-            <strong className="jade">{report.overallEhp.toLocaleString()}</strong> · 생명력{' '}
-            <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong>
-          </span>
-          <span className="num">
-            원소 <strong>{report.eleResPct}%</strong> · 카오스 <strong>{report.chaosResPct}%</strong> · 물리 최대피격{' '}
-            <strong>{report.physMaxHit.toLocaleString()}</strong> · 잔여 정신력 <strong>{report.freeSpirit}</strong>
-          </span>
+          {precisePlayer ? (
+            <>
+              <span className="num" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>PoB2 정밀</span>
+                <span>
+                  {headline.dpsLabel} <strong className="gold">{headline.dps}</strong> · 유효 생명력{' '}
+                  <strong className="jade">{headline.ehp}</strong> · 생명력{' '}
+                  <strong>{fmtCompact(pobNum(precisePlayer, 'Life'))}</strong> · ES{' '}
+                  <strong>{fmtCompact(pobNum(precisePlayer, 'EnergyShield'))}</strong>
+                </span>
+              </span>
+              <span className="num">
+                화염 <strong>{fmtPct(pobNum(precisePlayer, 'FireResist'))}</strong> · 냉기{' '}
+                <strong>{fmtPct(pobNum(precisePlayer, 'ColdResist'))}</strong> · 번개{' '}
+                <strong>{fmtPct(pobNum(precisePlayer, 'LightningResist'))}</strong> · 카오스{' '}
+                <strong>{fmtPct(pobNum(precisePlayer, 'ChaosResist'))}</strong> · 물리 최대 피격{' '}
+                <strong>{fmtCompact(pobNum(precisePlayer, 'PhysicalMaximumHitTaken'))}</strong> · 남은 정신력{' '}
+                <strong>{fmtCompact(pobNum(precisePlayer, 'SpiritUnreserved'))}</strong>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="num" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {store.pobPrecise.view.available && (
+                  <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
+                )}
+                <span>
+                  DPS <strong className="gold">{report.effectiveDps.toLocaleString()}</strong> · EHP{' '}
+                  <strong className="jade">{report.overallEhp.toLocaleString()}</strong> · 생명력{' '}
+                  <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong>
+                </span>
+              </span>
+              <span className="num">
+                원소 <strong>{report.eleResPct}%</strong> · 카오스 <strong>{report.chaosResPct}%</strong> · 물리 최대피격{' '}
+                <strong>{report.physMaxHit.toLocaleString()}</strong> · 잔여 정신력 <strong>{report.freeSpirit}</strong>
+              </span>
+            </>
+          )}
         </section>
       )}
 
@@ -562,8 +716,46 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {store.buildSubTab === 'vault' && <BuildVaultPanel store={store} />}
       {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
       {store.buildSubTab === 'history' && <BuildHistoryPanel store={store} />}
-      {store.buildSubTab === 'config' && bundle && <BuildConfigPanel store={store} />}
-      {store.buildSubTab === 'calcs' && bundle && <BuildCalcsPanel store={store} />}
+      {store.buildSubTab === 'config' && bundle && (
+        <>
+          <BuildConfigPanel store={store} />
+          <PobConfigPanel store={store} />
+        </>
+      )}
+      {store.buildSubTab === 'calcs' && bundle && (
+        <>
+          {store.pobPrecise.view.available && (
+            <div className="pobx-engine-switch">
+              <div className="segmented" role="group" aria-label="계산표 엔진">
+                <button
+                  type="button"
+                  className={`segmented-btn ${calcsEngine === 'pob2' ? 'active' : ''}`}
+                  onClick={() => setCalcsEngine('pob2')}
+                >
+                  PoB2 정밀 계산표
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${calcsEngine === 'estimate' ? 'active' : ''}`}
+                  onClick={() => setCalcsEngine('estimate')}
+                >
+                  간이 추정 분해
+                </button>
+              </div>
+              <span className="pobx-engine-note">
+                {calcsEngine === 'pob2'
+                  ? '밑줄 친 수치를 누르면 계산 근거가 열립니다.'
+                  : '앱 내장 계산기의 추정치입니다. PoB2 수치와 다를 수 있습니다.'}
+              </span>
+            </div>
+          )}
+          {store.pobPrecise.view.available && calcsEngine === 'pob2' ? (
+            <PobCalcsSheet store={store} onJumpNode={jumpToTreeNode} />
+          ) : (
+            <BuildCalcsPanel store={store} />
+          )}
+        </>
+      )}
       {store.buildSubTab === 'trade' && bundle && <BuildTradePanel store={store} />}
       {store.buildSubTab === 'skills' && bundle && <BuildSkillsPanel store={store} />}
       {store.buildSubTab === 'gear' && bundle && <BuildGearPanel store={store} />}
@@ -879,7 +1071,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   treeEditMode={treeEditMode}
                   anointedNodeId={pob.anointedNodeId ?? null}
                   powerHighlightIds={powerHighlightIds}
-                  heatmap={treeHeatmap}
+                  heatmap={shownHeatmap}
+                  heatmapSourceLabel={store.pobPrecise.view.available ? (nodePower.fresh ? 'PoB2 정밀' : '간이 추정') : undefined}
                   onSelectNode={(id) => setSelectedNodeId(id)}
                   onAllocatePath={store.allocatePob2PassivePath}
                   onUnallocateNode={store.unallocatePob2PassiveNode}
@@ -916,30 +1109,66 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <section className="panel">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
                     <h2 className="panel-title">실시간 빌드 스냅샷</h2>
-                    <span className={`tag ${report.survivalGrade === '안정' ? 'tag-jade' : report.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
-                      생존 {report.survivalGrade}
-                    </span>
+                    {precisePlayer ? (
+                      <span className="tag tag-quiet">PoB2 정밀</span>
+                    ) : (
+                      <span className={`tag ${report.survivalGrade === '안정' ? 'tag-jade' : report.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
+                        생존 {report.survivalGrade}
+                      </span>
+                    )}
                   </div>
                   <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
                     <div className="metric-cell" style={{ padding: '9px 13px' }}>
                       <span className="kpi-label">생명력 / ES</span>
                       <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
-                        {report.totalLife.toLocaleString()} / {report.totalEs.toLocaleString()}
+                        {precisePlayer
+                          ? `${fmtInt(pobNum(precisePlayer, 'Life'))} / ${fmtInt(pobNum(precisePlayer, 'EnergyShield'))}`
+                          : `${report.totalLife.toLocaleString()} / ${report.totalEs.toLocaleString()}`}
                       </span>
                     </div>
                     <div className="metric-cell" style={{ padding: '9px 13px' }}>
                       <span className="kpi-label">원소 / 카오스 저항</span>
                       <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
-                        {report.eleResPct}% / {report.chaosResPct}%
+                        {precisePlayer
+                          ? `${fmtPct(Math.min(pobNum(precisePlayer, 'FireResist') ?? 0, pobNum(precisePlayer, 'ColdResist') ?? 0, pobNum(precisePlayer, 'LightningResist') ?? 0))} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`
+                          : `${report.eleResPct}% / ${report.chaosResPct}%`}
                       </span>
                     </div>
                     <div className="metric-cell" style={{ padding: '9px 13px' }}>
                       <span className="kpi-label">힘 · 민 · 지</span>
                       <span className="num" style={{ fontSize: 14, fontWeight: 700 }}>
-                        {report.str} / {report.dex} / {report.int}
+                        {precisePlayer
+                          ? `${fmtInt(pobNum(precisePlayer, 'Str'))} / ${fmtInt(pobNum(precisePlayer, 'Dex'))} / ${fmtInt(pobNum(precisePlayer, 'Int'))}`
+                          : `${report.str} / ${report.dex} / ${report.int}`}
                       </span>
                     </div>
                   </div>
+                  {attributeNodes.all.length > 0 && (
+                    <div className="pobx-attr-bar">
+                      <span className="num">
+                        속성 선택 노드 {attributeNodes.all.length}개 · 힘 {attributeNodes.count.str} · 민첩 {attributeNodes.count.dex} · 지능{' '}
+                        {attributeNodes.count.int}
+                        {attributeNodes.unset.length > 0 && (
+                          <strong className="pobx-attr-unset"> · 미지정 {attributeNodes.unset.length}</strong>
+                        )}
+                      </span>
+                      {attributeNodes.unset.length > 0 && (
+                        <span className="pobx-attr-actions">
+                          미지정을 모두
+                          {ATTRIBUTE_CHOICES.map((choice) => (
+                            <button
+                              key={choice.id}
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => store.setPob2AttributeNodeChoice(attributeNodes.unset, choice.id)}
+                            >
+                              {choice.labelKo}
+                            </button>
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 {/* Selected Node, Jewel Socket & Amulet Anoint Inspector */}
@@ -987,6 +1216,29 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                     : '미배정'}
                           </span>
                         </div>
+
+                        {activeNode.stats.includes(ATTRIBUTE_NODE_STAT) && allocatedSet.has(activeNode.id) && (
+                          <div className="pobx-attr-pick">
+                            <span className="pobx-field-label">이 노드가 주는 능력치</span>
+                            <div className="segmented" role="group" aria-label="속성 노드 능력치 선택">
+                              {ATTRIBUTE_CHOICES.map((choice) => (
+                                <button
+                                  key={choice.id}
+                                  type="button"
+                                  className={`segmented-btn ${attributeNodes.choices[activeNode.id] === choice.id ? 'active' : ''}`}
+                                  onClick={() =>
+                                    store.setPob2AttributeNodeChoice(
+                                      activeNode.id,
+                                      attributeNodes.choices[activeNode.id] === choice.id ? null : choice.id,
+                                    )
+                                  }
+                                >
+                                  {choice.labelKo} +5
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {activeNode.kind === 'jewel' ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1118,6 +1370,42 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       ))}
                     </div>
                   </div>
+                  {store.pobPrecise.view.available && treeHeatmap && (
+                    <div className="pobx-power-bar">
+                      <span className={`pob-engine-chip ${nodePower.fresh ? 'is-precise' : ''}`}>
+                        <span className={`pob-engine-dot ${nodePower.state.status === 'running' ? 'is-busy' : nodePower.fresh ? '' : 'is-idle'}`} />
+                        {nodePower.state.status === 'running'
+                          ? `PoB2 계산 중 ${nodePower.state.done.toLocaleString()} / ${nodePower.state.total.toLocaleString()}`
+                          : nodePower.fresh
+                            ? `PoB2 정밀 · 노드 ${nodePower.state.total.toLocaleString()}개 · ${(nodePower.state.ms / 1000).toFixed(1)}초`
+                            : '간이 추정'}
+                      </span>
+                      {nodePower.state.status === 'running' ? (
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={nodePower.cancel}>
+                          중지
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={store.pobPrecise.view.state !== 'ready' || store.pobPrecise.view.stale}
+                          title="도달 가능한 모든 노드를 하나씩 찍어 보고 PoB2로 다시 계산합니다."
+                          onClick={nodePower.run}
+                        >
+                          {nodePower.fresh ? '다시 계산' : 'PoB2로 정밀 계산'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {nodePower.state.status === 'running' && (
+                    <div className="progress-track" style={{ borderRadius: 0, height: 3 }}>
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${nodePower.state.total > 0 ? (nodePower.state.done / nodePower.state.total) * 100 : 0}%` }}
+                      />
+                    </div>
+                  )}
+                  {nodePower.state.error && <p className="pobx-error" style={{ margin: '8px 14px' }}>{nodePower.state.error}</p>}
                   <table className="data-table compact">
                     <tbody>
                       {nodePowerList.length > 0 ? (

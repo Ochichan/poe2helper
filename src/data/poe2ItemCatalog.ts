@@ -4,6 +4,7 @@ import {
   mergeBuildConfig,
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
+import { gearTextSignature } from '../engine/pobItemText';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -1006,7 +1007,7 @@ export function createGearSlotFromPastedItem(
   },
 ): EquippedGearSlot {
   const nums = extractPoe2ItemNumbers(rawText);
-  return {
+  const slot: EquippedGearSlot = {
     slotId,
     slotKo: GEAR_SLOT_LABELS_KO[slotId],
     runeSlotKeys: inferRuneSlotKeysFromText(slotId, rawText),
@@ -1037,6 +1038,16 @@ export function createGearSlotFromPastedItem(
     socketedIds: [],
     modLines: parsed.mods.map((m) => m.text),
   };
+  if (isEnglishItemText(rawText)) {
+    slot.rawText = rawText;
+    slot.rawTextKey = gearTextSignature(slot);
+  }
+  return slot;
+}
+
+/** English item text is something PoB2 can read as it is, so the exporter can reuse it. */
+function isEnglishItemText(rawText: string): boolean {
+  return /^\s*(?:Item Class|Rarity):\s*[A-Za-z]/m.test(rawText) && !/[\uAC00-\uD7A3]/.test(rawText);
 }
 
 /**

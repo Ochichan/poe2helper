@@ -79,7 +79,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       store.setPob2State(res.state);
       setUniversalCodeDraft('');
       const fmtLabel = res.format === 'wlp2' ? 'WLP2 코드' : res.format === 'pob2_xml' ? 'PoB2 XML' : 'PoB2 공유 코드';
-      store.pushToast('jade', `${fmtLabel} 불러오기 완료`, res.state.buildName);
+      const warnings = res.warnings ?? [];
+      store.pushToast(
+        warnings.length > 0 ? 'gold' : 'jade',
+        `${fmtLabel} 불러오기 완료`,
+        warnings.length > 0 ? `${res.state.buildName} · 옮기지 못한 항목 ${warnings.length}건: ${warnings[0]}` : res.state.buildName,
+      );
+    } catch {
+      store.pushToast('crimson', '빌드 코드 인식 실패', '코드를 읽는 중 오류가 났습니다. 코드 전체를 다시 복사해 붙여 넣어 주세요.');
     } finally {
       setImportingCode(false);
     }
