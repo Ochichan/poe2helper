@@ -9,8 +9,30 @@ export interface SquadUser {
   starterBuild: string;
   currentAct: number;
   currentLevel: number;
+  squadId?: string;
   createdAt: string;
   lastSeenAt: string;
+}
+
+export interface SquadRoomInfo {
+  id: string;
+  name: string;
+  inviteCode: string;
+  ownerUserId: string | null;
+  maxMembers: number;
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface PublicShareRecord {
+  id: string;
+  kind: 'build' | 'regex' | 'cheat';
+  title: string;
+  subtitle: string;
+  authorName: string;
+  payload: Record<string, unknown>;
+  views: number;
+  createdAt: string;
 }
 
 export interface SquadDatasetRecord {

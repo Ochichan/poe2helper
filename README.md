@@ -12,14 +12,14 @@
 
 ## 핵심 기능 한눈에 보기
 
-- **100% 한글 PoB2 빌드 워크스테이션**: 데스크톱 앱에 실제 Path of Building 2 계산 엔진을 내장했습니다. 공식 4,892노드 패시브 트리(9개 클래스 · 24개 이상 전직), 시간 상실 주얼 반경 계산, 397종 액티브 스킬 · 567종 보조 젬 2~6링크 계산기, 장비 10부위 · 무기 세트 II · 305종 룬/영혼 핵 · 플라스크 · 6슬롯 참, **설정 탭 · 계산 탭 · 비교/실행 취소(Undo/Redo) · 보관함(Vault) · 거래 가중치 · 아틀라스 트리 · `Ctrl+K` 빠른 검색**을 지원합니다.
+- **100% 한글 PoB2 빌드 워크스테이션**: 데스크톱 앱에 실제 Path of Building 2 계산 엔진을 내장했습니다. 공식 4,892노드 패시브 트리(9개 클래스 · 24개 이상 전직), 시간 상실 주얼 반경 계산, 397종 액티브 스킬 · 567종 보조 젬 2~6링크 계산기, 장비 10부위 · **수동 1클릭 10부위 빠른 등록 마법사** · 무기 세트 II · 305종 룬/영혼 핵 · 플라스크 · 6슬롯 참, **`pobb.in` URL 1클릭 가져오기 · 짧은 공유 링크(`/b/...`) · 설정/계산/비교/실행 취소(Undo/Redo)/보관함/거래 가중치/아틀라스 요약 트래커/`Ctrl+K` 빠른 검색**을 지원합니다.
 - **한글 · 영문 250자 정규식 퀵슬롯 빌더**: 경로석(지도)·상인 레벨링·아틀라스 석판 창고 필터 정규식을 클릭만으로 조립하고 개인 퀵슬롯에 저장합니다. 카카오 한글 / 글로벌 영문 키워드를 1클릭으로 전환합니다.
 - **리그 콘텐츠 치트시트 11종 (구역 입장 자동 열기)**: 균열, 의식, 환영, 탐험, 심연, 앗지리의 사원, 세케마의 시련, 혼돈의 시련, 최종 보스 입장 재료, 방어 기본기를 한 화면에 정리했습니다. `Client.txt` 읽기 전용 감시를 켜 두면 해당 구역 입장 시 치트시트가 자동으로 열립니다.
 - **AI 빌드 코치 (`Ctrl+L` 드로어)**: 본인의 **ChatGPT 구독(OAuth)**, **로컬 공식 `claude` CLI 구독(Claude Pro/Max/Ultra)**, **OpenAI / Anthropic API 키**, 또는 로그인 없는 **내장 오프라인 코치**로 빌드 업그레이드를 상담할 수 있습니다. AI가 제안한 변경은 PoB2 계산기로 **Before/After 실측 시뮬레이션** 후 1클릭 적용·실행 취소를 제공합니다. (토큰/키는 내 PC의 OS 키체인에만 저장되며 외부 중계 서버로 전송되지 않습니다.)
 - **데스크톱 단독 실시간 이코노미 시세**: 별도 서버 없이 데스크톱 앱 단독 실행만으로 `poe.ninja` · `poe2scout` 공개 시세 API를 10분 캐시로 조회하며, 다중 화폐 환산기와 목표가 알림을 제공합니다. (API 미응답 시 오프라인 참고 스냅샷으로 명확히 표기)
 - **캠페인 1~6막 · 맵핑 효율 · 사망 분석**: 액트 1~6 영구 보상 체크리스트, `Client.txt` 기반 맵 사냥/은신처 체류율 측정, 사망 시점 방어 스냅샷 기록 및 취약 지도 속성 제외 정규식 생성을 지원합니다.
 - **수동 1클릭 아이템 감정 · 1.0 재련 기댓값 & 지휘관 타이머**: 게임에서 `Ctrl+C`한 아이템을 수동 버튼 클릭으로 감정·장착하고, 1.0 재련 추정 가중치 기댓값 계산기와 수동 지휘관 파견 타이머(은신처 복귀 시 완료 알림음)를 제공합니다.
-- **인게임 공식 `.build` 한글 가이드 편집기**: 오버레이 없이 PoE 2 내장 빌드 플래너(`BuildPlanner/*.build`)에 한글 툴팁을 바로 저장합니다.
+- **인게임 공식 `.build` 한글 가이드 양방향 편집기**: 오버레이 없이 PoE 2 내장 빌드 플래너(`BuildPlanner/*.build`) 폴더의 파일을 직접 열어 편집하고 바로 저장합니다.
 
 ---
 
@@ -30,7 +30,7 @@
    - **포터블**: [Wraeclast-Ledger-windows-x64-portable.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-portable.exe) — 설치·관리자 권한 없이 바로 실행 (PC방 사용 가능)
    - **설치형**: [Wraeclast-Ledger-windows-x64-setup.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/Wraeclast-Ledger-windows-x64-setup.exe) — 현재 사용자 계정에 설치 및 WebView2 런타임 자동 점검
    - 이전 버전과 `SHA256SUMS.txt` · VirusTotal 검증 링크는 **[Releases](../../releases)** 페이지에 있습니다.
-2. 개인 오픈소스 앱이라 Windows 코드 서명이 없어 **"Windows의 PC 보호"** 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
+2. Windows 코드 서명(SignPath Foundation 오픈소스 서명) 적용 전 릴리즈에서는 **"Windows의 PC 보호"** 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다. ([`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) 참고)
 3. 실행 후 우상단 **[연동]** 버튼에서 PoE 2 `Client.txt` 경로(Steam / 독립 클라이언트 / 카카오 자동 탐색)와 `BuildPlanner` 폴더를 확인하고 **[로그 감시 시작]**을 누르면 구역 자동 치트시트와 은신처 복귀 알림이 동작합니다.
 
 ### macOS (Apple silicon)
@@ -122,7 +122,7 @@
 ---
 
 <details>
-<summary><strong>개발자 · 파워유저 안내 (wl CLI · MCP 브릿지 · 10인 파티 서버 · 로컬 빌드 · ToS 자동 검증)</strong></summary>
+<summary><strong>개발자 · 파워유저 안내 (wl CLI · MCP 브릿지 · 자체 호스팅 파티/단축링크 서버 · 로컬 빌드 · ToS 자동 검증)</strong></summary>
 
 ### 1. AI 에이전트 동반 플레이 (`wl` CLI · `wl mcp-bridge`, 옵트인)
 Claude Code · Cursor · Claude Desktop 같은 외부 AI 에이전트가 터미널 명령(`wl`) 또는 표준 MCP 프로토콜(`wl mcp-bridge`)로 실행 중인 앱의 빌드·계산기·정규식·치트시트·AI 도구를 조작할 수 있습니다(게임에는 입력을 보내지 않음).
@@ -157,20 +157,28 @@ wl cheat.get sekhemas                         # 치트시트 한 장 전체 조�
 - 앱은 `127.0.0.1` 임의 포트 하나만 열며, 포트와 Bearer 토큰은 OS 사용자 전용 디렉토리(`%LOCALAPPDATA%\WraeclastLedger\agent-control.json` / `~/Library/Application Support/WraeclastLedger/agent-control.json`)에 기록되고 앱 종료 시 삭제됩니다.
 - `wl`은 클립보드 읽기와 공식 거래소 조회를 노출하지 않습니다.
 
-### 2. 소규모 파티(최대 10명) 비공개 서버 자체 호스팅
+### 2. 파티 방 · 공개 단축 링크(`/b/<id>`) 자체 호스팅 서버
 별도 DB 설치 없이 **Node.js 24 내장 `node:sqlite`** 만으로 운영할 수 있습니다. 단독 로컬 사용에는 서버가 필요 없습니다.
+- **정원 제한 해제 & 멀티 파티 방**: 기존 10명 하드코딩 제한을 제거해 `MAX_USERS`(기본값 `0` = 무제한)와 방별 정원(`MAX_SQUAD_MEMBERS`, 기본값 `50`)으로 운영할 수 있으며, 유저가 독립된 파티 방을 만들고 초대코드로 합류할 수 있습니다.
+- **비로그인 공개 단축 공유 링크 (`/b/<id>`)**: 빌드 코드와 한글 정규식을 짧은 URL로 공유해 브라우저에서 설치 없이 바로 열람하고, 데스크톱 앱에서 URL 붙여넣기로 바로 불러올 수 있습니다.
+- **웹용 `pobb.in` 프록시 & 레이트 리밋**: 웹 모드에서도 `pobb.in` URL을 직접 가져올 수 있으며 인증·공유·프록시 엔드포인트에 IP당 레이트 리밋이 기본 적용됩니다.
 
-![10인 소규모 파티 및 공유 보드](docs/screenshots/squad.png)
+![파티 방 및 공유 보드](docs/screenshots/squad.png)
 
 | 환경 변수 | 기본값 | 설명 |
 |---|---|---|
-| `HOST` | `127.0.0.1` | 바인딩 주소 (리버스 프록시/Tailscale Funnel 뒤 권장) |
+| `HOST` | `127.0.0.1` | 바인딩 주소 (리버스 프록시 뒤 권장) |
 | `PORT` | `8787` | 서버 포트 |
-| `SQUAD_INVITE_CODE` | `wraeclast10` | 신규 가입 시 요구되는 파티 초대코드 (최대 10명 정원 제한) |
+| `SQUAD_INVITE_CODE` | `wraeclast10` | 기본 파티 로비 초대코드 (`""` 설정 시 초대코드 없는 공개 가입 모드) |
+| `MAX_USERS` | `0` | 전체 서버 최대 사용자 수 (`0` = 무제한) |
+| `MAX_SQUAD_MEMBERS` | `50` | 파티 방당 최대 인원 (`0` = 무제한) |
+| `MIN_PASSWORD_LENGTH` | `4` | 최소 비밀번호 길이 (공개 서버는 `8` 권장) |
+| `TRUST_PROXY` | `false` | 리버스 프록시 뒤에서 `X-Forwarded-For` 클라이언트 IP 신뢰 여부 (`true`/`1`일 때만 사용) |
 | `POE2_DB_PATH` | `./server/squad.db` | SQLite 데이터베이스 파일 저장 경로 |
 
 ### 3. 로컬 개발 · 검증 게이트 · 1.0 PoB2 데이터 동기화
 Node.js 22+(자체 호스팅 서버는 Node.js 24+), npm, 데스크톱 빌드 시 Rust toolchain이 필요합니다.
+1.0 동기화 절차와 실환경 QA 체크리스트는 [`docs/RELEASE_1_0_AND_QA.md`](docs/RELEASE_1_0_AND_QA.md)에 정리되어 있습니다.
 
 ```bash
 npm ci
@@ -180,17 +188,19 @@ npm run build
 (cd src-tauri && cargo test -p wraeclast-ctl && cargo test -p poe2helper --lib)
 node scripts/tos-guard.mjs
 node scripts/vendor-pob2.mjs --verify
+node scripts/check-pob2-sync-ready.mjs
 
 # 개발 모드 (http://localhost:1420)
 npm run dev
 
-# 자체 호스팅 웹 + 10인 파티 서버 (http://127.0.0.1:8787)
-SQUAD_INVITE_CODE=wraeclast10 PORT=8787 node server/index.mjs
+# 자체 호스팅 웹 + 파티/단축링크 서버 (http://127.0.0.1:8787)
+SQUAD_INVITE_CODE= PORT=8787 node server/index.mjs
 
 # 1.0 정식 PoB2 트리·스킬·룬 데이터 동기화
 POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs && npm run build
 ```
 
+- **라이선스 & 코드 서명 정책**: MIT [`LICENSE`](LICENSE), [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md), 서드파티 고지 [`src-tauri/pob2/NOTICE.md`](src-tauri/pob2/NOTICE.md).
 - **보안 아키텍처**: CI `tos-guard`(Semgrep 9규칙 · `cargo-deny` · Tauri 명령/권한 allowlist), 엄격 WebView CSP(`script-src 'self'`, `script-src-attr 'none'`), 로컬 `claude` CLI 빈 `ai-sandbox` 격리 + 내장 파일/쉘 도구 전면 차단 + 요청별 1회성 256-bit Bearer MCP 서버.
 
 </details>

@@ -83,7 +83,23 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </div>
 
-        <div className="page-actions">
+        <div className="page-actions" style={{ display: 'inline-flex', gap: 8 }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={!result.regex}
+            onClick={() =>
+              void store.createPublicShortLink(
+                'regex',
+                slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : '석판'} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
+                `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
+                { mode, clientLang, regex: result.regex },
+              )
+            }
+          >
+            <Share2 size={14} />
+            짧은 링크 공유
+          </button>
           <button
             type="button"
             className="btn btn-primary"

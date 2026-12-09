@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { createGearSlotFromPastedItem } from '../src/data/poe2ItemCatalog';
-import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
 import { BUILD_ITEM_TEXT_MAX_CHARS, isCompleteBuildState } from '../src/engine/buildStateGuard';
 import { resolveBuildPreset } from '../src/engine/buildPresetEngine';
 import {
@@ -208,6 +208,15 @@ describe('export of PoB2 XML', () => {
     expect(xml).toMatch(/skillId="SupportConcentratedAreaPlayer" level="20" quality="0"/);
     expect(() => exportPob2Xml(state)).not.toThrow();
     expect(() => exportPob2Xml(state, null)).not.toThrow();
+  });
+
+  it('exports the fresh app startup build with zero missing-gem or mod warnings', () => {
+    const startup = createAppStartupPob2State();
+    const { xml, warnings } = exportPob2XmlDetailed(startup, bundle);
+    expect(warnings).toEqual([]);
+    expect(xml).toContain('skillId="ArcPlayer"');
+    expect(xml).toContain('22% increased Deflection Rating');
+    expect(xml).toContain('ascendClassName="Stormweaver"');
   });
 
   it('exports presets, whose Korean item names and mods are written as they are', () => {

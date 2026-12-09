@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
 import { POB2_ABSENT_GEM_IDS, exportPob2Xml, exportPob2XmlDetailed, parsePob2Xml } from '../src/engine/pob2XmlCodec';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { SkillLinkSetup } from '../src/types/pob2';
@@ -96,6 +96,16 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
     const state = createInitialPob2State();
     const [direct] = await runEngine([exportPob2Xml(state, bundle)]);
     expect(direct.itemCount).toBe(10);
+  }, 60_000);
+
+  it('calculates real non-trivial PoB2 DPS on the fresh app startup build with zero warnings', async () => {
+    const startup = createAppStartupPob2State();
+    const detailed = exportPob2XmlDetailed(startup, bundle);
+    expect(detailed.warnings).toEqual([]);
+    const [direct] = await runEngine([detailed.xml]);
+    expect(direct.itemCount).toBe(10);
+    expect(Number(direct.outputs.player.TotalDPS ?? 0)).toBeGreaterThan(500);
+    expect(Number(direct.outputs.player.Life ?? 0)).toBeGreaterThan(1000);
   }, 60_000);
 
   it('keeps the 10 items of the default build when old XML with Korean item text is imported and exported', async () => {
