@@ -23,7 +23,7 @@ import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
 import { getAnointRecipeForNode, normalizeWeaponSetNodes, WEAPON_SET_PASSIVE_CAP } from '../engine/buildTreeExtras';
 import {
-  computeTopNodePower,
+  computeFullTreeNodeHeatmap,
   findAllocatedNodesInRadius,
   findShortestPassivePath,
 } from '../engine/pob2Engine';
@@ -153,10 +153,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     setFocusNode((prev) => ({ id: target.id, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
-  const nodePowerList = useMemo(() => {
-    if (!bundle || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return [];
-    return computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, pob, 5, nodePowerMetric);
+  const treeHeatmap = useMemo(() => {
+    if (!bundle || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
+    return computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
   }, [bundle, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
+
+  const nodePowerList = treeHeatmap?.topNodes ?? [];
 
   const powerHighlightIds = useMemo(
     () => new Set(nodePowerList.map((n) => n.nodeId)),
@@ -877,6 +879,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   treeEditMode={treeEditMode}
                   anointedNodeId={pob.anointedNodeId ?? null}
                   powerHighlightIds={powerHighlightIds}
+                  heatmap={treeHeatmap}
                   onSelectNode={(id) => setSelectedNodeId(id)}
                   onAllocatePath={store.allocatePob2PassivePath}
                   onUnallocateNode={store.unallocatePob2PassiveNode}

@@ -269,6 +269,104 @@ export const COMBAT_CONDITIONS: CombatCondition[] = [
 
 const CONDITION_IDS = new Set(COMBAT_CONDITIONS.map((condition) => condition.id));
 
+/** Compact 4-bitmask representation of a stat line's combat condition requirements. */
+export interface CompiledConditionMask {
+  readonly reqSelf: number;
+  readonly forbSelf: number;
+  readonly reqEnemy: number;
+  readonly forbEnemy: number;
+  readonly hasAny: boolean;
+}
+
+const EMPTY_CONDITION_MASK: CompiledConditionMask = {
+  reqSelf: 0,
+  forbSelf: 0,
+  reqEnemy: 0,
+  forbEnemy: 0,
+  hasAny: false,
+};
+
+// Every condition in COMBAT_CONDITIONS requires at least one of these literal stems.
+const COND_QUICK_RX = /while|when|recently|during|enem/i;
+
+const COND_META: Array<{ cond: CombatCondition; isEnemy: boolean; bit: number }> = (() => {
+  let selfBit = 0;
+  let enemyBit = 0;
+  return COMBAT_CONDITIONS.map((cond) => {
+    const isEnemy = cond.group === 'enemy';
+    const bit = 1 << (isEnemy ? enemyBit++ : selfBit++);
+    return { cond, isEnemy, bit };
+  });
+})();
+
+const condMaskCache = new Map<string, CompiledConditionMask>();
+
+/** Compiles a stat line into cached 32-bit condition bitmasks matching `isStatLineActive`. */
+export function compileConditionMask(line: string): CompiledConditionMask {
+  if (line.length > CONDITION_LINE_MAX_CHARS || !COND_QUICK_RX.test(line)) return EMPTY_CONDITION_MASK;
+  const cached = condMaskCache.get(line);
+  if (cached) return cached;
+  let reqSelf = 0;
+  let forbSelf = 0;
+  let reqEnemy = 0;
+  let forbEnemy = 0;
+  for (let i = 0; i < COND_META.length; i++) {
+    const { cond, isEnemy, bit } = COND_META[i];
+    if (cond.forbids?.test(line)) {
+      if (isEnemy) forbEnemy |= bit;
+      else forbSelf |= bit;
+      continue;
+    }
+    if (!cond.requires.test(line)) continue;
+    if (isEnemy) reqEnemy |= bit;
+    else reqSelf |= bit;
+  }
+  const mask: CompiledConditionMask =
+    (reqSelf | forbSelf | reqEnemy | forbEnemy) === 0
+      ? EMPTY_CONDITION_MASK
+      : { reqSelf, forbSelf, reqEnemy, forbEnemy, hasAny: true };
+  if (condMaskCache.size >= 16384) condMaskCache.clear();
+  condMaskCache.set(line, mask);
+  return mask;
+}
+
+/** Encodes a `conditions` map (raw or resolved) into two 32-bit active masks `[activeSelf, activeEnemy]`, or `null` when off. */
+const COND_PAIR: [number, number] = [0, 0];
+export function encodeConditionsMask(
+  conditions: Record<string, unknown> | null,
+  reuse = false,
+): readonly [number, number] | null {
+  if (conditions === null) return null;
+  let activeSelf = 0;
+  let activeEnemy = 0;
+  for (let i = 0; i < COND_META.length; i++) {
+    const { cond, isEnemy, bit } = COND_META[i];
+    const rawVal = conditions[cond.id];
+    if (typeof rawVal === 'boolean' ? rawVal : cond.defaultOn) {
+      if (isEnemy) activeEnemy |= bit;
+      else activeSelf |= bit;
+    }
+  }
+  if (reuse) {
+    COND_PAIR[0] = activeSelf;
+    COND_PAIR[1] = activeEnemy;
+    return COND_PAIR;
+  }
+  return [activeSelf, activeEnemy];
+}
+
+/** Evaluates a compiled line mask against encoded condition masks in O(1) bitwise ops. */
+export function isConditionMaskActive(
+  mask: CompiledConditionMask,
+  activeSelf: number,
+  activeEnemy: number,
+): boolean {
+  if (!mask.hasAny) return true;
+  if ((mask.forbSelf & activeSelf) !== 0 || (mask.forbEnemy & activeEnemy) !== 0) return false;
+  if ((mask.reqSelf & ~activeSelf) !== 0) return false;
+  return mask.reqEnemy === 0 || (mask.reqEnemy & activeEnemy) !== 0;
+}
+
 /** Every catalogue condition at its default, for the moment the player turns conditions on. */
 export function defaultCombatConditions(): Record<string, boolean> {
   return Object.fromEntries(COMBAT_CONDITIONS.map((condition) => [condition.id, condition.defaultOn]));
@@ -280,24 +378,11 @@ export function defaultCombatConditions(): Record<string, boolean> {
  * those as alternatives. Every other condition the line names must hold.
  */
 export function isStatLineActive(line: string, conditions: Record<string, boolean> | null): boolean {
-  if (conditions === null || line.length > CONDITION_LINE_MAX_CHARS) return true;
-  let enemyNamed = false;
-  let enemyHolds = false;
-  for (const condition of COMBAT_CONDITIONS) {
-    const on = conditions[condition.id] ?? condition.defaultOn;
-    if (condition.forbids?.test(line)) {
-      if (on) return false;
-      continue;
-    }
-    if (!condition.requires.test(line)) continue;
-    if (condition.group === 'enemy') {
-      enemyNamed = true;
-      if (on) enemyHolds = true;
-    } else if (!on) {
-      return false;
-    }
-  }
-  return !enemyNamed || enemyHolds;
+  if (conditions === null) return true;
+  const mask = compileConditionMask(line);
+  if (!mask.hasAny) return true;
+  const encoded = encodeConditionsMask(conditions, true)!;
+  return isConditionMaskActive(mask, encoded[0], encoded[1]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -308,32 +393,37 @@ function clampNumber(value: unknown, [min, max]: readonly [number, number], fall
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-/**
- * The settings the calculator uses for a build. It accepts anything, because share codes and
- * saved state reach the calculator without passing the guard: a missing or malformed field takes
- * its default and a number outside its limits moves to the nearest limit.
- */
+/** Fast zero-overhead config resolver: clamps numbers & filters conditions without intermediate arrays. */
 export function resolveBuildConfig(raw: unknown): Pob2BuildConfig {
   const base = DEFAULT_BUILD_CONFIG;
   if (!isRecord(raw)) return { ...base, quest: { ...base.quest }, customModLines: [] };
 
   const acts = raw.resistPenaltyActs;
-  const quest = isRecord(raw.quest) ? raw.quest : {};
-  const conditions = isRecord(raw.conditions)
-    ? Object.fromEntries(
-        Object.entries(raw.conditions).filter(
-          (entry): entry is [string, boolean] => CONDITION_IDS.has(entry[0]) && typeof entry[1] === 'boolean',
-        ),
-      )
-    : null;
-  const customModLines = Array.isArray(raw.customModLines)
-    ? raw.customModLines
-        .filter((line): line is string => typeof line === 'string')
-        .flatMap((line) => line.split(/\r?\n/))
-        .map((line) => line.trim().slice(0, CUSTOM_MOD_LINE_MAX_CHARS).trim())
-        .filter(Boolean)
-        .slice(0, CUSTOM_MOD_LINES_MAX)
-    : [];
+  const quest = isRecord(raw.quest) ? raw.quest : null;
+  let conditions: Record<string, boolean> | null = null;
+  if (isRecord(raw.conditions)) {
+    conditions = {};
+    for (const k in raw.conditions) {
+      const v = raw.conditions[k];
+      if (typeof v === 'boolean' && CONDITION_IDS.has(k)) conditions[k] = v;
+    }
+  }
+  const customModLines: string[] = [];
+  if (Array.isArray(raw.customModLines) && raw.customModLines.length > 0) {
+    for (let i = 0; i < raw.customModLines.length && customModLines.length < CUSTOM_MOD_LINES_MAX; i++) {
+      const s = raw.customModLines[i];
+      if (typeof s !== 'string') continue;
+      if (s.includes('\n') || s.includes('\r')) {
+        for (const p of s.split(/\r?\n/)) {
+          const t = p.trim().slice(0, CUSTOM_MOD_LINE_MAX_CHARS).trim();
+          if (t && customModLines.length < CUSTOM_MOD_LINES_MAX) customModLines.push(t);
+        }
+      } else {
+        const t = s.trim().slice(0, CUSTOM_MOD_LINE_MAX_CHARS).trim();
+        if (t) customModLines.push(t);
+      }
+    }
+  }
 
   return {
     resistPenaltyActs:
@@ -341,11 +431,11 @@ export function resolveBuildConfig(raw: unknown): Pob2BuildConfig {
         ? Math.min(RESIST_PENALTY_MAX_ACTS, Math.max(0, Math.round(acts)))
         : null,
     quest: {
-      spirit: clampNumber(quest.spirit, CONFIG_LIMITS.questSpirit, base.quest.spirit),
-      life: clampNumber(quest.life, CONFIG_LIMITS.questLife, base.quest.life),
-      fireResPct: clampNumber(quest.fireResPct, CONFIG_LIMITS.questResPct, base.quest.fireResPct),
-      coldResPct: clampNumber(quest.coldResPct, CONFIG_LIMITS.questResPct, base.quest.coldResPct),
-      lightningResPct: clampNumber(quest.lightningResPct, CONFIG_LIMITS.questResPct, base.quest.lightningResPct),
+      spirit: quest ? clampNumber(quest.spirit, CONFIG_LIMITS.questSpirit, base.quest.spirit) : base.quest.spirit,
+      life: quest ? clampNumber(quest.life, CONFIG_LIMITS.questLife, base.quest.life) : base.quest.life,
+      fireResPct: quest ? clampNumber(quest.fireResPct, CONFIG_LIMITS.questResPct, base.quest.fireResPct) : base.quest.fireResPct,
+      coldResPct: quest ? clampNumber(quest.coldResPct, CONFIG_LIMITS.questResPct, base.quest.coldResPct) : base.quest.coldResPct,
+      lightningResPct: quest ? clampNumber(quest.lightningResPct, CONFIG_LIMITS.questResPct, base.quest.lightningResPct) : base.quest.lightningResPct,
     },
     conditions,
     customModLines,
