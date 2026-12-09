@@ -1,4 +1,10 @@
-import type { EquippedGearSlot, GearSlotId, Pob2CharmSlot, Pob2FlaskSlot } from '../types/pob2';
+import type {
+  EquippedGearSlot,
+  GearSlotId,
+  Pob2BuildState,
+  Pob2CharmSlot,
+  Pob2FlaskSlot,
+} from '../types/pob2';
 
 export interface Poe2ItemBaseTemplate {
   id: string;
@@ -940,10 +946,108 @@ export function extractPoe2ItemNumbers(rawText: string): Partial<EquippedGearSlo
     if (evaM) patch.evasion = Number(evaM[1]);
     const esM = line.match(/^(?:Energy Shield|에너지 보호막)\s*:\s*(\d+)/i);
     if (esM) patch.energyShield = Number(esM[1]);
+    const wardM = line.match(/^(?:Runic Ward|Ward|룬 수호)\s*:\s*(\d+)/i);
+    if (wardM) patch.runicWard = Number(wardM[1]);
     const spiritM = line.match(/^(?:Spirit|정신력)\s*:\s*(\d+)/i);
     if (spiritM) patch.spirit = Number(spiritM[1]);
   }
   return patch;
+}
+
+const DEFAULT_RUNE_SLOT_KEYS: Record<GearSlotId, string[]> = {
+  weapon: ['martial weapon', 'weapon'],
+  offhand: ['shield', 'armour'],
+  helmet: ['helmet', 'armour'],
+  body_armour: ['body armour', 'armour'],
+  gloves: ['gloves', 'armour'],
+  boots: ['boots', 'armour'],
+  amulet: ['amulet', 'jewellery'],
+  ring_1: ['ring', 'jewellery'],
+  ring_2: ['ring', 'jewellery'],
+  belt: ['belt'],
+};
+
+function inferRuneSlotKeysFromText(slotId: GearSlotId, rawText: string): string[] {
+  const lower = rawText.toLowerCase();
+  if (slotId === 'weapon') {
+    if (/(?:wand|staff|staves|sceptre|마법봉|지팡이|셉터)/i.test(lower)) {
+      return ['wand', 'caster', 'weapon', 'staff'];
+    }
+    return ['martial weapon', 'weapon'];
+  }
+  if (slotId === 'offhand') {
+    if (/(?:focus|foci|집중구)/i.test(lower)) return ['focus', 'armour'];
+    if (/(?:quiver|화살통)/i.test(lower)) return ['quiver'];
+    return ['shield', 'armour'];
+  }
+  return [...DEFAULT_RUNE_SLOT_KEYS[slotId]];
+}
+
+/**
+ * Builds a clean EquippedGearSlot strictly from pasted PoE 2 Ctrl+C item text,
+ * without inheriting stats, sockets, or runes from whatever is currently equipped.
+ */
+export function createGearSlotFromPastedItem(
+  slotId: GearSlotId,
+  rawText: string,
+  parsed: {
+    name: string;
+    baseType: string;
+    itemLevel: number;
+    sockets: number;
+    mods: Array<{ text: string }>;
+  },
+): EquippedGearSlot {
+  const nums = extractPoe2ItemNumbers(rawText);
+  return {
+    slotId,
+    slotKo: GEAR_SLOT_LABELS_KO[slotId],
+    runeSlotKeys: inferRuneSlotKeysFromText(slotId, rawText),
+    nameKo: parsed.name || GEAR_SLOT_LABELS_KO[slotId],
+    baseType: parsed.baseType || '',
+    itemLevel: parsed.itemLevel || 80,
+    ...(slotId === 'weapon'
+      ? {
+          physMin: nums.physMin ?? 0,
+          physMax: nums.physMax ?? 0,
+          eleMin: nums.eleMin ?? 0,
+          eleMax: nums.eleMax ?? 0,
+        }
+      : {
+          physMin: nums.physMin,
+          physMax: nums.physMax,
+          eleMin: nums.eleMin,
+          eleMax: nums.eleMax,
+        }),
+    attacksPerSec: nums.attacksPerSec,
+    weaponCritPct: nums.weaponCritPct,
+    armour: nums.armour,
+    evasion: nums.evasion,
+    energyShield: nums.energyShield,
+    runicWard: nums.runicWard,
+    spirit: nums.spirit,
+    maxSockets: parsed.sockets || 0,
+    socketedIds: [],
+    modLines: parsed.mods.map((m) => m.text),
+  };
+}
+
+/**
+ * Restores a saved gear set snapshot onto build state, resetting weaponSet2,
+ * flasks, and charms to undefined if the saved set omitted them.
+ */
+export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob2BuildState {
+  const found = (prev.gearSets ?? []).find((gs) => gs.id === setId);
+  if (!found) return prev;
+  return {
+    ...prev,
+    gear: structuredClone(found.gear),
+    weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : undefined,
+    flasks: found.flasks ? structuredClone(found.flasks) : undefined,
+    charms: found.charms ? structuredClone(found.charms) : undefined,
+    activeWeaponSet: found.weaponSet2 ? prev.activeWeaponSet : 1,
+    activeGearSetId: found.id,
+  };
 }
 
 /** Maps a PoE 2 ItemCategory from parsePoe2ItemText to a concrete GearSlotId. */

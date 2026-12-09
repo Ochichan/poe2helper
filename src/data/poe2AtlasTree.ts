@@ -133,6 +133,17 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     statsKo: ['경로석 발견 확률 30% 증가', '석판 효과 15% 증가'],
     bonuses: { waystoneDropPct: 30, tabletEffectPct: 15 },
   },
+  {
+    id: 'at-core-corrupted',
+    branch: 'core',
+    nameKo: '타락한 중심지 (키스톤)',
+    nameEn: 'Corrupted Nexus',
+    cost: 4,
+    kind: 'keystone',
+    requires: ['at-core-tablet-1'],
+    statsKo: ['타락 지역 몬스터 무리 규모 +16% · 아이템 수량 +14%', '경로석 난이도 상승 및 특수 타락 보상'],
+    bonuses: { packSizePct: 16, itemQuantityPct: 14, leagueLootPct: 12 },
+  },
 
   // Boss Tree (10P)
   {
@@ -177,6 +188,17 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     requires: ['at-boss-diff-2'],
     statsKo: ['성채 보스 파편 드롭량 40% 증가', '보스 체력 30% 증폭'],
     bonuses: { bossLootPct: 50, itemQuantityPct: 10 },
+  },
+  {
+    id: 'at-boss-arbiter',
+    branch: 'boss',
+    nameKo: '심판관의 제단 (키스톤)',
+    nameEn: "Arbiter's Tribute",
+    cost: 3,
+    kind: 'keystone',
+    requires: ['at-boss-tablet'],
+    statsKo: ['최상위 보스 고유 아이템 드롭 확률 +45%', '보스 피해 20% 증폭 · 석판 효과 +10%'],
+    bonuses: { bossLootPct: 45, tabletEffectPct: 10 },
   },
 
   // Breach (8P)
@@ -463,13 +485,32 @@ export function summarizeAtlasBonuses(selectedIds: readonly string[]): AtlasSumm
   };
 }
 
-export function toggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeId: string): string[] {
+export interface AtlasToggleResult {
+  next: string[];
+  changed: boolean;
+  action: 'added' | 'removed' | 'rejected';
+  addedIds: string[];
+  removedIds: string[];
+  errorKo?: string;
+}
+
+export function tryToggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeId: string): AtlasToggleResult {
   const nodeMap = new Map(POE2_ATLAS_NODES.map((n) => [n.id, n]));
   const target = nodeMap.get(nodeId);
-  if (!target) return [...selectedIds];
+  if (!target) {
+    return {
+      next: [...selectedIds],
+      changed: false,
+      action: 'rejected',
+      addedIds: [],
+      removedIds: [],
+      errorKo: `알 수 없는 아틀라스 노드입니다: ${nodeId}`,
+    };
+  }
   const next = new Set(selectedIds);
 
   if (next.has(nodeId)) {
+    const removedIds: string[] = [nodeId];
     next.delete(nodeId);
     // Prune any nodes whose requirements are no longer satisfied
     let changed = true;
@@ -479,11 +520,18 @@ export function toggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeId: 
         const n = nodeMap.get(id);
         if (n?.requires?.some((req) => !next.has(req))) {
           next.delete(id);
+          removedIds.push(id);
           changed = true;
         }
       }
     }
-    return [...next];
+    return {
+      next: [...next],
+      changed: true,
+      action: 'removed',
+      addedIds: [],
+      removedIds,
+    };
   }
 
   // Add node + its prerequisite chain if branch budget allows
@@ -497,12 +545,37 @@ export function toggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeId: 
   };
   collect(nodeId);
 
-  const branchDef = ATLAS_TREE_BRANCHES.find((b) => b.id === target.branch);
   const currentSummary = summarizeAtlasBonuses(selectedIds);
-  const addedCost = toAdd.filter((n) => n.branch === target.branch).reduce((sum, n) => sum + n.cost, 0);
-  if (branchDef && currentSummary.byBranch[target.branch] + addedCost > branchDef.maxPoints) {
-    return [...selectedIds];
+  const addedByBranch = new Map<AtlasTreeBranchId, number>();
+  for (const n of toAdd) {
+    addedByBranch.set(n.branch, (addedByBranch.get(n.branch) ?? 0) + n.cost);
   }
+  for (const [branchId, addedCost] of addedByBranch.entries()) {
+    const branchDef = ATLAS_TREE_BRANCHES.find((b) => b.id === branchId);
+    const currentUsed = currentSummary.byBranch[branchId];
+    if (branchDef && currentUsed + addedCost > branchDef.maxPoints) {
+      const prereqNote = toAdd.length > 1 ? ` (선행 노드 포함 ${addedCost}P 필요)` : ` (${addedCost}P 필요)`;
+      return {
+        next: [...selectedIds],
+        changed: false,
+        action: 'rejected',
+        addedIds: [],
+        removedIds: [],
+        errorKo: `${branchDef.labelKo} 포인트 한도(${branchDef.maxPoints}P)를 초과합니다: 현재 ${currentUsed}P 사용 중${prereqNote}`,
+      };
+    }
+  }
+
   for (const n of toAdd) next.add(n.id);
-  return [...next];
+  return {
+    next: [...next],
+    changed: true,
+    action: 'added',
+    addedIds: toAdd.map((n) => n.id),
+    removedIds: [],
+  };
+}
+
+export function toggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeId: string): string[] {
+  return tryToggleAtlasNodeWithDeps(selectedIds, nodeId).next;
 }

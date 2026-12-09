@@ -368,24 +368,39 @@ export function parsePob2Xml(xml: string, bundle?: LoadedPob2Bundle | null): Pob
     const baseType = nonMeta[1] ?? gear[slotId].baseType;
     const modLines = nonMeta.slice(2);
     const ilvlM = rawItem.match(/Item Level:\s*(\d+)/i);
+    const socketsM = rawItem.match(/^Sockets:\s*(.+)$/im);
+    const parsedSockets = socketsM ? (socketsM[1].match(/[SRGBW]/gi) ?? []).length : 0;
     const nums = extractPoe2ItemNumbers(rawItem);
     gear[slotId] = {
-      ...gear[slotId],
       slotId,
       slotKo: GEAR_SLOT_LABELS_KO[slotId],
+      runeSlotKeys: [...gear[slotId].runeSlotKeys],
       nameKo,
       baseType,
-      itemLevel: ilvlM ? Number(ilvlM[1]) : gear[slotId].itemLevel,
-      physMin: nums.physMin ?? gear[slotId].physMin,
-      physMax: nums.physMax ?? gear[slotId].physMax,
-      eleMin: nums.eleMin ?? gear[slotId].eleMin,
-      eleMax: nums.eleMax ?? gear[slotId].eleMax,
-      attacksPerSec: nums.attacksPerSec ?? gear[slotId].attacksPerSec,
-      weaponCritPct: nums.weaponCritPct ?? gear[slotId].weaponCritPct,
-      armour: nums.armour ?? gear[slotId].armour,
-      evasion: nums.evasion ?? gear[slotId].evasion,
-      energyShield: nums.energyShield ?? gear[slotId].energyShield,
-      modLines: modLines.length > 0 ? modLines : gear[slotId].modLines,
+      itemLevel: ilvlM ? Number(ilvlM[1]) : 80,
+      ...(slotId === 'weapon'
+        ? {
+            physMin: nums.physMin ?? 0,
+            physMax: nums.physMax ?? 0,
+            eleMin: nums.eleMin ?? 0,
+            eleMax: nums.eleMax ?? 0,
+          }
+        : {
+            physMin: nums.physMin,
+            physMax: nums.physMax,
+            eleMin: nums.eleMin,
+            eleMax: nums.eleMax,
+          }),
+      attacksPerSec: nums.attacksPerSec,
+      weaponCritPct: nums.weaponCritPct,
+      armour: nums.armour,
+      evasion: nums.evasion,
+      energyShield: nums.energyShield,
+      runicWard: nums.runicWard,
+      spirit: nums.spirit,
+      maxSockets: parsedSockets,
+      socketedIds: [],
+      modLines,
     };
   }
 

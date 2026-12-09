@@ -1,6 +1,6 @@
 import {
   GEAR_SLOT_LABELS_KO,
-  extractPoe2ItemNumbers,
+  createGearSlotFromPastedItem,
   guessGearSlotFromItemText,
 } from '../data/poe2ItemCatalog';
 import type {
@@ -405,29 +405,7 @@ export function comparePastedItemAgainstSlot(
   const slotId = slotOverride ?? guessGearSlotFromItemText(rawText);
   const effectiveGear = resolveEffectiveGear(state);
   const current = effectiveGear[slotId];
-  const nums = extractPoe2ItemNumbers(rawText);
-
-  const candidate: EquippedGearSlot = {
-    ...current,
-    slotId,
-    slotKo: GEAR_SLOT_LABELS_KO[slotId],
-    nameKo: parsed.name || current.nameKo,
-    baseType: parsed.baseType || current.baseType,
-    itemLevel: parsed.itemLevel || current.itemLevel,
-    maxSockets: Math.max(parsed.sockets || 0, current.maxSockets),
-    socketedIds: [...current.socketedIds],
-    physMin: nums.physMin ?? current.physMin,
-    physMax: nums.physMax ?? current.physMax,
-    eleMin: nums.eleMin ?? current.eleMin,
-    eleMax: nums.eleMax ?? current.eleMax,
-    attacksPerSec: nums.attacksPerSec ?? current.attacksPerSec,
-    weaponCritPct: nums.weaponCritPct ?? current.weaponCritPct,
-    armour: nums.armour ?? (slotId === 'weapon' ? current.armour : 0),
-    evasion: nums.evasion ?? (slotId === 'weapon' ? current.evasion : 0),
-    energyShield: nums.energyShield ?? (slotId === 'weapon' ? current.energyShield : 0),
-    spirit: nums.spirit ?? current.spirit,
-    modLines: parsed.mods.map((m) => m.text),
-  };
+  const candidate = createGearSlotFromPastedItem(slotId, rawText, parsed);
 
   const before = calculatePob2Build(tree, gemsData, socketablesData, state);
   const after = calculatePob2Build(tree, gemsData, socketablesData, withReplacedSlot(state, slotId, candidate));

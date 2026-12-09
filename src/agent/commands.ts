@@ -4,7 +4,12 @@ import { REGEX_OPTIONS } from '../data/regexData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { BUILD_PRESETS } from '../data/buildPresets';
-import { ATLAS_TREE_BRANCHES, POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
+import {
+  ATLAS_TREE_BRANCHES,
+  POE2_ATLAS_NODES,
+  summarizeAtlasBonuses,
+  tryToggleAtlasNodeWithDeps,
+} from '../data/poe2AtlasTree';
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -1380,9 +1385,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     mutates: true,
     run: async ({ node }, ctx) => {
       findById(POE2_ATLAS_NODES, node, 'atlas node');
+      const check = tryToggleAtlasNodeWithDeps(ctx.store().pob2State.atlasNodeIds ?? [], node);
+      if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
       ctx.store().togglePob2AtlasNode(node);
       const next = await settled(ctx);
       return {
+        action: check.action,
+        addedIds: check.addedIds,
+        removedIds: check.removedIds,
         atlasNodeIds: next.pob2State.atlasNodeIds ?? [],
         summary: summarizeAtlasBonuses(next.pob2State.atlasNodeIds ?? []),
       };

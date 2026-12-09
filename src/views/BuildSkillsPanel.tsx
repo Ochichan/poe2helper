@@ -296,26 +296,32 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </span>
             <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               {skillsSummary.grantedSkillsDetected.map((gs) => {
-                const alreadyAdded = pob.skills.some(
-                  (s) => s.grantedBySlot === gs.slotId && (gs.matchedSkill ? s.activeSkillId === gs.matchedSkill.id : s.nameKo.includes(gs.rawName)),
+                const alreadyAdded = Boolean(
+                  gs.matchedSkill &&
+                    pob.skills.some(
+                      (s) => s.grantedBySlot === gs.slotId && s.activeSkillId === gs.matchedSkill!.id,
+                    ),
                 );
+                const unavailable = !gs.matchedSkill;
                 return (
                   <button
                     key={`${gs.slotId}-${gs.rawName}`}
                     type="button"
                     className="btn btn-sm"
-                    disabled={alreadyAdded}
+                    disabled={unavailable || alreadyAdded}
+                    title={unavailable ? `"${gs.rawName}" 스킬은 현재 젬 카탈로그에 없어 자동 등록할 수 없습니다.` : undefined}
                     onClick={() => {
-                      const skillId = gs.matchedSkill?.id ?? 'ArcPlayer';
-                      store.addPob2SkillSetup(skillId, {
-                        nameKo: `[부여] ${gs.matchedSkill?.nameKo ?? gs.rawName}`,
+                      if (!gs.matchedSkill) return;
+                      store.addPob2SkillSetup(gs.matchedSkill.id, {
+                        nameKo: `[부여] ${gs.matchedSkill.nameKo}`,
                         groupName: '부여 스킬',
                         grantedBySlot: gs.slotId,
                       });
                     }}
                   >
                     <Plus size={12} />
-                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName} {alreadyAdded ? '(등록됨)' : '등록'}
+                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName}{' '}
+                    {unavailable ? '(미지원 스킬)' : alreadyAdded ? '(등록됨)' : '등록'}
                   </button>
                 );
               })}

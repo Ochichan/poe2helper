@@ -614,6 +614,12 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
 
     await call('build.atlas.list');
     await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[0].id });
+    // Exhaust boss branch (10P cap) and confirm CLI surfaces a bad_state error on overflow
+    await call('build.atlas.toggle', { node: 'at-boss-pinnacle' });
+    await call('build.atlas.toggle', { node: 'at-boss-tablet' });
+    const atlasOverflow = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
+    expect(atlasOverflow.ok).toBe(false);
+    if (!atlasOverflow.ok) expect(atlasOverflow.error.code).toBe('bad_state');
     await call('build.atlas.reset');
 
     await call('build.node.power', { limit: 4, metric: 'ehp' });

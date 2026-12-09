@@ -4,7 +4,85 @@ import { BUILD_PRESETS } from '../data/buildPresets';
 import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import type { Pob2TreeNode } from '../types/pob2';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+
+interface IndexedPassiveNode {
+  node: Pob2TreeNode;
+  nameKo: string;
+  nameKoLower: string;
+  nameEnLower: string;
+  statsLower: string[];
+  kindWeight: number;
+}
+
+const NODE_KIND_WEIGHT: Record<Pob2TreeNode['kind'], number> = {
+  keystone: 160,
+  ascNotable: 130,
+  notable: 120,
+  jewel: 50,
+  ascStart: 40,
+  start: 40,
+  ascSmall: 20,
+  small: 0,
+};
+
+export function indexPassiveNodesForPalette(nodes: Record<string, Pob2TreeNode>): IndexedPassiveNode[] {
+  return Object.values(nodes).map((node) => {
+    const nameKo = localizePoe2NodeNameKo(node);
+    return {
+      node,
+      nameKo,
+      nameKoLower: nameKo.toLowerCase(),
+      nameEnLower: node.name.toLowerCase(),
+      statsLower: node.stats.map((s) => s.toLowerCase()),
+      kindWeight: NODE_KIND_WEIGHT[node.kind] ?? 0,
+    };
+  });
+}
+
+/**
+ * Full-tree ranked search for Ctrl+K palette.
+ * Scans every node without stopping early so exact matches, keystones, and notables
+ * later in tree insertion order are never crowded out by earlier small nodes.
+ */
+export function searchPassiveNodesForPalette(
+  indexed: readonly IndexedPassiveNode[],
+  rawQuery: string,
+  limit = 8,
+): Array<{ node: Pob2TreeNode; nameKo: string; score: number }> {
+  const q = rawQuery.trim().toLowerCase();
+  if (q.length < 2) return [];
+
+  const matches: Array<{ node: Pob2TreeNode; nameKo: string; score: number }> = [];
+  for (const item of indexed) {
+    let matchScore = 0;
+    if (item.nameKoLower === q || item.nameEnLower === q) {
+      matchScore = 1000;
+    } else if (item.nameKoLower.startsWith(q) || item.nameEnLower.startsWith(q)) {
+      matchScore = 500;
+    } else if (item.nameKoLower.includes(q) || item.nameEnLower.includes(q)) {
+      matchScore = 250;
+    } else if (item.statsLower.some((s) => s.includes(q))) {
+      matchScore = 60;
+    }
+    if (matchScore === 0) continue;
+
+    matches.push({
+      node: item.node,
+      nameKo: item.nameKo,
+      score: matchScore + item.kindWeight,
+    });
+  }
+
+  matches.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.node.name.length - b.node.name.length ||
+      a.node.id.localeCompare(b.node.id),
+  );
+  return matches.slice(0, limit);
+}
 
 interface CommandPaletteProps {
   store: AppStore;
@@ -284,6 +362,11 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
     return entries;
   }, [store]);
 
+  const indexedTreeNodes = useMemo(
+    () => (store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
+    [store.pob2Bundle],
+  );
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = !q
@@ -297,37 +380,26 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
 
     const out = [...matched.slice(0, 12)];
 
-    // Live passive tree node search when query has 2+ chars
-    if (q.length >= 2 && store.pob2Bundle) {
-      let nodeHits = 0;
-      for (const node of Object.values(store.pob2Bundle.tree.nodes)) {
-        if (node.kind === 'small' && nodeHits >= 4) continue;
-        const nameKo = localizePoe2NodeNameKo(node);
-        if (
-          nameKo.toLowerCase().includes(q) ||
-          node.name.toLowerCase().includes(q) ||
-          node.stats.some((s) => s.toLowerCase().includes(q))
-        ) {
-          out.push({
-            id: `node-${node.id}`,
-            groupKo: '패시브 노드',
-            titleKo: `${nameKo} (${node.name})`,
-            subtitleKo: node.stats.slice(0, 2).join(' · ') || node.kind,
-            keywords: node.name,
-            run: () => {
-              store.setBuildSubTab('tree');
-              store.setActiveView('build');
-              onJumpToTreeNode?.(node.id);
-            },
-          });
-          nodeHits++;
-          if (nodeHits >= 6) break;
-        }
+    // Full-tree ranked passive node search when query has 2+ chars
+    if (q.length >= 2 && indexedTreeNodes.length > 0) {
+      for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {
+        out.push({
+          id: `node-${node.id}`,
+          groupKo: '패시브 노드',
+          titleKo: `${nameKo} (${node.name})`,
+          subtitleKo: node.stats.slice(0, 2).join(' · ') || node.kind,
+          keywords: node.name,
+          run: () => {
+            store.setBuildSubTab('tree');
+            store.setActiveView('build');
+            onJumpToTreeNode?.(node.id);
+          },
+        });
       }
     }
 
-    return out.slice(0, 18);
-  }, [query, staticEntries, store, onJumpToTreeNode]);
+    return out.slice(0, 20);
+  }, [query, staticEntries, indexedTreeNodes, store, onJumpToTreeNode]);
 
   useEffect(() => {
     setCursor(0);

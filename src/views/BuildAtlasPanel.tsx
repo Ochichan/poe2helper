@@ -4,6 +4,7 @@ import {
   ATLAS_TREE_BRANCHES,
   POE2_ATLAS_NODES,
   summarizeAtlasBonuses,
+  tryToggleAtlasNodeWithDeps,
   type AtlasTreeBranchId,
 } from '../data/poe2AtlasTree';
 import type { AppStore } from '../store/useAppStore';
@@ -14,6 +15,7 @@ interface BuildAtlasPanelProps {
 
 export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
   const [branch, setBranch] = useState<AtlasTreeBranchId>('core');
+  const [budgetErrorKo, setBudgetErrorKo] = useState<string | null>(null);
   const selectedIds = store.pob2State.atlasNodeIds ?? [];
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const summary = useMemo(() => summarizeAtlasBonuses(selectedIds), [selectedIds]);
@@ -55,7 +57,10 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
                   key={b.id}
                   type="button"
                   className={`filter-chip ${branch === b.id ? 'active' : ''}`}
-                  onClick={() => setBranch(b.id)}
+                  onClick={() => {
+                    setBranch(b.id);
+                    setBudgetErrorKo(null);
+                  }}
                 >
                   {b.labelKo} <span className="num">({used}/{b.maxPoints})</span>
                 </button>
@@ -65,7 +70,10 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => store.resetPob2AtlasTree()}
+            onClick={() => {
+              setBudgetErrorKo(null);
+              store.resetPob2AtlasTree();
+            }}
             disabled={selectedIds.length === 0}
           >
             <RotateCcw size={12} />
@@ -78,19 +86,46 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
             <strong>{branchDef.labelKo}</strong> — {branchDef.descKo} (할당 {summary.byBranch[branchDef.id]} / {branchDef.maxPoints}P · 클릭하면 선행 노드와 함께 자동 배정/해제됩니다)
           </div>
 
+          {budgetErrorKo && (
+            <div
+              role="alert"
+              style={{
+                fontSize: 12.5,
+                color: '#f29b9b',
+                background: 'rgba(196, 77, 77, 0.12)',
+                border: '1px solid rgba(196, 77, 77, 0.35)',
+                borderRadius: 6,
+                padding: '8px 12px',
+              }}
+            >
+              {budgetErrorKo}
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10 }}>
             {branchNodes.map((node) => {
               const active = selectedSet.has(node.id);
               const reqNames = (node.requires ?? []).map((id) => nodeNameMap.get(id) ?? id);
+              const preview = active ? null : tryToggleAtlasNodeWithDeps(selectedIds, node.id);
+              const overBudget = Boolean(preview && !preview.changed && preview.errorKo);
               return (
                 <button
                   key={node.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => store.togglePob2AtlasNode(node.id)}
+                  title={overBudget ? preview?.errorKo : undefined}
+                  onClick={() => {
+                    const check = tryToggleAtlasNodeWithDeps(selectedIds, node.id);
+                    if (!check.changed && check.errorKo) {
+                      setBudgetErrorKo(check.errorKo);
+                    } else {
+                      setBudgetErrorKo(null);
+                    }
+                    store.togglePob2AtlasNode(node.id);
+                  }}
                   style={{
                     textAlign: 'left',
-                    border: `1px solid ${active ? (node.kind === 'keystone' ? 'var(--gold)' : 'var(--jade)') : 'var(--border-subtle)'}`,
+                    border: `1px solid ${active ? (node.kind === 'keystone' ? 'var(--gold)' : 'var(--jade)') : overBudget ? 'rgba(196, 77, 77, 0.35)' : 'var(--border-subtle)'}`,
                     borderRadius: 8,
                     padding: '11px 13px',
                     background: active
@@ -98,6 +133,7 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
                         ? 'rgba(212, 168, 83, 0.12)'
                         : 'rgba(71, 201, 148, 0.09)'
                       : 'rgba(255,255,255,0.02)',
+                    opacity: overBudget ? 0.72 : 1,
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -122,7 +158,10 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
                         {node.nameKo}
                       </strong>
                     </span>
-                    <span className={`tag num ${active ? 'tag-jade' : 'tag-quiet'}`}>{node.cost}P</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      {overBudget && <span className="tag tag-crimson">한도 초과</span>}
+                      <span className={`tag num ${active ? 'tag-jade' : 'tag-quiet'}`}>{node.cost}P</span>
+                    </span>
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     {node.nameEn}

@@ -11,12 +11,13 @@ import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { createInitialPob2State } from '../data/pob2Defaults';
-import { toggleAtlasNodeWithDeps } from '../data/poe2AtlasTree';
+import { tryToggleAtlasNodeWithDeps } from '../data/poe2AtlasTree';
 import {
   createDefaultCharms,
   createDefaultFlasks,
+  createGearSlotFromPastedItem,
   createWeaponSet2FromGear,
-  extractPoe2ItemNumbers,
+  restoreGearSetSnapshot,
 } from '../data/poe2ItemCatalog';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
@@ -1526,21 +1527,10 @@ export function useAppStore() {
         pushToast('crimson', '아이템 파싱 실패', '인게임에서 Ctrl+C로 복사한 PoE 2 아이템 원문을 붙여넣어 주세요.');
         return;
       }
-      const modLines = parsed.mods.map((m) => m.text);
-      const nums = extractPoe2ItemNumbers(rawText);
+      const nextSlot = createGearSlotFromPastedItem(slotId, rawText, parsed);
       setPob2State((prev) => {
         const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
         const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
-        const slot = useWs2 && ws2 ? ws2[slotId as 'weapon' | 'offhand'] : prev.gear[slotId];
-        const nextSlot: EquippedGearSlot = {
-          ...slot,
-          ...nums,
-          nameKo: parsed.name || slot.nameKo,
-          baseType: parsed.baseType || slot.baseType,
-          itemLevel: parsed.itemLevel || slot.itemLevel,
-          maxSockets: Math.max(slot.maxSockets, parsed.sockets || 0),
-          modLines: modLines.length > 0 ? modLines : slot.modLines,
-        };
         if (useWs2 && ws2) {
           return { ...prev, weaponSet2: { ...ws2, [slotId]: nextSlot } };
         }
@@ -1644,18 +1634,7 @@ export function useAppStore() {
 
   const switchPob2GearSet = useCallback(
     (setId: string) => {
-      setPob2State((prev) => {
-        const found = (prev.gearSets ?? []).find((gs) => gs.id === setId);
-        if (!found) return prev;
-        return {
-          ...prev,
-          gear: structuredClone(found.gear),
-          weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : prev.weaponSet2,
-          flasks: found.flasks ? structuredClone(found.flasks) : prev.flasks,
-          charms: found.charms ? structuredClone(found.charms) : prev.charms,
-          activeGearSetId: found.id,
-        };
-      });
+      setPob2State((prev) => restoreGearSetSnapshot(prev, setId));
       pushToast('gold', '장비 세트 전환 완료', '선택한 장비 세트를 적용했습니다.');
     },
     [pushToast],
@@ -1768,12 +1747,23 @@ export function useAppStore() {
     }));
   }, []);
 
-  const togglePob2AtlasNode = useCallback((nodeId: string) => {
-    setPob2State((prev) => ({
-      ...prev,
-      atlasNodeIds: toggleAtlasNodeWithDeps(prev.atlasNodeIds ?? [], nodeId),
-    }));
-  }, []);
+  const togglePob2AtlasNode = useCallback(
+    (nodeId: string) => {
+      const check = tryToggleAtlasNodeWithDeps(pob2StateRef.current.atlasNodeIds ?? [], nodeId);
+      if (!check.changed) {
+        if (check.errorKo) {
+          pushToast('crimson', '아틀라스 포인트 한도 초과', check.errorKo);
+        }
+        return;
+      }
+      setPob2State((prev) => {
+        const res = tryToggleAtlasNodeWithDeps(prev.atlasNodeIds ?? [], nodeId);
+        if (!res.changed) return prev;
+        return { ...prev, atlasNodeIds: res.next };
+      });
+    },
+    [pushToast],
+  );
 
   const resetPob2AtlasTree = useCallback(() => {
     setPob2State((prev) => ({ ...prev, atlasNodeIds: [] }));

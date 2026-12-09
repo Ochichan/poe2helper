@@ -47,6 +47,14 @@ export interface BuildSkillsSummary {
   grantedSkillsDetected: DetectedGrantedSkill[];
 }
 
+function normalizeSkillName(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+(?:skill|스킬)$/i, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 /** Scans equipped gear (of the active weapon set) for "Grants Skill: ..." or Korean equivalent lines. */
 export function detectGrantedSkillsFromGear(
   state: Pob2BuildState,
@@ -58,18 +66,14 @@ export function detectGrantedSkillsFromGear(
     for (const line of slot.modLines) {
       const m =
         line.match(/grants\s+skill\s*:\s*(?:level\s+\d+\s+)?(.+?)(?:\s*\(|$)/i) ||
-        line.match(/스킬\s*부여\s*:\s*(.+?)(?:\s*\(|$)/);
+        line.match(/스킬\s*부여\s*:\s*(?:(?:레벨\s*\d+|\d+\s*레벨)\s+)?(.+?)(?:\s*\(|$)/);
       if (!m) continue;
       const rawName = m[1].trim();
       if (!rawName) continue;
-      const lower = rawName.toLowerCase();
+      const target = normalizeSkillName(rawName);
       const matched =
         gemsData.activeSkills.find(
-          (g) =>
-            g.name.toLowerCase() === lower ||
-            g.nameKo.toLowerCase() === lower ||
-            g.name.toLowerCase().includes(lower) ||
-            g.nameKo.toLowerCase().includes(lower),
+          (g) => normalizeSkillName(g.name) === target || normalizeSkillName(g.nameKo) === target,
         ) ?? null;
       found.push({
         slotId: slot.slotId,

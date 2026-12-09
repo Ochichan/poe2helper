@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
-import { POE2_ATLAS_NODES, summarizeAtlasBonuses, toggleAtlasNodeWithDeps } from '../src/data/poe2AtlasTree';
+import {
+  POE2_ATLAS_NODES,
+  summarizeAtlasBonuses,
+  toggleAtlasNodeWithDeps,
+  tryToggleAtlasNodeWithDeps,
+} from '../src/data/poe2AtlasTree';
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -13,7 +18,9 @@ import {
   equipUniqueToSlot,
   extractPoe2ItemNumbers,
   guessGearSlotFromItemText,
+  restoreGearSetSnapshot,
 } from '../src/data/poe2ItemCatalog';
+import { indexPassiveNodesForPalette, searchPassiveNodesForPalette } from '../src/components/CommandPalette';
 import { calculatePob2Breakdown } from '../src/engine/buildCalcBreakdown';
 import { describeBuildChange } from '../src/engine/buildCompareEngine';
 import { detectGrantedSkillsFromGear, evaluateAllSkillSetups } from '../src/engine/buildSkillsEngine';
@@ -282,6 +289,25 @@ describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT pre
     expect(detected).toHaveLength(1);
     expect(detected[0].slotId).toBe('amulet');
     expect(detected[0].rawName).toBe('Arc');
+    // Exact match must resolve to Arc, NOT an earlier substring hit like Archmage
+    expect(detected[0].matchedSkill?.id).toBe('ArcPlayer');
+    expect(detected[0].matchedSkill?.name).toBe('Arc');
+
+    // Uncataloged or partial skill text must NOT falsely match a longer gem name
+    const withUnknown: Pob2BuildState = {
+      ...base,
+      gear: {
+        ...base.gear,
+        amulet: {
+          ...base.gear.amulet,
+          modLines: ['Grants Skill: Level 18 Ar', 'Grants Skill: Nonexistent Skill'],
+        },
+      },
+    };
+    const detectedUnknown = detectGrantedSkillsFromGear(withUnknown, bundle.gems);
+    expect(detectedUnknown).toHaveLength(2);
+    expect(detectedUnknown[0].matchedSkill).toBeNull();
+    expect(detectedUnknown[1].matchedSkill).toBeNull();
   });
 });
 
@@ -368,5 +394,125 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
     expect(describeBuildChange(base, { ...base, charms: createDefaultCharms(3) })?.labelKo).toBe('호신부 변경');
     expect(describeBuildChange(base, { ...base, anointedNodeId: '123' })?.labelKo).toBe('성유 부여');
     expect(describeBuildChange(base, { ...base, atlasNodeIds: ['at-core-waystone-1'] })?.labelKo).toBe('아틀라스 트리 변경');
+  });
+});
+
+describe('PR review regressions: trade compare, gear set restore, atlas cap, palette search', () => {
+  it('does not leak equipped weapon/armour stats, spirit, or sockets onto pasted trade candidates', () => {
+    const base = makeStarterBuild();
+    const stackedWeapon: Pob2BuildState = {
+      ...base,
+      gear: {
+        ...base.gear,
+        weapon: {
+          ...base.gear.weapon,
+          physMin: 180,
+          physMax: 320,
+          eleMin: 90,
+          eleMax: 160,
+          attacksPerSec: 1.85,
+          weaponCritPct: 11.5,
+          armour: 420,
+          evasion: 310,
+          energyShield: 260,
+          runicWard: 150,
+          spirit: 120,
+          maxSockets: 2,
+          socketedIds: ['storm-rune', 'soul-core-of-azcapa'],
+        },
+      },
+    };
+    const plainListing = `Item Class: Wands
+Rarity: Rare
+Plain Wand
+Attuned Wand
+--------
+Item Level: 75
+--------
++10 to Intelligence`;
+    const cmp = comparePastedItemAgainstSlot(
+      bundle.tree,
+      bundle.gems,
+      bundle.socketables,
+      stackedWeapon,
+      plainListing,
+      'weapon',
+    );
+    expect(cmp).not.toBeNull();
+    expect(cmp!.candidate.physMin).toBe(0);
+    expect(cmp!.candidate.physMax).toBe(0);
+    expect(cmp!.candidate.eleMin).toBe(0);
+    expect(cmp!.candidate.eleMax).toBe(0);
+    expect(cmp!.candidate.attacksPerSec).toBeUndefined();
+    expect(cmp!.candidate.weaponCritPct).toBeUndefined();
+    expect(cmp!.candidate.armour).toBeUndefined();
+    expect(cmp!.candidate.evasion).toBeUndefined();
+    expect(cmp!.candidate.energyShield).toBeUndefined();
+    expect(cmp!.candidate.runicWard).toBeUndefined();
+    expect(cmp!.candidate.spirit).toBeUndefined();
+    expect(cmp!.candidate.maxSockets).toBe(0);
+    expect(cmp!.candidate.socketedIds).toEqual([]);
+    const spiritRow = cmp!.rows.find((r) => r.key === 'freeSpirit');
+    expect(spiritRow?.delta).toBeLessThanOrEqual(-120);
+  });
+
+  it('restoring a saved gear set resets weaponSet2, flasks, and charms omitted at save time', () => {
+    const base = makeStarterBuild();
+    const savedSetId = 'gset-clean';
+    const withSavedAndLaterExtras: Pob2BuildState = {
+      ...base,
+      gearSets: [{ id: savedSetId, nameKo: '초기 세트', gear: structuredClone(base.gear) }],
+      activeWeaponSet: 2,
+      weaponSet2: createWeaponSet2FromGear(base.gear),
+      flasks: createDefaultFlasks(),
+      charms: createDefaultCharms(3),
+    };
+    const restored = restoreGearSetSnapshot(withSavedAndLaterExtras, savedSetId);
+    expect(restored.weaponSet2).toBeUndefined();
+    expect(restored.flasks).toBeUndefined();
+    expect(restored.charms).toBeUndefined();
+    expect(restored.activeWeaponSet).toBe(1);
+    expect(restored.activeGearSetId).toBe(savedSetId);
+  });
+
+  it('surfaces an explicit error when an atlas toggle (including prerequisites) exceeds branch budget', () => {
+    const bossNodes = POE2_ATLAS_NODES.filter((n) => n.branch === 'boss');
+    // Fill boss branch until adding another node would exceed the 10P cap
+    let selected: string[] = [];
+    let rejected = null;
+    for (const node of bossNodes) {
+      const res = tryToggleAtlasNodeWithDeps(selected, node.id);
+      if (res.changed) {
+        selected = res.next;
+      } else {
+        rejected = res;
+        break;
+      }
+    }
+    expect(rejected).not.toBeNull();
+    expect(rejected!.action).toBe('rejected');
+    expect(rejected!.changed).toBe(false);
+    expect(rejected!.errorKo).toContain('포인트 한도');
+    expect(rejected!.next).toEqual(selected);
+  });
+
+  it('searches the full passive tree in CommandPalette without stopping early after 6 hits', () => {
+    const indexed = indexPassiveNodesForPalette(bundle.tree.nodes);
+    // Find a notable/keystone that sits well past many earlier small nodes matching "life" or "chaos"
+    const allNotables = Object.values(bundle.tree.nodes).filter(
+      (n) => (n.kind === 'notable' || n.kind === 'keystone') && n.name.toLowerCase().includes('chaos'),
+    );
+    expect(allNotables.length).toBeGreaterThan(0);
+    const lateNotable = allNotables[allNotables.length - 1];
+
+    // Exact query for a late notable must find it as #1
+    const exactHits = searchPassiveNodesForPalette(indexed, lateNotable.name, 8);
+    expect(exactHits[0]?.node.id).toBe(lateNotable.id);
+
+    // Broad query like "chaos" must prioritize keystones/notables over early small nodes
+    const broadHits = searchPassiveNodesForPalette(indexed, 'chaos', 8);
+    expect(broadHits.length).toBeGreaterThan(0);
+    expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
+    expect(broadHits[0].node.kind).not.toBe('small');
   });
 });
