@@ -1,0 +1,41 @@
+{
+  "gates": [
+    {
+      "id": "install",
+      "cmd": "npm ci",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in .github/workflows/build.yml (verify, build-windows, build-macos). last_run: exit 0 on 2026-12-09, Node v24.23.0."
+    },
+    {
+      "id": "typecheck",
+      "cmd": "npm run typecheck",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json; step in build.yml verify job. last_run: exit 0 on 2026-12-09."
+    },
+    {
+      "id": "unit",
+      "cmd": "npm test",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (298 tests across 15 files)."
+    },
+    {
+      "id": "build",
+      "cmd": "npm run build",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Script in package.json (`tsc -b && vite build`); step in build.yml verify job. last_run: exit 0 on 2026-12-09."
+    },
+    {
+      "id": "rust-cli-test",
+      "cmd": "cd src-tauri && cargo test -p wraeclast-ctl",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in build.yml build-windows and build-macos (`cargo test -p wraeclast-ctl` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 (5 tests)."
+    },
+    {
+      "id": "rust-lib-test",
+      "cmd": "cd src-tauri && cargo test -p poe2helper --lib",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 on macOS (27 tests)."
+    }
+  ],
+  "last_green": "2026-12-09"
+}
