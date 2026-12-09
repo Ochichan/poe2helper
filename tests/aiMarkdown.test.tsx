@@ -139,4 +139,34 @@ describe('AiMarkdown GFM renderer', () => {
     expect(html).toContain('• indented code keeps bullet');
     expect(html).toContain('<li class="ai-md-li">이후 실제 불릿</li>');
   });
+
+  it('protects fences nested under lists and normalizes tab-indented bullets', () => {
+    const tightListFence = [
+      '1. 설치',
+      '    ```text',
+      '    • 코드 안 불릿',
+      '    ```',
+      '2. 다음',
+    ].join('\n');
+    expect(normalizeMarkdownBullets(tightListFence)).toBe(tightListFence);
+    expect(renderMd(tightListFence)).toContain('• 코드 안 불릿');
+
+    const looseListFence = [
+      '1. 설치',
+      '',
+      '    ```text',
+      '    • 코드 안 불릿',
+      '    ```',
+      '',
+      '• 이후 불릿',
+    ].join('\n');
+    const looseNormalized = normalizeMarkdownBullets(looseListFence);
+    expect(looseNormalized).toContain('    • 코드 안 불릿');
+    expect(looseNormalized).toContain('\n- 이후 불릿');
+    const looseHtml = renderMd(looseListFence);
+    expect(looseHtml).toContain('<code>• 코드 안 불릿</code>');
+    expect(looseHtml).toContain('<li class="ai-md-li">이후 불릿</li>');
+
+    expect(normalizeMarkdownBullets('• 상위\n\t• 하위')).toBe('- 상위\n\t- 하위');
+  });
 });

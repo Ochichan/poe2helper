@@ -10,24 +10,39 @@ interface AiMarkdownProps {
 
 const REMARK_PLUGINS = [remarkGfm];
 
+const LIST_ITEM_START_RE = /^(?:[-*+]|•|\d+[.)])[ \t]+/;
+
+function indentColumns(prefix: string): number {
+  let cols = 0;
+  for (const ch of prefix) {
+    cols = ch === '\t' ? cols + (4 - (cols % 4)) : cols + 1;
+  }
+  return cols;
+}
+
 export function normalizeMarkdownBullets(content: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   let fenceChar: string | null = null;
   let fenceLen = 0;
+  let fenceMaxCloseCols = 3;
+  let listContentCols = 0;
   let inIndentedCode = false;
   let prevWasBlankOrStart = true;
-  let prevWasList = false;
 
   return lines
     .map((line) => {
       if (fenceChar) {
-        const closeMatch = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
-        if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        const closeMatch = line.match(/^([ \t]*)(`{3,}|~{3,})[ \t]*$/);
+        if (
+          closeMatch &&
+          indentColumns(closeMatch[1]) <= fenceMaxCloseCols &&
+          closeMatch[2][0] === fenceChar &&
+          closeMatch[2].length >= fenceLen
+        ) {
           fenceChar = null;
           fenceLen = 0;
         }
         prevWasBlankOrStart = false;
-        prevWasList = false;
         return line;
       }
 
@@ -36,29 +51,43 @@ export function normalizeMarkdownBullets(content: string): string {
         return line;
       }
 
-      const isIndented4 = /^(?: {4}|\t)/.test(line);
-      if ((inIndentedCode || (prevWasBlankOrStart && !prevWasList)) && isIndented4) {
+      const leadMatch = line.match(/^([ \t]*)/);
+      const leadPrefix = leadMatch ? leadMatch[1] : '';
+      const leadCols = indentColumns(leadPrefix);
+      const rest = line.slice(leadPrefix.length);
+
+      if (listContentCols > 0 && leadCols < listContentCols && !LIST_ITEM_START_RE.test(rest)) {
+        listContentCols = 0;
+        inIndentedCode = false;
+      }
+
+      if ((inIndentedCode || prevWasBlankOrStart) && leadCols >= listContentCols + 4) {
         inIndentedCode = true;
         prevWasBlankOrStart = false;
         return line;
       }
       inIndentedCode = false;
 
-      const openMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
-      if (openMatch) {
-        const marker = openMatch[1];
-        const info = openMatch[2];
-        if (marker[0] !== '`' || !info.includes('`')) {
-          fenceChar = marker[0];
-          fenceLen = marker.length;
-          prevWasBlankOrStart = false;
-          prevWasList = false;
-          return line;
+      if (leadCols <= listContentCols + 3) {
+        const openMatch = rest.match(/^(`{3,}|~{3,})(.*)$/);
+        if (openMatch) {
+          const marker = openMatch[1];
+          const info = openMatch[2];
+          if (marker[0] !== '`' || !info.includes('`')) {
+            fenceChar = marker[0];
+            fenceLen = marker.length;
+            fenceMaxCloseCols = listContentCols + 3;
+            prevWasBlankOrStart = false;
+            return line;
+          }
         }
       }
 
-      const rewritten = line.replace(/^( *)•\s+/, '$1- ');
-      prevWasList = /^ *(?:[-*+]|\d+[.)])\s+/.test(rewritten);
+      const rewritten = line.replace(/^([ \t]*)•[ \t]+/, '$1- ');
+      const listMatch = rewritten.match(/^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)/);
+      if (listMatch) {
+        listContentCols = indentColumns(listMatch[1] + listMatch[2]);
+      }
       prevWasBlankOrStart = false;
       return rewritten;
     })
