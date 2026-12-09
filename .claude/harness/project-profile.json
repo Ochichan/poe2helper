@@ -53,6 +53,25 @@
       "cmd": "cd src-tauri && cargo clippy --workspace --all-targets -- -D warnings",
       "provenance": "RUN-VERIFIED",
       "notes": "last_run: exit 0 on 2026-12-09 after replacing one test's get().is_some() with contains_key. No clippy allow attributes. Linux clippy needs WebKitGTK; CI installs libwebkit2gtk-4.1-dev."
+    },
+    {
+      "id": "ts-lint",
+      "cmd": "npm run lint",
+      "provenance": "RUN-VERIFIED",
+      "notes": "oxlint 1.97.0, categories.correctness error, paths src tests scripts. last_run: exit 0 on 2026-12-09 after merging #15. 0 findings. Narrow disables are in the decision log."
+    },
+    {
+      "id": "depcruise",
+      "cmd": "npm run depcruise",
+      "provenance": "RUN-VERIFIED",
+      "notes": "dependency-cruiser 18.9.1. last_run: exit 0 on 2026-12-09 after merging #15. 0 errors, 0 warnings, 139 modules, 563 dependencies. Type-only edges are not followed, so the AppStore type imports are not cycles."
+    },
+    {
+      "id": "knip",
+      "cmd": "npm run knip",
+      "provenance": "RUN-VERIFIED",
+      "report_only": true,
+      "notes": "knip 6.54.0. Report only: CI runs `npm run knip -- --no-exit-code` and does not fail. last_run of `npm run knip`: exit 1 on 2026-12-09, 57 findings (24 unused exports, 32 unused exported types, 1 duplicate export). Nothing was deleted. last_run of `npm run knip -- --no-exit-code`: exit 0, same report."
     }
   ],
   "last_green": "2026-12-09"

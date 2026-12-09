@@ -629,7 +629,7 @@ export function useAppStore() {
   );
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPreferences>(() => ({
     ...DEFAULT_DISPLAY_PREFS,
-    ...(saved.displayPrefs ?? {}),
+    ...saved.displayPrefs,
   }));
   const pob2StateRef = useRef(pob2State);
   pob2StateRef.current = pob2State;

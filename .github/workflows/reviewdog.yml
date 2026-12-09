@@ -1,0 +1,47 @@
+name: reviewdog
+
+# Comments on the pull request. Findings do not fail this job and do not
+# affect tos-guard, rust-hygiene, or the build jobs.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: oxlint and depcruise
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup reviewdog
+        uses: reviewdog/action-setup@v1
+
+      - name: oxlint
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npx oxlint --format=unix src tests scripts \
+            | reviewdog -efm='%f:%l:%c: %m' -name=oxlint -reporter=github-pr-review \
+                -filter-mode=added -fail-level=none
+
+      - name: dependency-cruiser
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npx depcruise src tests scripts server --config .dependency-cruiser.cjs --output-type json \
+            | node scripts/depcruise-to-unix.mjs \
+            | reviewdog -efm='%f:%l:%c: %m' -name=depcruise -reporter=github-pr-review \
+                -filter-mode=added -fail-level=none

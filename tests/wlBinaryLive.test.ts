@@ -466,6 +466,7 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     // Exit 0: --ascii escapes Korean characters cleanly
     const stateAscii = await runWl(['state', 'summary', '--ascii']);
     expect(stateAscii.status).toBe(0);
+    // oxlint-disable-next-line no-control-regex -- `--ascii` must keep the output inside bytes 0x00-0x7f
     expect(/^[\x00-\x7f]+$/.test(stateAscii.stdout)).toBe(true);
 
     // Real P4-P9 live CLI round-trips through compiled Rust binary

@@ -339,7 +339,13 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       ctx.beginPath();
       if (k === 'jewel') { const d = r * 1.12; ctx.moveTo(sx, sy - d); ctx.lineTo(sx + d, sy); ctx.lineTo(sx, sy + d); ctx.lineTo(sx - d, sy); ctx.closePath(); }
       else if (k === 'keystone') {
-        for (let i = 0; i < 8; i++) { const ang = (i * Math.PI) / 4 + Math.PI / 8, px = sx + Math.cos(ang) * r * 1.06, py = sy + Math.sin(ang) * r * 1.06; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+        for (let i = 0; i < 8; i++) {
+          const ang = (i * Math.PI) / 4 + Math.PI / 8;
+          const px = sx + Math.cos(ang) * r * 1.06;
+          const py = sy + Math.sin(ang) * r * 1.06;
+          if (i) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        }
         ctx.closePath();
       } else ctx.arc(sx, sy, r, 0, PI2);
 

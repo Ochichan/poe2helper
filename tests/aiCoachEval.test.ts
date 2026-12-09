@@ -199,7 +199,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
 
   it('proves auditIllegalNodes detects foreign class starts, foreign ascendancies, and orphan nodes', () => {
     const resolved = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]); // Druid / Shaman
-    const otherClassStart = bundle.tree.classes.find((c) => c.id !== 'Druid' && c.startNodeId)?.startNodeId!;
+    const otherClassStart = bundle.tree.classes.find((c) => c.id !== 'Druid' && c.startNodeId)?.startNodeId;
+    if (otherClassStart === undefined) throw new Error('eval fixture is missing a foreign class start');
     const foreignAscNode = Object.values(bundle.tree.nodes).find((n) => n.asc && n.asc !== 'Shaman')!.id;
     const orphanCandidate = Object.values(bundle.tree.nodes).find(
       (n) =>

@@ -418,7 +418,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
             e.keywords.toLowerCase().includes(q),
         );
 
-    const out = [...matched.slice(0, 12)];
+    const out = matched.slice(0, 12);
 
     // Full-tree ranked passive node search when query has 2+ chars
     if (q.length >= 2 && indexedTreeNodes.length > 0) {

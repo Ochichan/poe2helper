@@ -582,7 +582,10 @@ function getTreeIdx(tree: Pob2TreeData): TreeIdx {
   const hit = treeIdxCache.get(tree);
   if (hit) return hit;
   const i2id = Object.keys(tree.nodes), n = i2id.length, id2i = new Map<string, number>();
+  // Length, then every index is written. A hole reads as undefined, same as a filled slot before assignment.
+  // oxlint-disable-next-line no-new-array
   const nodes: Pob2TreeNode[] = new Array(n), kind = new Uint8Array(n), asc = new Uint8Array(n);
+  // oxlint-disable-next-line no-new-array
   const ascN: (string | undefined)[] = new Array(n), x = new Float64Array(n), y = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const id = i2id[i], nd = tree.nodes[id];
@@ -601,7 +604,11 @@ function getTreeIdx(tree: Pob2TreeData): TreeIdx {
   aOff[n] = cur;
   const ti: TreeIdx = {
     n, id2i, i2id, nodes, kind, asc, ascN, x, y, aOff, aTgt: cur === tot ? aTgt : aTgt.subarray(0, cur),
-    clsMap: new Map(tree.classes.map((c) => [c.id, c])), lines: new Array(n), dTier: new Uint8Array(n), allDone: false,
+    clsMap: new Map(tree.classes.map((c) => [c.id, c])),
+    // oxlint-disable-next-line no-new-array -- index reads only; empty slots stay holes until nodeLines fills them
+    lines: new Array(n),
+    dTier: new Uint8Array(n),
+    allDone: false,
     bEp: 0, bSeen: new Int32Array(n), bQ: new Int32Array(n), bPar: new Int32Array(n), bDist: new Int32Array(n),
     bCpx: new Uint8Array(n), aEp: 0, aSeen: new Int32Array(n), tmpNodes: new Int32Array(n), sBuf: null,
   };
@@ -614,6 +621,7 @@ function nodeLines(ti: TreeIdx, u: number): CompiledLine[] {
   if (hit) return hit;
   const stats = ti.nodes[u].stats;
   if (stats.length === 0) return (ti.lines[u] = []);
+  // oxlint-disable-next-line no-new-array -- length, then every index is assigned in the loop below
   const arr = new Array<CompiledLine>(stats.length);
   let tier = 0;
   for (let i = 0; i < stats.length; i++) { const cl = compileStatLine(stats[i]); arr[i] = cl; if (cl.dTier > tier) tier = cl.dTier; }
