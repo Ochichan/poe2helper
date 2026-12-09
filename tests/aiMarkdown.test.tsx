@@ -117,4 +117,26 @@ describe('AiMarkdown GFM renderer', () => {
     expect(html).not.toContain('<img');
     expect(html).toContain('<span class="ai-md-img-fallback">[이미지: 보스 패턴]</span>');
   });
+
+  it('preserves ordered list start offsets and avoids treating 4-space indented code blocks as fences', () => {
+    const orderedMd = '3. 세 번째\n4. 네 번째';
+    expect(renderMd(orderedMd)).toContain('<ol start="3" class="ai-md-list ai-md-olist">');
+
+    const indentedMd = [
+      '설명 문단',
+      '',
+      '    ```lua',
+      '    • indented code keeps bullet',
+      '    ```',
+      '',
+      '• 이후 실제 불릿',
+    ].join('\n');
+    const normalized = normalizeMarkdownBullets(indentedMd);
+    expect(normalized).toContain('    • indented code keeps bullet');
+    expect(normalized).toContain('\n- 이후 실제 불릿');
+
+    const html = renderMd(indentedMd);
+    expect(html).toContain('• indented code keeps bullet');
+    expect(html).toContain('<li class="ai-md-li">이후 실제 불릿</li>');
+  });
 });

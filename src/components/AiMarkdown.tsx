@@ -14,28 +14,53 @@ export function normalizeMarkdownBullets(content: string): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   let fenceChar: string | null = null;
   let fenceLen = 0;
+  let inIndentedCode = false;
+  let prevWasBlankOrStart = true;
+  let prevWasList = false;
 
   return lines
     .map((line) => {
-      const trimmed = line.trim();
-      if (!fenceChar) {
-        const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
-        if (openMatch) {
-          const marker = openMatch[1];
-          if (marker[0] !== '`' || !trimmed.slice(marker.length).includes('`')) {
-            fenceChar = marker[0];
-            fenceLen = marker.length;
-          }
+      if (fenceChar) {
+        const closeMatch = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+        if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+          fenceChar = null;
+          fenceLen = 0;
+        }
+        prevWasBlankOrStart = false;
+        prevWasList = false;
+        return line;
+      }
+
+      if (!line.trim()) {
+        prevWasBlankOrStart = true;
+        return line;
+      }
+
+      const isIndented4 = /^(?: {4}|\t)/.test(line);
+      if ((inIndentedCode || (prevWasBlankOrStart && !prevWasList)) && isIndented4) {
+        inIndentedCode = true;
+        prevWasBlankOrStart = false;
+        return line;
+      }
+      inIndentedCode = false;
+
+      const openMatch = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (openMatch) {
+        const marker = openMatch[1];
+        const info = openMatch[2];
+        if (marker[0] !== '`' || !info.includes('`')) {
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+          prevWasBlankOrStart = false;
+          prevWasList = false;
           return line;
         }
-        return line.replace(/^(\s*)•\s+/, '$1- ');
       }
-      const closeMatch = trimmed.match(/^(`{3,}|~{3,})\s*$/);
-      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
-        fenceChar = null;
-        fenceLen = 0;
-      }
-      return line;
+
+      const rewritten = line.replace(/^( *)•\s+/, '$1- ');
+      prevWasList = /^ *(?:[-*+]|\d+[.)])\s+/.test(rewritten);
+      prevWasBlankOrStart = false;
+      return rewritten;
     })
     .join('\n');
 }
@@ -165,8 +190,11 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ className, children }) => (
     <ul className={className ? `ai-md-list ${className}` : 'ai-md-list'}>{children}</ul>
   ),
-  ol: ({ className, children }) => (
-    <ol className={className ? `ai-md-list ai-md-olist ${className}` : 'ai-md-list ai-md-olist'}>
+  ol: ({ className, start, children }) => (
+    <ol
+      start={start}
+      className={className ? `ai-md-list ai-md-olist ${className}` : 'ai-md-list ai-md-olist'}
+    >
       {children}
     </ol>
   ),
