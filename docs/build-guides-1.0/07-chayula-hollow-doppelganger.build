@@ -1,0 +1,71 @@
+{
+  "version": "1.0.0",
+  "name": "차율라 · 맨손 자폭 도플갱어 (CI)",
+  "class": "Monk",
+  "ascendancy": "Acolyte of Chayula",
+  "level_intervals": [
+    {
+      "level_interval": [
+        1,
+        30
+      ],
+      "title": "1~2막: 육척봉 시작 → Lv 16~20 공허의 손바닥 스왑",
+      "skills": {
+        "additional_text": "16레벨 전까지는 일반 육척봉으로 낙뢰·살해의 손바닥·폭풍 연타를 쓴다. 13포인트로 공허의 손바닥(Hollow Palm Technique)에 닿으면 무기를 빼고 맨손으로 전환한다. 1차 전직(Order of the Keepers)을 찍자마자 벗어둔 육척봉을 분신에게 소켓한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "공허 스왑 뒤 본체 양손 슬롯은 완전히 비운다(장갑은 착용 가능). 분신용 육척봉은 마나·저항 없이 순수 DPS만 높은 싼 매물을 꽂는다."
+        },
+        "BodyArmour": {
+          "additional_text": "투구는 순수 ES, 갑옷·장갑·장화는 회피+ES 베이스를 챙기고 강철 룬을 박는다. 이 구간에는 아직 CI를 찍지 말고 생명력+ES 하이브리드로 버틴다."
+        },
+        "Ring": {
+          "additional_text": "물리 추가 피해 반지와 이동 속도 장화가 1순위다. 2차 전직(Shared Teachings)이 열리면 Dreamer's Path 자폭 빙의를 바로 매핑에 쓴다."
+        }
+      }
+    },
+    {
+      "level_interval": [
+        31,
+        60
+      ],
+      "title": "3~4막: 분신 5스킬 + 차율라의 전령 부패 연쇄폭발",
+      "skills": {
+        "additional_text": "3차 전직(Herald of the Dreamer)으로 차율라의 전령과 몽상가의 분노를 켠다. 분신에 부서지는 손바닥·차율라의 손(절망)·얼음 일격·폭풍의 종·낙뢰를 넣어 스킬당 +20% 증폭을 챙긴다. 본체 주력기에는 포악성(Brutality) 보조를 절대 넣지 않는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "본체 무기값은 계속 0원이다. 분신용 육척봉만 액트 진행에 맞춰 고DPS 레어로 교체한다. 중후반에 알두르의 배신(Betrayal of Aldur) 룬을 구하면 3원소 육척봉을 순수 카오스 무기로 바꿀 수 있다."
+        },
+        "BodyArmour": {
+          "additional_text": "Subterfuge Mask(투구 ES→회피)와 Spectral Ward(갑옷 회피→ES)를 찍고 유령 무용 + 위축의 존재를 켠다. 4막 전 원소 저항 75%를 먼저 맞춘다."
+        },
+        "Ring": {
+          "additional_text": "장갑과 목걸이의 모든 근접 스킬 레벨 +2가 공허의 손바닥 기본 물리딜을 직선으로 끌어올린다. 재련대 주홍빛 가죽으로 투구 ES·갑옷 회피/ES를 분열 고정한다."
+        }
+      }
+    },
+    {
+      "level_interval": [
+        61,
+        90
+      ],
+      "title": "5~6막 & T15+: ES 4,000+ 도달 시 CI + 차율라의 선물 완성",
+      "skills": {
+        "additional_text": "매핑은 폭풍 연타 0.5초 부패 누적 → 다음 팩에 선돌진한 분신에게 Dreamer's Path 자폭 빙의 핑퐁으로 민다. 보스전은 분신이 깐 폭풍의 종과 보스를 동시에 두드리다 Dreamer's Wrath로 부패를 강제 기폭하고 큰 패턴은 Dreamer's Path로 회피한다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "분신 육척봉에 알두르의 배신(Betrayal of Aldur) 룬을 넣으면 절망 저주 + 위축의 존재(+50% 받는 카오스 피해)가 분신 딜에도 통째로 적용된다."
+        },
+        "BodyArmour": {
+          "additional_text": "ES 4,000+와 Icebreaker·High Alert·Craiceann's Rune of Recovery(또는 Legacy of Foxshade)가 준비되면 카오스 면역(CI)과 Chayula's Gift를 완성해 물리 피해 20%를 영구 삭제한다. 생명력·카오스 저항 없는 고ES/회피 템을 반값에 맞춘다."
+        },
+        "Ring": {
+          "additional_text": "목걸이 +근접 스킬 레벨과 정신력 확보가 최우선이다. 경로석은 !less rec|!mum re|!pene|!burnin만 피하고, 중독·출혈·카오스 모드는 CI 공짜 보너스로 파밍한다."
+        }
+      }
+    }
+  ]
+}

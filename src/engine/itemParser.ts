@@ -223,7 +223,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
       } else if (/^(Attacks per Second|초당 공격 횟수)\s*:/i.test(line)) {
         aps = Number(line.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
         isMetaSection = true;
-      } else if (/^(Requirements|요구사항|Level|레벨|Str|Dex|Int|Armour|Evasion|Energy Shield|방어도|회피|에너지 보호막|Critical Hit Chance|치명타 명중 확률|Reload Time)\b/i.test(line)) {
+      } else if (/^(?:Requirements|요구사항|Level|레벨|Str|Dex|Int|힘|민첩|지능|Armour|Evasion Rating|Evasion|Energy Shield|Runic Ward|Ward|Spirit|Block chance|방어도|회피|에너지 보호막|룬 수호|정신력|막기 확률|Critical Hit Chance|치명타 명중 확률|Reload Time)\s*:/i.test(line)) {
         isMetaSection = true;
       }
     }

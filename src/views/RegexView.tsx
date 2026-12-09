@@ -218,14 +218,14 @@ export function RegexView({ store }: RegexViewProps) {
             ))}
           </div>
 
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
             <label htmlFor="regex-slot-name" style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
               퀵슬롯명
             </label>
             <input
               id="regex-slot-name"
               className="input"
-              style={{ width: 185, height: 30, padding: '0 10px', fontSize: 12.5 }}
+              style={{ width: 165, maxWidth: '100%', height: 30, padding: '0 10px', fontSize: 12.5 }}
               placeholder="예: T15 안전 파밍"
               value={slotNameDraft}
               onChange={(e) => setSlotNameDraft(e.target.value)}
@@ -377,45 +377,47 @@ export function RegexView({ store }: RegexViewProps) {
           <h2 className="panel-title">내 저장 퀵슬롯</h2>
           <span className="panel-hint num">{store.savedRegexSlots.length}개 · 1클릭 복사</span>
         </div>
-        <table className="data-table compact">
-          <thead>
-            <tr>
-              <th style={{ padding: '6px 16px' }}>슬롯 이름</th>
-              <th style={{ padding: '6px 16px' }}>문자열</th>
-              <th className="right" style={{ padding: '6px 16px' }}>복사 · 삭제</th>
-            </tr>
-          </thead>
-          <tbody>
-            {store.savedRegexSlots.map((slot) => (
-              <tr key={slot.id}>
-                <td className="cell-strong nowrap" style={{ padding: '6px 16px' }}>{slot.nameKo}</td>
-                <td className="regex-col-cell" style={{ padding: '6px 16px', fontSize: 13, color: '#e6dcc8', fontWeight: 500 }} title={slot.regex}>
-                  {slot.regex}
-                </td>
-                <td className="right nowrap" style={{ padding: '6px 16px' }}>
-                  <div style={{ display: 'inline-flex', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => void copyString(slot.regex, slot.id)}
-                    >
-                      {copiedId === slot.id ? <Check size={12} /> : <Copy size={12} />}
-                      {copiedId === slot.id ? '복사됨' : '복사'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`${slot.nameKo} 삭제`}
-                      onClick={() => store.deleteRegexQuickslot(slot.id)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </td>
+        <div className="table-x-scroll">
+          <table className="data-table compact">
+            <thead>
+              <tr>
+                <th style={{ padding: '6px 16px' }}>슬롯 이름</th>
+                <th style={{ padding: '6px 16px' }}>문자열</th>
+                <th className="right" style={{ padding: '6px 16px' }}>복사 · 삭제</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {store.savedRegexSlots.map((slot) => (
+                <tr key={slot.id}>
+                  <td className="cell-strong nowrap" style={{ padding: '6px 16px' }}>{slot.nameKo}</td>
+                  <td className="regex-col-cell" style={{ padding: '6px 16px', fontSize: 13, color: '#e6dcc8', fontWeight: 500 }} title={slot.regex}>
+                    {slot.regex}
+                  </td>
+                  <td className="right nowrap" style={{ padding: '6px 16px' }}>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void copyString(slot.regex, slot.id)}
+                      >
+                        {copiedId === slot.id ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedId === slot.id ? '복사됨' : '복사'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        aria-label={`${slot.nameKo} 삭제`}
+                        onClick={() => store.deleteRegexQuickslot(slot.id)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

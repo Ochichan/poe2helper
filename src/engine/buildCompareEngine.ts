@@ -1,0 +1,395 @@
+import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import { resolveBuildConfig, sameBuildConfig } from './buildConfigEngine';
+import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
+
+export const BUILD_HISTORY_LIMIT = 50;
+export const BUILD_NOTES_LIMIT = BUILD_NOTES_MAX_CHARS;
+
+/** Edits of one typed field inside this window (ms) become one history entry. */
+const MERGE_WINDOW_MS = 1000;
+
+export interface BuildHistoryEntry {
+  id: string;
+  at: number;
+  labelKo: string;
+  mergeKey: string | null;
+  /** The build before the change. */
+  state: Pob2BuildState;
+}
+
+/** `past` is oldest first. `future` holds the next redo at its end. */
+export interface BuildHistory {
+  past: BuildHistoryEntry[];
+  future: BuildHistoryEntry[];
+}
+
+export const EMPTY_BUILD_HISTORY: BuildHistory = { past: [], future: [] };
+
+export interface BuildStatRow {
+  key: string;
+  labelKo: string;
+  group: '공격' | '방어' | '자원';
+  current: number;
+  reference: number;
+  delta: number;
+  deltaPct: number | null;
+  higherIsBetter: boolean;
+  unit: '' | '%' | '/s';
+}
+
+export interface BuildStructureDiff {
+  classChanged: boolean;
+  passivesOnlyCurrent: string[];
+  passivesOnlyReference: string[];
+  passiveCountOnlyCurrent: number;
+  passiveCountOnlyReference: number;
+  /** `noteKo` says what differs when both sides show the same item name. */
+  gear: { slotId: GearSlotId; slotKo: string; current: string; reference: string; noteKo: string }[];
+  skillsOnlyCurrent: string[];
+  skillsOnlyReference: string[];
+  configDiffers: boolean;
+}
+
+// ---------------------------------------------------------------- change description
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+function gearSlotIds(a: Pob2BuildState, b: Pob2BuildState): GearSlotId[] {
+  return [...new Set([...Object.keys(a.gear), ...Object.keys(b.gear)])] as GearSlotId[];
+}
+
+/**
+ * Names what changed between two builds. Returns null when only the notes differ or nothing
+ * differs, because the history does not track notes.
+ */
+export function describeBuildChange(
+  prev: Pob2BuildState,
+  next: Pob2BuildState,
+): { labelKo: string; mergeKey: string | null } | null {
+  const labels: string[] = [];
+  let mergeKey: string | null = null;
+
+  const classChanged = prev.classId !== next.classId || prev.ascendancyId !== next.ascendancyId;
+
+  const prevNodes = new Set(prev.allocatedNodeIds);
+  const nextNodes = new Set(next.allocatedNodeIds);
+  let added = 0;
+  let removed = 0;
+  for (const id of nextNodes) if (!prevNodes.has(id)) added++;
+  for (const id of prevNodes) if (!nextNodes.has(id)) removed++;
+
+  // Changing class resets the tree and the jewels, so those count as part of the class change.
+  if (classChanged) {
+    labels.push('클래스 변경');
+  } else {
+    if (added > 0 || removed > 0) {
+      labels.push(added > 0 && removed > 0 ? `패시브 +${added} / -${removed}` : added > 0 ? `패시브 +${added}` : `패시브 -${removed}`);
+    }
+    if (!same(prev.socketedJewels, next.socketedJewels)) labels.push('주얼 변경');
+  }
+
+  const changedSlots = gearSlotIds(prev, next).filter((slot) => !same(prev.gear[slot], next.gear[slot]));
+  if (changedSlots.length > 0) {
+    const slot = changedSlots[0];
+    labels.push(changedSlots.length === 1 ? `장비 변경 · ${next.gear[slot]?.slotKo ?? slot}` : `장비 변경 · ${changedSlots.length}부위`);
+    // Only the typed fields of one item merge: its numbers and its mod lines. Equipping another
+    // item or socketing a rune is a discrete action.
+    const identity = (g: EquippedGearSlot | undefined) =>
+      g ? [g.nameKo, g.baseType, g.maxSockets, g.runeSlotKeys, g.socketedIds] : null;
+    if (changedSlots.length === 1 && same(identity(prev.gear[slot]), identity(next.gear[slot]))) mergeKey = `gear:${slot}`;
+  }
+
+  if (!same(prev.skills, next.skills)) {
+    labels.push('스킬 변경');
+    // Gem level and quality are typed number fields. Every other skill edit is a discrete action.
+    if (prev.skills.length === next.skills.length) {
+      const typed = (['gemLevel', 'quality'] as const).flatMap((field) =>
+        next.skills.flatMap((setup, i) => {
+          const before = prev.skills[i];
+          return before.id === setup.id && before[field] !== setup[field] ? [`skill:${setup.id}:${field}`] : [];
+        }),
+      );
+      const restSame = next.skills.every((setup, i) =>
+        same({ ...prev.skills[i], gemLevel: 0, quality: 0 }, { ...setup, gemLevel: 0, quality: 0 }),
+      );
+      if (restSame && typed.length === 1) mergeKey = typed[0];
+    }
+  }
+  if (prev.activeSkillSetupId !== next.activeSkillSetupId) labels.push('주력 스킬 변경');
+
+  // Level, build name and enemy level have no typed field in the app, so they never merge.
+  if (prev.level !== next.level) labels.push(`레벨 ${next.level}`);
+  if (prev.enemyResPct !== next.enemyResPct || prev.enemyLevel !== next.enemyLevel) {
+    labels.push('적 설정 변경');
+    if (prev.enemyLevel === next.enemyLevel) mergeKey = 'enemyResPct';
+  }
+  if (prev.buildName !== next.buildName) labels.push('이름 변경');
+  if (prev.rule10ZeroTreeCrit !== next.rule10ZeroTreeCrit || prev.rule10AllowDupSupports !== next.rule10AllowDupSupports) {
+    labels.push('규칙 변경');
+  }
+  if ((prev.patchMode ?? '0.5') !== (next.patchMode ?? '0.5')) {
+    labels.push(`패치 모드 ${next.patchMode ?? '0.5'}`);
+  }
+  if ((prev.activeWeaponSet ?? 1) !== (next.activeWeaponSet ?? 1)) {
+    labels.push(`무기 세트 ${next.activeWeaponSet ?? 1}`);
+  }
+  if (!same(prev.weaponSet2, next.weaponSet2)) {
+    labels.push('무기 세트 II 변경');
+  }
+  if (!same(prev.flasks, next.flasks)) {
+    labels.push('플라스크 변경');
+  }
+  if (!same(prev.charms, next.charms)) {
+    labels.push('호신부 변경');
+  }
+  if (!same(prev.itemStash, next.itemStash)) {
+    labels.push('장비 보관함 변경');
+  }
+  if (!same(prev.gearSets, next.gearSets) || prev.activeGearSetId !== next.activeGearSetId) {
+    labels.push('장비 세트 변경');
+  }
+  if (!same(prev.weaponSetNodes, next.weaponSetNodes)) {
+    labels.push('무기 세트 패시브 변경');
+  }
+  if ((prev.anointedNodeId ?? null) !== (next.anointedNodeId ?? null)) {
+    labels.push(next.anointedNodeId ? '성유 부여' : '성유 해제');
+  }
+  if (!same(prev.treeSpecs, next.treeSpecs) || prev.activeTreeSpecId !== next.activeTreeSpecId) {
+    labels.push('트리 스펙 변경');
+  }
+  if (!same(prev.atlasNodeIds, next.atlasNodeIds)) {
+    labels.push('아틀라스 트리 변경');
+  }
+  if (!sameBuildConfig(prev.config, next.config)) {
+    labels.push('설정 변경');
+    // Only the typed fields merge. Toggling a condition or picking an act count is a discrete action.
+    const before = resolveBuildConfig(prev.config);
+    const after = resolveBuildConfig(next.config);
+    const differing = (Object.keys(before) as (keyof typeof before)[]).filter((field) => !same(before[field], after[field]));
+    const typedFields: readonly string[] = ['customModLines', 'quest', 'enemyDamageTakenIncPct', 'enemyHitDamage'];
+    if (differing.length === 1 && typedFields.includes(differing[0])) mergeKey = `config:${differing[0]}`;
+  }
+
+  if (labels.length === 0) return null;
+  if (labels.length > 2) return { labelKo: '빌드 교체', mergeKey: null };
+  return { labelKo: labels.join(', '), mergeKey: labels.length === 1 ? mergeKey : null };
+}
+
+// ---------------------------------------------------------------- history
+
+let entrySeq = 0;
+const nextEntryId = (now: number): string => `h${now.toString(36)}-${(entrySeq++).toString(36)}`;
+
+/** The state to restore, keeping the notes the player has now. */
+function withNotesOf(state: Pob2BuildState, source: Pob2BuildState): Pob2BuildState {
+  const copy = { ...state };
+  if (source.notes === undefined) delete copy.notes;
+  else copy.notes = source.notes;
+  return copy;
+}
+
+export function recordBuildChange(
+  history: BuildHistory,
+  prev: Pob2BuildState,
+  next: Pob2BuildState,
+  now: number,
+): BuildHistory {
+  const change = describeBuildChange(prev, next);
+  if (!change) return history;
+
+  const last = history.past[history.past.length - 1];
+  if (last && change.mergeKey !== null && last.mergeKey === change.mergeKey && now - last.at <= MERGE_WINDOW_MS) {
+    // Typing a value and then putting the old one back leaves nothing to undo.
+    if (describeBuildChange(last.state, next) === null) return { past: history.past.slice(0, -1), future: [] };
+    const merged: BuildHistoryEntry = { ...last, labelKo: change.labelKo, at: now };
+    return { past: [...history.past.slice(0, -1), merged], future: [] };
+  }
+
+  const entry: BuildHistoryEntry = { id: nextEntryId(now), at: now, labelKo: change.labelKo, mergeKey: change.mergeKey, state: prev };
+  const past = [...history.past, entry];
+  return { past: past.length > BUILD_HISTORY_LIMIT ? past.slice(past.length - BUILD_HISTORY_LIMIT) : past, future: [] };
+}
+
+export function undoBuildChange(
+  history: BuildHistory,
+  current: Pob2BuildState,
+  now: number,
+): { history: BuildHistory; state: Pob2BuildState } | null {
+  const entry = history.past[history.past.length - 1];
+  if (!entry) return null;
+  const moved: BuildHistoryEntry = { ...entry, at: now, mergeKey: null, state: current };
+  return {
+    history: { past: history.past.slice(0, -1), future: [...history.future, moved] },
+    state: withNotesOf(entry.state, current),
+  };
+}
+
+export function redoBuildChange(
+  history: BuildHistory,
+  current: Pob2BuildState,
+  now: number,
+): { history: BuildHistory; state: Pob2BuildState } | null {
+  const entry = history.future[history.future.length - 1];
+  if (!entry) return null;
+  const moved: BuildHistoryEntry = { ...entry, at: now, mergeKey: null, state: current };
+  return {
+    history: { past: [...history.past, moved], future: history.future.slice(0, -1) },
+    state: withNotesOf(entry.state, current),
+  };
+}
+
+/** Returns the build to the state before the entry's change. Redo then replays the undone entries oldest first. */
+export function restoreBuildHistory(
+  history: BuildHistory,
+  current: Pob2BuildState,
+  id: string,
+  now: number,
+): { history: BuildHistory; state: Pob2BuildState } | null {
+  const index = history.past.findIndex((entry) => entry.id === id);
+  if (index < 0) return null;
+  let result = { history, state: current };
+  for (let step = history.past.length - index; step > 0; step--) {
+    const undone = undoBuildChange(result.history, result.state, now);
+    if (!undone) return null;
+    result = undone;
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------- compare
+
+interface StatSpec {
+  key: keyof Pob2CalcReport;
+  labelKo: string;
+  group: BuildStatRow['group'];
+  unit?: BuildStatRow['unit'];
+  higherIsBetter?: boolean;
+}
+
+const STAT_SPECS: StatSpec[] = [
+  { key: 'effectiveDps', labelKo: '유효 DPS', group: '공격' },
+  { key: 'avgHit', labelKo: '평균 적중', group: '공격' },
+  { key: 'actionsPerSec', labelKo: '초당 행동', group: '공격', unit: '/s' },
+  { key: 'effectiveCritChancePct', labelKo: '치명타 확률', group: '공격', unit: '%' },
+  { key: 'effectiveCritMultiPct', labelKo: '치명타 피해 보너스', group: '공격', unit: '%' },
+  { key: 'totalIncDmgPct', labelKo: '피해 증가 합', group: '공격', unit: '%' },
+  { key: 'totalMoreMult', labelKo: '피해 배수(more)', group: '공격' },
+  { key: 'totalPenPct', labelKo: '관통', group: '공격', unit: '%' },
+  { key: 'totalLife', labelKo: '생명력', group: '방어' },
+  { key: 'totalEs', labelKo: '에너지 보호막', group: '방어' },
+  { key: 'totalArmour', labelKo: '방어도', group: '방어' },
+  { key: 'totalEvasion', labelKo: '회피', group: '방어' },
+  { key: 'totalRunicWard', labelKo: '룬 수호', group: '방어' },
+  { key: 'eleResPct', labelKo: '원소 저항', group: '방어', unit: '%' },
+  { key: 'chaosResPct', labelKo: '카오스 저항', group: '방어', unit: '%' },
+  { key: 'physMitigationPct', labelKo: '물리 피해 감소', group: '방어', unit: '%' },
+  { key: 'physMaxHit', labelKo: '물리 최대 피격', group: '방어' },
+  { key: 'eleMaxHit', labelKo: '원소 최대 피격', group: '방어' },
+  { key: 'overallEhp', labelKo: '유효 체력(EHP)', group: '방어' },
+  { key: 'totalSpirit', labelKo: '정신력', group: '자원' },
+  { key: 'freeSpirit', labelKo: '남는 정신력', group: '자원' },
+  { key: 'manaCostPerCast', labelKo: '스킬 마나 소모', group: '자원', higherIsBetter: false },
+  { key: 'str', labelKo: '힘', group: '자원' },
+  { key: 'dex', labelKo: '민첩', group: '자원' },
+  { key: 'int', labelKo: '지능', group: '자원' },
+];
+
+export function compareBuildReports(current: Pob2CalcReport, reference: Pob2CalcReport): BuildStatRow[] {
+  return STAT_SPECS.map((spec) => {
+    const cur = Number(current[spec.key]);
+    const ref = Number(reference[spec.key]);
+    const delta = cur - ref;
+    return {
+      key: spec.key,
+      labelKo: spec.labelKo,
+      group: spec.group,
+      current: cur,
+      reference: ref,
+      delta,
+      deltaPct: ref === 0 ? null : (delta / Math.abs(ref)) * 100,
+      higherIsBetter: spec.higherIsBetter ?? true,
+      unit: spec.unit ?? '',
+    };
+  });
+}
+
+const isNotable = (node: Pob2TreeNode | undefined): node is Pob2TreeNode =>
+  node !== undefined && (node.kind === 'notable' || node.kind === 'keystone' || node.kind === 'ascNotable');
+
+/** How the caller wants passives and skills named. Without it the diff uses the data's own English names and ids. */
+export interface BuildCompareNames {
+  node?: (node: Pob2TreeNode) => string;
+  skill?: (activeSkillId: string) => string;
+}
+
+function onlyIn(
+  tree: Pob2TreeData,
+  ids: Iterable<string>,
+  other: Set<string>,
+  nameOf: (node: Pob2TreeNode) => string,
+): { names: string[]; count: number } {
+  const missing = [...ids].filter((id) => !other.has(id));
+  const names = [...new Set(missing.map((id) => tree.nodes[id]).filter(isNotable).map(nameOf))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+  return { names, count: missing.length };
+}
+
+/** A gear slot as the calculator reads it: the slot label and empty trailing sockets do not count. */
+function gearContent(slot: EquippedGearSlot | undefined) {
+  if (!slot) return null;
+  const { slotKo: _slotKo, slotId: _slotId, socketedIds, ...rest } = slot;
+  const sockets = [...socketedIds];
+  while (sockets.length > 0 && !sockets[sockets.length - 1]) sockets.pop();
+  return { rest, sockets };
+}
+
+function describeItem(slot: { nameKo: string; baseType: string } | undefined): string {
+  if (!slot || (!slot.nameKo && !slot.baseType)) return '비어 있음';
+  if (slot.nameKo && slot.baseType && slot.nameKo !== slot.baseType) return `${slot.nameKo} (${slot.baseType})`;
+  return slot.nameKo || slot.baseType;
+}
+
+export function compareBuildStructure(
+  tree: Pob2TreeData,
+  current: Pob2BuildState,
+  reference: Pob2BuildState,
+  names: BuildCompareNames = {},
+): BuildStructureDiff {
+  const nodeName = names.node ?? ((node: Pob2TreeNode) => node.name);
+  const skillName = names.skill ?? ((id: string) => id);
+  const curSet = new Set(current.allocatedNodeIds);
+  const refSet = new Set(reference.allocatedNodeIds);
+  const onlyCur = onlyIn(tree, curSet, refSet, nodeName);
+  const onlyRef = onlyIn(tree, refSet, curSet, nodeName);
+
+  const gear: BuildStructureDiff['gear'] = [];
+  for (const slotId of gearSlotIds(current, reference)) {
+    const a = current.gear[slotId];
+    const b = reference.gear[slotId];
+    const ca = gearContent(a);
+    const cb = gearContent(b);
+    if (same(ca, cb)) continue;
+    const shownA = describeItem(a);
+    const shownB = describeItem(b);
+    const noteKo =
+      shownA !== shownB ? '' : same(ca?.rest, cb?.rest) ? '룬과 핵만 다름' : same(ca?.sockets, cb?.sockets) ? '수치와 옵션만 다름' : '수치, 옵션, 룬이 다름';
+    gear.push({ slotId, slotKo: a?.slotKo ?? b?.slotKo ?? slotId, current: shownA, reference: shownB, noteKo });
+  }
+
+  // Compared by the skill gem, because a setup keeps its name when the player swaps its gem.
+  const curSkills = new Set(current.skills.map((setup) => setup.activeSkillId).filter(Boolean));
+  const refSkills = new Set(reference.skills.map((setup) => setup.activeSkillId).filter(Boolean));
+
+  return {
+    classChanged: current.classId !== reference.classId || current.ascendancyId !== reference.ascendancyId,
+    passivesOnlyCurrent: onlyCur.names,
+    passivesOnlyReference: onlyRef.names,
+    passiveCountOnlyCurrent: onlyCur.count,
+    passiveCountOnlyReference: onlyRef.count,
+    gear,
+    skillsOnlyCurrent: [...curSkills].filter((id) => !refSkills.has(id)).map(skillName),
+    skillsOnlyReference: [...refSkills].filter((id) => !curSkills.has(id)).map(skillName),
+    configDiffers: !sameBuildConfig(current.config, reference.config),
+  };
+}

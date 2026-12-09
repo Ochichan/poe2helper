@@ -474,7 +474,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </div>
 
-              <div className="panel-grow">
+              <div className="panel-grow table-x-scroll">
                 <table className="data-table">
                   <thead>
                     <tr>

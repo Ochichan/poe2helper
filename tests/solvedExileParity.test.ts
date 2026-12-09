@@ -1,0 +1,574 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createInitialPob2State } from '../src/data/pob2Defaults';
+import {
+  POE2_ATLAS_NODES,
+  summarizeAtlasBonuses,
+  toggleAtlasNodeWithDeps,
+  tryToggleAtlasNodeWithDeps,
+} from '../src/data/poe2AtlasTree';
+import {
+  POE2_ITEM_BASES,
+  POE2_UNIQUE_ITEMS,
+  applyPob2PatchModeTransition,
+  craftGearSlotFromBase,
+  createDefaultCharms,
+  createDefaultFlasks,
+  createWeaponSet2FromGear,
+  equipUniqueToSlot,
+  extractPoe2ItemNumbers,
+  guessGearSlotFromItemText,
+  restoreGearSetSnapshot,
+} from '../src/data/poe2ItemCatalog';
+import { indexPassiveNodesForPalette, searchPassiveNodesForPalette } from '../src/components/CommandPalette';
+import { calculatePob2Breakdown } from '../src/engine/buildCalcBreakdown';
+import { describeBuildChange } from '../src/engine/buildCompareEngine';
+import { detectGrantedSkillsFromGear, evaluateAllSkillSetups } from '../src/engine/buildSkillsEngine';
+import { isCompleteBuildState } from '../src/engine/buildStateGuard';
+import {
+  buildVendorRegexFromBuild,
+  comparePastedItemAgainstSlot,
+  computeSlotStatWeights,
+} from '../src/engine/buildTradeEngine';
+import {
+  WEAPON_SET_PASSIVE_CAP,
+  allocateWeaponSetPassive,
+  getAnointRecipeForNode,
+  unallocateWeaponSetPassive,
+} from '../src/engine/buildTreeExtras';
+import {
+  buildInitialAllocatedNodesForClass,
+  calculatePob2Build,
+  computeTopNodePower,
+  encodePob2BuildCode,
+} from '../src/engine/pob2Engine';
+import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode, parsePob2Xml } from '../src/engine/pob2XmlCodec';
+import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
+import type { Pob2BuildState } from '../src/types/pob2';
+
+const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
+const bundle: LoadedPob2Bundle = {
+  tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-tree.json'), 'utf8')),
+  gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
+  socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
+};
+
+function makeStarterBuild(): Pob2BuildState {
+  const base = createInitialPob2State();
+  const init = buildInitialAllocatedNodesForClass(bundle.tree, base.classId, base.ascendancyId);
+  return { ...base, allocatedNodeIds: init.allocatedNodeIds };
+}
+
+describe('P4 Gear parity: flasks, charms, weapon sets, crafter, uniques, guards', () => {
+  it('applies enabled flask and charm mods to calculation and breakdown trace', () => {
+    const base = makeStarterBuild();
+    // Lower chaos res on ring_2 so charm's +25% Chaos Resistance visibly raises effective chaos res
+    base.gear = { ...base.gear, ring_2: { ...base.gear.ring_2, modLines: [] }, helmet: { ...base.gear.helmet, modLines: [] } };
+    const baseRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, base);
+
+    const flasks = createDefaultFlasks().map((f) =>
+      f.id === 'flask-life' ? { ...f, enabled: true, modLines: ['+300 to maximum Life'] } : f,
+    );
+    const charms = createDefaultCharms(3).map((c) =>
+      c.id === 'charm-3' ? { ...c, enabled: true, modLines: ['+25% to Chaos Resistance'] } : c,
+    );
+    const next: Pob2BuildState = { ...base, flasks, charms };
+    const nextRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, next);
+
+    expect(nextRep.totalLife).toBeGreaterThan(baseRep.totalLife);
+    expect(nextRep.chaosResPct).toBeGreaterThan(baseRep.chaosResPct);
+
+    const breakdown = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, next);
+    expect(breakdown.pools.life.flatSources.some((s) => s.category === 'flask')).toBe(true);
+    expect(breakdown.resistances.chaos.sources.some((s) => s.category === 'charm')).toBe(true);
+  });
+
+  it('switches active Weapon Set I and II seamlessly in DPS and defense calculations', () => {
+    const base = makeStarterBuild();
+    const ws2 = createWeaponSet2FromGear(base.gear);
+    ws2.weapon.modLines = [
+      ...ws2.weapon.modLines,
+      '+3 to Level of all Spell Skills',
+      '120% increased Spell Damage',
+      '25% increased Cast Speed',
+    ];
+    ws2.offhand = { ...ws2.offhand, energyShield: 900, modLines: ['+200 to maximum Energy Shield'] };
+
+    const set1State: Pob2BuildState = { ...base, activeWeaponSet: 1, weaponSet2: ws2 };
+    const set2State: Pob2BuildState = { ...base, activeWeaponSet: 2, weaponSet2: ws2 };
+
+    const rep1 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, set1State);
+    const rep2 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, set2State);
+
+    expect(rep2.effectiveDps).toBeGreaterThan(rep1.effectiveDps);
+    expect(rep2.totalEs).toBeGreaterThan(rep1.totalEs);
+  });
+
+  it('crafts items from bases, equips PoE 2 uniques, and parses raw item numbers', () => {
+    const wandBase = POE2_ITEM_BASES.find((b) => b.id === 'base-attuned-wand')!;
+    const crafted = craftGearSlotFromBase(wandBase, 'weapon', '테스트 마법봉', ['+4 to Level of all Spell Skills']);
+    expect(crafted.nameKo).toBe('테스트 마법봉');
+    expect(crafted.modLines).toContain('+4 to Level of all Spell Skills');
+    expect(crafted.maxSockets).toBe(2);
+
+    const astramentis = POE2_UNIQUE_ITEMS.find((u) => u.id === 'uniq-astramentis')!;
+    const equipped = equipUniqueToSlot(astramentis, 'amulet');
+    expect(equipped.nameKo).toContain('아스트라멘티스');
+    expect(equipped.modLines.some((m) => m.includes('all Attributes'))).toBe(true);
+
+    const rawText = `Item Class: Body Armours
+Rarity: Rare
+Test Plate
+Ornate Plate
+--------
+Armour: 1920
+Energy Shield: 310
+Item Level: 83
+--------
++120 to maximum Life`;
+    expect(guessGearSlotFromItemText(rawText)).toBe('body_armour');
+    expect(extractPoe2ItemNumbers(rawText)).toMatchObject({ armour: 1920, energyShield: 310 });
+  });
+
+  it('validates new optional fields in isCompleteBuildState and rejects malformed limits', () => {
+    const valid = makeStarterBuild();
+    expect(
+      isCompleteBuildState({
+        ...valid,
+        patchMode: '1.0',
+        activeWeaponSet: 2,
+        weaponSet2: createWeaponSet2FromGear(valid.gear),
+        flasks: createDefaultFlasks(),
+        charms: createDefaultCharms(6),
+        weaponSetNodes: { set1: ['100'], set2: ['200'] },
+        anointedNodeId: '12345',
+        atlasNodeIds: ['at-core-waystone-1'],
+      }),
+    ).toBe(true);
+
+    expect(isCompleteBuildState({ ...valid, patchMode: '2.0' })).toBe(false);
+    expect(isCompleteBuildState({ ...valid, activeWeaponSet: 3 })).toBe(false);
+    expect(
+      isCompleteBuildState({
+        ...valid,
+        weaponSetNodes: { set1: Array.from({ length: 25 }, (_, i) => String(i)), set2: [] },
+      }),
+    ).toBe(false);
+    expect(isCompleteBuildState({ ...valid, charms: Array.from({ length: 7 }, () => createDefaultCharms(1)[0]) })).toBe(false);
+  });
+});
+
+describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics, atlas tree', () => {
+  it('allocates and unallocates Weapon Set I/II passive points with connectivity and 24-point cap', () => {
+    const base = makeStarterBuild();
+    const mainSet = new Set(base.allocatedNodeIds);
+    // Find an unallocated main-tree non-jewel node adjacent to the allocated tree
+    const neighborId = base.allocatedNodeIds
+      .flatMap((id) => bundle.tree.nodes[id]?.adj ?? [])
+      .find((adjId) => {
+        const n = bundle.tree.nodes[adjId];
+        return n && !n.asc && n.kind !== 'jewel' && n.kind !== 'start' && !mainSet.has(adjId);
+      });
+    expect(neighborId).toBeDefined();
+
+    const alloc = allocateWeaponSetPassive(bundle.tree, base, 1, neighborId!);
+    expect(alloc.errorKo).toBeUndefined();
+    expect(alloc.added).toContain(neighborId);
+    expect(alloc.next.set1).toContain(neighborId);
+
+    const withWs1: Pob2BuildState = { ...base, activeWeaponSet: 1, weaponSetNodes: alloc.next };
+    const withWs2: Pob2BuildState = { ...base, activeWeaponSet: 2, weaponSetNodes: alloc.next };
+    const r1 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, withWs1);
+    const r2 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, withWs2);
+    expect(r1.allocatedPassiveCount).toBe(r2.allocatedPassiveCount + alloc.added.length);
+
+    const unalloc = unallocateWeaponSetPassive(bundle.tree, withWs1, 1, neighborId!);
+    expect(unalloc.removed).toBeGreaterThanOrEqual(1);
+    expect(unalloc.next.set1).not.toContain(neighborId);
+
+    // Reject cap overflow cleanly
+    const fullCapState: Pob2BuildState = {
+      ...base,
+      weaponSetNodes: { set1: Array.from({ length: WEAPON_SET_PASSIVE_CAP }, (_, i) => `fake-${i}`), set2: [] },
+    };
+    const overCap = allocateWeaponSetPassive(bundle.tree, fullCapState, 1, neighborId!);
+    expect(overCap.errorKo).toContain(String(WEAPON_SET_PASSIVE_CAP));
+  });
+
+  it('applies Amulet Anoint stats at zero passive point cost without double-counting allocated notables', () => {
+    const base = makeStarterBuild();
+    const allocatedSet = new Set(base.allocatedNodeIds);
+    const unallocLifeNotable = Object.values(bundle.tree.nodes).find(
+      (n) =>
+        n.kind === 'notable' &&
+        !n.asc &&
+        !allocatedSet.has(n.id) &&
+        n.stats.some((s) => /to maximum life|increased maximum energy shield|increased spell damage/i.test(s)),
+    );
+    expect(unallocLifeNotable).toBeDefined();
+
+    const recipe = getAnointRecipeForNode(unallocLifeNotable!);
+    expect(recipe).toHaveLength(3);
+
+    const baseRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, base);
+    const anointedState: Pob2BuildState = { ...base, anointedNodeId: unallocLifeNotable!.id };
+    const anointedRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, anointedState);
+    expect(anointedRep.allocatedPassiveCount).toBe(baseRep.allocatedPassiveCount);
+    expect(
+      anointedRep.totalLife !== baseRep.totalLife ||
+        anointedRep.totalEs !== baseRep.totalEs ||
+        anointedRep.effectiveDps !== baseRep.effectiveDps,
+    ).toBe(true);
+
+    const breakdown = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, anointedState);
+    const hasAnointSource =
+      breakdown.pools.life.flatSources.some((s) => s.category === 'anoint') ||
+      breakdown.pools.es.incSources.some((s) => s.category === 'anoint') ||
+      (breakdown.offense?.incDmgSources.some((s) => s.category === 'anoint') ?? false);
+    expect(hasAnointSource).toBe(true);
+  });
+
+  it('ranks Node Power by dps, ehp, life, and es metrics', () => {
+    const base = makeStarterBuild();
+    for (const metric of ['dps', 'ehp', 'life', 'es'] as const) {
+      const list = computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, base, 5, metric);
+      expect(Array.isArray(list)).toBe(true);
+      expect(list.length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('toggles Atlas Passive Tree nodes with automatic prerequisite addition and dependent pruning', () => {
+    const child = POE2_ATLAS_NODES.find((n) => n.requires && n.requires.length > 0)!;
+    const req = child.requires![0];
+
+    const afterAdd = toggleAtlasNodeWithDeps([], child.id);
+    expect(afterAdd).toContain(req);
+    expect(afterAdd).toContain(child.id);
+    expect(summarizeAtlasBonuses(afterAdd).totalPoints).toBeGreaterThan(0);
+
+    // Removing prerequisite also prunes dependent child
+    const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, req);
+    expect(afterRemoveReq).not.toContain(req);
+    expect(afterRemoveReq).not.toContain(child.id);
+  });
+});
+
+describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT preview', () => {
+  it('skips disabled support sockets and aggregates Full DPS across enabled setups', () => {
+    const base = makeStarterBuild();
+    const mainSetup = base.skills[0];
+    const baseRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, base);
+
+    const disabledOne: Pob2BuildState = {
+      ...base,
+      skills: base.skills.map((s) =>
+        s.id === mainSetup.id ? { ...s, disabledSupportIndices: [0, 1], includeInFullDps: true, count: 2 } : s,
+      ),
+    };
+    const reducedRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, disabledOne);
+    expect(reducedRep.effectiveDps).toBeLessThan(baseRep.effectiveDps);
+
+    const summary = evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, disabledOne);
+    expect(summary.fullDpsSkillCount).toBe(1);
+    expect(summary.fullDps).toBe(reducedRep.effectiveDps * 2);
+  });
+
+  it('detects item-granted skills from equipped gear mods', () => {
+    const base = makeStarterBuild();
+    const withGranted: Pob2BuildState = {
+      ...base,
+      gear: {
+        ...base.gear,
+        amulet: {
+          ...base.gear.amulet,
+          modLines: [...base.gear.amulet.modLines, 'Grants Skill: Arc'],
+        },
+      },
+    };
+    const detected = detectGrantedSkillsFromGear(withGranted, bundle.gems);
+    expect(detected).toHaveLength(1);
+    expect(detected[0].slotId).toBe('amulet');
+    expect(detected[0].rawName).toBe('Arc');
+    // Exact match must resolve to Arc, NOT an earlier substring hit like Archmage
+    expect(detected[0].matchedSkill?.id).toBe('ArcPlayer');
+    expect(detected[0].matchedSkill?.name).toBe('Arc');
+
+    // Uncataloged or partial skill text must NOT falsely match a longer gem name
+    const withUnknown: Pob2BuildState = {
+      ...base,
+      gear: {
+        ...base.gear,
+        amulet: {
+          ...base.gear.amulet,
+          modLines: ['Grants Skill: Level 18 Ar', 'Grants Skill: Nonexistent Skill'],
+        },
+      },
+    };
+    const detectedUnknown = detectGrantedSkillsFromGear(withUnknown, bundle.gems);
+    expect(detectedUnknown).toHaveLength(2);
+    expect(detectedUnknown[0].matchedSkill).toBeNull();
+    expect(detectedUnknown[1].matchedSkill).toBeNull();
+  });
+});
+
+describe('P7 Trade parity: stat weights, official trade URLs, listing compare, build regex', () => {
+  it('computes sorted stat weights and valid official trade URLs for a gear slot', () => {
+    const base = makeStarterBuild();
+    const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, base, 'weapon', 'dps', 100);
+    expect(report.weights.length).toBeGreaterThan(5);
+    expect(report.weights[0].score).toBeGreaterThanOrEqual(report.weights[1].score);
+    expect(report.tradeUrlKr).toContain('https://poe.game.daum.net/trade2/search/poe2/');
+    expect(report.tradeUrlGlobal).toContain('https://www.pathofexile.com/trade2/search/poe2/');
+  });
+
+  it('compares pasted item text against current slot and emits upgrade/downgrade verdict', () => {
+    const base = makeStarterBuild();
+    const strongWand = `Item Class: Wands
+Rarity: Rare
+Godly Wand
+Attuned Wand
+--------
+Item Level: 84
+--------
++6 to Level of all Spell Skills
+140% increased Spell Damage
+32% increased Cast Speed
+60% increased Critical Hit Chance
++50% to Critical Damage Bonus`;
+    const cmp = comparePastedItemAgainstSlot(bundle.tree, bundle.gems, bundle.socketables, base, strongWand, 'weapon');
+    expect(cmp).not.toBeNull();
+    expect(cmp!.verdict).toBe('upgrade');
+    expect(cmp!.dpsDeltaPct).toBeGreaterThan(0);
+    expect(cmp!.rows.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('generates <= 250 char vendor search regex from build gaps', () => {
+    const base = makeStarterBuild();
+    const rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, base);
+    const ko = buildVendorRegexFromBuild(base, rep, 'ko');
+    const en = buildVendorRegexFromBuild(base, rep, 'en');
+    expect(ko.charCount).toBeLessThanOrEqual(250);
+    expect(en.charCount).toBeLessThanOrEqual(250);
+    expect(ko.reasonsKo.length).toBeGreaterThan(0);
+  });
+});
+
+describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () => {
+  it('round-trips build state through PoB2 XML, zlib PoB2 share code, and WLP2 universal importer', async () => {
+    const base = makeStarterBuild();
+    const rich: Pob2BuildState = {
+      ...base,
+      notes: '1.0 보스전 메모 테스트',
+      weaponSetNodes: { set1: [], set2: [] },
+    };
+
+    const xml = exportPob2Xml(rich, bundle);
+    expect(xml).toContain('<PathOfBuilding>');
+    const fromXml = parsePob2Xml(xml, bundle);
+    expect(fromXml).not.toBeNull();
+    expect(fromXml!.classId).toBe(rich.classId);
+    expect(fromXml!.level).toBe(rich.level);
+    expect(fromXml!.notes).toBe('1.0 보스전 메모 테스트');
+    expect(fromXml!.allocatedNodeIds.length).toBeGreaterThan(0);
+
+    const pobCode = await encodePob2XmlCode(rich, bundle);
+    const impCode = await importUniversalBuildCode(pobCode, bundle);
+    expect(impCode?.format).toBe('pob2_code');
+    expect(impCode?.state.classId).toBe(rich.classId);
+
+    const impXml = await importUniversalBuildCode(xml, bundle);
+    expect(impXml?.format).toBe('pob2_xml');
+
+    const wlp2 = encodePob2BuildCode(rich);
+    const impWlp2 = await importUniversalBuildCode(wlp2, bundle);
+    expect(impWlp2?.format).toBe('wlp2');
+
+    expect(await importUniversalBuildCode('not-valid-code', bundle)).toBeNull();
+  });
+
+  it('describes all new P4-P9 build state mutations for undo/redo history', () => {
+    const base = makeStarterBuild();
+    expect(describeBuildChange(base, { ...base, patchMode: '1.0' })?.labelKo).toBe('패치 모드 1.0');
+    expect(describeBuildChange(base, { ...base, activeWeaponSet: 2 })?.labelKo).toBe('무기 세트 2');
+    expect(describeBuildChange(base, { ...base, flasks: createDefaultFlasks() })?.labelKo).toBe('플라스크 변경');
+    expect(describeBuildChange(base, { ...base, charms: createDefaultCharms(3) })?.labelKo).toBe('호신부 변경');
+    expect(describeBuildChange(base, { ...base, anointedNodeId: '123' })?.labelKo).toBe('성유 부여');
+    expect(describeBuildChange(base, { ...base, atlasNodeIds: ['at-core-waystone-1'] })?.labelKo).toBe('아틀라스 트리 변경');
+  });
+});
+
+describe('PR review regressions: trade compare, gear set restore, atlas cap, palette search', () => {
+  it('does not leak equipped weapon/armour stats, spirit, or sockets onto pasted trade candidates', () => {
+    const base = makeStarterBuild();
+    const stackedWeapon: Pob2BuildState = {
+      ...base,
+      gear: {
+        ...base.gear,
+        weapon: {
+          ...base.gear.weapon,
+          physMin: 180,
+          physMax: 320,
+          eleMin: 90,
+          eleMax: 160,
+          attacksPerSec: 1.85,
+          weaponCritPct: 11.5,
+          armour: 420,
+          evasion: 310,
+          energyShield: 260,
+          runicWard: 150,
+          spirit: 120,
+          maxSockets: 2,
+          socketedIds: ['storm-rune', 'soul-core-of-azcapa'],
+        },
+      },
+    };
+    const plainListing = `Item Class: Wands
+Rarity: Rare
+Plain Wand
+Attuned Wand
+--------
+Item Level: 75
+--------
++10 to Intelligence`;
+    const cmp = comparePastedItemAgainstSlot(
+      bundle.tree,
+      bundle.gems,
+      bundle.socketables,
+      stackedWeapon,
+      plainListing,
+      'weapon',
+    );
+    expect(cmp).not.toBeNull();
+    expect(cmp!.candidate.physMin).toBe(0);
+    expect(cmp!.candidate.physMax).toBe(0);
+    expect(cmp!.candidate.eleMin).toBe(0);
+    expect(cmp!.candidate.eleMax).toBe(0);
+    expect(cmp!.candidate.attacksPerSec).toBeUndefined();
+    expect(cmp!.candidate.weaponCritPct).toBeUndefined();
+    expect(cmp!.candidate.armour).toBeUndefined();
+    expect(cmp!.candidate.evasion).toBeUndefined();
+    expect(cmp!.candidate.energyShield).toBeUndefined();
+    expect(cmp!.candidate.runicWard).toBeUndefined();
+    expect(cmp!.candidate.spirit).toBeUndefined();
+    expect(cmp!.candidate.maxSockets).toBe(0);
+    expect(cmp!.candidate.socketedIds).toEqual([]);
+    const spiritRow = cmp!.rows.find((r) => r.key === 'freeSpirit');
+    expect(spiritRow?.delta).toBeLessThanOrEqual(-120);
+  });
+
+  it('restoring a saved gear set resets weaponSet2, flasks, and charms omitted at save time', () => {
+    const base = makeStarterBuild();
+    const savedSetId = 'gset-clean';
+    const withSavedAndLaterExtras: Pob2BuildState = {
+      ...base,
+      gearSets: [{ id: savedSetId, nameKo: '초기 세트', gear: structuredClone(base.gear) }],
+      activeWeaponSet: 2,
+      weaponSet2: createWeaponSet2FromGear(base.gear),
+      flasks: createDefaultFlasks(),
+      charms: createDefaultCharms(3),
+    };
+    const restored = restoreGearSetSnapshot(withSavedAndLaterExtras, savedSetId);
+    expect(restored.weaponSet2).toBeUndefined();
+    expect(restored.flasks).toBeUndefined();
+    expect(restored.charms).toBeUndefined();
+    expect(restored.activeWeaponSet).toBe(1);
+    expect(restored.activeGearSetId).toBe(savedSetId);
+  });
+
+  it('surfaces an explicit error when an atlas toggle (including prerequisites) exceeds branch budget', () => {
+    const bossNodes = POE2_ATLAS_NODES.filter((n) => n.branch === 'boss');
+    // Fill boss branch until adding another node would exceed the 10P cap
+    let selected: string[] = [];
+    let rejected = null;
+    for (const node of bossNodes) {
+      const res = tryToggleAtlasNodeWithDeps(selected, node.id);
+      if (res.changed) {
+        selected = res.next;
+      } else {
+        rejected = res;
+        break;
+      }
+    }
+    expect(rejected).not.toBeNull();
+    expect(rejected!.action).toBe('rejected');
+    expect(rejected!.changed).toBe(false);
+    expect(rejected!.errorKo).toContain('포인트 한도');
+    expect(rejected!.next).toEqual(selected);
+  });
+
+  it('searches the full passive tree in CommandPalette without stopping early after 6 hits', () => {
+    const indexed = indexPassiveNodesForPalette(bundle.tree.nodes);
+    // Find a notable/keystone that sits well past many earlier small nodes matching "life" or "chaos"
+    const allNotables = Object.values(bundle.tree.nodes).filter(
+      (n) => (n.kind === 'notable' || n.kind === 'keystone') && n.name.toLowerCase().includes('chaos'),
+    );
+    expect(allNotables.length).toBeGreaterThan(0);
+    const lateNotable = allNotables[allNotables.length - 1];
+
+    // Exact query for a late notable must find it as #1
+    const exactHits = searchPassiveNodesForPalette(indexed, lateNotable.name, 8);
+    expect(exactHits[0]?.node.id).toBe(lateNotable.id);
+
+    // Broad query like "chaos" must prioritize keystones/notables over early small nodes
+    const broadHits = searchPassiveNodesForPalette(indexed, 'chaos', 8);
+    expect(broadHits.length).toBeGreaterThan(0);
+    expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
+    expect(broadHits[0].node.kind).not.toBe('small');
+  });
+
+  it('preserves configured charms when expanding to 1.0 and reverts 1.0-only assumptions when returning to 0.5', () => {
+    const base = makeStarterBuild();
+    const customCharms = createDefaultCharms(3).map((c, idx) =>
+      idx === 0
+        ? { ...c, nameKo: '커스텀 냉기 호신부', enabled: true, modLines: ['+40% to Cold Resistance'] }
+        : c,
+    );
+    const in05: Pob2BuildState = {
+      ...base,
+      patchMode: '0.5',
+      charms: customCharms,
+      config: {
+        resistPenaltyActs: null,
+        quest: { spirit: 100, life: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0 },
+        conditions: null,
+        customModLines: ['+50 to maximum Life'],
+        enemyDamageTakenIncPct: 10,
+        enemyHitDamage: 3500,
+      },
+    };
+
+    const in10 = applyPob2PatchModeTransition(in05, '1.0');
+    expect(in10.patchMode).toBe('1.0');
+    expect(in10.charms).toHaveLength(6);
+    // Existing custom charm in slot 0 must be preserved intact
+    expect(in10.charms![0].nameKo).toBe('커스텀 냉기 호신부');
+    expect(in10.charms![0].enabled).toBe(true);
+    expect(in10.charms![0].modLines).toEqual(['+40% to Cold Resistance']);
+    // 1.0 config assumptions applied while preserving custom mod lines & enemy settings
+    expect(in10.config?.resistPenaltyActs).toBe(6);
+    expect(in10.config?.quest.life).toBe(40);
+    expect(in10.config?.customModLines).toEqual(['+50 to maximum Life']);
+    expect(in10.config?.enemyDamageTakenIncPct).toBe(10);
+
+    // Enable a 1.0-only 5th charm (+400 Armour) and confirm it affects 1.0 calculation
+    const in10WithExtraCharm: Pob2BuildState = {
+      ...in10,
+      charms: in10.charms!.map((c, idx) => (idx === 4 ? { ...c, enabled: true } : c)),
+    };
+    const rep10 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, in10WithExtraCharm);
+
+    // Switch back to 0.5: 1.0 quest/resist/extra charms revert, slot 0 custom charm & custom mod lines survive
+    const backTo05 = applyPob2PatchModeTransition(in10WithExtraCharm, '0.5');
+    expect(backTo05.patchMode).toBe('0.5');
+    expect(backTo05.charms).toHaveLength(3);
+    expect(backTo05.charms![0].nameKo).toBe('커스텀 냉기 호신부');
+    expect(backTo05.charms![0].enabled).toBe(true);
+    expect(backTo05.config?.resistPenaltyActs).toBeNull();
+    expect(backTo05.config?.quest.life).toBe(0);
+    expect(backTo05.config?.customModLines).toEqual(['+50 to maximum Life']);
+    const rep05 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, backTo05);
+    expect(rep05.totalLife).toBeLessThan(rep10.totalLife);
+    expect(rep05.totalArmour).toBeLessThan(rep10.totalArmour);
+  });
+});

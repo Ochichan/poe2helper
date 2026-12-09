@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "지원 사격(Supporting Fire) 택티션 (Crouching_Tuna)",
+  "class": "Mercenary",
+  "ascendancy": "Tactician",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 1차 전직 Unleash Hell! 즉시 지원 사격 개화",
+      "skills": {
+        "additional_text": "초반은 쇠뇌·수류탄으로 2막까지 밀다가 1차 전직 Unleash Hell!로 지원 사격(Supporting Fire)을 얻는 순간 빌드가 완성된다. 해골 3~4종을 1마리씩만 꺼내 소집(Muster) 보조 배율을 받는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "보조 장비에 정신력이 높은 셉터를 들어 소집용 해골 슬롯을 확보한다. 주무기는 참호목(+소환수 레벨)이나 힘 높은 한손 철퇴를 쓴다."
+        },
+        "BodyArmour": {
+          "additional_text": "2막부터 Titanrot Cataphract·Meginord 등 저예산 힘 스태킹 유니크를 챙기면 화살비 딜이 폭등한다."
+        },
+        "Ring": {
+          "additional_text": "힘과 민첩이 함께 붙은 반지·목걸이로 피해(힘)와 폭발 범위(민첩)를 동시에 키운다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: A Solid Plan 정신력 50% 절감 & 5종 소집 풀세팅",
+      "skills": {
+        "additional_text": "2차 전직 A Solid Plan을 찍으면 지속 버프 정신력 점유가 절반으로 줄어 전쟁 깃발·긁어모은 판금과 해골 5종을 동시에 켤 수 있다. Bidding III + 쿨다운 회복 II로 화살비 쿨을 줄인다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "셉터에 영장류 우상(아군 피해 40%)·곰 우상(아군 물리 추가 피해)을, 주무기에 지도력의 룬을 박는다."
+        },
+        "BodyArmour": {
+          "additional_text": "투구에 아만나무의 시선(명령 스킬 사용 시 피해 상태이상 제거)을 박으면 지원 사격을 누를 때마다 출혈·점화·중독이 자동 정화된다."
+        },
+        "Ring": {
+          "additional_text": "Volatile Catalyst·Distracting Presence로 쿨감을 챙기고 원소 저항 75%를 맞춘다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & T15~시뮬라크럼: 아스트라멘티스 + 방어 200% 원버튼 정복",
+      "skills": {
+        "additional_text": "3~4차 전직 Polish That Gear + Stay Light, Use Cover로 방어도 200% 방어와 방어→굴절, 회피→상태이상 한계치를 챙겨 델리리움·시뮬라크럼을 걸어 다니며 1버튼 폭격으로 민다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "엔드게임에서 더 높은 보스 화력이 필요하면 Stay Light, Use Cover 대신 Watch How I Do It(주무기 피해 25% 아군 추가)로 스왑한다."
+        },
+        "BodyArmour": {
+          "additional_text": "검은 태양의 관(% 전능력치) + 타이탄 부패 갑주(% 힘) + 파룰의 추격(이속+10% 쿨감)으로 힘 600+·민첩 300+ 스태킹을 완성한다."
+        },
+        "Ring": {
+          "additional_text": "아스트라멘티스(모든 능력치 +95)와 Jack of all Trades(최저 능력치 비례 피해)로 스탯 효율을 끝까지 끌어올린다."
+        }
+      }
+    }
+  ]
+}

@@ -1,11 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { AGENT_COMMANDS, COMMANDS_BY_NAME, STORE_ACTION_COMMANDS } from '../src/agent/commands';
 import { AgentEventLog } from '../src/agent/eventLog';
 import { AgentError, checkPatch, resolveArgs } from '../src/agent/protocol';
 import { createAgentRuntime } from '../src/agent/runtime';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
+import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS } from '../src/data/conquestData';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { mergeBuildConfig, type Pob2BuildConfigPatch } from '../src/engine/buildConfigEngine';
 import { encodePob2BuildCode } from '../src/engine/pob2Engine';
 import type { AppStore } from '../src/store/useAppStore';
 import type { CommanderSlot } from '../src/types/poe2';
@@ -157,6 +161,173 @@ describe('agent runtime', () => {
     const full = encodePob2BuildCode(createInitialPob2State());
     expect(await runtime.handle({ command: 'build.code.import', args: { code: full } })).toMatchObject({ ok: true });
     expect(store.importPob2ShareCode).toHaveBeenCalledWith(full);
+  });
+
+  it('lists the build presets and applies one by id, naming the passives the tree lacks', async () => {
+    const tree = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public', 'data', 'poe2-tree.json'), 'utf8'));
+    const store = {
+      commanders: [],
+      pob2Bundle: { tree },
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      applyBuildPreset: vi.fn(() => true),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    const listed = await runtime.handle({ command: 'build.preset.list', args: {} });
+    expect(listed).toMatchObject({ ok: true });
+    expect((listed as { result: Array<{ id: string }> }).result.map((p) => p.id)).toEqual(BUILD_PRESETS.map((p) => p.id));
+
+    expect(await runtime.handle({ command: 'build.preset.apply', args: { id: 'no-such-build' } })).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+    expect(store.applyBuildPreset).not.toHaveBeenCalled();
+
+    const targetPresetId = BUILD_PRESETS[0].id;
+    const applied = await runtime.handle({ command: 'build.preset.apply', args: { id: targetPresetId } });
+    expect(applied).toMatchObject({ ok: true, result: { missingPassives: [] } });
+    expect(store.applyBuildPreset).toHaveBeenCalledWith(targetPresetId);
+  });
+
+  it('sets a comparison build from exactly one source and rejects an incomplete share code', async () => {
+    const store = {
+      commanders: [],
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      pob2CompareRef: { labelKo: 'x', state: createInitialPob2State() },
+      setPob2CompareFromCode: vi.fn(() => true),
+      setPob2CompareFromPreset: vi.fn(() => true),
+      pinPob2CompareFromCurrent: vi.fn(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    const run = (args: Record<string, unknown>) => runtime.handle({ command: 'build.compare.set', args });
+
+    expect(await run({})).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await run({ code: 'WLP2:x', current: true })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    const partial = encodePob2BuildCode({ classId: 'x', allocatedNodeIds: [] } as never);
+    expect(await run({ code: partial })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(store.setPob2CompareFromCode).not.toHaveBeenCalled();
+
+    const full = encodePob2BuildCode(createInitialPob2State());
+    expect(await run({ code: full })).toMatchObject({ ok: true });
+    expect(store.setPob2CompareFromCode).toHaveBeenCalledWith(full);
+    expect(await run({ current: true })).toMatchObject({ ok: true });
+    expect(store.pinPob2CompareFromCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports nothing to undo, and stores build notes', async () => {
+    const store = {
+      commanders: [],
+      pob2State: { ...createInitialPob2State(), notes: '' } as ReturnType<typeof createInitialPob2State>,
+      pob2Report: null,
+      pob2History: [],
+      pob2RedoCount: 0,
+      undoPob2Build: vi.fn(() => false),
+      redoPob2Build: vi.fn(() => false),
+      setPob2Notes: vi.fn((text: string) => {
+        store.pob2State = { ...store.pob2State, notes: text };
+      }),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    expect(await runtime.handle({ command: 'build.undo', args: {} })).toMatchObject({ ok: false, error: { code: 'bad_state' } });
+    expect(await runtime.handle({ command: 'build.redo', args: {} })).toMatchObject({ ok: false, error: { code: 'bad_state' } });
+    expect(store.undoPob2Build).not.toHaveBeenCalled();
+
+    expect(await runtime.handle({ command: 'build.notes.set', args: { text: 'hello' } })).toMatchObject({ ok: true, result: { length: 5 } });
+    expect(store.setPob2Notes).toHaveBeenCalledWith('hello');
+  });
+
+  it('merges build settings patches and rejects values outside the limits', async () => {
+    const store = {
+      commanders: [],
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      pob2Bundle: null,
+      updatePob2Config: vi.fn((patch: Pob2BuildConfigPatch) => {
+        store.pob2State = { ...store.pob2State, config: mergeBuildConfig(store.pob2State.config, patch) };
+      }),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    const set = (patch: unknown) => runtime.handle({ command: 'build.config.set', args: { patch } });
+
+    expect(await runtime.handle({ command: 'build.config.get', args: {} })).toMatchObject({
+      ok: true,
+      result: { isDefault: true, config: { enemyHitDamage: 3500, conditions: null }, customLinesWithoutEffect: [] },
+    });
+
+    expect(await set({ quest: { life: 20 } })).toMatchObject({ ok: true, result: { config: { quest: { life: 20, spirit: 100 } } } });
+    expect(await set({ quest: { spirit: 0 } })).toMatchObject({ ok: true, result: { config: { quest: { life: 20, spirit: 0 } } } });
+
+    const withCondition = await set({ conditions: { lowLife: true } });
+    expect(withCondition).toMatchObject({ ok: true, result: { config: { conditions: { lowLife: true } } } });
+    expect(Object.keys((withCondition as { result: { config: { conditions: object } } }).result.config.conditions).length).toBeGreaterThan(1);
+    expect(await set({ conditions: null })).toMatchObject({ ok: true, result: { config: { conditions: null } } });
+
+    const calls = store.updatePob2Config.mock.calls.length;
+    expect(await set({ enemyHitDamage: 99 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ resistPenaltyActs: 7 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ quest: { life: 501 } })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ nope: 1 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ conditions: { notACondition: true } })).toMatchObject({ ok: false, error: { code: 'bad_argument', message: expect.stringContaining('notACondition') } });
+    expect(await set([1])).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ quest: { toString: 5 } })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ customModLines: ['+5 to maximum Life\n+500 to maximum Life'] })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(store.updatePob2Config.mock.calls.length).toBe(calls);
+  });
+
+  it('accepts the config and calcs tabs of the build screen', async () => {
+    const store = {
+      commanders: [],
+      isCompactHud: false,
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      setActiveView: vi.fn(),
+      setBuildSubTab: vi.fn(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    expect(await runtime.handle({ command: 'view.set', args: { view: 'build', tab: 'config' } })).toMatchObject({ ok: true });
+    expect(store.setBuildSubTab).toHaveBeenCalledWith('config');
+    expect(await runtime.handle({ command: 'view.set', args: { view: 'build', tab: 'calcs' } })).toMatchObject({ ok: true });
+    expect(store.setBuildSubTab).toHaveBeenCalledWith('calcs');
+  });
+
+  it('returns the full or sectioned build calculation breakdown via build.calcs', async () => {
+    const dataDir = path.resolve(process.cwd(), 'public', 'data');
+    const bundle = {
+      tree: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-tree.json'), 'utf8')),
+      gems: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-gems.json'), 'utf8')),
+      socketables: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-socketables.json'), 'utf8')),
+    };
+    const store = {
+      commanders: [],
+      pob2Bundle: null as typeof bundle | null,
+      pob2State: createInitialPob2State(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    expect(await runtime.handle({ command: 'build.calcs', args: {} })).toMatchObject({ ok: false, error: { code: 'not_ready' } });
+
+    store.pob2Bundle = bundle;
+    const full = await runtime.handle({ command: 'build.calcs', args: {} });
+    expect(full).toMatchObject({
+      ok: true,
+      result: {
+        pools: { life: { final: expect.any(Number) } },
+        resistances: { fire: { effectivePct: expect.any(Number) }, chaos: { effectivePct: expect.any(Number) } },
+        maxHits: { physical: { maxHit: expect.any(Number) }, chaos: { maxHit: expect.any(Number) } },
+      },
+    });
+
+    const maxhit = await runtime.handle({ command: 'build.calcs', args: { section: 'maxhit' } });
+    expect(maxhit).toMatchObject({ ok: true, result: { maxHits: { fire: { maxHit: expect.any(Number) } } } });
+    expect(maxhit.ok && 'pools' in (maxhit.result as object)).toBe(false);
+
+    expect(await runtime.handle({ command: 'build.calcs', args: { section: 'unknown' } })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_argument' },
+    });
   });
 
   it('runs state-changing commands one at a time, so two identical calls do not undo each other', async () => {

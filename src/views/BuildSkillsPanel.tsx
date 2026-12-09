@@ -1,0 +1,752 @@
+import { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
+import type { AppStore } from '../store/useAppStore';
+
+interface BuildSkillsPanelProps {
+  store: AppStore;
+}
+
+const LINK_TIERS: Array<{ links: 2 | 3 | 4 | 5 | 6; shortKo: string; orbKo: string }> = [
+  { links: 2, shortKo: '2링크', orbKo: '보조 1홈' },
+  { links: 3, shortKo: '3링크', orbKo: '기본 2홈' },
+  { links: 4, shortKo: '4링크', orbKo: '하급 쥬얼러' },
+  { links: 5, shortKo: '5링크', orbKo: '상급 쥬얼러' },
+  { links: 6, shortKo: '6링크', orbKo: '완벽한 쥬얼러' },
+];
+
+export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
+  const [activeSkillQuery, setActiveSkillQuery] = useState<string>('');
+  const [includeSpiritSkillsInPicker, setIncludeSpiritSkillsInPicker] = useState<boolean>(false);
+  const [supportFilterMode, setSupportFilterMode] = useState<'dps' | 'all'>('dps');
+  const [supportSearch, setSupportSearch] = useState<string>('');
+
+  const bundle = store.pob2Bundle;
+  const pob = store.pob2State;
+  const report = store.pob2Report;
+  const activeSetup = report?.activeSetup ?? pob.skills[0];
+
+  const skillsSummary = useMemo(
+    () => (bundle ? evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
+    [bundle, pob],
+  );
+
+  const dpsSupportTotalCount = useMemo(() => {
+    if (!bundle) return 0;
+    return bundle.gems.supportGems.filter(
+      (g) =>
+        g.moreDmgPct !== 0 ||
+        g.incDmgPct !== 0 ||
+        g.moreSpeedPct !== 0 ||
+        g.incSpeedPct !== 0 ||
+        g.critChancePct !== 0 ||
+        g.critMultiPct !== 0 ||
+        g.penPct !== 0 ||
+        g.extraDmgPct !== 0,
+    ).length;
+  }, [bundle]);
+
+  const filteredActiveSkills = useMemo(() => {
+    if (!bundle) return [];
+    const q = activeSkillQuery.trim().toLowerCase();
+    return bundle.gems.activeSkills
+      .filter((g) => (includeSpiritSkillsInPicker ? true : !g.isBuff && g.spiritCost === 0))
+      .filter((g) => !q || g.nameKo.toLowerCase().includes(q) || g.name.toLowerCase().includes(q) || g.tagString.toLowerCase().includes(q))
+      .slice(0, 100);
+  }, [bundle, activeSkillQuery, includeSpiritSkillsInPicker]);
+
+  const filteredSupports = useMemo(() => {
+    if (!bundle) return [];
+    const q = supportSearch.trim().toLowerCase();
+    return bundle.gems.supportGems
+      .filter((g) => {
+        if (supportFilterMode === 'dps') {
+          const hasStat =
+            g.moreDmgPct !== 0 ||
+            g.incDmgPct !== 0 ||
+            g.moreSpeedPct !== 0 ||
+            g.incSpeedPct !== 0 ||
+            g.critChancePct !== 0 ||
+            g.critMultiPct !== 0 ||
+            g.penPct !== 0 ||
+            g.extraDmgPct !== 0;
+          if (!hasStat) return false;
+        }
+        if (!q) return true;
+        return g.nameKo.toLowerCase().includes(q) || g.name.toLowerCase().includes(q) || g.tagString.toLowerCase().includes(q);
+      })
+      .slice(0, 120);
+  }, [bundle, supportFilterMode, supportSearch]);
+
+  if (!bundle || !report || !activeSetup || !skillsSummary) return null;
+
+  const activeRow = skillsSummary.rows.find((r) => r.setupId === activeSetup.id);
+  const disabledSet = new Set(activeSetup.disabledSupportIndices ?? []);
+
+  const toggleSupportDisabled = (idx: number) => {
+    const next = new Set(activeSetup.disabledSupportIndices ?? []);
+    if (next.has(idx)) next.delete(idx);
+    else next.add(idx);
+    store.updatePob2SkillSetup(activeSetup.id, { disabledSupportIndices: [...next].sort((a, b) => a - b) });
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
+        <div className="metric-cell">
+          <span className="kpi-label">
+            주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
+          </span>
+          <span className="kpi-value gold">{report.effectiveDps.toLocaleString()}</span>
+          <span className="kpi-meta">
+            평균 단발 {report.avgHit.toLocaleString()} · 초당 {report.actionsPerSec}회 · 치확 {report.effectiveCritChancePct}% · 치배 {report.effectiveCritMultiPct}%
+            {activeRow && activeRow.estimatedDotDps > 0 && ` · 추정 ${activeRow.dotKindKo} +${activeRow.estimatedDotDps.toLocaleString()}`}
+          </span>
+        </div>
+        <div className="metric-cell">
+          <span className="kpi-label">
+            합산 Full DPS ({skillsSummary.fullDpsSkillCount > 0 ? `${skillsSummary.fullDpsSkillCount}개 스킬 합산` : '포함 체크 시 집계'})
+          </span>
+          <span className="kpi-value jade">
+            {(skillsSummary.fullDps > 0 ? skillsSummary.fullDps : report.effectiveDps).toLocaleString()}
+          </span>
+          <span className="kpi-meta">
+            유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {pob.activeWeaponSet === 2 ? 'II' : 'I'}
+          </span>
+        </div>
+        <div className="metric-cell">
+          <span className="kpi-label">정신력 잔여 · 초당 마나 소모</span>
+          <span className={`kpi-value ${report.freeSpirit < 0 ? 'crimson' : ''}`}>
+            {report.freeSpirit >= 0 ? `+${report.freeSpirit}` : report.freeSpirit} 정신력
+          </span>
+          <span className="kpi-meta">
+            점유 {report.reservedSpirit}/{report.totalSpirit} · 시전당 {report.manaCostPerCast} 마나 (초당 {report.manaPerSec})
+          </span>
+        </div>
+      </section>
+
+      {/* Skill Groups Manager Strip */}
+      <section className="panel" aria-label="스킬 그룹 목록 및 활성화 관리">
+        <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
+          <h2 className="panel-title">스킬 그룹 ({pob.skills.length}개) · 개별 켜기/끄기 · Full DPS · 부여 스킬</h2>
+          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm" onClick={() => store.addPob2SkillSetup('SparkPlayer')}>
+              <Plus size={12} />
+              스킬 그룹 추가
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => store.addPob2SkillSetup('WindDancerPlayer')}>
+              <Plus size={12} />
+              정신력 버프 추가
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => store.duplicatePob2SkillSetup(activeSetup.id)}
+            >
+              <Copy size={12} />
+              현재 그룹 복제
+            </button>
+          </div>
+        </div>
+
+        <div className="table-x-scroll">
+          <table className="data-table compact">
+            <thead>
+              <tr>
+                <th>활성</th>
+                <th>그룹 · 스킬</th>
+                <th>무기 세트</th>
+                <th>Full DPS</th>
+                <th className="right">링크/보조</th>
+                <th className="right">예상 DPS</th>
+                <th className="right">정렬/삭제</th>
+              </tr>
+            </thead>
+            <tbody>
+              {skillsSummary.rows.map((row, index) => {
+                const setup = pob.skills[index];
+                if (!setup) return null;
+                const isSelected = setup.id === activeSetup.id;
+                return (
+                  <tr
+                    key={setup.id}
+                    style={{
+                      cursor: 'pointer',
+                      opacity: row.enabled && row.activeInCurrentWeaponSet ? 1 : 0.62,
+                      background: isSelected ? 'rgba(255, 255, 255, 0.055)' : undefined,
+                      boxShadow: isSelected ? 'inset 3px 0 0 var(--gold)' : undefined,
+                    }}
+                    onClick={() => store.setPob2State((prev) => ({ ...prev, activeSkillSetupId: setup.id }))}
+                  >
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`plain-check ${setup.enabled ? 'checked' : ''}`}
+                        aria-label={`${row.skillNameKo} 활성화 전환`}
+                        aria-pressed={setup.enabled}
+                        onClick={() => store.updatePob2SkillSetup(setup.id, { enabled: !setup.enabled })}
+                      >
+                        <span className="plain-check-box" aria-hidden="true">
+                          {setup.enabled && <Check size={10} strokeWidth={3} />}
+                        </span>
+                      </button>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className={`tag ${row.grantedBySlot ? 'tag-gold' : 'tag-quiet'}`} style={{ fontSize: 11 }}>
+                          {row.groupName}
+                        </span>
+                        <strong className="cell-strong" style={{ fontSize: 13 }}>{row.skillNameKo}</strong>
+                        {row.spiritCost > 0 && (
+                          <span className="meta-chip num">정신력 {row.spiritCost}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      <span className={`tag ${row.weaponSet === 'both' ? 'tag-quiet' : row.activeInCurrentWeaponSet ? 'tag-jade' : 'tag-crimson'}`}>
+                        {row.weaponSet === 'both' ? '공용' : `세트 ${row.weaponSet === 1 ? 'I' : 'II'}`}
+                      </span>
+                    </td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          className={`plain-check ${row.includeInFullDps ? 'checked' : ''}`}
+                          aria-label={`${row.skillNameKo} Full DPS 포함`}
+                          aria-pressed={row.includeInFullDps}
+                          onClick={() => store.updatePob2SkillSetup(setup.id, { includeInFullDps: !row.includeInFullDps })}
+                        >
+                          <span className="plain-check-box" aria-hidden="true">
+                            {row.includeInFullDps && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          포함
+                        </button>
+                        {row.includeInFullDps && (
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            className="input num"
+                            style={{ width: 46, height: 24, padding: '0 6px', fontSize: 12 }}
+                            aria-label={`${row.skillNameKo} 개수`}
+                            value={row.count}
+                            onChange={(e) =>
+                              store.updatePob2SkillSetup(setup.id, {
+                                count: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="right num nowrap">
+                      {row.linkSockets}L ({row.activeSupportCount}활성{row.disabledSupportCount > 0 ? `/${row.disabledSupportCount}끔` : ''})
+                    </td>
+                    <td className="right num cell-strong nowrap">
+                      {row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프'}
+                    </td>
+                    <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: 3 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          aria-label={`${row.skillNameKo} 위로 이동`}
+                          disabled={index === 0}
+                          onClick={() => store.reorderPob2SkillSetup(setup.id, 'up')}
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          aria-label={`${row.skillNameKo} 아래로 이동`}
+                          disabled={index === pob.skills.length - 1}
+                          onClick={() => store.reorderPob2SkillSetup(setup.id, 'down')}
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        {pob.skills.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            aria-label={`${row.skillNameKo} 삭제`}
+                            onClick={() => store.deletePob2SkillSetup(setup.id)}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Detected Item-Granted Skills Bar */}
+        {skillsSummary.grantedSkillsDetected.length > 0 && (
+          <div
+            className="panel-footer"
+            style={{ flexWrap: 'wrap', gap: 8, background: 'rgba(212, 168, 83, 0.06)' }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--gold-bright)', fontWeight: 600 }}>
+              <Sparkles size={13} />
+              장비 부여 스킬 감지 ({skillsSummary.grantedSkillsDetected.length}개):
+            </span>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+              {skillsSummary.grantedSkillsDetected.map((gs) => {
+                const alreadyAdded = Boolean(
+                  gs.matchedSkill &&
+                    pob.skills.some(
+                      (s) => s.grantedBySlot === gs.slotId && s.activeSkillId === gs.matchedSkill!.id,
+                    ),
+                );
+                const unavailable = !gs.matchedSkill;
+                return (
+                  <button
+                    key={`${gs.slotId}-${gs.rawName}`}
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={unavailable || alreadyAdded}
+                    title={unavailable ? `"${gs.rawName}" 스킬은 현재 젬 카탈로그에 없어 자동 등록할 수 없습니다.` : undefined}
+                    onClick={() => {
+                      if (!gs.matchedSkill) return;
+                      store.addPob2SkillSetup(gs.matchedSkill.id, {
+                        nameKo: `[부여] ${gs.matchedSkill.nameKo}`,
+                        groupName: '부여 스킬',
+                        grantedBySlot: gs.slotId,
+                      });
+                    }}
+                  >
+                    <Plus size={12} />
+                    {gs.slotKo}: {gs.matchedSkill?.nameKo ?? gs.rawName}{' '}
+                    {unavailable ? '(미지원 스킬)' : alreadyAdded ? '(등록됨)' : '등록'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <div className="equal-split">
+        {/* Left Panel: Selected Skill Editor + Individual Support Gem Toggles */}
+        <section className="panel stretch-panel" aria-label="스킬 및 링크 소켓 편집">
+          <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
+            <h2 className="panel-title">선택 스킬 상세 · 링크 소켓</h2>
+            <div className="segmented" role="group" aria-label="스킬 무기 세트 지정">
+              {(['both', 1, 2] as const).map((ws) => (
+                <button
+                  key={String(ws)}
+                  type="button"
+                  className={`segmented-btn ${(activeSetup.weaponSet ?? 'both') === ws ? 'active' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 12 }}
+                  onClick={() => store.updatePob2SkillSetup(activeSetup.id, { weaponSet: ws })}
+                >
+                  {ws === 'both' ? '공용' : ws === 1 ? '무기 I' : '무기 II'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 11 }}>
+            {/* Group Name + Active Skill Picker */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+              <label className="calc-field">
+                그룹 분류
+                <input
+                  className="input"
+                  placeholder="예: 주력, 보스, 부여 스킬"
+                  aria-label="스킬 그룹 분류"
+                  value={activeSetup.groupName ?? ''}
+                  onChange={(e) => store.updatePob2SkillSetup(activeSetup.id, { groupName: e.target.value })}
+                />
+              </label>
+              <label className="calc-field">
+                액티브 스킬 검색
+                <input
+                  className="input"
+                  placeholder="예: 아크, 번개 화살, 혜성"
+                  value={activeSkillQuery}
+                  onChange={(e) => setActiveSkillQuery(e.target.value)}
+                />
+              </label>
+              <label className="calc-field">
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>사용할 스킬 선택</span>
+                  <button
+                    type="button"
+                    className={`plain-check ${includeSpiritSkillsInPicker ? 'checked' : ''}`}
+                    style={{ fontSize: 11 }}
+                    aria-pressed={includeSpiritSkillsInPicker}
+                    onClick={() => setIncludeSpiritSkillsInPicker((v) => !v)}
+                  >
+                    <span className="plain-check-box" aria-hidden="true">
+                      {includeSpiritSkillsInPicker && <Check size={9} strokeWidth={3} />}
+                    </span>
+                    정신력 포함
+                  </button>
+                </span>
+                <select
+                  className="select"
+                  style={{ width: '100%' }}
+                  aria-label="사용할 주력 스킬 선택"
+                  value={activeSetup.activeSkillId}
+                  onChange={(e) =>
+                    store.updatePob2SkillSetup(activeSetup.id, { activeSkillId: e.target.value })
+                  }
+                >
+                  {!filteredActiveSkills.some((g) => g.id === activeSetup.activeSkillId) && report.activeSkill && (
+                    <option value={report.activeSkill.id}>
+                      {report.activeSkill.nameKo} · {report.activeSkill.isAttack ? '공격' : '주문'}
+                    </option>
+                  )}
+                  {filteredActiveSkills.map((sk) => (
+                    <option key={sk.id} value={sk.id}>
+                      {sk.nameKo} · {sk.isAttack ? '공격' : '주문'}{sk.spiritCost > 0 ? ` (정신력 ${sk.spiritCost})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {/* Gem Level, Quality, Enemy Res */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+              <label className="calc-field">
+                기본 젬 레벨 (장비 +{report.effectiveGemLevel - activeSetup.gemLevel})
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  className="input num"
+                  value={activeSetup.gemLevel}
+                  onChange={(e) =>
+                    store.updatePob2SkillSetup(activeSetup.id, { gemLevel: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
+                  }
+                />
+              </label>
+              <label className="calc-field">
+                젬 퀄리티 (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  className="input num"
+                  value={activeSetup.quality}
+                  onChange={(e) =>
+                    store.updatePob2SkillSetup(activeSetup.id, { quality: Math.max(0, Math.min(23, Number(e.target.value) || 0)) })
+                  }
+                />
+              </label>
+              <label className="calc-field">
+                보스 기본 저항 (%)
+                <input
+                  type="number"
+                  min={-50}
+                  max={75}
+                  className="input num"
+                  value={pob.enemyResPct}
+                  onChange={(e) =>
+                    store.setPob2State((prev) => ({ ...prev, enemyResPct: Number(e.target.value) || 0 }))
+                  }
+                />
+              </label>
+            </div>
+
+            {/* Jeweller's Orb Link Expansion Selector */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
+                  쥬얼러 링크 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
+                </span>
+                <div style={{ display: 'inline-flex', gap: 10 }}>
+                  <button
+                    type="button"
+                    className={`plain-check ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
+                    aria-pressed={pob.rule10ZeroTreeCrit}
+                    onClick={() => store.setPob2State((p) => ({ ...p, rule10ZeroTreeCrit: !p.rule10ZeroTreeCrit }))}
+                  >
+                    <span className="plain-check-box" aria-hidden="true">
+                      {pob.rule10ZeroTreeCrit && <Check size={10} strokeWidth={3} />}
+                    </span>
+                    트리 치확 제외
+                  </button>
+                  <button
+                    type="button"
+                    className={`plain-check ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
+                    aria-pressed={pob.rule10AllowDupSupports}
+                    onClick={() => store.setPob2State((p) => ({ ...p, rule10AllowDupSupports: !p.rule10AllowDupSupports }))}
+                  >
+                    <span className="plain-check-box" aria-hidden="true">
+                      {pob.rule10AllowDupSupports && <Check size={10} strokeWidth={3} />}
+                    </span>
+                    중복 보조 허용
+                  </button>
+                </div>
+              </div>
+              <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}>
+                {LINK_TIERS.map((lt) => (
+                  <button
+                    key={lt.links}
+                    type="button"
+                    className={`segmented-btn ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
+                    style={{ height: 38, padding: '2px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                    onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
+                  >
+                    <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
+                    <span style={{ fontSize: 11.5, color: activeSetup.linkSockets === lt.links ? '#dfe6f2' : 'var(--text-muted)', fontWeight: 500 }}>{lt.orbKo}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Support Gem Search & Individual Toggleable Linked Socket Pickers */}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 }}>
+              <input
+                className="input"
+                style={{ height: 32, flex: 1 }}
+                placeholder={`보조 젬 ${bundle.gems.supportGems.length}종 검색 (예: 집중, 신속, 초임계, 관통)`}
+                value={supportSearch}
+                onChange={(e) => setSupportSearch(e.target.value)}
+              />
+              <button
+                type="button"
+                className={`plain-check ${supportFilterMode === 'dps' ? 'checked' : ''}`}
+                aria-pressed={supportFilterMode === 'dps'}
+                onClick={() => setSupportFilterMode((m) => (m === 'dps' ? 'all' : 'dps'))}
+              >
+                <span className="plain-check-box" aria-hidden="true">
+                  {supportFilterMode === 'dps' && <Check size={10} strokeWidth={3} />}
+                </span>
+                {supportFilterMode === 'dps' ? `화력 보조만 (${dpsSupportTotalCount})` : `전체 보조 (${bundle.gems.supportGems.length})`}
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {Array.from({ length: activeSetup.linkSockets - 1 }, (_, idx) => {
+                const currentSupId = activeSetup.supportIds[idx] ?? '';
+                const isDisabled = disabledSet.has(idx);
+                const chosenGem = bundle.gems.supportGems.find((g) => g.id === currentSupId);
+                const statSummary = chosenGem
+                  ? isDisabled
+                    ? '비활성화됨'
+                    : [
+                        chosenGem.moreDmgPct ? `증폭 ${chosenGem.moreDmgPct > 0 ? '+' : ''}${chosenGem.moreDmgPct}%` : '',
+                        chosenGem.moreSpeedPct ? `속증 ${chosenGem.moreSpeedPct > 0 ? '+' : ''}${chosenGem.moreSpeedPct}%` : '',
+                        chosenGem.incSpeedPct ? `속도 +${chosenGem.incSpeedPct}%` : '',
+                        chosenGem.critMultiPct ? `치배 +${chosenGem.critMultiPct}%` : '',
+                        chosenGem.penPct ? `관통 ${chosenGem.penPct}%` : '',
+                        chosenGem.extraDmgPct ? `추가 ${chosenGem.extraDmgPct}%` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '유틸 보조'
+                  : '빈 소켓';
+
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '26px 52px minmax(0, 1fr) 88px',
+                      gap: 8,
+                      alignItems: 'center',
+                      opacity: isDisabled ? 0.55 : 1,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`plain-check ${!isDisabled ? 'checked' : ''}`}
+                      aria-label={`보조 젬 ${idx + 1}번 슬롯 켜기/끄기`}
+                      aria-pressed={!isDisabled}
+                      title={isDisabled ? '이 보조 젬 다시 켜기' : '이 보조 젬 일시 끄기'}
+                      onClick={() => toggleSupportDisabled(idx)}
+                    >
+                      <span className="plain-check-box" aria-hidden="true">
+                        {!isDisabled && <Check size={10} strokeWidth={3} />}
+                      </span>
+                    </button>
+                    <span className="meta-chip num">홈 #{idx + 1}</span>
+                    <select
+                      className="select"
+                      style={{ width: '100%', height: 32 }}
+                      aria-label={`보조 젬 ${idx + 1}번 슬롯`}
+                      value={currentSupId}
+                      onChange={(e) => {
+                        const next = [...activeSetup.supportIds];
+                        while (next.length < 5) next.push('');
+                        next[idx] = e.target.value;
+                        store.updatePob2SkillSetup(activeSetup.id, { supportIds: next });
+                      }}
+                    >
+                      <option value="">(보조 젬 비우기)</option>
+                      {chosenGem && !filteredSupports.some((g) => g.id === chosenGem.id) && (
+                        <option value={chosenGem.id}>{chosenGem.nameKo}</option>
+                      )}
+                      {filteredSupports.map((sup) => (
+                        <option key={sup.id} value={sup.id}>
+                          {sup.nameKo}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="num nowrap" style={{ fontSize: 12, color: isDisabled ? 'var(--text-muted)' : 'var(--text-secondary)', textAlign: 'right' }}>
+                      {statSummary}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="panel-footer">
+            <span>누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
+            <span className="num">마나 {report.manaCostPerCast}/회</span>
+          </div>
+        </section>
+
+        {/* Right Column: Link Progression + Top 3 Next Supports + Spirit Aura Quick Toggles */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 11, height: '100%' }}>
+          <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
+            <div className="panel-header" style={{ padding: '10px 16px' }}>
+              <h2 className="panel-title">링크별 DPS 변화</h2>
+              <span className="panel-hint">2L → 6L 쥬얼러 효율</span>
+            </div>
+            <div className="table-x-scroll">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th style={{ padding: '7px 14px' }}>링크 단계</th>
+                    <th style={{ padding: '7px 14px' }}>추가 보조 젬</th>
+                    <th className="right" style={{ padding: '7px 14px' }}>예상 DPS</th>
+                    <th className="right" style={{ padding: '7px 14px' }}>단계 상승</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.linkProgression.map((step) => {
+                    const isCurrent = step.links === activeSetup.linkSockets;
+                    const deltaSign = step.gainFromPrevPct >= 0 ? '+' : '';
+                    return (
+                      <tr
+                        key={step.links}
+                        style={{
+                          background: isCurrent ? 'rgba(255, 255, 255, 0.05)' : undefined,
+                          boxShadow: isCurrent ? 'inset 3px 0 0 var(--gold)' : undefined,
+                          cursor: 'pointer',
+                        }}
+                        onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: step.links })}
+                      >
+                        <td className="nowrap" style={{ padding: '7px 14px' }}>
+                          <span className={isCurrent ? 'cell-strong' : ''}>{step.orbNameKo}</span>
+                        </td>
+                        <td style={{ fontSize: 12.5, padding: '7px 14px' }}>{step.addedSupportNameKo}</td>
+                        <td className="right num cell-strong nowrap" style={{ padding: '7px 14px' }}>{step.dps.toLocaleString()}</td>
+                        <td
+                          className="right num nowrap"
+                          style={{
+                            padding: '7px 14px',
+                            color:
+                              step.gainFromPrevPct > 0
+                                ? 'var(--jade)'
+                                : step.gainFromPrevPct < 0
+                                  ? '#f39595'
+                                  : 'var(--text-muted)',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {step.links === 2 ? '기준' : `${deltaSign}${step.gainFromPrevPct.toFixed(1)}%`}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="panel" aria-label="최적 보조 젬 추천">
+            <div className="panel-header" style={{ padding: '9px 16px' }}>
+              <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
+              <span className="panel-hint">빈 홈에 즉시 장착</span>
+            </div>
+            <div className="panel-body" style={{ padding: '5px 16px 8px' }}>
+              <div className="flat-list">
+                {report.topNextSupports.slice(0, 3).map((rec) => (
+                  <div key={rec.gem.id} className="flat-list-row" style={{ padding: '6px 0' }}>
+                    <div>
+                      <span className="cell-strong" style={{ fontSize: 13 }}>{rec.gem.nameKo}</span>
+                      <span className="num" style={{ fontSize: 12, color: 'var(--jade)', marginLeft: 8, fontWeight: 600 }}>
+                        +{rec.gainPct.toFixed(1)}% DPS ({rec.projectedDps.toLocaleString()})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ height: 26 }}
+                      onClick={() => {
+                        const maxSlot = Math.max(0, activeSetup.linkSockets - 2);
+                        const next = [...activeSetup.supportIds];
+                        while (next.length < 5) next.push('');
+                        const emptyIdx = next.slice(0, activeSetup.linkSockets - 1).findIndex((x) => !x);
+                        next[emptyIdx >= 0 ? emptyIdx : maxSlot] = rec.gem.id;
+                        store.updatePob2SkillSetup(activeSetup.id, { supportIds: next });
+                      }}
+                    >
+                      장착
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className="panel stretch-panel" style={{ flex: 1 }} aria-label="정신력 오라 설정">
+            <div className="panel-header" style={{ padding: '9px 16px' }}>
+              <h2 className="panel-title">정신력 오라 빠른 전환</h2>
+              <span className="panel-hint num">
+                점유 {report.reservedSpirit} / {report.totalSpirit}
+              </span>
+            </div>
+            <div className="panel-body panel-grow" style={{ padding: '6px 16px', display: 'flex', alignItems: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10, width: '100%' }}>
+                {pob.skills
+                  .filter((s) => {
+                    const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
+                    return Boolean(act && act.spiritCost > 0);
+                  })
+                  .map((s) => {
+                    const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
+                        style={{
+                          padding: '6px 8px',
+                          flexDirection: 'column',
+                          alignItems: 'flex-start',
+                          gap: 2,
+                          border: 'none',
+                          background: 'transparent',
+                        }}
+                        onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
+                      >
+                        <span className="toggle-chip-left" style={{ gap: 6 }}>
+                          <span className="toggle-box" aria-hidden="true">
+                            {s.enabled && <Check size={10} strokeWidth={3} />}
+                          </span>
+                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
+                        </span>
+                        <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 22 }}>
+                          정신력 {act.spiritCost}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

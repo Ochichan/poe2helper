@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "바라쉬타의 제자 · 무진(無精靈) 쌍수 지팡이+집중구 ES방어 대마법사",
+  "class": "Sorceress",
+  "ascendancy": "Disciple of Varashta",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: 원소 주문 시작 → 1차 전직 Instruments of Power 쌍수 개통",
+      "skills": {
+        "additional_text": "진은 단 1마리도 뽑지 않는다. 1차 전직 Instruments of Power를 찍는 순간 양손 지팡이를 든 채로 보조 칸에 집중구까지 동시에 장착해 초반 주문 화력을 두 배로 벌린다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "상점에서 주문 피해와 +주문 스킬 레벨이 붙은 양손 지팡이 + 집중구 세트를 챙긴다."
+        },
+        "BodyArmour": {
+          "additional_text": "순수 ES 방어구에 이동 속도 장화를 우선으로 구한다."
+        },
+        "Ring": {
+          "additional_text": "시전 속도와 마나 재생 반지를 껴서 1.0 노쿨 겨울의 눈 난사 기반을 만든다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: The Fourth Teaching → Sacred Rituals(ES 60% → 방어도)",
+      "skills": {
+        "additional_text": "폭풍의 보주와 서리 폭탄이 만드는 원소 주입이 1.0에서 거리 무관 자동 회수로 바뀌어, 깔아 두고 노쿨 겨울의 눈·번개 전도만 난사하면 된다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "지팡이에 폭풍·빙하 룬을 박고, 집중구와 갑옷에 Atmohua 영혼 핵을 준비한다."
+        },
+        "BodyArmour": {
+          "additional_text": "The Fourth Teaching(-1초 재충전 지연) → Sacred Rituals(ES 60%가 물리 방어도로 추가)를 찍으면 방어도 0인 순수 ES 장비로 물리 탱킹이 완성된다."
+        },
+        "Ring": {
+          "additional_text": "대마법사(100 정신력) + 음산한 연회(30 정신력)를 켜기 위해 갑옷·태양 목걸이에서 정신력 130+를 맞춘다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 아틀라스: Baryanic Leylines +40% 시간상실 주얼 폭발",
+      "skills": {
+        "additional_text": "보스전은 폭풍의 보주(감전 + 번개 노출) + 서리 폭탄(냉기 노출) → 노쿨 겨울의 눈·번개 전도 교대 폭딜로 녹인다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "양손 지팡이 + 집중구 양쪽에서 주문 레벨과 시전 속도를 끌어와 1.0 무기 +레벨 축소를 상쇄한다."
+        },
+        "BodyArmour": {
+          "additional_text": "4차 전직 Baryanic Leylines를 찍고 소서리스 상단 소켓에 비고유 시간 상실(Time-Lost) 주얼을 꽂으면 +40% 넓어진 반경으로 주변 ES·주문 노드 20개 이상이 한꺼번에 증폭된다."
+        },
+        "Ring": {
+          "additional_text": "카오스 저항을 투구·반지에서 48% 이상 채워 마무리한다."
+        }
+      }
+    }
+  ]
+}

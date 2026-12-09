@@ -1,0 +1,62 @@
+{
+  "version": "1.0.0",
+  "name": "리치 · 34% 저생명력 영구 박제 검은 불꽃 카오스 마도사",
+  "class": "Witch",
+  "ascendancy": "Lich",
+  "level_intervals": [
+    {
+      "level_interval": [1, 30],
+      "title": "1~2막: Blackflame Covenant 13pt 직행 + 살아있는 폭탄",
+      "skills": {
+        "additional_text": "시작점 13포인트 거리의 Blackflame Covenant를 찍으면 살아있는 폭탄·화염구가 100% 보라색 카오스 피해와 카오스 점화로 바뀐다. 1차 전직 Soulless Form으로 최대 생명력 6%/초 마나 재생을 얻는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "주문 피해와 시전 속도가 붙은 마법봉과 집중구를 쓴다. 나중에 Betrayal of Aldur 룬으로 화염 옵션을 카오스로 통째 변환한다."
+        },
+        "BodyArmour": {
+          "additional_text": "Soulless Form의 6%/초 마나 재생을 키우기 위해 생명력과 ES를 둘 다 챙긴다."
+        },
+        "Ring": {
+          "additional_text": "절망 저주를 보스·희귀에 깔아 두면 카오스 화염 딜이 바로 튄다."
+        }
+      }
+    },
+    {
+      "level_interval": [31, 60],
+      "title": "3~4막: Eternal Life 개통 → 15% ES 관통 공짜 감폭 + 34% 박제",
+      "skills": {
+        "additional_text": "2차 전직 Eternal Life를 찍는 순간 Soulless Form(10%) + Heavy Buffer(5%)의 ES 관통 피해가 전부 0으로 증발한다. 3차 전직 Eldritch Empowerment로 주문 피해 +30% 증폭을 얻는다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "1.0에서 쿨타임이 삭제된 화염 폭발을 보스 주력기로 세팅한다."
+        },
+        "BodyArmour": {
+          "additional_text": "갑옷에 Stoat Idol(5% ES 관통)까지 박아 총 20% 피해 증발을 완성하고, Rapid Recharge·Soul Bloom으로 ES 재충전 지연을 줄인다."
+        },
+        "Ring": {
+          "additional_text": "ES가 3,000+에 도달하면 Pain Attunement를 찍고 입장 전 생명력 34% 박제(+30% 치배 증폭)를 개시한다."
+        }
+      }
+    },
+    {
+      "level_interval": [61, 90],
+      "title": "5~6막 & 아틀라스: Rupture the Soul 33% 카오스 연쇄폭파",
+      "skills": {
+        "additional_text": "4차 전직 Rupture the Soul을 찍고 절망(저주 지대) + 적 개체별 살아있는 폭탄을 뿌리면 화면이 카오스 연쇄폭발로 지워진다."
+      },
+      "inventory_slots": {
+        "Weapon": {
+          "additional_text": "마법봉에 Betrayal of Aldur + 상급 시야 룬(치확/치배)을 조합해 1.0 트리 치확 삭제를 보완한다."
+        },
+        "BodyArmour": {
+          "additional_text": "장화에 Tecrod's Gaze(저생명력 이속 +10%)·투구에 Warding Rune of Courage를 박아 34% 영구 박제의 공짜 보너스를 끝까지 뽑는다."
+        },
+        "Ring": {
+          "additional_text": "카오스 저항은 ES가 깨질 비상시 대비용으로 40%+만 맞춰 둔다."
+        }
+      }
+    }
+  ]
+}

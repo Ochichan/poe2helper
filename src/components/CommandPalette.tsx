@@ -1,0 +1,540 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import { BUILD_PRESETS } from '../data/buildPresets';
+import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
+import { writeClipboard } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import type { Pob2TreeNode } from '../types/pob2';
+import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+
+interface IndexedPassiveNode {
+  node: Pob2TreeNode;
+  nameKo: string;
+  nameKoLower: string;
+  nameEnLower: string;
+  statsLower: string[];
+  kindWeight: number;
+}
+
+const NODE_KIND_WEIGHT: Record<Pob2TreeNode['kind'], number> = {
+  keystone: 160,
+  ascNotable: 130,
+  notable: 120,
+  jewel: 50,
+  ascStart: 40,
+  start: 40,
+  ascSmall: 20,
+  small: 0,
+};
+
+export function indexPassiveNodesForPalette(nodes: Record<string, Pob2TreeNode>): IndexedPassiveNode[] {
+  return Object.values(nodes).map((node) => {
+    const nameKo = localizePoe2NodeNameKo(node);
+    return {
+      node,
+      nameKo,
+      nameKoLower: nameKo.toLowerCase(),
+      nameEnLower: node.name.toLowerCase(),
+      statsLower: node.stats.map((s) => s.toLowerCase()),
+      kindWeight: NODE_KIND_WEIGHT[node.kind] ?? 0,
+    };
+  });
+}
+
+/**
+ * Full-tree ranked search for Ctrl+K palette.
+ * Scans every node without stopping early so exact matches, keystones, and notables
+ * later in tree insertion order are never crowded out by earlier small nodes.
+ */
+export function searchPassiveNodesForPalette(
+  indexed: readonly IndexedPassiveNode[],
+  rawQuery: string,
+  limit = 8,
+): Array<{ node: Pob2TreeNode; nameKo: string; score: number }> {
+  const q = rawQuery.trim().toLowerCase();
+  if (q.length < 2) return [];
+
+  const matches: Array<{ node: Pob2TreeNode; nameKo: string; score: number }> = [];
+  for (const item of indexed) {
+    let matchScore = 0;
+    if (item.nameKoLower === q || item.nameEnLower === q) {
+      matchScore = 1000;
+    } else if (item.nameKoLower.startsWith(q) || item.nameEnLower.startsWith(q)) {
+      matchScore = 500;
+    } else if (item.nameKoLower.includes(q) || item.nameEnLower.includes(q)) {
+      matchScore = 250;
+    } else if (item.statsLower.some((s) => s.includes(q))) {
+      matchScore = 60;
+    }
+    if (matchScore === 0) continue;
+
+    matches.push({
+      node: item.node,
+      nameKo: item.nameKo,
+      score: matchScore + item.kindWeight,
+    });
+  }
+
+  matches.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.node.name.length - b.node.name.length ||
+      a.node.id.localeCompare(b.node.id),
+  );
+  return matches.slice(0, limit);
+}
+
+interface CommandPaletteProps {
+  store: AppStore;
+  open: boolean;
+  onClose: () => void;
+  onJumpToTreeNode?: (nodeId: string) => void;
+}
+
+interface PaletteEntry {
+  id: string;
+  groupKo: string;
+  titleKo: string;
+  subtitleKo: string;
+  keywords: string;
+  run: () => void;
+}
+
+export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: CommandPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [cursor, setCursor] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setCursor(0);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }, [open]);
+
+  const staticEntries = useMemo<PaletteEntry[]>(() => {
+    const entries: PaletteEntry[] = [
+      // Build tabs
+      {
+        id: 'nav-build-vault',
+        groupKo: '빌드 화면',
+        titleKo: '빌드 보관함 · 홈 · 1.0 모드',
+        subtitleKo: '로컬 다중 빌드 관리, PoB2 XML 가져오기, 화면 설정',
+        keywords: 'vault home builds 보관함 홈 설정 1.0 xml',
+        run: () => {
+          store.setBuildSubTab('vault');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-tree',
+        groupKo: '빌드 화면',
+        titleKo: '패시브 트리 · 무기 세트 · 성유 · 아틀라스',
+        subtitleKo: '4,879노드 패시브 트리 및 주얼·성유·아틀라스 트리',
+        keywords: 'tree passive jewel anoint atlas 트리 주얼 성유 아틀라스',
+        run: () => {
+          store.setBuildSubTab('tree');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-skills',
+        groupKo: '빌드 화면',
+        titleKo: '스킬 그룹 · 링크 · Full DPS',
+        subtitleKo: '2~6링크, 보조 젬 개별 토글, 부여 스킬, 정신력 오라',
+        keywords: 'skills gems links full dps 스킬 젬 링크 버프 오라',
+        run: () => {
+          store.setBuildSubTab('skills');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-gear',
+        groupKo: '빌드 화면',
+        titleKo: '장비 · 플라스크 · 호신부 · 고유 · 제작',
+        subtitleKo: '10부위, 무기 세트 I/II, 플라스크, 호신부, 보관함, 고유 도감',
+        keywords: 'gear items flask charm unique craft stash 장비 플라스크 호신부 고유 제작 보관함',
+        run: () => {
+          store.setBuildSubTab('gear');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-config',
+        groupKo: '빌드 화면',
+        titleKo: '빌드 설정 (저항 페널티 · 전투 조건 · 적)',
+        subtitleKo: '캠페인 보상, 38종 전투 조건, 사용자 지정 옵션',
+        keywords: 'config settings conditions quest 설정 조건 퀘스트 적',
+        run: () => {
+          store.setBuildSubTab('config');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-calcs',
+        groupKo: '빌드 화면',
+        titleKo: '빌드 계산 내역 (최대 피격 · EHP 분해)',
+        subtitleKo: '생명력·방어·저항 기본/증가/배수 및 5종 피해 최대 피격',
+        keywords: 'calcs breakdown maxhit ehp 계산 내역 최대 피격',
+        run: () => {
+          store.setBuildSubTab('calcs');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-trade',
+        groupKo: '빌드 화면',
+        titleKo: '빌드 거래 · 옵션 가중치 · 매물 비교',
+        subtitleKo: '부위별 DPS/EHP 기여 순위, 공식 거래소 가중합, 매물 붙여넣기 비교',
+        keywords: 'trade weight listing compare regex 거래 가중치 매물 비교 정규식',
+        run: () => {
+          store.setBuildSubTab('trade');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-compare',
+        groupKo: '빌드 화면',
+        titleKo: '빌드 비교',
+        subtitleKo: '공유 코드·프리셋·고정 빌드와 25개 지표 및 구성 비교',
+        keywords: 'compare diff 비교',
+        run: () => {
+          store.setBuildSubTab('compare');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-history',
+        groupKo: '빌드 화면',
+        titleKo: '변경 기록 · 빌드 메모',
+        subtitleKo: '실행 취소/다시 실행, 특정 시점 복원, 메모 편집',
+        keywords: 'history undo redo notes 기록 메모 실행취소',
+        run: () => {
+          store.setBuildSubTab('history');
+          store.setActiveView('build');
+        },
+      },
+      {
+        id: 'nav-build-guide',
+        groupKo: '빌드 화면',
+        titleKo: '공식 .build 한글 가이드',
+        subtitleKo: '인게임 BuildPlanner 폴더 저장 및 툴팁 미리보기',
+        keywords: 'guide .build 가이드',
+        run: () => {
+          store.setBuildSubTab('guide');
+          store.setActiveView('build');
+        },
+      },
+      // Other app screens
+      {
+        id: 'nav-command',
+        groupKo: '앱 화면',
+        titleKo: '지휘관 파견 · 거래 프리셋',
+        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 프리셋',
+        keywords: 'command dispatch trade 지휘관 파견 거래',
+        run: () => store.setActiveView('command'),
+      },
+      {
+        id: 'nav-reforge',
+        groupKo: '앱 화면',
+        titleKo: '감정 · 재련 확률 · 이코노미 시세',
+        subtitleKo: '아이템 감정, 피의 약병 재련 확률, 시세 알림',
+        keywords: 'reforge appraise market 감정 재련 시세',
+        run: () => store.setActiveView('reforge'),
+      },
+      {
+        id: 'nav-campaign',
+        groupKo: '앱 화면',
+        titleKo: '캠페인 · 아틀라스 맵핑 · 사망 분석',
+        subtitleKo: '1~6막 보상 체크리스트, 맵핑 텔레메트리, 사망 취약점 분석',
+        keywords: 'campaign atlas deaths 캠페인 맵핑 사망',
+        run: () => store.setActiveView('campaign'),
+      },
+      {
+        id: 'nav-cheatsheet',
+        groupKo: '앱 화면',
+        titleKo: '리그 콘텐츠 치트시트 11종',
+        subtitleKo: '시련·균열·의식·탐험·환영·정복자 핵심 공략',
+        keywords: 'cheatsheet league 치트시트 공략',
+        run: () => store.setActiveView('cheatsheet'),
+      },
+      {
+        id: 'nav-regex',
+        groupKo: '앱 화면',
+        titleKo: '정규식 퀵슬롯 빌더',
+        subtitleKo: '경로석·상인·석판 250자 검색 정규식 생성',
+        keywords: 'regex 정규식 퀵슬롯',
+        run: () => store.setActiveView('regex'),
+      },
+      {
+        id: 'nav-squad',
+        groupKo: '앱 화면',
+        titleKo: '오픈런 · 파티 공유 보드',
+        subtitleKo: '10인 이하 파티 서버 동기화 및 공유 보드',
+        keywords: 'squad party checklist 오픈런 파티 체크리스트',
+        run: () => store.setActiveView('squad'),
+      },
+      // Quick Actions
+      {
+        id: 'act-undo',
+        groupKo: '빠른 동작',
+        titleKo: '빌드 변경 실행 취소 (Undo)',
+        subtitleKo: '직전 빌드 변경을 되돌립니다',
+        keywords: 'undo 실행 취소 되돌리기',
+        run: () => {
+          store.undoPob2Build();
+        },
+      },
+      {
+        id: 'act-redo',
+        groupKo: '빠른 동작',
+        titleKo: '빌드 변경 다시 실행 (Redo)',
+        subtitleKo: '되돌린 빌드 변경을 다시 적용합니다',
+        keywords: 'redo 다시 실행',
+        run: () => {
+          store.redoPob2Build();
+        },
+      },
+      {
+        id: 'act-ws-toggle',
+        groupKo: '빠른 동작',
+        titleKo: `무기 세트 전환 (현재 세트 ${store.pob2State.activeWeaponSet === 2 ? 'II → I' : 'I → II'})`,
+        subtitleKo: '무기 세트 I/II 및 무기 세트 패시브 즉시 전환',
+        keywords: 'weapon set swap 무기 세트 전환',
+        run: () => store.setPob2ActiveWeaponSet(store.pob2State.activeWeaponSet === 2 ? 1 : 2),
+      },
+      {
+        id: 'act-copy-code',
+        groupKo: '빠른 동작',
+        titleKo: '현재 빌드 공유 코드(WLP2) 복사',
+        subtitleKo: '클립보드에 전체 빌드 코드를 복사합니다',
+        keywords: 'copy code export share 코드 복사 공유',
+        run: () => {
+          void writeClipboard(store.exportPob2ShareCode());
+          store.pushToast('jade', '빌드 코드 복사 완료', 'WLP2 공유 코드를 클립보드에 복사했습니다.');
+        },
+      },
+    ];
+
+    for (const saved of store.savedBuilds) {
+      entries.push({
+        id: `saved-${saved.id}`,
+        groupKo: '저장된 빌드',
+        titleKo: saved.nameKo,
+        subtitleKo: `${saved.state.classId} Lv.${saved.state.level}${saved.tags.length ? ` · ${saved.tags.join(', ')}` : ''}`,
+        keywords: `${saved.nameKo} ${saved.state.classId} ${saved.tags.join(' ')}`,
+        run: () => {
+          store.loadSavedBuildFromVault(saved.id);
+          store.setActiveView('build');
+        },
+      });
+    }
+
+    for (const preset of BUILD_PRESETS) {
+      entries.push({
+        id: `preset-${preset.id}`,
+        groupKo: '1.0 추천 프리셋',
+        titleKo: preset.nameKo,
+        subtitleKo: preset.taglineKo,
+        keywords: `${preset.nameKo} ${preset.classId} ${preset.ascendancyId} ${preset.taglineKo}`,
+        run: () => {
+          store.applyBuildPreset(preset.id);
+          store.setBuildSubTab('tree');
+          store.setActiveView('build');
+        },
+      });
+    }
+
+    for (const u of POE2_UNIQUE_ITEMS) {
+      entries.push({
+        id: `unique-${u.id}`,
+        groupKo: '고유 아이템',
+        titleKo: `${u.nameKo} (${u.nameEn})`,
+        subtitleKo: u.summaryKo,
+        keywords: `${u.nameKo} ${u.nameEn} ${u.baseTypeKo} ${u.tagsKo.join(' ')}`,
+        run: () => {
+          store.setBuildSubTab('gear');
+          store.setActiveView('build');
+        },
+      });
+    }
+
+    return entries;
+  }, [store]);
+
+  const indexedTreeNodes = useMemo(
+    () => (store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
+    [store.pob2Bundle],
+  );
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matched = !q
+      ? staticEntries.slice(0, 14)
+      : staticEntries.filter(
+          (e) =>
+            e.titleKo.toLowerCase().includes(q) ||
+            e.subtitleKo.toLowerCase().includes(q) ||
+            e.keywords.toLowerCase().includes(q),
+        );
+
+    const out = [...matched.slice(0, 12)];
+
+    // Full-tree ranked passive node search when query has 2+ chars
+    if (q.length >= 2 && indexedTreeNodes.length > 0) {
+      for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {
+        out.push({
+          id: `node-${node.id}`,
+          groupKo: '패시브 노드',
+          titleKo: `${nameKo} (${node.name})`,
+          subtitleKo: node.stats.slice(0, 2).join(' · ') || node.kind,
+          keywords: node.name,
+          run: () => {
+            store.setBuildSubTab('tree');
+            store.setActiveView('build');
+            onJumpToTreeNode?.(node.id);
+          },
+        });
+      }
+    }
+
+    return out.slice(0, 20);
+  }, [query, staticEntries, indexedTreeNodes, store, onJumpToTreeNode]);
+
+  useEffect(() => {
+    setCursor(0);
+  }, [query]);
+
+  if (!open) return null;
+
+  const execute = (entry: PaletteEntry | undefined) => {
+    if (!entry) return;
+    entry.run();
+    onClose();
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 80,
+        background: 'rgba(6, 8, 12, 0.72)',
+        display: 'flex',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        padding: '72px 16px 24px',
+      }}
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="빠른 검색 및 커맨드 팔레트"
+        style={{
+          width: '100%',
+          maxWidth: 620,
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--gold-border)',
+          borderRadius: 10,
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.7)',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onClose();
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setCursor((c) => Math.min(results.length - 1, c + 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setCursor((c) => Math.max(0, c - 1));
+          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            execute(results[cursor]);
+          }
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '12px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <Search size={15} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+          <input
+            ref={inputRef}
+            className="input"
+            style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, fontSize: 14 }}
+            placeholder="화면, 빌드, 프리셋, 패시브 노드, 고유 아이템, 동작 검색... (↑↓ 이동 · Enter 실행)"
+            aria-label="빠른 검색어 입력"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="빠른 검색 닫기" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
+
+        <div style={{ maxHeight: 420, overflowY: 'auto', padding: '6px' }}>
+          {results.length === 0 ? (
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+              일치하는 항목이 없습니다.
+            </div>
+          ) : (
+            results.map((entry, idx) => {
+              const active = idx === cursor;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onMouseEnter={() => setCursor(idx)}
+                  onClick={() => execute(entry)}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    border: 'none',
+                    borderRadius: 6,
+                    padding: '9px 11px',
+                    background: active ? 'rgba(212, 168, 83, 0.14)' : 'transparent',
+                    color: 'var(--text-primary)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{entry.titleKo}</div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {entry.subtitleKo}
+                    </div>
+                  </div>
+                  <span className="tag tag-quiet nowrap" style={{ flexShrink: 0 }}>
+                    {entry.groupKo}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

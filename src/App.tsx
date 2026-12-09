@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
@@ -14,15 +15,20 @@ export function App() {
   const store = useAppStore();
   // Lives here and not in the shell, so the CLI keeps working while the mini overlay is shown.
   const agent = useAgentControl(store);
+  const [jumpNode, setJumpNode] = useState<{ id: string; nonce: number } | null>(null);
 
   if (store.isCompactHud || store.activeView === 'hud') {
     return <CompactHudView store={store} />;
   }
 
   return (
-    <AppShell store={store} agent={agent}>
+    <AppShell
+      store={store}
+      agent={agent}
+      onJumpToTreeNode={(id) => setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }))}
+    >
       {store.activeView === 'command' && <CommandView store={store} />}
-      {store.activeView === 'build' && <BuildView store={store} />}
+      {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
       {store.activeView === 'reforge' && <ReforgeView store={store} />}
       {store.activeView === 'campaign' && <CampaignView store={store} />}
       {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}

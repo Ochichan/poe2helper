@@ -870,7 +870,8 @@
   background: linear-gradient(to bottom, rgba(21, 25, 33, 0), rgba(21, 25, 33, 0.92));
 }
 
-.data-table tr:last-child td {
+.data-table tr:last-child td,
+.data-table tbody tr:last-child th {
   border-bottom: none;
 }
 
@@ -993,16 +994,24 @@
 }
 
 /* ─────────────────────────── Reforge & Split Grids ─────────────────────────── */
+.two-col-split > *,
+.equal-split > *,
+.tree-split > *,
+.economy-split > *,
+.reforge-split > * {
+  min-width: 0;
+}
+
 .two-col-split {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
 
 .equal-split {
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   gap: 18px;
   align-items: stretch;
 }
@@ -2413,7 +2422,7 @@
   .tree-split,
   .reforge-split,
   .trade-drawer-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .metric-strip {
     grid-template-columns: 1fr;
@@ -2548,4 +2557,25 @@
   .popover-card {
     width: min(360px, calc(100vw - var(--rail-width) - 28px));
   }
+}
+
+/* Display Preferences: Font Scale & Density */
+.app-shell[data-font-scale='compact'] {
+  font-size: 92%;
+}
+
+.app-shell[data-font-scale='large'] {
+  font-size: 108%;
+}
+
+.app-shell[data-density='compact'] .panel-body {
+  padding: 10px 12px;
+}
+
+.app-shell[data-density='compact'] .panel-header {
+  padding: 8px 12px;
+}
+
+.app-shell[data-density='compact'] .view-container {
+  gap: 10px;
 }
