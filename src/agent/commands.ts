@@ -77,6 +77,13 @@ import type {
   SkillLinkSetup,
 } from '../types/pob2';
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
+import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
+import type { A2uiActionFunction } from '../ai/a2ui/types';
+import type {
+  AiProviderId,
+  AiReasoningEffort,
+  AiWebSearchMode,
+} from '../types/ai';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
 import { describeCommander, readAllSections, readSection, STATE_SECTIONS, type StateSection } from './snapshot';
@@ -86,6 +93,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
   build: ['vault', 'tree', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
+  ai: [],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
   squad: [],
@@ -2830,6 +2838,333 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       return { id: target.id, title: target.titleKo, completed };
     },
   }),
+  // ── AI Build Coach & A2UI v1.0 Copilot ──
+  command({
+    name: 'ai.status',
+    group: 'ai',
+    summary: 'Show active AI provider, subscription/API auth status, active thread, and pending proposals.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      return {
+        settings: store.aiSettings,
+        auth: store.aiAuthStatus,
+        drawerOpen: store.aiDrawerOpen,
+        connectionModalOpen: store.aiConnectionModalOpen,
+        streaming: store.aiStreaming,
+        activeThreadId: store.activeAiThreadId,
+        threadCount: store.aiThreads.length,
+        pendingProposals: store.aiProposals.filter((p) => p.status === 'pending').length,
+      };
+    },
+  }),
+  command({
+    name: 'ai.provider.list',
+    group: 'ai',
+    summary: 'List supported AI providers and live-synced models with current readiness.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      const auth = store.aiAuthStatus;
+      return {
+        updatedAt: store.aiModelsUpdatedAt,
+        models: store.aiModels.map((m) => ({
+          ...m,
+          ready:
+            m.provider === 'local_coach'
+              ? true
+              : m.provider === 'openai_siwc'
+                ? auth.openaiSiwcConnected && auth.openaiSiwcPlanUsageGranted
+                : m.provider === 'openai_api'
+                  ? auth.openaiApiKeySet
+                  : m.provider === 'anthropic_api'
+                    ? auth.anthropicApiKeySet
+                    : false,
+        })),
+      };
+    },
+  }),
+  command({
+    name: 'ai.models.refresh',
+    group: 'ai',
+    summary: 'Fetch the latest live model list from connected AI providers (/v1/models).',
+    args: [
+      {
+        name: 'provider',
+        type: 'string',
+        choices: ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli', 'local_coach'],
+      },
+    ],
+    mutates: true,
+    run: async ({ provider }, ctx) => {
+      const res = await ctx.store().refreshAiModels(provider as AiProviderId | undefined);
+      await settled(ctx);
+      return {
+        updatedProviders: res.updatedProviders,
+        count: res.models.length,
+        models: res.models,
+      };
+    },
+  }),
+  command({
+    name: 'ai.provider.select',
+    group: 'ai',
+    summary: 'Select AI provider, model, reasoning effort, web search mode, or context slices.',
+    args: [
+      { name: 'provider', type: 'string', choices: ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli', 'local_coach'] },
+      { name: 'model', type: 'string' },
+      { name: 'reasoningEffort', type: 'string', choices: ['low', 'medium', 'high'] },
+      { name: 'webSearchMode', type: 'string', choices: ['auto', 'on', 'off'] },
+      { name: 'contextSlices', type: 'json' },
+    ],
+    mutates: true,
+    run: async ({ provider, model, reasoningEffort, webSearchMode, contextSlices }, ctx) => {
+      const patch: Record<string, unknown> = {};
+      if (provider !== undefined) patch.provider = provider as AiProviderId;
+      if (model !== undefined) patch.model = String(model);
+      if (reasoningEffort !== undefined) patch.reasoningEffort = reasoningEffort as AiReasoningEffort;
+      if (webSearchMode !== undefined) patch.webSearchMode = webSearchMode as AiWebSearchMode;
+      if (contextSlices !== undefined) {
+        patch.contextSlices = checkPatch(
+          contextSlices,
+          {
+            buildSummary: 'boolean',
+            gearAndGaps: 'boolean',
+            recentDeaths: 'boolean',
+            appraisedItem: 'boolean',
+          },
+          '--contextSlices',
+        );
+      }
+      ctx.store().updateAiSettings(patch);
+      const next = await settled(ctx);
+      return next.aiSettings;
+    },
+  }),
+  command({
+    name: 'ai.auth.probe',
+    group: 'ai',
+    summary: 'Re-check OpenAI SIWC OAuth, OS keychain API keys, and local Claude CLI status.',
+    args: [],
+    run: async (_args, ctx) => ctx.store().refreshAiAuthStatus(),
+  }),
+  command({
+    name: 'ai.auth.disconnect',
+    group: 'ai',
+    summary: 'Remove stored OAuth session or API key for a provider from the OS keychain.',
+    args: [
+      { name: 'provider', type: 'string', required: true, choices: ['openai_siwc', 'openai_api', 'anthropic_api'] },
+    ],
+    mutates: true,
+    run: async ({ provider }, ctx) =>
+      ctx.store().disconnectAiProviderAccount(provider as 'openai_siwc' | 'openai_api' | 'anthropic_api'),
+  }),
+  command({
+    name: 'ai.drawer.toggle',
+    group: 'ai',
+    summary: 'Open, close, or toggle the global Ctrl+L AI Coach right slide-over drawer.',
+    args: [{ name: 'open', type: 'boolean', help: 'omit to toggle' }],
+    mutates: true,
+    run: async ({ open }, ctx) => {
+      const store = ctx.store();
+      const target = typeof open === 'boolean' ? open : !store.aiDrawerOpen;
+      store.setAiDrawerOpen(target);
+      const next = await settled(ctx);
+      return { drawerOpen: next.aiDrawerOpen };
+    },
+  }),
+  command({
+    name: 'ai.connection.open',
+    group: 'ai',
+    summary: 'Open or close the AI provider OAuth / API key connection modal.',
+    args: [{ name: 'open', type: 'boolean', help: 'default true' }],
+    mutates: true,
+    run: async ({ open }, ctx) => {
+      const target = typeof open === 'boolean' ? open : true;
+      ctx.store().setAiConnectionModalOpen(target);
+      const next = await settled(ctx);
+      return { connectionModalOpen: next.aiConnectionModalOpen };
+    },
+  }),
+  command({
+    name: 'ai.thread.list',
+    group: 'ai',
+    summary: 'List saved AI Build Coach conversation threads.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      return {
+        activeThreadId: store.activeAiThreadId,
+        threads: store.aiThreads.map((t) => ({
+          id: t.id,
+          titleKo: t.titleKo,
+          buildNameTag: t.buildNameTag,
+          messageCount: t.messages.length,
+          updatedAt: t.updatedAt,
+        })),
+      };
+    },
+  }),
+  command({
+    name: 'ai.thread.new',
+    group: 'ai',
+    summary: 'Create and switch to a new AI Build Coach thread.',
+    args: [{ name: 'title', type: 'string' }],
+    mutates: true,
+    run: async ({ title }, ctx) => {
+      const id = ctx.store().createAiThread(title);
+      const next = await settled(ctx);
+      return { id, thread: next.aiThreads.find((t) => t.id === id) ?? null };
+    },
+  }),
+  command({
+    name: 'ai.thread.select',
+    group: 'ai',
+    summary: 'Switch active AI Build Coach conversation thread.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().aiThreads, id, 'AI thread');
+      ctx.store().selectAiThread(id);
+      const next = await settled(ctx);
+      return { activeThreadId: next.activeAiThreadId };
+    },
+  }),
+  command({
+    name: 'ai.thread.delete',
+    group: 'ai',
+    summary: 'Delete an AI Build Coach conversation thread.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().aiThreads, id, 'AI thread');
+      ctx.store().deleteAiThread(id);
+      const next = await settled(ctx);
+      return { deleted: id, activeThreadId: next.activeAiThreadId, remaining: next.aiThreads.length };
+    },
+  }),
+  command({
+    name: 'ai.thread.export',
+    group: 'ai',
+    summary: 'Export an AI conversation thread as Markdown or JSON.',
+    args: [
+      { name: 'id', type: 'string', help: 'default active thread' },
+      { name: 'format', type: 'string', choices: ['markdown', 'json'], help: 'default markdown' },
+    ],
+    run: ({ id, format }, ctx) => {
+      const store = ctx.store();
+      const targetId = id ?? store.activeAiThreadId;
+      const thread = findById(store.aiThreads, targetId, 'AI thread');
+      if (format === 'json') {
+        return { id: thread.id, format: 'json', thread };
+      }
+      const lines = [
+        `# ${thread.titleKo}`,
+        `> 빌드: ${thread.buildNameTag} · 메시지 ${thread.messages.length}건`,
+        '',
+        ...thread.messages.flatMap((m) => [
+          `## ${m.role === 'user' ? '유저' : 'AI 빌드 코치'}`,
+          m.content,
+          '',
+        ]),
+      ];
+      return { id: thread.id, format: 'markdown', content: lines.join('\n') };
+    },
+  }),
+  command({
+    name: 'ai.ask',
+    group: 'ai',
+    summary: 'Send a prompt to the AI Build Coach and return assistant prose, tool traces, A2UI surfaces, and build proposals.',
+    args: [
+      { name: 'prompt', type: 'string', required: true },
+      { name: 'openDrawer', type: 'boolean' },
+    ],
+    mutates: true,
+    run: async ({ prompt, openDrawer }, ctx) => {
+      const msg = await ctx.store().sendAiMessage(prompt, { openDrawer: Boolean(openDrawer) });
+      const next = await settled(ctx);
+      return {
+        threadId: next.activeAiThreadId,
+        message: msg,
+        proposals: next.aiProposals
+          .filter((p) => msg?.proposalIds.includes(p.id))
+          .map(({ simulatedState: _sim, ...rest }) => rest),
+      };
+    },
+  }),
+  command({
+    name: 'ai.cancel',
+    group: 'ai',
+    summary: 'Cancel any currently streaming AI response.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      ctx.store().cancelAiMessage();
+      await settled(ctx);
+      return { cancelled: true };
+    },
+  }),
+  command({
+    name: 'ai.proposal.list',
+    group: 'ai',
+    summary: 'List AI-simulated build change proposals with verified Before/After metric deltas.',
+    args: [{ name: 'status', type: 'string', choices: ['pending', 'applied', 'rejected'] }],
+    run: ({ status }, ctx) => {
+      const list = ctx
+        .store()
+        .aiProposals.filter((p) => !status || p.status === status)
+        .map(({ simulatedState: _sim, ...rest }) => rest);
+      return { count: list.length, proposals: list };
+    },
+  }),
+  command({
+    name: 'ai.proposal.apply',
+    group: 'ai',
+    summary: 'Apply a verified AI build proposal in a single undoable transaction.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const res = ctx.store().applyAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 적용할 수 없습니다.');
+      const next = await settled(ctx);
+      return { applied: id, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'ai.proposal.reject',
+    group: 'ai',
+    summary: 'Reject a pending AI build proposal.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().aiProposals, id, 'AI proposal');
+      ctx.store().rejectAiProposal(id);
+      await settled(ctx);
+      return { rejected: id };
+    },
+  }),
+  command({
+    name: 'ai.a2ui.dispatch',
+    group: 'ai',
+    summary: 'Dispatch a whitelisted A2UI v1.0 @call action (applyProposal, jumpToTreeNode, saveRegexQuickslot, submitFormReply, etc.).',
+    args: [
+      { name: 'surfaceId', type: 'string', required: true },
+      { name: 'fn', type: 'string', required: true, choices: [...ALLOWED_A2UI_ACTIONS] },
+      { name: 'args', type: 'json' },
+    ],
+    mutates: true,
+    run: async ({ surfaceId, fn, args }, ctx) => {
+      const resolvedArgs =
+        args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+      const res = await ctx.store().dispatchA2uiAction({
+        surfaceId,
+        call: { function: fn as A2uiActionFunction, arguments: resolvedArgs },
+        resolvedArgs,
+      });
+      await settled(ctx);
+      return res;
+    },
+  }),
 ];
 
 function parseIdList(value: unknown): string[] {
@@ -2965,4 +3300,25 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   saveRegexQuickslot: 'regex.save',
   deleteRegexQuickslot: 'regex.delete',
   toggleLaunchCheck: 'checklist.set',
+  // AI Build Coach & A2UI v1.0 actions
+  setAiDrawerOpen: 'ai.drawer.toggle',
+  setAiConnectionModalOpen: 'ai.connection.open',
+  updateAiSettings: 'ai.provider.select',
+  refreshAiAuthStatus: 'ai.auth.probe',
+  refreshAiModels: 'ai.models.refresh',
+  loginAiOpenAiSiwc: {
+    notExposed: 'Interactive OpenAI Sign in with ChatGPT OAuth requires explicit browser consent by the user.',
+  },
+  saveAiProviderApiKey: {
+    notExposed: 'API keys are saved directly into the OS keychain via the desktop connection modal and never sent over the local CLI.',
+  },
+  disconnectAiProviderAccount: 'ai.auth.disconnect',
+  createAiThread: 'ai.thread.new',
+  selectAiThread: 'ai.thread.select',
+  deleteAiThread: 'ai.thread.delete',
+  sendAiMessage: 'ai.ask',
+  cancelAiMessage: 'ai.cancel',
+  applyAiProposal: 'ai.proposal.apply',
+  rejectAiProposal: 'ai.proposal.reject',
+  dispatchA2uiAction: 'ai.a2ui.dispatch',
 };

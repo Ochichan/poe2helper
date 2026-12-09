@@ -8,6 +8,7 @@ import {
   ExternalLink,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -197,6 +198,24 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
 
         <div className="page-actions">
+          {subTab !== 'market' && store.parsedItem && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                store.updateAiSettings({
+                  contextSlices: { ...store.aiSettings.contextSlices, appraisedItem: true },
+                });
+                void store.sendAiMessage(
+                  `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.`,
+                  { openDrawer: true },
+                );
+              }}
+            >
+              <Sparkles size={13} style={{ color: 'var(--gold)' }} />
+              AI에게 이 아이템 질문
+            </button>
+          )}
           {subTab === 'market' ? (
             <button type="button" className="btn btn-primary" onClick={() => void store.refreshMarketRates()}>
               <RefreshCw size={14} />

@@ -291,6 +291,46 @@ function summary(store: AppStore, nowMs: number) {
       divineEx: store.marketRates.items.find((item) => item.id === 'divine')?.priceEx ?? null,
     },
     squad: { user: store.squadUser?.displayName ?? null, syncStatus: store.syncStatus },
+    ai: {
+      provider: store.aiSettings.provider,
+      model: store.aiSettings.model,
+      webSearchMode: store.aiSettings.webSearchMode,
+      drawerOpen: store.aiDrawerOpen,
+      streaming: store.aiStreaming,
+      threadCount: store.aiThreads.length,
+      pendingProposals: store.aiProposals.filter((p) => p.status === 'pending').length,
+    },
+  };
+}
+
+function ai(store: AppStore) {
+  const activeThread = store.aiThreads.find((t) => t.id === store.activeAiThreadId) ?? store.aiThreads[0] ?? null;
+  return {
+    settings: store.aiSettings,
+    auth: store.aiAuthStatus,
+    modelCount: store.aiModels.length,
+    modelsUpdatedAt: store.aiModelsUpdatedAt,
+    drawerOpen: store.aiDrawerOpen,
+    connectionModalOpen: store.aiConnectionModalOpen,
+    streaming: store.aiStreaming,
+    activeThreadId: store.activeAiThreadId,
+    threads: store.aiThreads.map((t) => ({
+      id: t.id,
+      titleKo: t.titleKo,
+      buildNameTag: t.buildNameTag,
+      messageCount: t.messages.length,
+      updatedAt: t.updatedAt,
+    })),
+    activeMessages: (activeThread?.messages ?? []).slice(-12).map((m) => ({
+      id: m.id,
+      role: m.role,
+      status: m.status,
+      contentPreview: m.content.slice(0, 240),
+      toolCount: m.toolTraces.length,
+      surfaceCount: m.surfaces.length,
+      proposalIds: m.proposalIds,
+    })),
+    proposals: store.aiProposals.map(({ simulatedState: _sim, ...rest }) => rest),
   };
 }
 
@@ -308,6 +348,7 @@ const SECTION_BUILDERS = {
   deaths,
   cheatsheets,
   build,
+  ai,
   regex,
   squad,
   checklist: (store: AppStore) => store.launchChecklist,

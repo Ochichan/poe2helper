@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardPaste,
+  Globe,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Square,
+  Wrench,
+} from 'lucide-react';
+import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
+import { readClipboard } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import { type AiProviderId, type AiWebSearchMode } from '../types/ai';
+import { AiMarkdown } from './AiMarkdown';
+
+interface AiChatPaneProps {
+  store: AppStore;
+  compact?: boolean;
+  onJumpToTreeNode?: (nodeId: string) => void;
+}
+
+const QUICK_PROMPTS: Array<{ id: string; titleKo: string; descKo: string; prompt: string }> = [
+  {
+    id: 'qp-survive',
+    titleKo: '현재 빌드 취약점 & 생존 진단',
+    descKo: '저항·EHP·최대 피격을 분석하고 최적 생존 패시브 제안',
+    prompt: '현재 빌드의 생존 취약점과 EHP를 올릴 최적 패시브 경로를 분석하고 제안해 줘.',
+  },
+  {
+    id: 'qp-dps',
+    titleKo: '다음 패시브 포인트 DPS 최적화',
+    descKo: '실측 Node Power 1순위 노드 경로 + Before/After 비교',
+    prompt: '현재 빌드에서 DPS 효율이 가장 높은 다음 패시브 노드를 찾아 경로를 제안해 줘.',
+  },
+  {
+    id: 'qp-skills',
+    titleKo: '서포트 젬 · 스킬 링크 최적화',
+    descKo: 'Full DPS 평가 및 고배율 서포트 조합 제안',
+    prompt: '현재 주력 스킬의 서포트 젬 링크를 평가하고 최적화 제안을 만들어 줘.',
+  },
+  {
+    id: 'qp-deaths',
+    titleKo: '사망 로그 분석 & 보강 정규식',
+    descKo: '최근 사망 패턴 교차 분석 + 250자 이하 상점 정규식',
+    prompt: '최근 사망 로그 원인을 분석하고 취약점 보강용 상점 정규식을 만들어 줘.',
+  },
+  {
+    id: 'qp-trade',
+    titleKo: '부위별 업그레이드 거래 가중치',
+    descKo: '무기/방어구 옵션 기여도 순위 + 공식 거래소 링크',
+    prompt: '현재 빌드에서 무기 업그레이드 거래 가중치와 공식 거래소 검색 링크를 계산해 줘.',
+  },
+  {
+    id: 'qp-consult',
+    titleKo: 'PoE 2 1.0 맞춤 빌드 상담 폼',
+    descKo: 'A2UI 인터랙티브 폼으로 목표·방어·예산 선택 후 맞춤 설계',
+    prompt: '새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.',
+  },
+];
+
+const PROVIDER_BADGE_KO: Record<AiProviderId, string> = {
+  openai_siwc: 'ChatGPT 구독',
+  openai_api: 'OpenAI API',
+  anthropic_api: 'Anthropic API',
+  claude_cli: 'Claude CLI',
+  local_coach: '로컬 코치',
+};
+
+export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatPaneProps) {
+  const [draft, setDraft] = useState('');
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const activeThread = useMemo(
+    () => store.aiThreads.find((t) => t.id === store.activeAiThreadId) ?? store.aiThreads[0],
+    [store.aiThreads, store.activeAiThreadId],
+  );
+  const messages = activeThread?.messages ?? [];
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, store.aiStreaming, activeThread?.id]);
+
+  const handleSubmit = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || store.aiStreaming) return;
+    setDraft('');
+    await store.sendAiMessage(trimmed);
+  };
+
+  const handlePasteItemQuestion = async () => {
+    const text = await readClipboard();
+    if (!text || text.trim().length < 10) {
+      store.pushToast('gold', '아이템 붙여넣기 안내', '인게임에서 Ctrl+C로 아이템을 복사한 뒤 다시 클릭하거나 직접 붙여넣으세요.');
+      return;
+    }
+    setDraft(`방금 복사한 아래 PoE 2 아이템을 내 현재 빌드와 비교해서 업그레이드인지 분석해 줘:\n\n${text.trim()}`);
+  };
+
+  const providerReady = (p: AiProviderId): boolean => {
+    if (p === 'local_coach') return true;
+    if (p === 'openai_siwc') {
+      return store.aiAuthStatus.openaiSiwcConnected && store.aiAuthStatus.openaiSiwcPlanUsageGranted;
+    }
+    if (p === 'openai_api') return store.aiAuthStatus.openaiApiKeySet;
+    if (p === 'anthropic_api') return store.aiAuthStatus.anthropicApiKeySet;
+    return false;
+  };
+
+  const cycleWebSearch = () => {
+    const order: AiWebSearchMode[] = ['auto', 'on', 'off'];
+    const idx = order.indexOf(store.aiSettings.webSearchMode);
+    store.updateAiSettings({ webSearchMode: order[(idx + 1) % order.length] });
+  };
+
+  const webSearchLabel =
+    store.aiSettings.webSearchMode === 'auto'
+      ? '웹검색: 자동'
+      : store.aiSettings.webSearchMode === 'on'
+        ? '웹검색: 항상'
+        : '웹검색: 끄기';
+
+  return (
+    <div className={`ai-chat-pane ${compact ? 'compact' : ''}`}>
+      {/* Control strip */}
+      <div className="ai-toolbar">
+        <div className="ai-toolbar-left">
+          <select
+            className="select ai-model-select"
+            aria-label="AI 프로바이더 및 모델 선택"
+            value={`${store.aiSettings.provider}::${store.aiSettings.model}`}
+            onChange={(e) => {
+              const [provider, model] = e.target.value.split('::') as [AiProviderId, string];
+              store.updateAiSettings({ provider, model });
+            }}
+          >
+            {store.aiModels.map((m) => (
+              <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                {m.labelKo} {providerReady(m.provider) ? '✓' : '(미연결)'}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            aria-label="최신 AI 모델 목록 동기화"
+            title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
+            disabled={store.aiModelsLoading}
+            onClick={() => void store.refreshAiModels()}
+          >
+            <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="AI 구독 및 API 연결 설정"
+            onClick={() => store.setAiConnectionModalOpen(true)}
+          >
+            <KeyRound size={12} />
+            연결 설정
+          </button>
+        </div>
+
+        <div className="ai-toolbar-right">
+          <button
+            type="button"
+            className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
+            aria-label="PoE 2 1.0 웹 검색 모드 전환"
+            onClick={cycleWebSearch}
+          >
+            <Globe size={11} />
+            {webSearchLabel}
+          </button>
+        </div>
+      </div>
+
+      {/* Context slice toggles */}
+      <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
+        <span className="ai-context-label">컨텍스트:</span>
+        {(
+          [
+            { key: 'buildSummary', label: '현재 빌드' },
+            { key: 'gearAndGaps', label: '장비·결손' },
+            { key: 'recentDeaths', label: '사망 로그' },
+            { key: 'appraisedItem', label: '감정 아이템' },
+          ] as const
+        ).map((item) => {
+          const on = store.aiSettings.contextSlices[item.key];
+          return (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={on}
+              className={`ai-ctx-chip ${on ? 'active' : ''}`}
+              onClick={() =>
+                store.updateAiSettings({
+                  contextSlices: { ...store.aiSettings.contextSlices, [item.key]: !on },
+                })
+              }
+            >
+              {on && <Check size={10} strokeWidth={3} />}
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Messages / Empty Welcome */}
+      <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용">
+        {messages.length === 0 ? (
+          <div className="ai-welcome">
+            <div className="ai-welcome-head">
+              <Sparkles size={18} style={{ color: 'var(--gold)' }} />
+              <div>
+                <h3 className="ai-welcome-title">PoE 2 1.0 AI 빌드 코치 · A2UI 코파일럿</h3>
+                <p className="ai-welcome-sub">
+                  현재 빌드 <strong>{store.pob2State.buildName}</strong>
+                  {store.pob2Report
+                    ? ` (DPS ${store.pob2Report.effectiveDps.toLocaleString()} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
+                    : ''}
+                  를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
+                </p>
+              </div>
+            </div>
+
+            <div className={`ai-quick-grid ${compact ? 'compact' : ''}`}>
+              {QUICK_PROMPTS.map((qp) => (
+                <button
+                  key={qp.id}
+                  type="button"
+                  className="ai-quick-card"
+                  onClick={() => void store.sendAiMessage(qp.prompt)}
+                >
+                  <span className="ai-quick-title">{qp.titleKo}</span>
+                  <span className="ai-quick-desc">{qp.descKo}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="ai-message-list">
+            {messages.map((msg) => {
+              const isUser = msg.role === 'user';
+              const tracesOpen = expandedTraces[msg.id] ?? false;
+              return (
+                <article
+                  key={msg.id}
+                  className={`ai-msg ${isUser ? 'ai-msg-user' : 'ai-msg-assistant'}`}
+                  data-role={msg.role}
+                >
+                  <div className="ai-msg-meta">
+                    <span className="ai-msg-author">
+                      {isUser ? '나' : `AI 코치 · ${PROVIDER_BADGE_KO[msg.provider ?? store.aiSettings.provider]}`}
+                    </span>
+                    {!isUser && msg.model && <span className="tag tag-quiet mono">{msg.model}</span>}
+                    {msg.status === 'streaming' && (
+                      <span className="ai-status-pill">
+                        <Loader2 size={11} className="spin" />
+                        {msg.statusNote ?? '생성 중…'}
+                      </span>
+                    )}
+                    {msg.status === 'error' && <span className="tag tag-crimson">오류</span>}
+                    {msg.status === 'cancelled' && <span className="tag tag-quiet">중단됨</span>}
+                  </div>
+
+                  {/* Tool Traces */}
+                  {!isUser && msg.toolTraces.length > 0 && (
+                    <div className="ai-trace-box">
+                      <button
+                        type="button"
+                        className="ai-trace-toggle"
+                        aria-expanded={tracesOpen}
+                        onClick={() =>
+                          setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                        }
+                      >
+                        {tracesOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                        <Wrench size={11} />
+                        <span>계산기·도구 {msg.toolTraces.length}회 실행</span>
+                      </button>
+                      {tracesOpen && (
+                        <div className="ai-trace-list">
+                          {msg.toolTraces.map((tr) => (
+                            <div key={tr.id} className="ai-trace-row">
+                              <span className={`tag ${tr.status === 'ok' ? 'tag-jade' : tr.status === 'error' ? 'tag-crimson' : 'tag-gold'}`}>
+                                {tr.labelKo}
+                              </span>
+                              <span className="ai-trace-summary">{tr.summaryKo ?? tr.name}</span>
+                              {tr.durationMs !== undefined && (
+                                <span className="mono ai-trace-ms">{tr.durationMs}ms</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Prose */}
+                  {msg.content && (
+                    <div className="ai-msg-body">
+                      {isUser ? <div className="ai-user-text">{msg.content}</div> : <AiMarkdown content={msg.content} />}
+                    </div>
+                  )}
+
+                  {/* Declarative A2UI v1.0 Surfaces */}
+                  {!isUser && msg.surfaces.length > 0 && (
+                    <div className="ai-surfaces-stack">
+                      {msg.surfaces.map((surface) => (
+                        <A2uiSurfaceRenderer
+                          key={surface.surfaceId}
+                          surface={surface}
+                          proposals={store.aiProposals}
+                          canUndoProposalId={store.canUndoProposalId}
+                          onDispatchAction={(dispatch) => {
+                            void store.dispatchA2uiAction(dispatch, { onJumpToTreeNode });
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Composer */}
+      <div className="ai-composer">
+        <textarea
+          className="ai-composer-input"
+          rows={compact ? 2 : 3}
+          aria-label="AI 빌드 코치에게 질문 입력"
+          placeholder="PoE 2 1.0 빌드, 다음 패시브 노드, 장비 업그레이드, 보스 기믹을 물어보세요… (Enter 전송 · Shift+Enter 줄바꿈)"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void handleSubmit();
+            }
+          }}
+        />
+        <div className="ai-composer-actions">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            title="인게임 Ctrl+C 아이템을 붙여넣어 비교 질문 작성"
+            onClick={() => void handlePasteItemQuestion()}
+          >
+            <ClipboardPaste size={12} />
+            복사 아이템 질문
+          </button>
+
+          <div style={{ display: 'inline-flex', gap: 6 }}>
+            {store.aiStreaming ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => store.cancelAiMessage()}
+              >
+                <Square size={11} />
+                생성 중단
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!draft.trim()}
+                onClick={() => void handleSubmit()}
+              >
+                <Send size={12} />
+                전송
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

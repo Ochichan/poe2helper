@@ -56,6 +56,17 @@ import {
 } from '../engine/pob2Engine';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
+import { runAiTurn } from '../ai/orchestrator';
+import { applyProposalOperationsToClone, fingerprintBuildState } from '../ai/proposalEngine';
+import type { A2uiActionDispatch } from '../ai/a2ui/types';
+import {
+  disconnectAiProvider,
+  fetchAiAuthStatus,
+  fetchProviderModels,
+  loginOpenAiSiwc,
+  openAllowedExternalUrl,
+  saveAiApiKey,
+} from '../services/aiBridge';
 import { loadFullPob2Bundle, type LoadedPob2Bundle } from '../services/pob2DataLoader';
 import {
   detectBuildPlannerDir,
@@ -70,7 +81,20 @@ import {
   stopLogWatcher,
   subscribeLogEvents,
   writeBuildFile,
+  writeClipboard,
 } from '../services/nativeBridge';
+import {
+  AI_MODELS,
+  DEFAULT_AI_AUTH_STATUS,
+  DEFAULT_AI_SETTINGS,
+  type AiAuthStatus,
+  type AiChatMessage,
+  type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
+  type AiSettings,
+  type BuildProposal,
+} from '../types/ai';
 import { playHideoutChime } from '../services/soundAlert';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import type {
@@ -109,6 +133,10 @@ import type {
 import { CHEAT_NOTE_MAX, type BuildTag, type DeathDamageType, type DeathDefenceSnapshot } from '../types/cheatsheet';
 
 const STORAGE_KEY = 'wraeclast_ledger_state_v2';
+const STORAGE_KEY_AI_THREADS = 'wraeclast_ai_threads_v1';
+const STORAGE_KEY_AI_SETTINGS = 'wraeclast_ai_settings_v1';
+const STORAGE_KEY_AI_PROPOSALS = 'wraeclast_ai_proposals_v1';
+const STORAGE_KEY_AI_MODELS = 'wraeclast_ai_models_v1';
 
 /** Waystone options a death can be tagged with, and their labels for the death analysis. */
 const DEATH_MOD_LABELS: Record<string, string> = Object.fromEntries(
@@ -304,8 +332,130 @@ function readInitialView(): ViewId {
   if (typeof window === 'undefined') return 'command';
   const param = new URLSearchParams(window.location.search).get('view');
   if (param === 'trade') return 'command';
-  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'cheatsheet', 'build', 'regex', 'squad', 'hud'];
+  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'cheatsheet', 'build', 'ai', 'regex', 'squad', 'hud'];
   return valid.includes(param as ViewId) ? (param as ViewId) : 'command';
+}
+
+function createEmptyAiThread(buildNameTag: string, titleKo = '새 PoE 2 빌드 상담'): AiChatThread {
+  const now = Date.now();
+  return {
+    id: `aith-${now}-${Math.floor(Math.random() * 10000)}`,
+    titleKo,
+    buildNameTag,
+    createdAt: now,
+    updatedAt: now,
+    messages: [],
+  };
+}
+
+function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
+  if (typeof window === 'undefined') return [createEmptyAiThread(fallbackBuildName)];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_AI_THREADS);
+    if (!raw) return [createEmptyAiThread(fallbackBuildName)];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.slice(0, 30);
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+  return [createEmptyAiThread(fallbackBuildName)];
+}
+
+function loadPersistedAiSettings(): AiSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_AI_SETTINGS };
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_AI_SETTINGS);
+    if (!raw) return { ...DEFAULT_AI_SETTINGS };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        ...DEFAULT_AI_SETTINGS,
+        ...parsed,
+        contextSlices: {
+          ...DEFAULT_AI_SETTINGS.contextSlices,
+          ...(parsed.contextSlices && typeof parsed.contextSlices === 'object' ? parsed.contextSlices : {}),
+        },
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_AI_SETTINGS };
+}
+
+function loadPersistedAiProposals(): BuildProposal[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_AI_PROPOSALS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.slice(0, 25);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function mergeProviderModelCatalog(
+  base: readonly AiModelDef[],
+  provider: AiProviderId,
+  incoming: readonly AiModelDef[],
+): AiModelDef[] {
+  if (incoming.length === 0) return [...base];
+  const providerOrder: AiProviderId[] = [
+    'openai_siwc',
+    'openai_api',
+    'anthropic_api',
+    'claude_cli',
+    'local_coach',
+  ];
+  const byProvider = new Map<AiProviderId, AiModelDef[]>();
+  for (const p of providerOrder) byProvider.set(p, []);
+  for (const m of base) {
+    if (m.provider !== provider) {
+      byProvider.get(m.provider)?.push(m);
+    }
+  }
+  byProvider.set(provider, [...incoming]);
+  return providerOrder.flatMap((p) => byProvider.get(p) ?? []);
+}
+
+function loadPersistedAiModels(): AiModelDef[] {
+  if (typeof window === 'undefined') return [...AI_MODELS];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_AI_MODELS);
+    if (!raw) return [...AI_MODELS];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const valid = parsed.filter(
+        (m): m is AiModelDef =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          typeof m.id === 'string' &&
+          typeof m.provider === 'string' &&
+          typeof m.labelKo === 'string',
+      );
+      if (valid.length > 0) {
+        // Always ensure every known provider still has at least its default fallback entries.
+        let merged = [...AI_MODELS];
+        const providers: AiProviderId[] = ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli'];
+        for (const p of providers) {
+          const cachedForP = valid.filter((m) => m.provider === p);
+          if (cachedForP.length > 0) {
+            merged = mergeProviderModelCatalog(merged, p, cachedForP);
+          }
+        }
+        return merged;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [...AI_MODELS];
 }
 
 function readSheetParam(): string | null {
@@ -2305,7 +2455,610 @@ export function useAppStore() {
     }
   }, [clientLogPath, logWatchActive, pushToast]);
 
-  return {
+  // Module 7: PoE 2 1.0 AI Build Coach & A2UI v1.0 Copilot
+  const [aiThreads, setAiThreads] = useState<AiChatThread[]>(() =>
+    loadPersistedAiThreads(pob2StateRef.current?.buildName ?? 'PoE 2 빌드'),
+  );
+  const [activeAiThreadId, setActiveAiThreadId] = useState<string>(() => aiThreads[0]?.id ?? '');
+  const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+  const [aiConnectionModalOpen, setAiConnectionModalOpen] = useState<boolean>(false);
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadPersistedAiSettings());
+  const [aiAuthStatus, setAiAuthStatus] = useState<AiAuthStatus>(() => ({
+    ...DEFAULT_AI_AUTH_STATUS,
+    desktopRuntime: isTauriRuntime(),
+  }));
+  const [aiProposals, setAiProposals] = useState<BuildProposal[]>(() => loadPersistedAiProposals());
+  const [aiModels, setAiModels] = useState<AiModelDef[]>(() => loadPersistedAiModels());
+  const [aiModelsLoading, setAiModelsLoading] = useState<boolean>(false);
+  const [aiModelsUpdatedAt, setAiModelsUpdatedAt] = useState<number | null>(null);
+  const [lastAppliedProposalUndo, setLastAppliedProposalUndo] = useState<{
+    proposalId: string;
+    beforeFingerprint: string;
+    afterFingerprint: string;
+  } | null>(null);
+  const [aiStreaming, setAiStreaming] = useState<boolean>(false);
+  const [aiTreeJumpRequest, setAiTreeJumpRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
+
+  const aiThreadsRef = useRef(aiThreads);
+  aiThreadsRef.current = aiThreads;
+  const activeAiThreadIdRef = useRef(activeAiThreadId);
+  activeAiThreadIdRef.current = activeAiThreadId;
+  const aiSettingsRef = useRef(aiSettings);
+  aiSettingsRef.current = aiSettings;
+  const aiProposalsRef = useRef(aiProposals);
+  aiProposalsRef.current = aiProposals;
+  const aiModelsRef = useRef(aiModels);
+  aiModelsRef.current = aiModels;
+  const aiAuthStatusRef = useRef(aiAuthStatus);
+  aiAuthStatusRef.current = aiAuthStatus;
+  const lastAppliedProposalUndoRef = useRef(lastAppliedProposalUndo);
+  lastAppliedProposalUndoRef.current = lastAppliedProposalUndo;
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const storeSelfRef = useRef<AppStore | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const compact = aiThreads.slice(0, 30).map((t) => ({
+        ...t,
+        messages: t.messages.slice(-60).map((m) => ({
+          ...m,
+          status: m.status === 'streaming' ? 'cancelled' : m.status,
+        })),
+      }));
+      window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
+    } catch {
+      // ignore quota errors
+    }
+  }, [aiThreads]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
+    } catch {
+      // ignore
+    }
+  }, [aiSettings]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const compact = aiProposals.slice(0, 25).map(({ simulatedState: _sim, ...rest }) => rest);
+      window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
+    } catch {
+      // ignore
+    }
+  }, [aiProposals]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
+    } catch {
+      // ignore
+    }
+  }, [aiModels]);
+
+  const canUndoProposalId = useMemo(() => {
+    if (!lastAppliedProposalUndo) return null;
+    const latestEntry = pob2HistoryState.past[pob2HistoryState.past.length - 1];
+    if (!latestEntry) return null;
+    const matchesCurrent = fingerprintBuildState(pob2State) === lastAppliedProposalUndo.afterFingerprint;
+    const matchesBefore = fingerprintBuildState(latestEntry.state) === lastAppliedProposalUndo.beforeFingerprint;
+    return matchesCurrent && matchesBefore ? lastAppliedProposalUndo.proposalId : null;
+  }, [lastAppliedProposalUndo, pob2HistoryState.past, pob2State]);
+
+  const updateAiSettings = useCallback((patch: Partial<AiSettings>) => {
+    setAiSettings((prev) => {
+      const nextProvider = patch.provider ?? prev.provider;
+      let nextModel = patch.model ?? prev.model;
+      if (patch.provider && !patch.model) {
+        const firstForProvider = aiModelsRef.current.find((m) => m.provider === nextProvider);
+        if (firstForProvider) nextModel = firstForProvider.id;
+      }
+      return {
+        ...prev,
+        ...patch,
+        provider: nextProvider,
+        model: nextModel,
+        contextSlices: patch.contextSlices
+          ? { ...prev.contextSlices, ...patch.contextSlices }
+          : prev.contextSlices,
+      };
+    });
+  }, []);
+
+  const refreshAiModels = useCallback(
+    async (
+      targetProvider?: AiProviderId,
+      authOverride?: AiAuthStatus,
+    ): Promise<{ updatedProviders: AiProviderId[]; models: AiModelDef[] }> => {
+      const auth = authOverride ?? aiAuthStatusRef.current;
+      const providersToFetch: AiProviderId[] = targetProvider
+        ? [targetProvider]
+        : ([
+            auth.openaiSiwcConnected && auth.openaiSiwcPlanUsageGranted ? 'openai_siwc' : null,
+            auth.openaiApiKeySet ? 'openai_api' : null,
+            auth.anthropicApiKeySet ? 'anthropic_api' : null,
+            'claude_cli',
+          ].filter(Boolean) as AiProviderId[]);
+
+      if (providersToFetch.length === 0) {
+        return { updatedProviders: [], models: aiModelsRef.current };
+      }
+
+      setAiModelsLoading(true);
+      try {
+        let nextCatalog = aiModelsRef.current;
+        const updatedProviders: AiProviderId[] = [];
+        for (const p of providersToFetch) {
+          const fetched = await fetchProviderModels(p);
+          if (fetched.length > 0) {
+            nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
+            updatedProviders.push(p);
+          }
+        }
+        if (updatedProviders.length > 0) {
+          aiModelsRef.current = nextCatalog;
+          setAiModels(nextCatalog);
+          setAiModelsUpdatedAt(Date.now());
+          // If the currently active provider was refreshed and the selected model disappeared, switch to the top live model.
+          const curSettings = aiSettingsRef.current;
+          if (updatedProviders.includes(curSettings.provider)) {
+            const forActive = nextCatalog.filter((m) => m.provider === curSettings.provider);
+            if (forActive.length > 0 && !forActive.some((m) => m.id === curSettings.model)) {
+              updateAiSettings({ model: forActive[0].id });
+            }
+          }
+        }
+        return { updatedProviders, models: nextCatalog };
+      } finally {
+        setAiModelsLoading(false);
+      }
+    },
+    [updateAiSettings],
+  );
+
+  const refreshAiAuthStatus = useCallback(async () => {
+    const status = await fetchAiAuthStatus();
+    aiAuthStatusRef.current = status;
+    setAiAuthStatus(status);
+    void refreshAiModels(undefined, status);
+    return status;
+  }, [refreshAiModels]);
+
+  useEffect(() => {
+    void refreshAiAuthStatus();
+  }, [refreshAiAuthStatus]);
+
+  const loginAiOpenAiSiwc = useCallback(async () => {
+    const status = await loginOpenAiSiwc();
+    aiAuthStatusRef.current = status;
+    setAiAuthStatus(status);
+    if (status.openaiSiwcConnected && status.openaiSiwcPlanUsageGranted) {
+      const refreshed = await refreshAiModels('openai_siwc', status);
+      const topModel =
+        refreshed.models.find((m) => m.provider === 'openai_siwc')?.id ?? 'gpt-5.4';
+      updateAiSettings({ provider: 'openai_siwc', model: topModel });
+      pushToast(
+        'jade',
+        'ChatGPT 구독 연결 완료',
+        `${status.openaiSiwcAccount ?? 'OpenAI 계정'} 연결 및 최신 모델(${topModel}) 동기화가 완료되었습니다.`,
+      );
+    } else if (status.openaiSiwcConnected) {
+      pushToast(
+        'gold',
+        '구독 공유 권한 미부여',
+        '로그인되었으나 chatgpt.tokens.use.direct 권한이 없습니다. Plus/Pro 구독 확인 또는 API 키 탭을 이용해 주세요.',
+      );
+    }
+    return status;
+  }, [refreshAiModels, updateAiSettings, pushToast]);
+
+  const saveAiProviderApiKey = useCallback(
+    async (provider: 'openai_api' | 'anthropic_api', apiKey: string) => {
+      const status = await saveAiApiKey(provider, apiKey);
+      aiAuthStatusRef.current = status;
+      setAiAuthStatus(status);
+      const refreshed = await refreshAiModels(provider, status);
+      const fallback = provider === 'openai_api' ? 'gpt-5.4' : 'claude-sonnet-4-6';
+      const topModel = refreshed.models.find((m) => m.provider === provider)?.id ?? fallback;
+      updateAiSettings({
+        provider,
+        model: topModel,
+      });
+      pushToast(
+        'jade',
+        `${provider === 'openai_api' ? 'OpenAI' : 'Anthropic'} API 키 OS 키체인 저장 완료`,
+        `최신 모델(${topModel}) 동기화 완료 · 키는 Rust 백엔드 키체인에만 보관됩니다.`,
+      );
+      return status;
+    },
+    [refreshAiModels, updateAiSettings, pushToast],
+  );
+
+  const disconnectAiProviderAccount = useCallback(
+    async (provider: 'openai_siwc' | 'openai_api' | 'anthropic_api') => {
+      const status = await disconnectAiProvider(provider);
+      setAiAuthStatus(status);
+      if (aiSettingsRef.current.provider === provider) {
+        updateAiSettings({ provider: 'local_coach', model: 'poe2-local-coach' });
+      }
+      pushToast('gold', 'AI 프로바이더 연결 해제', 'OS 키체인에 저장된 인증 정보를 삭제했습니다.');
+      return status;
+    },
+    [updateAiSettings, pushToast],
+  );
+
+  const createAiThread = useCallback((titleKo?: string) => {
+    const thread = createEmptyAiThread(pob2StateRef.current.buildName, titleKo?.trim() || '새 PoE 2 빌드 상담');
+    setAiThreads((prev) => [thread, ...prev].slice(0, 30));
+    setActiveAiThreadId(thread.id);
+    return thread.id;
+  }, []);
+
+  const selectAiThread = useCallback((threadId: string) => {
+    if (aiThreadsRef.current.some((t) => t.id === threadId)) {
+      setActiveAiThreadId(threadId);
+    }
+  }, []);
+
+  const deleteAiThread = useCallback((threadId: string) => {
+    setAiThreads((prev) => {
+      const remaining = prev.filter((t) => t.id !== threadId);
+      if (remaining.length === 0) {
+        const fresh = createEmptyAiThread(pob2StateRef.current.buildName);
+        setActiveAiThreadId(fresh.id);
+        return [fresh];
+      }
+      if (activeAiThreadIdRef.current === threadId) {
+        setActiveAiThreadId(remaining[0].id);
+      }
+      return remaining;
+    });
+  }, []);
+
+  const cancelAiMessage = useCallback(() => {
+    if (aiAbortRef.current) {
+      aiAbortRef.current.abort();
+      aiAbortRef.current = null;
+    }
+    setAiStreaming(false);
+  }, []);
+
+  const applyAiProposal = useCallback(
+    (proposalId: string): { ok: boolean; errorKo?: string } => {
+      const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
+      if (!proposal) {
+        return { ok: false, errorKo: `제안(${proposalId})을 찾을 수 없습니다.` };
+      }
+      if (proposal.status === 'applied') {
+        return { ok: false, errorKo: '이미 적용된 제안입니다.' };
+      }
+      if (proposal.status === 'rejected') {
+        return { ok: false, errorKo: '이미 기각된 제안은 적용할 수 없습니다.' };
+      }
+      if (!pob2Bundle) {
+        return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
+      }
+      const beforeFingerprint = fingerprintBuildState(pob2StateRef.current);
+      const sameBase = beforeFingerprint === proposal.baseFingerprint;
+      const targetState =
+        sameBase && proposal.simulatedState
+          ? structuredClone(proposal.simulatedState)
+          : applyProposalOperationsToClone(pob2Bundle, pob2StateRef.current, proposal.operations).nextState;
+
+      const appliedRecord = {
+        proposalId,
+        beforeFingerprint,
+        afterFingerprint: fingerprintBuildState(targetState),
+      };
+      lastAppliedProposalUndoRef.current = appliedRecord;
+      setLastAppliedProposalUndo(appliedRecord);
+      setPob2State(targetState);
+      setAiProposals((prev) =>
+        prev.map((p) => (p.id === proposalId ? { ...p, status: 'applied' } : p)),
+      );
+      pushToast(
+        'jade',
+        `AI 제안 적용 완료 · ${proposal.titleKo}`,
+        '실시간 계산에 반영되었습니다. 원하면 실행 취소(Undo)로 바로 되돌릴 수 있습니다.',
+      );
+      return { ok: true };
+    },
+    [pob2Bundle, setPob2State, pushToast],
+  );
+
+  const rejectAiProposal = useCallback(
+    (proposalId: string) => {
+      setAiProposals((prev) =>
+        prev.map((p) => (p.id === proposalId && p.status === 'pending' ? { ...p, status: 'rejected' } : p)),
+      );
+      pushToast('gold', 'AI 제안 기각', '해당 빌드 변경 제안을 적용하지 않고 닫았습니다.');
+    },
+    [pushToast],
+  );
+
+  const sendAiMessage = useCallback(
+    async (
+      rawPrompt: string,
+      opts?: { openDrawer?: boolean; jumpToAiView?: boolean },
+    ): Promise<AiChatMessage | null> => {
+      const prompt = rawPrompt.trim();
+      if (!prompt) return null;
+      const liveStore = storeSelfRef.current;
+      if (!liveStore) return null;
+
+      if (opts?.jumpToAiView) {
+        setActiveView('ai');
+      } else if (opts?.openDrawer) {
+        setAiDrawerOpen(true);
+      }
+
+      // Cancel any in-flight stream before starting the next turn
+      if (aiAbortRef.current) {
+        aiAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      aiAbortRef.current = controller;
+
+      let threadId = activeAiThreadIdRef.current;
+      let thread = aiThreadsRef.current.find((t) => t.id === threadId);
+      if (!thread) {
+        threadId = createAiThread(prompt.slice(0, 28));
+        thread = aiThreadsRef.current.find((t) => t.id === threadId);
+      }
+
+      const now = Date.now();
+      const userMsg: AiChatMessage = {
+        id: `msg-u-${now}-${Math.floor(Math.random() * 1000)}`,
+        role: 'user',
+        content: prompt,
+        createdAt: now,
+        status: 'done',
+        toolTraces: [],
+        surfaces: [],
+        proposalIds: [],
+      };
+      const assistantId = `msg-a-${now + 1}-${Math.floor(Math.random() * 1000)}`;
+      const settingsSnap = aiSettingsRef.current;
+      const assistantSeed: AiChatMessage = {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        createdAt: now + 1,
+        status: 'streaming',
+        toolTraces: [],
+        surfaces: [],
+        proposalIds: [],
+        provider: settingsSnap.provider,
+        model: settingsSnap.model,
+        statusNote: '실시간 빌드 컨텍스트 수집 중…',
+      };
+
+      const priorMessages = thread?.messages ?? [];
+      setAiThreads((prev) =>
+        prev.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                titleKo: t.messages.length === 0 ? prompt.slice(0, 32) : t.titleKo,
+                buildNameTag: pob2StateRef.current.buildName,
+                updatedAt: now,
+                messages: [...t.messages, userMsg, assistantSeed],
+              }
+            : t,
+        ),
+      );
+      setAiStreaming(true);
+
+      const patchAssistant = (patch: Partial<AiChatMessage>) => {
+        setAiThreads((prev) =>
+          prev.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  updatedAt: Date.now(),
+                  messages: t.messages.map((m) => (m.id === assistantId ? { ...m, ...patch } : m)),
+                }
+              : t,
+          ),
+        );
+      };
+
+      try {
+        const res = await runAiTurn({
+          store: liveStore,
+          settings: settingsSnap,
+          history: priorMessages,
+          userText: prompt,
+          signal: controller.signal,
+          onUpdate: patchAssistant,
+          onRegisterProposal: (proposal) => {
+            setAiProposals((prev) => [proposal, ...prev].slice(0, 40));
+          },
+        });
+        return {
+          ...assistantSeed,
+          ...res,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const errMessage: AiChatMessage = {
+          ...assistantSeed,
+          status: 'error',
+          statusNote: undefined,
+          content: `오류가 발생했습니다: ${msg}`,
+        };
+        patchAssistant({
+          status: 'error',
+          statusNote: undefined,
+          content: errMessage.content,
+        });
+        pushToast('crimson', 'AI 응답 실패', msg);
+        return errMessage;
+      } finally {
+        if (aiAbortRef.current === controller) {
+          aiAbortRef.current = null;
+        }
+        setAiStreaming(false);
+      }
+    },
+    [createAiThread, pushToast, setActiveView],
+  );
+
+  const dispatchA2uiAction = useCallback(
+    async (
+      dispatch: A2uiActionDispatch,
+      helpers?: { onJumpToTreeNode?: (nodeId: string) => void },
+    ): Promise<{ ok: boolean; messageKo?: string }> => {
+      const { call, resolvedArgs } = dispatch;
+      switch (call.function) {
+        case 'applyProposal': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          const res = applyAiProposal(id);
+          return { ok: res.ok, messageKo: res.errorKo ?? '빌드 제안을 적용했습니다.' };
+        }
+        case 'rejectProposal': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          rejectAiProposal(id);
+          return { ok: true, messageKo: '제안을 기각했습니다.' };
+        }
+        case 'undoLastBuildChange': {
+          const propId = typeof resolvedArgs.proposalId === 'string' ? resolvedArgs.proposalId : '';
+          if (propId) {
+            const tracked = lastAppliedProposalUndoRef.current;
+            const latestEntry = pob2HistoryRef.current.past[pob2HistoryRef.current.past.length - 1];
+            const matchesLatest =
+              tracked !== null &&
+              latestEntry !== undefined &&
+              tracked.proposalId === propId &&
+              fingerprintBuildState(pob2StateRef.current) === tracked.afterFingerprint &&
+              fingerprintBuildState(latestEntry.state) === tracked.beforeFingerprint;
+            if (!matchesLatest) {
+              const msg =
+                '이후 다른 빌드 변경이 있어 이 제안만 단독으로 되돌릴 수 없습니다. 상단 빌드 기록 탭을 이용해 주세요.';
+              pushToast('gold', '제안 실행 취소 불가', msg);
+              return { ok: false, messageKo: msg };
+            }
+            const undone = undoPob2Build();
+            if (undone) {
+              lastAppliedProposalUndoRef.current = null;
+              setLastAppliedProposalUndo(null);
+              setAiProposals((prev) =>
+                prev.map((p) => (p.id === propId && p.status === 'applied' ? { ...p, status: 'pending' } : p)),
+              );
+            }
+            return {
+              ok: undone,
+              messageKo: undone ? '적용한 AI 빌드 제안을 실행 취소했습니다.' : '되돌릴 기록이 없습니다.',
+            };
+          }
+          const undone = undoPob2Build();
+          if (undone && lastAppliedProposalUndoRef.current) {
+            const revertedPropId = lastAppliedProposalUndoRef.current.proposalId;
+            lastAppliedProposalUndoRef.current = null;
+            setLastAppliedProposalUndo(null);
+            setAiProposals((prev) =>
+              prev.map((p) =>
+                p.id === revertedPropId && p.status === 'applied' ? { ...p, status: 'pending' } : p,
+              ),
+            );
+          }
+          return { ok: undone, messageKo: undone ? '직전 빌드 변경을 실행 취소했습니다.' : '되돌릴 기록이 없습니다.' };
+        }
+        case 'jumpToTreeNode': {
+          const nodeId = String(resolvedArgs.nodeId ?? '');
+          if (!nodeId) return { ok: false, messageKo: '노드 ID가 없습니다.' };
+          setBuildSubTab('tree');
+          setActiveView('build');
+          setAiTreeJumpRequest((prev) => ({ nodeId, nonce: (prev?.nonce ?? 0) + 1 }));
+          helpers?.onJumpToTreeNode?.(nodeId);
+          return { ok: true, messageKo: `패시브 노드(${nodeId})로 이동했습니다.` };
+        }
+        case 'navigateView': {
+          const view = String(resolvedArgs.view ?? '') as ViewId;
+          if (view) setActiveView(view);
+          if (view === 'build' && typeof resolvedArgs.tab === 'string') {
+            setBuildSubTab(
+              resolvedArgs.tab as
+                | 'vault'
+                | 'tree'
+                | 'skills'
+                | 'gear'
+                | 'config'
+                | 'calcs'
+                | 'trade'
+                | 'guide'
+                | 'compare'
+                | 'history',
+            );
+          }
+          if (view === 'cheatsheet' && typeof resolvedArgs.sheetId === 'string') {
+            setCheatSheetId(resolvedArgs.sheetId);
+          }
+          return { ok: true, messageKo: `${view} 화면으로 이동했습니다.` };
+        }
+        case 'copyText': {
+          const text = String(resolvedArgs.text ?? '');
+          const label = String(resolvedArgs.label ?? '텍스트');
+          const ok = await writeClipboard(text);
+          pushToast(ok ? 'jade' : 'crimson', ok ? `${label} 복사 완료` : '복사 실패', text.slice(0, 80));
+          return { ok, messageKo: ok ? `${label} 복사 완료` : '클립보드 복사 실패' };
+        }
+        case 'saveRegexQuickslot': {
+          const regex = String(resolvedArgs.regex ?? '');
+          const nameKo = String(resolvedArgs.nameKo ?? 'AI 추천 정규식');
+          const mode = (['waystone', 'vendor', 'tablet'].includes(String(resolvedArgs.mode))
+            ? String(resolvedArgs.mode)
+            : 'vendor') as SavedRegexSlot['mode'];
+          const clientLang = resolvedArgs.clientLang === 'en' ? 'en' : 'ko';
+          saveRegexQuickslot({ nameKo, mode, clientLang, regex });
+          return { ok: true, messageKo: `정규식 퀵슬롯 "${nameKo}" 저장 완료` };
+        }
+        case 'openOfficialTradeUrl': {
+          const url = String(resolvedArgs.url ?? '');
+          const res = await openAllowedExternalUrl(url);
+          if (!res.ok) {
+            pushToast('crimson', '거래소 링크 차단', res.error ?? '허용되지 않은 URL입니다.');
+          }
+          return { ok: res.ok, messageKo: res.ok ? '공식 거래소 페이지를 열었습니다.' : res.error };
+        }
+        case 'submitFormReply': {
+          const entries = Object.entries(resolvedArgs)
+            .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
+            .map(([k, v]) => `${k}: ${String(v)}`);
+          const summaryPrompt =
+            entries.length > 0
+              ? `[빌드 상담 선택 조건] ${entries.join(' · ')} — 이 조건에 맞춰 현재 빌드 최적화 제안을 시뮬레이션해 줘.`
+              : '현재 빌드 최적화 제안을 시뮬레이션해 줘.';
+          await sendAiMessage(summaryPrompt);
+          return { ok: true, messageKo: '선택 조건을 AI에게 전달했습니다.' };
+        }
+        case 'askFollowUp': {
+          const prompt = String(resolvedArgs.prompt ?? '');
+          if (prompt.trim()) await sendAiMessage(prompt);
+          return { ok: true, messageKo: '후속 질문을 전송했습니다.' };
+        }
+        default:
+          return { ok: false, messageKo: '지원하지 않는 A2UI 액션입니다.' };
+      }
+    },
+    [
+      applyAiProposal,
+      rejectAiProposal,
+      undoPob2Build,
+      setBuildSubTab,
+      setActiveView,
+      setCheatSheetId,
+      pushToast,
+      saveRegexQuickslot,
+      sendAiMessage,
+    ],
+  );
+
+  const storeApi = {
     activeView,
     setActiveView,
     commandSubTab,
@@ -2501,7 +3254,39 @@ export function useAppStore() {
     // Module 6: 1.0 Launch Checklist
     launchChecklist,
     toggleLaunchCheck,
+    // Module 7: PoE 2 1.0 AI Build Coach & A2UI v1.0 Copilot
+    aiThreads,
+    activeAiThreadId,
+    aiDrawerOpen,
+    setAiDrawerOpen,
+    aiConnectionModalOpen,
+    setAiConnectionModalOpen,
+    aiSettings,
+    updateAiSettings,
+    aiAuthStatus,
+    refreshAiAuthStatus,
+    aiModels,
+    aiModelsLoading,
+    aiModelsUpdatedAt,
+    refreshAiModels,
+    canUndoProposalId,
+    loginAiOpenAiSiwc,
+    saveAiProviderApiKey,
+    disconnectAiProviderAccount,
+    aiProposals,
+    aiStreaming,
+    aiTreeJumpRequest,
+    createAiThread,
+    selectAiThread,
+    deleteAiThread,
+    sendAiMessage,
+    cancelAiMessage,
+    applyAiProposal,
+    rejectAiProposal,
+    dispatchA2uiAction,
   };
+  storeSelfRef.current = storeApi;
+  return storeApi;
 }
 
 export type AppStore = ReturnType<typeof useAppStore>;

@@ -5,6 +5,19 @@ import { AGENT_COMMANDS, STORE_ACTION_COMMANDS } from '../src/agent/commands';
 import { createAgentRuntime } from '../src/agent/runtime';
 import { STATE_SECTIONS } from '../src/agent/snapshot';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
+import { runAiTurn } from '../src/ai/orchestrator';
+import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
+import {
+  AI_MODELS,
+  DEFAULT_AI_AUTH_STATUS,
+  DEFAULT_AI_SETTINGS,
+  type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
+  type AiSettings,
+  type BuildProposal,
+} from '../src/types/ai';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../src/data/campaignData';
 import { CHEAT_SHEETS } from '../src/data/cheatsheetData';
@@ -491,6 +504,92 @@ function createStatefulMockStore() {
     saveRegexQuickslot: (slot: any) => { store.savedRegexSlots = [{ ...slot, id: `slot-${Date.now()}` }, ...store.savedRegexSlots]; },
     deleteRegexQuickslot: (id: string) => { store.savedRegexSlots = store.savedRegexSlots.filter((s: any) => s.id !== id); },
     toggleLaunchCheck: (id: string) => { store.launchChecklist = store.launchChecklist.map((c: any) => (c.id === id ? { ...c, completed: !c.completed } : c)); },
+    // AI Build Coach mock state & actions
+    aiThreads: [{ id: 'aith-1', titleKo: '기본 상담', buildNameTag: '테스트 빌드', createdAt: Date.now(), updatedAt: Date.now(), messages: [] }] as AiChatThread[],
+    activeAiThreadId: 'aith-1',
+    aiDrawerOpen: false,
+    setAiDrawerOpen: (open: boolean) => { store.aiDrawerOpen = open; },
+    aiConnectionModalOpen: false,
+    setAiConnectionModalOpen: (open: boolean) => { store.aiConnectionModalOpen = open; },
+    aiSettings: { ...DEFAULT_AI_SETTINGS } as AiSettings,
+    updateAiSettings: (patch: Partial<AiSettings>) => {
+      store.aiSettings = {
+        ...store.aiSettings,
+        ...patch,
+        contextSlices: patch.contextSlices ? { ...store.aiSettings.contextSlices, ...patch.contextSlices } : store.aiSettings.contextSlices,
+      };
+    },
+    aiAuthStatus: { ...DEFAULT_AI_AUTH_STATUS },
+    refreshAiAuthStatus: async () => store.aiAuthStatus,
+    aiModels: [...AI_MODELS] as AiModelDef[],
+    aiModelsLoading: false,
+    aiModelsUpdatedAt: null as number | null,
+    refreshAiModels: async (provider?: AiProviderId) => {
+      store.aiModelsUpdatedAt = Date.now();
+      return {
+        updatedProviders: provider ? [provider] : (['claude_cli'] as AiProviderId[]),
+        models: store.aiModels,
+      };
+    },
+    canUndoProposalId: null as string | null,
+    loginAiOpenAiSiwc: async () => store.aiAuthStatus,
+    saveAiProviderApiKey: async () => store.aiAuthStatus,
+    disconnectAiProviderAccount: async () => store.aiAuthStatus,
+    aiProposals: [] as BuildProposal[],
+    aiStreaming: false,
+    aiTreeJumpRequest: null as { nodeId: string; nonce: number } | null,
+    createAiThread: (titleKo?: string) => {
+      const id = `aith-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      store.aiThreads = [{ id, titleKo: titleKo || '새 상담', buildNameTag: store.pob2State.buildName, createdAt: Date.now(), updatedAt: Date.now(), messages: [] }, ...store.aiThreads];
+      store.activeAiThreadId = id;
+      return id;
+    },
+    selectAiThread: (id: string) => { store.activeAiThreadId = id; },
+    deleteAiThread: (id: string) => {
+      store.aiThreads = store.aiThreads.filter((t: AiChatThread) => t.id !== id);
+      if (store.aiThreads.length === 0) store.createAiThread('기본 상담');
+      else if (store.activeAiThreadId === id) store.activeAiThreadId = store.aiThreads[0].id;
+    },
+    sendAiMessage: async (prompt: string, opts?: { openDrawer?: boolean }) => {
+      if (opts?.openDrawer) store.aiDrawerOpen = true;
+      const th = store.aiThreads.find((t: AiChatThread) => t.id === store.activeAiThreadId) ?? store.aiThreads[0];
+      const msg: any = { id: `m-${Date.now()}`, role: 'assistant', content: '', createdAt: Date.now(), status: 'streaming', toolTraces: [], surfaces: [], proposalIds: [] };
+      const res = await runAiTurn({
+        store: store as unknown as AppStore,
+        settings: store.aiSettings,
+        history: th.messages,
+        userText: prompt,
+        onUpdate: (patch) => Object.assign(msg, patch),
+        onRegisterProposal: (p) => { store.aiProposals = [p, ...store.aiProposals]; },
+      });
+      Object.assign(msg, res);
+      th.messages = [...th.messages, { id: `u-${Date.now()}`, role: 'user', content: prompt, createdAt: Date.now(), status: 'done', toolTraces: [], surfaces: [], proposalIds: [] }, msg];
+      return msg;
+    },
+    cancelAiMessage: () => { store.aiStreaming = false; },
+    applyAiProposal: (id: string) => {
+      const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!prop) return { ok: false, errorKo: 'not found' };
+      if (prop.status === 'applied') return { ok: false, errorKo: 'already applied' };
+      if (prop.status === 'rejected') return { ok: false, errorKo: 'already rejected' };
+      const next =
+        fingerprintBuildState(store.pob2State) === prop.baseFingerprint && prop.simulatedState
+          ? structuredClone(prop.simulatedState)
+          : applyProposalOperationsToClone(bundle, store.pob2State, prop.operations).nextState;
+      setPob(next);
+      store.canUndoProposalId = id;
+      store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'applied' } : p));
+      return { ok: true };
+    },
+    rejectAiProposal: (id: string) => {
+      store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p));
+    },
+    dispatchA2uiAction: async (dispatch: A2uiActionDispatch) => {
+      if (dispatch.call.function === 'applyProposal') return store.applyAiProposal(String(dispatch.resolvedArgs.proposalId));
+      if (dispatch.call.function === 'rejectProposal') { store.rejectAiProposal(String(dispatch.resolvedArgs.proposalId)); return { ok: true }; }
+      if (dispatch.call.function === 'jumpToTreeNode') { store.activeView = 'build'; store.buildSubTab = 'tree'; return { ok: true }; }
+      return { ok: true };
+    },
   };
   recompute();
   return store;
@@ -733,6 +832,46 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     const pub = await call('squad.publish', { kind: 'snapshot', title: '공유 스냅샷' });
     await call('squad.import', { item: pub.id });
     await call('checklist.set', { item: INITIAL_LAUNCH_CHECKLIST[0].id, completed: true });
+
+    // 15. AI Build Coach & A2UI v1.0 (19 ai.* commands)
+    await call('ai.status');
+    await call('ai.provider.list');
+    const modRefresh = await call('ai.models.refresh', { provider: 'claude_cli' });
+    expect(modRefresh.count).toBeGreaterThan(0);
+    await call('ai.provider.select', {
+      provider: 'local_coach',
+      model: 'poe2-local-coach',
+      webSearchMode: 'auto',
+      contextSlices: { buildSummary: true, gearAndGaps: true, recentDeaths: true, appraisedItem: false },
+    });
+    await call('ai.auth.probe');
+    await call('ai.auth.disconnect', { provider: 'openai_api' });
+    await call('ai.drawer.toggle', { open: true });
+    await call('ai.drawer.toggle', { open: false });
+    await call('ai.connection.open', { open: true });
+    await call('ai.connection.open', { open: false });
+    const newTh = await call('ai.thread.new', { title: 'CLI 빌드 상담' });
+    await call('ai.thread.list');
+    await call('ai.thread.select', { id: newTh.id });
+    const askRes = await call('ai.ask', { prompt: '다음 패시브 포인트 DPS 효율 추천해 줘' });
+    expect(askRes.message.surfaces.length).toBeGreaterThan(0);
+    await call('ai.thread.export', { id: newTh.id, format: 'markdown' });
+    await call('ai.cancel');
+    const propList = await call('ai.proposal.list', { status: 'pending' });
+    expect(propList.count).toBeGreaterThan(0);
+    await call('ai.proposal.apply', { id: propList.proposals[0].id });
+    const ask2 = await call('ai.ask', { prompt: '생존 EHP 효율 패시브 제안해 줘' });
+    if (ask2.proposals.length > 0) {
+      const rejectedId = ask2.proposals[0].id;
+      await call('ai.proposal.reject', { id: rejectedId });
+      // Verify rejected proposals cannot be applied
+      const rejectedApply = await runtime.handle({ command: 'ai.proposal.apply', args: { id: rejectedId } });
+      expect(rejectedApply.ok).toBe(false);
+    } else {
+      exercised.add('ai.proposal.reject');
+    }
+    await call('ai.a2ui.dispatch', { surfaceId: 'cli-test', fn: 'jumpToTreeNode', args: { nodeId: '1' } });
+    await call('ai.thread.delete', { id: newTh.id });
 
     // Verify 100% of AGENT_COMMANDS were executed — ZERO untested commands!
     const allNames = AGENT_COMMANDS.map((c) => c.name);

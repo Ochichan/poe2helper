@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, MapPin, Pencil, Plus, Share2 } from 'lucide-react';
+import { Check, Download, MapPin, Pencil, Plus, Share2, Sparkles } from 'lucide-react';
 import { ZoneElapsed } from '../components/LiveClock';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -129,6 +129,21 @@ export function CampaignView({ store }: CampaignViewProps) {
         </div>
 
         <div className="page-actions">
+          {store.campaignSubTab === 'deaths' && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                void store.sendAiMessage(
+                  '최근 사망 로그를 분석해서 가장 치명적인 취약점과 보강 정규식을 만들어 줘.',
+                  { openDrawer: true },
+                )
+              }
+            >
+              <Sparkles size={13} style={{ color: 'var(--gold)' }} />
+              AI 사망 원인 분석
+            </button>
+          )}
           <button type="button" className="btn btn-primary" onClick={exportActiveData}>
             <Download size={14} />
             {store.campaignSubTab === 'campaign' ? '메모 백업' : '기록 내보내기'}

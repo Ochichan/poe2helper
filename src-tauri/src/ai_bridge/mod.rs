@@ -1,0 +1,467 @@
+//! Tauri AI Bridge — secure credential management, OpenAI SIWC subscription OAuth,
+//! streaming Responses/Messages API proxies, and Claude CLI availability probe.
+
+pub mod anthropic_stream;
+pub mod keyring_store;
+pub mod models;
+pub mod openai_siwc;
+pub mod openai_stream;
+
+use keyring_store::{
+    mask_secret_hint, CredentialVault, SLOT_ANTHROPIC_API_KEY, SLOT_OPENAI_API_KEY,
+    SLOT_OPENAI_SIWC,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, State};
+use tokio::sync::Mutex as AsyncMutex;
+use url::Url;
+
+const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
+    "auth.openai.com",
+    "chatgpt.com",
+    "platform.openai.com",
+    "console.anthropic.com",
+    "claude.ai",
+    "poe.game.daum.net",
+    "www.pathofexile.com",
+];
+
+pub struct AiBridgeState {
+    active_cancels: StdMutex<HashMap<String, Arc<AtomicBool>>>,
+    siwc_refresh_lock: Arc<AsyncMutex<()>>,
+}
+
+impl Default for AiBridgeState {
+    fn default() -> Self {
+        Self {
+            active_cancels: StdMutex::new(HashMap::new()),
+            siwc_refresh_lock: Arc::new(AsyncMutex::new(())),
+        }
+    }
+}
+
+impl AiBridgeState {
+    pub fn shutdown(&self) {
+        if let Ok(mut map) = self.active_cancels.lock() {
+            for (_, flag) in map.drain() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+fn ai_http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent("WraeclastLedger/0.2.0 (PoE2-AI-Bridge)")
+                .connect_timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|e| format!("AI HTTP 클라이언트 초기화 실패: {e}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolDef {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolCallPayload {
+    pub call_id: String,
+    pub name: String,
+    pub arguments_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiWireMessage {
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub tool_calls: Vec<AiToolCallPayload>,
+    pub tool_call_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatRequest {
+    pub request_id: String,
+    pub provider: String, // "openai_siwc" | "openai_api" | "anthropic_api"
+    pub model: String,
+    pub system_prompt: String,
+    pub messages: Vec<AiWireMessage>,
+    #[serde(default)]
+    pub tools: Vec<AiToolDef>,
+    #[serde(default)]
+    pub web_search_enabled: bool,
+    pub reasoning_effort: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiStreamEvent {
+    pub request_id: String,
+    pub kind: String, // "text_delta" | "tool_call" | "status" | "done" | "error" | "cancelled"
+    pub text: Option<String>,
+    pub tool_call: Option<AiToolCallPayload>,
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+}
+
+impl AiStreamEvent {
+    pub fn text_delta(request_id: &str, text: &str) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "text_delta".to_string(),
+            text: Some(text.to_string()),
+            tool_call: None,
+            input_tokens: None,
+            output_tokens: None,
+        }
+    }
+
+    pub fn status(request_id: &str, text: &str) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "status".to_string(),
+            text: Some(text.to_string()),
+            tool_call: None,
+            input_tokens: None,
+            output_tokens: None,
+        }
+    }
+
+    pub fn tool_call(request_id: &str, tc: AiToolCallPayload) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "tool_call".to_string(),
+            text: None,
+            tool_call: Some(tc),
+            input_tokens: None,
+            output_tokens: None,
+        }
+    }
+
+    pub fn done(request_id: &str, input_tokens: Option<u64>, output_tokens: Option<u64>) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "done".to_string(),
+            text: None,
+            tool_call: None,
+            input_tokens,
+            output_tokens,
+        }
+    }
+
+    pub fn error(request_id: &str, msg: &str) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "error".to_string(),
+            text: Some(msg.to_string()),
+            tool_call: None,
+            input_tokens: None,
+            output_tokens: None,
+        }
+    }
+
+    pub fn cancelled(request_id: &str) -> Self {
+        Self {
+            request_id: request_id.to_string(),
+            kind: "cancelled".to_string(),
+            text: None,
+            tool_call: None,
+            input_tokens: None,
+            output_tokens: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeCliProbeResult {
+    pub installed: bool,
+    pub binary_path: Option<String>,
+    pub version: Option<String>,
+    pub stage2_note: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAuthStatus {
+    pub openai_siwc_connected: bool,
+    pub openai_siwc_plan_usage_granted: bool,
+    pub openai_siwc_account: Option<String>,
+    pub openai_siwc_expires_at_ms: Option<i64>,
+    pub openai_api_key_set: bool,
+    pub openai_api_key_hint: Option<String>,
+    pub anthropic_api_key_set: bool,
+    pub anthropic_api_key_hint: Option<String>,
+    pub claude_cli: ClaudeCliProbeResult,
+}
+
+pub fn validate_external_url(raw: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw).map_err(|e| format!("잘못된 URL 형식입니다: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("외부 링크는 HTTPS 주소만 열 수 있습니다.".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
+        return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
+    }
+    Ok(parsed)
+}
+
+pub fn open_system_browser(url: &str) -> Result<(), String> {
+    let validated = validate_external_url(url)?;
+    let url_str = validated.as_str();
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(url_str)
+            .spawn()
+            .map_err(|e| format!("브라우저 실행 실패: {e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url_str])
+            .spawn()
+            .map_err(|e| format!("브라우저 실행 실패: {e}"))?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        Command::new("xdg-open")
+            .arg(url_str)
+            .spawn()
+            .map_err(|e| format!("브라우저 실행 실패: {e}"))?;
+        Ok(())
+    }
+}
+
+pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
+    let candidates = claude_cli_candidates();
+    for bin in candidates {
+        if let Ok(output) = Command::new(&bin).arg("--version").output() {
+            if output.status.success() {
+                let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                return ClaudeCliProbeResult {
+                    installed: true,
+                    binary_path: Some(bin),
+                    version: if ver.is_empty() { None } else { Some(ver) },
+                    stage2_note: "로컬 Claude CLI 감지 완료 · 2단계 PR에서 샌드박스 MCP 구독 브릿지가 활성화됩니다.".to_string(),
+                };
+            }
+        }
+    }
+    ClaudeCliProbeResult {
+        installed: false,
+        binary_path: None,
+        version: None,
+        stage2_note: "공식 Claude Code CLI 미설치 · 지금 바로 쓰려면 API 키 탭에서 Anthropic 키(Max/Ultra 월 Console 크레딧 포함)를 등록하세요.".to_string(),
+    }
+}
+
+fn claude_cli_candidates() -> Vec<String> {
+    let mut out = vec!["claude".to_string()];
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            out.push(format!("{home}/.local/bin/claude"));
+            out.push(format!("{home}/.npm-global/bin/claude"));
+        }
+        out.push("/opt/homebrew/bin/claude".to_string());
+        out.push("/usr/local/bin/claude".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            out.push(format!("{local}\\Programs\\claude\\claude.exe"));
+        }
+        if let Ok(app) = std::env::var("APPDATA") {
+            out.push(format!("{app}\\npm\\claude.cmd"));
+        }
+    }
+    out
+}
+
+fn build_auth_status(vault: &CredentialVault) -> AiAuthStatus {
+    let siwc = vault.load_openai_siwc().ok().flatten();
+    let openai_key = vault.get_secret(SLOT_OPENAI_API_KEY).ok().flatten();
+    let anthropic_key = vault.get_secret(SLOT_ANTHROPIC_API_KEY).ok().flatten();
+    let claude_cli = probe_claude_cli_sync();
+
+    AiAuthStatus {
+        openai_siwc_connected: siwc.is_some(),
+        openai_siwc_plan_usage_granted: siwc.as_ref().is_some_and(|s| s.plan_usage_granted),
+        openai_siwc_account: siwc
+            .as_ref()
+            .and_then(|s| s.account_email.clone().or_else(|| s.account_name.clone())),
+        openai_siwc_expires_at_ms: siwc.as_ref().map(|s| s.expires_at_ms),
+        openai_api_key_set: openai_key.is_some(),
+        openai_api_key_hint: openai_key.as_deref().map(mask_secret_hint),
+        anthropic_api_key_set: anthropic_key.is_some(),
+        anthropic_api_key_hint: anthropic_key.as_deref().map(mask_secret_hint),
+        claude_cli,
+    }
+}
+
+#[tauri::command(async)]
+pub fn ai_auth_status() -> Result<AiAuthStatus, String> {
+    let vault = CredentialVault::default_app_vault();
+    Ok(build_auth_status(&vault))
+}
+
+#[tauri::command(async)]
+pub fn ai_claude_cli_probe() -> ClaudeCliProbeResult {
+    probe_claude_cli_sync()
+}
+
+#[tauri::command]
+pub async fn ai_openai_siwc_login() -> Result<AiAuthStatus, String> {
+    let vault = CredentialVault::default_app_vault();
+    let client = ai_http_client()?;
+    let _session = openai_siwc::run_siwc_login(&vault, client).await?;
+    Ok(build_auth_status(&vault))
+}
+
+#[tauri::command(async)]
+pub fn ai_auth_save_api_key(provider: String, api_key: String) -> Result<AiAuthStatus, String> {
+    let trimmed = api_key.trim();
+    if trimmed.len() < 12 {
+        return Err("유효한 API 키를 입력해 주세요.".to_string());
+    }
+    let slot = match provider.as_str() {
+        "openai_api" => SLOT_OPENAI_API_KEY,
+        "anthropic_api" => SLOT_ANTHROPIC_API_KEY,
+        _ => return Err(format!("지원하지 않는 API 키 프로바이더입니다: {provider}")),
+    };
+    let vault = CredentialVault::default_app_vault();
+    vault.set_secret(slot, trimmed)?;
+    Ok(build_auth_status(&vault))
+}
+
+#[tauri::command(async)]
+pub fn ai_auth_disconnect(provider: String) -> Result<AiAuthStatus, String> {
+    let slot = match provider.as_str() {
+        "openai_siwc" => SLOT_OPENAI_SIWC,
+        "openai_api" => SLOT_OPENAI_API_KEY,
+        "anthropic_api" => SLOT_ANTHROPIC_API_KEY,
+        _ => return Err(format!("알 수 없는 프로바이더입니다: {provider}")),
+    };
+    let vault = CredentialVault::default_app_vault();
+    vault.delete_secret(slot)?;
+    Ok(build_auth_status(&vault))
+}
+
+#[tauri::command]
+pub async fn ai_fetch_models(
+    state: State<'_, AiBridgeState>,
+    provider: String,
+) -> Result<Vec<models::RemoteModelInfo>, String> {
+    let vault = CredentialVault::default_app_vault();
+    let client = ai_http_client()?;
+    models::fetch_provider_models(&vault, client, &state.siwc_refresh_lock, &provider).await
+}
+
+#[tauri::command]
+pub fn ai_open_external_url(url: String) -> Result<(), String> {
+    open_system_browser(&url)
+}
+
+#[tauri::command]
+pub async fn ai_chat_start(
+    app: AppHandle,
+    state: State<'_, AiBridgeState>,
+    request: AiChatRequest,
+) -> Result<(), String> {
+    let vault = CredentialVault::default_app_vault();
+    let client = ai_http_client()?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut map = state.active_cancels.lock().map_err(|e| e.to_string())?;
+        map.insert(request.request_id.clone(), cancel.clone());
+    }
+
+    let result = match request.provider.as_str() {
+        "openai_siwc" => {
+            match openai_siwc::get_valid_siwc_access_token(&vault, client, &state.siwc_refresh_lock)
+                .await
+            {
+                Ok(token) => {
+                    openai_stream::stream_openai_responses(&app, client, &token, &request, cancel)
+                        .await
+                }
+                Err(e) => Err(e),
+            }
+        }
+        "openai_api" => {
+            let key = vault
+                .get_secret(SLOT_OPENAI_API_KEY)?
+                .ok_or_else(|| "OpenAI API 키가 설정되지 않았습니다.".to_string())?;
+            openai_stream::stream_openai_responses(&app, client, &key, &request, cancel).await
+        }
+        "anthropic_api" => {
+            let key = vault
+                .get_secret(SLOT_ANTHROPIC_API_KEY)?
+                .ok_or_else(|| "Anthropic API 키가 설정되지 않았습니다.".to_string())?;
+            anthropic_stream::stream_anthropic_messages(&app, client, &key, &request, cancel).await
+        }
+        other => Err(format!(
+            "현재 단계에서 지원되지 않는 프로바이더입니다: {other}"
+        )),
+    };
+
+    if let Ok(mut map) = state.active_cancels.lock() {
+        map.remove(&request.request_id);
+    }
+
+    if let Err(err_msg) = &result {
+        let _ = app.emit(
+            "ai-stream-event",
+            AiStreamEvent::error(&request.request_id, err_msg),
+        );
+    }
+    result
+}
+
+#[tauri::command]
+pub fn ai_chat_cancel(state: State<'_, AiBridgeState>, request_id: String) -> Result<bool, String> {
+    let map = state.active_cancels.lock().map_err(|e| e.to_string())?;
+    if let Some(flag) = map.get(&request_id) {
+        flag.store(true, Ordering::SeqCst);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_url_allowlist_blocks_arbitrary_hosts_and_schemes() {
+        assert!(validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_ok());
+        assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
+        assert!(validate_external_url("https://auth.openai.com/api/accounts/authorize").is_ok());
+        assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://evil.example.com/phish").is_err());
+    }
+}

@@ -1,4 +1,5 @@
 mod agent_control;
+mod ai_bridge;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -463,6 +464,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
         .manage(agent_control::AgentControl::default())
+        .manage(ai_bridge::AiBridgeState::default())
         .invoke_handler(tauri::generate_handler![
             detect_client_log,
             detect_build_planner_dir,
@@ -477,13 +479,23 @@ pub fn run() {
             fetch_trade_api,
             agent_control::agent_control_start,
             agent_control::agent_control_stop,
-            agent_control::agent_control_reply
+            agent_control::agent_control_reply,
+            ai_bridge::ai_auth_status,
+            ai_bridge::ai_claude_cli_probe,
+            ai_bridge::ai_openai_siwc_login,
+            ai_bridge::ai_auth_save_api_key,
+            ai_bridge::ai_auth_disconnect,
+            ai_bridge::ai_fetch_models,
+            ai_bridge::ai_open_external_url,
+            ai_bridge::ai_chat_start,
+            ai_bridge::ai_chat_cancel
         ])
         .build(tauri::generate_context!())
         .expect("error while running Wraeclast Ledger")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<agent_control::AgentControl>().shutdown();
+                app.state::<ai_bridge::AiBridgeState>().shutdown();
             }
         });
 }

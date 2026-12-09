@@ -8,6 +8,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AGENT_COMMANDS } from '../src/agent/commands';
 import { createAgentRuntime } from '../src/agent/runtime';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
+import { runAiTurn } from '../src/ai/orchestrator';
+import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
+import {
+  AI_MODELS,
+  DEFAULT_AI_AUTH_STATUS,
+  DEFAULT_AI_SETTINGS,
+  type AiChatThread,
+  type AiModelDef,
+  type AiProviderId,
+  type BuildProposal,
+} from '../src/types/ai';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../src/data/campaignData';
 import { CHEAT_SHEETS } from '../src/data/cheatsheetData';
@@ -316,6 +328,67 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
         store.commanders = store.commanders.map((c: any) => (c.id === id ? { ...c, status: 'active', durationSec: pr.durationSec, startedAt: Date.now() } : c));
         store.fortressGoldReserve -= pr.goldCost;
       },
+      aiThreads: [{ id: 'aith-live-1', titleKo: '실전 상담', buildNameTag: '실전 테스트 빌드', createdAt: Date.now(), updatedAt: Date.now(), messages: [] }] as AiChatThread[],
+      activeAiThreadId: 'aith-live-1',
+      aiDrawerOpen: false,
+      setAiDrawerOpen: (open: boolean) => { store.aiDrawerOpen = open; },
+      aiConnectionModalOpen: false,
+      setAiConnectionModalOpen: (open: boolean) => { store.aiConnectionModalOpen = open; },
+      aiSettings: { ...DEFAULT_AI_SETTINGS },
+      updateAiSettings: (patch: any) => { store.aiSettings = { ...store.aiSettings, ...patch }; },
+      aiAuthStatus: { ...DEFAULT_AI_AUTH_STATUS },
+      refreshAiAuthStatus: async () => store.aiAuthStatus,
+      aiModels: [...AI_MODELS] as AiModelDef[],
+      aiModelsLoading: false,
+      aiModelsUpdatedAt: null as number | null,
+      refreshAiModels: async (provider?: AiProviderId) => {
+        store.aiModelsUpdatedAt = Date.now();
+        return {
+          updatedProviders: provider ? [provider] : (['claude_cli'] as AiProviderId[]),
+          models: store.aiModels,
+        };
+      },
+      canUndoProposalId: null as string | null,
+      disconnectAiProviderAccount: async () => store.aiAuthStatus,
+      aiProposals: [] as BuildProposal[],
+      aiStreaming: false,
+      createAiThread: (titleKo?: string) => {
+        const id = `aith-${Date.now()}`;
+        store.aiThreads = [{ id, titleKo: titleKo || '새 상담', buildNameTag: store.pob2State.buildName, createdAt: Date.now(), updatedAt: Date.now(), messages: [] }, ...store.aiThreads];
+        store.activeAiThreadId = id;
+        return id;
+      },
+      selectAiThread: (id: string) => { store.activeAiThreadId = id; },
+      deleteAiThread: (id: string) => { store.aiThreads = store.aiThreads.filter((t: AiChatThread) => t.id !== id); },
+      sendAiMessage: async (prompt: string) => {
+        const th = store.aiThreads[0];
+        const msg: any = { id: `m-${Date.now()}`, role: 'assistant', content: '', createdAt: Date.now(), status: 'streaming', toolTraces: [], surfaces: [], proposalIds: [] };
+        const res = await runAiTurn({
+          store: store as unknown as AppStore,
+          settings: store.aiSettings,
+          history: th.messages,
+          userText: prompt,
+          onUpdate: (patch) => Object.assign(msg, patch),
+          onRegisterProposal: (p) => { store.aiProposals = [p, ...store.aiProposals]; },
+        });
+        Object.assign(msg, res);
+        th.messages = [...th.messages, msg];
+        return msg;
+      },
+      cancelAiMessage: () => { store.aiStreaming = false; },
+      applyAiProposal: (id: string) => {
+        const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+        if (!prop) return { ok: false, errorKo: 'not found' };
+        const next =
+          fingerprintBuildState(store.pob2State) === prop.baseFingerprint && prop.simulatedState
+            ? structuredClone(prop.simulatedState)
+            : applyProposalOperationsToClone(bundle, store.pob2State, prop.operations).nextState;
+        setPob(next);
+        store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'applied' } : p));
+        return { ok: true };
+      },
+      rejectAiProposal: (id: string) => { store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p)); },
+      dispatchA2uiAction: async (d: A2uiActionDispatch) => ({ ok: Boolean(d.call.function) }),
     };
     recompute();
 
@@ -441,6 +514,29 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect((await runWl(['ui.prefs.set', '--patch', '{"fontScale":"large","showStickyBuildSummary":true}'])).status).toBe(0);
     expect((await runWl(['build.calcs', '--section', 'maxhit', '--compact'])).status).toBe(0);
     expect((await runWl(['build.undo'])).status).toBe(0);
+
+    // Real wl binary E2E for AI Build Coach & A2UI v1.0
+    const aiStat = await runWl(['ai.status', '--compact']);
+    expect(aiStat.status).toBe(0);
+    expect(JSON.parse(aiStat.stdout).settings.provider).toBe('local_coach');
+
+    const aiModels = await runWl(['ai.models.refresh', '--provider', 'claude_cli', '--compact']);
+    expect(aiModels.status).toBe(0);
+    expect(JSON.parse(aiModels.stdout).count).toBeGreaterThan(0);
+
+    const aiAsk = await runWl(['ai.ask', '--prompt', '다음 패시브 포인트 DPS 효율 추천해 줘', '--compact']);
+    expect(aiAsk.status).toBe(0);
+    const aiAskJson = JSON.parse(aiAsk.stdout);
+    expect(aiAskJson.message.surfaces.length).toBeGreaterThan(0);
+    expect(aiAskJson.proposals.length).toBeGreaterThan(0);
+
+    const propApply = await runWl(['ai.proposal.apply', '--id', aiAskJson.proposals[0].id, '--compact']);
+    expect(propApply.status).toBe(0);
+    expect(JSON.parse(propApply.stdout).applied).toBe(aiAskJson.proposals[0].id);
+
+    const a2uiDisp = await runWl(['ai.a2ui.dispatch', '--surfaceId', 'live-s', '--fn', 'jumpToTreeNode', '--args', '{"nodeId":"1"}', '--compact']);
+    expect(a2uiDisp.status).toBe(0);
+    expect(JSON.parse(a2uiDisp.stdout).ok).toBe(true);
 
     // Exit 1: rejected command (bad argument / unknown command)
     expect((await runWl(['build.gear.weaponset.set', '--set', '9'])).status).toBe(1);

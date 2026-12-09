@@ -1,0 +1,591 @@
+import { BUILD_PRESETS } from '../data/buildPresets';
+import { CHEAT_SHEETS } from '../data/cheatsheetData';
+import { POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
+import { POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
+import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
+import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
+import {
+  buildVendorRegexFromBuild,
+  comparePastedItemAgainstSlot,
+  computeSlotStatWeights,
+  type TradeWeightObjective,
+} from '../engine/buildTradeEngine';
+import {
+  computeTopNodePower,
+  findShortestPassivePath,
+  resolveEffectiveGear,
+} from '../engine/pob2Engine';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import type { AppStore } from '../store/useAppStore';
+import type { A2uiEnvelope } from './a2ui/types';
+import { simulateBuildProposal } from './proposalEngine';
+import type { AiToolDef, BuildProposal, ProposalOp } from '../types/ai';
+import type { GearSlotId } from '../types/pob2';
+
+export interface AiToolExecutionResult {
+  ok: boolean;
+  labelKo: string;
+  summaryKo: string;
+  data: unknown;
+  createdProposal?: BuildProposal;
+  a2uiEnvelopes?: A2uiEnvelope[];
+}
+
+export const AI_TOOL_DEFS: AiToolDef[] = [
+  {
+    name: 'get_calcs_breakdown',
+    description: '현재 빌드의 생명력·ES·저항·방어·공격 Base/Inc/More 내역과 5종 최대 피격을 계산합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        section: {
+          type: 'string',
+          enum: ['all', 'offense', 'defense', 'life', 'es', 'resists'],
+        },
+      },
+    },
+  },
+  {
+    name: 'rank_passive_nodes',
+    description: '현재 패시브 트리에서 가장 효율이 높은 미할당 노드 순위와 실측 DPS/EHP 상승률을 계산합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        metric: { type: 'string', enum: ['dps', 'ehp', 'life', 'es'] },
+        limit: { type: 'number', minimum: 1, maximum: 15 },
+      },
+    },
+  },
+  {
+    name: 'search_passive_nodes',
+    description: '패시브 트리 4,892노드를 이름·스탯으로 검색하고 현재 트리에서의 최단 경로 비용(P)을 반환합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        limit: { type: 'number', minimum: 1, maximum: 15 },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'search_gems_and_gear',
+    description: 'PoE 2 액티브/서포트 젬, 룬/영혼핵, 고유 아이템, 제작 베이스, 1.0 스타터 프리셋을 검색합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['active', 'support', 'unique', 'base', 'rune', 'preset'] },
+        query: { type: 'string' },
+        limit: { type: 'number', minimum: 1, maximum: 15 },
+      },
+      required: ['kind'],
+    },
+  },
+  {
+    name: 'evaluate_all_skills',
+    description: '모든 스킬 세팅의 유효 DPS, Full DPS 합산, 도트 미리보기, 장비 부여 스킬을 평가합니다.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'compute_trade_weights',
+    description: '특정 장비 부위의 스탯별 DPS/EHP 기여도 가중치와 공식 PoE 2 거래소 검색 URL을 계산합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        slotId: {
+          type: 'string',
+          enum: ['weapon', 'offhand', 'helmet', 'body_armour', 'gloves', 'boots', 'amulet', 'ring_1', 'ring_2', 'belt'],
+        },
+        objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+        maxExalt: { type: 'number', minimum: 1, maximum: 5000 },
+      },
+      required: ['slotId'],
+    },
+  },
+  {
+    name: 'compare_item_text',
+    description: '붙여넣은 PoE 2 Ctrl+C 아이템 원문을 현재 장착 장비와 비교해 업그레이드 판정과 수치 변화를 계산합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        rawText: { type: 'string' },
+        slotId: { type: 'string' },
+      },
+      required: ['rawText'],
+    },
+  },
+  {
+    name: 'generate_vendor_regex',
+    description: '현재 빌드 결손(저항·생명력·방어)에 맞춘 250자 이하 인게임 상점/경로석 정규식을 생성합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        lang: { type: 'string', enum: ['ko', 'en'] },
+      },
+    },
+  },
+  {
+    name: 'search_poe2_knowledge',
+    description: 'PoE 2 1.0 리그 치트시트(11종), 아틀라스 패시브 요약, 사망 로그 분석, 시세 정보를 조회합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', enum: ['cheatsheets', 'deaths', 'atlas', 'market'] },
+        query: { type: 'string' },
+      },
+      required: ['topic'],
+    },
+  },
+  {
+    name: 'propose_build_changes',
+    description:
+      '빌드 변경 오퍼레이션을 메모리 클론에서 시뮬레이션해 실측 Before/After 제안을 생성합니다. 실제 앱 상태는 바꾸지 않으며 유저가 A2UI BuildDiffCard에서 승인해야 적용됩니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        titleKo: { type: 'string' },
+        summaryKo: { type: 'string' },
+        operations: {
+          type: 'array',
+          items: { type: 'object' },
+          description:
+            'ProposalOp 배열: allocate_node_path, unallocate_node, set_anoint, equip_unique, craft_base, update_gear_mods, update_skill_supports, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
+        },
+      },
+      required: ['titleKo', 'operations'],
+    },
+  },
+  {
+    name: 'render_a2ui_surface',
+    description:
+      'A2UI v1.0 선언적 위젯을 채팅 버블 안에 렌더링합니다. basic/v1(Column, Row, Card, Text, Badge, MetricGrid, Table, Alert, Button, ChoiceChips, Slider, Select, TextField, Toggle) 및 wraeclast-poe2/v1(BuildDiffCard, PassiveNodeCard, SkillLinkCard, TradeSearchCard, RegexCopyCard, CheatsheetAlertCard)를 지원합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        envelopes: {
+          type: 'array',
+          items: { type: 'object' },
+        },
+      },
+      required: ['envelopes'],
+    },
+  },
+];
+
+const TOOL_LABELS_KO: Record<string, string> = {
+  get_calcs_breakdown: '상세 계산 내역 분석',
+  rank_passive_nodes: '패시브 노드 효율 순위',
+  search_passive_nodes: '패시브 노드 검색',
+  search_gems_and_gear: '젬·장비·고유 검색',
+  evaluate_all_skills: '전체 스킬 DPS 평가',
+  compute_trade_weights: '거래 가중치 계산',
+  compare_item_text: '붙여넣기 매물 비교',
+  generate_vendor_regex: '맞춤 정규식 생성',
+  search_poe2_knowledge: '1.0 지식·사망·시세 조회',
+  propose_build_changes: '빌드 변경 시뮬레이션 제안',
+  render_a2ui_surface: 'A2UI 위젯 렌더링',
+};
+
+export function getAiToolLabelKo(name: string): string {
+  return TOOL_LABELS_KO[name] ?? name;
+}
+
+export function executeAiTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  store: AppStore,
+): AiToolExecutionResult {
+  const labelKo = getAiToolLabelKo(toolName);
+  const bundle = store.pob2Bundle;
+  const pob = store.pob2State;
+
+  try {
+    switch (toolName) {
+      case 'get_calcs_breakdown': {
+        if (!bundle) {
+          return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        }
+        const bd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
+        const section = typeof args.section === 'string' ? args.section : 'all';
+        const data =
+          section === 'offense'
+            ? bd.offense
+            : section === 'defense'
+              ? { maxHits: bd.maxHits, ehp: bd.ehp, pools: bd.pools, deflect: bd.deflect, block: bd.block }
+              : section === 'life'
+                ? bd.pools.life
+                : section === 'es'
+                  ? bd.pools.es
+                  : section === 'resists'
+                    ? bd.resistances
+                    : {
+                        offense: bd.offense
+                          ? {
+                              effectiveDps: bd.offense.effectiveDps,
+                              avgHit: bd.offense.avgHit,
+                              effectiveCritChancePct: bd.offense.effectiveCritChancePct,
+                            }
+                          : null,
+                        pools: {
+                          life: bd.pools.life.final,
+                          es: bd.pools.es.final,
+                          armour: bd.pools.armour.final,
+                          evasion: bd.pools.evasion.final,
+                        },
+                        spirit: bd.spirit,
+                        resistances: bd.resistances,
+                        maxHits: bd.maxHits,
+                        ehp: bd.ehp,
+                      };
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `DPS ${(bd.offense?.effectiveDps ?? store.pob2Report?.effectiveDps ?? 0).toLocaleString()} · EHP ${bd.ehp.overallEhp.toLocaleString()}`,
+          data,
+        };
+      }
+
+      case 'rank_passive_nodes': {
+        if (!bundle) {
+          return { ok: false, labelKo, summaryKo: '트리 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        }
+        const metric = (['dps', 'ehp', 'life', 'es'].includes(String(args.metric))
+          ? String(args.metric)
+          : 'dps') as 'dps' | 'ehp' | 'life' | 'es';
+        const limit = Math.max(1, Math.min(15, Number(args.limit) || 6));
+        const ranked = computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, pob, limit, metric);
+        const cls = bundle.tree.classes.find((c) => c.id === pob.classId) ?? bundle.tree.classes[0];
+        const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
+        const allocSet = new Set(pob.allocatedNodeIds);
+        const enriched = ranked.map((r) => {
+          const node = bundle.tree.nodes[r.nodeId];
+          const path = findShortestPassivePath(
+            bundle.tree,
+            allocSet,
+            r.nodeId,
+            cls?.startNodeId ?? '',
+            asc?.startNodeId ?? null,
+          );
+          return {
+            nodeId: r.nodeId,
+            nameKo: node ? localizePoe2NodeNameKo(node) : r.name,
+            nameEn: node?.name ?? r.name,
+            kind: node?.kind ?? r.kind,
+            dpsGainPct: r.dpsGainPct,
+            ehpGainPct: r.ehpGainPct,
+            pathCost: r.pathLen || path.length || 1,
+            stats: (node?.stats ?? []).slice(0, 4).map(localizePoe2StatKo),
+          };
+        });
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${metric.toUpperCase()} 기준 상위 ${enriched.length}개 노드 산출`,
+          data: { metric, nodes: enriched },
+        };
+      }
+
+      case 'search_passive_nodes': {
+        if (!bundle) {
+          return { ok: false, labelKo, summaryKo: '트리 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        }
+        const q = String(args.query ?? '').trim().toLowerCase();
+        const limit = Math.max(1, Math.min(15, Number(args.limit) || 8));
+        const allocSet = new Set(pob.allocatedNodeIds);
+        const cls = bundle.tree.classes.find((c) => c.id === pob.classId) ?? bundle.tree.classes[0];
+        const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
+        const matches = Object.values(bundle.tree.nodes)
+          .filter((n) => {
+            const ko = localizePoe2NodeNameKo(n).toLowerCase();
+            return (
+              ko.includes(q) ||
+              n.name.toLowerCase().includes(q) ||
+              n.stats.some((s) => s.toLowerCase().includes(q))
+            );
+          })
+          .sort((a, b) => {
+            const w = (k: string) => (k === 'keystone' ? 3 : k === 'notable' || k === 'ascNotable' ? 2 : 1);
+            return w(b.kind) - w(a.kind);
+          })
+          .slice(0, limit)
+          .map((n) => ({
+            nodeId: n.id,
+            nameKo: localizePoe2NodeNameKo(n),
+            nameEn: n.name,
+            kind: n.kind,
+            allocated: allocSet.has(n.id),
+            pathCost: allocSet.has(n.id)
+              ? 0
+              : findShortestPassivePath(
+                  bundle.tree,
+                  allocSet,
+                  n.id,
+                  cls?.startNodeId ?? '',
+                  asc?.startNodeId ?? null,
+                ).length,
+            stats: n.stats.slice(0, 4).map(localizePoe2StatKo),
+          }));
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `"${q}" 매칭 노드 ${matches.length}건`,
+          data: { query: q, nodes: matches },
+        };
+      }
+
+      case 'search_gems_and_gear': {
+        const kind = String(args.kind ?? 'support');
+        const q = String(args.query ?? '').trim().toLowerCase();
+        const limit = Math.max(1, Math.min(15, Number(args.limit) || 8));
+        if (kind === 'unique') {
+          const hits = POE2_UNIQUE_ITEMS.filter(
+            (u) => !q || `${u.nameKo} ${u.nameEn} ${u.summaryKo} ${u.slotId} ${u.tagsKo.join(' ')}`.toLowerCase().includes(q),
+          ).slice(0, limit);
+          return { ok: true, labelKo, summaryKo: `고유 아이템 ${hits.length}건`, data: hits };
+        }
+        if (kind === 'base') {
+          const hits = POE2_ITEM_BASES.filter(
+            (b) => !q || `${b.nameKo} ${b.nameEn} ${b.slotId}`.toLowerCase().includes(q),
+          ).slice(0, limit);
+          return { ok: true, labelKo, summaryKo: `제작 베이스 ${hits.length}건`, data: hits };
+        }
+        if (kind === 'preset') {
+          const hits = BUILD_PRESETS.filter(
+            (p) => !q || `${p.nameKo} ${p.classId} ${p.ascendancyId} ${p.taglineKo}`.toLowerCase().includes(q),
+          )
+            .slice(0, limit)
+            .map((p) => ({ id: p.id, nameKo: p.nameKo, classId: p.classId, ascendancyId: p.ascendancyId, taglineKo: p.taglineKo }));
+          return { ok: true, labelKo, summaryKo: `스타터 프리셋 ${hits.length}건`, data: hits };
+        }
+        if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        if (kind === 'active') {
+          const hits = bundle.gems.activeSkills
+            .filter((g) => !q || `${g.name} ${g.nameKo} ${g.tagString}`.toLowerCase().includes(q))
+            .slice(0, limit)
+            .map((g) => ({ id: g.id, nameKo: g.nameKo, name: g.name, tags: g.tags, spiritCost: g.spiritCost }));
+          return { ok: true, labelKo, summaryKo: `액티브 스킬 ${hits.length}건`, data: hits };
+        }
+        if (kind === 'support') {
+          const hits = bundle.gems.supportGems
+            .filter((g) => !q || `${g.name} ${g.nameKo} ${g.tagString}`.toLowerCase().includes(q))
+            .slice(0, limit)
+            .map((g) => ({
+              id: g.id,
+              nameKo: g.nameKo,
+              name: g.name,
+              moreDmgPct: g.moreDmgPct,
+              incDmgPct: g.incDmgPct,
+              moreSpeedPct: g.moreSpeedPct,
+              critMultiPct: g.critMultiPct,
+              penPct: g.penPct,
+              extraDmgPct: g.extraDmgPct,
+            }));
+          return { ok: true, labelKo, summaryKo: `서포트 젬 ${hits.length}건`, data: hits };
+        }
+        const runes = bundle.socketables.socketables
+          .filter((r) => !q || `${r.name} ${r.nameKo} ${r.kind}`.toLowerCase().includes(q))
+          .slice(0, limit);
+        return { ok: true, labelKo, summaryKo: `룬/영혼핵 ${runes.length}건`, data: runes };
+      }
+
+      case 'evaluate_all_skills': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const summary = evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob);
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `스킬 ${summary.rows.length}개 · Full DPS ${summary.fullDps.toLocaleString()}`,
+          data: summary,
+        };
+      }
+
+      case 'compute_trade_weights': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const slotId = String(args.slotId ?? 'weapon') as GearSlotId;
+        const objective = (['balanced', 'dps', 'ehp'].includes(String(args.objective))
+          ? String(args.objective)
+          : 'balanced') as TradeWeightObjective;
+        const maxExalt = Math.max(1, Math.min(5000, Number(args.maxExalt) || 80));
+        const report = computeSlotStatWeights(
+          bundle.tree,
+          bundle.gems,
+          bundle.socketables,
+          pob,
+          slotId,
+          objective,
+          maxExalt,
+          store.selectedLeague,
+        );
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${report.slotKo} 상위 가중치 ${report.weights.slice(0, 3).map((w) => w.labelKo).join(', ')}`,
+          data: report,
+        };
+      }
+
+      case 'compare_item_text': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const rawText = String(args.rawText ?? '');
+        const slotOverride = typeof args.slotId === 'string' ? (args.slotId as GearSlotId) : undefined;
+        const cmp = comparePastedItemAgainstSlot(
+          bundle.tree,
+          bundle.gems,
+          bundle.socketables,
+          pob,
+          rawText,
+          slotOverride,
+        );
+        if (!cmp) {
+          return { ok: false, labelKo, summaryKo: '아이템 파싱 실패', data: { error: '유효한 PoE 2 Ctrl+C 텍스트가 아닙니다.' } };
+        }
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${cmp.verdictLabelKo} (DPS ${cmp.dpsDeltaPct >= 0 ? '+' : ''}${cmp.dpsDeltaPct}%, EHP ${cmp.ehpDeltaPct >= 0 ? '+' : ''}${cmp.ehpDeltaPct}%)`,
+          data: cmp,
+        };
+      }
+
+      case 'generate_vendor_regex': {
+        if (!store.pob2Report) {
+          return { ok: false, labelKo, summaryKo: '계산 결과 없음', data: { error: 'no report' } };
+        }
+        const lang = args.lang === 'en' ? 'en' : 'ko';
+        const res = buildVendorRegexFromBuild(pob, store.pob2Report, lang);
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${res.charCount}/250자 정규식 생성 완료`,
+          data: res,
+        };
+      }
+
+      case 'search_poe2_knowledge': {
+        const topic = String(args.topic ?? 'cheatsheets');
+        const q = String(args.query ?? '').trim().toLowerCase();
+        if (topic === 'deaths') {
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `사망 기록 ${store.deathLogs.length}건 분석`,
+            data: {
+              totalDeaths: store.deathLogs.length,
+              analysis: store.deathAnalysis,
+              recent: store.deathLogs.slice(0, 8),
+            },
+          };
+        }
+        if (topic === 'atlas') {
+          const selected = pob.atlasNodeIds ?? [];
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `아틀라스 ${selected.length}개 노드 할당`,
+            data: {
+              summary: summarizeAtlasBonuses(selected),
+              allocatedIds: selected,
+              availableNodes: POE2_ATLAS_NODES.filter((n) => !q || `${n.nameKo} ${n.nameEn} ${n.branch}`.toLowerCase().includes(q)).slice(0, 12),
+            },
+          };
+        }
+        if (topic === 'market') {
+          const items = store.marketRates.items
+            .filter((i) => !q || `${i.nameKo} ${i.nameEn ?? ''} ${i.category}`.toLowerCase().includes(q))
+            .slice(0, 12);
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `시세 항목 ${items.length}건`,
+            data: { league: store.marketRates.league, items },
+          };
+        }
+        // cheatsheets
+        const matchedSheets = CHEAT_SHEETS.filter((s) => {
+          if (!q) return true;
+          const entriesText = s.sections
+            .flatMap((sec) => sec.entries ?? [])
+            .map((e) => `${e.nameKo} ${e.text} ${e.note ?? ''}`)
+            .join(' ');
+          return `${s.nameKo} ${s.nameEn} ${s.summaryKo} ${s.id} ${entriesText}`.toLowerCase().includes(q);
+        }).slice(0, 4);
+        const compact = matchedSheets.map((s) => {
+          const flatEntries = s.sections.flatMap((sec) => sec.entries ?? []);
+          return {
+            id: s.id,
+            titleKo: s.nameKo,
+            subtitleKo: s.summaryKo,
+            entries: flatEntries.slice(0, 5).map((e) => ({
+              titleKo: e.nameKo,
+              summaryKo: e.text,
+              counterplayKo: e.note ?? e.text,
+            })),
+          };
+        });
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `1.0 치트시트 ${compact.length}종 조회`,
+          data: { sheets: compact, gearCount: Object.keys(resolveEffectiveGear(pob)).length },
+        };
+      }
+
+      case 'propose_build_changes': {
+        if (!bundle) {
+          return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        }
+        const titleKo = String(args.titleKo ?? 'AI 빌드 변경 제안');
+        const summaryKo = String(args.summaryKo ?? '');
+        const operations = Array.isArray(args.operations) ? (args.operations as ProposalOp[]) : [];
+        const sim = simulateBuildProposal(bundle, pob, titleKo, summaryKo, operations);
+        if (!sim.ok || !sim.proposal) {
+          return {
+            ok: false,
+            labelKo,
+            summaryKo: sim.errorKo ?? '제안 시뮬레이션 실패',
+            data: { error: sim.errorKo, warnings: sim.warningsKo },
+          };
+        }
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${sim.proposal.changesKo.length}건 검증 완료 (${sim.proposal.deltas[0]?.labelKo ?? '계산 완료'})`,
+          data: {
+            proposalId: sim.proposal.id,
+            titleKo: sim.proposal.titleKo,
+            changesKo: sim.proposal.changesKo,
+            deltas: sim.proposal.deltas,
+            warningsKo: sim.warningsKo,
+          },
+          createdProposal: sim.proposal,
+        };
+      }
+
+      case 'render_a2ui_surface': {
+        const rawEnvs = Array.isArray(args.envelopes) ? (args.envelopes as A2uiEnvelope[]) : [];
+        return {
+          ok: rawEnvs.length > 0,
+          labelKo,
+          summaryKo: `A2UI 서피스 ${rawEnvs.length}건 마운트`,
+          data: { rendered: rawEnvs.length },
+          a2uiEnvelopes: rawEnvs,
+        };
+      }
+
+      default:
+        return {
+          ok: false,
+          labelKo,
+          summaryKo: `알 수 없는 도구: ${toolName}`,
+          data: { error: `unknown tool ${toolName}` },
+        };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      labelKo,
+      summaryKo: err instanceof Error ? err.message : String(err),
+      data: { error: err instanceof Error ? err.message : String(err) },
+    };
+  }
+}
