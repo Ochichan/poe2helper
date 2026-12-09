@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/main.tsx", "tests/**/*.test.ts", "scripts/*.{mjs,cjs}", "server/index.d.mts"],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "tests/**/*.ts",
+    "scripts/**/*.{mjs,cjs}",
+    "server/**/*.{mjs,mts}"
+  ],
+  "ignoreDependencies": ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"],
+  "ignoreBinaries": ["semgrep"]
+}

@@ -16,6 +16,9 @@ Run these before a pull request is ready:
 - `cd src-tauri && cargo test -p poe2helper --lib`
 - `cd src-tauri && cargo fmt --all --check`
 - `cd src-tauri && cargo clippy --workspace --all-targets -- -D warnings`
+- `npm run lint`
+- `npm run depcruise`
+- `npm run knip` (report only; findings do not fail CI)
 - `tos-guard` (see `.claude/harness/project-profile.json`)
 
 Provenance and the last run of each command: `.claude/harness/project-profile.json`.

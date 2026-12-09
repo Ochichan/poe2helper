@@ -1041,7 +1041,7 @@ export function findShortestPassivePath(
       if (isTargetAsc) {
         if (nextNode.asc !== target.asc) continue;
       } else {
-        if (Boolean(nextNode.asc)) continue;
+        if (nextNode.asc) continue;
         if (nextNode.kind === 'start' && nextId !== classStartId) continue;
       }
       parent.set(nextId, curr);

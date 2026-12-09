@@ -516,6 +516,8 @@ export function tryToggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeI
     let changed = true;
     while (changed) {
       changed = false;
+      // Copy first. Deleting from `next` while iterating it skips later nodes.
+      // oxlint-disable-next-line no-useless-spread
       for (const id of [...next]) {
         const n = nodeMap.get(id);
         if (n?.requires?.some((req) => !next.has(req))) {
