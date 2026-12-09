@@ -504,7 +504,7 @@ function M.setCalcsSkill(args)
 		local list = group.displaySkillListCalcs or {}
 		local skill = list[group.mainActiveSkillCalcs or 1]
 		local effect = skill and skill.activeEffect
-		if not effect or not effect.grantedEffect then
+		if not effect or not effect.grantedEffect or not effect.srcInstance then
 			rollback()
 			error("socket group " .. args.socketGroup .. " has no active skill to set a part or stat set on", 0)
 		end

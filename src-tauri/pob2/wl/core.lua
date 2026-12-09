@@ -469,23 +469,25 @@ function M.setMainSkill(args)
 	if args.statSet ~= nil then
 		local active = list[group.mainActiveSkill or 1]
 		local effect = active and active.activeEffect
-		if not effect or type(args.statSet) ~= "number" or args.statSet ~= math.floor(args.statSet) or not effect.grantedEffect.statSets[args.statSet] then
+		local ge = effect and effect.grantedEffect
+		local statSets = ge and ge.statSets
+		local src = effect and effect.srcInstance
+		if not effect or not ge or not statSets or not src or type(args.statSet) ~= "number" or args.statSet ~= math.floor(args.statSet) or not statSets[args.statSet] then
 			rollback()
 			error("statSet " .. tostring(args.statSet) .. " does not exist for the main skill", 0)
 		end
 		-- Same write the sidebar statSet dropdown performs.
-		local src = effect.srcInstance
 		local prevStatSet = src.statSet
-		local prevVal = prevStatSet and prevStatSet[effect.grantedEffect.id]
+		local prevVal = prevStatSet and prevStatSet[ge.id]
 		src.statSet = src.statSet or {}
-		src.statSet[effect.grantedEffect.id] = args.statSet
+		src.statSet[ge.id] = args.statSet
 		b.modFlag = true
 		local ok2, err2 = pcall(wl.recalc)
 		if not ok2 then
 			if prevStatSet == nil then
 				src.statSet = nil
 			else
-				prevStatSet[effect.grantedEffect.id] = prevVal
+				prevStatSet[ge.id] = prevVal
 			end
 			rollback()
 			error(err2, 0)
@@ -712,7 +714,20 @@ function M._sandboxProbe()
 		packageLoadlibNil = package.loadlib == nil,
 		stringDumpNil = string.dump == nil,
 		debugSethookNil = debug.sethook == nil,
-		bytecodeChunkRejected = loadstring("\27Lua") == nil and load("\27Lua") == nil,
+		bytecodeChunkRejected = (function()
+			if loadstring("\27Lua") ~= nil or load("\27Lua") ~= nil then
+				return false
+			end
+			if loadstring("\239\187\191\27Lua") ~= nil or load("\239\187\191\27Lua") ~= nil then
+				return false
+			end
+			local chunks = { "\239\187", "\191\27Lua" }
+			local idx = 0
+			return load(function()
+				idx = idx + 1
+				return chunks[idx]
+			end) == nil
+		end)(),
 		etcHostsNil = io.open("/etc/hosts", "r") == nil,
 		writeOpenNil = io.open("x.txt", "w") == nil,
 		cpathEmpty = package.cpath == "",
