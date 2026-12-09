@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:ai": "AI_COACH_EVAL=1 vitest run tests/aiCoachEval.test.ts",
     "typecheck": "tsc --noEmit",
     "server": "node server/index.mjs",
     "tauri": "tauri"
@@ -28,6 +29,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "fast-check": "^4.11.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.3"

@@ -9,7 +9,7 @@ import { AGENT_COMMANDS } from '../src/agent/commands';
 import { createAgentRuntime } from '../src/agent/runtime';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
-import { applyProposalOperationsToClone, fingerprintBuildState } from '../src/ai/proposalEngine';
+import { applyBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
@@ -380,11 +380,9 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       applyAiProposal: (id: string) => {
         const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
         if (!prop) return { ok: false, errorKo: 'not found' };
-        const next =
-          fingerprintBuildState(store.pob2State) === prop.baseFingerprint && prop.simulatedState
-            ? structuredClone(prop.simulatedState)
-            : applyProposalOperationsToClone(bundle, store.pob2State, prop.operations).nextState;
-        setPob(next);
+        const res = applyBuildProposal(bundle, store.pob2State, prop);
+        if (!res.ok || !res.nextState) return { ok: false, errorKo: res.errorKo };
+        setPob(res.nextState);
         store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'applied' } : p));
         return { ok: true };
       },

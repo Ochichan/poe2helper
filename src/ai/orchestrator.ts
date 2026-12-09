@@ -1,3 +1,9 @@
+import type { Pob2CalcBreakdown } from '../engine/buildCalcBreakdown';
+import {
+  calculatePob2Build,
+  findAllocatedNodesInRadius,
+  findShortestPassivePath,
+} from '../engine/pob2Engine';
 import { runAiStreamRequest } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
 import {
@@ -8,7 +14,10 @@ import {
   type AiToolTrace,
   type AiWireMessage,
   type BuildProposal,
+  type ProposalOp,
 } from '../types/ai';
+import type { GearSlotId } from '../types/pob2';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { applyA2uiEnvelopes, extractA2uiFromMarkdown } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
@@ -288,14 +297,24 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     };
     runTool('render_a2ui_surface', { envelopes: [formEnv] });
     markdown = `현재 앱에 내장된 1.0 스타터 프리셋 **${presets.length}종**과 실시간 계산기를 바탕으로 맞춤 빌드를 설계할 수 있습니다.\n\n아래 **A2UI 상담 카드**에서 목표·방어 계층·예산을 선택한 뒤 버튼을 누르면, 해당 조건에 맞춘 패시브·장비 제안을 바로 시뮬레이션해 드립니다.`;
-  } else if (/사망|죽|데스|death/.test(q)) {
+  } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
     const deathRes = runTool('search_poe2_knowledge', { topic: 'deaths' });
     const bdRes = runTool('get_calcs_breakdown', { section: 'defense' });
-    const regexRes = runTool('generate_vendor_regex', { lang: 'ko' });
-    const regexData = regexRes.data as { regex: string; reasonsKo?: string[] };
-    const deathData = deathRes.data as { totalDeaths: number; recent: Array<{ zone: string; damageType: string; killer: string }> };
+    const regexRes = runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
+    const regexData = regexRes.data as {
+      regex: string;
+      charCount?: number;
+      selectedIds?: string[];
+      reasonsKo?: string[];
+    };
+    const deathData = deathRes.data as {
+      totalDeaths: number;
+      recent: Array<{ zone: string; damageType: string; killer?: string; modIds?: string[] }>;
+    };
     const topZone = deathData.recent[0]?.zone ?? '현재 맵핑 구간';
     const topKind = deathData.recent[0]?.damageType ?? '원소/카오스 피해';
+    const reasonSummary = (regexData.reasonsKo ?? []).slice(0, 4).join(', ') || '위험 경로석 모드';
+    const charCount = regexData.charCount ?? (regexData.regex?.length ?? 0);
 
     const env: A2uiEnvelope = {
       protocolVersion: '1.0',
@@ -319,8 +338,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
               sheetId: 'pinnacle-bosses',
               tips: [
                 `주요 위험 구간: ${topZone} · 피해 유형: ${topKind}`,
-                `현재 빌드 방어 지표(${bdRes.summaryKo}) 기준으로 취약 저항·물리 최대 피격을 우선 보강하세요.`,
-                '1.0 6막(-60% 저항 페널티) 진입 전 모든 원소 저항 75% 및 카오스 저항 30%+ 확보를 권장합니다.',
+                `제외 대상 경로석 모드: ${reasonSummary}`,
+                `현재 빌드 방어 지표(${bdRes.summaryKo}) 기준으로 원소 저항 75% 및 카오스 저항·물리 최대 피격을 점검하세요.`,
               ],
             },
           },
@@ -329,9 +348,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             '@catalogId': 'wraeclast-poe2',
             componentType: 'RegexCopyCard',
             properties: {
-              title: '취약점 보강용 상점/장비 검색 정규식',
-              regex: regexData.regex || '"저항|생명력"',
-              mode: 'vendor',
+              title: `사망 로그 기반 경로석 제외 정규식 (${charCount}/250자)`,
+              regex: regexData.regex || '"!관통|최대 원소 저항"',
+              mode: 'waystone',
               clientLang: 'ko',
             },
           },
@@ -339,7 +358,685 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       },
     };
     runTool('render_a2ui_surface', { envelopes: [env] });
-    markdown = `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석했습니다.\n\n- **주요 위험 패턴:** ${topZone} (${topKind})\n- **계산기 방어 현황:** ${bdRes.summaryKo}\n- 아래 **치트시트 대응 카드**와 **맞춤 정규식 카드**를 바로 복사해 장비 보강에 활용하세요.`;
+    markdown = [
+      `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 정규식**을 생성했습니다.`,
+      `- **주요 위험 패턴:** ${topZone} (${topKind})`,
+      `- **제외 대상 위험 모드:** ${reasonSummary}`,
+      `- **방어 현황:** ${bdRes.summaryKo} (원소 저항 · 카오스 저항 · 유효 체력 기준)`,
+      `- **경로석 제외 정규식 (${charCount}/250자):** \`${regexData.regex}\``,
+      '- 아래 **정규식 복사 카드**를 바로 복사해 지도 보관함 필터에 붙여넣으세요.',
+    ].join('\n');
+  } else if (/정신력|spirit|예약\s*초과/.test(q)) {
+    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
+    const skRes = runTool('evaluate_all_skills', {});
+    const bdData = bdRes.data as {
+      spirit?: Pob2CalcBreakdown['spirit'];
+    };
+    const bundle = store.pob2Bundle;
+    const pob = store.pob2State;
+    const ops: ProposalOp[] = [];
+    const actionsKo: string[] = [];
+
+    if (bundle) {
+      let working = structuredClone(pob);
+      let rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
+      const beforeFree = rep.freeSpirit;
+
+      if (rep.freeSpirit < 0) {
+        let deficit = -rep.freeSpirit;
+        // 1) If deficit is moderate (<= 55), try boosting Spirit on amulet first to preserve all aura buffs.
+        const tryAddSpiritToSlot = (slotId: GearSlotId, addAmount: number) => {
+          const slot = working.gear[slotId];
+          if (!slot || slot.modLines.length >= 11) return false;
+          // Preserve Smith of Kitava normal white body armour
+          if (slotId === 'body_armour' && slot.modLines.length === 0 && /일반|흰/.test(slot.baseType + slot.nameKo)) {
+            return false;
+          }
+          const line = `정신력 +${addAmount}`;
+          const nextMods = [...slot.modLines, line];
+          working = {
+            ...working,
+            gear: { ...working.gear, [slotId]: { ...slot, modLines: nextMods } },
+          };
+          ops.push({ kind: 'update_gear_mods', slotId, modLines: nextMods });
+          actionsKo.push(`${slot.slotKo}에 "${line}" 보강`);
+          rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
+          deficit = Math.max(0, -rep.freeSpirit);
+          return true;
+        };
+
+        if (deficit <= 55) {
+          tryAddSpiritToSlot('amulet', Math.min(60, deficit + 5));
+        }
+
+        // 2) Disable lowest-priority non-main enabled spirit-reserving buffs until freeSpirit >= 0.
+        if (rep.freeSpirit < 0) {
+          const spiritSkills = working.skills
+            .filter((sk) => sk.enabled && sk.id !== working.activeSkillSetupId)
+            .map((sk) => ({
+              sk,
+              cost: bundle.gems.activeSkills.find((g) => g.id === sk.activeSkillId)?.spiritCost ?? 0,
+            }))
+            .filter((x) => x.cost > 0)
+            .sort((a, b) => b.cost - a.cost);
+
+          for (const item of spiritSkills) {
+            if (rep.freeSpirit >= 0) break;
+            working = {
+              ...working,
+              skills: working.skills.map((s) => (s.id === item.sk.id ? { ...s, enabled: false } : s)),
+            };
+            ops.push({ kind: 'toggle_skill', setupId: item.sk.id, enabled: false });
+            actionsKo.push(`정신력 버프 "${item.sk.nameKo}" 비활성화 (-${item.cost} 점유)`);
+            rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
+          }
+        }
+
+        // 3) If still overflowing (e.g., main skill or remaining reservation still exceeds totalSpirit), add Spirit on amulet / body_armour / helmet.
+        if (rep.freeSpirit < 0) {
+          for (const slotId of ['amulet', 'body_armour', 'helmet'] as GearSlotId[]) {
+            if (rep.freeSpirit >= 0) break;
+            const need = Math.min(120, Math.max(30, -rep.freeSpirit + 10));
+            tryAddSpiritToSlot(slotId, need);
+          }
+        }
+      } else {
+        // Already non-negative: provide spirit headroom on amulet
+        const amulet = working.gear.amulet;
+        const nextMods = [...amulet.modLines.slice(0, 11), '정신력 +35'];
+        ops.push({ kind: 'update_gear_mods', slotId: 'amulet', modLines: nextMods });
+        actionsKo.push('목걸이에 "정신력 +35" 여유분 확보');
+      }
+
+      const propRes =
+        ops.length > 0
+          ? runTool('propose_build_changes', {
+              titleKo: beforeFree < 0 ? '정신력 초과 해결 및 점유 균형 제안' : '정신력 여유 확보 제안',
+              summaryKo: actionsKo.join(' · '),
+              operations: ops,
+            })
+          : null;
+
+      const childIds: string[] = [];
+      const components: Array<Record<string, unknown>> = [];
+      if (propRes?.createdProposal) {
+        childIds.push('diff_card');
+        components.push({
+          id: 'diff_card',
+          '@catalogId': 'wraeclast-poe2',
+          componentType: 'BuildDiffCard',
+          properties: { proposalId: propRes.createdProposal.id },
+        });
+      }
+      childIds.push('spirit_alert');
+      components.push({
+        id: 'spirit_alert',
+        componentType: 'Alert',
+        properties: {
+          tone: beforeFree < 0 ? 'crimson' : 'jade',
+          title: `정신력 수지 분석 (${bdData.spirit?.pool.final ?? 0} 총 / ${bdData.spirit?.reserved ?? 0} 점유 / 잔여 ${beforeFree})`,
+          message: actionsKo.join(' · ') || '현재 잔여 정신력이 안정 범위입니다.',
+        },
+      });
+      runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `spirit-fix-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                {
+                  id: 'root',
+                  componentType: 'Column',
+                  properties: { gap: 10 },
+                  children: childIds,
+                },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+
+    const sp = bdData.spirit;
+    markdown = [
+      `현재 빌드의 **정신력** 수지(총 **${sp?.pool.final ?? 0}** · 점유 **${sp?.reserved ?? 0}** · 잔여 **${sp?.free ?? 0}**, 스킬 평가: ${skRes.summaryKo})를 분석했습니다.`,
+      `- **조정 내역:** ${actionsKo.join(', ') || '잔여 정신력 안정화 완료'}`,
+      '- **잔여 정신력 ≥ 0**을 보장하는 시뮬레이션 결과를 아래 **Before/After 비교 카드**에서 확인한 뒤 적용하세요.',
+    ].join('\n');
+  } else if (/시간\s*상실|주얼|time-?lost|jewel|반경\s*최적화/.test(q)) {
+    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
+    const bundle = store.pob2Bundle;
+    const pob = store.pob2State;
+    const ops: ProposalOp[] = [];
+    let chosenJewelNameKo = '시간 상실 주얼';
+    let chosenSocketId = '';
+    let radiusNodesSummary = '';
+    let addedRadiusNode: {
+      nodeId: string;
+      nameKo: string;
+      nameEn: string;
+      pathCost: number;
+      stats: string[];
+    } | null = null;
+
+    if (bundle) {
+      const cls = bundle.tree.classes.find((c) => c.id === pob.classId) ?? bundle.tree.classes[0];
+      const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
+      const classStartId = cls?.startNodeId ?? '';
+      const ascStartId = asc?.startNodeId ?? null;
+      const allocSet = new Set(pob.allocatedNodeIds);
+      const beforeRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, pob);
+
+      const timelostJewels = bundle.socketables.jewels.filter(
+        (j) => j.id.includes('timelost') || j.rarity === 'timelost',
+      );
+      let candidateSockets = bundle.tree.jewelSocketIds.filter((id) => allocSet.has(id));
+      let allocatedNewSocketPath: string[] = [];
+
+      if (candidateSockets.length === 0) {
+        let bestPath: string[] = [];
+        for (const sid of bundle.tree.jewelSocketIds) {
+          const p = findShortestPassivePath(bundle.tree, allocSet, sid, classStartId, ascStartId);
+          if (p.length > 0 && (bestPath.length === 0 || p.length < bestPath.length)) {
+            bestPath = p;
+          }
+        }
+        if (bestPath.length > 0) {
+          allocatedNewSocketPath = bestPath;
+          candidateSockets = [bestPath[bestPath.length - 1]];
+        }
+      }
+
+      const baseAllocAfterSocket = new Set([...pob.allocatedNodeIds, ...allocatedNewSocketPath]);
+
+      interface CandidateEval {
+        socketId: string;
+        jewelId: string;
+        jewelNameKo: string;
+        radiusNodeId: string | null;
+        radiusNodePathLen: number;
+        smallCount: number;
+        notableCount: number;
+        score: number;
+        dpsGainPct: number;
+        ehpGainPct: number;
+      }
+
+      let best: CandidateEval | null = null;
+
+      for (const sid of candidateSockets) {
+        const sockNode = bundle.tree.nodes[sid];
+        if (!sockNode) continue;
+        for (const jewel of timelostJewels) {
+          const inside = findAllocatedNodesInRadius(bundle.tree, baseAllocAfterSocket, sid, jewel.radius);
+          const r2 = jewel.radius * jewel.radius;
+
+          // Candidate A: just socket this Time-Lost jewel (if it changes socketedJewels or allocates new socket)
+          const sameJewel = pob.socketedJewels[sid] === jewel.id && allocatedNewSocketPath.length === 0;
+          if (!sameJewel) {
+            const testState = structuredClone(pob);
+            testState.allocatedNodeIds = [...baseAllocAfterSocket];
+            testState.socketedJewels = { ...testState.socketedJewels, [sid]: jewel.id };
+            const afterRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, testState);
+            const dpsGainPct =
+              beforeRep.effectiveDps > 0
+                ? ((afterRep.effectiveDps - beforeRep.effectiveDps) / beforeRep.effectiveDps) * 100
+                : 0;
+            const ehpGainPct =
+              beforeRep.overallEhp > 0
+                ? ((afterRep.overallEhp - beforeRep.overallEhp) / beforeRep.overallEhp) * 100
+                : 0;
+            const densityBonus = inside.notableCount * 2 + inside.smallCount * 0.5;
+            const score = dpsGainPct * 1.2 + ehpGainPct * 0.8 + densityBonus;
+            if (!best || score > best.score) {
+              best = {
+                socketId: sid,
+                jewelId: jewel.id,
+                jewelNameKo: jewel.nameKo,
+                radiusNodeId: null,
+                radiusNodePathLen: 0,
+                smallCount: inside.smallCount,
+                notableCount: inside.notableCount,
+                score,
+                dpsGainPct,
+                ehpGainPct,
+              };
+            }
+          }
+
+          // Candidate B: socket this Time-Lost jewel + allocate best nearby unallocated notable inside its radius (<= 3P)
+          const nearbyUnallocNotables: Array<{ id: string; path: string[] }> = [];
+          for (const n of Object.values(bundle.tree.nodes)) {
+            if (n.asc || n.kind !== 'notable' || baseAllocAfterSocket.has(n.id)) continue;
+            const dx = n.x - sockNode.x;
+            const dy = n.y - sockNode.y;
+            if (dx * dx + dy * dy > r2) continue;
+            const path = findShortestPassivePath(bundle.tree, baseAllocAfterSocket, n.id, classStartId, ascStartId);
+            if (path.length > 0 && path.length <= 3) {
+              nearbyUnallocNotables.push({ id: n.id, path });
+            }
+          }
+          for (const cand of nearbyUnallocNotables.slice(0, 6)) {
+            const testAlloc = new Set([...baseAllocAfterSocket, ...cand.path]);
+            const insideWithNode = findAllocatedNodesInRadius(bundle.tree, testAlloc, sid, jewel.radius);
+            const testState = structuredClone(pob);
+            testState.allocatedNodeIds = [...testAlloc];
+            testState.socketedJewels = { ...testState.socketedJewels, [sid]: jewel.id };
+            const afterRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, testState);
+            const dpsGainPct =
+              beforeRep.effectiveDps > 0
+                ? ((afterRep.effectiveDps - beforeRep.effectiveDps) / beforeRep.effectiveDps) * 100
+                : 0;
+            const ehpGainPct =
+              beforeRep.overallEhp > 0
+                ? ((afterRep.overallEhp - beforeRep.overallEhp) / beforeRep.overallEhp) * 100
+                : 0;
+            const densityBonus = insideWithNode.notableCount * 2 + insideWithNode.smallCount * 0.5;
+            const score = (dpsGainPct * 1.2 + ehpGainPct * 0.8) / Math.max(1, cand.path.length * 0.65) + densityBonus;
+            if (!best || score > best.score) {
+              best = {
+                socketId: sid,
+                jewelId: jewel.id,
+                jewelNameKo: jewel.nameKo,
+                radiusNodeId: cand.id,
+                radiusNodePathLen: cand.path.length,
+                smallCount: insideWithNode.smallCount,
+                notableCount: insideWithNode.notableCount,
+                score,
+                dpsGainPct,
+                ehpGainPct,
+              };
+            }
+          }
+        }
+      }
+
+      if (best) {
+        chosenJewelNameKo = best.jewelNameKo;
+        chosenSocketId = best.socketId;
+        radiusNodesSummary = `소형 ${best.smallCount}개 · 주요 ${best.notableCount}개`;
+        if (allocatedNewSocketPath.length > 0) {
+          ops.push({ kind: 'allocate_node_path', nodeId: best.socketId });
+        }
+        if (pob.socketedJewels[best.socketId] !== best.jewelId) {
+          ops.push({ kind: 'socket_jewel', socketNodeId: best.socketId, jewelId: best.jewelId });
+        }
+        if (best.radiusNodeId) {
+          ops.push({ kind: 'allocate_node_path', nodeId: best.radiusNodeId });
+          const rn = bundle.tree.nodes[best.radiusNodeId];
+          if (rn) {
+            addedRadiusNode = {
+              nodeId: rn.id,
+              nameKo: localizePoe2NodeNameKo(rn),
+              nameEn: rn.name,
+              pathCost: best.radiusNodePathLen,
+              stats: rn.stats.slice(0, 4).map(localizePoe2StatKo),
+            };
+          }
+        }
+      }
+    }
+
+    const propRes =
+      ops.length > 0
+        ? runTool('propose_build_changes', {
+            titleKo: `시간 상실 주얼 반경 최적화 (${chosenJewelNameKo})`,
+            summaryKo: `주얼 소켓(${chosenSocketId}) 반경 내 배정 노드(${radiusNodesSummary}) 밀도를 기준으로 시간 상실 주얼과 반경 노드를 시뮬레이션했습니다.`,
+            operations: ops,
+          })
+        : null;
+
+    const childIds: string[] = [];
+    const components: Array<Record<string, unknown>> = [];
+    if (propRes?.createdProposal) {
+      childIds.push('diff_card');
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: propRes.createdProposal.id },
+      });
+    }
+    if (addedRadiusNode) {
+      childIds.push('pnode_radius');
+      components.push({
+        id: 'pnode_radius',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'PassiveNodeCard',
+        properties: {
+          nodeId: addedRadiusNode.nodeId,
+          nameKo: addedRadiusNode.nameKo,
+          nameEn: addedRadiusNode.nameEn,
+          dpsGainPct: 0,
+          ehpGainPct: 0,
+          pathCost: addedRadiusNode.pathCost,
+          stats: addedRadiusNode.stats,
+        },
+      });
+    }
+    if (childIds.length > 0) {
+      runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `timelost-opt-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                {
+                  id: 'root',
+                  componentType: 'Column',
+                  properties: { gap: 10 },
+                  children: childIds,
+                },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+
+    markdown = [
+      `현재 빌드(${bdRes.summaryKo})의 **주얼 소켓** 반경 내 패시브 밀도를 스캔해 **시간 상실 주얼** 최적 배치를 시뮬레이션했습니다.`,
+      `- **추천 시간 상실 주얼:** **${chosenJewelNameKo}** (소켓 ${chosenSocketId || '최단 소켓'} · 반경 내 배정 노드 ${radiusNodesSummary || '분석 완료'})`,
+      addedRadiusNode
+        ? `- **반경 추가 시너지 노드:** **${addedRadiusNode.nameKo}** (+${addedRadiusNode.pathCost}P)`
+        : '- 기존 반경 내 배정 노드의 증폭 효율을 극대화했습니다.',
+      '- 아래 **Before/After 비교 카드**에서 유효 DPS·유효 체력(EHP) 변화를 확인하고 적용하세요.',
+    ].join('\n');
+  } else if (/4l|5l|6l|링크\s*업|스킬|서포트|젬|링크/.test(q)) {
+    const skRes = runTool('evaluate_all_skills', {});
+    const supRes = runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
+    const skData = skRes.data as {
+      fullDps: number;
+      rows: Array<{ setupId: string; nameKo: string; skillNameKo: string; effectiveDps: number }>;
+    };
+    const bundle = store.pob2Bundle;
+    const pob = store.pob2State;
+    const activeSetup = pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
+
+    let finalSupportIds: string[] = [];
+    let finalSupportNamesKo: string[] = [];
+
+    if (bundle && activeSetup) {
+      const supportMap = new Map(bundle.gems.supportGems.map((g) => [g.id, g]));
+      const activeSlotCap = Math.max(1, activeSetup.linkSockets - 1);
+      const currentValidIds = activeSetup.supportIds
+        .slice(0, activeSlotCap)
+        .filter((id) => supportMap.has(id));
+
+      const working = structuredClone(pob);
+      const targetSetup = working.skills.find((s) => s.id === activeSetup.id)!;
+      targetSetup.linkSockets = 6;
+      targetSetup.supportIds = [...currentValidIds];
+
+      // Iteratively append highest real-DPS compatible supports via calculatePob2Build.topNextSupports up to 6L (5 supports)
+      while (targetSetup.supportIds.length < 5) {
+        const rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
+        const used = new Set(targetSetup.supportIds);
+        const pick =
+          rep.topNextSupports.find((rec) => !used.has(rec.gem.id)) ??
+          rep.topNextSupports[0];
+        if (!pick) break;
+        targetSetup.supportIds.push(pick.gem.id);
+      }
+
+      // If already 6L (5 supports), test replacing the weakest support with the top compatible upgrade
+      if (currentValidIds.length >= 5) {
+        const baseRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
+        let bestDps = baseRep.effectiveDps;
+        let bestIds = [...targetSetup.supportIds];
+        const used = new Set(targetSetup.supportIds);
+        const topCand = baseRep.topNextSupports.find((rec) => !used.has(rec.gem.id));
+        if (topCand) {
+          for (let i = 0; i < targetSetup.supportIds.length; i++) {
+            const candidateIds = [...targetSetup.supportIds];
+            candidateIds[i] = topCand.gem.id;
+            const probe = structuredClone(working);
+            probe.skills.find((s) => s.id === activeSetup.id)!.supportIds = candidateIds;
+            const probeRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, probe);
+            if (probeRep.effectiveDps > bestDps) {
+              bestDps = probeRep.effectiveDps;
+              bestIds = candidateIds;
+            }
+          }
+        }
+        targetSetup.supportIds = bestIds;
+      }
+
+      finalSupportIds = targetSetup.supportIds;
+      finalSupportNamesKo = finalSupportIds.map((id) => supportMap.get(id)?.nameKo ?? id);
+    } else {
+      const sups = (Array.isArray(supRes.data) ? supRes.data : []) as Array<{
+        id: string;
+        nameKo: string;
+        moreDmgPct: number;
+      }>;
+      const fallback = [...sups].sort((a, b) => b.moreDmgPct - a.moreDmgPct).slice(0, 5);
+      finalSupportIds = fallback.map((s) => s.id);
+      finalSupportNamesKo = fallback.map((s) => s.nameKo);
+    }
+
+    const fromLinks = activeSetup?.linkSockets ?? 4;
+    const toLinks = Math.min(6, Math.max(2, finalSupportIds.length + 1));
+    const propRes =
+      finalSupportIds.length > 0
+        ? runTool('propose_build_changes', {
+            titleKo:
+              fromLinks < toLinks
+                ? `주력 스킬 ${fromLinks}L → ${toLinks}L 서포트 젬 업그레이드`
+                : '주력 스킬 고효율 6L 서포트 젬 구성 제안',
+            summaryKo: `호환 서포트 젬(${finalSupportNamesKo.join(', ')})으로 링크를 최적화해 실측 유효 DPS를 시뮬레이션했습니다.`,
+            operations: [
+              {
+                kind: 'update_skill_supports',
+                setupId: activeSetup?.id,
+                supportGemIds: finalSupportIds,
+              },
+            ],
+          })
+        : null;
+
+    const components: Array<Record<string, unknown>> = [
+      {
+        id: 'root',
+        componentType: 'Column',
+        properties: { gap: 10 },
+        children: propRes?.createdProposal ? ['skill_card', 'diff_card'] : ['skill_card'],
+      },
+      {
+        id: 'skill_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'SkillLinkCard',
+        properties: {
+          skillNameKo: skData.rows.find((r) => r.setupId === activeSetup?.id)?.skillNameKo ?? skData.rows[0]?.skillNameKo ?? '주력 스킬',
+          supports: finalSupportNamesKo,
+          dpsText: `Full DPS ${skData.fullDps.toLocaleString()}`,
+        },
+      },
+    ];
+    if (propRes?.createdProposal) {
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: propRes.createdProposal.id },
+      });
+    }
+    runTool('render_a2ui_surface', {
+      envelopes: [
+        {
+          protocolVersion: '1.0',
+          agent_to_renderer: {
+            type: 'createSurface',
+            surfaceId: `skill-opt-${Date.now()}`,
+            supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+            components: components as never,
+          },
+        },
+      ],
+    });
+    markdown = [
+      `현재 주력 스킬(**${activeSetup?.nameKo ?? '주력 스킬'}**, ${fromLinks}L → **${toLinks}L**, Full DPS **${skData.fullDps.toLocaleString()}**)의 호환 서포트 젬 조합을 실측 평가했습니다.`,
+      `- **추천 서포트 젬 (${finalSupportNamesKo.length}개):** ${finalSupportNamesKo.join(', ')}`,
+      '- 아래 **Before/After 비교 카드**에서 유효 DPS 상승폭을 확인한 뒤 1클릭으로 적용(및 언제든 실행 취소)하세요.',
+    ].join('\n');
+  } else if (/저항|방어|구멍|생존|ehp|생명력|취약|물리\s*최대\s*피격/.test(q)) {
+    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
+    const rankRes = runTool('rank_passive_nodes', { metric: 'ehp', limit: 3 });
+    const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
+      nodeId: string;
+      nameKo: string;
+      nameEn: string;
+      dpsGainPct: number;
+      ehpGainPct: number;
+      pathCost: number;
+      stats: string[];
+    }>;
+    const bdData = bdRes.data as {
+      pools?: { life: number; es: number; armour: number; evasion: number };
+      resistances?: Pob2CalcBreakdown['resistances'];
+    };
+
+    const pob = store.pob2State;
+    const ops: ProposalOp[] = [];
+    const repairNotesKo: string[] = [];
+
+    const res = bdData.resistances;
+    if (res) {
+      const fireGap = Math.max(0, res.fire.capPct - res.fire.rawPct);
+      const coldGap = Math.max(0, res.cold.capPct - res.cold.rawPct);
+      const lightningGap = Math.max(0, res.lightning.capPct - res.lightning.rawPct);
+      const isCI = res.chaos.immune || ((bdData.pools?.life ?? 100) <= 1 && res.chaos.effectivePct >= 100);
+      const chaosGap = isCI ? 0 : Math.max(0, 35 - res.chaos.effectivePct);
+
+      const pendingLines: string[] = [];
+      const pushChunked = (label: string, gap: number, maxPerLine: number) => {
+        let rem = Math.ceil(gap);
+        while (rem > 0) {
+          const chunk = Math.min(maxPerLine, Math.max(12, rem));
+          pendingLines.push(`${label} +${chunk}%`);
+          rem -= chunk;
+        }
+      };
+      if (fireGap > 0) pushChunked('화염 저항', fireGap, 42);
+      if (coldGap > 0) pushChunked('냉기 저항', coldGap, 42);
+      if (lightningGap > 0) pushChunked('번개 저항', lightningGap, 42);
+      if (chaosGap > 0) pushChunked('카오스 저항', chaosGap, 32);
+
+      if (pendingLines.length === 0) {
+        const esHeavy = isCI || (bdData.pools?.es ?? 0) > (bdData.pools?.life ?? 0);
+        pendingLines.push(esHeavy ? '최대 에너지 보호막 +110' : '최대 생명력 +120');
+      }
+
+      const candidateSlots: GearSlotId[] = ['ring_1', 'ring_2', 'boots', 'belt', 'gloves', 'helmet'];
+      const slotBuffers = new Map<GearSlotId, string[]>();
+      let cursor = 0;
+      for (const line of pendingLines) {
+        let placed = false;
+        for (let attempt = 0; attempt < candidateSlots.length; attempt++) {
+          const sid = candidateSlots[(cursor + attempt) % candidateSlots.length];
+          const existing = slotBuffers.get(sid) ?? [...pob.gear[sid].modLines];
+          if (existing.length < 11) {
+            existing.push(line);
+            slotBuffers.set(sid, existing);
+            cursor = (cursor + attempt + 1) % candidateSlots.length;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) break;
+      }
+
+      for (const [sid, modLines] of slotBuffers.entries()) {
+        ops.push({ kind: 'update_gear_mods', slotId: sid, modLines });
+        repairNotesKo.push(`${pob.gear[sid].slotKo} 방어·저항 옵션 보강`);
+      }
+    }
+
+    const topEhpNode = ranked[0];
+    if (topEhpNode && topEhpNode.ehpGainPct > 0) {
+      ops.push({ kind: 'allocate_node_path', nodeId: topEhpNode.nodeId });
+      repairNotesKo.push(`방어 패시브 "${topEhpNode.nameKo}" (+${topEhpNode.pathCost}P, EHP +${topEhpNode.ehpGainPct.toFixed(1)}%)`);
+    }
+
+    const propRes =
+      ops.length > 0
+        ? runTool('propose_build_changes', {
+            titleKo: '방어·저항 구멍 수리 및 유효 체력(EHP) 보강 제안',
+            summaryKo: repairNotesKo.join(' · '),
+            operations: ops,
+          })
+        : null;
+
+    const childIds: string[] = [];
+    const components: Array<Record<string, unknown>> = [];
+    if (propRes?.createdProposal) {
+      childIds.push('diff_card');
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: propRes.createdProposal.id },
+      });
+    }
+    ranked.slice(0, 2).forEach((n, idx) => {
+      const cid = `pnode_def_${idx}`;
+      childIds.push(cid);
+      components.push({
+        id: cid,
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'PassiveNodeCard',
+        properties: {
+          nodeId: n.nodeId,
+          nameKo: n.nameKo,
+          nameEn: n.nameEn,
+          dpsGainPct: n.dpsGainPct,
+          ehpGainPct: n.ehpGainPct,
+          pathCost: n.pathCost,
+          stats: n.stats,
+        },
+      });
+    });
+
+    if (childIds.length > 0) {
+      runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `def-repair-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                {
+                  id: 'root',
+                  componentType: 'Column',
+                  properties: { gap: 10 },
+                  children: childIds,
+                },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+
+    markdown = [
+      `현재 빌드(**${pob.buildName}**, ${bdRes.summaryKo})의 **원소 저항·카오스 저항** 및 **유효 체력(EHP)** 취약 구멍을 진단하고 보강안을 시뮬레이션했습니다.`,
+      res
+        ? `- **현재 저항:** 화염 ${res.fire.effectivePct}% / 냉기 ${res.cold.effectivePct}% / 번개 ${res.lightning.effectivePct}% / 카오스 ${res.chaos.immune ? '면역(CI)' : `${res.chaos.effectivePct}%`}`
+        : '- 현재 방어 지표를 분석했습니다.',
+      `- **보강 내역:** ${repairNotesKo.join(' · ') || '핵심 생존 노드 보강'}`,
+      '- 아래 **Before/After 비교 카드**에서 원소 저항·물리 최대 피격·EHP 상승치를 확인한 뒤 적용하세요.',
+    ].join('\n');
   } else if (/거래|업그레이드|trade|가중치|장비\s*추천/.test(q)) {
     const slotId = /무기|weapon|지팡이|마법봉|활/.test(q)
       ? 'weapon'
@@ -411,73 +1108,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     };
     runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
-  } else if (/스킬|서포트|젬|링크/.test(q)) {
-    const skRes = runTool('evaluate_all_skills', {});
-    const supRes = runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 12 });
-    const skData = skRes.data as {
-      fullDps: number;
-      rows: Array<{ setupId: string; nameKo: string; skillNameKo: string; effectiveDps: number }>;
-    };
-    const sups = (Array.isArray(supRes.data) ? supRes.data : []) as Array<{
-      id: string;
-      nameKo: string;
-      moreDmgPct: number;
-    }>;
-    const topSupports = [...sups].sort((a, b) => b.moreDmgPct - a.moreDmgPct).slice(0, 5);
-    const propRes =
-      topSupports.length > 0
-        ? runTool('propose_build_changes', {
-            titleKo: '주력 스킬 고효율 서포트 젬 구성 제안',
-            summaryKo: '증폭 배율 상위 서포트 젬으로 링크를 재구성해 DPS 변화를 시뮬레이션했습니다.',
-            operations: [
-              {
-                kind: 'update_skill_supports',
-                supportGemIds: topSupports.map((s) => s.id),
-              },
-            ],
-          })
-        : null;
-
-    const components: Array<Record<string, unknown>> = [
-      {
-        id: 'root',
-        componentType: 'Column',
-        properties: { gap: 10 },
-        children: propRes?.createdProposal ? ['skill_card', 'diff_card'] : ['skill_card'],
-      },
-      {
-        id: 'skill_card',
-        '@catalogId': 'wraeclast-poe2',
-        componentType: 'SkillLinkCard',
-        properties: {
-          skillNameKo: skData.rows[0]?.skillNameKo ?? '주력 스킬',
-          supports: topSupports.map((s) => s.nameKo),
-          dpsText: `Full DPS ${skData.fullDps.toLocaleString()}`,
-        },
-      },
-    ];
-    if (propRes?.createdProposal) {
-      components.push({
-        id: 'diff_card',
-        '@catalogId': 'wraeclast-poe2',
-        componentType: 'BuildDiffCard',
-        properties: { proposalId: propRes.createdProposal.id },
-      });
-    }
-    runTool('render_a2ui_surface', {
-      envelopes: [
-        {
-          protocolVersion: '1.0',
-          agent_to_renderer: {
-            type: 'createSurface',
-            surfaceId: `skill-opt-${Date.now()}`,
-            supportedCatalogIds: ['basic', 'wraeclast-poe2'],
-            components: components as never,
-          },
-        },
-      ],
-    });
-    markdown = `현재 스킬 세팅(**${skData.rows.length}개**, Full DPS **${skData.fullDps.toLocaleString()}**)을 실측 평가했습니다.\n\n고효율 서포트 젬 조합을 가상 시뮬레이션했으니, 아래 **Before/After 비교 카드**에서 수치를 확인한 뒤 원하시면 1클릭으로 적용(및 언제든 실행 취소)하세요.`;
   } else {
     // Default flagship flow: Vulnerability + Top Passive Nodes + Verified Proposal BuildDiffCard!
     const metric = /생존|방어|ehp|생명력|취약/.test(q) ? 'ehp' : 'dps';

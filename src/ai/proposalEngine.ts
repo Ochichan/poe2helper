@@ -5,6 +5,7 @@ import {
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
+  createWeaponSet2FromGear,
   equipUniqueToSlot,
 } from '../data/poe2ItemCatalog';
 import { tryToggleAtlasNodeWithDeps } from '../data/poe2AtlasTree';
@@ -16,11 +17,12 @@ import {
 import {
   calculatePob2Build,
   findShortestPassivePath,
+  removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { BuildProposal, BuildProposalDelta, ProposalOp } from '../types/ai';
-import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
+import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 
 function canonicalSerialize(value: unknown): string {
   if (value === null || typeof value !== 'object') {
@@ -81,6 +83,30 @@ function resolveClassStartIds(bundle: LoadedPob2Bundle, state: Pob2BuildState): 
   };
 }
 
+function isSlotCompatible(expected: GearSlotId, actual: GearSlotId): boolean {
+  if (expected === actual) return true;
+  return (expected === 'ring_1' || expected === 'ring_2') && (actual === 'ring_1' || actual === 'ring_2');
+}
+
+function getEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId): EquippedGearSlot | undefined {
+  if (state.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+    return (state.weaponSet2 ?? createWeaponSet2FromGear(state.gear))[slotId];
+  }
+  return state.gear[slotId];
+}
+
+function setEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, item: EquippedGearSlot): void {
+  if (state.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+    const ws2 = state.weaponSet2 ?? createWeaponSet2FromGear(state.gear);
+    state.weaponSet2 = {
+      ...ws2,
+      [slotId]: item,
+    };
+    return;
+  }
+  state.gear = { ...state.gear, [slotId]: item };
+}
+
 function clampLinkSockets(count: number): 2 | 3 | 4 | 5 | 6 {
   if (count <= 2) return 2;
   if (count === 3) return 3;
@@ -134,9 +160,33 @@ export function applyProposalOperationsToClone(
           warningsKo.push(`노드(${op.nodeId})는 할당되어 있지 않습니다.`);
           break;
         }
+        const { classStartId, ascStartId } = resolveClassStartIds(bundle, next);
+        if (op.nodeId === classStartId || op.nodeId === ascStartId) {
+          warningsKo.push(`클래스/전직 시작 노드(${op.nodeId})는 해제할 수 없습니다.`);
+          break;
+        }
         const node = bundle.tree.nodes[op.nodeId];
-        next.allocatedNodeIds = next.allocatedNodeIds.filter((id) => id !== op.nodeId);
-        changesKo.push(`패시브 노드 해제: ${node ? localizePoe2NodeNameKo(node) : op.nodeId}`);
+        const beforeCount = next.allocatedNodeIds.length;
+        const pruned = removeNodeAndPruneOrphans(
+          bundle.tree,
+          next.allocatedNodeIds,
+          op.nodeId,
+          classStartId,
+          ascStartId,
+        );
+        const removedCount = beforeCount - pruned.length;
+        if (removedCount === 0) {
+          warningsKo.push(`노드(${op.nodeId})를 해제할 수 없습니다.`);
+          break;
+        }
+        next.allocatedNodeIds = pruned;
+        const keepSet = new Set(pruned);
+        for (const sockId of Object.keys(next.socketedJewels)) {
+          if (!keepSet.has(sockId)) delete next.socketedJewels[sockId];
+        }
+        changesKo.push(
+          `패시브 노드 해제: ${node ? localizePoe2NodeNameKo(node) : op.nodeId}${removedCount > 1 ? ` (연결 노드 포함 -${removedCount}P)` : ''}`,
+        );
         break;
       }
 
@@ -146,12 +196,47 @@ export function applyProposalOperationsToClone(
           changesKo.push('목걸이 성유 해제');
         } else {
           const node = bundle.tree.nodes[op.nodeId];
-          if (!node || node.kind !== 'notable') {
-            warningsKo.push(`성유 대상 노드(${op.nodeId})는 유효한 주요 노드가 아닙니다.`);
+          if (!node || node.kind !== 'notable' || node.asc) {
+            warningsKo.push(`성유 대상 노드(${op.nodeId})는 유효한 메인 트리 주요 노드가 아닙니다.`);
             break;
           }
           next.anointedNodeId = op.nodeId;
           changesKo.push(`목걸이 성유 부여: ${localizePoe2NodeNameKo(node)} (0P)`);
+        }
+        break;
+      }
+
+      case 'socket_jewel': {
+        if (!bundle.tree.jewelSocketIds.includes(op.socketNodeId)) {
+          warningsKo.push(`노드(${op.socketNodeId})는 주얼 소켓이 아닙니다.`);
+          break;
+        }
+        if (!next.allocatedNodeIds.includes(op.socketNodeId)) {
+          warningsKo.push(`주얼 소켓(${op.socketNodeId})이 아직 할당되어 있지 않습니다.`);
+          break;
+        }
+        if (op.jewelId === null) {
+          if (!next.socketedJewels[op.socketNodeId]) {
+            warningsKo.push(`주얼 소켓(${op.socketNodeId})이 이미 비어 있습니다.`);
+            break;
+          }
+          const nextJewels = { ...next.socketedJewels };
+          delete nextJewels[op.socketNodeId];
+          next.socketedJewels = nextJewels;
+          changesKo.push(`주얼 소켓(${op.socketNodeId}) 해제`);
+        } else {
+          const jewel = bundle.socketables.jewels.find(
+            (j) =>
+              j.id === op.jewelId ||
+              j.nameEn.toLowerCase() === op.jewelId!.toLowerCase() ||
+              j.nameKo === op.jewelId,
+          );
+          if (!jewel) {
+            warningsKo.push(`주얼(${op.jewelId})을 카탈로그에서 찾지 못했습니다.`);
+            break;
+          }
+          next.socketedJewels = { ...next.socketedJewels, [op.socketNodeId]: jewel.id };
+          changesKo.push(`주얼 장착: ${jewel.nameKo} (소켓 ${op.socketNodeId})`);
         }
         break;
       }
@@ -167,8 +252,12 @@ export function applyProposalOperationsToClone(
           warningsKo.push(`고유 아이템(${op.uniqueId})을 카탈로그에서 찾지 못했습니다.`);
           break;
         }
+        if (!isSlotCompatible(uniq.slotId, op.slotId)) {
+          warningsKo.push(`고유 아이템 "${uniq.nameKo}"은(는) ${op.slotId} 슬롯에 장착할 수 없습니다.`);
+          break;
+        }
         const equipped = equipUniqueToSlot(uniq, op.slotId);
-        next.gear = { ...next.gear, [op.slotId]: equipped };
+        setEffectiveGearSlot(next, op.slotId, equipped);
         changesKo.push(`${equipped.slotKo} 고유 장착: ${uniq.nameKo} (${uniq.nameEn})`);
         break;
       }
@@ -179,27 +268,29 @@ export function applyProposalOperationsToClone(
           warningsKo.push(`베이스 아이템(${op.baseId})을 찾지 못했습니다.`);
           break;
         }
+        if (!isSlotCompatible(base.slotId, op.slotId)) {
+          warningsKo.push(`베이스 "${base.nameKo}"은(는) ${op.slotId} 슬롯에 제작할 수 없습니다.`);
+          break;
+        }
         const crafted = craftGearSlotFromBase(base, op.slotId, op.customNameKo, op.extraModLines ?? []);
-        next.gear = { ...next.gear, [op.slotId]: crafted };
+        setEffectiveGearSlot(next, op.slotId, crafted);
         changesKo.push(`${crafted.slotKo} 제작 장비 장착: ${crafted.nameKo}`);
         break;
       }
 
       case 'update_gear_mods': {
-        const curSlot = next.gear[op.slotId];
+        const curSlot = getEffectiveGearSlot(next, op.slotId);
         if (!curSlot) {
           warningsKo.push(`유효하지 않은 장비 슬롯입니다: ${op.slotId}`);
           break;
         }
-        next.gear = {
-          ...next.gear,
-          [op.slotId]: {
-            ...curSlot,
-            ...(op.nameKo ? { nameKo: op.nameKo } : {}),
-            modLines: op.modLines.filter((l) => l.trim().length > 0).slice(0, 12),
-          },
-        };
-        changesKo.push(`${curSlot.slotKo} 옵션 갱신 (${op.modLines.length}줄)`);
+        const filteredMods = op.modLines.filter((l) => l.trim().length > 0).slice(0, 12);
+        setEffectiveGearSlot(next, op.slotId, {
+          ...curSlot,
+          ...(op.nameKo ? { nameKo: op.nameKo } : {}),
+          modLines: filteredMods,
+        });
+        changesKo.push(`${curSlot.slotKo} 옵션 갱신 (${filteredMods.length}줄)`);
         break;
       }
 
@@ -222,19 +313,35 @@ export function applyProposalOperationsToClone(
           warningsKo.push('유효한 서포트 젬 ID가 없어 스킬 변경을 건너뛰었습니다.');
           break;
         }
+        const safeDisabled = op.disabledSupportIndices
+          ? [...new Set(op.disabledSupportIndices.filter((i) => Number.isInteger(i) && i >= 0 && i <= 4))]
+          : undefined;
         next.skills = next.skills.map((s) =>
           s.id === setup.id
             ? {
                 ...s,
                 supportIds: validSupportIds.map((g) => g.id),
                 linkSockets: clampLinkSockets(Math.max(s.linkSockets, validSupportIds.length + 1)),
-                ...(op.disabledSupportIndices ? { disabledSupportIndices: op.disabledSupportIndices } : {}),
+                ...(safeDisabled ? { disabledSupportIndices: safeDisabled } : {}),
               }
             : s,
         );
         changesKo.push(
           `스킬 "${setup.nameKo}" 서포트 갱신: ${validSupportIds.map((g) => g.nameKo).join(', ')}`,
         );
+        break;
+      }
+
+      case 'toggle_skill': {
+        const setup = next.skills.find((s) => s.id === op.setupId);
+        if (!setup) {
+          warningsKo.push(`스킬 세팅(${op.setupId})을 찾지 못했습니다.`);
+          break;
+        }
+        next.skills = next.skills.map((s) =>
+          s.id === setup.id ? { ...s, enabled: Boolean(op.enabled) } : s,
+        );
+        changesKo.push(`스킬 "${setup.nameKo}" ${op.enabled ? '활성화' : '비활성화'}`);
         break;
       }
 
@@ -257,8 +364,15 @@ export function applyProposalOperationsToClone(
           )
           .filter((id): id is string => Boolean(id))
           .slice(0, 5);
+        const existingIds = new Set(next.skills.map((s) => s.id));
+        let seq = next.skills.length + 1;
+        let setupId = `ai-skill-${seq}-${active.id}`;
+        while (existingIds.has(setupId)) {
+          seq++;
+          setupId = `ai-skill-${seq}-${active.id}`;
+        }
         const newSetup = {
-          id: `ai-skill-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id: setupId,
           nameKo: op.nameKo?.trim() || active.nameKo,
           activeSkillId: active.id,
           gemLevel: 20,
@@ -283,6 +397,10 @@ export function applyProposalOperationsToClone(
 
       case 'toggle_flask': {
         const baseFlasks = next.flasks ?? createDefaultFlasks();
+        if (!baseFlasks.some((f) => f.id === op.flaskId)) {
+          warningsKo.push(`플라스크(${op.flaskId})를 찾지 못했습니다.`);
+          break;
+        }
         next.flasks = baseFlasks.map((f) => (f.id === op.flaskId ? { ...f, enabled: op.enabled } : f));
         changesKo.push(`플라스크 ${op.flaskId} ${op.enabled ? '활성화' : '비활성화'}`);
         break;
@@ -290,6 +408,10 @@ export function applyProposalOperationsToClone(
 
       case 'toggle_charm': {
         const baseCharms = next.charms ?? createDefaultCharms(next.patchMode === '1.0' ? 6 : 3);
+        if (!baseCharms.some((c) => c.id === op.charmId)) {
+          warningsKo.push(`호신부(${op.charmId})를 찾지 못했습니다.`);
+          break;
+        }
         next.charms = baseCharms.map((c) => (c.id === op.charmId ? { ...c, enabled: op.enabled } : c));
         changesKo.push(`호신부 ${op.charmId} ${op.enabled ? '활성화' : '비활성화'}`);
         break;
@@ -386,4 +508,49 @@ export function simulateBuildProposal(
   };
 
   return { ok: true, proposal, warningsKo };
+}
+
+export interface ApplyBuildProposalResult {
+  ok: boolean;
+  stale?: boolean;
+  nextState?: Pob2BuildState;
+  errorKo?: string;
+}
+
+/**
+ * Applies a previously simulated `BuildProposal` to `currentState` ONLY when the state fingerprint
+ * still matches `proposal.baseFingerprint` verbatim. Stale proposals are unconditionally rejected so
+ * the user's approved Before/After delta card always matches the post-apply calculation 100%.
+ */
+export function applyBuildProposal(
+  bundle: LoadedPob2Bundle,
+  currentState: Pob2BuildState,
+  proposal: BuildProposal,
+): ApplyBuildProposalResult {
+  if (proposal.status === 'applied') {
+    return { ok: false, errorKo: '이미 적용된 제안입니다.' };
+  }
+  if (proposal.status === 'rejected') {
+    return { ok: false, errorKo: '이미 기각된 제안은 적용할 수 없습니다.' };
+  }
+  const currentFingerprint = fingerprintBuildState(currentState);
+  if (currentFingerprint !== proposal.baseFingerprint) {
+    return {
+      ok: false,
+      stale: true,
+      errorKo:
+        '제안 생성 이후 빌드가 변경되어 구(stale) 제안을 적용할 수 없습니다. 현재 빌드 기준으로 다시 제안을 생성해 주세요.',
+    };
+  }
+  if (proposal.simulatedState) {
+    return { ok: true, nextState: structuredClone(proposal.simulatedState) };
+  }
+  const reapplied = applyProposalOperationsToClone(bundle, currentState, proposal.operations);
+  if (reapplied.changesKo.length === 0) {
+    return {
+      ok: false,
+      errorKo: reapplied.warningsKo[0] ?? '적용 가능한 빌드 변경 사항이 없습니다.',
+    };
+  }
+  return { ok: true, nextState: reapplied.nextState };
 }

@@ -55,6 +55,7 @@ const KO_TOKENS: Record<string, string> = {
 };
 
 function buildThresholdRegex(value: number): string {
+  if (!Number.isFinite(value)) return '';
   const clamped = Math.max(0, Math.min(999, Math.floor(value)));
   if (clamped <= 0) return '';
   if (clamped >= 100) {
@@ -71,6 +72,49 @@ function buildThresholdRegex(value: number): string {
   return `(${tens}[${ones}-9]|[${tens + 1}-9].|\\d{3})`;
 }
 
+function escapeRegexLiteral(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function sanitizeCustomRegexToken(raw: string): string {
+  // Strip quotes, control chars, and leading '!' (PoE 2's block-level negation prefix).
+  const cleaned = raw.replace(/["\r\n\t]/g, '').trim().replace(/^!+/, '').trim();
+  if (!cleaned) return '';
+  // Reject bare/double alternations or invalid RegExp syntax and escape them into safe literal tokens.
+  const hasBadPipe = cleaned.startsWith('|') || cleaned.endsWith('|') || cleaned.includes('||');
+  if (!hasBadPipe) {
+    try {
+      new RegExp(cleaned, 'i');
+      return cleaned;
+    } catch {
+      // fall through to escaped literal
+    }
+  }
+  const escaped = escapeRegexLiteral(cleaned);
+  try {
+    new RegExp(escaped, 'i');
+    return escaped;
+  } catch {
+    return '';
+  }
+}
+
+function fitTokenBlock(prefix: '!' | '', tokens: readonly string[], maxLen: number): string | null {
+  const overhead = 2 + prefix.length; // quotes + optional '!'
+  if (maxLen <= overhead || tokens.length === 0) return null;
+  const chosen: string[] = [];
+  let innerLen = 0;
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const addLen = chosen.length === 0 ? tok.length : 1 + tok.length;
+    if (overhead + innerLen + addLen > maxLen) continue;
+    chosen.push(tok);
+    innerLen += addLen;
+  }
+  if (chosen.length === 0) return null;
+  return `"${prefix}${chosen.join('|')}"`;
+}
+
 export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   const active = REGEX_OPTIONS.filter(
     (opt) => opt.mode === input.mode && input.selectedIds.includes(opt.id),
@@ -79,52 +123,88 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   const getToken = (id: string, fallback: string) =>
     input.clientLang === 'ko' ? (KO_TOKENS[id] ?? fallback) : fallback;
 
-  const excludes = active
-    .filter((o) => o.kind === 'exclude')
-    .map((o) => getToken(o.id, o.token));
-  if (input.customExclude.trim()) {
-    excludes.push(
-      ...input.customExclude
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
+  const excludeSet = new Set<string>();
+  for (const o of active) {
+    if (o.kind === 'exclude') excludeSet.add(getToken(o.id, o.token));
   }
+  if (input.customExclude.trim()) {
+    for (const part of input.customExclude.split(',')) {
+      const safe = sanitizeCustomRegexToken(part);
+      if (safe) excludeSet.add(safe);
+    }
+  }
+  const excludes = [...excludeSet];
 
-  const includes = active
-    .filter((o) => o.kind === 'include')
-    .map((o) => getToken(o.id, o.token));
+  const includeSet = new Set<string>();
+  for (const o of active) {
+    if (o.kind === 'include') includeSet.add(getToken(o.id, o.token));
+  }
   if (input.customInclude.trim()) {
-    includes.push(
-      ...input.customInclude
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
+    for (const part of input.customInclude.split(',')) {
+      const safe = sanitizeCustomRegexToken(part);
+      if (safe) includeSet.add(safe);
+    }
+  }
+  const includes = [...includeSet];
+
+  // Collect fixed-size waystone threshold blocks first so we know their exact budget if needed.
+  const thresholdBlocks: string[] = [];
+  if (input.mode === 'waystone') {
+    const packPat = buildThresholdRegex(input.minPackSize);
+    if (packPat) {
+      const prefix = input.clientLang === 'ko' ? '무리 규모.*' : 'k siz.*';
+      thresholdBlocks.push(`"${prefix}${packPat}%"`);
+    }
+    const rarityPat = buildThresholdRegex(input.minRarity);
+    if (rarityPat) {
+      const prefix = input.clientLang === 'ko' ? '희귀도.*' : 'rar.*';
+      thresholdBlocks.push(`"${prefix}${rarityPat}%"`);
+    }
+    const dropPat = buildThresholdRegex(input.minWaystoneDrop);
+    if (dropPat) {
+      const prefix = input.clientLang === 'ko' ? '경로석.*' : 'ne d.*';
+      thresholdBlocks.push(`"${prefix}${dropPat}%"`);
+    }
   }
 
   const blocks: string[] = [];
+  let usedLen = 0;
+  const remainingBudget = () => POE2_REGEX_MAX_CHARS - usedLen - (blocks.length > 0 ? 1 : 0);
 
   if (excludes.length > 0) {
-    blocks.push(`"!${excludes.join('|')}"`);
+    // Leave room for at least a minimal include/threshold block when multiple groups exist,
+    // while giving excludes priority up to the full 250-char budget when alone.
+    const reserveForOthers = (includes.length > 0 ? 18 : 0) + thresholdBlocks.length * 24;
+    const rawExcludeLen = 3 + excludes.join('|').length;
+    const budget =
+      rawExcludeLen <= remainingBudget()
+        ? remainingBudget()
+        : Math.max(Math.min(remainingBudget(), 140), remainingBudget() - reserveForOthers);
+    const block = fitTokenBlock('!', excludes, budget);
+    if (block) {
+      usedLen += (blocks.length > 0 ? 1 : 0) + block.length;
+      blocks.push(block);
+    }
   }
 
   if (includes.length > 0) {
-    blocks.push(`"${includes.join('|')}"`);
+    const reserveForThresholds = thresholdBlocks.length * 24;
+    const rawIncludeLen = 2 + includes.join('|').length;
+    const budget =
+      rawIncludeLen <= remainingBudget()
+        ? remainingBudget()
+        : Math.max(Math.min(remainingBudget(), 80), remainingBudget() - reserveForThresholds);
+    const block = fitTokenBlock('', includes, budget);
+    if (block) {
+      usedLen += (blocks.length > 0 ? 1 : 0) + block.length;
+      blocks.push(block);
+    }
   }
 
-  if (input.mode === 'waystone') {
-    if (input.minPackSize > 0) {
-      const prefix = input.clientLang === 'ko' ? '무리 규모.*' : 'k siz.*';
-      blocks.push(`"${prefix}${buildThresholdRegex(input.minPackSize)}%"`);
-    }
-    if (input.minRarity > 0) {
-      const prefix = input.clientLang === 'ko' ? '희귀도.*' : 'rar.*';
-      blocks.push(`"${prefix}${buildThresholdRegex(input.minRarity)}%"`);
-    }
-    if (input.minWaystoneDrop > 0) {
-      const prefix = input.clientLang === 'ko' ? '경로석.*' : 'ne d.*';
-      blocks.push(`"${prefix}${buildThresholdRegex(input.minWaystoneDrop)}%"`);
+  for (const tb of thresholdBlocks) {
+    if (tb.length <= remainingBudget()) {
+      usedLen += (blocks.length > 0 ? 1 : 0) + tb.length;
+      blocks.push(tb);
     }
   }
 

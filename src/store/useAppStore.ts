@@ -52,12 +52,13 @@ import {
   calculatePob2Build,
   decodePob2BuildCode,
   encodePob2BuildCode,
+  isSocketableCompatibleWithSlot,
   removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
-import { applyProposalOperationsToClone, fingerprintBuildState } from '../ai/proposalEngine';
+import { applyBuildProposal, fingerprintBuildState } from '../ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../ai/toolRegistry';
 import { applyA2uiEnvelopes } from '../ai/a2ui/processor';
 import type { A2uiActionDispatch, A2uiSurfaceState } from '../ai/a2ui/types';
@@ -1649,10 +1650,23 @@ export function useAppStore() {
 
   const socketPob2GearRune = useCallback(
     (slotId: GearSlotId, socketIdx: number, runeId: string) => {
+      const curState = pob2StateRef.current;
+      const curUseWs2 = curState.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+      const curSlot = curUseWs2
+        ? (curState.weaponSet2 ?? createWeaponSet2FromGear(curState.gear))[slotId as 'weapon' | 'offhand']
+        : curState.gear[slotId];
+      if (runeId && pob2Bundle) {
+        const rune = pob2Bundle.socketables.socketables.find((r) => r.id === runeId);
+        if (!rune || !isSocketableCompatibleWithSlot(rune, curSlot)) {
+          pushToast('crimson', '소켓 호환 불가', `${curSlot.slotKo} 부위에 장착할 수 없는 룬/영혼 핵입니다.`);
+          return;
+        }
+      }
       setPob2State((prev) => {
         const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
         const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
         const slot = useWs2 && ws2 ? ws2[slotId as 'weapon' | 'offhand'] : prev.gear[slotId];
+        if (socketIdx < 0 || socketIdx >= slot.maxSockets) return prev;
         const nextSockets = [...slot.socketedIds];
         while (nextSockets.length < slot.maxSockets) nextSockets.push('');
         nextSockets[socketIdx] = runeId;
@@ -1675,7 +1689,7 @@ export function useAppStore() {
       });
       pushToast('jade', runeId ? '룬 · 영혼 핵 장착 완료' : '소켓 비우기 완료', '장비 스탯과 화력·생존 수치에 즉시 반영되었습니다.');
     },
-    [pushToast],
+    [pob2Bundle, pushToast],
   );
 
   const equipPastedItemToGearSlot = useCallback(
@@ -2802,11 +2816,14 @@ export function useAppStore() {
         return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
       }
       const beforeFingerprint = fingerprintBuildState(pob2StateRef.current);
-      const sameBase = beforeFingerprint === proposal.baseFingerprint;
-      const targetState =
-        sameBase && proposal.simulatedState
-          ? structuredClone(proposal.simulatedState)
-          : applyProposalOperationsToClone(pob2Bundle, pob2StateRef.current, proposal.operations).nextState;
+      const applied = applyBuildProposal(pob2Bundle, pob2StateRef.current, proposal);
+      if (!applied.ok || !applied.nextState) {
+        if (applied.stale) {
+          pushToast('crimson', '구(stale) AI 제안 거부됨', applied.errorKo ?? '빌드가 변경되어 제안을 적용할 수 없습니다.');
+        }
+        return { ok: false, errorKo: applied.errorKo ?? '제안을 적용할 수 없습니다.' };
+      }
+      const targetState = applied.nextState;
 
       const appliedRecord = {
         proposalId,

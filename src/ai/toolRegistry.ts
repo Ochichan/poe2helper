@@ -15,6 +15,8 @@ import {
   findShortestPassivePath,
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
+import { buildPoe2Regex } from '../engine/regexEngine';
+import { REGEX_OPTIONS } from '../data/regexData';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import type { AppStore } from '../store/useAppStore';
 import type { A2uiEnvelope } from './a2ui/types';
@@ -116,11 +118,13 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
   },
   {
     name: 'generate_vendor_regex',
-    description: '현재 빌드 결손(저항·생명력·방어)에 맞춘 250자 이하 인게임 상점/경로석 정규식을 생성합니다.',
+    description: '현재 빌드 결손(저항·생명력·방어)에 맞춘 상점 정규식 또는 사망 로그 기반 경로석 제외 정규식(250자 이하)을 생성합니다.',
     parameters: {
       type: 'object',
       properties: {
         lang: { type: 'string', enum: ['ko', 'en'] },
+        mode: { type: 'string', enum: ['vendor', 'waystone_exclude'] },
+        excludeModIds: { type: 'array', items: { type: 'string' } },
       },
     },
   },
@@ -149,7 +153,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
           type: 'array',
           items: { type: 'object' },
           description:
-            'ProposalOp 배열: allocate_node_path, unallocate_node, set_anoint, equip_unique, craft_base, update_gear_mods, update_skill_supports, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
+            'ProposalOp 배열: allocate_node_path, unallocate_node, set_anoint, socket_jewel, equip_unique, craft_base, update_gear_mods, update_skill_supports, toggle_skill, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
         },
       },
       required: ['titleKo', 'operations'],
@@ -296,6 +300,9 @@ export function executeAiTool(
         const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
         const matches = Object.values(bundle.tree.nodes)
           .filter((n) => {
+            // Never return illegal nodes from other classes' start positions or other ascendancies.
+            if (n.kind === 'start' && n.id !== cls?.startNodeId) return false;
+            if (n.asc && n.asc !== asc?.name) return false;
             const ko = localizePoe2NodeNameKo(n).toLowerCase();
             return (
               ko.includes(q) ||
@@ -448,10 +455,64 @@ export function executeAiTool(
       }
 
       case 'generate_vendor_regex': {
+        const lang = args.lang === 'en' ? 'en' : 'ko';
+        const mode = args.mode === 'waystone_exclude' ? 'waystone_exclude' : 'vendor';
+        if (mode === 'waystone_exclude') {
+          const validWaystoneExcludes = new Set(
+            REGEX_OPTIONS.filter((o) => o.mode === 'waystone' && o.kind === 'exclude').map((o) => o.id),
+          );
+          const explicitIds = Array.isArray(args.excludeModIds)
+            ? args.excludeModIds.filter((id): id is string => typeof id === 'string' && validWaystoneExcludes.has(id))
+            : [];
+          const deathModIds = (store.deathLogs ?? [])
+            .flatMap((d) => d.modIds ?? [])
+            .filter((id) => validWaystoneExcludes.has(id));
+          const damageFallbackIds: string[] = [];
+          for (const d of store.deathLogs ?? []) {
+            if (d.damageType === '지속피해(DoT)') damageFallbackIds.push('ws-burn', 'ws-recov');
+            else if (d.damageType === '화염' || d.damageType === '냉기' || d.damageType === '번개') {
+              damageFallbackIds.push('ws-pen', 'ws-maxres', 'ws-ew');
+            } else if (d.damageType === '물리') {
+              damageFallbackIds.push('ws-crit', 'ws-bleed');
+            } else if (d.damageType === '카오스') {
+              damageFallbackIds.push('ws-bleed', 'ws-recov');
+            }
+          }
+          const chosen = [...new Set(
+            explicitIds.length > 0
+              ? explicitIds
+              : deathModIds.length > 0
+                ? deathModIds
+                : damageFallbackIds.length > 0
+                  ? damageFallbackIds
+                  : ['ws-pen', 'ws-maxres', 'ws-burn'],
+          )];
+          const built = buildPoe2Regex({
+            mode: 'waystone',
+            clientLang: lang,
+            selectedIds: chosen,
+            minPackSize: 0,
+            minRarity: 0,
+            minWaystoneDrop: 0,
+            customInclude: '',
+            customExclude: '',
+          });
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `경로석 제외 정규식 ${built.charCount}/250자 생성 완료`,
+            data: {
+              regex: built.regex,
+              charCount: built.charCount,
+              mode: 'waystone',
+              selectedIds: chosen,
+              reasonsKo: chosen.map((id) => REGEX_OPTIONS.find((o) => o.id === id)?.labelKo ?? id),
+            },
+          };
+        }
         if (!store.pob2Report) {
           return { ok: false, labelKo, summaryKo: '계산 결과 없음', data: { error: 'no report' } };
         }
-        const lang = args.lang === 'en' ? 'en' : 'ko';
         const res = buildVendorRegexFromBuild(pob, store.pob2Report, lang);
         return {
           ok: true,
