@@ -37,9 +37,11 @@ fn user_data_dir() -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn user_data_dir() -> Option<PathBuf> {
-    env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .map(|home| PathBuf::from(home).join("Library").join("Application Support"))
+    env::var_os("HOME").filter(|v| !v.is_empty()).map(|home| {
+        PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+    })
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -101,7 +103,10 @@ pub fn http_request(
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "no complete reply in time"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "no complete reply in time",
+            ));
         }
         stream.set_read_timeout(Some(remaining))?;
         match stream.read(&mut chunk)? {
@@ -109,18 +114,27 @@ pub fn http_request(
             count => raw.extend_from_slice(&chunk[..count]),
         }
         if raw.len() > MAX_REPLY_BYTES {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "reply is too large"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "reply is too large",
+            ));
         }
     }
 
     let malformed = || io::Error::new(io::ErrorKind::InvalidData, "malformed reply");
-    let split = raw.windows(4).position(|window| window == b"\r\n\r\n").ok_or_else(malformed)?;
+    let split = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or_else(malformed)?;
     let status = String::from_utf8_lossy(&raw[..split])
         .split_whitespace()
         .nth(1)
         .and_then(|code| code.parse::<u16>().ok())
         .ok_or_else(malformed)?;
-    Ok((status, String::from_utf8_lossy(&raw[split + 4..]).into_owned()))
+    Ok((
+        status,
+        String::from_utf8_lossy(&raw[split + 4..]).into_owned(),
+    ))
 }
 
 /// True when the program listening on the endpoint is a Wraeclast Ledger app that accepts the token.

@@ -146,7 +146,11 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
                 && id[id.len() - 10..].starts_with("202");
             scored.push((created, !is_dated_snapshot, id.to_string()));
         }
-        scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)).then_with(|| a.2.cmp(&b.2)));
+        scored.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| b.0.cmp(&a.0))
+                .then_with(|| a.2.cmp(&b.2))
+        });
 
         return scored
             .into_iter()
@@ -176,7 +180,10 @@ pub fn parse_anthropic_models_response(val: &Value) -> Vec<RemoteModelInfo> {
     let mut rows: Vec<(String, RemoteModelInfo)> = Vec::new();
     let mut seen = HashSet::new();
     for item in data {
-        let lifecycle = item.get("lifecycle").and_then(Value::as_str).unwrap_or("active");
+        let lifecycle = item
+            .get("lifecycle")
+            .and_then(Value::as_str)
+            .unwrap_or("active");
         if lifecycle == "retired" {
             continue;
         }
@@ -265,7 +272,10 @@ pub async fn fetch_provider_models(
                 .await
                 .map_err(|e| format!("OpenAI 모델 목록 조회 실패: {e}"))?;
             if !resp.status().is_success() {
-                return Err(format!("OpenAI 모델 목록 오류 (HTTP {})", resp.status().as_u16()));
+                return Err(format!(
+                    "OpenAI 모델 목록 오류 (HTTP {})",
+                    resp.status().as_u16()
+                ));
             }
             let val: Value = resp
                 .json()
@@ -285,7 +295,10 @@ pub async fn fetch_provider_models(
                 .await
                 .map_err(|e| format!("OpenAI 모델 목록 조회 실패: {e}"))?;
             if !resp.status().is_success() {
-                return Err(format!("OpenAI 모델 목록 오류 (HTTP {})", resp.status().as_u16()));
+                return Err(format!(
+                    "OpenAI 모델 목록 오류 (HTTP {})",
+                    resp.status().as_u16()
+                ));
             }
             let val: Value = resp
                 .json()

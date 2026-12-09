@@ -139,7 +139,11 @@ fn claude_cli_candidates() -> Vec<String> {
     out
 }
 
-fn run_std_command_with_timeout(bin: &str, args: &[&str], timeout: Duration) -> Option<std::process::Output> {
+fn run_std_command_with_timeout(
+    bin: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Option<std::process::Output> {
     let mut cmd = StdCommand::new(bin);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -175,21 +179,33 @@ fn run_std_command_with_timeout(bin: &str, args: &[&str], timeout: Duration) -> 
 
 pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
     for bin in claude_cli_candidates() {
-        let Some(ver_out) = run_std_command_with_timeout(&bin, &["--version"], Duration::from_secs(4)) else {
+        let Some(ver_out) =
+            run_std_command_with_timeout(&bin, &["--version"], Duration::from_secs(4))
+        else {
             continue;
         };
         if !ver_out.status.success() {
             continue;
         }
         let ver_text = String::from_utf8_lossy(&ver_out.stdout).trim().to_string();
-        let version = if ver_text.is_empty() { None } else { Some(ver_text) };
+        let version = if ver_text.is_empty() {
+            None
+        } else {
+            Some(ver_text)
+        };
 
-        let auth_out = run_std_command_with_timeout(&bin, &["auth", "status", "--json"], Duration::from_secs(4))
-            .filter(|o| {
-                let s = String::from_utf8_lossy(&o.stdout);
-                o.status.success() || s.contains("loggedIn")
-            })
-            .or_else(|| run_std_command_with_timeout(&bin, &["auth", "status"], Duration::from_secs(4)));
+        let auth_out = run_std_command_with_timeout(
+            &bin,
+            &["auth", "status", "--json"],
+            Duration::from_secs(4),
+        )
+        .filter(|o| {
+            let s = String::from_utf8_lossy(&o.stdout);
+            o.status.success() || s.contains("loggedIn")
+        })
+        .or_else(|| {
+            run_std_command_with_timeout(&bin, &["auth", "status"], Duration::from_secs(4))
+        });
         let auth = auth_out
             .as_ref()
             .map(|o| {
@@ -333,7 +349,11 @@ pub fn format_conversation_prompt(messages: &[AiWireMessage]) -> String {
     let last_idx = relevant.len() - 1;
     let mut out = String::from("### 이전 대화 요약\n");
     for msg in &relevant[..last_idx] {
-        let who = if msg.role == "user" { "유저" } else { "AI 빌드 코치" };
+        let who = if msg.role == "user" {
+            "유저"
+        } else {
+            "AI 빌드 코치"
+        };
         let clipped: String = msg.content.chars().take(1600).collect();
         out.push_str(&format!("[{who}]\n{clipped}\n\n"));
     }
@@ -370,7 +390,9 @@ impl ClaudeStreamJsonParser {
                                     if let Some(txt) = delta.get("text").and_then(Value::as_str) {
                                         if !txt.is_empty() {
                                             if self.emitted_any_delta && self.saw_tool_since_text {
-                                                out.push(AiStreamEvent::text_delta(request_id, "\n\n"));
+                                                out.push(AiStreamEvent::text_delta(
+                                                    request_id, "\n\n",
+                                                ));
                                             }
                                             self.emitted_any_delta = true;
                                             self.saw_tool_since_text = false;
@@ -386,10 +408,8 @@ impl ClaudeStreamJsonParser {
                                     if self.emitted_any_delta {
                                         self.saw_tool_since_text = true;
                                     }
-                                    let raw_name = block
-                                        .get("name")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("tool");
+                                    let raw_name =
+                                        block.get("name").and_then(Value::as_str).unwrap_or("tool");
                                     let clean = raw_name
                                         .strip_prefix("mcp__wraeclast__")
                                         .unwrap_or(raw_name);
@@ -407,7 +427,10 @@ impl ClaudeStreamJsonParser {
                 }
             }
             "result" => {
-                let is_error = val.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                let is_error = val
+                    .get("is_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let subtype = val.get("subtype").and_then(Value::as_str).unwrap_or("");
                 if is_error || (!subtype.is_empty() && subtype != "success") {
                     let msg = val
@@ -607,7 +630,8 @@ pub async fn stream_claude_cli(
             return Ok(());
         }
 
-        let read_step = tokio::time::timeout(Duration::from_millis(120), stdout.read(&mut chunk)).await;
+        let read_step =
+            tokio::time::timeout(Duration::from_millis(120), stdout.read(&mut chunk)).await;
         match read_step {
             Err(_) => continue, // timeout tick — re-check cancel flag
             Ok(Ok(0)) => break, // EOF
@@ -686,7 +710,10 @@ mod tests {
         assert_eq!(no_web[tools_idx + 1], "");
         let allowed_idx = no_web.iter().position(|a| a == "--allowedTools").unwrap();
         assert_eq!(no_web[allowed_idx + 1], "mcp__wraeclast__*");
-        let dis_idx = no_web.iter().position(|a| a == "--disallowedTools").unwrap();
+        let dis_idx = no_web
+            .iter()
+            .position(|a| a == "--disallowedTools")
+            .unwrap();
         assert!(no_web[dis_idx + 1].contains("Bash"));
         assert!(no_web[dis_idx + 1].contains("Read"));
         assert!(no_web[dis_idx + 1].contains("Write"));
@@ -704,7 +731,10 @@ mod tests {
     fn sanitizes_model_name_against_flag_injection() {
         assert_eq!(sanitize_claude_model("sonnet"), "sonnet");
         assert_eq!(sanitize_claude_model("claude-opus-5-5"), "claude-opus-5-5");
-        assert_eq!(sanitize_claude_model("--dangerously-skip-permissions"), "sonnet");
+        assert_eq!(
+            sanitize_claude_model("--dangerously-skip-permissions"),
+            "sonnet"
+        );
         assert_eq!(sanitize_claude_model("sonnet; rm -rf /"), "sonnet");
         assert_eq!(sanitize_claude_model(""), "sonnet");
     }
@@ -734,7 +764,11 @@ mod tests {
         );
         assert_eq!(s1.len(), 1);
         assert_eq!(s1[0].kind, "status");
-        assert!(s1[0].text.as_deref().unwrap().contains("rank_passive_nodes"));
+        assert!(s1[0]
+            .text
+            .as_deref()
+            .unwrap()
+            .contains("rank_passive_nodes"));
 
         let s2 = p.process_line(
             "req-c1",

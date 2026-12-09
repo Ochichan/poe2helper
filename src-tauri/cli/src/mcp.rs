@@ -39,8 +39,7 @@ fn read_control_endpoint() -> Result<Endpoint, String> {
             path.display()
         )
     })?;
-    parse_endpoint(&raw)
-        .ok_or_else(|| format!("{} has no valid port/token", path.display()))
+    parse_endpoint(&raw).ok_or_else(|| format!("{} has no valid port/token", path.display()))
 }
 
 fn call_agent_command(command: &str, args: Value) -> Result<Value, String> {
@@ -57,9 +56,14 @@ fn call_agent_command(command: &str, args: Value) -> Result<Value, String> {
         "positional": [],
     })
     .to_string();
-    let (status, reply) =
-        http_request(&endpoint, "POST", "/v1/call", &body, Duration::from_secs(25))
-            .map_err(|e| format!("failed to contact Wraeclast Ledger: {e}"))?;
+    let (status, reply) = http_request(
+        &endpoint,
+        "POST",
+        "/v1/call",
+        &body,
+        Duration::from_secs(25),
+    )
+    .map_err(|e| format!("failed to contact Wraeclast Ledger: {e}"))?;
     if status != 200 {
         return Err(format!("Wraeclast Ledger returned HTTP {status}"));
     }
