@@ -271,7 +271,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
 
   // Batched 4-band real-time heatmap glow
   const nodes = cache.visibleNodes, dIdx = cache.denseIdx;
-  const rSm = Math.max(2.5, 42 * z), rNb = Math.max(4.8, 76 * z), rKs = Math.max(6.0, 102 * z);
+  const rSm = Math.max(2.5, 42 * z), rNb = Math.max(4.8, 76 * z), rAscNb = Math.max(6.0, 76 * z), rKs = Math.max(6.0, 102 * z);
   if (heatmap) {
     const hm = heatmap.intensities, bands: number[][] = [[], [], [], []];
     for (let i = 0; i < nodes.length; i++) {
@@ -279,7 +279,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       if (di < 0 || n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
       const it = hm[di];
       if (it <= 0.08) continue;
-      const bR = n.kind === 'keystone' ? rKs : n.kind === 'notable' || n.kind === 'ascNotable' ? rNb : rSm;
+      const bR = n.kind === 'keystone' ? rKs : n.kind === 'ascNotable' ? rAscNb : n.kind === 'notable' ? rNb : rSm;
       bands[it >= 0.82 ? 3 : it >= 0.6 ? 2 : it >= 0.35 ? 1 : 0].push(sxOf(n.x), syOf(n.y), bR + 2.5 + it * (n.kind === 'small' || n.kind === 'ascSmall' ? 5.5 : 8.5));
     }
     const rgb = HM_RGB[heatmap.metric];
@@ -304,7 +304,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
-    } else if (!spec && (n.kind === 'notable' || n.kind === 'ascNotable')) plainNb.push(n);
+    } else if (!spec && n.kind === 'notable') plainNb.push(n);
     else specUn.push(n);
   }
   if (anySm) { ctx.fillStyle = '#10141d'; ctx.fill(); ctx.lineWidth = 1.1; ctx.strokeStyle = '#313a4d'; ctx.stroke(); }

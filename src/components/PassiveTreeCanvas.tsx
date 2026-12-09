@@ -128,16 +128,17 @@ export function PassiveTreeCanvas({
     return set;
   }, [visibleNodes, searchQuery]);
 
-  // Hover shortest-path preview: O(pathLen) via heatmap BFS parent tree when available, CSR BFS fallback otherwise
+  // Hover shortest-path preview: O(pathLen) via heatmap BFS parent tree when no weapon-set passives could bridge the path
+  const hasWeaponSetPassives = ws1Set.size > 0 || ws2Set.size > 0;
   const hoverPathSet = useMemo(() => {
     if (!hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
-    if (treeEditMode === 'main' && heatmap) {
+    if (treeEditMode === 'main' && !hasWeaponSetPassives && heatmap) {
       const fastPath = heatmap.getShortestPath(hoveredId);
       if (fastPath.length > 0) return new Set(fastPath);
     }
     const path = findShortestPassivePath(tree, effectiveAllocForHover, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
     return new Set(path);
-  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, heatmap]);
+  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap]);
 
   // Resize observer tracks BOTH container width and flex height cleanly (zero vertical dead space)
   useEffect(() => {
@@ -333,7 +334,7 @@ export function PassiveTreeCanvas({
     if (allocatedSet.has(hit.id)) {
       if (hit.kind !== 'jewel' && hit.kind !== 'start' && hit.kind !== 'ascStart') onUnallocateNode(hit.id);
     } else {
-      const hmPath = heatmap ? heatmap.getShortestPath(hit.id) : [];
+      const hmPath = !hasWeaponSetPassives && heatmap ? heatmap.getShortestPath(hit.id) : [];
       const path =
         hmPath.length > 0
           ? hmPath
