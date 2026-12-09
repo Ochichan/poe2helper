@@ -133,9 +133,15 @@ pub fn parse_id_token_claims(
     let payload_b64 = id_token.split('.').nth(1)?;
     let decoded = URL_SAFE_NO_PAD.decode(payload_b64).ok()?;
     let val: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
-    let email = val.get("email").and_then(|v| v.as_str()).map(str::to_string);
+    let email = val
+        .get("email")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
     let name = val.get("name").and_then(|v| v.as_str()).map(str::to_string);
-    let nonce = val.get("nonce").and_then(|v| v.as_str()).map(str::to_string);
+    let nonce = val
+        .get("nonce")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
     Some((email, name, nonce))
 }
 
@@ -188,11 +194,19 @@ async fn resolve_endpoints(client: &reqwest::Client) -> (String, String) {
     };
     let auth = meta
         .authorization_endpoint
-        .filter(|u| Url::parse(u).ok().is_some_and(|p| validate_openai_auth_url(&p).is_ok()))
+        .filter(|u| {
+            Url::parse(u)
+                .ok()
+                .is_some_and(|p| validate_openai_auth_url(&p).is_ok())
+        })
         .unwrap_or(fallback.0);
     let tok = meta
         .token_endpoint
-        .filter(|u| Url::parse(u).ok().is_some_and(|p| validate_openai_auth_url(&p).is_ok()))
+        .filter(|u| {
+            Url::parse(u)
+                .ok()
+                .is_some_and(|p| validate_openai_auth_url(&p).is_ok())
+        })
         .unwrap_or(fallback.1);
     (auth, tok)
 }
@@ -218,10 +232,7 @@ pub async fn run_siwc_login(
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
         .map_err(|e| format!("로컬 OAuth 콜백 포트를 열지 못했습니다: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| e.to_string())?
-        .port();
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/oauth/callback");
 
     let auth_url = build_authorize_url(
@@ -312,11 +323,15 @@ async fn wait_for_oauth_callback(
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err("ChatGPT 로그인 시간이 초과되었습니다(3분). 다시 시도해 주세요.".to_string());
+            return Err(
+                "ChatGPT 로그인 시간이 초과되었습니다(3분). 다시 시도해 주세요.".to_string(),
+            );
         }
         let accepted = tokio::time::timeout(remaining, listener.accept())
             .await
-            .map_err(|_| "ChatGPT 로그인 시간이 초과되었습니다(3분). 다시 시도해 주세요.".to_string())?
+            .map_err(|_| {
+                "ChatGPT 로그인 시간이 초과되었습니다(3분). 다시 시도해 주세요.".to_string()
+            })?
             .map_err(|e| format!("콜백 연결 오류: {e}"))?;
 
         let (mut stream, _) = accepted;
@@ -410,9 +425,9 @@ pub async fn get_valid_siwc_access_token(
     client: &reqwest::Client,
     refresh_lock: &Mutex<()>,
 ) -> Result<String, String> {
-    let session = vault
-        .load_openai_siwc()?
-        .ok_or_else(|| "ChatGPT 구독에 로그인되어 있지 않습니다. 연결 설정에서 로그인해 주세요.".to_string())?;
+    let session = vault.load_openai_siwc()?.ok_or_else(|| {
+        "ChatGPT 구독에 로그인되어 있지 않습니다. 연결 설정에서 로그인해 주세요.".to_string()
+    })?;
     if !session.plan_usage_granted {
         return Err(
             "계정에 chatgpt.tokens.use.direct(구독 공유) 권한이 부여되지 않았습니다. Plus/Pro 구독 확인 후 다시 로그인하거나 API 키를 사용해 주세요."
@@ -511,14 +526,20 @@ mod tests {
         .unwrap();
         let parsed = Url::parse(&url_str).unwrap();
         let q: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(q.get("client_id").map(String::as_str), Some("dynamic_agent_client"));
+        assert_eq!(
+            q.get("client_id").map(String::as_str),
+            Some("dynamic_agent_client")
+        );
         assert_eq!(
             q.get("ext_agent_host_id").map(String::as_str),
             Some("urn:uuid:host-uuid-123")
         );
-        assert!(q.get("agent_name_hint").is_some());
+        assert!(q.contains_key("agent_name_hint"));
         assert!(q.get("scope").unwrap().contains(OPENAI_PLAN_USAGE_SCOPE));
-        assert_eq!(q.get("code_challenge_method").map(String::as_str), Some("S256"));
+        assert_eq!(
+            q.get("code_challenge_method").map(String::as_str),
+            Some("S256")
+        );
     }
 
     #[test]
@@ -545,7 +566,10 @@ mod tests {
         assert_eq!(ok.state.as_deref(), Some("st99"));
         assert_eq!(ok.client_id.as_deref(), Some("oaiapp_xyz"));
 
-        let err = parse_callback_request_target("GET /oauth/callback?error=access_denied&error_description=User+denied HTTP/1.1").unwrap();
+        let err = parse_callback_request_target(
+            "GET /oauth/callback?error=access_denied&error_description=User+denied HTTP/1.1",
+        )
+        .unwrap();
         assert_eq!(err.error.as_deref(), Some("access_denied"));
         assert_eq!(err.error_description.as_deref(), Some("User denied"));
 
@@ -559,7 +583,8 @@ mod tests {
         assert!(!has_plan_usage_scope(&parse_scopes(Some("openid email"))));
 
         let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
-        let payload = URL_SAFE_NO_PAD.encode(r#"{"email":"exile@example.com","name":"Exile","nonce":"n-123"}"#);
+        let payload = URL_SAFE_NO_PAD
+            .encode(r#"{"email":"exile@example.com","name":"Exile","nonce":"n-123"}"#);
         let jwt = format!("{header}.{payload}.sig");
         let (email, name, nonce) = parse_id_token_claims(&jwt).unwrap();
         assert_eq!(email.as_deref(), Some("exile@example.com"));

@@ -193,8 +193,7 @@ impl CredentialVault {
 }
 
 fn default_vault_file_path() -> Option<PathBuf> {
-    wraeclast_ctl::control_file_path()
-        .and_then(|p| p.parent().map(|dir| dir.join("ai-vault.json")))
+    wraeclast_ctl::control_file_path().and_then(|p| p.parent().map(|dir| dir.join("ai-vault.json")))
 }
 
 fn persist_vault_file(path: &Path, map: &HashMap<String, String>) -> Result<(), String> {
@@ -261,7 +260,14 @@ pub fn mask_secret_hint(secret: &str) -> String {
         return "••••".to_string();
     }
     let head: String = chars.iter().take(4).collect();
-    let tail: String = chars.iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = chars
+        .iter()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     format!("{head}…{tail}")
 }
 
@@ -276,7 +282,9 @@ mod tests {
         let vault = CredentialVault::file_only_for_test(dir.join("ai-vault.json"));
 
         assert_eq!(vault.get_secret(SLOT_OPENAI_API_KEY).unwrap(), None);
-        vault.set_secret(SLOT_OPENAI_API_KEY, "sk-test-1234567890").unwrap();
+        vault
+            .set_secret(SLOT_OPENAI_API_KEY, "sk-test-1234567890")
+            .unwrap();
         assert_eq!(
             vault.get_secret(SLOT_OPENAI_API_KEY).unwrap().as_deref(),
             Some("sk-test-1234567890")
@@ -289,7 +297,9 @@ mod tests {
         assert_eq!(host1.len(), "urn:uuid:".len() + 36);
 
         // Legacy bare UUID stored before URI migration is upgraded automatically.
-        vault.set_secret(SLOT_HOST_ID, "12345678-1234-4123-8123-123456789abc").unwrap();
+        vault
+            .set_secret(SLOT_HOST_ID, "12345678-1234-4123-8123-123456789abc")
+            .unwrap();
         let migrated = vault.get_or_create_host_id().unwrap();
         assert_eq!(migrated, "urn:uuid:12345678-1234-4123-8123-123456789abc");
 

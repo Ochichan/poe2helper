@@ -116,13 +116,21 @@ impl OpenAiSseParser {
                 if let Some(item) = val.get("item") {
                     let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
                     if item_type == "function_call" {
-                        let item_id = item.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let item_id = item
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
                         let call_id = item
                             .get("call_id")
                             .and_then(|v| v.as_str())
                             .unwrap_or(&item_id)
                             .to_string();
-                        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let name = item
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
                         let args = item
                             .get("arguments")
                             .and_then(|v| v.as_str())
@@ -351,7 +359,9 @@ mod tests {
 
     #[test]
     fn preserves_korean_utf8_split_across_tcp_chunks() {
-        let sse = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"번개 화살 빌드 분석\"}\n".as_bytes();
+        let sse =
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"번개 화살 빌드 분석\"}\n"
+                .as_bytes();
         // Split right in the middle of a 3-byte Hangul character ('화')
         let split_at = sse.len() - 12;
         let mut buf = Vec::new();

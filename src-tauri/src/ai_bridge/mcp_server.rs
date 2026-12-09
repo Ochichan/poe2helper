@@ -81,10 +81,7 @@ impl EphemeralMcpServer {
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
             .map_err(|e| format!("로컬 MCP 브릿지 포트 바인딩 실패: {e}"))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| e.to_string())?
-            .port();
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let token_arc = Arc::new(token.clone());
@@ -208,8 +205,9 @@ async fn dispatch_webview_tool(
             map.remove(&call_id);
         }
         return McpToolReplyPayload {
-            result_json: json!({ "ok": false, "error": "앱 창으로 도구 요청을 전달하지 못했습니다." })
-                .to_string(),
+            result_json:
+                json!({ "ok": false, "error": "앱 창으로 도구 요청을 전달하지 못했습니다." })
+                    .to_string(),
             is_error: true,
         };
     }
@@ -298,7 +296,8 @@ async fn read_http_head(
         }
     };
 
-    let head_str = std::str::from_utf8(&buf[..head_end]).map_err(|_| (400, "invalid utf-8 head"))?;
+    let head_str =
+        std::str::from_utf8(&buf[..head_end]).map_err(|_| (400, "invalid utf-8 head"))?;
     let mut lines = head_str.split("\r\n");
     let mut req_line = lines.next().unwrap_or("").split(' ');
     let (Some(method), Some(target), Some(ver), None) = (
@@ -353,7 +352,9 @@ async fn read_http_body(
     }
 
     let content_len = match head.single_header("content-length") {
-        Some(raw) => raw.parse::<usize>().map_err(|_| (400, "invalid content-length"))?,
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| (400, "invalid content-length"))?,
         None if has_cl => return Err((400, "duplicate content-length")),
         None => 0,
     };
@@ -750,7 +751,10 @@ mod tests {
         assert_eq!(status2, 200);
         let b2 = body2.unwrap();
         assert_eq!(b2["result"]["isError"], false);
-        assert_eq!(b2["result"]["content"][0]["text"], r#"{"ok":true,"nodes":[]}"#);
+        assert_eq!(
+            b2["result"]["content"][0]["text"],
+            r#"{"ok":true,"nodes":[]}"#
+        );
     }
 
     #[tokio::test]

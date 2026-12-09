@@ -120,10 +120,16 @@ fn run(args: &[String]) -> Result<String, Failure> {
         _ => {}
     }
     if command.starts_with('-') {
-        return Err(Failure::Usage(format!("expected a command before `{command}`")));
+        return Err(Failure::Usage(format!(
+            "expected a command before `{command}`"
+        )));
     }
 
-    let Parsed { named, positional, options } = parse_arguments(&args[1..])?;
+    let Parsed {
+        named,
+        positional,
+        options,
+    } = parse_arguments(&args[1..])?;
     if command == "info" {
         return info(&options);
     }
@@ -156,7 +162,9 @@ fn run(args: &[String]) -> Result<String, Failure> {
     })?;
 
     if !envelope.ok {
-        let detail = envelope.error.map_or("{\"code\":\"unknown\"}", RawValue::get);
+        let detail = envelope
+            .error
+            .map_or("{\"code\":\"unknown\"}", RawValue::get);
         return Err(Failure::Command(render(detail, &options)));
     }
     let result = envelope.result.map_or("null", RawValue::get);
@@ -169,7 +177,12 @@ fn run(args: &[String]) -> Result<String, Failure> {
 fn parse_arguments(raw: &[String]) -> Result<Parsed, Failure> {
     let mut named = Map::new();
     let mut positional = Vec::new();
-    let mut options = Options { wait_sec: None, compact: false, ascii: false, json: false };
+    let mut options = Options {
+        wait_sec: None,
+        compact: false,
+        ascii: false,
+        json: false,
+    };
 
     let mut index = 0;
     while index < raw.len() {
@@ -200,9 +213,12 @@ fn parse_arguments(raw: &[String]) -> Result<Parsed, Failure> {
                     },
                 };
                 if name == "wait" {
-                    let seconds = value.as_deref().and_then(|v| v.parse::<u64>().ok()).ok_or_else(|| {
-                        Failure::Usage("--wait needs a whole number of seconds".to_string())
-                    })?;
+                    let seconds = value
+                        .as_deref()
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .ok_or_else(|| {
+                            Failure::Usage("--wait needs a whole number of seconds".to_string())
+                        })?;
                     options.wait_sec = Some(seconds);
                 } else {
                     let parsed = match value {
@@ -214,7 +230,11 @@ fn parse_arguments(raw: &[String]) -> Result<Parsed, Failure> {
             }
         }
     }
-    Ok(Parsed { named, positional, options })
+    Ok(Parsed {
+        named,
+        positional,
+        options,
+    })
 }
 
 fn read_value(raw: &str) -> Result<Value, Failure> {
@@ -240,7 +260,10 @@ fn read_value(raw: &str) -> Result<Value, Failure> {
     let from_file = raw.starts_with('@');
     let text = if from_file {
         let body = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        body.strip_suffix('\n').map(|b| b.strip_suffix('\r').unwrap_or(b)).unwrap_or(body).to_string()
+        body.strip_suffix('\n')
+            .map(|b| b.strip_suffix('\r').unwrap_or(b))
+            .unwrap_or(body)
+            .to_string()
     } else {
         text
     };
@@ -275,10 +298,17 @@ fn read_endpoint() -> Result<Endpoint, Failure> {
         .ok_or_else(|| Failure::Unreachable("cannot locate the user data directory".to_string()))?;
     let raw = fs::read_to_string(&path)
         .map_err(|_| Failure::Unreachable(format!("{not_running} (no {})", path.display())))?;
-    parse_endpoint(&raw).ok_or_else(|| Failure::Unreachable(format!("{} has no port or token", path.display())))
+    parse_endpoint(&raw)
+        .ok_or_else(|| Failure::Unreachable(format!("{} has no port or token", path.display())))
 }
 
-fn send(endpoint: &Endpoint, method: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16, String), Failure> {
+fn send(
+    endpoint: &Endpoint,
+    method: &str,
+    path: &str,
+    body: &str,
+    timeout: Duration,
+) -> Result<(u16, String), Failure> {
     http_request(endpoint, method, path, body, timeout).map_err(|err| {
         Failure::Unreachable(format!(
             "the app did not complete the request on 127.0.0.1:{} ({err}). It may be busy or may have closed",
@@ -290,7 +320,9 @@ fn send(endpoint: &Endpoint, method: &str, path: &str, body: &str, timeout: Dura
 fn info(options: &Options) -> Result<String, Failure> {
     let path = wraeclast_ctl::control_file_path();
     let endpoint = read_endpoint();
-    let reachable = endpoint.as_ref().is_ok_and(|endpoint| is_wraeclast_ledger(endpoint, Duration::from_secs(5)));
+    let reachable = endpoint
+        .as_ref()
+        .is_ok_and(|endpoint| is_wraeclast_ledger(endpoint, Duration::from_secs(5)));
     let report = json!({
         "controlFile": path.map(|p| p.display().to_string()),
         "port": endpoint.as_ref().ok().map(|e| e.port),
@@ -304,7 +336,13 @@ fn format_command_list(raw: &str) -> String {
     let Ok(Value::Array(commands)) = serde_json::from_str::<Value>(raw) else {
         return raw.to_string();
     };
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let text = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
     let mut out = String::new();
     let mut group = String::new();
     for command in &commands {
@@ -317,20 +355,45 @@ fn format_command_list(raw: &str) -> String {
             group = next_group;
         }
         let mut signature = text(command, "name");
-        for arg in command.get("args").and_then(Value::as_array).into_iter().flatten() {
+        for arg in command
+            .get("args")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let name = text(arg, "name");
-            let choices: Vec<&str> =
-                arg.get("choices").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-            let kind = if choices.is_empty() { text(arg, "type") } else { choices.join("|") };
-            let required = arg.get("required").and_then(Value::as_bool).unwrap_or(false);
+            let choices: Vec<&str> = arg
+                .get("choices")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let kind = if choices.is_empty() {
+                text(arg, "type")
+            } else {
+                choices.join("|")
+            };
+            let required = arg
+                .get("required")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             signature.push_str(&if required {
                 format!(" --{name} <{kind}>")
             } else {
                 format!(" [--{name} <{kind}>]")
             });
         }
-        out.push_str(&format!("  {signature}\n      {}\n", text(command, "summary")));
-        for arg in command.get("args").and_then(Value::as_array).into_iter().flatten() {
+        out.push_str(&format!(
+            "  {signature}\n      {}\n",
+            text(command, "summary")
+        ));
+        for arg in command
+            .get("args")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let help = text(arg, "help");
             if !help.is_empty() {
                 out.push_str(&format!("      --{}: {help}\n", text(arg, "name")));
@@ -341,7 +404,11 @@ fn format_command_list(raw: &str) -> String {
 }
 
 fn render(raw_json: &str, options: &Options) -> String {
-    let text = if options.compact { raw_json.to_string() } else { indent_json(raw_json) };
+    let text = if options.compact {
+        raw_json.to_string()
+    } else {
+        indent_json(raw_json)
+    };
     finish(text, options)
 }
 
@@ -437,8 +504,22 @@ mod tests {
 
     #[test]
     fn parses_named_positional_and_option_arguments() {
-        let raw = strings(&["cmd-1", "--preset-id", "p1", "--enabled", "--note=a b", "--wait", "5", "--compact"]);
-        let Ok(Parsed { named, positional, options }) = parse_arguments(&raw) else {
+        let raw = strings(&[
+            "cmd-1",
+            "--preset-id",
+            "p1",
+            "--enabled",
+            "--note=a b",
+            "--wait",
+            "5",
+            "--compact",
+        ]);
+        let Ok(Parsed {
+            named,
+            positional,
+            options,
+        }) = parse_arguments(&raw)
+        else {
             panic!("arguments should parse");
         };
         assert_eq!(positional, vec![json!("cmd-1")]);
@@ -452,7 +533,14 @@ mod tests {
 
     #[test]
     fn keeps_negative_numbers_and_json_values() {
-        let raw = strings(&["--amount", "-5", "--patch", "{\"gemLevel\":21}", "--name", "@@home"]);
+        let raw = strings(&[
+            "--amount",
+            "-5",
+            "--patch",
+            "{\"gemLevel\":21}",
+            "--name",
+            "@@home",
+        ]);
         let Ok(Parsed { named, .. }) = parse_arguments(&raw) else {
             panic!("arguments should parse");
         };

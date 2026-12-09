@@ -93,7 +93,11 @@ const MAC_DATA_PARENTS: [&str; 3] = [
 /// `~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt`, and the Windows client writes
 /// `logs/Client.txt` in the install folder.
 #[cfg(not(target_os = "windows"))]
-const MAC_LOG_SUBPATHS: [&str; 3] = ["Logs/Client.txt", "logs/Client.txt", "Cache/Logs/Client.txt"];
+const MAC_LOG_SUBPATHS: [&str; 3] = [
+    "Logs/Client.txt",
+    "logs/Client.txt",
+    "Cache/Logs/Client.txt",
+];
 
 /// True for "Path of Exile 2" and bundle ids such as "com.GGG.PathOfExile2", false for PoE 1.
 #[cfg(not(target_os = "windows"))]
@@ -178,7 +182,10 @@ fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
         return Some(found.to_string_lossy().to_string());
     }
     if cfg!(target_os = "windows") {
-        candidates.into_iter().next().map(|p| p.to_string_lossy().to_string())
+        candidates
+            .into_iter()
+            .next()
+            .map(|p| p.to_string_lossy().to_string())
     } else {
         None
     }
@@ -422,7 +429,9 @@ async fn fetch_trade_api(
         || url.starts_with("https://poe.game.daum.net/api/trade2/")
         || url.starts_with("https://poe2scout.com/api/");
     if !allowed {
-        return Err("Only official PoE 2 Trade or public market endpoints are permitted.".to_string());
+        return Err(
+            "Only official PoE 2 Trade or public market endpoints are permitted.".to_string(),
+        );
     }
 
     let client = trade_client()?;
@@ -433,9 +442,7 @@ async fn fetch_trade_api(
     };
     req = req.header("Accept", "application/json");
     if let Some(payload) = body {
-        req = req
-            .header("Content-Type", "application/json")
-            .body(payload);
+        req = req.header("Content-Type", "application/json").body(payload);
     }
 
     let resp = req.send().await.map_err(|e| e.to_string())?;
@@ -538,7 +545,9 @@ mod tests {
     #[test]
     fn finds_client_txt_in_the_steam_install_folder() {
         let home = scratch_home("steam");
-        let log = home.join("Library/Application Support/Steam/steamapps/common/Path of Exile 2/logs/Client.txt");
+        let log = home.join(
+            "Library/Application Support/Steam/steamapps/common/Path of Exile 2/logs/Client.txt",
+        );
         touch(&log);
 
         assert_eq!(detected(&home), Some(fs::canonicalize(&log).unwrap()));

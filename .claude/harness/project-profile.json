@@ -41,6 +41,18 @@
       "cmd": "node scripts/tos-guard.mjs && semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri && cargo deny --manifest-path src-tauri/Cargo.toml check bans && npx vitest run tests/tos.test.ts",
       "provenance": "RUN-VERIFIED",
       "notes": "last_run: exit 0 on 2026-12-09. The windows feature check is scoped in scripts/tos-guard.mjs (cargo-deny 0.22 cannot scope a feature ban to the enabling crate). Owner option A, 2026-12-09."
+    },
+    {
+      "id": "rust-fmt",
+      "cmd": "cd src-tauri && cargo fmt --all --check",
+      "provenance": "RUN-VERIFIED",
+      "notes": "Default rustfmt (rustfmt 1.11.0-stable, no rustfmt.toml). last_run: exit 0 on 2026-12-09."
+    },
+    {
+      "id": "rust-clippy",
+      "cmd": "cd src-tauri && cargo clippy --workspace --all-targets -- -D warnings",
+      "provenance": "RUN-VERIFIED",
+      "notes": "last_run: exit 0 on 2026-12-09 after replacing one test's get().is_some() with contains_key. No clippy allow attributes. Linux clippy needs WebKitGTK; CI installs libwebkit2gtk-4.1-dev."
     }
   ],
   "last_green": "2026-12-09"

@@ -100,7 +100,10 @@ impl AgentControl {
 
 // Async so the check for another running instance, which waits on the network, stays off the UI thread.
 #[tauri::command(async)]
-pub fn agent_control_start(app: AppHandle, state: State<'_, AgentControl>) -> Result<AgentControlInfo, String> {
+pub fn agent_control_start(
+    app: AppHandle,
+    state: State<'_, AgentControl>,
+) -> Result<AgentControlInfo, String> {
     let mut running = state.running.lock().map_err(|e| e.to_string())?;
     if let Some(current) = running.as_ref() {
         return Ok(AgentControlInfo {
@@ -113,10 +116,13 @@ pub fn agent_control_start(app: AppHandle, state: State<'_, AgentControl>) -> Re
         .ok_or_else(|| "cannot locate the user data directory".to_string())?;
     if another_instance_answers(&control_file) {
         // Taking over the control file would cut that window off from the CLI when this one closes.
-        return Err("another Wraeclast Ledger window is already connected to the wl CLI".to_string());
+        return Err(
+            "another Wraeclast Ledger window is already connected to the wl CLI".to_string(),
+        );
     }
 
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("cannot open a local port: {e}"))?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|e| format!("cannot open a local port: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = new_token()?;
     write_control_file(&control_file, port, &token)?;
@@ -134,7 +140,12 @@ pub fn agent_control_start(app: AppHandle, state: State<'_, AgentControl>) -> Re
         port,
         control_file: control_file.to_string_lossy().to_string(),
     };
-    *running = Some(Running { port, token, control_file, stop });
+    *running = Some(Running {
+        port,
+        token,
+        control_file,
+        stop,
+    });
     Ok(info)
 }
 
@@ -146,7 +157,12 @@ pub fn agent_control_stop(state: State<'_, AgentControl>) {
 /// The webview answers a forwarded request with the JSON text to send back to the caller.
 #[tauri::command]
 pub fn agent_control_reply(state: State<'_, AgentControl>, id: u64, body: String) {
-    let sender = state.shared.pending.lock().ok().and_then(|mut pending| pending.remove(&id));
+    let sender = state
+        .shared
+        .pending
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.remove(&id));
     if let Some(sender) = sender {
         let _ = sender.send(body);
     }
@@ -160,7 +176,10 @@ fn new_token() -> Result<String, String> {
 
 /// True when the control file left on disk belongs to a Wraeclast Ledger process that still answers.
 fn another_instance_answers(control_file: &Path) -> bool {
-    let Some(endpoint) = fs::read_to_string(control_file).ok().and_then(|raw| wraeclast_ctl::parse_endpoint(&raw)) else {
+    let Some(endpoint) = fs::read_to_string(control_file)
+        .ok()
+        .and_then(|raw| wraeclast_ctl::parse_endpoint(&raw))
+    else {
         return false;
     };
     wraeclast_ctl::is_wraeclast_ledger(&endpoint, Duration::from_millis(800))
@@ -187,7 +206,11 @@ fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
     // A file left by an earlier run keeps its old mode, so replace it instead of reusing it.
     // create_new also refuses to write through a link placed at this path.
     let _ = fs::remove_file(path);
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
     file.write_all(body.as_bytes())
 }
 
@@ -204,7 +227,14 @@ fn remove_control_file(path: &Path, token: &str) {
     }
 }
 
-fn serve(listener: TcpListener, app: AppHandle, shared: Arc<Shared>, token: String, port: u16, stop: Arc<AtomicBool>) {
+fn serve(
+    listener: TcpListener,
+    app: AppHandle,
+    shared: Arc<Shared>,
+    token: String,
+    port: u16,
+    stop: Arc<AtomicBool>,
+) {
     let token = Arc::new(token);
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
@@ -221,20 +251,29 @@ fn serve(listener: TcpListener, app: AppHandle, shared: Arc<Shared>, token: Stri
         let token = token.clone();
         // Builder::spawn reports a failure to start a thread instead of panicking, which under
         // this profile would abort the app. The connection is then dropped unanswered.
-        let _ = thread::Builder::new().name("agent-control".into()).spawn(move || {
-            let reply = match Slot::take(&shared.unauthenticated, MAX_UNAUTHENTICATED) {
-                Some(slot) => handle(&mut stream, slot, &app, &shared, &token, port),
-                None => failure(429, "busy", "too many connections; try again in a few seconds"),
-            };
-            respond(stream, &reply);
-        });
+        let _ = thread::Builder::new()
+            .name("agent-control".into())
+            .spawn(move || {
+                let reply = match Slot::take(&shared.unauthenticated, MAX_UNAUTHENTICATED) {
+                    Some(slot) => handle(&mut stream, slot, &app, &shared, &token, port),
+                    None => failure(
+                        429,
+                        "busy",
+                        "too many connections; try again in a few seconds",
+                    ),
+                };
+                respond(stream, &reply);
+            });
     }
 }
 
 type Reply = (u16, String);
 
 fn failure(status: u16, code: &str, message: &str) -> Reply {
-    (status, json!({ "ok": false, "error": { "code": code, "message": message } }).to_string())
+    (
+        status,
+        json!({ "ok": false, "error": { "code": code, "message": message } }).to_string(),
+    )
 }
 
 fn encode((status, body): &Reply) -> Vec<u8> {
@@ -288,7 +327,10 @@ struct Head {
 
 impl Head {
     fn values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
-        self.headers.iter().filter(move |(key, _)| key == name).map(|(_, value)| value.as_str())
+        self.headers
+            .iter()
+            .filter(move |(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
     }
 
     /// The header's value when it appears exactly once.
@@ -317,11 +359,21 @@ fn read_head(stream: &mut TcpStream) -> Result<Head, Reply> {
             break position;
         }
         if buffer.len() > MAX_HEAD_BYTES {
-            return Err(failure(431, "too_large", "request headers are larger than 16 KiB"));
+            return Err(failure(
+                431,
+                "too_large",
+                "request headers are larger than 16 KiB",
+            ));
         }
         match read_before(stream, deadline, &mut chunk) {
             Some(count) => buffer.extend_from_slice(&chunk[..count]),
-            None => return Err(failure(400, "bad_request", "the request head did not arrive in time")),
+            None => {
+                return Err(failure(
+                    400,
+                    "bad_request",
+                    "the request head did not arrive in time",
+                ))
+            }
         }
     };
 
@@ -329,9 +381,12 @@ fn read_head(stream: &mut TcpStream) -> Result<Head, Reply> {
     let text = std::str::from_utf8(&buffer[..end]).map_err(|_| bad())?;
     let mut lines = text.split("\r\n");
     let mut request_line = lines.next().unwrap_or("").split(' ');
-    let (Some(method), Some(target), Some(version), None) =
-        (request_line.next(), request_line.next(), request_line.next(), request_line.next())
-    else {
+    let (Some(method), Some(target), Some(version), None) = (
+        request_line.next(),
+        request_line.next(),
+        request_line.next(),
+        request_line.next(),
+    ) else {
         return Err(bad());
     };
     if !version.starts_with("HTTP/1.") {
@@ -352,22 +407,37 @@ fn read_head(stream: &mut TcpStream) -> Result<Head, Reply> {
 
 fn read_body(stream: &mut TcpStream, head: Head) -> Result<Vec<u8>, Reply> {
     if head.values("transfer-encoding").next().is_some() {
-        return Err(failure(400, "bad_request", "chunked bodies are not supported; send Content-Length"));
+        return Err(failure(
+            400,
+            "bad_request",
+            "chunked bodies are not supported; send Content-Length",
+        ));
     }
     let length = match head.single("content-length") {
         Some(value) => value
             .parse::<usize>()
             .map_err(|_| failure(400, "bad_request", "Content-Length is not a number"))?,
         None if head.values("content-length").next().is_some() => {
-            return Err(failure(400, "bad_request", "more than one Content-Length header"));
+            return Err(failure(
+                400,
+                "bad_request",
+                "more than one Content-Length header",
+            ));
         }
         None => return Err(failure(411, "bad_request", "Content-Length is required")),
     };
     // Checked before anything is allocated or read for the body.
     if length > MAX_BODY_BYTES {
-        return Err(failure(413, "too_large", "request body is larger than 1 MiB"));
+        return Err(failure(
+            413,
+            "too_large",
+            "request body is larger than 1 MiB",
+        ));
     }
-    if head.values("expect").any(|value| value.eq_ignore_ascii_case("100-continue")) {
+    if head
+        .values("expect")
+        .any(|value| value.eq_ignore_ascii_case("100-continue"))
+    {
         let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
     }
 
@@ -379,7 +449,13 @@ fn read_body(stream: &mut TcpStream, head: Head) -> Result<Vec<u8>, Reply> {
         let want = (length - body.len()).min(chunk.len());
         match read_before(stream, deadline, &mut chunk[..want]) {
             Some(count) => body.extend_from_slice(&chunk[..count]),
-            None => return Err(failure(400, "bad_request", "the request body did not arrive in full")),
+            None => {
+                return Err(failure(
+                    400,
+                    "bad_request",
+                    "the request body did not arrive in full",
+                ))
+            }
         }
     }
     Ok(body)
@@ -407,9 +483,9 @@ fn handle(
     if head.values("origin").next().is_some() {
         return failure(403, "forbidden", "requests from web pages are not accepted");
     }
-    let host_ok = head
-        .single("host")
-        .is_some_and(|host| host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}"));
+    let host_ok = head.single("host").is_some_and(|host| {
+        host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+    });
     if !host_ok {
         return failure(403, "forbidden", "unexpected Host header");
     }
@@ -448,7 +524,11 @@ fn call(body: &[u8], app: &AppHandle, shared: &Shared) -> Reply {
 
     // Waiting happens here and not in the webview: a hidden window delays its own timers, but it
     // still answers forwarded requests at once.
-    let wait_ms = payload.get("waitMs").and_then(Value::as_u64).unwrap_or(0).min(MAX_WAIT_MS);
+    let wait_ms = payload
+        .get("waitMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(MAX_WAIT_MS);
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
     loop {
         let reply = match ask_webview(app, shared, &payload) {
@@ -475,7 +555,10 @@ fn ask_webview(app: &AppHandle, shared: &Shared, payload: &Value) -> Result<Stri
         Err(_) => return Err(failure(500, "internal", "request table is unavailable")),
     };
 
-    let outcome = if app.emit("agent-request", json!({ "id": id, "request": payload })).is_ok() {
+    let outcome = if app
+        .emit("agent-request", json!({ "id": id, "request": payload }))
+        .is_ok()
+    {
         receiver.recv_timeout(WEBVIEW_REPLY_TIMEOUT).map_err(|_| {
             failure(
                 504,

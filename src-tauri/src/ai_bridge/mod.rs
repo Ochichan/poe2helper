@@ -384,17 +384,10 @@ pub async fn ai_chat_start(
             anthropic_stream::stream_anthropic_messages(&app, client, &key, &request, cancel).await
         }
         "claude_cli" => {
-            claude_cli::stream_claude_cli(
-                &app,
-                &request,
-                state.pending_mcp_calls.clone(),
-                cancel,
-            )
-            .await
+            claude_cli::stream_claude_cli(&app, &request, state.pending_mcp_calls.clone(), cancel)
+                .await
         }
-        other => Err(format!(
-            "지원하지 않는 AI 프로바이더입니다: {other}"
-        )),
+        other => Err(format!("지원하지 않는 AI 프로바이더입니다: {other}")),
     };
 
     if let Ok(mut map) = state.active_cancels.lock() {
@@ -450,7 +443,9 @@ mod tests {
 
     #[test]
     fn external_url_allowlist_blocks_arbitrary_hosts_and_schemes() {
-        assert!(validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_ok());
+        assert!(
+            validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_ok()
+        );
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://auth.openai.com/api/accounts/authorize").is_ok());
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());

@@ -30,8 +30,8 @@ pub fn build_anthropic_messages_body(req: &AiChatRequest) -> Value {
                     blocks.push(json!({ "type": "text", "text": msg.content }));
                 }
                 for tc in &msg.tool_calls {
-                    let parsed_input =
-                        serde_json::from_str::<Value>(&tc.arguments_json).unwrap_or_else(|_| json!({}));
+                    let parsed_input = serde_json::from_str::<Value>(&tc.arguments_json)
+                        .unwrap_or_else(|_| json!({}));
                     blocks.push(json!({
                         "type": "tool_use",
                         "id": tc.call_id,
@@ -55,7 +55,8 @@ pub fn build_anthropic_messages_body(req: &AiChatRequest) -> Value {
                         if last.get("role").and_then(|r| r.as_str()) == Some("user")
                             && last.get("content").is_some_and(Value::is_array)
                         {
-                            if let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut) {
+                            if let Some(arr) = last.get_mut("content").and_then(Value::as_array_mut)
+                            {
                                 arr.push(block.clone());
                                 true
                             } else {
@@ -144,9 +145,18 @@ impl AnthropicSseParser {
                     val.get("content_block"),
                 ) {
                     if block.get("type").and_then(|v| v.as_str()) == Some("tool_use") {
-                        let id = block.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let name = block.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        self.tool_blocks.insert(idx, (id, name.clone(), String::new()));
+                        let id = block
+                            .get("id")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let name = block
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        self.tool_blocks
+                            .insert(idx, (id, name.clone(), String::new()));
                         out.push(AiStreamEvent::status(
                             request_id,
                             &format!("도구 호출 준비 · {name}"),
@@ -296,7 +306,9 @@ pub async fn stream_anthropic_messages(
         return Ok(());
     }
     if !saw_terminal {
-        return Err("Anthropic 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string());
+        return Err(
+            "Anthropic 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string(),
+        );
     }
     Ok(())
 }

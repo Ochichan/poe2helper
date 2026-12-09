@@ -19,6 +19,14 @@ Those features may be enabled only by Tauri's own runtime chain: `tao`, `wry`, `
 
 Still a failure: any other crate enabling either feature, and any of this repo's `Cargo.toml` files listing either feature. The crate deny list and the Semgrep API-call bans are unchanged.
 
+## 2026-12-09 — rustfmt and clippy
+
+`src-tauri` uses default rustfmt. No `rustfmt.toml`.
+
+`cargo clippy --workspace --all-targets -- -D warnings` is a gate. The one warning was `clippy::unnecessary_get_then_check` in a test (`get(...).is_some()` → `contains_key`, same result). No `#[allow]` was required. A later non-trivial lint gets a narrow `#[allow(clippy::…)]` with `// TODO(harness): …`, or a crate allow list written here. Never `#![allow(clippy::all)]` or `#![allow(warnings)]`.
+
+CI is `.github/workflows/rust-hygiene.yml`. `cargo fmt --all --check` runs on Ubuntu. Clippy runs on Ubuntu after the WebKitGTK packages, because this workspace cannot type-check without them. `build.yml` and `tos-guard.yml` are unchanged.
+
 ## 2026-12-09 — post-#10/#11 `ai_bridge` ToS audit
 
 Rebased `tos-guard` onto `main` after PR #9, #10, and #11 merged. Audited the 10 new `ai_bridge::*` Tauri commands, the sandboxed `claude` CLI child-process runner (`src-tauri/src/ai_bridge/claude_cli.rs`), and the loopback HTTP servers (`mcp_server.rs`, `openai_siwc.rs`):
