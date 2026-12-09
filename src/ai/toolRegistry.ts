@@ -663,18 +663,22 @@ export function executeAiTool(
         }
         const inspected = inspectA2uiEnvelopeBatch(rawEnvs);
         const invalidRenderBatch =
-          inspected.recognizedCount === 0 ||
-          (inspected.hasRenderOp && inspected.mountedSurfaces.length === 0 && !inspected.hasDeleteOp);
+          inspected.recognizedCount === 0 || inspected.failedRenderSurfaceIds.length > 0;
         if (invalidRenderBatch) {
+          const error =
+            inspected.failedRenderSurfaceIds.length > 0
+              ? `배치 내 서피스(${inspected.failedRenderSurfaceIds.join(', ')})가 렌더링 가능한 루트 컴포넌트를 만들지 못해 전체 배치가 적용되지 않았습니다(rendered: 0). 해당 서피스를 수정해 전체 envelopes를 다시 호출해 주세요. ` +
+                '예시: { protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "form-1", rootId: "root", dataModel: {...}, components: [{ id: "root", componentType: "Card", properties: { title: "..." }, children: ["col"] }, ...] } }'
+              : '전달된 envelopes에서 유효한 A2UI 연산을 찾지 못해 아무것도 적용되지 않았습니다(rendered: 0). ' +
+                '{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "form-1", rootId: "root", dataModel: {...}, components: [{ id: "root", componentType: "Card", properties: { title: "..." }, children: ["col"] }, ...] } } 형식으로 다시 호출해 주세요.';
           return {
             ok: false,
             labelKo,
             summaryKo: 'A2UI 서피스 형식 오류 (렌더링 불가)',
             data: {
               rendered: 0,
-              error:
-                '전달된 envelopes에서 렌더링 가능한 A2UI 서피스가 생성되지 않았습니다. ' +
-                '{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "form-1", rootId: "root", dataModel: {...}, components: [{ id: "root", componentType: "Card", properties: { title: "..." }, children: ["col"] }, ...] } } 형식으로 다시 호출해 주세요.',
+              failedSurfaceIds: inspected.failedRenderSurfaceIds,
+              error,
             },
           };
         }

@@ -526,11 +526,25 @@ function applyDataModelPatch(
   return current;
 }
 
-export function applyA2uiEnvelope(
+export type A2uiAppliedOpKind =
+  | 'createSurface'
+  | 'updateComponents'
+  | 'updateDataModel'
+  | 'deleteSurface'
+  | 'surfaceUpdate'
+  | 'dataModelUpdate'
+  | 'beginRendering';
+
+export interface A2uiAppliedOp {
+  kind: A2uiAppliedOpKind;
+  surfaceId: string;
+}
+
+function applyA2uiEnvelopeWithOps(
   surfaces: readonly A2uiSurfaceState[],
   envelope: A2uiEnvelope | Record<string, unknown>,
-): A2uiSurfaceState[] {
-  if (!isRecord(envelope)) return [...surfaces];
+): { surfaces: A2uiSurfaceState[]; ops: A2uiAppliedOp[] } {
+  if (!isRecord(envelope)) return { surfaces: [...surfaces], ops: [] };
   const env = envelope as A2uiEnvelope;
   const version =
     typeof env.protocolVersion === 'string'
@@ -539,6 +553,7 @@ export function applyA2uiEnvelope(
         ? env.version
         : '1.0';
   const next = [...surfaces];
+  const ops: A2uiAppliedOp[] = [];
 
   const upsert = (id: string, updater: (prev: A2uiSurfaceState | null) => A2uiSurfaceState | null) => {
     const idx = next.findIndex((s) => s.surfaceId === id);
@@ -555,6 +570,7 @@ export function applyA2uiEnvelope(
   const applyCreateSurface = (msg: Record<string, unknown>, ver: string) => {
     const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
     if (!sid) return;
+    ops.push({ kind: 'createSurface', surfaceId: sid });
     const componentsList = Array.isArray(msg.components) ? msg.components : [];
     const compMap = mergeComponents({}, componentsList);
     const explicitRoot =
@@ -583,9 +599,15 @@ export function applyA2uiEnvelope(
     });
   };
 
-  const applyUpdateComponents = (msg: Record<string, unknown>, ver: string, markReadyWhenPopulated: boolean) => {
+  const applyUpdateComponents = (
+    msg: Record<string, unknown>,
+    ver: string,
+    markReadyWhenPopulated: boolean,
+    opKind: 'updateComponents' | 'surfaceUpdate',
+  ) => {
     const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
     if (!sid) return;
+    ops.push({ kind: opKind, surfaceId: sid });
     const explicitRoot =
       typeof msg.rootId === 'string' && msg.rootId.trim()
         ? msg.rootId.trim()
@@ -611,9 +633,14 @@ export function applyA2uiEnvelope(
     });
   };
 
-  const applyUpdateDataModel = (msg: Record<string, unknown>, ver: string) => {
+  const applyUpdateDataModel = (
+    msg: Record<string, unknown>,
+    ver: string,
+    opKind: 'updateDataModel' | 'dataModelUpdate',
+  ) => {
     const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
     if (!sid) return;
+    ops.push({ kind: opKind, surfaceId: sid });
     upsert(sid, (prev) => {
       const base: A2uiSurfaceState = prev ?? {
         surfaceId: sid,
@@ -637,6 +664,7 @@ export function applyA2uiEnvelope(
   const applyDeleteSurface = (msg: Record<string, unknown>) => {
     const sid = typeof msg.surfaceId === 'string' ? msg.surfaceId.trim() : '';
     if (!sid) return;
+    ops.push({ kind: 'deleteSurface', surfaceId: sid });
     upsert(sid, () => null);
   };
 
@@ -651,19 +679,19 @@ export function applyA2uiEnvelope(
   if (v1Msg) {
     if (v1Msg.type === 'createSurface') {
       applyCreateSurface(v1Msg, version);
-      return next;
+      return { surfaces: next, ops };
     }
     if (v1Msg.type === 'updateComponents') {
-      applyUpdateComponents(v1Msg, version, true);
-      return next;
+      applyUpdateComponents(v1Msg, version, true, 'updateComponents');
+      return { surfaces: next, ops };
     }
     if (v1Msg.type === 'updateDataModel') {
-      applyUpdateDataModel(v1Msg, version);
-      return next;
+      applyUpdateDataModel(v1Msg, version, 'updateDataModel');
+      return { surfaces: next, ops };
     }
     if (v1Msg.type === 'deleteSurface') {
       applyDeleteSurface(v1Msg);
-      return next;
+      return { surfaces: next, ops };
     }
   }
 
@@ -672,50 +700,61 @@ export function applyA2uiEnvelope(
     applyCreateSurface(env.createSurface as Record<string, unknown>, version);
   }
   if (env.updateComponents && isRecord(env.updateComponents)) {
-    applyUpdateComponents(env.updateComponents as Record<string, unknown>, version, true);
+    applyUpdateComponents(env.updateComponents as Record<string, unknown>, version, true, 'updateComponents');
   }
   if (env.updateDataModel && isRecord(env.updateDataModel)) {
-    applyUpdateDataModel(env.updateDataModel as Record<string, unknown>, version);
+    applyUpdateDataModel(env.updateDataModel as Record<string, unknown>, version, 'updateDataModel');
   }
 
   // 3) Official A2UI v0.8 keyed envelopes (`surfaceUpdate`, `dataModelUpdate`, `beginRendering`)
   if (env.surfaceUpdate && isRecord(env.surfaceUpdate)) {
-    applyUpdateComponents(env.surfaceUpdate as Record<string, unknown>, '0.8', false);
+    applyUpdateComponents(env.surfaceUpdate as Record<string, unknown>, '0.8', false, 'surfaceUpdate');
   }
   if (env.dataModelUpdate && isRecord(env.dataModelUpdate)) {
-    applyUpdateDataModel(env.dataModelUpdate as Record<string, unknown>, '0.8');
+    applyUpdateDataModel(env.dataModelUpdate as Record<string, unknown>, '0.8', 'dataModelUpdate');
   }
   if (env.beginRendering && isRecord(env.beginRendering) && typeof env.beginRendering.surfaceId === 'string') {
     const sid = env.beginRendering.surfaceId.trim();
-    const explicitRoot =
-      typeof env.beginRendering.root === 'string' && env.beginRendering.root.trim()
-        ? env.beginRendering.root.trim()
-        : typeof env.beginRendering.rootId === 'string' && env.beginRendering.rootId.trim()
-          ? env.beginRendering.rootId.trim()
-          : undefined;
-    upsert(sid, (prev) => {
-      if (!prev) return null;
-      const rootId = resolveRootId(prev.components, [explicitRoot, prev.rootId]);
-      return {
-        ...prev,
-        rootId,
-        ready: Object.keys(prev.components).length > 0 && Boolean(prev.components[rootId]),
-      };
-    });
+    if (sid) {
+      ops.push({ kind: 'beginRendering', surfaceId: sid });
+      const explicitRoot =
+        typeof env.beginRendering.root === 'string' && env.beginRendering.root.trim()
+          ? env.beginRendering.root.trim()
+          : typeof env.beginRendering.rootId === 'string' && env.beginRendering.rootId.trim()
+            ? env.beginRendering.rootId.trim()
+            : undefined;
+      upsert(sid, (prev) => {
+        if (!prev) return null;
+        const rootId = resolveRootId(prev.components, [explicitRoot, prev.rootId]);
+        return {
+          ...prev,
+          rootId,
+          ready: Object.keys(prev.components).length > 0 && Boolean(prev.components[rootId]),
+        };
+      });
+    }
   }
 
   if (env.deleteSurface && isRecord(env.deleteSurface)) {
     applyDeleteSurface(env.deleteSurface as Record<string, unknown>);
   }
 
-  return next;
+  return { surfaces: next, ops };
 }
 
-export function applyA2uiEnvelopes(
+export function applyA2uiEnvelope(
+  surfaces: readonly A2uiSurfaceState[],
+  envelope: A2uiEnvelope | Record<string, unknown>,
+): A2uiSurfaceState[] {
+  return applyA2uiEnvelopeWithOps(surfaces, envelope).surfaces;
+}
+
+function applyA2uiEnvelopesWithOps(
   surfaces: readonly A2uiSurfaceState[],
   envelopes: readonly unknown[],
-): A2uiSurfaceState[] {
+): { surfaces: A2uiSurfaceState[]; ops: A2uiAppliedOp[] } {
   let acc = [...surfaces];
+  const ops: A2uiAppliedOp[] = [];
   for (const rawItem of envelopes) {
     let item = rawItem;
     if (typeof item === 'string') {
@@ -726,116 +765,63 @@ export function applyA2uiEnvelopes(
       }
     }
     if (isRecord(item)) {
-      acc = applyA2uiEnvelope(acc, item);
+      const step = applyA2uiEnvelopeWithOps(acc, item);
+      acc = step.surfaces;
+      ops.push(...step.ops);
     }
   }
 
   // Finalize any batch surface that received components (e.g. v0.8 surfaceUpdate without beginRendering).
-  return acc.map((surface) => {
+  const finalized = acc.map((surface) => {
     if (surface.ready && surface.components[surface.rootId]) return surface;
     const keys = Object.keys(surface.components);
     if (keys.length === 0) return surface;
     const rootId = resolveRootId(surface.components, [surface.rootId]);
     return surface.components[rootId] ? { ...surface, rootId, ready: true } : surface;
   });
+
+  return { surfaces: finalized, ops };
+}
+
+export function applyA2uiEnvelopes(
+  surfaces: readonly A2uiSurfaceState[],
+  envelopes: readonly unknown[],
+): A2uiSurfaceState[] {
+  return applyA2uiEnvelopesWithOps(surfaces, envelopes).surfaces;
 }
 
 export interface A2uiBatchInspection {
+  ops: A2uiAppliedOp[];
   recognizedCount: number;
-  hasRenderOp: boolean;
-  hasMutationOp: boolean;
-  hasDeleteOp: boolean;
   mountedSurfaces: A2uiSurfaceState[];
+  failedRenderSurfaceIds: string[];
   targetSurfaceIds: string[];
 }
 
 export function inspectA2uiEnvelopeBatch(envelopes: readonly unknown[]): A2uiBatchInspection {
-  let recognizedCount = 0;
-  let hasRenderOp = false;
-  let hasMutationOp = false;
-  let hasDeleteOp = false;
+  const { surfaces, ops } = applyA2uiEnvelopesWithOps([], envelopes);
   const targetSurfaceIds = new Set<string>();
+  const pendingRenderSurfaceIds = new Set<string>();
 
-  const recordSid = (obj: unknown): boolean => {
-    if (!isRecord(obj) || typeof obj.surfaceId !== 'string') return false;
-    const sid = obj.surfaceId.trim();
-    if (!sid) return false;
-    targetSurfaceIds.add(sid);
-    return true;
-  };
-
-  for (const rawItem of envelopes) {
-    let item = rawItem;
-    if (typeof item === 'string') {
-      try {
-        item = JSON.parse(item);
-      } catch {
-        continue;
-      }
-    }
-    if (!isRecord(item)) continue;
-    const env = item as A2uiEnvelope;
-
-    const v1Msg =
-      env.agent_to_renderer && isRecord(env.agent_to_renderer)
-        ? (env.agent_to_renderer as Record<string, unknown>)
-        : typeof env.type === 'string' && typeof env.surfaceId === 'string'
-          ? (env as unknown as Record<string, unknown>)
-          : null;
-
-    if (v1Msg && recordSid(v1Msg)) {
-      if (v1Msg.type === 'createSurface' || v1Msg.type === 'updateComponents') {
-        recognizedCount++;
-        hasRenderOp = true;
-      } else if (v1Msg.type === 'updateDataModel') {
-        recognizedCount++;
-        hasMutationOp = true;
-      } else if (v1Msg.type === 'deleteSurface') {
-        recognizedCount++;
-        hasMutationOp = true;
-        hasDeleteOp = true;
-      }
-      continue;
-    }
-
-    if (recordSid(env.createSurface)) {
-      recognizedCount++;
-      hasRenderOp = true;
-    }
-    if (recordSid(env.updateComponents)) {
-      recognizedCount++;
-      hasRenderOp = true;
-    }
-    if (recordSid(env.surfaceUpdate)) {
-      recognizedCount++;
-      hasRenderOp = true;
-    }
-    if (recordSid(env.updateDataModel)) {
-      recognizedCount++;
-      hasMutationOp = true;
-    }
-    if (recordSid(env.dataModelUpdate)) {
-      recognizedCount++;
-      hasMutationOp = true;
-    }
-    if (recordSid(env.beginRendering)) {
-      recognizedCount++;
-      hasMutationOp = true;
-    }
-    if (recordSid(env.deleteSurface)) {
-      recognizedCount++;
-      hasMutationOp = true;
-      hasDeleteOp = true;
+  for (const op of ops) {
+    targetSurfaceIds.add(op.surfaceId);
+    if (op.kind === 'createSurface' || op.kind === 'updateComponents' || op.kind === 'surfaceUpdate') {
+      pendingRenderSurfaceIds.add(op.surfaceId);
+    } else if (op.kind === 'deleteSurface') {
+      // Only exempt a render op for the exact surface deleted after it in the same batch.
+      pendingRenderSurfaceIds.delete(op.surfaceId);
     }
   }
 
-  const mountedSurfaces = applyA2uiEnvelopes([], envelopes).filter(isSurfaceRenderable);
+  const mountedSurfaces = surfaces.filter(isSurfaceRenderable);
+  const mountedIds = new Set(mountedSurfaces.map((s) => s.surfaceId));
+  const failedRenderSurfaceIds = [...pendingRenderSurfaceIds].filter((sid) => !mountedIds.has(sid));
+
   return {
-    recognizedCount,
-    hasRenderOp,
-    hasMutationOp,
-    hasDeleteOp,
+    ops,
+    recognizedCount: ops.length,
     mountedSurfaces,
+    failedRenderSurfaceIds,
     targetSurfaceIds: [...targetSurfaceIds],
   };
 }
