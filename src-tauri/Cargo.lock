@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "poe2helper"
-version = "0.3.0"
+version = "0.3.2"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -4941,7 +4941,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wraeclast-ctl"
-version = "0.3.0"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
