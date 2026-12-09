@@ -870,7 +870,8 @@
   background: linear-gradient(to bottom, rgba(21, 25, 33, 0), rgba(21, 25, 33, 0.92));
 }
 
-.data-table tr:last-child td {
+.data-table tr:last-child td,
+.data-table tbody tr:last-child th {
   border-bottom: none;
 }
 

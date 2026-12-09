@@ -16,6 +16,481 @@ import type {
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { isStatLineActive, resistPenaltyPct, resolveBuildConfig } from './buildConfigEngine';
 
+export type CalcSourceCategory =
+  | 'base'
+  | 'quest'
+  | 'tree'
+  | 'ascendancy'
+  | 'jewel'
+  | 'gearBase'
+  | 'gearMod'
+  | 'rune'
+  | 'support'
+  | 'custom'
+  | 'derived';
+
+export interface CalcSourceEntry {
+  category: CalcSourceCategory;
+  sourceKo: string;
+  detailKo: string;
+  value: number;
+  rawLine?: string;
+}
+
+export interface SpiritReservationTrace {
+  setupId: string;
+  skillNameKo: string;
+  baseCost: number;
+  afterMultCost: number;
+  supportAdd: number;
+  totalCost: number;
+}
+
+export interface OffenseTrace {
+  skillId: string;
+  skillNameKo: string;
+  isAttack: boolean;
+  unarmedQuarterstaff: boolean;
+  baseGemLevel: number;
+  skillLevelBonus: number;
+  effectiveGemLevel: number;
+  quality: number;
+  qualityIncPct: number;
+  rawBaseAvg: number;
+  flatAddMin: number;
+  flatAddMax: number;
+  rawIncDmgPct: number;
+  totalIncDmgPct: number;
+  totalMoreMult: number;
+  totalExtraDmgPct: number;
+  baseCritPct: number;
+  critIncPct: number;
+  flatCritBonusPct: number;
+  critMoreMult: number;
+  critsDisabled: boolean;
+  effectiveCritChancePct: number;
+  effectiveCritMultiPct: number;
+  critAvgMult: number;
+  enemyResPct: number;
+  totalPenPct: number;
+  effectiveEnemyResPct: number;
+  resMult: number;
+  enemyDamageTakenIncPct: number;
+  enemyTakenMult: number;
+  baseSpeed: number;
+  incSpeedPct: number;
+  moreSpeedMult: number;
+  actionsPerSec: number;
+  avgHit: number;
+  effectiveDps: number;
+  manaCostPerCast: number;
+  manaPerSec: number;
+  supportIncDmg: CalcSourceEntry[];
+  supportMoreDmg: CalcSourceEntry[];
+  supportExtraDmg: CalcSourceEntry[];
+  supportPen: CalcSourceEntry[];
+  supportCritInc: CalcSourceEntry[];
+  supportCritMore: CalcSourceEntry[];
+  supportCritMulti: CalcSourceEntry[];
+  supportIncSpeed: CalcSourceEntry[];
+  supportMoreSpeed: CalcSourceEntry[];
+}
+
+export interface Pob2CalcTrace {
+  config: ReturnType<typeof resolveBuildConfig>;
+  level: number;
+  rule10ZeroTreeCrit: boolean;
+  smallPassiveEffectPct: number;
+  hasChaosInoculation: boolean;
+  doubleChaosRes: boolean;
+  forgedInFlame: boolean;
+  strLifePerPoint: number;
+  esAddedToArmourPct: number;
+  esAddedToArmour: number;
+  esAddedToArmourLabels: string[];
+  fireResSharePct: number;
+  fireResShareLabels: string[];
+  defendArmourMult: number;
+  maxPhysMitRatioCap: number;
+  deflectFromArmourPct: number;
+  armourToElePct: number;
+  armourToFirePct: number;
+  armourToColdPct: number;
+  armourToLightningPct: number;
+  armourToChaosPct: number;
+  hasShieldEquipped: boolean;
+  incBlockPct: number;
+  maxBlockBonus: number;
+  maxBlockPct: number;
+  effectiveBlockPct: number;
+  blockMult: number;
+  persistentBuffResMult: number;
+  // Raw accumulator totals before post-processing / rounding
+  rawStr: number;
+  incStrPct: number;
+  rawDex: number;
+  incDexPct: number;
+  rawInt: number;
+  incIntPct: number;
+  flatLife: number;
+  incLifePct: number;
+  moreLifeMult: number;
+  flatEs: number;
+  incEsPct: number;
+  flatArmour: number;
+  incArmourPct: number;
+  flatEvasion: number;
+  incEvasionPct: number;
+  runicWard: number;
+  directDeflectPct: number;
+  deflectPool: number;
+  evaDeflectBonus: number;
+  deflectEhpMult: number;
+  rawEvadeChance: number;
+  avoidMult: number;
+  hitPool: number;
+  physMitRatio: number;
+  effectiveEleMit: number;
+  avgMit: number;
+  rawSpirit: number;
+  incSpiritPct: number;
+  spiritReservations: SpiritReservationTrace[];
+  // Per-element raw sums & max-res bonuses
+  fireResRaw: number;
+  coldResRaw: number;
+  lightningResRaw: number;
+  chaosResAdditive: number;
+  maxFireResBonus: number;
+  maxColdResBonus: number;
+  maxLightningResBonus: number;
+  maxChaosResBonus: number;
+  // Detailed source entries
+  sources: {
+    str: CalcSourceEntry[];
+    incStr: CalcSourceEntry[];
+    dex: CalcSourceEntry[];
+    incDex: CalcSourceEntry[];
+    int: CalcSourceEntry[];
+    incInt: CalcSourceEntry[];
+    flatLife: CalcSourceEntry[];
+    incLife: CalcSourceEntry[];
+    moreLife: CalcSourceEntry[];
+    flatEs: CalcSourceEntry[];
+    incEs: CalcSourceEntry[];
+    flatArmour: CalcSourceEntry[];
+    incArmour: CalcSourceEntry[];
+    flatEvasion: CalcSourceEntry[];
+    incEvasion: CalcSourceEntry[];
+    runicWard: CalcSourceEntry[];
+    deflect: CalcSourceEntry[];
+    incBlock: CalcSourceEntry[];
+    maxBlock: CalcSourceEntry[];
+    spirit: CalcSourceEntry[];
+    incSpirit: CalcSourceEntry[];
+    fireRes: CalcSourceEntry[];
+    coldRes: CalcSourceEntry[];
+    lightningRes: CalcSourceEntry[];
+    chaosRes: CalcSourceEntry[];
+    maxFireRes: CalcSourceEntry[];
+    maxColdRes: CalcSourceEntry[];
+    maxLightningRes: CalcSourceEntry[];
+    maxChaosRes: CalcSourceEntry[];
+    skillLevel: CalcSourceEntry[];
+    flatAdd: CalcSourceEntry[];
+    incDmg: CalcSourceEntry[];
+    moreDmg: CalcSourceEntry[];
+    extraDmg: CalcSourceEntry[];
+    pen: CalcSourceEntry[];
+    critInc: CalcSourceEntry[];
+    flatCrit: CalcSourceEntry[];
+    critMore: CalcSourceEntry[];
+    critMulti: CalcSourceEntry[];
+    incSpeed: CalcSourceEntry[];
+    moreSpeed: CalcSourceEntry[];
+  };
+  offense: OffenseTrace | null;
+}
+
+function createEmptyTrace(
+  config: ReturnType<typeof resolveBuildConfig>,
+  state: Pob2BuildState,
+): Pob2CalcTrace {
+  return {
+    config,
+    level: state.level,
+    rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+    smallPassiveEffectPct: 0,
+    hasChaosInoculation: false,
+    doubleChaosRes: false,
+    forgedInFlame: false,
+    strLifePerPoint: 2,
+    esAddedToArmourPct: 0,
+    esAddedToArmour: 0,
+    esAddedToArmourLabels: [],
+    fireResSharePct: 0,
+    fireResShareLabels: [],
+    defendArmourMult: 1,
+    maxPhysMitRatioCap: 0.9,
+    deflectFromArmourPct: 0,
+    armourToElePct: 0,
+    armourToFirePct: 0,
+    armourToColdPct: 0,
+    armourToLightningPct: 0,
+    armourToChaosPct: 0,
+    hasShieldEquipped: false,
+    incBlockPct: 0,
+    maxBlockBonus: 0,
+    maxBlockPct: 50,
+    effectiveBlockPct: 0,
+    blockMult: 1,
+    persistentBuffResMult: 1,
+    rawStr: 0,
+    incStrPct: 0,
+    rawDex: 0,
+    incDexPct: 0,
+    rawInt: 0,
+    incIntPct: 0,
+    flatLife: 0,
+    incLifePct: 0,
+    moreLifeMult: 1,
+    flatEs: 0,
+    incEsPct: 0,
+    flatArmour: 0,
+    incArmourPct: 0,
+    flatEvasion: 0,
+    incEvasionPct: 0,
+    runicWard: 0,
+    directDeflectPct: 0,
+    deflectPool: 0,
+    evaDeflectBonus: 0,
+    deflectEhpMult: 1,
+    rawEvadeChance: 0,
+    avoidMult: 1,
+    hitPool: 0,
+    physMitRatio: 0,
+    effectiveEleMit: 0,
+    avgMit: 0,
+    rawSpirit: 0,
+    incSpiritPct: 0,
+    spiritReservations: [],
+    fireResRaw: 0,
+    coldResRaw: 0,
+    lightningResRaw: 0,
+    chaosResAdditive: 0,
+    maxFireResBonus: 0,
+    maxColdResBonus: 0,
+    maxLightningResBonus: 0,
+    maxChaosResBonus: 0,
+    sources: {
+      str: [],
+      incStr: [],
+      dex: [],
+      incDex: [],
+      int: [],
+      incInt: [],
+      flatLife: [],
+      incLife: [],
+      moreLife: [],
+      flatEs: [],
+      incEs: [],
+      flatArmour: [],
+      incArmour: [],
+      flatEvasion: [],
+      incEvasion: [],
+      runicWard: [],
+      deflect: [],
+      incBlock: [],
+      maxBlock: [],
+      spirit: [],
+      incSpirit: [],
+      fireRes: [],
+      coldRes: [],
+      lightningRes: [],
+      chaosRes: [],
+      maxFireRes: [],
+      maxColdRes: [],
+      maxLightningRes: [],
+      maxChaosRes: [],
+      skillLevel: [],
+      flatAdd: [],
+      incDmg: [],
+      moreDmg: [],
+      extraDmg: [],
+      pen: [],
+      critInc: [],
+      flatCrit: [],
+      critMore: [],
+      critMulti: [],
+      incSpeed: [],
+      moreSpeed: [],
+    },
+    offense: null,
+  };
+}
+
+interface TraceSourceMeta {
+  category: CalcSourceCategory;
+  sourceKo: string;
+  detailKo: string;
+  rawLine?: string;
+}
+
+function recordAccDeltaToTrace(trace: Pob2CalcTrace, meta: TraceSourceMeta, delta: StatAccumulator, scale: number): void {
+  const push = (list: CalcSourceEntry[], value: number) => {
+    if (value !== 0) list.push({ ...meta, value });
+  };
+  const pushMult = (list: CalcSourceEntry[], rawMult: number) => {
+    if (rawMult !== 1) list.push({ ...meta, value: 1 + (rawMult - 1) * scale });
+  };
+
+  push(trace.sources.str, delta.str * scale);
+  push(trace.sources.incStr, delta.incStrPct * scale);
+  push(trace.sources.dex, delta.dex * scale);
+  push(trace.sources.incDex, delta.incDexPct * scale);
+  push(trace.sources.int, delta.int * scale);
+  push(trace.sources.incInt, delta.incIntPct * scale);
+  push(trace.sources.flatLife, delta.flatLife * scale);
+  push(trace.sources.incLife, delta.incLifePct * scale);
+  pushMult(trace.sources.moreLife, delta.moreLifeMult);
+  push(trace.sources.flatEs, delta.flatEs * scale);
+  push(trace.sources.incEs, delta.incEsPct * scale);
+  push(trace.sources.flatArmour, delta.flatArmour * scale);
+  push(trace.sources.incArmour, delta.incArmourPct * scale);
+  push(trace.sources.flatEvasion, delta.flatEvasion * scale);
+  push(trace.sources.incEvasion, delta.incEvasionPct * scale);
+  push(trace.sources.runicWard, delta.runicWard * scale);
+  push(trace.sources.deflect, delta.deflectPct * scale);
+  push(trace.sources.chaosRes, delta.chaosResPct * scale);
+  if (delta.maxEleResBonus !== 0) {
+    const val = delta.maxEleResBonus * scale;
+    trace.maxFireResBonus += val;
+    trace.maxColdResBonus += val;
+    trace.maxLightningResBonus += val;
+    trace.sources.maxFireRes.push({ ...meta, value: val });
+    trace.sources.maxColdRes.push({ ...meta, value: val });
+    trace.sources.maxLightningRes.push({ ...meta, value: val });
+  }
+  if (delta.maxChaosResBonus !== 0) {
+    const val = delta.maxChaosResBonus * scale;
+    trace.maxChaosResBonus += val;
+    trace.sources.maxChaosRes.push({ ...meta, value: val });
+  }
+  push(trace.sources.spirit, delta.spirit * scale);
+  push(trace.sources.incSpirit, delta.incSpiritPct * scale);
+  push(trace.sources.skillLevel, delta.skillLevelBonus);
+  if (delta.flatAddMin !== 0 || delta.flatAddMax !== 0) {
+    const min = delta.flatAddMin * scale;
+    const max = delta.flatAddMax * scale;
+    trace.sources.flatAdd.push({ ...meta, detailKo: `${meta.detailKo} (${Math.round(min)}~${Math.round(max)})`, value: (min + max) / 2 });
+  }
+  push(trace.sources.incDmg, delta.incDmgPct * scale);
+  pushMult(trace.sources.moreDmg, delta.moreDmgMult);
+  push(trace.sources.extraDmg, delta.extraDmgPct * scale);
+  push(trace.sources.pen, delta.penPct * scale);
+  push(trace.sources.critInc, delta.critChanceIncPct * scale);
+  push(trace.sources.flatCrit, delta.flatCritBonusPct * scale);
+  pushMult(trace.sources.critMore, delta.critChanceMoreMult);
+  push(trace.sources.critMulti, delta.critMultiPct * scale);
+  push(trace.sources.incSpeed, delta.incSpeedPct * scale);
+  pushMult(trace.sources.moreSpeed, delta.moreSpeedMult);
+}
+
+/**
+ * Records per-element resistances and per-element maximum resistance bonuses into the trace
+ * using the same player-subject filter and regex rules as `applyStatLine`.
+ */
+function recordPerElementResistLine(
+  trace: Pob2CalcTrace,
+  rawLine: string,
+  meta: TraceSourceMeta,
+  scale: number,
+  alreadyCountedAllMaxEle: boolean,
+): void {
+  const line = rawLine.trim();
+  if (!line || classifyStatLineSubject(line) !== 'player') return;
+  const lower = line.toLowerCase();
+  const isConditionalCount = /\b(?:per\s+\d+|if\s+you\s+have\s+at\s+least)\b/i.test(line);
+
+  if (alreadyCountedAllMaxEle) return;
+
+  const maxAllEleM =
+    line.match(/([+-]?\d+)%\s+to\s+all\s+maximum\s+elemental\s+resistances?/i) ||
+    line.match(/최대\s*모든\s*원소\s*저항\s*([+-]?\d+)%/);
+  if (maxAllEleM && !isConditionalCount) {
+    const val = Number(maxAllEleM[1]) * scale;
+    if (val !== 0) {
+      trace.maxFireResBonus += val;
+      trace.maxColdResBonus += val;
+      trace.maxLightningResBonus += val;
+      trace.sources.maxFireRes.push({ ...meta, value: val });
+      trace.sources.maxColdRes.push({ ...meta, value: val });
+      trace.sources.maxLightningRes.push({ ...meta, value: val });
+    }
+    return;
+  }
+
+  const maxSingleEleM =
+    line.match(/([+-]?\d+)%\s+to\s+maximum\s+(fire|cold|lightning)\s+resistance/i) ||
+    line.match(/최대\s*(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
+  if (maxSingleEleM && !isConditionalCount) {
+    const isKo = maxSingleEleM[1] === '화염' || maxSingleEleM[1] === '냉기' || maxSingleEleM[1] === '번개';
+    const val = Number(isKo ? maxSingleEleM[2] : maxSingleEleM[1]) * scale;
+    const elem = isKo ? maxSingleEleM[1] : maxSingleEleM[2].toLowerCase();
+    if (val !== 0) {
+      if (elem === 'fire' || elem === '화염') {
+        trace.maxFireResBonus += val;
+        trace.sources.maxFireRes.push({ ...meta, value: val });
+      } else if (elem === 'cold' || elem === '냉기') {
+        trace.maxColdResBonus += val;
+        trace.sources.maxColdRes.push({ ...meta, value: val });
+      } else {
+        trace.maxLightningResBonus += val;
+        trace.sources.maxLightningRes.push({ ...meta, value: val });
+      }
+    }
+    return;
+  }
+
+  const allEleM =
+    line.match(/([+-]?\d+)%\s+to\s+all\s+elemental\s+resistances/i) ||
+    line.match(/모든\s*원소\s*저항\s*([+-]?\d+)%/);
+  if (allEleM) {
+    const val = Number(allEleM[1]) * scale;
+    if (val !== 0) {
+      trace.fireResRaw += val;
+      trace.coldResRaw += val;
+      trace.lightningResRaw += val;
+      trace.sources.fireRes.push({ ...meta, value: val });
+      trace.sources.coldRes.push({ ...meta, value: val });
+      trace.sources.lightningRes.push({ ...meta, value: val });
+    }
+    return;
+  }
+
+  if (!lower.includes('maximum') && !line.includes('최대')) {
+    const singleEle =
+      line.match(/([+-]?\d+)%\s+to\s+(fire|cold|lightning)\s+resistance/i) ||
+      line.match(/(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
+    if (singleEle) {
+      const isKo = singleEle[1] === '화염' || singleEle[1] === '냉기' || singleEle[1] === '번개';
+      const val = Number(isKo ? singleEle[2] : singleEle[1]) * scale;
+      const elem = isKo ? singleEle[1] : singleEle[2].toLowerCase();
+      if (val !== 0) {
+        if (elem === 'fire' || elem === '화염') {
+          trace.fireResRaw += val;
+          trace.sources.fireRes.push({ ...meta, value: val });
+        } else if (elem === 'cold' || elem === '냉기') {
+          trace.coldResRaw += val;
+          trace.sources.coldRes.push({ ...meta, value: val });
+        } else {
+          trace.lightningResRaw += val;
+          trace.sources.lightningRes.push({ ...meta, value: val });
+        }
+      }
+    }
+  }
+}
+
 export interface StatAccumulator {
   str: number;
   dex: number;
@@ -327,7 +802,7 @@ export function applyStatLine(
         line.match(/모든\s*원소\s*저항\s*([+-]?\d+)%/);
       if (allEleM) {
         acc.eleResPct += Number(allEleM[1]);
-      } else if (!lower.includes('maximum')) {
+      } else if (!lower.includes('maximum') && !line.includes('최대')) {
         const singleEle =
           line.match(/([+-]?\d+)%\s+to\s+(fire|cold|lightning)\s+resistance/i) ||
           line.match(/(화염|냉기|번개)\s*저항\s*([+-]?\d+)%/);
@@ -344,7 +819,7 @@ export function applyStatLine(
     const maxChaosResM = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i);
     if (maxChaosResM) {
       acc.maxChaosResBonus += Number(maxChaosResM[1]);
-    } else if (!lower.includes('maximum')) {
+    } else if (!lower.includes('maximum') && !line.includes('최대')) {
       const chaosM =
         line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance/i) || line.match(/카오스\s*저항\s*([+-]?\d+)%/);
       if (chaosM) acc.chaosResPct += Number(chaosM[1]);
@@ -632,6 +1107,24 @@ function computeSkillDpsFromSetup(
   totalExtraDmgPct: number;
   manaCostPerCast: number;
   effectiveGemLevel: number;
+  rawBaseAvg: number;
+  baseSpeed: number;
+  baseCrit: number;
+  qualityIncPct: number;
+  rawIncDmgPct: number;
+  critAvgMult: number;
+  effectiveEnemyRes: number;
+  resMult: number;
+  disableCrits: boolean;
+  supIncDmg: number;
+  supMoreDmg: number;
+  supIncSpeed: number;
+  supMoreSpeed: number;
+  supCritInc: number;
+  supCritMore: number;
+  supCritMulti: number;
+  supPen: number;
+  supExtra: number;
 } {
   const effectiveGemLevel = Math.min(35, Math.max(1, setup.gemLevel + baseAcc.skillLevelBonus));
   const levelDiff = effectiveGemLevel - 20;
@@ -701,7 +1194,8 @@ function computeSkillDpsFromSetup(
     rawBaseAvg = (sMin + sMax) / 2;
   }
 
-  const totalIncDmgPct = Math.max(0, baseAcc.incDmgPct + supIncDmg + qualityIncPct);
+  const rawIncDmgPct = baseAcc.incDmgPct + supIncDmg + qualityIncPct;
+  const totalIncDmgPct = Math.max(0, rawIncDmgPct);
   const totalMoreMult = baseAcc.moreDmgMult * supMoreDmg;
   const totalExtraDmgPct = Math.max(0, baseAcc.extraDmgPct + supExtra);
   const totalPenPct = baseAcc.penPct + supPen;
@@ -745,6 +1239,24 @@ function computeSkillDpsFromSetup(
     totalExtraDmgPct: Math.round(totalExtraDmgPct),
     manaCostPerCast: Math.max(0, manaCostPerCast),
     effectiveGemLevel,
+    rawBaseAvg,
+    baseSpeed,
+    baseCrit,
+    qualityIncPct,
+    rawIncDmgPct,
+    critAvgMult,
+    effectiveEnemyRes,
+    resMult,
+    disableCrits,
+    supIncDmg,
+    supMoreDmg,
+    supIncSpeed,
+    supMoreSpeed,
+    supCritInc,
+    supCritMore,
+    supCritMulti,
+    supPen,
+    supExtra,
   };
 }
 
@@ -766,6 +1278,43 @@ export function calculatePob2Build(
   socketablesData: Pob2SocketablesData,
   state: Pob2BuildState,
 ): Pob2CalcReport {
+  return executePob2Build(tree, gemsData, socketablesData, state, false).report;
+}
+
+/**
+ * Runs the exact same calculation as `calculatePob2Build` while capturing per-source trace entries
+ * for the Calcs breakdown tab. Skips the 567-support upgrade scan because the breakdown does not use it.
+ */
+export function executePob2BuildWithTrace(
+  tree: Pob2TreeData,
+  gemsData: Pob2GemsData,
+  socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState,
+): { report: Pob2CalcReport; trace: Pob2CalcTrace } {
+  const result = executePob2Build(tree, gemsData, socketablesData, state, true);
+  return { report: result.report, trace: result.trace! };
+}
+
+function formatNodeDetail(node: Pob2TreeData['nodes'][string]): string {
+  const ko = localizePoe2NodeNameKo(node);
+  return ko === node.name ? ko : `${ko} (${node.name})`;
+}
+
+const SLOT_LABEL_KO: Record<'helmet' | 'body_armour' | 'gloves' | 'boots' | 'offhand', string> = {
+  helmet: '투구',
+  body_armour: '갑옷',
+  gloves: '장갑',
+  boots: '장화',
+  offhand: '보조 장비',
+};
+
+function executePob2Build(
+  tree: Pob2TreeData,
+  gemsData: Pob2GemsData,
+  socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState,
+  collectTrace: boolean,
+): { report: Pob2CalcReport; trace: Pob2CalcTrace | null } {
   const cls = tree.classes.find((c) => c.id === state.classId) ?? tree.classes[0];
   const activeSetup = state.skills.find((s) => s.id === state.activeSkillSetupId) ?? state.skills[0] ?? null;
   const activeSkill =
@@ -778,15 +1327,33 @@ export function calculatePob2Build(
   const isTotemSkill = activeSkill ? activeSkill.tags.includes('totem') : false;
   const acc = createEmptyAccumulator();
   const config = resolveBuildConfig(state.config);
+  const trace = collectTrace ? createEmptyTrace(config, state) : null;
   const conditions = config.conditions;
   let conditionalLinesSkipped = 0;
   const isLineActive = (line: string): boolean => conditions === null || isStatLineActive(line, conditions);
 
+  const traceLine = (
+    line: string,
+    opts: Parameters<typeof applyStatLine>[2],
+    meta: TraceSourceMeta,
+    scale = 1,
+  ) => {
+    if (!trace) return;
+    const lineAcc = createEmptyAccumulator();
+    applyStatLine(line, lineAcc, opts);
+    recordAccDeltaToTrace(trace, meta, lineAcc, scale);
+    recordPerElementResistLine(trace, line, meta, scale, lineAcc.maxEleResBonus !== 0);
+  };
+
   // Base class attributes + level life + PoE 2 campaign resistance penalty
-  acc.str += cls?.baseStr ?? 10;
-  acc.dex += cls?.baseDex ?? 10;
-  acc.int += cls?.baseInt ?? 10;
-  acc.flatLife += 28 + state.level * 12;
+  const baseStr = cls?.baseStr ?? 10;
+  const baseDex = cls?.baseDex ?? 10;
+  const baseInt = cls?.baseInt ?? 10;
+  const baseLevelLife = 28 + state.level * 12;
+  acc.str += baseStr;
+  acc.dex += baseDex;
+  acc.int += baseInt;
+  acc.flatLife += baseLevelLife;
   acc.flatLife += config.quest.life;
   acc.spirit += config.quest.spirit;
   const penaltyPct = resistPenaltyPct(config.resistPenaltyActs, state.level);
@@ -796,6 +1363,49 @@ export function calculatePob2Build(
   acc.fireResPct += config.quest.fireResPct;
   acc.eleResPct += config.quest.coldResPct / 3;
   acc.eleResPct += config.quest.lightningResPct / 3;
+
+  if (trace) {
+    const classNameKo = cls?.nameKo ?? state.classId;
+    trace.sources.str.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 힘`, value: baseStr });
+    trace.sources.dex.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 민첩`, value: baseDex });
+    trace.sources.int.push({ category: 'base', sourceKo: '기본', detailKo: `${classNameKo} 기본 지능`, value: baseInt });
+    trace.sources.flatLife.push({
+      category: 'base',
+      sourceKo: '기본',
+      detailKo: `레벨 ${state.level} 기본 생명력 (28 + ${state.level} × 12)`,
+      value: baseLevelLife,
+    });
+    if (config.quest.life !== 0) {
+      trace.sources.flatLife.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 생명력', value: config.quest.life });
+    }
+    if (config.quest.spirit !== 0) {
+      trace.sources.spirit.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 정신력', value: config.quest.spirit });
+    }
+    if (penaltyPct !== 0) {
+      const penaltyDetail =
+        config.resistPenaltyActs === null
+          ? `캠페인 저항 페널티 (자동 · 레벨 ${state.level})`
+          : `캠페인 저항 페널티 (${config.resistPenaltyActs}막 완료)`;
+      trace.fireResRaw += penaltyPct;
+      trace.coldResRaw += penaltyPct;
+      trace.lightningResRaw += penaltyPct;
+      trace.sources.fireRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
+      trace.sources.coldRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
+      trace.sources.lightningRes.push({ category: 'base', sourceKo: '캠페인 페널티', detailKo: penaltyDetail, value: penaltyPct });
+    }
+    if (config.quest.fireResPct !== 0) {
+      trace.fireResRaw += config.quest.fireResPct;
+      trace.sources.fireRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 화염 저항', value: config.quest.fireResPct });
+    }
+    if (config.quest.coldResPct !== 0) {
+      trace.coldResRaw += config.quest.coldResPct;
+      trace.sources.coldRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 냉기 저항', value: config.quest.coldResPct });
+    }
+    if (config.quest.lightningResPct !== 0) {
+      trace.lightningResRaw += config.quest.lightningResPct;
+      trace.sources.lightningRes.push({ category: 'quest', sourceKo: '퀘스트 보상', detailKo: '캠페인 영구 번개 저항', value: config.quest.lightningResPct });
+    }
+  }
 
   const allocatedSet = new Set(state.allocatedNodeIds);
   let allocatedPassiveCount = 0;
@@ -826,12 +1436,13 @@ export function calculatePob2Build(
   let armourToElePct = 0;
   let incBlockPct = 0;
   let maxBlockBonus = 0;
-  let incDmgPerLowestAttr: Array<{ pct: number; div: number }> = [];
-  let incDmgPerStr: Array<{ pct: number; div: number; spellOnly: boolean }> = [];
+  const incDmgPerLowestAttr: Array<{ pct: number; div: number; label?: string }> = [];
+  const incDmgPerStr: Array<{ pct: number; div: number; spellOnly: boolean; label?: string }> = [];
   const slotIncBonuses: Array<{
     pct: number;
     stat: 'armour' | 'evasion' | 'es';
     slotId: 'helmet' | 'body_armour' | 'gloves' | 'boots' | 'offhand';
+    label?: string;
   }> = [];
   const slotCrossScalings: Array<{
     target: 'evasion' | 'es' | 'armour' | 'life';
@@ -839,9 +1450,15 @@ export function calculatePob2Build(
     divisor: number;
     sourceStat: 'es' | 'evasion' | 'armour';
     slotId: 'helmet' | 'body_armour' | 'gloves' | 'boots';
+    label?: string;
   }> = [];
+  const armourPerSpiritLabels: string[] = [];
+  const armourPerStrLabels: string[] = [];
+  let doubleHelmGloveBootEvaLabel = '투구·장갑·장화 회피 2배';
+  let halveBodyEvaLabel = '갑옷 회피 절반';
+  let focusBonusScaleLabel = '집중구 보너스 감소';
 
-  const collectDerivedRule = (raw: string, ownerNodeId?: string) => {
+  const collectDerivedRule = (raw: string, ownerNodeId?: string, ruleMeta?: TraceSourceMeta) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
     if (classifyStatLineSubject(trimmed) !== 'player') return;
@@ -872,21 +1489,39 @@ export function calculatePob2Build(
     if (tlRadM) timeLostRadiusMult += Number(tlRadM[1]) / 100;
 
     const esArmM = trimmed.match(/(\d+)%\s+of\s+your\s+current\s+energy\s+shield\s+is\s+added\s+to\s+your\s+armour/i);
-    if (esArmM) esAddedToArmourPct += Number(esArmM[1]);
+    if (esArmM) {
+      esAddedToArmourPct += Number(esArmM[1]);
+      if (trace && ruleMeta) trace.esAddedToArmourLabels.push(ruleMeta.detailKo);
+    }
 
     const fireShareM = trimmed.match(
       /modifiers\s+to\s+fire\s+resistance\s+also\s+grant\s+cold\s+and\s+lightning\s+resistance\s+at\s+(\d+)%\s+of\s+their\s+value/i,
     );
-    if (fireShareM) fireResSharePct += Number(fireShareM[1]);
+    if (fireShareM) {
+      fireResSharePct += Number(fireShareM[1]);
+      if (trace && ruleMeta) trace.fireResShareLabels.push(ruleMeta.detailKo);
+    }
+
+    if (
+      trace &&
+      /modifiers\s+to\s+maximum\s+fire\s+resistance\s+also\s+grant\s+maximum\s+cold\s+and\s+lightning\s+resistance/i.test(trimmed)
+    ) {
+      trace.forgedInFlame = true;
+    }
 
     if (/evasion\s+rating\s+from\s+equipped\s+helmet,\s*gloves\s+and\s+boots\s+is\s+doubled/i.test(trimmed)) {
       doubleHelmGloveBootEva = true;
+      if (trace && ruleMeta) doubleHelmGloveBootEvaLabel = ruleMeta.detailKo;
     }
     if (/evasion\s+rating\s+from\s+equipped\s+body\s+armour\s+is\s+halved/i.test(trimmed)) {
       halveBodyEva = true;
+      if (trace && ruleMeta) halveBodyEvaLabel = ruleMeta.detailKo;
     }
     const focusRedM = trimmed.match(/(\d+)%\s+reduced\s+bonuses\s+gained\s+from\s+equipped\s+focus/i);
-    if (focusRedM) focusBonusScale *= Math.max(0, 1 - Number(focusRedM[1]) / 100);
+    if (focusRedM) {
+      focusBonusScale *= Math.max(0, 1 - Number(focusRedM[1]) / 100);
+      if (trace && ruleMeta) focusBonusScaleLabel = ruleMeta.detailKo;
+    }
 
     if (ownerNodeId) {
       const connArmM = trimmed.match(
@@ -898,19 +1533,39 @@ export function calculatePob2Build(
             allocatedSet.has(adjId) &&
             (tree.nodes[adjId]?.kind === 'notable' || tree.nodes[adjId]?.kind === 'ascNotable'),
         ).length;
-        acc.flatArmour += adjNotables * Number(connArmM[1]);
+        const delta = adjNotables * Number(connArmM[1]);
+        acc.flatArmour += delta;
+        if (trace && delta !== 0 && ruleMeta) {
+          trace.sources.flatArmour.push({
+            ...ruleMeta,
+            detailKo: `${ruleMeta.detailKo} (연결 주요 노드 ${adjNotables}개 × +${connArmM[1]})`,
+            value: delta,
+            rawLine: trimmed,
+          });
+        }
       }
     }
 
     const armSpiritM = trimmed.match(/\+?(\d+)\s+to\s+armour\s+per\s+(\d+)\s+spirit/i);
-    if (armSpiritM) armourPerSpirit += Number(armSpiritM[1]) / Math.max(1, Number(armSpiritM[2]));
+    if (armSpiritM) {
+      armourPerSpirit += Number(armSpiritM[1]) / Math.max(1, Number(armSpiritM[2]));
+      if (trace && ruleMeta) armourPerSpiritLabels.push(ruleMeta.detailKo);
+    }
 
     const armStrM = trimmed.match(/\+?(\d+)\s+to\s+armour\s+per\s+strength/i);
-    if (armStrM) armourPerStr += Number(armStrM[1]);
+    if (armStrM) {
+      armourPerStr += Number(armStrM[1]);
+      if (trace && ruleMeta) armourPerStrLabels.push(ruleMeta.detailKo);
+    }
 
     const dmgStrM = trimmed.match(/(\d+)%\s+increased\s+(spell\s+)?damage\s+per\s+(\d+)\s+strength/i);
     if (dmgStrM) {
-      incDmgPerStr.push({ pct: Number(dmgStrM[1]), div: Number(dmgStrM[3]), spellOnly: Boolean(dmgStrM[2]) });
+      incDmgPerStr.push({
+        pct: Number(dmgStrM[1]),
+        div: Number(dmgStrM[3]),
+        spellOnly: Boolean(dmgStrM[2]),
+        label: ruleMeta?.detailKo,
+      });
     }
 
     if (/inherent\s+life\s+granted\s+by\s+strength\s+is\s+halved/i.test(trimmed)) {
@@ -935,15 +1590,35 @@ export function calculatePob2Build(
     const armEleM = trimmed.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+elemental\s+damage/i);
     if (armEleM && !(conditions === null && /while\s+shapeshifted/i.test(trimmed))) armourToElePct += Number(armEleM[1]);
 
+    if (trace) {
+      const armSpecificM = trimmed.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+(fire|cold|lightning|chaos)\s+damage/i);
+      if (armSpecificM && !(conditions === null && /while\s+shapeshifted/i.test(trimmed))) {
+        const val = Number(armSpecificM[1]);
+        const target = armSpecificM[2].toLowerCase();
+        if (target === 'fire') trace.armourToFirePct += val;
+        else if (target === 'cold') trace.armourToColdPct += val;
+        else if (target === 'lightning') trace.armourToLightningPct += val;
+        else trace.armourToChaosPct += val;
+      }
+    }
+
     const blkIncM =
       trimmed.match(/(\d+)%\s+increased\s+block\s+chance/i) || trimmed.match(/막기\s*확률\s*(\d+)%\s*증가/);
-    if (blkIncM && !(conditions === null && /while\s+your\s+companion/i.test(trimmed))) incBlockPct += Number(blkIncM[1]);
+    if (blkIncM && !(conditions === null && /while\s+your\s+companion/i.test(trimmed))) {
+      const val = Number(blkIncM[1]);
+      incBlockPct += val;
+      if (trace && ruleMeta) trace.sources.incBlock.push({ ...ruleMeta, value: val, rawLine: trimmed });
+    }
 
     const maxBlkM = trimmed.match(/\+?(\d+)%\s+to\s+maximum\s+block\s+chance/i);
-    if (maxBlkM) maxBlockBonus += Number(maxBlkM[1]);
+    if (maxBlkM) {
+      const val = Number(maxBlkM[1]);
+      maxBlockBonus += val;
+      if (trace && ruleMeta) trace.sources.maxBlock.push({ ...ruleMeta, value: val, rawLine: trimmed });
+    }
 
     const lowAttrM = trimmed.match(/(\d+)%\s+increased\s+damage\s+per\s+(\d+)\s+of\s+your\s+lowest\s+attribute/i);
-    if (lowAttrM) incDmgPerLowestAttr.push({ pct: Number(lowAttrM[1]), div: Number(lowAttrM[2]) });
+    if (lowAttrM) incDmgPerLowestAttr.push({ pct: Number(lowAttrM[1]), div: Number(lowAttrM[2]), label: ruleMeta?.detailKo });
 
     const slotIncM = trimmed.match(
       /(\d+)%\s+(?:increased|more)\s+(armour|evasion(?:\s+rating)?|energy\s+shield)\s+from\s+equipped\s+(helmet|body\s+armour|gloves|boots|focus)/i,
@@ -955,6 +1630,7 @@ export function calculatePob2Build(
         pct: Number(slotIncM[1]),
         stat: statRaw.includes('armour') ? 'armour' : statRaw.includes('evasion') ? 'evasion' : 'es',
         slotId: slotRaw === 'focus' ? 'offhand' : (slotRaw.replace(' ', '_') as 'helmet' | 'body_armour' | 'gloves' | 'boots'),
+        label: ruleMeta?.detailKo,
       });
     }
 
@@ -977,6 +1653,7 @@ export function calculatePob2Build(
         divisor: Number(crossM[3]),
         sourceStat: srcRaw.includes('evasion') ? 'evasion' : srcRaw.includes('armour') ? 'armour' : 'es',
         slotId: slotKey,
+        label: ruleMeta?.detailKo,
       });
     }
   };
@@ -985,14 +1662,24 @@ export function calculatePob2Build(
   for (const nodeId of allocatedSet) {
     const node = tree.nodes[nodeId];
     if (!node) continue;
+    const nodeMeta: TraceSourceMeta | undefined = trace
+      ? {
+          category: node.asc ? 'ascendancy' : 'tree',
+          sourceKo: node.asc ? '전직 패시브' : '패시브 트리',
+          detailKo: formatNodeDetail(node),
+        }
+      : undefined;
     for (const statLine of node.stats) {
       if (!isLineActive(statLine)) continue;
-      collectDerivedRule(statLine, nodeId);
+      collectDerivedRule(statLine, nodeId, nodeMeta);
     }
   }
   for (const line of config.customModLines) {
     if (!isLineActive(line)) continue;
-    collectDerivedRule(line);
+    const customMeta: TraceSourceMeta | undefined = trace
+      ? { category: 'custom', sourceKo: '사용자 지정', detailKo: line, rawLine: line }
+      : undefined;
+    collectDerivedRule(line, undefined, customMeta);
   }
 
   const smallPassiveMult = 1 + smallPassiveEffectPct / 100;
@@ -1003,20 +1690,38 @@ export function calculatePob2Build(
       if (node.asc) allocatedAscendancyCount++;
       else allocatedPassiveCount++;
     }
-    if (node.kind === 'small' && !node.asc && smallPassiveMult !== 1) {
+    const baseOpts = {
+      isPassiveTree: true,
+      rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+      isAttackSkill,
+      isMinionSkill,
+      isTotemSkill,
+    };
+    const isScaledSmall = node.kind === 'small' && !node.asc && smallPassiveMult !== 1;
+    const nodeLabel = trace
+      ? isScaledSmall
+        ? `${formatNodeDetail(node)} (소형 ×${smallPassiveMult})`
+        : formatNodeDetail(node)
+      : '';
+    const nodeCategory: CalcSourceCategory = node.asc ? 'ascendancy' : 'tree';
+    const nodeSourceKo = node.asc ? '전직 패시브' : '패시브 트리';
+
+    if (isScaledSmall) {
       const smallAcc = createEmptyAccumulator();
       for (const statLine of node.stats) {
         if (!isLineActive(statLine)) {
           conditionalLinesSkipped++;
           continue;
         }
-        applyStatLine(statLine, smallAcc, {
-          isPassiveTree: true,
-          rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
-          isAttackSkill,
-          isMinionSkill,
-          isTotemSkill,
-        });
+        applyStatLine(statLine, smallAcc, baseOpts);
+        if (trace) {
+          traceLine(
+            statLine,
+            baseOpts,
+            { category: nodeCategory, sourceKo: nodeSourceKo, detailKo: nodeLabel, rawLine: statLine },
+            smallPassiveMult,
+          );
+        }
       }
       addScaledAccumulator(acc, smallAcc, smallPassiveMult);
     } else {
@@ -1025,13 +1730,15 @@ export function calculatePob2Build(
           conditionalLinesSkipped++;
           continue;
         }
-        applyStatLine(statLine, acc, {
-          isPassiveTree: true,
-          rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
-          isAttackSkill,
-          isMinionSkill,
-          isTotemSkill,
-        });
+        applyStatLine(statLine, acc, baseOpts);
+        if (trace) {
+          traceLine(
+            statLine,
+            baseOpts,
+            { category: nodeCategory, sourceKo: nodeSourceKo, detailKo: nodeLabel, rawLine: statLine },
+            1,
+          );
+        }
       }
     }
   }
@@ -1040,6 +1747,7 @@ export function calculatePob2Build(
   let socketedJewelCount = 0;
   let radiusAmplifiedNodes = 0;
   const jewelMap = new Map(socketablesData.jewels.map((j) => [j.id, j]));
+  const nonTreeOpts = { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill };
 
   for (const [socketId, jewelId] of Object.entries(state.socketedJewels)) {
     if (!jewelId || !allocatedSet.has(socketId)) continue;
@@ -1050,14 +1758,27 @@ export function calculatePob2Build(
     const statsHasLevelLine = jewel.stats.some((st) =>
       /\+\d+\s+to\s+level\s+of|스킬\s*(?:젬\s*)?레벨\s*\+/i.test(st),
     );
-    if (jewel.skillLevelBonus && !statsHasLevelLine) acc.skillLevelBonus += jewel.skillLevelBonus;
+    if (jewel.skillLevelBonus && !statsHasLevelLine) {
+      acc.skillLevelBonus += jewel.skillLevelBonus;
+      if (trace) {
+        trace.sources.skillLevel.push({
+          category: 'jewel',
+          sourceKo: '주얼',
+          detailKo: jewel.nameKo,
+          value: jewel.skillLevelBonus,
+        });
+      }
+    }
 
     for (const st of jewel.stats) {
       if (!isLineActive(st)) {
         conditionalLinesSkipped++;
         continue;
       }
-      applyStatLine(st, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+      applyStatLine(st, acc, nonTreeOpts);
+      if (trace) {
+        traceLine(st, nonTreeOpts, { category: 'jewel', sourceKo: '주얼', detailKo: jewel.nameKo, rawLine: st }, 1);
+      }
     }
 
     if (jewel.radius > 0) {
@@ -1068,15 +1789,39 @@ export function calculatePob2Build(
       if (jewel.perAllocatedSmall && !isLineActive(jewel.perAllocatedSmall)) {
         if (inside.smallCount > 0) conditionalLinesSkipped++;
       } else if (jewel.perAllocatedSmall) {
+        const radiusAcc = trace && inside.smallCount > 0 ? createEmptyAccumulator() : null;
         for (let i = 0; i < inside.smallCount; i++) {
-          applyStatLine(jewel.perAllocatedSmall, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+          applyStatLine(jewel.perAllocatedSmall, acc, nonTreeOpts);
+          if (radiusAcc) applyStatLine(jewel.perAllocatedSmall, radiusAcc, nonTreeOpts);
+        }
+        if (trace && radiusAcc) {
+          const meta: TraceSourceMeta = {
+            category: 'jewel',
+            sourceKo: '주얼 반경',
+            detailKo: `${jewel.nameKo} (반경 내 소형 ${inside.smallCount}개)`,
+            rawLine: jewel.perAllocatedSmall,
+          };
+          recordAccDeltaToTrace(trace, meta, radiusAcc, 1);
+          recordPerElementResistLine(trace, jewel.perAllocatedSmall, meta, inside.smallCount, radiusAcc.maxEleResBonus !== 0);
         }
       }
       if (jewel.perAllocatedNotable && !isLineActive(jewel.perAllocatedNotable)) {
         if (inside.notableCount > 0) conditionalLinesSkipped++;
       } else if (jewel.perAllocatedNotable) {
+        const radiusAcc = trace && inside.notableCount > 0 ? createEmptyAccumulator() : null;
         for (let i = 0; i < inside.notableCount; i++) {
-          applyStatLine(jewel.perAllocatedNotable, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+          applyStatLine(jewel.perAllocatedNotable, acc, nonTreeOpts);
+          if (radiusAcc) applyStatLine(jewel.perAllocatedNotable, radiusAcc, nonTreeOpts);
+        }
+        if (trace && radiusAcc) {
+          const meta: TraceSourceMeta = {
+            category: 'jewel',
+            sourceKo: '주얼 반경',
+            detailKo: `${jewel.nameKo} (반경 내 주요 ${inside.notableCount}개)`,
+            rawLine: jewel.perAllocatedNotable,
+          };
+          recordAccDeltaToTrace(trace, meta, radiusAcc, 1);
+          recordPerElementResistLine(trace, jewel.perAllocatedNotable, meta, inside.notableCount, radiusAcc.maxEleResBonus !== 0);
         }
       }
     }
@@ -1087,19 +1832,39 @@ export function calculatePob2Build(
   const runeMap = new Map(socketablesData.socketables.map((r) => [r.id, r]));
 
   for (const slot of Object.values(state.gear)) {
-    if (slot.armour) acc.flatArmour += slot.armour;
-    if (slot.evasion) acc.flatEvasion += slot.evasion;
-    if (slot.energyShield) acc.flatEs += slot.energyShield;
-    if (slot.runicWard) acc.runicWard += slot.runicWard;
-    if (slot.spirit) acc.spirit += slot.spirit;
+    const slotDetail = slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo;
+    if (slot.armour) {
+      acc.flatArmour += slot.armour;
+      if (trace) trace.sources.flatArmour.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.armour });
+    }
+    if (slot.evasion) {
+      acc.flatEvasion += slot.evasion;
+      if (trace) trace.sources.flatEvasion.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.evasion });
+    }
+    if (slot.energyShield) {
+      acc.flatEs += slot.energyShield;
+      if (trace) trace.sources.flatEs.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.energyShield });
+    }
+    if (slot.runicWard) {
+      acc.runicWard += slot.runicWard;
+      if (trace) trace.sources.runicWard.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.runicWard });
+    }
+    if (slot.spirit) {
+      acc.spirit += slot.spirit;
+      if (trace) trace.sources.spirit.push({ category: 'gearBase', sourceKo: '장비 기본', detailKo: slotDetail, value: slot.spirit });
+    }
 
     for (const modLine of slot.modLines) {
       if (!isLineActive(modLine)) {
         conditionalLinesSkipped++;
         continue;
       }
-      collectDerivedRule(modLine);
-      applyStatLine(modLine, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+      const modMeta: TraceSourceMeta | undefined = trace
+        ? { category: 'gearMod', sourceKo: `장비 · ${slot.slotKo}`, detailKo: slotDetail, rawLine: modLine }
+        : undefined;
+      collectDerivedRule(modLine, undefined, modMeta);
+      applyStatLine(modLine, acc, nonTreeOpts);
+      if (trace && modMeta) traceLine(modLine, nonTreeOpts, modMeta, 1);
     }
 
     for (const sockId of slot.socketedIds.slice(0, slot.maxSockets)) {
@@ -1113,8 +1878,12 @@ export function calculatePob2Build(
           conditionalLinesSkipped++;
           continue;
         }
-        collectDerivedRule(mLine);
-        applyStatLine(mLine, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+        const runeMeta: TraceSourceMeta | undefined = trace
+          ? { category: 'rune', sourceKo: '룬 · 영혼 핵', detailKo: `${rune.nameKo} (${slot.slotKo})`, rawLine: mLine }
+          : undefined;
+        collectDerivedRule(mLine, undefined, runeMeta);
+        applyStatLine(mLine, acc, nonTreeOpts);
+        if (trace && runeMeta) traceLine(mLine, nonTreeOpts, runeMeta, 1);
       }
     }
   }
@@ -1124,47 +1893,173 @@ export function calculatePob2Build(
       conditionalLinesSkipped++;
       continue;
     }
-    applyStatLine(line, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
+    applyStatLine(line, acc, nonTreeOpts);
+    if (trace) {
+      traceLine(line, nonTreeOpts, { category: 'custom', sourceKo: '사용자 지정', detailKo: line, rawLine: line }, 1);
+    }
   }
 
   // Apply percentage increased attributes & derived Life (PoE 2: 1 Str = +2 Life, halved by Giant's Blood)
+  if (trace) {
+    trace.rawStr = acc.str;
+    trace.incStrPct = acc.incStrPct;
+    trace.rawDex = acc.dex;
+    trace.incDexPct = acc.incDexPct;
+    trace.rawInt = acc.int;
+    trace.incIntPct = acc.incIntPct;
+  }
   acc.str = Math.round(acc.str * (1 + acc.incStrPct / 100));
   acc.dex = Math.round(acc.dex * (1 + acc.incDexPct / 100));
   acc.int = Math.round(acc.int * (1 + acc.incIntPct / 100));
-  acc.flatLife += acc.str * strLifePerPoint;
+  const strLifeBonus = acc.str * strLifePerPoint;
+  acc.flatLife += strLifeBonus;
+  if (trace && strLifeBonus !== 0) {
+    trace.sources.flatLife.push({
+      category: 'derived',
+      sourceKo: '파생 규칙',
+      detailKo: `힘 보정 (${acc.str} × ${strLifePerPoint}${strLifePerPoint === 1 ? ' · 거인의 피' : ''})`,
+      value: strLifeBonus,
+    });
+  }
 
   // Derived gear cross-scalings (Subterfuge Mask, Spectral Ward, Iron Slippers, Emergent Vigour, Atmohua, Stalking Panther, Coal Stoker, etc.)
   if (fireResSharePct > 0 && acc.fireResPct > 0) {
     acc.eleResPct += (acc.fireResPct * (fireResSharePct / 100) * 2) / 3;
+    if (trace) {
+      const shared = acc.fireResPct * (fireResSharePct / 100);
+      const label = trace.fireResShareLabels[0] ?? '화염 저항 공유';
+      const detail = `${label} (화염 저항 +${Math.round(acc.fireResPct)}%의 ${fireResSharePct}%)`;
+      trace.coldResRaw += shared;
+      trace.lightningResRaw += shared;
+      trace.sources.coldRes.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: shared });
+      trace.sources.lightningRes.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: shared });
+    }
   }
   if (doubleHelmGloveBootEva) {
-    acc.flatEvasion +=
+    const delta =
       (state.gear.helmet?.evasion ?? 0) + (state.gear.gloves?.evasion ?? 0) + (state.gear.boots?.evasion ?? 0);
+    acc.flatEvasion += delta;
+    if (trace && delta !== 0) {
+      trace.sources.flatEvasion.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${doubleHelmGloveBootEvaLabel} (투구·장갑·장화 회피 2배)`,
+        value: delta,
+      });
+    }
   }
   if (halveBodyEva && state.gear.body_armour?.evasion) {
-    acc.flatEvasion -= Math.round(state.gear.body_armour.evasion * 0.5);
+    const delta = -Math.round(state.gear.body_armour.evasion * 0.5);
+    acc.flatEvasion += delta;
+    if (trace && delta !== 0) {
+      trace.sources.flatEvasion.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${halveBodyEvaLabel} (갑옷 회피 절반)`,
+        value: delta,
+      });
+    }
   }
   if (focusBonusScale < 1 && state.gear.offhand?.energyShield && state.gear.offhand.runeSlotKeys.includes('focus')) {
-    acc.flatEs -= Math.round(state.gear.offhand.energyShield * (1 - focusBonusScale));
+    const delta = -Math.round(state.gear.offhand.energyShield * (1 - focusBonusScale));
+    acc.flatEs += delta;
+    if (trace && delta !== 0) {
+      trace.sources.flatEs.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${focusBonusScaleLabel} (집중구 보너스 감소)`,
+        value: delta,
+      });
+    }
   }
-  if (armourPerSpirit > 0) acc.flatArmour += Math.round(acc.spirit * (1 + acc.incSpiritPct / 100) * armourPerSpirit);
-  if (armourPerStr > 0) acc.flatArmour += Math.round(acc.str * armourPerStr);
+  if (armourPerSpirit > 0) {
+    const delta = Math.round(acc.spirit * (1 + acc.incSpiritPct / 100) * armourPerSpirit);
+    acc.flatArmour += delta;
+    if (trace && delta !== 0) {
+      const label = armourPerSpiritLabels.join(', ') || '정신력 기반 방어도';
+      trace.sources.flatArmour.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${label} (정신력 비례 방어도)`,
+        value: delta,
+      });
+    }
+  }
+  if (armourPerStr > 0) {
+    const delta = Math.round(acc.str * armourPerStr);
+    acc.flatArmour += delta;
+    if (trace && delta !== 0) {
+      const label = armourPerStrLabels.join(', ') || '힘 기반 방어도';
+      trace.sources.flatArmour.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${label} (힘 ${acc.str} × ${armourPerStr})`,
+        value: delta,
+      });
+    }
+  }
   for (const ds of incDmgPerStr) {
     if (ds.spellOnly && isAttackSkill) continue;
-    acc.incDmgPct += Math.floor(acc.str / Math.max(1, ds.div)) * ds.pct;
+    const delta = Math.floor(acc.str / Math.max(1, ds.div)) * ds.pct;
+    acc.incDmgPct += delta;
+    if (trace && delta !== 0) {
+      trace.sources.incDmg.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${ds.label ?? '힘 비례 피해'} (힘 ${acc.str}, ${ds.div}당 +${ds.pct}%)`,
+        value: delta,
+      });
+    }
   }
   const lowestAttr = Math.min(acc.str, acc.dex, acc.int);
   for (const la of incDmgPerLowestAttr) {
-    acc.incDmgPct += Math.floor(lowestAttr / Math.max(1, la.div)) * la.pct;
+    const delta = Math.floor(lowestAttr / Math.max(1, la.div)) * la.pct;
+    acc.incDmgPct += delta;
+    if (trace && delta !== 0) {
+      trace.sources.incDmg.push({
+        category: 'derived',
+        sourceKo: '파생 규칙',
+        detailKo: `${la.label ?? '최저 능력치 비례 피해'} (최저 ${lowestAttr}, ${la.div}당 +${la.pct}%)`,
+        value: delta,
+      });
+    }
   }
   for (const sb of slotIncBonuses) {
     const slot = state.gear[sb.slotId];
     if (!slot) continue;
     const baseVal = sb.stat === 'armour' ? (slot.armour ?? 0) : sb.stat === 'evasion' ? (slot.evasion ?? 0) : (slot.energyShield ?? 0);
     const delta = Math.round(baseVal * (sb.pct / 100));
-    if (sb.stat === 'armour') acc.flatArmour += delta;
-    else if (sb.stat === 'evasion') acc.flatEvasion += delta;
-    else acc.flatEs += delta;
+    if (sb.stat === 'armour') {
+      acc.flatArmour += delta;
+      if (trace && delta !== 0) {
+        trace.sources.flatArmour.push({
+          category: 'derived',
+          sourceKo: '파생 규칙',
+          detailKo: `${sb.label ?? '부위 방어도 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
+          value: delta,
+        });
+      }
+    } else if (sb.stat === 'evasion') {
+      acc.flatEvasion += delta;
+      if (trace && delta !== 0) {
+        trace.sources.flatEvasion.push({
+          category: 'derived',
+          sourceKo: '파생 규칙',
+          detailKo: `${sb.label ?? '부위 회피 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
+          value: delta,
+        });
+      }
+    } else {
+      acc.flatEs += delta;
+      if (trace && delta !== 0) {
+        trace.sources.flatEs.push({
+          category: 'derived',
+          sourceKo: '파생 규칙',
+          detailKo: `${sb.label ?? '부위 ES 증폭'} (${SLOT_LABEL_KO[sb.slotId]} +${sb.pct}%)`,
+          value: delta,
+        });
+      }
+    }
   }
   for (const sc of slotCrossScalings) {
     const srcSlot = state.gear[sc.slotId];
@@ -1176,10 +2071,21 @@ export function calculatePob2Build(
           ? (srcSlot.armour ?? 0)
           : (srcSlot.energyShield ?? 0);
     const bonus = Math.floor(srcVal / sc.divisor) * sc.amount;
-    if (sc.target === 'evasion') acc.flatEvasion += bonus;
-    else if (sc.target === 'es') acc.flatEs += bonus;
-    else if (sc.target === 'life') acc.flatLife += bonus;
-    else acc.flatArmour += bonus;
+    const srcStatKo = sc.sourceStat === 'evasion' ? '회피' : sc.sourceStat === 'armour' ? '방어도' : 'ES';
+    const detail = `${sc.label ?? '부위 교차 스케일링'} (${SLOT_LABEL_KO[sc.slotId]} ${srcStatKo} ${srcVal})`;
+    if (sc.target === 'evasion') {
+      acc.flatEvasion += bonus;
+      if (trace && bonus !== 0) trace.sources.flatEvasion.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
+    } else if (sc.target === 'es') {
+      acc.flatEs += bonus;
+      if (trace && bonus !== 0) trace.sources.flatEs.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
+    } else if (sc.target === 'life') {
+      acc.flatLife += bonus;
+      if (trace && bonus !== 0) trace.sources.flatLife.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
+    } else {
+      acc.flatArmour += bonus;
+      if (trace && bonus !== 0) trace.sources.flatArmour.push({ category: 'derived', sourceKo: '파생 규칙', detailKo: detail, value: bonus });
+    }
   }
 
   const mainWeapon = state.gear.weapon;
@@ -1197,10 +2103,28 @@ export function calculatePob2Build(
       totalItemEvasion += state.gear[sid]?.evasion ?? 0;
     }
     if (hollowPalmCritPer > 0 && hollowPalmCritDiv > 0) {
-      acc.flatCritBonusPct += Math.floor(totalItemEs / hollowPalmCritDiv) * hollowPalmCritPer;
+      const critBonus = Math.floor(totalItemEs / hollowPalmCritDiv) * hollowPalmCritPer;
+      acc.flatCritBonusPct += critBonus;
+      if (trace && critBonus !== 0) {
+        trace.sources.flatCrit.push({
+          category: 'derived',
+          sourceKo: '파생 규칙',
+          detailKo: `공허한 손바닥 기법 (방어구 ES ${totalItemEs})`,
+          value: critBonus,
+        });
+      }
     }
     if (hollowPalmSpeedPer > 0 && hollowPalmSpeedDiv > 0) {
-      acc.moreSpeedMult *= 1 + (Math.floor(totalItemEvasion / hollowPalmSpeedDiv) * hollowPalmSpeedPer) / 100;
+      const speedMult = 1 + (Math.floor(totalItemEvasion / hollowPalmSpeedDiv) * hollowPalmSpeedPer) / 100;
+      acc.moreSpeedMult *= speedMult;
+      if (trace && speedMult !== 1) {
+        trace.sources.moreSpeed.push({
+          category: 'derived',
+          sourceKo: '파생 규칙',
+          detailKo: `공허한 손바닥 기법 (방어구 회피 ${totalItemEvasion})`,
+          value: speedMult,
+        });
+      }
     }
   }
 
@@ -1247,11 +2171,112 @@ export function calculatePob2Build(
           totalExtraDmgPct: acc.extraDmgPct,
           manaCostPerCast: 0,
           effectiveGemLevel: 20,
+          rawBaseAvg: 0,
+          baseSpeed: 1,
+          baseCrit: 0,
+          qualityIncPct: 0,
+          rawIncDmgPct: acc.incDmgPct,
+          critAvgMult: 1,
+          effectiveEnemyRes: state.enemyResPct,
+          resMult: 1,
+          disableCrits: false,
+          supIncDmg: 0,
+          supMoreDmg: 1,
+          supIncSpeed: 0,
+          supMoreSpeed: 1,
+          supCritInc: 0,
+          supCritMore: 1,
+          supCritMulti: 0,
+          supPen: 0,
+          supExtra: 0,
         };
+
+  if (trace && activeSkill && activeSetup) {
+    const supportIncDmg: CalcSourceEntry[] = [];
+    const supportMoreDmg: CalcSourceEntry[] = [];
+    const supportExtraDmg: CalcSourceEntry[] = [];
+    const supportPen: CalcSourceEntry[] = [];
+    const supportCritInc: CalcSourceEntry[] = [];
+    const supportCritMore: CalcSourceEntry[] = [];
+    const supportCritMulti: CalcSourceEntry[] = [];
+    const supportIncSpeed: CalcSourceEntry[] = [];
+    const supportMoreSpeed: CalcSourceEntry[] = [];
+
+    if (mainResult.qualityIncPct !== 0) {
+      supportIncDmg.push({
+        category: 'support',
+        sourceKo: '스킬 퀄리티',
+        detailKo: `젬 퀄리티 ${activeSetup.quality}%`,
+        value: mainResult.qualityIncPct,
+      });
+    }
+    for (const sup of activeSupports) {
+      const meta = { category: 'support' as const, sourceKo: '보조 젬', detailKo: sup.nameKo };
+      if (sup.incDmgPct !== 0) supportIncDmg.push({ ...meta, value: sup.incDmgPct });
+      if (sup.moreDmgPct !== 0) supportMoreDmg.push({ ...meta, value: Math.max(0.25, 1 + sup.moreDmgPct / 100) });
+      if (sup.extraDmgPct !== 0) supportExtraDmg.push({ ...meta, value: sup.extraDmgPct });
+      if (sup.penPct !== 0) supportPen.push({ ...meta, value: sup.penPct });
+      if (sup.critChancePct !== 0) supportCritInc.push({ ...meta, value: sup.critChancePct });
+      if (sup.critChanceMorePct !== 0) supportCritMore.push({ ...meta, value: Math.max(0.2, 1 + sup.critChanceMorePct / 100) });
+      if (sup.critMultiPct !== 0) supportCritMulti.push({ ...meta, value: sup.critMultiPct });
+      if (sup.incSpeedPct !== 0) supportIncSpeed.push({ ...meta, value: sup.incSpeedPct });
+      if (sup.moreSpeedPct !== 0) supportMoreSpeed.push({ ...meta, value: Math.max(0.35, 1 + sup.moreSpeedPct / 100) });
+    }
+
+    trace.offense = {
+      skillId: activeSkill.id,
+      skillNameKo: activeSkill.nameKo,
+      isAttack: activeSkill.isAttack,
+      unarmedQuarterstaff,
+      baseGemLevel: activeSetup.gemLevel,
+      skillLevelBonus: acc.skillLevelBonus,
+      effectiveGemLevel: mainResult.effectiveGemLevel,
+      quality: activeSetup.quality,
+      qualityIncPct: mainResult.qualityIncPct,
+      rawBaseAvg: mainResult.rawBaseAvg,
+      flatAddMin: acc.flatAddMin,
+      flatAddMax: acc.flatAddMax,
+      rawIncDmgPct: mainResult.rawIncDmgPct,
+      totalIncDmgPct: mainResult.totalIncDmgPct,
+      totalMoreMult: mainResult.totalMoreMult,
+      totalExtraDmgPct: mainResult.totalExtraDmgPct,
+      baseCritPct: mainResult.baseCrit,
+      critIncPct: acc.critChanceIncPct + mainResult.supCritInc,
+      flatCritBonusPct: acc.flatCritBonusPct,
+      critMoreMult: acc.critChanceMoreMult * mainResult.supCritMore,
+      critsDisabled: mainResult.disableCrits,
+      effectiveCritChancePct: mainResult.effectiveCritChancePct,
+      effectiveCritMultiPct: mainResult.effectiveCritMultiPct,
+      critAvgMult: mainResult.critAvgMult,
+      enemyResPct: state.enemyResPct,
+      totalPenPct: mainResult.totalPenPct,
+      effectiveEnemyResPct: mainResult.effectiveEnemyRes,
+      resMult: mainResult.resMult,
+      enemyDamageTakenIncPct: config.enemyDamageTakenIncPct,
+      enemyTakenMult: 1 + config.enemyDamageTakenIncPct / 100,
+      baseSpeed: mainResult.baseSpeed,
+      incSpeedPct: acc.incSpeedPct + mainResult.supIncSpeed,
+      moreSpeedMult: acc.moreSpeedMult * mainResult.supMoreSpeed,
+      actionsPerSec: mainResult.actionsPerSec,
+      avgHit: mainResult.avgHit,
+      effectiveDps: mainResult.dps,
+      manaCostPerCast: mainResult.manaCostPerCast,
+      manaPerSec: Math.round(mainResult.manaCostPerCast * mainResult.actionsPerSec),
+      supportIncDmg,
+      supportMoreDmg,
+      supportExtraDmg,
+      supportPen,
+      supportCritInc,
+      supportCritMore,
+      supportCritMulti,
+      supportIncSpeed,
+      supportMoreSpeed,
+    };
+  }
 
   // Link Expansion Simulator Table (2L → 3L → 4L → 5L → 6L)
   const linkProgression: LinkExpansionStep[] = [];
-  if (activeSkill && activeSetup) {
+  if (!collectTrace && activeSkill && activeSetup) {
     let prevDps = 0;
     for (const links of [2, 3, 4, 5, 6] as const) {
       const needed = links - 1;
@@ -1291,7 +2316,7 @@ export function calculatePob2Build(
 
   // Best Next Support Gem Recommendation (Top 5 DPS upgrades across all 567 real supports, filtered by Spell/Attack compatibility)
   const topNextSupports: SupportRecommendation[] = [];
-  if (activeSkill && activeSetup) {
+  if (!collectTrace && activeSkill && activeSetup) {
     const usedIds = new Set(activeSupports.map((s) => s.id));
     const activeTagSet = new Set(activeSkill.tags.map((t) => t.toLowerCase()));
     const candidates = gemsData.supportGems.filter((g) => {
@@ -1344,10 +2369,21 @@ export function calculatePob2Build(
     const act = gemsData.activeSkills.find((g) => g.id === sk.activeSkillId);
     if (act && act.spiritCost > 0) {
       const baseSpirit = act.isBuff ? Math.round(act.spiritCost * persistentBuffResMult) : act.spiritCost;
-      reservedSpirit += baseSpirit;
+      let supportAdd = 0;
       for (const sid of sk.supportIds.slice(0, Math.max(0, sk.linkSockets - 1))) {
         const sup = supportMap.get(sid);
-        if (sup?.spiritAdd) reservedSpirit += sup.spiritAdd;
+        if (sup?.spiritAdd) supportAdd += sup.spiritAdd;
+      }
+      reservedSpirit += baseSpirit + supportAdd;
+      if (trace) {
+        trace.spiritReservations.push({
+          setupId: sk.id,
+          skillNameKo: act.nameKo,
+          baseCost: act.spiritCost,
+          afterMultCost: baseSpirit,
+          supportAdd,
+          totalCost: baseSpirit + supportAdd,
+        });
       }
     }
   }
@@ -1355,9 +2391,8 @@ export function calculatePob2Build(
   // 6. Defenses & EHP (PoE 2 1.0 Armour + Evasion/Deflect + Runic Ward + Resistances)
   const totalLife = hasChaosInoculation ? 1 : Math.round(acc.flatLife * (1 + acc.incLifePct / 100) * acc.moreLifeMult);
   const totalEs = Math.round(acc.flatEs * (1 + acc.incEsPct / 100));
-  const totalArmour =
-    Math.round(acc.flatArmour * (1 + acc.incArmourPct / 100)) +
-    (esAddedToArmourPct > 0 ? Math.round(totalEs * (esAddedToArmourPct / 100)) : 0);
+  const esAddedToArmour = esAddedToArmourPct > 0 ? Math.round(totalEs * (esAddedToArmourPct / 100)) : 0;
+  const totalArmour = Math.round(acc.flatArmour * (1 + acc.incArmourPct / 100)) + esAddedToArmour;
   const totalEvasion = Math.round(acc.flatEvasion * (1 + acc.incEvasionPct / 100));
   const totalRunicWard = Math.round(acc.runicWard);
 
@@ -1403,7 +2438,51 @@ export function calculatePob2Build(
 
   const totalSpirit = Math.round(acc.spirit * (1 + acc.incSpiritPct / 100));
 
-  return {
+  if (trace) {
+    trace.smallPassiveEffectPct = smallPassiveEffectPct;
+    trace.hasChaosInoculation = hasChaosInoculation;
+    trace.doubleChaosRes = doubleChaosRes;
+    trace.strLifePerPoint = strLifePerPoint;
+    trace.esAddedToArmourPct = esAddedToArmourPct;
+    trace.esAddedToArmour = esAddedToArmour;
+    trace.fireResSharePct = fireResSharePct;
+    trace.defendArmourMult = defendArmourMult;
+    trace.maxPhysMitRatioCap = maxPhysMitRatioCap;
+    trace.deflectFromArmourPct = deflectFromArmourPct;
+    trace.armourToElePct = armourToElePct;
+    trace.hasShieldEquipped = hasShieldEquipped;
+    trace.incBlockPct = incBlockPct;
+    trace.maxBlockBonus = maxBlockBonus;
+    trace.maxBlockPct = maxBlockPct;
+    trace.effectiveBlockPct = effectiveBlockPct;
+    trace.blockMult = blockMult;
+    trace.persistentBuffResMult = persistentBuffResMult;
+    trace.flatLife = acc.flatLife;
+    trace.incLifePct = acc.incLifePct;
+    trace.moreLifeMult = acc.moreLifeMult;
+    trace.flatEs = acc.flatEs;
+    trace.incEsPct = acc.incEsPct;
+    trace.flatArmour = acc.flatArmour;
+    trace.incArmourPct = acc.incArmourPct;
+    trace.flatEvasion = acc.flatEvasion;
+    trace.incEvasionPct = acc.incEvasionPct;
+    trace.runicWard = acc.runicWard;
+    trace.directDeflectPct = acc.deflectPct;
+    trace.deflectPool = deflectPool;
+    trace.evaDeflectBonus = evaDeflectBonus;
+    trace.deflectEhpMult = deflectEhpMult;
+    trace.rawEvadeChance = rawEvadeChance;
+    trace.avoidMult = avoidMult;
+    trace.hitPool = hitPool;
+    trace.physMitRatio = physMitRatio;
+    trace.effectiveEleMit = effectiveEleMit;
+    trace.avgMit = avgMit;
+    trace.rawSpirit = acc.spirit;
+    trace.incSpiritPct = acc.incSpiritPct;
+    trace.chaosResAdditive = acc.chaosResPct;
+  }
+
+  const report: Pob2CalcReport = {
     activeSkill,
     activeSetup,
     effectiveGemLevel: mainResult.effectiveGemLevel,
@@ -1448,6 +2527,8 @@ export function calculatePob2Build(
     resistPenaltyPct: penaltyPct,
     conditionalLinesSkipped,
   };
+
+  return { report, trace };
 }
 
 /**

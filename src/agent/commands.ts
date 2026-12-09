@@ -5,6 +5,7 @@ import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
 import { BUILD_NOTES_LIMIT, compareBuildReports, compareBuildStructure } from '../engine/buildCompareEngine';
 import {
   COMBAT_CONDITIONS,
@@ -46,7 +47,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['tree', 'skills', 'gear', 'guide', 'compare', 'history', 'config'],
+  build: ['tree', 'skills', 'gear', 'config', 'calcs', 'guide', 'compare', 'history'],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
   squad: [],
@@ -398,7 +399,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide|compare|history|config, reforge: appraise|market|bridge' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|config|calcs|guide|compare|history, reforge: appraise|market|bridge' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -413,7 +414,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (tab !== undefined) {
         if (target === 'command') store.setCommandSubTab(tab as 'dispatch' | 'trade');
         if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
-        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history' | 'config');
+        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'guide' | 'compare' | 'history');
         if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge');
       }
       return { view: target, tab: tab ?? null };
@@ -1551,6 +1552,35 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       ctx.store().updatePob2Config(checked);
       const next = await settled(ctx);
       return { config: resolveBuildConfig(next.pob2State.config), ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.calcs',
+    group: 'build',
+    summary:
+      'Break down Life, ES, Armour, Evasion, Resistances, per-damage-type Max Hits, EHP, Spirit, Attributes and active skill DPS into Base, Increased, More and per-source contributions.',
+    args: [
+      {
+        name: 'section',
+        type: 'string',
+        choices: ['all', 'maxhit', 'ehp', 'pools', 'resistances', 'deflect', 'block', 'spirit', 'attributes', 'offense'],
+        help: 'return only one part of the breakdown (default all)',
+      },
+    ],
+    run: ({ section }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      const breakdown = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
+      if (!section || section === 'all') return breakdown;
+      if (section === 'maxhit') return { assumptions: breakdown.assumptions, maxHits: breakdown.maxHits };
+      if (section === 'ehp') return { assumptions: breakdown.assumptions, ehp: breakdown.ehp };
+      if (section === 'pools') return { assumptions: breakdown.assumptions, pools: breakdown.pools };
+      if (section === 'resistances') return { assumptions: breakdown.assumptions, resistances: breakdown.resistances };
+      if (section === 'deflect') return { assumptions: breakdown.assumptions, deflect: breakdown.deflect };
+      if (section === 'block') return { assumptions: breakdown.assumptions, block: breakdown.block };
+      if (section === 'spirit') return { assumptions: breakdown.assumptions, spirit: breakdown.spirit };
+      if (section === 'attributes') return { assumptions: breakdown.assumptions, attributes: breakdown.attributes };
+      return { assumptions: breakdown.assumptions, offense: breakdown.offense };
     },
   }),
   command({

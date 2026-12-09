@@ -29,6 +29,7 @@ import {
 } from '../engine/pob2Engine';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { BuildCalcsPanel } from './BuildCalcsPanel';
 import { BuildComparePanel, BuildHistoryPanel } from './BuildComparePanels';
 import { BuildConfigPanel } from './BuildConfigPanel';
 import type { GearSlotId } from '../types/pob2';
@@ -339,7 +340,13 @@ export function BuildView({ store }: BuildViewProps) {
                   ? '장비 10부위 · 305종 룬 · 영혼 핵 소켓'
                   : store.buildSubTab === 'config'
                     ? '계산 설정 · 전투 조건 · 적 능력치'
-                    : '공식 .build 한글 인게임 가이드'}
+                    : store.buildSubTab === 'calcs'
+                      ? '계산 내역 · 방어 분해 · 최대 피격'
+                      : store.buildSubTab === 'compare'
+                        ? '빌드 비교 · 수치 · 구성 차이'
+                        : store.buildSubTab === 'history'
+                          ? '변경 기록 · 빌드 메모'
+                          : '공식 .build 한글 인게임 가이드'}
           </h1>
           <div className="inline-summary">
             <span>
@@ -437,6 +444,15 @@ export function BuildView({ store }: BuildViewProps) {
             onClick={() => store.setBuildSubTab('config')}
           >
             설정
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'calcs'}
+            className={`underline-tab ${store.buildSubTab === 'calcs' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('calcs')}
+          >
+            계산
           </button>
           <button
             type="button"
@@ -581,6 +597,7 @@ export function BuildView({ store }: BuildViewProps) {
       {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
       {store.buildSubTab === 'history' && <BuildHistoryPanel store={store} />}
       {store.buildSubTab === 'config' && bundle && <BuildConfigPanel store={store} />}
+      {store.buildSubTab === 'calcs' && bundle && <BuildCalcsPanel store={store} />}
 
       {/* ═══════════════ SUB-TAB 1: FULL 4,903-NODE PASSIVE TREE & JEWEL SOCKETS ═══════════════ */}
       {store.buildSubTab === 'tree' && bundle && report && (

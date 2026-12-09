@@ -315,14 +315,22 @@ export function useAppStore() {
   const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas' | 'deaths'>(() =>
     initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
   );
-  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history' | 'config'>(() =>
+  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'guide' | 'compare' | 'history'>(() =>
     initialTab === 'calc' || initialTab === 'skills'
       ? 'skills'
       : initialTab === 'gear'
         ? 'gear'
-        : initialTab === 'guide'
-          ? 'guide'
-          : 'tree',
+        : initialTab === 'config'
+          ? 'config'
+          : initialTab === 'calcs'
+            ? 'calcs'
+            : initialTab === 'compare'
+              ? 'compare'
+              : initialTab === 'history'
+                ? 'history'
+                : initialTab === 'guide'
+                  ? 'guide'
+                  : 'tree',
   );
   const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge'>(() =>
     initialTab === 'market' ? 'market' : initialTab === 'bridge' ? 'bridge' : 'appraise',

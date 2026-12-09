@@ -277,7 +277,7 @@ describe('agent runtime', () => {
     expect(store.updatePob2Config.mock.calls.length).toBe(calls);
   });
 
-  it('accepts the config tab of the build screen', async () => {
+  it('accepts the config and calcs tabs of the build screen', async () => {
     const store = {
       commanders: [],
       isCompactHud: false,
@@ -289,6 +289,45 @@ describe('agent runtime', () => {
     const runtime = createAgentRuntime(() => store as unknown as AppStore);
     expect(await runtime.handle({ command: 'view.set', args: { view: 'build', tab: 'config' } })).toMatchObject({ ok: true });
     expect(store.setBuildSubTab).toHaveBeenCalledWith('config');
+    expect(await runtime.handle({ command: 'view.set', args: { view: 'build', tab: 'calcs' } })).toMatchObject({ ok: true });
+    expect(store.setBuildSubTab).toHaveBeenCalledWith('calcs');
+  });
+
+  it('returns the full or sectioned build calculation breakdown via build.calcs', async () => {
+    const dataDir = path.resolve(process.cwd(), 'public', 'data');
+    const bundle = {
+      tree: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-tree.json'), 'utf8')),
+      gems: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-gems.json'), 'utf8')),
+      socketables: JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-socketables.json'), 'utf8')),
+    };
+    const store = {
+      commanders: [],
+      pob2Bundle: null as typeof bundle | null,
+      pob2State: createInitialPob2State(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    expect(await runtime.handle({ command: 'build.calcs', args: {} })).toMatchObject({ ok: false, error: { code: 'not_ready' } });
+
+    store.pob2Bundle = bundle;
+    const full = await runtime.handle({ command: 'build.calcs', args: {} });
+    expect(full).toMatchObject({
+      ok: true,
+      result: {
+        pools: { life: { final: expect.any(Number) } },
+        resistances: { fire: { effectivePct: expect.any(Number) }, chaos: { effectivePct: expect.any(Number) } },
+        maxHits: { physical: { maxHit: expect.any(Number) }, chaos: { maxHit: expect.any(Number) } },
+      },
+    });
+
+    const maxhit = await runtime.handle({ command: 'build.calcs', args: { section: 'maxhit' } });
+    expect(maxhit).toMatchObject({ ok: true, result: { maxHits: { fire: { maxHit: expect.any(Number) } } } });
+    expect(maxhit.ok && 'pools' in (maxhit.result as object)).toBe(false);
+
+    expect(await runtime.handle({ command: 'build.calcs', args: { section: 'unknown' } })).toMatchObject({
+      ok: false,
+      error: { code: 'bad_argument' },
+    });
   });
 
   it('runs state-changing commands one at a time, so two identical calls do not undo each other', async () => {
