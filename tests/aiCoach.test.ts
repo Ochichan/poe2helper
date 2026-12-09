@@ -485,6 +485,72 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     }, store);
     expect(deleteOnly.ok).toBe(true);
     expect(deleteOnly.a2uiEnvelopes).toHaveLength(1);
+
+    // Mixed batch: deleting surface 'b' must NOT exempt broken createSurface for surface 'a'
+    const brokenRenderWithOtherDelete = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { createSurface: { surfaceId: 'a', components: [] } },
+        { deleteSurface: { surfaceId: 'b' } },
+      ],
+    }, store);
+    expect(brokenRenderWithOtherDelete.ok).toBe(false);
+    expect(brokenRenderWithOtherDelete.a2uiEnvelopes).toBeUndefined();
+    expect((brokenRenderWithOtherDelete.data as { failedSurfaceIds?: string[] }).failedSurfaceIds).toEqual(['a']);
+
+    // Chronological order: deleting 'a' BEFORE a broken createSurface('a') must still fail
+    const deleteThenBrokenCreateSameId = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { deleteSurface: { surfaceId: 'a' } },
+        { createSurface: { surfaceId: 'a', components: [] } },
+      ],
+    }, store);
+    expect(deleteThenBrokenCreateSameId.ok).toBe(false);
+    expect((deleteThenBrokenCreateSameId.data as { failedSurfaceIds?: string[] }).failedSurfaceIds).toEqual(['a']);
+
+    // Partial failure: one valid surface + one broken surface must still fail on the broken surface
+    const partialBroken = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { createSurface: { surfaceId: 'ok-s', components: [{ id: 'root', component: 'Text', text: 'hi' }] } },
+        { createSurface: { surfaceId: 'bad-s', components: [] } },
+      ],
+    }, store);
+    expect(partialBroken.ok).toBe(false);
+    expect((partialBroken.data as { failedSurfaceIds?: string[] }).failedSurfaceIds).toEqual(['bad-s']);
+
+    // Same-surface create then delete is exempt, and delete old + valid create new succeeds
+    const createThenDeleteSameId = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { createSurface: { surfaceId: 'temp', components: [] } },
+        { deleteSurface: { surfaceId: 'temp' } },
+      ],
+    }, store);
+    expect(createThenDeleteSameId.ok).toBe(true);
+
+    const replaceOldWithValidNew = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        { deleteSurface: { surfaceId: 'old' } },
+        { createSurface: { surfaceId: 'new', components: [{ id: 'root', component: 'Text', text: 'ready' }] } },
+      ],
+    }, store);
+    expect(replaceOldWithValidNew.ok).toBe(true);
+    expect((replaceOldWithValidNew.data as { rendered: number; surfaceIds: string[] }).rendered).toBe(1);
+    expect((replaceOldWithValidNew.data as { surfaceIds: string[] }).surfaceIds).toEqual(['new']);
+
+    // Dispatch parity: unrecognized v1 type falls through to keyed createSurface identically in apply & inspect
+    const fallthroughEnvelope = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        {
+          type: 'unknownCustomType',
+          surfaceId: 'ignored',
+          createSurface: {
+            surfaceId: 'fallback-s',
+            components: [{ id: 'root', component: 'Text', text: 'ok' }],
+          },
+        },
+      ],
+    }, store);
+    expect(fallthroughEnvelope.ok).toBe(true);
+    expect((fallthroughEnvelope.data as { surfaceIds: string[] }).surfaceIds).toEqual(['fallback-s']);
   });
 
   it('previews and rebases stale sibling proposals cleanly without weakening stale apply rejection', () => {

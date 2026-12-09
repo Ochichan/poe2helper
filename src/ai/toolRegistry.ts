@@ -663,17 +663,21 @@ export function executeAiTool(
         }
         const inspected = inspectA2uiEnvelopeBatch(rawEnvs);
         const invalidRenderBatch =
-          inspected.recognizedCount === 0 ||
-          (inspected.hasRenderOp && inspected.mountedSurfaces.length === 0 && !inspected.hasDeleteOp);
+          inspected.recognizedCount === 0 || inspected.failedRenderSurfaceIds.length > 0;
         if (invalidRenderBatch) {
+          const failedNote =
+            inspected.failedRenderSurfaceIds.length > 0
+              ? ` (실패 서피스: ${inspected.failedRenderSurfaceIds.join(', ')})`
+              : '';
           return {
             ok: false,
             labelKo,
             summaryKo: 'A2UI 서피스 형식 오류 (렌더링 불가)',
             data: {
-              rendered: 0,
+              rendered: inspected.mountedSurfaces.length,
+              failedSurfaceIds: inspected.failedRenderSurfaceIds,
               error:
-                '전달된 envelopes에서 렌더링 가능한 A2UI 서피스가 생성되지 않았습니다. ' +
+                `전달된 envelopes에서 렌더링 가능한 A2UI 서피스가 생성되지 않았습니다${failedNote}. ` +
                 '{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "form-1", rootId: "root", dataModel: {...}, components: [{ id: "root", componentType: "Card", properties: { title: "..." }, children: ["col"] }, ...] } } 형식으로 다시 호출해 주세요.',
             },
           };
