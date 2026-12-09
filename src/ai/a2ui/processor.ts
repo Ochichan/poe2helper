@@ -740,6 +740,106 @@ export function applyA2uiEnvelopes(
   });
 }
 
+export interface A2uiBatchInspection {
+  recognizedCount: number;
+  hasRenderOp: boolean;
+  hasMutationOp: boolean;
+  hasDeleteOp: boolean;
+  mountedSurfaces: A2uiSurfaceState[];
+  targetSurfaceIds: string[];
+}
+
+export function inspectA2uiEnvelopeBatch(envelopes: readonly unknown[]): A2uiBatchInspection {
+  let recognizedCount = 0;
+  let hasRenderOp = false;
+  let hasMutationOp = false;
+  let hasDeleteOp = false;
+  const targetSurfaceIds = new Set<string>();
+
+  const recordSid = (obj: unknown): boolean => {
+    if (!isRecord(obj) || typeof obj.surfaceId !== 'string') return false;
+    const sid = obj.surfaceId.trim();
+    if (!sid) return false;
+    targetSurfaceIds.add(sid);
+    return true;
+  };
+
+  for (const rawItem of envelopes) {
+    let item = rawItem;
+    if (typeof item === 'string') {
+      try {
+        item = JSON.parse(item);
+      } catch {
+        continue;
+      }
+    }
+    if (!isRecord(item)) continue;
+    const env = item as A2uiEnvelope;
+
+    const v1Msg =
+      env.agent_to_renderer && isRecord(env.agent_to_renderer)
+        ? (env.agent_to_renderer as Record<string, unknown>)
+        : typeof env.type === 'string' && typeof env.surfaceId === 'string'
+          ? (env as unknown as Record<string, unknown>)
+          : null;
+
+    if (v1Msg && recordSid(v1Msg)) {
+      if (v1Msg.type === 'createSurface' || v1Msg.type === 'updateComponents') {
+        recognizedCount++;
+        hasRenderOp = true;
+      } else if (v1Msg.type === 'updateDataModel') {
+        recognizedCount++;
+        hasMutationOp = true;
+      } else if (v1Msg.type === 'deleteSurface') {
+        recognizedCount++;
+        hasMutationOp = true;
+        hasDeleteOp = true;
+      }
+      continue;
+    }
+
+    if (recordSid(env.createSurface)) {
+      recognizedCount++;
+      hasRenderOp = true;
+    }
+    if (recordSid(env.updateComponents)) {
+      recognizedCount++;
+      hasRenderOp = true;
+    }
+    if (recordSid(env.surfaceUpdate)) {
+      recognizedCount++;
+      hasRenderOp = true;
+    }
+    if (recordSid(env.updateDataModel)) {
+      recognizedCount++;
+      hasMutationOp = true;
+    }
+    if (recordSid(env.dataModelUpdate)) {
+      recognizedCount++;
+      hasMutationOp = true;
+    }
+    if (recordSid(env.beginRendering)) {
+      recognizedCount++;
+      hasMutationOp = true;
+    }
+    if (recordSid(env.deleteSurface)) {
+      recognizedCount++;
+      hasMutationOp = true;
+      hasDeleteOp = true;
+    }
+  }
+
+  const mountedSurfaces = applyA2uiEnvelopes([], envelopes).filter(isSurfaceRenderable);
+  return {
+    recognizedCount,
+    hasRenderOp,
+    hasMutationOp,
+    hasDeleteOp,
+    mountedSurfaces,
+    targetSurfaceIds: [...targetSurfaceIds],
+  };
+}
+
 export function extractA2uiFromMarkdown(markdown: string): {
   cleanText: string;
   envelopes: A2uiEnvelope[];

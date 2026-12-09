@@ -19,7 +19,7 @@ import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import type { AppStore } from '../store/useAppStore';
-import { applyA2uiEnvelopes, isSurfaceRenderable } from './a2ui/processor';
+import { inspectA2uiEnvelopeBatch } from './a2ui/processor';
 import type { A2uiEnvelope } from './a2ui/types';
 import { simulateBuildProposal } from './proposalEngine';
 import type { AiToolDef, BuildProposal, ProposalOp } from '../types/ai';
@@ -658,11 +658,14 @@ export function executeAiTool(
             ok: false,
             labelKo,
             summaryKo: 'A2UI 엔벨로프가 비어 있음',
-            data: { rendered: 0, error: 'envelopes 배열에 최소 1개의 createSurface 엔벨로프가 필요합니다.' },
+            data: { rendered: 0, error: 'envelopes 배열에 최소 1개의 A2UI 엔벨로프가 필요합니다.' },
           };
         }
-        const mounted = applyA2uiEnvelopes([], rawEnvs).filter(isSurfaceRenderable);
-        if (mounted.length === 0) {
+        const inspected = inspectA2uiEnvelopeBatch(rawEnvs);
+        const invalidRenderBatch =
+          inspected.recognizedCount === 0 ||
+          (inspected.hasRenderOp && inspected.mountedSurfaces.length === 0 && !inspected.hasDeleteOp);
+        if (invalidRenderBatch) {
           return {
             ok: false,
             labelKo,
@@ -675,13 +678,21 @@ export function executeAiTool(
             },
           };
         }
+        const mountedCount = inspected.mountedSurfaces.length;
         return {
           ok: true,
           labelKo,
-          summaryKo: `A2UI 서피스 ${mounted.length}건 마운트`,
+          summaryKo:
+            mountedCount > 0
+              ? `A2UI 서피스 ${mountedCount}건 마운트`
+              : `A2UI 서피스 업데이트 ${inspected.recognizedCount}건 적용`,
           data: {
-            rendered: mounted.length,
-            surfaceIds: mounted.map((s) => s.surfaceId),
+            rendered: mountedCount,
+            appliedOps: inspected.recognizedCount,
+            surfaceIds:
+              mountedCount > 0
+                ? inspected.mountedSurfaces.map((s) => s.surfaceId)
+                : inspected.targetSurfaceIds,
           },
           a2uiEnvelopes: rawEnvs,
         };

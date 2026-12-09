@@ -3024,6 +3024,16 @@ export function useAppStore() {
       if (!proposal) {
         return { ok: false, errorKo: `제안(${proposalId})을 찾을 수 없습니다.` };
       }
+      if (proposal.status === 'applied') {
+        const errMsg = '이미 적용된 제안은 재계산할 수 없습니다.';
+        pushToast('gold', '제안 재계산 불가', errMsg);
+        return { ok: false, errorKo: errMsg };
+      }
+      if (proposal.status === 'rejected') {
+        const errMsg = '이미 기각된 제안은 재계산할 수 없습니다.';
+        pushToast('gold', '제안 재계산 불가', errMsg);
+        return { ok: false, errorKo: errMsg };
+      }
       if (!pob2Bundle) {
         return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
       }

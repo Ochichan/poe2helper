@@ -455,6 +455,36 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     }, store);
     expect(good.ok).toBe(true);
     expect((good.data as { rendered: number }).rendered).toBe(1);
+
+    const dataModelOnly = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        {
+          protocolVersion: '1.0',
+          agent_to_renderer: {
+            type: 'updateDataModel',
+            surfaceId: 'consult-3env',
+            path: '/budgetEx',
+            value: 200,
+          },
+        },
+      ],
+    }, store);
+    expect(dataModelOnly.ok).toBe(true);
+    expect(dataModelOnly.a2uiEnvelopes).toHaveLength(1);
+
+    const deleteOnly = executeAiTool('render_a2ui_surface', {
+      envelopes: [
+        {
+          protocolVersion: '1.0',
+          agent_to_renderer: {
+            type: 'deleteSurface',
+            surfaceId: 'consult-3env',
+          },
+        },
+      ],
+    }, store);
+    expect(deleteOnly.ok).toBe(true);
+    expect(deleteOnly.a2uiEnvelopes).toHaveLength(1);
   });
 
   it('previews and rebases stale sibling proposals cleanly without weakening stale apply rejection', () => {
@@ -493,6 +523,12 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(rebasedB.proposal!.baseFingerprint).toBe(fingerprintBuildState(afterA.nextState!));
     const appliedB = applyBuildProposal(bundle, afterA.nextState!, rebasedB.proposal!);
     expect(appliedB.ok && appliedB.nextState).toBeTruthy();
+
+    // Already-applied and rejected proposals must never be revived via rebase
+    const appliedProposal: BuildProposal = { ...simA.proposal!, status: 'applied' };
+    const rejectedProposal: BuildProposal = { ...simB.proposal!, status: 'rejected' };
+    expect(rebaseBuildProposal(bundle, afterA.nextState!, appliedProposal).ok).toBe(false);
+    expect(rebaseBuildProposal(bundle, afterA.nextState!, rejectedProposal).ok).toBe(false);
   });
 
   it('auto-attaches BuildDiffCard surfaces and runs a final synthesis pass when tool rounds are exhausted', async () => {

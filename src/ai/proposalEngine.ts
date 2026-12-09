@@ -613,12 +613,18 @@ export function previewProposalOnState(
   };
 }
 
-/** Re-simulates an existing proposal against `currentState`, keeping its ID for clean UI tracking. */
+/** Re-simulates a pending proposal against `currentState`, keeping its ID for clean UI tracking. */
 export function rebaseBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
   proposal: BuildProposal,
 ): ProposalSimulationResult {
+  if (proposal.status === 'applied') {
+    return { ok: false, warningsKo: [], errorKo: '이미 적용된 제안은 재계산할 수 없습니다.' };
+  }
+  if (proposal.status === 'rejected') {
+    return { ok: false, warningsKo: [], errorKo: '이미 기각된 제안은 재계산할 수 없습니다.' };
+  }
   const sim = simulateBuildProposal(
     bundle,
     currentState,
