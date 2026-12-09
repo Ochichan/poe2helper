@@ -1,6 +1,6 @@
 [package]
 name = "wraeclast-ctl"
-version = "0.2.0"
+version = "0.2.2"
 description = "wl: command-line control of a running Wraeclast Ledger app, for AI agents and scripts"
 authors = ["Ochichan"]
 edition = "2021"
