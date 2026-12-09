@@ -39,3 +39,11 @@ Out of bounds: background clipboard watching, screen reading, capture, or OCR, p
 In bounds, because nothing is sent to the game: a global app shortcut, and a read-only tail of `Client.txt`. `tauri-plugin-global-shortcut` is not banned. `File::open` on the log is read-only.
 
 The `tos-guard` gate (`.semgrep/tos.yml`, `scripts/tos-guard.mjs`, `src-tauri/deny.toml`, `tests/tos.test.ts`) enforces this boundary. Do not weaken a tos-guard rule to make a change pass. Tighten only.
+
+## `windows` features on the Tauri runtime
+
+`Win32_System_Diagnostics_Debug` and `Win32_UI_Input_KeyboardAndMouse` export `ReadProcessMemory` / `WriteProcessMemory` and `SendInput` / `keybd_event` / `mouse_event`. This repo does not call those APIs. Semgrep still bans the calls.
+
+`tao`, `wry`, and `webview2-com` enable the features so Tauri can build its window and WebView2 backend. Owner decision 2026-12-09 (option A): that runtime chain may keep them (`tao`, `wry`, `tauri`, `tauri-runtime`, `tauri-runtime-wry`, `webview2-com`). cargo-deny 0.22 cannot express "banned except when this crate enabled it", so the scoped check is in `scripts/tos-guard.mjs`, not `[[bans.features]]`.
+
+A `Cargo.toml` in this repo that lists either feature fails (`scripts/fixtures/windows-feature-must-fail.toml` is the proof). Any crate outside the runtime chain that enables either feature fails. The banned-crate list in `src-tauri/deny.toml` is separate and unchanged.

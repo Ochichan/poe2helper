@@ -2,6 +2,7 @@
 .semgrep/ @Ochichan
 src-tauri/deny.toml @Ochichan
 scripts/tos-guard.mjs @Ochichan
+scripts/fixtures/ @Ochichan
 .claude/harness/ @Ochichan
 src-tauri/capabilities/ @Ochichan
 /AGENTS.md @Ochichan

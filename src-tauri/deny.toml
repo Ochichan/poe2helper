@@ -37,12 +37,9 @@ deny = [
   { crate = "tauri-plugin-screenshots", reason = "GGG ToS 3.30.0: no screen capture" },
 ]
 
-# These feature modules of the windows crate export ReadProcessMemory /
-# WriteProcessMemory and SendInput / keybd_event / mouse_event.
-[[bans.features]]
-crate = "windows"
-deny = [
-  "Win32_System_Diagnostics_Debug",
-  "Win32_UI_Input_KeyboardAndMouse",
-]
-reason = "GGG ToS 3.30.0: do not enable process-memory or input-injection APIs. Do not delete these feature names to turn the check green."
+# Win32_System_Diagnostics_Debug and Win32_UI_Input_KeyboardAndMouse are not
+# listed here. cargo-deny 0.22 can deny a feature of `windows`, but that ban
+# is crate-wide: it cannot say "only when tao or wry enabled it" (`wrappers`
+# exists on whole-crate bans, not on [[bans.features]]). scripts/tos-guard.mjs
+# does that scoped check. Do not add [[bans.features]] that deletes the
+# exemption, and do not drop a crate from the deny list above.

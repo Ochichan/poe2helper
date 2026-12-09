@@ -541,9 +541,232 @@ function checkSemgrep() {
   } else console.log('tos-guard: production sources passed semgrep --error');
 }
 
+const BANNED_WINDOWS_FEATURES = ['Win32_System_Diagnostics_Debug', 'Win32_UI_Input_KeyboardAndMouse'];
+
+// cargo-deny 0.22 [[bans.features]] cannot name the crate that enabled a feature.
+// Owner decision 2026-12-09 option A: only Tauri's runtime chain may enable these.
+const TAURI_RUNTIME_CHAIN = new Set([
+  'tao',
+  'wry',
+  'tauri',
+  'tauri-runtime',
+  'tauri-runtime-wry',
+  'webview2-com',
+]);
+
+function readToml(file) {
+  const result = spawnSync(
+    'python3',
+    [
+      '-c',
+      `import json, tomllib, sys
+with open(sys.argv[1], "rb") as handle:
+    print(json.dumps(tomllib.load(handle)))
+`,
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (result.status !== 0) {
+    throw new Error(result.stderr || result.stdout || `python3 failed to parse ${file}`);
+  }
+  return JSON.parse(result.stdout);
+}
+
+function bannedWindowsFeaturesInValue(value, found = new Set()) {
+  if (typeof value === 'string') {
+    for (const feature of BANNED_WINDOWS_FEATURES) {
+      if (value === feature || value === `windows/${feature}`) found.add(feature);
+    }
+    return found;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) bannedWindowsFeaturesInValue(item, found);
+    return found;
+  }
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) bannedWindowsFeaturesInValue(item, found);
+  }
+  return found;
+}
+
+function windowsFeatureEnablers(metadata) {
+  const nameById = new Map(metadata.packages.map((pkg) => [pkg.id, pkg.name]));
+  const pkgById = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
+  const hits = [];
+  for (const node of metadata.resolve?.nodes ?? []) {
+    const parent = pkgById.get(node.id);
+    if (!parent) continue;
+    const usesWindows = (node.deps ?? []).some((dep) => nameById.get(dep.pkg) === 'windows');
+    if (!usesWindows) continue;
+    const features = new Set(
+      (parent.dependencies ?? []).filter((dep) => dep.name === 'windows').flatMap((dep) => dep.features ?? []),
+    );
+    for (const feature of parent.features ? Object.values(parent.features).flat() : []) {
+      for (const banned of BANNED_WINDOWS_FEATURES) {
+        if (feature === banned || feature === `windows/${banned}`) features.add(banned);
+      }
+    }
+    for (const feature of features) {
+      if (BANNED_WINDOWS_FEATURES.includes(feature)) hits.push({ crate: parent.name, feature });
+    }
+  }
+  return hits;
+}
+
+function outsideRuntimeChain(hits) {
+  return hits.filter((hit) => !TAURI_RUNTIME_CHAIN.has(hit.crate));
+}
+
+function selfTestWindowsFeatures() {
+  const fixture = path.join(root, 'scripts/fixtures/windows-feature-must-fail.toml');
+  let parsed;
+  try {
+    parsed = readToml(fixture);
+  } catch (err) {
+    fail(`windows feature must-fail fixture did not parse: ${err instanceof Error ? err.message : err}`);
+    return;
+  }
+  const found = bannedWindowsFeaturesInValue(parsed);
+  const missing = BANNED_WINDOWS_FEATURES.filter((feature) => !found.has(feature));
+  if (missing.length > 0) {
+    fail(`windows feature must-fail fixture does not list ${missing.join(', ')}`);
+  }
+
+  const allowed = windowsFeatureEnablers({
+    packages: [
+      { id: 'windows', name: 'windows', dependencies: [], features: {} },
+      {
+        id: 'tao',
+        name: 'tao',
+        features: {},
+        dependencies: [{ name: 'windows', features: [...BANNED_WINDOWS_FEATURES] }],
+      },
+      {
+        id: 'wry',
+        name: 'wry',
+        features: {},
+        dependencies: [{ name: 'windows', features: ['Win32_UI_Input_KeyboardAndMouse'] }],
+      },
+    ],
+    resolve: {
+      nodes: [
+        { id: 'windows', deps: [] },
+        { id: 'tao', deps: [{ pkg: 'windows' }] },
+        { id: 'wry', deps: [{ pkg: 'windows' }] },
+      ],
+    },
+  });
+  if (outsideRuntimeChain(allowed).length !== 0) {
+    fail('windows feature self-test rejected the Tauri runtime chain');
+  }
+
+  const sneaky = windowsFeatureEnablers({
+    packages: [
+      { id: 'windows', name: 'windows', dependencies: [], features: {} },
+      {
+        id: 'poe2helper',
+        name: 'poe2helper',
+        features: { inject: ['windows/Win32_System_Diagnostics_Debug'] },
+        dependencies: [{ name: 'windows', features: ['Win32_UI_Input_KeyboardAndMouse'] }],
+      },
+    ],
+    resolve: {
+      nodes: [
+        { id: 'windows', deps: [] },
+        { id: 'poe2helper', deps: [{ pkg: 'windows' }] },
+      ],
+    },
+  });
+  const sneakyCrates = new Set(outsideRuntimeChain(sneaky).map((hit) => hit.crate));
+  if (!sneakyCrates.has('poe2helper')) {
+    fail('windows feature self-test did not fail a workspace crate that enables the features');
+  }
+  const other = outsideRuntimeChain(
+    windowsFeatureEnablers({
+      packages: [
+        { id: 'windows', name: 'windows', dependencies: [], features: {} },
+        {
+          id: 'extra-input',
+          name: 'extra-input',
+          features: {},
+          dependencies: [{ name: 'windows', features: ['Win32_UI_Input_KeyboardAndMouse'] }],
+        },
+      ],
+      resolve: {
+        nodes: [
+          { id: 'windows', deps: [] },
+          { id: 'extra-input', deps: [{ pkg: 'windows' }] },
+        ],
+      },
+    }),
+  );
+  if (!other.some((hit) => hit.crate === 'extra-input')) {
+    fail('windows feature self-test did not fail a non-Tauri crate that enables the features');
+  }
+}
+
+function workspaceCargoTomls() {
+  return walkFiles(
+    path.join(root, 'src-tauri'),
+    (file) => file.endsWith('Cargo.toml') && !file.split(path.sep).includes('target'),
+  );
+}
+
+function checkWindowsFeatures() {
+  selfTestWindowsFeatures();
+  for (const file of workspaceCargoTomls()) {
+    let parsed;
+    try {
+      parsed = readToml(file);
+    } catch (err) {
+      fail(`cannot parse ${file}: ${err instanceof Error ? err.message : err}`);
+      continue;
+    }
+    const found = [...bannedWindowsFeaturesInValue(parsed)];
+    if (found.length > 0) {
+      fail(`${path.relative(root, file)} enables banned windows features: ${found.join(', ')}`);
+    }
+  }
+
+  const metadata = spawnSync(
+    'cargo',
+    [
+      'metadata',
+      '--format-version',
+      '1',
+      '--manifest-path',
+      'src-tauri/Cargo.toml',
+      '--filter-platform',
+      'x86_64-pc-windows-msvc',
+      '--locked',
+    ],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (metadata.status !== 0) {
+    fail(`cargo metadata failed (exit ${metadata.status}): ${metadata.stderr}`);
+    return;
+  }
+  let graph;
+  try {
+    graph = JSON.parse(metadata.stdout);
+  } catch (err) {
+    fail(`cargo metadata was not JSON: ${err instanceof Error ? err.message : err}`);
+    return;
+  }
+  const violations = outsideRuntimeChain(windowsFeatureEnablers(graph));
+  if (violations.length > 0) {
+    const lines = violations.map((hit) => `${hit.crate} enables windows feature ${hit.feature}`);
+    fail(`windows features outside the Tauri runtime chain:\n${lines.join('\n')}`);
+  } else {
+    console.log('tos-guard: windows features are only enabled by the Tauri runtime chain');
+  }
+}
+
 selfTestParser();
 checkNpmLock();
 checkAllowlist();
+checkWindowsFeatures();
 checkSemgrep();
 
 if (failures.length > 0) {
