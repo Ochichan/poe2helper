@@ -1,0 +1,263 @@
+import type {
+  GearSlotId,
+  Pob2BuildState,
+  Pob2PatchMode,
+} from './pob2';
+import type { Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
+import type { A2uiSurfaceState } from '../ai/a2ui/types';
+
+export type AiProviderId =
+  | 'openai_siwc'
+  | 'openai_api'
+  | 'anthropic_api'
+  | 'claude_cli'
+  | 'local_coach';
+
+export type AiWebSearchMode = 'auto' | 'on' | 'off';
+export type AiReasoningEffort = 'low' | 'medium' | 'high';
+
+export interface AiModelDef {
+  id: string;
+  provider: AiProviderId;
+  labelKo: string;
+  summaryKo: string;
+  supportsWebSearch: boolean;
+  supportsReasoningEffort: boolean;
+}
+
+export const AI_MODELS: AiModelDef[] = [
+  {
+    id: 'gpt-5.4',
+    provider: 'openai_siwc',
+    labelKo: 'GPT-5.4 (ChatGPT 구독)',
+    summaryKo: 'PoE 2 1.0 심층 빌드 설계 · 멀티턴 계산기 추론 권장',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-5.4-mini',
+    provider: 'openai_siwc',
+    labelKo: 'GPT-5.4 Mini (ChatGPT 구독)',
+    summaryKo: '빠른 질답 · 할당량 절약용 경량 모델',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-5.4',
+    provider: 'openai_api',
+    labelKo: 'GPT-5.4 (OpenAI API)',
+    summaryKo: 'BYOK OpenAI API 키 · Responses API',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-5.4-mini',
+    provider: 'openai_api',
+    labelKo: 'GPT-5.4 Mini (OpenAI API)',
+    summaryKo: 'BYOK 경량 고속 모델',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'claude-sonnet-4-6',
+    provider: 'anthropic_api',
+    labelKo: 'Claude Sonnet 4.6 (Anthropic API)',
+    summaryKo: 'Prompt Caching 지원 · Max/Ultra 월 Console 크레딧 사용 가능',
+    supportsWebSearch: false,
+    supportsReasoningEffort: false,
+  },
+  {
+    id: 'claude-opus-4-6',
+    provider: 'anthropic_api',
+    labelKo: 'Claude Opus 4.6 (Anthropic API)',
+    summaryKo: '최고 수준 복잡한 빌드 이론·시너지 분석',
+    supportsWebSearch: false,
+    supportsReasoningEffort: false,
+  },
+  {
+    id: 'claude-sonnet-4-6',
+    provider: 'claude_cli',
+    labelKo: 'Claude Sonnet 4.6 (로컬 CLI · 2단계)',
+    summaryKo: '로컬 공식 claude CLI 샌드박스 브릿지 (2단계 PR 활성화)',
+    supportsWebSearch: true,
+    supportsReasoningEffort: false,
+  },
+  {
+    id: 'poe2-local-coach',
+    provider: 'local_coach',
+    labelKo: '내장 로컬 빌드 코치 (오프라인)',
+    summaryKo: '외부 로그인 없이 실측 PoB2 엔진 + A2UI 위젯 즉시 체험',
+    supportsWebSearch: false,
+    supportsReasoningEffort: false,
+  },
+];
+
+export interface ClaudeCliProbeResult {
+  installed: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  stage2Note: string;
+}
+
+export interface AiAuthStatus {
+  openaiSiwcConnected: boolean;
+  openaiSiwcPlanUsageGranted: boolean;
+  openaiSiwcAccount: string | null;
+  openaiSiwcExpiresAtMs: number | null;
+  openaiApiKeySet: boolean;
+  openaiApiKeyHint: string | null;
+  anthropicApiKeySet: boolean;
+  anthropicApiKeyHint: string | null;
+  claudeCli: ClaudeCliProbeResult;
+  desktopRuntime: boolean;
+}
+
+export interface AiContextSlices {
+  buildSummary: boolean;
+  gearAndGaps: boolean;
+  recentDeaths: boolean;
+  appraisedItem: boolean;
+}
+
+export interface AiSettings {
+  provider: AiProviderId;
+  model: string;
+  reasoningEffort: AiReasoningEffort;
+  webSearchMode: AiWebSearchMode;
+  contextSlices: AiContextSlices;
+}
+
+export interface AiToolTrace {
+  id: string;
+  name: string;
+  labelKo: string;
+  status: 'running' | 'ok' | 'error';
+  durationMs?: number;
+  summaryKo?: string;
+}
+
+export type ProposalOp =
+  | { kind: 'allocate_node_path'; nodeId: string }
+  | { kind: 'unallocate_node'; nodeId: string }
+  | { kind: 'set_anoint'; nodeId: string | null }
+  | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string }
+  | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[] }
+  | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string }
+  | { kind: 'update_skill_supports'; setupId?: string; supportGemIds: string[]; disabledSupportIndices?: number[] }
+  | { kind: 'add_skill_setup'; activeSkillId: string; nameKo?: string; supportGemIds?: string[]; includeInFullDps?: boolean }
+  | { kind: 'update_config'; patch: Pob2BuildConfigPatch }
+  | { kind: 'toggle_flask'; flaskId: string; enabled: boolean }
+  | { kind: 'toggle_charm'; charmId: string; enabled: boolean }
+  | { kind: 'toggle_atlas_node'; nodeId: string }
+  | { kind: 'switch_patch_mode'; mode: Pob2PatchMode }
+  | { kind: 'set_notes'; notes: string };
+
+export interface BuildProposalDelta {
+  key: string;
+  labelKo: string;
+  before: number;
+  after: number;
+  delta: number;
+  deltaPct: number | null;
+  unit: '' | '%';
+}
+
+export interface BuildProposal {
+  id: string;
+  titleKo: string;
+  summaryKo: string;
+  status: 'pending' | 'applied' | 'rejected';
+  createdAt: number;
+  baseFingerprint: string;
+  operations: ProposalOp[];
+  changesKo: string[];
+  deltas: BuildProposalDelta[];
+  /** Simulated target state cached for instant atomic apply when fingerprint still matches. */
+  simulatedState?: Pob2BuildState;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: number;
+  status: 'streaming' | 'done' | 'error' | 'cancelled';
+  toolTraces: AiToolTrace[];
+  surfaces: A2uiSurfaceState[];
+  proposalIds: string[];
+  provider?: AiProviderId;
+  model?: string;
+  statusNote?: string;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+  };
+}
+
+export interface AiChatThread {
+  id: string;
+  titleKo: string;
+  buildNameTag: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: AiChatMessage[];
+}
+
+export interface AiToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface AiToolCallPayload {
+  callId: string;
+  name: string;
+  argumentsJson: string;
+}
+
+export interface AiWireMessage {
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCalls?: AiToolCallPayload[];
+  toolCallId?: string;
+}
+
+export interface AiStreamEvent {
+  requestId: string;
+  kind: 'text_delta' | 'tool_call' | 'status' | 'done' | 'error' | 'cancelled';
+  text?: string | null;
+  toolCall?: AiToolCallPayload | null;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+}
+
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  provider: 'local_coach',
+  model: 'poe2-local-coach',
+  reasoningEffort: 'medium',
+  webSearchMode: 'auto',
+  contextSlices: {
+    buildSummary: true,
+    gearAndGaps: true,
+    recentDeaths: true,
+    appraisedItem: false,
+  },
+};
+
+export const DEFAULT_AI_AUTH_STATUS: AiAuthStatus = {
+  openaiSiwcConnected: false,
+  openaiSiwcPlanUsageGranted: false,
+  openaiSiwcAccount: null,
+  openaiSiwcExpiresAtMs: null,
+  openaiApiKeySet: false,
+  openaiApiKeyHint: null,
+  anthropicApiKeySet: false,
+  anthropicApiKeyHint: null,
+  claudeCli: {
+    installed: false,
+    binaryPath: null,
+    version: null,
+    stage2Note: '데스크톱 앱에서 로컬 공식 Claude CLI 설치 여부를 자동 탐지합니다.',
+  },
+  desktopRuntime: false,
+};

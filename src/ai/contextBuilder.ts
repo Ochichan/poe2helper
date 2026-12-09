@@ -1,0 +1,127 @@
+import { resolveEffectiveGear } from '../engine/pob2Engine';
+import { summarizeAtlasBonuses } from '../data/poe2AtlasTree';
+import type { AppStore } from '../store/useAppStore';
+import type { AiContextSlices, AiWebSearchMode } from '../types/ai';
+import type { Pob2PatchMode } from '../types/pob2';
+
+export function buildPoE2SystemPrompt(
+  patchMode: Pob2PatchMode,
+  webSearchMode: AiWebSearchMode,
+): string {
+  const webNote =
+    webSearchMode === 'off'
+      ? '외부 웹 검색은 비활성화되어 있습니다. 앱 내장 PoE 2 1.0 데이터와 계산기 도구 결과만 근거로 답하세요.'
+      : '앱 내장 계산기·치트시트 도구를 최우선으로 사용하고, 1.0 출시 직후 핫픽스·신규 고유·최신 메타 확인이 필요할 때만 웹 검색을 보조로 활용하세요.';
+
+  return [
+    '당신은 "레이클라스트 수첩 (Wraeclast Ledger)"에 내장된 Path of Exile 2 (1.0 레이클라스트의 정복자들) 전문 AI 빌드 코치입니다.',
+    '항상 한국어로 명확하고 간결하게 답변하되, 게임 내 영문 원문 용어(옵션·고유·키스톤)는 필요 시 괄호로 병기하세요.',
+    `현재 빌드 패치 모드: ${patchMode}. (참고: 내장 패시브 트리·젬·룬 데이터는 0.5 번들 기준이며, 1.0 모드에서는 6막 -60% 저항 페널티·호신부 6칸·트리 치확 제외·중복 서포트 규칙을 반영합니다.)`,
+    webNote,
+    '',
+    '### 절대 원칙',
+    '1. **수치 환각 금지:** DPS, EHP, 생명력, ES, 저항, 최대 피격 수치를 추측하지 마세요. 반드시 제공된 계산·탐색 도구를 호출해 실측 숫자로 답변하세요.',
+    '2. **제안 후 승인:** 패시브 노드 추가, 장비/고유 교체, 서포트 젬 최적화, 설정·아틀라스 변경을 권할 때는 `propose_build_changes`를 호출해 Before/After 시뮬레이션 검증된 제안을 만들고, `render_a2ui_surface`로 `BuildDiffCard`를 함께 렌더링하세요.',
+    '3. **A2UI 적극 활용:** 표·비교 카드·추천 패시브 노드(`PassiveNodeCard`)·거래 가중치(`TradeSearchCard`)·정규식(`RegexCopyCard`)·보스 기믹 체크리스트(`CheatsheetAlertCard`)·빌드 상담 선택 폼(`ChoiceChips`/`Slider` + `Button` with `@call: submitFormReply`)은 `render_a2ui_surface`로 시각 위젯을 제공하세요.',
+    '4. **GGG ToS 준수:** 공식 거래소 링크는 반드시 유저가 직접 클릭하는 `TradeSearchCard`로만 제공하고, 자동화·매크로·클립보드 감시 같은 위반 행위는 권하지 마세요.',
+  ].join('\n');
+}
+
+export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): string {
+  const sections: string[] = [];
+  const pob = store.pob2State;
+  const rep = store.pob2Report;
+
+  sections.push(
+    `[현재 화면] view=${store.activeView}${store.activeView === 'build' ? `:${store.buildSubTab}` : ''} | league=${store.selectedLeague}`,
+  );
+
+  if (slices.buildSummary) {
+    const activeSkill = pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
+    const atlas = summarizeAtlasBonuses(pob.atlasNodeIds ?? []);
+    const summaryObj = {
+      buildName: pob.buildName,
+      classId: pob.classId,
+      ascendancyId: pob.ascendancyId,
+      level: pob.level,
+      patchMode: pob.patchMode ?? '0.5',
+      activeWeaponSet: pob.activeWeaponSet ?? 1,
+      allocatedNodeCount: pob.allocatedNodeIds.length,
+      anointedNodeId: pob.anointedNodeId ?? null,
+      atlasTotalPoints: atlas.totalPoints,
+      rule10ZeroTreeCrit: pob.rule10ZeroTreeCrit,
+      rule10AllowDupSupports: pob.rule10AllowDupSupports,
+      activeSkill: activeSkill
+        ? {
+            id: activeSkill.id,
+            nameKo: activeSkill.nameKo,
+            activeSkillId: activeSkill.activeSkillId,
+            supportIds: activeSkill.supportIds,
+            disabledSupportIndices: activeSkill.disabledSupportIndices ?? [],
+          }
+        : null,
+      report: rep
+        ? {
+            effectiveDps: rep.effectiveDps,
+            overallEhp: rep.overallEhp,
+            totalLife: rep.totalLife,
+            totalEs: rep.totalEs,
+            totalArmour: rep.totalArmour,
+            totalEvasion: rep.totalEvasion,
+            eleResPct: rep.eleResPct,
+            maxEleResPct: rep.maxEleResPct,
+            chaosResPct: rep.chaosResPct,
+            physMaxHit: rep.physMaxHit,
+            eleMaxHit: rep.eleMaxHit,
+            freeSpirit: rep.freeSpirit,
+            totalSpirit: rep.totalSpirit,
+            effectiveCritChancePct: rep.effectiveCritChancePct,
+          }
+        : null,
+    };
+    sections.push(`[현재 빌드 요약]\n${JSON.stringify(summaryObj)}`);
+  }
+
+  if (slices.gearAndGaps) {
+    const gear = resolveEffectiveGear(pob);
+    const gearCompact = Object.values(gear).map((slot) => ({
+      slotId: slot.slotId,
+      nameKo: slot.nameKo,
+      sockets: `${slot.socketedIds.length}/${slot.maxSockets}`,
+      mods: slot.modLines.slice(0, 4),
+    }));
+    const gaps: string[] = [];
+    if (rep) {
+      if (rep.eleResPct < rep.maxEleResPct) gaps.push(`원소 저항 미달 (${rep.eleResPct}% / 상한 ${rep.maxEleResPct}%)`);
+      if (rep.chaosResPct < 30) gaps.push(`카오스 저항 낮음 (${rep.chaosResPct}%)`);
+      if (rep.freeSpirit < 0) gaps.push(`정신력 초과 (${rep.freeSpirit})`);
+      if (rep.physMaxHit < 9000) gaps.push(`물리 최대 피격 취약 (${rep.physMaxHit})`);
+    }
+    sections.push(`[장비 요약 & 결손]\n결손: ${gaps.length > 0 ? gaps.join(', ') : '주요 저항/정신력 양호'}\n${JSON.stringify(gearCompact)}`);
+  }
+
+  if (slices.recentDeaths && store.deathLogs.length > 0) {
+    const recent = store.deathLogs.slice(0, 5).map((d) => ({
+      zone: d.zone,
+      damageType: d.damageType,
+      mapModNote: d.mapModNote,
+      contentId: d.contentId ?? null,
+    }));
+    sections.push(`[최근 사망 로그 (상위 5건)]\n${JSON.stringify(recent)}`);
+  }
+
+  if (slices.appraisedItem && store.parsedItem) {
+    const item = store.parsedItem;
+    sections.push(
+      `[감정 중인 아이템]\n${JSON.stringify({
+        name: item.name,
+        baseType: item.baseType,
+        rarity: item.rarity,
+        itemLevel: item.itemLevel,
+        mods: item.mods.map((m) => m.text),
+      })}`,
+    );
+  }
+
+  return sections.join('\n\n');
+}

@@ -1,0 +1,207 @@
+import { isTauriRuntime } from './nativeBridge';
+import {
+  DEFAULT_AI_AUTH_STATUS,
+  type AiAuthStatus,
+  type AiProviderId,
+  type AiReasoningEffort,
+  type AiStreamEvent,
+  type AiToolDef,
+  type AiWireMessage,
+  type ClaudeCliProbeResult,
+} from '../types/ai';
+
+export interface AiStreamStartRequest {
+  requestId: string;
+  provider: Exclude<AiProviderId, 'local_coach' | 'claude_cli'>;
+  model: string;
+  systemPrompt: string;
+  messages: AiWireMessage[];
+  tools: AiToolDef[];
+  webSearchEnabled: boolean;
+  reasoningEffort?: AiReasoningEffort;
+}
+
+export type MockAiStreamHandler = (
+  req: AiStreamStartRequest,
+  emit: (event: AiStreamEvent) => void,
+) => Promise<void>;
+
+let mockStreamHandler: MockAiStreamHandler | null = null;
+
+/** Test/dev seam for deterministic streaming & multi-turn tool calling without external network calls. */
+export function setMockAiStreamHandler(handler: MockAiStreamHandler | null): void {
+  mockStreamHandler = handler;
+}
+
+async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+
+const ALLOWED_WEB_HOSTS = new Set([
+  'auth.openai.com',
+  'chatgpt.com',
+  'platform.openai.com',
+  'console.anthropic.com',
+  'claude.ai',
+  'poe.game.daum.net',
+  'www.pathofexile.com',
+]);
+
+export function isAllowedExternalUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export async function openAllowedExternalUrl(raw: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isAllowedExternalUrl(raw)) {
+    return { ok: false, error: '허용된 공식 HTTPS 도메인만 열 수 있습니다.' };
+  }
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('ai_open_external_url', { url: raw });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err) };
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.open(raw, '_blank', 'noopener,noreferrer');
+    return { ok: true };
+  }
+  return { ok: false, error: '브라우저 환경을 찾을 수 없습니다.' };
+}
+
+export async function fetchAiAuthStatus(): Promise<AiAuthStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      ...DEFAULT_AI_AUTH_STATUS,
+      desktopRuntime: false,
+    };
+  }
+  try {
+    const res = await tauriInvoke<Omit<AiAuthStatus, 'desktopRuntime'>>('ai_auth_status');
+    return { ...res, desktopRuntime: true };
+  } catch {
+    return {
+      ...DEFAULT_AI_AUTH_STATUS,
+      desktopRuntime: true,
+    };
+  }
+}
+
+export async function probeClaudeCli(): Promise<ClaudeCliProbeResult> {
+  if (!isTauriRuntime()) {
+    return {
+      installed: false,
+      binaryPath: null,
+      version: null,
+      stage2Note: '웹 브라우저 모드에서는 로컬 Claude CLI를 탐지할 수 없습니다. 데스크톱 앱(Tauri)에서 사용하세요.',
+    };
+  }
+  try {
+    return await tauriInvoke<ClaudeCliProbeResult>('ai_claude_cli_probe');
+  } catch (err) {
+    return {
+      installed: false,
+      binaryPath: null,
+      version: null,
+      stage2Note: `탐지 실패: ${String(err)}`,
+    };
+  }
+}
+
+export async function loginOpenAiSiwc(): Promise<AiAuthStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('ChatGPT 구독 OAuth 로그인은 데스크톱 앱(Windows/macOS)에서 사용할 수 있습니다.');
+  }
+  const res = await tauriInvoke<Omit<AiAuthStatus, 'desktopRuntime'>>('ai_openai_siwc_login');
+  return { ...res, desktopRuntime: true };
+}
+
+export async function saveAiApiKey(
+  provider: 'openai_api' | 'anthropic_api',
+  apiKey: string,
+): Promise<AiAuthStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('API 키 OS 키체인 저장은 데스크톱 앱에서 사용할 수 있습니다.');
+  }
+  const res = await tauriInvoke<Omit<AiAuthStatus, 'desktopRuntime'>>('ai_auth_save_api_key', {
+    provider,
+    apiKey,
+  });
+  return { ...res, desktopRuntime: true };
+}
+
+export async function disconnectAiProvider(
+  provider: 'openai_siwc' | 'openai_api' | 'anthropic_api',
+): Promise<AiAuthStatus> {
+  if (!isTauriRuntime()) {
+    return { ...DEFAULT_AI_AUTH_STATUS, desktopRuntime: false };
+  }
+  const res = await tauriInvoke<Omit<AiAuthStatus, 'desktopRuntime'>>('ai_auth_disconnect', {
+    provider,
+  });
+  return { ...res, desktopRuntime: true };
+}
+
+export async function runAiStreamRequest(
+  req: AiStreamStartRequest,
+  onEvent: (event: AiStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (mockStreamHandler) {
+    if (signal?.aborted) {
+      onEvent({ requestId: req.requestId, kind: 'cancelled' });
+      return;
+    }
+    await mockStreamHandler(req, onEvent);
+    return;
+  }
+
+  if (!isTauriRuntime()) {
+    throw new Error(
+      '외부 AI 프로바이더 스트리밍은 데스크톱 앱(Tauri)에서 실행됩니다. 웹 미리보기에서는 [내장 로컬 빌드 코치] 모드를 사용해 주세요.',
+    );
+  }
+
+  const { listen } = await import('@tauri-apps/api/event');
+  let finished = false;
+  let resolveDone: (() => void) | null = null;
+  let rejectDone: ((err: Error) => void) | null = null;
+  const waitDone = new Promise<void>((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
+
+  const unlisten = await listen<AiStreamEvent>('ai-stream-event', (ev) => {
+    if (!ev.payload || ev.payload.requestId !== req.requestId) return;
+    onEvent(ev.payload);
+    if (ev.payload.kind === 'done' || ev.payload.kind === 'cancelled') {
+      finished = true;
+      resolveDone?.();
+    } else if (ev.payload.kind === 'error') {
+      finished = true;
+      rejectDone?.(new Error(ev.payload.text || 'AI 응답 중 오류가 발생했습니다.'));
+    }
+  });
+
+  const onAbort = () => {
+    void tauriInvoke<boolean>('ai_chat_cancel', { requestId: req.requestId }).catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  try {
+    await tauriInvoke<void>('ai_chat_start', { request: req });
+    if (!finished) {
+      await waitDone;
+    }
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    unlisten();
+  }
+}

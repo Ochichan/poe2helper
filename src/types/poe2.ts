@@ -1,6 +1,6 @@
 export type Locale = 'ko' | 'en';
 
-export type ViewId = 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'regex' | 'squad' | 'hud';
+export type ViewId = 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'ai' | 'regex' | 'squad' | 'hud';
 
 export interface SquadUser {
   id: string;
