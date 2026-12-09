@@ -25,6 +25,7 @@ import {
   undoBuildChange,
   type BuildHistory,
 } from '../engine/buildCompareEngine';
+import { mergeBuildConfig, sameBuildConfig, type Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
@@ -314,7 +315,7 @@ export function useAppStore() {
   const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas' | 'deaths'>(() =>
     initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
   );
-  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history'>(() =>
+  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history' | 'config'>(() =>
     initialTab === 'calc' || initialTab === 'skills'
       ? 'skills'
       : initialTab === 'gear'
@@ -1505,6 +1506,13 @@ export function useAppStore() {
     setPob2State((prev) => (prev.notes === capped ? prev : { ...prev, notes: capped }));
   }, []);
 
+  const updatePob2Config = useCallback((patch: Pob2BuildConfigPatch) => {
+    setPob2State((prev) => {
+      const next = mergeBuildConfig(prev.config, patch);
+      return sameBuildConfig(prev.config, next) ? prev : { ...prev, config: next };
+    });
+  }, []);
+
   const goldStats = useMemo(() => {
     const totalSpent = ledger.reduce((s, r) => s + r.goldSpent, 0);
     const totalReturned = ledger.reduce((s, r) => s + r.goldReturned, 0);
@@ -1984,6 +1992,7 @@ export function useAppStore() {
     pinPob2CompareFromCurrent,
     clearPob2Compare,
     setPob2Notes,
+    updatePob2Config,
     officialBuildGuide,
     setOfficialBuildGuide,
     saveOfficialBuildToDisk,

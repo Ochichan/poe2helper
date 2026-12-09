@@ -14,6 +14,7 @@ import type {
   SupportRecommendation,
 } from '../types/pob2';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { isStatLineActive, resistPenaltyPct, resolveBuildConfig } from './buildConfigEngine';
 
 export interface StatAccumulator {
   str: number;
@@ -618,6 +619,7 @@ function computeSkillDpsFromSetup(
   weapon: EquippedGearSlot,
   enemyResPct: number,
   unarmedQuarterstaff = false,
+  enemyDamageTakenIncPct = 0,
 ): {
   dps: number;
   avgHit: number;
@@ -727,7 +729,7 @@ function computeSkillDpsFromSetup(
     baseSpeed * (1 + (baseAcc.incSpeedPct + supIncSpeed) / 100) * baseAcc.moreSpeedMult * supMoreSpeed,
   );
 
-  const avgHit = rawBaseAvg * (1 + totalIncDmgPct / 100) * totalMoreMult * (1 + totalExtraDmgPct / 100) * resMult * critAvgMult;
+  const avgHit = rawBaseAvg * (1 + totalIncDmgPct / 100) * totalMoreMult * (1 + totalExtraDmgPct / 100) * resMult * critAvgMult * (1 + enemyDamageTakenIncPct / 100);
   const dps = avgHit * actionsPerSec;
   const manaCostPerCast = Math.round(skill.manaCost * Math.pow(1.05, levelDiff) * supManaMult);
 
@@ -775,14 +777,25 @@ export function calculatePob2Build(
   const isMinionSkill = activeSkill ? activeSkill.tags.includes('minion') : false;
   const isTotemSkill = activeSkill ? activeSkill.tags.includes('totem') : false;
   const acc = createEmptyAccumulator();
+  const config = resolveBuildConfig(state.config);
+  const conditions = config.conditions;
+  let conditionalLinesSkipped = 0;
+  const isLineActive = (line: string): boolean => conditions === null || isStatLineActive(line, conditions);
 
   // Base class attributes + level life + PoE 2 campaign resistance penalty
   acc.str += cls?.baseStr ?? 10;
   acc.dex += cls?.baseDex ?? 10;
   acc.int += cls?.baseInt ?? 10;
   acc.flatLife += 28 + state.level * 12;
-  acc.spirit += 100; // Act 1–6 campaign permanent spirit base
-  acc.eleResPct += state.level >= 65 ? -60 : state.level >= 45 ? -40 : state.level >= 25 ? -20 : 0;
+  acc.flatLife += config.quest.life;
+  acc.spirit += config.quest.spirit;
+  const penaltyPct = resistPenaltyPct(config.resistPenaltyActs, state.level);
+  acc.eleResPct += penaltyPct;
+  // A single-element resistance line adds a third to the elemental total, and fire also feeds the fire-share rule.
+  acc.eleResPct += config.quest.fireResPct / 3;
+  acc.fireResPct += config.quest.fireResPct;
+  acc.eleResPct += config.quest.coldResPct / 3;
+  acc.eleResPct += config.quest.lightningResPct / 3;
 
   const allocatedSet = new Set(state.allocatedNodeIds);
   let allocatedPassiveCount = 0;
@@ -920,11 +933,11 @@ export function calculatePob2Build(
     if (deflArmM) deflectFromArmourPct += Number(deflArmM[1]);
 
     const armEleM = trimmed.match(/\+?(\d+)%\s+of\s+armour\s+also\s+applies\s+to\s+elemental\s+damage/i);
-    if (armEleM && !/while\s+shapeshifted/i.test(trimmed)) armourToElePct += Number(armEleM[1]);
+    if (armEleM && !(conditions === null && /while\s+shapeshifted/i.test(trimmed))) armourToElePct += Number(armEleM[1]);
 
     const blkIncM =
       trimmed.match(/(\d+)%\s+increased\s+block\s+chance/i) || trimmed.match(/막기\s*확률\s*(\d+)%\s*증가/);
-    if (blkIncM && !/while\s+your\s+companion/i.test(trimmed)) incBlockPct += Number(blkIncM[1]);
+    if (blkIncM && !(conditions === null && /while\s+your\s+companion/i.test(trimmed))) incBlockPct += Number(blkIncM[1]);
 
     const maxBlkM = trimmed.match(/\+?(\d+)%\s+to\s+maximum\s+block\s+chance/i);
     if (maxBlkM) maxBlockBonus += Number(maxBlkM[1]);
@@ -973,8 +986,13 @@ export function calculatePob2Build(
     const node = tree.nodes[nodeId];
     if (!node) continue;
     for (const statLine of node.stats) {
+      if (!isLineActive(statLine)) continue;
       collectDerivedRule(statLine, nodeId);
     }
+  }
+  for (const line of config.customModLines) {
+    if (!isLineActive(line)) continue;
+    collectDerivedRule(line);
   }
 
   const smallPassiveMult = 1 + smallPassiveEffectPct / 100;
@@ -988,6 +1006,10 @@ export function calculatePob2Build(
     if (node.kind === 'small' && !node.asc && smallPassiveMult !== 1) {
       const smallAcc = createEmptyAccumulator();
       for (const statLine of node.stats) {
+        if (!isLineActive(statLine)) {
+          conditionalLinesSkipped++;
+          continue;
+        }
         applyStatLine(statLine, smallAcc, {
           isPassiveTree: true,
           rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
@@ -999,6 +1021,10 @@ export function calculatePob2Build(
       addScaledAccumulator(acc, smallAcc, smallPassiveMult);
     } else {
       for (const statLine of node.stats) {
+        if (!isLineActive(statLine)) {
+          conditionalLinesSkipped++;
+          continue;
+        }
         applyStatLine(statLine, acc, {
           isPassiveTree: true,
           rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
@@ -1027,6 +1053,10 @@ export function calculatePob2Build(
     if (jewel.skillLevelBonus && !statsHasLevelLine) acc.skillLevelBonus += jewel.skillLevelBonus;
 
     for (const st of jewel.stats) {
+      if (!isLineActive(st)) {
+        conditionalLinesSkipped++;
+        continue;
+      }
       applyStatLine(st, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
     }
 
@@ -1035,12 +1065,16 @@ export function calculatePob2Build(
       const effectiveRadius = isTimeLost ? jewel.radius * timeLostRadiusMult : jewel.radius;
       const inside = findAllocatedNodesInRadius(tree, allocatedSet, socketId, effectiveRadius);
       radiusAmplifiedNodes += inside.smallCount + inside.notableCount;
-      if (jewel.perAllocatedSmall) {
+      if (jewel.perAllocatedSmall && !isLineActive(jewel.perAllocatedSmall)) {
+        if (inside.smallCount > 0) conditionalLinesSkipped++;
+      } else if (jewel.perAllocatedSmall) {
         for (let i = 0; i < inside.smallCount; i++) {
           applyStatLine(jewel.perAllocatedSmall, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
         }
       }
-      if (jewel.perAllocatedNotable) {
+      if (jewel.perAllocatedNotable && !isLineActive(jewel.perAllocatedNotable)) {
+        if (inside.notableCount > 0) conditionalLinesSkipped++;
+      } else if (jewel.perAllocatedNotable) {
         for (let i = 0; i < inside.notableCount; i++) {
           applyStatLine(jewel.perAllocatedNotable, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
         }
@@ -1060,6 +1094,10 @@ export function calculatePob2Build(
     if (slot.spirit) acc.spirit += slot.spirit;
 
     for (const modLine of slot.modLines) {
+      if (!isLineActive(modLine)) {
+        conditionalLinesSkipped++;
+        continue;
+      }
       collectDerivedRule(modLine);
       applyStatLine(modLine, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
     }
@@ -1071,10 +1109,22 @@ export function calculatePob2Build(
       socketedRuneCount++;
       const mods = getSocketableModsForGearSlot(rune, slot);
       for (const mLine of mods) {
+        if (!isLineActive(mLine)) {
+          conditionalLinesSkipped++;
+          continue;
+        }
         collectDerivedRule(mLine);
         applyStatLine(mLine, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
       }
     }
+  }
+
+  for (const line of config.customModLines) {
+    if (!isLineActive(line)) {
+      conditionalLinesSkipped++;
+      continue;
+    }
+    applyStatLine(line, acc, { isPassiveTree: false, isAttackSkill, isMinionSkill, isTotemSkill });
   }
 
   // Apply percentage increased attributes & derived Life (PoE 2: 1 Str = +2 Life, halved by Giant's Blood)
@@ -1183,6 +1233,7 @@ export function calculatePob2Build(
           mainWeapon,
           state.enemyResPct,
           unarmedQuarterstaff,
+          config.enemyDamageTakenIncPct,
         )
       : {
           dps: 0,
@@ -1213,6 +1264,7 @@ export function calculatePob2Build(
         mainWeapon,
         state.enemyResPct,
         unarmedQuarterstaff,
+        config.enemyDamageTakenIncPct,
       );
       const gainFromPrevPct = prevDps > 0 ? Math.round(((stepRes.dps - prevDps) / prevDps) * 1000) / 10 : 0;
       const rawGem = supportMap.get(activeSetup.supportIds[needed - 1] ?? '');
@@ -1275,6 +1327,7 @@ export function calculatePob2Build(
         mainWeapon,
         state.enemyResPct,
         unarmedQuarterstaff,
+        config.enemyDamageTakenIncPct,
       );
       const gainPct = mainResult.dps > 0 ? Math.round(((testRes.dps - mainResult.dps) / mainResult.dps) * 1000) / 10 : 0;
       if (gainPct > 0) {
@@ -1318,7 +1371,7 @@ export function calculatePob2Build(
   const chaosResPct = hasChaosInoculation ? 100 : Math.min(maxChaosCap, Math.max(-60, Math.round(rawChaosRes)));
 
   const hitPool = totalLife + totalEs + totalRunicWard;
-  const incomingPhys = 3500;
+  const incomingPhys = config.enemyHitDamage;
   const effectiveDefendArmour = totalArmour * defendArmourMult;
   const physMitRatio = Math.min(maxPhysMitRatioCap, effectiveDefendArmour / (effectiveDefendArmour + 12 * incomingPhys));
   const physMaxHit = Math.round(hitPool / Math.max(0.1, 1 - physMitRatio));
@@ -1392,6 +1445,8 @@ export function calculatePob2Build(
     socketedJewelCount,
     socketedRuneCount,
     radiusAmplifiedNodes,
+    resistPenaltyPct: penaltyPct,
+    conditionalLinesSkipped,
   };
 }
 

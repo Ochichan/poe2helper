@@ -1,4 +1,5 @@
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import { resolveBuildConfig, sameBuildConfig } from './buildConfigEngine';
 import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
 
 export const BUILD_HISTORY_LIMIT = 50;
@@ -46,6 +47,7 @@ export interface BuildStructureDiff {
   gear: { slotId: GearSlotId; slotKo: string; current: string; reference: string; noteKo: string }[];
   skillsOnlyCurrent: string[];
   skillsOnlyReference: string[];
+  configDiffers: boolean;
 }
 
 // ---------------------------------------------------------------- change description
@@ -125,6 +127,15 @@ export function describeBuildChange(
   if (prev.rule10ZeroTreeCrit !== next.rule10ZeroTreeCrit || prev.rule10AllowDupSupports !== next.rule10AllowDupSupports) {
     labels.push('규칙 변경');
   }
+  if (!sameBuildConfig(prev.config, next.config)) {
+    labels.push('설정 변경');
+    // Only the typed fields merge. Toggling a condition or picking an act count is a discrete action.
+    const before = resolveBuildConfig(prev.config);
+    const after = resolveBuildConfig(next.config);
+    const differing = (Object.keys(before) as (keyof typeof before)[]).filter((field) => !same(before[field], after[field]));
+    const typedFields: readonly string[] = ['customModLines', 'quest', 'enemyDamageTakenIncPct', 'enemyHitDamage'];
+    if (differing.length === 1 && typedFields.includes(differing[0])) mergeKey = `config:${differing[0]}`;
+  }
 
   if (labels.length === 0) return null;
   if (labels.length > 2) return { labelKo: '빌드 교체', mergeKey: null };
@@ -155,6 +166,8 @@ export function recordBuildChange(
 
   const last = history.past[history.past.length - 1];
   if (last && change.mergeKey !== null && last.mergeKey === change.mergeKey && now - last.at <= MERGE_WINDOW_MS) {
+    // Typing a value and then putting the old one back leaves nothing to undo.
+    if (describeBuildChange(last.state, next) === null) return { past: history.past.slice(0, -1), future: [] };
     const merged: BuildHistoryEntry = { ...last, labelKo: change.labelKo, at: now };
     return { past: [...history.past.slice(0, -1), merged], future: [] };
   }
@@ -344,5 +357,6 @@ export function compareBuildStructure(
     gear,
     skillsOnlyCurrent: [...curSkills].filter((id) => !refSkills.has(id)).map(skillName),
     skillsOnlyReference: [...refSkills].filter((id) => !curSkills.has(id)).map(skillName),
+    configDiffers: !sameBuildConfig(current.config, reference.config),
   };
 }

@@ -247,6 +247,11 @@ export function BuildComparePanel({ store }: PanelProps) {
                   두 빌드는 클래스나 전직이 다릅니다. 패시브 차이의 대부분은 시작 위치에서 나옵니다.
                 </p>
               )}
+              {structure.configDiffers && (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  두 빌드는 설정 탭의 계산 설정이 다릅니다. 위 수치 차이에는 저항 페널티, 전투 조건, 적 능력치 차이가 섞여 있습니다.
+                </p>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
                 <NameList
                   titleKo="지금 빌드에만 있는 패시브"

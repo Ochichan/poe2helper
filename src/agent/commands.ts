@@ -6,6 +6,19 @@ import type { OfficialBuildGuide } from '../data/buildData';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { BUILD_NOTES_LIMIT, compareBuildReports, compareBuildStructure } from '../engine/buildCompareEngine';
+import {
+  COMBAT_CONDITIONS,
+  CONFIG_LIMITS,
+  CUSTOM_MOD_LINES_MAX,
+  CUSTOM_MOD_LINE_MAX_CHARS,
+  QUEST_REWARDS_ALL_DONE,
+  RESIST_PENALTY_MAX_ACTS,
+  resolveBuildConfig,
+  sameBuildConfig,
+  DEFAULT_BUILD_CONFIG,
+  type Pob2BuildConfigPatch,
+} from '../engine/buildConfigEngine';
+import { findCustomLinesWithoutEffect } from '../engine/buildConfigInsight';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { parseClientLogLine } from '../engine/clientLogParser';
@@ -33,7 +46,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['tree', 'skills', 'gear', 'guide', 'compare', 'history'],
+  build: ['tree', 'skills', 'gear', 'guide', 'compare', 'history', 'config'],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
   squad: [],
@@ -199,6 +212,100 @@ function buildNumbers(store: AppStore) {
   };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function checkLimitedNumber(field: string, value: unknown, [min, max]: readonly [number, number]): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new AgentError('bad_argument', `${field} must be a number from ${min} to ${max}.`);
+  }
+  return value;
+}
+
+/** Checks a settings patch exactly, because `mergeBuildConfig` clamps silently and the CLI must report a bad value. */
+function parseConfigPatch(raw: unknown): Pob2BuildConfigPatch {
+  if (!isPlainObject(raw)) throw new AgentError('bad_argument', 'patch must be a JSON object.');
+  const allowed = ['resistPenaltyActs', 'quest', 'conditions', 'customModLines', 'enemyDamageTakenIncPct', 'enemyHitDamage'];
+  const unknownKey = Object.keys(raw).find((key) => !allowed.includes(key));
+  if (unknownKey !== undefined) {
+    throw new AgentError('bad_argument', `Unknown key "${unknownKey}" in patch. Allowed keys: ${allowed.join(', ')}.`);
+  }
+  const patch: Pob2BuildConfigPatch = {};
+
+  if ('resistPenaltyActs' in raw) {
+    const acts = raw.resistPenaltyActs;
+    if (acts !== null && !(typeof acts === 'number' && Number.isInteger(acts) && acts >= 0 && acts <= RESIST_PENALTY_MAX_ACTS)) {
+      throw new AgentError('bad_argument', `resistPenaltyActs must be null or an integer from 0 to ${RESIST_PENALTY_MAX_ACTS}.`);
+    }
+    patch.resistPenaltyActs = acts;
+  }
+
+  if ('quest' in raw) {
+    const quest = raw.quest;
+    if (!isPlainObject(quest)) throw new AgentError('bad_argument', 'quest must be an object with any of spirit, life, fireResPct, coldResPct, lightningResPct.');
+    const limits = {
+      spirit: CONFIG_LIMITS.questSpirit,
+      life: CONFIG_LIMITS.questLife,
+      fireResPct: CONFIG_LIMITS.questResPct,
+      coldResPct: CONFIG_LIMITS.questResPct,
+      lightningResPct: CONFIG_LIMITS.questResPct,
+    } as const;
+    const checked: Record<string, number> = {};
+    for (const [key, value] of Object.entries(quest)) {
+      if (!Object.hasOwn(limits, key)) {
+        throw new AgentError('bad_argument', `Unknown quest field "${key}". Allowed fields: ${Object.keys(limits).join(', ')}.`);
+      }
+      checked[key] = checkLimitedNumber(`quest.${key}`, value, limits[key as keyof typeof limits]);
+    }
+    patch.quest = checked;
+  }
+
+  if ('conditions' in raw) {
+    const conditions = raw.conditions;
+    if (conditions === null) {
+      patch.conditions = null;
+    } else if (isPlainObject(conditions)) {
+      const ids = COMBAT_CONDITIONS.map((condition) => condition.id as string);
+      const checked: Record<string, boolean> = {};
+      for (const [id, value] of Object.entries(conditions)) {
+        if (!ids.includes(id)) {
+          throw new AgentError('bad_argument', `Unknown condition id "${id}". Run build.config.get to list the ids.`);
+        }
+        if (typeof value !== 'boolean') throw new AgentError('bad_argument', `conditions.${id} must be true or false.`);
+        checked[id] = value;
+      }
+      patch.conditions = checked;
+    } else {
+      throw new AgentError('bad_argument', 'conditions must be null or an object of condition id to true or false.');
+    }
+  }
+
+  if ('customModLines' in raw) {
+    const lines = raw.customModLines;
+    if (!Array.isArray(lines) || lines.length > CUSTOM_MOD_LINES_MAX || !lines.every((line) => typeof line === 'string')) {
+      throw new AgentError('bad_argument', `customModLines must be an array of at most ${CUSTOM_MOD_LINES_MAX} strings.`);
+    }
+    const multiLine = (lines as string[]).findIndex((line) => /[\r\n]/.test(line));
+    if (multiLine >= 0) {
+      throw new AgentError('bad_argument', `customModLines[${multiLine}] holds a line break. Give each stat line as its own array item.`);
+    }
+    const tooLong = (lines as string[]).findIndex((line) => line.length > CUSTOM_MOD_LINE_MAX_CHARS);
+    if (tooLong >= 0) {
+      throw new AgentError('bad_argument', `customModLines[${tooLong}] is longer than ${CUSTOM_MOD_LINE_MAX_CHARS} characters.`);
+    }
+    patch.customModLines = lines as string[];
+  }
+
+  if ('enemyDamageTakenIncPct' in raw) {
+    patch.enemyDamageTakenIncPct = checkLimitedNumber('enemyDamageTakenIncPct', raw.enemyDamageTakenIncPct, CONFIG_LIMITS.enemyDamageTakenIncPct);
+  }
+  if ('enemyHitDamage' in raw) {
+    patch.enemyHitDamage = checkLimitedNumber('enemyHitDamage', raw.enemyHitDamage, CONFIG_LIMITS.enemyHitDamage);
+  }
+  return patch;
+}
+
 async function settled(ctx: AgentContext): Promise<AppStore> {
   await ctx.settle();
   return ctx.store();
@@ -291,7 +398,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide|compare|history, reforge: appraise|market|bridge' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide|compare|history|config, reforge: appraise|market|bridge' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -306,7 +413,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (tab !== undefined) {
         if (target === 'command') store.setCommandSubTab(tab as 'dispatch' | 'trade');
         if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
-        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'guide');
+        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history' | 'config');
         if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge');
       }
       return { view: target, tab: tab ?? null };
@@ -1389,6 +1496,64 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.config.get',
+    group: 'build',
+    summary: 'Show the per-build settings (resistance penalty, quest rewards, combat conditions, custom lines, enemy numbers) with their limits.',
+    args: [],
+    mutates: false,
+    run: async (_args, ctx) => {
+      const store = ctx.store();
+      const config = resolveBuildConfig(store.pob2State.config);
+      const report = store.pob2Report;
+      // Null until the tree data has loaded, because the check needs a calculation.
+      const bundle = store.pob2Bundle;
+      const customLinesWithoutEffect =
+        config.customModLines.length === 0
+          ? []
+          : bundle
+            ? findCustomLinesWithoutEffect(bundle.tree, bundle.gems, bundle.socketables, store.pob2State)
+            : null;
+      return {
+        config,
+        isDefault: sameBuildConfig(store.pob2State.config, DEFAULT_BUILD_CONFIG),
+        limits: CONFIG_LIMITS,
+        questAllDone: QUEST_REWARDS_ALL_DONE,
+        conditions: COMBAT_CONDITIONS.map(({ id, group, labelKo, termEn, defaultOn }) => ({
+          id,
+          group,
+          labelKo,
+          termEn,
+          defaultOn,
+          on: config.conditions === null ? null : (config.conditions[id] ?? defaultOn),
+        })),
+        resistPenaltyPct: report?.resistPenaltyPct ?? null,
+        conditionalLinesSkipped: report?.conditionalLinesSkipped ?? null,
+        customLinesWithoutEffect,
+      };
+    },
+  }),
+  command({
+    name: 'build.config.set',
+    group: 'build',
+    summary:
+      'Change per-build settings. Quest rewards and conditions merge field by field, "conditions":null turns condition filtering off. build.config.get shows the current values and limits; setting the defaults resets.',
+    args: [
+      {
+        name: 'patch',
+        type: 'json',
+        required: true,
+        help: 'for example {"resistPenaltyActs":6,"quest":{"life":20},"conditions":{"lowLife":true},"enemyHitDamage":5000}',
+      },
+    ],
+    mutates: true,
+    run: async ({ patch }, ctx) => {
+      const checked = parseConfigPatch(patch);
+      ctx.store().updatePob2Config(checked);
+      const next = await settled(ctx);
+      return { config: resolveBuildConfig(next.pob2State.config), ...buildNumbers(next) };
+    },
+  }),
+  command({
     name: 'build.compare.set',
     group: 'build',
     summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset or --current.',
@@ -1888,6 +2053,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   pinPob2CompareFromCurrent: 'build.compare.set',
   clearPob2Compare: 'build.compare.clear',
   setPob2Notes: 'build.notes.set',
+  updatePob2Config: 'build.config.set',
   setOfficialBuildGuide: 'build.guide.set',
   saveOfficialBuildToDisk: 'build.guide.save',
   loadLocalBuildFile: 'build.file.read',

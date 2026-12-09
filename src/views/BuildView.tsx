@@ -30,6 +30,7 @@ import {
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { BuildComparePanel, BuildHistoryPanel } from './BuildComparePanels';
+import { BuildConfigPanel } from './BuildConfigPanel';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
@@ -336,7 +337,9 @@ export function BuildView({ store }: BuildViewProps) {
                 ? '스킬 · 쥬얼러 링크 확장 시뮬레이터'
                 : store.buildSubTab === 'gear'
                   ? '장비 10부위 · 305종 룬 · 영혼 핵 소켓'
-                  : '공식 .build 한글 인게임 가이드'}
+                  : store.buildSubTab === 'config'
+                    ? '계산 설정 · 전투 조건 · 적 능력치'
+                    : '공식 .build 한글 인게임 가이드'}
           </h1>
           <div className="inline-summary">
             <span>
@@ -425,6 +428,15 @@ export function BuildView({ store }: BuildViewProps) {
             onClick={() => store.setBuildSubTab('gear')}
           >
             장비 · 룬 · 핵
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'config'}
+            className={`underline-tab ${store.buildSubTab === 'config' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('config')}
+          >
+            설정
           </button>
           <button
             type="button"
@@ -568,6 +580,7 @@ export function BuildView({ store }: BuildViewProps) {
 
       {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
       {store.buildSubTab === 'history' && <BuildHistoryPanel store={store} />}
+      {store.buildSubTab === 'config' && bundle && <BuildConfigPanel store={store} />}
 
       {/* ═══════════════ SUB-TAB 1: FULL 4,903-NODE PASSIVE TREE & JEWEL SOCKETS ═══════════════ */}
       {store.buildSubTab === 'tree' && bundle && report && (

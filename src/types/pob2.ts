@@ -162,6 +162,33 @@ export interface SkillLinkSetup {
   enabled: boolean;
 }
 
+/** Permanent campaign rewards counted in the calculation. */
+export interface Pob2QuestRewards {
+  spirit: number;
+  life: number;
+  fireResPct: number;
+  coldResPct: number;
+  lightningResPct: number;
+}
+
+/** The player's assumptions for the calculation, edited on the settings tab. */
+export interface Pob2BuildConfig {
+  /** Completed acts, 0 to 6. Each costs 10% elemental resistance. Null derives the penalty from the character level. */
+  resistPenaltyActs: number | null;
+  quest: Pob2QuestRewards;
+  /**
+   * Null adds every conditional stat line whatever its condition says. An object holds the
+   * conditions the player set, and a condition missing from it takes its catalogue default.
+   */
+  conditions: Record<string, boolean> | null;
+  /** Stat lines the player typed. The calculator reads them like gear mod lines. */
+  customModLines: string[];
+  /** Percent increased damage the enemy takes. */
+  enemyDamageTakenIncPct: number;
+  /** Size of the enemy hit used for armour mitigation and the maximum hit numbers. */
+  enemyHitDamage: number;
+}
+
 export interface Pob2BuildState {
   buildName: string;
   classId: string;
@@ -178,6 +205,8 @@ export interface Pob2BuildState {
   enemyLevel: number;
   /** Free text, at most 20000 characters. Absent in old saved state and old share codes. */
   notes?: string;
+  /** Absent in old saved state and old share codes. The calculator then uses DEFAULT_BUILD_CONFIG. */
+  config?: Pob2BuildConfig;
 }
 
 export interface LinkExpansionStep {
@@ -250,4 +279,8 @@ export interface Pob2CalcReport {
   socketedJewelCount: number;
   socketedRuneCount: number;
   radiusAmplifiedNodes: number;
+  /** The elemental resistance penalty in use, 0 or negative. */
+  resistPenaltyPct: number;
+  /** Stat lines left out because the settings say their condition does not hold. */
+  conditionalLinesSkipped: number;
 }

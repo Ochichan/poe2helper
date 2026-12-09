@@ -9,6 +9,7 @@ import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS } from '../src/data/conquestData';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { mergeBuildConfig, type Pob2BuildConfigPatch } from '../src/engine/buildConfigEngine';
 import { encodePob2BuildCode } from '../src/engine/pob2Engine';
 import type { AppStore } from '../src/store/useAppStore';
 import type { CommanderSlot } from '../src/types/poe2';
@@ -236,6 +237,58 @@ describe('agent runtime', () => {
 
     expect(await runtime.handle({ command: 'build.notes.set', args: { text: 'hello' } })).toMatchObject({ ok: true, result: { length: 5 } });
     expect(store.setPob2Notes).toHaveBeenCalledWith('hello');
+  });
+
+  it('merges build settings patches and rejects values outside the limits', async () => {
+    const store = {
+      commanders: [],
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      pob2Bundle: null,
+      updatePob2Config: vi.fn((patch: Pob2BuildConfigPatch) => {
+        store.pob2State = { ...store.pob2State, config: mergeBuildConfig(store.pob2State.config, patch) };
+      }),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    const set = (patch: unknown) => runtime.handle({ command: 'build.config.set', args: { patch } });
+
+    expect(await runtime.handle({ command: 'build.config.get', args: {} })).toMatchObject({
+      ok: true,
+      result: { isDefault: true, config: { enemyHitDamage: 3500, conditions: null }, customLinesWithoutEffect: [] },
+    });
+
+    expect(await set({ quest: { life: 20 } })).toMatchObject({ ok: true, result: { config: { quest: { life: 20, spirit: 100 } } } });
+    expect(await set({ quest: { spirit: 0 } })).toMatchObject({ ok: true, result: { config: { quest: { life: 20, spirit: 0 } } } });
+
+    const withCondition = await set({ conditions: { lowLife: true } });
+    expect(withCondition).toMatchObject({ ok: true, result: { config: { conditions: { lowLife: true } } } });
+    expect(Object.keys((withCondition as { result: { config: { conditions: object } } }).result.config.conditions).length).toBeGreaterThan(1);
+    expect(await set({ conditions: null })).toMatchObject({ ok: true, result: { config: { conditions: null } } });
+
+    const calls = store.updatePob2Config.mock.calls.length;
+    expect(await set({ enemyHitDamage: 99 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ resistPenaltyActs: 7 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ quest: { life: 501 } })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ nope: 1 })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ conditions: { notACondition: true } })).toMatchObject({ ok: false, error: { code: 'bad_argument', message: expect.stringContaining('notACondition') } });
+    expect(await set([1])).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ quest: { toString: 5 } })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await set({ customModLines: ['+5 to maximum Life\n+500 to maximum Life'] })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(store.updatePob2Config.mock.calls.length).toBe(calls);
+  });
+
+  it('accepts the config tab of the build screen', async () => {
+    const store = {
+      commanders: [],
+      isCompactHud: false,
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      setActiveView: vi.fn(),
+      setBuildSubTab: vi.fn(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    expect(await runtime.handle({ command: 'view.set', args: { view: 'build', tab: 'config' } })).toMatchObject({ ok: true });
+    expect(store.setBuildSubTab).toHaveBeenCalledWith('config');
   });
 
   it('runs state-changing commands one at a time, so two identical calls do not undo each other', async () => {

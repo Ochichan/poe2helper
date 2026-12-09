@@ -16,6 +16,7 @@ import {
   type BuildHistory,
 } from '../src/engine/buildCompareEngine';
 import { resolveBuildPreset } from '../src/engine/buildPresetEngine';
+import { DEFAULT_BUILD_CONFIG } from '../src/engine/buildConfigEngine';
 import { isCompleteBuildState } from '../src/engine/buildStateGuard';
 import type { Pob2BuildState, Pob2CalcReport, Pob2TreeData } from '../src/types/pob2';
 
@@ -78,6 +79,44 @@ describe('describeBuildChange', () => {
     expect(describeBuildChange(prev, edit(prev, { enemyLevel: 80 }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, edit(prev, { allocatedNodeIds: ['a'] }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, edit(prev, { classId: 'other' }))?.mergeKey).toBeNull();
+  });
+});
+
+describe('describeBuildChange config', () => {
+  const prev = base();
+  const withConfig = (patch: Record<string, unknown>): Pob2BuildState =>
+    edit(prev, { config: { ...DEFAULT_BUILD_CONFIG, ...patch } as Pob2BuildState['config'] });
+
+  it('labels a settings change and merges only the typed fields', () => {
+    expect(describeBuildChange(prev, withConfig({ enemyHitDamage: 5000 }))).toEqual({ labelKo: '설정 변경', mergeKey: 'config:enemyHitDamage' });
+    expect(describeBuildChange(prev, withConfig({ customModLines: ['+5 to maximum Life'] }))).toEqual({
+      labelKo: '설정 변경',
+      mergeKey: 'config:customModLines',
+    });
+    expect(describeBuildChange(prev, withConfig({ enemyDamageTakenIncPct: 20 }))?.mergeKey).toBe('config:enemyDamageTakenIncPct');
+    expect(describeBuildChange(prev, withConfig({ quest: { ...DEFAULT_BUILD_CONFIG.quest, life: 20 } }))?.mergeKey).toBe('config:quest');
+  });
+
+  it('gives no merge key when conditions or the act count change, or when two fields change', () => {
+    expect(describeBuildChange(prev, withConfig({ conditions: { lowLife: true } }))).toEqual({ labelKo: '설정 변경', mergeKey: null });
+    expect(describeBuildChange(prev, withConfig({ resistPenaltyActs: 3 }))?.mergeKey).toBeNull();
+    expect(describeBuildChange(prev, withConfig({ enemyHitDamage: 5000, enemyDamageTakenIncPct: 10 }))?.mergeKey).toBeNull();
+  });
+
+  it('treats an absent config and an explicit default config as the same', () => {
+    expect(describeBuildChange(prev, withConfig({}))).toBeNull();
+    expect(describeBuildChange(withConfig({}), prev)).toBeNull();
+  });
+});
+
+describe('recordBuildChange net-zero merge', () => {
+  it('drops the entry when a merged typed edit puts the old value back', () => {
+    const s0 = base();
+    const typed = edit(s0, { enemyResPct: 55 });
+    let h = recordBuildChange(EMPTY_BUILD_HISTORY, s0, typed, 1000);
+    expect(h.past).toHaveLength(1);
+    h = recordBuildChange(h, typed, edit(s0, { notes: 'kept' }), 1500);
+    expect(h.past).toHaveLength(0);
   });
 });
 
@@ -253,6 +292,7 @@ describe('compareBuildStructure', () => {
       gear: [],
       skillsOnlyCurrent: [],
       skillsOnlyReference: [],
+      configDiffers: false,
     });
     const ab = compareBuildStructure(tree, stateA, stateB);
     const ba = compareBuildStructure(tree, stateB, stateA);
@@ -289,6 +329,15 @@ describe('compareBuildStructure', () => {
   it('names passives through the caller and drops duplicate names', () => {
     const diff = compareBuildStructure(tree, stateA, stateB, { node: () => '같은 이름' });
     expect(diff.passivesOnlyCurrent).toEqual(['같은 이름']);
+  });
+});
+
+describe('compareBuildStructure config', () => {
+  it('flags a settings difference and ignores absent versus default', () => {
+    const a = base();
+    const withHit = edit(a, { config: { ...DEFAULT_BUILD_CONFIG, enemyHitDamage: 9000 } });
+    expect(compareBuildStructure(tree, a, withHit).configDiffers).toBe(true);
+    expect(compareBuildStructure(tree, a, edit(a, { config: { ...DEFAULT_BUILD_CONFIG } })).configDiffers).toBe(false);
   });
 });
 

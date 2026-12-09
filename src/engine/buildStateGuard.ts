@@ -47,6 +47,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     typeof value.rule10ZeroTreeCrit === 'boolean' &&
     typeof value.rule10AllowDupSupports === 'boolean' &&
     (value.notes === undefined || (isText(value.notes) && value.notes.length <= BUILD_NOTES_MAX_CHARS)) &&
+    (value.config === undefined || isRecord(value.config)) &&
     isTextList(value.allocatedNodeIds) &&
     isRecord(value.socketedJewels) &&
     Object.values(value.socketedJewels).every(isText) &&

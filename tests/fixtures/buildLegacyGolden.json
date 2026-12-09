@@ -1,0 +1,1497 @@
+{
+ "initial:empty-tree": {
+  "effectiveGemLevel": 29,
+  "effectiveDps": 51495,
+  "avgHit": 19722,
+  "actionsPerSec": 2.61,
+  "effectiveCritChancePct": 16.3,
+  "effectiveCritMultiPct": 402,
+  "totalMoreMult": 1.63,
+  "totalIncDmgPct": 214,
+  "totalPenPct": 30,
+  "totalExtraDmgPct": 8,
+  "manaCostPerCast": 78,
+  "manaPerSec": 204,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "집중 효과 (범위)",
+    "dps": 24375,
+    "gainFromPrevPct": 0,
+    "manaCost": 65
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "원소 집중",
+    "dps": 30469,
+    "gainFromPrevPct": 25,
+    "manaCost": 65
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "번개 관통",
+    "dps": 43527,
+    "gainFromPrevPct": 42.9,
+    "manaCost": 78
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신속 시전 II",
+    "dps": 48709,
+    "gainFromPrevPct": 11.9,
+    "manaCost": 78
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "초임계 치명타",
+    "dps": 51495,
+    "gainFromPrevPct": 5.7,
+    "manaCost": 78
+   }
+  ],
+  "totalLife": 1886,
+  "totalEs": 1995,
+  "totalArmour": 2285,
+  "totalEvasion": 4304,
+  "effectiveDeflectPct": 39,
+  "totalRunicWard": 980,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 75,
+  "physMitigationPct": 5.2,
+  "physMaxHit": 5125,
+  "eleMaxHit": 19444,
+  "overallEhp": 21831,
+  "survivalGrade": "주의",
+  "str": 79,
+  "dex": 69,
+  "int": 85,
+  "totalSpirit": 213,
+  "reservedSpirit": 160,
+  "freeSpirit": 53,
+  "allocatedPassiveCount": 0,
+  "allocatedAscendancyCount": 0,
+  "socketedJewelCount": 0,
+  "socketedRuneCount": 8,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "VarashtaKelariCommand10",
+  "activeSetupId": "sk-main-1",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    72094,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    72094,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    69519,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    69519,
+    35
+   ],
+   [
+    "SupportRageforgedPlayer",
+    69519,
+    35
+   ]
+  ]
+ },
+ "initial:starter-tree": {
+  "effectiveGemLevel": 29,
+  "effectiveDps": 56743,
+  "avgHit": 21732,
+  "actionsPerSec": 2.61,
+  "effectiveCritChancePct": 16.3,
+  "effectiveCritMultiPct": 402,
+  "totalMoreMult": 1.63,
+  "totalIncDmgPct": 246,
+  "totalPenPct": 30,
+  "totalExtraDmgPct": 8,
+  "manaCostPerCast": 78,
+  "manaPerSec": 204,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "집중 효과 (범위)",
+    "dps": 26859,
+    "gainFromPrevPct": 0,
+    "manaCost": 65
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "원소 집중",
+    "dps": 33574,
+    "gainFromPrevPct": 25,
+    "manaCost": 65
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "번개 관통",
+    "dps": 47963,
+    "gainFromPrevPct": 42.9,
+    "manaCost": 78
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신속 시전 II",
+    "dps": 53673,
+    "gainFromPrevPct": 11.9,
+    "manaCost": 78
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "초임계 치명타",
+    "dps": 56743,
+    "gainFromPrevPct": 5.7,
+    "manaCost": 78
+   }
+  ],
+  "totalLife": 2169,
+  "totalEs": 2007,
+  "totalArmour": 2285,
+  "totalEvasion": 4304,
+  "effectiveDeflectPct": 39,
+  "totalRunicWard": 980,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 75,
+  "physMitigationPct": 5.2,
+  "physMaxHit": 5437,
+  "eleMaxHit": 20624,
+  "overallEhp": 23156,
+  "survivalGrade": "안정",
+  "str": 79,
+  "dex": 69,
+  "int": 85,
+  "totalSpirit": 213,
+  "reservedSpirit": 160,
+  "freeSpirit": 53,
+  "allocatedPassiveCount": 23,
+  "allocatedAscendancyCount": 4,
+  "socketedJewelCount": 0,
+  "socketedRuneCount": 8,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "VarashtaKelariCommand10",
+  "activeSetupId": "sk-main-1",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    79441,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    79441,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    76604,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    76604,
+    35
+   ],
+   [
+    "SupportRageforgedPlayer",
+    76604,
+    35
+   ]
+  ]
+ },
+ "preset:shaman-empty-charm-reactor": {
+  "effectiveGemLevel": 26,
+  "effectiveDps": 1160,
+  "avgHit": 1016,
+  "actionsPerSec": 1.14,
+  "effectiveCritChancePct": 12,
+  "effectiveCritMultiPct": 218,
+  "totalMoreMult": 1.7,
+  "totalIncDmgPct": 399,
+  "totalPenPct": 30,
+  "totalExtraDmgPct": 10,
+  "manaCostPerCast": 361,
+  "manaPerSec": 412,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "원소 집중",
+    "dps": 632,
+    "gainFromPrevPct": 0,
+    "manaCost": 261
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "냉기 관통",
+    "dps": 903,
+    "gainFromPrevPct": 42.9,
+    "manaCost": 314
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "신속 시전 II",
+    "dps": 1010,
+    "gainFromPrevPct": 11.8,
+    "manaCost": 314
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신중한 시전",
+    "dps": 1160,
+    "gainFromPrevPct": 14.9,
+    "manaCost": 361
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "냉기 숙련",
+    "dps": 1160,
+    "gainFromPrevPct": 0,
+    "manaCost": 361
+   }
+  ],
+  "totalLife": 2356,
+  "totalEs": 2122,
+  "totalArmour": 5150,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 48,
+  "physMitigationPct": 10.9,
+  "physMaxHit": 5027,
+  "eleMaxHit": 19230,
+  "overallEhp": 11270,
+  "survivalGrade": "위험",
+  "str": 144,
+  "dex": 7,
+  "int": 59,
+  "totalSpirit": 235,
+  "reservedSpirit": 60,
+  "freeSpirit": 175,
+  "allocatedPassiveCount": 89,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 7,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "EyeOfWinterPlayer",
+  "activeSetupId": "sh-main",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    1623,
+    39.9
+   ],
+   [
+    "SupportMomentumPlayer",
+    1623,
+    39.9
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    1565,
+    34.9
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    1565,
+    34.9
+   ],
+   [
+    "SupportRageforgedPlayer",
+    1565,
+    34.9
+   ]
+  ]
+ },
+ "preset:smith-white-armour-scarred-forge": {
+  "effectiveGemLevel": 24,
+  "effectiveDps": 58917,
+  "avgHit": 31214,
+  "actionsPerSec": 1.89,
+  "effectiveCritChancePct": 6,
+  "effectiveCritMultiPct": 200,
+  "totalMoreMult": 2.11,
+  "totalIncDmgPct": 282,
+  "totalPenPct": 46,
+  "totalExtraDmgPct": 12,
+  "manaCostPerCast": 244,
+  "manaPerSec": 461,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "원소 무장 II",
+    "dps": 21567,
+    "gainFromPrevPct": 0,
+    "manaCost": 141
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "화염 관통 I",
+    "dps": 29090,
+    "gainFromPrevPct": 34.9,
+    "manaCost": 170
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "근접 전투 II",
+    "dps": 37817,
+    "gainFromPrevPct": 30,
+    "manaCost": 204
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신속 공격 II",
+    "dps": 45321,
+    "gainFromPrevPct": 19.8,
+    "manaCost": 204
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "육중함",
+    "dps": 58917,
+    "gainFromPrevPct": 30,
+    "manaCost": 244
+   }
+  ],
+  "totalLife": 2835,
+  "totalEs": 406,
+  "totalArmour": 22074,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 44,
+  "physMitigationPct": 34.5,
+  "physMaxHit": 4944,
+  "eleMaxHit": 30679,
+  "overallEhp": 13332,
+  "survivalGrade": "위험",
+  "str": 340,
+  "dex": 7,
+  "int": 7,
+  "totalSpirit": 120,
+  "reservedSpirit": 90,
+  "freeSpirit": 30,
+  "allocatedPassiveCount": 78,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 7,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "LeapSlamPlayer",
+  "activeSetupId": "sm-main",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    82484,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    82484,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    82484,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    82484,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    82484,
+    40
+   ]
+  ]
+ },
+ "preset:lich-frozen-lowlife-blackflame": {
+  "effectiveGemLevel": 27,
+  "effectiveDps": 84633,
+  "avgHit": 12509,
+  "actionsPerSec": 6.77,
+  "effectiveCritChancePct": 12.6,
+  "effectiveCritMultiPct": 538,
+  "totalMoreMult": 2.08,
+  "totalIncDmgPct": 493,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 0,
+  "manaCostPerCast": 39,
+  "manaPerSec": 264,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "집중 효과 (범위)",
+    "dps": 65507,
+    "gainFromPrevPct": 0,
+    "manaCost": 34
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "초임계 치명타",
+    "dps": 66342,
+    "gainFromPrevPct": 1.3,
+    "manaCost": 34
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "신속 시전 II",
+    "dps": 73754,
+    "gainFromPrevPct": 11.2,
+    "manaCost": 34
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "카오스 숙련",
+    "dps": 73754,
+    "gainFromPrevPct": 0,
+    "manaCost": 34
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "신중한 시전",
+    "dps": 84633,
+    "gainFromPrevPct": 14.8,
+    "manaCost": 39
+   }
+  ],
+  "totalLife": 2186,
+  "totalEs": 9809,
+  "totalArmour": 0,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 66,
+  "physMitigationPct": 0,
+  "physMaxHit": 11995,
+  "eleMaxHit": 47980,
+  "overallEhp": 27417,
+  "survivalGrade": "안정",
+  "str": 7,
+  "dex": 7,
+  "int": 101,
+  "totalSpirit": 135,
+  "reservedSpirit": 60,
+  "freeSpirit": 75,
+  "allocatedPassiveCount": 96,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 2,
+  "socketedRuneCount": 8,
+  "radiusAmplifiedNodes": 6,
+  "activeSkillId": "FlameblastPlayer",
+  "activeSetupId": "lc-main",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    118486,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    118486,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    114255,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    114255,
+    35
+   ],
+   [
+    "SupportRageforgedPlayer",
+    114255,
+    35
+   ]
+  ]
+ },
+ "preset:amazon-zero-evasion-accuracy-crit": {
+  "effectiveGemLevel": 22,
+  "effectiveDps": 60921,
+  "avgHit": 17582,
+  "actionsPerSec": 3.47,
+  "effectiveCritChancePct": 9.9,
+  "effectiveCritMultiPct": 691,
+  "totalMoreMult": 2.53,
+  "totalIncDmgPct": 208,
+  "totalPenPct": 30,
+  "totalExtraDmgPct": 0,
+  "manaCostPerCast": 88,
+  "manaPerSec": 305,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "원소 무장 II",
+    "dps": 28224,
+    "gainFromPrevPct": 0,
+    "manaCost": 61
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "번개 관통",
+    "dps": 40320,
+    "gainFromPrevPct": 42.9,
+    "manaCost": 73
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "초임계 치명타",
+    "dps": 39755,
+    "gainFromPrevPct": -1.4,
+    "manaCost": 73
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신속 공격 II",
+    "dps": 45127,
+    "gainFromPrevPct": 13.5,
+    "manaCost": 73
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "원거리 사격 II",
+    "dps": 60921,
+    "gainFromPrevPct": 35,
+    "manaCost": 88
+   }
+  ],
+  "totalLife": 2272,
+  "totalEs": 1718,
+  "totalArmour": 0,
+  "totalEvasion": 20079,
+  "effectiveDeflectPct": 37,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 46,
+  "physMitigationPct": 0,
+  "physMaxHit": 3990,
+  "eleMaxHit": 15960,
+  "overallEhp": 19292,
+  "survivalGrade": "주의",
+  "str": 7,
+  "dex": 160,
+  "int": 17,
+  "totalSpirit": 135,
+  "reservedSpirit": 90,
+  "freeSpirit": 45,
+  "allocatedPassiveCount": 94,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 8,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "LightningSpearPlayer",
+  "activeSetupId": "am-main",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    85290,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    85290,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    85290,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    85290,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    85290,
+    40
+   ]
+  ]
+ },
+ "preset:varashta-no-djinn-staff-focus": {
+  "effectiveGemLevel": 28,
+  "effectiveDps": 2232,
+  "avgHit": 1694,
+  "actionsPerSec": 1.32,
+  "effectiveCritChancePct": 12,
+  "effectiveCritMultiPct": 212,
+  "totalMoreMult": 1.69,
+  "totalIncDmgPct": 315,
+  "totalPenPct": 72,
+  "totalExtraDmgPct": 27,
+  "manaCostPerCast": 398,
+  "manaPerSec": 525,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "원소 집중",
+    "dps": 1393,
+    "gainFromPrevPct": 0,
+    "manaCost": 288
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "냉기 관통",
+    "dps": 1766,
+    "gainFromPrevPct": 26.8,
+    "manaCost": 346
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "신속 시전 II",
+    "dps": 1945,
+    "gainFromPrevPct": 10.1,
+    "manaCost": 346
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신중한 시전",
+    "dps": 2232,
+    "gainFromPrevPct": 14.8,
+    "manaCost": 398
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "냉기 숙련",
+    "dps": 2232,
+    "gainFromPrevPct": 0,
+    "manaCost": 398
+   }
+  ],
+  "totalLife": 2017,
+  "totalEs": 10016,
+  "totalArmour": 6010,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 48,
+  "physMitigationPct": 12.5,
+  "physMaxHit": 13755,
+  "eleMaxHit": 52264,
+  "overallEhp": 30745,
+  "survivalGrade": "안정",
+  "str": 12,
+  "dex": 22,
+  "int": 139,
+  "totalSpirit": 190,
+  "reservedSpirit": 130,
+  "freeSpirit": 60,
+  "allocatedPassiveCount": 81,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 8,
+  "radiusAmplifiedNodes": 12,
+  "activeSkillId": "EyeOfWinterPlayer",
+  "activeSetupId": "va-main",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    3125,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    3125,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    3013,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    3013,
+    35
+   ],
+   [
+    "SupportRageforgedPlayer",
+    3013,
+    35
+   ]
+  ]
+ },
+ "preset:chayula-twin-dreamer": {
+  "effectiveGemLevel": 22,
+  "effectiveDps": 38048,
+  "avgHit": 12187,
+  "actionsPerSec": 3.12,
+  "effectiveCritChancePct": 15.3,
+  "effectiveCritMultiPct": 222,
+  "totalMoreMult": 1.69,
+  "totalIncDmgPct": 379,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 34,
+  "manaCostPerCast": 125,
+  "manaPerSec": 390,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "Withering Touch",
+    "dps": 19989,
+    "gainFromPrevPct": 0,
+    "manaCost": 87
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "근접 전투 II",
+    "dps": 25986,
+    "gainFromPrevPct": 30,
+    "manaCost": 105
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "육중함",
+    "dps": 33782,
+    "gainFromPrevPct": 30,
+    "manaCost": 125
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "신속 공격 II",
+    "dps": 38048,
+    "gainFromPrevPct": 12.6,
+    "manaCost": 125
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "카오스 숙련",
+    "dps": 38048,
+    "gainFromPrevPct": 0,
+    "manaCost": 125
+   }
+  ],
+  "totalLife": 2322,
+  "totalEs": 1588,
+  "totalArmour": 0,
+  "totalEvasion": 4133,
+  "effectiveDeflectPct": 17,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 60,
+  "physMitigationPct": 0,
+  "physMaxHit": 3910,
+  "eleMaxHit": 15640,
+  "overallEhp": 12848,
+  "survivalGrade": "위험",
+  "str": 17,
+  "dex": 71,
+  "int": 21,
+  "totalSpirit": 100,
+  "reservedSpirit": 90,
+  "freeSpirit": 10,
+  "allocatedPassiveCount": 101,
+  "allocatedAscendancyCount": 6,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 7,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "HandOfChayulaPlayer",
+  "activeSetupId": "ch-main",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    53267,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    53267,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    53267,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    53267,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    53267,
+    40
+   ]
+  ]
+ },
+ "preset:chayula-hollow-doppelganger": {
+  "effectiveGemLevel": 24,
+  "effectiveDps": 15742,
+  "avgHit": 4832,
+  "actionsPerSec": 3.26,
+  "effectiveCritChancePct": 16,
+  "effectiveCritMultiPct": 484,
+  "totalMoreMult": 1.82,
+  "totalIncDmgPct": 168,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 16,
+  "manaCostPerCast": 65,
+  "manaPerSec": 212,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "신속 공격 II",
+    "dps": 8401,
+    "gainFromPrevPct": 0,
+    "manaCost": 45
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "근접 전투 II",
+    "dps": 10921,
+    "gainFromPrevPct": 30,
+    "manaCost": 54
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "초임계 치명타",
+    "dps": 11244,
+    "gainFromPrevPct": 3,
+    "manaCost": 54
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "추진력",
+    "dps": 15742,
+    "gainFromPrevPct": 40,
+    "manaCost": 65
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "Withering Touch",
+    "dps": 15742,
+    "gainFromPrevPct": 0,
+    "manaCost": 65
+   }
+  ],
+  "totalLife": 1,
+  "totalEs": 8698,
+  "totalArmour": 0,
+  "totalEvasion": 15401,
+  "effectiveDeflectPct": 34,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 100,
+  "physMitigationPct": 0,
+  "physMaxHit": 8699,
+  "eleMaxHit": 34796,
+  "overallEhp": 34737,
+  "survivalGrade": "안정",
+  "str": 20,
+  "dex": 94,
+  "int": 132,
+  "totalSpirit": 185,
+  "reservedSpirit": 90,
+  "freeSpirit": 95,
+  "allocatedPassiveCount": 104,
+  "allocatedAscendancyCount": 2,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 5,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "TempestFlurryPlayer",
+  "activeSetupId": "chd-main",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    22038,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    22038,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    22038,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    22038,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    22038,
+    40
+   ]
+  ]
+ },
+ "preset:pathfinder-rank1-poison-racer": {
+  "effectiveGemLevel": 27,
+  "effectiveDps": 15970,
+  "avgHit": 4906,
+  "actionsPerSec": 3.26,
+  "effectiveCritChancePct": 5.9,
+  "effectiveCritMultiPct": 222,
+  "totalMoreMult": 0.98,
+  "totalIncDmgPct": 160,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 0,
+  "manaCostPerCast": 77,
+  "manaPerSec": 251,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "치명적 중독 II",
+    "dps": 10049,
+    "gainFromPrevPct": 0,
+    "manaCost": 53
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "Bursting Plague",
+    "dps": 10049,
+    "gainFromPrevPct": 0,
+    "manaCost": 64
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "신속 공격 II",
+    "dps": 11407,
+    "gainFromPrevPct": 13.5,
+    "manaCost": 64
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "추진력",
+    "dps": 15970,
+    "gainFromPrevPct": 40,
+    "manaCost": 77
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "관통 II",
+    "dps": 15970,
+    "gainFromPrevPct": 0,
+    "manaCost": 77
+   }
+  ],
+  "totalLife": 2427,
+  "totalEs": 0,
+  "totalArmour": 0,
+  "totalEvasion": 29457,
+  "effectiveDeflectPct": 42,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 75,
+  "physMitigationPct": 0,
+  "physMaxHit": 2427,
+  "eleMaxHit": 9708,
+  "overallEhp": 10064,
+  "survivalGrade": "위험",
+  "str": 27,
+  "dex": 145,
+  "int": 25,
+  "totalSpirit": 140,
+  "reservedSpirit": 90,
+  "freeSpirit": 50,
+  "allocatedPassiveCount": 95,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 1,
+  "socketedRuneCount": 7,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "PoisonBurstArrowPlayer",
+  "activeSetupId": "pfr-main",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    22359,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    22359,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    22359,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    22359,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    22359,
+    40
+   ]
+  ]
+ },
+ "preset:lich-plants-entangle-vines": {
+  "effectiveGemLevel": 27,
+  "effectiveDps": 4179,
+  "avgHit": 2174,
+  "actionsPerSec": 1.92,
+  "effectiveCritChancePct": 10,
+  "effectiveCritMultiPct": 248,
+  "totalMoreMult": 1.14,
+  "totalIncDmgPct": 459,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 0,
+  "manaCostPerCast": 209,
+  "manaPerSec": 401,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "Accelerated Growth II",
+    "dps": 4776,
+    "gainFromPrevPct": 0,
+    "manaCost": 134
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "포악성 I",
+    "dps": 5970,
+    "gainFromPrevPct": 25,
+    "manaCost": 160
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "Spell Cascade",
+    "dps": 4179,
+    "gainFromPrevPct": -30,
+    "manaCost": 160
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "확대 효과 II",
+    "dps": 4179,
+    "gainFromPrevPct": 0,
+    "manaCost": 209
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "물리 숙련",
+    "dps": 4179,
+    "gainFromPrevPct": 0,
+    "manaCost": 209
+   }
+  ],
+  "totalLife": 2403,
+  "totalEs": 8258,
+  "totalArmour": 0,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 70,
+  "physMitigationPct": 0,
+  "physMaxHit": 10661,
+  "eleMaxHit": 42644,
+  "overallEhp": 24368,
+  "survivalGrade": "안정",
+  "str": 12,
+  "dex": 7,
+  "int": 56,
+  "totalSpirit": 200,
+  "reservedSpirit": 60,
+  "freeSpirit": 140,
+  "allocatedPassiveCount": 90,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 3,
+  "socketedRuneCount": 7,
+  "radiusAmplifiedNodes": 1,
+  "activeSkillId": "EntanglePlayer",
+  "activeSetupId": "pl-entangle",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    5850,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    5850,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    5641,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    5641,
+    35
+   ],
+   [
+    "SupportRageforgedPlayer",
+    5641,
+    35
+   ]
+  ]
+ },
+ "preset:tactician-supporting-fire-statstack": {
+  "effectiveGemLevel": 25,
+  "effectiveDps": 6828,
+  "avgHit": 6828,
+  "actionsPerSec": 1,
+  "effectiveCritChancePct": 6,
+  "effectiveCritMultiPct": 248,
+  "totalMoreMult": 1.07,
+  "totalIncDmgPct": 435,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 10,
+  "manaCostPerCast": 52,
+  "manaPerSec": 52,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "소집",
+    "dps": 6828,
+    "gainFromPrevPct": 0,
+    "manaCost": 31
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "Bidding III",
+    "dps": 6828,
+    "gainFromPrevPct": 0,
+    "manaCost": 31
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "Cooldown Recovery II",
+    "dps": 6828,
+    "gainFromPrevPct": 0,
+    "manaCost": 40
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "확대 효과 II",
+    "dps": 6828,
+    "gainFromPrevPct": 0,
+    "manaCost": 52
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "소환수 숙련",
+    "dps": 6828,
+    "gainFromPrevPct": 0,
+    "manaCost": 52
+   }
+  ],
+  "totalLife": 3522,
+  "totalEs": 0,
+  "totalArmour": 9554,
+  "totalEvasion": 2819,
+  "effectiveDeflectPct": 18,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 70,
+  "physMitigationPct": 31.3,
+  "physMaxHit": 5124,
+  "eleMaxHit": 27932,
+  "overallEhp": 18051,
+  "survivalGrade": "주의",
+  "str": 727,
+  "dex": 303,
+  "int": 128,
+  "totalSpirit": 356,
+  "reservedSpirit": 109,
+  "freeSpirit": 247,
+  "allocatedPassiveCount": 96,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 3,
+  "socketedRuneCount": 9,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "SupportingFirePlayer",
+  "activeSetupId": "sf-main",
+  "topNextSupports": [
+   [
+    "SupportExploitWeaknessPlayer",
+    9559,
+    40
+   ],
+   [
+    "SupportMomentumPlayer",
+    9559,
+    40
+   ],
+   [
+    "SupportTecrodsRevengePlayer",
+    9559,
+    40
+   ],
+   [
+    "SupportWindowOfOpportunityPlayer",
+    9218,
+    35
+   ],
+   [
+    "SupportWindowOfOpportunityPlayerTwo",
+    9218,
+    35
+   ]
+  ]
+ },
+ "preset:titan-shield-wall-supercharged-slam": {
+  "effectiveGemLevel": 29,
+  "effectiveDps": 26541,
+  "avgHit": 21213,
+  "actionsPerSec": 1.25,
+  "effectiveCritChancePct": 5,
+  "effectiveCritMultiPct": 200,
+  "totalMoreMult": 1.25,
+  "totalIncDmgPct": 381,
+  "totalPenPct": 0,
+  "totalExtraDmgPct": 0,
+  "manaCostPerCast": 128,
+  "manaPerSec": 160,
+  "linkProgression": [
+   {
+    "links": 2,
+    "orbNameKo": "2링크 (보조 1홈)",
+    "supportCount": 1,
+    "addedSupportNameKo": "Fist of War III",
+    "dps": 24980,
+    "gainFromPrevPct": 0,
+    "manaCost": 74
+   },
+   {
+    "links": 3,
+    "orbNameKo": "기본 3링크 (보조 2홈)",
+    "supportCount": 2,
+    "addedSupportNameKo": "Aftershock II",
+    "dps": 24980,
+    "gainFromPrevPct": 0,
+    "manaCost": 74
+   },
+   {
+    "links": 4,
+    "orbNameKo": "하급 쥬얼러 · 4링크 (3홈)",
+    "supportCount": 3,
+    "addedSupportNameKo": "포악성 I",
+    "dps": 31225,
+    "gainFromPrevPct": 25,
+    "manaCost": 89
+   },
+   {
+    "links": 5,
+    "orbNameKo": "상급 쥬얼러 · 5링크 (4홈)",
+    "supportCount": 4,
+    "addedSupportNameKo": "Tectonic Slams",
+    "dps": 26541,
+    "gainFromPrevPct": -15,
+    "manaCost": 116
+   },
+   {
+    "links": 6,
+    "orbNameKo": "완벽한 쥬얼러 · 6링크 (5홈)",
+    "supportCount": 5,
+    "addedSupportNameKo": "처형 II",
+    "dps": 26541,
+    "gainFromPrevPct": 0,
+    "manaCost": 128
+   }
+  ],
+  "totalLife": 3833,
+  "totalEs": 0,
+  "totalArmour": 30027,
+  "totalEvasion": 0,
+  "effectiveDeflectPct": 0,
+  "totalRunicWard": 0,
+  "eleResPct": 75,
+  "maxEleResPct": 75,
+  "chaosResPct": 75,
+  "physMitigationPct": 41.7,
+  "physMaxHit": 6573,
+  "eleMaxHit": 26293,
+  "overallEhp": 19656,
+  "survivalGrade": "주의",
+  "str": 516,
+  "dex": 7,
+  "int": 7,
+  "totalSpirit": 140,
+  "reservedSpirit": 60,
+  "freeSpirit": 80,
+  "allocatedPassiveCount": 79,
+  "allocatedAscendancyCount": 8,
+  "socketedJewelCount": 3,
+  "socketedRuneCount": 9,
+  "radiusAmplifiedNodes": 0,
+  "activeSkillId": "SuperchargedSlamPlayer",
+  "activeSetupId": "tit-slam",
+  "topNextSupports": [
+   [
+    "SupportRetaliatePlayer",
+    37158,
+    40
+   ],
+   [
+    "SupportRetaliatePlayerTwo",
+    37158,
+    40
+   ],
+   [
+    "SupportExploitWeaknessPlayer",
+    37158,
+    40
+   ],
+   [
+    "SupportComboFinisherPlayerTwo",
+    37158,
+    40
+   ],
+   [
+    "SupportAlignmentPlayerTwo",
+    37158,
+    40
+   ]
+  ]
+ }
+}

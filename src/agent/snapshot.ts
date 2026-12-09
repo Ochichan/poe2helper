@@ -6,6 +6,7 @@ import {
   computeCampaignSummary,
   computeMappingTelemetry,
 } from '../engine/telemetryEngine';
+import { resolveBuildConfig } from '../engine/buildConfigEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { CommanderSlot, CommanderStatus } from '../types/poe2';
 
@@ -168,6 +169,7 @@ function build(store: AppStore) {
     rule10ZeroTreeCrit: pob.rule10ZeroTreeCrit,
     rule10AllowDupSupports: pob.rule10AllowDupSupports,
     notes: pob.notes ?? '',
+    config: resolveBuildConfig(pob.config),
     allocatedNodeIds: pob.allocatedNodeIds,
     socketedJewels: pob.socketedJewels,
     activeSkillSetupId: pob.activeSkillSetupId,
