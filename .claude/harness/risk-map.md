@@ -14,6 +14,16 @@ The `wl` control endpoint binds `127.0.0.1` on an ephemeral port and writes a be
 
 A change to this file needs a human review and a security checklist: bind address stays loopback, the token stays unguessable, pre-auth limits stay in front of any work, and the control file is removed on shutdown. Do not widen who can call the port.
 
+## `src-tauri/src/ai_bridge/`
+
+Houses the AI Coach Rust bridge: OS keychain credential storage (`keyring_store.rs`), OpenAI Sign-in-with-ChatGPT OAuth loopback callback (`openai_siwc.rs`), sandboxed official `claude` CLI runner (`claude_cli.rs`), and per-turn ephemeral `127.0.0.1:0` Streamable HTTP MCP server (`mcp_server.rs`).
+
+Security invariants:
+- Secrets stay in Rust/OS keychain and are never returned to the webview.
+- `mcp_server.rs` binds `127.0.0.1:0`, enforces `Origin` rejection, `Host` validation, and constant-time 256-bit Bearer auth before reading request bodies, and executes only tools in `wraeclast_ctl::mcp::ALLOWED_MCP_TOOLS` ∩ the turn's advertised tools.
+- `claude_cli.rs` runs in an empty `ai-sandbox` directory with `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, `--strict-mcp-config`, built-in file/shell tools disabled via `--disallowedTools`, and API keys stripped from the child environment.
+- `ai_open_external_url` enforces a strict HTTPS host allowlist.
+
 ## `csp: null`
 
 `src-tauri/tauri.conf.json` sets `app.security.csp` to `null`, so the webview has no Content-Security-Policy. A script that runs in that webview can `invoke` every command in `generate_handler!`, including `read_clipboard_text`. The CSP pull request is what closes that gap. Until it merges, treat any new webview script or remote asset as a clipboard-read risk.

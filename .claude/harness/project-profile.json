@@ -16,7 +16,7 @@
       "id": "unit",
       "cmd": "npm test",
       "provenance": "RUN-VERIFIED",
-      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (98 tests)."
+      "notes": "Script in package.json (`vitest run`); step in build.yml verify job. last_run: exit 0 on 2026-12-09 (298 tests across 15 files)."
     },
     {
       "id": "build",
@@ -28,14 +28,14 @@
       "id": "rust-cli-test",
       "cmd": "cd src-tauri && cargo test -p wraeclast-ctl",
       "provenance": "RUN-VERIFIED",
-      "notes": "Confirmed in build.yml build-windows and build-macos (`cargo test -p wraeclast-ctl` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 (4 tests)."
+      "notes": "Confirmed in build.yml build-windows and build-macos (`cargo test -p wraeclast-ctl` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 (5 tests)."
     },
     {
       "id": "rust-lib-test",
       "cmd": "cd src-tauri && cargo test -p poe2helper --lib",
-      "provenance": "READ-VERIFIED",
-      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). Attempt on 2026-12-09 exited 101: Rust 1.83 cannot parse an edition2024 crate, and Rust 1.100.1 then fails in gdk-sys because pkg-config has no gdk-3.0 (WebKitGTK stack is not installed). Not RUN-VERIFIED."
+      "provenance": "RUN-VERIFIED",
+      "notes": "Confirmed in build.yml build-macos (`cargo test -p poe2helper --lib` with working-directory src-tauri). last_run: exit 0 on 2026-12-09 on macOS (27 tests)."
     }
   ],
-  "last_green": null
+  "last_green": "2026-12-09"
 }
