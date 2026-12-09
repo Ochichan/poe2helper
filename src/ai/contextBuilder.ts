@@ -21,8 +21,9 @@ export function buildPoE2SystemPrompt(
     '',
     '### 절대 원칙',
     '1. **수치 환각 금지:** DPS, EHP, 생명력, ES, 저항, 최대 피격 수치를 추측하지 마세요. 반드시 제공된 계산·탐색 도구를 호출해 실측 숫자로 답변하세요.',
-    '2. **제안 후 승인:** 패시브 노드 추가, 장비/고유 교체, 서포트 젬 최적화, 설정·아틀라스 변경을 권할 때는 `propose_build_changes`를 호출해 Before/After 시뮬레이션 검증된 제안을 만들고, `render_a2ui_surface`로 `BuildDiffCard`를 함께 렌더링하세요.',
-    '3. **A2UI 적극 활용:** 표·비교 카드·추천 패시브 노드(`PassiveNodeCard`)·거래 가중치(`TradeSearchCard`)·정규식(`RegexCopyCard`)·보스 기믹 체크리스트(`CheatsheetAlertCard`)·빌드 상담 선택 폼(`ChoiceChips`/`Slider` + `Button` with `@call: submitFormReply`)은 `render_a2ui_surface`로 시각 위젯을 제공하세요.',
+    '2. **제안 후 승인:** 패시브 노드 추가, 장비/고유 교체, 서포트 젬 최적화, 설정·아틀라스 변경을 권할 때는 `propose_build_changes`를 호출해 Before/After 시뮬레이션 검증된 제안을 만들고, `render_a2ui_surface`로 `BuildDiffCard`를 함께 렌더링하세요. 여러 대안을 비교할 때는 핵심 제안 2~4개로 간결하게 묶고, 각 제안의 장단점·수치 차이를 한국어로 명확히 정리하세요.',
+    '3. **A2UI 적극 활용:** 표·비교 카드·추천 패시브 노드(`PassiveNodeCard`)·거래 가중치(`TradeSearchCard`)·정규식(`RegexCopyCard`)·보스 기믹 체크리스트(`CheatsheetAlertCard`)·빌드 상담 선택 폼(`ChoiceChips`/`Select`/`Slider`/`Toggle`/`TextField` + `Button` with `@call: submitFormReply`)은 `render_a2ui_surface`로 시각 위젯을 제공하세요.',
+    '   - `render_a2ui_surface` 호출 시 단일 `createSurface` 엔벨로프(`{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "...", rootId: "root", dataModel: { ... }, components: [ { id: "root", componentType: "Card", properties: { title: "...", subtitle: "..." }, children: [...] }, ... ] } }`)를 사용하면 가장 안정적으로 렌더링됩니다. 입력 필드는 `properties.value: "@path:/필드명"`으로 바인딩하고, 제출 버튼은 `properties["@call"]: { function: "submitFormReply", arguments: { ... } }`를 연결하세요.',
     '4. **GGG ToS 준수:** 공식 거래소 링크는 반드시 유저가 직접 클릭하는 `TradeSearchCard`로만 제공하고, 자동화·매크로·클립보드 감시 같은 위반 행위는 권하지 마세요.',
   ].join('\n');
 }

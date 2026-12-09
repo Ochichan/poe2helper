@@ -26,6 +26,9 @@ export type A2uiComponentType =
 export type A2uiActionFunction =
   | 'applyProposal'
   | 'rejectProposal'
+  | 'rebaseProposal'
+  | 'compareProposal'
+  | 'previewProposalOnTree'
   | 'undoLastBuildChange'
   | 'jumpToTreeNode'
   | 'navigateView'
@@ -63,6 +66,8 @@ export type A2uiV1Payload =
       type: 'createSurface';
       surfaceId: string;
       rootId?: string;
+      root?: string;
+      catalogId?: string;
       supportedCatalogIds?: A2uiCatalogId[];
       dataModel?: Record<string, unknown>;
       components?: A2uiComponentNode[];
@@ -70,6 +75,8 @@ export type A2uiV1Payload =
   | {
       type: 'updateComponents';
       surfaceId: string;
+      rootId?: string;
+      root?: string;
       components: A2uiComponentNode[];
     }
   | {
@@ -78,6 +85,7 @@ export type A2uiV1Payload =
       path?: string;
       value?: unknown;
       dataModel?: Record<string, unknown>;
+      contents?: Record<string, unknown> | unknown[];
     }
   | {
       type: 'deleteSurface';
@@ -86,27 +94,58 @@ export type A2uiV1Payload =
 
 export interface A2uiEnvelope {
   protocolVersion?: string;
+  version?: string;
+  type?: A2uiV1Payload['type'];
+  surfaceId?: string;
+  rootId?: string;
+  root?: string;
+  catalogId?: string;
+  supportedCatalogIds?: A2uiCatalogId[];
+  dataModel?: Record<string, unknown>;
+  components?: unknown[];
+  path?: string;
+  value?: unknown;
+  contents?: Record<string, unknown> | unknown[];
   agent_to_renderer?: A2uiV1Payload;
+  createSurface?: {
+    surfaceId: string;
+    rootId?: string;
+    root?: string;
+    catalogId?: string;
+    supportedCatalogIds?: A2uiCatalogId[];
+    dataModel?: Record<string, unknown>;
+    components?: unknown[];
+  };
+  updateComponents?: {
+    surfaceId: string;
+    rootId?: string;
+    root?: string;
+    components: unknown[];
+  };
+  updateDataModel?: {
+    surfaceId: string;
+    path?: string;
+    value?: unknown;
+    dataModel?: Record<string, unknown>;
+    contents?: Record<string, unknown> | unknown[];
+  };
   surfaceUpdate?: {
     surfaceId: string;
-    components: Array<{
-      id: string;
-      component?: string;
-      componentType?: string;
-      children?: string[];
-      properties?: Record<string, unknown>;
-      props?: Record<string, unknown>;
-    }>;
+    root?: string;
+    rootId?: string;
+    components: Array<Record<string, unknown>>;
   };
   dataModelUpdate?: {
     surfaceId: string;
     path?: string;
-    contents?: Record<string, unknown>;
+    contents?: Record<string, unknown> | unknown[];
+    dataModel?: Record<string, unknown>;
     value?: unknown;
   };
   beginRendering?: {
     surfaceId: string;
-    root: string;
+    root?: string;
+    rootId?: string;
   };
   deleteSurface?: {
     surfaceId: string;

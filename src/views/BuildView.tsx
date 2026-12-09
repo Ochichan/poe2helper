@@ -7,9 +7,12 @@ import {
   Copy,
   Download,
   ExternalLink,
+  GitBranch,
+  GitCompareArrows,
   Layers,
   Plus,
   Redo2,
+  RefreshCw,
   RotateCcw,
   Search,
   Share2,
@@ -17,7 +20,10 @@ import {
   Trash2,
   Undo2,
   Upload,
+  X,
 } from 'lucide-react';
+import { previewProposalOnState } from '../ai/proposalEngine';
+import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
@@ -85,6 +91,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
   const [presetDraftId, setPresetDraftId] = useState<string>(BUILD_PRESETS[0].id);
   const presetDraft = BUILD_PRESETS.find((p) => p.id === presetDraftId) ?? BUILD_PRESETS[0];
+  const [proposalTrayOpen, setProposalTrayOpen] = useState<boolean>(false);
+  const [proposalTrayMode, setProposalTrayMode] = useState<'matrix' | 'cards'>('matrix');
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -234,6 +242,34 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const powerHighlightIds = useMemo(
     () => new Set(nodePowerList.map((n) => n.nodeId)),
     [nodePowerList],
+  );
+
+  const pendingAiProposalCount = useMemo(
+    () => store.aiProposals.filter((p) => p.status === 'pending').length,
+    [store.aiProposals],
+  );
+  const activePreviewProposal = useMemo(
+    () =>
+      store.previewAiProposalId
+        ? store.aiProposals.find((p) => p.id === store.previewAiProposalId) ?? null
+        : null,
+    [store.aiProposals, store.previewAiProposalId],
+  );
+  const proposalTreePreview = useMemo(() => {
+    if (!bundle || !activePreviewProposal) return null;
+    return previewProposalOnState(bundle, pob, activePreviewProposal);
+  }, [bundle, pob, activePreviewProposal]);
+  const proposalAddedNodeSet = useMemo(
+    () => new Set(proposalTreePreview?.addedNodeIds ?? []),
+    [proposalTreePreview],
+  );
+  const proposalRemovedNodeSet = useMemo(
+    () => new Set(proposalTreePreview?.removedNodeIds ?? []),
+    [proposalTreePreview],
+  );
+  const switchableAiProposals = useMemo(
+    () => store.aiProposals.filter((p) => p.status !== 'rejected').slice(0, 6),
+    [store.aiProposals],
   );
 
   const activeSetup = report?.activeSetup ?? pob.skills[0];
@@ -571,7 +607,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               { id: 'calcs', label: '계산' },
               { id: 'trade', label: '거래 · 매물' },
               { id: 'guide', label: '.build 가이드' },
-              { id: 'compare', label: '비교' },
+              { id: 'compare', label: pendingAiProposalCount > 0 ? `비교 · AI ${pendingAiProposalCount}` : '비교' },
               { id: 'history', label: '기록 · 메모' },
             ] as const
           ).map((tab) => (
@@ -610,18 +646,115 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           >
             <Redo2 size={13} />
           </button>
+          {store.aiProposals.length > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${proposalTrayOpen || pendingAiProposalCount > 0 ? 'btn-primary' : ''}`}
+              aria-expanded={proposalTrayOpen}
+              aria-controls="build-ai-proposals-tray"
+              onClick={() => {
+                setProposalTrayOpen((v) => !v);
+                setPresetPanelOpen(false);
+              }}
+            >
+              <Sparkles size={13} />
+              AI 제안 {store.aiProposals.length}
+              {pendingAiProposalCount > 0 ? ` (대기 ${pendingAiProposalCount})` : ''}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm"
             aria-expanded={presetPanelOpen}
             aria-controls="build-preset-panel"
-            onClick={() => setPresetPanelOpen((v) => !v)}
+            onClick={() => {
+              setPresetPanelOpen((v) => !v);
+              setProposalTrayOpen(false);
+            }}
           >
             <BookOpen size={13} />
             추천 빌드 {BUILD_PRESETS.length}종
           </button>
         </div>
       </nav>
+
+      {proposalTrayOpen && store.aiProposals.length > 0 && (
+        <section
+          id="build-ai-proposals-tray"
+          className="panel panel-body build-proposal-tray"
+          aria-label="AI 빌드 코치 제안 비교 패널"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Sparkles size={15} style={{ color: 'var(--gold)' }} />
+              <strong style={{ fontSize: 13.5 }}>AI 빌드 코치 제안 ({store.aiProposals.length})</strong>
+              <div className="segmented" role="group" aria-label="AI 제안 표시 방식">
+                <button
+                  type="button"
+                  className={`segmented-btn ${proposalTrayMode === 'matrix' ? 'active' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 12 }}
+                  onClick={() => setProposalTrayMode('matrix')}
+                >
+                  한눈에 비교표
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${proposalTrayMode === 'cards' ? 'active' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 12 }}
+                  onClick={() => setProposalTrayMode('cards')}
+                >
+                  상세 카드
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setProposalTrayOpen(false);
+                  store.setBuildSubTab('compare');
+                }}
+              >
+                <GitCompareArrows size={12} />
+                비교 탭으로 열기
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label="AI 제안 패널 닫기"
+                onClick={() => setProposalTrayOpen(false)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+
+          {proposalTrayMode === 'matrix' ? (
+            <AiProposalCompareMatrix
+              store={store}
+              onJumpToTreeNode={jumpToTreeNode}
+              onSelectProposalForDetail={(proposalId) => {
+                store.setPob2CompareFromProposal(proposalId);
+                setProposalTrayOpen(false);
+                store.setBuildSubTab('compare');
+              }}
+            />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 10 }}>
+              {store.aiProposals.slice(0, 6).map((prop) => (
+                <AiProposalCard
+                  key={prop.id}
+                  proposal={prop}
+                  store={store}
+                  onJumpToTreeNode={jumpToTreeNode}
+                  onAfterNavigate={() => setProposalTrayOpen(false)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {presetPanelOpen && (
         <section
@@ -1025,7 +1158,130 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           {treeFocus === 'atlas' ? (
             <BuildAtlasPanel store={store} />
           ) : (
-            <div className="tree-split">
+            <>
+              {activePreviewProposal && proposalTreePreview && (
+                <section className="build-proposal-preview-bar" aria-label="AI 제안 패시브 트리 미리보기">
+                  <div className="build-proposal-preview-head">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                        <span className="tag tag-sky">
+                          <GitBranch size={11} />
+                          AI 제안 트리 미리보기
+                        </span>
+                        <strong style={{ fontSize: 13.5 }}>{activePreviewProposal.titleKo}</strong>
+                        <span className="tag tag-quiet num">
+                          +{proposalTreePreview.addedNodeIds.length}P
+                          {proposalTreePreview.removedNodeIds.length > 0
+                            ? ` / -${proposalTreePreview.removedNodeIds.length}P`
+                            : ''}
+                        </span>
+                        {proposalTreePreview.isStale && activePreviewProposal.status === 'pending' && (
+                          <span className="tag tag-quiet">기준 변경됨</span>
+                        )}
+                      </div>
+                      {activePreviewProposal.summaryKo && (
+                        <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                          {activePreviewProposal.summaryKo}
+                        </p>
+                      )}
+                    </div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {activePreviewProposal.status === 'pending' && !proposalTreePreview.isStale && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            const res = store.applyAiProposal(activePreviewProposal.id);
+                            if (res.ok) store.setPreviewAiProposalId(null);
+                          }}
+                        >
+                          <Check size={12} />
+                          이 제안 적용
+                        </button>
+                      )}
+                      {activePreviewProposal.status === 'pending' && proposalTreePreview.isStale && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => store.rebaseAiProposal(activePreviewProposal.id)}
+                        >
+                          <RefreshCw size={12} />
+                          현재 빌드로 재계산
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          store.setPob2CompareFromProposal(activePreviewProposal.id);
+                          store.setBuildSubTab('compare');
+                        }}
+                      >
+                        <GitCompareArrows size={12} />
+                        비교 탭에서 상세 보기
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => store.setPreviewAiProposalId(null)}
+                      >
+                        <X size={12} />
+                        미리보기 닫기
+                      </button>
+                    </div>
+                  </div>
+
+                  {proposalTreePreview.deltas.length > 0 && (
+                    <div className="a2ui-delta-strip">
+                      {proposalTreePreview.deltas.slice(0, 5).map((d) => {
+                        const sign = d.delta > 0 ? '+' : '';
+                        const cls = d.delta > 0 ? 'jade' : d.delta < 0 ? 'crimson' : '';
+                        return (
+                          <div key={d.key} className="a2ui-delta-pill">
+                            <span className="a2ui-delta-label">{d.labelKo}</span>
+                            <span className={`a2ui-delta-val num ${cls}`}>
+                              {d.after.toLocaleString()}
+                              {d.unit}{' '}
+                              {d.delta !== 0
+                                ? `(${sign}${d.delta.toLocaleString()}${d.unit}${
+                                    d.deltaPct !== null && d.unit !== '%'
+                                      ? ` / ${d.deltaPct > 0 ? '+' : ''}${d.deltaPct.toFixed(1)}%`
+                                      : ''
+                                  })`
+                                : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {switchableAiProposals.length > 1 && (
+                    <div className="build-proposal-switch-row">
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>다른 제안 바로 전환:</span>
+                      {switchableAiProposals.map((p) => {
+                        const active = p.id === activePreviewProposal.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`filter-chip ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              store.setPreviewAiProposalId(p.id);
+                              const nextPreview = previewProposalOnState(bundle, pob, p);
+                              if (nextPreview.focusNodeId) jumpToTreeNode(nextPreview.focusNodeId);
+                            }}
+                          >
+                            {p.titleKo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <div className="tree-split">
               <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">전체 패시브 트리</h2>
@@ -1053,6 +1309,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   treeEditMode={treeEditMode}
                   anointedNodeId={pob.anointedNodeId ?? null}
                   powerHighlightIds={powerHighlightIds}
+                  proposalAddedIds={proposalAddedNodeSet}
+                  proposalRemovedIds={proposalRemovedNodeSet}
                   heatmap={shownHeatmap}
                   heatmapSourceLabel={store.pobPrecise.view.available ? (nodePower.fresh ? 'PoB2 정밀' : '간이 추정') : undefined}
                   onSelectNode={(id) => setSelectedNodeId(id)}
@@ -1431,6 +1689,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 </section>
               </div>
             </div>
+            </>
           )}
         </>
       )}

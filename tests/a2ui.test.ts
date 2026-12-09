@@ -178,4 +178,207 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     expect(base.items[1].name).toBe('초기 B');
     expect(base.tags).toEqual(['dps', 'ehp']);
   });
+
+  it('mounts 3-envelope v1.0 consultation forms (createSurface -> updateComponents -> updateDataModel)', () => {
+    const surfaces = applyA2uiEnvelopes([], [
+      {
+        protocolVersion: '1.0',
+        agent_to_renderer: {
+          type: 'createSurface',
+          surfaceId: 'poe2-1-0-consult',
+          rootId: 'consult_card',
+          supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        },
+      },
+      {
+        protocolVersion: '1.0',
+        agent_to_renderer: {
+          type: 'updateComponents',
+          surfaceId: 'poe2-1-0-consult',
+          components: [
+            {
+              id: 'consult_card',
+              componentType: 'Card',
+              properties: { title: 'PoE 2 1.0 새 빌드 상담 폼' },
+              children: ['mode_chips', 'submit_btn'],
+            },
+            {
+              id: 'mode_chips',
+              componentType: 'ChoiceChips',
+              properties: {
+                label: '시작 방식',
+                value: '@path:/startMode',
+                options: ['새 캐릭터', '현재 캐릭터 활용'],
+              },
+            },
+            {
+              id: 'submit_btn',
+              componentType: 'Button',
+              properties: {
+                label: '1.0 빌드 추천 받기',
+                variant: 'primary',
+                '@call': { function: 'submitFormReply', arguments: { startMode: '@path:/startMode' } },
+              },
+            },
+          ],
+        },
+      },
+      {
+        protocolVersion: '1.0',
+        agent_to_renderer: {
+          type: 'updateDataModel',
+          surfaceId: 'poe2-1-0-consult',
+          dataModel: { startMode: '새 캐릭터', budgetEx: 80 },
+        },
+      },
+    ]);
+
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0].ready).toBe(true);
+    expect(surfaces[0].rootId).toBe('consult_card');
+    expect(surfaces[0].components.consult_card?.children).toEqual(['mode_chips', 'submit_btn']);
+    expect(getByJsonPointer(surfaces[0].dataModel, '/startMode')).toBe('새 캐릭터');
+  });
+
+  it('supports official A2UI v0.9/v1.0 keyed envelopes, flat props, child aliases, and v0.8 object components + ValueMap', () => {
+    // Official v0.9/v1.0 keyed envelopes with flat properties and aliases
+    const v09 = applyA2uiEnvelopes([], [
+      { version: '0.9', createSurface: { surfaceId: 'consult-v09', root: 'form_card' } },
+      {
+        version: '0.9',
+        updateComponents: {
+          surfaceId: 'consult-v09',
+          components: [
+            { id: 'form_card', component: 'Card', title: '1.0 빌드 상담', child: 'col' },
+            { id: 'col', component: 'Stack', children: ['style', 'btn'] },
+            {
+              id: 'style',
+              component: 'MultipleChoice',
+              label: '플레이 스타일',
+              selections: { path: '/playstyle' },
+              options: ['근접', '원거리', '소환수'],
+            },
+            {
+              id: 'btn',
+              component: 'Button',
+              label: '추천 받기',
+              action: {
+                name: 'submitFormReply',
+                context: [{ key: 'playstyle', value: { path: '/playstyle' } }],
+              },
+            },
+          ],
+        },
+      },
+      {
+        version: '0.9',
+        updateDataModel: {
+          surfaceId: 'consult-v09',
+          path: '/',
+          value: { playstyle: '근접' },
+        },
+      },
+    ]);
+
+    expect(v09).toHaveLength(1);
+    expect(v09[0].ready).toBe(true);
+    expect(v09[0].rootId).toBe('form_card');
+    expect(v09[0].components.form_card?.children).toEqual(['col']);
+    expect(v09[0].components.style?.componentType).toBe('ChoiceChips');
+    expect(resolveA2uiValue({ path: '/playstyle' }, v09[0].dataModel)).toBe('근접');
+    const callSpec = extractCallSpec(v09[0].components.btn?.properties);
+    expect(callSpec?.function).toBe('submitFormReply');
+    expect(resolveA2uiValue(callSpec?.arguments, v09[0].dataModel)).toEqual({ playstyle: '근접' });
+
+    // Official v0.8 object-keyed components + explicitList + ValueMap array + beginRendering.rootId
+    const v08 = applyA2uiEnvelopes([], [
+      {
+        surfaceUpdate: {
+          surfaceId: 'consult-v08',
+          components: [
+            {
+              id: 'card_root',
+              component: {
+                Card: {
+                  title: { literalString: 'PoE 2 1.0 새 빌드 상담 폼' },
+                  child: 'body_col',
+                },
+              },
+            },
+            {
+              id: 'body_col',
+              component: {
+                Column: {
+                  children: { explicitList: ['budget_slider'] },
+                },
+              },
+            },
+            {
+              id: 'budget_slider',
+              component: {
+                Slider: {
+                  label: { literalString: '장비 예산' },
+                  value: { path: '/budgetEx' },
+                  min: 10,
+                  max: 500,
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        dataModelUpdate: {
+          surfaceId: 'consult-v08',
+          contents: [
+            { key: 'budgetEx', valueNumber: 120 },
+            { key: 'mode', valueString: '새 캐릭터' },
+          ],
+        },
+      },
+      {
+        beginRendering: {
+          surfaceId: 'consult-v08',
+          rootId: 'card_root',
+        },
+      },
+    ]);
+
+    expect(v08).toHaveLength(1);
+    expect(v08[0].ready).toBe(true);
+    expect(v08[0].rootId).toBe('card_root');
+    expect(v08[0].components.body_col?.children).toEqual(['budget_slider']);
+    expect(getByJsonPointer(v08[0].dataModel, '/budgetEx')).toBe(120);
+    expect(resolveA2uiValue(v08[0].components.card_root?.properties?.title, v08[0].dataModel)).toBe(
+      'PoE 2 1.0 새 빌드 상담 폼',
+    );
+  });
+
+  it('normalizes inline nested child components while respecting component caps', () => {
+    const surfaces = applyA2uiEnvelopes([], [
+      {
+        type: 'createSurface',
+        surfaceId: 'inline-form',
+        dataModel: { goal: '보스' },
+        components: [
+          {
+            id: 'root',
+            componentType: 'Card',
+            properties: { title: '상담' },
+            children: [
+              {
+                componentType: 'Text',
+                properties: { text: '@path:/goal' },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(surfaces).toHaveLength(1);
+    expect(surfaces[0].ready).toBe(true);
+    expect(surfaces[0].components.root?.children).toEqual(['root_c0']);
+    expect(surfaces[0].components.root_c0?.componentType).toBe('Text');
+  });
 });

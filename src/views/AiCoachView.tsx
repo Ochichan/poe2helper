@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
-  Check,
   Copy,
+  GitCompareArrows,
   KeyRound,
   MessageSquarePlus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { AiChatPane } from '../components/AiChatPane';
+import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 
@@ -22,6 +22,7 @@ interface AiCoachViewProps {
 export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   const [threadSearch, setThreadSearch] = useState('');
   const [showInspector, setShowInspector] = useState(true);
+  const [showCompareMatrix, setShowCompareMatrix] = useState(false);
 
   const filteredThreads = useMemo(() => {
     const q = threadSearch.trim().toLowerCase();
@@ -79,6 +80,17 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <Copy size={12} />
             대화 내보내기
           </button>
+          {store.aiProposals.length > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${showCompareMatrix ? 'btn-primary' : ''}`}
+              aria-expanded={showCompareMatrix}
+              onClick={() => setShowCompareMatrix((v) => !v)}
+            >
+              <GitCompareArrows size={12} />
+              제안 한눈에 비교 ({store.aiProposals.length})
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm"
@@ -96,6 +108,42 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
           </button>
         </div>
       </div>
+
+      {showCompareMatrix && store.aiProposals.length > 0 && (
+        <section
+          className="panel panel-body build-proposal-tray"
+          aria-label="AI 제안 나란히 비교"
+          style={{ marginBottom: 10 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <GitCompareArrows size={14} style={{ color: 'var(--gold)' }} />
+              <strong style={{ fontSize: 13.5 }}>AI 빌드 제안 한눈에 비교</strong>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  store.setBuildSubTab('compare');
+                  store.setActiveView('build');
+                }}
+              >
+                빌드 비교 탭에서 보기
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label="제안 비교표 닫기"
+                onClick={() => setShowCompareMatrix(false)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+          <AiProposalCompareMatrix store={store} onJumpToTreeNode={onJumpToTreeNode} />
+        </section>
+      )}
 
       <div className={`ai-workspace ${showInspector ? 'with-inspector' : ''}`}>
         <aside className="panel ai-threads-panel" aria-label="AI 대화 스레드 목록">
@@ -192,77 +240,36 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
               </div>
 
               <div>
-                <div className="ai-section-label">빌드 변경 제안 기록 ({store.aiProposals.length})</div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
+                  <div className="ai-section-label">빌드 변경 제안 기록 ({store.aiProposals.length})</div>
+                  {store.aiProposals.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        store.setBuildSubTab('compare');
+                        store.setActiveView('build');
+                      }}
+                    >
+                      <GitCompareArrows size={11} />
+                      비교 탭
+                    </button>
+                  )}
+                </div>
                 {store.aiProposals.length === 0 ? (
                   <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '6px 0 0' }}>
                     AI가 패시브·스킬·장비 변경안을 시뮬레이션하면 이곳과 채팅 A2UI 카드에 표시됩니다.
                   </p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
-                    {store.aiProposals.slice(0, 8).map((prop) => (
-                      <div key={prop.id} className="ai-prop-mini">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
-                          <strong style={{ fontSize: 12.5 }}>{prop.titleKo}</strong>
-                          <span
-                            className={`tag ${
-                              prop.status === 'applied'
-                                ? 'tag-jade'
-                                : prop.status === 'rejected'
-                                  ? 'tag-crimson'
-                                  : 'tag-gold'
-                            }`}
-                          >
-                            {prop.status === 'applied' ? '적용됨' : prop.status === 'rejected' ? '기각됨' : '대기'}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                          {prop.changesKo.slice(0, 2).join(' · ')}
-                        </div>
-                        <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                          {prop.status === 'pending' && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-primary"
-                                onClick={() => store.applyAiProposal(prop.id)}
-                              >
-                                <Check size={11} />
-                                적용
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-ghost"
-                                onClick={() => store.rejectAiProposal(prop.id)}
-                              >
-                                <X size={11} />
-                                기각
-                              </button>
-                            </>
-                          )}
-                          {prop.status === 'applied' && (
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={store.canUndoProposalId !== prop.id}
-                              title={
-                                store.canUndoProposalId !== prop.id
-                                  ? '이후 다른 빌드 변경이 있어 이 제안만 단독 실행 취소할 수 없습니다.'
-                                  : '이 제안의 빌드 변경 사항을 즉시 되돌립니다.'
-                              }
-                              onClick={() =>
-                                void store.dispatchA2uiAction({
-                                  surfaceId: 'inspector',
-                                  call: { function: 'undoLastBuildChange', arguments: { proposalId: prop.id } },
-                                  resolvedArgs: { proposalId: prop.id },
-                                })
-                              }
-                            >
-                              <RotateCcw size={11} />
-                              실행 취소
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {store.aiProposals.slice(0, 10).map((prop) => (
+                      <AiProposalCard
+                        key={prop.id}
+                        proposal={prop}
+                        store={store}
+                        compact
+                        onJumpToTreeNode={onJumpToTreeNode}
+                      />
                     ))}
                   </div>
                 )}

@@ -2610,22 +2610,24 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.compare.set',
     group: 'build',
-    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset, --vault or --current.',
+    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset, --vault, --proposal or --current.',
     args: [
       { name: 'code', type: 'string', help: 'a share code (WLP2:...)' },
       { name: 'preset', type: 'string', help: 'a preset id, see build.preset.list' },
       { name: 'vault', type: 'string', help: 'a saved build id, see build.vault.list' },
+      { name: 'proposal', type: 'string', help: 'an AI proposal id, see ai.proposal.list' },
       { name: 'current', type: 'boolean', help: 'pin the current build as it is now' },
     ],
     mutates: true,
-    run: async ({ code, preset, vault, current }, ctx) => {
+    run: async ({ code, preset, vault, proposal, current }, ctx) => {
       const given = [
         code !== undefined,
         preset !== undefined,
         vault !== undefined,
+        proposal !== undefined,
         current !== undefined && current !== false,
       ].filter(Boolean).length;
-      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset, --vault or --current.');
+      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset, --vault, --proposal or --current.');
       const store = ctx.store();
       if (code !== undefined) {
         if (!isCompleteBuildState(decodePob2BuildCode(code))) {
@@ -2639,6 +2641,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       } else if (vault !== undefined) {
         findById(store.savedBuilds, vault, 'saved build');
         if (!store.setPob2CompareFromVault(vault)) throw new AgentError('bad_state', 'The saved build could not be used as a comparison.');
+      } else if (proposal !== undefined) {
+        findById(store.aiProposals, proposal, 'AI proposal');
+        requireBundle(store);
+        if (!store.setPob2CompareFromProposal(proposal)) throw new AgentError('bad_state', 'The AI proposal could not be used as a comparison.');
       } else {
         store.pinPob2CompareFromCurrent();
       }
@@ -3329,6 +3335,38 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'ai.proposal.rebase',
+    group: 'ai',
+    summary: 'Re-simulate an AI build proposal against the current build state so stale sibling proposals can be compared or applied cleanly.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().aiProposals, id, 'AI proposal');
+      const res = ctx.store().rebaseAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 재계산할 수 없습니다.');
+      const next = await settled(ctx);
+      const updated = next.aiProposals.find((p) => p.id === id);
+      return {
+        rebased: id,
+        deltas: updated?.deltas ?? [],
+        changesKo: updated?.changesKo ?? [],
+      };
+    },
+  }),
+  command({
+    name: 'ai.proposal.preview',
+    group: 'ai',
+    summary: 'Highlight an AI build proposal on the passive tree preview overlay, or clear preview when omitted.',
+    args: [{ name: 'id', type: 'string', help: 'AI proposal id, omit to clear preview' }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      if (id) findById(ctx.store().aiProposals, id, 'AI proposal');
+      ctx.store().setPreviewAiProposalId(id ?? null);
+      const next = await settled(ctx);
+      return { previewProposalId: next.previewAiProposalId };
+    },
+  }),
+  command({
     name: 'ai.tool.list',
     group: 'ai',
     summary: 'List curated read/compute/proposal/A2UI PoE 2 tools exposed over the MCP sandbox bridge.',
@@ -3501,6 +3539,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   restorePob2History: 'build.history.restore',
   setPob2CompareFromCode: 'build.compare.set',
   setPob2CompareFromPreset: 'build.compare.set',
+  setPob2CompareFromProposal: 'build.compare.set',
   pinPob2CompareFromCurrent: 'build.compare.set',
   clearPob2Compare: 'build.compare.clear',
   setPob2Notes: 'build.notes.set',
@@ -3533,6 +3572,11 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   cancelAiMessage: 'ai.cancel',
   applyAiProposal: 'ai.proposal.apply',
   rejectAiProposal: 'ai.proposal.reject',
+  rebaseAiProposal: 'ai.proposal.rebase',
+  setPreviewAiProposalId: 'ai.proposal.preview',
+  updateA2uiSurfaceDataModel: {
+    notExposed: 'UI-only local draft sync for interactive A2UI form controls before dispatching an action.',
+  },
   executeAiToolCommand: 'ai.tool.exec',
   dispatchA2uiAction: 'ai.a2ui.dispatch',
 };

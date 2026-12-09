@@ -7,7 +7,7 @@ import { createAgentRuntime } from '../src/agent/runtime';
 import { STATE_SECTIONS } from '../src/agent/snapshot';
 import { INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { runAiTurn } from '../src/ai/orchestrator';
-import { applyBuildProposal } from '../src/ai/proposalEngine';
+import { applyBuildProposal, previewProposalOnState, rebaseBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
 import type { A2uiActionDispatch } from '../src/ai/a2ui/types';
 import {
@@ -583,6 +583,7 @@ function createStatefulMockStore() {
     saveAiProviderApiKey: async () => store.aiAuthStatus,
     disconnectAiProviderAccount: async () => store.aiAuthStatus,
     aiProposals: [] as BuildProposal[],
+    previewAiProposalId: null as string | null,
     aiStreaming: false,
     aiTreeJumpRequest: null as { nodeId: string; nonce: number } | null,
     createAiThread: (titleKo?: string) => {
@@ -626,6 +627,25 @@ function createStatefulMockStore() {
     },
     rejectAiProposal: (id: string) => {
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p));
+    },
+    rebaseAiProposal: (id: string) => {
+      const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!prop) return { ok: false, errorKo: 'not found' };
+      const res = rebaseBuildProposal(bundle, store.pob2State, prop);
+      if (!res.ok || !res.proposal) return { ok: false, errorKo: res.errorKo };
+      store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? res.proposal! : p));
+      return { ok: true };
+    },
+    setPreviewAiProposalId: (id: string | null) => {
+      store.previewAiProposalId = id;
+    },
+    setPob2CompareFromProposal: (id: string) => {
+      const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!prop) return false;
+      const preview = previewProposalOnState(bundle, store.pob2State, prop);
+      store.pob2CompareRef = { labelKo: `AI 제안 · ${prop.titleKo}`, state: preview.simulatedState };
+      store.pob2CompareReport = preview.afterReport;
+      return true;
     },
     executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
       if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
@@ -950,6 +970,10 @@ describe('wl CLI command registry coverage', () => {
     await call('ai.cancel');
     const propList = await call('ai.proposal.list', { status: 'pending' });
     expect(propList.count).toBeGreaterThan(0);
+    await call('ai.proposal.preview', { id: propList.proposals[0].id });
+    await call('build.compare.set', { proposal: propList.proposals[0].id });
+    await call('ai.proposal.rebase', { id: propList.proposals[0].id });
+    await call('ai.proposal.preview', {});
     await call('ai.proposal.apply', { id: propList.proposals[0].id });
     const ask2 = await call('ai.ask', { prompt: '생존 EHP 효율 패시브 제안해 줘' });
     if (ask2.proposals.length > 0) {

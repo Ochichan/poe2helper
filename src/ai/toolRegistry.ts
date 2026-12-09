@@ -19,6 +19,7 @@ import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import type { AppStore } from '../store/useAppStore';
+import { applyA2uiEnvelopes, isSurfaceRenderable } from './a2ui/processor';
 import type { A2uiEnvelope } from './a2ui/types';
 import { simulateBuildProposal } from './proposalEngine';
 import type { AiToolDef, BuildProposal, ProposalOp } from '../types/ai';
@@ -162,13 +163,42 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
   {
     name: 'render_a2ui_surface',
     description:
-      'A2UI v1.0 선언적 위젯을 채팅 버블 안에 렌더링합니다. basic/v1(Column, Row, Card, Text, Badge, MetricGrid, Table, Alert, Button, ChoiceChips, Slider, Select, TextField, Toggle) 및 wraeclast-poe2/v1(BuildDiffCard, PassiveNodeCard, SkillLinkCard, TradeSearchCard, RegexCopyCard, CheatsheetAlertCard)를 지원합니다.',
+      'A2UI v1.0 선언적 위젯을 채팅 버블 안에 렌더링합니다. 권장 단일 엔벨로프 형식: { protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "unique-id", rootId: "root", dataModel: { key: "초기값" }, components: [{ id: "root", componentType: "Card", properties: { title: "제목", subtitle: "설명", badge: "A2UI" }, children: ["col"] }, { id: "col", componentType: "Column", properties: { gap: 10 }, children: ["chips", "btn"] }, { id: "chips", componentType: "ChoiceChips", properties: { label: "선택", value: "@path:/key", options: ["옵션1", "옵션2"] } }, { id: "btn", componentType: "Button", properties: { label: "제출", variant: "primary", "@call": { function: "submitFormReply", arguments: { key: "@path:/key" } } } }] } }. 지원 컴포넌트: basic(Column, Row, Card, Text, Badge, Divider, MetricGrid, Table, Alert, Button, ChoiceChips, Slider, Select, TextField, Toggle) 및 wraeclast-poe2(BuildDiffCard, PassiveNodeCard, SkillLinkCard, TradeSearchCard, RegexCopyCard, CheatsheetAlertCard).',
     parameters: {
       type: 'object',
       properties: {
         envelopes: {
           type: 'array',
-          items: { type: 'object' },
+          description: 'A2UI v1.0 createSurface(또는 updateComponents/updateDataModel) 엔벨로프 배열. 모든 컴포넌트는 id와 componentType, properties, children(자식 id 문자열 배열)을 가집니다.',
+          items: {
+            type: 'object',
+            properties: {
+              protocolVersion: { type: 'string' },
+              agent_to_renderer: {
+                type: 'object',
+                properties: {
+                  type: { type: 'string', enum: ['createSurface', 'updateComponents', 'updateDataModel', 'deleteSurface'] },
+                  surfaceId: { type: 'string' },
+                  rootId: { type: 'string' },
+                  supportedCatalogIds: { type: 'array', items: { type: 'string' } },
+                  dataModel: { type: 'object' },
+                  components: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        id: { type: 'string' },
+                        '@catalogId': { type: 'string' },
+                        componentType: { type: 'string' },
+                        children: { type: 'array', items: { type: 'string' } },
+                        properties: { type: 'object' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       },
       required: ['envelopes'],
@@ -623,11 +653,36 @@ export function executeAiTool(
 
       case 'render_a2ui_surface': {
         const rawEnvs = Array.isArray(args.envelopes) ? (args.envelopes as A2uiEnvelope[]) : [];
+        if (rawEnvs.length === 0) {
+          return {
+            ok: false,
+            labelKo,
+            summaryKo: 'A2UI 엔벨로프가 비어 있음',
+            data: { rendered: 0, error: 'envelopes 배열에 최소 1개의 createSurface 엔벨로프가 필요합니다.' },
+          };
+        }
+        const mounted = applyA2uiEnvelopes([], rawEnvs).filter(isSurfaceRenderable);
+        if (mounted.length === 0) {
+          return {
+            ok: false,
+            labelKo,
+            summaryKo: 'A2UI 서피스 형식 오류 (렌더링 불가)',
+            data: {
+              rendered: 0,
+              error:
+                '전달된 envelopes에서 렌더링 가능한 A2UI 서피스가 생성되지 않았습니다. ' +
+                '{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "form-1", rootId: "root", dataModel: {...}, components: [{ id: "root", componentType: "Card", properties: { title: "..." }, children: ["col"] }, ...] } } 형식으로 다시 호출해 주세요.',
+            },
+          };
+        }
         return {
-          ok: rawEnvs.length > 0,
+          ok: true,
           labelKo,
-          summaryKo: `A2UI 서피스 ${rawEnvs.length}건 마운트`,
-          data: { rendered: rawEnvs.length },
+          summaryKo: `A2UI 서피스 ${mounted.length}건 마운트`,
+          data: {
+            rendered: mounted.length,
+            surfaceIds: mounted.map((s) => s.surfaceId),
+          },
           a2uiEnvelopes: rawEnvs,
         };
       }

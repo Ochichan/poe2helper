@@ -26,6 +26,8 @@ interface PassiveTreeCanvasProps {
   treeEditMode?: 'main' | 'ws1' | 'ws2';
   anointedNodeId?: string | null;
   powerHighlightIds: Set<string>;
+  proposalAddedIds?: Set<string>;
+  proposalRemovedIds?: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
   heatmapSourceLabel?: string;
   onSelectNode: (nodeId: string) => void;
@@ -60,6 +62,8 @@ export function PassiveTreeCanvas({
   treeEditMode = 'main',
   anointedNodeId,
   powerHighlightIds,
+  proposalAddedIds,
+  proposalRemovedIds,
   heatmap = null,
   heatmapSourceLabel,
   onSelectNode,
@@ -248,6 +252,8 @@ export function PassiveTreeCanvas({
       hoverPathSet,
       searchMatches,
       powerHighlightIds,
+      proposalAddedIds,
+      proposalRemovedIds,
       heatmap,
       selectedNodeId,
       hoveredId,
@@ -269,6 +275,8 @@ export function PassiveTreeCanvas({
     hoverPathSet,
     searchMatches,
     powerHighlightIds,
+    proposalAddedIds,
+    proposalRemovedIds,
     heatmap,
     selectedNodeId,
     hoveredId,
