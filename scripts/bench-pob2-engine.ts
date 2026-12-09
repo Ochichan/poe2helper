@@ -49,6 +49,7 @@ function summarize(times: number[]): BenchStats {
 
 function measure(fn: () => unknown, warmup: number, iterations: number): BenchStats {
   for (let i = 0; i < warmup; i++) fn();
+  // oxlint-disable-next-line no-new-array -- length, then every index is assigned before summarize reads it
   const times: number[] = new Array(iterations);
   for (let i = 0; i < iterations; i++) {
     const t0 = performance.now();

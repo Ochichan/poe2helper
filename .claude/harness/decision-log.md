@@ -45,6 +45,8 @@ Mechanical, behavior-preserving fixes from the first run (18 errors):
 - `scripts/sync-pob2-data.mjs` had 11 object keys written twice. JavaScript keeps the later value. The earlier entries were removed, including `Biting Frost` and `Immolate`, whose earlier Korean strings were already overwritten at runtime.
 - `matched.slice(0, 12)` was copied with a spread that `slice` already returns.
 - `Boolean(nextNode.asc)` in a condition was the same test as the value itself. #15 replaced that path search, so the merge keeps main's stat-compiler lines and the `Boolean` site is gone.
+
+#15 added code that oxlint's correctness rules flag. The keystone outline used `i ? ctx.lineTo(...) : ctx.moveTo(...)` for the side effect. That is now `if (i) ctx.lineTo(...); else ctx.moveTo(...)`, the same calls. Five `new Array(length)` sites stay, with `oxlint-disable-next-line no-new-array`: `getTreeIdx` and `nodeLines` in `src/engine/pob2Engine.ts`, and the bench sample buffer in `scripts/bench-pob2-engine.ts`. Each array's length is the argument, and slots are written by index or read as holes. `Array.from({ length })` would fill those holes with `undefined` up front, which is a different allocation on the 4,892-node index. The rule itself stays an error.
 - `{...conditions}` and `{...saved.displayPrefs}` match `{...(x ?? {})}` because object spread ignores null and undefined.
 - The eval fixture's `?.startNodeId!` is now a throw when the foreign class start is missing. The success path is the same string.
 

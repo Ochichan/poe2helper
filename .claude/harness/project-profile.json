@@ -58,13 +58,13 @@
       "id": "ts-lint",
       "cmd": "npm run lint",
       "provenance": "RUN-VERIFIED",
-      "notes": "oxlint 1.97.0, categories.correctness error, paths src tests scripts. last_run: exit 0 on 2026-12-09. 0 findings. Two narrow disables are in the decision log."
+      "notes": "oxlint 1.97.0, categories.correctness error, paths src tests scripts. last_run: exit 0 on 2026-12-09 after merging #15. 0 findings. Narrow disables are in the decision log."
     },
     {
       "id": "depcruise",
       "cmd": "npm run depcruise",
       "provenance": "RUN-VERIFIED",
-      "notes": "dependency-cruiser 18.9.1. last_run: exit 0 on 2026-12-09. 0 errors, 0 warnings, 134 modules, 546 dependencies. Type-only edges are not followed, so the AppStore type imports are not cycles."
+      "notes": "dependency-cruiser 18.9.1. last_run: exit 0 on 2026-12-09 after merging #15. 0 errors, 0 warnings, 139 modules, 563 dependencies. Type-only edges are not followed, so the AppStore type imports are not cycles."
     },
     {
       "id": "knip",
