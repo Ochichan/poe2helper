@@ -5,7 +5,6 @@ import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
 export const BUILD_HISTORY_LIMIT = 50;
 export const BUILD_NOTES_LIMIT = BUILD_NOTES_MAX_CHARS;
 
-/** Edits of one typed field inside this window (ms) become one history entry. */
 const MERGE_WINDOW_MS = 1000;
 
 export interface BuildHistoryEntry {
@@ -13,7 +12,6 @@ export interface BuildHistoryEntry {
   at: number;
   labelKo: string;
   mergeKey: string | null;
-  /** The build before the change. */
   state: Pob2BuildState;
 }
 
@@ -43,14 +41,11 @@ export interface BuildStructureDiff {
   passivesOnlyReference: string[];
   passiveCountOnlyCurrent: number;
   passiveCountOnlyReference: number;
-  /** `noteKo` says what differs when both sides show the same item name. */
   gear: { slotId: GearSlotId; slotKo: string; current: string; reference: string; noteKo: string }[];
   skillsOnlyCurrent: string[];
   skillsOnlyReference: string[];
   configDiffers: boolean;
 }
-
-// ---------------------------------------------------------------- change description
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -58,10 +53,7 @@ function gearSlotIds(a: Pob2BuildState, b: Pob2BuildState): GearSlotId[] {
   return [...new Set([...Object.keys(a.gear), ...Object.keys(b.gear)])] as GearSlotId[];
 }
 
-/**
- * Names what changed between two builds. Returns null when only the notes differ or nothing
- * differs, because the history does not track notes.
- */
+/** Returns null when nothing or only notes changed. */
 export function describeBuildChange(
   prev: Pob2BuildState,
   next: Pob2BuildState,
@@ -92,8 +84,7 @@ export function describeBuildChange(
   if (changedSlots.length > 0) {
     const slot = changedSlots[0];
     labels.push(changedSlots.length === 1 ? `장비 변경 · ${next.gear[slot]?.slotKo ?? slot}` : `장비 변경 · ${changedSlots.length}부위`);
-    // Only the typed fields of one item merge: its numbers and its mod lines. Equipping another
-    // item or socketing a rune is a discrete action.
+    // Merge numeric/mod edits only when item identity and sockets match.
     const identity = (g: EquippedGearSlot | undefined) =>
       g ? [g.nameKo, g.baseType, g.maxSockets, g.runeSlotKeys, g.socketedIds] : null;
     if (changedSlots.length === 1 && same(identity(prev.gear[slot]), identity(next.gear[slot]))) mergeKey = `gear:${slot}`;
@@ -101,7 +92,6 @@ export function describeBuildChange(
 
   if (!same(prev.skills, next.skills)) {
     labels.push('스킬 변경');
-    // Gem level and quality are typed number fields. Every other skill edit is a discrete action.
     if (prev.skills.length === next.skills.length) {
       const typed = (['gemLevel', 'quality'] as const).flatMap((field) =>
         next.skills.flatMap((setup, i) => {
@@ -117,7 +107,6 @@ export function describeBuildChange(
   }
   if (prev.activeSkillSetupId !== next.activeSkillSetupId) labels.push('주력 스킬 변경');
 
-  // Level, build name and enemy level have no typed field in the app, so they never merge.
   if (prev.level !== next.level) labels.push(`레벨 ${next.level}`);
   if (prev.enemyResPct !== next.enemyResPct || prev.enemyLevel !== next.enemyLevel) {
     labels.push('적 설정 변경');
@@ -162,7 +151,6 @@ export function describeBuildChange(
   }
   if (!sameBuildConfig(prev.config, next.config)) {
     labels.push('설정 변경');
-    // Only the typed fields merge. Toggling a condition or picking an act count is a discrete action.
     const before = resolveBuildConfig(prev.config);
     const after = resolveBuildConfig(next.config);
     const differing = (Object.keys(before) as (keyof typeof before)[]).filter((field) => !same(before[field], after[field]));
@@ -175,12 +163,9 @@ export function describeBuildChange(
   return { labelKo: labels.join(', '), mergeKey: labels.length === 1 ? mergeKey : null };
 }
 
-// ---------------------------------------------------------------- history
-
 let entrySeq = 0;
 const nextEntryId = (now: number): string => `h${now.toString(36)}-${(entrySeq++).toString(36)}`;
 
-/** The state to restore, keeping the notes the player has now. */
 function withNotesOf(state: Pob2BuildState, source: Pob2BuildState): Pob2BuildState {
   const copy = { ...state };
   if (source.notes === undefined) delete copy.notes;
@@ -238,7 +223,6 @@ export function redoBuildChange(
   };
 }
 
-/** Returns the build to the state before the entry's change. Redo then replays the undone entries oldest first. */
 export function restoreBuildHistory(
   history: BuildHistory,
   current: Pob2BuildState,
@@ -255,8 +239,6 @@ export function restoreBuildHistory(
   }
   return result;
 }
-
-// ---------------------------------------------------------------- compare
 
 interface StatSpec {
   key: keyof Pob2CalcReport;
@@ -316,7 +298,6 @@ export function compareBuildReports(current: Pob2CalcReport, reference: Pob2Calc
 const isNotable = (node: Pob2TreeNode | undefined): node is Pob2TreeNode =>
   node !== undefined && (node.kind === 'notable' || node.kind === 'keystone' || node.kind === 'ascNotable');
 
-/** How the caller wants passives and skills named. Without it the diff uses the data's own English names and ids. */
 export interface BuildCompareNames {
   node?: (node: Pob2TreeNode) => string;
   skill?: (activeSkillId: string) => string;

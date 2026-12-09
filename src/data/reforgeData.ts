@@ -122,7 +122,6 @@ export const BUILD_REFORGE_PRESETS: BuildReforgePreset[] = [
 ];
 
 export const MOD_POOL: ModPoolEntry[] = [
-  // Weapon Prefixes
   {
     id: 'm-phys-pct',
     group: 'phys_pct',
@@ -235,7 +234,6 @@ export const MOD_POOL: ModPoolEntry[] = [
     categories: ['wand', 'amulet'],
     pattern: 'increased spell damage|주문 피해.*증가',
   },
-  // Weapon Suffixes
   {
     id: 'm-atk-spd',
     group: 'attack_speed',
@@ -376,7 +374,6 @@ export const MOD_POOL: ModPoolEntry[] = [
     categories: ['bow', 'crossbow', 'spear', 'quarterstaff', 'body_armour'],
     pattern: 'stun duration|기절 지속시간',
   },
-  // Armour / Jewellery Prefixes & Suffixes
   {
     id: 'm-life',
     group: 'max_life',

@@ -292,10 +292,6 @@ function withReplacedSlot(state: Pob2BuildState, slotId: GearSlotId, candidate: 
   };
 }
 
-/**
- * Evaluates marginal DPS% and EHP% contribution of each candidate affix on the chosen gear slot
- * and builds ToS-compliant official PoE 2 Trade weighted-sum search URLs.
- */
 export function computeSlotStatWeights(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
@@ -316,7 +312,6 @@ export function computeSlotStatWeights(
       base.effectiveDps > 0 ? Math.round(((next.effectiveDps - base.effectiveDps) / base.effectiveDps) * 1000) / 10 : 0;
     const ehpGainPct =
       base.overallEhp > 0 ? Math.round(((next.overallEhp - base.overallEhp) / base.overallEhp) * 1000) / 10 : 0;
-    // Also give small credit when spirit is in deficit and the probe adds spirit
     const spiritNeedBoost = probe.id === 'w-spirit' && base.freeSpirit < 0 ? 6 : 0;
     const score =
       objective === 'dps'
@@ -388,9 +383,6 @@ export function computeSlotStatWeights(
   };
 }
 
-/**
- * Compares pasted PoE 2 Ctrl+C item text against the currently equipped item in the target slot.
- */
 export function comparePastedItemAgainstSlot(
   tree: Pob2TreeData,
   gemsData: Pob2GemsData,
@@ -470,9 +462,6 @@ export function comparePastedItemAgainstSlot(
   };
 }
 
-/**
- * Generates a vendor/stash search regex tailored to the build's current needs (capped at 250 chars).
- */
 export function buildVendorRegexFromBuild(
   state: Pob2BuildState,
   report: Pob2CalcReport,

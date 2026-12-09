@@ -353,7 +353,6 @@ function ResistBreakdownRows({
   );
 }
 
-/** Calcs tab: transparent Base/Increased/More breakdown of Life, Resistances, Defenses, Max Hits, EHP, and Offense. */
 export function BuildCalcsPanel({ store }: PanelProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -408,7 +407,6 @@ export function BuildCalcsPanel({ store }: PanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Top Bar: Active Assumptions & Section Filter */}
       <section className="panel panel-body" aria-label="계산 전제와 섹션 선택" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="segmented" role="group" aria-label="계산 섹션 필터" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
@@ -470,7 +468,6 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </div>
       </section>
 
-      {/* Section 1: Max Hit by Damage Type & EHP Formula */}
       {showMaxHit && (
         <section className="panel" aria-label="피해 유형별 최대 피격">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
@@ -641,7 +638,6 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </section>
       )}
 
-      {/* Section 2: Life, ES, Runic Ward, Armour, Evasion + Deflect/Block */}
       {showDefense && (
         <section className="panel" aria-label="생명력 및 방어 계산 내역">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
@@ -734,7 +730,6 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </section>
       )}
 
-      {/* Section 3: Resistances Breakdown */}
       {showResists && (
         <section className="panel" aria-label="저항 계산 내역">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
@@ -771,7 +766,6 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </section>
       )}
 
-      {/* Section 4: Offense & Resources (Spirit + Attributes) */}
       {showOffense && (
         <>
           {offense && (

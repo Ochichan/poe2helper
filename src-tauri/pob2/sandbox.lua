@@ -11,7 +11,6 @@ local pcall_, error_, setmetatable_ = pcall, error, setmetatable
 local real_jit = rawget(_G, "jit")
 local real_debug = rawget(_G, "debug")
 
--- Log -------------------------------------------------------------------------------------
 -- The production host has no console, so print goes to a bounded in-memory log.
 __wl_log = {}
 local LOG_MAX = 200
@@ -31,8 +30,6 @@ function print(...)
 	log_line(table_.concat(parts, "\t"))
 end
 
--- Path handling ---------------------------------------------------------------------------
--- PoB2 runs as if the working directory were src/, so relative paths resolve under src/.
 -- Returns a normalised repo-root-relative path, or nil when the path leaves the repo.
 local function collapse(path)
 	local out = {}
@@ -94,7 +91,6 @@ local function resolve_read(path)
 	return data, rel
 end
 
--- Compiling -------------------------------------------------------------------------------
 local BYTECODE_ERR = "loading precompiled bytecode is not allowed"
 
 local function compile(src, chunkname)
@@ -157,8 +153,6 @@ function dofile(path)
 	return fn()
 end
 
--- require ---------------------------------------------------------------------------------
--- Same candidate order PoB2 would use with its runtime LUA_PATH.
 local SEARCH = { "src/?.lua", "src/?/init.lua", "runtime/lua/?.lua", "runtime/lua/?/init.lua" }
 
 -- Only these libraries stay reachable through package.loaded. os, io and jit are added
@@ -210,7 +204,6 @@ package.preload["lua-utf8"] = function()
 		local _, n = string_.gsub(s, CP, "")
 		return n
 	end
-	-- Moves i by n bytes, the same as the real call for single-byte text.
 	function u.next(s, i, n)
 		return i + (n or 1)
 	end
@@ -267,7 +260,6 @@ function require(name)
 	return package.loaded[name]
 end
 
--- Read-only io ----------------------------------------------------------------------------
 local File = {}
 File.__index = File
 File.__metatable = "file"
@@ -425,7 +417,6 @@ sandbox_io.stdout, sandbox_io.stderr, sandbox_io.stdin = null_stream, null_strea
 
 io = sandbox_io
 
--- os, debug, jit --------------------------------------------------------------------------
 os = {
 	clock = os_.clock,
 	time = os_.time,
@@ -447,7 +438,7 @@ else
 	}
 end
 
--- Launch.lua calls jit.opt.start; nothing else of the jit table is exposed.
+-- Exposes only safe metadata/optimizer controls (jit.opt.start, version, status, etc.); jit.on is a no-op.
 if real_jit then
 	jit = {
 		opt = { start = real_jit.opt and real_jit.opt.start or function() end },

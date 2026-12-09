@@ -5,7 +5,6 @@ local null = json.null
 local M = wl.methods
 wl.nullArgs.setConfig = true
 
--- Helpers ---------------------------------------------------------------------------------
 local function plain(s)
 	s = string.gsub(s, "%^x%x%x%x%x%x%x", "")
 	return (string.gsub(s, "%^%d", ""))
@@ -19,7 +18,6 @@ local function num(v)
 	return v
 end
 
--- Returns a JSON-safe copy of a scalar, or nil for anything else.
 local function scalar(v)
 	local t = type(v)
 	if t == "number" then
@@ -35,7 +33,6 @@ local function scalar(v)
 end
 wl.scalar = scalar
 
--- Like scalar, but returns JSON null instead of nil.
 local function jsonval(v)
 	local s = scalar(v)
 	if s == nil then
@@ -143,7 +140,6 @@ local function summary()
 end
 wl.summary = summary
 
--- Build lifecycle -------------------------------------------------------------------------
 local function switch_to_build(name, xml)
 	if GlobalCache and GlobalCache.cachedData then
 		wipeGlobalCache()
@@ -169,7 +165,6 @@ function M.newBuild()
 	return { summary = summary(), warnings = collect_warnings() }
 end
 
--- XML nodes in the active spec that this tree version does not know.
 local function missing_node_warning(doc, b)
 	local root = doc[1]
 	for _, child in ipairs(root) do
@@ -287,7 +282,6 @@ function M.status()
 	}
 end
 
--- Outputs ---------------------------------------------------------------------------------
 -- Equipped mod lines the parser did not understand carry modLine.extra (the same flag
 -- ItemsTab uses to colour a line red). Custom lines are checked with modLib.parseMod.
 local MOD_LINE_FIELDS = { "implicitModLines", "explicitModLines", "enchantModLines", "runeModLines", "buffModLines" }
@@ -428,7 +422,6 @@ function M.outputs()
 	}
 end
 
--- Main skill and Full DPS -----------------------------------------------------------------
 local function group_at(index)
 	local b = wl.build()
 	local group = type(index) == "number" and b.skillsTab.socketGroupList[index]
@@ -530,7 +523,6 @@ function M.setCalcMode(args)
 	return { mode = args.mode }
 end
 
--- Config ----------------------------------------------------------------------------------
 local config_vars
 local function var_table()
 	if not config_vars then

@@ -1795,7 +1795,6 @@ export function pobChoiceKo(label: string): string {
   return lookup(POB_CONFIG_CHOICE_KO, label) ?? withoutColon(label);
 }
 
-// Column headers of the Calcs sheet that the label table does not cover.
 const POB_CALC_HEADER_KO: Record<string, string> = {
   'All Types': '전체',
   Total: '합계',
@@ -1816,7 +1815,6 @@ export function pobCalcLabelKo(label: string): string {
 
 const ATTRIBUTE_KO: Record<string, string> = { Strength: '힘', Dexterity: '민첩', Intelligence: '지능' };
 
-/** Path of Building 2 writes its build warnings in English. This covers the ones a planner build produces. */
 export function pobWarningKo(text: string): string {
   let m = text.match(/^You do not meet the (Strength|Dexterity|Intelligence) requirement of (.+)$/);
   if (m) return `${m[2]}의 ${ATTRIBUTE_KO[m[1]]} 요구치가 부족합니다`;

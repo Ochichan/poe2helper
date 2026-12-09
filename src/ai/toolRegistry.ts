@@ -561,7 +561,6 @@ export function executeAiTool(
             data: { league: store.marketRates.league, items },
           };
         }
-        // cheatsheets
         const matchedSheets = CHEAT_SHEETS.filter((s) => {
           if (!q) return true;
           const entriesText = s.sections

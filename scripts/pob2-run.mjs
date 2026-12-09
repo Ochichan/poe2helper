@@ -53,7 +53,6 @@ function listLua(dir) {
     : [];
 }
 
-// Runs a call sequence and returns the parsed array of dispatch results.
 export function runSequence(seq, { devModules = true, trace = false } = {}) {
   const luajit = findLuajit();
   if (!luajit) throw new Error('luajit not found (set LUAJIT or install it, e.g. brew install luajit)');

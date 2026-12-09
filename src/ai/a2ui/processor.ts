@@ -52,7 +52,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Parses RFC 6901 JSON Pointer (`/a/b/0`) into path segments. */
 export function parseJsonPointer(pointer: string): string[] {
   const clean = pointer.startsWith('@path:') ? pointer.slice('@path:'.length) : pointer;
   if (!clean || clean === '/') return [];
@@ -139,7 +138,6 @@ export function setByJsonPointer(
   return clone;
 }
 
-/** Resolves `@path:/...` values recursively against a surface's `dataModel`. */
 export function resolveA2uiValue(value: unknown, dataModel: Record<string, unknown>, depth = 0): unknown {
   if (depth > 8) return value;
   if (typeof value === 'string' && value.startsWith('@path:')) {
@@ -218,9 +216,6 @@ function mergeComponents(
   return next;
 }
 
-/**
- * Pure reducer that applies an A2UI v1.0 (or v0.8/v0.9) message envelope to an array of surfaces.
- */
 export function applyA2uiEnvelope(
   surfaces: readonly A2uiSurfaceState[],
   envelope: A2uiEnvelope | Record<string, unknown>,
@@ -242,7 +237,6 @@ export function applyA2uiEnvelope(
     }
   };
 
-  // A2UI v1.0 envelope
   if (env.agent_to_renderer && isRecord(env.agent_to_renderer)) {
     const msg = env.agent_to_renderer;
     if (msg.type === 'createSurface' && typeof msg.surfaceId === 'string' && msg.surfaceId.trim()) {
@@ -302,7 +296,6 @@ export function applyA2uiEnvelope(
     }
   }
 
-  // v0.8 / v0.9 backward compatibility: surfaceUpdate / dataModelUpdate / beginRendering / deleteSurface
   if (env.surfaceUpdate && isRecord(env.surfaceUpdate) && typeof env.surfaceUpdate.surfaceId === 'string') {
     const sid = env.surfaceUpdate.surfaceId;
     upsert(sid, (prev) => {
@@ -378,10 +371,6 @@ export function applyA2uiEnvelopes(
   return acc;
 }
 
-/**
- * Extracts fenced ```a2ui ... ``` JSON or JSONL blocks from assistant markdown text,
- * returning cleaned markdown and parsed A2UI envelopes.
- */
 export function extractA2uiFromMarkdown(markdown: string): {
   cleanText: string;
   envelopes: A2uiEnvelope[];
@@ -391,7 +380,6 @@ export function extractA2uiFromMarkdown(markdown: string): {
     .replace(/```a2ui\s*\n([\s\S]*?)```/gi, (_full, body: string) => {
       const trimmed = body.trim();
       if (!trimmed) return '';
-      // Try full JSON (object or array) first
       try {
         const parsed = JSON.parse(trimmed);
         if (Array.isArray(parsed)) {
@@ -403,7 +391,6 @@ export function extractA2uiFromMarkdown(markdown: string): {
         }
         return '';
       } catch {
-        // Fallback: JSONL line-by-line
         for (const line of trimmed.split('\n')) {
           const l = line.trim();
           if (!l) continue;
@@ -411,7 +398,6 @@ export function extractA2uiFromMarkdown(markdown: string): {
             const parsed = JSON.parse(l);
             if (isRecord(parsed)) envelopes.push(parsed as A2uiEnvelope);
           } catch {
-            // ignore malformed lines
           }
         }
         return '';

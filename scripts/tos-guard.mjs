@@ -467,7 +467,7 @@ function checkPob2Methods(allow) {
     else if (!baseline.has(method)) {
       fail(
         `new pob2_call method: ${method}. Check that it reads no clipboard, captures no screen, touches no other process ` +
-          'and sends no input, then add it to pob2Methods in .claude/harness/tos-allowlist.json.',
+          'and sends no input, then add it to pob2Methods in .semgrep/tos-allowlist.json.',
       );
     }
   }
@@ -496,7 +496,7 @@ function selfTestParser() {
 }
 
 function checkAllowlist() {
-  const allow = readJson('.claude/harness/tos-allowlist.json');
+  const allow = readJson('.semgrep/tos-allowlist.json');
   const baselineCaps = allow.capabilities ?? {};
   const baselineCommands = new Set(allow.commands ?? []);
   const actualCaps = collectCapabilityFiles();
@@ -605,7 +605,7 @@ function checkSemgrep() {
 const BANNED_WINDOWS_FEATURES = ['Win32_System_Diagnostics_Debug', 'Win32_UI_Input_KeyboardAndMouse'];
 
 // cargo-deny 0.22 [[bans.features]] cannot name the crate that enabled a feature.
-// Owner decision 2026-12-09 option A: only Tauri's runtime chain may enable these.
+// Only Tauri's runtime chain may enable these features.
 const TAURI_RUNTIME_CHAIN = new Set([
   'tao',
   'wry',

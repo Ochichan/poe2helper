@@ -119,7 +119,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
     const entries: PaletteEntry[] = [
-      // AI Build Coach & A2UI
       {
         id: 'nav-ai-coach',
         groupKo: 'AI 빌드 코치',
@@ -154,7 +153,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
           void store.sendAiMessage('새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.', { openDrawer: true });
         },
       },
-      // Build tabs
       {
         id: 'nav-build-vault',
         groupKo: '빌드 화면',
@@ -265,7 +263,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
           store.setActiveView('build');
         },
       },
-      // Other app screens
       {
         id: 'nav-command',
         groupKo: '앱 화면',
@@ -314,7 +311,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         keywords: 'squad party checklist 오픈런 파티 체크리스트',
         run: () => store.setActiveView('squad'),
       },
-      // Quick Actions
       {
         id: 'act-undo',
         groupKo: '빠른 동작',
@@ -420,7 +416,6 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
 
     const out = [...matched.slice(0, 12)];
 
-    // Full-tree ranked passive node search when query has 2+ chars
     if (q.length >= 2 && indexedTreeNodes.length > 0) {
       for (const { node, nameKo } of searchPassiveNodesForPalette(indexedTreeNodes, q, 8)) {
         out.push({

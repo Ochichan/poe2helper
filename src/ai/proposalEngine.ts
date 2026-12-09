@@ -42,11 +42,6 @@ function canonicalSerialize(value: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
-/**
- * Complete deterministic fingerprint of the full `Pob2BuildState` so any intervening user edit
- * (swapping a node, editing a mod line, changing flasks/charms/jewels/config/etc.) invalidates
- * the cached `simulatedState` and triggers clean re-simulation instead of clobbering edits.
- */
 export function fingerprintBuildState(state: Pob2BuildState): string {
   return canonicalSerialize(state);
 }
@@ -517,11 +512,7 @@ export interface ApplyBuildProposalResult {
   errorKo?: string;
 }
 
-/**
- * Applies a previously simulated `BuildProposal` to `currentState` ONLY when the state fingerprint
- * still matches `proposal.baseFingerprint` verbatim. Stale proposals are unconditionally rejected so
- * the user's approved Before/After delta card always matches the post-apply calculation 100%.
- */
+/** Rejects if `currentState` fingerprint differs from `proposal.baseFingerprint`. */
 export function applyBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,

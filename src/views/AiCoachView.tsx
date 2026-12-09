@@ -98,7 +98,6 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
       </div>
 
       <div className={`ai-workspace ${showInspector ? 'with-inspector' : ''}`}>
-        {/* Left: Threads */}
         <aside className="panel ai-threads-panel" aria-label="AI 대화 스레드 목록">
           <div className="panel-header" style={{ padding: '10px 12px', gap: 6 }}>
             <span className="panel-title">대화 목록 ({store.aiThreads.length})</span>
@@ -160,12 +159,10 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
           </div>
         </aside>
 
-        {/* Center: Main Chat & A2UI Canvas */}
         <section className="panel ai-main-panel" aria-label="AI 채팅 및 A2UI 캔버스">
           <AiChatPane store={store} onJumpToTreeNode={onJumpToTreeNode} />
         </section>
 
-        {/* Right: Live Build KPI + Proposal Queue Inspector */}
         {showInspector && (
           <aside className="panel ai-inspector-panel" aria-label="실시간 빌드 및 AI 제안 인스펙터">
             <div className="panel-header" style={{ padding: '10px 12px' }}>

@@ -1,4 +1,3 @@
-/* ─────────────────────────── Shell Layout ─────────────────────────── */
 .app-shell {
   display: grid;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
@@ -9,7 +8,6 @@
   background: var(--bg-ground);
 }
 
-/* Sidebar Rail — exact 52px header aligns flush with topbar hairline */
 .app-rail {
   grid-row: 1 / 3;
   grid-column: 1;
@@ -225,7 +223,6 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-/* Top Utility Bar */
 .app-topbar {
   grid-row: 1;
   grid-column: 2;
@@ -273,7 +270,6 @@
   position: relative;
 }
 
-/* Uniform single treatment for all right top-bar utility buttons */
 .topbar-btn {
   display: inline-flex;
   align-items: center;
@@ -321,7 +317,6 @@
   color: var(--text-primary);
 }
 
-/* Main Workspace */
 .app-main {
   grid-row: 2;
   grid-column: 2;
@@ -338,7 +333,6 @@
   gap: 12px;
 }
 
-/* Left-Aligned Page Sub-Tab Bar (cleanly separates navigation from the single top-right gold CTA) */
 .page-tabbar {
   display: flex;
   align-items: center;
@@ -353,7 +347,6 @@
   font-size: 13px;
 }
 
-/* Flat Divider Rows (eliminates card-in-card border nesting inside panels) */
 .flat-list {
   display: flex;
   flex-direction: column;
@@ -377,7 +370,6 @@
   padding-bottom: 2px;
 }
 
-/* Page Header */
 .page-header {
   display: flex;
   align-items: center;
@@ -440,7 +432,6 @@
   flex-shrink: 0;
 }
 
-/* ─────────────────────────── Controls ─────────────────────────── */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -464,7 +455,6 @@
   border-color: var(--border-strong);
 }
 
-/* Strictly reserved for the single page-level primary CTA */
 .btn-primary {
   background: var(--gold);
   border-color: var(--gold);
@@ -516,7 +506,6 @@
   font-size: 12.5px;
 }
 
-/* Translucent gold tint for active filter chips/buttons (never solid CTA fill) */
 .btn-chip-active {
   background: var(--gold-dim);
   border-color: var(--gold-border);
@@ -569,7 +558,6 @@
   line-height: 1.5;
 }
 
-/* Read-Only Status Tags (Borderless soft-tinted rectangular 5px badges — clearly distinct from interactive controls) */
 .tag {
   display: inline-flex;
   align-items: center;
@@ -607,7 +595,6 @@
   color: #f39595;
 }
 
-/* Static Category / Metadata Chips (5px radius — distinct from rounded-full live status pills) */
 .meta-chip {
   display: inline-flex;
   align-items: center;
@@ -633,7 +620,6 @@
   color: #5ee0a9;
 }
 
-/* In-Card Underline Sub-Tabs (Anchored flush to panel header 1px bottom border) */
 .underline-tabs {
   display: inline-flex;
   align-items: center;
@@ -678,7 +664,6 @@
   font-weight: 500;
 }
 
-/* Flat Panels (Content-hugging by default — ZERO vertical voids) */
 .panel {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -720,7 +705,6 @@
   color: var(--text-secondary);
 }
 
-/* Compact 3-col Metric Strip */
 .metric-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -774,7 +758,6 @@
   color: var(--text-secondary);
 }
 
-/* Segmented Control */
 .segmented {
   display: inline-flex;
   background: var(--bg-input);
@@ -806,7 +789,6 @@
   box-shadow: inset 0 0 0 1px #6a7a96;
 }
 
-/* Tables */
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -888,7 +870,6 @@
   white-space: nowrap;
 }
 
-/* ─────────────────────────── Command ─────────────────────────── */
 .commander-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -993,7 +974,6 @@
   gap: 3px;
 }
 
-/* ─────────────────────────── Reforge & Split Grids ─────────────────────────── */
 .two-col-split > *,
 .equal-split > *,
 .tree-split > *,
@@ -1231,7 +1211,6 @@
   overflow: hidden;
 }
 
-/* ─────────────────────────── Campaign & Atlas Chart ─────────────────────────── */
 .zone-spotlight {
   display: flex;
   align-items: center;
@@ -1329,12 +1308,10 @@
   color: var(--gold-bright);
 }
 
-/* Atlas SVG Chart — crisp Y-axis gridlines, 80% vertical bar fill, total cycle label */
 .atlas-chart-wrap {
   padding: 16px 18px 14px;
 }
 
-/* ─────────────────────────── Build Tree & Calc ─────────────────────────── */
 .tree-canvas-wrap {
   position: relative;
   background: radial-gradient(circle at 50% 50%, #19202c 0%, #10131a 74%);
@@ -1390,7 +1367,6 @@
   min-width: 0;
 }
 
-/* ─────────────────────────── Regex ─────────────────────────── */
 .regex-output-box {
   background: var(--bg-input);
   border: 1px solid var(--border-default);
@@ -1515,7 +1491,6 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Explicit Boolean Toggle Button (Checkbox box + pressed state — distinct from static tags and single-select tabs) */
 .bool-toggle {
   display: inline-flex;
   align-items: center;
@@ -1561,7 +1536,6 @@
   border-color: var(--jade);
 }
 
-/* Plain Borderless Inline Checkbox Toggle (zero chip box clutter inside dense panels) */
 .plain-check {
   display: inline-flex;
   align-items: center;
@@ -1603,7 +1577,6 @@
   border-color: #c6d0e3;
 }
 
-/* ─────────────────────────── Modal, Popover & Toast ─────────────────────────── */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1666,7 +1639,6 @@
   border-left-color: var(--crimson);
 }
 
-/* ─────────────────────────── Compact Mini HUD ─────────────────────────── */
 .hud-shell {
   width: 100vw;
   min-height: 100vh;
@@ -1733,7 +1705,6 @@
   white-space: nowrap;
 }
 
-/* Trade drawer helpers */
 .preset-pill-row {
   display: flex;
   align-items: center;
@@ -1768,7 +1739,6 @@
   border-bottom: none;
 }
 
-/* ─────────────────────────── League content cheat sheets ─────────────────────────── */
 .search-field {
   position: relative;
   display: flex;
@@ -1985,7 +1955,6 @@
   gap: 12px;
 }
 
-/* Two balanced columns; long lists and tables span both. */
 .cheat-sections {
   column-count: 2;
   column-gap: 12px;
@@ -2024,7 +1993,6 @@
   border-bottom: none;
 }
 
-/* Rows that concern the player's build, and rows a search matched, get an inset bar instead of a new box. */
 .cheat-entry.mine,
 .cheat-entry.hit {
   margin: 0 -16px;
@@ -2197,7 +2165,6 @@
   text-decoration: underline;
 }
 
-/* ─────────────────────────── Death analysis ─────────────────────────── */
 .death-form {
   display: flex;
   flex-direction: column;
@@ -2429,7 +2396,6 @@
   }
 }
 
-/* ─────────────────────────── Desktop app behaviour ─────────────────────────── */
 /* Navigation and controls are not selectable text. Panel content stays selectable for copying. */
 .app-rail,
 .app-topbar,
@@ -2450,8 +2416,6 @@
   }
 }
 
-/* ─────────────────────────── Narrow window (beside the game) ─────────────────────────── */
-/* Below 900px the rail and the top bar keep only their icons, which leaves the width to the content. */
 @media (max-width: 900px) {
   :root {
     --rail-width: 56px;
@@ -2559,7 +2523,6 @@
   }
 }
 
-/* Display Preferences: Font Scale & Density */
 .app-shell[data-font-scale='compact'] {
   font-size: 92%;
 }
@@ -2580,7 +2543,6 @@
   gap: 10px;
 }
 
-/* ─────────────────────────── AI Build Coach & A2UI v1.0 ─────────────────────────── */
 .ai-view-wrap {
   height: 100%;
   display: flex;
@@ -3046,7 +3008,6 @@
   flex-wrap: wrap;
 }
 
-/* Right Inspector */
 .ai-live-kpi-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3084,7 +3045,6 @@
   gap: 4px;
 }
 
-/* Global Ctrl+L Slide-over Drawer */
 .ai-drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -3136,7 +3096,6 @@
   overflow: hidden;
 }
 
-/* AI Connection Modal */
 .ai-conn-modal {
   width: min(600px, calc(100vw - 24px));
 }
@@ -3175,7 +3134,6 @@
   background: rgba(255, 255, 255, 0.02);
 }
 
-/* A2UI v1.0 Surface Components */
 .a2ui-surface {
   width: 100%;
   min-width: 0;
@@ -3390,7 +3348,6 @@
   }
 }
 
-/* ───────────── PoB2 precise engine: stat bar ───────────── */
 .pob-statbar {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -3618,7 +3575,6 @@
   }
 }
 
-/* ─────────────────────────── PoB2 precise panels (calcs sheet, breakdown, config, items) ─────────────────────────── */
 .pobx-muted {
   margin: 0;
   font-size: 12.5px;
@@ -3818,7 +3774,6 @@ summary.pobx-notice-title {
   color: var(--text-primary);
 }
 
-/* Path of Building colours each section. The dot carries that colour, so the card needs no stripe. */
 .pobx-sheet-sub-title::before {
   content: '';
   flex-shrink: 0;
@@ -4168,7 +4123,6 @@ summary.pobx-notice-title {
   background: var(--jade);
 }
 
-/* PoB2 item editor */
 .pobx-modal:focus {
   outline: none;
 }

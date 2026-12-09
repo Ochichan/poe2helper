@@ -552,7 +552,6 @@ function createStatefulMockStore() {
     saveRegexQuickslot: (slot: any) => { store.savedRegexSlots = [{ ...slot, id: `slot-${Date.now()}` }, ...store.savedRegexSlots]; },
     deleteRegexQuickslot: (id: string) => { store.savedRegexSlots = store.savedRegexSlots.filter((s: any) => s.id !== id); },
     toggleLaunchCheck: (id: string) => { store.launchChecklist = store.launchChecklist.map((c: any) => (c.id === id ? { ...c, completed: !c.completed } : c)); },
-    // AI Build Coach mock state & actions
     aiThreads: [{ id: 'aith-1', titleKo: '기본 상담', buildNameTag: '테스트 빌드', createdAt: Date.now(), updatedAt: Date.now(), messages: [] }] as AiChatThread[],
     activeAiThreadId: 'aith-1',
     aiDrawerOpen: false,
@@ -658,9 +657,8 @@ function createStatefulMockStore() {
   return store;
 }
 
-describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () => {
-  it('executes every single registered CLI command cleanly with real PoE 2 data', async () => {
-    // Mock navigator clipboard for clipboard.copy
+describe('wl CLI command registry coverage', () => {
+  it('executes every registered CLI command against the mock store', async () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => {}) } });
     const store = createStatefulMockStore();
     const runtime = createAgentRuntime(() => store as unknown as AppStore);
@@ -746,12 +744,11 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('build.class.list');
     await call('build.class.set', { class: 'Sorceress', ascendancy: 'Disciple of Varashta' });
     await call('build.set', { patch: { level: 92, patchMode: '1.0', activeWeaponSet: 1 } });
-    // Verify CLI build.set applies the exact same 1.0 transition as the UI
     expect(store.pob2State.patchMode).toBe('1.0');
     expect(store.pob2State.config?.resistPenaltyActs).toBe(6);
     expect(store.pob2State.config?.quest.life).toBe(40);
     expect(store.pob2State.charms?.length).toBe(6);
-    // And switching back to 0.5 via CLI reverts 1.0-only assumptions, then restore 1.0 for subsequent 6-charm tests
+    // Restore 1.0 mode for subsequent 6-charm commands
     await call('build.set', { patch: { patchMode: '0.5' } });
     expect(store.pob2State.config).toBeUndefined();
     expect(store.pob2State.charms?.length).toBe(3);
@@ -759,7 +756,6 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     const nodes = await call('build.node.search', { query: 'Spell', limit: 5 });
     expect(nodes.length).toBeGreaterThan(0);
 
-    // Find an unallocated neighbor for allocate / unallocate & weapon set allocate
     const mainSet = new Set(store.pob2State.allocatedNodeIds);
     const neighbors = store.pob2State.allocatedNodeIds
       .flatMap((id: string) => bundle.tree.nodes[id]?.adj ?? [])
@@ -786,7 +782,6 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
 
     await call('build.atlas.list');
     await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[0].id });
-    // Exhaust boss branch (10P cap) and confirm CLI surfaces a bad_state error on overflow
     await call('build.atlas.toggle', { node: 'at-boss-pinnacle' });
     await call('build.atlas.toggle', { node: 'at-boss-tablet' });
     const atlasOverflow = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
@@ -802,7 +797,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
       exercised.add('build.jewel.socket');
     }
 
-    // 10. Build Skills (P6)
+    // 10. Build Skills
     await call('build.skill.search', { query: 'Arc', kind: 'active', limit: 5 });
     const addedSkill = await call('build.skill.add', { skill: 'ArcPlayer', group: '보스', grantedBySlot: 'weapon' });
     await call('build.skill.update', {
@@ -815,7 +810,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     expect(skillSum.rows.length).toBeGreaterThanOrEqual(2);
     await call('build.skill.delete', { setup: dup.activeSkillSetupId });
 
-    // 11. Build Gear, Flasks, Charms, Stash, Gear Sets, Uniques, Crafter (P4)
+    // 11. Build Gear, Flasks, Charms, Stash, Gear Sets, Uniques, Crafter
     await call('build.gear.weaponset.set', { set: 2 });
     await call('build.gear.update', { slot: 'weapon', patch: { nameKo: '세트2 완드', modLines: ['+4 to Level of all Spell Skills'] } });
     await call('build.gear.weaponset.set', { set: 1 });
@@ -839,7 +834,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     const charms = await call('build.charm.list');
     await call('build.charm.update', { charm: charms[0].id, patch: { enabled: true } });
 
-    // 12. Build Trade (P7)
+    // 12. Build Trade
     const weights = await call('build.trade.weights', { slot: 'amulet', objective: 'balanced', maxExalt: 60 });
     expect(weights.tradeUrlKr).toContain('poe.game.daum.net');
     const cmpItem = await call('build.trade.compare', { text: SAMPLE_CLIPBOARD_ITEMS[0].text, slot: 'weapon' });
@@ -847,7 +842,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     const bRegex = await call('build.trade.regex', { lang: 'ko', save: true });
     expect(bRegex.charCount).toBeLessThanOrEqual(250);
 
-    // 13. Build Vault, Code, XML, Preset, History, Notes, Config, Calcs, Compare, Guide (P1-P3, P8-P9)
+    // 13. Build Vault, Code, XML, Preset, History, Notes, Config, Calcs, Compare, Guide
     const exportedCode = await call('build.code.export');
     await call('build.code.import', { code: exportedCode.code });
     const xmlExport = await call('build.xml.export', { raw: false });
@@ -925,7 +920,7 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('squad.import', { item: pub.id });
     await call('checklist.set', { item: INITIAL_LAUNCH_CHECKLIST[0].id, completed: true });
 
-    // 15. AI Build Coach, A2UI v1.0 & Stage 2 MCP Tool Bridge (21 ai.* commands)
+    // 15. AI Build Coach, A2UI, and MCP Tool Bridge
     await call('ai.status');
     await call('ai.provider.list');
     const toolList = await call('ai.tool.list');
@@ -960,7 +955,6 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     if (ask2.proposals.length > 0) {
       const rejectedId = ask2.proposals[0].id;
       await call('ai.proposal.reject', { id: rejectedId });
-      // Verify rejected proposals cannot be applied
       const rejectedApply = await runtime.handle({ command: 'ai.proposal.apply', args: { id: rejectedId } });
       expect(rejectedApply.ok).toBe(false);
     } else {
@@ -969,7 +963,6 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('ai.a2ui.dispatch', { surfaceId: 'cli-test', fn: 'jumpToTreeNode', args: { nodeId: '1' } });
     await call('ai.thread.delete', { id: newTh.id });
 
-    // Verify 100% of AGENT_COMMANDS were executed — ZERO untested commands!
     const allNames = AGENT_COMMANDS.map((c) => c.name);
     const missing = allNames.filter((name) => !exercised.has(name));
     expect(missing).toEqual([]);

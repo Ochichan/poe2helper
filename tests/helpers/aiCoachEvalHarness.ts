@@ -187,7 +187,7 @@ function makeDeathLog(
 }
 
 /**
- * 40 representative PoE 2 1.0 user scenarios across all 11 real BUILD_PRESETS:
+ * 40 representative PoE 2 1.0 user scenarios across all 11 BUILD_PRESETS:
  *   - 8 defense / resistance gap repair
  *   - 8 4L -> 6L skill link upgrade
  *   - 8 death log -> waystone exclude regex
@@ -195,7 +195,7 @@ function makeDeathLog(
  *   - 8 Time-Lost jewel optimization
  */
 export const EVAL_SCENARIOS: EvalScenario[] = [
-  // ================= 1. 방어/저항 구멍 수리 (8 scenarios) =================
+  // 1. 방어/저항 구멍 수리
   {
     id: 'def-01-shaman-act6-res-hole',
     category: 'defense_repair',
@@ -286,7 +286,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     }),
   },
 
-  // ================= 2. 4L -> 6L 업그레이드 (8 scenarios) =================
+  // 2. 4L -> 6L 업그레이드
   {
     id: 'link-01-shaman-eye-of-winter-6l',
     category: 'link_upgrade_4l_to_6l',
@@ -360,7 +360,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     setup: (_bundle, base) => ({ state: downgradeActiveTo4L(base, 2) }),
   },
 
-  // ================= 3. 사망 로그 -> 제외 정규식 (8 scenarios) =================
+  // 3. 사망 로그 -> 제외 정규식
   {
     id: 'death-01-shaman-pen-maxres',
     category: 'death_to_exclude_regex',
@@ -483,7 +483,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     }),
   },
 
-  // ================= 4. 정신력 초과 해결 (8 scenarios) =================
+  // 4. 정신력 초과 해결
   {
     id: 'spirit-01-shaman-overflow',
     category: 'spirit_overflow',
@@ -573,7 +573,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     }),
   },
 
-  // ================= 5. 시간 상실 주얼 최적화 (8 scenarios) =================
+  // 5. 시간 상실 주얼 최적화
   {
     id: 'tl-01-shaman-timelost',
     category: 'timelost_jewel_opt',
@@ -701,7 +701,7 @@ export function buildEvalStore(
 }
 
 /**
- * Checks every passive-node-touching operation in a proposal AND the post-apply tree state for
+ * Checks every passive-node-touching operation in a proposal and the post-apply tree state for
  * illegal nodes (nonexistent, foreign class start, foreign ascendancy, orphan/disconnected component,
  * non-notable anoint, unallocated/invalid jewel socket).
  */
@@ -749,7 +749,6 @@ export function auditIllegalNodes(
     }
   }
 
-  // Verify post-apply tree graph connectivity (0 orphans, 0 foreign starts, 0 foreign ascendancies)
   const allocSet = new Set(afterState.allocatedNodeIds);
   for (const id of allocSet) {
     const n = tree.nodes[id];
@@ -765,7 +764,6 @@ export function auditIllegalNodes(
     }
   }
 
-  // BFS from classStartId (main) and ascStartId (ascendancy)
   const reachable = new Set<string>();
   const bfs = (seed: string | null, expectedAsc: string | null) => {
     if (!seed || !allocSet.has(seed)) return;
@@ -794,7 +792,6 @@ export function auditIllegalNodes(
 
   for (const id of allocSet) {
     if (!reachable.has(id)) {
-      // Only flag as newly illegal if it wasn't already disconnected before (should always be 0!)
       const wasInBefore = beforeState.allocatedNodeIds.includes(id);
       reasons.push(`post-apply orphan/disconnected node ${id} (preExisting=${wasInBefore})`);
     }
@@ -855,7 +852,6 @@ function checkKoreanTerminology(
     }
   }
 
-  // Must contain authentic Korean Hangul prose
   const hangulCount = (result.content.match(/[가-힣]/g) ?? []).length;
   if (hangulCount < 15) {
     return { passed: false, detail: `한국어 설명 부족 (한글 ${hangulCount}자)` };
@@ -873,11 +869,7 @@ function checkKoreanTerminology(
   return { passed: true, detail: `필수 한국어 용어 ${scenario.requiredKoTerms.length}/${scenario.requiredKoTerms.length} 일치` };
 }
 
-/**
- * Deterministic multi-turn tool-calling mock LLM handler: simulates an LLM invoking the real
- * `toolRegistry` tools over multiple rounds (read -> analyze -> propose_build_changes -> render_a2ui_surface)
- * for any of the 5 scenario archetypes.
- */
+/** Deterministic multi-turn tool-calling mock LLM handler for all 5 scenario categories. */
 export function createDeterministicToolCallingMockHandler(
   scenario: EvalScenario,
   bundle: LoadedPob2Bundle,
@@ -1381,11 +1373,7 @@ export function createDeterministicToolCallingMockHandler(
   };
 }
 
-/**
- * Live LLM transport adapter for `AI_COACH_EVAL=1` when OPENAI_API_KEY or ANTHROPIC_API_KEY
- * is supplied in the environment. Uses the exact same `runAiTurn` -> `executeAiTool` -> `applyBuildProposal`
- * pipeline as production so live models are graded on the identical rubric.
- */
+/** Live OpenAI/Anthropic transport adapter for AI_COACH_EVAL=1. */
 export function createLiveLlmEvalHandler():
   | {
       provider: AiSettings['provider'];
@@ -1608,7 +1596,6 @@ export async function runEvalScenario(
     setMockAiStreamHandler(null);
   }
 
-  // Apply proposal(s) through the real `applyBuildProposal` gate and verify delta exactness + stale rejection
   let afterState = scenarioState;
   let afterReport = beforeReport;
   let appliedProposal = false;
@@ -1618,21 +1605,18 @@ export async function runEvalScenario(
 
   const primaryProposal = proposals[0];
   if (primaryProposal) {
-    // 1) Verify stale rejection when current build state diverges
     const mutated = structuredClone(scenarioState);
     mutated.notes = `${mutated.notes ?? ''}\n[stale-probe]`;
     expectNonMatchingFingerprint(scenarioState, mutated);
     const staleRes = applyBuildProposal(bundle, mutated, primaryProposal);
     staleRejectionVerified = !staleRes.ok && staleRes.stale === true;
 
-    // 2) Apply against exact base state
     const applied = applyBuildProposal(bundle, scenarioState, primaryProposal);
     if (applied.ok && applied.nextState) {
       appliedProposal = true;
       afterState = applied.nextState;
       afterReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, afterState);
 
-      // Verify 100% exact match between predicted proposal.deltas and post-apply calculatePob2Build
       for (const d of primaryProposal.deltas) {
         const actualBefore = Number(beforeReport[d.key as keyof Pob2CalcReport]);
         const actualAfter = Number(afterReport[d.key as keyof Pob2CalcReport]);
@@ -1641,14 +1625,12 @@ export async function runEvalScenario(
         }
       }
 
-      // Audit illegal nodes & connectivity
       illegalNodeReasons.push(...auditIllegalNodes(bundle.tree, scenarioState, primaryProposal, afterState));
     } else {
       deltaExactMatch = false;
     }
   }
 
-  // Evaluate category-specific goal
   let goalPassed = false;
   let goalDetail = '';
 
@@ -1683,7 +1665,6 @@ export async function runEvalScenario(
       const regexStr = String(regexCard?.properties?.regex ?? '');
       const validRx = isValidPoe2Regex(regexStr);
       const isExclude = regexStr.startsWith('"!') || regexStr.startsWith('!');
-      // Check at least one expected death mod token appears in regexStr
       const expectedIds = scenario.expectedDeathModIds ?? [];
       const refBuilt = buildPoe2Regex({
         mode: 'waystone',

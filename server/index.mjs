@@ -26,30 +26,25 @@ const FALLBACK_MARKET_RATES = {
   source: 'poe.ninja · poe2scout 공개 API (10분 캐시)',
   updatedAt: new Date().toISOString(),
   items: [
-    // Currency
     { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [101, 98, 105, 103, 109, 107, 112], category: 'currency' },
     { id: 'annul', nameKo: '소멸의 오브', nameEn: 'Orb of Annulment', priceEx: 38, change24h: 6.5, volumeLevel: '높음', trend: [33, 35, 32, 34, 37, 36, 38], category: 'currency' },
     { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: -1.8, volumeLevel: '높음', trend: [15.4, 15.8, 15.1, 14.7, 15.0, 14.8, 14.5], category: 'currency' },
     { id: 'chance', nameKo: '기회의 오브', nameEn: 'Orb of Chance', priceEx: 7.2, change24h: 2.1, volumeLevel: '높음', trend: [7.0, 6.7, 6.9, 7.3, 7.0, 7.1, 7.2], category: 'currency' },
     { id: 'vaal', nameKo: '바알 오브', nameEn: 'Vaal Orb', priceEx: 2.4, change24h: -4.0, volumeLevel: '높음', trend: [2.7, 2.9, 2.6, 2.5, 2.6, 2.5, 2.4], category: 'currency' },
-    // 1.0 Conquest Forgemarks & Bloodvials
     { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [23, 25, 24, 29, 28, 33, 34], category: 'conquest' },
     { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [18, 17, 19, 18.5, 20.5, 19.5, 21], category: 'conquest' },
     { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [22, 24, 23, 25, 27, 26, 28], category: 'conquest' },
     { id: 'vial-komaki', nameKo: '코마키의 피의 약병 (공격·치명)', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [46, 44, 50, 48, 55, 53, 58], category: 'conquest' },
     { id: 'vial-eldra', nameKo: '엘드라의 피의 약병 (원소·주문)', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [41, 43, 40, 42, 45, 44, 46], category: 'conquest' },
     { id: 'vial-rithva', nameKo: '리스바의 피의 약병 (생존·카오스)', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [41, 43, 40, 42, 40, 39.8, 39], category: 'conquest' },
-    // Essences, Runes & Soul Cores
     { id: 'sc-azcapa', nameKo: '아즈카파 영혼 핵 (희귀도·정신력)', nameEn: 'Soul Core of Azcapa', priceEx: 168, change24h: 8.4, volumeLevel: '보통', trend: [148, 144, 155, 151, 162, 160, 168], category: 'essence_rune' },
     { id: 'sc-cita', nameKo: '시타쿠알로틀 영혼 핵 (모든 저항)', nameEn: 'Soul Core of Citaqualotl', priceEx: 44, change24h: 3.2, volumeLevel: '높음', trend: [40, 42, 39, 41, 43, 42, 44], category: 'essence_rune' },
     { id: 'ess-haste', nameKo: '상급 가속의 에센스', nameEn: 'Greater Essence of Haste', priceEx: 85, change24h: 11.2, volumeLevel: '보통', trend: [71, 74, 72, 79, 77, 83, 85], category: 'essence_rune' },
     { id: 'ess-ruin', nameKo: '상급 파멸의 에센스', nameEn: 'Greater Essence of Ruin', priceEx: 52, change24h: -2.4, volumeLevel: '보통', trend: [54, 56, 53, 55, 52.5, 53, 52], category: 'essence_rune' },
-    // Omens, Catalysts & Fragments
     { id: 'omen-whittling', nameKo: '깎아내기의 징조 (크래프팅)', nameEn: 'Omen of Whittling', priceEx: 420, change24h: 9.1, volumeLevel: '낮음', trend: [375, 362, 390, 384, 412, 405, 420], category: 'omen_frag' },
     { id: 'omen-sinistral', nameKo: '좌측 소멸의 징조', nameEn: 'Omen of Sinistral Annulment', priceEx: 295, change24h: 5.4, volumeLevel: '낮음', trend: [272, 280, 268, 285, 282, 291, 295], category: 'omen_frag' },
     { id: 'breachstone', nameKo: '균열석 (제슈트 입장)', nameEn: 'Breachstone', priceEx: 64, change24h: -3.5, volumeLevel: '높음', trend: [68, 71, 66, 69, 65, 66, 64], category: 'omen_frag' },
     { id: 'audience-king', nameKo: '왕과의 알현 (의식 초대장)', nameEn: 'An Audience with the King', priceEx: 310, change24h: 7.2, volumeLevel: '보통', trend: [282, 276, 294, 288, 304, 299, 310], category: 'omen_frag' },
-    // Key Endgame Uniques
     { id: 'uniq-astramentis', nameKo: '아스트라멘티스 (스텔라 목걸이)', nameEn: 'Astramentis', priceEx: 2450, change24h: 2.8, volumeLevel: '낮음', trend: [2360, 2410, 2340, 2390, 2440, 2415, 2450], category: 'unique' },
     { id: 'uniq-headhunter', nameKo: '헤드헌터 (중량 허리띠)', nameEn: 'Headhunter', priceEx: 1680, change24h: -1.4, volumeLevel: '보통', trend: [1710, 1745, 1690, 1720, 1675, 1700, 1680], category: 'unique' },
     { id: 'uniq-prism', nameKo: '프리즘 오브 빌리프 (주얼)', nameEn: 'Prism of Belief', priceEx: 520, change24h: 14.0, volumeLevel: '보통', trend: [440, 465, 448, 492, 480, 510, 520], category: 'unique' },
@@ -118,7 +113,6 @@ export function createSquadServer(options = {}) {
       return cached.data;
     }
 
-    // Try poe.ninja official PoE 2 Economy endpoint first, then api.poe2scout.com fallback
     const tryFetchJson = async (targetUrl) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 4500);
@@ -207,7 +201,6 @@ export function createSquadServer(options = {}) {
     }
 
     try {
-      // ── Health ──
       if (pathname === '/api/health' && method === 'GET') {
         sendJson(res, 200, {
           ok: true,
@@ -219,7 +212,6 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Public Market Rates (10m server-side cached, poe.ninja + poe2scout) ──
       if (pathname === '/api/market/rates' && method === 'GET') {
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         const rates = await getMarketRates(league);
@@ -227,7 +219,6 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Auth ──
       if (pathname === '/api/auth/register' && method === 'POST') {
         const body = await readJsonBody(req);
         if (inviteCode && String(body.inviteCode || '').trim() !== inviteCode) {
@@ -252,7 +243,6 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Authenticated Routes ──
       if (pathname.startsWith('/api/')) {
         const user = store.getUserByToken(getBearerToken(req));
         if (!user) {
@@ -329,7 +319,6 @@ export function createSquadServer(options = {}) {
         return;
       }
 
-      // ── Static Web App (dist/) with strict path-traversal guard ──
       const resolvedDist = path.resolve(distDir);
       let decodedPath = '/';
       try {
@@ -376,7 +365,6 @@ export function createSquadServer(options = {}) {
   return { server, store };
 }
 
-// Run standalone when executed directly
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';

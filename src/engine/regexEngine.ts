@@ -80,14 +80,12 @@ function sanitizeCustomRegexToken(raw: string): string {
   // Strip quotes, control chars, and leading '!' (PoE 2's block-level negation prefix).
   const cleaned = raw.replace(/["\r\n\t]/g, '').trim().replace(/^!+/, '').trim();
   if (!cleaned) return '';
-  // Reject bare/double alternations or invalid RegExp syntax and escape them into safe literal tokens.
   const hasBadPipe = cleaned.startsWith('|') || cleaned.endsWith('|') || cleaned.includes('||');
   if (!hasBadPipe) {
     try {
       new RegExp(cleaned, 'i');
       return cleaned;
     } catch {
-      // fall through to escaped literal
     }
   }
   const escaped = escapeRegexLiteral(cleaned);
@@ -100,7 +98,7 @@ function sanitizeCustomRegexToken(raw: string): string {
 }
 
 function fitTokenBlock(prefix: '!' | '', tokens: readonly string[], maxLen: number): string | null {
-  const overhead = 2 + prefix.length; // quotes + optional '!'
+  const overhead = 2 + prefix.length;
   if (maxLen <= overhead || tokens.length === 0) return null;
   const chosen: string[] = [];
   let innerLen = 0;
@@ -147,7 +145,6 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
   const includes = [...includeSet];
 
-  // Collect fixed-size waystone threshold blocks first so we know their exact budget if needed.
   const thresholdBlocks: string[] = [];
   if (input.mode === 'waystone') {
     const packPat = buildThresholdRegex(input.minPackSize);

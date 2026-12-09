@@ -187,7 +187,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
 
   return (
     <div className={`ai-chat-pane ${compact ? 'compact' : ''}`}>
-      {/* Control strip */}
       <div className="ai-toolbar">
         <div className="ai-toolbar-left">
           <select
@@ -300,7 +299,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         </div>
       )}
 
-      {/* Context slice toggles */}
       <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
         <span className="ai-context-label">컨텍스트:</span>
         {(
@@ -331,7 +329,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         })}
       </div>
 
-      {/* Messages / Empty Welcome */}
       <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용">
         {messages.length === 0 ? (
           <div className="ai-welcome">
@@ -389,7 +386,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     {msg.status === 'cancelled' && <span className="tag tag-quiet">중단됨</span>}
                   </div>
 
-                  {/* Tool Traces */}
                   {!isUser && msg.toolTraces.length > 0 && (
                     <div className="ai-trace-box">
                       <button
@@ -422,14 +418,12 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     </div>
                   )}
 
-                  {/* Prose */}
                   {msg.content && (
                     <div className="ai-msg-body">
                       {isUser ? <div className="ai-user-text">{msg.content}</div> : <AiMarkdown content={msg.content} />}
                     </div>
                   )}
 
-                  {/* Declarative A2UI v1.0 Surfaces */}
                   {!isUser && msg.surfaces.length > 0 && (
                     <div className="ai-surfaces-stack">
                       {msg.surfaces.map((surface) => (
@@ -452,7 +446,6 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         )}
       </div>
 
-      {/* Composer */}
       <div className="ai-composer">
         <textarea
           className="ai-composer-input"

@@ -120,7 +120,6 @@ export function CommandView({ store }: CommandViewProps) {
 
   return (
     <div className="view-container">
-      {/* Unified Header with Single Solid Gold Primary CTA */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
@@ -199,7 +198,6 @@ export function CommandView({ store }: CommandViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="지휘관 및 비동기 거래 전환">
         <div className="underline-tabs" role="tablist">
           <button
@@ -225,7 +223,6 @@ export function CommandView({ store }: CommandViewProps) {
 
       {store.commandSubTab === 'dispatch' ? (
         <>
-          {/* 3 Commander Cards */}
           <section className="commander-grid" aria-label="지휘관 3슬롯 파견 현황">
             {store.commanders.map((cmd) => {
               const cardClass =
@@ -363,7 +360,6 @@ export function CommandView({ store }: CommandViewProps) {
             })}
           </section>
 
-          {/* Content-Hugging Ledger & Counter Matrix Panel */}
           <section className="panel">
             <div className="panel-header" style={{ paddingTop: 0, paddingBottom: 0 }}>
               <div className="underline-tabs" role="tablist" aria-label="하단 기록 보기 전환">
@@ -469,7 +465,6 @@ export function CommandView({ store }: CommandViewProps) {
           </section>
         </>
       ) : (
-        /* Sub-tab 2: Async Merchant Tab Filter & Gold Impact */
         <>
           <div className="preset-pill-row">
             <div className="act-pills" role="tablist" aria-label="거래 검색 프리셋 필터">

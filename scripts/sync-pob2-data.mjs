@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Sync & compact official open-source PathOfBuilding-PoE2 game data into public/data/*.json.
+ * Sync and compact PathOfBuilding-PoE2 game data into public/data/*.json.
  * Usage:
- *   node scripts/sync-pob2-data.mjs                 # uses TreeData/0_5 (latest pre-1.0)
- *   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs  # instant 1.0 launch day upgrade
+ *   node scripts/sync-pob2-data.mjs
+ *   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +29,6 @@ async function fetchOrRead(relUrl, tmpFallback) {
   return text;
 }
 
-// Korean display names for PoE 2 classes & ascendancies
 const CLASS_KO = {
   Ranger: { nameKo: '레인저', attr: '민첩', startNodeId: '50459', str: 7, dex: 15, int: 7 },
   Huntress: { nameKo: '헌트리스', attr: '민첩', startNodeId: '50459', str: 7, dex: 15, int: 7 },
@@ -293,7 +292,6 @@ const SUPPORT_NAME_KO = {
   'Culmination II': '절정 II',
 };
 
-// ── 1. Build Compact Passive Skill Tree ──
 async function buildTree() {
   const raw = await fetchOrRead(`TreeData/${TREE_VERSION}/tree.json`, `/tmp/pob2_tree_${TREE_VERSION}.json`);
   const t = JSON.parse(raw);
@@ -321,7 +319,6 @@ async function buildTree() {
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
-  // Precompute valid nodes and exact PoB2 coordinates
   for (const [id, n] of Object.entries(t.nodes)) {
     if (id === 'root') continue;
     const grp = groupById.get(String(n.group));
@@ -399,13 +396,11 @@ async function buildTree() {
     }
   }
 
-  // Group centers for curved orbit arcs & cluster backdrop discs (1-indexed group IDs)
   const groupCenters = {};
   for (const [gid, g] of groupById.entries()) {
     groupCenters[gid] = [Math.round(g.x), Math.round(g.y)];
   }
 
-  // Build classes list (all 8 official 0_5 + 1.0 Shadow using real startNode 44683)
   const classes = (t.classes || []).map((c) => {
     const meta = CLASS_KO[c.name] || { nameKo: c.name, attr: '', startNodeId: '54447', str: 10, dex: 10, int: 10 };
     const ascendancies = (c.ascendancies || []).map((a) => {
@@ -476,7 +471,6 @@ async function buildTree() {
   );
 }
 
-// ── 2. Parse Gems.lua + Skills/*.lua into Compact Active & Support Catalog ──
 function parseSkillBlocks(luaText) {
   const blocks = new Map();
   const re = /^skills\["([^"]+)"\]\s*=\s*\{([\s\S]*?)^\}/gm;
@@ -510,7 +504,6 @@ function extractSupportStats(block, desc) {
 
   const NON_DMG_KEY = /(stun|freeze|shock|chill|electrocute|buildup|duration|area_of_effect|curse|cooldown|armour_break|bleed_chance|poison_chance|ignite_chance|taken|life_cost|mana_cost|knockback|blind|daze|pin|cull|wither|threshold|range|radius|chain|fork|pierce|projectile_speed)/;
 
-  // Parse constantStats entries: { "stat_key", value }
   const csBlock = block.match(/constantStats\s*=\s*\{([\s\S]*?)\n\t\t\t\}/);
   if (csBlock) {
     const lineRe = /\{\s*"([^"]+)"\s*,\s*(-?\d+(?:\.\d+)?)\s*\}/g;
@@ -542,7 +535,6 @@ function extractSupportStats(block, desc) {
     }
   }
 
-  // Fallback parse from human-readable description if constantStats had no numeric mod
   if (
     moreDmgPct === 0 &&
     moreSpeedPct === 0 &&
@@ -588,7 +580,6 @@ function extractActiveStats(block, gemTags) {
   const critMatch = block.match(/critChance\s*=\s*(\d+(?:\.\d+)?)/);
   const baseCrit = critMatch ? Number(critMatch[1]) : gemTags.includes('spell') ? 8 : 6;
 
-  // Check level 20 (or level 1) cost and damageMultiplier
   const lv20 = block.match(/\[20\]\s*=\s*\{([^\n]+)\}/) || block.match(/\[10\]\s*=\s*\{([^\n]+)\}/) || block.match(/\[1\]\s*=\s*\{([^\n]+)\}/);
   let manaCost = 24;
   let spiritCost = 0;
@@ -606,7 +597,6 @@ function extractActiveStats(block, gemTags) {
     if (spAny) spiritCost = Number(spAny[1]);
   }
 
-  // Extract statSets[1] level 20 raw min/max spell damage if present
   let baseMinLv20 = 0;
   let baseMaxLv20 = 0;
   const statSetMatch = block.match(/statSets\s*=\s*\{[\s\S]*?stats\s*=\s*\{([\s\S]*?)\}[\s\S]*?levels\s*=\s*\{([\s\S]*?)\n\t\t\t\}/);
@@ -777,7 +767,6 @@ async function buildGems() {
     if (!seenActive.has(s.name)) activeSkills.unshift(s);
   }
 
-  // Sort Korean-named popular skills/supports first for effortless search UX
   activeSkills.sort((a, b) => Number(b.nameKo !== b.name) - Number(a.nameKo !== a.name) || a.nameKo.localeCompare(b.nameKo));
   supportGems.sort(
     (a, b) =>
@@ -793,7 +782,6 @@ async function buildGems() {
   );
 }
 
-// ── 3. Parse ModRunes.lua (305 real Runes, Soul Cores, Talismans) + Jewel Catalog ──
 const SOUL_CORE_KO = {
   Azcapa: '아즈카파',
   Citaqualotl: '시타쿠알로틀',
@@ -860,7 +848,6 @@ async function buildSocketables() {
       const lvlMatch = slotBody.match(/levelReq\s*=\s*(\d+)/);
       if (lvlMatch) levelReq = Math.max(levelReq, Number(lvlMatch[1]));
 
-      // Extract quoted modifier lines (standalone string entries inside slot table)
       const mods = [];
       for (const line of slotBody.split('\n')) {
         const trimmed = line.trim();
@@ -882,7 +869,6 @@ async function buildSocketables() {
     }
   }
 
-  // Passive Tree Jewel Catalog (Rare + Time-Lost Radius + Iconic Unique Jewels)
   const jewels = [
     {
       id: 'jewel-ruby-dmg',

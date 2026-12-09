@@ -21,7 +21,6 @@ export type AgentReply =
   | { ok: true; result: unknown; retry?: true }
   | { ok: false; error: { code: string; message: string } };
 
-/** A failure the caller can act on. `code` is stable; `message` says how to fix the call. */
 export class AgentError extends Error {
   constructor(
     readonly code: string,
@@ -32,9 +31,8 @@ export class AgentError extends Error {
 }
 
 export interface AgentContext {
-  /** The store from the latest render. Read it again after `settle()` to see an action's effect. */
+  /** Latest store snapshot; re-read after `settle()`. */
   store(): AppStore;
-  /** Resolves once React has rendered the state changes made so far. */
   settle(): Promise<void>;
   events: AgentEventLog;
 }
@@ -56,14 +54,12 @@ export interface AgentCommand {
   group: string;
   summary: string;
   args: readonly ArgSpec[];
-  /** True when the command changes app state. Read-only commands never do. */
   mutates: boolean;
   /** With `--wait`, the caller asks again while this returns true for the result. */
   pendingWhen?: (result: unknown) => boolean;
   run(args: Record<string, unknown>, ctx: AgentContext): unknown;
 }
 
-/** Declares a command. The handler's `args` type follows from the argument specs. */
 export function command<const S extends readonly ArgSpec[]>(def: {
   name: string;
   group: string;
@@ -121,7 +117,6 @@ function coerce(spec: ArgSpec, value: unknown): unknown {
   }
 }
 
-/** Maps a request's named and positional values onto a command's argument specs and validates them. */
 export function resolveArgs(cmd: AgentCommand, request: AgentRequest): Record<string, unknown> {
   const named =
     request.args && typeof request.args === 'object' && !Array.isArray(request.args)
@@ -164,10 +159,6 @@ export function resolveArgs(cmd: AgentCommand, request: AgentRequest): Record<st
 
 export type FieldKind = 'string' | 'number' | 'boolean' | 'string[]' | 'json';
 
-/**
- * Checks a partial update sent by an agent against the fields it may change, so a typo or a
- * wrong type is reported instead of being written into saved state.
- */
 export function checkPatch<T extends object>(
   patch: unknown,
   allowed: { [K in keyof T]?: FieldKind },

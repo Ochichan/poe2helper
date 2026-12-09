@@ -26,10 +26,7 @@ export interface AiModelDef {
   isCustom?: boolean;
 }
 
-/**
- * Validates a user- or CLI-supplied AI model ID, matching Rust `sanitize_claude_model`:
- * 1..=80 ASCII chars from `[A-Za-z0-9._:-]`, no leading `-`, and no `::`.
- */
+/** Matches Rust `sanitize_claude_model`. */
 export function isValidModelId(raw: string): boolean {
   const cleaned = raw.trim();
   return (
@@ -41,7 +38,6 @@ export function isValidModelId(raw: string): boolean {
   );
 }
 
-/** Detects whether a model ID supports configurable reasoning effort (`low` / `medium` / `high`). */
 export function supportsReasoningModel(provider: AiProviderId, modelId: string): boolean {
   const lower = modelId.trim().toLowerCase();
   if (!lower) return false;
@@ -266,7 +262,6 @@ export interface BuildProposal {
   operations: ProposalOp[];
   changesKo: string[];
   deltas: BuildProposalDelta[];
-  /** Simulated target state cached for instant atomic apply when fingerprint still matches. */
   simulatedState?: Pob2BuildState;
 }
 

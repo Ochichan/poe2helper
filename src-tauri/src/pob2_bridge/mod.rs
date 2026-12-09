@@ -66,7 +66,6 @@ impl Pob2State {
         Arc::clone(&self.engine)
     }
 
-    /// Drops the engine without waiting for the VM thread.
     pub fn shutdown(&self) {
         self.engine.shutdown();
     }

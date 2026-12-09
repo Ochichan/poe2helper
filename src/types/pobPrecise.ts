@@ -80,7 +80,6 @@ export type PobCalcMode = 'UNBUFFED' | 'BUFFED' | 'COMBAT' | 'EFFECTIVE';
 
 export interface PobCalcCell {
   text: string;
-  /** Present only when the engine has a breakdown for this cell. Pass it to `calcsBreakdown`. */
   breakdownId: string | null;
 }
 
@@ -161,9 +160,7 @@ export interface PobBreakdown {
 }
 
 export interface PobPowerDelta {
-  /** Change per stat. A stat that does not change is left out. */
   deltas: Record<string, number>;
-  /** Change in percent of the base value. Left out when the base value is 0. */
   pct: Record<string, number>;
 }
 
@@ -188,9 +185,7 @@ export interface PobNodePowerResult {
 export interface PobItemLine {
   line: string;
   supported: boolean;
-  /** Where the roll sits inside the range, 0 to 1. */
   range?: number | null;
-  /** The line with its roll range, for example "+(80-99) to maximum Life". */
   rangeLine?: string | null;
   affix?: 'Prefix' | 'Suffix' | string | null;
   affixName?: string | null;
@@ -245,7 +240,6 @@ export interface PobItemSwapPower extends PobPowerDelta {
   base: Record<string, number>;
   with: Record<string, number>;
   parsed: { name: string; baseName: string; type: string };
-  /** Name of the item this one would replace, or null for an empty slot. */
   equipped: string | null;
   unsupportedLines: string[];
   ms: number;
@@ -354,12 +348,10 @@ export interface PobSocketable {
 
 export type PobEngineState = 'unavailable' | 'idle' | 'calculating' | 'ready' | 'error';
 
-/** What the views read. `engine` labels every number so that one screen never mixes two calculators. */
 export interface PobPreciseView {
   engine: 'pob2';
   state: PobEngineState;
   available: boolean;
-  /** True while the build on screen is newer than the build `outputs` was computed from. */
   stale: boolean;
   outputs: PobOutputs | null;
   summary: PobLoadSummary | null;
@@ -367,6 +359,5 @@ export interface PobPreciseView {
   error: string | null;
   calcMs: number | null;
   pobCommit: string | null;
-  /** Rises each time the engine finishes loading a new build. Panels refetch when it changes. */
   epoch: number;
 }

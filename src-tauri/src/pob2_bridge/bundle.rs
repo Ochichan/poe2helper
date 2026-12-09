@@ -74,7 +74,6 @@ impl<'a> Reader<'a> {
 }
 
 impl Bundle {
-    /// Decompresses and parses `gz`, then checks both hashes against `pin`.
     pub fn from_gzip(gz: &[u8], pin: Pin) -> Result<Bundle, String> {
         if hex_sha256(gz) != pin.bundle_sha256 {
             return Err("PoB2 bundle hash does not match PIN.json".into());
@@ -128,8 +127,7 @@ impl Bundle {
         self.index.is_empty()
     }
 
-    /// Looks up a path the way the dev host did: no absolute paths, no `..`, and `.` or empty
-    /// segments are ignored.
+    /// Normalizes a relative bundle path, rejecting absolute paths, backslashes, and `..`.
     pub fn read(&self, path: &str) -> Option<&[u8]> {
         if path.starts_with('/') || path.contains('\\') {
             return None;
@@ -148,7 +146,6 @@ impl Bundle {
 
 static SHARED: Mutex<Option<Arc<Bundle>>> = Mutex::new(None);
 
-/// Returns the process-wide bundle, loading and verifying it on first use.
 pub fn shared() -> Result<Arc<Bundle>, String> {
     let mut slot = SHARED.lock().map_err(|_| "bundle lock is poisoned")?;
     if let Some(b) = slot.as_ref() {

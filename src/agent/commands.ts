@@ -131,14 +131,9 @@ function findById<T extends { id: string }>(list: readonly T[], id: string, what
   throw new AgentError('not_found', `No ${what} "${id}". Valid ids: ${ids.join(', ')}${list.length > ids.length ? ', ...' : ''}`);
 }
 
-/**
- * The item parser accepts any text so that a partial paste still shows something on screen.
- * A command needs a firmer answer, so it asks for the header the game puts on every copied item.
- */
 const POB_ITEM_TEXT_MAX_CHARS = 8000;
 const POB_CONFIG_MAX_KEYS = 200;
 
-/** The PoB2 outputs build.precise.get reports. */
 const PRECISE_STAT_KEYS = [
   'TotalDPS',
   'CombinedDPS',
@@ -173,7 +168,6 @@ const PRECISE_STAT_KEYS = [
   'ChaosMaximumHitTaken',
 ] as const;
 
-/** Checks the argument of build.pob.config.set: PoB2 variable names mapped to a scalar or null. */
 function parsePobConfigValues(value: unknown): Record<string, number | boolean | string | null> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new AgentError('bad_argument', 'values must be a JSON object of PoB2 option names, for example {"enemyLevel":82}.');
@@ -210,7 +204,6 @@ function requireItemText(text: string, store: AppStore): void {
   }
 }
 
-/** The waystone modifier ids a death can carry are the exclude options of the regex builder. */
 function requireDeathMods(value: unknown, store: AppStore): string[] | undefined {
   if (value === undefined) return undefined;
   const valid = Object.keys(store.deathModLabels);
@@ -226,10 +219,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
-/**
- * Checks a leveling guide in the app's own shape, the one build.guide.get returns. Anything
- * else would be stored as a guide with no intervals and the build screen cannot draw that.
- */
 function requireGuide(value: unknown): OfficialBuildGuide {
   const fail = () =>
     new AgentError(
@@ -251,7 +240,6 @@ function requireGuide(value: unknown): OfficialBuildGuide {
   return { name, class: className, ascendancy, version, level_intervals: intervals };
 }
 
-/** What each kind of share board item must carry so that importing it cannot store broken data. */
 function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, use: 'publish' | 'import'): Record<string, unknown> {
   if (!isRecord(payload)) throw new AgentError('bad_argument', 'The payload must be a JSON object.');
   if (kind === 'snapshot' && !isCompleteBuildState(payload.pob2State)) {
@@ -283,10 +271,7 @@ function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, u
   return payload;
 }
 
-/**
- * The app sends its saved session token to whatever server address is current. Changing the
- * address while a token is held would hand that token, and the next data save, to the new address.
- */
+/** Refuse changing server URL while a session token is active. */
 function requireNoSession(store: AppStore, what: string): void {
   if (store.hasSquadSession) {
     throw new AgentError('bad_state', `${what} is refused while a squad session is held. Sign out first with squad.logout.`);
@@ -433,7 +418,6 @@ function errorText(err: unknown): string {
 }
 
 export const AGENT_COMMANDS: AgentCommand[] = [
-  // ---------------------------------------------------------------- general
   command({
     name: 'commands',
     group: 'general',
@@ -508,7 +492,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- screens
   command({
     name: 'view.set',
     group: 'view',
@@ -585,7 +568,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- game log
   command({
     name: 'log.watch',
     group: 'log',
@@ -639,7 +621,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- commanders
   command({
     name: 'commander.dispatch',
     group: 'commander',
@@ -728,7 +709,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- trade
   command({
     name: 'trade.select',
     group: 'trade',
@@ -797,7 +777,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     }),
   }),
 
-  // ---------------------------------------------------------------- reforge and market
   command({
     name: 'item.appraise',
     group: 'reforge',
@@ -916,7 +895,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- campaign
   command({
     name: 'campaign.step.set',
     group: 'campaign',
@@ -1039,7 +1017,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- cheat sheets
   command({
     name: 'cheat.get',
     group: 'cheatsheet',
@@ -1121,7 +1098,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- build planner
   command({
     name: 'build.class.list',
     group: 'build',
@@ -2444,7 +2420,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const config = resolveBuildConfig(store.pob2State.config);
       const report = store.pob2Report;
-      // Null until the tree data has loaded, because the check needs a calculation.
       const bundle = store.pob2Bundle;
       const customLinesWithoutEffect =
         config.customModLines.length === 0
@@ -2563,8 +2538,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (!ctx.store().pobPrecise.view.available) {
         return { available: false, engine: 'pob2', reason: 'The PoB2 engine runs in the desktop app only.' };
       }
-      // The engine runs only while the build screen is open. Start it when there is no current result
-      // and wait for the answer, up to 11 seconds (under the desktop shell's 15 s reply timeout).
+      // Wait up to 11s (< 15s shell reply timeout) for lazy PoB2 calculation.
       const initial = ctx.store().pobPrecise.view;
       if (initial.state === 'idle' || initial.stale || initial.state === 'error') {
         ctx.store().pobPrecise.refresh();
@@ -2737,8 +2711,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const name = file.endsWith('.build') ? file : `${file}.build`;
       await store.saveOfficialBuildToDisk(name);
       const next = await settled(ctx);
-      // The store reports a failed write only as a notice, so confirm by reading the file back.
-      // Windows and macOS disks ignore case, so an existing file keeps its old spelling in the listing.
+      // Verify write via readback; case-insensitive lookup for Windows/macOS.
       const written = next.localBuildFiles.find((path) => fileName(path).toLowerCase() === name.toLowerCase());
       const content = written ? await next.loadLocalBuildFile(written) : null;
       if (content !== serializeOfficialBuildJson(next.officialBuildGuide)) {
@@ -2775,7 +2748,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- regex
   command({
     name: 'regex.options',
     group: 'regex',
@@ -2859,7 +2831,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
 
-  // ---------------------------------------------------------------- squad server
   command({
     name: 'squad.server.set',
     group: 'squad',
@@ -3042,7 +3013,6 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       return { id: target.id, title: target.titleKo, completed };
     },
   }),
-  // ── AI Build Coach & A2UI v1.0 Copilot ──
   command({
     name: 'ai.status',
     group: 'ai',
@@ -3429,10 +3399,7 @@ type StoreActionName = {
   [K in keyof AppStore]-?: AppStore[K] extends (...args: never[]) => unknown ? K : never;
 }[keyof AppStore];
 
-/**
- * Every action of the app store and the command that reaches it. The type lists all store
- * actions, so adding one to the store without deciding its command here fails `npm run typecheck`.
- */
+/** Exhaustive AppStore action -> CLI command map (checked by tsc). */
 export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExposed: string }> = {
   setActiveView: 'view.set',
   setCommandSubTab: 'view.set',
@@ -3547,7 +3514,6 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   saveRegexQuickslot: 'regex.save',
   deleteRegexQuickslot: 'regex.delete',
   toggleLaunchCheck: 'checklist.set',
-  // AI Build Coach & A2UI v1.0 actions
   setAiDrawerOpen: 'ai.drawer.toggle',
   setAiConnectionModalOpen: 'ai.connection.open',
   updateAiSettings: 'ai.provider.select',

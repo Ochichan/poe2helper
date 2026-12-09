@@ -468,7 +468,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(stateAscii.status).toBe(0);
     expect(/^[\x00-\x7f]+$/.test(stateAscii.stdout)).toBe(true);
 
-    // Real P4-P9 live CLI round-trips through compiled Rust binary
     const wsRes = await runWl(['build.gear.weaponset.set', '--set', '2', '--compact']);
     expect(wsRes.status).toBe(0);
     expect(JSON.parse(wsRes.stdout).activeWeaponSet).toBe(2);
@@ -509,14 +508,12 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(tradeW.status).toBe(0);
     expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe.game.daum.net');
 
-    // Multi-line @file input with build.trade.compare
     const itemFile = path.join(tempDir, 'listing.txt');
     fs.writeFileSync(itemFile, SAMPLE_CLIPBOARD_ITEMS[0].text, 'utf8');
     const cmpRes = await runWl(['build.trade.compare', '--slot', 'weapon', '--text', `@${itemFile}`, '--compact']);
     expect(cmpRes.status).toBe(0);
     expect(JSON.parse(cmpRes.stdout).rows.length).toBeGreaterThan(5);
 
-    // PoB2 XML export & re-import via real wl binary
     const xmlExp = await runWl(['build.xml.export', '--compact']);
     expect(xmlExp.status).toBe(0);
     const pobCode = JSON.parse(xmlExp.stdout).code;
@@ -524,7 +521,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(xmlImp.status).toBe(0);
     expect(JSON.parse(xmlImp.stdout).format).toBe('pob2_code');
 
-    // Vault save + list + compare + display prefs + undo
     const vSave = await runWl(['build.vault.save', '--name', '실전 CLI 빌드', '--tags', '["1.0","테스트"]', '--compact']);
     expect(vSave.status).toBe(0);
     const vId = JSON.parse(vSave.stdout).id;
@@ -533,7 +529,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect((await runWl(['build.calcs', '--section', 'maxhit', '--compact'])).status).toBe(0);
     expect((await runWl(['build.undo'])).status).toBe(0);
 
-    // Real wl binary E2E for AI Build Coach & A2UI v1.0
     const aiStat = await runWl(['ai.status', '--compact']);
     expect(aiStat.status).toBe(0);
     expect(JSON.parse(aiStat.stdout).settings.provider).toBe('local_coach');
@@ -555,7 +550,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     const a2uiDisp = await runWl(['ai.a2ui.dispatch', '--surfaceId', 'live-s', '--fn', 'jumpToTreeNode', '--args', '{"nodeId":"1"}', '--compact']);
     expect(a2uiDisp.status).toBe(0);
 
-    // Stage 2: real wl binary ai.tool.list / ai.tool.exec + live `wl mcp-bridge` stdio JSON-RPC 2.0 server!
     const wlTools = await runWl(['ai.tool.list', '--compact']);
     expect(wlTools.status).toBe(0);
     expect(JSON.parse(wlTools.stdout).count).toBe(AI_TOOL_DEFS.length);
@@ -564,7 +558,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(wlExec.status).toBe(0);
     expect(JSON.parse(wlExec.stdout).ok).toBe(true);
 
-    // Pipe real MCP JSON-RPC 2.0 session directly into `wl mcp-bridge` stdin/stdout
     const a2uiEnvelope = {
       protocolVersion: '1.0',
       agent_to_renderer: {
@@ -604,7 +597,7 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     expect(mcpReplies).toHaveLength(5); // notification produces no reply
     expect(mcpReplies[0].result.serverInfo.name).toBe('wraeclast-poe2');
     expect(mcpReplies[1].result.tools.length).toBe(AI_TOOL_DEFS.length);
-    expect(mcpReplies[2].error.code).toBe(-32601); // Bash strictly blocked!
+    expect(mcpReplies[2].error.code).toBe(-32601); // Disallowed tool returns -32601
     expect(mcpReplies[3].result.isError).toBe(false);
     expect(JSON.parse(mcpReplies[3].result.content[0].text).ok).toBe(true);
     expect(mcpReplies[4].result.isError).toBe(false);

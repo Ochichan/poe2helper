@@ -306,7 +306,7 @@ pub(crate) fn drain_complete_utf8_lines(byte_buf: &mut Vec<u8>) -> Vec<String> {
     let mut lines = Vec::new();
     while let Some(nl_idx) = byte_buf.iter().position(|&b| b == b'\n') {
         let mut raw_line: Vec<u8> = byte_buf.drain(..=nl_idx).collect();
-        raw_line.pop(); // remove '\n'
+        raw_line.pop();
         if raw_line.last() == Some(&b'\r') {
             raw_line.pop();
         }

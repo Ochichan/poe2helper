@@ -64,7 +64,6 @@ export function CampaignView({ store }: CampaignViewProps) {
     setNewPoiOpen(false);
   };
 
-  // Atlas SVG Chart Scaling: Round 2-minute Y-axis intervals tightly fitting data (00:00, 02:00, 04:00, 06:00)
   const chartRuns = useMemo(() => store.mapRuns.slice(0, 8).reverse(), [store.mapRuns]);
   const maxCycleSec = Math.max(240, ...chartRuns.map((r) => r.durationSec + r.hideoutBeforeSec));
   const yMaxSec = Math.max(360, Math.ceil(maxCycleSec / 120) * 120);
@@ -72,7 +71,6 @@ export function CampaignView({ store }: CampaignViewProps) {
 
   return (
     <div className="view-container">
-      {/* Header */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
@@ -151,7 +149,6 @@ export function CampaignView({ store }: CampaignViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="캠페인 맵핑 사망 전환">
         <div className="underline-tabs" role="tablist">
           <button
@@ -184,7 +181,6 @@ export function CampaignView({ store }: CampaignViewProps) {
         </div>
       </nav>
 
-      {/* Sub-tab 1: Act 1–6 Campaign Tracker */}
       {store.campaignSubTab === 'campaign' && (
         <>
           <section className="zone-spotlight" aria-label="현재 구역 자동 안내">
@@ -346,7 +342,6 @@ export function CampaignView({ store }: CampaignViewProps) {
         </>
       )}
 
-      {/* Sub-tab 2: Atlas Mapping Efficiency with Scaled SVG Chart + 8/8 Table */}
       {store.campaignSubTab === 'atlas' && (
         <>
           <section className="metric-strip" aria-label="아틀라스 핵심 지표">
@@ -372,7 +367,6 @@ export function CampaignView({ store }: CampaignViewProps) {
           </section>
 
           <div className="equal-split">
-            {/* Scaled SVG Stacked Bar Chart — Round 2:00 Y-ticks, warm stone+gold palette, uniform 1-line X labels */}
             <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">맵 사냥 + 은신처 총 사이클 시간</h2>
@@ -390,7 +384,6 @@ export function CampaignView({ store }: CampaignViewProps) {
 
               <div className="atlas-chart-wrap panel-grow" style={{ padding: '10px 16px 8px' }}>
                 <svg viewBox="0 0 560 312" width="100%" style={{ display: 'block', height: 288 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
-                  {/* Horizontal Y-axis gridlines with round 2:00 intervals and 00:00 baseline */}
                   {yTicks.map((tickSec) => {
                     const y = Math.round(268 - (tickSec / yMaxSec) * 234);
                     return (
@@ -411,7 +404,6 @@ export function CampaignView({ store }: CampaignViewProps) {
                     );
                   })}
 
-                  {/* 8 Stacked Cycle Bars with FULL non-truncated Korean map names matching table */}
                   {chartRuns.map((run, idx) => {
                     const totalSec = run.durationSec + run.hideoutBeforeSec;
                     const colWidth = 62;
@@ -448,7 +440,6 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             </section>
 
-            {/* Right Table: ALL 8/8 Completed Maps */}
             <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">최근 아틀라스 기록</h2>
@@ -487,7 +478,6 @@ export function CampaignView({ store }: CampaignViewProps) {
             </section>
           </div>
 
-          {/* Bottom 1.0 Atlas 70-node & Map Device Tablet Reference */}
           <section className="panel" aria-label="1.0 아틀라스 석판 단계별 가이드">
             <div className="panel-header">
               <h2 className="panel-title">1.0 아틀라스 · 지도 장치 석판 단계별 가이드</h2>
@@ -514,7 +504,6 @@ export function CampaignView({ store }: CampaignViewProps) {
         </>
       )}
 
-      {/* Sub-tab 3: death log, classification and weakness diagnosis */}
       {store.campaignSubTab === 'deaths' && <DeathAnalysisPanel store={store} />}
     </div>
   );

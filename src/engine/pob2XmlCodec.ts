@@ -45,7 +45,6 @@ export { gearTextSignature };
 
 /** `targetVersion` PoB2 requires. Any other value opens its build conversion dialog and stops the load. */
 export const POB2_TARGET_VERSION = '0_1';
-/** Tree version of the bundled 0.5 passive tree. */
 export const POB2_TREE_VERSION = '0_5';
 /** Tree versions PoB2 ships. A file with any other version cannot be loaded as it is. */
 const POB2_TREE_VERSIONS = ['0_1', '0_2', '0_3', '0_4', '0_5'];
@@ -82,13 +81,10 @@ const MAX_CONFIG_ENTRIES = 600;
 const MAX_CONFIG_NAME_CHARS = 100;
 const MAX_CONFIG_TEXT_CHARS = 1000;
 const MAX_NODE_ID_DIGITS = 10;
-/** Largest XML text the importer inflates from a share code. A real build is a few hundred kilobytes. */
+/** Decompression zip-bomb limit (bytes). */
 const MAX_INFLATED_BYTES = 32 * 1024 * 1024;
 
-// ------------------------------------------------------------------ class tables
-
 interface PobClass {
-  /** Value of `classId` and `classInternalId` in a PoB2 `Spec`. */
   id: number;
   ascendancies: Record<string, { index: number; internalId: string }>;
 }
@@ -155,15 +151,12 @@ const LEGACY_CLASS_IDS: Record<string, Record<number, number>> = {
   '0_3': { 0: 2, 1: 8, 2: 6, 3: 9, 4: 1, 5: 7, 6: 10 },
 };
 
-/** Class written when the state names one that the PoB2 tree does not have. */
 const DEFAULT_POB_CLASS = 'Sorceress';
 
 function className(classNumber: number): string | null {
   for (const [name, def] of Object.entries(POB_CLASSES)) if (def.id === classNumber) return name;
   return null;
 }
-
-// ------------------------------------------------------------------ XML
 
 interface XmlNode {
   tag: string;
@@ -173,13 +166,11 @@ interface XmlNode {
 
 const NAMED_ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', apos: "'", quot: '"' };
 
-/** The character for a numeric entity, or null when the number is not a Unicode scalar value. */
 function characterOf(codePoint: number): string | null {
   const valid = Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff && !(codePoint >= 0xd800 && codePoint <= 0xdfff);
   return valid ? String.fromCodePoint(codePoint) : null;
 }
 
-/** Decodes the five named entities and numeric ones. An entity that names no valid character stays as written. */
 function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (whole, body: string) => {
     if (body.startsWith('#x')) return characterOf(parseInt(body.slice(2), 16)) ?? whole;
@@ -192,7 +183,6 @@ function decodeEntities(text: string): string {
 function escapeXml(text: string): string {
   return (
     text
-      // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -202,7 +192,6 @@ function escapeXml(text: string): string {
   );
 }
 
-/** Minimal XML reader for PoB2 files. Returns null for text that is not well formed. */
 function parseXml(src: string): XmlNode | null {
   const root: XmlNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: XmlNode[] = [root];
@@ -340,13 +329,9 @@ class XmlWriter {
   }
 }
 
-// ------------------------------------------------------------------ export
-
 export interface Pob2XmlExport {
   xml: string;
-  /** Things the XML could not carry, for the user to see. */
   warnings: string[];
-  /** App settings that have no PoB2 config input, so PoB2 calculates without them. Each entry is a sentence for the user. */
   unmappedSettings: string[];
 }
 
@@ -412,11 +397,8 @@ function jewelText(jewel: Pob2JewelItem): string {
   ].join('\n');
 }
 
-// ------------------------------------------------------------------ settings
-
 type PobInputValue = number | boolean | string;
 
-/** Value of the `source` attribute on a config input that the exporter derived from the app settings. */
 const MAPPED_INPUT_SOURCE = 'wraeclast-ledger';
 
 /** PoB2 quest reward checkboxes that carry the rewards the app models. They are on by default in PoB2. */
@@ -428,17 +410,12 @@ const QUEST_INPUTS = {
 } as const;
 const QUEST_RES_PCT = 10;
 const QUEST_LIFE = 20;
-/** Spirit quest rewards of PoB2 0.5 and the Spirit each grants. */
 const QUEST_SPIRIT_INPUTS: ReadonlyArray<[string, number]> = [
   ['questAct 1FreythornKing In The Mists', 30],
   ['questAct 3Azak BogIgnagduk', 30],
   ['questInterlude 3Kriar VillageLythara', 40],
 ];
 
-/**
- * PoB2 config inputs for each combat condition of the app. A condition with several inputs turns on
- * all of them, because the app's condition covers the whole group of states. `true` is the value to set.
- */
 const CONDITION_INPUTS: Readonly<Record<string, ReadonlyArray<readonly [string, PobInputValue]>>> = {
   lowLife: [['conditionLowLife', true]],
   fullLife: [['conditionFullLife', true]],
@@ -493,15 +470,11 @@ const CONDITION_INPUTS: Readonly<Record<string, ReadonlyArray<readonly [string, 
 };
 
 export interface PobSettings {
-  /** PoB2 config inputs by variable name. */
   inputs: Record<string, PobInputValue>;
-  /** Custom modifier lines in PoB2 wording. */
   customLines: string[];
-  /** App settings PoB2 cannot take, as sentences for the user. */
   unmapped: string[];
 }
 
-/** The subset of spirit rewards whose sum is closest to the wanted Spirit, preferring the larger sum on a tie. */
 function closestSpiritRewards(wanted: number): { picked: Set<string>; sum: number } {
   let best = { picked: new Set<string>(), sum: 0 };
   for (let mask = 0; mask < 1 << QUEST_SPIRIT_INPUTS.length; mask++) {
@@ -520,10 +493,6 @@ function closestSpiritRewards(wanted: number): { picked: Set<string>; sum: numbe
   return best;
 }
 
-/**
- * Maps the calculation settings of the app onto PoB2 config inputs. Only settings with a real PoB2
- * equivalent are mapped, and the others come back in `unmapped`.
- */
 export function mapBuildSettingsToPob(state: Pob2BuildState): PobSettings {
   const config = resolveBuildConfig(state.config);
   const inputs: Record<string, PobInputValue> = {};
@@ -549,7 +518,6 @@ export function mapBuildSettingsToPob(state: Pob2BuildState): PobSettings {
     unmapped.push(`퀘스트 보상 정신력 +${quest.spirit}: PoB2 퀘스트 보상은 +30, +30, +40만 있어 +${spirit.sum}로 보냈습니다.`);
   }
 
-  // Combat conditions.
   if (config.conditions === null) {
     unmapped.push('전투 조건 "모든 조건부 줄 적용": PoB2에는 조건부 줄을 한꺼번에 켜는 설정이 없어 조건을 보내지 않았습니다.');
   } else {
@@ -565,14 +533,12 @@ export function mapBuildSettingsToPob(state: Pob2BuildState): PobSettings {
     }
   }
 
-  // The enemy.
   if (Number.isFinite(state.enemyResPct)) {
     for (const name of ['enemyFireResist', 'enemyColdResist', 'enemyLightningResist']) inputs[name] = state.enemyResPct;
   }
   if (Number.isFinite(state.enemyLevel)) inputs.enemyLevel = Math.max(1, Math.round(state.enemyLevel));
   inputs.enemyPhysicalDamage = config.enemyHitDamage;
 
-  // Custom modifier lines, plus the enemy damage setting that PoB2 only takes as a modifier.
   const customLines: string[] = [];
   if (config.enemyDamageTakenIncPct > 0) customLines.push(`Nearby Enemies take ${config.enemyDamageTakenIncPct}% increased Damage`);
   for (const line of config.customModLines) {
@@ -586,17 +552,10 @@ export function mapBuildSettingsToPob(state: Pob2BuildState): PobSettings {
   return { inputs, customLines, unmapped };
 }
 
-/**
- * App gems that the pinned PoB2 data does not have, because they came with content newer than that PoB2
- * commit. Every other gem of the app data resolves in PoB2 by `skillId`. The test
- * `tests/pob2XmlCodecGems.test.ts` loads every app gem into the real engine and fails when this list is out of date.
- */
+/** App gems absent from pinned PoB2 0.5 data (verified in tests/pob2XmlCodecEngine.test.ts). */
 export const POB2_ABSENT_GEM_IDS: ReadonlySet<string> = new Set(['ShadowIzaroTrap10', 'VarashtaKelariCommand10']);
 
-/**
- * A per-support list is parallel to `supportIds`. A list of another length cannot be matched to the gems
- * (a slot was swapped or cleared without updating the list), so it is ignored and the gems get defaults.
- */
+/** Ignores per-support metadata array if length differs from supportIds. */
 function alignedList(list: number[] | undefined, supportCount: number): number[] | undefined {
   return list && list.length === supportCount ? list : undefined;
 }
@@ -605,10 +564,6 @@ function treeNodeName(bundle: LoadedPob2Bundle | null | undefined, nodeId: strin
   return nodeId ? bundle?.tree.nodes[nodeId]?.name : undefined;
 }
 
-/**
- * Writes a build state as PoB2 XML and lists what the file could not carry. The file follows the
- * schema PoB2's own save code writes, so PoB2 loads it without conversion.
- */
 export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): Pob2XmlExport {
   const warnings: string[] = [];
   const names = socketableNames(bundle?.socketables);
@@ -617,14 +572,12 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   for (const g of bundle?.gems.supportGems ?? []) gemsById.set(g.id, g.name);
   const catalogueJewels = new Map((bundle?.socketables.jewels ?? []).map((j) => [j.id, j]));
 
-  // Items are numbered in the order they are first written.
   const itemTexts: string[] = [];
   const addItem = (text: string): number => {
     itemTexts.push(text);
     return itemTexts.length;
   };
 
-  // Lines PoB2 cannot read are reported once per item, so the user sees which item loses which lines.
   const withReport = <T>(label: string, build: (onUntranslated: (text: string) => void) => T): T => {
     const lost: string[] = [];
     const result = build((text) => lost.push(text));
@@ -825,8 +778,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   w.close('Items');
 
   const settings = mapBuildSettingsToPob(state);
-  // An input the imported file did not set stays out of the file while its mapped value is the one the import
-  // produced, so PoB2 keeps its own default for it. Inputs the player set on the PoB2 side win over mapped ones.
+  // Omit unchanged import-derived inputs so PoB2 keeps defaults; pobConfig wins.
   const untouched = state.pobMappedAtImport ?? {};
   const mapped = Object.fromEntries(Object.entries(settings.inputs).filter(([name, value]) => !(Object.hasOwn(untouched, name) && untouched[name] === value)));
   const inputs: Record<string, PobInputValue> = { ...mapped, ...(state.pobConfig ?? {}) };
@@ -835,7 +787,6 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const explicit = state.pobConfig ?? {};
   for (const [name, value] of Object.entries(inputs)) {
     if (!/^[\w '.-]{1,100}$/.test(name)) continue;
-    // The marker tells the importer that this input comes from the app settings and not from PoB2.
     const source = Object.hasOwn(explicit, name) ? undefined : MAPPED_INPUT_SOURCE;
     if (typeof value === 'number' && Number.isFinite(value)) w.leaf('Input', { name, number: value, source });
     else if (typeof value === 'boolean') w.leaf('Input', { name, boolean: value, source });
@@ -853,9 +804,6 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   return { xml: `<?xml version="1.0" encoding="UTF-8"?>\n${w.toString()}`, warnings, unmappedSettings: settings.unmapped };
 }
 
-/**
- * Exports a Wraeclast Ledger build state into Path of Building 2 XML.
- */
 export function exportPob2Xml(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): string {
   return exportPob2XmlDetailed(state, bundle).xml;
 }
@@ -939,20 +887,14 @@ function base64UrlToBytes(input: string): Uint8Array {
   return out;
 }
 
-/**
- * Encodes a build state into a standard PoB2 / pobb.in deflate+base64url code.
- */
 export async function encodePob2XmlCode(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): Promise<string> {
   const xml = exportPob2Xml(state, bundle);
   const compressed = await compressZlib(new TextEncoder().encode(xml));
   return bytesToBase64Url(compressed);
 }
 
-// ------------------------------------------------------------------ import
-
 export interface Pob2XmlImport {
   state: Pob2BuildState;
-  /** Things in the file the app has no place for, for the user to see. */
   warnings: string[];
 }
 
@@ -969,7 +911,6 @@ interface ParsedSpec {
   anointedNode?: string;
 }
 
-/** A node id the guard accepts: digits only, at most ten. */
 const isNodeIdText = (id: string): boolean => /^\d{1,10}$/.test(id) && id.length <= MAX_NODE_ID_DIGITS;
 
 function readSpec(node: XmlNode): ParsedSpec {
@@ -1033,16 +974,12 @@ function itemNameOf(text: string): string {
   return `${p.name} (${p.baseType})`;
 }
 
-/** The passive tree notable that an "Allocates <name>" enchant names. Ascendancy notables cannot be anointed. */
 function anointNodeFor(bundle: LoadedPob2Bundle | null | undefined, name: string): string | null {
   if (!bundle) return null;
   const entry = Object.entries(bundle.tree.nodes).find(([, n]) => !n.asc && n.name === name && n.kind === 'notable');
   return entry ? entry[0] : null;
 }
 
-// ------------------------------------------------------------------ settings on import
-
-/** True for a config value PoB2 reads as "on": a set checkbox, or a positive number. */
 const isOn = (value: PobInputValue | undefined): boolean => value === true || (typeof value === 'number' && value > 0);
 
 interface ImportedSettings {
@@ -1051,10 +988,6 @@ interface ImportedSettings {
   config?: Pob2BuildConfig;
 }
 
-/**
- * The app settings that `mapBuildSettingsToPob` would turn back into the config inputs of the file. Only settings
- * with a PoB2 input in the file are read, and anything the app cannot hold exactly stays in `pobConfig`.
- */
 function settingsFromPobInputs(inputs: ReadonlyMap<string, PobInputValue>, level: number): ImportedSettings {
   const result: ImportedSettings = {};
   const number = (name: string): number | undefined => {
@@ -1110,9 +1043,6 @@ function settingsFromPobInputs(inputs: ReadonlyMap<string, PobInputValue>, level
   return result;
 }
 
-/**
- * Parses Path of Building 2 XML into a complete Wraeclast Ledger `Pob2BuildState` and lists what it could not keep.
- */
 export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | null): Pob2XmlImport | null {
   const root = parseXml(xml);
   if (!root || (root.tag !== 'PathOfBuilding2' && root.tag !== 'PathOfBuilding')) return null;
@@ -1124,7 +1054,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const names = socketableNames(bundle?.socketables);
   const build = firstChild(root, 'Build');
 
-  // Tree specs
   const treeNode = firstChild(root, 'Tree');
   const specNodes = treeNode ? childNodes(treeNode, 'Spec') : childNodes(root, 'Spec');
   let specs = specNodes.map(readSpec);
@@ -1136,7 +1065,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const activeSpecIndex = Math.min(specs.length, Math.max(1, Math.floor(attrNumber(treeNode, 'activeSpec') ?? 1))) - 1;
   const activeSpec = specs[activeSpecIndex];
 
-  // Class and ascendancy
   const rawClass = activeSpec.className ?? attr(build, 'className') ?? base.classId;
   const rawAsc = activeSpec.ascendancyName ?? attr(build, 'ascendClassName') ?? '';
   let classId = rawClass;
@@ -1153,7 +1081,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
 
   const level = attrNumber(build, 'level');
 
-  // Items
   const itemsNode = firstChild(root, 'Items');
   const itemTextById = new Map<string, string>();
   let oversizedItems = 0;
@@ -1178,7 +1105,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const gear = {} as Record<GearSlotId, EquippedGearSlot>;
   const emptyRuneKeys = (slotId: GearSlotId) => [...base.gear[slotId].runeSlotKeys];
   for (const slotId of GEAR_SLOT_ORDER) gear[slotId] = emptyGearSlot(slotId, emptyRuneKeys(slotId));
-  /** Reads one equipped item. Files from before the PoB2 export keep the rune slot keys of the default slot, as they always did. */
+  /** Legacy files inherit default slot runeSlotKeys. */
   const readGear = (slotId: GearSlotId, text: string, anointKept = false): EquippedGearSlot => {
     const slot = gearSlotFromPobItemText(slotId, text, names, slotId === 'amulet' ? { keepAllocates: anointKept } : {});
     if (oldFormat) slot.runeSlotKeys = emptyRuneKeys(slotId);
@@ -1202,7 +1129,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     const charm = /^charm (\d+)$/.exec(lower);
     if (mapped) {
       if (mapped === 'amulet') {
-        // An anoint is read from the "Allocates" line. A notable the tree data cannot name keeps its line as a modifier.
         amuletAnointName = findAllocatesName(text);
         const resolved = amuletAnointName ? anointNodeFor(bundle, amuletAnointName) : null;
         gear[mapped] = readGear(mapped, text, Boolean(amuletAnointName) && !resolved);
@@ -1240,7 +1166,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     f.id = id;
   }
 
-  // Jewels and tree specs
   const catalogue = new Map((bundle?.socketables.jewels ?? []).map((j) => [j.nameEn.toLowerCase(), j.id]));
   const specStates: Array<{
     allocated: string[];
@@ -1298,11 +1223,9 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     };
   };
 
-  // Anoint: the notable named by an "Allocates" enchant on the amulet.
   let anointedNodeId: string | null = activeSpec.anointedNode ?? null;
   if (!anointedNodeId && amuletAnointName) anointedNodeId = anointNodeFor(bundle, amuletAnointName);
 
-  // Skills
   const skillsNode = firstChild(root, 'Skills');
   const skillSets = childNodes(skillsNode, 'SkillSet');
   const wantedSkillSet = attr(skillsNode, 'activeSkillSet') ?? '1';
@@ -1367,7 +1290,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     const set1 = attr(group, 'set1') !== 'false';
     const set2 = attr(group, 'set2') !== 'false';
     const disabledSupportIndices = supports.flatMap((s, idx) => (s.enabled ? [] : [idx]));
-    // A list that holds only the defaults says nothing, and the exporter writes the defaults again.
     const levels = supports.map((s) => s.level);
     const qualities = supports.map((s) => s.quality);
     const corruptions = supports.map((s) => s.corrupt);
@@ -1400,7 +1322,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     warnings.push(`PoB2의 주력 스킬 그룹 ${mainGroup}은 아이템이 부여한 그룹이거나 가져오지 못한 그룹이라, 첫 번째 가져온 그룹을 주력으로 두었습니다. 계산 결과가 PoB2와 다를 수 있습니다.`);
   }
 
-  // Config
   const configNode = firstChild(root, 'Config');
   const configSets = childNodes(configNode, 'ConfigSet');
   const wantedConfig = attr(configNode, 'activeConfigSet') ?? '1';
@@ -1433,7 +1354,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const active = specStates[activeSpecIndex];
   const finalLevel = level !== undefined ? Math.max(1, Math.min(100, Math.round(level))) : 84;
 
-  // The app settings follow the file, and the file's inputs that they cannot reproduce stay in `pobConfig`.
   const imported = settingsFromPobInputs(fileInputs, finalLevel);
   const settingsState: Pob2BuildState = {
     ...base,
@@ -1485,17 +1405,11 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   return isCompleteBuildState(budgeted.state) ? { state: budgeted.state, warnings } : null;
 }
 
-/**
- * Parses Path of Building 2 XML into a complete Wraeclast Ledger `Pob2BuildState`.
- */
 export function parsePob2Xml(xml: string, bundle?: LoadedPob2Bundle | null): Pob2BuildState | null {
   return parsePob2XmlDetailed(xml, bundle)?.state ?? null;
 }
 
-/**
- * Item text in a share code is data from outside. A slot keeps its stored PoB2 text only when parsing that text again
- * gives the stored fields and key, and the whole state keeps its text under one budget.
- */
+/** Strips untrusted rawText that disagrees with structured fields and enforces budget. */
 export function checkSharedItemText(state: Pob2BuildState, names?: SocketableNames): { state: Pob2BuildState; warnings: string[] } {
   let mismatched = 0;
   const checkSlot = (slot: EquippedGearSlot): EquippedGearSlot => {
@@ -1548,9 +1462,6 @@ export function checkSharedItemText(state: Pob2BuildState, names?: SocketableNam
   return { state: budgeted.state, warnings };
 }
 
-/**
- * Universal build code importer: accepts WLP2: share codes, raw PoB2 XML, or PoB2 deflate+base64 codes.
- */
 export async function importUniversalBuildCode(
   input: string,
   bundle?: LoadedPob2Bundle | null,
@@ -1570,7 +1481,6 @@ export async function importUniversalBuildCode(
     return parsed ? { format: 'pob2_xml', state: parsed.state, warnings: parsed.warnings } : null;
   }
 
-  // Try PoB2 zlib-deflated base64url code
   try {
     const rawBytes = base64UrlToBytes(trimmed);
     const inflated = await decompressZlib(rawBytes);

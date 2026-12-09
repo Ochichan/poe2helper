@@ -82,7 +82,7 @@ const supportIds = gems.supportGems.map((s) => s.id);
 const runeIds = socketables.socketables.map((s) => s.id);
 const jewelIds = socketables.jewels.map((j) => j.id);
 
-describe('PoB2 optimized engine exact parity, optimality & spatial invariants', () => {
+describe('PoB2 engine consistency, support optimization, and spatial hit-testing', () => {
   it('1,000 randomized builds across all presets produce exact, finite, trace-consistent results', () => {
     const rng = mulberry32(20261209);
     const pick = <T,>(arr: T[]): T => arr[Math.floor(rng() * arr.length)];
@@ -188,7 +188,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
       expect(Number.isFinite(rep.totalArmour), `case #${i} totalArmour`).toBe(true);
       expect(Number.isFinite(rep.totalEvasion), `case #${i} totalEvasion`).toBe(true);
 
-      // Every 25th randomized build also cross-checks executePob2BuildWithTrace exact scalar parity
+      // Cross-check scalar outputs against executePob2BuildWithTrace every 25th build
       if (i % 25 === 0) {
         const traced = executePob2BuildWithTrace(tree, gems, socketables, state).report;
         expect(traced.effectiveDps).toBe(rep.effectiveDps);
@@ -207,7 +207,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
     }
   });
 
-  it('uncapped full-tree heatmap & computeTopNodePower have exact parity with calculatePob2Build (no 35-cap / no 5-hop cap)', () => {
+  it('evaluates full reachable tree in heatmap and computeTopNodePower matching calculatePob2Build', () => {
     for (const fix of fixtures) {
       for (const useCond of [false, true]) {
         const st: Pob2BuildState = JSON.parse(JSON.stringify(fix.state));
@@ -226,7 +226,6 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
         const hm = computeFullTreeNodeHeatmap(tree, gems, socketables, st, 'dps', 10);
         const topOnly = computeTopNodePower(tree, gems, socketables, st, 10, 'dps');
 
-        // Must evaluate full reachable main tree (> 4,000 nodes), proving 35-cap and 5-hop cap are gone
         expect(hm.evaluatedNodeCount).toBeGreaterThan(4000);
         expect(hm.topNodes).toEqual(topOnly);
 
@@ -234,7 +233,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
         const asc = cls.ascendancies.find((a) => a.id === st.ascendancyId);
         const allocSet = new Set(resolveEffectiveAllocatedNodeIds(st));
 
-        // Verify exact parity on all top 10 + spread across entire tree (including distant >10-hop nodes & keystones)
+        // Sample top 10, keystones, and evenly spaced nodes including >10-hop nodes
         const evalIds = [...hm.idToIdx.keys()].filter((nid) => hm.getNode(nid) !== null);
         const sample = new Set<string>([
           ...hm.topNodes.map((t) => t.nodeId),
@@ -283,7 +282,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
   });
 
   it('computeOptimalSupportLinks matches calculatePob2Build exactly and achieves brute-force global optimum', () => {
-    // 1. Exact calculatePob2Build parity across every preset's 2L..6L steps
+    // Verify 2L..6L steps against calculatePob2Build
     for (const fix of fixtures) {
       const opt = computeOptimalSupportLinks(tree, gems, socketables, fix.state);
       expect(opt.steps.length).toBe(5);
@@ -302,7 +301,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
       }
     }
 
-    // 2. Exhaustive brute-force optimality verification for 2L (1 support) and 3L (2 supports) on Attack & Spell builds
+    // Brute-force 2L and 3L optima on attack and spell builds
     const attackBuild = fixtures.find((f) => f.id === 'titan-shield-wall-supercharged-slam')?.state ?? fixtures[0].state;
     const spellBuild = fixtures.find((f) => f.id === 'varashta-no-djinn-staff-focus')?.state ?? fixtures[0].state;
 
@@ -332,7 +331,6 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
           return true;
         });
 
-        // Brute-force every single 1-support (2L) candidate across all compatible supports
         let max2L = opt.baseUnlinkedDps;
         for (const g1 of compat) {
           activeSetup.supportIds = [g1.id];
@@ -343,7 +341,6 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
         }
         expect(opt.steps[0].dps).toBe(max2L);
 
-        // Brute-force top 24 distinct-vector 2-support pairs (3L)
         const ranked1 = compat
           .map((g) => {
             activeSetup.supportIds = [g.id];
@@ -368,7 +365,7 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
     }
   });
 
-  it('bitmask combat condition matcher has exact parity across every unique stat line in the 4,892-node tree', () => {
+  it('matches reference combat condition logic across every unique passive tree stat line', () => {
     const uniqueStats = new Set<string>();
     for (const n of allNodes) for (const s of n.stats) uniqueStats.add(s);
 
@@ -379,7 +376,6 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
     for (const line of uniqueStats) {
       expect(isStatLineActive(line, null)).toBe(true);
       for (const conds of [condAllOn, condAllOff, condDef]) {
-        // Re-check against reference regex logic
         let expected = true;
         if (line.length <= 400) {
           let sawEnemyReq = false;
@@ -440,7 +436,6 @@ describe('PoB2 optimized engine exact parity, optimality & spatial invariants', 
       expect(fast?.id ?? null).toBe(exact?.id ?? null);
     }
 
-    // Verify batched renderTreeFrame draw-call budget with live 4,892-node heatmap enabled
     const heavy = fixtures.find((f) => f.id === 'titan-shield-wall-supercharged-slam')?.state ?? fixtures[0].state;
     const hm = computeFullTreeNodeHeatmap(tree, gems, socketables, heavy, 'dps', 6);
     let strokes = 0;

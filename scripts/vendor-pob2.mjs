@@ -138,9 +138,7 @@ if (process.argv.includes('--verify')) {
   process.exit(0);
 }
 
-// --check-source rebuilds the container from the pinned commit and compares it with the committed
-// bundle. --verify only proves that the bundle matches the hashes next to it. This proves that the
-// bundle is the pinned upstream commit and nothing else. It writes no file.
+// --check-source rebuilds from the pinned commit and verifies the committed bundle without writing.
 const checkSource = process.argv.includes('--check-source');
 if (checkSource && process.env.POB2_SRC_DIR) throw new Error('--check-source downloads the pinned commit; unset POB2_SRC_DIR');
 

@@ -3,25 +3,17 @@ import type { Pob2BuildState, Pob2TreeData } from '../types/pob2';
 import { findShortestPassivePath } from './pob2Engine';
 
 export interface ResolvedBuildPreset {
-  /** False when the tree has no such class. The state then holds no passives and should not be applied. */
   classFound: boolean;
   state: Pob2BuildState;
-  /** Main tree notables and keystones the preset names that the loaded tree data does not have. */
   missingPassives: string[];
-  /** Ascendancy notables the preset names that the loaded tree data does not have. */
   missingAscendancy: string[];
   mainPointCount: number;
   ascendancyPointCount: number;
 }
 
-/** A jewel socket further than this many points from the allocated tree is left alone. */
 const MAX_JEWEL_DETOUR = 10;
 
-/**
- * Turns a preset into a full simulator state against the loaded tree.
- * Passives are named, not hard-coded by id, so the same preset resolves against a newer tree export.
- * Targets are connected nearest first, which keeps the travel cost close to the shortest tree that links them.
- */
+/** Resolves preset targets by English name, connecting nearest first. */
 export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): ResolvedBuildPreset {
   const cls = tree.classes.find((c) => c.id === preset.classId);
   const asc = cls?.ascendancies.find((a) => a.id === preset.ascendancyId);
@@ -77,7 +69,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
     }
 
     for (const jewelId of preset.jewelIds) {
-      // A socket the paths above already crossed costs nothing, so it is filled before buying another.
+      // Fill already-allocated empty sockets before detouring.
       const crossed = tree.jewelSocketIds.find((id) => allocated.has(id) && !socketedJewels[id]);
       if (crossed) {
         socketedJewels[crossed] = jewelId;

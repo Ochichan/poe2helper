@@ -279,7 +279,6 @@ fn bundle_parses_and_matches_pin() {
     assert_eq!(b.len(), pin.files);
     assert_eq!(b.data_bytes() as u64, pin.raw_bytes);
     assert!(b.get("src/Modules/Common.lua").is_some());
-    // A tampered pin must refuse to load.
     let mut bad = pin.clone();
     bad.container_sha256 = "0".repeat(64);
     assert!(Bundle::from_gzip(bundle::BUNDLE_GZ, bad).is_err());
@@ -336,7 +335,6 @@ fn stock_libraries_are_unreachable_through_the_registry() {
             "{banned} is still in the registry"
         );
     }
-    // Each library the registry holds is the trimmed table the sandbox exposes, not the stock one.
     for lib in ["os", "io", "jit"] {
         let entry = loaded.iter().find(|(n, _)| n == lib);
         assert_eq!(
@@ -345,7 +343,6 @@ fn stock_libraries_are_unreachable_through_the_registry() {
             "registry {lib} differs from the sandbox global"
         );
     }
-    // The stock os table lost its process and file functions before the sandbox replaced it.
     let leaked = vm
         .eval_for_test(
             "local out = {} \
@@ -386,7 +383,6 @@ fn a_fresh_vm_does_not_answer_for_the_blank_character() {
             "{method}: {v}"
         );
     }
-    // Item data needs no build.
     ok_result(internal(&engine, "itemTypes", json!({})).expect("itemTypes"));
     ok_result(internal(&engine, "newBuild", json!({})).expect("newBuild"));
     ok_result(internal(&engine, "outputs", json!({})).expect("outputs after newBuild"));
@@ -409,7 +405,6 @@ fn out_of_memory_retires_the_vm_and_the_next_call_gets_a_fresh_one() {
         Ok(v) => assert_eq!(v["ok"], json!(false), "{v}"),
         Err(msg) => assert!(msg.contains("memory"), "{msg}"),
     }
-    // Whatever happened, the very next call works: the garbage was collected or the VM replaced.
     ok_result(internal(&engine, "newBuild", json!({})).expect("newBuild after OOM"));
     ok_result(internal(&engine, "outputs", json!({})).expect("outputs after OOM"));
     assert!(engine.live_vms() <= 2);
@@ -461,7 +456,6 @@ fn sandbox_probe_flags_and_globals() {
             assert_eq!(value, &json!(true), "sandbox flag {key} is not true");
         }
     }
-    // A flag that disappears from the probe must fail too.
     for key in [
         "ffiUnavailable",
         "ioPopenNil",
@@ -533,13 +527,11 @@ fn argument_and_reply_caps() {
         .expect_err("oversized reply");
     assert!(err.contains("over the"), "{err}");
     assert!(err.contains(&MAX_REPLY_BYTES.to_string()), "{err}");
-    // The VM is still usable afterwards.
     ok_result(internal(engine, "status", json!({})).expect("status"));
 }
 
 #[test]
 fn deadline_hook_stops_a_plain_loop() {
-    // The hook exists only when the profile unwinds, which is always true for tests.
     let engine = Engine::new(EngineOptions {
         call_deadline: Duration::from_secs(1),
         watchdog_grace: Duration::from_secs(10),

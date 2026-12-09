@@ -72,11 +72,9 @@ pub struct EngineStatus {
 pub struct Engine {
     opts: EngineOptions,
     inner: Arc<Mutex<Inner>>,
-    /// VM threads that have started and not yet returned.
     live: Arc<AtomicUsize>,
 }
 
-/// Counts one VM thread for as long as it runs, including when it ends by a panic.
 struct LiveGuard(Arc<AtomicUsize>);
 
 impl Drop for LiveGuard {
@@ -193,7 +191,6 @@ impl Engine {
         }
     }
 
-    /// Returns the live worker, starting a fresh VM thread when there is none.
     fn worker_handle(&self) -> Result<(Sender<Request>, u64, Arc<WorkerState>), String> {
         let mut g = self
             .inner
@@ -285,7 +282,6 @@ fn worker_main(
         deadline.set_in(opts.call_deadline);
         let reply = vm.dispatch(&req.method, &req.args_json);
         deadline.clear();
-        // Why this VM must stop serving calls, when it must.
         let retire = match reply {
             Ok(text) => {
                 let _ = req.reply.send(Ok(text));
@@ -310,7 +306,6 @@ fn worker_main(
             })
         });
         if let Some(msg) = retire {
-            // This thread ends here, and the next call boots a fresh VM.
             set_last_error(&inner, msg.clone());
             state.dead.store(true, Ordering::Release);
             while let Ok(queued) = rx.try_recv() {

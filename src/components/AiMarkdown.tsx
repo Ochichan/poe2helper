@@ -44,7 +44,6 @@ export function AiMarkdown({ content }: AiMarkdownProps) {
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code block
     if (line.trim().startsWith('```')) {
       const codeLines: string[] = [];
       i++;
@@ -66,7 +65,6 @@ export function AiMarkdown({ content }: AiMarkdownProps) {
       continue;
     }
 
-    // Headings
     const headM = line.match(/^(#{1,3})\s+(.+)/);
     if (headM) {
       const lvl = headM[1].length;
@@ -79,7 +77,6 @@ export function AiMarkdown({ content }: AiMarkdownProps) {
       continue;
     }
 
-    // Unordered list
     if (/^\s*[-*•]\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
@@ -96,7 +93,6 @@ export function AiMarkdown({ content }: AiMarkdownProps) {
       continue;
     }
 
-    // Ordered list
     if (/^\s*\d+\.\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
@@ -113,7 +109,6 @@ export function AiMarkdown({ content }: AiMarkdownProps) {
       continue;
     }
 
-    // Paragraph (coalesce adjacent plain lines)
     const para: string[] = [line];
     i++;
     while (

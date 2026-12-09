@@ -1,13 +1,5 @@
 import { isTauriRuntime } from './nativeBridge';
 
-/**
- * Transport to the embedded Path of Building 2 engine.
- *
- * The desktop app runs the engine in its Rust backend (`pob2_bridge`). A browser has no engine, so
- * every caller must handle `available === false`. During development a local bridge process can
- * stand in for the backend when `VITE_POB2_DEV_BRIDGE` holds its URL.
- */
-
 export interface Pob2EngineStatus {
   available: boolean;
   booted: boolean;
@@ -27,7 +19,6 @@ export class Pob2BridgeError extends Error {
   }
 }
 
-/** Sends one method call and returns the raw JSON reply text of `wl.dispatch`. */
 export type Pob2Transport = {
   status: () => Promise<Pob2EngineStatus>;
   call: (method: string, argsJson: string) => Promise<string>;
@@ -81,7 +72,6 @@ function devTransport(base: string): Pob2Transport {
 let injected: Pob2Transport | null = null;
 let resolved: Pob2Transport | null | undefined;
 
-/** Tests and the dev tooling install a transport here. Passing null restores detection. */
 export function setPob2Transport(transport: Pob2Transport | null): void {
   injected = transport;
   resolved = undefined;
@@ -119,8 +109,7 @@ interface DispatchReply<T> {
   trace?: string;
 }
 
-// The engine holds one build at a time. Calls run one after another so that a `loadBuild` from one
-// caller cannot land between another caller's `loadBuild` and the reads that depend on it.
+// Serialize calls: embedded PoB2 VM holds one build at a time.
 let tail: Promise<unknown> = Promise.resolve();
 
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
@@ -149,15 +138,11 @@ async function callNow<T>(method: string, args: unknown): Promise<T> {
   return reply.result as T;
 }
 
-/** One method call, queued behind every call already in flight. */
 export function pob2Call<T>(method: string, args?: unknown): Promise<T> {
   return enqueue(() => callNow<T>(method, args));
 }
 
-/**
- * Runs several calls with nothing from another caller in between. Use it for a `loadBuild` followed by
- * reads, and for what-if evaluations that must see one fixed build.
- */
+/** Runs a batch of calls atomically on the serialized engine queue. */
 export function pob2Exclusive<T>(job: (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>): Promise<T> {
   return enqueue(() => job(callNow));
 }

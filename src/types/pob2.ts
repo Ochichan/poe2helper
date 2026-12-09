@@ -161,8 +161,8 @@ export interface SkillLinkSetup {
   activeSkillId: string;
   gemLevel: number;
   quality: number;
-  linkSockets: 2 | 3 | 4 | 5 | 6; // Total sockets (1 active + N-1 support)
-  supportIds: string[]; // up to 5
+  linkSockets: 2 | 3 | 4 | 5 | 6;
+  supportIds: string[];
   /** Gem level of each support, parallel to `supportIds`. Absent means level 20. */
   supportLevels?: number[];
   /** Quality of each support, parallel to `supportIds`. Absent means 0. */
@@ -172,17 +172,11 @@ export interface SkillLinkSetup {
   /** Corruption level of each support, parallel to `supportIds`. Absent means 0. */
   supportCorruptLevels?: number[];
   enabled: boolean;
-  /** Optional skill group label (e.g. '주력', '보스', '정신력 버프', '부여 스킬'). */
   groupName?: string;
-  /** When true, included in the multi-skill Full DPS aggregate. */
   includeInFullDps?: boolean;
-  /** Bind this skill setup to Weapon Set I, II, or both. */
   weaponSet?: 'both' | 1 | 2;
-  /** Support slot indices (0..4) temporarily toggled off without unslotting the gem. */
   disabledSupportIndices?: number[];
-  /** Equipment slot that grants this skill (e.g. weapon/amulet/unique granted skill). */
   grantedBySlot?: GearSlotId;
-  /** Number of concurrent instances for Full DPS (e.g. totems/minions, default 1). */
   count?: number;
 }
 
@@ -242,9 +236,7 @@ export interface Pob2TreeSpec {
   socketedJewels: Record<string, string>;
   weaponSetNodes?: Pob2WeaponSetNodes;
   anointedNodeId?: string | null;
-  /** Attribute chosen on each "+5 to any Attribute" passive node, by node id. */
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
-  /** Jewel socket node id to PoB2 item text, for jewels outside the built-in jewel catalogue. */
   jewelItems?: Record<string, string>;
 }
 
@@ -265,7 +257,6 @@ export interface DisplayPreferences {
   showEnglishNames: boolean;
 }
 
-/** Permanent campaign rewards counted in the calculation. */
 export interface Pob2QuestRewards {
   spirit: number;
   life: number;
@@ -274,21 +265,14 @@ export interface Pob2QuestRewards {
   lightningResPct: number;
 }
 
-/** The player's assumptions for the calculation, edited on the settings tab. */
 export interface Pob2BuildConfig {
   /** Completed acts, 0 to 6. Each costs 10% elemental resistance. Null derives the penalty from the character level. */
   resistPenaltyActs: number | null;
   quest: Pob2QuestRewards;
-  /**
-   * Null adds every conditional stat line whatever its condition says. An object holds the
-   * conditions the player set, and a condition missing from it takes its catalogue default.
-   */
+  /** Null enables all conditional lines; missing keys use defaults. */
   conditions: Record<string, boolean> | null;
-  /** Stat lines the player typed. The calculator reads them like gear mod lines. */
   customModLines: string[];
-  /** Percent increased damage the enemy takes. */
   enemyDamageTakenIncPct: number;
-  /** Size of the enemy hit used for armour mitigation and the maximum hit numbers. */
   enemyHitDamage: number;
 }
 
@@ -300,53 +284,34 @@ export interface Pob2BuildState {
   rule10ZeroTreeCrit: boolean;
   rule10AllowDupSupports: boolean;
   allocatedNodeIds: string[];
-  socketedJewels: Record<string, string>; // jewelSocketNodeId -> jewelId
+  socketedJewels: Record<string, string>;
   gear: Record<GearSlotId, EquippedGearSlot>;
   skills: SkillLinkSetup[];
   activeSkillSetupId: string;
   enemyResPct: number;
   enemyLevel: number;
-  /** Free text, at most 20000 characters. Absent in old saved state and old share codes. */
   notes?: string;
-  /** Absent in old saved state and old share codes. The calculator then uses DEFAULT_BUILD_CONFIG. */
   config?: Pob2BuildConfig;
-  /** Data & rules preview mode ('0.5' bundled baseline vs '1.0' Conquerors preview). */
   patchMode?: Pob2PatchMode;
-  /** Currently active weapon set (1 = main gear.weapon/offhand, 2 = weaponSet2). */
   activeWeaponSet?: 1 | 2;
-  /** Alternate weapon & offhand pair used when activeWeaponSet === 2. */
   weaponSet2?: {
     weapon: EquippedGearSlot;
     offhand: EquippedGearSlot;
   };
-  /** Equipped Life & Mana flasks (2 slots in PoE 2). */
   flasks?: Pob2FlaskSlot[];
-  /** Equipped Charms (3 slots base, up to 6 in 1.0 preview). */
   charms?: Pob2CharmSlot[];
-  /** Saved items inside this build's stash for quick comparison and swapping. */
   itemStash?: Pob2StashedItem[];
-  /** Named gear sets (e.g. Leveling / Bossing / Endgame). */
   gearSets?: Pob2GearSet[];
   activeGearSetId?: string;
-  /** PoE 2 weapon-set-specific passive points (up to 24 points per weapon set). */
   weaponSetNodes?: Pob2WeaponSetNodes;
-  /** Notable passive node anointed onto the amulet with Distilled Emotions. */
   anointedNodeId?: string | null;
-  /** Multiple passive tree loadouts/specs within the same build. */
   treeSpecs?: Pob2TreeSpec[];
   activeTreeSpecId?: string;
-  /** Allocated PoE 2 Atlas passive tree node ids. */
   atlasNodeIds?: string[];
-  /** Attribute chosen on each "+5 to any Attribute" passive node, by node id. */
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
-  /** Jewel socket node id to PoB2 item text, for jewels outside the built-in jewel catalogue. `socketedJewels` still holds catalogue jewels. */
   jewelItems?: Record<string, string>;
-  /** PoB2 config tab inputs by variable name, passed through on import and export. */
   pobConfig?: Record<string, number | boolean | string>;
-  /**
-   * PoB2 config inputs the imported file did not set, with the value the app settings mapped them to at
-   * import. The exporter leaves such an input out while the mapped value is unchanged, so PoB2 keeps its own default.
-   */
+  /** Import-time mapped defaults omitted on export while unchanged. */
   pobMappedAtImport?: Record<string, number | boolean | string>;
 }
 
@@ -384,23 +349,16 @@ export interface Pob2HeatmapNodeEntry {
   lifeGainPct: number;
   esGainPct: number;
   scorePerPoint: number;
-  /** Normalized intensity in [0, 1] relative to the peak positive node in the tree. */
   intensity: number;
 }
 
 export interface Pob2TreeHeatmapResult {
   metric: 'dps' | 'ehp' | 'life' | 'es';
-  /** Top ranked unallocated notables & keystones across the entire tree (uncapped). */
   topNodes: Pob2NodePowerEntry[];
-  /** Total reachable unallocated nodes evaluated across the tree. */
   evaluatedNodeCount: number;
-  /** Dense per-node-index normalized intensity [0, 1] for zero-overhead canvas heatmap rendering. */
   intensities: Float32Array;
-  /** Maps nodeId -> dense index into `intensities`. */
   idToIdx: ReadonlyMap<string, number>;
-  /** O(1) lookup of full metrics for any evaluated node (e.g. hover tooltip). */
   getNode: (nodeId: string) => Pob2HeatmapNodeEntry | null;
-  /** O(pathLen) shortest-path reconstruction from the precomputed BFS parent tree. */
   getShortestPath: (targetNodeId: string) => string[];
 }
 
@@ -438,7 +396,6 @@ export interface Pob2CalcReport {
   manaPerSec: number;
   linkProgression: LinkExpansionStep[];
   topNextSupports: SupportRecommendation[];
-  // Defense & Resources
   totalLife: number;
   totalEs: number;
   totalArmour: number;
@@ -446,7 +403,6 @@ export interface Pob2CalcReport {
   effectiveDeflectPct: number;
   totalRunicWard: number;
   eleResPct: number;
-  /** The elemental resistance cap after bonuses to maximum resistances. */
   maxEleResPct: number;
   chaosResPct: number;
   physMitigationPct: number;
@@ -465,8 +421,6 @@ export interface Pob2CalcReport {
   socketedJewelCount: number;
   socketedRuneCount: number;
   radiusAmplifiedNodes: number;
-  /** The elemental resistance penalty in use, 0 or negative. */
   resistPenaltyPct: number;
-  /** Stat lines left out because the settings say their condition does not hold. */
   conditionalLinesSkipped: number;
 }

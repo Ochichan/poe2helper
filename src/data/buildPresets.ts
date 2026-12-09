@@ -1,9 +1,6 @@
 import type { EquippedGearSlot, GearSlotId, SkillLinkSetup } from '../types/pob2';
 import type { OfficialBuildGuide } from './buildData';
 
-// Builds drafted from the 1.0.0 patch notes (https://pathofexile2.com/community/post/683) before launch.
-// The bundled tree and gem data are still the 0.5 export, so each preset lists what it could not model in `pendingKo`.
-
 export type BuildRatingKey = 'boss' | 'mapping' | 'survival' | 'budget' | 'ease' | 'fun';
 
 export const BUILD_RATING_LABELS: Array<{ key: BuildRatingKey; labelKo: string }> = [
@@ -22,11 +19,9 @@ export interface BuildPreset {
   classId: string;
   ascendancyId: string;
   level: number;
-  /** Estimates from reading the patch notes, on a 1 to 5 scale. Not measured. */
   ratings: Record<BuildRatingKey, number>;
   strengthsKo: string[];
   weaknessesKo: string[];
-  /** What the 0.5 data cannot represent yet, and what to confirm once 1.0 is live. */
   pendingKo: string[];
   /** Ascendancy notables by English name, in allocation order. */
   ascendancyTargets: string[];

@@ -2,7 +2,6 @@ import type { BuildTag, CheatEntry, CheatSeverity, CheatSheet, DamageKind } from
 import { GENERIC_DEATH_CONTENTS } from '../types/cheatsheet';
 import { classifyZone } from './clientLogParser';
 
-/** English names for damage chips, which are stored and shown in Korean. */
 const DAMAGE_ENGLISH: Record<DamageKind, string> = {
   물리: 'physical',
   화염: 'fire',
@@ -56,7 +55,6 @@ export function searchCheatSheets(sheets: CheatSheet[], query: string): CheatSea
     }
     if (sheetMatched || hits.length > 0) results.push({ sheet, hits, sheetMatched });
   }
-  // Array.prototype.sort is stable, so ties keep input order.
   return results.sort((a, b) => {
     if (a.sheetMatched !== b.sheetMatched) return a.sheetMatched ? -1 : 1;
     return b.hits.length - a.hits.length;

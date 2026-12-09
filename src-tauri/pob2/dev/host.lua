@@ -1,4 +1,4 @@
--- Dev host: runs the sandboxed PoB2 engine in plain LuaJIT, the same way the Rust host will.
+-- Dev host: runs the sandboxed PoB2 engine in plain LuaJIT, the same way the Rust host does.
 -- Usage: luajit host.lua <bundleDir> <pob2Dir> <seqFile> <pinCommit> [devMod.lua ...]
 -- Output: one JSON array of dispatch results on stdout.
 

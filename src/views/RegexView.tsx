@@ -73,7 +73,6 @@ export function RegexView({ store }: RegexViewProps) {
 
   return (
     <div className="view-container">
-      {/* Focused Header */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">한글 · 영문 정규식 퀵슬롯 빌더</h1>
@@ -96,7 +95,6 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="정규식 대상 선택">
         <div className="underline-tabs" role="tablist">
           <button
@@ -129,7 +127,6 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </nav>
 
-      {/* Hero Output & Quickslot Save Bar */}
       <section className="panel panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -238,7 +235,6 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </section>
 
-      {/* Equal-Height 2-Column Toggles */}
       <div className="equal-split">
         <section className="panel stretch-panel">
           <div className="panel-header" style={{ padding: '9px 16px' }}>
@@ -371,7 +367,6 @@ export function RegexView({ store }: RegexViewProps) {
         </section>
       </div>
 
-      {/* Saved Unlimited Quickslots Shelf */}
       <section className="panel" aria-label="저장된 개인 정규식 퀵슬롯">
         <div className="panel-header" style={{ padding: '9px 16px' }}>
           <h2 className="panel-title">내 저장 퀵슬롯</h2>

@@ -272,7 +272,7 @@ describe('analyzeDeaths', () => {
     });
   });
 
-  it('says more records are needed under 3 classified and skips findings 3 to 7', () => {
+  it('reports need-more under 3 classified deaths and omits damage and modifier findings', () => {
     const a = run([...many('화염', 2), ...many('미분류', 1)], { defence: DEF });
     expect(a.findings.map((f) => f.id)).toEqual(['classify', 'need-more']);
     expect(find(a, 'need-more')).toEqual({

@@ -10,8 +10,7 @@ wl = {
 	nullArgs = {},
 	json = require("dkjson"),
 	bootMs = 0,
-	-- True only after loadBuild or newBuild succeeds. PoB2 boots into a blank character, and a
-	-- fresh VM after a restart must not answer for that character as if it were the caller's build.
+	-- True only after loadBuild or newBuild succeeds, so a restarted VM never answers for the blank character.
 	buildLoaded = false,
 	-- Methods that work on PoB2's data tables and need no build.
 	noBuildMethods = {},
@@ -40,7 +39,6 @@ function wl.takePrompt()
 	end
 end
 
--- Forces a full recalculation the way the headless wrapper does and refreshes mainOutput.
 function wl.recalc()
 	local b = wl.build()
 	b.buildFlag = true

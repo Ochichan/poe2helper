@@ -98,12 +98,9 @@ function readBody(req) {
 }
 
 const ALLOWED_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
-// A page on another site can reach a loopback port, and DNS rebinding can make that port look
-// same-origin to it. The Host check stops rebinding, and the JSON content type forces a CORS
-// preflight that only the allowed origins pass.
+// Host check blocks DNS rebinding; JSON content-type forces CORS preflight against ALLOWED_ORIGIN.
 const ALLOWED_HOST = new RegExp(`^(localhost|127\\.0\\.0\\.1):${port}$`);
 
-// The same method list the desktop app enforces in Rust.
 function allowedMethods() {
   const src = readFileSync(join(root, 'src-tauri', 'src', 'pob2_bridge', 'mod.rs'), 'utf8');
   const block = src.match(/pub const POB2_METHODS: &\[&str\] = &\[([\s\S]*?)\];/);

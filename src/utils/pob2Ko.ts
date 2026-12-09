@@ -1,7 +1,6 @@
 import type { Pob2TreeNode } from '../types/pob2';
 
 const NODE_NAME_KO: Record<string, string> = {
-  // Core structural & small nodes
   'Jewel Socket': '주얼 소켓',
   'Attribute': '능력치 선택',
   'Strength': '힘',
@@ -53,7 +52,6 @@ const NODE_NAME_KO: Record<string, string> = {
   'Spirit': '정신력',
   'Passive': '패시브 노드',
 
-  // All 33 PoE 2 Keystones
   'Ancestral Bond': '선조의 유대',
   'Avatar of Fire': '화염의 화신',
   'Blackflame Covenant': '흑염의 서약',
@@ -88,7 +86,6 @@ const NODE_NAME_KO: Record<string, string> = {
   'Wildsurge Incantation': '야생 쇄도 주문',
   "Zealot's Oath": '광신도의 맹세',
 
-  // Key Inner & Popular Notables across all 6 starting wedges
   'Raw Power': '순수한 힘',
   'Practiced Signs': '숙련된 징표',
   'Open Mind': '열린 마음',
@@ -302,9 +299,6 @@ const STAT_TERM_KO: Array<[RegExp, string]> = [
   [/^Penetrates? (\d+)% (?:Elemental|Fire|Cold|Lightning) Resistance/i, '원소 저항 $1% 관통'],
 ];
 
-/**
- * Translate an English PoE 2 modifier line into natural Korean (preserves already-Korean lines).
- */
 export function localizePoe2StatKo(raw: string): string {
   const line = raw.trim();
   if (!line) return '';
@@ -316,7 +310,6 @@ export function localizePoe2StatKo(raw: string): string {
     }
   }
 
-  // Fallback partial phrase localization so no raw English sentence leaks untranslated
   return line
     .replace(/\bincreased\b/gi, '증가')
     .replace(/\breduced\b/gi, '감소')
@@ -351,15 +344,11 @@ export function localizePoe2StatKo(raw: string): string {
     .replace(/\bMana\b/gi, '마나');
 }
 
-/**
- * Localize a PoE 2 passive tree node title into Korean.
- */
 export function localizePoe2NodeNameKo(node: Pick<Pob2TreeNode, 'name' | 'kind' | 'stats'>): string {
   if (/[가-힣]/.test(node.name)) return node.name;
   if (NODE_NAME_KO[node.name]) return NODE_NAME_KO[node.name];
   if (node.kind === 'jewel') return '주얼 소켓';
 
-  // Smart Korean semantic label derived from the node's primary stat when an outer notable isn't in the core map
   const statsJoined = (node.stats || []).join(' ').toLowerCase();
   if (statsJoined.includes('lightning')) return '번개 전문화 노드';
   if (statsJoined.includes('cold') || statsJoined.includes('freeze')) return '냉기 전문화 노드';

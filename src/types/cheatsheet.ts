@@ -1,11 +1,9 @@
-/** The damage types a death can be filed under. '미분류' is a death the log saw but the player has not classified yet. */
 export type DeathDamageType = '물리' | '화염' | '냉기' | '번개' | '카오스' | '지속피해(DoT)' | '미분류';
 export type DamageKind = Exclude<DeathDamageType, '미분류'>;
 
 export const DAMAGE_KINDS: readonly DamageKind[] = ['물리', '화염', '냉기', '번개', '카오스', '지속피해(DoT)'];
 export const ELEMENTAL_KINDS: readonly DamageKind[] = ['화염', '냉기', '번개'];
 
-/** What a build leans on. Cheat sheet rows carry these so a player can highlight the rows that concern their build. */
 export type BuildTag = 'life' | 'es' | 'armour' | 'evasion' | 'melee' | 'ranged' | 'minion';
 
 export const BUILD_TAG_LABEL: Record<BuildTag, string> = {
@@ -34,9 +32,7 @@ export interface CheatEntry {
   id: string;
   nameKo: string;
   nameEn?: string;
-  /** The rule, effect text or step itself. */
   text: string;
-  /** Why it matters or how to answer it. */
   note?: string;
   severity?: CheatSeverity;
   damage?: DamageKind[];
@@ -71,19 +67,15 @@ export interface CheatSheet {
   nameEn: string;
   category: CheatCategory;
   summaryKo: string;
-  /** The game patch the rows describe, for example '0.5'. */
   patch: string;
   verification: CheatVerification;
-  /** Lower-case fragments of zone names or area ids that mean the player is inside this content. */
   zoneKeywords: string[];
   keyFacts: Array<{ label: string; value: string }>;
   sections: CheatSection[];
   sources: CheatSource[];
 }
 
-/** Where a death happened: a cheat sheet id, or one of the generic places. */
 export type DeathContentId = string;
-/** A sheet note is saved to localStorage and synced to the squad server with the rest of the dataset. */
 export const CHEAT_NOTE_MAX = 4000;
 
 export const GENERIC_DEATH_CONTENTS: Record<string, string> = {
@@ -103,20 +95,15 @@ export interface DeathDefenceSnapshot {
 
 export interface DeathLogEntry {
   id: string;
-  /** HH:MM, shown in the log table. */
   timestamp: string;
   zone: string;
   damageType: DeathDamageType;
   mapModNote: string;
-  /** Epoch milliseconds. Entries saved before this field existed do not have it. */
   at?: number;
   contentId?: DeathContentId;
-  /** Ids of waystone regex options (regexData) that were active on the map. */
   modIds?: string[];
-  /** Map run this death was counted on, set when the player next enters a hideout. */
   runId?: string;
   level?: number;
-  /** The build's defences when the death was recorded. */
   defence?: DeathDefenceSnapshot;
 }
 

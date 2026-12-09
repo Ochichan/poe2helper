@@ -44,8 +44,6 @@ local function is_damage_stat(name)
 	return name == "AverageDamage" or name == "TotalDot" or string.find(name, "DPS", 1, true) ~= nil
 end
 
--- Reads the stat list from a calculation output. Damage stats include the minion's share the way
--- PoB2's own power stat code does. FullDPS is read only when asked for and present.
 local function read_stats(b, output, withFullDps)
 	local out = obj()
 	for _, name in ipairs(STATS) do
@@ -63,7 +61,6 @@ local function read_stats(b, output, withFullDps)
 	return out
 end
 
--- Returns the delta and percent-delta maps. Stats whose value did not change are left out.
 local function compare(base, new)
 	local deltas, pct = obj(), obj()
 	for _, name in ipairs(STATS) do
@@ -147,8 +144,6 @@ local function radius_affected_nodes(b)
 	end
 	return affected
 end
-
--- Methods ---------------------------------------------------------------------------------
 
 function M.powerBase(args)
 	local b = require_build()
@@ -361,7 +356,6 @@ local function shallow_copy(t)
 	return out
 end
 
--- Puts every field of the snapshot back on the table and removes fields added since.
 local function restore_fields(target, snapshot)
 	for k in pairs(target) do
 		if snapshot[k] == nil then
@@ -441,7 +435,6 @@ function M.gemSwapPower(args)
 		end
 		return calcFunc(nil, true)
 	end)
-	-- Restore the group exactly, then recalculate so the build state is what it was.
 	local with, resolvedLevel
 	if ok then
 		with = read_stats(b, output, true)

@@ -102,7 +102,6 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="equal-split">
-        {/* Left: Slot Stat Weights + Official Trade Weighted-Sum Search + Build Regex */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -240,7 +239,6 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
             </div>
           </section>
 
-          {/* Build-derived Vendor/Stash Regex Generator */}
           {buildRegex && (
             <section className="panel" aria-label="빌드 기반 상인 및 창고 정규식 생성">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
@@ -325,7 +323,6 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
           )}
         </div>
 
-        {/* Right: Pasted Trade Listing / In-Game Item Instant Upgrade Comparator */}
         <section className="panel stretch-panel" aria-label="붙여넣은 매물 즉시 비교">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">

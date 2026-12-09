@@ -1,10 +1,5 @@
-//! Release-profile self-test for the embedded PoB2 engine.
-//!
-//! `cargo test` runs the debug profile. The shipped binary is built with the release profile
-//! (size optimisation, LTO, one codegen unit), so this example boots the same engine there and
-//! walks the failure paths: Lua errors, a runaway script, an oversized build, and running out of
-//! memory. Run `cargo run --release --example pob2_selftest`.
-//! Pass `--bench` to print timings for each JIT and hook combination instead.
+//! Release-profile self-test for the embedded PoB2 engine (`cargo run --release --example pob2_selftest`).
+//! Exercises failure paths (Lua errors, runaway scripts, oversized builds, OOM); `--bench` prints JIT/hook timings.
 
 use poe2helper_lib::pob2_bridge::engine::{Engine, EngineOptions};
 use poe2helper_lib::pob2_bridge::vm::VmConfig;
@@ -209,7 +204,6 @@ fn selftest() -> bool {
             .map(|_| "ok".to_string()),
     );
 
-    // A pasted code can repeat a tree spec hundreds of times. PoB2 would expand each one.
     let specs = "<Spec treeVersion=\"0_5\" nodes=\"\"/>".repeat(400);
     let huge = format!(
         "<PathOfBuilding2><Build level=\"1\"/><Tree activeSpec=\"1\">{specs}</Tree></PathOfBuilding2>"

@@ -12,10 +12,6 @@ local MAX_CUSTOM_LINES = 50
 local MAX_CUSTOM_LINE_BYTES = 500
 local MAX_ROLLS = 200
 
----------------------------------------------------------------------------------------------------
--- Small helpers
----------------------------------------------------------------------------------------------------
-
 local function num(v)
 	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
 		return nil
@@ -81,10 +77,6 @@ local function itemsTab()
 	return wl.build().itemsTab
 end
 
----------------------------------------------------------------------------------------------------
--- Bases
----------------------------------------------------------------------------------------------------
-
 local baseLabelById
 local function labelOf(base)
 	if not baseLabelById then
@@ -111,7 +103,6 @@ local function findBase(name, id)
 	end
 	local list = data.itemBasesByName[name]
 	if not list then
-		-- Fall back to a case-insensitive exact match.
 		local wanted = name:lower()
 		for baseName, candidates in pairs(data.itemBasesByName) do
 			if baseName:lower() == wanted then
@@ -217,10 +208,6 @@ local function typeMatches(base, wanted)
 	return base.subType ~= nil and (base.type .. ": " .. base.subType):lower() == wanted
 end
 
----------------------------------------------------------------------------------------------------
--- Slots
----------------------------------------------------------------------------------------------------
-
 -- Returns the PoB2 slot names an item (or a table shaped like one) is valid for. Tree jewel sockets
 -- count only when checking against a real item set (not emptySet), and item jewel sockets only for jewels.
 local function validSlotsFor(item, itemSet, flags)
@@ -258,7 +245,6 @@ local function slotsForBase(base)
 	return slots
 end
 
--- Bases in the same type that behave alike for slot rules share a signature.
 local function slotSignature(base)
 	local tags = { }
 	for tag, on in pairs(base.tags or { }) do
@@ -325,11 +311,6 @@ function wl.methods.itemBases(args)
 	return { total = total, bases = out }
 end
 
----------------------------------------------------------------------------------------------------
--- Item construction and description
----------------------------------------------------------------------------------------------------
-
--- Builds an item the way the Craft item popup does and returns it already parsed.
 local function newCraftItem(base, rarityName, title)
 	local item = new("Item"):Item()
 	item.name = base.name
@@ -427,8 +408,6 @@ local function itemDisplayName(item)
 	return (item.namePrefix or "") .. (item.baseName or item.name or "") .. (item.nameSuffix or "")
 end
 
--- Returns the modifier lines of one item section in the order PoB2 writes them, with the variant
--- filter and the zero-value filter of the item tooltip already applied.
 local function collectLines(item, section)
 	local sources
 	if section == "implicit" then
@@ -692,10 +671,6 @@ function wl.methods.parseItem(args)
 	return out
 end
 
----------------------------------------------------------------------------------------------------
--- Uniques and rare templates
----------------------------------------------------------------------------------------------------
-
 local function listingEntry(item, key)
 	return {
 		name = item.title or item.name,
@@ -808,9 +783,6 @@ end
 
 local altFields = { "variantAlt", "variantAlt2", "variantAlt3", "variantAlt4", "variantAlt5" }
 
--- Applies the selections of uniqueItem. `variant` covers items with independent variants,
--- `variantGroups` maps a group id to a variant for grouped items, `version` picks a version and
--- `altVariants` fills the extra variant slots of items such as belts with several choices.
 local function selectVariants(item, args)
 	local wantsSelection = args.variant ~= nil or args.version ~= nil or args.variantGroups ~= nil or args.altVariants ~= nil
 	if not wantsSelection then
@@ -911,10 +883,6 @@ function wl.methods.rareTemplate(args)
 	end
 	return finishDbItem(item)
 end
-
----------------------------------------------------------------------------------------------------
--- Affix pools
----------------------------------------------------------------------------------------------------
 
 local craftProbeCache = { }
 local familyCache = { }
@@ -1045,10 +1013,6 @@ function wl.methods.itemAffixes(args)
 	return out
 end
 
----------------------------------------------------------------------------------------------------
--- Socketables
----------------------------------------------------------------------------------------------------
-
 local function runeLevel(slots)
 	local level = 0
 	for _, rune in pairs(slots) do
@@ -1057,7 +1021,6 @@ local function runeLevel(slots)
 	return level
 end
 
--- Returns, for an item, the augment slot types it accepts and a filter for the rune entry.
 local function runeAcceptor(item)
 	local socketedType
 	if item.baseModList then
@@ -1147,10 +1110,6 @@ function wl.methods.socketables(args)
 	end)
 	return { runes = out }
 end
-
----------------------------------------------------------------------------------------------------
--- Crafting
----------------------------------------------------------------------------------------------------
 
 local rarityNames = { NORMAL = true, MAGIC = true, RARE = true }
 
@@ -1399,10 +1358,6 @@ function wl.methods.setItemRolls(args)
 	local raw = item:BuildRaw()
 	return { raw = raw, parsed = describeRaw(raw) }
 end
-
----------------------------------------------------------------------------------------------------
--- Equipped items
----------------------------------------------------------------------------------------------------
 
 local function slotKind(slot)
 	local name = slot.slotName

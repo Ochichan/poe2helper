@@ -51,7 +51,6 @@ interface BuildViewProps {
   jumpNode?: { id: string; nonce: number } | null;
 }
 
-// Sub-tabs that show the build's headline numbers above their content.
 const ATTRIBUTE_NODE_STAT = '+5 to any Attribute';
 const ATTRIBUTE_CHOICES = [
   { id: 'str', labelKo: '힘' },
@@ -59,12 +58,10 @@ const ATTRIBUTE_CHOICES = [
   { id: 'int', labelKo: '지능' },
 ] as const;
 
-// Tabs that show the PoB2 stat bar. Compare and the vault list numbers from the built-in estimate,
-// so they keep that calculator for the whole screen.
+// Exclude compare/vault so those screens stay on built-in estimates.
 const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trade']);
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
-  // Tree state
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
   const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2'>('main');
   const [treeSearch, setTreeSearch] = useState<string>('');
@@ -76,19 +73,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [treeSpecDraft, setTreeSpecDraft] = useState<string>('');
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [shareCodeDraft, setShareCodeDraft] = useState<string>('');
-  // The Calcs tab shows one calculator at a time, never numbers from both.
   const [calcsEngine, setCalcsEngine] = useState<'pob2' | 'estimate'>('pob2');
   const [statTarget, setStatTarget] = useState<PobBreakdownTarget | null>(null);
-  // What the last import could not carry over. Shown until the player closes it.
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
 
-  // Official .build Guide state
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
   const [buildFileName, setBuildFileName] = useState<string>('varashta-1.0-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
 
-  // Ready-made 1.0 build presets
   const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
   const [presetDraftId, setPresetDraftId] = useState<string>(BUILD_PRESETS[0].id);
   const presetDraft = BUILD_PRESETS.find((p) => p.id === presetDraftId) ?? BUILD_PRESETS[0];
@@ -96,7 +89,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
-  // One screen shows one calculator. When the PoB2 engine has a result, every headline number comes from it.
   const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
   const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
   const precisePlayer = preciseOutputs?.player ?? null;
@@ -132,7 +124,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     setImportWarnings([]);
   }, [store.activeSavedBuildId, pob.buildName]);
 
-  // Respond to Ctrl+K tree node jump
   useEffect(() => {
     if (!jumpNode || !bundle) return;
     const node = bundle.tree.nodes[jumpNode.id];
@@ -166,7 +157,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const allocatedSet = useMemo(() => new Set(pob.allocatedNodeIds), [pob.allocatedNodeIds]);
 
-  // Travel nodes that grant +5 to an attribute of the player's choice. PoB2 counts only the chosen ones.
+  // PoB2 only counts +5 attribute travel nodes with an explicit choice.
   const attributeNodes = useMemo(() => {
     const choices = pob.attributeNodeChoices ?? {};
     const all = bundle ? pob.allocatedNodeIds.filter((id) => bundle.tree.nodes[id]?.stats.includes(ATTRIBUTE_NODE_STAT)) : [];
@@ -236,7 +227,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     return computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
   }, [bundle, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
 
-  // A finished PoB2 sweep replaces the estimate on the canvas and in the list until the build changes.
   const nodePower = usePobNodePower(store.pobPrecise, bundle?.tree ?? null, treeHeatmap, nodePowerMetric, 5);
   const shownHeatmap = nodePower.heatmap ?? treeHeatmap;
   const nodePowerList = nodePower.fresh ? nodePower.top : (treeHeatmap?.topNodes ?? []);
@@ -253,7 +243,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const canRedo = pob2RedoCount > 0;
   const lastChangeLabel = pob2History[pob2History.length - 1]?.labelKo ?? '';
 
-  // Ctrl/Cmd+Z undoes a build change and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes it. Text fields keep their own undo.
+  // Global build undo/redo; skip editable inputs and open dialogs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -321,7 +311,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     store.pushToast('jade', `PoB2 빌드 불러오기 완료 · ${res.state.buildName}`, '트리, 장비, 스킬, 메모를 복원했습니다.');
   };
 
-  // Official .build guide helpers
   const updateIntervalField = (
     field: 'skills_note' | 'weapon_note' | 'armour_note' | 'ring_amulet_note',
     val: string,
@@ -400,7 +389,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   return (
     <div className="view-container">
-      {/* Unified Header with Single Solid Gold CTA */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">{pageTitle}</h1>
@@ -510,7 +498,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </section>
       )}
 
-      {/* Optional Sticky Workstation Build Summary Strip */}
       {store.displayPrefs.showStickyBuildSummary && report && (
         <section
           className="panel"
@@ -572,7 +559,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </section>
       )}
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
         <div className="underline-tabs" role="tablist" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {(
@@ -706,7 +692,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </section>
       )}
 
-      {/* Loading State while full PoB2 JSON bundle loads */}
       {!bundle && store.buildSubTab !== 'guide' && store.buildSubTab !== 'history' && store.buildSubTab !== 'vault' && (
         <section className="panel panel-body" style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>
           PoE 2 전체 패시브 트리 (4,879노드) · 964종 스킬/보조 젬 · 305종 룬/영혼 핵 데이터를 불러오는 중입니다...
@@ -760,7 +745,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {store.buildSubTab === 'skills' && bundle && <BuildSkillsPanel store={store} />}
       {store.buildSubTab === 'gear' && bundle && <BuildGearPanel store={store} />}
 
-      {/* ═══════════════ SUB-TAB: FULL PASSIVE TREE · WEAPON SETS · ANOINT · SPECS · ATLAS ═══════════════ */}
       {store.buildSubTab === 'tree' && bundle && report && (
         <>
           <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -902,7 +886,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             </div>
           </div>
 
-          {/* Second Quiet Strip: Weapon Set I/II Passive Mode + Multiple Tree Specs */}
           {treeFocus !== 'atlas' && (
             <div
               className="quiet-toolbar"
@@ -1043,7 +1026,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             <BuildAtlasPanel store={store} />
           ) : (
             <div className="tree-split">
-              {/* Left: Interactive PoE 2 Passive Tree Canvas */}
               <section className="panel stretch-panel" aria-label="전체 패시브 스킬 트리 캔버스">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">전체 패시브 트리</h2>
@@ -1104,7 +1086,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 </div>
               </section>
 
-              {/* Right: Live Snapshot + Node/Jewel/Anoint Inspector + Node Power Top 5 */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
                 <section className="panel">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
@@ -1171,7 +1152,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   )}
                 </section>
 
-                {/* Selected Node, Jewel Socket & Amulet Anoint Inspector */}
                 <section className="panel" aria-label="선택 노드 및 주얼 소켓 관리">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
                     <h2 className="panel-title">
@@ -1345,7 +1325,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   </div>
                 </section>
 
-                {/* PoB Node Power Top 5 with Metric Switcher */}
                 <section className="panel" aria-label="다음 추천 효율 노드">
                   <div className="panel-header" style={{ padding: '8px 15px', flexWrap: 'wrap', gap: 6 }}>
                     <h2 className="panel-title">다음 투자 효율 TOP 5</h2>
@@ -1456,7 +1435,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </>
       )}
 
-      {/* ═══════════════ SUB-TAB: OFFICIAL .BUILD KOREAN GUIDE EDITOR ═══════════════ */}
       {store.buildSubTab === 'guide' && activeInterval && (
         <div className="equal-split">
           <section className="panel stretch-panel">

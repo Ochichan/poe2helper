@@ -13,7 +13,6 @@ export function CompactHudView({ store }: CompactHudViewProps) {
   const notice = store.toastMessage;
   const noticeColor = notice?.tone === 'jade' ? 'var(--jade)' : notice?.tone === 'crimson' ? '#eb7a7a' : 'var(--gold)';
 
-  // Inside a league content area the last slot names what to watch for: pinned rows first, then the worst dangers.
   const zoneSheet = store.zoneCheatSheet;
   const zonePinned = zoneSheet
     ? zoneSheet.sections
@@ -75,7 +74,6 @@ export function CompactHudView({ store }: CompactHudViewProps) {
 
         <div className="hud-divider" />
 
-        {/* A notice (game event, or a message from an AI agent) takes this slot while it is shown. */}
         {notice ? (
           <div className="hud-group hud-notice" role="status" aria-live="polite" title={`${notice.title} · ${notice.detail}`}>
             <Flame size={15} style={{ color: noticeColor }} />

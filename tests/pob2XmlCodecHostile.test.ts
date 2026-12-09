@@ -59,7 +59,7 @@ const time = async <T>(run: () => Promise<T> | T): Promise<{ result: T; ms: numb
   return { result, ms: performance.now() - start };
 };
 
-describe('finding 1: no quadratic regex on item text', () => {
+describe('linear-time parsing of item text and Korean translations', () => {
   const spaces = ' '.repeat(200_000);
 
   it('reads a mod line made of 200,000 spaces in linear time', () => {
@@ -100,14 +100,14 @@ describe('finding 1: no quadratic regex on item text', () => {
   });
 });
 
-describe('finding 2: one budget for item text', () => {
+describe('total item text size budget', () => {
   const jewelOf = (chars: number): string => `Rarity: RARE\nA\nRuby\nImplicits: 0\n${'+1 to maximum Life\n'.repeat(Math.ceil(chars / 19))}`.slice(0, chars);
   const sockets = Array.from({ length: 50 }, (_, i) => `<Socket nodeId="${i + 1}" itemId="1"/>`).join('');
   const specs = (count: number) => Array.from({ length: count }, (_, i) => `<Spec title="s${i}" nodes="1"><Sockets>${sockets}</Sockets></Spec>`).join('');
   const jewelXml = (chars: number, specCount: number) =>
     wrap(`<Items><Item id="1">${jewelOf(chars)}</Item></Items><Tree activeSpec="1">${specs(specCount)}</Tree>`);
 
-  it('drops the 9,990 character jewel of the review input and says so', async () => {
+  it('drops an oversized jewel text and warns', async () => {
     const code = pobCode(jewelXml(9990, 20));
     expect(code.length).toBeLessThan(1000);
     const result = await importUniversalBuildCode(code, bundle);
@@ -166,7 +166,7 @@ describe('finding 2: one budget for item text', () => {
   });
 });
 
-describe('finding 3: stored text has to belong to the fields', () => {
+describe('raw item text integrity checks', () => {
   const plain = 'Rarity: RARE\nPlain Ring\nRuby Ring\nItem Level: 80\nImplicits: 0\n+10 to maximum Life';
   const crafted = plain.replace('+10 to', '+9999 to');
 
@@ -213,7 +213,7 @@ describe('finding 3: stored text has to belong to the fields', () => {
   });
 });
 
-describe('finding 4: the anoint is part of the amulet text', () => {
+describe('amulet anoint serialization in item text', () => {
   const node = '1169';
   const nodeName = bundle.tree.nodes[node].name;
   // The fixture's jewel has variant lines that also say Allocates, and they are not the amulet's.
@@ -258,7 +258,7 @@ describe('finding 4: the anoint is part of the amulet text', () => {
   });
 });
 
-describe('finding 5: Korean item text goes through the translator', () => {
+describe('Korean item text translation on import and export', () => {
   const koreanItem = 'Rarity: RARE\n테스트 반지\n루비 반지\nItem Level: 80\nImplicits: 0\n최대 생명력 +50';
 
   it('does not keep Hangul text as stored text and exports English', () => {
@@ -279,7 +279,7 @@ describe('finding 5: Korean item text goes through the translator', () => {
   });
 });
 
-describe('finding 6: import data that changes PoB2 numbers', () => {
+describe('import warnings and gem corruption metadata', () => {
   it('warns when the main skill of a PoB2 fixture is an item granted group', () => {
     const xml = fixture('pob2/witch-lich-skeletalwarrior.xml').replace('mainSocketGroup="1"', 'mainSocketGroup="3"');
     const { warnings, state } = imported(xml);
@@ -330,7 +330,7 @@ describe('finding 6: import data that changes PoB2 numbers', () => {
   });
 });
 
-describe('finding 7: no throws and no unexplained rejections', () => {
+describe('malformed input handling and guard limits', () => {
   it('leaves an entity that names no character as written', () => {
     for (const entity of ['&#99999999999;', '&#xD800;', '&#x110000;', '&#xFFFFFFFFFFFF;']) {
       const state = parsePob2Xml(`<PathOfBuilding2><Notes>a${entity}b</Notes></PathOfBuilding2>`, bundle);
@@ -404,7 +404,7 @@ describe('finding 7: no throws and no unexplained rejections', () => {
   });
 });
 
-describe('finding 9: notes', () => {
+describe('export warnings, tree versions, and support gem alignment', () => {
   it('names the untranslated lines of each item in the export warnings', () => {
     const state = createInitialPob2State();
     const ring = { ...state.gear.ring_1, nameKo: '시험 반지', modLines: ['최대 생명력 +50', '아무도 모르는 줄 7%'] };
@@ -445,7 +445,7 @@ describe('finding 9: notes', () => {
 });
 
 describe('guard', () => {
-  it('accepts the new gem fields and refuses bad ones', () => {
+  it('validates gem corruption and imported mapping fields', () => {
     const state = createInitialPob2State();
     const withSkill = (patch: Record<string, unknown>) => ({ ...state, skills: [{ ...state.skills[0], ...patch }] });
     expect(isCompleteBuildState(withSkill({ corruptLevel: 1, supportCorruptLevels: [0, -1] }))).toBe(true);

@@ -407,8 +407,6 @@ export function A2uiSurfaceRenderer({
         );
       }
 
-      // ─── Wraeclast PoE 2 Domain Catalog (wraeclast-poe2/v1) ───
-
       case 'BuildDiffCard': {
         const proposalId = asString(props.proposalId);
         const proposal = proposalId ? proposalMap.get(proposalId) : undefined;

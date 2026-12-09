@@ -24,7 +24,7 @@ const socketables: Pob2SocketablesData = JSON.parse(
   fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8'),
 );
 
-describe('PoB2-Parity Real Dataset Integrity', () => {
+describe('bundled PoE 2 dataset integrity', () => {
   it('contains real 4,879-node passive tree, all 9 starting classes including Shadow 1.0, and 12 connected jewel sockets', () => {
     expect(Object.keys(tree.nodes).length).toBeGreaterThanOrEqual(4800);
     expect(tree.edges.length).toBeGreaterThanOrEqual(5000);
@@ -40,7 +40,7 @@ describe('PoB2-Parity Real Dataset Integrity', () => {
       expect(tree.nodes[jid]?.adj.length).toBeGreaterThan(0);
     }
 
-    // Strict geometric projection invariant: 1-indexed PoB2 group lookup guarantees ZERO cross-tree glitch edges!
+    // Verify no main-tree edge spans across distant groups
     const sorcStart = tree.nodes['54447'];
     expect(sorcStart.x).toBe(0);
     expect(sorcStart.y).toBeLessThan(-1000);
@@ -68,7 +68,6 @@ describe('Passive Skill Tree Graph Algorithms (BFS & Orphan Pruning)', () => {
       expect(init.allocatedNodeIds).toContain(cls.startNodeId);
       expect(init.allocatedNodeIds.length).toBeGreaterThanOrEqual(15);
 
-      // Verify every allocated main-tree node is reachable from cls.startNodeId
       const allocSet = new Set(init.allocatedNodeIds);
       const visited = new Set<string>([cls.startNodeId]);
       const q = [cls.startNodeId];
@@ -196,7 +195,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     });
     expect(withCritNodeOff.effectiveCritChancePct).toBeGreaterThan(withCritNodeOn.effectiveCritChancePct);
 
-    // Duplicate support toggle
     const dupSupports = [
       'SupportConcentratedAreaPlayer',
       'SupportConcentratedAreaPlayer',
@@ -219,7 +217,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     expect(dupAllowed.effectiveDps).toBeGreaterThan(dupBlocked.effectiveDps * 1.2);
     expect(dupBlocked.linkProgression[1].addedSupportNameKo).toContain('중복 제외');
 
-    // Controlled Destruction prevents critical hits
     const cdReport = calculatePob2Build(tree, gems, socketables, {
       ...state,
       skills: state.skills.map((s) =>
@@ -301,7 +298,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     }
     expect(comboCount).toBeGreaterThanOrEqual(24);
 
-    // Attack skill path (Lightning Arrow)
     const la = gems.activeSkills.find((g) => g.name === 'Lightning Arrow');
     expect(la).toBeDefined();
     const atkState = createInitialPob2State();
@@ -394,7 +390,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     const tantalum = Object.values(tree.nodes).find((n) => n.asc === 'Smith of Kitava' && n.name === 'Tantalum Alloy')!;
     expect(baryanic && sacred && panther && stoker && tantalum).toBeTruthy();
 
-    // 1. Sacred Rituals + Baryanic Leylines on Varashta
     const init = buildInitialAllocatedNodesForClass(tree, 'Sorceress', 'Disciple of Varashta');
     const socketId = init.defaultJewelSocketId!;
     const baseVar = {
@@ -462,7 +457,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     )!;
     expect(hulking && lineage && giantsBlood && solidPlan && stayLight && polishGear && smallArmour).toBeTruthy();
 
-    // 1. Hulking Form boosts small non-ascendancy passives by 50%
     const emptyGear = structuredClone(createInitialPob2State().gear);
     for (const slot of Object.values(emptyGear)) {
       slot.socketedIds = [];
@@ -486,7 +480,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     });
     expect(hulkedSmall.totalArmour).toBeGreaterThan(plainSmall.totalArmour);
 
-    // 2. Mysterious Lineage grants 15% more Life; Giant's Blood halves Str -> Life
     const withLineage = calculatePob2Build(tree, gems, socketables, {
       ...baseTitan,
       allocatedNodeIds: [lineage.id],
@@ -499,7 +492,6 @@ describe('Active Skills, 2L~6L Link Expansion & PoE 2 1.0 Rule Toggles', () => {
     });
     expect(withGiants.totalLife).toBeLessThan(plainSmall.totalLife);
 
-    // 3. Tactician: A Solid Plan halves persistent buff reservation, Polish That Gear adds Armour->Deflect, Stay Light doubles defend Armour
     const tactGear = structuredClone(emptyGear);
     tactGear.body_armour.armour = 4000;
     const tactBase = {
