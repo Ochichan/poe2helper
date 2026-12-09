@@ -79,6 +79,7 @@ import type {
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
+import { AI_TOOL_DEFS } from '../ai/toolRegistry';
 import type {
   AiProviderId,
   AiReasoningEffort,
@@ -2879,7 +2880,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
                   ? auth.openaiApiKeySet
                   : m.provider === 'anthropic_api'
                     ? auth.anthropicApiKeySet
-                    : false,
+                    : m.provider === 'claude_cli'
+                      ? auth.claudeCli.installed && auth.claudeCli.loggedIn
+                      : false,
         })),
       };
     },
@@ -3144,6 +3147,35 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'ai.tool.list',
+    group: 'ai',
+    summary: 'List curated read/compute/proposal/A2UI PoE 2 tools exposed over the MCP sandbox bridge.',
+    args: [],
+    run: () => ({
+      count: AI_TOOL_DEFS.length,
+      tools: AI_TOOL_DEFS,
+    }),
+  }),
+  command({
+    name: 'ai.tool.exec',
+    group: 'ai',
+    summary: 'Execute one allowlisted read/compute/proposal PoE 2 MCP tool (used by wl mcp-bridge and automation).',
+    args: [
+      { name: 'name', type: 'string', required: true, choices: AI_TOOL_DEFS.map((t) => t.name) },
+      { name: 'args', type: 'json' },
+    ],
+    mutates: false,
+    run: async ({ name, args }, ctx) => {
+      const parsedArgs =
+        args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+      const res = ctx.store().executeAiToolCommand(name, parsedArgs);
+      if (res.proposalId) {
+        await settled(ctx);
+      }
+      return res;
+    },
+  }),
+  command({
     name: 'ai.a2ui.dispatch',
     group: 'ai',
     summary: 'Dispatch a whitelisted A2UI v1.0 @call action (applyProposal, jumpToTreeNode, saveRegexQuickslot, submitFormReply, etc.).',
@@ -3320,5 +3352,6 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   cancelAiMessage: 'ai.cancel',
   applyAiProposal: 'ai.proposal.apply',
   rejectAiProposal: 'ai.proposal.reject',
+  executeAiToolCommand: 'ai.tool.exec',
   dispatchA2uiAction: 'ai.a2ui.dispatch',
 };

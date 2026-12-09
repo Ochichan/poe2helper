@@ -110,9 +110,21 @@ export const AI_MODELS: AiModelDef[] = [
 
 export interface ClaudeCliProbeResult {
   installed: boolean;
+  loggedIn: boolean;
   binaryPath: string | null;
   version: string | null;
+  accountEmail: string | null;
+  subscriptionType: string | null;
+  planTier: string | null;
+  authMethod: string | null;
   stage2Note: string;
+}
+
+export interface AiMcpToolRequestEvent {
+  callId: string;
+  requestId: string;
+  name: string;
+  arguments: Record<string, unknown>;
 }
 
 export interface AiAuthStatus {
@@ -271,9 +283,14 @@ export const DEFAULT_AI_AUTH_STATUS: AiAuthStatus = {
   anthropicApiKeyHint: null,
   claudeCli: {
     installed: false,
+    loggedIn: false,
     binaryPath: null,
     version: null,
-    stage2Note: '데스크톱 앱에서 로컬 공식 Claude CLI 설치 여부를 자동 탐지합니다.',
+    accountEmail: null,
+    subscriptionType: null,
+    planTier: null,
+    authMethod: null,
+    stage2Note: '데스크톱 앱에서 로컬 공식 Claude CLI 설치·로그인 상태를 자동 탐지합니다.',
   },
   desktopRuntime: false,
 };

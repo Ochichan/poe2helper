@@ -315,4 +315,74 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       }),
     ).rejects.toThrow('Upstream quota exceeded');
   });
+
+  it('runs Stage 2 claude_cli sandboxed MCP turn with live tool traces, BuildProposal, and A2UI BuildDiffCard', async () => {
+    const store = makeMinimalStore();
+    const proposals: BuildProposal[] = [];
+
+    setMockAiStreamHandler(async (req, emit, invokeMcpTool) => {
+      expect(req.provider).toBe('claude_cli');
+      expect(invokeMcpTool).toBeDefined();
+
+      emit({ requestId: req.requestId, kind: 'status', text: 'PoE 2 MCP 도구 호출 · rank_passive_nodes' });
+      const rankReply = await invokeMcpTool!('rank_passive_nodes', { metric: 'dps', limit: 3 });
+      expect(rankReply.isError).toBe(false);
+      const rankData = JSON.parse(rankReply.resultJson);
+      const topNodeId = rankData.data.nodes[0].nodeId as string;
+
+      const propReply = await invokeMcpTool!('propose_build_changes', {
+        titleKo: 'Claude CLI MCP 1순위 노드 제안',
+        summaryKo: '샌드박스 MCP 시뮬레이션 결과입니다.',
+        operations: [{ kind: 'allocate_node_path', nodeId: topNodeId }],
+      });
+      expect(propReply.isError).toBe(false);
+      const propId = JSON.parse(propReply.resultJson).data.proposalId as string;
+
+      const uiReply = await invokeMcpTool!('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: 'claude-mcp-diff',
+              components: [
+                {
+                  id: 'root',
+                  '@catalogId': 'wraeclast-poe2',
+                  componentType: 'BuildDiffCard',
+                  properties: { proposalId: propId },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      expect(uiReply.isError).toBe(false);
+
+      emit({ requestId: req.requestId, kind: 'text_delta', text: 'Claude 구독 샌드박스 MCP로 검증한 최적 노드입니다.' });
+      emit({ requestId: req.requestId, kind: 'done', inputTokens: 1180, outputTokens: 210 });
+    });
+
+    const result = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'claude_cli', model: 'sonnet' },
+      history: [],
+      userText: 'Claude 구독으로 다음 DPS 패시브 최적화해 줘',
+      onUpdate: () => {},
+      onRegisterProposal: (p) => proposals.push(p),
+    });
+
+    expect(result.status).toBe('done');
+    expect(result.toolTraces).toHaveLength(3);
+    expect(result.toolTraces.map((t) => t.name)).toEqual([
+      'rank_passive_nodes',
+      'propose_build_changes',
+      'render_a2ui_surface',
+    ]);
+    expect(proposals).toHaveLength(1);
+    expect(result.proposalIds).toEqual([proposals[0].id]);
+    expect(result.surfaces).toHaveLength(1);
+    expect(result.surfaces[0].components.root.componentType).toBe('BuildDiffCard');
+    expect(result.usage).toEqual({ inputTokens: 1180, outputTokens: 210 });
+  });
 });

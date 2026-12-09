@@ -2,6 +2,7 @@ import { isTauriRuntime } from './nativeBridge';
 import {
   DEFAULT_AI_AUTH_STATUS,
   type AiAuthStatus,
+  type AiMcpToolRequestEvent,
   type AiModelDef,
   type AiProviderId,
   type AiReasoningEffort,
@@ -13,7 +14,7 @@ import {
 
 export interface AiStreamStartRequest {
   requestId: string;
-  provider: Exclude<AiProviderId, 'local_coach' | 'claude_cli'>;
+  provider: Exclude<AiProviderId, 'local_coach'>;
   model: string;
   systemPrompt: string;
   messages: AiWireMessage[];
@@ -22,9 +23,17 @@ export interface AiStreamStartRequest {
   reasoningEffort?: AiReasoningEffort;
 }
 
+export type AiMcpToolCallHandler = (
+  req: AiMcpToolRequestEvent,
+) => Promise<{ resultJson: string; isError: boolean }>;
+
 export type MockAiStreamHandler = (
   req: AiStreamStartRequest,
   emit: (event: AiStreamEvent) => void,
+  invokeMcpTool?: (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ resultJson: string; isError: boolean }>,
 ) => Promise<void>;
 
 let mockStreamHandler: MockAiStreamHandler | null = null;
@@ -53,6 +62,8 @@ const ALLOWED_WEB_HOSTS = new Set([
   'platform.openai.com',
   'console.anthropic.com',
   'claude.ai',
+  'code.claude.com',
+  'docs.anthropic.com',
   'poe.game.daum.net',
   'www.pathofexile.com',
 ]);
@@ -107,8 +118,13 @@ export async function probeClaudeCli(): Promise<ClaudeCliProbeResult> {
   if (!isTauriRuntime()) {
     return {
       installed: false,
+      loggedIn: false,
       binaryPath: null,
       version: null,
+      accountEmail: null,
+      subscriptionType: null,
+      planTier: null,
+      authMethod: null,
       stage2Note: '웹 브라우저 모드에서는 로컬 Claude CLI를 탐지할 수 없습니다. 데스크톱 앱(Tauri)에서 사용하세요.',
     };
   }
@@ -117,8 +133,13 @@ export async function probeClaudeCli(): Promise<ClaudeCliProbeResult> {
   } catch (err) {
     return {
       installed: false,
+      loggedIn: false,
       binaryPath: null,
       version: null,
+      accountEmail: null,
+      subscriptionType: null,
+      planTier: null,
+      authMethod: null,
       stage2Note: `탐지 실패: ${String(err)}`,
     };
   }
@@ -177,6 +198,7 @@ export async function runAiStreamRequest(
   req: AiStreamStartRequest,
   onEvent: (event: AiStreamEvent) => void,
   signal?: AbortSignal,
+  onMcpToolCall?: AiMcpToolCallHandler,
 ): Promise<void> {
   if (mockStreamHandler) {
     if (signal?.aborted) {
@@ -184,12 +206,26 @@ export async function runAiStreamRequest(
       return;
     }
     let mockError: Error | null = null;
-    await mockStreamHandler(req, (ev) => {
-      onEvent(ev);
-      if (ev.kind === 'error') {
-        mockError = new Error(ev.text || 'AI 응답 중 오류가 발생했습니다.');
-      }
-    });
+    let mockCallSeq = 0;
+    const invokeMcpTool = onMcpToolCall
+      ? async (name: string, args: Record<string, unknown>) =>
+          onMcpToolCall({
+            callId: `mock-mcp-${++mockCallSeq}`,
+            requestId: req.requestId,
+            name,
+            arguments: args,
+          })
+      : undefined;
+    await mockStreamHandler(
+      req,
+      (ev) => {
+        onEvent(ev);
+        if (ev.kind === 'error') {
+          mockError = new Error(ev.text || 'AI 응답 중 오류가 발생했습니다.');
+        }
+      },
+      invokeMcpTool,
+    );
     if (mockError) {
       throw mockError;
     }
@@ -210,7 +246,7 @@ export async function runAiStreamRequest(
     resolveDone = resolve;
   });
 
-  const unlisten = await listen<AiStreamEvent>('ai-stream-event', (ev) => {
+  const unlistenStream = await listen<AiStreamEvent>('ai-stream-event', (ev) => {
     if (!ev.payload || ev.payload.requestId !== req.requestId) return;
     onEvent(ev.payload);
     if (ev.payload.kind === 'done' || ev.payload.kind === 'cancelled') {
@@ -222,6 +258,29 @@ export async function runAiStreamRequest(
       resolveDone?.();
     }
   });
+
+  const unlistenMcp = onMcpToolCall
+    ? await listen<AiMcpToolRequestEvent>('ai-mcp-tool-request', async (ev) => {
+        if (!ev.payload || ev.payload.requestId !== req.requestId) return;
+        try {
+          const reply = await onMcpToolCall(ev.payload);
+          await tauriInvoke<boolean>('ai_mcp_tool_reply', {
+            callId: ev.payload.callId,
+            resultJson: reply.resultJson,
+            isError: reply.isError,
+          });
+        } catch (err) {
+          await tauriInvoke<boolean>('ai_mcp_tool_reply', {
+            callId: ev.payload.callId,
+            resultJson: JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+            isError: true,
+          }).catch(() => {});
+        }
+      })
+    : null;
 
   const onAbort = () => {
     void tauriInvoke<boolean>('ai_chat_cancel', { requestId: req.requestId }).catch(() => {});
@@ -238,6 +297,7 @@ export async function runAiStreamRequest(
     }
   } finally {
     signal?.removeEventListener('abort', onAbort);
-    unlisten();
+    unlistenStream();
+    unlistenMcp?.();
   }
 }

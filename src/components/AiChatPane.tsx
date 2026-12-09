@@ -113,6 +113,9 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     }
     if (p === 'openai_api') return store.aiAuthStatus.openaiApiKeySet;
     if (p === 'anthropic_api') return store.aiAuthStatus.anthropicApiKeySet;
+    if (p === 'claude_cli') {
+      return store.aiAuthStatus.claudeCli.installed && store.aiAuthStatus.claudeCli.loggedIn;
+    }
     return false;
   };
 

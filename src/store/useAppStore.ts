@@ -58,6 +58,7 @@ import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
 import { applyProposalOperationsToClone, fingerprintBuildState } from '../ai/proposalEngine';
+import { AI_TOOL_DEFS, executeAiTool } from '../ai/toolRegistry';
 import type { A2uiActionDispatch } from '../ai/a2ui/types';
 import {
   disconnectAiProvider,
@@ -2770,6 +2771,36 @@ export function useAppStore() {
     [pob2Bundle, setPob2State, pushToast],
   );
 
+  const executeAiToolCommand = useCallback(
+    (name: string, args: Record<string, unknown>) => {
+      const liveStore = storeSelfRef.current;
+      if (!liveStore) {
+        return { ok: false, labelKo: name, summaryKo: '스토어 초기화 중', data: { error: 'store not ready' } };
+      }
+      if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
+        return {
+          ok: false,
+          labelKo: name,
+          summaryKo: `허용되지 않은 AI/MCP 도구: ${name}`,
+          data: { error: `tool not allowed: ${name}` },
+        };
+      }
+      const res = executeAiTool(name, args, liveStore);
+      if (res.createdProposal) {
+        setAiProposals((prev) => [res.createdProposal!, ...prev].slice(0, 40));
+      }
+      return {
+        ok: res.ok,
+        labelKo: res.labelKo,
+        summaryKo: res.summaryKo,
+        data: res.data,
+        proposalId: res.createdProposal?.id ?? null,
+        a2uiSurfaceCount: res.a2uiEnvelopes?.length ?? 0,
+      };
+    },
+    [],
+  );
+
   const rejectAiProposal = useCallback(
     (proposalId: string) => {
       setAiProposals((prev) =>
@@ -3283,6 +3314,7 @@ export function useAppStore() {
     cancelAiMessage,
     applyAiProposal,
     rejectAiProposal,
+    executeAiToolCommand,
     dispatchA2uiAction,
   };
   storeSelfRef.current = storeApi;
