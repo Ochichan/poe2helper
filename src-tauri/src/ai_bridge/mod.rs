@@ -1,16 +1,21 @@
 //! Tauri AI Bridge — secure credential management, OpenAI SIWC subscription OAuth,
-//! streaming Responses/Messages API proxies, and Claude CLI availability probe.
+//! streaming Responses/Messages API proxies, sandboxed local `claude` CLI subscription runner,
+//! and ephemeral read/simulate/propose MCP server.
 
 pub mod anthropic_stream;
+pub mod claude_cli;
 pub mod keyring_store;
+pub mod mcp_server;
 pub mod models;
 pub mod openai_siwc;
 pub mod openai_stream;
 
+pub use claude_cli::{probe_claude_cli_sync, ClaudeCliProbeResult};
 use keyring_store::{
     mask_secret_hint, CredentialVault, SLOT_ANTHROPIC_API_KEY, SLOT_OPENAI_API_KEY,
     SLOT_OPENAI_SIWC,
 };
+use mcp_server::{McpToolReplyPayload, PendingMcpCalls};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -28,12 +33,15 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "platform.openai.com",
     "console.anthropic.com",
     "claude.ai",
+    "code.claude.com",
+    "docs.anthropic.com",
     "poe.game.daum.net",
     "www.pathofexile.com",
 ];
 
 pub struct AiBridgeState {
     active_cancels: StdMutex<HashMap<String, Arc<AtomicBool>>>,
+    pending_mcp_calls: PendingMcpCalls,
     siwc_refresh_lock: Arc<AsyncMutex<()>>,
 }
 
@@ -41,6 +49,7 @@ impl Default for AiBridgeState {
     fn default() -> Self {
         Self {
             active_cancels: StdMutex::new(HashMap::new()),
+            pending_mcp_calls: Arc::new(StdMutex::new(HashMap::new())),
             siwc_refresh_lock: Arc::new(AsyncMutex::new(())),
         }
     }
@@ -52,6 +61,9 @@ impl AiBridgeState {
             for (_, flag) in map.drain() {
                 flag.store(true, Ordering::SeqCst);
             }
+        }
+        if let Ok(mut pending) = self.pending_mcp_calls.lock() {
+            pending.clear();
         }
     }
 }
@@ -192,15 +204,6 @@ impl AiStreamEvent {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ClaudeCliProbeResult {
-    pub installed: bool,
-    pub binary_path: Option<String>,
-    pub version: Option<String>,
-    pub stage2_note: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AiAuthStatus {
     pub openai_siwc_connected: bool,
     pub openai_siwc_plan_usage_granted: bool,
@@ -252,52 +255,6 @@ pub fn open_system_browser(url: &str) -> Result<(), String> {
             .map_err(|e| format!("브라우저 실행 실패: {e}"))?;
         Ok(())
     }
-}
-
-pub fn probe_claude_cli_sync() -> ClaudeCliProbeResult {
-    let candidates = claude_cli_candidates();
-    for bin in candidates {
-        if let Ok(output) = Command::new(&bin).arg("--version").output() {
-            if output.status.success() {
-                let ver = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                return ClaudeCliProbeResult {
-                    installed: true,
-                    binary_path: Some(bin),
-                    version: if ver.is_empty() { None } else { Some(ver) },
-                    stage2_note: "로컬 Claude CLI 감지 완료 · 2단계 PR에서 샌드박스 MCP 구독 브릿지가 활성화됩니다.".to_string(),
-                };
-            }
-        }
-    }
-    ClaudeCliProbeResult {
-        installed: false,
-        binary_path: None,
-        version: None,
-        stage2_note: "공식 Claude Code CLI 미설치 · 지금 바로 쓰려면 API 키 탭에서 Anthropic 키(Max/Ultra 월 Console 크레딧 포함)를 등록하세요.".to_string(),
-    }
-}
-
-fn claude_cli_candidates() -> Vec<String> {
-    let mut out = vec!["claude".to_string()];
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Ok(home) = std::env::var("HOME") {
-            out.push(format!("{home}/.local/bin/claude"));
-            out.push(format!("{home}/.npm-global/bin/claude"));
-        }
-        out.push("/opt/homebrew/bin/claude".to_string());
-        out.push("/usr/local/bin/claude".to_string());
-    }
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(local) = std::env::var("LOCALAPPDATA") {
-            out.push(format!("{local}\\Programs\\claude\\claude.exe"));
-        }
-        if let Ok(app) = std::env::var("APPDATA") {
-            out.push(format!("{app}\\npm\\claude.cmd"));
-        }
-    }
-    out
 }
 
 fn build_auth_status(vault: &CredentialVault) -> AiAuthStatus {
@@ -422,8 +379,17 @@ pub async fn ai_chat_start(
                 .ok_or_else(|| "Anthropic API 키가 설정되지 않았습니다.".to_string())?;
             anthropic_stream::stream_anthropic_messages(&app, client, &key, &request, cancel).await
         }
+        "claude_cli" => {
+            claude_cli::stream_claude_cli(
+                &app,
+                &request,
+                state.pending_mcp_calls.clone(),
+                cancel,
+            )
+            .await
+        }
         other => Err(format!(
-            "현재 단계에서 지원되지 않는 프로바이더입니다: {other}"
+            "지원하지 않는 AI 프로바이더입니다: {other}"
         )),
     };
 
@@ -445,6 +411,29 @@ pub fn ai_chat_cancel(state: State<'_, AiBridgeState>, request_id: String) -> Re
     let map = state.active_cancels.lock().map_err(|e| e.to_string())?;
     if let Some(flag) = map.get(&request_id) {
         flag.store(true, Ordering::SeqCst);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn ai_mcp_tool_reply(
+    state: State<'_, AiBridgeState>,
+    call_id: String,
+    result_json: String,
+    is_error: bool,
+) -> Result<bool, String> {
+    let sender = state
+        .pending_mcp_calls
+        .lock()
+        .map_err(|e| e.to_string())?
+        .remove(&call_id);
+    if let Some(tx) = sender {
+        let _ = tx.send(McpToolReplyPayload {
+            result_json,
+            is_error,
+        });
         Ok(true)
     } else {
         Ok(false)
