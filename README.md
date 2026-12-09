@@ -18,8 +18,8 @@
 - **사망 분석 · 취약점 진단**: 사망 시점의 저항과 총량을 함께 기록하고, 분류한 기록에서 부족한 방어와 반복해서 겹친 지도 속성을 찾아 제외 정규식으로 저장하며 AI 코치로 즉시 원인 분석을 요청할 수 있습니다
 - **인게임 공식 `.build` 한글 가이드 편집기**: 오버레이 없이 PoE 2 내장 빌드 플래너(`BuildPlanner/*.build`)에 한글 툴팁을 바로 띄우는 편집·저장 기능
 - **소규모 파티(최대 10명) 비공개 서버**: Node 24 내장 SQLite 기반 초대코드 + 비밀번호 로그인, 캐릭터별 무제한 데이터셋 자동 동기화, 공략/정규식/빌드 원클릭 공유
-- **AI 에이전트 동반 플레이 (`wl` CLI 155개 명령 & `wl mcp-bridge`)**: Claude Code · Cursor · Claude Desktop 같은 외부 에이전트가 터미널(`wl`) 또는 표준 stdio MCP 서버(`wl mcp-bridge`)로 실행 중인 앱의 빌드·계산기·파견·감정·정규식·AI 도구를 제어 (게임에는 입력을 보내지 않음)
-- **GGG 약관 3.30.0 자동 강제 (`tos-guard`) & 데스크톱 보안 CSP**: CI `tos-guard`(Semgrep 8규칙 · `cargo-deny` · Tauri 명령/권한 allowlist)와 엄격 WebView CSP(`script-src 'self'`, `script-src-attr 'none'`), OS 키체인 토큰 격리 적용
+- **AI 에이전트 동반 플레이 (`wl` CLI 162개 명령 & `wl mcp-bridge`)**: Claude Code · Cursor · Claude Desktop 같은 외부 에이전트가 터미널(`wl`) 또는 표준 stdio MCP 서버(`wl mcp-bridge`)로 실행 중인 앱의 빌드·계산기·파견·감정·정규식·AI 도구를 제어 (게임에는 입력을 보내지 않음)
+- **GGG 약관 3.30.0 자동 강제 (`tos-guard`) & 데스크톱 보안 CSP**: CI `tos-guard`(Semgrep 9규칙 · `cargo-deny` · Tauri 명령/권한 allowlist)와 엄격 WebView CSP(`script-src 'self'`, `script-src-attr 'none'`), OS 키체인 토큰 격리 적용
 
 ---
 
@@ -45,7 +45,7 @@ Claude Code · Cursor · Claude Desktop 같은 외부 AI 에이전트가 터미�
 
 1. [wl.exe](https://github.com/Ochichan/poe2helper/releases/latest/download/wl.exe)를 받아 에이전트가 실행할 수 있는 폴더에 둡니다. macOS에서는 `curl -fL -o wl https://github.com/Ochichan/poe2helper/releases/latest/download/wl-macos-arm64 && chmod +x wl`로 받습니다.
 2. 앱을 실행합니다. 우상단 **[연동]** 의 **AI 에이전트 CLI 제어**는 처음부터 켜져 있고, 같은 곳에서 끌 수 있습니다.
-3. 에이전트에게 `wl commands`부터 실행하라고 알려 주면 전체 155개 명령과 인자가 JSON으로 출력됩니다.
+3. 에이전트에게 `wl commands`부터 실행하라고 알려 주면 전체 162개 명령과 인자가 JSON으로 출력됩니다.
 
 ```bash
 wl state                                      # 지금 화면 요약: 지역, 지휘관, 골드, 빌드 DPS/EHP
@@ -100,7 +100,7 @@ Node.js 22 이상(자체 호스팅 SQLite 서버는 **Node.js 24+** 권장), npm
 # 1. 의존성 설치
 npm ci
 
-# 2. 타입 검사 · 단위/통합/CLI 테스트 (300+ 테스트) · Rust 테스트
+# 2. 타입 검사 · 단위/통합/CLI 테스트 (475 테스트) · Rust 테스트
 npm run typecheck
 npm test
 (cd src-tauri && cargo test -p wraeclast-ctl && cargo test -p poe2helper --lib)
@@ -295,7 +295,7 @@ npm run build
 ## GGG 약관 3.30.0 준수 · 보안 아키텍처 · 비제휴 고지
 
 - 본 프로그램은 **백그라운드 클립보드 감시, 화면 캡처/OCR, 게임 메모리 읽기, DLL 인젝션, 다중 입력 매크로를 일절 포함하지 않습니다.**
-- **자동화된 CI `tos-guard` 게이트**가 Semgrep 8규칙, `cargo-deny`, `package-lock.json` 금지 패키지, Tauri 권한/명령 allowlist, Windows `windows` crate feature 범위, Vitest 약관 테스트로 회귀를 상시 차단합니다.
+- **자동화된 CI `tos-guard` 게이트**가 Semgrep 9규칙, `cargo-deny`, `package-lock.json` 금지 패키지, Tauri 권한/명령 allowlist, Windows `windows` crate feature 범위, Vitest 약관 테스트로 회귀를 상시 차단합니다.
 - **데스크톱 WebView 보안:** `script-src 'self'`, `script-src-attr 'none'`, `object-src 'none'`, `frame-src 'none'` 엄격 CSP를 적용하며, AI OAuth 토큰과 API 키는 OS 키체인에만 보관되어 웹뷰에 노출되지 않습니다.
 - **로컬 `claude` CLI 샌드박스 격리:** 빈 `ai-sandbox` 작업 디렉토리, 내장 파일/쉘 도구 전면 차단, API 키 환경변수 제거, 요청별 1회성 `127.0.0.1:0` 256-bit Bearer 인증 HTTP MCP 서버(11개 정제 PoE 2 도구만 허용)로 실행됩니다.
 - 게임 로그 감시는 PoE 2 공식 `Client.txt` 텍스트 파일 읽기 전용(tail)으로만 동작하며, 공식 거래소 요청은 사용자 수동 조작 시 GGG 호출 한도 헤더(`X-Rate-Limit-*`)를 준수합니다.

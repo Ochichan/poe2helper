@@ -49,7 +49,6 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
 
   const toggleMod = (id: string) => setModIds((prev) => (prev.includes(id) ? prev.filter((m) => m !== id) : [...prev, id]));
 
-  // The form describes one death. Left filled in, it would file the next death under the same content.
   const resetForm = () => {
     setNote('');
     setModIds([]);
@@ -64,7 +63,6 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
     resetForm();
   };
 
-  // Classifying a pending death also files the note and map modifiers chosen in the form.
   const classify = (entry: DeathLogEntry, type: DamageKind) => {
     store.updateDeathLog(entry.id, {
       damageType: type,

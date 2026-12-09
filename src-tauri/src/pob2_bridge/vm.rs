@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Largest accepted reply from `wl.dispatch`.
 pub const MAX_REPLY_BYTES: usize = 32 * 1024 * 1024;
 /// Instructions between deadline checks. Measured overhead at this interval is 5 to 10 percent.
 pub const DEFAULT_HOOK_INTERVAL: u32 = 100_000;
@@ -262,7 +261,6 @@ impl Vm {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    /// Runs a chunk for a test and returns its string result.
     #[cfg(test)]
     pub(super) fn eval_for_test(&self, src: &str) -> Result<String, String> {
         self.lua
@@ -293,7 +291,6 @@ impl Vm {
         Ok(out)
     }
 
-    /// Names of the functions in `wl.methods`, sorted.
     pub fn method_names(&self) -> Result<Vec<String>, String> {
         let names: Table = self
             .lua

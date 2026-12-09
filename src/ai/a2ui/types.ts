@@ -1,12 +1,6 @@
-/**
- * A2UI v1.0 Protocol Types (with v0.8 / v0.9 backward-compatible envelope shapes).
- * Declarative, schema-validated streaming UI from AI agents to native React components.
- */
-
 export type A2uiCatalogId = 'basic' | 'wraeclast-poe2';
 
 export type A2uiComponentType =
-  // basic/v1 catalog
   | 'Column'
   | 'Row'
   | 'Card'
@@ -22,7 +16,6 @@ export type A2uiComponentType =
   | 'ChoiceChips'
   | 'Toggle'
   | 'Slider'
-  // wraeclast-poe2/v1 domain catalog
   | 'BuildDiffCard'
   | 'PassiveNodeCard'
   | 'SkillLinkCard'
@@ -65,7 +58,6 @@ export interface A2uiSurfaceState {
   ready: boolean;
 }
 
-/** A2UI v1.0 agent_to_renderer envelope */
 export type A2uiV1Payload =
   | {
       type: 'createSurface';
@@ -95,7 +87,6 @@ export type A2uiV1Payload =
 export interface A2uiEnvelope {
   protocolVersion?: string;
   agent_to_renderer?: A2uiV1Payload;
-  // v0.8 / v0.9 backward compatibility fields
   surfaceUpdate?: {
     surfaceId: string;
     components: Array<{

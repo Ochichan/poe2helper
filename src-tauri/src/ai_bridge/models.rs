@@ -119,7 +119,6 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
         "OpenAI API"
     };
 
-    // 1) SIWC direct-token catalog format: `{ "models": [ { slug, display_name, visibility, ... } ] }`
     if let Some(models) = val.get("models").and_then(Value::as_array) {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
@@ -181,7 +180,6 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
         }
     }
 
-    // 2) Standard OpenAI Platform API format: `{ "data": [ { id, created } ] }`
     if let Some(data) = val.get("data").and_then(Value::as_array) {
         let mut scored: Vec<(i64, bool, String)> = Vec::new();
         let mut seen = HashSet::new();
@@ -442,7 +440,6 @@ mod tests {
         });
         let list = parse_openai_models_response(&payload, "openai_api");
         assert_eq!(list.len(), 5);
-        // Canonical non-dated aliases come before dated snapshots, newest first.
         assert_eq!(list[0].id, "gpt-6.2-astra");
         assert!(list[0].supports_reasoning_effort);
         assert_eq!(list[1].id, "o5-mini");

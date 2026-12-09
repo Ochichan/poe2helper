@@ -1,12 +1,5 @@
 import { POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 
-/**
- * Converts the Korean content of the app (modifier lines, base type names, unique names) into the English
- * wording that the Path of Building 2 parser reads. A pattern counts only when `parseItem` of the real
- * PoB2 engine marks the result as supported. A Korean line without a PoB2 equivalent is left unchanged,
- * so PoB2 lists it as not counted.
- */
-
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
 
 export function hasHangul(text: string): boolean {
@@ -18,12 +11,8 @@ export function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T 
   return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
-/** Longest modifier line the translator reads. Real lines are under 200 characters, and longer text is not a modifier. */
 const MAX_MOD_LINE_CHARS = 500;
-/** Longest item or base name the translator searches. */
 const MAX_NAME_CHARS = 300;
-
-// ---------------------------------------------------------------- modifier lines
 
 type Replacement = string | ((m: RegExpMatchArray) => string);
 export type KoModPattern = readonly [RegExp, Replacement];
@@ -31,29 +20,24 @@ export type KoModPattern = readonly [RegExp, Replacement];
 const SIGNED = '([+-]?)(\\d+(?:\\.\\d+)?)';
 const PLAIN = '(\\d+(?:\\.\\d+)?)';
 
-/** The Korean wording writes `+85`, and PoB2 wants the sign kept, with a plus for an unsigned number. */
 function signed(sign: string, value: string): string {
   return `${sign === '-' ? '-' : '+'}${value}`;
 }
 
-/** Korean numbers may carry thousands separators. */
 function noSeparators(text: string): string {
   return text.replace(/(\d),(?=\d{3}\b)/g, '$1');
 }
 
 const re = (source: string): RegExp => new RegExp(`^${source}$`);
 
-/** `<ko> +N` becomes `+N to <en>`. */
 function flat(ko: string, en: string): KoModPattern {
   return [re(`${ko}\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to ${en}`];
 }
 
-/** `<ko> +N%` becomes `+N% to <en>`. */
 function percentTo(ko: string, en: string): KoModPattern {
   return [re(`${ko}\\s*${SIGNED}%`), (m) => `${signed(m[1], m[2])}% to ${en}`];
 }
 
-/** `<ko> N% 증가` becomes `N% increased <en>`, and `감소` becomes `reduced`. */
 function increased(ko: string, en: string): KoModPattern[] {
   return [
     [re(`${ko}\\s*${PLAIN}%\\s*증가`), `$1% increased ${en}`],
@@ -62,7 +46,6 @@ function increased(ko: string, en: string): KoModPattern[] {
   ];
 }
 
-/** `<ko> N% 증폭` becomes `N% more <en>`, and `감폭` becomes `less`. */
 function more(ko: string, en: string): KoModPattern[] {
   return [
     [re(`${ko}\\s*${PLAIN}%\\s*증폭`), `$1% more ${en}`],
@@ -137,7 +120,6 @@ function buildPatterns(): KoModPattern[] {
   const out: KoModPattern[] = [];
   const push = (...entries: KoModPattern[]) => out.push(...entries);
 
-  // Damage added to or converted into other damage.
   for (const [ko, en] of [['물리', 'Physical'], ...ELEMENTS]) {
     push([re(`피해의\\s*${PLAIN}%를?\\s*추가\\s*${ko}\\s*피해로\\s*획득`), `Gain $1% of Damage as Extra ${en} Damage`]);
     push([re(`물리\\s*피해의\\s*${PLAIN}%를?\\s*추가\\s*${ko}\\s*피해로\\s*획득`), `Gain $1% of Physical Damage as Extra ${en} Damage`]);
@@ -153,7 +135,6 @@ function buildPatterns(): KoModPattern[] {
     push([re(`${ko}\\s*피해\\s*${PLAIN}\\s*[~-]\\s*${PLAIN}\\s*추가`), `Adds $1 to $2 ${en} Damage`]);
   }
 
-  // Skill levels and extra projectiles.
   for (const [ko, en] of LEVEL_GROUPS) {
     push([re(`모든\\s*${ko}\\s*스킬\\s*레벨\\s*\\+?${PLAIN}`), `+$1 to Level of all ${en} Skills`]);
   }
@@ -164,7 +145,6 @@ function buildPatterns(): KoModPattern[] {
   push([re('유탄\\s*추가\\s*발사\\s*\\+?1'), 'Grenade Skills Fire an additional Projectile']);
   push([re(`유탄\\s*추가\\s*발사\\s*\\+?${PLAIN}`), 'Grenade Skills fire $1 additional Projectiles']);
 
-  // Attributes.
   push([re(`모든\\s*능력치\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to all Attributes`]);
   push(...increased('모든\\s*능력치', 'all Attributes'));
   push([re(`힘과\\s*민첩\\s*${SIGNED}`), (m) => `${signed(m[1], m[2])} to Strength and Dexterity`]);
@@ -174,7 +154,6 @@ function buildPatterns(): KoModPattern[] {
     push(flat(ko, en), ...increased(ko, en));
   }
 
-  // Life, mana, energy shield, spirit and the defences.
   push(flat('최대\\s*생명력', 'maximum Life'), ...increased('최대\\s*생명력', 'maximum Life'), ...more('최대\\s*생명력', 'maximum Life'));
   push(flat('최대\\s*마나', 'maximum Mana'), ...increased('최대\\s*마나', 'maximum Mana'), ...more('최대\\s*마나', 'maximum Mana'));
   push(flat('최대\\s*에너지\\s*보호막', 'maximum Energy Shield'), ...increased('최대\\s*에너지\\s*보호막', 'maximum Energy Shield'));
@@ -194,7 +173,6 @@ function buildPatterns(): KoModPattern[] {
   push(flat('기절\\s*한계치', 'Stun Threshold'), ...increased('기절\\s*한계치', 'Stun Threshold'));
   push(...increased('원소\\s*상태\\s*이상\\s*한계치', 'Elemental Ailment Threshold'));
 
-  // Resistances.
   push(percentTo('모든\\s*원소\\s*저항', 'all Elemental Resistances'));
   push(percentTo('최대\\s*모든\\s*원소\\s*저항', 'all maximum Elemental Resistances'));
   for (const [ko, en] of ELEMENTS) {
@@ -202,7 +180,6 @@ function buildPatterns(): KoModPattern[] {
     push(percentTo(`최대\\s*${ko}\\s*저항`, `maximum ${en} Resistance`));
   }
 
-  // Damage.
   for (const [ko, en] of DAMAGE_KINDS) push(...increased(`${ko}\\s*피해`, en === 'Damage' ? 'Damage' : en));
   for (const [ko, en] of WEAPON_DAMAGE) {
     push(...increased(`${ko}\\s*공격\\s*피해`, `Attack Damage with ${en}`));
@@ -212,10 +189,8 @@ function buildPatterns(): KoModPattern[] {
   push([re(`소환수\\s*최대\\s*생명력\\s*${PLAIN}%\\s*증가`), 'Minions have $1% increased maximum Life']);
   push([re(`소환수\\s*공격\\s*속도\\s*${PLAIN}%\\s*증가`), '$1% increased Minion Attack Speed']);
 
-  // Speeds, area and duration.
   for (const [ko, en] of SPEEDS) push(...increased(ko.replace(/ /g, '\\s*'), en));
 
-  // Critical hits and accuracy.
   push(...increased('주문\\s*치명타\\s*확률', 'Critical Hit Chance for Spells'));
   push(...increased('공격\\s*치명타\\s*확률', 'Critical Hit Chance for Attacks'));
   push(...increased('치명타\\s*확률', 'Critical Hit Chance'));
@@ -223,7 +198,6 @@ function buildPatterns(): KoModPattern[] {
   push(...increased('치명타\\s*피해\\s*보너스', 'Critical Damage Bonus'));
   push(flat('명중률?', 'Accuracy Rating'), ...increased('명중률?', 'Accuracy Rating'));
 
-  // Regeneration, recharge and flasks.
   push(...increased('마나\\s*재생(?:\\s*속도)?', 'Mana Regeneration Rate'));
   push(...increased('생명력\\s*재생(?:\\s*속도)?', 'Life Regeneration rate'));
   push([re(`초당\\s*생명력\\s*${PLAIN}\\s*재생`), 'Regenerate $1 Life per second']);
@@ -237,7 +211,6 @@ function buildPatterns(): KoModPattern[] {
   push(...increased('플라스크\\s*충전\\s*획득', 'Flask Charges gained'));
   push(...increased('아이템\\s*희귀도', 'Rarity of Items found'));
 
-  // Ailments.
   push(...increased('동결\\s*축적', 'Freeze Buildup'));
   push(...increased('점화\\s*강도', 'Ignite Magnitude'));
   push(...increased('유발하는\\s*감전\\s*강도', 'Magnitude of Shock you inflict'));
@@ -261,11 +234,6 @@ function midpoint(low: string, high: string): string {
   return String(Number(((Number(low) + Number(high)) / 2).toFixed(2)));
 }
 
-/**
- * Converts one modifier line to the wording PoB2 parses. English input passes through with
- * `translated: false`. A Korean line without a PoB2 equivalent returns unchanged with `translated: false`.
- * A trailing note in parentheses, such as `(암시)`, is dropped because PoB2 has no place for it.
- */
 export function translateModLineToPob(line: string): { text: string; translated: boolean } {
   if (!hasHangul(line) || line.length > MAX_MOD_LINE_CHARS) return { text: line, translated: false };
   const trimmed = noSeparators(line.trim().replace(/\s+/g, ' '));
@@ -279,14 +247,8 @@ export function translateModLineToPob(line: string): { text: string; translated:
   return { text: line, translated: false };
 }
 
-// ---------------------------------------------------------------- base types
-
-/**
- * App placeholders that name a defence type or an item class and not a base. Each maps to a current
- * high-level PoB2 base of that kind. The rest of the Korean base names come from the item catalogue.
- */
+/** Fallback high-level PoB2 bases for generic Korean class labels. */
 const GENERIC_BASES: Readonly<Record<string, string>> = {
-  // Weapons and off-hand items.
   '양손 지팡이': 'Permafrost Staff',
   '양손 지팡이 (Staff)': 'Permafrost Staff',
   '쿼터스태프': 'Aegis Quarterstaff',
@@ -299,7 +261,6 @@ const GENERIC_BASES: Readonly<Record<string, string>> = {
   '셉터 (Sceptre)': 'Hallowed Sceptre',
   '타워 실드 (Tower Shield)': 'Tawhoan Tower Shield',
   '버클러': 'Desert Buckler',
-  // Armour by defence type: armour, armour/energy shield, energy shield, evasion, evasion/energy shield, armour/evasion.
   '방어도 투구': 'Imperial Greathelm',
   '판금 투구': 'Imperial Greathelm',
   '방어도 · 에너지 보호막 투구': 'Cryptic Crown',
@@ -328,14 +289,12 @@ const GENERIC_BASES: Readonly<Record<string, string>> = {
   '회피 장화': 'Drakeskin Boots',
   '회피 · 에너지 보호막 장화': 'Daggerfoot Shoes',
   '방어/회피 장화': 'Blacksteel Sabatons',
-  // Jewellery and belts.
   '목걸이': 'Solar Amulet',
   '루비 반지': 'Ruby Ring',
   '토파즈 반지': 'Topaz Ring',
   '철 반지': 'Iron Ring',
   '허리띠': 'Heavy Belt',
   '크리스탈 허리띠': 'Heavy Belt',
-  // Flasks and charms.
   '궁극의 생명력 플라스크': 'Ultimate Life Flask',
   '궁극의 마나 플라스크': 'Ultimate Mana Flask',
   '해동 호신부': 'Thawing Charm',
@@ -346,7 +305,6 @@ const GENERIC_BASES: Readonly<Record<string, string>> = {
   '황금 호신부': 'Golden Charm',
 };
 
-/** Catalogue base names that are not PoB2 bases, with the PoB2 base they stand for. */
 const ENGLISH_BASE_FIXES: Readonly<Record<string, string>> = {
   'Falconer Jacket': "Falconer's Jacket",
 };
@@ -367,7 +325,6 @@ function koBases(): Map<string, string> {
   return map;
 }
 
-/** Removes a trailing note such as `(Bow)`. Linear in the length of the text. */
 function withoutTrailingNote(name: string): string {
   const trimmed = name.trim();
   if (!trimmed.endsWith(')')) return trimmed;
@@ -376,16 +333,10 @@ function withoutTrailingNote(name: string): string {
   return trimmed.slice(0, open).trim();
 }
 
-/** A trailing note such as `(Bow)` is not part of the base name. */
 function withoutNote(name: string): string {
   return withoutTrailingNote(name);
 }
 
-/**
- * The PoB2 base name for a Korean or English base name, or null for a Korean name the app does not know.
- * An English name passes through, because the app has no list of the roughly 1,800 PoB2 bases. The engine
- * rejects an unknown English name when it reads the item.
- */
 export function translateBaseTypeToPob(name: string): string | null {
   const trimmed = name.trim();
   if (trimmed === '') return null;
@@ -394,9 +345,6 @@ export function translateBaseTypeToPob(name: string): string | null {
   return map.get(trimmed) ?? map.get(withoutNote(trimmed)) ?? null;
 }
 
-// ---------------------------------------------------------------- uniques
-
-/** Uniques that PoB2 0.5 has, with the base PoB2 gives each. The first group is the item catalogue. */
 const POB_UNIQUE_BASES: Readonly<Record<string, string>> = {
   Astramentis: 'Stellar Amulet',
   'Choir of the Storm': 'Jade Amulet',
@@ -419,7 +367,6 @@ const POB_UNIQUE_BASES: Readonly<Record<string, string>> = {
   Widowhail: 'Crude Bow',
   "Mahuxotl's Machination": 'Omen Crest Shield',
   'Rathpith Globe': 'Sacred Focus',
-  // Named in the built-in presets and not in the item catalogue.
   'Black Sun Crest': 'Wrapped Greathelm',
   'Titanrot Cataphract': 'Maraketh Cuirass',
   Trenchtimbre: 'Spiked Club',
@@ -433,7 +380,6 @@ const EXTRA_UNIQUE_NAMES_KO: Readonly<Record<string, string>> = {
 
 interface UniqueIndex {
   byKo: Map<string, string>;
-  /** Lower-case English title to PoB2 title. */
   byEn: Map<string, string>;
 }
 
@@ -460,11 +406,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * The PoB2 unique title when an app item is a known unique, else null. An item is a known unique when its
- * Korean name, with any note in parentheses removed, is a catalogue unique, or when its name contains the
- * English title of one.
- */
 export function resolveUniqueForPob(nameKo: string, nameEn?: string): string | null {
   const { byKo, byEn } = uniques();
   if (nameEn) {
@@ -485,7 +426,6 @@ export function resolveUniqueForPob(nameKo: string, nameEn?: string): string | n
   return null;
 }
 
-/** The base PoB2 gives a unique, for a title that `resolveUniqueForPob` returned. */
 export function pobUniqueBase(title: string): string | null {
   return ownValue(POB_UNIQUE_BASES, title) ?? null;
 }

@@ -42,10 +42,7 @@ const linesOf = (text: string): string[] =>
     .map((line) => line.trim())
     .filter(Boolean);
 
-/**
- * A number input that keeps what the player is typing. It saves a value as soon as the text is a
- * number inside the limits, and on blur it shows the saved value again.
- */
+/** Commits valid in-range numbers immediately and resets draft on blur. */
 function NumberField({
   labelKo,
   value,
@@ -82,7 +79,6 @@ function NumberField({
   );
 }
 
-/** Settings tab: the assumptions the calculator uses for this build. */
 export function BuildConfigPanel({ store }: PanelProps) {
   const pob = store.pob2State;
   const report = store.pob2Report;
@@ -91,12 +87,10 @@ export function BuildConfigPanel({ store }: PanelProps) {
   const customId = useId();
   const penaltyId = useId();
 
-  // The text box keeps blank lines and trailing spaces while the player types. The store holds the cleaned lines.
   const [customDraft, setCustomDraft] = useState(() => config.customModLines.join('\n'));
   const savedCustom = config.customModLines.join('\n');
   useEffect(() => {
-    // The store cuts the lines to its limits. The draft stays as typed while it cleans to what the store holds,
-    // and is replaced only when the store changed for another reason, such as undo.
+    // Preserve user draft formatting while normalized lines match store; resync on external edits (e.g. undo).
     setCustomDraft((draft) =>
       resolveBuildConfig({ customModLines: linesOf(draft) }).customModLines.join('\n') === savedCustom ? draft : savedCustom,
     );
@@ -107,7 +101,7 @@ export function BuildConfigPanel({ store }: PanelProps) {
 
   const conditions = config.conditions;
   const conditionValues = useMemo(() => ({ ...defaultCombatConditions(), ...(conditions ?? {}) }), [conditions]);
-  // One full calculation per custom line, so it waits until the player pauses.
+  // Debounced: runs a full build calc per custom line.
   const bundle = store.pob2Bundle;
   const [withoutEffect, setWithoutEffect] = useState<string[]>([]);
   useEffect(() => {
@@ -145,7 +139,6 @@ export function BuildConfigPanel({ store }: PanelProps) {
             기본값으로 되돌리기
           </button>
         </div>
-        {/* The PoB2 stat bar above this panel already shows these figures when the precise engine is running. */}
         {report && !store.pobPrecise.view.outputs && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[

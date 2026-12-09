@@ -41,7 +41,6 @@ function useAnimationFrameEffect(draw: () => void, deps: DependencyList): void {
   useEffect(() => {
     const frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
 
@@ -105,14 +104,12 @@ export function PassiveTreeCanvas({
   }, [treeEditMode, allocatedNodeIds, weaponSetNodes, allocatedSet]);
   const jewelMap = useMemo(() => new Map(socketables.jewels.map((j) => [j.id, j])), [socketables]);
 
-  // Precompute static geometry, pre-solved orbit arcs, cluster discs & spatial hit-test grid once per mode
   const renderCache = useMemo(
     () => prepareTreeRenderCache(tree, focusMode, asc?.name ?? null),
     [tree, focusMode, asc],
   );
   const visibleNodes = renderCache.visibleNodes;
 
-  // Search matches across Korean & English node names and stats
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return new Set<string>();
@@ -142,7 +139,6 @@ export function PassiveTreeCanvas({
     return new Set(path);
   }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap]);
 
-  // Resize observer tracks BOTH container width and flex height cleanly (zero vertical dead space)
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -158,7 +154,6 @@ export function PassiveTreeCanvas({
     return () => ro.disconnect();
   }, []);
 
-  // Frame active class starter route + nearest jewel socket cleanly on class/asc/focus change
   const centerOnClass = () => {
     if (!cls) return;
     const { width: cw, height: ch } = sizeRef.current;
@@ -190,7 +185,6 @@ export function PassiveTreeCanvas({
 
   useEffect(() => {
     centerOnClass();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cls, asc, focusMode, tree]);
 
   useEffect(() => {
@@ -225,7 +219,7 @@ export function PassiveTreeCanvas({
     return () => canvas.removeEventListener('wheel', onNativeWheel);
   }, []);
 
-  // Batched Canvas2D render pass; resizes backing buffer only when dimensions actually change!
+  // Resize backing buffer only on dimension change to avoid reallocating every frame.
   useAnimationFrameEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;

@@ -79,7 +79,6 @@ export function SquadView({ store }: SquadViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="파티 및 오픈런 전환">
         <div className="underline-tabs" role="tablist">
           <button
@@ -106,7 +105,6 @@ export function SquadView({ store }: SquadViewProps) {
       {subTab === 'squad' ? (
         <>
           <div className="equal-split">
-            {/* Left Column: Roster + Party Join/Sharing Summary aligned flush with Right Board */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <section className="panel">
                 <div className="panel-header">
@@ -192,7 +190,6 @@ export function SquadView({ store }: SquadViewProps) {
               </section>
             </div>
 
-            {/* Right: Shared Squad Knowledge Board with Uniform Filter Chips matching Economy & Reforge */}
             <section className="panel stretch-panel">
               <div
                 className="panel-header"
@@ -255,7 +252,6 @@ export function SquadView({ store }: SquadViewProps) {
             </section>
           </div>
 
-          {/* Bottom Balanced Panel: Self-Hosted Party Server & Sync Status */}
           <section className="panel" aria-label="개인 서버 동기화 현황">
             <div className="panel-header">
               <h2 className="panel-title">자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황</h2>
@@ -296,7 +292,6 @@ export function SquadView({ store }: SquadViewProps) {
           </section>
         </>
       ) : (
-        /* Sub-tab 2: 1.0 Launch 5-min Patch Checklist & Starter Track A/B/C Scorecard */
         <div className="two-col-split">
           <section className="panel">
             <div className="panel-header">

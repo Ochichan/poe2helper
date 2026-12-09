@@ -104,7 +104,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Top 2-col: Saved Builds Vault + Universal Code Import/Export & 1.0 Patch Mode */}
       <div className="equal-split">
         <section className="panel stretch-panel" aria-label="로컬 빌드 보관함">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -252,7 +251,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
           </div>
         </section>
 
-        {/* Right: Universal Code Import/Export (WLP2 + PoB2 XML) + P9 1.0 Mode + Display Settings */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="WLP2 및 PoB2 XML 코드 공유 가져오기">
             <div className="panel-header">
@@ -293,7 +291,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
             </div>
           </section>
 
-          {/* P9: 0.5 vs 1.0 Patch Mode */}
           <section className="panel" aria-label="패치 데이터 모드 설정">
             <div className="panel-header">
               <h2 className="panel-title">
@@ -329,7 +326,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
             </div>
           </section>
 
-          {/* P8: Display / Workspace Settings */}
           <section className="panel" aria-label="화면 표시 설정">
             <div className="panel-header">
               <h2 className="panel-title">
@@ -398,7 +394,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         </div>
       </div>
 
-      {/* Quick Start 1.0 Presets Gallery */}
       <section className="panel" aria-label="1.0 추천 빌드 빠른 시작">
         <div className="panel-header">
           <h2 className="panel-title">

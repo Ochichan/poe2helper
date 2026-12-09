@@ -120,7 +120,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* With the PoB2 engine running, the stat bar above carries these figures. */}
       {!store.pobPrecise.view.outputs && (
         <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
           <div className="metric-cell">
@@ -156,7 +155,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
         </section>
       )}
 
-      {/* Skill Groups Manager Strip */}
       <section className="panel" aria-label="스킬 그룹 목록 및 활성화 관리">
         <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">스킬 그룹 ({pob.skills.length}개) · 개별 켜기/끄기 · Full DPS · 부여 스킬</h2>
@@ -315,7 +313,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </table>
         </div>
 
-        {/* Detected Item-Granted Skills Bar */}
         {skillsSummary.grantedSkillsDetected.length > 0 && (
           <div
             className="panel-footer"
@@ -362,7 +359,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
       </section>
 
       <div className="equal-split">
-        {/* Left Panel: Selected Skill Editor + Individual Support Gem Toggles */}
         <section className="panel stretch-panel" aria-label="스킬 및 링크 소켓 편집">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">선택 스킬 상세 · 링크 소켓</h2>
@@ -382,7 +378,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </div>
 
           <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 11 }}>
-            {/* Group Name + Active Skill Picker */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
               <label className="calc-field">
                 그룹 분류
@@ -442,7 +437,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </label>
             </div>
 
-            {/* Gem Level, Quality, Enemy Res */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
               <label className="calc-field">
                 기본 젬 레벨 (장비 +{report.effectiveGemLevel - activeSetup.gemLevel})
@@ -485,7 +479,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </label>
             </div>
 
-            {/* Jeweller's Orb Link Expansion Selector */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
@@ -532,7 +525,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </div>
             </div>
 
-            {/* Support Gem Search & Individual Toggleable Linked Socket Pickers */}
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 }}>
               <input
                 className="input"
@@ -638,7 +630,6 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </div>
         </section>
 
-        {/* Right Column: Link Progression + Top 3 Next Supports + Spirit Aura Quick Toggles */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 11, height: '100%' }}>
           <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
             <div className="panel-header" style={{ padding: '10px 16px' }}>

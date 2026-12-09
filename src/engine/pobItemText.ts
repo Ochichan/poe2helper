@@ -8,7 +8,6 @@ import type {
   Pob2SocketablesData,
 } from '../types/pob2';
 
-/** Rune and soul core names in both directions. Built from `public/data/poe2-socketables.json`. */
 export interface SocketableNames {
   idToName: ReadonlyMap<string, string>;
   nameToId: ReadonlyMap<string, string>;
@@ -53,7 +52,6 @@ const SIGNED_FIELDS = [
   'modLines',
 ] as const;
 
-/** 53-bit string hash, enough to tell an edited slot from an untouched one. */
 function hashText(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
@@ -67,14 +65,12 @@ function hashText(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-/** Signature of the structured fields of a gear, flask or charm slot. Stored as `rawTextKey` next to `rawText`. */
 export function gearTextSignature(slot: SignedText): string {
   const source = slot as unknown as Record<string, unknown>;
   const parts = SIGNED_FIELDS.map((key) => source[key] ?? null);
   return `v1:${hashText(JSON.stringify(parts))}`;
 }
 
-/** True when the slot still carries PoB2 text that matches its structured fields. */
 export function hasCurrentRawText(slot: SignedText & { rawText?: string; rawTextKey?: string }): boolean {
   return Boolean(slot.rawText) && slot.rawTextKey === gearTextSignature(slot);
 }
@@ -82,8 +78,6 @@ export function hasCurrentRawText(slot: SignedText & { rawText?: string; rawText
 export function withRawText<T extends SignedText>(slot: T, rawText: string): T & { rawText: string; rawTextKey: string } {
   return { ...slot, rawText, rawTextKey: gearTextSignature(slot) };
 }
-
-// ---------------------------------------------------------------- reading
 
 const SPEC_NAMES = new Set(
   [
@@ -170,26 +164,19 @@ export interface ParsedPobItem {
   baseType: string;
   itemLevel?: number;
   quality?: number;
-  /** Number of `S` sockets. */
   sockets: number;
-  /** Rune names in socket order, `None` entries removed. */
   runes: string[];
-  /** Implicit lines that are not rune lines. */
   implicitLines: string[];
   explicitLines: string[];
-  /** Implicit then explicit lines, the way the app stores `modLines`. */
   modLines: string[];
   hasImplicitsHeader: boolean;
-  /** Notable named by an "Allocates" line, which is an anoint and not a modifier of the item. */
   allocates: string | null;
 }
 
 export interface ParseOptions {
-  /** Keeps "Allocates" lines in `modLines` instead of reading them as an anoint. */
   keepAllocates?: boolean;
 }
 
-/** Suffixes PoB2 and the game append to a modifier line to say where it comes from. */
 const LINE_ORIGINS = new Set(['implicit', 'enchant', 'rune', 'crafted', 'fractured', 'desecrated', 'augmented']);
 
 /** Splits a trailing ` (implicit)` style note off a line. Linear, with no backtracking over runs of spaces. */
@@ -215,7 +202,6 @@ function selectedNumbers(lines: string[], labelPattern: string): number[] {
   return found;
 }
 
-/** A tagged line is used when one of its ids is selected. With nothing selected every line is used. */
 function idListIncludes(tagValue: string, wanted: number[]): boolean {
   if (wanted.length === 0) return true;
   const ids = tagValue.split(',').map((s) => Number(s.trim()));
@@ -269,10 +255,6 @@ function splitTags(line: string): LineTags {
   return tags;
 }
 
-/**
- * Reads PoB2 item text, or an English item copied from the game. Variant lines that PoB2 would not use
- * are left out, and ranged lines take the stored roll.
- */
 export function parsePobItemText(rawText: string, options: ParseOptions = {}): ParsedPobItem {
   const lines = rawText
     .replace(/\r\n/g, '\n')
@@ -415,7 +397,6 @@ export function parsePobItemText(rawText: string, options: ParseOptions = {}): P
   };
 }
 
-/** The "Allocates <notable>" enchant on an amulet, if the text has one. */
 export function findAllocatesName(rawText: string): string | null {
   return parsePobItemText(rawText).allocates;
 }
@@ -444,14 +425,10 @@ function withFiniteNumbers(slot: EquippedGearSlot): EquippedGearSlot {
 }
 
 export interface GearTextOptions {
-  /** Keeps an "Allocates" line as a modifier. The default reads it as an anoint on an amulet only. */
   keepAllocates?: boolean;
 }
 
-/**
- * Builds an app gear slot from PoB2 item text. English text stays in `rawText` so the exporter can reuse it.
- * Text with Hangul is not kept, because PoB2 cannot read it and the exporter has to translate it.
- */
+/** Preserves English rawText for verbatim export; omits Hangul text. */
 export function gearSlotFromPobItemText(
   slotId: GearSlotId,
   rawText: string,
@@ -509,13 +486,7 @@ export function charmSlotFromPobItemText(rawText: string, index: number, enabled
   return hasHangul(rawText) ? slot : withRawText(slot, rawText);
 }
 
-// ---------------------------------------------------------------- stored text
-
-/**
- * True when the stored PoB2 text is the text the structured fields were read from. The text is parsed again, and
- * the signature of the result has to equal both the stored key and the signature of the stored fields. A share
- * code that pairs edited fields or edited text with a copied key fails this check.
- */
+/** Verifies untrusted rawText re-parses to the exact stored fields and key. */
 export function rawTextMatchesFields(
   slot: SignedText & { rawText?: string; rawTextKey?: string },
   kind: 'gear' | 'flask' | 'charm',
@@ -535,12 +506,10 @@ export function rawTextMatchesFields(
   return gearTextSignature(reparsed) === slot.rawTextKey;
 }
 
-/** The slot's modifier lines hold an "Allocates" line, so its text was read with those lines kept. */
 function hasAllocatesField(slot: SignedText): boolean {
   return slot.modLines.some((line) => line.startsWith('Allocates '));
 }
 
-/** Drops stored text that does not match its slot, for state that came from a share code. */
 export function dropMismatchedRawText<T extends SignedText & { rawText?: string; rawTextKey?: string }>(
   slot: T,
   kind: 'gear' | 'flask' | 'charm',
@@ -554,15 +523,12 @@ export function dropMismatchedRawText<T extends SignedText & { rawText?: string;
   return { slot: next, dropped: true };
 }
 
-// ---------------------------------------------------------------- writing
-
 interface TextHints {
   rarity: string;
   quality?: number;
   implicitCount?: number;
 }
 
-/** What an out-of-date `rawText` still tells about an item whose name and base type did not change. */
 function hintsFrom(slot: SignedText & { rawText?: string }): TextHints | null {
   if (!slot.rawText) return null;
   const parsed = parsePobItemText(slot.rawText, { keepAllocates: hasAllocatesField(slot) });
@@ -576,17 +542,14 @@ function hintsFrom(slot: SignedText & { rawText?: string }): TextHints | null {
   return hints;
 }
 
-/** Receives each piece of Korean text the exporter had to leave as written because PoB2 cannot read it. */
 type UntranslatedReport = ((text: string) => void) | undefined;
 
-/** PoB2 knows bases by English name. A base the app cannot translate stays as written, and PoB2 rejects that item. */
 function pobBaseName(baseType: string, report?: UntranslatedReport): string {
   const english = translateBaseTypeToPob(baseType);
   if (english === null && baseType.trim() !== '') report?.(baseType);
   return english ?? baseType;
 }
 
-/** Modifier lines in the wording the PoB2 parser reads. A line that cannot be translated stays as written. */
 function pobModLines(lines: readonly string[], report?: UntranslatedReport): string[] {
   return lines.map((line) => {
     const result = translateModLineToPob(line);
@@ -595,7 +558,6 @@ function pobModLines(lines: readonly string[], report?: UntranslatedReport): str
   });
 }
 
-/** The head of the item text: rarity, name and base. A catalogue unique takes PoB2's own title and base. */
 function pobItemHead(
   nameKo: string,
   baseType: string,
@@ -619,22 +581,16 @@ function catalogueImplicitCount(baseType: string, modLines: string[]): number {
 
 export interface BuildTextOptions {
   names?: SocketableNames;
-  /**
-   * For an amulet: the notable to write as an "Allocates" enchant, or null for no anoint. Stored text is
-   * reused only while its "Allocates" line names the same notable. Leave it out for any other slot.
-   */
+  /** Amulet anoint notable; invalidates cached rawText on mismatch. */
   anointName?: string | null;
-  /** Receives each Korean line or base type that PoB2 cannot read, so the caller can tell the user. */
   onUntranslated?: (text: string) => void;
 }
 
-/** True when the stored text names the anoint the build has now, or the slot does not take an anoint. */
 function anointMatches(slot: SignedText, rawText: string, anointName: string | null | undefined): boolean {
   if (anointName === undefined || hasAllocatesField(slot)) return true;
   return findAllocatesName(rawText) === anointName;
 }
 
-/** PoB2 item text for a gear slot. Uses the stored text while it still matches the fields, else writes it from the fields. */
 export function buildPobItemText(slot: EquippedGearSlot, options: BuildTextOptions = {}): string {
   if (rawTextMatchesFields(slot, 'gear', options.names) && anointMatches(slot, slot.rawText!, options.anointName)) return slot.rawText!;
 
@@ -687,7 +643,6 @@ function titleFromId(id: string): string {
     .join(' ');
 }
 
-/** PoB2 item text for a flask. */
 export function buildPobFlaskText(flask: Pob2FlaskSlot, options: Pick<BuildTextOptions, 'onUntranslated'> = {}): string {
   if (rawTextMatchesFields(flask, 'flask')) return flask.rawText!;
   const hints = hintsFrom(flask);
@@ -697,7 +652,6 @@ export function buildPobFlaskText(flask: Pob2FlaskSlot, options: Pick<BuildTextO
   return out.join('\n');
 }
 
-/** PoB2 item text for a charm. */
 export function buildPobCharmText(charm: Pob2CharmSlot, options: Pick<BuildTextOptions, 'onUntranslated'> = {}): string {
   if (rawTextMatchesFields(charm, 'charm')) return charm.rawText!;
   const hints = hintsFrom(charm);
@@ -707,7 +661,6 @@ export function buildPobCharmText(charm: Pob2CharmSlot, options: Pick<BuildTextO
   return out.join('\n');
 }
 
-/** True for a slot the app uses to say nothing is equipped. */
 export function isEmptyGearSlot(slot: EquippedGearSlot): boolean {
   const base = slot.baseType.trim();
   return base === '' || base === '보조 장비 없음' || base === '무기 없음' || base.startsWith('빈 슬롯');

@@ -139,7 +139,6 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
         const m = /^Socket group (\d+): (Unrecognised|Ambiguous) gem name/.exec(w);
         if (m) unknown.add(batch[Number(m[1]) - 1].id);
       }
-      // A support gem is read as a support.
       batch.forEach((e, i) => {
         if (POB2_ABSENT_GEM_IDS.has(e.id)) return;
         const gem = outputs.socketGroups[i].gems[e.kind === 'active' ? 0 : 1];

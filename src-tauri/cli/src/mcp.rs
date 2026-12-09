@@ -238,14 +238,12 @@ mod tests {
         .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "wraeclast-poe2");
 
-        // Notifications return None
         assert!(handle_mcp_line_with(
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             |_, _| unreachable!(),
         )
         .is_none());
 
-        // tools/list filters out any non-allowlisted tool
         let list = handle_mcp_line_with(
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
             |cmd, _| {
@@ -263,7 +261,6 @@ mod tests {
         assert_eq!(arr.len(), 1);
         assert_eq!(arr[0]["name"], "get_calcs_breakdown");
 
-        // Disallowed tool call is rejected without invoking exec_cmd
         let blocked = handle_mcp_line_with(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"Bash","arguments":{}}}"#,
             |_, _| unreachable!(),
@@ -271,7 +268,6 @@ mod tests {
         .unwrap();
         assert_eq!(blocked["error"]["code"], -32601);
 
-        // Allowed tool call forwards to ai.tool.exec
         let called = handle_mcp_line_with(
             r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rank_passive_nodes","arguments":{"metric":"dps"}}}"#,
             |cmd, args| {

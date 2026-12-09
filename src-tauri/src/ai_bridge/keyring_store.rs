@@ -252,7 +252,6 @@ pub fn generate_uuid_v4() -> Result<String, String> {
     ))
 }
 
-/// Returns a display-safe masked preview (never the full secret).
 pub fn mask_secret_hint(secret: &str) -> String {
     let trimmed = secret.trim();
     let chars: Vec<char> = trimmed.chars().collect();

@@ -87,8 +87,6 @@ local function resolve_cell(calcsTab, id)
 	error("breakdown id '" .. id .. "' names an unknown section", 0)
 end
 
--- Breakdown extraction --------------------------------------------------------------------
-
 local function table_cell(row, key)
 	return text_of(row[key])
 end
@@ -136,7 +134,6 @@ local function sort_key(entry)
 	return 0
 end
 
--- Reads the control's sectionList into the breakdown result shape, then resets the control.
 local function read_breakdown(control, label)
 	local lines, tables, mods = {}, {}, {}
 	for _, section in ipairs(control.sectionList or {}) do
@@ -192,7 +189,6 @@ local function read_breakdown(control, label)
 	return { label = label, lines = lines, tables = tables, mods = mods }
 end
 
--- Runs the control's own builder on displayData. Returns true when it produced any section.
 local function build_breakdown(control, displayData, pinned, actorName)
 	control:SetBreakdownData()
 	control:SetBreakdownData(displayData, pinned, actorName)
@@ -203,8 +199,6 @@ local function reset_control(control)
 	control:SetBreakdownData()
 	control.sectionList = nil
 end
-
--- Sheet -----------------------------------------------------------------------------------
 
 local function skill_info(calcsTab)
 	local b = calcsTab.build
@@ -399,8 +393,6 @@ function M.statBreakdown(args)
 	end
 	return result
 end
-
--- Calcs skill picker ----------------------------------------------------------------------
 
 local function skill_options()
 	local b, calcsTab = require_build()

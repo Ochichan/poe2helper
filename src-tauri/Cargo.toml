@@ -40,12 +40,10 @@ keyring = { version = "3" }
 [workspace]
 members = ["cli"]
 
-# Size-first release build: a smaller executable downloads faster and starts with less disk IO.
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
-# The embedded LuaJIT VM reports Lua errors by unwinding through Rust frames. Under "abort" an
-# out-of-memory error inside the VM would end the whole app, so this profile unwinds.
+# LuaJIT reports errors by unwinding through Rust frames; abort would terminate on VM OOM.
 panic = "unwind"
 strip = true

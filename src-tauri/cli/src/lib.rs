@@ -56,13 +56,11 @@ fn user_data_dir() -> Option<PathBuf> {
         })
 }
 
-/// The port and access token a running app published in its control file.
 pub struct Endpoint {
     pub port: u16,
     pub token: String,
 }
 
-/// Reads the port and token out of the control file's JSON text.
 pub fn parse_endpoint(raw: &str) -> Option<Endpoint> {
     let parsed: serde_json::Value = serde_json::from_str(raw).ok()?;
     let port = u16::try_from(parsed.get("port")?.as_u64()?).ok()?;
@@ -70,7 +68,6 @@ pub fn parse_endpoint(raw: &str) -> Option<Endpoint> {
     Some(Endpoint { port, token })
 }
 
-/// Largest reply accepted from the app. The biggest real reply, the full state, is well under 1 MiB.
 const MAX_REPLY_BYTES: usize = 32 * 1024 * 1024;
 
 /// Sends one authenticated request to the app and returns the HTTP status and body.

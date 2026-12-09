@@ -13,10 +13,7 @@ import { resolveEffectiveGear } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
 import type { CommanderSlot, CommanderStatus } from '../types/poe2';
 
-/**
- * A dispatch whose end time has passed counts as ready even before the app's own timer marks it:
- * a window hidden behind the game runs its timers late, and the caller should not see that delay.
- */
+/** Derive ready status from wall clock because hidden-window timers lag. */
 export function effectiveCommanderStatus(cmd: CommanderSlot, nowMs: number): CommanderStatus {
   const endsAt = commanderEndsAtMs(cmd);
   return endsAt !== null && endsAt <= nowMs ? 'ready_to_claim' : cmd.status;

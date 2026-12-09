@@ -8,7 +8,6 @@ import { runSequence } from './pob2-run.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'tests', 'fixtures', 'pob2');
 
-const U = (slot, unique) => ({ slot, unique });
 const R = (slot, rare) => ({ slot, rare });
 
 // Each spec names real PoB2 database entries; keywords steer which passive nodes are picked.

@@ -60,7 +60,7 @@ function makeStarterBuild(): Pob2BuildState {
   return { ...base, allocatedNodeIds: init.allocatedNodeIds };
 }
 
-describe('P4 Gear parity: flasks, charms, weapon sets, crafter, uniques, guards', () => {
+describe('gear: flasks, charms, weapon sets, crafting, uniques, and state validation', () => {
   it('applies enabled flask and charm mods to calculation and breakdown trace', () => {
     const base = makeStarterBuild();
     // Lower chaos res on ring_2 so charm's +25% Chaos Resistance visibly raises effective chaos res
@@ -131,7 +131,7 @@ Item Level: 83
     expect(extractPoe2ItemNumbers(rawText)).toMatchObject({ armour: 1920, energyShield: 310 });
   });
 
-  it('validates new optional fields in isCompleteBuildState and rejects malformed limits', () => {
+  it('validates optional build fields in isCompleteBuildState and rejects out-of-range limits', () => {
     const valid = makeStarterBuild();
     expect(
       isCompleteBuildState({
@@ -159,11 +159,10 @@ Item Level: 83
   });
 });
 
-describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics, atlas tree', () => {
+describe('passive tree: weapon set passives, amulet anoint, node power, and atlas tree', () => {
   it('allocates and unallocates Weapon Set I/II passive points with connectivity and 24-point cap', () => {
     const base = makeStarterBuild();
     const mainSet = new Set(base.allocatedNodeIds);
-    // Find an unallocated main-tree non-jewel node adjacent to the allocated tree
     const neighborId = base.allocatedNodeIds
       .flatMap((id) => bundle.tree.nodes[id]?.adj ?? [])
       .find((adjId) => {
@@ -187,7 +186,6 @@ describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics
     expect(unalloc.removed).toBeGreaterThanOrEqual(1);
     expect(unalloc.next.set1).not.toContain(neighborId);
 
-    // Reject cap overflow cleanly
     const fullCapState: Pob2BuildState = {
       ...base,
       weaponSetNodes: { set1: Array.from({ length: WEAPON_SET_PASSIVE_CAP }, (_, i) => `fake-${i}`), set2: [] },
@@ -247,14 +245,13 @@ describe('P5 Tree parity: weapon set passives, amulet anoint, node power metrics
     expect(afterAdd).toContain(child.id);
     expect(summarizeAtlasBonuses(afterAdd).totalPoints).toBeGreaterThan(0);
 
-    // Removing prerequisite also prunes dependent child
     const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, req);
     expect(afterRemoveReq).not.toContain(req);
     expect(afterRemoveReq).not.toContain(child.id);
   });
 });
 
-describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT preview', () => {
+describe('skills: disabled supports, full DPS aggregation, and item-granted skills', () => {
   it('skips disabled support sockets and aggregates Full DPS across enabled setups', () => {
     const base = makeStarterBuild();
     const mainSetup = base.skills[0];
@@ -290,11 +287,11 @@ describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT pre
     expect(detected).toHaveLength(1);
     expect(detected[0].slotId).toBe('amulet');
     expect(detected[0].rawName).toBe('Arc');
-    // Exact match must resolve to Arc, NOT an earlier substring hit like Archmage
+    // Exact match resolves to Arc rather than a prefix match like Archmage
     expect(detected[0].matchedSkill?.id).toBe('ArcPlayer');
     expect(detected[0].matchedSkill?.name).toBe('Arc');
 
-    // Uncataloged or partial skill text must NOT falsely match a longer gem name
+    // Partial or unknown skill text does not match longer gem names
     const withUnknown: Pob2BuildState = {
       ...base,
       gear: {
@@ -312,7 +309,7 @@ describe('P6 Skills parity: disabled supports, Full DPS, granted skills, DoT pre
   });
 });
 
-describe('P7 Trade parity: stat weights, official trade URLs, listing compare, build regex', () => {
+describe('trade: stat weights, trade URLs, item comparison, and vendor regex', () => {
   it('computes sorted stat weights and valid official trade URLs for a gear slot', () => {
     const base = makeStarterBuild();
     const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, base, 'weapon', 'dps', 100);
@@ -354,7 +351,7 @@ Item Level: 84
   });
 });
 
-describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () => {
+describe('build codec and history change labels', () => {
   it('round-trips build state through PoB2 XML, zlib PoB2 share code, and WLP2 universal importer', async () => {
     const base = makeStarterBuild();
     const rich: Pob2BuildState = {
@@ -387,7 +384,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
     expect(await importUniversalBuildCode('not-valid-code', bundle)).toBeNull();
   });
 
-  it('describes all new P4-P9 build state mutations for undo/redo history', () => {
+  it('describes patch mode, weapon set, flask, charm, anoint, and atlas mutations for history', () => {
     const base = makeStarterBuild();
     expect(describeBuildChange(base, { ...base, patchMode: '1.0' })?.labelKo).toBe('패치 모드 1.0');
     expect(describeBuildChange(base, { ...base, activeWeaponSet: 2 })?.labelKo).toBe('무기 세트 2');
@@ -398,7 +395,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
   });
 });
 
-describe('PR review regressions: trade compare, gear set restore, atlas cap, palette search', () => {
+describe('trade compare isolation, gear set restore, atlas cap, palette search, and patch mode transition', () => {
   it('does not leak equipped weapon/armour stats, spirit, or sockets onto pasted trade candidates', () => {
     const base = makeStarterBuild();
     const stackedWeapon: Pob2BuildState = {
@@ -478,7 +475,6 @@ Item Level: 75
 
   it('surfaces an explicit error when an atlas toggle (including prerequisites) exceeds branch budget', () => {
     const bossNodes = POE2_ATLAS_NODES.filter((n) => n.branch === 'boss');
-    // Fill boss branch until adding another node would exceed the 10P cap
     let selected: string[] = [];
     let rejected = null;
     for (const node of bossNodes) {
@@ -499,18 +495,15 @@ Item Level: 75
 
   it('searches the full passive tree in CommandPalette without stopping early after 6 hits', () => {
     const indexed = indexPassiveNodesForPalette(bundle.tree.nodes);
-    // Find a notable/keystone that sits well past many earlier small nodes matching "life" or "chaos"
     const allNotables = Object.values(bundle.tree.nodes).filter(
       (n) => (n.kind === 'notable' || n.kind === 'keystone') && n.name.toLowerCase().includes('chaos'),
     );
     expect(allNotables.length).toBeGreaterThan(0);
     const lateNotable = allNotables[allNotables.length - 1];
 
-    // Exact query for a late notable must find it as #1
     const exactHits = searchPassiveNodesForPalette(indexed, lateNotable.name, 8);
     expect(exactHits[0]?.node.id).toBe(lateNotable.id);
 
-    // Broad query like "chaos" must prioritize keystones/notables over early small nodes
     const broadHits = searchPassiveNodesForPalette(indexed, 'chaos', 8);
     expect(broadHits.length).toBeGreaterThan(0);
     expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
@@ -541,24 +534,20 @@ Item Level: 75
     const in10 = applyPob2PatchModeTransition(in05, '1.0');
     expect(in10.patchMode).toBe('1.0');
     expect(in10.charms).toHaveLength(6);
-    // Existing custom charm in slot 0 must be preserved intact
     expect(in10.charms![0].nameKo).toBe('커스텀 냉기 호신부');
     expect(in10.charms![0].enabled).toBe(true);
     expect(in10.charms![0].modLines).toEqual(['+40% to Cold Resistance']);
-    // 1.0 config assumptions applied while preserving custom mod lines & enemy settings
     expect(in10.config?.resistPenaltyActs).toBe(6);
     expect(in10.config?.quest.life).toBe(40);
     expect(in10.config?.customModLines).toEqual(['+50 to maximum Life']);
     expect(in10.config?.enemyDamageTakenIncPct).toBe(10);
 
-    // Enable a 1.0-only 5th charm (+400 Armour) and confirm it affects 1.0 calculation
     const in10WithExtraCharm: Pob2BuildState = {
       ...in10,
       charms: in10.charms!.map((c, idx) => (idx === 4 ? { ...c, enabled: true } : c)),
     };
     const rep10 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, in10WithExtraCharm);
 
-    // Switch back to 0.5: 1.0 quest/resist/extra charms revert, slot 0 custom charm & custom mod lines survive
     const backTo05 = applyPob2PatchModeTransition(in10WithExtraCharm, '0.5');
     expect(backTo05.patchMode).toBe('0.5');
     expect(backTo05.charms).toHaveLength(3);

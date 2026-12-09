@@ -83,7 +83,6 @@ export const GEAR_SLOT_LABELS_KO: Record<GearSlotId, string> = {
 };
 
 export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
-  // Weapons
   {
     id: 'base-attuned-wand',
     slotId: 'weapon',
@@ -213,7 +212,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     weaponCritPct: 12,
     implicitMods: ['치명타 피해 보너스 +25%'],
   },
-  // Offhand
   {
     id: 'base-tasalian-focus',
     slotId: 'offhand',
@@ -258,7 +256,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     maxSockets: 0,
     implicitMods: ['공격 속도 10% 증가'],
   },
-  // Armour
   {
     id: 'base-kamasan-tiara',
     slotId: 'helmet',
@@ -372,7 +369,6 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     armour: 540,
     implicitMods: [],
   },
-  // Jewellery
   {
     id: 'base-solar-amulet',
     slotId: 'amulet',
@@ -926,7 +922,6 @@ export function equipUniqueToSlot(unique: Poe2UniqueItemDef, targetSlot: GearSlo
   };
 }
 
-/** Extracts base weapon/armour numbers from raw PoE 2 Ctrl+C item text (EN or KO). */
 export function extractPoe2ItemNumbers(rawText: string): Partial<EquippedGearSlot> {
   const patch: Partial<EquippedGearSlot> = {};
   const lines = rawText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
@@ -991,10 +986,6 @@ function inferRuneSlotKeysFromText(slotId: GearSlotId, rawText: string): string[
   return [...DEFAULT_RUNE_SLOT_KEYS[slotId]];
 }
 
-/**
- * Builds a clean EquippedGearSlot strictly from pasted PoE 2 Ctrl+C item text,
- * without inheriting stats, sockets, or runes from whatever is currently equipped.
- */
 export function createGearSlotFromPastedItem(
   slotId: GearSlotId,
   rawText: string,
@@ -1045,15 +1036,10 @@ export function createGearSlotFromPastedItem(
   return slot;
 }
 
-/** English item text is something PoB2 can read as it is, so the exporter can reuse it. */
 function isEnglishItemText(rawText: string): boolean {
   return /^\s*(?:Item Class|Rarity):\s*[A-Za-z]/m.test(rawText) && !/[\uAC00-\uD7A3]/.test(rawText);
 }
 
-/**
- * Restores a saved gear set snapshot onto build state, resetting weaponSet2,
- * flasks, and charms to undefined if the saved set omitted them.
- */
 export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob2BuildState {
   const found = (prev.gearSets ?? []).find((gs) => gs.id === setId);
   if (!found) return prev;
@@ -1068,13 +1054,6 @@ export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob
   };
 }
 
-/**
- * Shared 0.5 <-> 1.0 patch-mode transition used by both GUI and CLI.
- * - Switching to 1.0 preserves existing configured charms while appending defaults up to 6 slots,
- *   and applies 1.0 rules (6-act resist penalty, 1.0 quest rewards, tree crit / dup support flags).
- * - Switching back to 0.5 reverts 1.0-only assumptions (resist penalty -> auto, quest rewards -> 0.5
- *   defaults, charms trimmed to the 3 slots valid in 0.5) while preserving other user settings.
- */
 export function applyPob2PatchModeTransition(
   prev: Pob2BuildState,
   nextMode: Pob2PatchMode,
@@ -1103,7 +1082,6 @@ export function applyPob2PatchModeTransition(
     };
   }
 
-  // Switching back to 0.5: revert 1.0-only resist penalty, quest rewards, and extra charm slots 4..6
   const revertedConfig = mergeBuildConfig(prev.config, {
     resistPenaltyActs: null,
     quest: { ...DEFAULT_BUILD_CONFIG.quest },
@@ -1118,7 +1096,6 @@ export function applyPob2PatchModeTransition(
   };
 }
 
-/** Maps a PoE 2 ItemCategory from parsePoe2ItemText to a concrete GearSlotId. */
 export function guessGearSlotFromItemText(rawText: string): GearSlotId {
   const lower = rawText.toLowerCase();
   if (/item class:\s*.*(?:helmet|투구)|아이템 종류:\s*.*투구/i.test(lower)) return 'helmet';

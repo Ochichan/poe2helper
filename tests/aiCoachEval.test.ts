@@ -47,8 +47,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     expect(new Set(EVAL_SCENARIOS.map((s) => s.id)).size).toBe(40);
   });
 
-  it('exercises ALL 11 tools in AI_TOOL_DEFS via multi-turn tool-calling harness + proposalEngine apply path', async () => {
-    const preset = BUILD_PRESETS[0]; // shaman-empty-charm-reactor
+  it('exercises all 11 tools in AI_TOOL_DEFS through a multi-turn tool-calling turn and proposal application', async () => {
+    const preset = BUILD_PRESETS[0];
     const resolved = resolveBuildPreset(bundle.tree, preset);
     const store = buildEvalStore(bundle, resolved.state, [
       {
@@ -71,7 +71,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
         .map((m) => JSON.parse(m.content) as { ok: boolean; data: Record<string, unknown> });
 
       if (round === 1) {
-        // Call read/analysis tools 1..9 in round 1
         const batch: Array<[string, Record<string, unknown>]> = [
           ['get_calcs_breakdown', { section: 'all' }],
           ['rank_passive_nodes', { metric: 'dps', limit: 3 }],
@@ -95,7 +94,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       }
 
       if (round === 2) {
-        // Call tool #10: propose_build_changes using real data from round 1
         const rankedNodes = ((toolMsgs[1]?.data?.nodes ?? []) as Array<{ nodeId: string }>);
         const topNodeId = rankedNodes[0]?.nodeId;
         const allocSockets = bundle.tree.jewelSocketIds.filter((id) => resolved.state.allocatedNodeIds.includes(id));
@@ -124,7 +122,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       }
 
       if (round === 3) {
-        // Call tool #11: render_a2ui_surface
         const propId = String(toolMsgs[toolMsgs.length - 1]?.data?.proposalId ?? '');
         emit({
           requestId: req.requestId,
@@ -181,7 +178,6 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     const expectedAllToolNames = AI_TOOL_DEFS.map((t) => t.name).sort();
     expect(executedToolNames).toEqual(expectedAllToolNames);
 
-    // Verify proposalEngine apply path + 100% delta parity + illegal-node audit
     expect(proposals).toHaveLength(1);
     const applied = applyBuildProposal(bundle, resolved.state, proposals[0]);
     expect(applied.ok).toBe(true);
@@ -197,8 +193,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     expect(auditIllegalNodes(bundle.tree, resolved.state, proposals[0], applied.nextState!)).toEqual([]);
   });
 
-  it('proves auditIllegalNodes detects foreign class starts, foreign ascendancies, and orphan nodes', () => {
-    const resolved = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]); // Druid / Shaman
+  it('detects foreign class starts, foreign ascendancies, and orphan nodes in auditIllegalNodes', () => {
+    const resolved = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]);
     const otherClassStart = bundle.tree.classes.find((c) => c.id !== 'Druid' && c.startNodeId)?.startNodeId!;
     const foreignAscNode = Object.values(bundle.tree.nodes).find((n) => n.asc && n.asc !== 'Shaman')!.id;
     const orphanCandidate = Object.values(bundle.tree.nodes).find(
@@ -267,7 +263,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
   );
 
   it(
-    'passes all 40 preset scenarios on deterministic mock_tool_calling multi-turn LLM harness with 0% illegal nodes and 100% goal attainment',
+    'passes all 40 preset scenarios with mock_tool_calling transport, 0% illegal nodes, and 100% goal attainment',
     async () => {
       const card = await runEvalSuite({ transport: 'mock_tool_calling', bundle });
       const failures = card.outcomes.filter(

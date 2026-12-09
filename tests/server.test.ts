@@ -35,7 +35,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
   it('초대코드 검증, 회원가입, 로그인 및 개인 데이터셋 격리 저장이 동작한다', async () => {
     const base = await startTestServer();
 
-    // Bad invite code rejected
     const bad = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -43,7 +42,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     });
     expect(bad.status).toBe(403);
 
-    // Register user1
     const reg1 = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -59,7 +57,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     const data1 = (await reg1.json()) as { token: string; defaultDatasetId: string; user: { username: string } };
     expect(data1.user.username).toBe('ochi');
 
-    // Save personal dataset
     const saveRes = await fetch(`${base}/api/datasets/${data1.defaultDatasetId}`, {
       method: 'PUT',
       headers: {
@@ -73,7 +70,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     });
     expect(saveRes.status).toBe(200);
 
-    // Register user2 and confirm user2 cannot overwrite user1's dataset
     const reg2 = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -96,7 +92,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     });
     expect(hijack.status).toBe(400);
 
-    // Shared squad item published by user1 and readable by user2
     const pub = await fetch(`${base}/api/squad/shared`, {
       method: 'POST',
       headers: {
@@ -119,7 +114,6 @@ describe('소규모(10명 이하) 비밀번호 로그인 & 데이터셋 백엔�
     expect(sharedJson.items).toHaveLength(1);
     expect(sharedJson.items[0].title).toContain('정신력 보스');
 
-    // Re-login with password
     const loginOk = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

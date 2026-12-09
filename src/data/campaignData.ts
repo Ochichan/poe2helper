@@ -1,7 +1,6 @@
 import type { CampaignRewardStep, MapRunRecord } from '../types/poe2';
 
 export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
-  // ACT 1
   {
     id: 'a1-beira',
     act: 1,
@@ -80,7 +79,6 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     detailEn: 'Chapel boss in Ogham Manor 1F for +20 permanent Maximum Life.',
     completed: true,
   },
-  // ACT 2
   {
     id: 'a2-kabala',
     act: 2,
@@ -120,7 +118,6 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     detailEn: 'Loot Final Letter at tower base and return to Shambrin (+2 Passives).',
     completed: true,
   },
-  // ACT 3
   {
     id: 'a3-silverfist',
     act: 3,
@@ -173,7 +170,6 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     detailEn: 'Area Lv 38 — complete 4 rooms for +2 Ascendancy Points.',
     completed: true,
   },
-  // ACT 4
   {
     id: 'a4-ange',
     act: 4,
@@ -239,7 +235,6 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     detailEn: 'Loot Sacrificial Heart and stab at altar for +2 Passives.',
     completed: false,
   },
-  // ACT 5 — ORIATH (1.0 NEW!)
   {
     id: 'a5-landing',
     act: 5,
@@ -307,7 +302,6 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
     detailEn: '1.0 Campaign Spirit milestone. Log exact sub-area landmark on Day 1.',
     completed: false,
   },
-  // ACT 6 — ORIATH FINALE (1.0 NEW!)
   {
     id: 'a6-citadel',
     act: 6,

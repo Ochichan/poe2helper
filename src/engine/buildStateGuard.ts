@@ -1,9 +1,7 @@
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
 export const BUILD_NOTES_MAX_CHARS = 20000;
-/** Longest PoB2 item text kept on a slot or jewel. A real item is under 4000 characters. */
 export const BUILD_ITEM_TEXT_MAX_CHARS = 4000;
-/** Item text kept across the whole state: gear, weapon set 2, flasks, charms, jewels, tree specs, stash and gear sets. */
 export const BUILD_ITEM_TEXT_TOTAL_MAX_CHARS = 400000;
 const POB_CONFIG_MAX_ENTRIES = 600;
 const JEWEL_ITEMS_MAX_ENTRIES = 50;
@@ -142,10 +140,6 @@ const isWeaponSetNodes = (value: unknown): boolean =>
     isTextList(value.set2) &&
     value.set2.length <= 24);
 
-/**
- * True for a build the screens can draw and the calculator can compute. The build screen makes
- * one element per socket and per link, so a missing field throws there and a huge count hangs it.
- */
 export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
   if (!isRecord(value)) return false;
   const { gear, skills } = value;
@@ -253,12 +247,7 @@ interface HasItemText {
   rawTextKey?: string;
 }
 
-/**
- * Keeps the item text of a state under `BUILD_ITEM_TEXT_TOTAL_MAX_CHARS` in total. Entries are visited in a fixed
- * order, and an entry whose text would pass the budget loses its text. A gear, flask or charm slot keeps its
- * structured fields and exports from them. A jewel that exists only as text is removed. The input is not changed,
- * and the same object comes back when nothing was dropped.
- */
+/** Drops raw item text (and text-only jewels) beyond total char budget. */
 export function capItemTextBudget(
   state: Pob2BuildState,
   budget: number = BUILD_ITEM_TEXT_TOTAL_MAX_CHARS,

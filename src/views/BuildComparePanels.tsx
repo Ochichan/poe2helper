@@ -59,7 +59,6 @@ function NameList({ titleKo, names, total }: { titleKo: string; names: string[];
   );
 }
 
-/** Compare tab: the build being edited against a fixed reference build. */
 export function BuildComparePanel({ store }: PanelProps) {
   const [codeDraft, setCodeDraft] = useState('');
   const [presetDraftId, setPresetDraftId] = useState(BUILD_PRESETS[0]?.id ?? '');
@@ -352,7 +351,6 @@ function formatClock(at: number): string {
   return new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
-/** History and notes tab: undo list for this session and free-text notes saved with the build. */
 export function BuildHistoryPanel({ store }: PanelProps) {
   const history = store.pob2History;
   const notes = store.pob2State.notes ?? '';

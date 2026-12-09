@@ -61,7 +61,6 @@ const LEAGUE_OPTIONS = [
 export function ReforgeView({ store }: ReforgeViewProps) {
   const [pasteBoxOpen, setPasteBoxOpen] = useState(false);
 
-  // Full Economy replacement state
   const [marketCategory, setMarketCategory] = useState<'all' | MarketCategory>('all');
   const [marketQuery, setMarketQuery] = useState<string>('');
   const [marketSort, setMarketSort] = useState<'price_desc' | 'change_desc' | 'change_asc'>('price_desc');
@@ -160,7 +159,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
   return (
     <div className="view-container">
-      {/* Focused Header */}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
@@ -230,7 +228,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
       </div>
 
-      {/* Left-Aligned Sub-Navigation Bar */}
       <nav className="page-tabbar" aria-label="감정 및 이코노미 전환">
         <div className="underline-tabs" role="tablist">
           <button
@@ -263,7 +260,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
       </nav>
 
-      {/* Sub-tab 1: Appraisal & 1.0 Reforge EV */}
       {subTab === 'appraise' && item && evaluation && (
         <>
           <div className="quiet-toolbar">
@@ -320,7 +316,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           )}
 
           <div className="reforge-split">
-            {/* Left: Matched-Height Item Inspector */}
             <section className="item-frame stretch-panel" aria-label="아이템 옵션 선택">
               <div className="item-frame-header">
                 <div>
@@ -408,7 +403,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
             </section>
 
-            {/* Right: Reforge EV Result */}
             <section className="panel stretch-panel" aria-label="재련 기댓값 판정">
               <div className={`verdict-banner ${evaluation.verdict}`}>
                 <div>
@@ -450,7 +444,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </div>
               </div>
 
-              {/* Bloodvial Selector */}
               <div
                 style={{
                   padding: '13px 18px',
@@ -540,7 +533,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </section>
           </div>
 
-          {/* Bottom 1.0 Reforging Materials & Bloodvial Quick Reference */}
           <section className="panel" aria-label="1.0 정복자 재련 재료 기준표">
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">1.0 정복자 재련 재료 시세</h2>
@@ -573,7 +565,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </>
       )}
 
-      {/* Sub-tab 2: Full poe.ninja / poe2scout Economy Replacement */}
       {subTab === 'market' && (
         <>
           <div className="quiet-toolbar">
@@ -646,7 +637,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </div>
 
           <div className="economy-split">
-            {/* Left: Paginated 8-Row Content-Hugging Economy Table */}
             <section className="panel" aria-label="이코노미 실시간 시세표">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
                 <h2 className="panel-title">실시간 시세 현황</h2>
@@ -777,7 +767,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
             </section>
 
-            {/* Right Column: Content-Hugging Multi-Currency Converter + Personal Price Alerts */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
               <section className="panel" aria-label="다중 화폐 환산기">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
@@ -815,7 +804,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </label>
                   </div>
 
-                  {/* Consistent Currency Colors: Exalt = White, Divine = Gold */}
                   <div className="metric-strip" style={{ gridTemplateColumns: '1fr 1fr' }}>
                     <div className="metric-cell">
                       <span className="kpi-label">엑잘티드 환산</span>
@@ -930,7 +918,6 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </>
       )}
 
-      {/* Sub-tab 3: KR-EN Mod Bridge + 3:1 Recipes & Runes */}
       {subTab === 'bridge' && (
         <div className="equal-split">
           <section className="panel stretch-panel">

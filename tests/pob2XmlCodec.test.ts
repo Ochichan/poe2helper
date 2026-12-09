@@ -193,7 +193,7 @@ describe('export of PoB2 XML', () => {
     expect(xml).toMatch(/<Gem [^>]*nameSpec="Rapid Casting II"[^>]*enabled="false"/);
   });
 
-  it('exports a state that has none of the new fields', () => {
+  it('exports a default state without optional PoB2 fields', () => {
     const state = createInitialPob2State();
     expect(state.pobConfig).toBeUndefined();
     const { xml, warnings } = exportPob2XmlDetailed(state, bundle);
@@ -270,7 +270,7 @@ describe('round trip through the state', () => {
     });
   }
 
-  it('keeps the new fields of a hand-made state', () => {
+  it('round-trips attribute choices, jewel items, pobConfig, weapon sets, and support metadata', () => {
     const base = createInitialPob2State();
     const state: Pob2BuildState = {
       ...base,
@@ -419,7 +419,7 @@ Item Level: 84
   });
 });
 
-describe('guard for the new fields', () => {
+describe('isCompleteBuildState validation for PoB2 codec fields', () => {
   const good = () => importFixture(STORM).state;
   const asRecord = (state: Pob2BuildState) => structuredClone(state) as unknown as Record<string, unknown>;
 

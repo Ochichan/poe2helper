@@ -38,7 +38,6 @@ export const ATLAS_TREE_BRANCHES: AtlasTreeBranch[] = [
 ];
 
 export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
-  // Core Atlas (40P budget)
   {
     id: 'at-core-waystone-1',
     branch: 'core',
@@ -145,7 +144,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { packSizePct: 16, itemQuantityPct: 14, leagueLootPct: 12 },
   },
 
-  // Boss Tree (10P)
   {
     id: 'at-boss-diff-1',
     branch: 'boss',
@@ -201,7 +199,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { bossLootPct: 45, tabletEffectPct: 10 },
   },
 
-  // Breach (8P)
   {
     id: 'at-breach-density',
     branch: 'breach',
@@ -246,7 +243,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { leagueLootPct: 40, bossLootPct: 15 },
   },
 
-  // Ritual (8P)
   {
     id: 'at-ritual-omen',
     branch: 'ritual',
@@ -291,7 +287,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { leagueLootPct: 45, bossLootPct: 20 },
   },
 
-  // Expedition (8P)
   {
     id: 'at-exp-radius',
     branch: 'expedition',
@@ -336,7 +331,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { leagueLootPct: 40, itemRarityPct: 20 },
   },
 
-  // Delirium (8P)
   {
     id: 'at-deli-emotions',
     branch: 'delirium',
@@ -381,7 +375,6 @@ export const POE2_ATLAS_NODES: AtlasTreeNode[] = [
     bonuses: { bossLootPct: 25, leagueLootPct: 40 },
   },
 
-  // Conquerors of Wraeclast 1.0 (8P)
   {
     id: 'at-conq-vials',
     branch: 'conquest',
@@ -512,7 +505,6 @@ export function tryToggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeI
   if (next.has(nodeId)) {
     const removedIds: string[] = [nodeId];
     next.delete(nodeId);
-    // Prune any nodes whose requirements are no longer satisfied
     let changed = true;
     while (changed) {
       changed = false;
@@ -534,7 +526,6 @@ export function tryToggleAtlasNodeWithDeps(selectedIds: readonly string[], nodeI
     };
   }
 
-  // Add node + its prerequisite chain if branch budget allows
   const toAdd: AtlasTreeNode[] = [];
   const collect = (id: string) => {
     if (next.has(id) || toAdd.some((x) => x.id === id)) return;

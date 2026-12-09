@@ -1,5 +1,4 @@
-/* Latin text and digits ship inside the app, so numbers render in their final font on the first frame
-   and need no network. Korean glyphs come from Noto Sans KR, loaded without blocking in index.html. */
+/* Bundled Latin-only faces for instant digits; Korean loads async in index.html. */
 @font-face {
   font-family: 'Inter';
   font-style: normal;
@@ -63,12 +62,10 @@
   --amber: #e2a04a;
   --amber-dim: rgba(226, 160, 74, 0.15);
 
-  /* Damage type colours, used for resistances and per-type damage. */
   --fire: #f0875f;
   --cold: #7cc3ee;
   --lightning: #efd16c;
   --chaos: #c392ea;
-  /* Item rarity name colours, as the game shows them. */
   --rarity-unique: #e0975a;
   --rarity-rare: #f1dc77;
   --rarity-magic: #8f9dff;

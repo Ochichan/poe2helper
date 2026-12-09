@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-// One shared 1 Hz clock. Only components that call useNowSec re-render on a tick,
-// and the timer stops while the window is hidden or nothing is subscribed.
+// Shared 1 Hz clock; pauses when hidden or unsubscribed.
 const listeners = new Set<() => void>();
 let timer: number | null = null;
 let nowSec = Math.floor(Date.now() / 1000);
@@ -60,7 +59,6 @@ function getSnapshot(): number {
   return nowSec;
 }
 
-/** Current Unix time in whole seconds, updated once per second while the window is visible. */
 export function useNowSec(): number {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

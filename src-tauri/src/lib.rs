@@ -82,7 +82,6 @@ fn candidate_log_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Folders under the home directory where macOS keeps per-app data and Steam games.
 #[cfg(not(target_os = "windows"))]
 const MAC_DATA_PARENTS: [&str; 3] = [
     "Library/Caches",
@@ -90,9 +89,7 @@ const MAC_DATA_PARENTS: [&str; 3] = [
     "Library/Application Support/Steam/steamapps/common",
 ];
 
-/// Where Client.txt sits inside a PoE 2 data folder. PoE 1 on macOS writes
-/// `~/Library/Caches/com.GGG.PathOfExile/Logs/Client.txt`, and the Windows client writes
-/// `logs/Client.txt` in the install folder.
+/// Client.txt candidates within a macOS PoE 2 folder (Windows/PoE 1 layouts included for Steam/standalone parity).
 #[cfg(not(target_os = "windows"))]
 const MAC_LOG_SUBPATHS: [&str; 3] = [
     "Logs/Client.txt",
@@ -111,7 +108,6 @@ fn is_poe2_folder_name(name: &str) -> bool {
     normalized.contains("pathofexile2")
 }
 
-/// Every Client.txt location inside a PoE 2 folder under the macOS data folders of `home`.
 #[cfg(not(target_os = "windows"))]
 fn mac_log_candidates(home: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
@@ -147,9 +143,7 @@ fn detect_client_log() -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
-/// `preferred` is the folder saved last time. It wins while it exists. When no folder exists,
-/// Windows falls back to the documented location. macOS returns nothing, because the folder of
-/// the macOS client is not known and a save would create a folder the game may never read.
+/// Uses saved `preferred` folder if present; otherwise falls back to the Windows default (macOS returns `None` rather than guessing an uncreated path).
 #[tauri::command(async)]
 fn detect_build_planner_dir(preferred: Option<String>) -> Option<String> {
     if let Some(dir) = preferred.filter(|dir| !dir.trim().is_empty() && Path::new(dir).is_dir()) {
@@ -260,7 +254,6 @@ fn read_tail_lines(path: &Path, len: u64, max_lines: usize) -> (Vec<String>, u64
     (tail, start + complete as u64)
 }
 
-/// Returns the newline-terminated text after `offset` and its length in bytes.
 fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
     let mut file = File::open(path).ok()?;
     file.seek(SeekFrom::Start(offset)).ok()?;
@@ -271,9 +264,7 @@ fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
     Some((text, complete as u64))
 }
 
-/// Where to resume once the log got shorter (cleared, rotated or replaced). A short file is
-/// all new content, so it is read from the start. A long one is old history, so reading
-/// resumes after its last complete line instead of loading and replaying the whole file.
+/// Resumes from 0 for short truncated logs, or skips existing lines for large rotated logs to avoid replaying old history.
 fn offset_after_shrink(path: &Path, len: u64) -> u64 {
     if len <= TAIL_READ_BYTES {
         0
@@ -528,7 +519,6 @@ mod tests {
         fs::write(path, "").unwrap();
     }
 
-    /// The file detection would pick, with the spelling the disk stores.
     fn detected(home: &Path) -> Option<PathBuf> {
         mac_log_candidates(home)
             .into_iter()

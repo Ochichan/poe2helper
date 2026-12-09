@@ -1,13 +1,4 @@
-//! Local control endpoint for AI agents and scripts.
-//!
-//! The `wl` CLI sends one JSON command per HTTP request to 127.0.0.1. This module checks the
-//! caller, forwards the command to the webview (which owns all app state), and returns its reply.
-//! The port and access token are published in a per-user file, so only programs running as the
-//! same OS user can connect.
-//!
-//! The HTTP handling is written here on purpose instead of using a server crate: every limit
-//! (header size, body size, time per connection) has to hold before the caller is authenticated,
-//! because any local program can open the port.
+//! Local HTTP control endpoint on 127.0.0.1 for `wl` CLI requests (authenticated via per-user control file and forwarded to the webview).
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -24,11 +15,9 @@ use tauri::{AppHandle, Emitter, State};
 
 const MAX_HEAD_BYTES: usize = 16 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
-/// Connections whose caller is not authenticated yet. Separate from the cap on accepted
-/// requests, so slow strangers and long waits of the real caller do not crowd each other out.
+/// Unauthenticated connection cap (separate from accepted request cap).
 const MAX_UNAUTHENTICATED: usize = 32;
 const MAX_IN_FLIGHT: usize = 16;
-/// The CLI and curl send the whole head in one write, so a head that takes longer is not theirs.
 const HEAD_DEADLINE: Duration = Duration::from_secs(3);
 const BODY_DEADLINE: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -50,7 +39,6 @@ struct Shared {
     in_flight: AtomicUsize,
 }
 
-/// Holds one place under a connection cap and gives it back when dropped, on every return path.
 struct Slot<'a>(&'a AtomicUsize);
 
 impl<'a> Slot<'a> {
@@ -84,7 +72,6 @@ pub struct AgentControlInfo {
 }
 
 impl AgentControl {
-    /// Stops the listener and removes the control file. Safe to call when nothing is running.
     pub fn shutdown(&self) {
         let Ok(mut running) = self.running.lock() else {
             return;
@@ -154,7 +141,6 @@ pub fn agent_control_stop(state: State<'_, AgentControl>) {
     state.shutdown();
 }
 
-/// The webview answers a forwarded request with the JSON text to send back to the caller.
 #[tauri::command]
 pub fn agent_control_reply(state: State<'_, AgentControl>, id: u64, body: String) {
     let sender = state
@@ -174,7 +160,6 @@ fn new_token() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// True when the control file left on disk belongs to a Wraeclast Ledger process that still answers.
 fn another_instance_answers(control_file: &Path) -> bool {
     let Some(endpoint) = fs::read_to_string(control_file)
         .ok()
@@ -249,8 +234,7 @@ fn serve(
         let app = app.clone();
         let shared = shared.clone();
         let token = token.clone();
-        // Builder::spawn reports a failure to start a thread instead of panicking, which under
-        // this profile would abort the app. The connection is then dropped unanswered.
+        // Drop the connection if thread spawn fails instead of panicking.
         let _ = thread::Builder::new()
             .name("agent-control".into())
             .spawn(move || {
@@ -333,7 +317,6 @@ impl Head {
             .map(|(_, value)| value.as_str())
     }
 
-    /// The header's value when it appears exactly once.
     fn single<'a>(&'a self, name: &'a str) -> Option<&'a str> {
         let mut values = self.values(name);
         let first = values.next()?;
@@ -341,7 +324,6 @@ impl Head {
     }
 }
 
-/// Reads once, waiting no longer than the time left until `deadline`.
 fn read_before(stream: &mut TcpStream, deadline: Instant, buffer: &mut [u8]) -> Option<usize> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() || stream.set_read_timeout(Some(remaining)).is_err() {
@@ -426,7 +408,6 @@ fn read_body(stream: &mut TcpStream, head: Head) -> Result<Vec<u8>, Reply> {
         }
         None => return Err(failure(411, "bad_request", "Content-Length is required")),
     };
-    // Checked before anything is allocated or read for the body.
     if length > MAX_BODY_BYTES {
         return Err(failure(
             413,
@@ -496,7 +477,6 @@ fn handle(
     if !authorized {
         return failure(401, "unauthorized", "missing or wrong access token");
     }
-    // From here the caller holds the token. Free the stranger's place and count a real request.
     drop(unauthenticated);
     let Some(_in_flight) = Slot::take(&shared.in_flight, MAX_IN_FLIGHT) else {
         return failure(429, "busy", "too many requests in progress");

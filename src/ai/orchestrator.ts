@@ -44,11 +44,6 @@ export interface RunAiTurnResult {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
-/**
- * Deterministic offline PoE 2 coach powered by the real local PoB2 calculator, node-power ranker,
- * trade weights engine, cheatsheets, and A2UI v1.0 surfaces. Lets users experience the full
- * A2UI + Before/After proposal workflow without external credentials (and powers E2E verification).
- */
 async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, userText, onUpdate, onRegisterProposal } = params;
   const q = userText.toLowerCase();
@@ -84,7 +79,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   let markdown = '';
 
-  // 0) Submitted A2UI Consultation Form reply — drive a tailored proposal + trade search instead of re-showing the form!
   if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
@@ -384,7 +378,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
       if (rep.freeSpirit < 0) {
         let deficit = -rep.freeSpirit;
-        // 1) If deficit is moderate (<= 55), try boosting Spirit on amulet first to preserve all aura buffs.
         const tryAddSpiritToSlot = (slotId: GearSlotId, addAmount: number) => {
           const slot = working.gear[slotId];
           if (!slot || slot.modLines.length >= 11) return false;
@@ -409,7 +402,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           tryAddSpiritToSlot('amulet', Math.min(60, deficit + 5));
         }
 
-        // 2) Disable lowest-priority non-main enabled spirit-reserving buffs until freeSpirit >= 0.
         if (rep.freeSpirit < 0) {
           const spiritSkills = working.skills
             .filter((sk) => sk.enabled && sk.id !== working.activeSkillSetupId)
@@ -432,7 +424,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           }
         }
 
-        // 3) If still overflowing (e.g., main skill or remaining reservation still exceeds totalSpirit), add Spirit on amulet / body_armour / helmet.
         if (rep.freeSpirit < 0) {
           for (const slotId of ['amulet', 'body_armour', 'helmet'] as GearSlotId[]) {
             if (rep.freeSpirit >= 0) break;
@@ -441,7 +432,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           }
         }
       } else {
-        // Already non-negative: provide spirit headroom on amulet
         const amulet = working.gear.amulet;
         const nextMods = [...amulet.modLines.slice(0, 11), '정신력 +35'];
         ops.push({ kind: 'update_gear_mods', slotId: 'amulet', modLines: nextMods });
@@ -575,7 +565,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           const inside = findAllocatedNodesInRadius(bundle.tree, baseAllocAfterSocket, sid, jewel.radius);
           const r2 = jewel.radius * jewel.radius;
 
-          // Candidate A: just socket this Time-Lost jewel (if it changes socketedJewels or allocates new socket)
           const sameJewel = pob.socketedJewels[sid] === jewel.id && allocatedNewSocketPath.length === 0;
           if (!sameJewel) {
             const testState = structuredClone(pob);
@@ -608,7 +597,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             }
           }
 
-          // Candidate B: socket this Time-Lost jewel + allocate best nearby unallocated notable inside its radius (<= 3P)
           const nearbyUnallocNotables: Array<{ id: string; path: string[] }> = [];
           for (const n of Object.values(bundle.tree.nodes)) {
             if (n.asc || n.kind !== 'notable' || baseAllocAfterSocket.has(n.id)) continue;
@@ -776,7 +764,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       targetSetup.linkSockets = 6;
       targetSetup.supportIds = [...currentValidIds];
 
-      // Iteratively append highest real-DPS compatible supports via calculatePob2Build.topNextSupports up to 6L (5 supports)
       while (targetSetup.supportIds.length < 5) {
         const rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
         const used = new Set(targetSetup.supportIds);
@@ -787,7 +774,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         targetSetup.supportIds.push(pick.gem.id);
       }
 
-      // If already 6L (5 supports), test replacing the weakest support with the top compatible upgrade
       if (currentValidIds.length >= 5) {
         const baseRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
         let bestDps = baseRep.effectiveDps;
@@ -1109,7 +1095,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
   } else {
-    // Default flagship flow: Vulnerability + Top Passive Nodes + Verified Proposal BuildDiffCard!
     const metric = /생존|방어|ehp|생명력|취약/.test(q) ? 'ehp' : 'dps';
     const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
     const rankRes = runTool('rank_passive_nodes', { metric, limit: 3 });
@@ -1246,8 +1231,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
   let accumulatedText = '';
   let usage: { inputTokens?: number; outputTokens?: number } | undefined;
 
-  // Sandboxed local official `claude` CLI runs its own internal multi-turn MCP tool loop via our
-  // ephemeral Bearer-authenticated read/simulate/propose MCP server (`ai-mcp-tool-request`).
+  // Local claude_cli runs its own MCP tool loop via ai-mcp-tool-request.
   if (settings.provider === 'claude_cli') {
     if (signal?.aborted) {
       onUpdate({ status: 'cancelled', statusNote: undefined });

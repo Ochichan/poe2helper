@@ -114,11 +114,9 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(sim.proposal!.simulatedState?.anointedNodeId).toBe(notable.id);
     expect(sim.proposal!.simulatedState?.gear.belt.nameKo).toContain('헤드헌터');
 
-    // Applying to clone again yields matching state
     const reapplied = applyProposalOperationsToClone(bundle, store.pob2State, sim.proposal!.operations);
     expect(reapplied.nextState.anointedNodeId).toBe(notable.id);
 
-    // Invalid operation returns ok: false with clear Korean error
     const bad = simulateBuildProposal(bundle, store.pob2State, '잘못된 제안', '', [
       { kind: 'allocate_node_path', nodeId: 'nonexistent-node-999999' },
     ]);
@@ -165,7 +163,6 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
         return;
       }
       if (turnCount === 2) {
-        // Parse previous tool output to pick real top node ID
         const lastToolMsg = [...req.messages].reverse().find((m) => m.role === 'tool');
         const parsed = JSON.parse(lastToolMsg!.content);
         const topNodeId = parsed.data.nodes[0].nodeId as string;
@@ -185,7 +182,6 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
         emit({ requestId: req.requestId, kind: 'done', inputTokens: 610, outputTokens: 70 });
         return;
       }
-      // Round 3: render A2UI BuildDiffCard + final streaming prose
       const propToolMsg = [...req.messages].reverse().find((m) => m.role === 'tool');
       const propId = JSON.parse(propToolMsg!.content).data.proposalId as string;
       emit({
@@ -316,7 +312,7 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     ).rejects.toThrow('Upstream quota exceeded');
   });
 
-  it('runs Stage 2 claude_cli sandboxed MCP turn with live tool traces, BuildProposal, and A2UI BuildDiffCard', async () => {
+  it('runs a claude_cli sandboxed MCP turn with tool traces, BuildProposal, and A2UI BuildDiffCard', async () => {
     const store = makeMinimalStore();
     const proposals: BuildProposal[] = [];
 
@@ -398,7 +394,7 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(rustTools).toEqual(tsTools);
   });
 
-  it('includes latest GPT-6 fallback models and detects reasoning support across GPT-5/6/future/o-series', () => {
+  it('includes GPT-6 fallback models and validates reasoning support and model IDs', () => {
     const siwcIds = AI_MODELS.filter((m) => m.provider === 'openai_siwc').map((m) => m.id);
     expect(siwcIds).toContain('gpt-6.2-astra');
     expect(siwcIds).toContain('gpt-6.2-sol');

@@ -1,18 +1,5 @@
 import type { CheatEntry, CheatSheet } from '../types/cheatsheet';
 
-/**
- * League content cheat sheets.
- *
- * Every row comes from the sources listed on its sheet, read on 2026-12-07 against patch 0.5.5.
- * Rows that only one third-party guide states, or that two sources disagree on, are left out.
- * On 2026-12-08 the rows were compared with the official 1.0.0 patch notes and every row the notes
- * contradict was changed. The notes list changes only, so rows they do not mention still rest on the
- * 0.5.5 sources. Every sheet stays 'partial' until it is checked in the 1.0.0 client.
- *
- * Korean names follow poe2db.tw/kr. Where it has no Korean name (mostly boss attack names),
- * the Korean label describes the attack and nameEn carries the name guides use.
- */
-
 type EntryOptions = Omit<CheatEntry, 'id' | 'nameKo' | 'text'>;
 
 function row(id: string, nameKo: string, text: string, options: EntryOptions = {}): CheatEntry {

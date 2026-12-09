@@ -40,12 +40,10 @@ export type MockAiStreamHandler = (
 let mockStreamHandler: MockAiStreamHandler | null = null;
 let mockModelsFetcher: ((provider: AiProviderId) => Promise<AiModelDef[]>) | null = null;
 
-/** Test/dev seam for deterministic streaming & multi-turn tool calling without external network calls. */
 export function setMockAiStreamHandler(handler: MockAiStreamHandler | null): void {
   mockStreamHandler = handler;
 }
 
-/** Test/dev seam for deterministic remote model catalog refresh without external network calls. */
 export function setMockModelsFetcher(
   fetcher: ((provider: AiProviderId) => Promise<AiModelDef[]>) | null,
 ): void {

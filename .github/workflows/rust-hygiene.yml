@@ -1,6 +1,5 @@
 name: Rust hygiene
 
-# Formatting and clippy. Existing build.yml and tos-guard.yml jobs are unchanged.
 on:
   pull_request:
   push:

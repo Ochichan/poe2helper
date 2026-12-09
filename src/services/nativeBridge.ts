@@ -26,7 +26,6 @@ export async function detectClientLogPath(): Promise<string | null> {
   }
 }
 
-/** `preferred` is the folder saved last time. It wins over detection while it exists. */
 export async function detectBuildPlannerDir(preferred?: string): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   try {
@@ -83,7 +82,6 @@ export async function stopLogWatcher(): Promise<void> {
   try {
     await tauriInvoke<void>('stop_log_watcher');
   } catch {
-    // ignore
   }
 }
 
@@ -167,7 +165,6 @@ export interface AgentRequestEvent {
   request: unknown;
 }
 
-/** Opens the local control port for the `wl` CLI and publishes it in the per-user control file. */
 export function startAgentControl(): Promise<AgentControlInfo> {
   return tauriInvoke<AgentControlInfo>('agent_control_start');
 }

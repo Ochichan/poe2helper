@@ -234,7 +234,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const [swap, setSwap] = useState<PobItemSwapPower | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
 
-  // Craft tab
   const [types, setTypes] = useState<PobItemType[]>([]);
   const [itemType, setItemType] = useState<string>('');
   const [bases, setBases] = useState<PobItemBase[]>([]);
@@ -247,7 +246,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const [suffixes, setSuffixes] = useState<PobCraftedAffix[]>([]);
   const [craftName, setCraftName] = useState('');
 
-  // Unique and template tabs
   const [uniques, setUniques] = useState<PobUniqueEntry[]>([]);
   const [templates, setTemplates] = useState<PobRareTemplate[]>([]);
   const [listQuery, setListQuery] = useState('');
@@ -256,13 +254,11 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const [rankProgress, setRankProgress] = useState<{ done: number; total: number } | null>(null);
   const rankRun = useRef(0);
 
-  // Paste tab
   const [pasteText, setPasteText] = useState('');
 
   const { withBuild } = precise;
   const epoch = precise.view.epoch;
 
-  // Item types that fit this slot.
   useEffect(() => {
     let cancelled = false;
     withBuild(async (call) => ({
@@ -273,7 +269,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
         if (cancelled) return;
         const fitting = all.filter((t) => t.slots.includes(pobSlot));
         setTypes(fitting);
-        // Start on the kind of item that is equipped now, so a wand user does not land on bows.
+        // Default to the currently equipped item type.
         const worn = equipped.find((item) => item.slot === pobSlot)?.type;
         const start = fitting.find((t) => t.type === worn) ?? fitting[0];
         setItemType((current) => (fitting.some((t) => t.type === current) ? current : (start?.type ?? '')));
@@ -300,7 +296,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     };
   }, [withBuild, itemType]);
 
-  // Affixes belong to one base. A new base starts with none picked.
   useEffect(() => {
     setPrefixes([]);
     setSuffixes([]);
@@ -317,7 +312,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     };
   }, [withBuild, baseName, itemLevel]);
 
-  // Rebuild the crafted item whenever an input changes.
   useEffect(() => {
     if (tab !== 'craft' || !baseName) return;
     let cancelled = false;
@@ -368,7 +362,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     };
   }, [tab, withBuild, pobSlot]);
 
-  // Compare the draft with what is equipped, on the build that is on screen.
   const draftRaw = draft?.raw ?? null;
   useEffect(() => {
     if (!draftRaw) {
@@ -430,7 +423,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       .catch((err: unknown) => setDraftError(errorText(err)));
   };
 
-  // Rank every unique of this slot by what it would change on this build.
   const rankUniques = () => {
     const run = ++rankRun.current;
     const list = uniques;
@@ -460,7 +452,6 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   };
 
   useEffect(() => {
-    // A ranking belongs to one build and one metric.
     rankRun.current += 1;
     setRanking(null);
     setRankProgress(null);

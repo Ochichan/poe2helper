@@ -47,14 +47,12 @@ export type CalcSourceCategory =
   | 'base' | 'quest' | 'tree' | 'ascendancy' | 'anoint' | 'jewel'
   | 'gearBase' | 'gearMod' | 'rune' | 'flask' | 'charm' | 'support' | 'custom' | 'derived';
 
-/** Resolves the effective gear map for the currently active weapon set (I or II). */
 export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
   return state.activeWeaponSet === 2 && state.weaponSet2
     ? { ...state.gear, weapon: state.weaponSet2.weapon, offhand: state.weaponSet2.offhand }
     : state.gear;
 }
 
-/** Resolves the effective allocated passive node IDs including the active weapon set passives. */
 export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
   const ws = state.weaponSetNodes;
   if (!ws) return state.allocatedNodeIds;
@@ -125,7 +123,6 @@ export interface StatAccumulator {
   penPct: number; extraDmgPct: number; flatAddMin: number; flatAddMax: number; skillLevelBonus: number;
 }
 
-// ─── Flat Float64Array Stat Buffer (stride = 40) ──────────────────────────────
 // 0:str 1:dex 2:int 3:incStr 4:incDex 5:incInt 6:flatLife 7:incLife 8:moreLife 9:flatEs 10:incEs
 // 11:flatArm 12:incArm 13:flatEva 14:incEva 15:deflect 16:ward 17:eleRes 18:fireRes 19:maxEle
 // 20:chaosRes 21:maxChaos 22:spirit 23:incSpirit 24:incDmg 25:moreDmg 26:incSpd 27:moreSpd
@@ -405,7 +402,6 @@ export function applyStatLine(
   }
 }
 
-// ─── Cold Trace Helpers (kept outside executePob2Build for small hot bytecode) ─
 const TRACE_SLOTS: ReadonlyArray<[number, keyof Pob2CalcTrace['sources']]> = [
   [0, 'str'], [3, 'incStr'], [1, 'dex'], [4, 'incDex'], [2, 'int'], [5, 'incInt'], [6, 'flatLife'], [7, 'incLife'],
   [9, 'flatEs'], [10, 'incEs'], [11, 'flatArmour'], [12, 'incArmour'], [13, 'flatEvasion'], [14, 'incEvasion'],
@@ -567,7 +563,6 @@ function finalizeTrace(trace: Pob2CalcTrace, buf: Float64Array, shield: boolean)
   });
 }
 
-// ─── WeakMap Compiled Dataset Indexes ─────────────────────────────────────────
 interface TreeIdx {
   n: number; id2i: Map<string, number>; i2id: string[]; nodes: Pob2TreeNode[];
   kind: Uint8Array; asc: Uint8Array; ascN: (string | undefined)[];
@@ -688,7 +683,6 @@ function getSockIdx(data: Pob2SocketablesData): SockIdx {
   return si;
 }
 
-// ─── Graph Algorithms (CSR Typed-Array Fast Path) ─────────────────────────────
 export function findShortestPassivePath(
   tree: Pob2TreeData, allocatedIds: Set<string>, targetId: string, classStartId: string, ascStartId: string | null,
 ): string[] {
@@ -785,7 +779,6 @@ export function isSocketableCompatibleWithSlot(item: Pob2SocketableItem, slot: E
   return slot.runeSlotKeys.some((k) => Boolean(item.slots[k]?.length));
 }
 
-// ─── Unified Offense + Defense Scalar Evaluators (Zero-Alloc Scratch Buffers) ─
 const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
   const lvl = Math.min(35, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
@@ -1055,7 +1048,6 @@ function executePob2Build(
   let anointIdx = -1;
   if (state.anointedNodeId) { const idx = ti.id2i.get(state.anointedNodeId); if (idx !== undefined && aSeen[idx] !== aEp) anointIdx = idx; }
 
-  // 1a. Derived rules pre-pass
   for (let i = 0; i < nLen; i++) {
     const u = nArr[i], lines = nodeLines(ti, u);
     if (ti.dTier[u] === 0 && !trace) continue;
@@ -1083,7 +1075,6 @@ function executePob2Build(
     }
   }
 
-  // 1b. Passive node stats + anoint
   const smMult = 1 + D[16] / 100, skipC = state.rule10ZeroTreeCrit;
   let allocPas = 0, allocAsc = 0;
   for (let i = 0; i < nLen; i++) {
@@ -1119,7 +1110,6 @@ function executePob2Build(
     }
   }
 
-  // 2. Socketed Jewels & Time-Lost Radius
   let sockJewels = 0, radAmp = 0;
   let radJewels: CoreSnap['radJewels'] = null;
   for (const sockId in state.socketedJewels) {
@@ -1161,7 +1151,6 @@ function executePob2Build(
     }
   }
 
-  // 3. Gear + Runes + Flasks + Charms + Custom
   let sockRunes = 0;
   for (const skey in gear) {
     const slot = gear[skey as GearSlotId], det = trace ? (slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo) : '';
@@ -1187,7 +1176,6 @@ function executePob2Build(
   if (state.charms) for (let i = 0, lim = Math.min(state.charms.length, state.patchMode === '1.0' ? 6 : 3); i < lim; i++) if (state.charms[i].enabled) for (const l of state.charms[i].modLines) condSkipped += applyNonTree(compileStatLine(l), true, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'charm', '호신부', state.charms[i].nameKo);
   if (cCustom) for (let i = 0; i < cCustom.length; i++) condSkipped += applyNonTree(cCustom[i], false, ti, aSeen, aEp, buf, cMask, isAtk, isMin, isTot, trace, 'custom', '사용자 지정', cCustom[i].raw);
 
-  // Gear-fixed derived math
   const dDblEva = D[3] ? (gear.helmet?.evasion ?? 0) + (gear.gloves?.evasion ?? 0) + (gear.boots?.evasion ?? 0) : 0;
   const dHalfEva = D[4] && gear.body_armour?.evasion ? -Math.round(gear.body_armour.evasion * 0.5) : 0;
   const dFocus = D[12] < 1 && gear.offhand?.energyShield && gear.offhand.runeSlotKeys.includes('focus') ? -Math.round(gear.offhand.energyShield * (1 - D[12])) : 0;
@@ -1204,7 +1192,6 @@ function executePob2Build(
   }
   const shield = (offh.runeSlotKeys.includes('shield') || offh.runeSlotKeys.includes('buckler')) && Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
 
-  // Active supports
   const actSups: CSup[] = [];
   resetSupV(SUP_V);
   let sNoCrit = false;
@@ -1234,7 +1221,6 @@ function executePob2Build(
   buf[6] = FIN_OUT[0]; buf[11] = FIN_OUT[1]; buf[17] = FIN_OUT[2]; buf[24] = FIN_OUT[3];
   buf[0] = FIN_OUT[4]; buf[1] = FIN_OUT[5]; buf[2] = FIN_OUT[6];
 
-  // 4. Offense, Link Progression & Top 5 Next Supports
   let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, effCritCh = 0, effCritM = 200;
   let totMore = 1, totInc = buf[24], totPen = buf[32], totExt = buf[33], manaCast = 0;
   const linkProgression: LinkExpansionStep[] = [], topNextSupports: SupportRecommendation[] = [];
@@ -1303,7 +1289,6 @@ function executePob2Build(
     }
   }
 
-  // 5. Spirit Reservation
   let resSpirit = 0;
   if (!skipExtras) {
     for (let i = 0; i < state.skills.length; i++) {
@@ -1327,7 +1312,6 @@ function executePob2Build(
     }
   }
 
-  // 6. Defenses & EHP
   evalDefense(buf, 0, buf[6], buf[11], buf[17], D, shield, cfg.enemyHitDamage);
   const d = DEF_OUT;
   const survivalGrade: '안정' | '주의' | '위험' = d[10] < 70 || d[12] < 2800 || d[24] < 14000 ? '위험' : d[10] < 75 || d[11] < 20 || d[24] < 22000 ? '주의' : '안정';
@@ -1353,7 +1337,6 @@ function executePob2Build(
   };
 }
 
-// ─── Full-Tree Incremental Prefix-Delta Heatmap & Uncapped Node Power ─────────
 function runTreeSweep(
   tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData,
   state: Pob2BuildState, metric: 'dps' | 'ehp' | 'life' | 'es', topLimit: number, fullHm: boolean,
@@ -1570,7 +1553,6 @@ export function computeFullTreeNodeHeatmap(
   };
 }
 
-// ─── Exact Globally Optimal 567-Support 2L~6L Combination Solver ──────────────
 interface SupClass { v: Float64Array; nc: boolean; gems: CSup[]; cap: number; }
 
 export function computeOptimalSupportLinks(

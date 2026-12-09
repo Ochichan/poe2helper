@@ -74,7 +74,6 @@ const GEAR_SLOTS: readonly GearSlotId[] = [
   'belt',
 ];
 
-// Precompute pools for fast sampling across 10,000+ property runs
 const MAIN_NODE_IDS = Object.values(tree.nodes)
   .filter((n) => !n.asc && n.adj.length > 0)
   .map((n) => n.id);
@@ -93,7 +92,7 @@ for (const n of Object.values(tree.nodes)) {
 }
 const ALL_ASC_NODE_IDS = [...ASC_NODES_BY_NAME.values()].flat();
 
-// Precompute 12-hop neighborhood per class so random tree walks exercise realistic dense overlaps + bridges
+// 12-hop neighborhood per class for realistic random tree walks
 const CLASS_NEAR_NODES = new Map<string, string[]>();
 for (const cls of tree.classes) {
   const seen = new Set<string>([cls.startNodeId]);
@@ -150,7 +149,6 @@ function assertZeroOrphanNodes(
   const mainAllocated = allocatedIds.filter((id) => !treeData.nodes[id].asc);
   const ascAllocated = allocatedIds.filter((id) => Boolean(treeData.nodes[id].asc));
 
-  // Main component check
   if (mainAllocated.length > 0) {
     expect(unique.has(classStartId)).toBe(true);
     const visitedMain = new Set<string>([classStartId]);
@@ -169,7 +167,6 @@ function assertZeroOrphanNodes(
     expect(mainOrphans, `main tree orphans: ${mainOrphans.join(',')}`).toEqual([]);
   }
 
-  // Ascendancy component check
   if (ascAllocated.length > 0) {
     expect(ascStartId).toBeTruthy();
     expect(unique.has(ascStartId!)).toBe(true);
@@ -201,14 +198,12 @@ function assertValidPoe2Regex(regex: string): void {
   expect(regex.length).toBeLessThanOrEqual(POE2_REGEX_MAX_CHARS);
   if (!regex) return;
 
-  // Quotes must be balanced and non-empty blocks separated by spaces
   const quoteCount = (regex.match(/"/g) ?? []).length;
   expect(quoteCount % 2).toBe(0);
 
   const blocks = [...regex.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
   expect(blocks.length).toBe(quoteCount / 2);
 
-  // Reconstructed string must match exactly (no stray text outside quotes)
   expect(blocks.map((b) => `"${b}"`).join(' ')).toBe(regex);
 
   for (const rawBlock of blocks) {
@@ -288,7 +283,6 @@ function assertReportStable(report: Pob2CalcReport): void {
   }
 }
 
-/** Builds a valid arbitrary Pob2BuildState for codec/calc/proposal properties. */
 function arbValidBuildState(): fc.Arbitrary<Pob2BuildState> {
   const arbClassAndAsc = fc
     .constantFrom(...tree.classes)
@@ -403,9 +397,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ============================================================================
-// 1. Passive Tree Graph Invariants (2,000 cases)
-// ============================================================================
 describe('Invariant 1: Passive Tree Graph Connectivity (2,000 cases)', () => {
   it('maintains single connected component (0 orphans) across 1,000 random allocate/unallocate sequences', () => {
     const arbClassAndAsc = fc
@@ -498,7 +489,6 @@ describe('Invariant 1: Passive Tree Graph Connectivity (2,000 cases)', () => {
           const target = tree.nodes[targetId];
           expect(target).toBeDefined();
 
-          // Union of baseSet + path must contain zero orphans!
           const next = [...new Set([...baseSet, ...path])];
           assertZeroOrphanNodes(
             tree,
@@ -564,7 +554,6 @@ describe('Invariant 1: Passive Tree Graph Connectivity (2,000 cases)', () => {
                 expect(node.kind).not.toBe('jewel');
                 expect(node.kind).not.toBe('start');
               }
-              // Combined main + wsNodes must be a single connected main component
               const combined = [...state.allocatedNodeIds, ...wsNodes];
               assertZeroOrphanNodes(tree, combined, cls.startNodeId, asc.startNodeId, asc.name);
             }
@@ -576,9 +565,6 @@ describe('Invariant 1: Passive Tree Graph Connectivity (2,000 cases)', () => {
   }, 20_000);
 });
 
-// ============================================================================
-// 2. WLP2: Codec Lossless Roundtrip + Corrupt Input Fuzz (2,500 cases)
-// ============================================================================
 describe('Invariant 2: WLP2 Build Share Code Lossless Roundtrip & Fuzzing (2,500 cases)', () => {
   it('round-trips arbitrary valid Pob2BuildState losslessly across 1,000 cases', () => {
     fc.assert(
@@ -600,22 +586,16 @@ describe('Invariant 2: WLP2 Build Share Code Lossless Roundtrip & Fuzzing (2,500
     const validSample = encodePob2BuildCode(createInitialPob2State());
 
     const arbFuzzInput = fc.oneof(
-      // Completely arbitrary Unicode strings
       fc.string({ maxLength: 400 }),
-      // Arbitrary strings prefixed with WLP2:
       fc.string({ maxLength: 300 }).map((s) => `WLP2:${s}`),
-      // Truncated valid code
       fc.integer({ min: 0, max: validSample.length - 1 }).map((len) => validSample.slice(0, len)),
-      // Single-char mutated valid code
       fc
         .record({
           pos: fc.integer({ min: 0, max: validSample.length - 1 }),
           ch: fc.constantFrom('!', '@', '#', '=', 'A', 'z', '-', '_', '\0', '한'),
         })
         .map(({ pos, ch }) => validSample.slice(0, pos) + ch + validSample.slice(pos + 1)),
-      // Valid base64url JSON WITHOUT WLP2: prefix
       fc.constant(validSample.slice(5)),
-      // Partial or malformed JSON wrapped in WLP2:
       fc
         .constantFrom<unknown>(
           null,
@@ -645,7 +625,6 @@ describe('Invariant 2: WLP2 Build Share Code Lossless Roundtrip & Fuzzing (2,500
           { __proto__: { polluted: true }, classId: 'Witch', allocatedNodeIds: [] },
         )
         .map((obj) => encodePob2BuildCode(obj as never)),
-      // Invalid UTF-8 bytes encoded as WLP2:
       fc
         .uint8Array({ minLength: 2, maxLength: 64 })
         .map((bytes) => {
@@ -663,7 +642,6 @@ describe('Invariant 2: WLP2 Build Share Code Lossless Roundtrip & Fuzzing (2,500
         }).not.toThrow();
 
         if (decoded !== null) {
-          // If decode returned non-null, it MUST be a complete valid build state that calculates without throwing!
           expect(isCompleteBuildState(decoded)).toBe(true);
           expect(raw.trim().startsWith('WLP2:')).toBe(true);
           const rep = calculatePob2Build(tree, gems, socketables, decoded);
@@ -675,11 +653,8 @@ describe('Invariant 2: WLP2 Build Share Code Lossless Roundtrip & Fuzzing (2,500
   }, 25_000);
 });
 
-// ============================================================================
-// 3. Calculation Stability & Socket Compatibility (2,000 cases)
-// ============================================================================
 describe('Invariant 3: Calc Stability, 1.0 Zero-Tree-Crit & Socket Compatibility (2,000 cases)', () => {
-  it('produces zero NaN/Infinity/negative life/negative pools across 1,000 adversarial gear, jewel, 2-6L & toggle combos', () => {
+  it('keeps all calculated values finite and non-negative across extreme gear, jewel, link, and rule combinations', () => {
     const adversarialModArb = fc.constantFrom(
       '-250% increased maximum Life',
       '-5000 to maximum Life',
@@ -782,7 +757,6 @@ describe('Invariant 3: Calc Stability, 1.0 Zero-Tree-Crit & Socket Compatibility
           const report = calculatePob2Build(tree, gems, socketables, state);
           assertReportStable(report);
 
-          // Breakdown parity check on sampled runs (no NaN/Infinity divergence between report & breakdown)
           if (level % 5 === 0) {
             const bd = calculatePob2Breakdown(tree, gems, socketables, state);
             expect(bd.pools.life.final).toBe(report.totalLife);
@@ -795,8 +769,7 @@ describe('Invariant 3: Calc Stability, 1.0 Zero-Tree-Crit & Socket Compatibility
             expect(bd.pools.life.computed).toBeGreaterThanOrEqual(1);
           }
 
-          // 1.0 zero-tree-crit toggle check: adding a tree crit node must NOT raise crit chance when ON
-          // (clear socketedJewels so a Time-Lost jewel's perAllocatedNotable crit bonus doesn't confound the tree check)
+          // Clear socketedJewels so Time-Lost notable crit bonuses do not confound the tree crit check
           if (rule10ZeroTreeCrit && MAIN_CRIT_NODE_IDS.length > 0) {
             const critNodeId = MAIN_CRIT_NODE_IDS[level % MAIN_CRIT_NODE_IDS.length];
             if (!state.allocatedNodeIds.includes(critNodeId)) {
@@ -849,7 +822,6 @@ describe('Invariant 3: Calc Stability, 1.0 Zero-Tree-Crit & Socket Compatibility
           const mods = getSocketableModsForGearSlot(item, slot);
 
           if (!compatible) {
-            // Incompatible socketable MUST produce zero mods and zero effect on calculation!
             expect(mods, `incompatible ${item.id} leaked mods into ${slotId}`).toEqual([]);
 
             const withIncompatible: Pob2BuildState = {
@@ -872,9 +844,6 @@ describe('Invariant 3: Calc Stability, 1.0 Zero-Tree-Crit & Socket Compatibility
   }, 25_000);
 });
 
-// ============================================================================
-// 4. 250-Char Korean/English Regex Generator Invariants (2,000 cases)
-// ============================================================================
 describe('Invariant 4: 250-Char Korean/English Regex Generator (2,000 cases)', () => {
   it('never exceeds 250 chars and always produces valid RegExp blocks across 1,500 random inputs', () => {
     const allIdsByMode = {
@@ -945,9 +914,6 @@ describe('Invariant 4: 250-Char Korean/English Regex Generator (2,000 cases)', (
   }, 25_000);
 });
 
-// ============================================================================
-// 5. proposalEngine Invariants (1,500 cases)
-// ============================================================================
 describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,500 cases)', () => {
   it('unconditionally rejects stale proposals on any fingerprint mismatch across 750 random mutations', () => {
     fc.assert(
@@ -964,7 +930,6 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
           expect(sim.ok).toBe(true);
           const proposal = sim.proposal!;
 
-          // Mutate baseState so fingerprint changes
           const mutated = structuredClone(baseState);
           if (mutationKind === 'level') {
             mutated.level = mutated.level === 100 ? 99 : mutated.level + 1;
@@ -992,7 +957,7 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
           expect(res.stale).toBe(true);
           expect(res.nextState).toBeUndefined();
 
-          // Even if simulatedState was stripped (localStorage hydration), stale proposals MUST still be rejected
+          // Stale proposals are still rejected after simulatedState is stripped (storage hydration)
           const { simulatedState: _sim, ...persistedProposal } = proposal;
           const resPersisted = applyBuildProposal(bundle, mutated, persistedProposal);
           expect(resPersisted.ok).toBe(false);
@@ -1090,13 +1055,11 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
           expect(appliedRes.ok).toBe(true);
           const appliedState = appliedRes.nextState!;
 
-          // Also verify re-apply without cached simulatedState produces identical calculation
           const { simulatedState: _sim, ...strippedProposal } = proposal;
           const reappliedRes = applyBuildProposal(bundle, state, strippedProposal);
           expect(reappliedRes.ok).toBe(true);
           const reappliedState = reappliedRes.nextState!;
 
-          // Tree connectivity MUST remain unbroken (0 orphans) after applying proposal!
           const cls = tree.classes.find((c) => c.id === appliedState.classId) ?? tree.classes[0];
           const asc = cls.ascendancies.find((a) => a.id === appliedState.ascendancyId) ?? null;
           assertZeroOrphanNodes(
@@ -1109,7 +1072,6 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
           expect(isCompleteBuildState(appliedState)).toBe(true);
           expect(isCompleteBuildState(reappliedState)).toBe(true);
 
-          // Actual post-apply calculatePob2Build MUST match proposal.deltas 100%!
           const actualAfter = calculatePob2Build(tree, gems, socketables, appliedState);
           const reappliedAfter = calculatePob2Build(tree, gems, socketables, reappliedState);
           assertReportStable(actualAfter);
@@ -1123,7 +1085,6 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
             expect(reappliedAfterVal, `reapplied delta mismatch on ${d.key}`).toBe(actualAfterVal);
             expect(d.delta, `delta diff mismatch on ${d.key}`).toBe(actualAfterVal - actualBeforeVal);
           }
-          // Also verify invalid/illegal ops are cleanly rejected (slot mismatch, ascendancy anoint, unknown flask/charm, other-class start)
           const badOps = simulateBuildProposal(bundle, state, '불법 제안 테스트', '', [
             { kind: 'equip_unique', slotId: 'weapon', uniqueId: 'uniq-headhunter' },
             { kind: 'toggle_flask', flaskId: 'nonexistent-flask', enabled: true },
@@ -1137,9 +1098,6 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
   }, 45_000);
 });
 
-// ============================================================================
-// 6. GGG ToS 3.30.0 Boundary Invariants (Static + Runtime + 500 URL Fuzz)
-// ============================================================================
 describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)', () => {
   const BANNED_GAME_INPUT_RE =
     /\b(SendInput|keybd_event|mouse_event|CGEventPost|CGEventCreateKeyboardEvent|SetWindowsHookEx|ReadProcessMemory|WriteProcessMemory|OpenProcess|process_vm_readv|ptrace|task_for_pid|mach_vm_read|enigo|rdev|robotjs)\b/;
@@ -1180,7 +1138,6 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       expect(src, `${rel} referenced direct official trade API`).not.toMatch(BANNED_TRADE_API_RE);
     }
 
-    // Verify no AGENT_COMMANDS or AI_TOOL_DEFS exposes banned capability
     for (const cmd of AGENT_COMMANDS) {
       expect(cmd.name).not.toMatch(/clipboard\.read|trade\.fetch|input\.|macro\.|screen\.|ocr\./i);
     }
@@ -1243,7 +1200,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     );
   });
 
-  it('runtime-verifies all 11 AI tools, local_coach, and wl CLI trade/clipboard commands invoke ZERO clipboard reads, ZERO trade fetches, and ZERO timers', async () => {
+  it('verifies AI tools, local_coach, and wl CLI trade/clipboard commands perform no clipboard reads, trade fetches, or timers', async () => {
     const readTextSpy = vi.fn(async () => 'FORBIDDEN_CLIPBOARD_READ');
     const readSpy = vi.fn(async () => []);
     const writeTextSpy = vi.fn(async () => {});
@@ -1296,7 +1253,6 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       saveRegexQuickslot: vi.fn(),
     } as unknown as AppStore;
 
-    // 1. Execute every AI tool in AI_TOOL_DEFS
     const toolArgs: Record<string, Record<string, unknown>> = {
       get_calcs_breakdown: { section: 'all' },
       rank_passive_nodes: { metric: 'dps', limit: 3 },
@@ -1330,7 +1286,6 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       expect(res.ok, `tool ${def.name} failed`).toBe(true);
     }
 
-    // 2. Run local_coach across trade, death, skill, and passive intents
     for (const prompt of [
       '무기 업그레이드 거래 가중치 계산해 줘',
       '최근 사망 로그 분석해 줘',
@@ -1348,7 +1303,6 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       expect(turn.status).toBe('done');
     }
 
-    // 3. Execute wl CLI runtime commands for trade & clipboard
     const runtime = createAgentRuntime(() => mockStore);
     const tradeUrlReply = await runtime.handle({ command: 'trade.url', args: { preset: 'tp-1', site: 'kr' } });
     expect(tradeUrlReply.ok).toBe(true);
@@ -1357,7 +1311,6 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     const clipReply = await runtime.handle({ command: 'clipboard.copy', args: { text: '"!관통"' } });
     expect(clipReply.ok).toBe(true);
 
-    // Runtime ToS assertions: ZERO clipboard reads, ZERO network trade fetches, ZERO background intervals
     expect(readTextSpy).not.toHaveBeenCalled();
     expect(readSpy).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();

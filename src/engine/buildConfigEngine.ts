@@ -5,7 +5,6 @@ export const CUSTOM_MOD_LINE_MAX_CHARS = 200;
 export const RESIST_PENALTY_PER_ACT_PCT = 10;
 export const RESIST_PENALTY_MAX_ACTS = 6;
 
-/** Inclusive limits of the numeric settings. The guard, the store and the screen all use these. */
 export const CONFIG_LIMITS = {
   questSpirit: [0, 300],
   questLife: [0, 500],
@@ -14,10 +13,7 @@ export const CONFIG_LIMITS = {
   enemyHitDamage: [100, 100000],
 } as const satisfies Record<string, readonly [number, number]>;
 
-/**
- * The values the calculator used before the settings tab existed. A build without `config`
- * computes with these, so old saved builds and old share codes keep their numbers.
- */
+/** Defaults used when state.config is absent. */
 export const DEFAULT_BUILD_CONFIG: Pob2BuildConfig = {
   resistPenaltyActs: null,
   quest: { spirit: 100, life: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0 },
@@ -27,10 +23,6 @@ export const DEFAULT_BUILD_CONFIG: Pob2BuildConfig = {
   enemyHitDamage: 3500,
 };
 
-/**
- * Every permanent campaign reward the calculator models, with 0.5 values. The 1.0 campaign
- * releases on 2026-12-11 and may move or change them.
- */
 export const QUEST_REWARDS_ALL_DONE: Pob2QuestRewards = {
   spirit: 100,
   life: 20,
@@ -51,13 +43,9 @@ export interface CombatCondition {
   id: string;
   group: CombatConditionGroup;
   labelKo: string;
-  /** The game's English term, shown next to the label because the tree data is English. */
   termEn: string;
-  /** The value used when the player turns conditions on and has not set this one. */
   defaultOn: boolean;
-  /** A stat line matching this needs the condition to hold. */
   requires: RegExp;
-  /** A stat line matching this needs the condition not to hold. */
   forbids?: RegExp;
 }
 
@@ -269,7 +257,6 @@ export const COMBAT_CONDITIONS: CombatCondition[] = [
 
 const CONDITION_IDS = new Set(COMBAT_CONDITIONS.map((condition) => condition.id));
 
-/** Compact 4-bitmask representation of a stat line's combat condition requirements. */
 export interface CompiledConditionMask {
   readonly reqSelf: number;
   readonly forbSelf: number;
@@ -301,7 +288,6 @@ const COND_META: Array<{ cond: CombatCondition; isEnemy: boolean; bit: number }>
 
 const condMaskCache = new Map<string, CompiledConditionMask>();
 
-/** Compiles a stat line into cached 32-bit condition bitmasks matching `isStatLineActive`. */
 export function compileConditionMask(line: string): CompiledConditionMask {
   if (line.length > CONDITION_LINE_MAX_CHARS || !COND_QUICK_RX.test(line)) return EMPTY_CONDITION_MASK;
   const cached = condMaskCache.get(line);
@@ -330,7 +316,6 @@ export function compileConditionMask(line: string): CompiledConditionMask {
   return mask;
 }
 
-/** Encodes a `conditions` map (raw or resolved) into two 32-bit active masks `[activeSelf, activeEnemy]`, or `null` when off. */
 const COND_PAIR: [number, number] = [0, 0];
 export function encodeConditionsMask(
   conditions: Record<string, unknown> | null,
@@ -355,7 +340,6 @@ export function encodeConditionsMask(
   return [activeSelf, activeEnemy];
 }
 
-/** Evaluates a compiled line mask against encoded condition masks in O(1) bitwise ops. */
 export function isConditionMaskActive(
   mask: CompiledConditionMask,
   activeSelf: number,
@@ -367,16 +351,11 @@ export function isConditionMaskActive(
   return mask.reqEnemy === 0 || (mask.reqEnemy & activeEnemy) !== 0;
 }
 
-/** Every catalogue condition at its default, for the moment the player turns conditions on. */
 export function defaultCombatConditions(): Record<string, boolean> {
   return Object.fromEntries(COMBAT_CONDITIONS.map((condition) => [condition.id, condition.defaultOn]));
 }
 
-/**
- * Whether the calculator counts a stat line under the given conditions. Null counts every line.
- * A line that names several enemy states counts when any of them holds, because the game words
- * those as alternatives. Every other condition the line names must hold.
- */
+/** Null enables all lines; enemy-state conditions OR, others AND. */
 export function isStatLineActive(line: string, conditions: Record<string, boolean> | null): boolean {
   if (conditions === null) return true;
   const mask = compileConditionMask(line);
@@ -393,7 +372,6 @@ function clampNumber(value: unknown, [min, max]: readonly [number, number], fall
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-/** Fast zero-overhead config resolver: clamps numbers & filters conditions without intermediate arrays. */
 export function resolveBuildConfig(raw: unknown): Pob2BuildConfig {
   const base = DEFAULT_BUILD_CONFIG;
   if (!isRecord(raw)) return { ...base, quest: { ...base.quest }, customModLines: [] };
@@ -454,13 +432,11 @@ function sameValue(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => key in b && sameValue(a[key], b[key]));
 }
 
-/** A change to the settings. `quest` and `conditions` merge field by field, and `conditions: null` turns conditions off. */
 export type Pob2BuildConfigPatch = Partial<Omit<Pob2BuildConfig, 'quest' | 'conditions'>> & {
   quest?: Partial<Pob2QuestRewards>;
   conditions?: Record<string, boolean> | null;
 };
 
-/** The settings after a change. A condition patch on a build without conditions starts from the catalogue defaults. */
 export function mergeBuildConfig(current: unknown, patch: Pob2BuildConfigPatch): Pob2BuildConfig {
   const base = resolveBuildConfig(current);
   const { quest, conditions, ...rest } = patch;
@@ -473,12 +449,10 @@ export function mergeBuildConfig(current: unknown, patch: Pob2BuildConfigPatch):
   });
 }
 
-/** True when two builds' settings compute the same, so an absent `config` equals the defaults. */
 export function sameBuildConfig(a: unknown, b: unknown): boolean {
   return sameValue(resolveBuildConfig(a), resolveBuildConfig(b));
 }
 
-/** The elemental resistance penalty, 0 or negative. `acts` null is the level rule the calculator always used. */
 export function resistPenaltyPct(acts: number | null, level: number): number {
   if (acts !== null) return 0 - RESIST_PENALTY_PER_ACT_PCT * Math.min(RESIST_PENALTY_MAX_ACTS, Math.max(0, Math.round(acts)));
   return level >= 65 ? -60 : level >= 45 ? -40 : level >= 25 ? -20 : 0;

@@ -145,12 +145,10 @@ const STORAGE_KEY_AI_SETTINGS = 'wraeclast_ai_settings_v1';
 const STORAGE_KEY_AI_PROPOSALS = 'wraeclast_ai_proposals_v1';
 const STORAGE_KEY_AI_MODELS = 'wraeclast_ai_models_v2';
 
-/** Waystone options a death can be tagged with, and their labels for the death analysis. */
 const DEATH_MOD_LABELS: Record<string, string> = Object.fromEntries(
   REGEX_OPTIONS.filter((opt) => opt.mode === 'waystone' && opt.kind === 'exclude').map((opt) => [opt.id, opt.labelKo]),
 );
 const CHAOS_RES_CAP_PCT = 75;
-/** A note shared by a party member is appended to the user's own note, so it gets a smaller share. */
 const SHARED_CHEAT_NOTE_MAX = 1000;
 const TOKEN_KEY = 'wraeclast_squad_token';
 
@@ -365,7 +363,6 @@ function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
       return parsed.slice(0, 30);
     }
   } catch {
-    // ignore corrupt storage
   }
   return [createEmptyAiThread(fallbackBuildName)];
 }
@@ -387,7 +384,6 @@ function loadPersistedAiSettings(): AiSettings {
       };
     }
   } catch {
-    // ignore
   }
   return { ...DEFAULT_AI_SETTINGS };
 }
@@ -402,7 +398,6 @@ function loadPersistedAiProposals(): BuildProposal[] {
       return parsed.slice(0, 25);
     }
   } catch {
-    // ignore
   }
   return [];
 }
@@ -451,7 +446,6 @@ function loadPersistedAiModels(): AiModelDef[] {
           typeof m.labelKo === 'string',
       );
       if (valid.length > 0) {
-        // Always ensure every known provider still has at least its default fallback entries.
         let merged = [...AI_MODELS];
         const providers: AiProviderId[] = ['openai_siwc', 'openai_api', 'anthropic_api', 'claude_cli'];
         for (const p of providers) {
@@ -464,7 +458,6 @@ function loadPersistedAiModels(): AiModelDef[] {
       }
     }
   } catch {
-    // ignore
   }
   return [...AI_MODELS];
 }
@@ -534,7 +527,6 @@ export function useAppStore() {
   );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
 
-  // Auth & Mini Self-Hosted Server State
   const [serverUrl, setServerUrlState] = useState<string>(() => getDefaultServerUrl());
   const [squadToken, setSquadToken] = useState<string>(() =>
     typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) ?? '' : '',
@@ -547,9 +539,8 @@ export function useAppStore() {
   const [squadMembers, setSquadMembers] = useState<SquadUser[]>(DEMO_SQUAD_MEMBERS);
   const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>(DEMO_SHARED_ITEMS);
 
-  // Native integration (GGG 3.30.0 Compliant: log tail + BuildPlanner folder ONLY, no clipboard polling)
   const isDesktop = isTauriRuntime();
-  // The macOS fields start empty: startup detection fills them, and a Windows path would mislead.
+  // Leave macOS paths empty so startup detection fills them.
   const [clientLogPath, setClientLogPath] = useState<string>(
     saved.clientLogPath ??
       (isMacPlatform() ? '' : 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt'),
@@ -562,7 +553,6 @@ export function useAppStore() {
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
 
-  // Live location / session telemetry
   const [currentZone, setCurrentZone] = useState<string>('오리아스 사원 구역');
   const [isInHideout, setIsInHideout] = useState<boolean>(false);
   const [characterLevel, setCharacterLevel] = useState<number>(84);
@@ -577,7 +567,6 @@ export function useAppStore() {
     detail: string;
   } | null>(null);
 
-  // Domain datasets
   const [commanders, setCommanders] = useState<CommanderSlot[]>(() =>
     normalizeCommanders(saved.commanders ?? INITIAL_COMMANDERS, Date.now()),
   );
@@ -592,11 +581,11 @@ export function useAppStore() {
 
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(saved.campaignSteps ?? INITIAL_CAMPAIGN_STEPS);
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? INITIAL_MAP_RUNS);
-  // Runs created since this page load. Their deaths are already inside sessionDeaths, so the atlas header subtracts them.
+  // Track post-load runs whose deaths are already counted in sessionDeaths.
   const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
   const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? INITIAL_DEATH_LOGS));
   const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
-  // Counts requests to show a sheet, so the view can tell a repeated request for the same sheet from no request.
+  // Monotonic trigger so views notice repeated opens of the same sheet.
   const [cheatOpenSeq, setCheatOpenSeq] = useState(0);
   const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(saved.cheatNotes ?? {});
   const [cheatPins, setCheatPins] = useState<string[]>(saved.cheatPins ?? []);
@@ -615,7 +604,6 @@ export function useAppStore() {
     lastCheckedAt: '14:54:02',
   });
 
-  // Build Tree + DPS/EHP Calculator + Official .build Editor + Full PoB2 Simulator
   const [allocatedNodes, setAllocatedNodes] = useState<string[]>(saved.allocatedNodes ?? INITIAL_ALLOCATED_NODES);
   const [buildCalc, setBuildCalc] = useState<BuildCalculatorState>(saved.buildCalc ?? INITIAL_BUILD_CALC);
   const [officialBuildGuide, setOfficialBuildGuide] = useState<OfficialBuildGuide>(
@@ -636,7 +624,6 @@ export function useAppStore() {
   const pob2StateRef = useRef(pob2State);
   pob2StateRef.current = pob2State;
 
-  // Unlimited Regex Quickslots + Market + Launch Checklist
   const [regexPresets] = useState(STARTER_REGEX_PRESETS);
   const [savedRegexSlots, setSavedRegexSlots] = useState<SavedRegexSlot[]>(
     saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
@@ -664,19 +651,18 @@ export function useAppStore() {
   characterLevelRef.current = characterLevel;
   const buildProfileRef = useRef(buildProfile);
   buildProfileRef.current = buildProfile;
-  // Filled further down, once the build report exists.
   const defenceRef = useRef<DeathDefenceSnapshot | null>(null);
-  // Death ids from the zone the player is in now. Cleared on every zone change; only a hideout entry copies them onto a run.
+  // Cleared on zone exit; hideout entry stamps onto run.
   const zoneDeathIdsRef = useRef<string[]>([]);
-  // Ingested deaths this page load. Manual logs and deaths loaded from a saved dataset are not in here.
+  // Deaths ingested this session (excludes manual/saved logs).
   const countedDeathIdsRef = useRef<Set<string>>(new Set());
-  // death id → map run id for deaths linked to a run during this page load. Saved logs carry runId themselves.
+  // Session-only death id -> map run id mapping.
   const deathRunIdsRef = useRef<Map<string, string>>(new Map());
   const deathSeqRef = useRef(0);
   const deathLogsRef = useRef(deathLogs);
   deathLogsRef.current = deathLogs;
   const hydratingRef = useRef(false);
-  // Build history is session only. It is never saved to localStorage or the server snapshot.
+  // Session-only undo/redo history (not persisted).
   const [pob2HistoryState, setPob2HistoryState] = useState<BuildHistory>(EMPTY_BUILD_HISTORY);
   const pob2HistoryRef = useRef(pob2HistoryState);
   pob2HistoryRef.current = pob2HistoryState;
@@ -804,7 +790,6 @@ export function useAppStore() {
     }
   }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled]);
 
-  // Debounced auto-save to mini self-hosted SQLite server when logged in
   useEffect(() => {
     if (!squadToken || !activeDatasetId || !squadUser || hydratingRef.current) return;
     setSyncStatus('syncing');
@@ -825,7 +810,6 @@ export function useAppStore() {
     return () => window.clearTimeout(timer);
   }, [squadToken, activeDatasetId, squadUser, serverUrl, snapshotPayload, pob2State.buildName]);
 
-  // Restore session if token exists
   const refreshSquadData = useCallback(
     async (url: string, token: string) => {
       const [meRes, dsRes, memRes, shRes] = await Promise.all([
@@ -857,7 +841,6 @@ export function useAppStore() {
     });
   }, [squadToken, serverUrl, refreshSquadData]);
 
-  // Auth actions
   const setServerUrl = useCallback((url: string) => {
     const clean = setSavedServerUrl(url);
     setServerUrlState(clean);
@@ -891,7 +874,6 @@ export function useAppStore() {
       const res = await squadApi.register(targetUrl, payload);
       window.localStorage.setItem(TOKEN_KEY, res.token);
       setSquadToken(res.token);
-      // Immediately persist current dataset as starter
       await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
         starterBuild: payload.starterBuild,
@@ -1103,8 +1085,7 @@ export function useAppStore() {
     await setCompactHudWindow(next);
   }, [isCompactHud]);
 
-  // Dispatch completion. Countdown text is rendered by leaf components from the wall clock
-  // (services/clock), so this state changes only when a dispatch finishes.
+  // Renderers read clock via services/clock; state updates only on completion.
   useEffect(() => {
     let timer: number | null = null;
     const settle = () => setCommanders((prev) => settleCommanders(prev, Date.now()));
@@ -1132,7 +1113,6 @@ export function useAppStore() {
     };
   }, [commanders]);
 
-  // Client.txt log ingestion
   const ingestLogLine = useCallback(
     (rawLine: string) => {
       const evt = parseClientLogLine(rawLine);
@@ -1179,8 +1159,7 @@ export function useAppStore() {
           setPendingHideoutSec(elapsed);
         } else if (evt.isHideout) {
           const hideoutBeforeSec = pendingHideoutSecRef.current;
-          // Campaign and trial deaths stay in the death log and the session count, but not on a map run,
-          // so deaths per hour in maps counts map deaths only.
+          // Only attach map deaths to a run; campaign/trial stay in deathLogs & sessionDeaths.
           const prevWasMap =
             classifyZone(prevZone).isMap && matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category !== 'trial';
           const zoneDeathIds = prevWasMap ? [...zoneDeathIdsRef.current] : [];
@@ -1218,9 +1197,7 @@ export function useAppStore() {
 
         if (evt.isMap) setCampaignSubTab('atlas');
 
-        // Entering a content area selects its cheat sheet and names the rows most likely to kill this build.
-        // The view the player has open stays as it is.
-        // Moving between rooms of the same content does neither again.
+        // Auto-select content cheat sheet once when entering a new content area.
         const zoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, evt.zone);
         const prevZoneSheet = matchCheatSheetForZone(CHEAT_SHEETS, prevZone);
         if (zoneSheet && zoneSheet.id !== prevZoneSheet?.id) {
@@ -1250,7 +1227,7 @@ export function useAppStore() {
     [pushToast],
   );
 
-  // Manual single-shot item appraisal (GGG 3.30.0 100% compliant)
+  // Manual single-shot item appraisal (ToS 3.30.0)
   const ingestClipboardItem = useCallback(
     (text: string) => {
       const preset = BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0];
@@ -1267,14 +1244,13 @@ export function useAppStore() {
     [pushToast, selectedBuildId],
   );
 
-  // Desktop startup: auto-detect Client.txt & BuildPlanner folder (NO clipboard polling!)
+  // Desktop startup: auto-detect Client.txt and BuildPlanner folder
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
     let unsub: (() => void) | null = null;
     void (async () => {
-      // The path saved last time wins while its file exists, so detection cannot replace a path
-      // the user typed. Detection runs on first launch and when that file is gone.
+      // Prefer user-saved log path while the file exists.
       let watching = saved.clientLogPath ? (await startLogWatcher(saved.clientLogPath)).ok : false;
       if (cancelled) return;
       if (!watching) {
@@ -1289,8 +1265,7 @@ export function useAppStore() {
       if (watching) setLogWatchActive(true);
       const bpDir = await detectBuildPlannerDir(saved.buildPlannerDir);
       if (cancelled) return;
-      // No folder found: the field is cleared, so a save asks for the folder instead of
-      // creating one the game does not watch.
+      // Clear missing dir so save prompts instead of creating an unwatched folder.
       setBuildPlannerDir(bpDir ?? '');
       if (bpDir) {
         const files = await listBuildFiles(bpDir);
@@ -1307,7 +1282,6 @@ export function useAppStore() {
     };
   }, [isDesktop, ingestLogLine, saved.clientLogPath, saved.buildPlannerDir]);
 
-  // Derived analyses
   const selectedBuild = useMemo(
     () => BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0],
     [selectedBuildId],
@@ -1322,7 +1296,6 @@ export function useAppStore() {
     [buildCalc, allocatedNodes],
   );
 
-  // Load real PoB2 4,903-node tree + 967 skills/supports + 305 runes/soul cores bundle
   useEffect(() => {
     let mounted = true;
     void loadFullPob2Bundle()
@@ -1361,7 +1334,7 @@ export function useAppStore() {
     [pob2Bundle, pob2State],
   );
 
-  // Records every edit of the build. The first run, hydration and the first tree fill only set the baseline.
+  // Skip initial run, hydration, and initial tree fill when recording edits.
   useEffect(() => {
     const prev = historyBaselineRef.current;
     historyBaselineRef.current = pob2State;
@@ -1446,7 +1419,6 @@ export function useAppStore() {
     [deathLogs, defenceNow, mapRuns],
   );
 
-  // Map-run deaths recorded since this page loaded. They are also included in sessionDeaths.
   const sessionDeathsOnRuns = useMemo(
     () => mapRuns.reduce((sum, run) => (sessionRunIds.includes(run.id) ? sum + run.deaths : sum), 0),
     [mapRuns, sessionRunIds],
@@ -1454,7 +1426,6 @@ export function useAppStore() {
 
   const zoneCheatSheet = useMemo(() => matchCheatSheetForZone(CHEAT_SHEETS, currentZone), [currentZone]);
 
-  // Full PoB2 Simulator Actions
   const setPob2ClassAndAscendancy = useCallback(
     (classId: string, ascendancyId?: string) => {
       if (!pob2Bundle) {
@@ -1822,7 +1793,6 @@ export function useAppStore() {
     }));
   }, []);
 
-  // P5 Tree extras: Weapon Set I/II passives, Amulet Anoint, Tree Specs, Atlas Tree
   const allocatePob2WeaponSetNode = useCallback(
     (setNum: 1 | 2, nodeId: string) => {
       if (!pob2Bundle) return;
@@ -1871,7 +1841,6 @@ export function useAppStore() {
     [pushToast],
   );
 
-  /** Writes Path of Building 2 config tab inputs. A null or empty value removes the input. */
   const setPobConfigValues = useCallback((values: Record<string, number | boolean | string | null>) => {
     setPob2State((prev) => {
       const next = { ...(prev.pobConfig ?? {}) };
@@ -1888,7 +1857,6 @@ export function useAppStore() {
     });
   }, []);
 
-  /** Chooses the attribute that "+5 to any Attribute" passives grant, for one node or several. Null clears the choice. */
   const setPob2AttributeNodeChoice = useCallback((nodeIds: string | string[], attr: 'str' | 'dex' | 'int' | null) => {
     const ids = Array.isArray(nodeIds) ? nodeIds : [nodeIds];
     if (ids.length === 0) return;
@@ -1902,7 +1870,6 @@ export function useAppStore() {
     });
   }, []);
 
-  /** Equips an item given as Path of Building 2 item text and keeps that text for the precise engine. */
   const equipPobItemText = useCallback(
     (slotId: GearSlotId, rawText: string) => {
       const names = pob2Bundle ? socketableNames(pob2Bundle.socketables) : undefined;
@@ -2016,7 +1983,6 @@ export function useAppStore() {
     [pushToast],
   );
 
-  // P8 Local Build Vault & Display Preferences
   const saveCurrentBuildToVault = useCallback(
     (nameKo: string, tags: string[] = []) => {
       const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -2227,7 +2193,6 @@ export function useAppStore() {
     };
   }, [ledger, commanders]);
 
-  // Actions
   const dispatchCommander = useCallback(
     (commanderId: string, presetId: string) => {
       const preset = DISPATCH_PRESETS.find((p) => p.id === presetId) ?? DISPATCH_PRESETS[0];
@@ -2372,10 +2337,6 @@ export function useAppStore() {
     }
   }, []);
 
-  /**
-   * Turns the waystone modifiers that keep showing up in deaths into an exclude regex quickslot.
-   * Returns the regex of the quickslot, or null when none of the ids is a known modifier.
-   */
   const saveDeathRegexSlot = useCallback(
     (modIds: string[]) => {
       const selectedIds = modIds.filter((id) => Object.hasOwn(DEATH_MOD_LABELS, id));
@@ -2455,7 +2416,6 @@ export function useAppStore() {
         pushToast('crimson', '저장 실패', res.error ?? '경로를 확인해 주세요.');
         return;
       }
-      // Web fallback: download .build file
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -2535,7 +2495,6 @@ export function useAppStore() {
     }
   }, [clientLogPath, logWatchActive, pushToast]);
 
-  // Module 7: PoE 2 1.0 AI Build Coach & A2UI v1.0 Copilot
   const [aiThreads, setAiThreads] = useState<AiChatThread[]>(() =>
     loadPersistedAiThreads(pob2StateRef.current?.buildName ?? 'PoE 2 빌드'),
   );
@@ -2588,7 +2547,6 @@ export function useAppStore() {
       }));
       window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
     } catch {
-      // ignore quota errors
     }
   }, [aiThreads]);
 
@@ -2597,7 +2555,6 @@ export function useAppStore() {
     try {
       window.localStorage.setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
     } catch {
-      // ignore
     }
   }, [aiSettings]);
 
@@ -2607,7 +2564,6 @@ export function useAppStore() {
       const compact = aiProposals.slice(0, 25).map(({ simulatedState: _sim, ...rest }) => rest);
       window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
     } catch {
-      // ignore
     }
   }, [aiProposals]);
 
@@ -2616,7 +2572,6 @@ export function useAppStore() {
     try {
       window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
     } catch {
-      // ignore
     }
   }, [aiModels]);
 
@@ -3026,7 +2981,6 @@ export function useAppStore() {
         setAiDrawerOpen(true);
       }
 
-      // Cancel any in-flight stream before starting the next turn
       if (aiAbortRef.current) {
         aiAbortRef.current.abort();
       }
@@ -3301,7 +3255,6 @@ export function useAppStore() {
     setReforgeSubTab,
     isCompactHud,
     toggleCompactHud,
-    // Auth & Squad
     serverUrl,
     setServerUrl,
     squadUser,
@@ -3321,7 +3274,6 @@ export function useAppStore() {
     sharedItems,
     publishSharedItem,
     importSharedItem,
-    // Native
     isDesktop,
     clientLogPath,
     setClientLogPath,
@@ -3344,7 +3296,6 @@ export function useAppStore() {
     pushToast,
     ingestLogLine,
     ingestClipboardItem,
-    // Module 1 & Trade
     commanders,
     ledger,
     fortressGoldReserve,
@@ -3361,7 +3312,6 @@ export function useAppStore() {
     watchlist,
     rateLimit,
     syncTradePresetNow,
-    // Module 2: Reforge & Market
     selectedBuildId,
     setSelectedBuildId,
     selectedBuild,
@@ -3379,7 +3329,6 @@ export function useAppStore() {
     priceAlerts,
     addPriceAlert,
     deletePriceAlert,
-    // Module 3: Campaign, Atlas & Death Log
     campaignSteps,
     toggleCampaignStep,
     updateCampaignNote,
@@ -3392,7 +3341,6 @@ export function useAppStore() {
     saveDeathRegexSlot,
     deathAnalysis,
     deathModLabels: DEATH_MOD_LABELS,
-    // Module 3b: League content cheat sheets
     cheatSheets: CHEAT_SHEETS,
     cheatSheetId,
     cheatOpenSeq,
@@ -3404,7 +3352,6 @@ export function useAppStore() {
     toggleCheatPin,
     buildProfile,
     toggleBuildTag,
-    // Module 4: Full PoB2 Parity Simulator + .build Guide
     allocatedNodes,
     togglePassiveNode,
     buildCalc,
@@ -3480,15 +3427,12 @@ export function useAppStore() {
     setOfficialBuildGuide,
     saveOfficialBuildToDisk,
     loadLocalBuildFile,
-    // Module 5: Regex Unlimited Slots
     regexPresets,
     savedRegexSlots,
     saveRegexQuickslot,
     deleteRegexQuickslot,
-    // Module 6: 1.0 Launch Checklist
     launchChecklist,
     toggleLaunchCheck,
-    // Module 7: PoE 2 1.0 AI Build Coach & A2UI v1.0 Copilot
     aiThreads,
     activeAiThreadId,
     aiDrawerOpen,

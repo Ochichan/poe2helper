@@ -20,24 +20,17 @@ function readEnabled(): boolean {
 }
 
 export interface AgentControl {
-  /** False in a web browser: the local control port exists only in the desktop app. */
   supported: boolean;
   enabled: boolean;
   setEnabled(enabled: boolean): void;
-  /** The local port the `wl` CLI connects to, once the listener is up. */
   port: number | null;
   error: string | null;
 }
 
-/**
- * Lets the `wl` CLI drive this app: answers each request forwarded by the desktop shell with the
- * command registry, and records app activity as events an agent can follow.
- */
 export function useAgentControl(store: AppStore): AgentControl {
   const storeRef = useRef(store);
   storeRef.current = store;
-  // The command registry loads only in the desktop app with control enabled, so the web build
-  // and a player who turned the feature off do not download or run it.
+  // Lazy-loaded only in desktop builds when control is enabled.
   const [runtime, setRuntime] = useState<AgentRuntime | null>(null);
 
   const [enabled, setEnabledState] = useState<boolean>(readEnabled);
@@ -45,7 +38,6 @@ export function useAgentControl(store: AppStore): AgentControl {
   enabledRef.current = enabled;
   const [port, setPort] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Bumped to try opening the port again after a failed start.
   const [attempt, setAttempt] = useState(0);
   const supported = store.isDesktop;
 
@@ -83,7 +75,7 @@ export function useAgentControl(store: AppStore): AgentControl {
               if (typeof name === 'string') recordAgentActivity(name, Date.now());
               return replyAgentRequest(id, JSON.stringify(reply));
             })
-            // A reply that cannot be delivered means the caller already gave up; it gets a timeout.
+            // Ignore undeliverable replies (caller already timed out).
             .catch(() => {});
         });
         if (cancelled) {
@@ -94,9 +86,7 @@ export function useAgentControl(store: AppStore): AgentControl {
         // Listen first, then open the port, so no request arrives before the app can answer it.
         const info = await startAgentControl();
         if (cancelled) {
-          // Turned off while the port was opening: the stop sent at that moment can reach the
-          // shell before the port exists and find nothing to close, so close it now. When the
-          // effect only restarted, control is still on and the next run reuses this port.
+          // Close port if disabled mid-start; reuse it on effect restart.
           if (!enabledRef.current) void stopAgentControl();
           return;
         }
@@ -105,8 +95,7 @@ export function useAgentControl(store: AppStore): AgentControl {
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
-        // The usual cause is another window of this app holding the CLI connection. Try again
-        // later, so this window takes over once that one has closed.
+        // Retry in case another app window currently holds the port.
         retryTimer = window.setTimeout(() => setAttempt((count) => count + 1), 10_000);
       }
     })();
@@ -121,7 +110,6 @@ export function useAgentControl(store: AppStore): AgentControl {
     try {
       window.localStorage.setItem(ENABLED_KEY, next ? 'on' : 'off');
     } catch {
-      // The setting still applies for this session.
     }
     setEnabledState(next);
     if (!next) {

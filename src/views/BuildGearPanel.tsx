@@ -60,19 +60,15 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [gearPasteDraft, setGearPasteDraft] = useState<string>('');
   const [pobEditorOpen, setPobEditorOpen] = useState<boolean>(false);
 
-  // Craft-from-base draft
   const [craftBaseId, setCraftBaseId] = useState<string>(POE2_ITEM_BASES[0].id);
   const [craftNameDraft, setCraftNameDraft] = useState<string>('');
   const [craftModLines, setCraftModLines] = useState<string[]>([]);
 
-  // Uniques search
   const [uniqueSearch, setUniqueSearch] = useState<string>('');
   const [uniqueSlotFilter, setUniqueSlotFilter] = useState<'all' | GearSlotId>('all');
 
-  // Gear set draft
   const [gearSetNameDraft, setGearSetNameDraft] = useState<string>('');
 
-  // Flask / Charm editor toggle
   const [editingConsumableId, setEditingConsumableId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
@@ -214,7 +210,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Top Toolbar: Weapon Set I/II Switcher + Gear Sets Loadout Bar */}
       <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -339,7 +334,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
       </div>
 
       <div className="two-col-split">
-        {/* Left: 10 Equipped Gear Slots + Flasks (2) + Charms (3~6) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="장비 10부위 장착 목록">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
@@ -425,7 +419,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
             </div>
           </section>
 
-          {/* Flasks (2 slots) & Charms (3 slots, up to 6 in 1.0 mode) */}
           <section className="panel" aria-label="플라스크 2칸 및 호신부">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">
@@ -437,7 +430,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               </span>
             </div>
             <div className="panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {/* Flasks */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
                 {flasks.map((fl) => {
                   const isEditing = editingConsumableId === fl.id;
@@ -509,7 +501,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 })}
               </div>
 
-              {/* Charms */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
                 {charms.map((ch) => {
                   const isEditing = editingConsumableId === ch.id;
@@ -582,7 +573,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
           </section>
         </div>
 
-        {/* Right Column: Mode-driven Inspector / Base Crafter / Uniques Library / Item Stash */}
         {rightMode === 'edit' && (
           <section className="panel stretch-panel" aria-label="선택 장비 소켓 장착 관리">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -640,7 +630,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 </div>
               )}
 
-              {/* Base Name + Stats Quick Editor */}
               <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 78px', gap: 8 }}>
                 <label className="calc-field">
                   아이템 이름
@@ -761,7 +750,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 )}
               </div>
 
-              {/* Real 305 Runes / Soul Cores / Talismans Socket Slots */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   장비 소켓 장착물 (PoE 2 실제 룬 · 영혼 핵 · 탈리스만 305종 중 호환 {compatibleRunes.length}종)
@@ -837,7 +825,6 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 )}
               </div>
 
-              {/* Equipped Item Explicit Mods */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   현재 장착 옵션 (줄바꿈으로 직접 수정 가능)

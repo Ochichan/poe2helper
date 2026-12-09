@@ -5,17 +5,12 @@ import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { Pob2BuildState } from '../types/pob2';
 import type { PobLoadResult, PobOutputs, PobPreciseView } from '../types/pobPrecise';
 
-/** Runs engine calls against the build that is on screen. */
 export type PobEngineJob<T> = (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>;
 
 export interface PobPreciseApi {
   view: PobPreciseView;
-  /**
-   * Makes sure the engine holds the current build, then runs `job` with no other caller in between.
-   * Rejects when the engine is unavailable.
-   */
+  /** Loads current build if needed, then runs `job` exclusively. */
   withBuild: <T>(job: PobEngineJob<T>) => Promise<T>;
-  /** Recalculates now, without waiting for the debounce. */
   refresh: () => void;
 }
 
@@ -37,7 +32,6 @@ type EngineCall = <R>(method: string, args?: unknown) => Promise<R>;
 let loadedFingerprint: string | null = null;
 let loadedMeta: { fingerprint: string; result: PobLoadResult } | null = null;
 
-/** Tests reset the module state between cases. */
 export function resetPobPreciseForTests(): void {
   loadedFingerprint = null;
   loadedMeta = null;
@@ -59,11 +53,7 @@ async function ensureLoaded(
   return loaded;
 }
 
-/**
- * Loads the build when the engine does not hold it, then runs `job`. The backend replaces its VM
- * after a timeout or a memory failure, and a fresh VM answers "no build is loaded". In that case
- * the build is loaded again and the job runs once more.
- */
+/** Ensures build is loaded; retries once if backend restarted the VM. */
 async function runWithBuild<T>(
   call: EngineCall,
   xml: string,
@@ -104,11 +94,9 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
     state: available ? 'idle' : 'unavailable',
   }));
   const [nonce, setNonce] = useState(0);
-  // `refresh` turns the engine on even when the caller left `enabled` false, for example when the
-  // `wl` CLI asks for precise numbers while another screen is open.
+  // Allows refresh() (e.g. CLI) to compute once while enabled is false.
   const [forced, setForced] = useState(false);
 
-  // The export is the engine's whole input, so its fingerprint decides when to recalculate.
   const exported = useMemo(() => {
     if (!available || !(enabled || forced) || !bundle) return null;
     try {
@@ -153,7 +141,6 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       setView((v) => ({ ...v, state: 'error', error: 'PoB2 XML을 만들지 못했습니다.', stale: true }));
       return;
     }
-    // `refresh` clears the stored fingerprint, so a forced run passes this check.
     if (resultFingerprint.current === exported.fingerprint) {
       setView((v) => (v.state === 'ready' && !v.stale ? v : { ...v, state: 'ready', stale: false, error: null }));
       if (!enabledRef.current) setForced(false);

@@ -9,7 +9,6 @@ export interface RegexOption {
 }
 
 export const REGEX_OPTIONS: RegexOption[] = [
-  // Waystone Excludes (Anti-Brick)
   { id: 'ws-pen', mode: 'waystone', kind: 'exclude', labelKo: '몬스터 원소 저항 관통', labelEn: 'Elemental Penetration', token: 'pene', severity: 'high' },
   { id: 'ws-maxres', mode: 'waystone', kind: 'exclude', labelKo: '플레이어 최대 저항 감소', labelEn: '-Max Resistances', token: 'mum re', severity: 'high' },
   { id: 'ws-recov', mode: 'waystone', kind: 'exclude', labelKo: '생명력·보호막 회복 속도 감소', labelEn: 'Less Life/ES Recovery', token: 'less rec', severity: 'high' },
@@ -21,13 +20,11 @@ export const REGEX_OPTIONS: RegexOption[] = [
   { id: 'ws-bleed', mode: 'waystone', kind: 'exclude', labelKo: '명중 시 출혈/중독 유발', labelEn: 'Poison / Bleed on Hit', token: 'pois|blee', severity: 'medium' },
   { id: 'ws-ailment', mode: 'waystone', kind: 'exclude', labelKo: '몬스터 상태이상 한계치 증가', labelEn: 'Increased Ailment Threshold', token: 'ailment t', severity: 'medium' },
 
-  // Waystone Includes (Target Juice)
   { id: 'ws-inc-rare', mode: 'waystone', kind: 'include', labelKo: '희귀 몬스터 수 증가', labelEn: 'Increased Rare Monsters', token: 'rare m', severity: 'value' },
   { id: 'ws-inc-magic', mode: 'waystone', kind: 'include', labelKo: '마법 몬스터 무리 증가', labelEn: 'Magic Pack Size', token: 'magic m', severity: 'value' },
   { id: 'ws-inc-deli', mode: 'waystone', kind: 'include', labelKo: '환영 도포됨', labelEn: 'Delirious Layer', token: 'delir', severity: 'value' },
   { id: 'ws-inc-boss', mode: 'waystone', kind: 'include', labelKo: '지도 보스 · 방사능 구역', labelEn: 'Map Boss / Irradiated', token: 'boss|irrad', severity: 'value' },
 
-  // Vendor Leveling Includes
   { id: 'vd-ms', mode: 'vendor', kind: 'include', labelKo: '이동 속도 신발', labelEn: 'Movement Speed Boots', token: 'ent sp', severity: 'value' },
   { id: 'vd-sock', mode: 'vendor', kind: 'include', labelKo: '홈 있는 장비 (분해용)', labelEn: 'Socketed (Salvage)', token: 'sockets:', severity: 'value' },
   { id: 'vd-qual', mode: 'vendor', kind: 'include', labelKo: '퀄리티 장비 (분해용)', labelEn: 'Superior / Quality (Salvage)', token: 'superior', severity: 'value' },
@@ -38,7 +35,6 @@ export const REGEX_OPTIONS: RegexOption[] = [
   { id: 'vd-bow', mode: 'vendor', kind: 'include', labelKo: '활 · 석궁 · 창 베이스', labelEn: 'Bow / Crossbow / Spear', token: 'bow|sbo|spear', severity: 'value' },
   { id: 'vd-no-quiver', mode: 'vendor', kind: 'exclude', labelKo: '화살통 제외', labelEn: 'Exclude Quivers', token: 'quiver', severity: 'medium' },
 
-  // Tablet Filters
   { id: 'tb-quant', mode: 'tablet', kind: 'include', labelKo: '아이템 수량 증가', labelEn: 'Item Quantity', token: 'quant', severity: 'value' },
   { id: 'tb-rarity', mode: 'tablet', kind: 'include', labelKo: '아이템 희귀도 증가', labelEn: 'Item Rarity', token: 'rarit', severity: 'value' },
   { id: 'tb-rare', mode: 'tablet', kind: 'include', labelKo: '희귀 몬스터 추가', labelEn: 'Additional Rare Monsters', token: 'rare m', severity: 'value' },

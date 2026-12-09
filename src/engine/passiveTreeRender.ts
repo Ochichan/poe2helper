@@ -37,7 +37,6 @@ function getDenseMap(tree: Pob2TreeData): Map<string, number> {
   return m;
 }
 
-/** Precomputes static geometry (orbit arcs, cluster discs, edge bounds) and a 2D spatial hash grid once per mode. */
 export function prepareTreeRenderCache(
   tree: Pob2TreeData,
   focusMode: 'main' | 'ascendancy',
@@ -120,7 +119,6 @@ export function prepareTreeRenderCache(
   };
 }
 
-/** O(1) spatial hash hit-test returning the exact same nearest node as a full linear scan. */
 export function hitTestSpatial(cache: TreeRenderCache, wx: number, wy: number, zoom: number): Pob2TreeNode | null {
   const maxD = Math.max(105, 16 / zoom), nodes = cache.visibleNodes, grid = cache.grid;
   let bestD2 = maxD * maxD, best: Pob2TreeNode | null = null;
@@ -173,7 +171,6 @@ const EDGE_STYLES: ReadonlyArray<[string, number, number, string, number, number
   ['rgba(218,174,86,0.30)', 6.2, 95, '#e8c170', 2.4, 38],
 ];
 
-/** Batched Canvas2D tree renderer: collapses ~10,500 per-item draw calls to ~20-60 batched passes + live 4,892-node heatmap. */
 export function renderTreeFrame(a: TreeRenderFrameArgs): void {
   const {
     ctx, tree, cache, size, dpr, camera, focusMode, allocatedSet: al, ws1Set: w1, ws2Set: w2,
@@ -211,7 +208,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     }
   }
 
-  // Batched cluster backdrop plates
   const discs = cache.discs;
   if (discs.length > 0) {
     ctx.beginPath();
@@ -225,7 +221,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (any) { ctx.fillStyle = 'rgba(20,26,37,0.62)'; ctx.fill(); ctx.lineWidth = 0.85; ctx.strokeStyle = 'rgba(84,98,124,0.16)'; ctx.stroke(); }
   }
 
-  // Jewel radius rings
   for (const sockId in sj) {
     const jId = sj[sockId];
     if (!jId || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) continue;
@@ -238,7 +233,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     ctx.strokeStyle = tl ? 'rgba(71,201,148,0.68)' : 'rgba(224,180,92,0.7)'; ctx.stroke(); ctx.restore();
   }
 
-  // Batched edges
   const { eGeo, eBnd, eType, eAId, eBId } = cache;
   const addE = (i: number) => {
     const g = i * 7, t = eType[i];
@@ -269,7 +263,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     ctx.strokeStyle = cr; ctx.lineWidth = Math.max(cMin, cMul * z); ctx.stroke();
   }
 
-  // Batched 4-band real-time heatmap glow
   const nodes = cache.visibleNodes, dIdx = cache.denseIdx;
   const rSm = Math.max(2.5, 42 * z), rNb = Math.max(4.8, 76 * z), rAscNb = Math.max(6.0, 76 * z), rKs = Math.max(6.0, 102 * z);
   if (heatmap) {
@@ -292,7 +285,6 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     }
   }
 
-  // Batched unallocated smalls & notables + crisp special/allocated medallions
   const labels: Array<[number, number, string, number, boolean, number]> = [];
   const plainNb: Pob2TreeNode[] = [], specUn: Pob2TreeNode[] = [], allocL: Pob2TreeNode[] = [];
   ctx.beginPath();

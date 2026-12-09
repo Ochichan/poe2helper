@@ -11,8 +11,7 @@
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <!-- Korean web font loads without blocking first paint: it starts as a print stylesheet and
-         switches to all media once fetched. Until then, and offline, the system Korean font is used. -->
+    <!-- Non-blocking font load; promoted to media="all" in src/main.tsx. -->
     <link
       id="noto-sans-kr-font"
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap"

@@ -113,7 +113,7 @@ pub struct AiWireMessage {
 #[serde(rename_all = "camelCase")]
 pub struct AiChatRequest {
     pub request_id: String,
-    pub provider: String, // "openai_siwc" | "openai_api" | "anthropic_api"
+    pub provider: String, // "openai_siwc" | "openai_api" | "anthropic_api" | "claude_cli"
     pub model: String,
     pub system_prompt: String,
     pub messages: Vec<AiWireMessage>,

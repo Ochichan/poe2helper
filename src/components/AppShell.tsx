@@ -53,7 +53,6 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
 ];
 
 export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellProps) {
-  // One popover at a time. Escape or a press outside the card and its trigger closes it.
   const [openPopover, setOpenPopover] = useState<'dataset' | 'setup' | 'sim' | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
@@ -62,7 +61,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const closePopover = () => setOpenPopover(null);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
 
-  // Global Ctrl+K / Cmd+K opens quick search & Ctrl+L / Cmd+L toggles AI Coach drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -102,7 +100,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       data-font-scale={store.displayPrefs.fontScale}
       data-density={store.displayPrefs.density}
     >
-      {/* Left Navigation Rail */}
       <aside className="app-rail">
         <div className="brand-header">
           <div className="brand-emblem" aria-hidden="true">
@@ -139,7 +136,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           })}
         </nav>
 
-        {/* Live Session Companion Summary (anchors sidebar rhythm cleanly) */}
         <div className="rail-summary" aria-label="실시간 세션 요약">
           <button
             type="button"
@@ -210,7 +206,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         </div>
       </aside>
 
-      {/* Top Utility Strip (Exact 52px matching brand header) */}
       <header className="app-topbar">
         <div className="topbar-telemetry">
           <span className="telemetry-pill">
@@ -351,7 +346,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <span>미니 오버레이</span>
           </button>
 
-          {/* New Dataset Quick Input Popover */}
           {openPopover === 'dataset' && (
             <div className="popover-card" role="dialog" aria-label="새 데이터셋 만들기">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -377,7 +371,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             </div>
           )}
 
-          {/* Client & Server Settings Popover */}
           {openPopover === 'setup' && (
             <div className="popover-card" role="dialog" aria-label="클라이언트 및 서버 연동 설정">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -462,7 +455,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             </div>
           )}
 
-          {/* Demo Simulator Popover */}
           {openPopover === 'sim' && (
             <div className="popover-card" role="dialog" aria-label="체험 시뮬레이터">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -542,21 +534,16 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="app-main" ref={mainRef}>
         {children}
       </main>
 
-      {/* Password Login Modal */}
       <AuthModal store={store} />
 
-      {/* AI Subscription & API Connection Modal */}
       <AiConnectionModal store={store} />
 
-      {/* Global Ctrl+L AI Coach Right Slide-Over Drawer */}
       <AiCoachDrawer store={store} onJumpToTreeNode={onJumpToTreeNode} />
 
-      {/* Global Ctrl+K Quick Search & Command Palette */}
       <CommandPalette
         store={store}
         open={paletteOpen}
@@ -564,7 +551,6 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         onJumpToTreeNode={onJumpToTreeNode}
       />
 
-      {/* Smart Toast Notification */}
       {store.toastMessage && (
         <div className={`toast-banner ${store.toastMessage.tone}`} role="status" aria-live="polite">
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>

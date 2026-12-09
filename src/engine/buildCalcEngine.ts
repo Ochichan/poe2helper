@@ -2,7 +2,6 @@ import { PASSIVE_TREE_NODES, type BuildCalculatorState, type OfficialBuildGuide 
 
 export interface BuildCalcResult {
   allocatedCount: number;
-  // Offense
   avgHit: number;
   effectiveCritChancePct: number;
   effectiveCritMultiPct: number;
@@ -15,7 +14,6 @@ export interface BuildCalcResult {
     plus10SpeedPct: number;
     plus1GemLevelPct: number;
   };
-  // Defense
   totalLife: number;
   totalEs: number;
   totalRunicWard: number;
@@ -29,7 +27,6 @@ export interface BuildCalcResult {
   chaosMaxHit: number;
   overallEhp: number;
   survivalGrade: '안정' | '주의' | '위험';
-  // Spirit
   totalSpirit: number;
   reservedSpirit: number;
   freeSpirit: number;
@@ -86,14 +83,12 @@ export function calculateBuildStats(
   const avgHit = Math.round(baseAvg * (1 + totalIncreasedPct / 100) * totalMoreMultiplier * critFactor * enemyResFactor);
   const effectiveDps = Math.round(avgHit * Math.max(0.1, state.attacksPerSec));
 
-  // Upgrade marginal sensitivity
   const plus20IncPct = Math.round(((1 + (totalIncreasedPct + 20) / 100) / (1 + totalIncreasedPct / 100) - 1) * 1000) / 10;
   const nextCritFactor = 1 + (effectiveCritChancePct / 100) * ((effectiveCritMultiPct + 25 - 100) / 100);
   const plus25CritMultiPct = Math.round((nextCritFactor / critFactor - 1) * 1000) / 10;
   const plus10SpeedPct = 10.0;
   const plus1GemLevelPct = 11.5; // PoE 2 +1 gem level average scalar
 
-  // Defense (PoE 2 1.0: Life + ES + Runic Ward + Armour + Evasion/Deflect capped 95%)
   const totalLife = state.baseLife + treeLife;
   const totalEs = state.baseEs + treeEs;
   const totalRunicWard = state.runicWard + treeWard;
@@ -123,7 +118,6 @@ export function calculateBuildStats(
     survivalGrade = '주의';
   }
 
-  // Spirit
   const totalSpirit = state.totalSpirit + treeSpirit;
   const reservedSpirit = state.auras.filter((a) => a.active).reduce((s, a) => s + a.spiritCost, 0);
   const freeSpirit = totalSpirit - reservedSpirit;

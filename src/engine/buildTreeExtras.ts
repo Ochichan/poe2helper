@@ -16,10 +16,7 @@ export const DISTILLED_EMOTIONS_KO = [
   '증류된 고립 (Isolation)',
 ] as const;
 
-/**
- * Computes a deterministic 3-emotion Distilled Emotion recipe label for any notable passive node.
- * Exact live recipes are subject to 1.0 tuning; this gives a stable PoE 2 anoint reference.
- */
+/** Deterministic placeholder 3-emotion anoint recipe hash. */
 export function getAnointRecipeForNode(node: Pob2TreeNode): [string, string, string] {
   let hash = 0;
   for (let i = 0; i < node.id.length; i++) hash = (hash * 31 + node.id.charCodeAt(i)) >>> 0;
@@ -38,10 +35,6 @@ export function normalizeWeaponSetNodes(ws?: Pob2WeaponSetNodes): Pob2WeaponSetN
   };
 }
 
-/**
- * Allocates a passive node (and its shortest connecting path from main + active weapon set) into
- * Weapon Set I or II, enforcing the PoE 2 24-point weapon set passive cap and excluding ascendancy/start nodes.
- */
 export function allocateWeaponSetPassive(
   tree: Pob2TreeData,
   state: Pob2BuildState,
@@ -93,10 +86,6 @@ export function allocateWeaponSetPassive(
   };
 }
 
-/**
- * Removes a node from Weapon Set I or II and prunes any weapon-set nodes that are no longer
- * connected to the main allocated tree.
- */
 export function unallocateWeaponSetPassive(
   tree: Pob2TreeData,
   state: Pob2BuildState,
@@ -111,7 +100,6 @@ export function unallocateWeaponSetPassive(
   const remainingWs = new Set(activeWs.filter((id) => id !== targetNodeId));
   const mainSet = new Set(state.allocatedNodeIds);
 
-  // BFS from main allocated nodes through remainingWs to keep only connected weapon-set nodes
   const reachable = new Set<string>();
   const queue: string[] = [];
   for (const mainId of mainSet) {

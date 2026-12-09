@@ -42,7 +42,6 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     expect(surfaces[0].rootId).toBe('root');
     expect(getByJsonPointer(surfaces[0].dataModel, '/goal')).toBe('보스 특화');
 
-    // Update dataModel via JSON Pointer
     surfaces = applyA2uiEnvelope(surfaces, {
       protocolVersion: '1.0',
       agent_to_renderer: {
@@ -54,14 +53,12 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     });
     expect(getByJsonPointer(surfaces[0].dataModel, '/budgetEx')).toBe(250);
 
-    // Resolve @path values recursively
     const resolved = resolveA2uiValue(
       { goal: '@path:/goal', nested: ['@path:/budgetEx'] },
       surfaces[0].dataModel,
     ) as Record<string, unknown>;
     expect(resolved).toEqual({ goal: '보스 특화', nested: [250] });
 
-    // Update components incrementally
     surfaces = applyA2uiEnvelope(surfaces, {
       protocolVersion: '1.0',
       agent_to_renderer: {
@@ -72,7 +69,6 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     });
     expect(surfaces[0].components.extra?.componentType).toBe('Badge');
 
-    // Delete surface
     surfaces = applyA2uiEnvelope(surfaces, {
       protocolVersion: '1.0',
       agent_to_renderer: { type: 'deleteSurface', surfaceId: 'poe2-consult' },
@@ -136,18 +132,15 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
   });
 
   it('blocks prototype pollution, non-whitelisted @call actions, component flooding, and unsafe external URLs', () => {
-    // Prototype pollution guard
     const model = setByJsonPointer({}, '/__proto__/polluted', true);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(model).toEqual({});
 
-    // Action whitelist guard
     expect(extractCallSpec({ '@call': { function: 'eval', arguments: { code: 'alert(1)' } } })).toBeNull();
     expect(extractCallSpec({ '@call': { function: 'applyProposal', arguments: { proposalId: 'p1' } } })).not.toBeNull();
     expect(ALLOWED_A2UI_ACTIONS.has('applyProposal')).toBe(true);
     expect(ALLOWED_A2UI_COMPONENTS.has('BuildDiffCard')).toBe(true);
 
-    // Component count cap
     const many = Array.from({ length: 120 }, (_, i) => ({
       id: `c-${i}`,
       componentType: 'Text',
@@ -159,7 +152,6 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     });
     expect(Object.keys(capped[0].components).length).toBeLessThanOrEqual(MAX_A2UI_COMPONENTS_PER_SURFACE);
 
-    // External URL allowlist
     expect(isAllowedExternalUrl('https://poe.game.daum.net/trade2/search/poe2/Standard')).toBe(true);
     expect(isAllowedExternalUrl('https://www.pathofexile.com/trade2/search/poe2/Standard')).toBe(true);
     expect(isAllowedExternalUrl('https://chatgpt.com/settings/usage')).toBe(true);
@@ -183,7 +175,6 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
 
     const updated2 = setByJsonPointer(updated1, '/tags/-', 'chaos');
     expect(updated2.tags).toEqual(['dps', 'ehp', 'chaos']);
-    // Original object remains untouched
     expect(base.items[1].name).toBe('초기 B');
     expect(base.tags).toEqual(['dps', 'ehp']);
   });
