@@ -93,12 +93,17 @@ end
 
 local BYTECODE_ERR = "loading precompiled bytecode is not allowed"
 
+local function strip_bom(src)
+	while string_.sub(src, 1, 3) == "\239\187\191" do
+		src = string_.sub(src, 4)
+	end
+	return src
+end
+
 local function compile(src, chunkname)
+	src = strip_bom(src)
 	if string_.byte(src, 1) == 27 then
 		return nil, BYTECODE_ERR
-	end
-	if string_.sub(src, 1, 3) == "\239\187\191" then
-		src = string_.sub(src, 4)
 	end
 	if string_.sub(src, 1, 1) == "#" then
 		src = "--" .. src
@@ -111,6 +116,7 @@ function loadstring(src, chunkname)
 	if type_(src) ~= "string" then
 		error_("bad argument #1 to 'loadstring' (string expected)", 2)
 	end
+	src = strip_bom(src)
 	if string_.byte(src, 1) == 27 then
 		return nil, BYTECODE_ERR
 	end

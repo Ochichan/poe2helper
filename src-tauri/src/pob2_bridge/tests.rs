@@ -694,3 +694,267 @@ fn node_power_does_not_leak_granted_skill_level() {
     assert_eq!(groups_before, groups_after);
     assert_eq!(xml_before, xml_after);
 }
+
+#[test]
+fn power_calls_do_not_leak_granted_skill_level() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("witch-lich-skeletalwarrior.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+    let groups_before =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs"))["socketGroups"].clone();
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    for (label, method, args) in [
+        ("powerBase", "powerBase", json!({})),
+        (
+            "skipped nodePower",
+            "nodePower",
+            json!({ "nodeIds": [999_999_999] }),
+        ),
+        (
+            "gemSwapPower",
+            "gemSwapPower",
+            json!({ "socketGroup": 2, "gemIndex": 2, "nameSpec": "Rapid Casting I" }),
+        ),
+    ] {
+        ok_result(internal(engine, method, args).expect(label));
+        let groups_after = ok_result(internal(engine, "outputs", json!({})).expect("outputs"))
+            ["socketGroups"]
+            .clone();
+        let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+        assert_eq!(groups_before, groups_after, "{label} leaked socketGroups");
+        assert_eq!(xml_before, xml_after, "{label} leaked exportXml");
+    }
+}
+
+#[test]
+fn failed_set_main_and_calcs_skill_roll_back_on_missing_stat_sets_and_src_instance() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("sorceress-stormweaver-spark-es.xml")).expect("xml");
+    let d = Arc::new(Deadline::new());
+    let vm = Vm::boot(bundle::shared().expect("bundle"), &test_vm_config(), d).expect("vm boots");
+    let loaded: Value = serde_json::from_str(
+        &vm.dispatch("loadBuild", &json!({ "xml": xml }).to_string())
+            .expect("loadBuild dispatch"),
+    )
+    .expect("loadBuild json");
+    ok_result(loaded);
+
+    let res = vm
+        .eval_for_test(
+            r#"
+            local b = wl.build()
+            local orig_main = b.mainSocketGroup
+            local orig_calcs = b.calcsTab.input.skill_number
+            local group2 = b.skillsTab.socketGroupList[2]
+            assert(orig_main ~= 2 and orig_calcs ~= 2, "expected fixture main and calcs groups ~= 2")
+
+            local orig_recalc = wl.recalc
+            local saved_ge, saved_stat_sets
+            wl.recalc = function(...)
+                wl.recalc = orig_recalc
+                local res = orig_recalc(...)
+                local eff = group2.displaySkillList[group2.mainActiveSkill or 1].activeEffect
+                saved_ge = eff.grantedEffect
+                saved_stat_sets = saved_ge.statSets
+                saved_ge.statSets = nil
+                return res
+            end
+            local ok1, err1 = pcall(wl.methods.setMainSkill, { socketGroup = 2, statSet = 1 })
+            if saved_ge then
+                saved_ge.statSets = saved_stat_sets
+                saved_ge, saved_stat_sets = nil, nil
+            end
+            wl.recalc()
+            assert(not ok1, "expected setMainSkill error on nil statSets")
+            assert(tostring(err1):find("statSet 1 does not exist", 1, true), tostring(err1))
+            assert(b.mainSocketGroup == orig_main, "mainSocketGroup did not roll back on nil statSets")
+
+            wl.recalc = function(...)
+                wl.recalc = orig_recalc
+                local res = orig_recalc(...)
+                group2.displaySkillList[group2.mainActiveSkill or 1].activeEffect.srcInstance = nil
+                return res
+            end
+            local ok2, err2 = pcall(wl.methods.setMainSkill, { socketGroup = 2, statSet = 1 })
+            assert(not ok2, "expected setMainSkill error on nil srcInstance")
+            assert(tostring(err2):find("statSet 1 does not exist", 1, true), tostring(err2))
+            assert(b.mainSocketGroup == orig_main, "mainSocketGroup did not roll back on nil srcInstance")
+
+            wl.recalc = function(...)
+                wl.recalc = orig_recalc
+                local res = orig_recalc(...)
+                group2.displaySkillListCalcs[group2.mainActiveSkillCalcs or 1].activeEffect.srcInstance = nil
+                return res
+            end
+            local ok3, err3 = pcall(wl.methods.setCalcsSkill, { socketGroup = 2, statSet = 1 })
+            assert(not ok3, "expected setCalcsSkill error on nil srcInstance")
+            assert(tostring(err3):find("has no active skill", 1, true), tostring(err3))
+            assert(b.calcsTab.input.skill_number == orig_calcs, "skill_number did not roll back on nil srcInstance")
+
+            return "ok"
+            "#,
+        )
+        .expect("eval");
+    assert_eq!(res, "ok");
+}
+
+#[test]
+fn bom_prefixed_bytecode_is_rejected_while_bom_text_loads() {
+    let d = Arc::new(Deadline::new());
+    let vm = Vm::boot(bundle::shared().expect("bundle"), &test_vm_config(), d).expect("vm boots");
+    let res = vm
+        .eval_for_test(
+            r#"
+            local text_fn, text_err = loadstring("\239\187\191return 'ok'")
+            assert(text_fn and not text_err, tostring(text_err))
+            assert(text_fn() == "ok")
+
+            local function check_rejected(fn, err, label)
+                assert(fn == nil, label .. " unexpectedly loaded")
+                assert(tostring(err):find("loading precompiled bytecode is not allowed", 1, true), label .. ": " .. tostring(err))
+            end
+
+            local f1, e1 = loadstring("\239\187\191\27LJ\002")
+            check_rejected(f1, e1, "loadstring single BOM")
+
+            local f2, e2 = loadstring("\239\187\191\239\187\191\27LJ\002")
+            check_rejected(f2, e2, "loadstring double BOM")
+
+            local f3, e3 = load("\239\187\191\27LJ\002")
+            check_rejected(f3, e3, "load string BOM")
+
+            local parts, i = { "\239\187", "\191\27LJ\002" }, 0
+            local f4, e4 = load(function()
+                i = i + 1
+                return parts[i]
+            end)
+            check_rejected(f4, e4, "load reader split BOM")
+
+            return "ok"
+            "#,
+        )
+        .expect("eval");
+    assert_eq!(res, "ok");
+}
+
+#[test]
+fn set_item_rolls_preserves_non_affix_line_edits_alongside_crafted_affix_rolls() {
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "newBuild", json!({})).expect("newBuild"));
+
+    let affixes = ok_result(
+        internal(
+            engine,
+            "itemAffixes",
+            json!({ "baseName": "Rattling Sceptre" }),
+        )
+        .expect("itemAffixes"),
+    );
+    let prefix_mod_id = affixes["prefixes"]
+        .as_array()
+        .expect("prefixes array")
+        .iter()
+        .filter_map(|family| family["tiers"].as_array())
+        .flatten()
+        .find_map(|tier| {
+            let lines = tier["lines"].as_array()?;
+            if lines.len() == 1 {
+                let line = lines[0].as_str()?;
+                if line.contains('(') && line.contains('-') {
+                    return tier["modId"].as_str().map(str::to_string);
+                }
+            }
+            None
+        })
+        .expect("ranged prefix for Rattling Sceptre");
+
+    let crafted = ok_result(
+        internal(
+            engine,
+            "craftItem",
+            json!({
+                "baseName": "Rattling Sceptre",
+                "rarity": "RARE",
+                "prefixes": [{ "modId": prefix_mod_id, "roll": 0.5 }]
+            }),
+        )
+        .expect("craftItem"),
+    );
+    let mixed_raw = format!(
+        "{}\n+(10-20) to Strength",
+        crafted["raw"].as_str().expect("crafted raw").trim_end()
+    );
+    let parsed =
+        ok_result(internal(engine, "parseItem", json!({ "raw": mixed_raw })).expect("parseItem"));
+    let explicit_lines = parsed["explicitLines"].as_array().expect("explicitLines");
+    let str_line_index = explicit_lines
+        .iter()
+        .position(|l| l["line"].as_str().unwrap_or("").contains("to Strength"))
+        .expect("Strength explicit line")
+        + 1;
+
+    let low = ok_result(
+        internal(
+            engine,
+            "setItemRolls",
+            json!({
+                "raw": mixed_raw,
+                "rolls": [
+                    { "modId": prefix_mod_id, "roll": 0.0 },
+                    { "lineIndex": str_line_index, "section": "explicit", "roll": 0.0 }
+                ]
+            }),
+        )
+        .expect("setItemRolls low"),
+    );
+    let high = ok_result(
+        internal(
+            engine,
+            "setItemRolls",
+            json!({
+                "raw": mixed_raw,
+                "rolls": [
+                    { "modId": prefix_mod_id, "roll": 1.0 },
+                    { "lineIndex": str_line_index, "section": "explicit", "roll": 1.0 }
+                ]
+            }),
+        )
+        .expect("setItemRolls high"),
+    );
+
+    let find_str = |res: &Value| {
+        res["parsed"]["explicitLines"]
+            .as_array()
+            .expect("explicitLines")
+            .iter()
+            .find_map(|l| {
+                let s = l["line"].as_str()?;
+                s.contains("to Strength").then(|| s.to_string())
+            })
+    };
+    let find_prefix = |res: &Value| {
+        res["parsed"]["explicitLines"]
+            .as_array()
+            .expect("explicitLines")
+            .iter()
+            .find_map(|l| {
+                (l["modId"].as_str() == Some(prefix_mod_id.as_str()))
+                    .then(|| l["line"].as_str().unwrap_or("").to_string())
+            })
+    };
+
+    assert_eq!(find_str(&low).as_deref(), Some("+10 to Strength"), "{low}");
+    assert_eq!(
+        find_str(&high).as_deref(),
+        Some("+20 to Strength"),
+        "{high}"
+    );
+    let low_prefix = find_prefix(&low).expect("low crafted prefix");
+    let high_prefix = find_prefix(&high).expect("high crafted prefix");
+    assert_ne!(
+        low_prefix, high_prefix,
+        "crafted prefix did not change: {low_prefix} vs {high_prefix}"
+    );
+}

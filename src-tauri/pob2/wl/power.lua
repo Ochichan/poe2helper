@@ -99,16 +99,17 @@ end
 local function snapshot_granted_gems(b)
 	local snap = {}
 	for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
-		local g = group.gemList and group.gemList[1]
-		if g and g.fromItem then
-			snap[#snap + 1] = {
-				gem = g,
-				level = g.level,
-				reqLevel = g.reqLevel,
-				reqStr = g.reqStr,
-				reqDex = g.reqDex,
-				reqInt = g.reqInt,
-			}
+		for _, g in ipairs(group.gemList or {}) do
+			if g and g.fromItem then
+				snap[#snap + 1] = {
+					gem = g,
+					level = g.level,
+					reqLevel = g.reqLevel,
+					reqStr = g.reqStr,
+					reqDex = g.reqDex,
+					reqInt = g.reqInt,
+				}
+			end
 		end
 	end
 	return snap
@@ -123,6 +124,15 @@ local function restore_granted_gems(snap)
 		g.reqDex = s.reqDex
 		g.reqInt = s.reqInt
 	end
+end
+
+local function misc_calculator(b, gemSnap)
+	local ok, calcFunc, calcBase = pcall(b.calcsTab.GetMiscCalculator, b.calcsTab)
+	restore_granted_gems(gemSnap)
+	if not ok then
+		error(calcFunc, 0)
+	end
+	return calcFunc, calcBase
 end
 
 local function radius_affected_nodes(b)
@@ -147,7 +157,8 @@ end
 
 function M.powerBase(args)
 	local b = require_build()
-	local _, calcBase = b.calcsTab:GetMiscCalculator()
+	local gemSnap = snapshot_granted_gems(b)
+	local _, calcBase = misc_calculator(b, gemSnap)
 	return { stats = read_stats(b, calcBase, true) }
 end
 
@@ -173,7 +184,7 @@ function M.nodePower(args)
 
 	local started = now_ms()
 	local gemSnap = snapshot_granted_gems(b)
-	local calcFunc, calcBase = b.calcsTab:GetMiscCalculator()
+	local calcFunc, calcBase = misc_calculator(b, gemSnap)
 	local base = read_stats(b, calcBase, withFull)
 	local granted = b.calcsTab.mainEnv.grantedPassives or {}
 	local nodes = b.spec.nodes
@@ -298,7 +309,7 @@ function M.itemSwapPower(args)
 
 	local started = now_ms()
 	local gemSnap = snapshot_granted_gems(b)
-	local calcFunc, calcBase = b.calcsTab:GetMiscCalculator()
+	local calcFunc, calcBase = misc_calculator(b, gemSnap)
 	local okCalc, output
 	if item.base.type == "Sceptre" and string.match(args.slot, "^Weapon 1") then
 		-- CalcSetup treats any override item missing from data.weaponTypeInfo (which omits Sceptre)
@@ -425,7 +436,8 @@ function M.gemSwapPower(args)
 	trial[index] = newGem
 
 	local started = now_ms()
-	local calcFunc, calcBase = b.calcsTab:GetMiscCalculator()
+	local gemSnap = snapshot_granted_gems(b)
+	local calcFunc, calcBase = misc_calculator(b, gemSnap)
 	local base = read_stats(b, calcBase, true)
 	local ok, output = pcall(function()
 		group.gemList = trial
@@ -441,6 +453,7 @@ function M.gemSwapPower(args)
 		resolvedLevel = newGem.level
 	end
 	restore_fields(group, snapshot)
+	restore_granted_gems(gemSnap)
 	b.buildFlag = true
 	wl.recalc()
 	if not ok then

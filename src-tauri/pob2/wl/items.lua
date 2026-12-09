@@ -1303,6 +1303,11 @@ function wl.methods.setItemRolls(args)
 	local implicit = collectLines(item, "implicit")
 	local explicit = collectLines(item, "explicit")
 	local affixByLine = affixLineIndex(item, explicit)
+	local affixModLines = { }
+	for idx in pairs(affixByLine) do
+		affixModLines[explicit[idx].modLine] = true
+	end
+	local editedExplicit = { }
 	local needsCraft, needsBuild = false, false
 	for i, roll in ipairs(args.rolls) do
 		if type(roll) ~= "table" then
@@ -1342,6 +1347,9 @@ function wl.methods.setItemRolls(args)
 				needsCraft = true
 			elseif hasRange(entry.modLine.line) then
 				entry.modLine.range = value
+				if not isImplicit then
+					editedExplicit[entry.modLine] = true
+				end
 				needsBuild = true
 			else
 				error("line " .. index .. " has no variable numbers", 0)
@@ -1351,8 +1359,20 @@ function wl.methods.setItemRolls(args)
 		end
 	end
 	if needsCraft then
+		local preservedExplicit = { }
+		for _, modLine in ipairs(item.explicitModLines or { }) do
+			if not modLine.custom and (editedExplicit[modLine] or (not affixModLines[modLine] and hasRange(modLine.line))) then
+				t_insert(preservedExplicit, modLine)
+			end
+		end
 		item:Craft()
-	else
+		if #preservedExplicit > 0 then
+			for _, modLine in ipairs(preservedExplicit) do
+				t_insert(item.explicitModLines, modLine)
+			end
+			item:BuildAndParseRaw()
+		end
+	elseif needsBuild then
 		item:BuildAndParseRaw()
 	end
 	local raw = item:BuildRaw()
