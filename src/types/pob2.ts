@@ -149,6 +149,10 @@ export interface EquippedGearSlot {
   maxSockets: number;
   socketedIds: string[];
   modLines: string[];
+  /** PoB2 item text this slot came from. The exporter writes it verbatim while `rawTextKey` still matches the fields. */
+  rawText?: string;
+  /** Signature of the structured fields when `rawText` was attached, from `gearTextSignature`. */
+  rawTextKey?: string;
 }
 
 export interface SkillLinkSetup {
@@ -159,6 +163,14 @@ export interface SkillLinkSetup {
   quality: number;
   linkSockets: 2 | 3 | 4 | 5 | 6; // Total sockets (1 active + N-1 support)
   supportIds: string[]; // up to 5
+  /** Gem level of each support, parallel to `supportIds`. Absent means level 20. */
+  supportLevels?: number[];
+  /** Quality of each support, parallel to `supportIds`. Absent means 0. */
+  supportQualities?: number[];
+  /** Corruption level of the active gem. Absent means 0. PoB2 adds it to the gem level. */
+  corruptLevel?: number;
+  /** Corruption level of each support, parallel to `supportIds`. Absent means 0. */
+  supportCorruptLevels?: number[];
   enabled: boolean;
   /** Optional skill group label (e.g. '주력', '보스', '정신력 버프', '부여 스킬'). */
   groupName?: string;
@@ -183,6 +195,8 @@ export interface Pob2FlaskSlot {
   recoveryAmount: number;
   chargesMax: number;
   modLines: string[];
+  rawText?: string;
+  rawTextKey?: string;
 }
 
 export interface Pob2CharmSlot {
@@ -192,6 +206,8 @@ export interface Pob2CharmSlot {
   enabled: boolean;
   triggerKo: string;
   modLines: string[];
+  rawText?: string;
+  rawTextKey?: string;
 }
 
 export interface Pob2StashedItem {
@@ -226,6 +242,10 @@ export interface Pob2TreeSpec {
   socketedJewels: Record<string, string>;
   weaponSetNodes?: Pob2WeaponSetNodes;
   anointedNodeId?: string | null;
+  /** Attribute chosen on each "+5 to any Attribute" passive node, by node id. */
+  attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
+  /** Jewel socket node id to PoB2 item text, for jewels outside the built-in jewel catalogue. */
+  jewelItems?: Record<string, string>;
 }
 
 export type Pob2PatchMode = '0.5' | '1.0';
@@ -317,6 +337,17 @@ export interface Pob2BuildState {
   activeTreeSpecId?: string;
   /** Allocated PoE 2 Atlas passive tree node ids. */
   atlasNodeIds?: string[];
+  /** Attribute chosen on each "+5 to any Attribute" passive node, by node id. */
+  attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
+  /** Jewel socket node id to PoB2 item text, for jewels outside the built-in jewel catalogue. `socketedJewels` still holds catalogue jewels. */
+  jewelItems?: Record<string, string>;
+  /** PoB2 config tab inputs by variable name, passed through on import and export. */
+  pobConfig?: Record<string, number | boolean | string>;
+  /**
+   * PoB2 config inputs the imported file did not set, with the value the app settings mapped them to at
+   * import. The exporter leaves such an input out while the mapped value is unchanged, so PoB2 keeps its own default.
+   */
+  pobMappedAtImport?: Record<string, number | boolean | string>;
 }
 
 export interface LinkExpansionStep {

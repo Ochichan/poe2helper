@@ -1,3 +1,4 @@
+import { gearSlotFromPobItemText, socketableNames } from '../src/engine/pobItemText';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -461,6 +462,52 @@ function createStatefulMockStore() {
     clearPob2Compare: () => { store.pob2CompareRef = null; recompute(); },
     setPob2Notes: (t: string) => { store.pob2State = { ...store.pob2State, notes: t }; },
     updatePob2Config: (patch: Pob2BuildConfigPatch) => setPob((prev) => ({ ...prev, config: mergeBuildConfig(prev.config, patch) })),
+    setPobConfigValues: (values: Record<string, number | boolean | string | null>) =>
+      setPob((prev) => {
+        const next = { ...(prev.pobConfig ?? {}) };
+        for (const [key, value] of Object.entries(values)) {
+          if (value === null || value === '') delete next[key];
+          else next[key] = value;
+        }
+        return { ...prev, pobConfig: next };
+      }),
+    setPob2AttributeNodeChoice: (nodeIds: string | string[], attr: 'str' | 'dex' | 'int' | null) =>
+      setPob((prev) => {
+        const next = { ...(prev.attributeNodeChoices ?? {}) };
+        for (const id of Array.isArray(nodeIds) ? nodeIds : [nodeIds]) {
+          if (attr === null) delete next[id];
+          else next[id] = attr;
+        }
+        return { ...prev, attributeNodeChoices: next };
+      }),
+    equipPobItemText: (slotId: GearSlotId, rawText: string) => {
+      const names = socketableNames(bundle.socketables);
+      const item = gearSlotFromPobItemText(slotId, rawText, names);
+      setPob((prev) => {
+        if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+          const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
+          return { ...prev, weaponSet2: { ...ws2, [slotId]: { ...item, slotKo: ws2[slotId].slotKo } } };
+        }
+        return { ...prev, gear: { ...prev.gear, [slotId]: { ...item, slotKo: prev.gear[slotId].slotKo } } };
+      });
+    },
+    // The test process has no PoB2 engine, which is also what the web build reports.
+    pobPrecise: {
+      view: {
+        engine: 'pob2',
+        state: 'unavailable',
+        available: false,
+        stale: false,
+        outputs: null,
+        summary: null,
+        loadWarnings: [],
+        error: null,
+        calcMs: null,
+        pobCommit: null,
+        epoch: 0,
+      },
+      refresh: () => {},
+    },
     saveCurrentBuildToVault: (nameKo: string, tags: string[] = []) => {
       const id = `bld-${Date.now()}-${store.savedBuilds.length}`;
       store.savedBuilds = [{ id, nameKo, tags, updatedAt: Date.now(), state: structuredClone(store.pob2State) }, ...store.savedBuilds];
@@ -825,6 +872,35 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('build.notes.set', { text: 'CLI 메모 테스트' });
     await call('build.config.get');
     await call('build.config.set', { patch: { resistPenaltyActs: 6, quest: { life: 40 } } });
+    const pobCfg = await call('build.pob.config.set', { values: { enemyLevel: 82, conditionEnemyShocked: true, enemyIsBoss: 'Pinnacle' } });
+    expect(pobCfg.pobConfig).toEqual({ enemyLevel: 82, conditionEnemyShocked: true, enemyIsBoss: 'Pinnacle' });
+    expect((await call('build.pob.config.set', { values: { enemyLevel: null } })).pobConfig).toEqual({
+      conditionEnemyShocked: true,
+      enemyIsBoss: 'Pinnacle',
+    });
+    const attrNodeId = Object.values(bundle.tree.nodes).find((n) => n.stats.includes('+5 to any Attribute'))!.id;
+    const attr = await call('build.node.attribute', { nodes: attrNodeId, attr: 'int' });
+    expect(attr.changed).toBe(1);
+    expect(attr.count.int).toBe(1);
+    expect(store.pob2State.attributeNodeChoices[attrNodeId]).toBe('int');
+    expect((await call('build.node.attribute', { nodes: attrNodeId, attr: 'none' })).count.int).toBe(0);
+    const badAttr = await runtime.handle({ command: 'build.node.attribute', args: { nodes: 'not-a-node', attr: 'str' } });
+    expect(badAttr.ok).toBe(false);
+    const protoAttr = await runtime.handle({ command: 'build.node.attribute', args: { nodes: 'constructor', attr: 'str' } });
+    expect(protoAttr.ok).toBe(false);
+    if (!protoAttr.ok) expect(protoAttr.error.code).toBe('bad_argument');
+    const protoCfg = await runtime.handle({ command: 'build.pob.config.set', args: { values: { constructor: 1 } } });
+    expect(protoCfg.ok).toBe(false);
+    if (!protoCfg.ok) expect(protoCfg.error.code).toBe('bad_argument');
+    const pobItem = await call('build.gear.equip-text', {
+      slot: 'helmet',
+      text: 'Rarity: RARE\nDoom Crown\nAncestral Tiara\nQuality: 20\nImplicits: 0\n+80 to maximum Life\n+30% to Fire Resistance',
+    });
+    expect(pobItem.slot.rawText).toContain('Ancestral Tiara');
+    const badItem = await runtime.handle({ command: 'build.gear.equip-text', args: { slot: 'helmet', text: 'not an item' } });
+    expect(badItem.ok).toBe(false);
+    const preciseView = await call('build.precise.get');
+    expect(preciseView).toMatchObject({ available: false, engine: 'pob2' });
     await call('build.calcs', { section: 'all' });
     await call('build.tree.reset');
     const guide = await call('build.guide.get');

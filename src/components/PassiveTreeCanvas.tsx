@@ -27,6 +27,7 @@ interface PassiveTreeCanvasProps {
   anointedNodeId?: string | null;
   powerHighlightIds: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
+  heatmapSourceLabel?: string;
   onSelectNode: (nodeId: string) => void;
   onAllocatePath: (nodeIds: string[]) => void;
   onUnallocateNode: (nodeId: string) => void;
@@ -61,6 +62,7 @@ export function PassiveTreeCanvas({
   anointedNodeId,
   powerHighlightIds,
   heatmap = null,
+  heatmapSourceLabel,
   onSelectNode,
   onAllocatePath,
   onUnallocateNode,
@@ -483,6 +485,7 @@ export function PassiveTreeCanvas({
           )}
           {hoveredHeatmap && (
             <div className="num" style={{ marginTop: 6, paddingTop: 5, borderTop: '1px solid var(--border-subtle)', fontSize: 11.5, color: 'var(--gold-bright)' }}>
+              {heatmapSourceLabel ? `${heatmapSourceLabel} · ` : ''}
               DPS {hoveredHeatmap.dpsGainPct >= 0 ? `+${hoveredHeatmap.dpsGainPct}` : hoveredHeatmap.dpsGainPct}% · EHP {hoveredHeatmap.ehpGainPct >= 0 ? `+${hoveredHeatmap.ehpGainPct}` : hoveredHeatmap.ehpGainPct}% ({hoveredHeatmap.pathLen}P)
             </div>
           )}

@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Warrior" ascendClassName="Smith of Kitava" mainSocketGroup="1" buildName="키타바 흰 갑옷 · 방어→ES 역충전 400% 화염 대장장이"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="47175,3936,13397,1207,38323,5710,6529,32416,27726,7721,18742,62732,53443,59767,6015,51248,39594,53294,22928,27373,51369,56061,6544,16725,54811,57703,54485,25482,60620,45992,17029,19674,41493,50253,4128,54283,26324,27950,61472,36389,53989,29372,63268,25753,54232,16168,25374,45969,28510,56910,14926,50609,62588,43383,35426,8406,48305,6898,30704,22045,13505,17517,13233,19873,28950,37629,55933,32194,28002,49547,10372,36191,40325,22558,51052,51183,45301,31724,26725,5852,9988,61039,13772,64962,14960,57959,5386,22541"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="주력 트리거: 도약 강타 (용광로의 열기 발동)" includeInFullDPS="false">
+      <Gem nameSpec="Leap Slam" skillId="LeapSlamPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Elemental Armament II" skillId="SupportElementalArmamentPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Fire Penetration I" skillId="SupportFirePenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Close Combat II" skillId="SupportCloseCombatPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Heft" skillId="SupportHeftPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="자동 발동 (400%): 화염 폭발 (1.0 노쿨)" includeInFullDPS="false">
+      <Gem nameSpec="Flameblast" skillId="FlameblastPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Fire Penetration I" skillId="SupportFirePenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Focus" skillId="SupportElementalFocusPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="자동/보조: 살아있는 폭탄 (1.0 개체별 제한)" includeInFullDPS="false">
+      <Gem nameSpec="Living Bomb" skillId="LivingBombPlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Fire Exposure" skillId="SupportFireExposurePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Magnified Area II" skillId="SupportMagnifiedAreaPlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 재의 전령" includeInFullDPS="false">
+      <Gem nameSpec="Herald of Ash" skillId="HeraldOfAshPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 폐품 장갑판" includeInFullDPS="false">
+      <Gem nameSpec="Scavenged Plating" skillId="ScavengedPlatingPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 위기의 순간" includeInFullDPS="false">
+      <Gem nameSpec="Time of Need" skillId="TimeOfNeedPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+고물리 · 화염 양손 철퇴
+양손 철퇴
+Item Level: 80
+Physical Damage: 280-470
+Attacks per Second: 1.25
+Critical Hit Chance: 6%
+국부 물리 피해 증가 접두
+모든 근접 스킬 레벨 +2
+공격 속도 14% 증가
+힘 +34
+    </Item>
+    <Item id="2">
+Rarity: RARE
+비움 (양손 철퇴)
+보조 장비 없음
+Item Level: 80
+    </Item>
+    <Item id="3">
+Rarity: RARE
+방어도→생명력 변환 투구
+방어도 투구
+Item Level: 80
+Armour: 780
+최대 생명력 +150
+화염 저항 +38%
+힘 +32
+    </Item>
+    <Item id="4">
+Rarity: RARE
+흰색(노말) 판금 갑옷 (키타바 대장간 제련)
+일반 방어도 갑옷
+Item Level: 80
+Armour: 1400
+    </Item>
+    <Item id="5">
+Rarity: RARE
+힘→방어도 · 피해 변환 장갑
+방어도 장갑
+Item Level: 80
+Armour: 520
+최대 생명력 +120
+공격 속도 12% 증가
+화염 저항 +38%
+힘 +30
+    </Item>
+    <Item id="6">
+Rarity: RARE
+순수 ES 장화 (Iron Slippers → 방어도 +520)
+에너지 보호막 장화
+Item Level: 80
+Energy Shield: 260
+이동 속도 30% 증가
+최대 생명력 +130
+화염 저항 +38%
+카오스 저항 +22%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+힘 · 화염 피해 목걸이
+목걸이
+Item Level: 80
+모든 근접 스킬 레벨 +2
+화염 피해 32% 증가
+최대 생명력 +120
+힘 +40
+    </Item>
+    <Item id="8">
+Rarity: RARE
+화염 저항 · 물리 반지
+루비 반지
+Item Level: 80
+물리 피해 12~20 추가
+최대 생명력 +90
+화염 저항 +38%
+카오스 저항 +22%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+화염 저항 · 힘 반지
+루비 반지
+Item Level: 80
+화염 피해 22~38 추가
+최대 생명력 +90
+화염 저항 +38%
+힘 +32
+    </Item>
+    <Item id="10">
+Rarity: RARE
+생명력 · 힘 허리띠
+중량 허리띠
+Item Level: 80
+Armour: 380
+최대 생명력 +165
+화염 저항 +38%
+힘 +38
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>

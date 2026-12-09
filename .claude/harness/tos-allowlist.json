@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Baseline of Tauri capability permissions and generate_handler! commands. scripts/tos-guard.mjs fails when a permission or command is added. Removals are allowed.",
+  "note": "Baseline of Tauri capability permissions, generate_handler! commands, and pob2_call methods. scripts/tos-guard.mjs fails when a permission, a command, or a pob2_call method is added. Removals are allowed.",
   "capabilities": {
     "default.json": [
       "core:default",
@@ -34,6 +34,42 @@
     "ai_bridge::ai_open_external_url",
     "ai_bridge::ai_chat_start",
     "ai_bridge::ai_chat_cancel",
-    "ai_bridge::ai_mcp_tool_reply"
+    "ai_bridge::ai_mcp_tool_reply",
+    "pob2_bridge::pob2_status",
+    "pob2_bridge::pob2_call"
+  ],
+  "pob2Methods": [
+    "calcsBreakdown",
+    "calcsSheet",
+    "calcsSkillOptions",
+    "configOptions",
+    "craftItem",
+    "equippedItems",
+    "exportXml",
+    "gemSwapPower",
+    "itemAffixes",
+    "itemBases",
+    "itemSwapPower",
+    "itemTypes",
+    "loadBuild",
+    "newBuild",
+    "nodePower",
+    "outputs",
+    "parseItem",
+    "powerBase",
+    "rareTemplate",
+    "rareTemplates",
+    "setCalcMode",
+    "setCalcsSkill",
+    "setConfig",
+    "setFullDps",
+    "setItemRolls",
+    "setMainSkill",
+    "slotNames",
+    "socketables",
+    "statBreakdown",
+    "status",
+    "uniqueItem",
+    "uniques"
   ]
 }

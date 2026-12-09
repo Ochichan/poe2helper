@@ -1,0 +1,28 @@
+{
+  "fixture": "warrior-titan-boneshatter",
+  "player": {
+    "Life": 2555,
+    "EnergyShield": 0,
+    "Mana": 632,
+    "Spirit": 100,
+    "Armour": 11707,
+    "Evasion": 14,
+    "FireResist": -50,
+    "ColdResist": -50,
+    "LightningResist": -50,
+    "ChaosResist": 28,
+    "TotalDPS": 9399.9649072407,
+    "CombinedDPS": 9399.9649072407,
+    "FullDPS": 9399.9649072407,
+    "TotalDot": 0,
+    "CritChance": 7.178,
+    "Speed": 0.73062,
+    "TotalEHP": 3028.8692995999,
+    "PhysicalMaximumHitTaken": 4581,
+    "FireMaximumHitTaken": 2433,
+    "ChaosMaximumHitTaken": 5068,
+    "Str": 234,
+    "Dex": 45,
+    "Int": 51
+  }
+}

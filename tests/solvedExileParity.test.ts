@@ -364,7 +364,7 @@ describe('P8 & P9 parity: PoB2 XML/pobb.in codec and history change labels', () 
     };
 
     const xml = exportPob2Xml(rich, bundle);
-    expect(xml).toContain('<PathOfBuilding>');
+    expect(xml).toContain('<PathOfBuilding2>');
     const fromXml = parsePob2Xml(xml, bundle);
     expect(fromXml).not.toBeNull();
     expect(fromXml!.classId).toBe(rich.classId);

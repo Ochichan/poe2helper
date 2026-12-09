@@ -135,6 +135,74 @@ function findById<T extends { id: string }>(list: readonly T[], id: string, what
  * The item parser accepts any text so that a partial paste still shows something on screen.
  * A command needs a firmer answer, so it asks for the header the game puts on every copied item.
  */
+const POB_ITEM_TEXT_MAX_CHARS = 8000;
+const POB_CONFIG_MAX_KEYS = 200;
+
+/** The PoB2 outputs build.precise.get reports. */
+const PRECISE_STAT_KEYS = [
+  'TotalDPS',
+  'CombinedDPS',
+  'TotalDot',
+  'AverageDamage',
+  'Speed',
+  'CritChance',
+  'CritMultiplier',
+  'HitChance',
+  'Life',
+  'LifeUnreserved',
+  'EnergyShield',
+  'Mana',
+  'ManaUnreserved',
+  'Spirit',
+  'SpiritUnreserved',
+  'Str',
+  'Dex',
+  'Int',
+  'Armour',
+  'Evasion',
+  'BlockChance',
+  'FireResist',
+  'ColdResist',
+  'LightningResist',
+  'ChaosResist',
+  'TotalEHP',
+  'PhysicalMaximumHitTaken',
+  'FireMaximumHitTaken',
+  'ColdMaximumHitTaken',
+  'LightningMaximumHitTaken',
+  'ChaosMaximumHitTaken',
+] as const;
+
+/** Checks the argument of build.pob.config.set: PoB2 variable names mapped to a scalar or null. */
+function parsePobConfigValues(value: unknown): Record<string, number | boolean | string | null> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new AgentError('bad_argument', 'values must be a JSON object of PoB2 option names, for example {"enemyLevel":82}.');
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > POB_CONFIG_MAX_KEYS) {
+    throw new AgentError('bad_argument', `values needs between 1 and ${POB_CONFIG_MAX_KEYS} options.`);
+  }
+  const out: Record<string, number | boolean | string | null> = {};
+  for (const [key, raw] of entries) {
+    if (
+      !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) ||
+      key === '__proto__' ||
+      key === 'prototype' ||
+      Object.prototype.hasOwnProperty.call(Object.prototype, key)
+    ) {
+      throw new AgentError('bad_argument', `"${key.slice(0, 40)}" is not a PoB2 option name. Names are letters, digits and underscores.`);
+    }
+    const ok =
+      raw === null ||
+      typeof raw === 'boolean' ||
+      (typeof raw === 'number' && Number.isFinite(raw)) ||
+      (typeof raw === 'string' && raw.length <= 200);
+    if (!ok) throw new AgentError('bad_argument', `${key} must be a number, true or false, a string of at most 200 characters, or null.`);
+    out[key] = raw as number | boolean | string | null;
+  }
+  return out;
+}
+
 function requireItemText(text: string, store: AppStore): void {
   const hasHeader = /^\s*(Item Class|아이템 종류|Rarity|아이템 희귀도)\s*:/im.test(text);
   if (!hasHeader || !parsePoe2ItemText(text, store.selectedBuild)) {
@@ -1706,6 +1774,28 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.gear.equip-text',
+    group: 'build',
+    summary:
+      'Equip an item given as Path of Building 2 item text (English, starting with "Rarity:"). The text is kept as written and the PoB2 precise engine calculates from it.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'text', type: 'string', required: true, help: 'PoB2 item text. Use @file or @- to pass several lines' },
+    ],
+    mutates: true,
+    run: async ({ slot, text }, ctx) => {
+      if (!/^\s*Rarity\s*:/i.test(text) || text.length > POB_ITEM_TEXT_MAX_CHARS) {
+        throw new AgentError(
+          'bad_argument',
+          `This is not Path of Building 2 item text. It starts with "Rarity:" and is at most ${POB_ITEM_TEXT_MAX_CHARS} characters.`,
+        );
+      }
+      ctx.store().equipPobItemText(slot as GearSlotId, text);
+      const next = await settled(ctx);
+      return { slot: resolveEffectiveGear(next.pob2State)[slot as GearSlotId], ...buildNumbers(next) };
+    },
+  }),
+  command({
     name: 'build.rune.search',
     group: 'build',
     summary: 'Runes and soul cores that fit a gear slot, with the mods they give there.',
@@ -2130,7 +2220,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.setPob2State(imported.state);
       const next = await settled(ctx);
-      return { format: imported.format, name: next.pob2State.buildName, ...buildNumbers(next) };
+      return { format: imported.format, name: next.pob2State.buildName, warnings: imported.warnings ?? [], ...buildNumbers(next) };
     },
   }),
   command({
@@ -2400,6 +2490,118 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       ctx.store().updatePob2Config(checked);
       const next = await settled(ctx);
       return { config: resolveBuildConfig(next.pob2State.config), ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.pob.config.set',
+    group: 'build',
+    summary:
+      'Set Path of Building 2 calculation options by their PoB2 variable name, for the precise engine only. A null value removes the override. These win over the values build.config.set maps to PoB2.',
+    args: [
+      {
+        name: 'values',
+        type: 'json',
+        required: true,
+        help: 'for example {"enemyIsBoss":"Pinnacle","conditionEnemyShocked":true,"enemyLevel":82,"usePowerCharges":null}',
+      },
+    ],
+    mutates: true,
+    run: async ({ values }, ctx) => {
+      ctx.store().setPobConfigValues(parsePobConfigValues(values));
+      const next = await settled(ctx);
+      return { pobConfig: next.pob2State.pobConfig ?? {} };
+    },
+  }),
+  command({
+    name: 'build.node.attribute',
+    group: 'build',
+    summary:
+      'Choose which attribute "+5 to any Attribute" passives grant. Path of Building 2 counts only the nodes that have a choice. "all" targets every allocated attribute node without one.',
+    args: [
+      { name: 'nodes', type: 'string', required: true, help: 'node ids separated by commas, or "all"' },
+      { name: 'attr', type: 'string', required: true, choices: ['str', 'dex', 'int', 'none'] },
+    ],
+    mutates: true,
+    run: async ({ nodes, attr }, ctx) => {
+      const store = ctx.store();
+      const tree = requireBundle(store).tree;
+      const isAttributeNode = (id: string) =>
+        Object.prototype.hasOwnProperty.call(tree.nodes, id) &&
+        Array.isArray(tree.nodes[id]?.stats) &&
+        tree.nodes[id].stats.includes('+5 to any Attribute');
+      const choices = store.pob2State.attributeNodeChoices ?? {};
+      const allMode = nodes.trim().toLowerCase() === 'all';
+      const ids = allMode
+        ? store.pob2State.allocatedNodeIds.filter((id) => isAttributeNode(id) && (attr === 'none' || !choices[id]))
+        : nodes
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean);
+      if (!allMode && ids.length === 0) {
+        throw new AgentError('bad_argument', 'Provide at least one node id or "all".');
+      }
+      const wrong = ids.filter((id) => !isAttributeNode(id));
+      if (wrong.length > 0) {
+        throw new AgentError('bad_argument', `Not a "+5 to any Attribute" node: ${wrong.slice(0, 5).join(', ')}. build.node.search finds node ids.`);
+      }
+      store.setPob2AttributeNodeChoice(ids, attr === 'none' ? null : (attr as 'str' | 'dex' | 'int'));
+      const next = await settled(ctx);
+      const after = next.pob2State.attributeNodeChoices ?? {};
+      const count = { str: 0, dex: 0, int: 0 };
+      for (const choice of Object.values(after)) count[choice] += 1;
+      return { changed: ids.length, count, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.precise.get',
+    group: 'build',
+    summary:
+      'Numbers from the embedded Path of Building 2 engine for the build on screen: DPS, pools, resistances, max hits, warnings and the item lines it could not read. Desktop app only; the web build answers available:false.',
+    args: [],
+    mutates: false,
+    run: async (_args, ctx) => {
+      if (!ctx.store().pobPrecise.view.available) {
+        return { available: false, engine: 'pob2', reason: 'The PoB2 engine runs in the desktop app only.' };
+      }
+      // The engine runs only while the build screen is open. Start it when there is no current result
+      // and wait for the answer, up to 11 seconds (under the desktop shell's 15 s reply timeout).
+      const initial = ctx.store().pobPrecise.view;
+      if (initial.state === 'idle' || initial.stale || initial.state === 'error') {
+        ctx.store().pobPrecise.refresh();
+        await ctx.settle();
+      }
+      const needsRun = () => {
+        const v = ctx.store().pobPrecise.view;
+        return v.state === 'idle' || v.state === 'calculating' || (v.state === 'ready' && v.stale);
+      };
+      for (let waited = 0; waited < 11_000 && needsRun(); waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const view = ctx.store().pobPrecise.view;
+      const player = view.outputs?.player ?? null;
+      const num = (key: string) => {
+        const value = player?.[key];
+        return typeof value === 'number' && Number.isFinite(value) ? value : null;
+      };
+      return {
+        available: true,
+        engine: 'pob2',
+        pobCommit: view.pobCommit,
+        state: view.state,
+        stale: view.stale,
+        calcMs: view.calcMs,
+        error: view.error,
+        mainSkill: view.outputs?.mainSkill ?? null,
+        fullDps: view.outputs?.fullDps?.combinedDPS ?? null,
+        stats: player
+          ? Object.fromEntries(PRECISE_STAT_KEYS.map((key) => [key, num(key)]))
+          : null,
+        minion: view.outputs?.minion
+          ? { CombinedDPS: view.outputs.minion.CombinedDPS ?? null, Life: view.outputs.minion.Life ?? null }
+          : null,
+        warnings: [...new Set([...view.loadWarnings, ...(view.outputs?.warnings ?? [])])],
+        notCounted: view.outputs?.notCounted ?? [],
+      };
     },
   }),
   command({
@@ -3336,6 +3538,9 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   clearPob2Compare: 'build.compare.clear',
   setPob2Notes: 'build.notes.set',
   updatePob2Config: 'build.config.set',
+  setPobConfigValues: 'build.pob.config.set',
+  setPob2AttributeNodeChoice: 'build.node.attribute',
+  equipPobItemText: 'build.gear.equip-text',
   setOfficialBuildGuide: 'build.guide.set',
   saveOfficialBuildToDisk: 'build.guide.save',
   loadLocalBuildFile: 'build.file.read',

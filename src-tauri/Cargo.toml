@@ -25,6 +25,8 @@ sha2 = "0.10"
 base64 = "0.22"
 url = "2"
 wraeclast-ctl = { path = "cli" }
+mlua = { version = "0.12", features = ["luajit", "vendored"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
@@ -43,5 +45,7 @@ members = ["cli"]
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
+# The embedded LuaJIT VM reports Lua errors by unwinding through Rust frames. Under "abort" an
+# out-of-memory error inside the VM would end the whole app, so this profile unwinds.
+panic = "unwind"
 strip = true

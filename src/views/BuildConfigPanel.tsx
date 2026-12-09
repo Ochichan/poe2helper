@@ -145,7 +145,8 @@ export function BuildConfigPanel({ store }: PanelProps) {
             기본값으로 되돌리기
           </button>
         </div>
-        {report && (
+        {/* The PoB2 stat bar above this panel already shows these figures when the precise engine is running. */}
+        {report && !store.pobPrecise.view.outputs && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[
               { labelKo: '유효 DPS', value: report.effectiveDps.toLocaleString('ko-KR') },

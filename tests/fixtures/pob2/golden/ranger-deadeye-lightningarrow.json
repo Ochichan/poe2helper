@@ -1,0 +1,28 @@
+{
+  "fixture": "ranger-deadeye-lightningarrow",
+  "player": {
+    "Life": 1893,
+    "EnergyShield": 0,
+    "Mana": 588,
+    "Spirit": 100,
+    "Armour": 0,
+    "Evasion": 5669,
+    "FireResist": -50,
+    "ColdResist": -45,
+    "LightningResist": -43,
+    "ChaosResist": 28,
+    "TotalDPS": 2237.69336616,
+    "CombinedDPS": 2243.9120695305,
+    "FullDPS": 2243.9120695305,
+    "TotalDot": 0,
+    "CritChance": 10.88,
+    "Speed": 1.5525,
+    "TotalEHP": 3706.120998438,
+    "PhysicalMaximumHitTaken": 2982,
+    "FireMaximumHitTaken": 1988,
+    "ChaosMaximumHitTaken": 4142,
+    "Str": 107,
+    "Dex": 101,
+    "Int": 30
+  }
+}

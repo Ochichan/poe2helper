@@ -1,0 +1,704 @@
+use super::bundle::{self, Bundle};
+use super::engine::{Engine, EngineOptions, MAX_ARGS_BYTES, MAX_LIVE_VMS};
+use super::vm::{Deadline, Vm, VmConfig, MAX_REPLY_BYTES};
+use super::POB2_METHODS;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+
+/// Every global name in the sandboxed VM after boot. A new global shows up as a diff here.
+const GLOBALS_SNAPSHOT: &[&str] = &[
+    "AND64",
+    "APP_NAME",
+    "AbortSubScript",
+    "ConClear",
+    "ConExecute",
+    "ConPrintTable",
+    "ConPrintf",
+    "Copy",
+    "Deflate",
+    "DrawImage",
+    "DrawImageQuad",
+    "DrawString",
+    "DrawStringCursorIndex",
+    "DrawStringWidth",
+    "Exit",
+    "GetAsyncCount",
+    "GetCallback",
+    "GetCloudProvider",
+    "GetCursorPos",
+    "GetDPIScaleOverridePercent",
+    "GetDrawColor",
+    "GetDrawLayer",
+    "GetRuntimePath",
+    "GetScreenScale",
+    "GetScreenSize",
+    "GetScriptPath",
+    "GetTime",
+    "GetUserPath",
+    "GetVirtualScreenSize",
+    "GetWorkDir",
+    "GlobalCache",
+    "GlobalGemAssignments",
+    "HashStats",
+    "HexToChar",
+    "ImportBuild",
+    "Inflate",
+    "IsKeyDown",
+    "IsSubScriptRunning",
+    "KeywordFlag",
+    "LaunchSubScript",
+    "LoadModule",
+    "MakeDir",
+    "MatchKeywordFlags",
+    "ModFlag",
+    "NOT64",
+    "NewArtHandle",
+    "NewFileSearch",
+    "NewImageHandle",
+    "OR64",
+    "OpenURL",
+    "PCall",
+    "PLoadModule",
+    "Paste",
+    "RemoveDir",
+    "RenderInit",
+    "Restart",
+    "SetBlendMode",
+    "SetCallback",
+    "SetClearColor",
+    "SetCursorPos",
+    "SetDPIScaleOverridePercent",
+    "SetDrawColor",
+    "SetDrawLayer",
+    "SetForeground",
+    "SetMainObject",
+    "SetProfiling",
+    "SetViewport",
+    "SetWindowTitle",
+    "SetWorkDir",
+    "ShowCursor",
+    "SkillType",
+    "SkillTypeName",
+    "SpawnProcess",
+    "StripEscapes",
+    "TakeScreenshot",
+    "Texture",
+    "UrlDecode",
+    "XOR64",
+    "_G",
+    "_VERSION",
+    "__callbackTable__",
+    "__mainObject__",
+    "__wl_log",
+    "__wl_pin_commit",
+    "__wl_read",
+    "alwaysPositiveRound",
+    "applyDDSCoords",
+    "arg",
+    "assert",
+    "bit",
+    "build",
+    "buildSites",
+    "bytesToFloat",
+    "bytesToInt",
+    "bytesToUInt",
+    "bytesToULong",
+    "bytesToUShort",
+    "cacheData",
+    "cacheSkillUUID",
+    "calcLib",
+    "calcSkillCooldown",
+    "calcSkillDuration",
+    "ceilSymmetric",
+    "ceil_b",
+    "codePointToUTF16",
+    "codePointToUTF8",
+    "collectgarbage",
+    "colorCodeToMarkupColour",
+    "colorCodes",
+    "common",
+    "convertUTF16to8",
+    "convertUTF8to16",
+    "copyFile",
+    "copyTable",
+    "copyTableSafe",
+    "coroutine",
+    "curseSlots",
+    "data",
+    "debug",
+    "defaultColorCodes",
+    "defaultTreeVersion",
+    "dofile",
+    "error",
+    "escapeGGGString",
+    "floor",
+    "floorSymmetric",
+    "floor_b",
+    "formatCalcStr",
+    "formatCalcVal",
+    "formatNumSep",
+    "formatPercent",
+    "formatRound",
+    "formatSec",
+    "gcinfo",
+    "getFormatNumSep",
+    "getFormatPercent",
+    "getFormatRound",
+    "getFormatSec",
+    "getHashFromString",
+    "getmetatable",
+    "hexToRGB",
+    "intToBytes",
+    "io",
+    "ipairs",
+    "isMouseInRegion",
+    "isValueInArray",
+    "isValueInArrayPred",
+    "isValueInTable",
+    "itemLib",
+    "jit",
+    "jsonToLua",
+    "latestTreeVersion",
+    "launch",
+    "legacyTargetVersion",
+    "liveTargetVersion",
+    "load",
+    "loadBuildFromJSON",
+    "loadBuildFromXML",
+    "loadfile",
+    "loadstring",
+    "main",
+    "math",
+    "mergeDB",
+    "modLib",
+    "murmurHash2",
+    "naturalSortCompare",
+    "new",
+    "newBuild",
+    "newClass",
+    "next",
+    "os",
+    "package",
+    "pairs",
+    "pairsSortByKey",
+    "pairsYield",
+    "pcall",
+    "prerequire",
+    "prettyPrintTable",
+    "print",
+    "profiling",
+    "rawequal",
+    "rawget",
+    "rawset",
+    "require",
+    "rev1kSep",
+    "round",
+    "roundSymmetric",
+    "runCallback",
+    "sanitiseText",
+    "select",
+    "setmetatable",
+    "specCopy",
+    "strHex64",
+    "string",
+    "supportEnabled",
+    "table",
+    "tableConcat",
+    "tableDeepEquals",
+    "tonumber",
+    "tostring",
+    "treeVersionList",
+    "treeVersions",
+    "triangular",
+    "type",
+    "unpack",
+    "updateColorCode",
+    "urlDecode",
+    "urlEncode",
+    "wipeEnv",
+    "wipeGlobalCache",
+    "wipeTable",
+    "wl",
+    "writeLuaTable",
+    "xpcall",
+    "zip",
+];
+
+fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("tests")
+        .join("fixtures")
+        .join("pob2")
+}
+
+fn test_vm_config() -> VmConfig {
+    VmConfig {
+        test_methods: true,
+        ..VmConfig::default()
+    }
+}
+
+fn shared_engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        Engine::new(EngineOptions {
+            vm: test_vm_config(),
+            ..EngineOptions::default()
+        })
+    })
+}
+
+/// Serializes tests that load builds onto `shared_engine` so parallel `cargo test` threads do
+/// not overwrite each other's loaded build between `loadBuild` and `outputs`/`exportXml`.
+fn shared_engine_guard() -> (&'static Engine, MutexGuard<'static, ()>) {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let guard = LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    (shared_engine(), guard)
+}
+
+fn internal(engine: &Engine, method: &str, args: Value) -> Result<Value, String> {
+    let reply = Engine::block_on(engine.call_internal(method.to_string(), args.to_string()))??;
+    serde_json::from_str(&reply).map_err(|e| e.to_string())
+}
+
+fn ok_result(v: Value) -> Value {
+    assert_eq!(v["ok"], json!(true), "call failed: {v}");
+    v["result"].clone()
+}
+
+#[test]
+fn bundle_parses_and_matches_pin() {
+    let pin = bundle::pin().expect("PIN.json parses");
+    let b = bundle::shared().expect("bundle loads and both hashes match");
+    assert_eq!(b.len(), pin.files);
+    assert_eq!(b.data_bytes() as u64, pin.raw_bytes);
+    assert!(b.get("src/Modules/Common.lua").is_some());
+    // A tampered pin must refuse to load.
+    let mut bad = pin.clone();
+    bad.container_sha256 = "0".repeat(64);
+    assert!(Bundle::from_gzip(bundle::BUNDLE_GZ, bad).is_err());
+    let mut bad = pin;
+    bad.bundle_sha256 = "0".repeat(64);
+    assert!(Bundle::from_gzip(bundle::BUNDLE_GZ, bad).is_err());
+}
+
+#[test]
+fn bundle_read_rejects_unsafe_paths() {
+    let b = bundle::shared().expect("bundle loads");
+    assert!(b.read("src/Modules/Common.lua").is_some());
+    assert!(b.read("./src//Modules/./Common.lua").is_some());
+    assert!(b.read("../src/Modules/Common.lua").is_none());
+    assert!(b.read("src/../src/Modules/Common.lua").is_none());
+    assert!(b.read("/src/Modules/Common.lua").is_none());
+    assert!(b.read("src\\Modules\\Common.lua").is_none());
+    assert!(b.read("").is_none());
+    assert!(b.read("src/Modules/Missing.lua").is_none());
+}
+
+#[test]
+fn vm_boots_and_method_list_matches_lua() {
+    let d = Arc::new(Deadline::new());
+    let vm =
+        Vm::boot(bundle::shared().expect("bundle"), &VmConfig::default(), d).expect("vm boots");
+    let all = vm.method_names().expect("method names");
+    // The sandbox probe is the only private method a production VM carries.
+    let private: Vec<&String> = all.iter().filter(|n| n.starts_with('_')).collect();
+    assert_eq!(private, vec!["_sandboxProbe"], "unexpected private methods");
+    let mut lua_methods: Vec<String> = all.into_iter().filter(|n| !n.starts_with('_')).collect();
+    lua_methods.sort();
+    let mut listed: Vec<String> = POB2_METHODS.iter().map(|s| s.to_string()).collect();
+    listed.sort();
+    assert_eq!(listed, lua_methods);
+    // build.rs embeds every file in pob2/wl. A stray file would ship, so the set is pinned here.
+    let modules: Vec<&str> = bundle::WL_MODULES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(
+        modules,
+        vec!["calcs.lua", "core.lua", "items.lua", "power.lua"]
+    );
+}
+
+#[test]
+fn stock_libraries_are_unreachable_through_the_registry() {
+    let d = Arc::new(Deadline::new());
+    let vm =
+        Vm::boot(bundle::shared().expect("bundle"), &VmConfig::default(), d).expect("vm boots");
+    let loaded = vm.registry_loaded().expect("_LOADED");
+    let names: Vec<&str> = loaded.iter().map(|(n, _)| n.as_str()).collect();
+    for banned in ["ffi", "debug", "jit.util", "jit.opt", "jit.profile"] {
+        assert!(
+            !names.contains(&banned),
+            "{banned} is still in the registry"
+        );
+    }
+    // Each library the registry holds is the trimmed table the sandbox exposes, not the stock one.
+    for lib in ["os", "io", "jit"] {
+        let entry = loaded.iter().find(|(n, _)| n == lib);
+        assert_eq!(
+            entry.map(|(_, same)| *same),
+            Some(true),
+            "registry {lib} differs from the sandbox global"
+        );
+    }
+    // The stock os table lost its process and file functions before the sandbox replaced it.
+    let leaked = vm
+        .eval_for_test(
+            "local out = {} \
+             for _, k in ipairs({'execute','remove','rename','exit','tmpname','getenv','setlocale'}) do \
+               if os[k] ~= nil and k ~= 'getenv' then out[#out + 1] = k end \
+             end \
+             for _, k in ipairs({'module','getfenv','setfenv','newproxy'}) do \
+               if rawget(_G, k) ~= nil then out[#out + 1] = k end \
+             end \
+             return table.concat(out, ',')",
+        )
+        .expect("eval");
+    assert_eq!(leaked, "", "reachable: {leaked}");
+}
+
+#[test]
+fn a_fresh_vm_does_not_answer_for_the_blank_character() {
+    let engine = Engine::new(EngineOptions {
+        vm: test_vm_config(),
+        ..EngineOptions::default()
+    });
+    let status = ok_result(internal(&engine, "status", json!({})).expect("status"));
+    assert_eq!(status["hasBuild"], json!(false));
+    for method in [
+        "outputs",
+        "calcsSheet",
+        "powerBase",
+        "exportXml",
+        "configOptions",
+    ] {
+        let v = internal(&engine, method, json!({})).expect("reply");
+        assert_eq!(v["ok"], json!(false), "{method} answered without a build");
+        assert!(
+            v["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("no build is loaded"),
+            "{method}: {v}"
+        );
+    }
+    // Item data needs no build.
+    ok_result(internal(&engine, "itemTypes", json!({})).expect("itemTypes"));
+    ok_result(internal(&engine, "newBuild", json!({})).expect("newBuild"));
+    ok_result(internal(&engine, "outputs", json!({})).expect("outputs after newBuild"));
+}
+
+#[test]
+fn out_of_memory_retires_the_vm_and_the_next_call_gets_a_fresh_one() {
+    let mut vm = test_vm_config();
+    // Boot needs about 300 MiB. This leaves the test method little room to grow.
+    vm.memory_limit = Some(640 << 20);
+    let engine = Engine::new(EngineOptions {
+        vm,
+        ..EngineOptions::default()
+    });
+    ok_result(internal(&engine, "newBuild", json!({})).expect("newBuild"));
+    let first = internal(&engine, "_eatMemory", json!({}));
+    // The dispatcher's own xpcall may catch the error, or the state may fail outside it. Either
+    // way the caller gets an error and never a result.
+    match first {
+        Ok(v) => assert_eq!(v["ok"], json!(false), "{v}"),
+        Err(msg) => assert!(msg.contains("memory"), "{msg}"),
+    }
+    // Whatever happened, the very next call works: the garbage was collected or the VM replaced.
+    ok_result(internal(&engine, "newBuild", json!({})).expect("newBuild after OOM"));
+    ok_result(internal(&engine, "outputs", json!({})).expect("outputs after OOM"));
+    assert!(engine.live_vms() <= 2);
+}
+
+#[test]
+fn oversized_builds_are_refused_before_they_load() {
+    let (engine, _guard) = shared_engine_guard();
+    let spec = "<Spec treeVersion=\"0_5\" nodes=\"\"/>".repeat(65);
+    let xml = format!("<PathOfBuilding2><Build level=\"1\"/><Tree activeSpec=\"1\">{spec}</Tree></PathOfBuilding2>");
+    let v = internal(engine, "loadBuild", json!({ "xml": xml })).expect("reply");
+    assert_eq!(v["ok"], json!(false), "{v}");
+    assert!(
+        v["error"].as_str().unwrap_or("").contains("over the limit"),
+        "{v}"
+    );
+}
+
+#[test]
+fn abandoned_vms_are_capped() {
+    let engine = Engine::new(EngineOptions {
+        call_deadline: Duration::from_millis(300),
+        watchdog_grace: Duration::from_millis(300),
+        vm: test_vm_config(),
+        ..EngineOptions::default()
+    });
+    for _ in 0..MAX_LIVE_VMS {
+        ok_result(internal(&engine, "status", json!({})).expect("status"));
+        let err = internal(&engine, "_spinForever", json!({})).expect_err("watchdog");
+        assert!(err.contains("did not answer"), "{err}");
+    }
+    assert_eq!(engine.live_vms(), MAX_LIVE_VMS);
+    let err = internal(&engine, "status", json!({})).expect_err("cap");
+    assert!(err.contains("still running"), "{err}");
+}
+
+#[test]
+fn sandbox_probe_flags_and_globals() {
+    // Run against a fresh VM so upstream scripts (e.g. ModParser's non-local `_`) from other
+    // tests cannot pollute `_G` before the snapshot check.
+    let engine = Engine::new(EngineOptions {
+        vm: test_vm_config(),
+        ..EngineOptions::default()
+    });
+    let probe = ok_result(internal(&engine, "_sandboxProbe", json!({})).expect("probe"));
+    let obj = probe.as_object().expect("probe object");
+    for (key, value) in obj {
+        if key != "globals" {
+            assert_eq!(value, &json!(true), "sandbox flag {key} is not true");
+        }
+    }
+    // A flag that disappears from the probe must fail too.
+    for key in [
+        "ffiUnavailable",
+        "ioPopenNil",
+        "osExecuteNil",
+        "osRemoveNil",
+        "packageLoadlibNil",
+        "stringDumpNil",
+        "debugSethookNil",
+        "bytecodeChunkRejected",
+        "etcHostsNil",
+        "writeOpenNil",
+        "cpathEmpty",
+        "moduleNil",
+        "fenvNil",
+        "newproxyNil",
+        "jitOnInert",
+        "loadedIsTrimmed",
+    ] {
+        assert_eq!(
+            obj.get(key),
+            Some(&json!(true)),
+            "sandbox flag {key} missing"
+        );
+    }
+    let globals: Vec<String> = obj["globals"]
+        .as_array()
+        .expect("globals array")
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    let expected: Vec<String> = GLOBALS_SNAPSHOT.iter().map(|s| s.to_string()).collect();
+    assert_eq!(globals, expected, "global names changed; review the diff");
+}
+
+#[test]
+fn unlisted_methods_never_reach_the_vm() {
+    let engine = Engine::default();
+    for method in ["_sandboxProbe", "noSuchMethod", "", "loadBuild "] {
+        let err = Engine::block_on(engine.call(method.to_string(), "{}".to_string()))
+            .expect("runtime")
+            .expect_err("method must be rejected");
+        assert!(err.contains("unknown PoB2 method"), "{err}");
+    }
+    assert!(
+        !engine.status().booted,
+        "a rejected call must not boot the VM"
+    );
+}
+
+#[test]
+fn status_does_not_boot() {
+    let engine = Engine::default();
+    let s = engine.status();
+    assert!(!s.booted);
+    assert!(s.boot_ms.is_none());
+}
+
+#[test]
+fn argument_and_reply_caps() {
+    let engine = shared_engine();
+    let big = "x".repeat(MAX_ARGS_BYTES + 1);
+    let err = Engine::block_on(engine.call_internal("status".into(), big))
+        .expect("runtime")
+        .expect_err("oversized args");
+    assert!(err.contains("over the"), "{err}");
+
+    let err = Engine::block_on(engine.call_internal("_bigReply".into(), "{}".into()))
+        .expect("runtime")
+        .expect_err("oversized reply");
+    assert!(err.contains("over the"), "{err}");
+    assert!(err.contains(&MAX_REPLY_BYTES.to_string()), "{err}");
+    // The VM is still usable afterwards.
+    ok_result(internal(engine, "status", json!({})).expect("status"));
+}
+
+#[test]
+fn deadline_hook_stops_a_plain_loop() {
+    // The hook exists only when the profile unwinds, which is always true for tests.
+    let engine = Engine::new(EngineOptions {
+        call_deadline: Duration::from_secs(1),
+        watchdog_grace: Duration::from_secs(10),
+        vm: test_vm_config(),
+        ..EngineOptions::default()
+    });
+    let started = std::time::Instant::now();
+    let v = internal(&engine, "_spinPlain", json!({})).expect("reply");
+    assert_eq!(v["ok"], json!(false), "{v}");
+    assert!(
+        v["error"].as_str().unwrap_or("").contains("deadline"),
+        "the loop must end by the deadline hook: {v}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(9));
+    ok_result(internal(&engine, "status", json!({})).expect("status after timeout"));
+}
+
+fn within_tolerance(actual: f64, golden: f64) -> (bool, f64) {
+    let diff = (actual - golden).abs();
+    (diff <= 1e-6 + 1e-9 * golden.abs(), diff)
+}
+
+#[test]
+fn fixtures_match_golden_outputs() {
+    let dir = fixtures_dir();
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("fixtures dir")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_suffix(".xml").map(str::to_string))
+        .collect();
+    names.sort();
+    assert!(names.len() >= 7, "expected seven fixtures, found {names:?}");
+    let (engine, _guard) = shared_engine_guard();
+    let mut max_diff = 0.0_f64;
+    for name in &names {
+        let xml = std::fs::read_to_string(dir.join(format!("{name}.xml"))).expect("xml");
+        let golden: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("golden").join(format!("{name}.json")))
+                .expect("golden file"),
+        )
+        .expect("golden json");
+        ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+        let out = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+        let mut compared = 0;
+        for (section, actual_obj) in [("player", &out["player"]), ("minion", &out["minion"])] {
+            let Some(fields) = golden[section].as_object() else {
+                continue;
+            };
+            for (field, want) in fields {
+                let want = want.as_f64().expect("golden number");
+                let got = actual_obj[field]
+                    .as_f64()
+                    .unwrap_or_else(|| panic!("{name}: {section}.{field} missing"));
+                let (ok, diff) = within_tolerance(got, want);
+                max_diff = max_diff.max(diff);
+                assert!(ok, "{name}: {section}.{field} got {got}, golden {want}");
+                compared += 1;
+            }
+        }
+        assert!(compared >= 20, "{name}: only {compared} fields compared");
+    }
+    println!("largest golden difference: {max_diff:e}");
+}
+
+#[test]
+fn bare_self_closing_specs_are_refused_before_loading() {
+    let (engine, _guard) = shared_engine_guard();
+    let spec = "<Spec/>".repeat(65);
+    let xml = format!(
+        "<PathOfBuilding2><Build level=\"1\"/><Tree activeSpec=\"1\">{spec}</Tree></PathOfBuilding2>"
+    );
+    let v = internal(engine, "loadBuild", json!({ "xml": xml })).expect("reply");
+    assert_eq!(v["ok"], json!(false), "{v}");
+    assert!(
+        v["error"].as_str().unwrap_or("").contains("over the limit"),
+        "{v}"
+    );
+}
+
+#[test]
+fn failed_set_calcs_skill_leaves_build_and_sheet_unchanged() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("sorceress-stormweaver-spark-es.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+    let sheet_before = ok_result(internal(engine, "calcsSheet", json!({})).expect("calcsSheet"));
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    let failed = internal(
+        engine,
+        "setCalcsSkill",
+        json!({ "socketGroup": 1, "statSet": 2, "part": 99 }),
+    )
+    .expect("reply");
+    assert_eq!(failed["ok"], json!(false), "{failed}");
+
+    let sheet_after = ok_result(internal(engine, "calcsSheet", json!({})).expect("calcsSheet"));
+    let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(sheet_before, sheet_after);
+    assert_eq!(xml_before, xml_after);
+}
+
+#[test]
+fn sceptre_self_swap_preserves_offhand_and_build_state() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("witch-lich-skeletalwarrior.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+    let items = ok_result(internal(engine, "equippedItems", json!({})).expect("equippedItems"));
+    let weapon1_raw = items
+        .as_array()
+        .expect("items array")
+        .iter()
+        .find(|item| item["slot"] == json!("Weapon 1"))
+        .and_then(|item| item["raw"].as_str())
+        .expect("Weapon 1 raw text")
+        .to_string();
+
+    let groups_before =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs"))["socketGroups"].clone();
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    let swap = ok_result(
+        internal(
+            engine,
+            "itemSwapPower",
+            json!({ "slot": "Weapon 1", "raw": weapon1_raw }),
+        )
+        .expect("itemSwapPower"),
+    );
+    let deltas = swap["deltas"].as_object().expect("deltas object");
+    assert!(
+        !deltas.contains_key("EnergyShield") && !deltas.contains_key("TotalEHP"),
+        "sceptre self-swap unexpectedly dropped offhand: {deltas:?}"
+    );
+
+    let groups_after =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs"))["socketGroups"].clone();
+    let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(groups_before, groups_after);
+    assert_eq!(xml_before, xml_after);
+}
+
+#[test]
+fn node_power_does_not_leak_granted_skill_level() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("witch-lich-skeletalwarrior.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+    let groups_before =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs"))["socketGroups"].clone();
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    ok_result(internal(engine, "nodePower", json!({ "nodeIds": [2254] })).expect("nodePower"));
+
+    let groups_after =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs"))["socketGroups"].clone();
+    let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(groups_before, groups_after);
+    assert_eq!(xml_before, xml_after);
+}

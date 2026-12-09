@@ -1,0 +1,260 @@
+import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
+import type { AppStore } from '../../store/useAppStore';
+import type { Pob2CalcReport } from '../../types/pob2';
+import type { PobOutputMap } from '../../types/pobPrecise';
+import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './pobFormat';
+
+interface Props {
+  store: AppStore;
+  report: Pob2CalcReport | null;
+  /** Forces the built-in estimate (e.g. when the Calcs tab switches to estimate mode). */
+  forceEstimate?: boolean;
+  /** Opens the breakdown of one stat. Absent while the Calcs data is not available. */
+  onInspect?: (stat: string, labelKo: string) => void;
+  onShowNotCounted?: () => void;
+}
+
+interface Cell {
+  key: string;
+  labelKo: string;
+  value: string;
+  tone?: 'gold' | 'jade' | 'crimson' | 'fire' | 'cold' | 'lightning' | 'chaos';
+  hint?: string;
+  stat?: string;
+}
+
+function resistCell(
+  p: PobOutputMap,
+  stat: string,
+  labelKo: string,
+  tone: Cell['tone'],
+): Cell {
+  const value = pobNum(p, stat);
+  const over = pobNum(p, `${stat}OverCap`);
+  return {
+    key: stat,
+    labelKo,
+    value: fmtPct(value),
+    tone: value !== null && value < 0 ? 'crimson' : tone,
+    hint: over && over > 0 ? `한도 초과 +${fmtInt(over)}%` : undefined,
+    stat,
+  };
+}
+
+function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ titleKo: string; cells: Cell[] }> {
+  const dps = headlineDps(p, minion);
+  const speed = pobNum(p, 'Speed');
+  const eleCandidates = (['FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken'] as const)
+    .map((stat) => ({ stat, value: pobNum(p, stat) }))
+    .filter((entry): entry is { stat: 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken'; value: number } => entry.value !== null);
+  const minEle = eleCandidates.length > 0 ? eleCandidates.reduce((best, cur) => (cur.value < best.value ? cur : best)) : null;
+  const spirit = pobNum(p, 'Spirit');
+  const spiritFree = pobNum(p, 'SpiritUnreserved');
+  return [
+    {
+      titleKo: '공격',
+      cells: [
+        { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', stat: dps.stat },
+        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(p, 'AverageDamage')), stat: 'AverageDamage' },
+        { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(p, 'CritChance'), 1), stat: 'CritChance' },
+        { key: 'speed', labelKo: '초당 사용', value: speed === null ? '—' : speed.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), stat: 'Speed' },
+      ],
+    },
+    {
+      titleKo: '자원',
+      cells: [
+        { key: 'life', labelKo: '생명력', value: fmtInt(pobNum(p, 'Life')), tone: 'crimson', stat: 'Life' },
+        { key: 'es', labelKo: '에너지 보호막', value: fmtInt(pobNum(p, 'EnergyShield')), tone: 'cold', stat: 'EnergyShield' },
+        { key: 'mana', labelKo: '마나', value: fmtInt(pobNum(p, 'Mana')), stat: 'Mana' },
+        {
+          key: 'spirit',
+          labelKo: '정신력',
+          value: spirit === null ? '—' : `${fmtInt(spiritFree ?? spirit)} / ${fmtInt(spirit)}`,
+          hint: '남은 정신력 / 전체',
+          stat: 'Spirit',
+        },
+      ],
+    },
+    {
+      titleKo: '저항',
+      cells: [
+        resistCell(p, 'FireResist', '화염', 'fire'),
+        resistCell(p, 'ColdResist', '냉기', 'cold'),
+        resistCell(p, 'LightningResist', '번개', 'lightning'),
+        resistCell(p, 'ChaosResist', '카오스', 'chaos'),
+      ],
+    },
+    {
+      titleKo: '방어',
+      cells: [
+        { key: 'armour', labelKo: '방어도', value: fmtInt(pobNum(p, 'Armour')), stat: 'Armour' },
+        { key: 'evasion', labelKo: '회피', value: fmtInt(pobNum(p, 'Evasion')), hint: `회피 확률 ${fmtPct(pobNum(p, 'EvadeChance'))}`, stat: 'Evasion' },
+        { key: 'block', labelKo: '막기', value: fmtPct(pobNum(p, 'EffectiveBlockChance') ?? pobNum(p, 'BlockChance')), stat: 'BlockChance' },
+        { key: 'deflect', labelKo: '편향', value: fmtPct(pobNum(p, 'DeflectChance')), stat: 'DeflectChance' },
+      ],
+    },
+    {
+      titleKo: '생존',
+      cells: [
+        { key: 'ehp', labelKo: '유효 생명력', value: fmtCompact(pobNum(p, 'TotalEHP')), tone: 'jade', stat: 'TotalEHP' },
+        { key: 'physmax', labelKo: '물리 최대 피격', value: fmtCompact(pobNum(p, 'PhysicalMaximumHitTaken')), stat: 'PhysicalMaximumHitTaken' },
+        {
+          key: 'elemax',
+          labelKo: '원소 최대 피격',
+          value: minEle ? fmtCompact(minEle.value) : '—',
+          hint: '세 원소 중 가장 낮은 값',
+          stat: minEle?.stat ?? 'FireMaximumHitTaken',
+        },
+        { key: 'chaosmax', labelKo: '카오스 최대 피격', value: fmtCompact(pobNum(p, 'ChaosMaximumHitTaken')), stat: 'ChaosMaximumHitTaken' },
+      ],
+    },
+  ];
+}
+
+function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell[] }> {
+  return [
+    {
+      titleKo: '공격',
+      cells: [
+        { key: 'dps', labelKo: 'DPS', value: fmtCompact(r.effectiveDps), tone: 'gold' },
+        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(r.avgHit) },
+        { key: 'crit', labelKo: '치명타', value: fmtPct(r.effectiveCritChancePct, 1) },
+        { key: 'speed', labelKo: '초당 사용', value: r.actionsPerSec.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) },
+      ],
+    },
+    {
+      titleKo: '자원',
+      cells: [
+        { key: 'life', labelKo: '생명력', value: fmtInt(r.totalLife), tone: 'crimson' },
+        { key: 'es', labelKo: '에너지 보호막', value: fmtInt(r.totalEs), tone: 'cold' },
+        { key: 'spirit', labelKo: '정신력', value: `${fmtInt(r.freeSpirit)} / ${fmtInt(r.totalSpirit)}`, hint: '남은 정신력 / 전체' },
+      ],
+    },
+    {
+      titleKo: '저항',
+      cells: [
+        { key: 'ele', labelKo: '원소', value: fmtPct(r.eleResPct), tone: r.eleResPct < 0 ? 'crimson' : 'lightning', hint: `한도 ${r.maxEleResPct}%` },
+        { key: 'chaos', labelKo: '카오스', value: fmtPct(r.chaosResPct), tone: r.chaosResPct < 0 ? 'crimson' : 'chaos' },
+      ],
+    },
+    {
+      titleKo: '방어',
+      cells: [
+        { key: 'armour', labelKo: '방어도', value: fmtInt(r.totalArmour) },
+        { key: 'evasion', labelKo: '회피', value: fmtInt(r.totalEvasion) },
+        { key: 'deflect', labelKo: '편향', value: fmtPct(r.effectiveDeflectPct) },
+      ],
+    },
+    {
+      titleKo: '생존',
+      cells: [
+        { key: 'ehp', labelKo: '유효 생명력', value: fmtCompact(r.overallEhp), tone: 'jade' },
+        { key: 'physmax', labelKo: '물리 최대 피격', value: fmtCompact(r.physMaxHit) },
+        { key: 'elemax', labelKo: '원소 최대 피격', value: fmtCompact(r.eleMaxHit) },
+      ],
+    },
+  ];
+}
+
+export function PobStatBar({ store, report, forceEstimate = false, onInspect, onShowNotCounted }: Props) {
+  const { view, refresh } = store.pobPrecise;
+  const precise = !forceEstimate && view.available && view.outputs ? view.outputs : null;
+  const groups = precise ? preciseGroups(precise.player, precise.minion) : report ? estimateGroups(report) : [];
+  if (groups.length === 0) return null;
+
+  const notCounted = precise?.notCounted.length ?? 0;
+  // The load step and the calculation report some warnings twice. Each one counts once.
+  const warnings = precise ? new Set([...precise.warnings, ...view.loadWarnings]).size : 0;
+  const previewRules = (store.pob2State.patchMode ?? '0.5') === '1.0';
+  const busy = view.state === 'calculating';
+
+  return (
+    <section className={`pob-statbar ${precise && view.stale ? 'is-stale' : ''}`} aria-label="빌드 핵심 수치">
+      <header className="pob-statbar-head">
+        {precise ? (
+          <span className="pob-engine-chip is-precise" title={`Path of Building 2 ${view.pobCommit ? view.pobCommit.slice(0, 7) : ''} 엔진으로 계산한 값입니다.`}>
+            <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
+            PoB2 정밀 계산
+            <span className="pob-engine-meta num">0.5 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+          </span>
+        ) : forceEstimate ? (
+          <span className="pob-engine-chip" title="간이 추정 모드가 선택되어 앱 내장 계산기 값을 보여 줍니다.">
+            <Cpu size={12} />
+            간이 추정
+            <span className="pob-engine-meta">앱 내장 계산기</span>
+          </span>
+        ) : view.available ? (
+          <span className="pob-engine-chip" role="status">
+            <span className={`pob-engine-dot ${view.state === 'error' ? 'is-error' : 'is-busy'}`} />
+            {view.state === 'error' ? 'PoB2 엔진 오류 · 간이 추정 표시 중' : 'PoB2 엔진 준비 중 · 간이 추정 표시 중'}
+          </span>
+        ) : (
+          <span className="pob-engine-chip" title="PoB2 정밀 계산은 데스크톱 앱에서 동작합니다. 웹에서는 내장 간이 계산기 값을 보여 줍니다.">
+            <Cpu size={12} />
+            간이 추정
+            <span className="pob-engine-meta">정밀 계산은 데스크톱 앱</span>
+          </span>
+        )}
+
+        <div className="pob-statbar-flags">
+          {precise && previewRules && (
+            <span className="meta-chip" title="PoB2에는 1.0 트리와 규칙이 아직 없습니다. 1.0 프리뷰 규칙은 간이 추정에만 들어갑니다.">
+              1.0 프리뷰 규칙 미반영
+            </span>
+          )}
+          {notCounted > 0 && (
+            <button type="button" className="pob-flag-btn is-amber" onClick={onShowNotCounted}>
+              <AlertTriangle size={12} />
+              계산 제외 {notCounted}줄
+            </button>
+          )}
+          {warnings > 0 && (
+            <button type="button" className="pob-flag-btn" onClick={onShowNotCounted}>
+              경고 {warnings}건
+            </button>
+          )}
+          {view.state === 'error' && (
+            <button type="button" className="pob-flag-btn is-crimson" onClick={refresh} title={view.error ?? undefined}>
+              <RefreshCw size={12} />
+              다시 계산
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="pob-statbar-grid">
+        {groups.map((group) => (
+          <div key={group.titleKo} className="pob-stat-group">
+            <div className="pob-stat-group-title">{group.titleKo}</div>
+            <dl className="pob-stat-cells">
+              {group.cells.map((cell) => {
+                const clickable = Boolean(precise && onInspect && cell.stat);
+                const body = (
+                  <>
+                    <dt>{cell.labelKo}</dt>
+                    <dd className={`num ${cell.tone ? `tone-${cell.tone}` : ''}`}>{cell.value}</dd>
+                  </>
+                );
+                return clickable ? (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    className="pob-stat-cell is-clickable"
+                    title={cell.hint ? `${cell.hint} · 눌러서 계산 내역 보기` : '눌러서 계산 내역 보기'}
+                    onClick={() => onInspect?.(cell.stat as string, cell.labelKo)}
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <div key={cell.key} className="pob-stat-cell" title={cell.hint}>
+                    {body}
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

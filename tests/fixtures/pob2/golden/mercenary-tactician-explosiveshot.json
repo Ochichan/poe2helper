@@ -1,0 +1,28 @@
+{
+  "fixture": "mercenary-tactician-explosiveshot",
+  "player": {
+    "Life": 1925,
+    "EnergyShield": 0,
+    "Mana": 632,
+    "Spirit": 100,
+    "Armour": 7755,
+    "Evasion": 5739,
+    "FireResist": -50,
+    "ColdResist": -43,
+    "LightningResist": -43,
+    "ChaosResist": 28,
+    "TotalDPS": 2293.1477797092,
+    "CombinedDPS": 2317.19194528,
+    "FullDPS": 2317.19194528,
+    "TotalDot": 0,
+    "CritChance": 7.03,
+    "Speed": 0.78386098791534,
+    "TotalEHP": 4106.1207385568,
+    "PhysicalMaximumHitTaken": 3525,
+    "FireMaximumHitTaken": 1927,
+    "ChaosMaximumHitTaken": 4014,
+    "Str": 122,
+    "Dex": 49,
+    "Int": 51
+  }
+}

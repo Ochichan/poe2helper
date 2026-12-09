@@ -106,7 +106,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <h2 className="panel-title">부위별 옵션 기여 순위 · 가중합 거래 검색</h2>
+              <h2 className="panel-title">부위별 옵션 기여 순위 (간이 추정) · 가중합 거래 검색</h2>
               <div className="segmented" role="group" aria-label="옵션 가중치 목표">
                 {(
                   [
@@ -330,7 +330,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">
               <Scale size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-              붙여넣은 매물 즉시 비교
+              붙여넣은 매물 즉시 비교{store.pobPrecise.view.available ? ' (간이 추정)' : ''}
             </h2>
             <div style={{ display: 'inline-flex', gap: 6 }}>
               <button

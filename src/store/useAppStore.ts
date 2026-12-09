@@ -23,6 +23,7 @@ import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeDa
 import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
+import { gearSlotFromPobItemText, socketableNames } from '../engine/pobItemText';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import {
   BUILD_NOTES_LIMIT,
@@ -102,6 +103,7 @@ import {
 } from '../types/ai';
 import { playHideoutChime } from '../services/soundAlert';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
+import { usePobPrecise } from './usePobPrecise';
 import type {
   DisplayPreferences,
   EquippedGearSlot,
@@ -1869,6 +1871,57 @@ export function useAppStore() {
     [pushToast],
   );
 
+  /** Writes Path of Building 2 config tab inputs. A null or empty value removes the input. */
+  const setPobConfigValues = useCallback((values: Record<string, number | boolean | string | null>) => {
+    setPob2State((prev) => {
+      const next = { ...(prev.pobConfig ?? {}) };
+      for (const [key, value] of Object.entries(values)) {
+        if (key === '__proto__' || key === 'prototype' || Object.prototype.hasOwnProperty.call(Object.prototype, key)) {
+          continue;
+        }
+        if (value === null || value === '') delete next[key];
+        else if (Object.prototype.hasOwnProperty.call(next, key) || Object.keys(next).length < 256) {
+          next[key] = value;
+        }
+      }
+      return { ...prev, pobConfig: next };
+    });
+  }, []);
+
+  /** Chooses the attribute that "+5 to any Attribute" passives grant, for one node or several. Null clears the choice. */
+  const setPob2AttributeNodeChoice = useCallback((nodeIds: string | string[], attr: 'str' | 'dex' | 'int' | null) => {
+    const ids = Array.isArray(nodeIds) ? nodeIds : [nodeIds];
+    if (ids.length === 0) return;
+    setPob2State((prev) => {
+      const next = { ...(prev.attributeNodeChoices ?? {}) };
+      for (const nodeId of ids) {
+        if (attr === null) delete next[nodeId];
+        else next[nodeId] = attr;
+      }
+      return { ...prev, attributeNodeChoices: next };
+    });
+  }, []);
+
+  /** Equips an item given as Path of Building 2 item text and keeps that text for the precise engine. */
+  const equipPobItemText = useCallback(
+    (slotId: GearSlotId, rawText: string) => {
+      const names = pob2Bundle ? socketableNames(pob2Bundle.socketables) : undefined;
+      const item = gearSlotFromPobItemText(slotId, rawText, names);
+      setPob2State((prev) => {
+        if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+          const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
+          return { ...prev, weaponSet2: { ...ws2, [slotId]: { ...item, slotKo: ws2[slotId].slotKo } } };
+        }
+        return { ...prev, gear: { ...prev.gear, [slotId]: { ...item, slotKo: prev.gear[slotId].slotKo } } };
+      });
+      pushToast('jade', '아이템 장착', `${item.nameKo || item.baseType} 장착 완료. PoB2 정밀 계산에 반영됩니다.`);
+    },
+    [pob2Bundle, pushToast],
+  );
+
+  // The engine uses about 300 MB once booted, so it runs only while the build screen is open.
+  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build');
+
   const savePob2TreeSpec = useCallback(
     (nameKo: string) => {
       const id = `tspec-${Date.now()}`;
@@ -1880,6 +1933,8 @@ export function useAppStore() {
           socketedJewels: { ...prev.socketedJewels },
           weaponSetNodes: prev.weaponSetNodes ? structuredClone(prev.weaponSetNodes) : undefined,
           anointedNodeId: prev.anointedNodeId ?? null,
+          ...(prev.attributeNodeChoices ? { attributeNodeChoices: { ...prev.attributeNodeChoices } } : {}),
+          ...(prev.jewelItems ? { jewelItems: { ...prev.jewelItems } } : {}),
         };
         return {
           ...prev,
@@ -1903,6 +1958,9 @@ export function useAppStore() {
           socketedJewels: { ...spec.socketedJewels },
           weaponSetNodes: spec.weaponSetNodes ? structuredClone(spec.weaponSetNodes) : undefined,
           anointedNodeId: spec.anointedNodeId ?? null,
+          // A spec saved before these fields existed leaves the current choices in place.
+          ...(spec.attributeNodeChoices ? { attributeNodeChoices: { ...spec.attributeNodeChoices } } : {}),
+          ...(spec.jewelItems ? { jewelItems: { ...spec.jewelItems } } : {}),
           activeTreeSpecId: spec.id,
         };
       });
@@ -3382,6 +3440,10 @@ export function useAppStore() {
     unallocatePob2WeaponSetNode,
     clearPob2WeaponSetNodes,
     setPob2AnointedNode,
+    setPobConfigValues,
+    setPob2AttributeNodeChoice,
+    equipPobItemText,
+    pobPrecise,
     savePob2TreeSpec,
     switchPob2TreeSpec,
     deletePob2TreeSpec,

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="0_1" className="Huntress" ascendClassName="Amazon" mainSocketGroup="1" buildName="아마존 회피 0 갑옷 날먹 · 명중률 똥옵션 확정 치명타 창"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" nodes="50459,13828,1140,15507,48401,35987,29582,19104,43923,28992,29843,20831,22795,42781,10909,33053,4844,58013,50795,16489,28556,53996,9941,38888,48568,26786,42250,44014,11855,30829,56999,61312,21280,28050,63888,35901,12120,51606,62464,17854,9275,5704,62166,19337,60735,11825,42794,31433,47374,18049,5802,39569,3458,45609,56776,60505,65009,29517,37695,11813,30456,32701,43877,51522,56493,26598,54176,55463,27875,23915,41529,21380,50469,29479,34136,13411,48198,15975,62984,21336,49220,53960,30555,4203,42736,60685,2254,14658,12253,35696,24070,58397,2334,65091,51707,41736,6109,63254,46071,9294,528,41008,35033,55796"/>
+  </Tree>
+  <Skills>
+    <Skill enabled="true" label="매핑 주력: 번개 창 (1.0 이동 페널티 50% 완화)" includeInFullDPS="false">
+      <Gem nameSpec="Lightning Spear" skillId="LightningSpearPlayer" level="20" quality="20" enabled="true" count="1"/>
+      <Gem nameSpec="Elemental Armament II" skillId="SupportElementalArmamentPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Lightning Penetration" skillId="SupportLightningPenetrationPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Supercritical" skillId="SupportIncreasedCriticalDamagePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Rapid Attacks II" skillId="SupportRapidAttacksPlayerTwo" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Longshot II" skillId="SupportFarCombatPlayerTwo" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="보스 극딜: 폭풍 창 (약점 50% 증폭)" includeInFullDPS="false">
+      <Gem nameSpec="Storm Lance" skillId="StormLancePlayer" level="20" quality="0" enabled="true" count="1"/>
+      <Gem nameSpec="Concentrated Area" skillId="SupportConcentratedAreaPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Supercritical" skillId="SupportIncreasedCriticalDamagePlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Lightning Penetration" skillId="SupportLightningPenetrationPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>
+    <Skill enabled="true" label="징표: 저격수의 징표" includeInFullDPS="false">
+      <Gem nameSpec="Sniper&apos;s Mark" skillId="SnipersMarkPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 천둥의 전령" includeInFullDPS="false">
+      <Gem nameSpec="Herald of Thunder" skillId="HeraldOfThunderPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 바람의 무희" includeInFullDPS="false">
+      <Gem nameSpec="Wind Dancer" skillId="WindDancerPlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+    <Skill enabled="true" label="정신력: 유령 무용 (회피+ES 시너지)" includeInFullDPS="false">
+      <Gem nameSpec="Ghost Dance" skillId="GhostDancePlayer" level="20" quality="0" enabled="true" count="1"/>
+    </Skill>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+명중률 T1 똥옵션 → 종결 번개 창
+창 (Spear)
+Item Level: 80
+Physical Damage: 175-315
+Attacks per Second: 1.65
+Critical Hit Chance: 10.5%
+명중률 +620 (Penetrate → 물리 +155 · Critical Strike 초과 명중 치확)
+국부 물리 피해 증가 접두
+공격 속도 16% 증가
+치명타 피해 보너스 +30%
+    </Item>
+    <Item id="2">
+Rarity: RARE
+굴절 버클러 (Idol of Greust)
+버클러
+Item Level: 80
+Evasion: 360
+최대 생명력 +110
+모든 원소 저항 +20%
+민첩 +28
+    </Item>
+    <Item id="3">
+Rarity: RARE
+순수 회피 720 투구 (2배 1,440 · Ulaman 명중 +720)
+회피 투구
+Item Level: 80
+Evasion: 720
+최대 생명력 +135
+번개 저항 +38%
+카오스 저항 +24%
+    </Item>
+    <Item id="4">
+Rarity: RARE
+회피 0 순수 ES 갑옷 (Stalking Panther 페널티 삭제!)
+에너지 보호막 갑옷
+Item Level: 80
+Energy Shield: 760
+최대 생명력 +190
+정신력 +35
+화염 저항 +38%
+냉기 저항 +38%
+    </Item>
+    <Item id="5">
+Rarity: RARE
+순수 회피 520 장갑 (2배 1,040 · 패링 행운 치확)
+회피 장갑
+Item Level: 80
+Evasion: 520
+최대 생명력 +115
+공격 속도 14% 증가
+치명타 피해 보너스 +28%
+번개 저항 +36%
+    </Item>
+    <Item id="6">
+Rarity: RARE
+순수 회피 560 장화 (2배 1,120)
+회피 장화
+Item Level: 80
+Evasion: 560
+이동 속도 30% 증가
+최대 생명력 +130
+냉기 저항 +36%
+화염 저항 +36%
+    </Item>
+    <Item id="7">
+Rarity: RARE
+명중률 · 치명타 배율 목걸이
+목걸이
+Item Level: 80
+모든 투사체 스킬 레벨 +2
+치명타 피해 보너스 +36%
+최대 생명력 +110
+모든 원소 저항 +16%
+    </Item>
+    <Item id="8">
+Rarity: RARE
+명중률 · 번개 추가 피해 반지
+토파즈 반지
+Item Level: 80
+명중률 +280
+번개 피해 6~58 추가
+최대 생명력 +80
+화염 저항 +36%
+    </Item>
+    <Item id="9">
+Rarity: RARE
+물리 · 카오스 저항 반지
+자수정 반지
+Item Level: 80
+물리 피해 12~22 추가
+최대 생명력 +80
+냉기 저항 +36%
+카오스 저항 +22%
+    </Item>
+    <Item id="10">
+Rarity: RARE
+생명력 · 저항 허리띠
+Rawhide Belt
+Item Level: 80
+최대 생명력 +160
+번개 저항 +36%
+민첩 +34
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+      <Slot name="Gloves" itemId="5"/>
+      <Slot name="Boots" itemId="6"/>
+      <Slot name="Amulet" itemId="7"/>
+      <Slot name="Ring 1" itemId="8"/>
+      <Slot name="Ring 2" itemId="9"/>
+      <Slot name="Belt" itemId="10"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>
