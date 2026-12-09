@@ -394,69 +394,73 @@ export function CommandView({ store }: CommandViewProps) {
             </div>
 
             {bottomTab === 'ledger' ? (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>시각</th>
-                    <th>지휘관</th>
-                    <th>티어 · 병력</th>
-                    <th>주요 전리품</th>
-                    <th className="right">순골드</th>
-                    <th className="right">환산 수익</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {store.ledger.slice(0, 7).map((row) => {
-                    const net = row.goldReturned - row.goldSpent;
-                    return (
-                      <tr key={row.id}>
-                        <td className="num nowrap">{row.timestamp}</td>
-                        <td className="cell-strong nowrap">{row.commanderName}</td>
-                        <td className="nowrap">
-                          <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
-                            {row.waystoneTier}티어
-                          </span>
-                          {row.troopSetup}
-                        </td>
-                        <td>{row.notableDrop}</td>
-                        <td
-                          className="right num nowrap"
-                          style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
-                        >
-                          {net >= 0 ? '+' : ''}
-                          {net.toLocaleString()}
-                        </td>
-                        <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>적군 병종</th>
-                    <th>추천 카운터</th>
-                    <th>배치 요령</th>
-                    <th className="right">승률 보정</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {store.troopCounters.map((rule) => (
-                    <tr key={rule.id}>
-                      <td className="cell-strong nowrap">{rule.enemyKo}</td>
-                      <td className="nowrap" style={{ color: 'var(--jade)', fontWeight: 600 }}>
-                        {rule.counterUnitKo}
-                      </td>
-                      <td>{rule.bonusTipKo}</td>
-                      <td className="right num nowrap" style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>
-                        {rule.winRateBoost}
-                      </td>
+              <div className="table-x-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>시각</th>
+                      <th>지휘관</th>
+                      <th>티어 · 병력</th>
+                      <th>주요 전리품</th>
+                      <th className="right">순골드</th>
+                      <th className="right">환산 수익</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {store.ledger.slice(0, 7).map((row) => {
+                      const net = row.goldReturned - row.goldSpent;
+                      return (
+                        <tr key={row.id}>
+                          <td className="num nowrap">{row.timestamp}</td>
+                          <td className="cell-strong nowrap">{row.commanderName}</td>
+                          <td className="nowrap">
+                            <span className="num" style={{ color: '#e8dfd0', marginRight: 8, fontWeight: 600 }}>
+                              {row.waystoneTier}티어
+                            </span>
+                            {row.troopSetup}
+                          </td>
+                          <td>{row.notableDrop}</td>
+                          <td
+                            className="right num nowrap"
+                            style={{ color: net >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                          >
+                            {net >= 0 ? '+' : ''}
+                            {net.toLocaleString()}
+                          </td>
+                          <td className="right num cell-strong nowrap">{row.exaltEquivalent} 엑잘</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="table-x-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>적군 병종</th>
+                      <th>추천 카운터</th>
+                      <th>배치 요령</th>
+                      <th className="right">승률 보정</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {store.troopCounters.map((rule) => (
+                      <tr key={rule.id}>
+                        <td className="cell-strong nowrap">{rule.enemyKo}</td>
+                        <td className="nowrap" style={{ color: 'var(--jade)', fontWeight: 600 }}>
+                          {rule.counterUnitKo}
+                        </td>
+                        <td>{rule.bonusTipKo}</td>
+                        <td className="right num nowrap" style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>
+                          {rule.winRateBoost}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             <div className="panel-footer">
               <span>은신처 복귀 로그 감지 시 완료된 지휘관 알림이 자동 울립니다.</span>

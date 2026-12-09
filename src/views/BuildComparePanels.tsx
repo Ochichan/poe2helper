@@ -63,6 +63,7 @@ function NameList({ titleKo, names, total }: { titleKo: string; names: string[];
 export function BuildComparePanel({ store }: PanelProps) {
   const [codeDraft, setCodeDraft] = useState('');
   const [presetDraftId, setPresetDraftId] = useState(BUILD_PRESETS[0]?.id ?? '');
+  const [vaultDraftId, setVaultDraftId] = useState('');
   const [changedOnly, setChangedOnly] = useState(false);
 
   const bundle = store.pob2Bundle;
@@ -155,6 +156,36 @@ export function BuildComparePanel({ store }: PanelProps) {
               </button>
             </div>
           </div>
+
+          {store.savedBuilds.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label htmlFor="compare-vault" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                보관함 빌드와 비교
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <select
+                  id="compare-vault"
+                  className="select"
+                  style={{ minWidth: 0, flex: 1 }}
+                  value={vaultDraftId || store.savedBuilds[0]?.id || ''}
+                  onChange={(e) => setVaultDraftId(e.target.value)}
+                >
+                  {store.savedBuilds.map((saved) => (
+                    <option key={saved.id} value={saved.id}>
+                      {saved.nameKo}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => store.setPob2CompareFromVault(vaultDraftId || store.savedBuilds[0]?.id || '')}
+                >
+                  설정
+                </button>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>바꾸기 전과 비교</span>

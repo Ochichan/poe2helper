@@ -13,6 +13,7 @@ import {
   NotebookText,
   Play,
   Plus,
+  Search,
   Shield,
   SlidersHorizontal,
   Swords,
@@ -26,12 +27,14 @@ import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
 import { AgentStatusRow } from './AgentStatus';
 import { AuthModal } from './AuthModal';
+import { CommandPalette } from './CommandPalette';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
 import { useDismiss } from './useDismiss';
 
 interface AppShellProps {
   store: AppStore;
   agent: AgentControl;
+  onJumpToTreeNode?: (nodeId: string) => void;
   children: ReactNode;
 }
 
@@ -45,14 +48,28 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'squad', label: '오픈런 · 파티', icon: Users },
 ];
 
-export function AppShell({ store, agent, children }: AppShellProps) {
+export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellProps) {
   // One popover at a time. Escape or a press outside the card and its trigger closes it.
   const [openPopover, setOpenPopover] = useState<'dataset' | 'setup' | 'sim' | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
   const togglePopover = (id: 'dataset' | 'setup' | 'sim') => setOpenPopover((prev) => (prev === id ? null : id));
   const closePopover = () => setOpenPopover(null);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
+
+  // Global Ctrl+K / Cmd+K opens quick search & command palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpenPopover(null);
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Each view starts at the top instead of inheriting the previous view's scroll offset.
   useEffect(() => {
@@ -71,7 +88,11 @@ export function AppShell({ store, agent, children }: AppShellProps) {
   const divineItem = store.marketRates.items.find((i) => i.id === 'divine');
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-font-scale={store.displayPrefs.fontScale}
+      data-density={store.displayPrefs.density}
+    >
       {/* Left Navigation Rail */}
       <aside className="app-rail">
         <div className="brand-header">
@@ -225,6 +246,22 @@ export function AppShell({ store, agent, children }: AppShellProps) {
         </div>
 
         <div className="topbar-actions">
+          <button
+            type="button"
+            className="topbar-btn-quiet"
+            aria-label="빠른 검색 열기 (Ctrl+K)"
+            title="빠른 검색 · 커맨드 팔레트 (Ctrl+K)"
+            onClick={() => {
+              setOpenPopover(null);
+              setPaletteOpen(true);
+            }}
+          >
+            <Search size={13} />
+            <span>검색</span>
+          </button>
+
+          <span className="telemetry-divider" />
+
           {store.squadUser ? (
             <button
               type="button"
@@ -487,6 +524,14 @@ export function AppShell({ store, agent, children }: AppShellProps) {
 
       {/* Password Login Modal */}
       <AuthModal store={store} />
+
+      {/* Global Ctrl+K Quick Search & Command Palette */}
+      <CommandPalette
+        store={store}
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onJumpToTreeNode={onJumpToTreeNode}
+      />
 
       {/* Smart Toast Notification */}
       {store.toastMessage && (

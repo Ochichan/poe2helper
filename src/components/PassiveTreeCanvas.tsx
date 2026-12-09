@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
 import { findAllocatedNodesInRadius, findShortestPassivePath } from '../engine/pob2Engine';
-import type { Pob2SocketablesData, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import type { Pob2SocketablesData, Pob2TreeData, Pob2TreeNode, Pob2WeaponSetNodes } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
 interface PassiveTreeCanvasProps {
@@ -13,10 +13,17 @@ interface PassiveTreeCanvasProps {
   searchQuery: string;
   focusMode: 'main' | 'ascendancy';
   selectedNodeId: string | null;
+  focusNodeId?: string | null;
+  focusNonce?: number;
+  weaponSetNodes?: Pob2WeaponSetNodes;
+  treeEditMode?: 'main' | 'ws1' | 'ws2';
+  anointedNodeId?: string | null;
   powerHighlightIds: Set<string>;
   onSelectNode: (nodeId: string) => void;
   onAllocatePath: (nodeIds: string[]) => void;
   onUnallocateNode: (nodeId: string) => void;
+  onAllocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
+  onUnallocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
   onResetFocusMain?: () => void;
 }
 
@@ -39,10 +46,17 @@ export function PassiveTreeCanvas({
   searchQuery,
   focusMode,
   selectedNodeId,
+  focusNodeId,
+  focusNonce,
+  weaponSetNodes,
+  treeEditMode = 'main',
+  anointedNodeId,
   powerHighlightIds,
   onSelectNode,
   onAllocatePath,
   onUnallocateNode,
+  onAllocateWeaponSetNode,
+  onUnallocateWeaponSetNode,
   onResetFocusMain,
 }: PassiveTreeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -71,6 +85,13 @@ export function PassiveTreeCanvas({
     [cls, ascendancyId],
   );
   const allocatedSet = useMemo(() => new Set(allocatedNodeIds), [allocatedNodeIds]);
+  const ws1Set = useMemo(() => new Set(weaponSetNodes?.set1 ?? []), [weaponSetNodes]);
+  const ws2Set = useMemo(() => new Set(weaponSetNodes?.set2 ?? []), [weaponSetNodes]);
+  const effectiveAllocForHover = useMemo(() => {
+    if (treeEditMode === 'ws1') return new Set([...allocatedNodeIds, ...(weaponSetNodes?.set1 ?? [])]);
+    if (treeEditMode === 'ws2') return new Set([...allocatedNodeIds, ...(weaponSetNodes?.set2 ?? [])]);
+    return allocatedSet;
+  }, [treeEditMode, allocatedNodeIds, weaponSetNodes, allocatedSet]);
   const jewelMap = useMemo(() => new Map(socketables.jewels.map((j) => [j.id, j])), [socketables]);
 
   // Visible nodes for active mode (strictly separate main tree and ascendancy wheel like in-game PoE 2)
@@ -133,10 +154,10 @@ export function PassiveTreeCanvas({
 
   // Hover shortest-path preview via real BFS
   const hoverPathSet = useMemo(() => {
-    if (!hoveredId || allocatedSet.has(hoveredId) || !cls) return new Set<string>();
-    const path = findShortestPassivePath(tree, allocatedSet, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
+    if (!hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
+    const path = findShortestPassivePath(tree, effectiveAllocForHover, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
     return new Set(path);
-  }, [tree, allocatedSet, hoveredId, cls, asc]);
+  }, [tree, effectiveAllocForHover, hoveredId, cls, asc]);
 
   // Resize observer tracks BOTH container width and flex height cleanly (zero vertical dead space)
   useEffect(() => {
@@ -204,6 +225,14 @@ export function PassiveTreeCanvas({
     centerOnClass();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cls, asc, focusMode, tree]);
+
+  // Smooth camera jump when the user jumps to a matched search node or picks a node from Ctrl+K
+  useEffect(() => {
+    if (!focusNodeId) return;
+    const node = tree.nodes[focusNodeId];
+    if (!node) return;
+    setCamera((c) => ({ x: node.x, y: node.y, zoom: Math.max(c.zoom, 0.1) }));
+  }, [focusNodeId, focusNonce, tree]);
 
   // Native non-passive wheel listener so zooming never scrolls the page or triggers passive warnings
   useEffect(() => {
@@ -411,6 +440,8 @@ export function PassiveTreeCanvas({
 
     const previewEdges: typeof tree.edges = [];
     const activeEdges: typeof tree.edges = [];
+    const ws1Edges: typeof tree.edges = [];
+    const ws2Edges: typeof tree.edges = [];
 
     // Pass 5a: Calm unallocated web
     ctx.lineCap = 'round';
@@ -420,11 +451,19 @@ export function PassiveTreeCanvas({
       if (!visibleNodeSet.has(e[0]) || !visibleNodeSet.has(e[1])) continue;
       const aAlloc = allocatedSet.has(e[0]);
       const bAlloc = allocatedSet.has(e[1]);
+      const aWs1 = ws1Set.has(e[0]);
+      const bWs1 = ws1Set.has(e[1]);
+      const aWs2 = ws2Set.has(e[0]);
+      const bWs2 = ws2Set.has(e[1]);
       if (aAlloc && bAlloc) {
         activeEdges.push(e);
+      } else if ((aWs1 || aAlloc) && (bWs1 || bAlloc) && (aWs1 || bWs1)) {
+        ws1Edges.push(e);
+      } else if ((aWs2 || aAlloc) && (bWs2 || bAlloc) && (aWs2 || bWs2)) {
+        ws2Edges.push(e);
       } else if (
-        (aAlloc || hoverPathSet.has(e[0])) &&
-        (bAlloc || hoverPathSet.has(e[1])) &&
+        (effectiveAllocForHover.has(e[0]) || hoverPathSet.has(e[0])) &&
+        (effectiveAllocForHover.has(e[1]) || hoverPathSet.has(e[1])) &&
         (hoverPathSet.has(e[0]) || hoverPathSet.has(e[1]))
       ) {
         previewEdges.push(e);
@@ -441,6 +480,26 @@ export function PassiveTreeCanvas({
       ctx.stroke();
       ctx.strokeStyle = '#58dfa8';
       ctx.lineWidth = Math.max(2.1, 34 * camera.zoom);
+      ctx.stroke();
+    }
+
+    // Pass 5b-ws: Weapon Set I (crimson-amber) & Weapon Set II (jade-cyan) routes
+    for (const e of ws1Edges) {
+      if (!traceEdge(e)) continue;
+      ctx.strokeStyle = 'rgba(226, 109, 90, 0.30)';
+      ctx.lineWidth = Math.max(5.8, 90 * camera.zoom);
+      ctx.stroke();
+      ctx.strokeStyle = '#f08675';
+      ctx.lineWidth = Math.max(2.2, 36 * camera.zoom);
+      ctx.stroke();
+    }
+    for (const e of ws2Edges) {
+      if (!traceEdge(e)) continue;
+      ctx.strokeStyle = 'rgba(79, 209, 165, 0.30)';
+      ctx.lineWidth = Math.max(5.8, 90 * camera.zoom);
+      ctx.stroke();
+      ctx.strokeStyle = '#6fe6be';
+      ctx.lineWidth = Math.max(2.2, 36 * camera.zoom);
       ctx.stroke();
     }
 
@@ -463,6 +522,9 @@ export function PassiveTreeCanvas({
       if (n.x < viewMinX || n.x > viewMaxX || n.y < viewMinY || n.y > viewMaxY) return;
       const { sx, sy } = worldToScreen(n.x, n.y);
       const alloc = allocatedSet.has(n.id);
+      const inWs1 = ws1Set.has(n.id);
+      const inWs2 = ws2Set.has(n.id);
+      const isAnointed = anointedNodeId === n.id;
       const inPreview = hoverPathSet.has(n.id);
       const isMatch = searchMatches.has(n.id);
       const isPower = powerHighlightIds.has(n.id);
@@ -486,19 +548,25 @@ export function PassiveTreeCanvas({
         baseWorldR * camera.zoom,
       );
 
-      // Soft bloom halo for allocated keystones/notables/starts, search matches, power nodes, or socketed jewels
-      if (isMatch || isPower || isSelected || isHovered || hasJewel || isActiveStart || (alloc && n.kind !== 'small')) {
+      // Soft bloom halo for allocated keystones/notables/starts, search matches, power nodes, anoint, or socketed jewels
+      if (isAnointed || inWs1 || inWs2 || isMatch || isPower || isSelected || isHovered || hasJewel || isActiveStart || (alloc && n.kind !== 'small')) {
         ctx.beginPath();
-        ctx.arc(sx, sy, r + (isMatch ? 8 : isActiveStart ? 7 : 4.5), 0, Math.PI * 2);
-        ctx.fillStyle = isMatch
-          ? 'rgba(71, 201, 148, 0.34)'
-          : hasJewel
-            ? 'rgba(71, 201, 148, 0.28)'
-            : isPower
-              ? 'rgba(228, 189, 110, 0.30)'
-              : isHovered || isSelected
-                ? 'rgba(245, 242, 236, 0.26)'
-                : 'rgba(224, 180, 92, 0.22)';
+        ctx.arc(sx, sy, r + (isAnointed ? 9 : isMatch ? 8 : isActiveStart ? 7 : 4.5), 0, Math.PI * 2);
+        ctx.fillStyle = isAnointed
+          ? 'rgba(192, 132, 252, 0.36)'
+          : isMatch
+            ? 'rgba(71, 201, 148, 0.34)'
+            : inWs1
+              ? 'rgba(226, 109, 90, 0.28)'
+              : inWs2
+                ? 'rgba(79, 209, 165, 0.28)'
+                : hasJewel
+                  ? 'rgba(71, 201, 148, 0.28)'
+                  : isPower
+                    ? 'rgba(228, 189, 110, 0.30)'
+                    : isHovered || isSelected
+                      ? 'rgba(245, 242, 236, 0.26)'
+                      : 'rgba(224, 180, 92, 0.22)';
         ctx.fill();
       }
 
@@ -526,7 +594,13 @@ export function PassiveTreeCanvas({
       }
 
       // Fill tone
-      if (alloc || isActiveStart) {
+      if (isAnointed) {
+        ctx.fillStyle = '#b983ff';
+      } else if (inWs1) {
+        ctx.fillStyle = '#e26d5a';
+      } else if (inWs2) {
+        ctx.fillStyle = '#4fd1a5';
+      } else if (alloc || isActiveStart) {
         ctx.fillStyle =
           n.kind === 'jewel'
             ? hasJewel
@@ -604,6 +678,8 @@ export function PassiveTreeCanvas({
         });
       } else if (isActiveStart) {
         labelQueue.push({ sx, sy, text: `${cls.nameKo} 시작점`, priority: 95, active: true, r });
+      } else if (isAnointed) {
+        labelQueue.push({ sx, sy, text: `성유: ${localizePoe2NodeNameKo(n)}`, priority: 92, active: true, r });
       } else if (n.kind === 'jewel' && (hasJewel || alloc)) {
         const jName = hasJewel ? jewelMap.get(socketedJewels[n.id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓';
         labelQueue.push({ sx, sy, text: jName, priority: 90, active: true, r });
@@ -620,7 +696,7 @@ export function PassiveTreeCanvas({
     const majorUnalloc: Pob2TreeNode[] = [];
     const allocList: Pob2TreeNode[] = [];
     for (const n of visibleNodes) {
-      if (allocatedSet.has(n.id) || (n.kind === 'start' && n.id === cls?.startNodeId)) {
+      if (allocatedSet.has(n.id) || ws1Set.has(n.id) || ws2Set.has(n.id) || anointedNodeId === n.id || (n.kind === 'start' && n.id === cls?.startNodeId)) {
         allocList.push(n);
       } else if (n.kind !== 'small' && n.kind !== 'ascSmall') {
         majorUnalloc.push(n);
@@ -686,6 +762,10 @@ export function PassiveTreeCanvas({
     visibleNodeSet,
     clusterDiscs,
     allocatedSet,
+    ws1Set,
+    ws2Set,
+    effectiveAllocForHover,
+    anointedNodeId,
     hoverPathSet,
     searchMatches,
     powerHighlightIds,
@@ -766,6 +846,17 @@ export function PassiveTreeCanvas({
     if (!hit || !cls) return;
     onSelectNode(hit.id);
 
+    if (treeEditMode === 'ws1' || treeEditMode === 'ws2') {
+      const setNum: 1 | 2 = treeEditMode === 'ws1' ? 1 : 2;
+      const inWs = setNum === 1 ? ws1Set.has(hit.id) : ws2Set.has(hit.id);
+      if (inWs) {
+        onUnallocateWeaponSetNode?.(setNum, hit.id);
+      } else if (!allocatedSet.has(hit.id)) {
+        onAllocateWeaponSetNode?.(setNum, hit.id);
+      }
+      return;
+    }
+
     if (allocatedSet.has(hit.id)) {
       if (hit.kind !== 'jewel' && hit.kind !== 'start' && hit.kind !== 'ascStart') {
         onUnallocateNode(hit.id);
@@ -779,7 +870,10 @@ export function PassiveTreeCanvas({
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const hit = hitTestNode(e.clientX, e.clientY);
-    if (hit && allocatedSet.has(hit.id)) {
+    if (!hit) return;
+    if ((treeEditMode === 'ws1' && ws1Set.has(hit.id)) || (treeEditMode === 'ws2' && ws2Set.has(hit.id))) {
+      onUnallocateWeaponSetNode?.(treeEditMode === 'ws1' ? 1 : 2, hit.id);
+    } else if (allocatedSet.has(hit.id)) {
       onUnallocateNode(hit.id);
     }
   };
