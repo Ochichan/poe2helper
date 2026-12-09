@@ -5,7 +5,9 @@ import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import { BUILD_NOTES_LIMIT, compareBuildReports, compareBuildStructure } from '../engine/buildCompareEngine';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
+import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import {
@@ -31,7 +33,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['tree', 'skills', 'gear', 'guide'],
+  build: ['tree', 'skills', 'gear', 'guide', 'compare', 'history'],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
   squad: [],
@@ -117,64 +119,6 @@ function requireGuide(value: unknown): OfficialBuildGuide {
   });
   if (new Set(intervals.map((interval) => interval.id)).size !== intervals.length) throw fail();
   return { name, class: className, ascendancy, version, level_intervals: intervals };
-}
-
-const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
-
-const inRange = (value: unknown, min: number, max: number): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-
-const isWholeInRange = (value: unknown, min: number, max: number): value is number =>
-  Number.isInteger(value) && inRange(value, min, max);
-
-/**
- * True for a build the screens can draw and the calculator can compute. The build screen makes
- * one element per socket and per link, so a missing field throws there and a huge count hangs it.
- */
-function isCompleteBuildState(value: unknown): value is Pob2BuildState {
-  if (!isRecord(value)) return false;
-  const { gear, skills } = value;
-  return (
-    isText(value.buildName) &&
-    isText(value.classId) &&
-    isText(value.ascendancyId) &&
-    isText(value.activeSkillSetupId) &&
-    inRange(value.level, 1, 100) &&
-    inRange(value.enemyLevel, 1, 200) &&
-    inRange(value.enemyResPct, -200, 200) &&
-    typeof value.rule10ZeroTreeCrit === 'boolean' &&
-    typeof value.rule10AllowDupSupports === 'boolean' &&
-    isTextList(value.allocatedNodeIds) &&
-    isRecord(value.socketedJewels) &&
-    Object.values(value.socketedJewels).every(isText) &&
-    isRecord(gear) &&
-    GEAR_SLOTS.every((slot) => {
-      const item = gear[slot];
-      return (
-        isRecord(item) &&
-        isText(item.nameKo) &&
-        isText(item.baseType) &&
-        isWholeInRange(item.maxSockets, 0, 6) &&
-        isTextList(item.runeSlotKeys) &&
-        isTextList(item.socketedIds) &&
-        isTextList(item.modLines)
-      );
-    }) &&
-    Array.isArray(skills) &&
-    skills.length > 0 &&
-    skills.every(
-      (setup) =>
-        isRecord(setup) &&
-        isText(setup.id) &&
-        isText(setup.nameKo) &&
-        isText(setup.activeSkillId) &&
-        isWholeInRange(setup.linkSockets, 2, 6) &&
-        inRange(setup.gemLevel, 1, 40) &&
-        inRange(setup.quality, 0, 40) &&
-        typeof setup.enabled === 'boolean' &&
-        isTextList(setup.supportIds),
-    )
-  );
 }
 
 /** What each kind of share board item must carry so that importing it cannot store broken data. */
@@ -347,7 +291,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide, reforge: appraise|market|bridge' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|guide|compare|history, reforge: appraise|market|bridge' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -1385,6 +1329,128 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.undo',
+    group: 'build',
+    summary: 'Undo the last change to the build. Notes are not part of the history.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      const entry = ctx.store().pob2History[ctx.store().pob2History.length - 1];
+      if (!entry || !ctx.store().undoPob2Build()) throw new AgentError('bad_state', 'There is no build change to undo.');
+      return { undone: entry.labelKo, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.redo',
+    group: 'build',
+    summary: 'Redo the build change that build.undo took back.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      const before = ctx.store();
+      if (before.pob2RedoCount === 0 || !before.redoPob2Build()) throw new AgentError('bad_state', 'There is no build change to redo.');
+      const next = await settled(ctx);
+      return { redone: next.pob2History[next.pob2History.length - 1]?.labelKo ?? null, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.history',
+    group: 'build',
+    summary: 'List the build changes of this session, oldest first. redoCount is how many undone changes can be redone.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      return { entries: store.pob2History.map((entry) => ({ id: entry.id, at: entry.at, label: entry.labelKo })), redoCount: store.pob2RedoCount };
+    },
+  }),
+  command({
+    name: 'build.history.restore',
+    group: 'build',
+    summary: 'Return the build to the state before one history entry. See build.history for ids.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const store = ctx.store();
+      const entry = findById(store.pob2History, id, 'history entry');
+      if (!store.restorePob2History(entry.id)) throw new AgentError('bad_state', 'The history entry could not be restored.');
+      return { restoredBefore: entry.labelKo, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.notes.set',
+    group: 'build',
+    summary: `Replace the build notes (free text, at most ${BUILD_NOTES_LIMIT} characters, longer text is cut).`,
+    args: [{ name: 'text', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ text }, ctx) => {
+      ctx.store().setPob2Notes(text);
+      const next = await settled(ctx);
+      return { length: next.pob2State.notes?.length ?? 0 };
+    },
+  }),
+  command({
+    name: 'build.compare.set',
+    group: 'build',
+    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset or --current.',
+    args: [
+      { name: 'code', type: 'string', help: 'a share code (WLP2:...)' },
+      { name: 'preset', type: 'string', help: 'a preset id, see build.preset.list' },
+      { name: 'current', type: 'boolean', help: 'pin the current build as it is now' },
+    ],
+    mutates: true,
+    run: async ({ code, preset, current }, ctx) => {
+      const given = [code !== undefined, preset !== undefined, current !== undefined && current !== false].filter(Boolean).length;
+      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset or --current.');
+      const store = ctx.store();
+      if (code !== undefined) {
+        if (!isCompleteBuildState(decodePob2BuildCode(code))) {
+          throw new AgentError('bad_argument', 'Not a valid build share code. It starts with WLP2: and holds a complete build.');
+        }
+        if (!store.setPob2CompareFromCode(code.trim())) throw new AgentError('bad_argument', 'The share code could not be used as a comparison.');
+      } else if (preset !== undefined) {
+        const found = findById(BUILD_PRESETS, preset, 'build preset');
+        requireBundle(store);
+        if (!store.setPob2CompareFromPreset(found.id)) throw new AgentError('bad_state', 'The build preset could not be used as a comparison.');
+      } else {
+        store.pinPob2CompareFromCurrent();
+      }
+      const next = await settled(ctx);
+      return { reference: next.pob2CompareRef?.labelKo ?? null };
+    },
+  }),
+  command({
+    name: 'build.compare.get',
+    group: 'build',
+    summary: 'Compare the current build with the one picked by build.compare.set. Returns stat rows and structure differences.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      const reference = store.pob2CompareRef;
+      if (!reference) throw new AgentError('bad_state', 'No comparison build is set. Use build.compare.set first.');
+      const bundle = requireBundle(store);
+      if (!store.pob2Report || !store.pob2CompareReport) throw new AgentError('bad_state', 'The comparison is not calculated yet. Try again in a second.');
+      return {
+        reference: reference.labelKo,
+        rows: compareBuildReports(store.pob2Report, store.pob2CompareReport),
+        structure: compareBuildStructure(bundle.tree, store.pob2State, reference.state, {
+          skill: (id) => bundle.gems.activeSkills.find((gem) => gem.id === id)?.name ?? id,
+        }),
+      };
+    },
+  }),
+  command({
+    name: 'build.compare.clear',
+    group: 'build',
+    summary: 'Stop comparing the build.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      ctx.store().clearPob2Compare();
+      await settled(ctx);
+      return { cleared: true };
+    },
+  }),
+  command({
     name: 'build.guide.get',
     group: 'build',
     summary: 'Read the leveling guide that is written to the in-game build planner.',
@@ -1814,6 +1880,14 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   exportPob2ShareCode: 'build.code.export',
   importPob2ShareCode: 'build.code.import',
   applyBuildPreset: 'build.preset.apply',
+  undoPob2Build: 'build.undo',
+  redoPob2Build: 'build.redo',
+  restorePob2History: 'build.history.restore',
+  setPob2CompareFromCode: 'build.compare.set',
+  setPob2CompareFromPreset: 'build.compare.set',
+  pinPob2CompareFromCurrent: 'build.compare.set',
+  clearPob2Compare: 'build.compare.clear',
+  setPob2Notes: 'build.notes.set',
   setOfficialBuildGuide: 'build.guide.set',
   saveOfficialBuildToDisk: 'build.guide.save',
   loadLocalBuildFile: 'build.file.read',

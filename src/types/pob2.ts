@@ -176,6 +176,8 @@ export interface Pob2BuildState {
   activeSkillSetupId: string;
   enemyResPct: number;
   enemyLevel: number;
+  /** Free text, at most 20000 characters. Absent in old saved state and old share codes. */
+  notes?: string;
 }
 
 export interface LinkExpansionStep {

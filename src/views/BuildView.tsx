@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -7,10 +7,12 @@ import {
   Download,
   ExternalLink,
   Plus,
+  Redo2,
   RotateCcw,
   Search,
   Share2,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
@@ -27,6 +29,7 @@ import {
 } from '../engine/pob2Engine';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { BuildComparePanel, BuildHistoryPanel } from './BuildComparePanels';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
@@ -222,6 +225,35 @@ export function BuildView({ store }: BuildViewProps) {
 
   const activeSetup = report?.activeSetup ?? pob.skills[0];
 
+  const { pob2History, pob2RedoCount, undoPob2Build, redoPob2Build, pushToast } = store;
+  const canUndo = pob2History.length > 0;
+  const canRedo = pob2RedoCount > 0;
+  const lastChangeLabel = pob2History[pob2History.length - 1]?.labelKo ?? '';
+
+  // Ctrl/Cmd+Z undoes a build change and Ctrl/Cmd+Shift+Z (or Ctrl+Y) redoes it. Text fields keep their own undo.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+        return;
+      }
+      // An open dialog or popover owns the keyboard, whether or not focus has moved into it.
+      if (document.querySelector('[role="dialog"]')) return;
+      const redo = key === 'y' || event.shiftKey;
+      event.preventDefault();
+      if (redo) {
+        if (redoPob2Build()) pushToast('gold', '다시 실행', '되돌렸던 빌드 변경을 다시 적용했습니다.');
+      } else if (undoPob2Build()) {
+        pushToast('gold', '실행 취소', lastChangeLabel ? `되돌린 변경: ${lastChangeLabel}` : '빌드 변경을 되돌렸습니다.');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoPob2Build, redoPob2Build, pushToast, lastChangeLabel]);
+
   const handleCopyShareCode = async () => {
     const code = store.exportPob2ShareCode();
     await writeClipboard(code);
@@ -366,7 +398,7 @@ export function BuildView({ store }: BuildViewProps) {
 
       {/* Left-Aligned Sub-Navigation Bar (cleanly separated from top-right gold CTA) */}
       <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
-        <div className="underline-tabs" role="tablist">
+        <div className="underline-tabs" role="tablist" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           <button
             type="button"
             role="tab"
@@ -403,17 +435,59 @@ export function BuildView({ store }: BuildViewProps) {
           >
             .build 가이드
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'compare'}
+            className={`underline-tab ${store.buildSubTab === 'compare' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('compare')}
+          >
+            비교
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={store.buildSubTab === 'history'}
+            className={`underline-tab ${store.buildSubTab === 'history' ? 'active' : ''}`}
+            onClick={() => store.setBuildSubTab('history')}
+          >
+            기록 · 메모
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-expanded={presetPanelOpen}
-          aria-controls="build-preset-panel"
-          onClick={() => setPresetPanelOpen((v) => !v)}
-        >
-          <BookOpen size={13} />
-          추천 빌드 {BUILD_PRESETS.length}종
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="빌드 변경 실행 취소"
+            title={canUndo ? `실행 취소: ${lastChangeLabel}` : '되돌릴 변경이 없습니다'}
+            disabled={!canUndo}
+            style={canUndo ? undefined : { opacity: 0.45, cursor: 'default' }}
+            onClick={() => store.undoPob2Build()}
+          >
+            <Undo2 size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="빌드 변경 다시 실행"
+            title={canRedo ? '다시 실행' : '다시 실행할 변경이 없습니다'}
+            disabled={!canRedo}
+            style={canRedo ? undefined : { opacity: 0.45, cursor: 'default' }}
+            onClick={() => store.redoPob2Build()}
+          >
+            <Redo2 size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-expanded={presetPanelOpen}
+            aria-controls="build-preset-panel"
+            onClick={() => setPresetPanelOpen((v) => !v)}
+          >
+            <BookOpen size={13} />
+            추천 빌드 {BUILD_PRESETS.length}종
+          </button>
+        </div>
       </nav>
 
       {presetPanelOpen && (
@@ -486,11 +560,14 @@ export function BuildView({ store }: BuildViewProps) {
       )}
 
       {/* Loading State while full PoB2 JSON bundle loads (<80ms) */}
-      {!bundle && store.buildSubTab !== 'guide' && (
+      {!bundle && store.buildSubTab !== 'guide' && store.buildSubTab !== 'history' && (
         <section className="panel panel-body" style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>
           PoE 2 전체 패시브 트리 (4,879노드) · 964종 스킬/보조 젬 · 305종 룬/영혼 핵 데이터를 불러오는 중입니다...
         </section>
       )}
+
+      {store.buildSubTab === 'compare' && bundle && <BuildComparePanel store={store} />}
+      {store.buildSubTab === 'history' && <BuildHistoryPanel store={store} />}
 
       {/* ═══════════════ SUB-TAB 1: FULL 4,903-NODE PASSIVE TREE & JEWEL SOCKETS ═══════════════ */}
       {store.buildSubTab === 'tree' && bundle && report && (

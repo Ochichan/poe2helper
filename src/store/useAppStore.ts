@@ -16,7 +16,17 @@ import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
 import { INITIAL_TRADE_PRESETS, INITIAL_TRADE_WATCHLIST } from '../data/tradeData';
 import { calculateBuildStats, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import {
+  BUILD_NOTES_LIMIT,
+  EMPTY_BUILD_HISTORY,
+  recordBuildChange,
+  redoBuildChange,
+  restoreBuildHistory,
+  undoBuildChange,
+  type BuildHistory,
+} from '../engine/buildCompareEngine';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
+import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
@@ -53,6 +63,7 @@ import type {
   EquippedGearSlot,
   GearSlotId,
   Pob2BuildState,
+  Pob2CalcReport,
   SkillLinkSetup,
 } from '../types/pob2';
 import type {
@@ -303,7 +314,7 @@ export function useAppStore() {
   const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas' | 'deaths'>(() =>
     initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
   );
-  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'guide'>(() =>
+  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'guide' | 'compare' | 'history'>(() =>
     initialTab === 'calc' || initialTab === 'skills'
       ? 'skills'
       : initialTab === 'gear'
@@ -406,6 +417,8 @@ export function useAppStore() {
   );
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
   const [pob2State, setPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createInitialPob2State());
+  const pob2StateRef = useRef(pob2State);
+  pob2StateRef.current = pob2State;
 
   // Unlimited Regex Quickslots + Market + Launch Checklist
   const [regexPresets] = useState(STARTER_REGEX_PRESETS);
@@ -447,6 +460,16 @@ export function useAppStore() {
   const deathLogsRef = useRef(deathLogs);
   deathLogsRef.current = deathLogs;
   const hydratingRef = useRef(false);
+  // Build history is session only. It is never saved to localStorage or the server snapshot.
+  const [pob2HistoryState, setPob2HistoryState] = useState<BuildHistory>(EMPTY_BUILD_HISTORY);
+  const pob2HistoryRef = useRef(pob2HistoryState);
+  pob2HistoryRef.current = pob2HistoryState;
+  const historyBaselineRef = useRef<Pob2BuildState | null>(null);
+  /** Set when the next pob2State change is a new starting point and not an edit. */
+  const baselineNextRef = useRef(false);
+  /** The state object that undo, redo or restore produced. It is not an edit. */
+  const restoredStateRef = useRef<Pob2BuildState | null>(null);
+  const [pob2CompareRef, setPob2CompareRefState] = useState<{ labelKo: string; state: Pob2BuildState } | null>(null);
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
     const id = `toast-${Date.now()}`;
@@ -529,7 +552,11 @@ export function useAppStore() {
     if (Array.isArray(p.savedRegexSlots)) setSavedRegexSlots(p.savedRegexSlots);
     if (Array.isArray(p.launchChecklist)) setLaunchChecklist(p.launchChecklist);
     if (Array.isArray(p.priceAlerts)) setPriceAlerts(p.priceAlerts);
-    if (p.pob2State) setPob2State(p.pob2State);
+    if (p.pob2State) {
+      // React skips the update when the payload is the object already in state, and the flag would then swallow the next edit.
+      if (p.pob2State !== pob2StateRef.current) baselineNextRef.current = true;
+      setPob2State(p.pob2State);
+    }
     if (p.cheatNotes && typeof p.cheatNotes === 'object') setCheatNotes(p.cheatNotes);
     if (Array.isArray(p.cheatPins)) setCheatPins(p.cheatPins);
     if (Array.isArray(p.buildProfile)) setBuildProfile(p.buildProfile);
@@ -1082,6 +1109,8 @@ export function useAppStore() {
           if (init.defaultJewelSocketId && !nextJewels[init.defaultJewelSocketId]) {
             nextJewels[init.defaultJewelSocketId] = 'jewel-timelost-small';
           }
+          // The first tree fill is the starting point, so undo must not return to an empty tree.
+          baselineNextRef.current = true;
           return {
             ...prev,
             allocatedNodeIds: init.allocatedNodeIds,
@@ -1103,6 +1132,58 @@ export function useAppStore() {
         ? calculatePob2Build(pob2Bundle.tree, pob2Bundle.gems, pob2Bundle.socketables, pob2State)
         : null,
     [pob2Bundle, pob2State],
+  );
+
+  // Records every edit of the build. The first run, hydration and the first tree fill only set the baseline.
+  useEffect(() => {
+    const prev = historyBaselineRef.current;
+    historyBaselineRef.current = pob2State;
+    if (prev === null || prev === pob2State) return;
+    if (baselineNextRef.current) {
+      baselineNextRef.current = false;
+      restoredStateRef.current = null;
+      pob2HistoryRef.current = EMPTY_BUILD_HISTORY;
+      setPob2HistoryState(EMPTY_BUILD_HISTORY);
+      return;
+    }
+    if (restoredStateRef.current === pob2State) {
+      restoredStateRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    const recorded = recordBuildChange(pob2HistoryRef.current, prev, pob2State, now);
+    pob2HistoryRef.current = recorded;
+    setPob2HistoryState(recorded);
+  }, [pob2State]);
+
+  const applyHistoryResult = useCallback((result: { history: BuildHistory; state: Pob2BuildState } | null) => {
+    if (!result) return false;
+    restoredStateRef.current = result.state;
+    pob2HistoryRef.current = result.history;
+    setPob2HistoryState(result.history);
+    setPob2State(result.state);
+    return true;
+  }, []);
+
+  const undoPob2Build = useCallback(
+    () => applyHistoryResult(undoBuildChange(pob2HistoryRef.current, pob2StateRef.current, Date.now())),
+    [applyHistoryResult],
+  );
+  const redoPob2Build = useCallback(
+    () => applyHistoryResult(redoBuildChange(pob2HistoryRef.current, pob2StateRef.current, Date.now())),
+    [applyHistoryResult],
+  );
+  const restorePob2History = useCallback(
+    (id: string) => applyHistoryResult(restoreBuildHistory(pob2HistoryRef.current, pob2StateRef.current, id, Date.now())),
+    [applyHistoryResult],
+  );
+
+  const pob2CompareReport = useMemo<Pob2CalcReport | null>(
+    () =>
+      pob2Bundle && pob2CompareRef
+        ? calculatePob2Build(pob2Bundle.tree, pob2Bundle.gems, pob2Bundle.socketables, pob2CompareRef.state)
+        : null,
+    [pob2Bundle, pob2CompareRef],
   );
 
   const defenceNow = useMemo<DeathDefenceNow | null>(
@@ -1375,6 +1456,54 @@ export function useAppStore() {
     },
     [pob2Bundle, pushToast],
   );
+
+  const setPob2CompareFromCode = useCallback(
+    (code: string) => {
+      const decoded = decodePob2BuildCode(code);
+      if (!isCompleteBuildState(decoded)) {
+        pushToast('crimson', '비교 대상 지정 실패', '완전한 빌드가 담긴 공유 코드가 아닙니다. 구버전이거나 손상된 코드는 비교할 수 없습니다.');
+        return false;
+      }
+      setPob2CompareRefState({ labelKo: `공유 코드 · ${decoded.buildName}`, state: decoded });
+      return true;
+    },
+    [pushToast],
+  );
+
+  const setPob2CompareFromPreset = useCallback(
+    (presetId: string) => {
+      const preset = BUILD_PRESETS.find((p) => p.id === presetId);
+      if (!preset) {
+        pushToast('crimson', '비교 대상 지정 실패', '알 수 없는 프리셋입니다.');
+        return false;
+      }
+      if (!pob2Bundle) {
+        pushToast('crimson', '비교 대상 지정 실패', '트리 데이터를 불러온 뒤 다시 시도해 주세요.');
+        return false;
+      }
+      const resolved = resolveBuildPreset(pob2Bundle.tree, preset);
+      if (!resolved.classFound) {
+        pushToast('crimson', '비교 대상 지정 실패', `트리 데이터에 ${preset.classId} 클래스가 없습니다.`);
+        return false;
+      }
+      setPob2CompareRefState({ labelKo: `프리셋 · ${preset.nameKo}`, state: resolved.state });
+      return true;
+    },
+    [pob2Bundle, pushToast],
+  );
+
+  const pinPob2CompareFromCurrent = useCallback(() => {
+    const now = new Date();
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    setPob2CompareRefState({ labelKo: `고정한 현재 빌드 · ${hhmm}`, state: structuredClone(pob2StateRef.current) });
+  }, []);
+
+  const clearPob2Compare = useCallback(() => setPob2CompareRefState(null), []);
+
+  const setPob2Notes = useCallback((text: string) => {
+    const capped = text.slice(0, BUILD_NOTES_LIMIT);
+    setPob2State((prev) => (prev.notes === capped ? prev : { ...prev, notes: capped }));
+  }, []);
 
   const goldStats = useMemo(() => {
     const totalSpent = ledger.reduce((s, r) => s + r.goldSpent, 0);
@@ -1843,6 +1972,18 @@ export function useAppStore() {
     exportPob2ShareCode,
     importPob2ShareCode,
     applyBuildPreset,
+    pob2History: pob2HistoryState.past,
+    pob2RedoCount: pob2HistoryState.future.length,
+    undoPob2Build,
+    redoPob2Build,
+    restorePob2History,
+    pob2CompareRef,
+    pob2CompareReport,
+    setPob2CompareFromCode,
+    setPob2CompareFromPreset,
+    pinPob2CompareFromCurrent,
+    clearPob2Compare,
+    setPob2Notes,
     officialBuildGuide,
     setOfficialBuildGuide,
     saveOfficialBuildToDisk,

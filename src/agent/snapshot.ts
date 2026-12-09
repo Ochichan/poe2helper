@@ -167,6 +167,7 @@ function build(store: AppStore) {
     enemyResPct: pob.enemyResPct,
     rule10ZeroTreeCrit: pob.rule10ZeroTreeCrit,
     rule10AllowDupSupports: pob.rule10AllowDupSupports,
+    notes: pob.notes ?? '',
     allocatedNodeIds: pob.allocatedNodeIds,
     socketedJewels: pob.socketedJewels,
     activeSkillSetupId: pob.activeSkillSetupId,

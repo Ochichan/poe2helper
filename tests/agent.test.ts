@@ -189,6 +189,55 @@ describe('agent runtime', () => {
     expect(store.applyBuildPreset).toHaveBeenCalledWith(targetPresetId);
   });
 
+  it('sets a comparison build from exactly one source and rejects an incomplete share code', async () => {
+    const store = {
+      commanders: [],
+      pob2State: createInitialPob2State(),
+      pob2Report: null,
+      pob2CompareRef: { labelKo: 'x', state: createInitialPob2State() },
+      setPob2CompareFromCode: vi.fn(() => true),
+      setPob2CompareFromPreset: vi.fn(() => true),
+      pinPob2CompareFromCurrent: vi.fn(),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+    const run = (args: Record<string, unknown>) => runtime.handle({ command: 'build.compare.set', args });
+
+    expect(await run({})).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(await run({ code: 'WLP2:x', current: true })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    const partial = encodePob2BuildCode({ classId: 'x', allocatedNodeIds: [] } as never);
+    expect(await run({ code: partial })).toMatchObject({ ok: false, error: { code: 'bad_argument' } });
+    expect(store.setPob2CompareFromCode).not.toHaveBeenCalled();
+
+    const full = encodePob2BuildCode(createInitialPob2State());
+    expect(await run({ code: full })).toMatchObject({ ok: true });
+    expect(store.setPob2CompareFromCode).toHaveBeenCalledWith(full);
+    expect(await run({ current: true })).toMatchObject({ ok: true });
+    expect(store.pinPob2CompareFromCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports nothing to undo, and stores build notes', async () => {
+    const store = {
+      commanders: [],
+      pob2State: { ...createInitialPob2State(), notes: '' } as ReturnType<typeof createInitialPob2State>,
+      pob2Report: null,
+      pob2History: [],
+      pob2RedoCount: 0,
+      undoPob2Build: vi.fn(() => false),
+      redoPob2Build: vi.fn(() => false),
+      setPob2Notes: vi.fn((text: string) => {
+        store.pob2State = { ...store.pob2State, notes: text };
+      }),
+    };
+    const runtime = createAgentRuntime(() => store as unknown as AppStore);
+
+    expect(await runtime.handle({ command: 'build.undo', args: {} })).toMatchObject({ ok: false, error: { code: 'bad_state' } });
+    expect(await runtime.handle({ command: 'build.redo', args: {} })).toMatchObject({ ok: false, error: { code: 'bad_state' } });
+    expect(store.undoPob2Build).not.toHaveBeenCalled();
+
+    expect(await runtime.handle({ command: 'build.notes.set', args: { text: 'hello' } })).toMatchObject({ ok: true, result: { length: 5 } });
+    expect(store.setPob2Notes).toHaveBeenCalledWith('hello');
+  });
+
   it('runs state-changing commands one at a time, so two identical calls do not undo each other', async () => {
     const store = {
       commanders: [],
