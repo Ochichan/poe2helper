@@ -73,9 +73,11 @@ pub fn build_openai_responses_body(req: &AiChatRequest) -> Value {
     if !tools.is_empty() {
         body["tools"] = Value::Array(tools);
     }
-    if let Some(effort) = req.reasoning_effort.as_deref() {
-        if matches!(effort, "low" | "medium" | "high") {
-            body["reasoning"] = json!({ "effort": effort });
+    if super::models::supports_openai_reasoning(&req.model) {
+        if let Some(effort) = req.reasoning_effort.as_deref() {
+            if matches!(effort, "low" | "medium" | "high") {
+                body["reasoning"] = json!({ "effort": effort });
+            }
         }
     }
     body
@@ -361,19 +363,32 @@ mod tests {
     }
 
     #[test]
-    fn responses_body_sets_store_false_for_siwc_compliance() {
-        let req = AiChatRequest {
+    fn responses_body_sets_store_false_and_reasoning_only_for_reasoning_models() {
+        let gpt6_req = AiChatRequest {
             request_id: "r1".into(),
             provider: "openai_siwc".into(),
-            model: "gpt-5.4".into(),
+            model: "gpt-6.2-astra".into(),
             system_prompt: "sys".into(),
             messages: vec![],
             tools: vec![],
             web_search_enabled: true,
-            reasoning_effort: Some("medium".into()),
+            reasoning_effort: Some("high".into()),
         };
-        let body = build_openai_responses_body(&req);
+        let body = build_openai_responses_body(&gpt6_req);
         assert_eq!(body.get("store").and_then(Value::as_bool), Some(false));
         assert_eq!(body.get("stream").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            body.get("reasoning")
+                .and_then(|r| r.get("effort"))
+                .and_then(Value::as_str),
+            Some("high")
+        );
+
+        let legacy_req = AiChatRequest {
+            model: "gpt-4.1".into(),
+            ..gpt6_req
+        };
+        let legacy_body = build_openai_responses_body(&legacy_req);
+        assert!(legacy_body.get("reasoning").is_none());
     }
 }

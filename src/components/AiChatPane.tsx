@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -16,7 +17,12 @@ import {
 import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import { type AiProviderId, type AiWebSearchMode } from '../types/ai';
+import {
+  supportsReasoningModel,
+  type AiProviderId,
+  type AiReasoningEffort,
+  type AiWebSearchMode,
+} from '../types/ai';
 import { AiMarkdown } from './AiMarkdown';
 
 interface AiChatPaneProps {
@@ -75,6 +81,8 @@ const PROVIDER_BADGE_KO: Record<AiProviderId, string> = {
 export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatPaneProps) {
   const [draft, setDraft] = useState('');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [customModelOpen, setCustomModelOpen] = useState(false);
+  const [customModelDraft, setCustomModelDraft] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const activeThread = useMemo(
@@ -125,12 +133,62 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     store.updateAiSettings({ webSearchMode: order[(idx + 1) % order.length] });
   };
 
+  const cycleReasoningEffort = () => {
+    const order: AiReasoningEffort[] = ['low', 'medium', 'high'];
+    const idx = order.indexOf(store.aiSettings.reasoningEffort);
+    store.updateAiSettings({ reasoningEffort: order[(idx + 1) % order.length] });
+  };
+
+  const activeModelDef = useMemo(
+    () =>
+      store.aiModels.find(
+        (m) => m.provider === store.aiSettings.provider && m.id === store.aiSettings.model,
+      ),
+    [store.aiModels, store.aiSettings.provider, store.aiSettings.model],
+  );
+  const activeSupportsReasoning =
+    activeModelDef?.supportsReasoningEffort ??
+    supportsReasoningModel(store.aiSettings.provider, store.aiSettings.model);
+
+  const reasoningLabel =
+    store.aiSettings.reasoningEffort === 'low'
+      ? '추론: 낮음'
+      : store.aiSettings.reasoningEffort === 'high'
+        ? '추론: 높음'
+        : '추론: 보통';
+
+  const applyCustomModel = () => {
+    const cleaned = customModelDraft.trim();
+    if (
+      !cleaned ||
+      cleaned.length > 120 ||
+      /[\s]/.test(cleaned) ||
+      cleaned.includes('::') ||
+      cleaned.startsWith('-')
+    ) {
+      store.pushToast(
+        'gold',
+        '모델 ID 형식 확인',
+        '공백이나 선행 하이픈(-) 없이 120자 이내의 정확한 모델 ID(예: gpt-6.2-astra, o5-mini)를 입력하세요.',
+      );
+      return;
+    }
+    store.updateAiSettings({ provider: store.aiSettings.provider, model: cleaned });
+    setCustomModelOpen(false);
+    setCustomModelDraft('');
+  };
+
   const webSearchLabel =
     store.aiSettings.webSearchMode === 'auto'
       ? '웹검색: 자동'
       : store.aiSettings.webSearchMode === 'on'
         ? '웹검색: 항상'
         : '웹검색: 끄기';
+
+  const selectedModelValue = `${store.aiSettings.provider}::${store.aiSettings.model}`;
+  const hasSelectedInCatalog = store.aiModels.some(
+    (m) => `${m.provider}::${m.id}` === selectedModelValue,
+  );
 
   return (
     <div className={`ai-chat-pane ${compact ? 'compact' : ''}`}>
@@ -140,17 +198,33 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           <select
             className="select ai-model-select"
             aria-label="AI 프로바이더 및 모델 선택"
-            value={`${store.aiSettings.provider}::${store.aiSettings.model}`}
+            value={selectedModelValue}
             onChange={(e) => {
+              if (e.target.value === '__custom__') {
+                setCustomModelDraft(
+                  store.aiSettings.provider === 'local_coach' ? '' : store.aiSettings.model,
+                );
+                setCustomModelOpen(true);
+                return;
+              }
               const [provider, model] = e.target.value.split('::') as [AiProviderId, string];
+              setCustomModelOpen(false);
               store.updateAiSettings({ provider, model });
             }}
           >
+            {!hasSelectedInCatalog && (
+              <option value={selectedModelValue}>
+                {store.aiSettings.model} (직접 지정)
+              </option>
+            )}
             {store.aiModels.map((m) => (
               <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
                 {m.labelKo} {providerReady(m.provider) ? '✓' : '(미연결)'}
               </option>
             ))}
+            {store.aiSettings.provider !== 'local_coach' && (
+              <option value="__custom__">+ 직접 모델 ID 입력…</option>
+            )}
           </select>
 
           <button
@@ -176,6 +250,18 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         </div>
 
         <div className="ai-toolbar-right">
+          {activeSupportsReasoning && (
+            <button
+              type="button"
+              className="filter-chip active"
+              aria-label="AI 추론 강도 전환"
+              title="GPT-5/6, o-시리즈, Claude CLI 추론 강도(낮음/보통/높음)를 전환합니다"
+              onClick={cycleReasoningEffort}
+            >
+              <Brain size={11} />
+              {reasoningLabel}
+            </button>
+          )}
           <button
             type="button"
             className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
@@ -187,6 +273,37 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           </button>
         </div>
       </div>
+
+      {customModelOpen && store.aiSettings.provider !== 'local_coach' && (
+        <div className="ai-custom-model-bar" role="region" aria-label="사용자 지정 모델 ID 입력">
+          <input
+            type="text"
+            className="input ai-custom-model-input mono"
+            aria-label="직접 지정할 모델 ID"
+            placeholder="모델 ID 입력 (예: gpt-6.2-astra, gpt-6.2-sol, o5-mini)"
+            value={customModelDraft}
+            onChange={(e) => setCustomModelDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                applyCustomModel();
+              } else if (e.key === 'Escape') {
+                setCustomModelOpen(false);
+              }
+            }}
+          />
+          <button type="button" className="btn btn-sm btn-primary" onClick={applyCustomModel}>
+            적용
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setCustomModelOpen(false)}
+          >
+            취소
+          </button>
+        </div>
+      )}
 
       {/* Context slice toggles */}
       <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">

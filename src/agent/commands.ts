@@ -2924,7 +2924,22 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ provider, model, reasoningEffort, webSearchMode, contextSlices }, ctx) => {
       const patch: Record<string, unknown> = {};
       if (provider !== undefined) patch.provider = provider as AiProviderId;
-      if (model !== undefined) patch.model = String(model);
+      if (model !== undefined) {
+        const cleaned = String(model).trim();
+        if (
+          !cleaned ||
+          cleaned.length > 120 ||
+          /[\s]/.test(cleaned) ||
+          cleaned.includes('::') ||
+          cleaned.startsWith('-')
+        ) {
+          throw new AgentError(
+            'bad_argument',
+            '모델 ID는 공백·`::`·선행 하이픈(-) 없이 1~120자여야 합니다.',
+          );
+        }
+        patch.model = cleaned;
+      }
       if (reasoningEffort !== undefined) patch.reasoningEffort = reasoningEffort as AiReasoningEffort;
       if (webSearchMode !== undefined) patch.webSearchMode = webSearchMode as AiWebSearchMode;
       if (contextSlices !== undefined) {

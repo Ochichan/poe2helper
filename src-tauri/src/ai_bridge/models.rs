@@ -24,13 +24,39 @@ pub struct RemoteModelInfo {
     pub supports_reasoning_effort: bool,
 }
 
+fn is_o_series_model(lower: &str) -> bool {
+    let Some(rest) = lower.strip_prefix('o') else {
+        return false;
+    };
+    let mut chars = rest.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_digit() || first == '0' {
+        return false;
+    }
+    let after_digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    after_digits.is_empty() || after_digits.starts_with('-') || after_digits.starts_with('.')
+}
+
+fn gpt_major_version(lower: &str) -> Option<u32> {
+    let rest = lower.strip_prefix("gpt-")?;
+    let digit_len = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digit_len == 0 {
+        return None;
+    }
+    rest[..digit_len].parse::<u32>().ok()
+}
+
 fn is_openai_chat_candidate(id: &str) -> bool {
     let lower = id.to_ascii_lowercase();
     let allowed_prefix = lower.starts_with("gpt-")
         || lower.starts_with("chatgpt-")
-        || lower.starts_with("o1")
-        || lower.starts_with("o3")
-        || lower.starts_with("o4");
+        || is_o_series_model(&lower)
+        || lower.starts_with("codex-");
     if !allowed_prefix {
         return false;
     }
@@ -51,17 +77,17 @@ fn is_openai_chat_candidate(id: &str) -> bool {
         "search-preview",
         "search-api",
         "diarize",
+        "safeguard",
     ];
     !EXCLUDED.iter().any(|bad| lower.contains(bad))
 }
 
-fn supports_openai_reasoning(id: &str) -> bool {
+pub fn supports_openai_reasoning(id: &str) -> bool {
     let lower = id.to_ascii_lowercase();
-    lower.starts_with("gpt-5")
-        || lower.starts_with("o1")
-        || lower.starts_with("o3")
-        || lower.starts_with("o4")
+    gpt_major_version(&lower).is_some_and(|major| major >= 5)
+        || is_o_series_model(&lower)
         || lower.contains("codex")
+        || lower.starts_with("gpt-oss")
 }
 
 /// Parses both the Sign-in-with-ChatGPT (`models: [{ slug, display_name, visibility }]`) schema
@@ -109,17 +135,25 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or("실시간 동기화된 ChatGPT 구독 지원 모델");
+            let has_siwc_reasoning_meta = item
+                .get("supported_reasoning_levels")
+                .and_then(Value::as_array)
+                .is_some_and(|arr| !arr.is_empty())
+                || item
+                    .get("default_reasoning_level")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
             out.push(RemoteModelInfo {
                 id: slug.to_string(),
                 provider: provider.to_string(),
                 label_ko: format!("{display} ({tag_suffix})"),
                 summary_ko: desc.chars().take(120).collect(),
                 supports_web_search: true,
-                supports_reasoning_effort: supports_openai_reasoning(slug),
+                supports_reasoning_effort: has_siwc_reasoning_meta || supports_openai_reasoning(slug),
             });
         }
         if !out.is_empty() {
-            return out.into_iter().take(20).collect();
+            return out.into_iter().take(30).collect();
         }
     }
 
@@ -150,7 +184,7 @@ pub fn parse_openai_models_response(val: &Value, provider: &str) -> Vec<RemoteMo
 
         return scored
             .into_iter()
-            .take(18)
+            .take(30)
             .map(|(_, _, id)| {
                 let reasoning = supports_openai_reasoning(&id);
                 RemoteModelInfo {
@@ -215,7 +249,7 @@ pub fn parse_anthropic_models_response(val: &Value) -> Vec<RemoteModelInfo> {
         ));
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0));
-    rows.into_iter().take(18).map(|(_, m)| m).collect()
+    rows.into_iter().take(24).map(|(_, m)| m).collect()
 }
 
 pub fn claude_cli_auto_models() -> Vec<RemoteModelInfo> {
@@ -339,17 +373,21 @@ mod tests {
     fn parses_openai_siwc_models_schema_with_visibility_filter() {
         let payload = json!({
             "models": [
-                { "slug": "gpt-5.4", "display_name": "GPT-5.4", "visibility": "list", "description": "Flagship" },
+                { "slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra", "visibility": "list", "description": "Flagship" },
                 { "slug": "internal-hidden", "display_name": "Hidden", "visibility": "hide" },
-                { "slug": "gpt-5.4-mini", "display_name": "GPT-5.4 Mini", "visibility": "list" }
+                { "slug": "gpt-6-luna", "display_name": "GPT-6 Luna", "visibility": "list" },
+                { "slug": "gpt-4.1", "display_name": "GPT-4.1", "visibility": "list" }
             ]
         });
         let list = parse_openai_models_response(&payload, "openai_siwc");
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, "gpt-5.4");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].id, "gpt-6.2-astra");
         assert!(list[0].label_ko.contains("ChatGPT 구독"));
         assert!(list[0].supports_reasoning_effort);
-        assert_eq!(list[1].id, "gpt-5.4-mini");
+        assert_eq!(list[1].id, "gpt-6-luna");
+        assert!(list[1].supports_reasoning_effort);
+        assert_eq!(list[2].id, "gpt-4.1");
+        assert!(!list[2].supports_reasoning_effort);
     }
 
     #[test]
@@ -358,17 +396,40 @@ mod tests {
             "data": [
                 { "id": "text-embedding-3-large", "created": 1900000000 },
                 { "id": "whisper-1", "created": 1900000000 },
-                { "id": "gpt-5.4-2026-08-01", "created": 1785000000 },
-                { "id": "gpt-5.4", "created": 1785000000 },
-                { "id": "o4-mini", "created": 1780000000 }
+                { "id": "gpt-6.2-astra-2026-11-15", "created": 1795000000 },
+                { "id": "gpt-6.2-astra", "created": 1795000000 },
+                { "id": "o5-mini", "created": 1790000000 },
+                { "id": "codex-mini", "created": 1788000000 },
+                { "id": "gpt-5.4", "created": 1785000000 }
             ]
         });
         let list = parse_openai_models_response(&payload, "openai_api");
-        assert_eq!(list.len(), 3);
-        // Canonical non-dated aliases come before dated snapshots.
-        assert_eq!(list[0].id, "gpt-5.4");
-        assert_eq!(list[1].id, "o4-mini");
-        assert_eq!(list[2].id, "gpt-5.4-2026-08-01");
+        assert_eq!(list.len(), 5);
+        // Canonical non-dated aliases come before dated snapshots, newest first.
+        assert_eq!(list[0].id, "gpt-6.2-astra");
+        assert!(list[0].supports_reasoning_effort);
+        assert_eq!(list[1].id, "o5-mini");
+        assert!(list[1].supports_reasoning_effort);
+        assert_eq!(list[2].id, "codex-mini");
+        assert!(list[2].supports_reasoning_effort);
+        assert_eq!(list[3].id, "gpt-5.4");
+        assert_eq!(list[4].id, "gpt-6.2-astra-2026-11-15");
+    }
+
+    #[test]
+    fn supports_openai_reasoning_covers_gpt5_gpt6_future_and_excludes_gpt4() {
+        assert!(supports_openai_reasoning("gpt-5.4"));
+        assert!(supports_openai_reasoning("gpt-6.2-astra"));
+        assert!(supports_openai_reasoning("gpt-7-preview"));
+        assert!(supports_openai_reasoning("gpt-10"));
+        assert!(supports_openai_reasoning("o3"));
+        assert!(supports_openai_reasoning("o4-mini"));
+        assert!(supports_openai_reasoning("o5"));
+        assert!(supports_openai_reasoning("codex-mini"));
+        assert!(supports_openai_reasoning("gpt-oss-120b"));
+        assert!(!supports_openai_reasoning("gpt-4o"));
+        assert!(!supports_openai_reasoning("gpt-4.1-mini"));
+        assert!(!supports_openai_reasoning("chatgpt-4o-latest"));
     }
 
     #[test]
