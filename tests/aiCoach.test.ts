@@ -12,7 +12,7 @@ import { buildInitialAllocatedNodesForClass, calculatePob2Build } from '../src/e
 import { setMockAiStreamHandler } from '../src/services/aiBridge';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { AppStore } from '../src/store/useAppStore';
-import { DEFAULT_AI_SETTINGS, type BuildProposal } from '../src/types/ai';
+import { AI_MODELS, DEFAULT_AI_SETTINGS, isValidModelId, supportsReasoningModel, type BuildProposal } from '../src/types/ai';
 
 const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
 const bundle: LoadedPob2Bundle = {
@@ -396,5 +396,33 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     const rustTools = [...match![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     const tsTools = AI_TOOL_DEFS.map((t) => t.name);
     expect(rustTools).toEqual(tsTools);
+  });
+
+  it('includes latest GPT-6 fallback models and detects reasoning support across GPT-5/6/future/o-series', () => {
+    const siwcIds = AI_MODELS.filter((m) => m.provider === 'openai_siwc').map((m) => m.id);
+    expect(siwcIds).toContain('gpt-6.2-astra');
+    expect(siwcIds).toContain('gpt-6.2-sol');
+    expect(siwcIds).toContain('gpt-6-luna');
+
+    expect(supportsReasoningModel('openai_siwc', 'gpt-6.2-astra')).toBe(true);
+    expect(supportsReasoningModel('openai_api', 'gpt-7-preview')).toBe(true);
+    expect(supportsReasoningModel('openai_api', 'o5-mini')).toBe(true);
+    expect(supportsReasoningModel('openai_api', 'codex-mini')).toBe(true);
+    expect(supportsReasoningModel('openai_api', 'gpt-4.1')).toBe(false);
+    expect(supportsReasoningModel('openai_api', 'gpt-4o')).toBe(false);
+    expect(supportsReasoningModel('claude_cli', 'sonnet')).toBe(true);
+    expect(supportsReasoningModel('claude_cli', 'haiku')).toBe(false);
+    expect(supportsReasoningModel('local_coach', 'poe2-local-coach')).toBe(false);
+
+    expect(isValidModelId('gpt-6.2-astra')).toBe(true);
+    expect(isValidModelId('o5-mini')).toBe(true);
+    expect(isValidModelId('ft:gpt-4.1:org:v1')).toBe(true);
+    expect(isValidModelId('')).toBe(false);
+    expect(isValidModelId('bad model')).toBe(false);
+    expect(isValidModelId('openai_siwc::gpt-6')).toBe(false);
+    expect(isValidModelId('--flag-injection')).toBe(false);
+    expect(isValidModelId('claude/invalid')).toBe(false);
+    expect(isValidModelId('한글모델')).toBe(false);
+    expect(isValidModelId('a'.repeat(81))).toBe(false);
   });
 });

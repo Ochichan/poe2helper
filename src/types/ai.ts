@@ -23,22 +23,94 @@ export interface AiModelDef {
   summaryKo: string;
   supportsWebSearch: boolean;
   supportsReasoningEffort: boolean;
+  isCustom?: boolean;
+}
+
+/**
+ * Validates a user- or CLI-supplied AI model ID, matching Rust `sanitize_claude_model`:
+ * 1..=80 ASCII chars from `[A-Za-z0-9._:-]`, no leading `-`, and no `::`.
+ */
+export function isValidModelId(raw: string): boolean {
+  const cleaned = raw.trim();
+  return (
+    cleaned.length > 0 &&
+    cleaned.length <= 80 &&
+    !cleaned.startsWith('-') &&
+    !cleaned.includes('::') &&
+    /^[A-Za-z0-9._:-]+$/.test(cleaned)
+  );
+}
+
+/** Detects whether a model ID supports configurable reasoning effort (`low` / `medium` / `high`). */
+export function supportsReasoningModel(provider: AiProviderId, modelId: string): boolean {
+  const lower = modelId.trim().toLowerCase();
+  if (!lower) return false;
+  if (provider === 'openai_siwc' || provider === 'openai_api') {
+    const gptMatch = lower.match(/^gpt-(\d+)/);
+    if (gptMatch && Number(gptMatch[1]) >= 5) return true;
+    if (/^o[1-9]\d*(?:$|[-.])/.test(lower)) return true;
+    return lower.includes('codex') || lower.startsWith('gpt-oss');
+  }
+  if (provider === 'claude_cli') {
+    return lower.includes('sonnet') || lower.includes('opus');
+  }
+  return false;
 }
 
 export const AI_MODELS: AiModelDef[] = [
   {
-    id: 'gpt-5.4',
+    id: 'gpt-6.2-astra',
     provider: 'openai_siwc',
-    labelKo: 'GPT-5.4 (ChatGPT 구독)',
-    summaryKo: 'PoE 2 1.0 심층 빌드 설계 · 멀티턴 계산기 추론 권장',
+    labelKo: 'GPT-6.2 Astra (ChatGPT 구독)',
+    summaryKo: '최신 플래그십 · PoE 2 1.0 심층 빌드 설계·복합 시너지 추론 권장',
     supportsWebSearch: true,
     supportsReasoningEffort: true,
   },
   {
-    id: 'gpt-5.4-mini',
+    id: 'gpt-6.2-sol',
     provider: 'openai_siwc',
-    labelKo: 'GPT-5.4 Mini (ChatGPT 구독)',
-    summaryKo: '빠른 질답 · 할당량 절약용 경량 모델',
+    labelKo: 'GPT-6.2 Sol (ChatGPT 구독)',
+    summaryKo: '균형형 최신 모델 · 일상 빌드 코칭·계산기 멀티턴 도구 활용',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-6-luna',
+    provider: 'openai_siwc',
+    labelKo: 'GPT-6 Luna (ChatGPT 구독)',
+    summaryKo: '고속 경량 최신 모델 · 빠른 질답·할당량 절약',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-5.4',
+    provider: 'openai_siwc',
+    labelKo: 'GPT-5.4 (ChatGPT 구독)',
+    summaryKo: 'GPT-5 세대 호환 모델 · 로그인 시 계정의 실제 최신 목록으로 자동 동기화',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-6.2-astra',
+    provider: 'openai_api',
+    labelKo: 'GPT-6.2 Astra (OpenAI API)',
+    summaryKo: 'BYOK OpenAI API 키 · 최신 플래그십 Responses API',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-6.2-sol',
+    provider: 'openai_api',
+    labelKo: 'GPT-6.2 Sol (OpenAI API)',
+    summaryKo: 'BYOK 균형형 최신 모델 · Responses API',
+    supportsWebSearch: true,
+    supportsReasoningEffort: true,
+  },
+  {
+    id: 'gpt-6-luna',
+    provider: 'openai_api',
+    labelKo: 'GPT-6 Luna (OpenAI API)',
+    summaryKo: 'BYOK 고속 경량 모델',
     supportsWebSearch: true,
     supportsReasoningEffort: true,
   },
@@ -46,15 +118,7 @@ export const AI_MODELS: AiModelDef[] = [
     id: 'gpt-5.4',
     provider: 'openai_api',
     labelKo: 'GPT-5.4 (OpenAI API)',
-    summaryKo: 'BYOK OpenAI API 키 · Responses API',
-    supportsWebSearch: true,
-    supportsReasoningEffort: true,
-  },
-  {
-    id: 'gpt-5.4-mini',
-    provider: 'openai_api',
-    labelKo: 'GPT-5.4 Mini (OpenAI API)',
-    summaryKo: 'BYOK 경량 고속 모델',
+    summaryKo: 'BYOK GPT-5 세대 호환 모델 · 키 등록 시 /v1/models 자동 동기화',
     supportsWebSearch: true,
     supportsReasoningEffort: true,
   },

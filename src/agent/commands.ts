@@ -80,10 +80,11 @@ import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId 
 import { ALLOWED_A2UI_ACTIONS } from '../ai/a2ui/processor';
 import type { A2uiActionFunction } from '../ai/a2ui/types';
 import { AI_TOOL_DEFS } from '../ai/toolRegistry';
-import type {
-  AiProviderId,
-  AiReasoningEffort,
-  AiWebSearchMode,
+import {
+  isValidModelId,
+  type AiProviderId,
+  type AiReasoningEffort,
+  type AiWebSearchMode,
 } from '../types/ai';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
@@ -2924,7 +2925,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ provider, model, reasoningEffort, webSearchMode, contextSlices }, ctx) => {
       const patch: Record<string, unknown> = {};
       if (provider !== undefined) patch.provider = provider as AiProviderId;
-      if (model !== undefined) patch.model = String(model);
+      if (model !== undefined) {
+        const cleaned = String(model).trim();
+        if (!isValidModelId(cleaned)) {
+          throw new AgentError(
+            'bad_argument',
+            '모델 ID는 영문·숫자·(-_.:)만 사용한 1~80자여야 하며 선행 하이픈(-)과 `::`를 쓸 수 없습니다.',
+          );
+        }
+        patch.model = cleaned;
+      }
       if (reasoningEffort !== undefined) patch.reasoningEffort = reasoningEffort as AiReasoningEffort;
       if (webSearchMode !== undefined) patch.webSearchMode = webSearchMode as AiWebSearchMode;
       if (contextSlices !== undefined) {

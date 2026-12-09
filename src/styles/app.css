@@ -2719,6 +2719,23 @@
   height: 30px;
 }
 
+.ai-custom-model-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(212, 168, 83, 0.06);
+}
+
+.ai-custom-model-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  height: 28px;
+  font-size: 12px;
+}
+
 .ai-context-bar {
   display: flex;
   align-items: center;

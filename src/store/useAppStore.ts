@@ -89,6 +89,8 @@ import {
   AI_MODELS,
   DEFAULT_AI_AUTH_STATUS,
   DEFAULT_AI_SETTINGS,
+  isValidModelId,
+  supportsReasoningModel,
   type AiAuthStatus,
   type AiChatMessage,
   type AiChatThread,
@@ -138,7 +140,7 @@ const STORAGE_KEY = 'wraeclast_ledger_state_v2';
 const STORAGE_KEY_AI_THREADS = 'wraeclast_ai_threads_v1';
 const STORAGE_KEY_AI_SETTINGS = 'wraeclast_ai_settings_v1';
 const STORAGE_KEY_AI_PROPOSALS = 'wraeclast_ai_proposals_v1';
-const STORAGE_KEY_AI_MODELS = 'wraeclast_ai_models_v1';
+const STORAGE_KEY_AI_MODELS = 'wraeclast_ai_models_v2';
 
 /** Waystone options a death can be tagged with, and their labels for the death analysis. */
 const DEATH_MOD_LABELS: Record<string, string> = Object.fromEntries(
@@ -422,7 +424,11 @@ function mergeProviderModelCatalog(
       byProvider.get(m.provider)?.push(m);
     }
   }
-  byProvider.set(provider, [...incoming]);
+  const incomingIds = new Set(incoming.map((m) => m.id));
+  const preservedCustom = base.filter(
+    (m) => m.provider === provider && m.isCustom && !incomingIds.has(m.id),
+  );
+  byProvider.set(provider, [...incoming, ...preservedCustom]);
   return providerOrder.flatMap((p) => byProvider.get(p) ?? []);
 }
 
@@ -2552,24 +2558,71 @@ export function useAppStore() {
   }, [lastAppliedProposalUndo, pob2HistoryState.past, pob2State]);
 
   const updateAiSettings = useCallback((patch: Partial<AiSettings>) => {
-    setAiSettings((prev) => {
-      const nextProvider = patch.provider ?? prev.provider;
-      let nextModel = patch.model ?? prev.model;
-      if (patch.provider && !patch.model) {
-        const firstForProvider = aiModelsRef.current.find((m) => m.provider === nextProvider);
-        if (firstForProvider) nextModel = firstForProvider.id;
+    const prevSettings = aiSettingsRef.current;
+    const nextProvider = patch.provider ?? prevSettings.provider;
+    let nextModel = prevSettings.model;
+    if (patch.model !== undefined) {
+      const cleaned = patch.model.trim();
+      if (isValidModelId(cleaned)) {
+        nextModel = cleaned;
+      } else {
+        pushToast(
+          'gold',
+          '모델 ID 형식 확인',
+          '모델 ID는 영문·숫자·(-_.:)만 사용한 1~80자여야 합니다.',
+        );
       }
-      return {
-        ...prev,
-        ...patch,
+    } else if (patch.provider) {
+      const firstForProvider = aiModelsRef.current.find((m) => m.provider === nextProvider);
+      if (firstForProvider) nextModel = firstForProvider.id;
+    }
+
+    // Register user-specified custom model IDs so they stay visible in the dropdown and survive syncs.
+    if (
+      patch.model !== undefined &&
+      nextProvider !== 'local_coach' &&
+      isValidModelId(patch.model) &&
+      !aiModelsRef.current.some((m) => m.provider === nextProvider && m.id === nextModel)
+    ) {
+      const providerTag =
+        nextProvider === 'openai_siwc'
+          ? 'ChatGPT 구독'
+          : nextProvider === 'openai_api'
+            ? 'OpenAI API'
+            : nextProvider === 'anthropic_api'
+              ? 'Anthropic API'
+              : '로컬 CLI';
+      const customEntry: AiModelDef = {
+        id: nextModel,
         provider: nextProvider,
-        model: nextModel,
-        contextSlices: patch.contextSlices
-          ? { ...prev.contextSlices, ...patch.contextSlices }
-          : prev.contextSlices,
+        labelKo: `${nextModel} (${providerTag} · 직접 지정)`,
+        summaryKo: '사용자가 직접 지정한 최신/커스텀 모델 ID',
+        supportsWebSearch: nextProvider !== 'anthropic_api',
+        supportsReasoningEffort: supportsReasoningModel(nextProvider, nextModel),
+        isCustom: true,
       };
-    });
-  }, []);
+      const existingForProvider = aiModelsRef.current.filter((m) => m.provider === nextProvider);
+      const nextCatalog = mergeProviderModelCatalog(aiModelsRef.current, nextProvider, [
+        ...existingForProvider.filter((m) => !m.isCustom),
+        ...existingForProvider.filter((m) => m.isCustom),
+        customEntry,
+      ]);
+      aiModelsRef.current = nextCatalog;
+      setAiModels(nextCatalog);
+    }
+
+    const mergedNext: AiSettings = {
+      ...prevSettings,
+      ...patch,
+      provider: nextProvider,
+      model: nextModel,
+      contextSlices: patch.contextSlices
+        ? { ...prevSettings.contextSlices, ...patch.contextSlices }
+        : prevSettings.contextSlices,
+    };
+    aiSettingsRef.current = mergedNext;
+    setAiSettings(mergedNext);
+  }, [pushToast]);
 
   const refreshAiModels = useCallback(
     async (
@@ -2592,14 +2645,18 @@ export function useAppStore() {
 
       setAiModelsLoading(true);
       try {
-        let nextCatalog = aiModelsRef.current;
-        const updatedProviders: AiProviderId[] = [];
+        const fetchedEntries: Array<[AiProviderId, AiModelDef[]]> = [];
         for (const p of providersToFetch) {
           const fetched = await fetchProviderModels(p);
           if (fetched.length > 0) {
-            nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
-            updatedProviders.push(p);
+            fetchedEntries.push([p, fetched]);
           }
+        }
+        const updatedProviders = fetchedEntries.map(([p]) => p);
+        // Merge onto the live catalog AFTER awaits so custom models added mid-flight are preserved.
+        let nextCatalog = aiModelsRef.current;
+        for (const [p, fetched] of fetchedEntries) {
+          nextCatalog = mergeProviderModelCatalog(nextCatalog, p, fetched);
         }
         if (updatedProviders.length > 0) {
           aiModelsRef.current = nextCatalog;
@@ -2641,7 +2698,7 @@ export function useAppStore() {
     if (status.openaiSiwcConnected && status.openaiSiwcPlanUsageGranted) {
       const refreshed = await refreshAiModels('openai_siwc', status);
       const topModel =
-        refreshed.models.find((m) => m.provider === 'openai_siwc')?.id ?? 'gpt-5.4';
+        refreshed.models.find((m) => m.provider === 'openai_siwc')?.id ?? 'gpt-6.2-astra';
       updateAiSettings({ provider: 'openai_siwc', model: topModel });
       pushToast(
         'jade',
@@ -2664,7 +2721,7 @@ export function useAppStore() {
       aiAuthStatusRef.current = status;
       setAiAuthStatus(status);
       const refreshed = await refreshAiModels(provider, status);
-      const fallback = provider === 'openai_api' ? 'gpt-5.4' : 'claude-sonnet-4-6';
+      const fallback = provider === 'openai_api' ? 'gpt-6.2-astra' : 'claude-sonnet-4-6';
       const topModel = refreshed.models.find((m) => m.provider === provider)?.id ?? fallback;
       updateAiSettings({
         provider,
