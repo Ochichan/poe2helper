@@ -11,6 +11,7 @@ import {
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
+  applyPob2PatchModeTransition,
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
@@ -514,5 +515,60 @@ Item Level: 75
     expect(broadHits.length).toBeGreaterThan(0);
     expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
     expect(broadHits[0].node.kind).not.toBe('small');
+  });
+
+  it('preserves configured charms when expanding to 1.0 and reverts 1.0-only assumptions when returning to 0.5', () => {
+    const base = makeStarterBuild();
+    const customCharms = createDefaultCharms(3).map((c, idx) =>
+      idx === 0
+        ? { ...c, nameKo: '커스텀 냉기 호신부', enabled: true, modLines: ['+40% to Cold Resistance'] }
+        : c,
+    );
+    const in05: Pob2BuildState = {
+      ...base,
+      patchMode: '0.5',
+      charms: customCharms,
+      config: {
+        resistPenaltyActs: null,
+        quest: { spirit: 100, life: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0 },
+        conditions: null,
+        customModLines: ['+50 to maximum Life'],
+        enemyDamageTakenIncPct: 10,
+        enemyHitDamage: 3500,
+      },
+    };
+
+    const in10 = applyPob2PatchModeTransition(in05, '1.0');
+    expect(in10.patchMode).toBe('1.0');
+    expect(in10.charms).toHaveLength(6);
+    // Existing custom charm in slot 0 must be preserved intact
+    expect(in10.charms![0].nameKo).toBe('커스텀 냉기 호신부');
+    expect(in10.charms![0].enabled).toBe(true);
+    expect(in10.charms![0].modLines).toEqual(['+40% to Cold Resistance']);
+    // 1.0 config assumptions applied while preserving custom mod lines & enemy settings
+    expect(in10.config?.resistPenaltyActs).toBe(6);
+    expect(in10.config?.quest.life).toBe(40);
+    expect(in10.config?.customModLines).toEqual(['+50 to maximum Life']);
+    expect(in10.config?.enemyDamageTakenIncPct).toBe(10);
+
+    // Enable a 1.0-only 5th charm (+400 Armour) and confirm it affects 1.0 calculation
+    const in10WithExtraCharm: Pob2BuildState = {
+      ...in10,
+      charms: in10.charms!.map((c, idx) => (idx === 4 ? { ...c, enabled: true } : c)),
+    };
+    const rep10 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, in10WithExtraCharm);
+
+    // Switch back to 0.5: 1.0 quest/resist/extra charms revert, slot 0 custom charm & custom mod lines survive
+    const backTo05 = applyPob2PatchModeTransition(in10WithExtraCharm, '0.5');
+    expect(backTo05.patchMode).toBe('0.5');
+    expect(backTo05.charms).toHaveLength(3);
+    expect(backTo05.charms![0].nameKo).toBe('커스텀 냉기 호신부');
+    expect(backTo05.charms![0].enabled).toBe(true);
+    expect(backTo05.config?.resistPenaltyActs).toBeNull();
+    expect(backTo05.config?.quest.life).toBe(0);
+    expect(backTo05.config?.customModLines).toEqual(['+50 to maximum Life']);
+    const rep05 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, backTo05);
+    expect(rep05.totalLife).toBeLessThan(rep10.totalLife);
+    expect(rep05.totalArmour).toBeLessThan(rep10.totalArmour);
   });
 });

@@ -15,8 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
-import { QUEST_REWARDS_ALL_DONE } from '../engine/buildConfigEngine';
-import { createDefaultCharms } from '../data/poe2ItemCatalog';
+import { applyPob2PatchModeTransition } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import { writeClipboard } from '../services/nativeBridge';
@@ -87,25 +86,12 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   };
 
   const handleSwitchPatchMode = (nextMode: Pob2PatchMode) => {
+    if (nextMode === patchMode) return;
+    store.setPob2State((prev) => applyPob2PatchModeTransition(prev, nextMode));
     if (nextMode === '1.0') {
-      store.setPob2State((prev) => ({
-        ...prev,
-        patchMode: '1.0',
-        rule10ZeroTreeCrit: true,
-        rule10AllowDupSupports: true,
-        charms: prev.charms && prev.charms.length >= 6 ? prev.charms : createDefaultCharms(6),
-      }));
-      store.updatePob2Config({
-        resistPenaltyActs: 6,
-        quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
-      });
-      store.pushToast('gold', '1.0 정복자 프리뷰 모드 활성', '6막 저항 페널티(-60%), 호신부 6칸 확장, 1.0 패치 규칙이 적용되었습니다.');
+      store.pushToast('gold', '1.0 정복자 프리뷰 모드 활성', '6막 저항 페널티(-60%), 호신부 6칸 확장(기존 유지), 1.0 패치 규칙이 적용되었습니다.');
     } else {
-      store.setPob2State((prev) => ({
-        ...prev,
-        patchMode: '0.5',
-      }));
-      store.pushToast('gold', '0.5 번들 기준 모드 전환', '내장 0.5 트리·젬 데이터 기준 계산 모드로 전환했습니다.');
+      store.pushToast('gold', '0.5 번들 기준 모드 전환', '0.5 저항 페널티·퀘스트 보상·호신부 3칸 기준으로 복원했습니다.');
     }
   };
 

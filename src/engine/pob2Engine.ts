@@ -1979,7 +1979,8 @@ function executePob2Build(
     }
   }
   if (state.charms) {
-    for (const charm of state.charms) {
+    const maxActiveCharmSlots = state.patchMode === '1.0' ? 6 : 3;
+    for (const charm of state.charms.slice(0, maxActiveCharmSlots)) {
       if (!charm.enabled) continue;
       for (const modLine of charm.modLines) {
         if (!isLineActive(modLine)) {

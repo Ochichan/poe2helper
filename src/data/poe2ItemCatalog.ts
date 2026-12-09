@@ -1,9 +1,16 @@
+import {
+  DEFAULT_BUILD_CONFIG,
+  QUEST_REWARDS_ALL_DONE,
+  mergeBuildConfig,
+  sameBuildConfig,
+} from '../engine/buildConfigEngine';
 import type {
   EquippedGearSlot,
   GearSlotId,
   Pob2BuildState,
   Pob2CharmSlot,
   Pob2FlaskSlot,
+  Pob2PatchMode,
 } from '../types/pob2';
 
 export interface Poe2ItemBaseTemplate {
@@ -1047,6 +1054,56 @@ export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob
     charms: found.charms ? structuredClone(found.charms) : undefined,
     activeWeaponSet: found.weaponSet2 ? prev.activeWeaponSet : 1,
     activeGearSetId: found.id,
+  };
+}
+
+/**
+ * Shared 0.5 <-> 1.0 patch-mode transition used by both GUI and CLI.
+ * - Switching to 1.0 preserves existing configured charms while appending defaults up to 6 slots,
+ *   and applies 1.0 rules (6-act resist penalty, 1.0 quest rewards, tree crit / dup support flags).
+ * - Switching back to 0.5 reverts 1.0-only assumptions (resist penalty -> auto, quest rewards -> 0.5
+ *   defaults, charms trimmed to the 3 slots valid in 0.5) while preserving other user settings.
+ */
+export function applyPob2PatchModeTransition(
+  prev: Pob2BuildState,
+  nextMode: Pob2PatchMode,
+): Pob2BuildState {
+  const currentMode: Pob2PatchMode = prev.patchMode ?? '0.5';
+  if (currentMode === nextMode) return prev;
+
+  if (nextMode === '1.0') {
+    const existing = prev.charms ? structuredClone(prev.charms) : createDefaultCharms(3);
+    const existingIds = new Set(existing.map((c) => c.id));
+    const extras = createDefaultCharms(6).filter((c) => !existingIds.has(c.id));
+    const expandedCharms = [...existing, ...extras].slice(0, 6);
+
+    const nextConfig = mergeBuildConfig(prev.config, {
+      resistPenaltyActs: 6,
+      quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
+    });
+
+    return {
+      ...prev,
+      patchMode: '1.0',
+      rule10ZeroTreeCrit: true,
+      rule10AllowDupSupports: true,
+      charms: expandedCharms,
+      config: sameBuildConfig(nextConfig, DEFAULT_BUILD_CONFIG) ? undefined : nextConfig,
+    };
+  }
+
+  // Switching back to 0.5: revert 1.0-only resist penalty, quest rewards, and extra charm slots 4..6
+  const revertedConfig = mergeBuildConfig(prev.config, {
+    resistPenaltyActs: null,
+    quest: { ...DEFAULT_BUILD_CONFIG.quest },
+  });
+  const trimmedCharms = prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined;
+
+  return {
+    ...prev,
+    patchMode: '0.5',
+    charms: trimmedCharms,
+    config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
   };
 }
 

@@ -13,6 +13,7 @@ import {
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
+  applyPob2PatchModeTransition,
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
@@ -72,6 +73,7 @@ import type {
   Pob2BuildState,
   Pob2CharmSlot,
   Pob2FlaskSlot,
+  Pob2PatchMode,
   SkillLinkSetup,
 } from '../types/pob2';
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
@@ -1105,7 +1107,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         throw new AgentError('bad_argument', '--patch.activeWeaponSet must be 1 or 2.');
       }
       if (changes.activeSkillSetupId !== undefined) findById(store.pob2State.skills, changes.activeSkillSetupId, 'skill setup');
-      store.setPob2State((prev) => ({ ...prev, ...changes }));
+      store.setPob2State((prev) => {
+        const { patchMode, ...rest } = changes;
+        const transitioned =
+          patchMode !== undefined
+            ? applyPob2PatchModeTransition(prev, patchMode as Pob2PatchMode)
+            : prev;
+        return { ...transitioned, ...rest };
+      });
       const next = await settled(ctx);
       return { ...changes, ...buildNumbers(next) };
     },

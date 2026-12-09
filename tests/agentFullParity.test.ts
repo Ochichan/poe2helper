@@ -584,6 +584,16 @@ describe('Exhaustive wl CLI parity across EVERY command in AGENT_COMMANDS', () =
     await call('build.class.list');
     await call('build.class.set', { class: 'Sorceress', ascendancy: 'Disciple of Varashta' });
     await call('build.set', { patch: { level: 92, patchMode: '1.0', activeWeaponSet: 1 } });
+    // Verify CLI build.set applies the exact same 1.0 transition as the UI
+    expect(store.pob2State.patchMode).toBe('1.0');
+    expect(store.pob2State.config?.resistPenaltyActs).toBe(6);
+    expect(store.pob2State.config?.quest.life).toBe(40);
+    expect(store.pob2State.charms?.length).toBe(6);
+    // And switching back to 0.5 via CLI reverts 1.0-only assumptions, then restore 1.0 for subsequent 6-charm tests
+    await call('build.set', { patch: { patchMode: '0.5' } });
+    expect(store.pob2State.config).toBeUndefined();
+    expect(store.pob2State.charms?.length).toBe(3);
+    await call('build.set', { patch: { patchMode: '1.0' } });
     const nodes = await call('build.node.search', { query: 'Spell', limit: 5 });
     expect(nodes.length).toBeGreaterThan(0);
 
