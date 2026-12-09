@@ -26,7 +26,7 @@ pub fn build_openai_responses_body(req: &AiChatRequest) -> Value {
         .collect();
 
     if req.web_search_enabled {
-        tools.push(json!({ "type": "web_search_preview" }));
+        tools.push(json!({ "type": "web_search" }));
     }
 
     let mut input_items: Vec<Value> = Vec::new();
@@ -225,6 +225,28 @@ impl OpenAiSseParser {
     }
 }
 
+fn is_unsupported_web_search_error(err_text: &str) -> bool {
+    let lower = err_text.to_ascii_lowercase();
+    lower.contains("web_search")
+        && (lower.contains("unsupported tool") || lower.contains("not supported"))
+}
+
+async fn send_openai_responses_request(
+    client: &reqwest::Client,
+    bearer_token: &str,
+    body: &Value,
+) -> Result<reqwest::Response, String> {
+    client
+        .post(OPENAI_RESPONSES_URL)
+        .bearer_auth(bearer_token)
+        .header("Accept", "text/event-stream")
+        .header("Content-Type", "application/json")
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("OpenAI 연결 실패: {e}"))
+}
+
 pub async fn stream_openai_responses(
     app: &AppHandle,
     client: &reqwest::Client,
@@ -233,23 +255,37 @@ pub async fn stream_openai_responses(
     cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let body = build_openai_responses_body(req);
-    let resp = client
-        .post(OPENAI_RESPONSES_URL)
-        .bearer_auth(bearer_token)
-        .header("Accept", "text/event-stream")
-        .header("Content-Type", "application/json")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("OpenAI 연결 실패: {e}"))?;
+    let mut resp = send_openai_responses_request(client, bearer_token, &body).await?;
 
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
         let err_text = resp.text().await.unwrap_or_default();
-        return Err(format!(
-            "OpenAI API 오류 (HTTP {status}): {}",
-            err_text.chars().take(360).collect::<String>()
-        ));
+        if status == 400 && req.web_search_enabled && is_unsupported_web_search_error(&err_text) {
+            let _ = app.emit(
+                "ai-stream-event",
+                AiStreamEvent::status(
+                    &req.request_id,
+                    "현재 모델은 웹 검색 도구를 지원하지 않아 일반 모드로 전환합니다…",
+                ),
+            );
+            let mut fallback_req = req.clone();
+            fallback_req.web_search_enabled = false;
+            let fallback_body = build_openai_responses_body(&fallback_req);
+            resp = send_openai_responses_request(client, bearer_token, &fallback_body).await?;
+            if !resp.status().is_success() {
+                let retry_status = resp.status().as_u16();
+                let retry_err = resp.text().await.unwrap_or_default();
+                return Err(format!(
+                    "OpenAI API 오류 (HTTP {retry_status}): {}",
+                    retry_err.chars().take(360).collect::<String>()
+                ));
+            }
+        } else {
+            return Err(format!(
+                "OpenAI API 오류 (HTTP {status}): {}",
+                err_text.chars().take(360).collect::<String>()
+            ));
+        }
     }
 
     let mut parser = OpenAiSseParser::default();
@@ -447,5 +483,58 @@ mod tests {
                 .and_then(Value::as_str),
             Some("high")
         );
+    }
+
+    #[test]
+    fn responses_body_uses_stable_web_search_tool_when_enabled() {
+        let with_search = AiChatRequest {
+            request_id: "r-ws".into(),
+            provider: "openai_siwc".into(),
+            model: "gpt-6.2-astra".into(),
+            system_prompt: "sys".into(),
+            messages: vec![],
+            tools: vec![],
+            web_search_enabled: true,
+            reasoning_effort: None,
+            reasoning_supported: None,
+        };
+        let body = build_openai_responses_body(&with_search);
+        let tools = body
+            .get("tools")
+            .and_then(Value::as_array)
+            .expect("tools array");
+        assert!(tools
+            .iter()
+            .any(|t| t.get("type").and_then(Value::as_str) == Some("web_search")));
+        assert!(!tools
+            .iter()
+            .any(|t| t.get("type").and_then(Value::as_str) == Some("web_search_preview")));
+
+        let without_search = AiChatRequest {
+            web_search_enabled: false,
+            ..with_search
+        };
+        assert!(build_openai_responses_body(&without_search)
+            .get("tools")
+            .is_none());
+    }
+
+    #[test]
+    fn detects_unsupported_web_search_errors_without_false_positives() {
+        assert!(is_unsupported_web_search_error(
+            r#"{"detail":"Unsupported tool type: web_search_preview"}"#
+        ));
+        assert!(is_unsupported_web_search_error(
+            r#"{"detail":"Unsupported tool type: web_search"}"#
+        ));
+        assert!(is_unsupported_web_search_error(
+            "Hosted tool 'web_search' is not supported with o3-mini"
+        ));
+        assert!(!is_unsupported_web_search_error(
+            r#"{"error":{"message":"Invalid model id"}}"#
+        ));
+        assert!(!is_unsupported_web_search_error(
+            r#"{"detail":"Rate limit exceeded for web_search"}"#
+        ));
     }
 }

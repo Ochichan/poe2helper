@@ -1,133 +1,213 @@
-import type { ReactNode } from 'react';
+import { isValidElement, memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { isAllowedExternalUrl, openAllowedExternalUrl } from '../services/aiBridge';
+import { writeClipboard } from '../services/nativeBridge';
 
 interface AiMarkdownProps {
   content: string;
 }
 
-function renderInline(text: string): ReactNode[] {
-  const parts: ReactNode[] = [];
-  const regex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let key = 0;
-  while ((m = regex.exec(text)) !== null) {
-    if (m.index > last) {
-      parts.push(text.slice(last, m.index));
-    }
-    const token = m[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
-      parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(
-        <code key={key++} className="ai-inline-code mono">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      parts.push(<em key={key++}>{token.slice(1, -1)}</em>);
-    }
-    last = m.index + token.length;
-  }
-  if (last < text.length) {
-    parts.push(text.slice(last));
-  }
-  return parts;
+const REMARK_PLUGINS = [remarkGfm];
+
+export function normalizeMarkdownBullets(content: string): string {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+
+  return lines
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!fenceChar) {
+        const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+        if (openMatch) {
+          const marker = openMatch[1];
+          if (marker[0] !== '`' || !trimmed.slice(marker.length).includes('`')) {
+            fenceChar = marker[0];
+            fenceLen = marker.length;
+          }
+          return line;
+        }
+        return line.replace(/^(\s*)•\s+/, '$1- ');
+      }
+      const closeMatch = trimmed.match(/^(`{3,}|~{3,})\s*$/);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      return line;
+    })
+    .join('\n');
 }
 
-/** Pure-React lightweight markdown renderer with zero raw HTML injection. */
-export function AiMarkdown({ content }: AiMarkdownProps) {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  const blocks: ReactNode[] = [];
-  let i = 0;
-  let key = 0;
+function extractText(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return '';
+}
 
-  while (i < lines.length) {
-    const line = lines[i];
+function useTransientCopied(timeoutMs = 1500): [boolean, () => void] {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
 
-    if (line.trim().startsWith('```')) {
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        codeLines.push(lines[i]);
-        i++;
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timerRef.current);
       }
-      if (i < lines.length) i++;
-      blocks.push(
-        <pre key={key++} className="ai-code-block mono">
-          <code>{codeLines.join('\n')}</code>
-        </pre>,
-      );
-      continue;
-    }
+    };
+  }, []);
 
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-
-    const headM = line.match(/^(#{1,3})\s+(.+)/);
-    if (headM) {
-      const lvl = headM[1].length;
-      blocks.push(
-        <div key={key++} className={`ai-md-h ai-md-h${lvl}`}>
-          {renderInline(headM[2])}
-        </div>,
-      );
-      i++;
-      continue;
-    }
-
-    if (/^\s*[-*•]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
-        i++;
+  const markCopied = () => {
+    setCopied(true);
+    if (typeof window !== 'undefined') {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
       }
-      blocks.push(
-        <ul key={key++} className="ai-md-list">
-          {items.map((it, idx) => (
-            <li key={idx}>{renderInline(it)}</li>
-          ))}
-        </ul>,
-      );
-      continue;
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, timeoutMs);
     }
+  };
 
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
-        i++;
-      }
-      blocks.push(
-        <ol key={key++} className="ai-md-list ai-md-olist">
-          {items.map((it, idx) => (
-            <li key={idx}>{renderInline(it)}</li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
+  return [copied, markCopied];
+}
 
-    const para: string[] = [line];
-    i++;
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !lines[i].trim().startsWith('```') &&
-      !/^#{1,3}\s+/.test(lines[i]) &&
-      !/^\s*[-*•]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
-    ) {
-      para.push(lines[i]);
-      i++;
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [copied, markCopied] = useTransientCopied();
+  let lang = '';
+  if (isValidElement<{ className?: string }>(children) && typeof children.props.className === 'string') {
+    const m = children.props.className.match(/language-([^\s]+)/);
+    if (m) lang = m[1];
+  }
+  const codeText = extractText(children).replace(/\n$/, '');
+
+  const handleCopy = async () => {
+    if (await writeClipboard(codeText)) {
+      markCopied();
     }
-    blocks.push(
-      <p key={key++} className="ai-md-p">
-        {renderInline(para.join(' '))}
-      </p>,
+  };
+
+  return (
+    <div className="ai-code-wrap">
+      <div className="ai-code-head">
+        <span className="ai-code-lang mono">{lang || 'code'}</span>
+        <button
+          type="button"
+          className="ai-code-copy"
+          onClick={() => void handleCopy()}
+          aria-label="코드 복사"
+        >
+          {copied ? '복사됨' : '복사'}
+        </button>
+      </div>
+      <pre className="ai-code-block mono">
+        <code>{codeText}</code>
+      </pre>
+    </div>
+  );
+}
+
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const [copied, markCopied] = useTransientCopied();
+
+  if (href && isAllowedExternalUrl(href)) {
+    return (
+      <a
+        className="ai-md-link"
+        href={href}
+        title={href}
+        onClick={(e) => {
+          e.preventDefault();
+          void openAllowedExternalUrl(href);
+        }}
+      >
+        {children}
+      </a>
     );
   }
 
-  return <div className="ai-markdown">{blocks}</div>;
+  if (href && /^https?:\/\//i.test(href)) {
+    const handleCopy = async () => {
+      if (await writeClipboard(href)) {
+        markCopied();
+      }
+    };
+    return (
+      <button
+        type="button"
+        className="ai-md-link ai-md-link-copy"
+        title={`${href} (클릭해 주소 복사)`}
+        onClick={() => void handleCopy()}
+      >
+        {children}
+        {copied ? <span className="ai-md-copied">복사됨</span> : null}
+      </button>
+    );
+  }
+
+  return <span>{children}</span>;
 }
+
+const MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => <h1 className="ai-md-h ai-md-h1">{children}</h1>,
+  h2: ({ children }) => <h2 className="ai-md-h ai-md-h2">{children}</h2>,
+  h3: ({ children }) => <h3 className="ai-md-h ai-md-h3">{children}</h3>,
+  h4: ({ children }) => <h4 className="ai-md-h ai-md-h4">{children}</h4>,
+  h5: ({ children }) => <h5 className="ai-md-h ai-md-h5">{children}</h5>,
+  h6: ({ children }) => <h6 className="ai-md-h ai-md-h6">{children}</h6>,
+  p: ({ children }) => <p className="ai-md-p">{children}</p>,
+  ul: ({ className, children }) => (
+    <ul className={className ? `ai-md-list ${className}` : 'ai-md-list'}>{children}</ul>
+  ),
+  ol: ({ className, children }) => (
+    <ol className={className ? `ai-md-list ai-md-olist ${className}` : 'ai-md-list ai-md-olist'}>
+      {children}
+    </ol>
+  ),
+  li: ({ className, children }) => (
+    <li className={className ? `ai-md-li ${className}` : 'ai-md-li'}>{children}</li>
+  ),
+  blockquote: ({ children }) => <blockquote className="ai-md-quote">{children}</blockquote>,
+  hr: () => <hr className="ai-md-hr" />,
+  del: ({ children }) => <del className="ai-md-del">{children}</del>,
+  table: ({ children }) => (
+    <div className="ai-md-table-wrap">
+      <table className="ai-md-table">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead>{children}</thead>,
+  tbody: ({ children }) => <tbody>{children}</tbody>,
+  tr: ({ children }) => <tr>{children}</tr>,
+  th: ({ style, children }) => <th style={style}>{children}</th>,
+  td: ({ style, children }) => <td style={style}>{children}</td>,
+  input: ({ type, checked }) =>
+    type === 'checkbox' ? (
+      <input type="checkbox" checked={Boolean(checked)} readOnly disabled className="ai-md-task-checkbox" />
+    ) : null,
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  code: ({ className, children }) => (
+    <code className={className ? `ai-inline-code mono ${className}` : 'ai-inline-code mono'}>
+      {children}
+    </code>
+  ),
+  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
+  img: ({ alt }) => <span className="ai-md-img-fallback">[이미지: {alt || 'image'}]</span>,
+};
+
+/** Full GFM markdown renderer via react-markdown + remark-gfm with zero raw HTML injection. */
+export const AiMarkdown = memo(function AiMarkdown({ content }: AiMarkdownProps) {
+  const normalized = normalizeMarkdownBullets(content);
+  return (
+    <div className="ai-markdown">
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+        {normalized}
+      </ReactMarkdown>
+    </div>
+  );
+});
