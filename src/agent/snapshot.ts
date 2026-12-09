@@ -7,6 +7,9 @@ import {
   computeMappingTelemetry,
 } from '../engine/telemetryEngine';
 import { resolveBuildConfig } from '../engine/buildConfigEngine';
+import { createDefaultCharms, createDefaultFlasks } from '../data/poe2ItemCatalog';
+import { normalizeWeaponSetNodes } from '../engine/buildTreeExtras';
+import { resolveEffectiveGear } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
 import type { CommanderSlot, CommanderStatus } from '../types/poe2';
 
@@ -158,12 +161,15 @@ function maps(store: AppStore) {
 function build(store: AppStore) {
   const pob = store.pob2State;
   const report = store.pob2Report;
+  const effectiveGear = resolveEffectiveGear(pob);
   return {
     dataLoaded: store.pob2Bundle !== null,
     name: pob.buildName,
     classId: pob.classId,
     ascendancyId: pob.ascendancyId,
     level: pob.level,
+    patchMode: pob.patchMode ?? '0.5',
+    activeWeaponSet: pob.activeWeaponSet ?? 1,
     enemyLevel: pob.enemyLevel,
     enemyResPct: pob.enemyResPct,
     rule10ZeroTreeCrit: pob.rule10ZeroTreeCrit,
@@ -171,10 +177,22 @@ function build(store: AppStore) {
     notes: pob.notes ?? '',
     config: resolveBuildConfig(pob.config),
     allocatedNodeIds: pob.allocatedNodeIds,
+    weaponSetNodes: normalizeWeaponSetNodes(pob.weaponSetNodes),
+    anointedNodeId: pob.anointedNodeId ?? null,
+    atlasNodeIds: pob.atlasNodeIds ?? [],
     socketedJewels: pob.socketedJewels,
     activeSkillSetupId: pob.activeSkillSetupId,
     skills: pob.skills,
-    gear: Object.values(pob.gear).map(({ runeSlotKeys: _runeSlotKeys, ...slot }) => slot),
+    gear: Object.values(effectiveGear).map(({ runeSlotKeys: _runeSlotKeys, ...slot }) => slot),
+    flasks: pob.flasks ?? createDefaultFlasks(),
+    charms: pob.charms ?? createDefaultCharms(pob.patchMode === '1.0' ? 6 : 3),
+    stashCount: pob.itemStash?.length ?? 0,
+    gearSets: (pob.gearSets ?? []).map((gs) => ({ id: gs.id, nameKo: gs.nameKo })),
+    activeGearSetId: pob.activeGearSetId ?? null,
+    treeSpecs: (pob.treeSpecs ?? []).map((sp) => ({ id: sp.id, nameKo: sp.nameKo, nodes: sp.allocatedNodeIds.length })),
+    activeTreeSpecId: pob.activeTreeSpecId ?? null,
+    vaultCount: store.savedBuilds.length,
+    activeSavedBuildId: store.activeSavedBuildId || null,
     report: report
       ? (({ activeSkill, activeSetup: _activeSetup, topNextSupports, ...numbers }) => ({
           activeSkill: activeSkill ? { id: activeSkill.id, name: activeSkill.nameKo } : null,
@@ -228,6 +246,7 @@ function settings(store: AppStore) {
     logWatchActive: store.logWatchActive,
     buildPlannerDir: store.buildPlannerDir,
     hideoutSound: store.hideoutSoundEnabled,
+    displayPrefs: store.displayPrefs,
   };
 }
 

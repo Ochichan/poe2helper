@@ -11,6 +11,13 @@ import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { createInitialPob2State } from '../data/pob2Defaults';
+import { toggleAtlasNodeWithDeps } from '../data/poe2AtlasTree';
+import {
+  createDefaultCharms,
+  createDefaultFlasks,
+  createWeaponSet2FromGear,
+  extractPoe2ItemNumbers,
+} from '../data/poe2ItemCatalog';
 import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { INITIAL_DEATH_LOGS, INITIAL_LAUNCH_CHECKLIST, type DeathLogEntry, type LaunchChecklistItem } from '../data/squadData';
@@ -28,6 +35,11 @@ import {
 import { mergeBuildConfig, sameBuildConfig, type Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
+import {
+  allocateWeaponSetPassive,
+  normalizeWeaponSetNodes,
+  unallocateWeaponSetPassive,
+} from '../engine/buildTreeExtras';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
@@ -61,10 +73,17 @@ import {
 import { playHideoutChime } from '../services/soundAlert';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import type {
+  DisplayPreferences,
   EquippedGearSlot,
   GearSlotId,
   Pob2BuildState,
   Pob2CalcReport,
+  Pob2CharmSlot,
+  Pob2FlaskSlot,
+  Pob2GearSet,
+  Pob2StashedItem,
+  Pob2TreeSpec,
+  SavedBuildEntry,
   SkillLinkSetup,
 } from '../types/pob2';
 import type {
@@ -265,10 +284,20 @@ export interface DatasetPayload {
   launchChecklist: LaunchChecklistItem[];
   priceAlerts: MarketPriceAlert[];
   pob2State?: Pob2BuildState;
+  savedBuilds?: SavedBuildEntry[];
+  activeSavedBuildId?: string;
+  displayPrefs?: DisplayPreferences;
   cheatNotes?: Record<string, string>;
   cheatPins?: string[];
   buildProfile?: BuildTag[];
 }
+
+const DEFAULT_DISPLAY_PREFS: DisplayPreferences = {
+  fontScale: 'normal',
+  density: 'comfortable',
+  showStickyBuildSummary: false,
+  showEnglishNames: false,
+};
 
 function readInitialView(): ViewId {
   if (typeof window === 'undefined') return 'command';
@@ -315,22 +344,28 @@ export function useAppStore() {
   const [campaignSubTab, setCampaignSubTab] = useState<'campaign' | 'atlas' | 'deaths'>(() =>
     initialTab === 'atlas' ? 'atlas' : initialTab === 'deaths' ? 'deaths' : 'campaign',
   );
-  const [buildSubTab, setBuildSubTab] = useState<'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'guide' | 'compare' | 'history'>(() =>
+  const [buildSubTab, setBuildSubTab] = useState<
+    'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history'
+  >(() =>
     initialTab === 'calc' || initialTab === 'skills'
       ? 'skills'
-      : initialTab === 'gear'
-        ? 'gear'
-        : initialTab === 'config'
-          ? 'config'
-          : initialTab === 'calcs'
-            ? 'calcs'
-            : initialTab === 'compare'
-              ? 'compare'
-              : initialTab === 'history'
-                ? 'history'
-                : initialTab === 'guide'
-                  ? 'guide'
-                  : 'tree',
+      : initialTab === 'vault' || initialTab === 'home'
+        ? 'vault'
+        : initialTab === 'gear'
+          ? 'gear'
+          : initialTab === 'config'
+            ? 'config'
+            : initialTab === 'calcs'
+              ? 'calcs'
+              : initialTab === 'trade'
+                ? 'trade'
+                : initialTab === 'compare'
+                  ? 'compare'
+                  : initialTab === 'history'
+                    ? 'history'
+                    : initialTab === 'guide'
+                      ? 'guide'
+                      : 'tree',
   );
   const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge'>(() =>
     initialTab === 'market' ? 'market' : initialTab === 'bridge' ? 'bridge' : 'appraise',
@@ -426,6 +461,16 @@ export function useAppStore() {
   );
   const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
   const [pob2State, setPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createInitialPob2State());
+  const [savedBuilds, setSavedBuilds] = useState<SavedBuildEntry[]>(() =>
+    Array.isArray(saved.savedBuilds) ? saved.savedBuilds : [],
+  );
+  const [activeSavedBuildId, setActiveSavedBuildId] = useState<string>(() =>
+    typeof saved.activeSavedBuildId === 'string' ? saved.activeSavedBuildId : '',
+  );
+  const [displayPrefs, setDisplayPrefs] = useState<DisplayPreferences>(() => ({
+    ...DEFAULT_DISPLAY_PREFS,
+    ...(saved.displayPrefs ?? {}),
+  }));
   const pob2StateRef = useRef(pob2State);
   pob2StateRef.current = pob2State;
 
@@ -513,6 +558,9 @@ export function useAppStore() {
       launchChecklist,
       priceAlerts,
       pob2State,
+      savedBuilds,
+      activeSavedBuildId,
+      displayPrefs,
       cheatNotes,
       cheatPins,
       buildProfile,
@@ -536,6 +584,9 @@ export function useAppStore() {
       launchChecklist,
       priceAlerts,
       pob2State,
+      savedBuilds,
+      activeSavedBuildId,
+      displayPrefs,
       cheatNotes,
       cheatPins,
       buildProfile,
@@ -565,6 +616,11 @@ export function useAppStore() {
       // React skips the update when the payload is the object already in state, and the flag would then swallow the next edit.
       if (p.pob2State !== pob2StateRef.current) baselineNextRef.current = true;
       setPob2State(p.pob2State);
+    }
+    if (Array.isArray(p.savedBuilds)) setSavedBuilds(p.savedBuilds);
+    if (typeof p.activeSavedBuildId === 'string') setActiveSavedBuildId(p.activeSavedBuildId);
+    if (p.displayPrefs && typeof p.displayPrefs === 'object') {
+      setDisplayPrefs({ ...DEFAULT_DISPLAY_PREFS, ...p.displayPrefs });
     }
     if (p.cheatNotes && typeof p.cheatNotes === 'object') setCheatNotes(p.cheatNotes);
     if (Array.isArray(p.cheatPins)) setCheatPins(p.cheatPins);
@@ -1327,9 +1383,9 @@ export function useAppStore() {
   }, []);
 
   const addPob2SkillSetup = useCallback(
-    (activeSkillId: string) => {
+    (activeSkillId: string, extra?: Partial<SkillLinkSetup>) => {
       const sk = pob2Bundle?.gems.activeSkills.find((g) => g.id === activeSkillId);
-      const newId = `sk-${Date.now()}`;
+      const newId = `sk-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const newSetup: SkillLinkSetup = {
         id: newId,
         nameKo: sk ? `${sk.nameKo} 세팅` : '새 스킬 세팅',
@@ -1339,16 +1395,51 @@ export function useAppStore() {
         linkSockets: sk?.spiritCost ? 3 : 5,
         supportIds: sk?.spiritCost ? [] : ['SupportElementalFocusPlayer', 'SupportControlledDestructionPlayer'],
         enabled: true,
+        ...extra,
       };
       setPob2State((prev) => ({
         ...prev,
         skills: [...prev.skills, newSetup],
-        activeSkillSetupId: sk?.spiritCost ? prev.activeSkillSetupId : newId,
+        activeSkillSetupId: sk?.spiritCost && !extra?.grantedBySlot ? prev.activeSkillSetupId : newId,
       }));
       pushToast('jade', `스킬 추가 · ${newSetup.nameKo}`, '링크 확장과 보조 젬을 자유롭게 구성하세요.');
     },
     [pob2Bundle, pushToast],
   );
+
+  const duplicatePob2SkillSetup = useCallback(
+    (setupId: string) => {
+      setPob2State((prev) => {
+        const src = prev.skills.find((s) => s.id === setupId);
+        if (!src) return prev;
+        const copyId = `sk-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        const copy: SkillLinkSetup = {
+          ...structuredClone(src),
+          id: copyId,
+          nameKo: `${src.nameKo} (복사)`,
+        };
+        const idx = prev.skills.findIndex((s) => s.id === setupId);
+        const nextSkills = [...prev.skills];
+        nextSkills.splice(idx + 1, 0, copy);
+        return { ...prev, skills: nextSkills, activeSkillSetupId: copyId };
+      });
+      pushToast('gold', '스킬 그룹 복제 완료', '복제된 스킬 그룹이 선택되었습니다.');
+    },
+    [pushToast],
+  );
+
+  const reorderPob2SkillSetup = useCallback((setupId: string, direction: 'up' | 'down') => {
+    setPob2State((prev) => {
+      const idx = prev.skills.findIndex((s) => s.id === setupId);
+      if (idx < 0) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.skills.length) return prev;
+      const next = [...prev.skills];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...prev, skills: next };
+    });
+  }, []);
 
   const deletePob2SkillSetup = useCallback((setupId: string) => {
     setPob2State((prev) => {
@@ -1362,23 +1453,59 @@ export function useAppStore() {
     });
   }, []);
 
+  const setPob2ActiveWeaponSet = useCallback((setNum: 1 | 2) => {
+    setPob2State((prev) => {
+      if (setNum === 2) {
+        return {
+          ...prev,
+          activeWeaponSet: 2,
+          weaponSet2: prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear),
+        };
+      }
+      return { ...prev, activeWeaponSet: 1 };
+    });
+  }, []);
+
   const updatePob2GearSlot = useCallback((slotId: GearSlotId, patch: Partial<EquippedGearSlot>) => {
-    setPob2State((prev) => ({
-      ...prev,
-      gear: {
-        ...prev.gear,
-        [slotId]: { ...prev.gear[slotId], ...patch },
-      },
-    }));
+    setPob2State((prev) => {
+      if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+        const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
+        return {
+          ...prev,
+          weaponSet2: {
+            ...ws2,
+            [slotId]: { ...ws2[slotId], ...patch },
+          },
+        };
+      }
+      return {
+        ...prev,
+        gear: {
+          ...prev.gear,
+          [slotId]: { ...prev.gear[slotId], ...patch },
+        },
+      };
+    });
   }, []);
 
   const socketPob2GearRune = useCallback(
     (slotId: GearSlotId, socketIdx: number, runeId: string) => {
       setPob2State((prev) => {
-        const slot = prev.gear[slotId];
+        const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+        const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
+        const slot = useWs2 && ws2 ? ws2[slotId as 'weapon' | 'offhand'] : prev.gear[slotId];
         const nextSockets = [...slot.socketedIds];
         while (nextSockets.length < slot.maxSockets) nextSockets.push('');
         nextSockets[socketIdx] = runeId;
+        if (useWs2 && ws2) {
+          return {
+            ...prev,
+            weaponSet2: {
+              ...ws2,
+              [slotId]: { ...slot, socketedIds: nextSockets },
+            },
+          };
+        }
         return {
           ...prev,
           gear: {
@@ -1400,35 +1527,266 @@ export function useAppStore() {
         return;
       }
       const modLines = parsed.mods.map((m) => m.text);
+      const nums = extractPoe2ItemNumbers(rawText);
       setPob2State((prev) => {
-        const slot = prev.gear[slotId];
-        return {
-          ...prev,
-          gear: {
-            ...prev.gear,
-            [slotId]: {
-              ...slot,
-              nameKo: parsed.name || slot.nameKo,
-              baseType: parsed.baseType || slot.baseType,
-              itemLevel: parsed.itemLevel || slot.itemLevel,
-              maxSockets: Math.max(slot.maxSockets, parsed.sockets || 0),
-              modLines: modLines.length > 0 ? modLines : slot.modLines,
-            },
-          },
+        const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+        const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
+        const slot = useWs2 && ws2 ? ws2[slotId as 'weapon' | 'offhand'] : prev.gear[slotId];
+        const nextSlot: EquippedGearSlot = {
+          ...slot,
+          ...nums,
+          nameKo: parsed.name || slot.nameKo,
+          baseType: parsed.baseType || slot.baseType,
+          itemLevel: parsed.itemLevel || slot.itemLevel,
+          maxSockets: Math.max(slot.maxSockets, parsed.sockets || 0),
+          modLines: modLines.length > 0 ? modLines : slot.modLines,
         };
+        if (useWs2 && ws2) {
+          return { ...prev, weaponSet2: { ...ws2, [slotId]: nextSlot } };
+        }
+        return { ...prev, gear: { ...prev.gear, [slotId]: nextSlot } };
       });
       pushToast('jade', `${parsed.name} 장착 완료`, `${parsed.mods.length}개 옵션이 시뮬레이터에 즉시 반영되었습니다.`);
     },
     [selectedBuild, pushToast],
   );
 
+  const updatePob2Flask = useCallback((flaskId: string, patch: Partial<Pob2FlaskSlot>) => {
+    setPob2State((prev) => {
+      const base = prev.flasks ?? createDefaultFlasks();
+      return {
+        ...prev,
+        flasks: base.map((fl) => (fl.id === flaskId ? { ...fl, ...patch } : fl)),
+      };
+    });
+  }, []);
+
+  const updatePob2Charm = useCallback((charmId: string, patch: Partial<Pob2CharmSlot>) => {
+    setPob2State((prev) => {
+      const base = prev.charms ?? createDefaultCharms(prev.patchMode === '1.0' ? 6 : 3);
+      return {
+        ...prev,
+        charms: base.map((ch) => (ch.id === charmId ? { ...ch, ...patch } : ch)),
+      };
+    });
+  }, []);
+
+  const addPob2StashItem = useCallback(
+    (slotId: GearSlotId, item: EquippedGearSlot, sourceKo?: string) => {
+      const entry: Pob2StashedItem = {
+        id: `st-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        slotId,
+        item: structuredClone(item),
+        sourceKo,
+        savedAt: Date.now(),
+      };
+      setPob2State((prev) => ({
+        ...prev,
+        itemStash: [entry, ...(prev.itemStash ?? [])].slice(0, 100),
+      }));
+      pushToast('jade', `보관함 저장 · ${item.nameKo}`, `${item.slotKo} 보관함에 추가했습니다.`);
+    },
+    [pushToast],
+  );
+
+  const equipPob2StashItem = useCallback(
+    (stashId: string) => {
+      setPob2State((prev) => {
+        const entry = (prev.itemStash ?? []).find((e) => e.id === stashId);
+        if (!entry) return prev;
+        const useWs2 = prev.activeWeaponSet === 2 && (entry.slotId === 'weapon' || entry.slotId === 'offhand');
+        if (useWs2) {
+          const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
+          return {
+            ...prev,
+            weaponSet2: { ...ws2, [entry.slotId]: structuredClone(entry.item) },
+          };
+        }
+        return {
+          ...prev,
+          gear: { ...prev.gear, [entry.slotId]: structuredClone(entry.item) },
+        };
+      });
+      pushToast('jade', '보관함 장비 장착 완료', 'DPS와 방어 수치가 즉시 재계산되었습니다.');
+    },
+    [pushToast],
+  );
+
+  const deletePob2StashItem = useCallback((stashId: string) => {
+    setPob2State((prev) => ({
+      ...prev,
+      itemStash: (prev.itemStash ?? []).filter((e) => e.id !== stashId),
+    }));
+  }, []);
+
+  const savePob2GearSet = useCallback(
+    (nameKo: string) => {
+      const id = `gset-${Date.now()}`;
+      setPob2State((prev) => {
+        const newSet: Pob2GearSet = {
+          id,
+          nameKo: nameKo.trim() || `장비 세트 ${(prev.gearSets?.length ?? 0) + 1}`,
+          gear: structuredClone(prev.gear),
+          weaponSet2: prev.weaponSet2 ? structuredClone(prev.weaponSet2) : undefined,
+          flasks: prev.flasks ? structuredClone(prev.flasks) : undefined,
+          charms: prev.charms ? structuredClone(prev.charms) : undefined,
+        };
+        return {
+          ...prev,
+          gearSets: [...(prev.gearSets ?? []), newSet].slice(-20),
+          activeGearSetId: id,
+        };
+      });
+      pushToast('jade', `장비 세트 저장 · ${nameKo}`, '언제든 상단 선택 메뉴에서 이 장비 세트로 전환할 수 있습니다.');
+    },
+    [pushToast],
+  );
+
+  const switchPob2GearSet = useCallback(
+    (setId: string) => {
+      setPob2State((prev) => {
+        const found = (prev.gearSets ?? []).find((gs) => gs.id === setId);
+        if (!found) return prev;
+        return {
+          ...prev,
+          gear: structuredClone(found.gear),
+          weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : prev.weaponSet2,
+          flasks: found.flasks ? structuredClone(found.flasks) : prev.flasks,
+          charms: found.charms ? structuredClone(found.charms) : prev.charms,
+          activeGearSetId: found.id,
+        };
+      });
+      pushToast('gold', '장비 세트 전환 완료', '선택한 장비 세트를 적용했습니다.');
+    },
+    [pushToast],
+  );
+
+  const deletePob2GearSet = useCallback((setId: string) => {
+    setPob2State((prev) => ({
+      ...prev,
+      gearSets: (prev.gearSets ?? []).filter((gs) => gs.id !== setId),
+      activeGearSetId: prev.activeGearSetId === setId ? undefined : prev.activeGearSetId,
+    }));
+  }, []);
+
+  // P5 Tree extras: Weapon Set I/II passives, Amulet Anoint, Tree Specs, Atlas Tree
+  const allocatePob2WeaponSetNode = useCallback(
+    (setNum: 1 | 2, nodeId: string) => {
+      if (!pob2Bundle) return;
+      const result = allocateWeaponSetPassive(pob2Bundle.tree, pob2StateRef.current, setNum, nodeId);
+      if (result.errorKo) {
+        pushToast('crimson', '무기 세트 패시브 배정 불가', result.errorKo);
+        return;
+      }
+      if (result.added.length === 0) return;
+      setPob2State((prev) => ({
+        ...prev,
+        activeWeaponSet: setNum,
+        weaponSet2: setNum === 2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : prev.weaponSet2,
+        weaponSetNodes: result.next,
+      }));
+    },
+    [pob2Bundle, pushToast],
+  );
+
+  const unallocatePob2WeaponSetNode = useCallback(
+    (setNum: 1 | 2, nodeId: string) => {
+      if (!pob2Bundle) return;
+      setPob2State((prev) => {
+        const res = unallocateWeaponSetPassive(pob2Bundle.tree, prev, setNum, nodeId);
+        if (res.removed === 0) return prev;
+        return { ...prev, weaponSetNodes: res.next };
+      });
+    },
+    [pob2Bundle],
+  );
+
+  const clearPob2WeaponSetNodes = useCallback((setNum?: 1 | 2) => {
+    setPob2State((prev) => {
+      const cur = normalizeWeaponSetNodes(prev.weaponSetNodes);
+      if (setNum === 1) return { ...prev, weaponSetNodes: { ...cur, set1: [] } };
+      if (setNum === 2) return { ...prev, weaponSetNodes: { ...cur, set2: [] } };
+      return { ...prev, weaponSetNodes: { set1: [], set2: [] } };
+    });
+  }, []);
+
+  const setPob2AnointedNode = useCallback(
+    (nodeId: string | null) => {
+      setPob2State((prev) => ({ ...prev, anointedNodeId: nodeId }));
+      pushToast('jade', nodeId ? '목걸이 성유 부여 완료' : '목걸이 성유 해제', '주요 노드 효과가 즉시 계산에 반영되었습니다.');
+    },
+    [pushToast],
+  );
+
+  const savePob2TreeSpec = useCallback(
+    (nameKo: string) => {
+      const id = `tspec-${Date.now()}`;
+      setPob2State((prev) => {
+        const spec: Pob2TreeSpec = {
+          id,
+          nameKo: nameKo.trim() || `트리 스펙 ${(prev.treeSpecs?.length ?? 0) + 1}`,
+          allocatedNodeIds: [...prev.allocatedNodeIds],
+          socketedJewels: { ...prev.socketedJewels },
+          weaponSetNodes: prev.weaponSetNodes ? structuredClone(prev.weaponSetNodes) : undefined,
+          anointedNodeId: prev.anointedNodeId ?? null,
+        };
+        return {
+          ...prev,
+          treeSpecs: [...(prev.treeSpecs ?? []), spec].slice(-20),
+          activeTreeSpecId: id,
+        };
+      });
+      pushToast('jade', `트리 스펙 저장 · ${nameKo}`, '트리 전환 메뉴에서 언제든 불러올 수 있습니다.');
+    },
+    [pushToast],
+  );
+
+  const switchPob2TreeSpec = useCallback(
+    (specId: string) => {
+      setPob2State((prev) => {
+        const spec = (prev.treeSpecs ?? []).find((s) => s.id === specId);
+        if (!spec) return prev;
+        return {
+          ...prev,
+          allocatedNodeIds: [...spec.allocatedNodeIds],
+          socketedJewels: { ...spec.socketedJewels },
+          weaponSetNodes: spec.weaponSetNodes ? structuredClone(spec.weaponSetNodes) : undefined,
+          anointedNodeId: spec.anointedNodeId ?? null,
+          activeTreeSpecId: spec.id,
+        };
+      });
+      pushToast('gold', '트리 스펙 전환 완료', '저장된 패시브 트리와 주얼·성유 구성을 적용했습니다.');
+    },
+    [pushToast],
+  );
+
+  const deletePob2TreeSpec = useCallback((specId: string) => {
+    setPob2State((prev) => ({
+      ...prev,
+      treeSpecs: (prev.treeSpecs ?? []).filter((s) => s.id !== specId),
+      activeTreeSpecId: prev.activeTreeSpecId === specId ? undefined : prev.activeTreeSpecId,
+    }));
+  }, []);
+
+  const togglePob2AtlasNode = useCallback((nodeId: string) => {
+    setPob2State((prev) => ({
+      ...prev,
+      atlasNodeIds: toggleAtlasNodeWithDeps(prev.atlasNodeIds ?? [], nodeId),
+    }));
+  }, []);
+
+  const resetPob2AtlasTree = useCallback(() => {
+    setPob2State((prev) => ({ ...prev, atlasNodeIds: [] }));
+    pushToast('gold', '아틀라스 트리 초기화', '모든 아틀라스 포인트를 반환했습니다.');
+  }, [pushToast]);
+
   const exportPob2ShareCode = useCallback(() => encodePob2BuildCode(pob2State), [pob2State]);
 
   const importPob2ShareCode = useCallback(
     (code: string) => {
       const decoded = decodePob2BuildCode(code);
-      if (!decoded) {
-        pushToast('crimson', '빌드 코드 오류', 'WLP2: 로 시작하는 유효한 빌드 공유 코드를 입력해 주세요.');
+      if (!isCompleteBuildState(decoded)) {
+        pushToast('crimson', '빌드 코드 오류', 'WLP2: 로 시작하는 완전한 빌드 공유 코드를 입력해 주세요.');
         return false;
       }
       setPob2State(decoded);
@@ -1437,6 +1795,115 @@ export function useAppStore() {
     },
     [pushToast],
   );
+
+  // P8 Local Build Vault & Display Preferences
+  const saveCurrentBuildToVault = useCallback(
+    (nameKo: string, tags: string[] = []) => {
+      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const entry: SavedBuildEntry = {
+        id,
+        nameKo: nameKo.trim() || pob2StateRef.current.buildName,
+        tags,
+        updatedAt: Date.now(),
+        state: structuredClone({ ...pob2StateRef.current, buildName: nameKo.trim() || pob2StateRef.current.buildName }),
+      };
+      setSavedBuilds((prev) => [entry, ...prev].slice(0, 50));
+      setActiveSavedBuildId(id);
+      pushToast('jade', `빌드 보관함 저장 · ${entry.nameKo}`, '보관함에서 언제든 불러오거나 다른 빌드와 비교할 수 있습니다.');
+      return id;
+    },
+    [pushToast],
+  );
+
+  const overwriteSavedBuild = useCallback(
+    (buildId: string) => {
+      setSavedBuilds((prev) =>
+        prev.map((entry) =>
+          entry.id === buildId
+            ? { ...entry, updatedAt: Date.now(), state: structuredClone(pob2StateRef.current) }
+            : entry,
+        ),
+      );
+      pushToast('jade', '보관함 빌드 덮어쓰기 완료', '현재 편집 상태를 저장했습니다.');
+    },
+    [pushToast],
+  );
+
+  const createBlankBuildInVault = useCallback(
+    (nameKo?: string) => {
+      const fresh = createInitialPob2State();
+      if (pob2Bundle) {
+        const init = buildInitialAllocatedNodesForClass(pob2Bundle.tree, fresh.classId, fresh.ascendancyId);
+        fresh.allocatedNodeIds = init.allocatedNodeIds;
+      }
+      fresh.buildName = nameKo?.trim() || `새 PoE 2 빌드 ${savedBuilds.length + 1}`;
+      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const entry: SavedBuildEntry = {
+        id,
+        nameKo: fresh.buildName,
+        tags: ['신규'],
+        updatedAt: Date.now(),
+        state: structuredClone(fresh),
+      };
+      setSavedBuilds((prev) => [entry, ...prev].slice(0, 50));
+      setActiveSavedBuildId(id);
+      baselineNextRef.current = true;
+      setPob2State(fresh);
+      pushToast('gold', `새 빌드 생성 · ${fresh.buildName}`, '보관함에 새 슬롯을 만들고 전환했습니다.');
+      return id;
+    },
+    [pob2Bundle, savedBuilds.length, pushToast],
+  );
+
+  const loadSavedBuildFromVault = useCallback(
+    (buildId: string) => {
+      const found = savedBuilds.find((b) => b.id === buildId);
+      if (!found) return false;
+      setActiveSavedBuildId(found.id);
+      baselineNextRef.current = true;
+      setPob2State(structuredClone(found.state));
+      pushToast('gold', `빌드 전환 · ${found.nameKo}`, '보관함에 저장된 빌드를 불러왔습니다.');
+      return true;
+    },
+    [savedBuilds, pushToast],
+  );
+
+  const duplicateSavedBuildInVault = useCallback(
+    (buildId: string) => {
+      const found = savedBuilds.find((b) => b.id === buildId);
+      if (!found) return null;
+      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const copy: SavedBuildEntry = {
+        ...structuredClone(found),
+        id,
+        nameKo: `${found.nameKo} (복사)`,
+        updatedAt: Date.now(),
+      };
+      setSavedBuilds((prev) => [copy, ...prev].slice(0, 50));
+      pushToast('jade', `빌드 복제 완료 · ${copy.nameKo}`, '원본은 유지하고 새 사본을 만들었습니다.');
+      return id;
+    },
+    [savedBuilds, pushToast],
+  );
+
+  const deleteSavedBuildFromVault = useCallback((buildId: string) => {
+    setSavedBuilds((prev) => prev.filter((b) => b.id !== buildId));
+    setActiveSavedBuildId((prev) => (prev === buildId ? '' : prev));
+  }, []);
+
+  const setPob2CompareFromVault = useCallback(
+    (buildId: string) => {
+      const found = savedBuilds.find((b) => b.id === buildId);
+      if (!found) return false;
+      setPob2CompareRefState({ labelKo: `보관함 · ${found.nameKo}`, state: structuredClone(found.state) });
+      return true;
+    },
+    [savedBuilds],
+  );
+
+  const updateDisplayPrefs = useCallback((patch: Partial<DisplayPreferences>) => {
+    setDisplayPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const applyBuildPreset = useCallback(
     (presetId: string) => {
@@ -1981,13 +2448,44 @@ export function useAppStore() {
     socketPob2Jewel,
     updatePob2SkillSetup,
     addPob2SkillSetup,
+    duplicatePob2SkillSetup,
+    reorderPob2SkillSetup,
     deletePob2SkillSetup,
+    setPob2ActiveWeaponSet,
     updatePob2GearSlot,
     socketPob2GearRune,
     equipPastedItemToGearSlot,
+    updatePob2Flask,
+    updatePob2Charm,
+    addPob2StashItem,
+    equipPob2StashItem,
+    deletePob2StashItem,
+    savePob2GearSet,
+    switchPob2GearSet,
+    deletePob2GearSet,
+    allocatePob2WeaponSetNode,
+    unallocatePob2WeaponSetNode,
+    clearPob2WeaponSetNodes,
+    setPob2AnointedNode,
+    savePob2TreeSpec,
+    switchPob2TreeSpec,
+    deletePob2TreeSpec,
+    togglePob2AtlasNode,
+    resetPob2AtlasTree,
     exportPob2ShareCode,
     importPob2ShareCode,
     applyBuildPreset,
+    savedBuilds,
+    activeSavedBuildId,
+    saveCurrentBuildToVault,
+    overwriteSavedBuild,
+    createBlankBuildInVault,
+    loadSavedBuildFromVault,
+    duplicateSavedBuildInVault,
+    deleteSavedBuildFromVault,
+    setPob2CompareFromVault,
+    displayPrefs,
+    updateDisplayPrefs,
     pob2History: pob2HistoryState.past,
     pob2RedoCount: pob2HistoryState.future.length,
     undoPob2Build,

@@ -1,5 +1,6 @@
 import type {
   EquippedGearSlot,
+  GearSlotId,
   LinkExpansionStep,
   Pob2ActiveSkill,
   Pob2BuildState,
@@ -21,13 +22,37 @@ export type CalcSourceCategory =
   | 'quest'
   | 'tree'
   | 'ascendancy'
+  | 'anoint'
   | 'jewel'
   | 'gearBase'
   | 'gearMod'
   | 'rune'
+  | 'flask'
+  | 'charm'
   | 'support'
   | 'custom'
   | 'derived';
+
+/** Resolves the effective gear map for the currently active weapon set (I or II). */
+export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
+  if (state.activeWeaponSet === 2 && state.weaponSet2) {
+    return {
+      ...state.gear,
+      weapon: state.weaponSet2.weapon,
+      offhand: state.weaponSet2.offhand,
+    };
+  }
+  return state.gear;
+}
+
+/** Resolves the effective allocated passive node IDs including the active weapon set passives. */
+export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
+  const ws = state.weaponSetNodes;
+  if (!ws) return state.allocatedNodeIds;
+  const activeWsNodes = state.activeWeaponSet === 2 ? ws.set2 : ws.set1;
+  if (!activeWsNodes || activeWsNodes.length === 0) return state.allocatedNodeIds;
+  return [...new Set([...state.allocatedNodeIds, ...activeWsNodes])];
+}
 
 export interface CalcSourceEntry {
   category: CalcSourceCategory;
@@ -1407,7 +1432,14 @@ function executePob2Build(
     }
   }
 
-  const allocatedSet = new Set(state.allocatedNodeIds);
+  const effectiveGear = resolveEffectiveGear(state);
+  const effectiveNodeIds = resolveEffectiveAllocatedNodeIds(state);
+  const allocatedSet = new Set(effectiveNodeIds);
+  const activeWeaponSet: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const anointedNode =
+    state.anointedNodeId && !allocatedSet.has(state.anointedNodeId)
+      ? tree.nodes[state.anointedNodeId] ?? null
+      : null;
   let allocatedPassiveCount = 0;
   let allocatedAscendancyCount = 0;
 
@@ -1674,6 +1706,19 @@ function executePob2Build(
       collectDerivedRule(statLine, nodeId, nodeMeta);
     }
   }
+  if (anointedNode) {
+    const anointMeta: TraceSourceMeta | undefined = trace
+      ? {
+          category: 'anoint',
+          sourceKo: '목걸이 성유',
+          detailKo: `${formatNodeDetail(anointedNode)} (성유)`,
+        }
+      : undefined;
+    for (const statLine of anointedNode.stats) {
+      if (!isLineActive(statLine)) continue;
+      collectDerivedRule(statLine, undefined, anointMeta);
+    }
+  }
   for (const line of config.customModLines) {
     if (!isLineActive(line)) continue;
     const customMeta: TraceSourceMeta | undefined = trace
@@ -1739,6 +1784,33 @@ function executePob2Build(
             1,
           );
         }
+      }
+    }
+  }
+
+  // 1b. Amulet Anointed Notable (grants notable stats without costing passive points)
+  if (anointedNode) {
+    const anointOpts = {
+      isPassiveTree: true,
+      rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+      isAttackSkill,
+      isMinionSkill,
+      isTotemSkill,
+    };
+    const anointLabel = trace ? `${formatNodeDetail(anointedNode)} (성유)` : '';
+    for (const statLine of anointedNode.stats) {
+      if (!isLineActive(statLine)) {
+        conditionalLinesSkipped++;
+        continue;
+      }
+      applyStatLine(statLine, acc, anointOpts);
+      if (trace) {
+        traceLine(
+          statLine,
+          anointOpts,
+          { category: 'anoint', sourceKo: '목걸이 성유', detailKo: anointLabel, rawLine: statLine },
+          1,
+        );
       }
     }
   }
@@ -1827,11 +1899,11 @@ function executePob2Build(
     }
   }
 
-  // 3. 10 Equipment Slots + 305 real Runes / Soul Cores / Talismans
+  // 3. 10 Equipment Slots + 305 real Runes / Soul Cores / Talismans (respecting active Weapon Set I/II)
   let socketedRuneCount = 0;
   const runeMap = new Map(socketablesData.socketables.map((r) => [r.id, r]));
 
-  for (const slot of Object.values(state.gear)) {
+  for (const slot of Object.values(effectiveGear)) {
     const slotDetail = slot.nameKo ? `${slot.slotKo} · ${slot.nameKo}` : slot.slotKo;
     if (slot.armour) {
       acc.flatArmour += slot.armour;
@@ -1888,6 +1960,42 @@ function executePob2Build(
     }
   }
 
+  // 3b. Active Flasks (Life / Mana) & Charms (PoE 2)
+  if (state.flasks) {
+    for (const flask of state.flasks) {
+      if (!flask.enabled) continue;
+      for (const modLine of flask.modLines) {
+        if (!isLineActive(modLine)) {
+          conditionalLinesSkipped++;
+          continue;
+        }
+        const flaskMeta: TraceSourceMeta | undefined = trace
+          ? { category: 'flask', sourceKo: '플라스크', detailKo: flask.nameKo, rawLine: modLine }
+          : undefined;
+        collectDerivedRule(modLine, undefined, flaskMeta);
+        applyStatLine(modLine, acc, nonTreeOpts);
+        if (trace && flaskMeta) traceLine(modLine, nonTreeOpts, flaskMeta, 1);
+      }
+    }
+  }
+  if (state.charms) {
+    for (const charm of state.charms) {
+      if (!charm.enabled) continue;
+      for (const modLine of charm.modLines) {
+        if (!isLineActive(modLine)) {
+          conditionalLinesSkipped++;
+          continue;
+        }
+        const charmMeta: TraceSourceMeta | undefined = trace
+          ? { category: 'charm', sourceKo: '호신부', detailKo: charm.nameKo, rawLine: modLine }
+          : undefined;
+        collectDerivedRule(modLine, undefined, charmMeta);
+        applyStatLine(modLine, acc, nonTreeOpts);
+        if (trace && charmMeta) traceLine(modLine, nonTreeOpts, charmMeta, 1);
+      }
+    }
+  }
+
   for (const line of config.customModLines) {
     if (!isLineActive(line)) {
       conditionalLinesSkipped++;
@@ -1937,7 +2045,7 @@ function executePob2Build(
   }
   if (doubleHelmGloveBootEva) {
     const delta =
-      (state.gear.helmet?.evasion ?? 0) + (state.gear.gloves?.evasion ?? 0) + (state.gear.boots?.evasion ?? 0);
+      (effectiveGear.helmet?.evasion ?? 0) + (effectiveGear.gloves?.evasion ?? 0) + (effectiveGear.boots?.evasion ?? 0);
     acc.flatEvasion += delta;
     if (trace && delta !== 0) {
       trace.sources.flatEvasion.push({
@@ -1948,8 +2056,8 @@ function executePob2Build(
       });
     }
   }
-  if (halveBodyEva && state.gear.body_armour?.evasion) {
-    const delta = -Math.round(state.gear.body_armour.evasion * 0.5);
+  if (halveBodyEva && effectiveGear.body_armour?.evasion) {
+    const delta = -Math.round(effectiveGear.body_armour.evasion * 0.5);
     acc.flatEvasion += delta;
     if (trace && delta !== 0) {
       trace.sources.flatEvasion.push({
@@ -1960,8 +2068,8 @@ function executePob2Build(
       });
     }
   }
-  if (focusBonusScale < 1 && state.gear.offhand?.energyShield && state.gear.offhand.runeSlotKeys.includes('focus')) {
-    const delta = -Math.round(state.gear.offhand.energyShield * (1 - focusBonusScale));
+  if (focusBonusScale < 1 && effectiveGear.offhand?.energyShield && effectiveGear.offhand.runeSlotKeys.includes('focus')) {
+    const delta = -Math.round(effectiveGear.offhand.energyShield * (1 - focusBonusScale));
     acc.flatEs += delta;
     if (trace && delta !== 0) {
       trace.sources.flatEs.push({
@@ -2025,7 +2133,7 @@ function executePob2Build(
     }
   }
   for (const sb of slotIncBonuses) {
-    const slot = state.gear[sb.slotId];
+    const slot = effectiveGear[sb.slotId];
     if (!slot) continue;
     const baseVal = sb.stat === 'armour' ? (slot.armour ?? 0) : sb.stat === 'evasion' ? (slot.evasion ?? 0) : (slot.energyShield ?? 0);
     const delta = Math.round(baseVal * (sb.pct / 100));
@@ -2062,7 +2170,7 @@ function executePob2Build(
     }
   }
   for (const sc of slotCrossScalings) {
-    const srcSlot = state.gear[sc.slotId];
+    const srcSlot = effectiveGear[sc.slotId];
     if (!srcSlot || sc.divisor <= 0) continue;
     const srcVal =
       sc.sourceStat === 'evasion'
@@ -2088,8 +2196,8 @@ function executePob2Build(
     }
   }
 
-  const mainWeapon = state.gear.weapon;
-  const offhandSlot = state.gear.offhand;
+  const mainWeapon = effectiveGear.weapon;
+  const offhandSlot = effectiveGear.offhand;
   const handsEmpty =
     !(mainWeapon.physMin || mainWeapon.physMax || mainWeapon.eleMin || mainWeapon.eleMax) &&
     !(offhandSlot.armour || offhandSlot.evasion || offhandSlot.energyShield || offhandSlot.physMin || offhandSlot.eleMin);
@@ -2099,8 +2207,8 @@ function executePob2Build(
     let totalItemEs = 0;
     let totalItemEvasion = 0;
     for (const sid of armourSlotIds) {
-      totalItemEs += state.gear[sid]?.energyShield ?? 0;
-      totalItemEvasion += state.gear[sid]?.evasion ?? 0;
+      totalItemEs += effectiveGear[sid]?.energyShield ?? 0;
+      totalItemEvasion += effectiveGear[sid]?.evasion ?? 0;
     }
     if (hollowPalmCritPer > 0 && hollowPalmCritDiv > 0) {
       const critBonus = Math.floor(totalItemEs / hollowPalmCritDiv) * hollowPalmCritPer;
@@ -2131,11 +2239,13 @@ function executePob2Build(
   // 4. Active Skill & Support Gems (2L–6L Jeweller's Orb Scaling + 1.0 Duplicate Rule Enforcement)
   const supportMap = new Map(gemsData.supportGems.map((g) => [g.id, g]));
   const maxSupportSlots = activeSetup ? Math.max(1, activeSetup.linkSockets - 1) : 5;
-  const resolveEffectiveSupports = (rawIds: string[], limit: number): Pob2SupportGem[] => {
+  const resolveEffectiveSupports = (rawIds: string[], limit: number, disabledIndices?: number[]): Pob2SupportGem[] => {
     const out: Pob2SupportGem[] = [];
     const seen = new Set<string>();
-    for (const id of rawIds.slice(0, limit)) {
-      const gem = supportMap.get(id);
+    const disabled = disabledIndices && disabledIndices.length > 0 ? new Set(disabledIndices) : null;
+    for (let idx = 0; idx < Math.min(rawIds.length, limit); idx++) {
+      if (disabled?.has(idx)) continue;
+      const gem = supportMap.get(rawIds[idx]);
       if (!gem) continue;
       if (!state.rule10AllowDupSupports && seen.has(gem.id)) continue;
       seen.add(gem.id);
@@ -2144,7 +2254,7 @@ function executePob2Build(
     return out;
   };
   const activeSupports: Pob2SupportGem[] = activeSetup
-    ? resolveEffectiveSupports(activeSetup.supportIds, maxSupportSlots)
+    ? resolveEffectiveSupports(activeSetup.supportIds, maxSupportSlots, activeSetup.disabledSupportIndices)
     : [];
 
   const mainResult =
@@ -2280,7 +2390,7 @@ function executePob2Build(
     let prevDps = 0;
     for (const links of [2, 3, 4, 5, 6] as const) {
       const needed = links - 1;
-      const slice = resolveEffectiveSupports(activeSetup.supportIds, needed);
+      const slice = resolveEffectiveSupports(activeSetup.supportIds, needed, activeSetup.disabledSupportIndices);
       const stepRes = computeSkillDpsFromSetup(
         activeSkill,
         activeSetup,
@@ -2366,12 +2476,15 @@ function executePob2Build(
   let reservedSpirit = 0;
   for (const sk of state.skills) {
     if (!sk.enabled) continue;
+    if (sk.weaponSet && sk.weaponSet !== 'both' && sk.weaponSet !== activeWeaponSet) continue;
     const act = gemsData.activeSkills.find((g) => g.id === sk.activeSkillId);
     if (act && act.spiritCost > 0) {
       const baseSpirit = act.isBuff ? Math.round(act.spiritCost * persistentBuffResMult) : act.spiritCost;
       let supportAdd = 0;
-      for (const sid of sk.supportIds.slice(0, Math.max(0, sk.linkSockets - 1))) {
-        const sup = supportMap.get(sid);
+      const disabledSup = sk.disabledSupportIndices?.length ? new Set(sk.disabledSupportIndices) : null;
+      for (let sIdx = 0; sIdx < Math.min(sk.supportIds.length, Math.max(0, sk.linkSockets - 1)); sIdx++) {
+        if (disabledSup?.has(sIdx)) continue;
+        const sup = supportMap.get(sk.supportIds[sIdx]);
         if (sup?.spiritAdd) supportAdd += sup.spiritAdd;
       }
       reservedSpirit += baseSpirit + supportAdd;
@@ -2532,7 +2645,7 @@ function executePob2Build(
 }
 
 /**
- * PoB-style "Show Node Power": rank nearby unallocated notables/keystones by DPS% and EHP% per point.
+ * PoB-style "Show Node Power": rank nearby unallocated notables/keystones by DPS%, EHP%, Life or ES per point.
  */
 export function computeTopNodePower(
   tree: Pob2TreeData,
@@ -2540,9 +2653,10 @@ export function computeTopNodePower(
   socketablesData: Pob2SocketablesData,
   state: Pob2BuildState,
   limit = 6,
+  metric: 'dps' | 'ehp' | 'life' | 'es' = 'dps',
 ): Pob2NodePowerEntry[] {
   const base = calculatePob2Build(tree, gemsData, socketablesData, state);
-  const allocatedSet = new Set(state.allocatedNodeIds);
+  const allocatedSet = new Set(resolveEffectiveAllocatedNodeIds(state));
   const cls = tree.classes.find((c) => c.id === state.classId) ?? tree.classes[0];
   const asc = cls?.ascendancies.find((a) => a.id === state.ascendancyId);
   if (!cls) return [];
@@ -2576,7 +2690,7 @@ export function computeTopNodePower(
     }
   }
 
-  const results: Pob2NodePowerEntry[] = [];
+  const results: Array<Pob2NodePowerEntry & { score: number }> = [];
   for (const cand of candidates.slice(0, 35)) {
     const path = findShortestPassivePath(tree, allocatedSet, cand.id, cls.startNodeId, asc?.startNodeId ?? null);
     if (path.length === 0) continue;
@@ -2589,8 +2703,29 @@ export function computeTopNodePower(
       base.effectiveDps > 0 ? Math.round(((nextReport.effectiveDps - base.effectiveDps) / base.effectiveDps) * 1000) / 10 : 0;
     const ehpGainPct =
       base.overallEhp > 0 ? Math.round(((nextReport.overallEhp - base.overallEhp) / base.overallEhp) * 1000) / 10 : 0;
-    if (dpsGainPct > 0.2 || ehpGainPct > 0.5) {
+    const lifeGainPct =
+      base.totalLife > 0 ? Math.round(((nextReport.totalLife - base.totalLife) / base.totalLife) * 1000) / 10 : 0;
+    const esGainPct =
+      base.totalEs > 0 ? Math.round(((nextReport.totalEs - base.totalEs) / base.totalEs) * 1000) / 10 : 0;
+    const include =
+      metric === 'life'
+        ? lifeGainPct > 0.2
+        : metric === 'es'
+          ? esGainPct > 0.2
+          : metric === 'ehp'
+            ? ehpGainPct > 0.3
+            : dpsGainPct > 0.2 || ehpGainPct > 0.5;
+    if (include) {
       const node = tree.nodes[cand.id];
+      const dpsPerPoint = Math.round((dpsGainPct / Math.max(1, path.length)) * 10) / 10;
+      const score =
+        metric === 'ehp'
+          ? ehpGainPct / Math.max(1, path.length)
+          : metric === 'life'
+            ? lifeGainPct / Math.max(1, path.length)
+            : metric === 'es'
+              ? esGainPct / Math.max(1, path.length)
+              : dpsPerPoint;
       results.push({
         nodeId: cand.id,
         name: localizePoe2NodeNameKo(node),
@@ -2598,13 +2733,14 @@ export function computeTopNodePower(
         pathLen: path.length,
         dpsGainPct,
         ehpGainPct,
-        dpsPerPoint: Math.round((dpsGainPct / Math.max(1, path.length)) * 10) / 10,
+        dpsPerPoint,
+        score,
       });
     }
   }
 
-  results.sort((a, b) => b.dpsPerPoint - a.dpsPerPoint || b.ehpGainPct - a.ehpGainPct);
-  return results.slice(0, limit);
+  results.sort((a, b) => b.score - a.score || b.dpsPerPoint - a.dpsPerPoint || b.ehpGainPct - a.ehpGainPct);
+  return results.slice(0, limit).map(({ score: _score, ...entry }) => entry);
 }
 
 /**

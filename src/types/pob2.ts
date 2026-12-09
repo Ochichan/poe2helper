@@ -160,6 +160,89 @@ export interface SkillLinkSetup {
   linkSockets: 2 | 3 | 4 | 5 | 6; // Total sockets (1 active + N-1 support)
   supportIds: string[]; // up to 5
   enabled: boolean;
+  /** Optional skill group label (e.g. '주력', '보스', '정신력 버프', '부여 스킬'). */
+  groupName?: string;
+  /** When true, included in the multi-skill Full DPS aggregate. */
+  includeInFullDps?: boolean;
+  /** Bind this skill setup to Weapon Set I, II, or both. */
+  weaponSet?: 'both' | 1 | 2;
+  /** Support slot indices (0..4) temporarily toggled off without unslotting the gem. */
+  disabledSupportIndices?: number[];
+  /** Equipment slot that grants this skill (e.g. weapon/amulet/unique granted skill). */
+  grantedBySlot?: GearSlotId;
+  /** Number of concurrent instances for Full DPS (e.g. totems/minions, default 1). */
+  count?: number;
+}
+
+export interface Pob2FlaskSlot {
+  id: string;
+  kind: 'life' | 'mana';
+  nameKo: string;
+  baseType: string;
+  enabled: boolean;
+  recoveryAmount: number;
+  chargesMax: number;
+  modLines: string[];
+}
+
+export interface Pob2CharmSlot {
+  id: string;
+  nameKo: string;
+  baseType: string;
+  enabled: boolean;
+  triggerKo: string;
+  modLines: string[];
+}
+
+export interface Pob2StashedItem {
+  id: string;
+  slotId: GearSlotId;
+  item: EquippedGearSlot;
+  sourceKo?: string;
+  savedAt: number;
+}
+
+export interface Pob2GearSet {
+  id: string;
+  nameKo: string;
+  gear: Record<GearSlotId, EquippedGearSlot>;
+  weaponSet2?: {
+    weapon: EquippedGearSlot;
+    offhand: EquippedGearSlot;
+  };
+  flasks?: Pob2FlaskSlot[];
+  charms?: Pob2CharmSlot[];
+}
+
+export interface Pob2WeaponSetNodes {
+  set1: string[];
+  set2: string[];
+}
+
+export interface Pob2TreeSpec {
+  id: string;
+  nameKo: string;
+  allocatedNodeIds: string[];
+  socketedJewels: Record<string, string>;
+  weaponSetNodes?: Pob2WeaponSetNodes;
+  anointedNodeId?: string | null;
+}
+
+export type Pob2PatchMode = '0.5' | '1.0';
+
+export interface SavedBuildEntry {
+  id: string;
+  nameKo: string;
+  tags: string[];
+  updatedAt: number;
+  state: Pob2BuildState;
+}
+
+export interface DisplayPreferences {
+  fontScale: 'compact' | 'normal' | 'large';
+  density: 'comfortable' | 'compact';
+  showStickyBuildSummary: boolean;
+  showEnglishNames: boolean;
 }
 
 /** Permanent campaign rewards counted in the calculation. */
@@ -207,6 +290,33 @@ export interface Pob2BuildState {
   notes?: string;
   /** Absent in old saved state and old share codes. The calculator then uses DEFAULT_BUILD_CONFIG. */
   config?: Pob2BuildConfig;
+  /** Data & rules preview mode ('0.5' bundled baseline vs '1.0' Conquerors preview). */
+  patchMode?: Pob2PatchMode;
+  /** Currently active weapon set (1 = main gear.weapon/offhand, 2 = weaponSet2). */
+  activeWeaponSet?: 1 | 2;
+  /** Alternate weapon & offhand pair used when activeWeaponSet === 2. */
+  weaponSet2?: {
+    weapon: EquippedGearSlot;
+    offhand: EquippedGearSlot;
+  };
+  /** Equipped Life & Mana flasks (2 slots in PoE 2). */
+  flasks?: Pob2FlaskSlot[];
+  /** Equipped Charms (3 slots base, up to 6 in 1.0 preview). */
+  charms?: Pob2CharmSlot[];
+  /** Saved items inside this build's stash for quick comparison and swapping. */
+  itemStash?: Pob2StashedItem[];
+  /** Named gear sets (e.g. Leveling / Bossing / Endgame). */
+  gearSets?: Pob2GearSet[];
+  activeGearSetId?: string;
+  /** PoE 2 weapon-set-specific passive points (up to 24 points per weapon set). */
+  weaponSetNodes?: Pob2WeaponSetNodes;
+  /** Notable passive node anointed onto the amulet with Distilled Emotions. */
+  anointedNodeId?: string | null;
+  /** Multiple passive tree loadouts/specs within the same build. */
+  treeSpecs?: Pob2TreeSpec[];
+  activeTreeSpecId?: string;
+  /** Allocated PoE 2 Atlas passive tree node ids. */
+  atlasNodeIds?: string[];
 }
 
 export interface LinkExpansionStep {

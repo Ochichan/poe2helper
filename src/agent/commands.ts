@@ -4,6 +4,15 @@ import { REGEX_OPTIONS } from '../data/regexData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { BUILD_PRESETS } from '../data/buildPresets';
+import { ATLAS_TREE_BRANCHES, POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
+import {
+  POE2_ITEM_BASES,
+  POE2_UNIQUE_ITEMS,
+  craftGearSlotFromBase,
+  createDefaultCharms,
+  createDefaultFlasks,
+  equipUniqueToSlot,
+} from '../data/poe2ItemCatalog';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
 import { BUILD_NOTES_LIMIT, compareBuildReports, compareBuildStructure } from '../engine/buildCompareEngine';
@@ -21,7 +30,19 @@ import {
 } from '../engine/buildConfigEngine';
 import { findCustomLinesWithoutEffect } from '../engine/buildConfigInsight';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
+import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
+import {
+  buildVendorRegexFromBuild,
+  comparePastedItemAgainstSlot,
+  computeSlotStatWeights,
+  type TradeWeightObjective,
+} from '../engine/buildTradeEngine';
+import {
+  allocateWeaponSetPassive,
+  getAnointRecipeForNode,
+  normalizeWeaponSetNodes,
+} from '../engine/buildTreeExtras';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import {
@@ -30,14 +51,24 @@ import {
   findShortestPassivePath,
   getSocketableModsForGearSlot,
   isSocketableCompatibleWithSlot,
+  resolveEffectiveGear,
 } from '../engine/pob2Engine';
+import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import { BUILD_TAG_LABEL, DAMAGE_KINDS, GENERIC_DEATH_CONTENTS, type BuildTag, type DamageKind, type DeathDamageType } from '../types/cheatsheet';
-import type { EquippedGearSlot, GearSlotId, Pob2BuildState, SkillLinkSetup } from '../types/pob2';
+import type {
+  DisplayPreferences,
+  EquippedGearSlot,
+  GearSlotId,
+  Pob2BuildState,
+  Pob2CharmSlot,
+  Pob2FlaskSlot,
+  SkillLinkSetup,
+} from '../types/pob2';
 import type { BloodvialId, MarketCategory, SquadSharedItem, TradePreset, ViewId } from '../types/poe2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { AgentError, checkPatch, command, type AgentCommand, type AgentContext } from './protocol';
@@ -47,7 +78,7 @@ const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
-  build: ['tree', 'skills', 'gear', 'config', 'calcs', 'guide', 'compare', 'history'],
+  build: ['vault', 'tree', 'skills', 'gear', 'config', 'calcs', 'trade', 'guide', 'compare', 'history'],
   reforge: ['appraise', 'market', 'bridge'],
   regex: [],
   squad: [],
@@ -399,7 +430,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Switch the screen the player sees, and optionally its tab.',
     args: [
       { name: 'view', type: 'string', required: true, choices: VIEWS },
-      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: tree|skills|gear|config|calcs|guide|compare|history, reforge: appraise|market|bridge' },
+      { name: 'tab', type: 'string', help: 'command: dispatch|trade, campaign: campaign|atlas|deaths, build: vault|tree|skills|gear|config|calcs|trade|guide|compare|history, reforge: appraise|market|bridge' },
     ],
     mutates: true,
     run: async ({ view, tab }, ctx) => {
@@ -414,10 +445,47 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (tab !== undefined) {
         if (target === 'command') store.setCommandSubTab(tab as 'dispatch' | 'trade');
         if (target === 'campaign') store.setCampaignSubTab(tab as 'campaign' | 'atlas' | 'deaths');
-        if (target === 'build') store.setBuildSubTab(tab as 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'guide' | 'compare' | 'history');
+        if (target === 'build')
+          store.setBuildSubTab(
+            tab as 'vault' | 'tree' | 'skills' | 'gear' | 'config' | 'calcs' | 'trade' | 'guide' | 'compare' | 'history',
+          );
         if (target === 'reforge') store.setReforgeSubTab(tab as 'appraise' | 'market' | 'bridge');
       }
       return { view: target, tab: tab ?? null };
+    },
+  }),
+  command({
+    name: 'ui.prefs.get',
+    group: 'view',
+    summary: 'Read display preferences (fontScale, density, showStickyBuildSummary, showEnglishNames).',
+    args: [],
+    run: (_args, ctx) => ctx.store().displayPrefs,
+  }),
+  command({
+    name: 'ui.prefs.set',
+    group: 'view',
+    summary: 'Update display preferences (fontScale: compact|normal|large, density: comfortable|compact, showStickyBuildSummary, showEnglishNames).',
+    args: [{ name: 'patch', type: 'json', required: true }],
+    mutates: true,
+    run: async ({ patch }, ctx) => {
+      const changes = checkPatch<DisplayPreferences>(
+        patch,
+        {
+          fontScale: 'string',
+          density: 'string',
+          showStickyBuildSummary: 'boolean',
+          showEnglishNames: 'boolean',
+        },
+        '--patch',
+      );
+      if (changes.fontScale !== undefined && !['compact', 'normal', 'large'].includes(changes.fontScale)) {
+        throw new AgentError('bad_argument', '--patch.fontScale must be compact, normal or large.');
+      }
+      if (changes.density !== undefined && !['comfortable', 'compact'].includes(changes.density)) {
+        throw new AgentError('bad_argument', '--patch.density must be comfortable or compact.');
+      }
+      ctx.store().updateDisplayPrefs(changes);
+      return (await settled(ctx)).displayPrefs;
     },
   }),
   command({
@@ -1002,8 +1070,8 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.set',
     group: 'build',
-    summary: 'Change build settings: name, level, enemy assumptions, rule switches, active skill setup.',
-    args: [{ name: 'patch', type: 'json', required: true, help: 'for example {"level":90,"buildName":"..."}' }],
+    summary: 'Change build settings: name, level, enemy assumptions, rule switches, active skill setup, patchMode, activeWeaponSet.',
+    args: [{ name: 'patch', type: 'json', required: true, help: 'for example {"level":90,"buildName":"...","patchMode":"1.0"}' }],
     mutates: true,
     run: async ({ patch }, ctx) => {
       const store = ctx.store();
@@ -1017,11 +1085,19 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           rule10ZeroTreeCrit: 'boolean',
           rule10AllowDupSupports: 'boolean',
           activeSkillSetupId: 'string',
+          patchMode: 'string',
+          activeWeaponSet: 'number',
         },
         '--patch',
       );
       if (changes.level !== undefined && (changes.level < 1 || changes.level > 100)) {
         throw new AgentError('bad_argument', '--patch.level must be between 1 and 100.');
+      }
+      if (changes.patchMode !== undefined && changes.patchMode !== '0.5' && changes.patchMode !== '1.0') {
+        throw new AgentError('bad_argument', '--patch.patchMode must be "0.5" or "1.0".');
+      }
+      if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2) {
+        throw new AgentError('bad_argument', '--patch.activeWeaponSet must be 1 or 2.');
       }
       if (changes.activeSkillSetupId !== undefined) findById(store.pob2State.skills, changes.activeSkillSetupId, 'skill setup');
       store.setPob2State((prev) => ({ ...prev, ...changes }));
@@ -1117,12 +1193,211 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.node.power',
     group: 'build',
-    summary: 'Rank nearby unallocated notables and keystones by the damage and survivability they would add.',
-    args: [{ name: 'limit', type: 'number', help: 'default 6' }],
-    run: ({ limit }, ctx) => {
+    summary: 'Rank nearby unallocated notables and keystones by DPS, EHP, Life or ES gained per point.',
+    args: [
+      { name: 'limit', type: 'number', help: 'default 6' },
+      { name: 'metric', type: 'string', choices: ['dps', 'ehp', 'life', 'es'], help: 'ranking metric (default dps)' },
+    ],
+    run: ({ limit, metric }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
-      return computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, store.pob2State, clampLimit(limit, 6, 20));
+      return computeTopNodePower(
+        bundle.tree,
+        bundle.gems,
+        bundle.socketables,
+        store.pob2State,
+        clampLimit(limit, 6, 20),
+        (metric ?? 'dps') as 'dps' | 'ehp' | 'life' | 'es',
+      );
+    },
+  }),
+  command({
+    name: 'build.tree.weaponset.allocate',
+    group: 'build',
+    summary: 'Allocate a passive node and its path into Weapon Set I or II (max 24 points per set).',
+    args: [
+      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'node', type: 'string', required: true },
+    ],
+    mutates: true,
+    run: async ({ set, node }, ctx) => {
+      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      const check = allocateWeaponSetPassive(bundle.tree, store.pob2State, set, node);
+      if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
+      store.allocatePob2WeaponSetNode(set, node);
+      const next = await settled(ctx);
+      return {
+        set,
+        added: check.added,
+        weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
+        ...buildNumbers(next),
+      };
+    },
+  }),
+  command({
+    name: 'build.tree.weaponset.unallocate',
+    group: 'build',
+    summary: 'Remove a passive node from Weapon Set I or II (and prune disconnected weapon-set nodes).',
+    args: [
+      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'node', type: 'string', required: true },
+    ],
+    mutates: true,
+    run: async ({ set, node }, ctx) => {
+      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      const store = ctx.store();
+      requireBundle(store);
+      const cur = normalizeWeaponSetNodes(store.pob2State.weaponSetNodes);
+      const list = set === 1 ? cur.set1 : cur.set2;
+      if (!list.includes(node)) throw new AgentError('bad_state', `Node "${node}" is not allocated in weapon set ${set}.`);
+      store.unallocatePob2WeaponSetNode(set, node);
+      const next = await settled(ctx);
+      return {
+        set,
+        weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
+        ...buildNumbers(next),
+      };
+    },
+  }),
+  command({
+    name: 'build.tree.weaponset.clear',
+    group: 'build',
+    summary: 'Clear Weapon Set I, Weapon Set II, or both weapon-set passive points.',
+    args: [{ name: 'set', type: 'number', help: '1 or 2; omit to clear both' }],
+    mutates: true,
+    run: async ({ set }, ctx) => {
+      if (set !== undefined && set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      ctx.store().clearPob2WeaponSetNodes(set as 1 | 2 | undefined);
+      const next = await settled(ctx);
+      return { weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes), ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.tree.anoint.set',
+    group: 'build',
+    summary: 'Anoint a non-ascendancy notable onto the amulet using Distilled Emotions, or "none" to clear.',
+    args: [{ name: 'node', type: 'string', required: true, help: 'notable node id from build.node.search, or none' }],
+    mutates: true,
+    run: async ({ node }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      if (node === 'none') {
+        store.setPob2AnointedNode(null);
+        return { anointedNodeId: null, ...buildNumbers(await settled(ctx)) };
+      }
+      const target = bundle.tree.nodes[node];
+      if (!target) throw new AgentError('not_found', `No passive node "${node}".`);
+      if (target.kind !== 'notable' || target.asc) {
+        throw new AgentError('bad_argument', `"${node}" is not a main-tree notable. Only non-ascendancy notables can be anointed.`);
+      }
+      store.setPob2AnointedNode(node);
+      const next = await settled(ctx);
+      return {
+        anointedNodeId: node,
+        name: localizePoe2NodeNameKo(target),
+        recipe: getAnointRecipeForNode(target),
+        ...buildNumbers(next),
+      };
+    },
+  }),
+  command({
+    name: 'build.tree.spec.list',
+    group: 'build',
+    summary: 'List saved passive tree specs (loadouts) on this build.',
+    args: [],
+    run: (_args, ctx) => ({
+      activeTreeSpecId: ctx.store().pob2State.activeTreeSpecId ?? null,
+      specs: (ctx.store().pob2State.treeSpecs ?? []).map((s) => ({
+        id: s.id,
+        nameKo: s.nameKo,
+        nodes: s.allocatedNodeIds.length,
+        anointedNodeId: s.anointedNodeId ?? null,
+      })),
+    }),
+  }),
+  command({
+    name: 'build.tree.spec.save',
+    group: 'build',
+    summary: 'Save the current passive tree, jewels, weapon-set nodes and anoint as a named tree spec.',
+    args: [{ name: 'name', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ name }, ctx) => {
+      if (!name.trim()) throw new AgentError('bad_argument', '--name cannot be empty.');
+      ctx.store().savePob2TreeSpec(name.trim());
+      const next = await settled(ctx);
+      const specs = next.pob2State.treeSpecs ?? [];
+      return { spec: specs[specs.length - 1] ?? null, count: specs.length };
+    },
+  }),
+  command({
+    name: 'build.tree.spec.switch',
+    group: 'build',
+    summary: 'Switch the active passive tree to a saved tree spec.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().pob2State.treeSpecs ?? [], id, 'tree spec');
+      ctx.store().switchPob2TreeSpec(id);
+      const next = await settled(ctx);
+      return { activeTreeSpecId: next.pob2State.activeTreeSpecId ?? null, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.tree.spec.delete',
+    group: 'build',
+    summary: 'Delete a saved passive tree spec.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: ({ id }, ctx) => {
+      findById(ctx.store().pob2State.treeSpecs ?? [], id, 'tree spec');
+      ctx.store().deletePob2TreeSpec(id);
+      return { deleted: id };
+    },
+  }),
+  command({
+    name: 'build.atlas.list',
+    group: 'build',
+    summary: 'List PoE 2 Atlas passive tree branches, nodes, allocated state and total bonuses.',
+    args: [{ name: 'branch', type: 'string', choices: ATLAS_TREE_BRANCHES.map((b) => b.id) }],
+    run: ({ branch }, ctx) => {
+      const selected = new Set(ctx.store().pob2State.atlasNodeIds ?? []);
+      return {
+        summary: summarizeAtlasBonuses(ctx.store().pob2State.atlasNodeIds ?? []),
+        nodes: POE2_ATLAS_NODES.filter((n) => !branch || n.branch === branch).map((n) => ({
+          ...n,
+          allocated: selected.has(n.id),
+        })),
+      };
+    },
+  }),
+  command({
+    name: 'build.atlas.toggle',
+    group: 'build',
+    summary: 'Allocate or unallocate a PoE 2 Atlas passive node (auto-handling prerequisites).',
+    args: [{ name: 'node', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ node }, ctx) => {
+      findById(POE2_ATLAS_NODES, node, 'atlas node');
+      ctx.store().togglePob2AtlasNode(node);
+      const next = await settled(ctx);
+      return {
+        atlasNodeIds: next.pob2State.atlasNodeIds ?? [],
+        summary: summarizeAtlasBonuses(next.pob2State.atlasNodeIds ?? []),
+      };
+    },
+  }),
+  command({
+    name: 'build.atlas.reset',
+    group: 'build',
+    summary: 'Clear all allocated PoE 2 Atlas passive nodes.',
+    args: [],
+    mutates: true,
+    run: async (_args, ctx) => {
+      ctx.store().resetPob2AtlasTree();
+      await settled(ctx);
+      return { atlasNodeIds: [], totalPoints: 0 };
     },
   }),
   command({
@@ -1202,13 +1477,20 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.skill.add',
     group: 'build',
-    summary: 'Add a skill setup for an active skill gem.',
-    args: [{ name: 'skill', type: 'string', required: true, help: 'active skill id from build.skill.search' }],
+    summary: 'Add a skill setup for an active skill gem (optionally setting groupName or grantedBySlot).',
+    args: [
+      { name: 'skill', type: 'string', required: true, help: 'active skill id from build.skill.search' },
+      { name: 'group', type: 'string', help: 'group label such as 주력, 보스, 부여 스킬' },
+      { name: 'grantedBySlot', type: 'string', choices: GEAR_SLOTS, help: 'gear slot granting this skill' },
+    ],
     mutates: true,
-    run: async ({ skill }, ctx) => {
+    run: async ({ skill, group, grantedBySlot }, ctx) => {
       const store = ctx.store();
       findById(requireBundle(store).gems.activeSkills, skill, 'active skill');
-      store.addPob2SkillSetup(skill);
+      const extra: Partial<SkillLinkSetup> = {};
+      if (group !== undefined) extra.groupName = group;
+      if (grantedBySlot !== undefined) extra.grantedBySlot = grantedBySlot as GearSlotId;
+      store.addPob2SkillSetup(skill, Object.keys(extra).length > 0 ? extra : undefined);
       const next = await settled(ctx);
       return { setup: next.pob2State.skills[next.pob2State.skills.length - 1], ...buildNumbers(next) };
     },
@@ -1216,10 +1498,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.skill.update',
     group: 'build',
-    summary: 'Change a skill setup: gem level, quality, link count, support gems, enabled.',
+    summary: 'Change a skill setup: gem level, quality, link count, support gems, enabled, group, Full DPS, weaponSet, disabled supports.',
     args: [
       { name: 'setup', type: 'string', required: true, help: 'setup id from `state build`' },
-      { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"supportIds":["..."]}' },
+      { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"includeInFullDps":true,"disabledSupportIndices":[1]}' },
     ],
     mutates: true,
     run: async ({ setup, patch }, ctx) => {
@@ -1236,6 +1518,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           linkSockets: 'number',
           supportIds: 'string[]',
           enabled: 'boolean',
+          groupName: 'string',
+          includeInFullDps: 'boolean',
+          weaponSet: 'json',
+          disabledSupportIndices: 'json',
+          grantedBySlot: 'string',
+          count: 'number',
         },
         '--patch',
       );
@@ -1249,6 +1537,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.quality !== undefined && (changes.quality < 0 || changes.quality > 40)) {
         throw new AgentError('bad_argument', '--patch.quality must be between 0 and 40.');
       }
+      if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2) {
+        throw new AgentError('bad_argument', '--patch.weaponSet must be "both", 1 or 2.');
+      }
+      if (changes.disabledSupportIndices !== undefined) {
+        const list = changes.disabledSupportIndices;
+        if (!Array.isArray(list) || !list.every((n) => Number.isInteger(n) && n >= 0 && n <= 4)) {
+          throw new AgentError('bad_argument', '--patch.disabledSupportIndices must be an array of integers 0..4.');
+        }
+      }
+      if (changes.grantedBySlot !== undefined && !GEAR_SLOTS.includes(changes.grantedBySlot as GearSlotId)) {
+        throw new AgentError('bad_argument', `--patch.grantedBySlot must be one of: ${GEAR_SLOTS.join(', ')}.`);
+      }
+      if (changes.count !== undefined && (!Number.isInteger(changes.count) || changes.count < 1 || changes.count > 50)) {
+        throw new AgentError('bad_argument', '--patch.count must be a whole number from 1 to 50.');
+      }
       const supports = changes.supportIds ?? current.supportIds;
       for (const id of changes.supportIds ?? []) findById(gems.supportGems, id, 'support gem');
       const links = changes.linkSockets ?? current.linkSockets;
@@ -1258,6 +1561,48 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       store.updatePob2SkillSetup(current.id, changes);
       const next = await settled(ctx);
       return { setup: findById(next.pob2State.skills, current.id, 'skill setup'), ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.skill.duplicate',
+    group: 'build',
+    summary: 'Duplicate an existing skill setup.',
+    args: [{ name: 'setup', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ setup }, ctx) => {
+      const store = ctx.store();
+      findById(store.pob2State.skills, setup, 'skill setup');
+      store.duplicatePob2SkillSetup(setup);
+      const next = await settled(ctx);
+      return { activeSkillSetupId: next.pob2State.activeSkillSetupId, count: next.pob2State.skills.length };
+    },
+  }),
+  command({
+    name: 'build.skill.reorder',
+    group: 'build',
+    summary: 'Move a skill setup up or down in the skill group list.',
+    args: [
+      { name: 'setup', type: 'string', required: true },
+      { name: 'direction', type: 'string', required: true, choices: ['up', 'down'] },
+    ],
+    mutates: true,
+    run: async ({ setup, direction }, ctx) => {
+      const store = ctx.store();
+      findById(store.pob2State.skills, setup, 'skill setup');
+      store.reorderPob2SkillSetup(setup, direction as 'up' | 'down');
+      const next = await settled(ctx);
+      return { order: next.pob2State.skills.map((s) => ({ id: s.id, nameKo: s.nameKo })) };
+    },
+  }),
+  command({
+    name: 'build.skill.summary',
+    group: 'build',
+    summary: 'Compute per-skill DPS, Full DPS aggregate, DoT preview and detected item-granted skills.',
+    args: [],
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      return evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
     },
   }),
   command({
@@ -1311,7 +1656,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       ctx.store().updatePob2GearSlot(slot as GearSlotId, changes);
       const next = await settled(ctx);
-      return { slot: next.pob2State.gear[slot as GearSlotId], ...buildNumbers(next) };
+      return { slot: resolveEffectiveGear(next.pob2State)[slot as GearSlotId], ...buildNumbers(next) };
     },
   }),
   command({
@@ -1328,7 +1673,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       requireItemText(text, store);
       store.equipPastedItemToGearSlot(slot as GearSlotId, text);
       const next = await settled(ctx);
-      return { slot: next.pob2State.gear[slot as GearSlotId], ...buildNumbers(next) };
+      return { slot: resolveEffectiveGear(next.pob2State)[slot as GearSlotId], ...buildNumbers(next) };
     },
   }),
   command({
@@ -1342,7 +1687,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     ],
     run: ({ slot, query, limit }, ctx) => {
       const store = ctx.store();
-      const gear = store.pob2State.gear[slot as GearSlotId];
+      const gear = resolveEffectiveGear(store.pob2State)[slot as GearSlotId];
       return requireBundle(store)
         .socketables.socketables.filter((rune) => isSocketableCompatibleWithSlot(rune, gear))
         .map((rune) => ({
@@ -1369,7 +1714,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     mutates: true,
     run: async ({ slot, socket, rune }, ctx) => {
       const store = ctx.store();
-      const gear = store.pob2State.gear[slot as GearSlotId];
+      const gear = resolveEffectiveGear(store.pob2State)[slot as GearSlotId];
       if (!Number.isInteger(socket) || socket < 1 || socket > gear.maxSockets) {
         throw new AgentError('bad_argument', `${slot} has ${gear.maxSockets} socket(s). --socket must be 1 to ${gear.maxSockets}.`);
       }
@@ -1381,7 +1726,481 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.socketPob2GearRune(slot as GearSlotId, socket - 1, rune === 'none' ? '' : rune);
       const next = await settled(ctx);
-      return { slot, socketedIds: next.pob2State.gear[slot as GearSlotId].socketedIds, ...buildNumbers(next) };
+      return { slot, socketedIds: resolveEffectiveGear(next.pob2State)[slot as GearSlotId].socketedIds, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.weaponset.set',
+    group: 'build',
+    summary: 'Switch the active Weapon Set between I (1) and II (2).',
+    args: [{ name: 'set', type: 'number', required: true, help: '1 or 2' }],
+    mutates: true,
+    run: async ({ set }, ctx) => {
+      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      ctx.store().setPob2ActiveWeaponSet(set);
+      const next = await settled(ctx);
+      return { activeWeaponSet: next.pob2State.activeWeaponSet ?? 1, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.bases',
+    group: 'build',
+    summary: 'List craftable PoE 2 item bases, optionally filtered by gear slot or search query.',
+    args: [
+      { name: 'slot', type: 'string', choices: GEAR_SLOTS },
+      { name: 'query', type: 'string' },
+    ],
+    run: ({ slot, query }) =>
+      POE2_ITEM_BASES.filter((b) => {
+        if (slot) {
+          const ringMatch = (slot === 'ring_1' || slot === 'ring_2') && (b.slotId === 'ring_1' || b.slotId === 'ring_2');
+          if (!ringMatch && b.slotId !== slot) return false;
+        }
+        return matches(query, b.id, b.nameKo, b.nameEn, b.implicitMods.join(' '));
+      }),
+  }),
+  command({
+    name: 'build.gear.craft',
+    group: 'build',
+    summary: 'Craft an item from a base template and equip it to a slot (or store it in stash with --stash).',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'base', type: 'string', required: true, help: 'base id from build.gear.bases' },
+      { name: 'name', type: 'string' },
+      { name: 'mods', type: 'json', help: 'JSON array of mod strings' },
+      { name: 'stash', type: 'boolean', help: 'save to stash instead of equipping' },
+    ],
+    mutates: true,
+    run: async ({ slot, base, name, mods, stash }, ctx) => {
+      const tpl = findById(POE2_ITEM_BASES, base, 'item base');
+      if (mods !== undefined && (!Array.isArray(mods) || !mods.every(isText))) {
+        throw new AgentError('bad_argument', '--mods must be a JSON array of strings.');
+      }
+      const crafted = craftGearSlotFromBase(tpl, slot as GearSlotId, name, (mods as string[] | undefined) ?? []);
+      if (stash) {
+        ctx.store().addPob2StashItem(slot as GearSlotId, crafted, 'CLI 제작');
+        const next = await settled(ctx);
+        return { stashed: next.pob2State.itemStash?.[0] ?? null };
+      }
+      ctx.store().updatePob2GearSlot(slot as GearSlotId, crafted);
+      const next = await settled(ctx);
+      return { slot: resolveEffectiveGear(next.pob2State)[slot as GearSlotId], ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.uniques',
+    group: 'build',
+    summary: 'Search the bundled PoE 2 unique items catalog.',
+    args: [
+      { name: 'slot', type: 'string', choices: GEAR_SLOTS },
+      { name: 'query', type: 'string' },
+    ],
+    run: ({ slot, query }) =>
+      POE2_UNIQUE_ITEMS.filter((u) => {
+        if (slot) {
+          const ringMatch = (slot === 'ring_1' || slot === 'ring_2') && (u.slotId === 'ring_1' || u.slotId === 'ring_2');
+          if (!ringMatch && u.slotId !== slot) return false;
+        }
+        return matches(query, u.id, u.nameKo, u.nameEn, u.baseTypeKo, u.tagsKo.join(' '), u.modLines.join(' '));
+      }),
+  }),
+  command({
+    name: 'build.gear.unique.equip',
+    group: 'build',
+    summary: 'Equip a PoE 2 unique item into its gear slot (or save it to stash with --stash).',
+    args: [
+      { name: 'unique', type: 'string', required: true, help: 'unique id from build.gear.uniques' },
+      { name: 'slot', type: 'string', choices: GEAR_SLOTS, help: 'optional override (e.g. ring_1 vs ring_2)' },
+      { name: 'stash', type: 'boolean' },
+    ],
+    mutates: true,
+    run: async ({ unique, slot, stash }, ctx) => {
+      const def = findById(POE2_UNIQUE_ITEMS, unique, 'unique item');
+      const targetSlot = (slot ?? def.slotId) as GearSlotId;
+      const item = equipUniqueToSlot(def, targetSlot);
+      if (stash) {
+        ctx.store().addPob2StashItem(targetSlot, item, '고유 도감');
+        return { stashed: (await settled(ctx)).pob2State.itemStash?.[0] ?? null };
+      }
+      ctx.store().updatePob2GearSlot(targetSlot, item);
+      const next = await settled(ctx);
+      return { slot: resolveEffectiveGear(next.pob2State)[targetSlot], ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.stash.list',
+    group: 'build',
+    summary: 'List items stored in this build item stash.',
+    args: [],
+    run: (_args, ctx) => ctx.store().pob2State.itemStash ?? [],
+  }),
+  command({
+    name: 'build.gear.stash.add',
+    group: 'build',
+    summary: 'Copy an currently equipped gear slot into this build item stash.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'source', type: 'string' },
+    ],
+    mutates: true,
+    run: async ({ slot, source }, ctx) => {
+      const item = resolveEffectiveGear(ctx.store().pob2State)[slot as GearSlotId];
+      ctx.store().addPob2StashItem(slot as GearSlotId, item, source ?? '장착 복사');
+      const next = await settled(ctx);
+      return { entry: next.pob2State.itemStash?.[0] ?? null, count: next.pob2State.itemStash?.length ?? 0 };
+    },
+  }),
+  command({
+    name: 'build.gear.stash.equip',
+    group: 'build',
+    summary: 'Equip an item from this build item stash into its slot.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().pob2State.itemStash ?? [], id, 'stash item');
+      ctx.store().equipPob2StashItem(id);
+      return { equipped: id, ...buildNumbers(await settled(ctx)) };
+    },
+  }),
+  command({
+    name: 'build.gear.stash.delete',
+    group: 'build',
+    summary: 'Remove an item from this build item stash.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: ({ id }, ctx) => {
+      findById(ctx.store().pob2State.itemStash ?? [], id, 'stash item');
+      ctx.store().deletePob2StashItem(id);
+      return { deleted: id };
+    },
+  }),
+  command({
+    name: 'build.gear.set.list',
+    group: 'build',
+    summary: 'List saved gear sets on this build.',
+    args: [],
+    run: (_args, ctx) => ({
+      activeGearSetId: ctx.store().pob2State.activeGearSetId ?? null,
+      sets: (ctx.store().pob2State.gearSets ?? []).map((gs) => ({ id: gs.id, nameKo: gs.nameKo })),
+    }),
+  }),
+  command({
+    name: 'build.gear.set.save',
+    group: 'build',
+    summary: 'Save the current equipped gear, weapon set II, flasks and charms as a named gear set.',
+    args: [{ name: 'name', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ name }, ctx) => {
+      if (!name.trim()) throw new AgentError('bad_argument', '--name cannot be empty.');
+      ctx.store().savePob2GearSet(name.trim());
+      const next = await settled(ctx);
+      const sets = next.pob2State.gearSets ?? [];
+      return { set: sets[sets.length - 1] ?? null, count: sets.length };
+    },
+  }),
+  command({
+    name: 'build.gear.set.switch',
+    group: 'build',
+    summary: 'Load a saved gear set.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().pob2State.gearSets ?? [], id, 'gear set');
+      ctx.store().switchPob2GearSet(id);
+      const next = await settled(ctx);
+      return { activeGearSetId: next.pob2State.activeGearSetId ?? null, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.gear.set.delete',
+    group: 'build',
+    summary: 'Delete a saved gear set.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: ({ id }, ctx) => {
+      findById(ctx.store().pob2State.gearSets ?? [], id, 'gear set');
+      ctx.store().deletePob2GearSet(id);
+      return { deleted: id };
+    },
+  }),
+  command({
+    name: 'build.flask.list',
+    group: 'build',
+    summary: 'List the 2 equipped PoE 2 flask slots (Life and Mana).',
+    args: [],
+    run: (_args, ctx) => ctx.store().pob2State.flasks ?? createDefaultFlasks(),
+  }),
+  command({
+    name: 'build.flask.update',
+    group: 'build',
+    summary: 'Toggle or edit a flask slot (enabled, nameKo, baseType, recoveryAmount, chargesMax, modLines).',
+    args: [
+      { name: 'flask', type: 'string', required: true, help: 'flask id from build.flask.list (e.g. flask-life)' },
+      { name: 'patch', type: 'json', required: true },
+    ],
+    mutates: true,
+    run: async ({ flask, patch }, ctx) => {
+      const list = ctx.store().pob2State.flasks ?? createDefaultFlasks();
+      findById(list, flask, 'flask');
+      const changes = checkPatch<Pob2FlaskSlot>(
+        patch,
+        {
+          nameKo: 'string',
+          baseType: 'string',
+          enabled: 'boolean',
+          recoveryAmount: 'number',
+          chargesMax: 'number',
+          modLines: 'string[]',
+        },
+        '--patch',
+      );
+      ctx.store().updatePob2Flask(flask, changes);
+      const next = await settled(ctx);
+      return {
+        flask: (next.pob2State.flasks ?? createDefaultFlasks()).find((f) => f.id === flask),
+        ...buildNumbers(next),
+      };
+    },
+  }),
+  command({
+    name: 'build.charm.list',
+    group: 'build',
+    summary: 'List the equipped PoE 2 charm slots.',
+    args: [],
+    run: (_args, ctx) =>
+      ctx.store().pob2State.charms ?? createDefaultCharms(ctx.store().pob2State.patchMode === '1.0' ? 6 : 3),
+  }),
+  command({
+    name: 'build.charm.update',
+    group: 'build',
+    summary: 'Toggle or edit a charm slot (enabled, nameKo, baseType, triggerKo, modLines).',
+    args: [
+      { name: 'charm', type: 'string', required: true, help: 'charm id from build.charm.list (e.g. charm-1)' },
+      { name: 'patch', type: 'json', required: true },
+    ],
+    mutates: true,
+    run: async ({ charm, patch }, ctx) => {
+      const list = ctx.store().pob2State.charms ?? createDefaultCharms(ctx.store().pob2State.patchMode === '1.0' ? 6 : 3);
+      findById(list, charm, 'charm');
+      const changes = checkPatch<Pob2CharmSlot>(
+        patch,
+        {
+          nameKo: 'string',
+          baseType: 'string',
+          enabled: 'boolean',
+          triggerKo: 'string',
+          modLines: 'string[]',
+        },
+        '--patch',
+      );
+      ctx.store().updatePob2Charm(charm, changes);
+      const next = await settled(ctx);
+      return {
+        charm: (next.pob2State.charms ?? list).find((c) => c.id === charm),
+        ...buildNumbers(next),
+      };
+    },
+  }),
+  command({
+    name: 'build.trade.weights',
+    group: 'build',
+    summary: 'Rank affix DPS/EHP contributions for a gear slot and generate official PoE 2 weighted-sum trade URLs.',
+    args: [
+      { name: 'slot', type: 'string', required: true, choices: GEAR_SLOTS },
+      { name: 'objective', type: 'string', choices: ['balanced', 'dps', 'ehp'], help: 'default balanced' },
+      { name: 'maxExalt', type: 'number', help: 'default 80' },
+      { name: 'league', type: 'string' },
+    ],
+    run: ({ slot, objective, maxExalt, league }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      return computeSlotStatWeights(
+        bundle.tree,
+        bundle.gems,
+        bundle.socketables,
+        store.pob2State,
+        slot as GearSlotId,
+        (objective ?? 'balanced') as TradeWeightObjective,
+        maxExalt ?? 80,
+        league ?? store.selectedLeague,
+      );
+    },
+  }),
+  command({
+    name: 'build.trade.compare',
+    group: 'build',
+    summary: 'Compare a pasted PoE 2 trade listing or item text against the currently equipped slot without changing the build.',
+    args: [
+      { name: 'text', type: 'string', required: true, help: 'item text (use @file or @- for multi-line)' },
+      { name: 'slot', type: 'string', choices: GEAR_SLOTS, help: 'optional override; auto-detected when omitted' },
+    ],
+    run: ({ text, slot }, ctx) => {
+      const store = ctx.store();
+      const bundle = requireBundle(store);
+      requireItemText(text, store);
+      const res = comparePastedItemAgainstSlot(
+        bundle.tree,
+        bundle.gems,
+        bundle.socketables,
+        store.pob2State,
+        text,
+        slot as GearSlotId | undefined,
+      );
+      if (!res) throw new AgentError('bad_argument', 'Could not parse item text for comparison.');
+      return res;
+    },
+  }),
+  command({
+    name: 'build.trade.regex',
+    group: 'build',
+    summary: 'Generate a vendor/stash search regex derived from this build stat priorities and resistance gaps.',
+    args: [
+      { name: 'lang', type: 'string', choices: ['ko', 'en'], help: 'default ko' },
+      { name: 'save', type: 'boolean', help: 'also save to regex quickslots' },
+    ],
+    mutates: true,
+    run: async ({ lang, save }, ctx) => {
+      const store = ctx.store();
+      if (!store.pob2Report) throw new AgentError('not_ready', 'Build report is still calculating.');
+      const clientLang = (lang ?? 'ko') as 'ko' | 'en';
+      const result = buildVendorRegexFromBuild(store.pob2State, store.pob2Report, clientLang);
+      if (save) {
+        store.saveRegexQuickslot({
+          nameKo: `${store.pob2State.buildName.slice(0, 18)} 장비 탐색`,
+          mode: 'vendor',
+          clientLang,
+          regex: result.regex,
+        });
+        await settled(ctx);
+      }
+      return { ...result, saved: Boolean(save) };
+    },
+  }),
+  command({
+    name: 'build.xml.export',
+    group: 'build',
+    summary: 'Export the current build as Path of Building 2 XML (raw XML with --raw, or PoB2/pobb.in zlib code by default).',
+    args: [{ name: 'raw', type: 'boolean', help: 'return plain <PathOfBuilding> XML instead of compressed code' }],
+    run: async ({ raw }, ctx) => {
+      const store = ctx.store();
+      if (raw) return { format: 'pob2_xml', xml: exportPob2Xml(store.pob2State, store.pob2Bundle) };
+      return { format: 'pob2_code', code: await encodePob2XmlCode(store.pob2State, store.pob2Bundle) };
+    },
+  }),
+  command({
+    name: 'build.xml.import',
+    group: 'build',
+    summary: 'Import a build from WLP2: code, PoB2/pobb.in compressed code, or raw <PathOfBuilding> XML.',
+    args: [{ name: 'code', type: 'string', required: true, help: 'code or XML (use @file or @- for large XML)' }],
+    mutates: true,
+    run: async ({ code }, ctx) => {
+      const store = ctx.store();
+      const imported = await importUniversalBuildCode(code, store.pob2Bundle);
+      if (!imported) {
+        throw new AgentError('bad_argument', 'Not a valid WLP2 code, PoB2 share code, or <PathOfBuilding> XML.');
+      }
+      store.setPob2State(imported.state);
+      const next = await settled(ctx);
+      return { format: imported.format, name: next.pob2State.buildName, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.vault.list',
+    group: 'build',
+    summary: 'List all locally saved builds in the Build Vault.',
+    args: [],
+    run: (_args, ctx) => ({
+      activeSavedBuildId: ctx.store().activeSavedBuildId || null,
+      builds: ctx.store().savedBuilds.map((b) => ({
+        id: b.id,
+        nameKo: b.nameKo,
+        tags: b.tags,
+        classId: b.state.classId,
+        ascendancyId: b.state.ascendancyId,
+        level: b.state.level,
+        patchMode: b.state.patchMode ?? '0.5',
+        updatedAt: b.updatedAt,
+      })),
+    }),
+  }),
+  command({
+    name: 'build.vault.save',
+    group: 'build',
+    summary: 'Save the current build as a new entry in the local Build Vault.',
+    args: [
+      { name: 'name', type: 'string', required: true },
+      { name: 'tags', type: 'json', help: 'array of tags or comma-separated text' },
+    ],
+    mutates: true,
+    run: async ({ name, tags }, ctx) => {
+      if (!name.trim()) throw new AgentError('bad_argument', '--name cannot be empty.');
+      const tagList = parseIdList(tags);
+      const id = ctx.store().saveCurrentBuildToVault(name.trim(), tagList);
+      const next = await settled(ctx);
+      return { id, count: next.savedBuilds.length };
+    },
+  }),
+  command({
+    name: 'build.vault.overwrite',
+    group: 'build',
+    summary: 'Overwrite an existing Build Vault entry with the current build state.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().savedBuilds, id, 'saved build');
+      ctx.store().overwriteSavedBuild(id);
+      await settled(ctx);
+      return { updated: id };
+    },
+  }),
+  command({
+    name: 'build.vault.new',
+    group: 'build',
+    summary: 'Create a new blank PoE 2 build in the Build Vault and switch to it.',
+    args: [{ name: 'name', type: 'string' }],
+    mutates: true,
+    run: async ({ name }, ctx) => {
+      const id = ctx.store().createBlankBuildInVault(name);
+      const next = await settled(ctx);
+      return { id, name: next.pob2State.buildName, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.vault.load',
+    group: 'build',
+    summary: 'Switch the active build to a saved entry from the Build Vault.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().savedBuilds, id, 'saved build');
+      if (!ctx.store().loadSavedBuildFromVault(id)) throw new AgentError('bad_state', 'Could not load saved build.');
+      const next = await settled(ctx);
+      return { activeSavedBuildId: id, name: next.pob2State.buildName, ...buildNumbers(next) };
+    },
+  }),
+  command({
+    name: 'build.vault.duplicate',
+    group: 'build',
+    summary: 'Duplicate a saved build in the Build Vault.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      findById(ctx.store().savedBuilds, id, 'saved build');
+      const copyId = ctx.store().duplicateSavedBuildInVault(id);
+      const next = await settled(ctx);
+      return { id: copyId, count: next.savedBuilds.length };
+    },
+  }),
+  command({
+    name: 'build.vault.delete',
+    group: 'build',
+    summary: 'Delete a saved build from the Build Vault.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: ({ id }, ctx) => {
+      findById(ctx.store().savedBuilds, id, 'saved build');
+      ctx.store().deleteSavedBuildFromVault(id);
+      return { deleted: id };
     },
   }),
   command({
@@ -1586,16 +2405,22 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.compare.set',
     group: 'build',
-    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset or --current.',
+    summary: 'Pick the build to compare the current one with. Give exactly one of --code, --preset, --vault or --current.',
     args: [
       { name: 'code', type: 'string', help: 'a share code (WLP2:...)' },
       { name: 'preset', type: 'string', help: 'a preset id, see build.preset.list' },
+      { name: 'vault', type: 'string', help: 'a saved build id, see build.vault.list' },
       { name: 'current', type: 'boolean', help: 'pin the current build as it is now' },
     ],
     mutates: true,
-    run: async ({ code, preset, current }, ctx) => {
-      const given = [code !== undefined, preset !== undefined, current !== undefined && current !== false].filter(Boolean).length;
-      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset or --current.');
+    run: async ({ code, preset, vault, current }, ctx) => {
+      const given = [
+        code !== undefined,
+        preset !== undefined,
+        vault !== undefined,
+        current !== undefined && current !== false,
+      ].filter(Boolean).length;
+      if (given !== 1) throw new AgentError('bad_argument', 'Give exactly one of --code, --preset, --vault or --current.');
       const store = ctx.store();
       if (code !== undefined) {
         if (!isCompleteBuildState(decodePob2BuildCode(code))) {
@@ -1606,6 +2431,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         const found = findById(BUILD_PRESETS, preset, 'build preset');
         requireBundle(store);
         if (!store.setPob2CompareFromPreset(found.id)) throw new AgentError('bad_state', 'The build preset could not be used as a comparison.');
+      } else if (vault !== undefined) {
+        findById(store.savedBuilds, vault, 'saved build');
+        if (!store.setPob2CompareFromVault(vault)) throw new AgentError('bad_state', 'The saved build could not be used as a comparison.');
       } else {
         store.pinPob2CompareFromCurrent();
       }
@@ -2068,13 +2896,41 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   socketPob2Jewel: 'build.jewel.socket',
   updatePob2SkillSetup: 'build.skill.update',
   addPob2SkillSetup: 'build.skill.add',
+  duplicatePob2SkillSetup: 'build.skill.duplicate',
+  reorderPob2SkillSetup: 'build.skill.reorder',
   deletePob2SkillSetup: 'build.skill.delete',
+  setPob2ActiveWeaponSet: 'build.gear.weaponset.set',
   updatePob2GearSlot: 'build.gear.update',
   socketPob2GearRune: 'build.gear.rune',
   equipPastedItemToGearSlot: 'build.gear.equip',
+  updatePob2Flask: 'build.flask.update',
+  updatePob2Charm: 'build.charm.update',
+  addPob2StashItem: 'build.gear.stash.add',
+  equipPob2StashItem: 'build.gear.stash.equip',
+  deletePob2StashItem: 'build.gear.stash.delete',
+  savePob2GearSet: 'build.gear.set.save',
+  switchPob2GearSet: 'build.gear.set.switch',
+  deletePob2GearSet: 'build.gear.set.delete',
+  allocatePob2WeaponSetNode: 'build.tree.weaponset.allocate',
+  unallocatePob2WeaponSetNode: 'build.tree.weaponset.unallocate',
+  clearPob2WeaponSetNodes: 'build.tree.weaponset.clear',
+  setPob2AnointedNode: 'build.tree.anoint.set',
+  savePob2TreeSpec: 'build.tree.spec.save',
+  switchPob2TreeSpec: 'build.tree.spec.switch',
+  deletePob2TreeSpec: 'build.tree.spec.delete',
+  togglePob2AtlasNode: 'build.atlas.toggle',
+  resetPob2AtlasTree: 'build.atlas.reset',
   exportPob2ShareCode: 'build.code.export',
   importPob2ShareCode: 'build.code.import',
   applyBuildPreset: 'build.preset.apply',
+  saveCurrentBuildToVault: 'build.vault.save',
+  overwriteSavedBuild: 'build.vault.overwrite',
+  createBlankBuildInVault: 'build.vault.new',
+  loadSavedBuildFromVault: 'build.vault.load',
+  duplicateSavedBuildInVault: 'build.vault.duplicate',
+  deleteSavedBuildFromVault: 'build.vault.delete',
+  setPob2CompareFromVault: 'build.compare.set',
+  updateDisplayPrefs: 'ui.prefs.set',
   undoPob2Build: 'build.undo',
   redoPob2Build: 'build.redo',
   restorePob2History: 'build.history.restore',

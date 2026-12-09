@@ -127,6 +127,39 @@ export function describeBuildChange(
   if (prev.rule10ZeroTreeCrit !== next.rule10ZeroTreeCrit || prev.rule10AllowDupSupports !== next.rule10AllowDupSupports) {
     labels.push('규칙 변경');
   }
+  if ((prev.patchMode ?? '0.5') !== (next.patchMode ?? '0.5')) {
+    labels.push(`패치 모드 ${next.patchMode ?? '0.5'}`);
+  }
+  if ((prev.activeWeaponSet ?? 1) !== (next.activeWeaponSet ?? 1)) {
+    labels.push(`무기 세트 ${next.activeWeaponSet ?? 1}`);
+  }
+  if (!same(prev.weaponSet2, next.weaponSet2)) {
+    labels.push('무기 세트 II 변경');
+  }
+  if (!same(prev.flasks, next.flasks)) {
+    labels.push('플라스크 변경');
+  }
+  if (!same(prev.charms, next.charms)) {
+    labels.push('호신부 변경');
+  }
+  if (!same(prev.itemStash, next.itemStash)) {
+    labels.push('장비 보관함 변경');
+  }
+  if (!same(prev.gearSets, next.gearSets) || prev.activeGearSetId !== next.activeGearSetId) {
+    labels.push('장비 세트 변경');
+  }
+  if (!same(prev.weaponSetNodes, next.weaponSetNodes)) {
+    labels.push('무기 세트 패시브 변경');
+  }
+  if ((prev.anointedNodeId ?? null) !== (next.anointedNodeId ?? null)) {
+    labels.push(next.anointedNodeId ? '성유 부여' : '성유 해제');
+  }
+  if (!same(prev.treeSpecs, next.treeSpecs) || prev.activeTreeSpecId !== next.activeTreeSpecId) {
+    labels.push('트리 스펙 변경');
+  }
+  if (!same(prev.atlasNodeIds, next.atlasNodeIds)) {
+    labels.push('아틀라스 트리 변경');
+  }
   if (!sameBuildConfig(prev.config, next.config)) {
     labels.push('설정 변경');
     // Only the typed fields merge. Toggling a condition or picking an act count is a discrete action.
