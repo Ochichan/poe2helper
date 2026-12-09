@@ -534,7 +534,7 @@ mod tests {
             q.get("ext_agent_host_id").map(String::as_str),
             Some("urn:uuid:host-uuid-123")
         );
-        assert!(q.get("agent_name_hint").is_some());
+        assert!(q.contains_key("agent_name_hint"));
         assert!(q.get("scope").unwrap().contains(OPENAI_PLAN_USAGE_SCOPE));
         assert_eq!(
             q.get("code_challenge_method").map(String::as_str),
