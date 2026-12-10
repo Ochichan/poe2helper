@@ -42,6 +42,13 @@ describe('campaign navigation', () => {
     }
   });
 
+  it('matches Act 5 showcase names and only supplies the published route or encounter', () => {
+    expect(findCampaignZone('The Slums of Theopolis')).toMatchObject({ act: 5, zoneKo: '빈민가' });
+    expect(findCampaignZone('The Cisterns')?.route).toContain(findCampaignZone('Plaza of Patrons')?.zoneKo);
+    expect(findCampaignZone('The Den of Pleasure')).toMatchObject({ act: 5, boss: expect.stringContaining('아르만도'), skippable: null });
+    expect(findCampaignZone('그랜드 아레나')).toEqual(findCampaignZone('The Grand Arena'));
+  });
+
   it('includes only recorded POIs in unverified areas, retaining multiple local or shared checks', () => {
     const steps = [...INITIAL_CAMPAIGN_STEPS, note('poi-1234', '나의 폐허', 6), note('poi-sh-1235', '나의 폐허', 6)];
     expect(campaignZonesForAct(6, steps)).toHaveLength(1);

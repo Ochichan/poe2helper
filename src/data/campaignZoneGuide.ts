@@ -19,9 +19,9 @@ export interface CampaignZoneGuide {
 }
 
 const BOSS_GUIDE = 'https://raiddex.com/en/path-of-exile-2/guides/act-bosses';
-const PREVIEW = 'https://www.techradar.com/gaming/path-of-exile-2-hands-on-preview';
+const EXILECON_DAY_ONE = 'https://www.youtube.com/watch?v=8FKW2rKJyxA';
 export const CAMPAIGN_PREVIEW_NOTES: Record<5 | 6, { text: string; sourceUrl: string }> = {
-  5: { text: '출시 전 시연에서 확인된 흐름은 오리아스 항구, 빈민가, 하수도 순입니다. 거점과 보상은 직접 확인한 뒤 메모에 추가하세요.', sourceUrl: PREVIEW },
+  5: { text: '출시 전 시연에서는 항구에서 빈민가와 저수조를 거쳐 광장에 도착했습니다. 이후 구역의 연결 순서와 공식 한글 지명은 출시 후 확인이 필요합니다.', sourceUrl: EXILECON_DAY_ONE + '&t=20245s' },
   6: { text: '1.0 패치 노트에서 6막이 이야기의 마지막 장이라고 발표했습니다. 개별 구역과 보스 공략은 출시 후 확인이 필요합니다.', sourceUrl: 'https://pathofexile2.com/fullrelease' },
 };
 
@@ -118,9 +118,17 @@ export const CAMPAIGN_ZONE_GUIDES: CampaignZoneGuide[] = [
   area(4, 'Ngakanu', '응가카누', '마을을 지나 부족의 심장부로 향하세요.'),
   area(4, 'Heart of the Tribe', '부족의 심장부', '회관에서 부족장 타바카이의 마지막 전투를 진행하세요.', { boss: '마지막 변신 뒤에는 바닥에 남는 공격을 피해 이동할 공간을 확보하세요.', resistance: '화염 · 냉기', sourceUrl: BOSS_GUIDE }),
 
-  area(5, 'Oriath Harbour', '오리아스 항구', '출시 전 시연에서는 항구에서 빈민가로 진행합니다.', { sourceUrl: PREVIEW, skippable: null }),
-  area(5, 'The Slums', '빈민가', '출시 전 시연에서는 빈민가를 지나 하수도로 내려갑니다.', { sourceUrl: PREVIEW, skippable: null }),
-  area(5, 'The Cisterns', '저수조', '시연에서 공개된 지하 구간입니다. 게임에 표시된 다음 퀘스트를 확인하세요.', { sourceUrl: PREVIEW, skippable: null }),
+  area(5, 'Oriath Harbour', '오리아스 항구', '항구에서 경비대장 오디그를 지나 빈민가 쪽으로 가세요.', {
+    boss: '오디그를 때리면 방패에서 불이 뿜어져 나옵니다. 불붙은 바닥을 가로지르는 돌진을 피하세요.', resistance: '화염',
+    sourceUrl: EXILECON_DAY_ONE + '&t=20245s', skippable: null,
+  }),
+  area(5, 'The Slums', '빈민가', '빈민가에서 다음 성벽 아래의 저수조로 내려가세요.', { boss: '우르세아와 싸울 때는 몸에서 분리한 소환수도 살피세요.', sourceUrl: EXILECON_DAY_ONE + '&t=21160s', skippable: null }),
+  area(5, 'The Cisterns', '저수조', '하수도를 통과해 후원자의 광장으로 올라가세요.', {
+    boss: '쥐 떼가 다가오면 무리 속으로 물러서지 마세요. 떼가 빠지는 쪽에 후퇴할 공간이 생깁니다.', sourceUrl: EXILECON_DAY_ONE + '&t=21931s', skippable: null,
+  }),
+  area(5, 'Plaza of Patrons', '후원자의 광장', '저수조를 지나 도착하는 광장입니다. 검은 점액에 잠식된 석상이 움직이므로 석상 사이를 지날 때 퇴로를 남겨 두세요.', { sourceUrl: 'https://karuipolska.pl/poe2/newsy/exilecon-2026-path-of-exile-2-gameplay-showcase', skippable: null }),
+  area(5, 'Den of Pleasure', '덴 오브 플레저', '상류층 연회장에서 안쪽의 공연장으로 이동하세요.', { boss: '공연장 안쪽의 보스는 아르만도입니다.', sourceUrl: EXILECON_DAY_ONE + '&t=8609s', skippable: null }),
+  area(5, 'Grand Arena', '대투기장', '투기장 안에서 외눈박이 검투사 트락스와 맞섭니다.', { sourceUrl: EXILECON_DAY_ONE + '&t=24985s', skippable: null }),
 ];
 
 const ADDITIONAL_NAMES: Record<string, string[]> = {
@@ -128,6 +136,7 @@ const ADDITIONAL_NAMES: Record<string, string[]> = {
   'jungle-ruins': ['정글 폐허'], 'jiquanis-machinarium': ['지쿠아니의 기계실'],
   'the-azak-bog': ['아자크 늪지대'], 'the-venom-crypts': ['맹독 납골당'], 'the-molten-vault': ['용암 금고'],
   'halls-of-the-dead': ['망자의 전당'], 'oriath-harbour': ['Oriath Harbor'],
+  'the-slums': ['Slums of Theopolis'], 'grand-arena': ['그랜드 아레나'],
 };
 
 function normalizeZone(name: string): string {
