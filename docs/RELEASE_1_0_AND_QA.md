@@ -10,9 +10,9 @@
    ```bash
    node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
+   npm run sync:kakao-trade -- --stats
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs --verify
-   npm run sync:kakao-trade -- --stats
    ```
 4. 동기화가 만든 XML 직업·전직 ID 표와 XML 코덱의 현재·지원 버전, 이전 빌드의 가져오기·내보내기, 지원되지 않던 젬, 동기화 기본 버전을 점검한다. 게임 노드 ID가 없는 공개 도판의 임시 배정을 내보내지 않는다. 기준 빌드로 Lua 계산을 재검증하고 미리보기 표시를 갱신한다.
 5. `node scripts/check-pob2-sync-ready.mjs`와 [프로젝트 게이트](../AGENTS.md)를 실행한다. 실제 클라이언트 검증 항목은 아래 3절에 있다.

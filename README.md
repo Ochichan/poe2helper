@@ -196,7 +196,12 @@ npm run dev
 # 자체 호스팅 웹 + 파티/단축링크 서버 (http://127.0.0.1:8787)
 SQUAD_INVITE_CODE= PORT=8787 node server/index.mjs
 
-# 1.0 정식 PoB2 트리·스킬·룬 데이터 동기화
+# 공식 한·영 옵션 사전 갱신 후 고정된 PoB2 번들에서 제작 DB 재생성
+npm run sync:kakao-trade -- --stats
+node scripts/extract-pob2-craft-db.mjs
+node scripts/extract-pob2-craft-db.mjs --verify
+
+# 1.0 정식 PoB2 트리·스킬·룬·제작 데이터 동기화
 POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs && npm run build
 ```
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Sync official Korean <-> English Path of Exile 2 Trade2 static item dictionary
- * (and optional stat template coverage audit) by joining stable IDs across:
+ * (and optional bilingual stat templates) by joining stable IDs across:
  *   - https://www.pathofexile.com/api/trade2/data/static
  *   - https://poe.kakaogames.com/api/trade2/data/static
  *   - https://www.pathofexile.com/api/trade2/data/stats  (when --stats is passed)
@@ -12,6 +12,8 @@
  *   node scripts/sync-kakao-trade2-ko.mjs --stats
  */
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,28 +71,34 @@ export function joinTrade2StaticDictionaries(enPayload, krPayload) {
   return items;
 }
 
-export function joinTrade2StatTemplates(enPayload, krPayload) {
-  const enById = new Map();
-  for (const group of enPayload?.result ?? []) {
+// Some hashes describe both maps and areas with different wording. The API
+// provides no variant key across locales. Exclude those IDs instead of pairing
+// translations by their response order.
+function indexStatTemplates(payload) {
+  const byId = new Map();
+  for (const group of payload?.result ?? []) {
     for (const entry of group?.entries ?? []) {
       const id = String(entry?.id ?? '').trim();
       const text = String(entry?.text ?? '').trim();
-      if (id && text) enById.set(id, text);
+      if (!id || !text) continue;
+      if (!byId.has(id)) byId.set(id, { text, group: String(group.id ?? '').trim() });
+      else if (byId.get(id)?.text !== text) byId.set(id, null);
     }
   }
+  return byId;
+}
 
+export function joinTrade2StatTemplates(enPayload, krPayload) {
+  const enById = indexStatTemplates(enPayload);
+  const koById = indexStatTemplates(krPayload);
   const pairs = [];
-  for (const group of krPayload?.result ?? []) {
-    const groupId = String(group?.id ?? '').trim();
-    for (const entry of group?.entries ?? []) {
-      const id = String(entry?.id ?? '').trim();
-      const textKo = String(entry?.text ?? '').trim();
-      const textEn = enById.get(id);
-      if (!id || !textKo || !textEn) continue;
-      pairs.push({ id, group: groupId, textKo, textEn });
+  for (const [id, ko] of koById) {
+    const en = enById.get(id);
+    if (en && ko && en.group === ko.group) {
+      pairs.push({ id, group: ko.group, textKo: ko.text, textEn: en.text });
     }
   }
-  return pairs;
+  return pairs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 async function main() {
@@ -109,24 +117,38 @@ async function main() {
     items,
   };
 
-  fs.mkdirSync(path.dirname(OUT_STATIC_PATH), { recursive: true });
-  fs.writeFileSync(OUT_STATIC_PATH, JSON.stringify(payload, null, 2) + '\n', 'utf8');
-  console.log(
-    `[sync-kakao-trade2-ko] wrote ${items.length} stable-ID Korean<->English static items across ${categories.length} categories -> ${path.relative(ROOT, OUT_STATIC_PATH)}`,
-  );
-
+  if (!items.length) throw new Error('No matching static items in the two API responses.');
+  const outputs = new Map([[OUT_STATIC_PATH, JSON.stringify(payload, null, 2) + '\n']]);
   if (includeStats) {
     const [enStats, krStats] = await Promise.all([
       fetchJson('https://www.pathofexile.com/api/trade2/data/stats'),
       fetchJson('https://poe.kakaogames.com/api/trade2/data/stats'),
     ]);
     const pairs = joinTrade2StatTemplates(enStats, krStats);
-    const byGroup = {};
-    for (const p of pairs) {
-      byGroup[p.group] = (byGroup[p.group] ?? 0) + 1;
-    }
-    console.log(`[sync-kakao-trade2-ko] joined ${pairs.length} official stat templates:`, byGroup);
+    if (!pairs.length) throw new Error('No matching stat templates in the two API responses.');
+    const output = path.join(ROOT, 'public', 'data', 'poe2-kakao-stats-ko.json');
+    const stats = {
+      source: 'pathofexile.com + poe.kakaogames.com (/api/trade2/data/stats)',
+      count: pairs.length,
+      pairs,
+    };
+    outputs.set(output, JSON.stringify(stats) + '\n');
+    console.log(`[sync-kakao-trade2-ko] joined ${pairs.length} matched stat templates -> ${path.relative(ROOT, output)}`);
   }
+  const staging = fs.mkdtempSync(path.join(tmpdir(), 'wl-trade2-'));
+  try {
+    const files = Array.from(outputs, ([target, bytes]) => {
+      const source = path.join(staging, path.basename(target));
+      fs.writeFileSync(source, bytes);
+      return { source, target };
+    });
+    await withPublishLock(path.join(ROOT, '.pob2-publish.sqlite'), () => publishFileSet(files, { prepareRoot: ROOT }));
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+  console.log(
+    `[sync-kakao-trade2-ko] wrote ${items.length} stable-ID Korean<->English static items across ${categories.length} categories -> ${path.relative(ROOT, OUT_STATIC_PATH)}`,
+  );
 }
 
 const isDirectRun =
