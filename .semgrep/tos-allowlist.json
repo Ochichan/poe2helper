@@ -22,6 +22,7 @@
     "write_clipboard_text",
     "set_compact_hud",
     "fetch_trade_api",
+    "fetch_guide_page",
     "agent_control::agent_control_start",
     "agent_control::agent_control_stop",
     "agent_control::agent_control_reply",

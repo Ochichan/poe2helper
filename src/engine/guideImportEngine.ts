@@ -1,0 +1,304 @@
+import verifiedGemNames from '../data/guideGemNames.json';
+import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type { CraftDb } from '../types/craftDb';
+import { NODE_NAME_KO } from '../utils/pob2Ko';
+import { buildPoe2Regex } from './regexEngine';
+
+type Named = { id: string; nameEn: string; nameKo: string };
+export interface GuideGem extends Named {
+  key: string;
+  kind: 'active' | 'support';
+  linkedTo: string | null;
+}
+export interface GuideStage {
+  id: string; title: string; minLevel: number | null; maxLevel: number | null; gems: GuideGem[];
+}
+export interface GuideOption {
+  id: string; slot: string; stageId?: string; textEn: string; textKo: string | null; templateEn?: string; templateKo?: string;
+}
+export interface ImportedGuide {
+  title: string; classId: string | null; ascendancyId: string | null;
+  stages: GuideStage[]; passives: Named[]; options: GuideOption[];
+  body: string; glossary: { en: string; ko: string }[];
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const fold = (s: string) => s.replace(/[’‘]/g, "'").trim().toLowerCase();
+const SLOT_ALIAS: Record<string, string> = {
+  weapon: 'Weapon', weapons: 'Weapon', wand: 'Weapon', bow: 'Weapon', staff: 'Weapon', mace: 'Weapon',
+  helmet: 'Helmet', helm: 'Helmet', chest: 'Body Armour', 'body armour': 'Body Armour', 'body armor': 'Body Armour',
+  gloves: 'Gloves', boots: 'Boots', belt: 'Belt', amulet: 'Amulet', ring: 'Ring', rings: 'Ring',
+  shield: 'Shield', offhand: 'Offhand', 'off-hand': 'Offhand', quiver: 'Quiver',
+};
+const SKILL_SECTION = /^(?:skill(?:s| gems?| links?)?|gems?|links?|supports?|support gems?)\s*:?$/i;
+const GEAR_SECTION = /^(?:gear|equipment|affixes|stat priorities|gear priorities)\s*:?$/i;
+const slotHeading = new RegExp('^(' + Object.keys(SLOT_ALIAS).map(escape).join('|') + ')(?:\\s+(?:stat priorities|priority|stats))?\\s*(?::\\s*(.*)|$)', 'i');
+
+function decodeText(s: string): string {
+  const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", ndash: '–', mdash: '—' };
+  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|rsquo|ndash|mdash);/gi, (original, key: string) => {
+    if (key[0] !== '#') return named[key.toLowerCase()] ?? original;
+    const code = key[1].toLowerCase() === 'x' ? parseInt(key.slice(2), 16) : Number(key.slice(1));
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+  });
+}
+
+// Text processing only. Never attach imported documents or resource URLs to the DOM.
+function visibleText(html: string): string {
+  return decodeText(html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/<(script|style|svg|nav|footer|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+    .replace(/<img\b[^>]*>/gi, tag => ' ' + (/\balt\s*=\s*(["'])(.*?)\1/i.exec(tag)?.[2] ?? '') + ' ')
+    .replace(/<\/?(?:p|div|article|section|h[1-6]|li|br|tr|td|pre|ul|ol|title)\b[^>]*>/gi, '\n')
+    .replace(/<\/?[a-z][^>]*>/gi, ''));
+}
+
+const contentKey = /^(?:title|name|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|stages|skillGroups|skills|skill|activeSkill|activeGem|supports|supportGems|gems|passives|keystones|gear|equipment|items|stats|affixes|slot|notes|overview|gameplay|leveling|endgame)$/i;
+
+function structuredText(value: unknown): string {
+  const lines: string[] = [];
+  function walk(node: unknown, depth: number, field: string) {
+    if (depth > 32 || lines.length > 10000 || node == null) return;
+    if (typeof node === 'string') {
+      if (!/^https?:\/\//i.test(node) && node.trim()) lines.push(visibleText(node));
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child, depth + 1, field);
+    } else if (typeof node === 'object') {
+      const record = node as Record<string, unknown>;
+      // Preserve group relationships even when the serialized object's fields are unordered.
+      const preferred = ['title', 'name', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'skill', 'supports', 'supportGems'];
+      const keys = [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
+      for (const key of keys) {
+        const slot = Object.hasOwn(SLOT_ALIAS, fold(key)) ? SLOT_ALIAS[fold(key)] : undefined;
+        if (slot && /^(?:gear|equipment|items)$/i.test(field)) {
+          lines.push(slot + ':');
+        } else if (!contentKey.test(key)) {
+          continue;
+        } else if (/^(gear|equipment|skills|passives|endgame|leveling)$/i.test(key)) {
+          lines.push(key);
+        }
+        walk(record[key], depth + 1, key);
+      }
+    }
+  }
+  walk(value, 0, '');
+  return lines.join('\n');
+}
+
+function readGuide(source: string): string {
+  if (source.length > 2 * 1024 * 1024) throw new Error('가이드가 너무 깁니다. 필요한 구간만 붙여넣어 주세요.');
+  const raw = source.trim();
+  if (/^[{[]/.test(raw)) {
+    try { return structuredText(JSON.parse(raw)); } catch { /* May be Markdown. */ }
+  }
+  if (!/<(?:html|body|main|div|article|section|h[1-6]|p|script|ul)\b/i.test(raw)) return raw;
+  // Next.js build documents and Maxroll's serialized post content take the same parser path.
+  for (const script of raw.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (!/\bid\s*=\s*["']__NEXT_DATA__["']|\btype\s*=\s*["']application\/json["']/i.test(script[1])) continue;
+    try {
+      const text = structuredText(JSON.parse(script[2]));
+      const hasGuideSections = /^(?:skills?|passives?|(?:level|lvl|act)\s*\d|levell?ing|end\s*game|gear|equipment|helmet:|weapon:)/im.test(text);
+      if (hasGuideSections && text.split('\n').filter(Boolean).length >= 3) return text;
+    } catch { /* A malformed payload can still have a usable rendered article. */ }
+  }
+  const article = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(raw);
+  return visibleText(article?.[2] ?? raw);
+}
+
+type Term = Named & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
+function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb) {
+  const byName = new Map<string, Term>();
+  function add(term: Term) {
+    for (const key of [term.nameEn, term.nameKo]) {
+      if (key && !byName.has(fold(key))) byName.set(fold(key), term);
+    }
+    // Planner exports sometimes use PoB's internal gem ID.
+    if (term.kind === 'active' || term.kind === 'support') byName.set(fold(term.id), term);
+  }
+  for (const cls of bundle.tree.classes) {
+    add({ ...cls, nameEn: cls.name, kind: 'class' });
+    for (const asc of cls.ascendancies) add({ ...asc, nameEn: asc.name, kind: 'ascendancy', parent: cls.id });
+  }
+  const official: Readonly<Record<string, string>> = verifiedGemNames;
+  for (const [kind, gems] of [['active', bundle.gems.activeSkills], ['support', bundle.gems.supportGems]] as const) {
+    for (const gem of gems) {
+      add({ id: gem.id, nameEn: gem.name, nameKo: Object.hasOwn(official, gem.name) ? official[gem.name] : gem.name, kind });
+    }
+  }
+  for (const node of Object.values(bundle.tree.nodes)) {
+    if (['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
+      add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive' });
+    }
+  }
+  for (const item of [...db.bases, ...db.uniques, ...db.essences]) {
+    if (item.nameKo) add({ id: item.id, nameEn: item.nameEn, nameKo: item.nameKo, kind: 'item' });
+  }
+  for (const item of bundle.socketables.socketables) add({ id: item.id, nameEn: item.name, nameKo: item.nameKo, kind: 'item' });
+  for (const jewel of bundle.socketables.jewels) add({ id: jewel.id, nameEn: jewel.nameEn, nameKo: jewel.nameKo, kind: 'item' });
+  const alternatives = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
+  // Start/end on a word boundary, including Hangul, without consuming adjacent punctuation.
+  const regex = new RegExp('(^|[^\\p{L}\\p{N}_])(' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
+  return (line: string, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
+    const term = byName.get(fold(matched))!;
+    hit(term);
+    return prefix + term.nameKo;
+  });
+}
+
+const numberToken = /[+-]?\d+(?:\.\d+)?/g;
+const statKey = (s: string) => fold(s).replace(numberToken, '#').replace(/[+-]?#/g, '#').replace(/[.\s]+$/g, '');
+function statLookup(db: CraftDb) {
+  const templates = new Map<string, { en: string; ko: string | null }>();
+  for (const mod of db.mods) {
+    for (const stat of mod.stats) {
+      if (!stat.textEn) continue;
+      const key = statKey(stat.textEn);
+      const prior = templates.get(key);
+      templates.set(key, { en: stat.textEn, ko: prior && prior.ko !== stat.textKo ? null : stat.textKo });
+    }
+  }
+  return (text: string) => {
+    const key = statKey(text);
+    const aliases: Record<string, string> = {
+      'maximum life': '# to maximum life', 'max life': '# to maximum life',
+      'movement speed': '#% increased movement speed', 'fire resistance': '#% to fire resistance',
+      'cold resistance': '#% to cold resistance', 'lightning resistance': '#% to lightning resistance',
+    };
+    const template = templates.get(key) ?? templates.get(Object.hasOwn(aliases, key) ? aliases[key] : '');
+    if (template?.ko) {
+      // Capture only template placeholders. Literal numbers in the template (e.g. a duration)
+      // are part of the stat's meaning and must survive localization and search.
+      const pattern = template.en.split('#').map(escape).join('([+-]?\\d+(?:\\.\\d+)?)');
+      const values = new RegExp('^' + pattern + '$', 'i').exec(text)?.slice(1) ?? [];
+      let at = 0;
+      const localized = values.length && values.length === (template.ko.match(/#/g) ?? []).length
+        ? template.ko.replace(/([+-]?)#/g, (_, sign: string) => sign + (sign ? values[at++].replace(/^[+-]/, '') : values[at++]))
+        : template.ko;
+      return { textEn: text, textKo: localized, templateEn: template.en, templateKo: template.ko };
+    }
+    return { textEn: text, textKo: null };
+  };
+}
+
+function stageHeading(s: string) {
+  const bareRange = /^(\d{1,3})\s*[-–~]\s*(\d{1,3})(?:\s*\((?:A|Act\s*)\d+\))?$/i.exec(s);
+  const namedStage = /^(?:(?:act|막)\s*\d+(?:\s*[-–]\s*\d+)?|(?:levels?|lvl|lv\.?|레벨)\s*\d+(?:\s*(?:[-–~]|to)\s*\d+)?|levell?ing|end\s*game|starter|초반|레벨링|엔드게임)(?:\s*[:(–-].{0,60})?$/i.test(s);
+  if (!namedStage && !bareRange) return null;
+  const range = bareRange ?? /(?:levels?|lvl|lv\.?|레벨)\s*(\d+)(?:\s*(?:[-–~]|to)\s*(\d+))?/i.exec(s);
+  return { title: s, minLevel: range ? Number(range[1]) : null, maxLevel: range?.[2] ? Number(range[2]) : null };
+}
+
+export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: CraftDb): ImportedGuide {
+  const extracted = readGuide(source).replace(/[’‘]/g, "'").replace(/\u00a0/g, ' ');
+  const rawLines = extracted.split(/\r?\n/);
+  if (extracted.length > 200000 || rawLines.length > 6000 || rawLines.some(line => line.length > 30000)) {
+    throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
+  }
+  const lines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
+    .replace(/!?\[([^\[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);
+  if (!lines.length || /^(just a moment|access denied|checking your browser|verify you are human)\b/i.test(lines[0])) {
+    throw new Error('가이드 본문을 읽을 수 없습니다. 페이지의 본문을 복사해 붙여넣어 주세요.');
+  }
+  const localize = termMatcher(bundle, db);
+  const lookup = statLookup(db);
+  const stages: GuideStage[] = [];
+  const glossary = new Map<string, string>();
+  const passives = new Map<string, Named>();
+  const options = new Map<string, GuideOption>();
+  let classRank = 0;
+  let classId: string | null = null;
+  let ascendancyId: string | null = null;
+  let slot: string | null = null;
+  let linkedTo: string | null = null;
+  let inSkills = false;
+  function getStage(title = '전체 구간', minLevel: number | null = null, maxLevel: number | null = null) {
+    let stage = stages.find(s => s.title === title);
+    if (!stage) {
+      stage = { id: 'stage-' + stages.length, title, minLevel, maxLevel, gems: [] };
+      stages.push(stage);
+    }
+    return stage;
+  }
+  let stage: GuideStage | undefined;
+  const localized = lines.map(line => {
+    const heading = stageHeading(line);
+    if (heading) {
+      stage = getStage(heading.title, heading.minLevel, heading.maxLevel);
+      slot = null; linkedTo = null; inSkills = false;
+    }
+    const gear = slotHeading.exec(line);
+    let optionText = '';
+    if (gear) {
+      slot = SLOT_ALIAS[fold(gear[1])]; optionText = gear[2] ?? '';
+      linkedTo = null; inSkills = false;
+    } else if (GEAR_SECTION.test(line)) {
+      slot = 'Any'; inSkills = false; linkedTo = null;
+    } else if (SKILL_SECTION.test(line)) {
+      slot = null; inSkills = true;
+    } else if (/^(?:passives?|keystones?|passive tree|overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
+      slot = null; inSkills = false; linkedTo = null;
+    } else if (slot) {
+      optionText = line;
+    }
+    const hits: Term[] = [];
+    let translated = localize(line, t => {
+      hits.push(t);
+      if (t.nameKo !== t.nameEn) glossary.set(t.nameEn, t.nameKo);
+      if (t.kind === 'class' || t.kind === 'ascendancy') {
+        const explicit = /^(?:class|ascendancy)\s*:/i.test(line) ||
+          [t.nameEn, t.nameKo].some(name => fold(line) === fold(name));
+        const rank = (explicit ? 4 : 0) + (t.kind === 'ascendancy' ? 2 : 1);
+        const candidate = t.parent ?? t.id;
+        if (rank > classRank || (candidate === classId && t.kind === 'ascendancy' && !ascendancyId)) {
+          if (candidate !== classId) ascendancyId = null;
+          classId = candidate;
+          if (t.kind === 'ascendancy') ascendancyId = t.id;
+          classRank = Math.max(rank, classRank);
+        }
+      }
+      if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo });
+    });
+    const gems = hits.filter(t => t.kind === 'active' || t.kind === 'support');
+    // Narrative mentions in titles, rotations and gear priorities do not allocate gems.
+    const gemLine = gems.some(t => [t.id, t.nameEn, t.nameKo].some(name => fold(name) === fold(line)));
+    if (!slot && (gemLine || inSkills || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
+      for (const gem of gems) {
+        stage ??= getStage();
+        const parent = gem.kind === 'support' ? linkedTo : null;
+        const key = [stage.id, parent ?? '', gem.id].join(':');
+        if (!stage.gems.some(g => g.key === key)) stage.gems.push({
+          key, id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: gem.kind as GuideGem['kind'], linkedTo: parent,
+        });
+        if (gem.kind === 'active') linkedTo = gem.id;
+      }
+    }
+    if (slot && optionText.length > 1 && optionText.length <= 180) {
+      const option = lookup(optionText);
+      const id = [stage?.id ?? 'global', slot, fold(optionText)].join(':');
+      options.set(id, { id, slot, stageId: stage?.id, ...option });
+      if (option.textKo) {
+        glossary.set(optionText, option.textKo);
+        translated = gear ? slot + ': ' + option.textKo : option.textKo;
+      }
+    }
+    return translated;
+  });
+  if (!stages.length) getStage();
+  return { title: localized[0].slice(0, 120), classId, ascendancyId, stages,
+    passives: [...passives.values()], options: [...options.values()], body: localized.join('\n'),
+    glossary: [...glossary].map(([en, ko]) => ({ en, ko })) };
+}
+
+export function buildGuideRegex(options: GuideOption[], starredIds: string[], lang: 'ko' | 'en'): string {
+  const selected = new Set(starredIds);
+  const tokens = options.filter(opt => selected.has(opt.id)).map(opt => {
+    const label = lang === 'ko'
+      ? (typeof opt.templateKo === 'string' ? opt.templateKo : opt.textKo)
+      : (typeof opt.templateEn === 'string' ? opt.templateEn : opt.textEn);
+    // PoE uses commas to separate custom terms; keep a literal comma within its own escaped byte.
+    return label?.split('#').map(s => escape(s).replace(/,/g, '\\x2c')).join('[+-]?\\d+') ?? '';
+  }).filter(Boolean);
+  return buildPoe2Regex({ mode: 'vendor', clientLang: lang, selectedIds: [], customInclude: tokens.join(','),
+    customExclude: '', minPackSize: 0, minRarity: 0, minWaystoneDrop: 0 }).regex;
+}
