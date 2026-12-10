@@ -2,26 +2,9 @@
 // PLAYWRIGHT_MODULE=/absolute/path/to/playwright node scripts/browser-smoke.mjs
 // Optionally set CHROMIUM_PATH to a system Chrome/Chromium executable.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { preview } from 'vite';
+import { runOfflineBrowser } from './offline-browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } });
-let browser;
-try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
-  page.setDefaultTimeout(8000);
-  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-  await page.route('**/*', (route) => {
-    if (new URL(route.request().url()).origin === origin) return route.continue();
-    return route.abort();
-  });
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(origin);
-
+await runOfflineBrowser(async page => {
   const nav = page.getByRole('navigation', { name: '주요 기능 메뉴' });
   const open = (name) => nav.getByRole('button', { name }).click();
   const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
@@ -101,12 +84,5 @@ try {
   await button('미니 오버레이').click();
   await button('전체 창으로 복귀').click();
   await nav.waitFor();
-  assert.deepEqual(errors, [], 'Uncaught browser errors');
-  console.log('PASS HUD: mini window view opens and returns to the app; zero uncaught browser errors');
-} finally {
-  try {
-    await browser?.close();
-  } finally {
-    await server.close();
-  }
-}
+});
+console.log('PASS HUD: mini window view opens and returns to the app; zero uncaught browser errors');

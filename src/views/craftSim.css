@@ -1,0 +1,13 @@
+.craft-session { display: grid; gap: 12px; }
+.craft-section { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.craft-section p, .craft-section ol { margin: 0; }
+.craft-section small { color: var(--text-secondary); }
+.craft-section h2 small { font-size: .8em; font-weight: normal; }
+.craft-item-summary, .craft-actions, .craft-inputs, .craft-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.craft-inputs label { display: grid; gap: 4px; color: var(--text-secondary); }
+.craft-inputs :is(input,select) { max-width: 100%; }
+.craft-section details summary { cursor: pointer; }
+.craft-mod { color: var(--text-secondary); overflow-wrap: anywhere; }
+.craft-metrics > div { display: grid; gap: 4px; min-width: 130px; }
+.craft-metrics strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.craft-plan li { margin: 4px 0; overflow-wrap: anywhere; }

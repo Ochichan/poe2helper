@@ -301,7 +301,11 @@ function M.itemSwapPower(args)
 	if not item.base then
 		error("PoB2 could not find an item base in the text", 0)
 	end
-	item:NormaliseQuality()
+	-- A simulated craft carries its exact rolled quality. PoB's preview default
+	-- otherwise raises even an explicit 0% to the user's default item quality.
+	if args.preserveQuality ~= true then
+		item:NormaliseQuality()
+	end
 	item:BuildModList()
 	if not b.itemsTab:IsItemValidForSlot(item, args.slot) then
 		error("a " .. tostring(item.type) .. " does not fit slot '" .. args.slot .. "'", 0)

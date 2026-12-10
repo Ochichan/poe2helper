@@ -1,4 +1,7 @@
-import { Flame, Maximize2, MapPin, NotebookText, Shield, Sparkles, Swords } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { findCampaignZone } from '../data/campaignZoneGuide';
+import { getNextGuideGem } from '../services/guideProgress';
+import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
 import { topDangers } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -8,6 +11,22 @@ interface CompactHudViewProps {
 }
 
 export function CompactHudView({ store }: CompactHudViewProps) {
+  const [guideMode, setGuideMode] = useState(() => {
+    try { return localStorage.getItem('wl.hud.guide') === 'true'; } catch { return false; }
+  });
+  function selectMode(guide: boolean) {
+    setGuideMode(guide);
+    try { localStorage.setItem('wl.hud.guide', String(guide)); } catch { /* Session-only mode. */ }
+  }
+  const zone = guideMode ? findCampaignZone(store.currentZone, store.campaignSteps) : null;
+  const [nextGem, setNextGem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!guideMode) return;
+    const refresh = () => setNextGem(getNextGuideGem());
+    refresh();
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [guideMode]);
   const verdict = store.reforgeEval?.verdict ?? 'GO';
   const hitPct = store.reforgeEval?.hitProbability ?? 0;
   const notice = store.toastMessage;
@@ -27,14 +46,15 @@ export function CompactHudView({ store }: CompactHudViewProps) {
     <div className="hud-shell" data-tauri-drag-region>
       <div className="hud-strip">
         <div className="hud-group">
-          <div className="brand-emblem" style={{ width: 28, height: 28 }}>
-            <Shield size={15} />
+          <div className="hud-mode" role="group" aria-label="미니 HUD 표시">
+            <button type="button" aria-pressed={!guideMode} onClick={() => selectMode(false)}>운영</button>
+            <button type="button" aria-pressed={guideMode} onClick={() => selectMode(true)}>액트·빌드 가이드</button>
           </div>
-          <div>
+          <div className="hud-zone">
             <div className="hud-label">현재 구역 · 체류</div>
             <div className="hud-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MapPin size={13} style={{ color: 'var(--gold)' }} />
-              <span>{store.currentZone}</span>
+              <span className="hud-zone-name" title={store.currentZone}>{store.currentZone}</span>
               <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
                 <ZoneElapsed enteredAt={store.zoneEnteredAt} />
               </span>
@@ -44,71 +64,88 @@ export function CompactHudView({ store }: CompactHudViewProps) {
 
         <div className="hud-divider" />
 
-        <div className="hud-group">
-          <Swords size={15} style={{ color: 'var(--gold)' }} />
-          {store.commanders.map((cmd, idx) => (
-            <div key={cmd.id} style={{ display: 'flex', flexDirection: 'column', minWidth: 68 }}>
-              <span className="hud-label">지휘관 {idx + 1}</span>
-              <span
-                className="hud-val mono"
-                style={{
-                  color:
-                    cmd.status === 'ready_to_claim'
-                      ? 'var(--jade)'
-                      : cmd.status === 'active'
-                        ? 'var(--gold-bright)'
-                        : 'var(--text-muted)',
-                }}
-              >
-                {cmd.status === 'ready_to_claim' ? (
-                  '수령 대기'
-                ) : cmd.status === 'active' ? (
-                  <CommanderCountdown commander={cmd} />
-                ) : (
-                  '대기'
-                )}
-              </span>
+        {guideMode ? (
+          <>
+            <div className="hud-guide-route hud-notice-text" role="group" aria-label="현재 구역 가이드">
+              <div className="hud-label">{zone ? `${zone.act}막 · ${zone.zoneKo}` : '현재 구역 가이드'}</div>
+              <div className="hud-val" title={zone?.route}>{zone?.route ?? '이 구역에 등록된 동선이 없습니다.'}</div>
+              {zone?.boss && <div className="hud-boss" title={zone.boss}>{zone.boss}</div>}
             </div>
-          ))}
-        </div>
-
-        <div className="hud-divider" />
-
-        {notice ? (
-          <div className="hud-group hud-notice" role="status" aria-live="polite" title={`${notice.title} · ${notice.detail}`}>
-            <Flame size={15} style={{ color: noticeColor }} />
-            <div className="hud-notice-text">
-              <div className="hud-label">{notice.title}</div>
-              <div className="hud-val">{notice.detail}</div>
+            <div className="hud-guide-gem hud-notice-text" role="group" aria-label="다음 장착 젬">
+              <div className="hud-label">다음 장착 젬</div>
+              <div className="hud-val" title={nextGem ?? undefined}>{nextGem ?? '대기 중인 젬 없음'}</div>
             </div>
-          </div>
-        ) : zoneSheet && zoneWarnings.length > 0 ? (
-          <div className="hud-group hud-notice" title={zoneWarnings.map((entry) => `${entry.nameKo}: ${entry.text}`).join('\n')}>
-            <NotebookText size={15} style={{ color: 'var(--gold)' }} />
-            <div className="hud-notice-text">
-              <div className="hud-label">{zoneSheet.nameKo} {zoneWarningsPinned ? '고정 항목' : '주의'}</div>
-              <div className="hud-val">{zoneWarnings.map((entry) => entry.nameKo).join(' · ')}</div>
-            </div>
-          </div>
+          </>
         ) : (
-          <div className="hud-group">
-            <Sparkles size={15} style={{ color: verdict === 'GO' ? 'var(--jade)' : 'var(--gold)' }} />
-            <div>
-              <div className="hud-label">최근 클립보드 재련 판정</div>
-              <div className="hud-val">
-                {store.parsedItem?.name ?? '없음'}{' '}
-                <span
-                  className="mono"
-                  style={{
-                    color: verdict === 'GO' ? 'var(--jade)' : verdict === 'RISKY' ? 'var(--amber)' : '#eb7a7a',
-                    marginLeft: 4,
-                  }}
-                >
-                  {verdict === 'GO' ? '추천' : verdict === 'RISKY' ? '주의' : '패스'} {hitPct.toFixed(1)}%
-                </span>
-              </div>
+          <>
+            <div className="hud-group">
+              <Swords size={15} style={{ color: 'var(--gold)' }} />
+              {store.commanders.map((cmd, idx) => (
+                <div key={cmd.id} style={{ display: 'flex', flexDirection: 'column', minWidth: 68 }}>
+                  <span className="hud-label">지휘관 {idx + 1}</span>
+                  <span
+                    className="hud-val mono"
+                    style={{
+                      color:
+                        cmd.status === 'ready_to_claim'
+                          ? 'var(--jade)'
+                          : cmd.status === 'active'
+                            ? 'var(--gold-bright)'
+                            : 'var(--text-muted)',
+                    }}
+                  >
+                    {cmd.status === 'ready_to_claim' ? (
+                      '수령 대기'
+                    ) : cmd.status === 'active' ? (
+                      <CommanderCountdown commander={cmd} />
+                    ) : (
+                      '대기'
+                    )}
+                  </span>
+                </div>
+              ))}
             </div>
-          </div>
+
+            <div className="hud-divider" />
+
+            {notice ? (
+              <div className="hud-group hud-notice" role="status" aria-live="polite" title={`${notice.title} · ${notice.detail}`}>
+                <Flame size={15} style={{ color: noticeColor }} />
+                <div className="hud-notice-text">
+                  <div className="hud-label">{notice.title}</div>
+                  <div className="hud-val">{notice.detail}</div>
+                </div>
+              </div>
+            ) : zoneSheet && zoneWarnings.length > 0 ? (
+              <div className="hud-group hud-notice" title={zoneWarnings.map((entry) => `${entry.nameKo}: ${entry.text}`).join('\n')}>
+                <NotebookText size={15} style={{ color: 'var(--gold)' }} />
+                <div className="hud-notice-text">
+                  <div className="hud-label">{zoneSheet.nameKo} {zoneWarningsPinned ? '고정 항목' : '주의'}</div>
+                  <div className="hud-val">{zoneWarnings.map((entry) => entry.nameKo).join(' · ')}</div>
+                </div>
+              </div>
+            ) : (
+              <div className="hud-group">
+                <Sparkles size={15} style={{ color: verdict === 'GO' ? 'var(--jade)' : 'var(--gold)' }} />
+                <div>
+                  <div className="hud-label">최근 클립보드 재련 판정</div>
+                  <div className="hud-val">
+                    {store.parsedItem?.name ?? '없음'}{' '}
+                    <span
+                      className="mono"
+                      style={{
+                        color: verdict === 'GO' ? 'var(--jade)' : verdict === 'RISKY' ? 'var(--amber)' : '#eb7a7a',
+                        marginLeft: 4,
+                      }}
+                    >
+                      {verdict === 'GO' ? '추천' : verdict === 'RISKY' ? '주의' : '패스'} {hitPct.toFixed(1)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </>
         )}
 
         <button

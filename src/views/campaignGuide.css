@@ -1,0 +1,15 @@
+.campaign-now { border-left: 3px solid var(--gold); }
+.campaign-now .panel-header, .campaign-guide-controls, .campaign-zone-rewards, .campaign-guide-location, .campaign-browser label {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.campaign-now .panel-header { justify-content: space-between; }
+.campaign-guide-location svg, .campaign-guide-source { color: var(--gold); }
+.campaign-guide-details, .campaign-preview, .campaign-browser { display: grid; gap: 8px; }
+.campaign-guide-details p, .campaign-preview p, .campaign-guide-details dl { margin: 0; }
+.campaign-guide-route { font-weight: 600; line-height: 1.6; }
+.campaign-guide-details dl > div { display: grid; grid-template-columns: 5em 1fr; gap: 8px; margin: 4px 0; }
+.campaign-guide-details dt, .campaign-guide-controls .num { color: var(--text-secondary); }
+.campaign-guide-details dd { margin: 0; line-height: 1.55; }
+.campaign-guide-source { justify-self: start; font-size: 12px; }
+.campaign-browser select { max-width: 100%; }
+.campaign-draft-heading { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }

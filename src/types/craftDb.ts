@@ -7,8 +7,10 @@ export interface CraftBase {
   hidden: boolean;
   subType: string | null;
   socketLimit: number;
-  nameKoSource: 'trade2' | 'catalog' | null;
+  nameKoSource: 'trade2' | 'trade2-items' | 'catalog' | null;
   tags: string[];
+  /** Natural drop level, distinct from the character requirements to equip it. */
+  dropLevel: number | null;
   requirements: Record<string, number>;
   implicit: string;
   weapon: Record<string, number>;
@@ -36,6 +38,7 @@ export interface CraftDb {
   pob2Commit: string;
   bases: CraftBase[];
   mods: CraftMod[];
+  corruptionMods: Array<Pick<CraftMod, 'id' | 'level' | 'lines' | 'weightKey' | 'weightVal'>>;
   essenceOnlyMods: Array<Omit<CraftMod, 'type'> & { type: CraftMod['type'] | null }>;
   unresolvedEssenceModIds: string[];
   essences: {
@@ -43,6 +46,6 @@ export interface CraftDb {
     tierLevel: number; mods: Record<string, string>;
   }[];
   uniques: {
-    id: string; nameEn: string; nameKo: string | null; baseName: string | null; baseNames: string[]; slot: string; rawText: string;
+    id: string; nameEn: string; nameKo: string | null; nameKoSource: CraftBase['nameKoSource']; baseName: string | null; baseNames: string[]; slot: string; rawText: string;
   }[];
 }

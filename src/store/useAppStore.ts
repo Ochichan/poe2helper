@@ -568,8 +568,8 @@ export function useAppStore() {
                       ? 'guide'
                       : 'tree',
   );
-  const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge'>(() =>
-    initialTab === 'market' ? 'market' : initialTab === 'bridge' ? 'bridge' : 'appraise',
+  const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge' | 'db' | 'craft'>(() =>
+    initialTab === 'db' || initialTab === 'craft' || initialTab === 'market' || initialTab === 'bridge' ? initialTab : 'appraise',
   );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
 
@@ -1229,7 +1229,7 @@ export function useAppStore() {
       } catch {
         if (requestSeq !== marketRequestSeqRef.current) return;
         setMarketRates((prev) => ({
-          ...prev,
+          ...(prev.league === targetLeague ? prev : FALLBACK_MARKET),
           league: targetLeague,
           isLive: false,
           source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
@@ -2288,8 +2288,8 @@ export function useAppStore() {
     [pob2Bundle, pushToast],
   );
 
-  // The engine uses about 300 MB once booted, so it runs only while the build screen is open.
-  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build');
+  // Boot the engine only for views that use native build calculations.
+  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build' || (activeView === 'reforge' && reforgeSubTab === 'craft'));
 
   const savePob2TreeSpec = useCallback(
     (nameKo: string) => {
@@ -2418,9 +2418,21 @@ export function useAppStore() {
   );
 
   const createBlankBuildInVault = useCallback(
-    (nameKo?: string) => {
-      const fresh = createAppStartupPob2State();
-      if (pob2Bundle) {
+    (nameKo?: string, imported?: Pob2BuildState) => {
+      // Keep unsaved workstation edits when a guide opens in a separate slot.
+      const current = pob2StateRef.current;
+      const backup = imported && !savedBuilds.some((build) =>
+        JSON.stringify(build.state) === JSON.stringify(current),
+      ) ? {
+        id: crypto.randomUUID(), nameKo: current.buildName, tags: ['가져오기 전'],
+        updatedAt: Date.now(), state: structuredClone(current),
+      } : null;
+      if (imported && savedBuilds.length + 1 + Number(Boolean(backup)) > 50) {
+        pushToast('crimson', '보관함 공간이 부족합니다', '빌드를 내보낸 뒤 보관함 슬롯을 비워 주세요.');
+        return null;
+      }
+      const fresh = imported ?? createAppStartupPob2State();
+      if (pob2Bundle && !imported) {
         const init = buildInitialAllocatedNodesForClass(pob2Bundle.tree, fresh.classId, fresh.ascendancyId);
         fresh.allocatedNodeIds = init.allocatedNodeIds;
       }
@@ -2433,14 +2445,16 @@ export function useAppStore() {
         updatedAt: Date.now(),
         state: structuredClone(fresh),
       };
-      setSavedBuilds((prev) => [entry, ...prev].slice(0, 50));
+      setSavedBuilds((prev) => imported
+        ? [entry, ...(backup ? [backup] : []), ...prev]
+        : [entry, ...prev].slice(0, 50));
       setActiveSavedBuildId(id);
       baselineNextRef.current = true;
       setPob2State(fresh);
       pushToast('gold', `새 빌드 생성 · ${fresh.buildName}`, '보관함에 새 슬롯을 만들고 전환했습니다.');
       return id;
     },
-    [pob2Bundle, savedBuilds.length, pushToast],
+    [pob2Bundle, savedBuilds, pushToast],
   );
 
   const loadSavedBuildFromVault = useCallback(
@@ -2819,8 +2833,8 @@ export function useAppStore() {
   }, []);
 
   const saveOfficialBuildToDisk = useCallback(
-    async (fileName: string) => {
-      const json = serializeOfficialBuildJson(officialBuildGuide);
+    async (fileName: string, guide: OfficialBuildGuide = officialBuildGuide) => {
+      const json = serializeOfficialBuildJson(guide);
       const safeName = fileName.endsWith('.build') ? fileName : `${fileName}.build`;
       if (isDesktop) {
         if (!buildPlannerDir.trim()) {

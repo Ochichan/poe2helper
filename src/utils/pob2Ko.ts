@@ -1,6 +1,6 @@
 import type { Pob2TreeNode } from '../types/pob2';
 
-const NODE_NAME_KO: Record<string, string> = {
+export const NODE_NAME_KO: Record<string, string> = {
   'Jewel Socket': '주얼 소켓',
   'Attribute': '능력치 선택',
   'Strength': '힘',

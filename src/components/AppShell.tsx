@@ -46,7 +46,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'ai', label: 'AI 빌드 코치', icon: Sparkles },
   { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
   { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
-  { id: 'reforge', label: '감정 · 재련 · 시세', icon: Hammer },
+  { id: 'reforge', label: '제작 · DB · 시세', icon: Hammer },
   { id: 'campaign', label: '캠페인 · 맵핑 · 사망', icon: Compass },
   { id: 'command', label: '지휘관 · 거래', icon: Swords },
   { id: 'squad', label: '오픈런 · 파티', icon: Users },
