@@ -92,4 +92,18 @@ await runOfflineBrowser(async page => {
   const active = updated.pob2State.skills.find(skill => skill.activeSkillId === 'SparkPlayer');
   assert.ok(active?.supportIds.includes('SupportRapidCastingPlayer'));
   console.log('PASS workstation: imported class, ascendancy and linked support are present in active build');
+
+  await openGuide();
+  const copiedPage = ['Home', 'PoE 2 Spark starter guide', 'Stormweaver', 'Build Overview', 'Build Variants',
+    '1-14 (A1)', '15-29 (A2)', 'VARIANT: 1-14 (Act 1)', 'Skill Gems', '1 - Spark (later: Arc)', '2 - Rapid Casting I'];
+  await page.getByLabel('가이드 본문', { exact: true }).fill(copiedPage.join('\n'));
+  await button('붙여넣은 가이드 분석').click();
+  await page.getByRole('checkbox', { name: '1-14 (Act 1) 빠른 시전 I 장착' }).waitFor();
+  const variantExport = page.waitForEvent('download');
+  await button('인게임 .build 저장').click();
+  const variant = JSON.parse(await readFile(await (await variantExport).path(), 'utf8'));
+  assert.deepEqual(variant.level_intervals.map(s => s.level_interval), [[1, 14]]);
+  assert.equal(await page.getByRole('checkbox', { name: /연쇄 번개 장착/ }).count(), 0);
+  assert.match(variant.level_intervals[0].skills.additional_text, /전기불꽃 \+ 빠른 시전 I/);
+  console.log('PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems');
 });

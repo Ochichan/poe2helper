@@ -98,3 +98,52 @@ it('reads bare linked gems after a gear suggestion and localizes a punctuated nu
     ['Spark', null], ['Rapid Casting I', 'SparkPlayer'],
   ]);
 });
+
+it('uses the displayed Mobalytics variant for numbered gems in a full-page paste', () => {
+  const guide = parse([
+    'LoL', 'Builds', 'PoE 2 Spark build - starter', 'Sorceress', 'Stormweaver', 'End Game', 'Build Overview',
+    'Build Variants', '1-14 (A1)', '15-29 (A2)', '43-60 (A4 + IL)', 'Map Start',
+    'VARIANT: 1-14 (Act 1)', 'Skill Gems', '1 - Spark (do not use Arc yet)', '2 - Rapid Casting I',
+    'Bossing / Skill Progression', 'Use Frost Bomb / Arc for other encounters.',
+    'Skill Gems', 'Track Build', '1-14 (A1)', '15-29 (A2)', '43-60 (A4 + IL)', 'Map Start', 'Spark',
+  ].join('\n'));
+  expect(guide.title).toContain('전기불꽃');
+  expect(guide.body).not.toContain('LoL');
+  expect(guide.stages.map(s => [s.minLevel, s.maxLevel])).toEqual([[1, 14]]);
+  expect(guide.stages[0].gems.map(g => [g.nameEn, g.linkedTo])).toEqual([
+    ['Spark', null], ['Rapid Casting I', 'SparkPlayer'],
+  ]);
+});
+
+it('keeps separately pasted variants and preserves annotations in the translated body', () => {
+  const guide = parse('VARIANT: 43-60 (A4 + IL)\nSkills\n1 - Arc\n2 - Spell Echo (later: Rapid Casting I)\nVARIANT: Map Start\nSpark');
+  expect(guide.stages.map(s => [s.title, s.minLevel, s.maxLevel])).toEqual([
+    ['43-60 (A4 + IL)', 43, 60], ['Map Start', null, null],
+  ]);
+  expect(guide.stages[0].gems.map(g => g.nameEn)).toEqual(['Arc', 'Spell Echo']);
+  expect(guide.body).toContain('빠른 시전 I');
+});
+
+it('recovers tabbed HTML rows after gear and reads a support gem icon label', () => {
+  const guide = parse('<article><h1>Arc starter</h1><h2>VARIANT: Map Start</h2><p>Helmet: maximum life</p>' +
+    '<p>1 - Arc</p><p><img alt="rapid-casting-i"></p></article>');
+  expect(guide.options).toHaveLength(1);
+  expect(guide.stages[0].gems.map(g => [g.nameEn, g.linkedTo])).toEqual([
+    ['Arc', null], ['Rapid Casting I', 'ArcPlayer'],
+  ]);
+});
+
+it('retains a base setup before a variant and accepts comma-separated links', () => {
+  const guide = parse('Stormweaver starter\nSkills\nSpark - Rapid Casting I\nVariant: Bossing\nSkills: Arc, Spell Echo');
+  expect(guide.stages.map(s => s.gems.map(g => [g.nameEn, g.linkedTo]))).toEqual([
+    [['Spark', null], ['Rapid Casting I', 'SparkPlayer']], [['Arc', null], ['Spell Echo', 'ArcPlayer']],
+  ]);
+});
+
+it('resolves a shared gem name explicitly identified as a support while preserving exact active IDs', () => {
+  const guide = parse('VARIANT: 1-14 (Act 1)\nSkills\n1 - Spark\n2 - Unleash\n3 - Rapid Casting I\nNotes\nSpark uses an Unleash support here.\nVARIANT: Other\nUnleash\nUnleashPlayer');
+  expect(guide.stages[0].gems.map(g => [g.id, g.linkedTo])).toEqual([
+    ['SparkPlayer', null], ['SupportUnleashPlayer', 'SparkPlayer'], ['SupportRapidCastingPlayer', 'SparkPlayer'],
+  ]);
+  expect(guide.stages[1].gems.map(g => [g.id, g.kind])).toEqual([['UnleashPlayer', 'active']]);
+});
