@@ -5,6 +5,7 @@ import {
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
 import { gearTextSignature } from '../engine/pobItemText';
+import { DEFAULT_PATCH_05_ESTIMATE_RULES } from './pob2Defaults';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -1075,6 +1076,10 @@ export function applyPob2PatchModeTransition(
     return {
       ...prev,
       patchMode: '1.0',
+      patch05EstimateRules: {
+        rule10ZeroTreeCrit: prev.rule10ZeroTreeCrit,
+        rule10AllowDupSupports: prev.rule10AllowDupSupports,
+      },
       rule10ZeroTreeCrit: true,
       rule10AllowDupSupports: false,
       charms: expandedCharms,
@@ -1087,10 +1092,13 @@ export function applyPob2PatchModeTransition(
     quest: { ...DEFAULT_BUILD_CONFIG.quest },
   });
   const trimmedCharms = prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined;
+  const { patch05EstimateRules = DEFAULT_PATCH_05_ESTIMATE_RULES, ...build } = prev;
 
   return {
-    ...prev,
+    ...build,
     patchMode: '0.5',
+    rule10ZeroTreeCrit: patch05EstimateRules.rule10ZeroTreeCrit,
+    rule10AllowDupSupports: patch05EstimateRules.rule10AllowDupSupports,
     charms: trimmedCharms,
     config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
   };
