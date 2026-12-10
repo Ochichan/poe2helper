@@ -41,8 +41,22 @@ export function createCraftItem(baseId: string, ilvl: number): CraftItem {
 }
 
 export function isCraftBase(base: CraftBase): boolean {
-  return !base.hidden && !['Charm', 'Flask', 'Jewel', 'Transcendent Limb', 'Fishing Rod'].includes(base.slot)
+  return !base.hidden && !['Transcendent Limb', 'Fishing Rod'].includes(base.slot)
+    && !(base.slot === 'Jewel' && !['Ruby', 'Emerald', 'Sapphire', 'Diamond'].includes(base.nameEn))
     && !/Unique\d|Demigods/i.test(base.id);
+}
+
+export function specialCraftBase(base: CraftBase): boolean {
+  return ['Jewel', 'Flask', 'Charm', 'Waystone'].includes(base.slot);
+}
+export function affixesPerSide(base: CraftBase): number {
+  if (base.slot === 'Flask' || base.slot === 'Charm') return 1;
+  return base.slot === 'Jewel' ? 2 : 3;
+}
+export function supportedCraftAction(base: CraftBase, action: CraftAction): boolean {
+  if (!specialCraftBase(base)) return true;
+  if (action === 'vaal' || action === 'essence' || action === 'forgemark') return false;
+  return affixesPerSide(base) !== 1 || !['regal', 'exalt', 'chaos'].includes(action);
 }
 
 export function craftGearSlot(base: CraftBase): GearSlotId {
@@ -79,7 +93,7 @@ const indexes = new WeakMap<CraftDb, Index>();
 function index(db: CraftDb): Index {
   let idx = indexes.get(db);
   if (!idx) {
-    idx = { bases: new Map(db.bases.map(b => [b.id, b])), mods: new Map(db.mods.map(m => [m.id, m])),
+    idx = { bases: new Map(db.bases.map(b => [b.id, b])), mods: new Map([...db.mods, ...(db.specialMods ?? [])].map(m => [m.id, m])),
       essences: new Map(db.essences.map(e => [e.id, e])), pools: new Map() };
     indexes.set(db, idx);
   }
@@ -97,7 +111,8 @@ function poolFor(db: CraftDb, baseId: string): Pool | undefined {
     const i = mod.weightKey.findIndex(key => tags.has(key));
     return i >= 0 && mod.weightVal[i] > 0;
   }
-  const all = db.mods.filter(allowed).map(m => ({ ...m }));
+  const source = specialCraftBase(base) ? (db.specialMods ?? []).filter(m => m.slot === base.slot) : db.mods;
+  const all = source.filter(allowed).map(m => ({ ...m }));
   const series = new Map<string, CraftMod[]>();
   for (const mod of all) {
     const key = mod.type + '/' + mod.statOrder.join(',');
@@ -202,6 +217,9 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
   if (original.corrupted) throw new Error('타락한 아이템은 추가 제작할 수 없습니다.');
   if (!Object.hasOwn(CURRENCY, step.action)) throw new Error('지원하지 않는 제작 단계입니다.');
   const { action, tier = 'normal' } = step;
+  if (!supportedCraftAction(ctx.base, action) || (specialCraftBase(ctx.base) && (tier !== 'normal' || step.omen))) {
+    throw new Error('이 아이템에서 검증된 기본 화폐만 사용할 수 있습니다.');
+  }
   if (RARITY[action] && RARITY[action] !== original.rarity) throw new Error('이 화폐를 사용할 수 있는 희귀도가 아닙니다.');
   if (tier !== 'normal' && (!['greater', 'perfect'].includes(tier) || !['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action))) {
     throw new Error('이 공정에는 상위 화폐가 없습니다.');
@@ -222,7 +240,7 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
   };
   function fits(mod: CraftMod, excluding?: CraftItem['mods'][number]) {
     const defs = item.mods.filter(entry => entry !== excluding).map(definition);
-    const limit = item.rarity === 'Magic' ? 1 : 3;
+    const limit = item.rarity === 'Magic' ? 1 : affixesPerSide(base);
     return !defs.some(m => m.group === mod.group) && defs.filter(m => m.type === mod.type).length < limit;
   }
   function add(mod: CraftMod | undefined, fractured = false) {
@@ -232,7 +250,7 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
   function roll(filter: (m: CraftMod) => boolean = () => true, fracture = false) {
     const existing = item.mods.map(definition);
     const groups = new Set(existing.map(m => m.group));
-    const limit = item.rarity === 'Magic' ? 1 : 3;
+    const limit = item.rarity === 'Magic' ? 1 : affixesPerSide(base);
     const pre = existing.filter(m => m.type === 'Prefix').length;
     const suf = existing.length - pre;
     add(pickWeighted(eligible.filter(m => m.level >= floor && !groups.has(m.group) &&
@@ -378,7 +396,7 @@ function validateCraftTargets(db: CraftDb, plan: CraftPlan): void {
   for (const id of targetModIds) {
     const mod = index(db).mods.get(id);
     if (!mod || !possible.has(id)) throw new Error(`이 베이스·아이템 레벨·공정에서 생성할 수 없는 목표 옵션: ${id}`);
-    if (groups.has(mod.group) || ++counts[mod.type] > 3) throw new Error('같이 장착할 수 없는 목표 옵션 조합입니다.');
+    if (groups.has(mod.group) || ++counts[mod.type] > affixesPerSide(base)) throw new Error('같이 장착할 수 없는 목표 옵션 조합입니다.');
     groups.add(mod.group);
   }
 }

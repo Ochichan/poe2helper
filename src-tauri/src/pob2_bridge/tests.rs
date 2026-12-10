@@ -329,6 +329,39 @@ fn vm_boots_and_method_list_matches_lua() {
 }
 
 #[test]
+fn pinned_chill_scales_enemy_action_speed_once_and_halves_slow_on_pinnacle_bosses() {
+    let vm = Vm::boot(
+        bundle::shared().expect("bundle"),
+        &VmConfig::default(),
+        Arc::new(Deadline::new()),
+    )
+    .expect("vm boots");
+    let measured = vm
+        .eval_for_test(
+            r#"
+            wl.methods.newBuild()
+            local b = wl.build()
+            local speeds = {}
+            for _, boss in ipairs({"None", "Pinnacle"}) do
+                b.configTab.input.conditionEnemyChilled = true
+                b.configTab.input.enemyIsBoss = boss
+                b.configTab:BuildModList()
+                wl.recalc()
+                speeds[boss] = {
+                    chill = b.calcsTab.mainOutput.CurrentChill,
+                    speed = b.calcsTab.calcs.actionSpeedMod(b.calcsTab.mainEnv.player.enemy)
+                }
+            end
+            return wl.json.encode(speeds)
+            "#,
+        )
+        .expect("calculate enemy action speeds");
+    let result: Value = serde_json::from_str(&measured).expect("JSON result");
+    assert_eq!(result["None"], json!({"chill": 30, "speed": 0.7}));
+    assert_eq!(result["Pinnacle"], json!({"chill": 30, "speed": 0.85}));
+}
+
+#[test]
 fn stock_libraries_are_unreachable_through_the_registry() {
     let d = Arc::new(Deadline::new());
     let vm =

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BLOODVIALS } from '../data/reforgeData';
 import {
-  applyCraftStep, availableEssences, craftGearSlot, craftItemText, createCraftItem,
+  applyCraftStep, availableEssences, specialCraftBase, supportedCraftAction, craftGearSlot, craftItemText, createCraftItem,
   type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
@@ -140,12 +140,12 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
   const pending = useRef<AbortController | null>(null);
 
   const essences = useMemo(() => availableEssences(db, base), [db, base]);
-  const modLabels = useMemo(() => new Map([...db.mods, ...db.essenceOnlyMods].map(m => [
+  const modLabels = useMemo(() => new Map([...db.mods, ...(db.specialMods ?? []), ...db.essenceOnlyMods].map(m => [
     m.id, m.stats.find(s => s.textKo)?.textKo ?? m.lines.join(' / '),
   ])), [db]);
   const raw = useMemo(() => craftItemText(db, item), [db, item]);
-  const tiered = ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
-  const omenable = ['exalt', 'chaos', 'annul'].includes(action);
+  const tiered = !specialCraftBase(base) && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
+  const omenable = !specialCraftBase(base) && ['exalt', 'chaos', 'annul'].includes(action);
   const markable = item.mods.filter(m => !m.fractured);
   const step: CraftStep = { action,
     ...(tiered ? { tier } : {}), ...(omenable && omen ? { omen } : {}),
@@ -206,7 +206,7 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
       <h3 className="panel-title">제작 공정</h3>
       <div className="craft-inputs">
         <label>공정 <select className="select" aria-label="제작 공정" value={action} onChange={e => { setAction(e.target.value as CraftStep['action']); setError(''); }}>
-          {Object.entries(actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {Object.entries(actions).filter(([key]) => supportedCraftAction(base, key as CraftStep['action'])).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
         {tiered && <label>화폐 등급 <select className="select" value={tier} onChange={e => setTier(e.target.value as typeof tier)}>
           {Object.entries(tiers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -280,7 +280,7 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
         <p>시도당 평균 소모</p><CurrencySpent spent={result.averageSpent} prices={prices} />
       </section>}
     </section>
-    <CraftComparison store={store} base={base} raw={raw} />
+    {!specialCraftBase(base) && <CraftComparison store={store} base={base} raw={raw} />}
   </div>;
 }
 

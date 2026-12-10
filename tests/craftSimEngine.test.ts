@@ -38,7 +38,7 @@ describe('equipment craft steps', () => {
     const blocked = db.mods.filter(m => m.weightKey.some((k, i) => tags.has(k) && m.weightVal[i] > 0)
       && m.weightVal[m.weightKey.findIndex(k => tags.has(k))] === 0);
     for (const m of blocked) expect(pool.some(x => x.id === m.id)).toBe(false);
-    expect(isCraftBase(db.bases.find(b => b.slot === 'Jewel')!)).toBe(false);
+    expect(isCraftBase(db.bases.find(b => b.nameEn === 'Time-Lost Ruby')!)).toBe(false);
     expect(eligibleCraftMods(db, 'unknown', 12)).toEqual([]);
   });
 

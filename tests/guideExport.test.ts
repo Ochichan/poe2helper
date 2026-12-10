@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseBuildGuide } from '../src/engine/guideImportEngine';
 import { officialGuideFromImport, workstationFromGuide } from '../src/engine/guideExport';
+import { serializeOfficialBuildJson } from '../src/engine/buildCalcEngine';
 import { isEmptyGearSlot } from '../src/engine/pobItemText';
 import { getNextGuideGem, readGuideProgress, saveGuideProgress } from '../src/services/guideProgress';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
@@ -33,6 +34,21 @@ it('exports actual level ranges, translated notes and armour options to .build f
   expect(result.level_intervals[0].skills_note).toContain('번역 본문');
   expect(result.level_intervals[0].armour_note).toContain('생명력 최대치 +35');
   expect(result.level_intervals[0].weapon_note).toBe('');
+  const output = JSON.parse(serializeOfficialBuildJson(result));
+  expect(output).toMatchObject({ name: guide.title, author: 'Wraeclast Ledger', ascendancy: 'Sorceress1', description: '번역 본문' });
+  expect(output).not.toHaveProperty('class');
+  expect(output).not.toHaveProperty('version');
+  expect(output).not.toHaveProperty('level_intervals');
+  expect(output.passives).toContain('passive_keystone_mind_over_matter');
+  expect(output.passives).not.toContain('45918');
+  expect(output.skills).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      id: 'Metadata/Items/Gems/SkillGemSpark', level_interval: [1, 60],
+      support_skills: [expect.objectContaining({ id: 'Metadata/Items/Gems/SupportGemArcaneTempo', level_interval: [1, 60] })],
+    }),
+    expect.objectContaining({ id: 'Metadata/Items/Gems/SkillGemArc', level_interval: [61, 100] }),
+  ]));
+  expect(output.inventory_slots).toContainEqual(expect.objectContaining({ inventory_id: 'Helm1', level_interval: [1, 60] }));
 });
 
 it('closes open level ranges at the next starting level and clears a superseded ascendancy', () => {

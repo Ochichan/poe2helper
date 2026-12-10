@@ -1,4 +1,14 @@
-import { PASSIVE_TREE_NODES, type BuildCalculatorState, type OfficialBuildGuide } from '../data/buildData';
+import classTable from '../data/pob2CodecClasses.json';
+import {
+  PASSIVE_TREE_NODES,
+  type BuildCalculatorState,
+  type OfficialBuildGuide,
+  type OfficialBuildInventorySlot,
+  type OfficialBuildLevelInterval,
+  type OfficialBuildPassive,
+  type OfficialBuildSkill,
+  type OfficialBuildSupport,
+} from '../data/buildData';
 
 export interface BuildCalcResult {
   allocatedCount: number;
@@ -155,31 +165,166 @@ export function calculateBuildStats(
   };
 }
 
+export function officialAscendancyId(className: string, ascendancy: string): string {
+  const classes: Record<string, { ascendancies: Record<string, { internalId: string }> }> = classTable.classes;
+  return classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
+}
+
+export function isStructuredGuide(guide: OfficialBuildGuide): boolean {
+  return guide.sourceFormat === 'ggg-v1' || guide.passives !== undefined || guide.skills !== undefined || guide.inventory_slots !== undefined;
+}
+
 export function serializeOfficialBuildJson(guide: OfficialBuildGuide): string {
-  const officialSchema = {
-    version: guide.version,
+  const officialSchema: Record<string, unknown> = {
     name: guide.name,
-    class: guide.class,
-    ascendancy: guide.ascendancy,
-    level_intervals: guide.level_intervals.map((iv) => ({
-      level_interval: [iv.min_level, iv.max_level],
-      title: iv.title,
-      skills: {
-        additional_text: iv.skills_note,
-      },
-      inventory_slots: {
-        Weapon: { additional_text: iv.weapon_note },
-        BodyArmour: { additional_text: iv.armour_note },
-        Ring: { additional_text: iv.ring_amulet_note },
-      },
-    })),
   };
+  if (guide.author !== undefined) officialSchema.author = guide.author;
+  if (guide.link !== undefined) officialSchema.link = guide.link;
+  const legacyDescription = isStructuredGuide(guide) ? '' : guide.level_intervals
+    .map((interval) => [interval.title, interval.skills_note].filter(Boolean).join('\n'))
+    .filter(Boolean).join('\n\n');
+  if (guide.description !== undefined || legacyDescription) officialSchema.description = guide.description ?? legacyDescription;
+  if (guide.ascendancy) officialSchema.ascendancy = officialAscendancyId(guide.class, guide.ascendancy);
+  if (guide.passives !== undefined) officialSchema.passives = guide.passives;
+  if (guide.skills !== undefined) officialSchema.skills = guide.skills;
+  const inventorySlots = guide.inventory_slots !== undefined
+    ? guide.inventory_slots
+    : guide.level_intervals.flatMap((interval) => {
+      const level_interval: [number, number] = [interval.min_level, interval.max_level];
+      return [
+        interval.weapon_note && { inventory_id: 'Weapon1', level_interval, additional_text: interval.weapon_note },
+        interval.armour_note && { inventory_id: 'BodyArmour1', level_interval, additional_text: interval.armour_note },
+        interval.ring_amulet_note && { inventory_id: 'Ring1', level_interval, additional_text: interval.ring_amulet_note },
+      ].filter(Boolean) as OfficialBuildInventorySlot[];
+    });
+  if (guide.inventory_slots !== undefined || inventorySlots.length) officialSchema.inventory_slots = inventorySlots;
   return JSON.stringify(officialSchema, null, 2);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function optionalText(value: unknown): string | undefined | null {
+  return value === undefined ? undefined : typeof value === 'string' ? value : null;
+}
+
+function parseLevelInterval(value: unknown): OfficialBuildLevelInterval | undefined | null {
+  if (value === undefined) return undefined;
+  if (Number.isInteger(value) && (value as number) >= 0) return value as number;
+  if (!Array.isArray(value) || value.length !== 2 ||
+    !value.every((level) => Number.isInteger(level) && level >= 0) || value[0] > value[1]) return null;
+  return [value[0], value[1]];
+}
+
+function parsePassive(value: unknown): string | OfficialBuildPassive | null {
+  if (typeof value === 'string' && value) return value;
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return null;
+  const level_interval = parseLevelInterval(value.level_interval);
+  const additional_text = optionalText(value.additional_text);
+  if (level_interval === null || additional_text === null ||
+    (value.weapon_set !== undefined && (!Number.isInteger(value.weapon_set) || (value.weapon_set as number) < 0 || (value.weapon_set as number) > 2))) return null;
+  return {
+    id: value.id,
+    ...(level_interval === undefined ? {} : { level_interval }),
+    ...(value.weapon_set === undefined ? {} : { weapon_set: value.weapon_set as number }),
+    ...(additional_text === undefined ? {} : { additional_text }),
+  };
+}
+
+function parseSupport(value: unknown): string | OfficialBuildSupport | null {
+  if (typeof value === 'string' && value) return value;
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return null;
+  const level_interval = parseLevelInterval(value.level_interval);
+  const additional_text = optionalText(value.additional_text);
+  if (level_interval === null || additional_text === null) return null;
+  return {
+    id: value.id,
+    ...(level_interval === undefined ? {} : { level_interval }),
+    ...(additional_text === undefined ? {} : { additional_text }),
+  };
+}
+
+function parseSkill(value: unknown): string | OfficialBuildSkill | null {
+  if (typeof value === 'string' && value) return value;
+  if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return null;
+  const level_interval = parseLevelInterval(value.level_interval);
+  const additional_text = optionalText(value.additional_text);
+  const rawSupports = value.support_skills;
+  if (level_interval === null || additional_text === null || (rawSupports !== undefined && !Array.isArray(rawSupports))) return null;
+  const support_skills = Array.isArray(rawSupports) ? rawSupports.map(parseSupport) : undefined;
+  if (support_skills?.some((support) => support === null)) return null;
+  return {
+    id: value.id,
+    ...(level_interval === undefined ? {} : { level_interval }),
+    ...(additional_text === undefined ? {} : { additional_text }),
+    ...(support_skills === undefined ? {} : { support_skills: support_skills as Array<string | OfficialBuildSupport> }),
+  };
+}
+
+function parseInventorySlot(value: unknown): OfficialBuildInventorySlot | null {
+  if (!isRecord(value) || typeof value.inventory_id !== 'string' || !value.inventory_id) return null;
+  const level_interval = parseLevelInterval(value.level_interval);
+  const unique_name = optionalText(value.unique_name);
+  const additional_text = optionalText(value.additional_text);
+  const coordinates = [value.slot_x, value.slot_y];
+  if (level_interval === null || unique_name === null || additional_text === null || coordinates.some((coordinate) =>
+    coordinate !== undefined && (!Number.isInteger(coordinate) || (coordinate as number) < 0))) return null;
+  return {
+    inventory_id: value.inventory_id,
+    ...(value.slot_x === undefined ? {} : { slot_x: value.slot_x as number }),
+    ...(value.slot_y === undefined ? {} : { slot_y: value.slot_y as number }),
+    ...(level_interval === undefined ? {} : { level_interval }),
+    ...(unique_name === undefined ? {} : { unique_name }),
+    ...(additional_text === undefined ? {} : { additional_text }),
+  };
+}
+
+function intervalBounds(value: OfficialBuildLevelInterval | undefined): [number, number] {
+  if (typeof value === 'number') return [value, value];
+  return value ?? [1, 100];
+}
+
+function compatibilityIntervals(
+  name: string,
+  description: string,
+  passives: Array<string | OfficialBuildPassive>,
+  skills: Array<string | OfficialBuildSkill>,
+  inventorySlots: OfficialBuildInventorySlot[],
+): OfficialBuildGuide['level_intervals'] {
+  const ranges = new Map<string, [number, number]>();
+  for (const entry of [...passives, ...skills, ...inventorySlots]) {
+    if (typeof entry === 'string') continue;
+    const range = intervalBounds(entry.level_interval);
+    ranges.set(range.join(':'), range);
+  }
+  if (!ranges.size) ranges.set('1:100', [1, 100]);
+  return [...ranges.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([min_level, max_level], index) => {
+    const matches = (value: OfficialBuildLevelInterval | undefined) => {
+      const range = intervalBounds(value);
+      return range[0] === min_level && range[1] === max_level;
+    };
+    const skillNotes = skills.flatMap((entry) => typeof entry === 'string' || !matches(entry.level_interval) || !entry.additional_text
+      ? [] : [entry.additional_text]);
+    const slots = inventorySlots.filter((slot) => matches(slot.level_interval));
+    const notes = (ids: string[]) => slots.filter((slot) => ids.includes(slot.inventory_id)).map((slot) => slot.additional_text ?? '').filter(Boolean).join('\n');
+    return {
+      id: `iv-imp-${index}`,
+      min_level: Math.max(1, min_level),
+      max_level: Math.max(1, max_level),
+      title: ranges.size === 1 ? name : `레벨 ${min_level}~${max_level}`,
+      skills_note: skillNotes.join('\n') || (index === 0 ? description : ''),
+      weapon_note: notes(['Weapon1', 'Weapon2', 'Offhand1', 'Offhand2', 'Shield1', 'Quiver1']),
+      armour_note: notes(['BodyArmour1', 'Helm1', 'Gloves1', 'Boots1']),
+      ring_amulet_note: notes(['Ring1', 'Ring2', 'Amulet1', 'Belt1']),
+    };
+  });
 }
 
 export function parseOfficialBuildJson(raw: string): OfficialBuildGuide | null {
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed) || typeof parsed.name !== 'string' || !parsed.name) return null;
     const rawIntervals = Array.isArray(parsed.level_intervals) ? parsed.level_intervals : [];
     const intervals = rawIntervals.map((item, idx) => {
       const obj = item as Record<string, unknown>;
@@ -198,12 +343,38 @@ export function parseOfficialBuildJson(raw: string): OfficialBuildGuide | null {
       };
     });
 
+    const rawPassives = parsed.passives === undefined ? [] : parsed.passives;
+    const rawSkills = parsed.skills === undefined ? [] : parsed.skills;
+    const rawInventorySlots = parsed.inventory_slots === undefined ? [] : parsed.inventory_slots;
+    if (!Array.isArray(rawPassives) || !Array.isArray(rawSkills) || !Array.isArray(rawInventorySlots)) return null;
+    const passives = rawPassives.map(parsePassive);
+    const skills = rawSkills.map(parseSkill);
+    const inventorySlots = rawInventorySlots.map(parseInventorySlot);
+    if (passives.some((entry) => entry === null) || skills.some((entry) => entry === null) || inventorySlots.some((entry) => entry === null)) return null;
+    const author = optionalText(parsed.author);
+    const link = optionalText(parsed.link);
+    const description = optionalText(parsed.description);
+    const ascendancy = optionalText(parsed.ascendancy);
+    if (author === null || link === null || description === null || ascendancy === null) return null;
+    const officialPassives = passives as Array<string | OfficialBuildPassive>;
+    const officialSkills = skills as Array<string | OfficialBuildSkill>;
+    const officialInventorySlots = inventorySlots as OfficialBuildInventorySlot[];
+    const isLegacy = rawIntervals.length > 0 && parsed.passives === undefined && parsed.skills === undefined && parsed.inventory_slots === undefined;
     return {
-      name: String(parsed.name ?? '가져온 빌드 가이드'),
-      class: String(parsed.class ?? 'Sorceress'),
-      ascendancy: String(parsed.ascendancy ?? ''),
-      version: String(parsed.version ?? '1.0.0'),
-      level_intervals: intervals.length > 0 ? intervals : [],
+      name: parsed.name,
+      ...(!isLegacy ? { sourceFormat: 'ggg-v1' as const } : {}),
+      ...(author === undefined ? {} : { author }),
+      ...(link === undefined ? {} : { link }),
+      ...(description === undefined ? {} : { description }),
+      ...(!isLegacy && parsed.passives !== undefined ? { passives: officialPassives } : {}),
+      ...(!isLegacy && parsed.skills !== undefined ? { skills: officialSkills } : {}),
+      ...(!isLegacy && parsed.inventory_slots !== undefined ? { inventory_slots: officialInventorySlots } : {}),
+      class: typeof parsed.class === 'string' ? parsed.class : '',
+      ascendancy: ascendancy ?? '',
+      version: typeof parsed.version === 'string' ? parsed.version : '1',
+      level_intervals: intervals.length > 0
+        ? intervals
+        : compatibilityIntervals(parsed.name, description ?? '', officialPassives, officialSkills, officialInventorySlots),
     };
   } catch {
     return null;

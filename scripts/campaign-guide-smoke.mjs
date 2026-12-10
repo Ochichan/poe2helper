@@ -40,6 +40,11 @@ await runOfflineBrowser(async page => {
   await page.getByLabel('가이드 본문', { exact: true })
     .fill('# Spark guide\nSorceress / Stormweaver\n## Leveling\nSpark - Rapid Casting I');
   await button('붙여넣은 가이드 분석').click();
+  const hints = page.locator('details').filter({ has: page.locator('summary', { hasText: '전기불꽃 · 게임 추천 보조젬' }) }).last();
+  await hints.locator('summary').click();
+  assert.ok((await hints.locator('p').innerText()).split(' · ').length >= 14);
+  assert.equal(await page.locator('.guide-stage input[type=checkbox]').count(), 2);
+  console.log('PASS support suggestions: Spark recommendations are visible without adding authored checklist entries');
   await page.getByRole('checkbox', { name: /전기불꽃 장착/ }).check();
 
   await campaign();
@@ -52,6 +57,10 @@ await runOfflineBrowser(async page => {
   const reward = live.getByRole('button', { name: /베이라.*보상 체크/ });
   await reward.waitFor();
   assert.equal(await act(1).getAttribute('aria-selected'), 'true');
+  await live.getByText('구역 데이터 · 레벨 2 · 거점 있음', { exact: true }).click();
+  await live.getByText('Beira · +10% to Cold Resistance', { exact: true }).waitFor();
+  await live.getByText(/연결 구역.*진흙 토굴/).waitFor();
+  console.log('PASS campaign source: Clearfell shows level, waypoint, exits and the pinned +10% cold resistance reward');
   const initial = await reward.getAttribute('aria-pressed');
   await reward.click();
   assert.notEqual(await reward.getAttribute('aria-pressed'), initial);

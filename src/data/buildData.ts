@@ -56,10 +56,50 @@ export interface BuildCalculatorState {
   gearHighlights: Array<{ slotKo: string; summaryKo: string }>;
 }
 
+export type OfficialBuildLevelInterval = number | [number, number];
+
+export interface OfficialBuildPassive {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  weapon_set?: number;
+  additional_text?: string;
+}
+
+export interface OfficialBuildSupport {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  additional_text?: string;
+}
+
+export interface OfficialBuildSkill {
+  id: string;
+  level_interval?: OfficialBuildLevelInterval;
+  additional_text?: string;
+  support_skills?: Array<string | OfficialBuildSupport>;
+}
+
+export interface OfficialBuildInventorySlot {
+  inventory_id: string;
+  slot_x?: number;
+  slot_y?: number;
+  level_interval?: OfficialBuildLevelInterval;
+  unique_name?: string;
+  additional_text?: string;
+}
+
 export interface OfficialBuildGuide {
+  sourceFormat?: 'ggg-v1';
   name: string;
+  author?: string;
+  link?: string;
+  description?: string;
+  passives?: Array<string | OfficialBuildPassive>;
+  skills?: Array<string | OfficialBuildSkill>;
+  inventory_slots?: OfficialBuildInventorySlot[];
+  /** Legacy Wraeclast Ledger editor metadata. Never written to a v1 .build file. */
   class: string;
   ascendancy: string;
+  /** Legacy Wraeclast Ledger editor metadata. The official file format version is 1. */
   version: string;
   level_intervals: Array<{
     id: string;

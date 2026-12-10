@@ -1,3 +1,4 @@
+import { campaignFactsForZone, localizedExit } from '../data/campaignFacts';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, MapPin, Pencil, Plus, Share2, Sparkles } from 'lucide-react';
 import { ZoneElapsed } from '../components/LiveClock';
@@ -35,6 +36,7 @@ function initialFollowPreference() {
 
 function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: AppStore }) {
   const rewards = store.campaignSteps.filter((step) => guide.rewardIds.includes(step.id));
+  const facts = campaignFactsForZone(guide);
   const fields = [
     ['퀘스트', guide.quest], ['거점', guide.waypoint], ['보스', guide.boss], ['권장 저항', guide.resistance],
   ].filter(([, value]) => value);
@@ -45,6 +47,15 @@ function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: A
       {fields.length > 0 && <dl>{fields.map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>,
       )}</dl>}
+      {facts && <details className="campaign-area-facts">
+        <summary>구역 데이터 · 레벨 {facts.level} · {facts.waypoint ? '거점 있음' : '거점 없음'}</summary>
+        {facts.exits.length > 0 && <p>연결 구역 · {facts.exits.map(name => localizedExit(name, facts.act)).join(' · ')}</p>}
+        {facts.rewards.map(reward => <p key={reward.name}>{reward.name} · {reward.choices.join(' 또는 ')}</p>)}
+        {facts.bosses.length > 0 && <details><summary>보스 데이터 ID</summary>
+          <ul>{facts.bosses.map(id => <li key={id}>{id}</li>)}</ul>
+        </details>}
+        <small>RePoE 0.5.5.10 · PoB2 보상 자료</small>
+      </details>}
       {guide.skippable !== null && <span className="panel-hint">{guide.skippable ? '선택 동선' : '캠페인 진행 동선'}</span>}
       {rewards.length > 0 && <div className="campaign-zone-rewards">{rewards.map((step) =>
         <button key={step.id} type="button" className="btn btn-sm"

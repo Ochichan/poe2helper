@@ -1,6 +1,6 @@
 import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
 import {
-  createCraftItem, eligibleCraftMods, isCraftBase, type CraftStep,
+  createCraftItem, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
 import { loadCraftDb } from '../services/pob2DataLoader';
@@ -44,7 +44,7 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
       const offset = bounded(args.offset, 0, 0, 100000);
       const kind = args.kind === undefined ? undefined : oneOf(args.kind, Object.keys(CRAFT_KINDS) as CraftKind[]);
       const eligible = base ? new Set(eligibleCraftMods(db, base.id, ilvl).map(m => m.id)) : null;
-      const rows = searchCraftCatalog(craftCatalog(db, store.pob2Bundle), String(args.query ?? '').slice(0, 200), eligible ? 'mod' : kind)
+      const rows = searchCraftCatalog(craftCatalog(db, store.pob2Bundle), String(args.query ?? '').slice(0, 200), base ? (specialCraftBase(base) ? 'special' : 'mod') : kind)
         .filter(hit => !eligible || eligible.has(hit.id));
       return { ok: true, labelKo, summaryKo: `${rows.length}건`, data: { total: rows.length, offset,
         entries: rows.slice(offset, offset + 25).map(({ id, kind, nameEn, nameKo, detail }) =>
@@ -52,7 +52,7 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     }
     if (!base || !Array.isArray(args.steps) || !args.steps.length || args.steps.length > 32) throw new Error('베이스와 공정 1–32개가 필요합니다.');
     const ids = args.targetModIds;
-    const knownIds = new Set(db.mods.map(m => m.id));
+    const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
     if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
       throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
     }

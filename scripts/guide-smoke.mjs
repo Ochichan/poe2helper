@@ -12,6 +12,8 @@ const source = [
   '## Endgame (Levels 61-100)',
   'Arc - Spell Echo',
 ].join('\n');
+const titanPath = new URL('../tests/fixtures/official-build/titan-warrior.build', import.meta.url);
+const titanSource = JSON.parse(await readFile(titanPath, 'utf8'));
 
 await runOfflineBrowser(async page => {
   const button = name => page.getByRole('button', { name, exact: true });
@@ -67,18 +69,24 @@ await runOfflineBrowser(async page => {
   const download = await downloadEvent;
   assert.match(download.suggestedFilename(), /\.build$/);
   const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
-  assert.equal(exported.class, 'Sorceress');
-  assert.equal(exported.ascendancy, 'Stormweaver');
-  assert.equal(exported.level_intervals.length, 2);
-  const [leveling, endgame] = exported.level_intervals;
-  assert.deepEqual(leveling.level_interval, [1, 60]);
-  assert.deepEqual(endgame.level_interval, [61, 100]);
-  assert.match(leveling.skills.additional_text, /전기불꽃/);
-  assert.match(leveling.skills.additional_text, /빠른 시전/);
-  assert.match(endgame.skills.additional_text, /연쇄 번개/);
-  assert.match(endgame.skills.additional_text, /주문 메아리/);
+  assert.equal(exported.author, 'Wraeclast Ledger');
+  assert.equal(exported.ascendancy, 'Sorceress1');
+  assert.equal('class' in exported, false);
+  assert.equal('version' in exported, false);
+  assert.equal('level_intervals' in exported, false);
+  const sparkGuide = exported.skills.find(skill => skill.id === 'Metadata/Items/Gems/SkillGemSpark');
+  const arcGuide = exported.skills.find(skill => skill.id === 'Metadata/Items/Gems/SkillGemArc');
+  assert.deepEqual(sparkGuide.level_interval, [1, 60]);
+  assert.deepEqual(arcGuide.level_interval, [61, 100]);
+  assert.match(sparkGuide.additional_text, /전기불꽃/);
+  assert.match(arcGuide.additional_text, /연쇄 번개/);
+  assert.ok(sparkGuide.support_skills.some(support => support.id === 'Metadata/Items/Gems/SupportGemArcaneTempo'));
+  assert.ok(arcGuide.support_skills.some(support => support.id === 'Metadata/Items/Gems/SupportGemSpellEcho'));
+  const helmetGuide = exported.inventory_slots.find(slot => slot.inventory_id === 'Helm1');
+  assert.deepEqual(helmetGuide.level_interval, [1, 60]);
+  assert.match(helmetGuide.additional_text, /생명력/);
   assert.deepEqual((await snapshot()).pob2State, original.pob2State);
-  console.log('PASS export: .build download contains class, ascendancy and the two skill intervals');
+  console.log('PASS export: official v1 .build contains author, ascendancy, skill/support links, ranges and inventory ids');
 
   await button('새 PoB2 빌드로 열기').click();
   const updated = await snapshot();
@@ -102,8 +110,27 @@ await runOfflineBrowser(async page => {
   const variantExport = page.waitForEvent('download');
   await button('인게임 .build 저장').click();
   const variant = JSON.parse(await readFile(await (await variantExport).path(), 'utf8'));
-  assert.deepEqual(variant.level_intervals.map(s => s.level_interval), [[1, 14]]);
+  assert.deepEqual(variant.skills.map(s => s.level_interval), [[1, 14]]);
   assert.equal(await page.getByRole('checkbox', { name: /연쇄 번개 장착/ }).count(), 0);
-  assert.match(variant.level_intervals[0].skills.additional_text, /전기불꽃 \+ 빠른 시전 I/);
+  assert.match(variant.skills[0].additional_text, /전기불꽃/);
+  assert.ok(variant.skills[0].support_skills.some(s => s.id === 'Metadata/Items/Gems/SupportGemArcaneTempo'));
   console.log('PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems');
+
+  const filePicker = page.getByText('PC 파일 열기', { exact: true }).locator('input[type="file"]');
+  await filePicker.setInputFiles(titanPath.pathname);
+  await page.getByLabel('저자').waitFor();
+  assert.equal(await page.getByLabel('저자').inputValue(), 'Grinding Gear Games');
+  assert.equal(await page.getByLabel('전직 ID').inputValue(), 'Warrior1');
+  assert.equal(JSON.parse(await page.getByLabel('패시브 ID JSON').inputValue()).length, 34);
+  assert.equal(JSON.parse(await page.getByLabel('스킬 · 보조젬 연결 JSON').inputValue()).length, 4);
+  assert.equal(JSON.parse(await page.getByLabel('장비 슬롯 ID JSON').inputValue()).length, 9);
+  const titanDownload = page.waitForEvent('download');
+  await button('.build 저장').click();
+  const titanRoundTrip = JSON.parse(await readFile(await (await titanDownload).path(), 'utf8'));
+  assert.deepEqual(titanRoundTrip, titanSource);
+  assert.deepEqual(titanRoundTrip.passives.map(p => typeof p === 'string' ? p : p.id),
+    titanSource.passives.map(p => typeof p === 'string' ? p : p.id));
+  assert.deepEqual(titanRoundTrip.skills.map(skill => skill.id), titanSource.skills.map(skill => skill.id));
+  assert.deepEqual(titanRoundTrip.inventory_slots.map(slot => slot.inventory_id), titanSource.inventory_slots.map(slot => slot.inventory_id));
+  console.log('PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots');
 });

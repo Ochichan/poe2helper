@@ -38,6 +38,7 @@ export interface CraftDb {
   pob2Commit: string;
   bases: CraftBase[];
   mods: CraftMod[];
+  specialMods?: (CraftMod & { slot: string })[];
   corruptionMods: Array<Pick<CraftMod, 'id' | 'level' | 'lines' | 'weightKey' | 'weightVal'>>;
   essenceOnlyMods: Array<Omit<CraftMod, 'type'> & { type: CraftMod['type'] | null }>;
   unresolvedEssenceModIds: string[];

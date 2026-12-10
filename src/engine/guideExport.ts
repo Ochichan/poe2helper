@@ -1,12 +1,21 @@
+import { officialAscendancyId } from './buildCalcEngine';
 import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide } from '../data/buildData';
+import officialGemIds from '../data/officialGemIds.json';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { GuideStage, ImportedGuide } from './guideImportEngine';
+import { getOfficialPassiveIdForNode } from './buildTreeExtras';
 import { emptyGearSlot } from './pobItemText';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { SkillLinkSetup } from '../types/pob2';
 
 const weaponSlots = ['Weapon', 'Offhand', 'Quiver', 'Shield'];
 const jewellerySlots = ['Ring', 'Amulet', 'Belt'];
+const inventoryIds: Record<string, string> = {
+  Weapon: 'Weapon1', Offhand: 'Offhand1', Quiver: 'Offhand1', Shield: 'Offhand1',
+  Helmet: 'Helm1', 'Body Armour': 'BodyArmour1', Gloves: 'Gloves1', Boots: 'Boots1',
+  Ring: 'Ring1', Amulet: 'Amulet1', Belt: 'Belt1',
+};
+const gemIds: Readonly<Record<string, string>> = officialGemIds;
 
 function gemNotes(stage: GuideStage) {
   return stage.gems.map((gem) => {
@@ -36,6 +45,11 @@ function guideIntervals(guide: ImportedGuide) {
 }
 
 export function officialGuideFromImport(guide: ImportedGuide, classId: string, translation: string): OfficialBuildGuide {
+  const exportedIntervals = guideIntervals(guide);
+  const stageRanges = new Map<string, [number, number]>();
+  for (const interval of exportedIntervals) {
+    for (const stage of interval.stages) stageRanges.set(stage.id, [interval.min_level, interval.max_level]);
+  }
   const equipmentNotes = (stages: GuideStage[], slots: (slot: string) => boolean) => {
     const lines = [];
     for (const option of guide.options.filter((o) => slots(o.slot))) {
@@ -47,12 +61,42 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
     return lines.join('\n');
   };
   const notes = [guide.passives.map((p) => p.nameKo).join(' · '), translation || guide.body].filter(Boolean);
+  const skills = exportedIntervals.flatMap((interval) => interval.stages.flatMap((stage) => stage.gems
+    .filter((gem) => gem.kind === 'active' && gemIds[gem.id])
+    .map((gem) => ({
+      id: gemIds[gem.id],
+      level_interval: [interval.min_level, interval.max_level] as [number, number],
+      additional_text: [stage.title, gem.nameKo].filter(Boolean).join(' · '),
+      support_skills: stage.gems
+        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && gemIds[support.id])
+        .map((support) => ({
+          id: gemIds[support.id],
+          level_interval: [interval.min_level, interval.max_level] as [number, number],
+          additional_text: support.nameKo,
+        })),
+    }))));
+  const inventory_slots = guide.options.flatMap((option) => {
+    const inventory_id = inventoryIds[option.slot];
+    if (!inventory_id) return [];
+    const range = option.stageId ? stageRanges.get(option.stageId) : undefined;
+    if (option.stageId && !range) return [];
+    return [{
+      inventory_id,
+      ...(range ? { level_interval: range } : {}),
+      additional_text: option.textKo ?? option.textEn,
+    }];
+  });
   return {
     name: guide.title,
+    author: 'Wraeclast Ledger',
+    description: translation || guide.body || undefined,
     class: classId,
-    ascendancy: guide.classId === classId ? guide.ascendancyId ?? '' : '',
+    ascendancy: guide.classId === classId ? officialAscendancyId(classId, guide.ascendancyId ?? '') : '',
     version: INITIAL_OFFICIAL_BUILD_GUIDE.version,
-    level_intervals: guideIntervals(guide).map(({ stages, ...stage }, index) => ({
+    passives: guide.passives.map((passive) => getOfficialPassiveIdForNode(passive.id)).filter((id): id is string => Boolean(id)),
+    skills,
+    inventory_slots,
+    level_intervals: exportedIntervals.map(({ stages, ...stage }, index) => ({
       ...stage, skills_note: [stage.skills_note, ...(index === 0 ? notes : [])].filter(Boolean).join('\n'),
       weapon_note: equipmentNotes(stages, (slot) => weaponSlots.includes(slot)),
       armour_note: equipmentNotes(stages, (slot) => !weaponSlots.includes(slot) && !jewellerySlots.includes(slot)),

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { recommendedGuideSupports } from '../engine/guideRecommendations';
 import { Star } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
@@ -111,13 +112,21 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             {s.gems.length === 0 && <span>이 구간에서 확인된 젬이 없습니다.</span>}
             {s.gems.map((gem) => {
               const linked = s.gems.find((g) => g.kind === 'active' && g.id === gem.linkedTo);
-              return <label key={gem.key} className="guide-gem">
+              const hints = gem.kind === 'active' && store.pob2Bundle
+                ? recommendedGuideSupports(gem.id, s.gems.filter(g => g.linkedTo === gem.id).map(g => g.id), store.pob2Bundle.gems)
+                : [];
+              return <Fragment key={gem.key}><label className="guide-gem">
                 <input type="checkbox" aria-label={`${s.title} ${gem.nameKo} 장착`} checked={progress.checked.includes(gem.key)}
                   onChange={() => changeMark('checked', gem.key)} />
                 <span>{gem.nameKo}</span>
                 {gem.nameEn !== gem.nameKo && <small lang="en">{gem.nameEn}</small>}
                 {linked && <small>{linked.nameKo} 보조</small>}
-              </label>;
+              </label>
+                {hints.length > 0 && <details className="guide-recommended">
+                  <summary>{gem.nameKo} · 게임 추천 보조젬</summary>
+                  <p>{hints.join(' · ')}</p>
+                </details>}
+              </Fragment>;
             })}
           </fieldset>)}
           {guide.passives.length > 0 && <p>패시브 · {guide.passives.map((p) => p.nameKo).join(' · ')}</p>}

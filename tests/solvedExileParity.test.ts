@@ -236,17 +236,18 @@ describe('passive tree: weapon set passives, amulet anoint, node power, and atla
     }
   });
 
-  it('toggles Atlas Passive Tree nodes with automatic prerequisite addition and dependent pruning', () => {
-    const child = POE2_ATLAS_NODES.find((n) => n.requires && n.requires.length > 0)!;
-    const req = child.requires![0];
+  it('toggles sourced Atlas nodes with automatic legal-path addition and disconnected-node pruning', () => {
+    const child = POE2_ATLAS_NODES.find((node) => tryToggleAtlasNodeWithDeps([], node.id).addedIds.length > 2)!;
+    const added = tryToggleAtlasNodeWithDeps([], child.id).addedIds;
+    const rootAdjacent = added[added.length - 1];
 
     const afterAdd = toggleAtlasNodeWithDeps([], child.id);
-    expect(afterAdd).toContain(req);
+    expect(afterAdd).toEqual(expect.arrayContaining(added));
     expect(afterAdd).toContain(child.id);
     expect(summarizeAtlasBonuses(afterAdd).totalPoints).toBeGreaterThan(0);
 
-    const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, req);
-    expect(afterRemoveReq).not.toContain(req);
+    const afterRemoveReq = toggleAtlasNodeWithDeps(afterAdd, rootAdjacent);
+    expect(afterRemoveReq).not.toContain(rootAdjacent);
     expect(afterRemoveReq).not.toContain(child.id);
   });
 });
@@ -473,24 +474,13 @@ Item Level: 75
     expect(restored.activeGearSetId).toBe(savedSetId);
   });
 
-  it('surfaces an explicit error when an atlas toggle (including prerequisites) exceeds branch budget', () => {
-    const bossNodes = POE2_ATLAS_NODES.filter((n) => n.branch === 'boss');
-    let selected: string[] = [];
-    let rejected = null;
-    for (const node of bossNodes) {
-      const res = tryToggleAtlasNodeWithDeps(selected, node.id);
-      if (res.changed) {
-        selected = res.next;
-      } else {
-        rejected = res;
-        break;
-      }
-    }
-    expect(rejected).not.toBeNull();
-    expect(rejected!.action).toBe('rejected');
-    expect(rejected!.changed).toBe(false);
-    expect(rejected!.errorKo).toContain('포인트 한도');
-    expect(rejected!.next).toEqual(selected);
+  it('preserves but rejects retired synthetic atlas IDs without inventing a source mapping', () => {
+    const selected = ['at-boss-pinnacle'];
+    const rejected = tryToggleAtlasNodeWithDeps(selected, 'at-boss-arbiter');
+    expect(rejected.action).toBe('rejected');
+    expect(rejected.changed).toBe(false);
+    expect(rejected.errorKo).toContain('원본에 없는');
+    expect(rejected.next).toEqual(selected);
   });
 
   it('searches the full passive tree in CommandPalette without stopping early after 6 hits', () => {

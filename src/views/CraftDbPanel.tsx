@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { CRAFT_KINDS, craftCatalog, craftTradeUrl, searchCraftCatalog, type CatalogEntry, type CraftKind } from '../engine/craftCatalog';
 import { computeSlotStatWeights, type StatWeightResult } from '../engine/buildTradeEngine';
-import { craftGearSlot, eligibleCraftMods, isCraftBase } from '../engine/craftSimEngine';
+import { craftGearSlot, eligibleCraftMods, isCraftBase, affixesPerSide, specialCraftBase } from '../engine/craftSimEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftDb, CraftMod } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
@@ -39,7 +39,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const pool = useMemo(() => base && isCraftBase(base) ? eligibleCraftMods(db, base.id, selection.ilvl) : [],
     [db, base, selection.ilvl]);
   const targets = pool.filter(m => selection.targetModIds.includes(m.id));
-  const slot = base && isCraftBase(base) ? craftGearSlot(base) : null;
+  const slot = base && isCraftBase(base) && !specialCraftBase(base) ? craftGearSlot(base) : null;
   const weights = useMemo(() => {
     const bundle = store.pob2Bundle;
     if (!bundle || !slot) return new Map<string, StatWeightResult>();
@@ -134,7 +134,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           <input className="input" aria-label="베이스 옵션 필터" placeholder="이 베이스의 옵션 필터" value={poolQuery}
             onChange={e => setPoolQuery(e.target.value)} />
         </div>
-        <p className="panel-hint">접두·접미 각 3개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.</p>
+        <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.</p>
         <div className="craft-db-targets" aria-label="목표 옵션">
           <strong>목표 {targets.length}개</strong>
           {targets.map(m => <button type="button" className="btn btn-sm" key={m.id} onClick={() => toggleTarget(m)}>
@@ -142,9 +142,9 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           </button>)}
         </div>
         <p className="panel-hint">거래 검색은 {store.selectedLeague}의 매물을 가격순으로 엽니다. {base.nameKo ? '베이스와 선택한 옵션으로 검색합니다.' : '카카오 거래소는 한글 베이스명이 없어 장비 종류와 옵션으로 검색합니다.'} 상위 티어 매물 표시는 거래 필터가 있는 T1·T2 그룹에 붙습니다. 수치와 실거래 가격은 매물에서 확인하세요.</p>
-        <div className="craft-db-links">{[true, false].map(ko => <a key={String(ko)} className="btn btn-sm"
+        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) && <div className="craft-db-links">{[true, false].map(ko => <a key={String(ko)} className="btn btn-sm"
           href={craftTradeUrl(store.selectedLeague, base, targets, ko)}
-          target="_blank" rel="noreferrer">{ko ? '카카오' : '글로벌'} 거래소</a>)}</div>
+          target="_blank" rel="noreferrer">{ko ? '카카오' : '글로벌'} 거래소</a>)}</div>}
         <div className="craft-pools">
           {(['Prefix', 'Suffix'] as const).map(type => {
             const included = groups.filter(group => group[0].type === type);
@@ -175,7 +175,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                         target="_blank" rel="noreferrer">{ko ? '카카오 매물' : '글로벌 매물'}</a>)}</div>}
                     {group.map(m => {
                       const selected = targets.includes(m);
-                      const full = !targets.some(t => t.group === m.group) && targets.filter(t => t.type === m.type).length >= 3;
+                      const full = !targets.some(t => t.group === m.group) && targets.filter(t => t.type === m.type).length >= affixesPerSide(base);
                       return <label key={m.id} className="craft-mod-tier">
                         <input type="checkbox" checked={selected} disabled={full}
                           aria-label={m.id + ' 목표 옵션'} onChange={() => toggleTarget(m)} />

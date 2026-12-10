@@ -7,6 +7,8 @@ import { BUILD_PRESETS } from '../data/buildPresets';
 import {
   ATLAS_TREE_BRANCHES,
   POE2_ATLAS_NODES,
+  migrateAtlasNodeIds,
+  resolveAtlasNodeId,
   summarizeAtlasBonuses,
   tryToggleAtlasNodeWithDeps,
 } from '../data/poe2AtlasTree';
@@ -223,7 +225,7 @@ function requireGuide(value: unknown): OfficialBuildGuide {
   const fail = () =>
     new AgentError(
       'bad_argument',
-      'A guide is {name, class, ascendancy, version, level_intervals: [{id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note}]} with at least one interval. Start from the output of build.guide.get.',
+      'A guide must match the full object returned by build.guide.get, including its legacy level_intervals and any official v1 author, passives, skills, or inventory_slots fields.',
     );
   if (!isRecord(value) || !Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
   const { name, class: className, ascendancy, version } = value;
@@ -237,7 +239,25 @@ function requireGuide(value: unknown): OfficialBuildGuide {
     return { id, min_level, max_level, title, skills_note, weapon_note, armour_note, ring_amulet_note } as OfficialBuildGuide['level_intervals'][number];
   });
   if (new Set(intervals.map((interval) => interval.id)).size !== intervals.length) throw fail();
-  return { name, class: className, ascendancy, version, level_intervals: intervals };
+  const base = { name, class: className, ascendancy, version, level_intervals: intervals,
+    ...(value.sourceFormat === 'ggg-v1' ? { sourceFormat: 'ggg-v1' as const } : {}) };
+  const hasOfficialFields = ['author', 'link', 'description', 'passives', 'skills', 'inventory_slots']
+    .some((field) => Object.hasOwn(value, field));
+  if (!hasOfficialFields) return base;
+  const official = parseOfficialBuildJson(JSON.stringify({
+    name, author: value.author, link: value.link, description: value.description, ascendancy,
+    passives: value.passives, skills: value.skills, inventory_slots: value.inventory_slots,
+  }));
+  if (!official) throw fail();
+  return {
+    ...base,
+    ...(official.author === undefined ? {} : { author: official.author }),
+    ...(official.link === undefined ? {} : { link: official.link }),
+    ...(official.description === undefined ? {} : { description: official.description }),
+    ...(official.passives === undefined ? {} : { passives: official.passives }),
+    ...(official.skills === undefined ? {} : { skills: official.skills }),
+    ...(official.inventory_slots === undefined ? {} : { inventory_slots: official.inventory_slots }),
+  };
 }
 
 function requireSharedPayload(kind: SquadSharedItem['kind'], payload: unknown, use: 'publish' | 'import'): Record<string, unknown> {
@@ -1362,10 +1382,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.setPob2AnointedNode(node);
       const next = await settled(ctx);
+      const recipe = getAnointRecipeForNode(target);
       return {
         anointedNodeId: node,
         name: localizePoe2NodeNameKo(target),
-        recipe: getAnointRecipeForNode(target),
+        recipe,
+        recipeStatus: recipe ? 'verified_ggg_0.5.5' : 'unverified',
         ...buildNumbers(next),
       };
     },
@@ -1427,12 +1449,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.atlas.list',
     group: 'build',
-    summary: 'List PoE 2 Atlas passive tree branches, nodes, allocated state and total bonuses.',
+    summary: 'List the sourced PoE 2 0.5.5.10 Atlas passive branches, graph nodes and allocated state.',
     args: [{ name: 'branch', type: 'string', choices: ATLAS_TREE_BRANCHES.map((b) => b.id) }],
     run: ({ branch }, ctx) => {
-      const selected = new Set(ctx.store().pob2State.atlasNodeIds ?? []);
+      const savedIds = ctx.store().pob2State.atlasNodeIds ?? [];
+      const migration = migrateAtlasNodeIds(savedIds);
+      const selected = new Set(migration.canonicalIds);
       return {
-        summary: summarizeAtlasBonuses(ctx.store().pob2State.atlasNodeIds ?? []),
+        summary: summarizeAtlasBonuses(savedIds),
+        migratedIds: migration.migratedIds,
+        unmappedLegacyIds: migration.unmappedLegacyIds,
         nodes: POE2_ATLAS_NODES.filter((n) => !branch || n.branch === branch).map((n) => ({
           ...n,
           allocated: selected.has(n.id),
@@ -1443,14 +1469,16 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.atlas.toggle',
     group: 'build',
-    summary: 'Allocate or unallocate a PoE 2 Atlas passive node (auto-handling prerequisites).',
-    args: [{ name: 'node', type: 'string', required: true }],
+    summary: 'Allocate or unallocate a sourced PoE 2 Atlas node along legal graph edges.',
+    args: [{ name: 'node', type: 'string', required: true, help: 'numeric hash from build.atlas.list' }],
     mutates: true,
     run: async ({ node }, ctx) => {
-      findById(POE2_ATLAS_NODES, node, 'atlas node');
-      const check = tryToggleAtlasNodeWithDeps(ctx.store().pob2State.atlasNodeIds ?? [], node);
+      const resolvedNode = resolveAtlasNodeId(node);
+      if (!resolvedNode) throw new AgentError('not_found', `No sourced Atlas node "${node}".`);
+      findById(POE2_ATLAS_NODES, resolvedNode, 'atlas node');
+      const check = tryToggleAtlasNodeWithDeps(ctx.store().pob2State.atlasNodeIds ?? [], resolvedNode);
       if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
-      ctx.store().togglePob2AtlasNode(node);
+      ctx.store().togglePob2AtlasNode(resolvedNode);
       const next = await settled(ctx);
       return {
         action: check.action,

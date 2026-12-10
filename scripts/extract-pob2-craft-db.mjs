@@ -68,7 +68,7 @@ function entries(data, subdir) {
     .map(f => [basename(f, '.lua'), read(join(data, subdir, f))]);
 }
 
-function readReturnedTable(source) {
+export function readReturnedTable(source) {
   const start = source.match(/^return\s+(?=\{)/m);
   if (!start) throw new Error('Missing returned table');
   return parseTable(source.slice(start.index + start[0].length));
@@ -156,6 +156,30 @@ function extract(data, pin, names, templates, verifiedItems) {
   const mods = Object.entries(readReturnedTable(read(join(data, 'ModItem.lua')))).map(([id, mod]) => makeMod(id, mod));
   if (mods.some(mod => !['Prefix', 'Suffix'].includes(mod.type))) throw new Error('Unknown equipment affix type');
   addTiers(bases, mods);
+  // Keep special pools separate: their eligibility tags and affix limits differ from equipment.
+  const specialMods = [];
+  for (const [slot, file] of [['Jewel', 'ModJewel'], ['Flask', 'ModFlask'], ['Charm', 'ModCharm']]) {
+    const source = readReturnedTable(read(join(data, file + '.lua')));
+    for (const [id, value] of Object.entries(source)) {
+      specialMods.push({ ...makeMod(slot + '/' + id, value), slot });
+    }
+  }
+  const waystones = json(join(ROOT, 'scripts/data/waystone-mods.json'));
+  const waystoneIds = [...new Set(waystones.flatMap(m => m.tags))].sort();
+  for (const tag of waystoneIds) {
+    const id = 'Metadata/Items/Maps/' + tag;
+    const level = dropLevels[id];
+    if (!level) throw new Error('Missing waystone base: ' + id);
+    bases.push({ id, ...nameFields(level[0], 'bases'), slot: 'Waystone', subType: null, dropLevel: level[1],
+      tags: [tag], requirements: {}, hidden: false, implicit: '', weapon: {}, armour: {}, socketLimit: 0 });
+  }
+  for (const mod of waystones) {
+    // RePoE resolves the source weights by base. The group is the only published series key here.
+    const series = waystones.findIndex(other => other.group === mod.group && other.type === mod.type);
+    specialMods.push({ id: 'Waystone/' + mod.id, slot: 'Waystone', type: mod.type, affix: mod.affix, group: mod.group,
+      level: mod.level, tier: null, weightKey: mod.tags, weightVal: mod.tags.map(() => 1),
+      statOrder: [series], modTags: [], lines: mod.text.split('\n'), stats: [] });
+  }
   const essences = Object.entries(readReturnedTable(read(join(data, 'Essence.lua')))).map(([id, essence]) => ({
     id, ...nameFields(essence.name), type: essence.type, tierLevel: essence.tierLevel, mods: essence.mods,
   }));
@@ -194,7 +218,7 @@ function extract(data, pin, names, templates, verifiedItems) {
   for (const list of [bases, mods, essences, uniques]) {
     if (!list.length || new Set(list.map(row => row.id)).size !== list.length) throw new Error('Empty data or duplicate IDs: ' + list[0]?.id);
   }
-  return { schemaVersion: 1, pob2Commit: pin.commit, bases, mods, corruptionMods, essences, essenceOnlyMods, unresolvedEssenceModIds, uniques };
+  return { schemaVersion: 1, pob2Commit: pin.commit, bases, mods, specialMods, corruptionMods, essences, essenceOnlyMods, unresolvedEssenceModIds, uniques };
 }
 
 export function buildCraftDb() {

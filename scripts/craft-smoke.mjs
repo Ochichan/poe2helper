@@ -13,7 +13,7 @@ await runOfflineBrowser(async page => {
   for (const [category, query, expected] of [
     ['mod', '생명력 최대치', /생명력/], ['unique', 'Headhunter', /헤드헌터/],
     ['essence', 'Essence of the Body', /육신의 에센스/], ['gem', 'Spark', /전기불꽃/],
-    ['rune', 'Rune', /룬|Rune/i], ['base', 'Attuned Wand', /조율된 마법봉/],
+    ['rune', 'Rune', /룬|Rune/i], ['special', '경로석', /Monsters|Area|Waystone/], ['base', 'Attuned Wand', /조율된 마법봉/],
   ]) {
     await kind.selectOption(category);
     await search.fill(query);
@@ -24,7 +24,7 @@ await runOfflineBrowser(async page => {
     await page.getByLabel('선택한 검색 결과').waitFor();
   }
   await page.getByLabel('선택한 검색 결과').getByText(/드롭 레벨 · 2(?:\n|$)/).waitFor();
-  console.log('PASS catalog: bilingual search and detail open for all six data categories');
+  console.log('PASS catalog: bilingual search and detail open for all seven data categories');
 
   await search.fill('Crimson Amulet');
   await hits.getByRole('button').first().click();
@@ -109,4 +109,26 @@ await runOfflineBrowser(async page => {
   await button('제작 초기화').click();
   await output.getByText('옵션 0개', { exact: true }).waitFor();
   console.log('PASS comparison and reset: valid rare item text, desktop availability shown, reset clears affixes');
+
+  for (const [name, cap] of [['Thawing Charm', 2], ['Lesser Life Flask', 2], ['Ruby', 4], ['Waystone (Tier 1)', 6]]) {
+    await tab('통합 DB');
+    await kind.selectOption('base');
+    await search.fill(name);
+    const hit = hits.getByRole('button').filter({ has: page.getByText(name, { exact: true }) });
+    await hit.click();
+    await button('제작 시뮬레이터로 열기').click();
+    const options = await action.locator('option').evaluateAll(nodes => nodes.map(n => n.value));
+    assert.equal(options.includes('forgemark'), false);
+    assert.equal(options.includes('regal'), cap > 2);
+    assert.equal(await button('PoB2 장착 비교').count(), 0);
+    const steps = ['transmute', 'augment', 'regal', 'exalt', 'exalt', 'exalt'].slice(0, cap);
+    for (const [index, op] of steps.entries()) {
+      await action.selectOption(op);
+      await button('1회 제작').click();
+      await output.getByText('옵션 ' + (index + 1) + '개', { exact: true }).waitFor();
+    }
+    if (cap === 6 && process.env.SPECIAL_CRAFT_SCREENSHOT) await output.screenshot({ path: process.env.SPECIAL_CRAFT_SCREENSHOT });
+    console.log('PASS special crafting: ' + name + ' rolls ' + cap + ' legal affixes; unsupported actions hidden');
+  }
+
 });
