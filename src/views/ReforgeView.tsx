@@ -20,6 +20,7 @@ import {
   SAMPLE_CLIPBOARD_ITEMS,
 } from '../data/reforgeData';
 import { KR_EN_MOD_BRIDGE } from '../data/squadData';
+import { DEFAULT_LEAGUE_OPTIONS } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { MarketCategory } from '../types/poe2';
@@ -51,12 +52,6 @@ const MARKET_CATEGORIES: Array<{ id: 'all' | MarketCategory; label: string }> = 
   { id: 'omen_frag', label: '징조 · 초대장' },
   { id: 'unique', label: '핵심 고유' },
 ];
-
-const LEAGUE_OPTIONS = [
-  { slug: 'Conquerors of Wraeclast', labelKo: '정복자 리그 1.0' },
-  { slug: 'Hardcore Conquerors', labelKo: '하드코어 정복자' },
-  { slug: 'Standard', labelKo: '스탠다드' },
-] as const;
 
 export function ReforgeView({ store }: ReforgeViewProps) {
   const [pasteBoxOpen, setPasteBoxOpen] = useState(false);
@@ -97,8 +92,13 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const eldraRate = store.marketRates.items.find((i) => i.id === 'vial-eldra')?.priceEx ?? 46;
   const rithvaRate = store.marketRates.items.find((i) => i.id === 'vial-rithva')?.priceEx ?? 39;
 
+  const leagueOptions =
+    store.availableLeagues && store.availableLeagues.length > 0
+      ? store.availableLeagues
+      : DEFAULT_LEAGUE_OPTIONS;
+
   const currentLeagueLabel =
-    LEAGUE_OPTIONS.find((l) => l.slug === store.selectedLeague)?.labelKo ?? '정복자 리그 1.0';
+    leagueOptions.find((l) => l.slug === store.selectedLeague)?.labelKo ?? store.selectedLeague;
 
   const alertedItemIds = useMemo(() => new Set(store.priceAlerts.map((a) => a.itemId)), [store.priceAlerts]);
 
@@ -132,7 +132,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       : Math.max(0, convQty) * (convSourceItem?.priceEx ?? divineRate);
 
   const openKoreanTradeForItem = () => {
-    const url = `https://poe.game.daum.net/trade2/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
+    const url = `https://poe.kakaogames.com/trade2/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -622,9 +622,9 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 value={store.selectedLeague}
                 onChange={(e) => void store.refreshMarketRates(e.target.value)}
               >
-                {LEAGUE_OPTIONS.map((lg) => (
+                {leagueOptions.map((lg) => (
                   <option key={lg.slug} value={lg.slug}>
-                    {lg.labelKo}
+                    {lg.isLive ? `${lg.labelKo} · LIVE` : lg.labelKo}
                   </option>
                 ))}
               </select>

@@ -152,11 +152,12 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     });
     expect(Object.keys(capped[0].components).length).toBeLessThanOrEqual(MAX_A2UI_COMPONENTS_PER_SURFACE);
 
-    expect(isAllowedExternalUrl('https://poe.game.daum.net/trade2/search/poe2/Standard')).toBe(true);
+    expect(isAllowedExternalUrl('https://poe.kakaogames.com/trade2/search/poe2/Standard')).toBe(true);
+    expect(isAllowedExternalUrl('https://poe.game.daum.net/trade2/search/poe2/Standard')).toBe(false);
     expect(isAllowedExternalUrl('https://www.pathofexile.com/trade2/search/poe2/Standard')).toBe(true);
     expect(isAllowedExternalUrl('https://chatgpt.com/settings/usage')).toBe(true);
     expect(isAllowedExternalUrl('javascript:alert(1)')).toBe(false);
-    expect(isAllowedExternalUrl('http://poe.game.daum.net/trade2')).toBe(false);
+    expect(isAllowedExternalUrl('http://poe.kakaogames.com/trade2')).toBe(false);
     expect(isAllowedExternalUrl('https://evil.example.com/trade2')).toBe(false);
   });
 

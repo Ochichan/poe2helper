@@ -108,7 +108,12 @@ import {
   type BuildProposal,
 } from '../types/ai';
 import { playHideoutChime } from '../services/soundAlert';
-import { fetchStandaloneDesktopMarketRates } from '../services/marketRates';
+import {
+  DEFAULT_LEAGUE_OPTIONS,
+  fetchStandaloneDesktopLeagues,
+  fetchStandaloneDesktopMarketRates,
+  mergeDiscoveredLeagues,
+} from '../services/marketRates';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import { usePobPrecise } from './usePobPrecise';
 import type {
@@ -696,6 +701,7 @@ export function useAppStore() {
   );
   const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
   const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
+  const [availableLeagues, setAvailableLeagues] = useState(() => [...DEFAULT_LEAGUE_OPTIONS]);
   const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(saved.priceAlerts ?? []);
   const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
     saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
@@ -1237,6 +1243,32 @@ export function useAppStore() {
     },
     [serverUrl, selectedLeague, pushToast],
   );
+
+  // Silently discover active PoE 2 leagues on startup (desktop direct or self-hosted server).
+  useEffect(() => {
+    let cancelled = false;
+    const loadLeagues = async () => {
+      if (isDesktop) {
+        const leagues = await fetchStandaloneDesktopLeagues();
+        if (!cancelled && leagues.length > 0) {
+          setAvailableLeagues(leagues);
+        }
+        return;
+      }
+      try {
+        const res = await squadApi.marketLeagues(serverUrl);
+        if (!cancelled && Array.isArray(res.leagues) && res.leagues.length > 0) {
+          setAvailableLeagues(mergeDiscoveredLeagues(res.leagues, DEFAULT_LEAGUE_OPTIONS));
+        }
+      } catch {
+        // Keep built-in defaults when server is offline.
+      }
+    };
+    void loadLeagues();
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, serverUrl]);
 
   // Silently fetch live economy rates once on desktop startup without racing manual refreshes.
   useEffect(() => {
@@ -3840,6 +3872,7 @@ export function useAppStore() {
     reforgeEval,
     marketRates,
     selectedLeague,
+    availableLeagues,
     refreshMarketRates,
     priceAlerts,
     addPriceAlert,

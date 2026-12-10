@@ -10,9 +10,10 @@
    node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
    ```
-3. 프론트엔드 트리·젬·룬 JSON을 `1_0`으로 동기화합니다:
+3. 프론트엔드 트리·젬·룬 JSON 및 카카오 공식 Trade2 한글 사전을 `1_0`으로 동기화합니다:
    ```bash
    POB2_TREE_VERSION=1_0 FORCE_DOWNLOAD=1 node scripts/sync-pob2-data.mjs
+   npm run sync:kakao-trade -- --stats
    ```
 4. 아래 2곳의 기본 트리 버전을 `1_0`으로 올리고 `POB2_ABSENT_GEM_IDS`에서 1.0 신규 젬이 해결되었는지 확인합니다:
    - `src/engine/pob2XmlCodec.ts`: `POB2_TREE_VERSION = '1_0'`, `POB2_TREE_VERSIONS`에 `'1_0'` 추가

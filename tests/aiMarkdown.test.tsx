@@ -90,13 +90,13 @@ describe('AiMarkdown GFM renderer', () => {
 
   it('handles allowlisted links, non-allowlisted copy buttons, and unsafe schemes safely', () => {
     const md = [
-      '- [공식 거래소](https://poe.game.daum.net/trade2)',
+      '- [공식 거래소](https://poe.kakaogames.com/trade2)',
       '- [외부 통계](https://poe.ninja/poe2)',
       '- [위험 링크](javascript:alert(1))',
     ].join('\n');
 
     const html = renderMd(md);
-    expect(html).toContain('<a class="ai-md-link" href="https://poe.game.daum.net/trade2" title="https://poe.game.daum.net/trade2">공식 거래소</a>');
+    expect(html).toContain('<a class="ai-md-link" href="https://poe.kakaogames.com/trade2" title="https://poe.kakaogames.com/trade2">공식 거래소</a>');
     expect(html).toContain('<button type="button" class="ai-md-link ai-md-link-copy" title="https://poe.ninja/poe2 (클릭해 주소 복사)">외부 통계</button>');
     expect(html).not.toContain('href="https://poe.ninja');
     expect(html).not.toContain('javascript:');

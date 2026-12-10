@@ -731,7 +731,7 @@ describe('wl CLI command registry coverage', () => {
     await call('trade.select', { preset: INITIAL_TRADE_PRESETS[0].id });
     await call('trade.preset.update', { preset: INITIAL_TRADE_PRESETS[0].id, patch: { maxExaltPrice: 55 } });
     const tUrl = await call('trade.url', { preset: INITIAL_TRADE_PRESETS[0].id, site: 'kr' });
-    expect(tUrl.url).toContain('poe.game.daum.net');
+    expect(tUrl.url).toContain('poe.kakaogames.com');
 
     // 6. Reforge & Market
     await call('item.appraise', { text: SAMPLE_CLIPBOARD_ITEMS[0].text });
@@ -856,7 +856,7 @@ describe('wl CLI command registry coverage', () => {
 
     // 12. Build Trade
     const weights = await call('build.trade.weights', { slot: 'amulet', objective: 'balanced', maxExalt: 60 });
-    expect(weights.tradeUrlKr).toContain('poe.game.daum.net');
+    expect(weights.tradeUrlKr).toContain('poe.kakaogames.com');
     const cmpItem = await call('build.trade.compare', { text: SAMPLE_CLIPBOARD_ITEMS[0].text, slot: 'weapon' });
     expect(cmpItem.rows.length).toBeGreaterThan(5);
     const bRegex = await call('build.trade.regex', { lang: 'ko', save: true });

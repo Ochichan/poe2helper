@@ -97,12 +97,14 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     };
     const fallbackParsed = parsePoeNinjaUniqueEconomy(noRatePayload, 110);
     expect(fallbackParsed.divineExRate).toBe(110);
+    expect(fallbackParsed.liveDivineExRate).toBeNull();
     expect(fallbackParsed.priceExByName['dream fragments']).toBe(825);
     expect(fallbackParsed.priceExByName['ingenuity']).toBe(356.4);
     expect(fallbackParsed.priceExByName['budget ring']).toBeUndefined();
+    expect(parsed.liveDivineExRate).toBe(120);
   });
 
-  it('parsePoe2ScoutUniqueEconomy가 currentPrice, 중복 최저가 및 quantity 합산을 파싱한다', () => {
+  it('parsePoe2ScoutUniqueEconomy가 PascalCase v1 API와 camelCase 레거시 응답을 모두 파싱한다', () => {
     const scoutJson = {
       items: [
         { name: 'Dream Fragments', currentPrice: 890.26, quantity: 14 },
@@ -118,6 +120,17 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     expect(parsed.priceExByName['pillar-of-the-caged-god']).toBe(12.3);
     expect(parsed.listingCountByName['pillar-of-the-caged-god']).toBe(110);
     expect(parsed.priceExByName['broken entry']).toBeUndefined();
+
+    const v1Pascal = parsePoe2ScoutUniqueEconomy({
+      CurrentPage: 1,
+      Pages: 1,
+      Total: 1,
+      Items: [
+        { Name: 'Temporalis', Text: 'Temporalis Silk Robe', CurrentPrice: 2400.56, CurrentQuantity: 7 },
+      ],
+    });
+    expect(v1Pascal.priceExByName['temporalis']).toBe(2400.6);
+    expect(v1Pascal.listingCountByName['temporalis']).toBe(7);
   });
 
   it('extractPopularUniqueNames가 매물 수 기준 상위 20%와 가격 기준 폴백을 정확히 산출한다', () => {
@@ -218,5 +231,142 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
 
     await fetchUniqueMarketSnapshot('Standard', { serverBaseUrl: mockLiveServer, force: true });
     expect(requestCount).toBe(2);
+  });
+
+  it('PR #35 리뷰 수정: live divine 환율 보존, 미등록 리그 팬아웃 차단, 오프라인 음수 캐시 및 동시 요청 중복 제거', async () => {
+    const calledUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+
+      // League discovery endpoints
+      if (url.includes('/poe2/api/data/index-state')) {
+        return new Response(
+          JSON.stringify({ economyLeagues: [{ name: 'Standard', hardcore: false, isPrivate: false }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/poe2/Leagues')) {
+        return new Response(
+          JSON.stringify([{ Value: 'Standard', IsCurrent: true, DivinePrice: 350 }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/trade2/data/leagues')) {
+        return new Response(
+          JSON.stringify({ result: [{ id: 'Standard', realm: 'poe2', text: 'Standard' }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      // UniqueArmours carries live divineExRate = 360; UniqueWeapons omits core.rates (must NOT overwrite 360 with fallback 112).
+      if (url.includes('type=UniqueArmours') && url.includes('league=Standard')) {
+        return new Response(
+          JSON.stringify({
+            core: { primary: 'divine', rates: { exalted: 360 } },
+            lines: [{ name: 'Temporalis', primaryValue: 10, count: 12 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('type=UniqueWeapons') && url.includes('league=Standard')) {
+        return new Response(
+          JSON.stringify({
+            core: { primary: 'divine' },
+            lines: [{ name: 'Widowhail', primaryValue: 2, count: 30 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/economy/stash/current/item/overview') && url.includes('league=Standard')) {
+        return new Response(JSON.stringify({ core: { primary: 'divine' }, lines: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      // Exchange Currency + Ritual for /api/market/rates
+      if (url.includes('/economy/exchange/current/overview') && url.includes('type=Currency') && url.includes('league=Standard')) {
+        return new Response(
+          JSON.stringify({
+            core: { primary: 'divine', rates: { exalted: 360 }, items: [{ id: 'divine', name: 'Divine Orb' }] },
+            items: [{ id: 'chaos', name: 'Chaos Orb' }],
+            lines: [
+              { id: 'divine', primaryValue: 1, volumePrimaryValue: 500 },
+              { id: 'chaos', primaryValue: 0.05, volumePrimaryValue: 400, sparkline: { totalChange: 5, data: [0, 5] } },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/economy/exchange/current/overview') && url.includes('type=Ritual') && url.includes('league=Standard')) {
+        return new Response(
+          JSON.stringify({
+            core: { primary: 'divine', rates: { exalted: 360 } },
+            items: [{ id: 'an-audience-with-the-king', name: 'An Audience with the King' }],
+            lines: [{ id: 'an-audience-with-the-king', primaryValue: 0.5, volumePrimaryValue: 20 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      return new Response('', { status: 404 });
+    };
+
+    const base = await startSquadTestServer({ skipExternalFetch: false, fetchFn: mockFetch });
+
+    // 1. Live league discovery endpoint
+    const leaguesResp = await fetch(`${base}/api/market/leagues`);
+    expect(leaguesResp.status).toBe(200);
+    const leaguesJson = (await leaguesResp.json()) as { isLive: boolean; leagues: Array<{ slug: string }> };
+    expect(leaguesJson.isLive).toBe(true);
+    expect(leaguesJson.leagues.some((l) => l.slug === 'Standard')).toBe(true);
+
+    // 2. Arbitrary unknown league must NOT fan out to poe.ninja or poe2scout market endpoints.
+    calledUrls.length = 0;
+    const bogon = await fetch(`${base}/api/market/uniques?league=attacker-random-league-xyz`);
+    expect(bogon.status).toBe(200);
+    const bogonJson = (await bogon.json()) as UniqueMarketSnapshot;
+    expect(bogonJson.isLive).toBe(false);
+    expect(calledUrls.filter((u) => u.includes('/economy/') || u.includes('/Uniques/'))).toHaveLength(0);
+
+    // 3. Concurrent requests for an offline known league share one in-flight probe AND cache the offline snapshot for 60s.
+    calledUrls.length = 0;
+    const [o1, o2] = await Promise.all([
+      fetch(`${base}/api/market/uniques?league=Hardcore`),
+      fetch(`${base}/api/market/uniques?league=Hardcore`),
+    ]);
+    expect(o1.status).toBe(200);
+    expect(o2.status).toBe(200);
+    const firstOfflineCalls = calledUrls.length;
+    expect(firstOfflineCalls).toBeLessThanOrEqual(4); // 2 ninja probes + 2 scout probes max, deduplicated across o1 & o2
+
+    // Subsequent call within 60s hits negative cache with 0 outbound calls.
+    calledUrls.length = 0;
+    const o3 = await fetch(`${base}/api/market/uniques?league=Hardcore`);
+    expect(o3.status).toBe(200);
+    expect(calledUrls).toHaveLength(0);
+
+    // 4. Live unique fetch preserves live divineExRate (360) even when UniqueWeapons lacks core.rates.
+    calledUrls.length = 0;
+    const liveUniq = await fetch(`${base}/api/market/uniques?league=Standard`);
+    expect(liveUniq.status).toBe(200);
+    const liveUniqJson = (await liveUniq.json()) as UniqueMarketSnapshot;
+    expect(liveUniqJson.isLive).toBe(true);
+    expect(liveUniqJson.divineExRate).toBe(360);
+    expect(liveUniqJson.priceExByName['temporalis']).toBe(3600);
+    expect(liveUniqJson.priceExByName['widowhail']).toBe(720); // converted at preserved live 360 rate!
+
+    // 5. Live /api/market/rates hits /economy/exchange/current/overview and joins items[] across categories (Currency + Ritual).
+    const liveRatesResp = await fetch(`${base}/api/market/rates?league=Standard`);
+    expect(liveRatesResp.status).toBe(200);
+    const liveRates = (await liveRatesResp.json()) as {
+      isLive: boolean;
+      items: Array<{ id: string; priceEx: number }>;
+    };
+    expect(liveRates.isLive).toBe(true);
+    expect(liveRates.items.find((i) => i.id === 'divine')?.priceEx).toBe(360);
+    expect(liveRates.items.find((i) => i.id === 'chaos')?.priceEx).toBe(18);
+    expect(liveRates.items.find((i) => i.id === 'audience-king')?.priceEx).toBe(180);
   });
 });

@@ -220,11 +220,15 @@ local function with_boss_baseline(b, args, fn)
 	for _, slot in ipairs(b.itemsTab.orderedSlots or {}) do
 		if slot.slotName and (slot.slotName:find("^Flask") or slot.slotName:find("^Charm")) then
 			local setSlot = activeItemSet and activeItemSet[slot.slotName]
+			local setActive = nil
+			if setSlot ~= nil then
+				setActive = setSlot.active
+			end
 			savedSlots[#savedSlots + 1] = {
 				slot = slot,
 				active = slot.active,
 				setSlot = setSlot,
-				setActive = setSlot and setSlot.active or nil,
+				setActive = setActive,
 			}
 		end
 	end
@@ -1040,121 +1044,126 @@ function M.batchEvaluateCandidates(args)
 		end
 
 		-- Pass 2: optional per-candidate UNBUFFED ratio using a single save/restore cycle.
-		if includeUnbuffed and #pendingUnbuffed > 0 and now_ms() - started < budgetMs then
-			local spec = b.spec
-			local savedAlloc = {}
-			for nid, nd in pairs(spec.allocNodes or {}) do
-				savedAlloc[nid] = nd
-			end
-			local activeSet = b.itemsTab.activeItemSet
-			local prevMode = b.calcsTab.input.misc_buffMode
-			local touchedSlots = {}
-			local savedTemps = {}
-			local nextTempId = -201
-
-			local function save_slot_once(slotName)
-				if touchedSlots[slotName] then
-					return touchedSlots[slotName]
-				end
-				local sl = b.itemsTab.slots[slotName]
-				if not sl then
-					return nil
-				end
-				local setSl = activeSet and activeSet[slotName]
-				local rec = {
-					slot = sl,
-					origSel = sl.selItemId,
-					setSlot = setSl,
-					origSetSel = setSl and setSl.selItemId or nil,
-				}
-				touchedSlots[slotName] = rec
-				return rec
-			end
-
-			local function reset_to_base_in_memory()
+		if includeUnbuffed and #pendingUnbuffed > 0 then
+			if now_ms() - started >= budgetMs then
+				timedOut = true
+			else
+				local spec = b.spec
+				local savedAlloc = {}
 				for nid, nd in pairs(spec.allocNodes or {}) do
-					if not savedAlloc[nid] then
-						nd.alloc = false
-						spec.allocNodes[nid] = nil
-					end
+					savedAlloc[nid] = nd
 				end
-				for nid, nd in pairs(savedAlloc) do
-					nd.alloc = true
-					spec.allocNodes[nid] = nd
-				end
-				for _, rec in pairs(touchedSlots) do
-					rec.slot.selItemId = rec.origSel
-					if rec.setSlot then
-						rec.setSlot.selItemId = rec.origSetSel
-					end
-				end
-			end
+				local activeSet = b.itemsTab.activeItemSet
+				local prevMode = b.calcsTab.input.misc_buffMode
+				local touchedSlots = {}
+				local savedTemps = {}
+				local nextTempId = -201
 
-			pcall(function()
-				b.calcsTab.input.misc_buffMode = "UNBUFFED"
-				for _, entry in ipairs(pendingUnbuffed) do
-					if now_ms() - started >= budgetMs then
-						break
+				local function save_slot_once(slotName)
+					if touchedSlots[slotName] then
+						return touchedSlots[slotName]
 					end
-					reset_to_base_in_memory()
-					for nd in pairs(entry.addNodes) do
+					local sl = b.itemsTab.slots[slotName]
+					if not sl then
+						return nil
+					end
+					local setSl = activeSet and activeSet[slotName]
+					local rec = {
+						slot = sl,
+						origSel = sl.selItemId,
+						setSlot = setSl,
+						origSetSel = setSl and setSl.selItemId or nil,
+					}
+					touchedSlots[slotName] = rec
+					return rec
+				end
+
+				local function reset_to_base_in_memory()
+					for nid, nd in pairs(spec.allocNodes or {}) do
+						if not savedAlloc[nid] then
+							nd.alloc = false
+							spec.allocNodes[nid] = nil
+						end
+					end
+					for nid, nd in pairs(savedAlloc) do
 						nd.alloc = true
-						spec.allocNodes[nd.id] = nd
+						spec.allocNodes[nid] = nd
 					end
-					for nd in pairs(entry.removeNodes) do
-						nd.alloc = false
-						spec.allocNodes[nd.id] = nil
+					for _, rec in pairs(touchedSlots) do
+						rec.slot.selItemId = rec.origSel
+						if rec.setSlot then
+							rec.setSlot.selItemId = rec.origSetSel
+						end
 					end
-					for _, sw in ipairs(entry.swaps) do
-						local rec = save_slot_once(sw.slotName)
-						if rec then
-							local tempId = nextTempId
-							nextTempId = nextTempId - 1
-							savedTemps[tempId] = b.itemsTab.items[tempId]
-							b.itemsTab.items[tempId] = sw.item
-							rec.slot.selItemId = tempId
-							if rec.setSlot then
-								rec.setSlot.selItemId = tempId
-							end
-							if sw.item.base and sw.item.base.type == "Sceptre" and string.match(sw.slotName, "^Weapon 1") then
-								local offName = sw.slotName == "Weapon 1" and "Weapon 2" or "Weapon 2 Swap"
-								local offRec = save_slot_once(offName)
-								if offRec then
-									local offItem = offRec.origSel and offRec.origSel ~= 0 and b.itemsTab.items[offRec.origSel]
-									if offItem and offItem.base and offItem.base.type == "Quiver" then
-										offRec.slot.selItemId = 0
-										if offRec.setSlot then
-											offRec.setSlot.selItemId = 0
+				end
+
+				pcall(function()
+					b.calcsTab.input.misc_buffMode = "UNBUFFED"
+					for _, entry in ipairs(pendingUnbuffed) do
+						if now_ms() - started >= budgetMs then
+							timedOut = true
+							break
+						end
+						reset_to_base_in_memory()
+						for nd in pairs(entry.addNodes) do
+							nd.alloc = true
+							spec.allocNodes[nd.id] = nd
+						end
+						for nd in pairs(entry.removeNodes) do
+							nd.alloc = false
+							spec.allocNodes[nd.id] = nil
+						end
+						for _, sw in ipairs(entry.swaps) do
+							local rec = save_slot_once(sw.slotName)
+							if rec then
+								local tempId = nextTempId
+								nextTempId = nextTempId - 1
+								savedTemps[tempId] = b.itemsTab.items[tempId]
+								b.itemsTab.items[tempId] = sw.item
+								rec.slot.selItemId = tempId
+								if rec.setSlot then
+									rec.setSlot.selItemId = tempId
+								end
+								if sw.item.base and sw.item.base.type == "Sceptre" and string.match(sw.slotName, "^Weapon 1") then
+									local offName = sw.slotName == "Weapon 1" and "Weapon 2" or "Weapon 2 Swap"
+									local offRec = save_slot_once(offName)
+									if offRec then
+										local offItem = offRec.origSel and offRec.origSel ~= 0 and b.itemsTab.items[offRec.origSel]
+										if offItem and offItem.base and offItem.base.type == "Quiver" then
+											offRec.slot.selItemId = 0
+											if offRec.setSlot then
+												offRec.setSlot.selItemId = 0
+											end
 										end
 									end
 								end
 							end
 						end
-					end
-					spec:BuildAllDependsAndPaths()
-					b.modFlag = true
-					local okRecalc = pcall(wl.recalc)
-					restore_granted_gems(gemSnap)
-					if okRecalc and b.calcsTab.calcsOutput then
-						local cuStats = read_full_stats(b, b.calcsTab.calcsOutput, true)
-						local unbDps = primary_dps(cuStats)
-						if unbDps >= 0 then
-							entry.row.unbuffedRatioPct = round2(unbDps / entry.effDps * 100)
+						spec:BuildAllDependsAndPaths()
+						b.modFlag = true
+						local okRecalc = pcall(wl.recalc)
+						restore_granted_gems(gemSnap)
+						if okRecalc and b.calcsTab.calcsOutput then
+							local cuStats = read_full_stats(b, b.calcsTab.calcsOutput, true)
+							local unbDps = primary_dps(cuStats)
+							if unbDps >= 0 then
+								entry.row.unbuffedRatioPct = round2(unbDps / entry.effDps * 100)
+							end
 						end
 					end
-				end
-			end)
+				end)
 
-			-- Unconditional single restore back to baseline state.
-			reset_to_base_in_memory()
-			for tempId, prev in pairs(savedTemps) do
-				b.itemsTab.items[tempId] = prev
+				-- Unconditional single restore back to baseline state.
+				reset_to_base_in_memory()
+				for tempId, prev in pairs(savedTemps) do
+					b.itemsTab.items[tempId] = prev
+				end
+				b.calcsTab.input.misc_buffMode = prevMode
+				spec:BuildAllDependsAndPaths()
+				b.modFlag = true
+				pcall(wl.recalc)
+				restore_granted_gems(gemSnap)
 			end
-			b.calcsTab.input.misc_buffMode = prevMode
-			spec:BuildAllDependsAndPaths()
-			b.modFlag = true
-			pcall(wl.recalc)
-			restore_granted_gems(gemSnap)
 		end
 
 		return {
@@ -1180,61 +1189,121 @@ local function diff_breakdowns(beforeMap, afterMap)
 		local bData = beforeMap[statName]
 		local aData = afterMap[statName]
 		if aData and aData.found then
-			local bBySig = {}
-			if bData and bData.found and type(bData.mods) == "table" then
-				for _, m in ipairs(bData.mods) do
-					local sig = mod_signature(m)
-					bBySig[sig] = m
+			-- Group before/after mods into multiset buckets by signature so multiple
+			-- lines sharing name/type/source never overwrite each other.
+			local bBuckets = {}
+			local aBuckets = {}
+			local sigOrder = {}
+			local sigSeen = {}
+
+			local function record_sig(sig)
+				if not sigSeen[sig] then
+					sigSeen[sig] = true
+					t_insert(sigOrder, sig)
 				end
 			end
-			local aBySig = {}
-			local added = {}
-			local changed = {}
+
 			for _, m in ipairs(aData.mods or {}) do
 				local sig = mod_signature(m)
-				aBySig[sig] = m
-				local prev = bBySig[sig]
-				if not prev then
-					t_insert(added, {
-						change = "added",
-						displayValue = m.displayValue or "",
-						value = m.value,
-						type = m.type or "",
-						source = m.source or "",
-						sourceName = m.sourceName or "",
-						name = m.name or "",
-						nodeId = m.nodeId,
-					})
-				elseif prev.displayValue ~= m.displayValue then
-					t_insert(changed, {
-						change = "changed",
-						beforeValue = prev.displayValue or "",
-						displayValue = m.displayValue or "",
-						value = m.value,
-						type = m.type or "",
-						source = m.source or "",
-						sourceName = m.sourceName or "",
-						name = m.name or "",
-						nodeId = m.nodeId,
-					})
+				record_sig(sig)
+				local list = aBuckets[sig]
+				if not list then
+					list = {}
+					aBuckets[sig] = list
 				end
+				t_insert(list, m)
 			end
-			local removed = {}
 			if bData and bData.found and type(bData.mods) == "table" then
 				for _, m in ipairs(bData.mods) do
 					local sig = mod_signature(m)
-					if not aBySig[sig] then
-						t_insert(removed, {
-							change = "removed",
-							displayValue = m.displayValue or "",
-							value = m.value,
-							type = m.type or "",
-							source = m.source or "",
-							sourceName = m.sourceName or "",
-							name = m.name or "",
-							nodeId = m.nodeId,
-						})
+					record_sig(sig)
+					local list = bBuckets[sig]
+					if not list then
+						list = {}
+						bBuckets[sig] = list
 					end
+					t_insert(list, m)
+				end
+			end
+
+			local added = {}
+			local changed = {}
+			local removed = {}
+
+			for _, sig in ipairs(sigOrder) do
+				local bList = bBuckets[sig] or {}
+				local aList = aBuckets[sig] or {}
+				local bMatched = {}
+				local aMatched = {}
+
+				-- Step 1: cancel identical (signature + displayValue) occurrences 1-to-1.
+				for ai, am in ipairs(aList) do
+					local aDisp = tostring(am.displayValue or "")
+					for bi, bm in ipairs(bList) do
+						if not bMatched[bi] and tostring(bm.displayValue or "") == aDisp then
+							aMatched[ai] = true
+							bMatched[bi] = true
+							break
+						end
+					end
+				end
+
+				local aUnmatched = {}
+				for ai, am in ipairs(aList) do
+					if not aMatched[ai] then
+						t_insert(aUnmatched, am)
+					end
+				end
+				local bUnmatched = {}
+				for bi, bm in ipairs(bList) do
+					if not bMatched[bi] then
+						t_insert(bUnmatched, bm)
+					end
+				end
+
+				-- Step 2: pair unmatched lines with the same signature as changed;
+				-- leftovers are added or removed.
+				local pairCount = m_min(#aUnmatched, #bUnmatched)
+				for k = 1, pairCount do
+					local bm = bUnmatched[k]
+					local am = aUnmatched[k]
+					t_insert(changed, {
+						change = "changed",
+						beforeValue = bm.displayValue or "",
+						displayValue = am.displayValue or "",
+						value = am.value,
+						type = am.type or "",
+						source = am.source or "",
+						sourceName = am.sourceName or "",
+						name = am.name or "",
+						nodeId = am.nodeId,
+					})
+				end
+				for k = pairCount + 1, #aUnmatched do
+					local am = aUnmatched[k]
+					t_insert(added, {
+						change = "added",
+						displayValue = am.displayValue or "",
+						value = am.value,
+						type = am.type or "",
+						source = am.source or "",
+						sourceName = am.sourceName or "",
+						name = am.name or "",
+						nodeId = am.nodeId,
+					})
+				end
+				for k = pairCount + 1, #bUnmatched do
+					local bm = bUnmatched[k]
+					t_insert(removed, {
+						change = "removed",
+						displayValue = bm.displayValue or "",
+						value = bm.value,
+						type = bm.type or "",
+						source = bm.source or "",
+						sourceName = bm.sourceName or "",
+						name = bm.name or "",
+						nodeId = bm.nodeId,
+					})
 				end
 			end
 
@@ -1327,12 +1396,22 @@ function M.ablateCandidate(args)
 				end
 				if type(g.items) == "table" then
 					for _, it in ipairs(g.items) do
-						if type(it) == "table" and type(it.slot) == "string" and type(it.raw) == "string" then
-							local parsed = parse_item_for_slot(b, it.slot, it.raw)
-							if parsed then
-								t_insert(parsedGroup.swaps, { slotName = it.slot, item = parsed })
-							end
+						if type(it) ~= "table" or type(it.slot) ~= "string" or type(it.raw) ~= "string" then
+							error("ablateCandidate group '" .. parsedGroup.id .. "' has invalid item entry", 0)
 						end
+						local parsed, err = parse_item_for_slot(b, it.slot, it.raw)
+						if not parsed then
+							error(
+								"ablateCandidate group '"
+									.. parsedGroup.id
+									.. "' item parse failed ("
+									.. tostring(it.slot)
+									.. "): "
+									.. tostring(err),
+								0
+							)
+						end
+						t_insert(parsedGroup.swaps, { slotName = it.slot, item = parsed })
 					end
 				end
 				t_insert(groups, parsedGroup)

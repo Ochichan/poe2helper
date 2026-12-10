@@ -13,6 +13,7 @@
     "eval:ai": "AI_COACH_EVAL=1 vitest run tests/aiCoachEval.test.ts",
     "typecheck": "tsc --noEmit",
     "server": "node server/index.mjs",
+    "sync:kakao-trade": "node scripts/sync-kakao-trade2-ko.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

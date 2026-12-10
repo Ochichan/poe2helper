@@ -315,7 +315,7 @@ describe('trade: stat weights, trade URLs, item comparison, and vendor regex', (
     const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, base, 'weapon', 'dps', 100);
     expect(report.weights.length).toBeGreaterThan(5);
     expect(report.weights[0].score).toBeGreaterThanOrEqual(report.weights[1].score);
-    expect(report.tradeUrlKr).toContain('https://poe.game.daum.net/trade2/search/poe2/');
+    expect(report.tradeUrlKr).toContain('https://poe.kakaogames.com/trade2/search/poe2/');
     expect(report.tradeUrlGlobal).toContain('https://www.pathofexile.com/trade2/search/poe2/');
   });
 

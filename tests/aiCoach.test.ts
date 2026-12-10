@@ -777,4 +777,27 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       setPob2Transport(null);
     }
   });
+
+  it('PR #35 리뷰 수정: 외계인 빌드 숏컷에서 최적화 도구가 실패하면 8대 Floor 미달 대신 탐색 오류를 보고한다', async () => {
+    const brokenStore = makeMinimalStore();
+    // Remove bundle so optimize_build_search returns an error payload (ok: false, no feasibleFound).
+    (brokenStore as unknown as { pob2Bundle: null }).pob2Bundle = null;
+
+    const result = await runAiTurn({
+      store: brokenStore,
+      settings: {
+        ...DEFAULT_AI_SETTINGS,
+        provider: 'local_coach',
+      },
+      history: [],
+      userText: '외계인 극효율 빌드 찾아줘',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+
+    expect(result.status).toBe('done');
+    expect(result.content).toContain('오류가 발생');
+    expect(result.content).not.toContain('8대 하드 Floor');
+    expect(result.content).not.toContain('무음 완화 금지');
+  });
 });

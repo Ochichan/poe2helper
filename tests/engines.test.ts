@@ -20,7 +20,17 @@ import {
   evaluateGoldImpact,
   parseRateLimitHeaders,
 } from '../src/engine/tradeEngine';
-import { mergeMarketPrices, parsePoe2ScoutEconomy, parsePoeNinjaEconomy } from '../src/services/marketRates';
+import {
+  mergeDiscoveredLeagues,
+  mergeMarketPrices,
+  parseOfficialTradeLeagues,
+  parsePoe2ScoutEconomy,
+  parsePoe2ScoutEconomyDetails,
+  parsePoe2ScoutLeagues,
+  parsePoeNinjaEconomy,
+  parsePoeNinjaEconomyDetails,
+  parsePoeNinjaLeagues,
+} from '../src/services/marketRates';
 
 describe('Client.txt 로그 파서 (한글·영문 지원)', () => {
   it('영문 은신처 입장 로그를 정확히 감지한다', () => {
@@ -137,7 +147,7 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(payload.query.filters.misc_filters?.filters.fractured_item?.option).toBe('true');
 
     const url = buildOfficialTradeUrl(preset, true);
-    expect(url).toContain('poe.game.daum.net/trade2/search/poe2/');
+    expect(url).toContain('poe.kakaogames.com/trade2/search/poe2/');
 
     const safe = evaluateGoldImpact(5000, 70000, 14000);
     expect(safe.level).toBe('safe');
@@ -319,5 +329,86 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(unmatched.isLive).toBe(false);
     expect(unmatched.source).toBe('snapshot');
     expect(unmatched.items[0].priceEx).toBe(2450);
+  });
+
+  it('poe.ninja Exchange items[] 조인·sparkline과 poe2scout PascalCase·PriceLogs 및 리그 자동 탐색을 파싱한다', () => {
+    const exchangeDetails = parsePoeNinjaEconomyDetails({
+      core: {
+        primary: 'divine',
+        rates: { exalted: 200 },
+        items: [{ id: 'divine', name: 'Divine Orb' }],
+      },
+      items: [
+        { id: 'an-audience-with-the-king', name: 'An Audience with the King' },
+        { id: 'soul-core-of-azcapa', name: 'Soul Core of Azcapa' },
+      ],
+      lines: [
+        {
+          id: 'an-audience-with-the-king',
+          primaryValue: 1.5,
+          volumePrimaryValue: 62,
+          sparkline: { totalChange: 20, data: [0, 5, 10, 15, 20] },
+        },
+        {
+          id: 'soul-core-of-azcapa',
+          primaryValue: 0.8,
+          volumePrimaryValue: 12,
+        },
+      ],
+    });
+    const audience = exchangeDetails.get('an audience with the king');
+    expect(audience?.priceEx).toBe(300);
+    expect(audience?.volumeLevel).toBe('높음');
+    expect(audience?.trend?.length).toBe(5);
+    expect(audience?.trend?.[audience.trend.length - 1]).toBe(300);
+    expect(audience?.change24h).toBeCloseTo(4.3, 1);
+    expect(exchangeDetails.get('soul core of azcapa')?.priceEx).toBe(160);
+
+    const scoutDetails = parsePoe2ScoutEconomyDetails({
+      CurrentPage: 1,
+      Pages: 1,
+      Total: 1,
+      Items: [
+        {
+          ApiId: 'greater-essence-of-haste',
+          Text: 'Greater Essence of Haste',
+          CurrentPrice: 92.4,
+          CurrentQuantity: 40,
+          PriceLogs: [
+            null,
+            { Price: 84, Time: '2026-12-09T00:00:00Z', Quantity: 35 },
+            { Price: 80, Time: '2026-12-08T00:00:00Z', Quantity: 28 },
+          ],
+        },
+      ],
+    });
+    const haste = scoutDetails.get('greater essence of haste');
+    expect(haste?.priceEx).toBe(92.4);
+    expect(haste?.trend).toEqual([80, 84, 92.4]);
+    expect(haste?.change24h).toBe(10);
+    expect(haste?.volumeLevel).toBe('보통');
+
+    const ninjaLeagues = parsePoeNinjaLeagues({
+      economyLeagues: [
+        { name: 'Conquerors of Wraeclast', hardcore: false, isPrivate: false },
+        { name: 'Private Test', hardcore: false, isPrivate: true },
+      ],
+    });
+    const scoutLeagues = parsePoe2ScoutLeagues([
+      { Value: 'Conquerors of Wraeclast', IsCurrent: true, DivinePrice: 128.5 },
+      { Value: 'Old Archived League', IsCurrent: false, DivinePrice: 500 },
+      { Value: 'Standard', IsCurrent: false, DivinePrice: 1669 },
+    ]);
+    const officialLeagues = parseOfficialTradeLeagues({
+      result: [{ id: 'Hardcore', realm: 'poe2', text: 'Hardcore' }],
+    });
+    const mergedLeagues = mergeDiscoveredLeagues([...ninjaLeagues, ...scoutLeagues, ...officialLeagues]);
+    expect(mergedLeagues[0].slug).toBe('Conquerors of Wraeclast');
+    expect(mergedLeagues[0].isLive).toBe(true);
+    expect(mergedLeagues[0].divineExRate).toBe(128.5);
+    expect(mergedLeagues.some((l) => l.slug === 'Private Test')).toBe(false);
+    expect(mergedLeagues.some((l) => l.slug === 'Old Archived League')).toBe(false);
+    expect(mergedLeagues.some((l) => l.slug === 'Standard')).toBe(true);
+    expect(mergedLeagues.some((l) => l.slug === 'Hardcore')).toBe(true);
   });
 });
