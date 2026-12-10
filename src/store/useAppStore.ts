@@ -66,7 +66,7 @@ import {
   previewProposalOnState,
   rebaseBuildProposal,
 } from '../ai/proposalEngine';
-import { AI_TOOL_DEFS, executeAiTool } from '../ai/toolRegistry';
+import { AI_TOOL_DEFS, executeAiToolAsync } from '../ai/toolRegistry';
 import { applyA2uiEnvelopes } from '../ai/a2ui/processor';
 import type { A2uiActionDispatch, A2uiSurfaceState } from '../ai/a2ui/types';
 import {
@@ -3254,7 +3254,7 @@ export function useAppStore() {
   );
 
   const executeAiToolCommand = useCallback(
-    (name: string, args: Record<string, unknown>) => {
+    async (name: string, args: Record<string, unknown>) => {
       const liveStore = storeSelfRef.current;
       if (!liveStore) {
         return {
@@ -3276,7 +3276,7 @@ export function useAppStore() {
           a2uiSurfaceCount: 0,
         };
       }
-      const res = executeAiTool(name, args, liveStore);
+      const res = await executeAiToolAsync(name, args, liveStore);
       if (res.createdProposal) {
         setAiProposals((prev) => [res.createdProposal!, ...prev].slice(0, 40));
       }

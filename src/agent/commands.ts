@@ -3388,7 +3388,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ name, args }, ctx) => {
       const parsedArgs =
         args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
-      const res = ctx.store().executeAiToolCommand(name, parsedArgs);
+      const res = await ctx.store().executeAiToolCommand(name, parsedArgs);
       if (res.proposalId || (res.a2uiSurfaceCount ?? 0) > 0) {
         await settled(ctx);
       }

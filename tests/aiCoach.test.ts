@@ -11,7 +11,8 @@ import {
   rebaseBuildProposal,
   simulateBuildProposal,
 } from '../src/ai/proposalEngine';
-import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
+import { AI_TOOL_DEFS, executeAiTool, executeAiToolAsync } from '../src/ai/toolRegistry';
+import { setPob2Transport } from '../src/services/pob2Bridge';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
@@ -661,5 +662,119 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       s.ready && Object.values(s.components).some((c) => c.componentType === 'BuildDiffCard'),
     );
     expect(hasAutoDiffCard).toBe(true);
+  });
+
+  it('supports optimize_support_links, atomic respec_tree, equip_pob_item, and async PoB2 enrichment', async () => {
+    const store = makeMinimalStore();
+
+    // 1. optimize_support_links returns exact 2L-6L optimal support progression
+    const optRes = executeAiTool('optimize_support_links', { maxLinks: 6 }, store);
+    expect(optRes.ok).toBe(true);
+    const optData = optRes.data as { steps: Array<{ links: number; dps: number }> };
+    expect(optData.steps.length).toBeGreaterThanOrEqual(4);
+    expect(optData.steps[optData.steps.length - 1].dps).toBeGreaterThanOrEqual(optData.steps[0].dps);
+
+    // 2. Atomic respec_tree removes leaves, adds connected path, and prunes any orphans cleanly
+    const cls = bundle.tree.classes.find((c) => c.id === store.pob2State.classId)!;
+    const allocSet = new Set(store.pob2State.allocatedNodeIds);
+    const removable = store.pob2State.allocatedNodeIds.find(
+      (id) => id !== cls.startNodeId && !bundle.tree.nodes[id]?.asc,
+    )!;
+    const frontier = Object.values(bundle.tree.nodes).find(
+      (n) => !n.asc && !allocSet.has(n.id) && n.adj.some((nb) => allocSet.has(nb) && nb !== removable),
+    )!;
+    const respecProp = executeAiTool(
+      'propose_build_changes',
+      {
+        titleKo: '원자적 리스펙 + PoB2 원문 장착 검증',
+        summaryKo: '연결성을 보존한 채 노드를 교체하고 PoB2 원문 고유 장비를 장착합니다.',
+        operations: [
+          {
+            kind: 'respec_tree',
+            removeNodeIds: [removable],
+            addNodeIds: [frontier.id],
+            temporalTag: 'rent_temp',
+          },
+          {
+            kind: 'equip_pob_item',
+            slotId: 'boots',
+            labelKo: 'Wanderlust',
+            priceEx: 1,
+            rawText: [
+              'Rarity: UNIQUE',
+              'Wanderlust',
+              'Wrapped Sandals',
+              'Energy Shield: 32',
+              '20% increased Movement Speed',
+              '+20 to maximum Energy Shield',
+            ].join('\n'),
+          },
+        ],
+      },
+      store,
+    );
+    expect(respecProp.ok).toBe(true);
+    expect(respecProp.createdProposal).toBeDefined();
+    const applied = applyBuildProposal(bundle, store.pob2State, respecProp.createdProposal!);
+    expect(applied.ok).toBe(true);
+    expect(applied.nextState!.allocatedNodeIds).toContain(frontier.id);
+    expect(applied.nextState!.allocatedNodeIds).not.toContain(removable);
+    expect(applied.nextState!.gear.boots.rawText).toContain('Wanderlust');
+    expect(applied.nextState!.gear.boots.nameKo).toContain('Wanderlust');
+
+    // 3. executeAiToolAsync respects AbortSignal
+    const ac = new AbortController();
+    ac.abort();
+    const aborted = await executeAiToolAsync('get_calcs_breakdown', { section: 'all' }, store, {
+      signal: ac.signal,
+    });
+    expect(aborted.ok).toBe(false);
+
+    // 4. executeAiToolAsync enriches with embedded PoB2 precise outputs when available
+    setPob2Transport({
+      status: async () => ({ available: true, booted: true, pobCommit: 'test', bootMs: 10, lastError: null }),
+      call: async () => JSON.stringify({ ok: true, result: {} }),
+    });
+    try {
+      const storeWithPrecise = {
+        ...store,
+        pobPrecise: {
+          view: { available: true, state: 'ready', stale: false, outputs: null, summary: null, loadWarnings: [], error: null, calcMs: 5, pobCommit: 'test', epoch: 1, engine: 'pob2' },
+          refresh: () => {},
+          withBuild: async <T,>(job: (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>) =>
+            job(async <R,>(method: string) => {
+              if (method === 'outputs') {
+                return {
+                  calcMode: 'EFFECTIVE',
+                  player: {
+                    CombinedDPS: 123456,
+                    TotalEHP: 45678,
+                    PhysicalMaximumHitTaken: 11200,
+                    ChaosMaximumHitTaken: 9500,
+                    NetManaRegen: 22.5,
+                    EffectiveMovementSpeedMod: 1.2,
+                  },
+                  minion: null,
+                  mainSkill: { socketGroup: 1, name: 'Spark', isMinion: false },
+                  socketGroups: [],
+                  fullDps: null,
+                  warnings: [],
+                  notCounted: [],
+                } as unknown as R;
+              }
+              return { base: {}, results: [], skipped: [], errors: [], ms: 1, calcs: 0, msPerNode: 0 } as unknown as R;
+            }),
+        },
+      } as unknown as AppStore;
+
+      const preciseRes = await executeAiToolAsync('get_calcs_breakdown', { section: 'all' }, storeWithPrecise);
+      expect(preciseRes.ok).toBe(true);
+      const data = preciseRes.data as { engineVerified?: string; pob2Precise?: { combinedDps: number; physMaxHit: number } };
+      expect(data.engineVerified).toBe('pob2');
+      expect(data.pob2Precise?.combinedDps).toBe(123456);
+      expect(data.pob2Precise?.physMaxHit).toBe(11200);
+    } finally {
+      setPob2Transport(null);
+    }
   });
 });

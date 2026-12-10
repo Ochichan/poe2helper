@@ -227,9 +227,11 @@ export interface AiToolTrace {
 export type ProposalOp =
   | { kind: 'allocate_node_path'; nodeId: string }
   | { kind: 'unallocate_node'; nodeId: string }
+  | { kind: 'respec_tree'; removeNodeIds: string[]; addNodeIds: string[]; temporalTag?: 'rent_temp' | 'endgame' }
   | { kind: 'set_anoint'; nodeId: string | null }
   | { kind: 'socket_jewel'; socketNodeId: string; jewelId: string | null }
   | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string }
+  | { kind: 'equip_pob_item'; slotId: GearSlotId; rawText: string; labelKo?: string; priceEx?: number }
   | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[] }
   | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string }
   | { kind: 'update_skill_supports'; setupId?: string; supportGemIds: string[]; disabledSupportIndices?: number[] }
@@ -241,6 +243,76 @@ export type ProposalOp =
   | { kind: 'toggle_atlas_node'; nodeId: string }
   | { kind: 'switch_patch_mode'; mode: Pob2PatchMode }
   | { kind: 'set_notes'; notes: string };
+
+export type HardFloorId =
+  | 'physMaxHit'
+  | 'eleMaxHit'
+  | 'chaosMaxHit'
+  | 'eleResCap'
+  | 'resourceSustain'
+  | 'spiritAndAttr'
+  | 'moveSpeed'
+  | 'actionSpeed';
+
+export type BudgetTierId = 'ssf_0ex' | 'budget_20ex' | 'mid_1div' | 'end_5div' | 'custom';
+
+export interface VerificationCertificate {
+  configLock: {
+    bossPreset: 'Pinnacle' | 'Boss';
+    bossPresetLabelKo: string;
+    resistPenaltyPct: number;
+    chargesForcedOff: true;
+    flasksForcedOff: true;
+    unprovenDebuffsForbidden: true;
+    selfAppliedDebuffsKo: Array<{ debuffKo: string; sourceKo: string }>;
+    customModsUntouched: true;
+    disabledUserBuffsKo: string[];
+  };
+  feasible: boolean;
+  budgetTier?: BudgetTierId;
+  antiMetaBlockedKo?: string[];
+  floors: Array<{
+    id: HardFloorId;
+    labelKo: string;
+    requiredText: string;
+    actualText: string;
+    passed: boolean;
+  }>;
+}
+
+export interface BuildProposalAudit {
+  niche: 'alien' | 'anti_meta_alien' | 'playable' | 'temporal_rent' | 'minimal';
+  engineVerified: 'pob2' | 'ts_fast';
+  estimatedCostEx: number | null;
+  respecPointsUsed: number;
+  certificate: VerificationCertificate;
+  synergyInteractions: Array<{
+    elementsKo: string[];
+    metric: 'dps' | 'ehp' | 'maxHit';
+    soloDeltasPct: number[];
+    combinedDeltaPct: number;
+    synergyBonusPct: number;
+    topBreakdownDiffs: string[];
+  }>;
+  playability: {
+    grade: '실전 권장' | '조작감 주의';
+    netManaPerSec: number;
+    unbuffedRatioPct: number | null;
+    physMaxHitRatio: number;
+    actionsPerSec: number;
+    flags: Array<{
+      severity: 'warn' | 'info';
+      code: 'oneshot_skew' | 'conditional_gap' | 'clunky_speed' | 'low_life_recovery' | 'price_unknown';
+      detailKo: string;
+    }>;
+  };
+  temporalPlan?: {
+    currentLevel: number;
+    targetLevel: number;
+    rentNodeIds: string[];
+    endgamePivotNodeIds: string[];
+  };
+}
 
 export interface BuildProposalDelta {
   key: string;
@@ -263,6 +335,7 @@ export interface BuildProposal {
   changesKo: string[];
   deltas: BuildProposalDelta[];
   simulatedState?: Pob2BuildState;
+  audit?: BuildProposalAudit;
 }
 
 export interface AiChatMessage {

@@ -11,10 +11,13 @@ import {
   type TradeWeightObjective,
 } from '../engine/buildTradeEngine';
 import {
+  computeOptimalSupportLinks,
   computeTopNodePower,
   findShortestPassivePath,
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
+import { hasPob2Engine } from '../services/pob2Bridge';
+import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -90,6 +93,18 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     parameters: { type: 'object', properties: {} },
   },
   {
+    name: 'optimize_support_links',
+    description:
+      '현재 주력 스킬의 호환 보조 젬 전체를 Pareto 지배 가지치기 + Branch-and-Bound로 탐색해 2L~6L 구간별 최적 서포트 젬 조합과 마나 비용을 산출합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        setupId: { type: 'string', description: '최적화할 스킬 세팅 ID (생략 시 현재 주력 스킬)' },
+        maxLinks: { type: 'number', minimum: 2, maximum: 6, description: '반환할 최대 링크 수 (기본 6)' },
+      },
+    },
+  },
+  {
     name: 'compute_trade_weights',
     description: '특정 장비 부위의 스탯별 DPS/EHP 기여도 가중치와 공식 PoE 2 거래소 검색 URL을 계산합니다.',
     parameters: {
@@ -154,7 +169,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
           type: 'array',
           items: { type: 'object' },
           description:
-            'ProposalOp 배열: allocate_node_path, unallocate_node, set_anoint, socket_jewel, equip_unique, craft_base, update_gear_mods, update_skill_supports, toggle_skill, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
+            'ProposalOp 배열: allocate_node_path, unallocate_node, respec_tree, set_anoint, socket_jewel, equip_unique, equip_pob_item, craft_base, update_gear_mods, update_skill_supports, toggle_skill, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
         },
       },
       required: ['titleKo', 'operations'],
@@ -212,6 +227,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   search_passive_nodes: '패시브 노드 검색',
   search_gems_and_gear: '젬·장비·고유 검색',
   evaluate_all_skills: '전체 스킬 DPS 평가',
+  optimize_support_links: '보조 젬 2L~6L 최적 조합 탐색',
   compute_trade_weights: '거래 가중치 계산',
   compare_item_text: '붙여넣기 매물 비교',
   generate_vendor_regex: '맞춤 정규식 생성',
@@ -433,6 +449,42 @@ export function executeAiTool(
           labelKo,
           summaryKo: `스킬 ${summary.rows.length}개 · Full DPS ${summary.fullDps.toLocaleString()}`,
           data: summary,
+        };
+      }
+
+      case 'optimize_support_links': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const setupId = typeof args.setupId === 'string' && args.setupId.trim() ? args.setupId.trim() : pob.activeSkillSetupId;
+        const maxLinks = Math.max(2, Math.min(6, Math.round(Number(args.maxLinks) || 6)));
+        const targetState =
+          setupId !== pob.activeSkillSetupId && pob.skills.some((s) => s.id === setupId)
+            ? { ...pob, activeSkillSetupId: setupId }
+            : pob;
+        const opt = computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, targetState);
+        const steps = opt.steps
+          .filter((st) => st.links <= maxLinks)
+          .map((st) => ({
+            links: st.links,
+            supportCount: st.supportCount,
+            dps: st.dps,
+            gainFromBasePct: st.gainFromBasePct,
+            gainFromPrevPct: st.gainFromPrevPct,
+            manaCostPerCast: st.manaCostPerCast,
+            supports: st.supports.map((g) => ({ id: g.id, nameKo: g.nameKo, name: g.name, manaMult: g.manaMult })),
+          }));
+        const best = steps[steps.length - 1];
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: best
+            ? `${best.links}L 최적 DPS ${best.dps.toLocaleString()} (+${best.gainFromBasePct}%, 후보 ${opt.compatibleCandidateCount}종)`
+            : `호환 보조 젬 ${opt.compatibleCandidateCount}종 분석 완료`,
+          data: {
+            activeSkillId: opt.activeSkillId,
+            baseUnlinkedDps: opt.baseUnlinkedDps,
+            compatibleCandidateCount: opt.compatibleCandidateCount,
+            steps,
+          },
         };
       }
 
@@ -718,4 +770,158 @@ export function executeAiTool(
       data: { error: err instanceof Error ? err.message : String(err) },
     };
   }
+}
+
+export interface ExecuteAiToolAsyncOptions {
+  signal?: AbortSignal;
+  onProgress?: (note: string) => void;
+}
+
+function readNum(obj: Record<string, unknown> | null | undefined, key: string): number | null {
+  const v = obj?.[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Asynchronous AI tool dispatcher. Uses the embedded PoB2 LuaJIT engine (`store.pobPrecise`)
+ * when available on desktop to enrich calculation/ranking results, while falling back cleanly
+ * to the fast TS engine in web/offline environments.
+ */
+export async function executeAiToolAsync(
+  toolName: string,
+  args: Record<string, unknown>,
+  store: AppStore,
+  opts: ExecuteAiToolAsyncOptions = {},
+): Promise<AiToolExecutionResult> {
+  if (opts.signal?.aborted) {
+    return {
+      ok: false,
+      labelKo: getAiToolLabelKo(toolName),
+      summaryKo: '사용자가 도구 실행을 취소했습니다.',
+      data: { error: 'aborted' },
+    };
+  }
+
+  const baseResult = executeAiTool(toolName, args, store);
+  const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';
+  const canUsePob2 =
+    enginePref !== 'fast' &&
+    hasPob2Engine() &&
+    Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
+
+  if (!baseResult.ok || !canUsePob2 || opts.signal?.aborted) {
+    return baseResult;
+  }
+
+  try {
+    if (toolName === 'get_calcs_breakdown') {
+      opts.onProgress?.('임베디드 PoB2 정밀 수치 동기화 중…');
+      const outputs = await store.pobPrecise.withBuild((call) => call<PobOutputs>('outputs'));
+      if (opts.signal?.aborted) return baseResult;
+      const p = outputs.player;
+      const precise = {
+        combinedDps: readNum(p, 'CombinedDPS') ?? readNum(p, 'TotalDPS'),
+        fullDps: outputs.fullDps?.combinedDPS ?? readNum(p, 'FullDPS'),
+        totalEhp: readNum(p, 'TotalEHP'),
+        life: readNum(p, 'Life'),
+        energyShield: readNum(p, 'EnergyShield'),
+        armour: readNum(p, 'Armour'),
+        evasion: readNum(p, 'Evasion'),
+        physMaxHit: readNum(p, 'PhysicalMaximumHitTaken'),
+        fireMaxHit: readNum(p, 'FireMaximumHitTaken'),
+        coldMaxHit: readNum(p, 'ColdMaximumHitTaken'),
+        lightningMaxHit: readNum(p, 'LightningMaximumHitTaken'),
+        chaosMaxHit: readNum(p, 'ChaosMaximumHitTaken'),
+        fireResist: readNum(p, 'FireResist'),
+        coldResist: readNum(p, 'ColdResist'),
+        lightningResist: readNum(p, 'LightningResist'),
+        chaosResist: readNum(p, 'ChaosResist'),
+        str: readNum(p, 'Str'),
+        dex: readNum(p, 'Dex'),
+        int: readNum(p, 'Int'),
+        reqStr: readNum(p, 'ReqStr'),
+        reqDex: readNum(p, 'ReqDex'),
+        reqInt: readNum(p, 'ReqInt'),
+        spirit: readNum(p, 'Spirit'),
+        spiritUnreserved: readNum(p, 'SpiritUnreserved'),
+        manaCost: readNum(p, 'ManaCost'),
+        manaPerSecondCost: readNum(p, 'ManaPerSecondCost'),
+        netManaRegen: readNum(p, 'NetManaRegen'),
+        manaLeechGainRate: readNum(p, 'ManaLeechGainRate'),
+        speed: readNum(p, 'Speed'),
+        effectiveMoveSpeedMod: readNum(p, 'EffectiveMovementSpeedMod'),
+        calcMode: outputs.calcMode ?? 'EFFECTIVE',
+        warnings: outputs.warnings,
+      };
+      const baseData =
+        baseResult.data && typeof baseResult.data === 'object' && !Array.isArray(baseResult.data)
+          ? (baseResult.data as Record<string, unknown>)
+          : { breakdown: baseResult.data };
+      return {
+        ...baseResult,
+        summaryKo: `PoB2 정밀 · DPS ${Math.round(precise.combinedDps ?? 0).toLocaleString()} · EHP ${Math.round(precise.totalEhp ?? 0).toLocaleString()}`,
+        data: { ...baseData, engineVerified: 'pob2', pob2Precise: precise },
+      };
+    }
+
+    if (toolName === 'rank_passive_nodes' && store.pob2Bundle) {
+      const dataObj = baseResult.data as {
+        metric?: 'dps' | 'ehp' | 'life' | 'es';
+        nodes?: Array<{
+          nodeId: string;
+          nameKo: string;
+          nameEn: string;
+          kind: string;
+          dpsGainPct: number;
+          ehpGainPct: number;
+          pathCost: number;
+          stats: string[];
+        }>;
+      };
+      const metric = dataObj.metric ?? 'dps';
+      const nodes = dataObj.nodes ?? [];
+      const numericIds = nodes
+        .map((n) => Number(n.nodeId))
+        .filter((id) => Number.isInteger(id) && id > 0)
+        .slice(0, 24);
+      if (numericIds.length > 0) {
+        opts.onProgress?.(`PoB2 정밀 엔진으로 상위 노드 ${numericIds.length}개 재검증 중…`);
+        const pobRes = await store.pobPrecise.withBuild((call) =>
+          call<PobNodePowerResult>('nodePower', { nodeIds: numericIds, mode: 'add' }),
+        );
+        if (!opts.signal?.aborted && pobRes.results.length > 0) {
+          const byId = new Map(pobRes.results.map((r) => [String(r.id), r]));
+          const metricKey =
+            metric === 'ehp' ? 'TotalEHP' : metric === 'life' ? 'Life' : metric === 'es' ? 'EnergyShield' : 'CombinedDPS';
+          const enriched = nodes
+            .map((n) => {
+              const row = byId.get(n.nodeId);
+              if (!row) return n;
+              const pathCost = Math.max(1, row.pathDist ?? n.pathCost);
+              return {
+                ...n,
+                pathCost,
+                dpsGainPct: Math.round((row.pct.CombinedDPS ?? n.dpsGainPct) * 100) / 100,
+                ehpGainPct: Math.round((row.pct.TotalEHP ?? n.ehpGainPct) * 100) / 100,
+                pob2Delta: row.deltas[metricKey] ?? 0,
+              };
+            })
+            .sort((a, b) => {
+              const aScore = ('pob2Delta' in a ? Number(a.pob2Delta) : 0) / Math.max(1, a.pathCost);
+              const bScore = ('pob2Delta' in b ? Number(b.pob2Delta) : 0) / Math.max(1, b.pathCost);
+              return bScore - aScore;
+            });
+          return {
+            ...baseResult,
+            summaryKo: `PoB2 정밀 ${metric.toUpperCase()} 기준 상위 ${enriched.length}개 노드 산출`,
+            data: { metric, engineVerified: 'pob2', nodes: enriched },
+          };
+        }
+      }
+    }
+  } catch {
+    // Graceful fallback to TS fast engine result if PoB2 VM is busy or unavailable.
+  }
+
+  return baseResult;
 }

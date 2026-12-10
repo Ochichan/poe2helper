@@ -21,7 +21,7 @@ import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { applyA2uiEnvelopes, extractA2uiFromMarkdown, isSurfaceRenderable } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
-import { AI_TOOL_DEFS, executeAiTool, getAiToolLabelKo } from './toolRegistry';
+import { AI_TOOL_DEFS, executeAiToolAsync, getAiToolLabelKo } from './toolRegistry';
 
 const MAX_TOOL_ROUNDS = 10;
 
@@ -93,20 +93,23 @@ export interface RunAiTurnResult {
 }
 
 async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnResult> {
-  const { store, userText, onUpdate, onRegisterProposal } = params;
+  const { store, userText, signal, onUpdate, onRegisterProposal } = params;
   const q = userText.toLowerCase();
   const traces: AiToolTrace[] = [];
   let surfaces: A2uiSurfaceState[] = [];
   const proposalIds: string[] = [];
 
-  const runTool = (name: string, args: Record<string, unknown>) => {
+  const runTool = async (name: string, args: Record<string, unknown>) => {
     const start = performance.now();
     const traceId = `tr-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const running: AiToolTrace = { id: traceId, name, labelKo: getAiToolLabelKo(name), status: 'running' };
     traces.push(running);
     onUpdate({ toolTraces: [...traces], statusNote: `${running.labelKo} 실행 중…` });
 
-    const res = executeAiTool(name, args, store);
+    const res = await executeAiToolAsync(name, args, store, {
+      signal,
+      onProgress: (note) => onUpdate({ statusNote: note }),
+    });
     const done: AiToolTrace = {
       ...running,
       status: res.ok ? 'ok' : 'error',
@@ -146,9 +149,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       metric === 'dps' ? 'dps' : /밸런스/i.test(chosenGoal) ? 'balanced' : 'ehp';
     const slotId = metric === 'dps' ? 'weapon' : 'body_armour';
 
-    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
-    const rankRes = runTool('rank_passive_nodes', { metric, limit: 3 });
-    const tradeRes = runTool('compute_trade_weights', { slotId, objective: tradeObjective, maxExalt: budgetEx });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+    const rankRes = await runTool('rank_passive_nodes', { metric, limit: 3 });
+    const tradeRes = await runTool('compute_trade_weights', { slotId, objective: tradeObjective, maxExalt: budgetEx });
     const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
       nodeId: string;
       nameKo: string;
@@ -167,7 +170,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
     const topNode = ranked[0];
     const propRes = topNode
-      ? runTool('propose_build_changes', {
+      ? await runTool('propose_build_changes', {
           titleKo: `${chosenGoal} · ${chosenDefense} 맞춤 패시브 제안`,
           summaryKo: `선택하신 목표(${chosenGoal})·방어(${chosenDefense})·예산(${budgetEx} Ex) 기준으로 효율 1위 "${topNode.nameKo}" 경로를 시뮬레이션했습니다.`,
           operations: [{ kind: 'allocate_node_path', nodeId: topNode.nodeId }],
@@ -218,7 +221,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     }
 
     if (childIds.length > 0) {
-      runTool('render_a2ui_surface', {
+      await runTool('render_a2ui_surface', {
         envelopes: [
           {
             protocolVersion: '1.0',
@@ -250,7 +253,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.',
     ].join('\n');
   } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
-    const presetRes = runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
+    const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
     const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];
     const formEnv: A2uiEnvelope = {
       protocolVersion: '1.0',
@@ -337,12 +340,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ],
       },
     };
-    runTool('render_a2ui_surface', { envelopes: [formEnv] });
+    await runTool('render_a2ui_surface', { envelopes: [formEnv] });
     markdown = `현재 앱에 내장된 1.0 스타터 프리셋 **${presets.length}종**과 실시간 계산기를 바탕으로 맞춤 빌드를 설계할 수 있습니다.\n\n아래 **A2UI 상담 카드**에서 목표·방어 계층·예산을 선택한 뒤 버튼을 누르면, 해당 조건에 맞춘 패시브·장비 제안을 바로 시뮬레이션해 드립니다.`;
   } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
-    const deathRes = runTool('search_poe2_knowledge', { topic: 'deaths' });
-    const bdRes = runTool('get_calcs_breakdown', { section: 'defense' });
-    const regexRes = runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
+    const deathRes = await runTool('search_poe2_knowledge', { topic: 'deaths' });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'defense' });
+    const regexRes = await runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
     const regexData = regexRes.data as {
       regex: string;
       charCount?: number;
@@ -399,7 +402,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ],
       },
     };
-    runTool('render_a2ui_surface', { envelopes: [env] });
+    await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = [
       `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 정규식**을 생성했습니다.`,
       `- **주요 위험 패턴:** ${topZone} (${topKind})`,
@@ -409,8 +412,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- 아래 **정규식 복사 카드**를 바로 복사해 지도 보관함 필터에 붙여넣으세요.',
     ].join('\n');
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
-    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
-    const skRes = runTool('evaluate_all_skills', {});
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+    const skRes = await runTool('evaluate_all_skills', {});
     const bdData = bdRes.data as {
       spirit?: Pob2CalcBreakdown['spirit'];
     };
@@ -488,7 +491,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
       const propRes =
         ops.length > 0
-          ? runTool('propose_build_changes', {
+          ? await runTool('propose_build_changes', {
               titleKo: beforeFree < 0 ? '정신력 초과 해결 및 점유 균형 제안' : '정신력 여유 확보 제안',
               summaryKo: actionsKo.join(' · '),
               operations: ops,
@@ -516,7 +519,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           message: actionsKo.join(' · ') || '현재 잔여 정신력이 안정 범위입니다.',
         },
       });
-      runTool('render_a2ui_surface', {
+      await runTool('render_a2ui_surface', {
         envelopes: [
           {
             protocolVersion: '1.0',
@@ -546,7 +549,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- **잔여 정신력 ≥ 0**을 보장하는 시뮬레이션 결과를 아래 **Before/After 비교 카드**에서 확인한 뒤 적용하세요.',
     ].join('\n');
   } else if (/시간\s*상실|주얼|time-?lost|jewel|반경\s*최적화/.test(q)) {
-    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
     const bundle = store.pob2Bundle;
     const pob = store.pob2State;
     const ops: ProposalOp[] = [];
@@ -719,7 +722,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
     const propRes =
       ops.length > 0
-        ? runTool('propose_build_changes', {
+        ? await runTool('propose_build_changes', {
             titleKo: `시간 상실 주얼 반경 최적화 (${chosenJewelNameKo})`,
             summaryKo: `주얼 소켓(${chosenSocketId}) 반경 내 배정 노드(${radiusNodesSummary}) 밀도를 기준으로 시간 상실 주얼과 반경 노드를 시뮬레이션했습니다.`,
             operations: ops,
@@ -755,7 +758,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       });
     }
     if (childIds.length > 0) {
-      runTool('render_a2ui_surface', {
+      await runTool('render_a2ui_surface', {
         envelopes: [
           {
             protocolVersion: '1.0',
@@ -787,8 +790,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- 아래 **Before/After 비교 카드**에서 유효 DPS·유효 체력(EHP) 변화를 확인하고 적용하세요.',
     ].join('\n');
   } else if (/4l|5l|6l|링크\s*업|스킬|서포트|젬|링크/.test(q)) {
-    const skRes = runTool('evaluate_all_skills', {});
-    const supRes = runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
+    const skRes = await runTool('evaluate_all_skills', {});
+    const supRes = await runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
     const skData = skRes.data as {
       fullDps: number;
       rows: Array<{ setupId: string; nameKo: string; skillNameKo: string; effectiveDps: number }>;
@@ -861,7 +864,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const toLinks = Math.min(6, Math.max(2, finalSupportIds.length + 1));
     const propRes =
       finalSupportIds.length > 0
-        ? runTool('propose_build_changes', {
+        ? await runTool('propose_build_changes', {
             titleKo:
               fromLinks < toLinks
                 ? `주력 스킬 ${fromLinks}L → ${toLinks}L 서포트 젬 업그레이드`
@@ -903,7 +906,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         properties: { proposalId: propRes.createdProposal.id },
       });
     }
-    runTool('render_a2ui_surface', {
+    await runTool('render_a2ui_surface', {
       envelopes: [
         {
           protocolVersion: '1.0',
@@ -922,8 +925,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- 아래 **Before/After 비교 카드**에서 유효 DPS 상승폭을 확인한 뒤 1클릭으로 적용(및 언제든 실행 취소)하세요.',
     ].join('\n');
   } else if (/저항|방어|구멍|생존|ehp|생명력|취약|물리\s*최대\s*피격/.test(q)) {
-    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
-    const rankRes = runTool('rank_passive_nodes', { metric: 'ehp', limit: 3 });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+    const rankRes = await runTool('rank_passive_nodes', { metric: 'ehp', limit: 3 });
     const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
       nodeId: string;
       nameKo: string;
@@ -1002,7 +1005,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
     const propRes =
       ops.length > 0
-        ? runTool('propose_build_changes', {
+        ? await runTool('propose_build_changes', {
             titleKo: '방어·저항 구멍 수리 및 유효 체력(EHP) 보강 제안',
             summaryKo: repairNotesKo.join(' · '),
             operations: ops,
@@ -1040,7 +1043,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     });
 
     if (childIds.length > 0) {
-      runTool('render_a2ui_surface', {
+      await runTool('render_a2ui_surface', {
         envelopes: [
           {
             protocolVersion: '1.0',
@@ -1081,7 +1084,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           : /반지|ring/.test(q)
             ? 'ring_1'
             : 'weapon';
-    const wRes = runTool('compute_trade_weights', { slotId, objective: 'balanced', maxExalt: 80 });
+    const wRes = await runTool('compute_trade_weights', { slotId, objective: 'balanced', maxExalt: 80 });
     const wData = wRes.data as {
       slotKo: string;
       tradeUrlKr: string;
@@ -1109,10 +1112,10 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ],
       },
     };
-    runTool('render_a2ui_surface', { envelopes: [env] });
+    await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `현재 빌드 기준으로 **${wData.slotKo}** 부위의 옵션별 실측 DPS·EHP 가중치를 산출했습니다.\n\n가장 효율이 높은 옵션은 **${wData.weights[0]?.labelKo ?? '핵심 옵션'}**입니다. 아래 카드에서 공식 거래소 링크를 클릭하면 가중합 필터가 적용된 검색 페이지가 안전하게 열립니다.`;
   } else if (/치트|보스|기믹|정복자|1\.0|컨텐츠|콘텐츠|균열|의식|탐험|환영/.test(q)) {
-    const kRes = runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: '' });
+    const kRes = await runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: '' });
     const kData = kRes.data as {
       sheets: Array<{ id: string; titleKo: string; subtitleKo: string; entries: Array<{ titleKo: string; counterplayKo: string }> }>;
     };
@@ -1140,12 +1143,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ],
       },
     };
-    runTool('render_a2ui_surface', { envelopes: [env] });
+    await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
   } else {
     const metric = /생존|방어|ehp|생명력|취약/.test(q) ? 'ehp' : 'dps';
-    const bdRes = runTool('get_calcs_breakdown', { section: 'all' });
-    const rankRes = runTool('rank_passive_nodes', { metric, limit: 3 });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+    const rankRes = await runTool('rank_passive_nodes', { metric, limit: 3 });
     const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
       nodeId: string;
       nameKo: string;
@@ -1158,7 +1161,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
     const topNode = ranked[0];
     const propRes = topNode
-      ? runTool('propose_build_changes', {
+      ? await runTool('propose_build_changes', {
           titleKo: `${metric === 'ehp' ? '생존력(EHP)' : '화력(DPS)'} 최적 패시브 경로 제안`,
           summaryKo: `실측 효율 1위 노드 "${topNode.nameKo}"까지의 최단 경로를 시뮬레이션했습니다.`,
           operations: [{ kind: 'allocate_node_path', nodeId: topNode.nodeId }],
@@ -1196,7 +1199,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     });
 
     if (childIds.length > 0) {
-      runTool('render_a2ui_surface', {
+      await runTool('render_a2ui_surface', {
         envelopes: [
           {
             protocolVersion: '1.0',
@@ -1346,7 +1349,10 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
           mcpReq.arguments && typeof mcpReq.arguments === 'object' && !Array.isArray(mcpReq.arguments)
             ? mcpReq.arguments
             : {};
-        const res = executeAiTool(mcpReq.name, parsedArgs, store);
+        const res = await executeAiToolAsync(mcpReq.name, parsedArgs, store, {
+          signal,
+          onProgress: (note) => onUpdate({ statusNote: note }),
+        });
         const idx = traces.findIndex((t) => t.id === traceId);
         if (idx >= 0) {
           traces[idx] = {
@@ -1512,7 +1518,10 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
         parsedArgs = {};
       }
 
-      const res = executeAiTool(tc.name, parsedArgs, store);
+      const res = await executeAiToolAsync(tc.name, parsedArgs, store, {
+        signal,
+        onProgress: (note) => onUpdate({ statusNote: note }),
+      });
       traces[traces.length - 1] = {
         ...runningTrace,
         status: res.ok ? 'ok' : 'error',

@@ -77,6 +77,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['search_passive_nodes', { query: 'life', limit: 4 }],
           ['search_gems_and_gear', { kind: 'unique', query: 'headhunter', limit: 3 }],
           ['evaluate_all_skills', {}],
+          ['optimize_support_links', { maxLinks: 6 }],
           ['compute_trade_weights', { slotId: 'weapon', objective: 'balanced', maxExalt: 80 }],
           ['compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }],
           ['generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' }],
