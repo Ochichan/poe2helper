@@ -1,3 +1,4 @@
+import { appStorage } from '../services/appStorage';
 import { useEffect, useState } from 'react';
 import { findCampaignZone } from '../data/campaignZoneGuide';
 import { getNextGuideGem } from '../services/guideProgress';
@@ -12,11 +13,11 @@ interface CompactHudViewProps {
 
 export function CompactHudView({ store }: CompactHudViewProps) {
   const [guideMode, setGuideMode] = useState(() => {
-    try { return localStorage.getItem('wl.hud.guide') === 'true'; } catch { return false; }
+    try { return appStorage().getItem('wl.hud.guide') === 'true'; } catch { return false; }
   });
   function selectMode(guide: boolean) {
     setGuideMode(guide);
-    try { localStorage.setItem('wl.hud.guide', String(guide)); } catch { /* Session-only mode. */ }
+    try { appStorage().setItem('wl.hud.guide', String(guide)); } catch { /* Session-only mode. */ }
   }
   const zone = guideMode ? findCampaignZone(store.currentZone, store.campaignSteps) : null;
   const [nextGem, setNextGem] = useState<string | null>(null);

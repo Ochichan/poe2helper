@@ -107,3 +107,8 @@ PASS Atlas graph: root-adjacent allocation, connected allocation, removal and re
 PASS Atlas legacy: exact mapping renders allocated; unsupported saved ID is preserved with a visible notice
 PASS anoint UI: Self Immolation renders the exact ordered GGG ingredient IDs
 PASS tree data browser smoke: zero uncaught browser errors
+
+Workspace startup recovery / Chromium
+Before (6c8ad29): two reloads, only action "다시 열기".
+50 builds saved, 내 빌드 보관함 (50개) after reload; input bytes 168633
+PASS recovery: corrupt JSON downloaded, corrupt text and invalid field types archived, blocked storage isolated, missing record recreated without replacing another tab’s save

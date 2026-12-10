@@ -1,5 +1,6 @@
 // Run against npm run build, with the same Playwright setup as browser-smoke.mjs.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { runOfflineBrowser } from './offline-browser.mjs';
 
 await runOfflineBrowser(async page => {
@@ -80,4 +81,84 @@ await runOfflineBrowser(async page => {
   await page.getByRole('button', { name: '다시 열기' }).click();
   await openVault();
   assert.match(await vault.locator('h2').innerText(), /\(50개\)/);
+
+  const temporary = page.getByRole('button', { name: '임시 작업 공간 열기' });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('denyStorage')) {
+      sessionStorage.removeItem('denyStorage');
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+    }
+  });
+  await page.evaluate(() => sessionStorage.setItem('denyStorage', 'yes'));
+  await page.reload();
+  await temporary.click();
+  await openVault();
+  await page.getByRole('note').filter({ hasText: '임시 작업 공간' }).waitFor();
+  await page.getByRole('button', { name: '현재 빌드 저장', exact: true }).click();
+  assert.match(await vault.locator('h2').innerText(), /\(1개\)/);
+  await page.reload();
+  await openVault();
+  assert.match(await vault.locator('h2').innerText(), /\(50개\)/);
+
+  // Clear the IDB record from a second tab while leaving the backend marker intact.
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(new URL('/data/poe2-gems.json', page.url()).href);
+  const replaceRecord = value => otherTab.evaluate(([key, next]) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('wraeclast-workspace', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('workspace', 'readwrite');
+      const store = tx.objectStore('workspace');
+      if (next === null) store.delete(key);
+      else store.put(next, key);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  }), [key, value]);
+  await replaceRecord(null);
+  await page.reload();
+  const create = page.getByRole('button', { name: '빈 작업 공간 만들기' });
+  await create.waitFor();
+  const winner = { id: 'other-tab', nameKo: '다른 탭의 빌드', state: build, tags: [], updatedAt: Date.now() };
+  await replaceRecord({ savedBuilds: [winner] });
+  await create.click();
+  await openVault();
+  await vault.getByText(winner.nameKo, { exact: true }).waitFor();
+  await replaceRecord(null);
+  await otherTab.close();
+  await page.reload();
+  await create.click();
+  await openVault();
+  assert.match(await vault.locator('h2').innerText(), /\(0개\)/);
+  await page.getByRole('button', { name: '현재 빌드 저장', exact: true }).click();
+  await page.reload();
+  await openVault();
+  assert.match(await vault.locator('h2').innerText(), /\(1개\)/);
+
+  const corrupt = '{"pob2State":"미완성';
+  await page.evaluate(([key, text]) => localStorage.setItem(key, text), [key, corrupt]);
+  await page.reload();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '원본 파일 저장' }).click();
+  assert.equal(await readFile(await (await download).path(), 'utf8'), corrupt);
+  await temporary.click();
+  await openVault();
+  await page.getByRole('button', { name: '현재 빌드 저장', exact: true }).click();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), corrupt);
+  await page.reload();
+  await page.getByRole('button', { name: '원본 백업 후 새로 시작' }).click();
+  await openVault();
+  const backups = await page.evaluate(key => Object.keys(localStorage)
+    .filter(name => name.startsWith(key + '.backup.')).map(name => localStorage.getItem(name)), key);
+  assert.deepEqual(backups, [corrupt]);
+  assert.match(await vault.locator('h2').innerText(), /\(0개\)/);
+  const wrongShape = JSON.stringify({ deathLogs: {} });
+  await page.evaluate(([key, text]) => localStorage.setItem(key, text), [key, wrongShape]);
+  await page.reload();
+  await page.getByRole('button', { name: '원본 백업 후 새로 시작' }).click();
+  await openVault();
+  assert.ok(await page.evaluate(([key, text]) => Object.keys(localStorage).some(name =>
+    name.startsWith(key + '.backup.') && localStorage.getItem(name) === text), [key, wrongShape]));
+  console.log('PASS recovery: corrupt JSON downloaded, corrupt text and invalid field types archived, blocked storage isolated, missing record recreated without replacing another tab’s save');
 });

@@ -1,3 +1,4 @@
+import { appStorage } from '../services/appStorage';
 import { campaignFactsForZone, localizedExit } from '../data/campaignFacts';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, MapPin, Pencil, Plus, Share2, Sparkles } from 'lucide-react';
@@ -28,7 +29,7 @@ const FOLLOW_KEY = 'wraeclast.campaign.autoFollow';
 
 function initialFollowPreference() {
   try {
-    return localStorage.getItem(FOLLOW_KEY) !== 'false';
+    return appStorage().getItem(FOLLOW_KEY) !== 'false';
   } catch {
     return true;
   }
@@ -105,7 +106,7 @@ export function CampaignView({ store }: CampaignViewProps) {
   function setFollow(next: boolean) {
     setAutoFollow(next);
     try {
-      localStorage.setItem(FOLLOW_KEY, String(next));
+      appStorage().setItem(FOLLOW_KEY, String(next));
     } catch {
       store.pushToast('gold', '자동 따라가기 설정', '현재 창에만 적용했습니다. 기기 저장 공간을 확인하세요.');
     }

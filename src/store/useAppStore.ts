@@ -1,6 +1,7 @@
+import { appStorage } from '../services/appStorage';
 import { saveWorkspace, type SavedWorkspace } from './workspaceStorage';
 import type { ExchangeHour } from '../services/gggExchange';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   INITIAL_ALLOCATED_NODES,
   INITIAL_BUILD_CALC,
@@ -396,7 +397,7 @@ function healPersistedSurface(surface: A2uiSurfaceState): A2uiSurfaceState {
 function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
   if (typeof window === 'undefined') return [createEmptyAiThread(fallbackBuildName)];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_THREADS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_THREADS);
     if (!raw) return [createEmptyAiThread(fallbackBuildName)];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -418,7 +419,7 @@ function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
 function loadPersistedAiSettings(): AiSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_AI_SETTINGS };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_SETTINGS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_SETTINGS);
     if (!raw) return { ...DEFAULT_AI_SETTINGS };
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
@@ -439,7 +440,7 @@ function loadPersistedAiSettings(): AiSettings {
 function loadPersistedAiProposals(): BuildProposal[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_PROPOSALS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_PROPOSALS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -481,7 +482,7 @@ function mergeProviderModelCatalog(
 function loadPersistedAiModels(): AiModelDef[] {
   if (typeof window === 'undefined') return [...AI_MODELS];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_MODELS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_MODELS);
     if (!raw) return [...AI_MODELS];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -564,7 +565,7 @@ export function useAppStore(saved: SavedWorkspace) {
 
   const [serverUrl, setServerUrlState] = useState<string>(() => getDefaultServerUrl());
   const [squadToken, setSquadToken] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) ?? '' : '',
+    typeof window !== 'undefined' ? appStorage().getItem(TOKEN_KEY) ?? '' : '',
   );
   const [squadUser, setSquadUser] = useState<SquadUser | null>(null);
   const [datasets, setDatasets] = useState<SquadDatasetRecord[]>([]);
@@ -847,8 +848,8 @@ export function useAppStore(saved: SavedWorkspace) {
     }, 300);
   }, []);
 
-  // Local persistence (paused while previewing demo data so saved progress is never overwritten)
-  useEffect(() => {
+  // Start the write before the updated vault is painted, including when the next action is a reload.
+  useLayoutEffect(() => {
     if (isDemoDataActive || isDemoDataActiveRef.current) return;
     void saveWorkspace({ ...snapshotPayload(), clientLogPath, buildPlannerDir, hideoutSoundEnabled })
       .catch(() => pushToast('crimson', '기기에 저장하지 못했습니다', '저장 공간과 브라우저 설정을 확인하고, 앱을 닫기 전에 중요한 빌드를 내보내 주세요.'));
@@ -926,7 +927,7 @@ export function useAppStore(saved: SavedWorkspace) {
       const targetUrl = urlOverride ? setSavedServerUrl(urlOverride) : serverUrl;
       if (urlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.login(targetUrl, { username, password });
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      appStorage().setItem(TOKEN_KEY, res.token);
       setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
@@ -947,7 +948,7 @@ export function useAppStore(saved: SavedWorkspace) {
       const targetUrl = payload.serverUrlOverride ? setSavedServerUrl(payload.serverUrlOverride) : serverUrl;
       if (payload.serverUrlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.register(targetUrl, payload);
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      appStorage().setItem(TOKEN_KEY, res.token);
       setSquadToken(res.token);
       await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
@@ -965,7 +966,7 @@ export function useAppStore(saved: SavedWorkspace) {
     if (squadToken) {
       await squadApi.logout(serverUrl, squadToken).catch(() => {});
     }
-    window.localStorage.removeItem(TOKEN_KEY);
+    appStorage().removeItem(TOKEN_KEY);
     setSquadToken('');
     setSquadUser(null);
     setSquadRoom(null);
@@ -2989,7 +2990,7 @@ export function useAppStore(saved: SavedWorkspace) {
           status: m.status === 'streaming' ? 'cancelled' : m.status,
         })),
       }));
-      window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
+      appStorage().setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
     } catch {
     }
   }, [aiThreads]);
@@ -2997,7 +2998,7 @@ export function useAppStore(saved: SavedWorkspace) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
+      appStorage().setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
     } catch {
     }
   }, [aiSettings]);
@@ -3006,7 +3007,7 @@ export function useAppStore(saved: SavedWorkspace) {
     if (typeof window === 'undefined') return;
     try {
       const compact = aiProposals.slice(0, 25).map(({ simulatedState: _sim, ...rest }) => rest);
-      window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
+      appStorage().setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
     } catch {
     }
   }, [aiProposals]);
@@ -3014,7 +3015,7 @@ export function useAppStore(saved: SavedWorkspace) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
+      appStorage().setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
     } catch {
     }
   }, [aiModels]);
