@@ -5395,3 +5395,34 @@ summary.pobx-notice-title {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.hud-mode {
+  display: grid;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.hud-mode button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hud-mode button[aria-pressed="true"] {
+  color: var(--gold-bright);
+  border-color: var(--gold-border);
+  background: var(--bg-surface);
+}
+.hud-guide-route { flex: 2 1 280px; }
+.hud-guide-gem { flex: 1 1 150px; }
+.hud-boss { color: var(--amber); font-size: 12px; }
+.hud-zone { min-width: 0; }
+.hud-zone-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud-strip > button { flex-shrink: 0; }
