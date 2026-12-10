@@ -65,7 +65,7 @@ export const BOSS_BASELINE_PRESETS: Record<BossBaselinePresetId, BossBaselinePre
   map_boss: {
     id: 'map_boss',
     labelKo: '맵 보스 기본 설정',
-    pobEnemyIsBoss: 'Pinnacle',
+    pobEnemyIsBoss: 'Boss',
     enemyHitDamage: 4000,
     resistPenaltyActs: 6,
     floors: {
@@ -515,9 +515,30 @@ function readPobNum(map: PobOutputMap, key: string): number | undefined {
   return typeof val === 'number' && Number.isFinite(val) ? val : undefined;
 }
 
+function detectLifeCostSkill(report: Pob2CalcReport, state: Pob2BuildState): boolean {
+  const setup = report.activeSetup;
+  const activeSupports = setup?.supportIds ?? [];
+  for (const supId of activeSupports) {
+    const low = supId.toLowerCase();
+    if (low.includes('lifetap') || low.includes('bloodmagic') || low.includes('blood_magic')) {
+      return true;
+    }
+  }
+  const lifeCostRx = /skills\s+cost\s+life\s+instead\s+of\s+mana|spend\s+life\s+instead\s+of\s+mana|마나\s*대신\s*생명력/i;
+  for (const line of state.config?.customModLines ?? []) {
+    if (lifeCostRx.test(line)) return true;
+  }
+  for (const slot of Object.values(state.gear ?? {})) {
+    for (const line of slot?.modLines ?? []) {
+      if (lifeCostRx.test(line)) return true;
+    }
+  }
+  return false;
+}
+
 export function floorInputFromTsReport(
   report: Pob2CalcReport,
-  _state: Pob2BuildState,
+  state: Pob2BuildState,
 ): FloorEvaluationInput {
   const sk = report.activeSkill;
   const tags = sk?.tags.map((t) => t.toLowerCase()) ?? [];
@@ -529,17 +550,36 @@ export function floorInputFromTsReport(
     report.actionsPerSec <= 0 ||
     report.baseSkillSpeed <= 0;
 
+  const isLifeCost = detectLifeCostSkill(report, state);
   const zeroManaCost =
-    report.manaCostPerCast <= 0 && report.manaPerSec <= 0 && (isMinionOrBuff || (sk?.manaCost ?? 0) <= 0);
+    !isLifeCost &&
+    report.manaCostPerCast <= 0 &&
+    report.manaPerSec <= 0 &&
+    (isMinionOrBuff || (sk?.manaCost ?? 0) <= 0);
+
+  let resourceCostType: FloorEvaluationInput['resourceCostType'] = 'mana';
+  let netResourcePerSec = safeNum(report.netManaPerSec);
+  if (isLifeCost) {
+    resourceCostType = 'life';
+    const lifeCostPerSec =
+      report.manaPerSec > 0
+        ? report.manaPerSec
+        : Math.max(0, (sk?.manaCost ?? 0) * Math.max(0, report.actionsPerSec));
+    // Conservative baseline life recovery estimate (1.5% max life/s) when TS fast engine has no dedicated life regen total.
+    const estLifeRecovery = report.totalLife > 1 ? report.totalLife * 0.015 : 0;
+    netResourcePerSec = Math.round((estLifeRecovery - lifeCostPerSec) * 10) / 10;
+  } else if (zeroManaCost) {
+    resourceCostType = 'zero_cost';
+  }
 
   return {
     physMaxHit: safeNum(report.physMaxHit),
     eleMaxHit: safeNum(report.eleMaxHit),
     chaosMaxHit: safeNum(report.chaosMaxHit),
     hasChaosInoculation: report.totalLife <= 1 && report.chaosResPct >= 100,
-    fireResPct: safeNum(report.eleResPct),
-    coldResPct: safeNum(report.eleResPct),
-    lightningResPct: safeNum(report.eleResPct),
+    fireResPct: safeNum(report.fireResPct ?? report.eleResPct),
+    coldResPct: safeNum(report.coldResPct ?? report.eleResPct),
+    lightningResPct: safeNum(report.lightningResPct ?? report.eleResPct),
     chaosResPct: safeNum(report.chaosResPct),
     str: safeNum(report.str),
     dex: safeNum(report.dex),
@@ -548,8 +588,8 @@ export function floorInputFromTsReport(
     reqDex: safeNum(report.reqDex),
     reqInt: safeNum(report.reqInt),
     freeSpirit: safeNum(report.freeSpirit),
-    netResourcePerSec: safeNum(report.netManaPerSec),
-    resourceCostType: zeroManaCost ? 'zero_cost' : 'mana',
+    netResourcePerSec,
+    resourceCostType,
     effectiveMoveSpeedMod: safeNum(report.effectiveMoveSpeedMod, 1),
     actionsPerSec: safeNum(report.actionsPerSec),
     baseSkillSpeed: safeNum(report.baseSkillSpeed),
@@ -560,6 +600,7 @@ export function floorInputFromTsReport(
 export function floorInputFromPobOutputs(
   player: PobOutputMap,
   isMinion = false,
+  opts?: { baseSkillSpeed?: number },
 ): FloorEvaluationInput {
   const fireMaxHit = readPobNum(player, 'FireMaximumHitTaken');
   const coldMaxHit = readPobNum(player, 'ColdMaximumHitTaken');
@@ -624,7 +665,14 @@ export function floorInputFromPobOutputs(
     resourceCostType,
     effectiveMoveSpeedMod: readPobNum(player, 'EffectiveMovementSpeedMod') ?? 1,
     actionsPerSec: speed,
-    baseSkillSpeed: isMinion ? 0 : 1,
+    baseSkillSpeed: isMinion
+      ? 0
+      : typeof opts?.baseSkillSpeed === 'number' && Number.isFinite(opts.baseSkillSpeed) && opts.baseSkillSpeed > 0
+        ? opts.baseSkillSpeed
+        : (() => {
+            const baseCast = readPobNum(player, 'BaseCastTime') ?? readPobNum(player, 'CastTime');
+            return baseCast && baseCast > 0 ? Math.round((1 / baseCast) * 100) / 100 : 1;
+          })(),
     isCooldownOrMinion: Boolean(isMinion),
   };
 }

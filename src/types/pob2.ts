@@ -411,6 +411,9 @@ export interface Pob2CalcReport {
   effectiveDeflectPct: number;
   totalRunicWard: number;
   eleResPct: number;
+  fireResPct: number;
+  coldResPct: number;
+  lightningResPct: number;
   maxEleResPct: number;
   chaosResPct: number;
   physMitigationPct: number;

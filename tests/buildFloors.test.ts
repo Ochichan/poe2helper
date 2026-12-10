@@ -511,4 +511,46 @@ describe('buildFloors: PoB2 and TS report adapters + certificate', () => {
     expect(res.floors.find((f) => f.id === 'spiritAndAttr')?.passed).toBe(true);
     expect(res.floors.find((f) => f.id === 'resourceSustain')?.passed).toBe(true);
   });
+
+  it('catches single uncapped elemental resistance, blood magic life cost, map_boss Boss flag, and custom baseSkillSpeed', () => {
+    expect(BOSS_BASELINE_PRESETS.map_boss.pobEnemyIsBoss).toBe('Boss');
+    expect(BOSS_BASELINE_PRESETS.pinnacle.pobEnemyIsBoss).toBe('Pinnacle');
+
+    const skewed = structuredClone(createInitialPob2State());
+    skewed.level = 90;
+    // Skew Fire heavily while leaving Cold low so average eleRes could look high while Cold fails.
+    skewed.gear.body_armour.modLines = ['+240% to Fire Resistance', '+140% to Lightning Resistance'];
+    const { evalState, floorSpec } = buildBossBaselineState(skewed, { preset: 'pinnacle' });
+    const rep = calculatePob2Build(treeData, gemsData, socketablesData, evalState);
+    const input = floorInputFromTsReport(rep, evalState);
+    expect(input.fireResPct).toBeGreaterThanOrEqual(75);
+    expect(input.coldResPct).toBeLessThan(75);
+    expect(evaluateHardFloors(input, floorSpec).failedIds).toContain('eleResCap');
+
+    const bloodMagicState = structuredClone(createInitialPob2State());
+    bloodMagicState.config = {
+      ...(bloodMagicState.config ?? {
+        conditions: null,
+        enemyLevel: 82,
+        enemyHitDamage: 4000,
+        enemyDamageTakenIncPct: 0,
+        resistPenaltyActs: 6,
+        quest: { life: 0, spirit: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0 },
+        customModLines: [],
+      }),
+      customModLines: ['Skills Cost Life instead of Mana'],
+    };
+    const bmReport = calculatePob2Build(treeData, gemsData, socketablesData, bloodMagicState);
+    const bmInput = floorInputFromTsReport(bmReport, bloodMagicState);
+    expect(bmInput.resourceCostType).toBe('life');
+
+    const pobScaled = floorInputFromPobOutputs(
+      { Speed: 1.5, PhysicalMaximumHitTaken: 12000, FireMaximumHitTaken: 35000, ColdMaximumHitTaken: 35000, LightningMaximumHitTaken: 35000, ChaosMaximumHitTaken: 10000, FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 30, Str: 100, Dex: 100, Int: 100, ReqStr: 50, ReqDex: 50, ReqInt: 50, SpiritUnreserved: 20, ManaCost: 10, NetManaRegen: 30, EffectiveMovementSpeedMod: 1.1 },
+      false,
+      { baseSkillSpeed: 2.5 },
+    );
+    expect(pobScaled.baseSkillSpeed).toBe(2.5);
+    // 1.5 < 2.5 * 0.8 (2.0) -> must fail actionSpeed
+    expect(evaluateHardFloors(pobScaled, BOSS_BASELINE_PRESETS.pinnacle.floors).failedIds).toContain('actionSpeed');
+  });
 });

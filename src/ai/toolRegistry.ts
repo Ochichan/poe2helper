@@ -793,23 +793,28 @@ export async function executeAiToolAsync(
   store: AppStore,
   opts: ExecuteAiToolAsyncOptions = {},
 ): Promise<AiToolExecutionResult> {
+  const makeAborted = (): AiToolExecutionResult => ({
+    ok: false,
+    labelKo: getAiToolLabelKo(toolName),
+    summaryKo: '사용자가 도구 실행을 취소했습니다.',
+    data: { error: 'aborted' },
+  });
+
   if (opts.signal?.aborted) {
-    return {
-      ok: false,
-      labelKo: getAiToolLabelKo(toolName),
-      summaryKo: '사용자가 도구 실행을 취소했습니다.',
-      data: { error: 'aborted' },
-    };
+    return makeAborted();
   }
 
   const baseResult = executeAiTool(toolName, args, store);
+  if (opts.signal?.aborted) {
+    return makeAborted();
+  }
   const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';
   const canUsePob2 =
     enginePref !== 'fast' &&
     hasPob2Engine() &&
     Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
 
-  if (!baseResult.ok || !canUsePob2 || opts.signal?.aborted) {
+  if (!baseResult.ok || !canUsePob2) {
     return baseResult;
   }
 
@@ -817,7 +822,7 @@ export async function executeAiToolAsync(
     if (toolName === 'get_calcs_breakdown') {
       opts.onProgress?.('임베디드 PoB2 정밀 수치 동기화 중…');
       const outputs = await store.pobPrecise.withBuild((call) => call<PobOutputs>('outputs'));
-      if (opts.signal?.aborted) return baseResult;
+      if (opts.signal?.aborted) return makeAborted();
       const p = outputs.player;
       const precise = {
         combinedDps: readNum(p, 'CombinedDPS') ?? readNum(p, 'TotalDPS'),
@@ -889,14 +894,15 @@ export async function executeAiToolAsync(
         const pobRes = await store.pobPrecise.withBuild((call) =>
           call<PobNodePowerResult>('nodePower', { nodeIds: numericIds, mode: 'add' }),
         );
-        if (!opts.signal?.aborted && pobRes.results.length > 0) {
+        if (opts.signal?.aborted) return makeAborted();
+        if (pobRes.results.length > 0) {
           const byId = new Map(pobRes.results.map((r) => [String(r.id), r]));
           const metricKey =
             metric === 'ehp' ? 'TotalEHP' : metric === 'life' ? 'Life' : metric === 'es' ? 'EnergyShield' : 'CombinedDPS';
           const enriched = nodes
             .map((n) => {
               const row = byId.get(n.nodeId);
-              if (!row) return n;
+              if (!row) return { ...n, pob2Verified: false as const };
               const pathCost = Math.max(1, row.pathDist ?? n.pathCost);
               return {
                 ...n,
@@ -904,12 +910,17 @@ export async function executeAiToolAsync(
                 dpsGainPct: Math.round((row.pct.CombinedDPS ?? n.dpsGainPct) * 100) / 100,
                 ehpGainPct: Math.round((row.pct.TotalEHP ?? n.ehpGainPct) * 100) / 100,
                 pob2Delta: row.deltas[metricKey] ?? 0,
+                pob2Verified: true as const,
               };
             })
             .sort((a, b) => {
-              const aScore = ('pob2Delta' in a ? Number(a.pob2Delta) : 0) / Math.max(1, a.pathCost);
-              const bScore = ('pob2Delta' in b ? Number(b.pob2Delta) : 0) / Math.max(1, b.pathCost);
-              return bScore - aScore;
+              if (a.pob2Verified !== b.pob2Verified) return a.pob2Verified ? -1 : 1;
+              if (a.pob2Verified && b.pob2Verified) {
+                const aScore = Number(a.pob2Delta) / Math.max(1, a.pathCost);
+                const bScore = Number(b.pob2Delta) / Math.max(1, b.pathCost);
+                return bScore - aScore;
+              }
+              return 0;
             });
           return {
             ...baseResult,
@@ -920,6 +931,7 @@ export async function executeAiToolAsync(
       }
     }
   } catch {
+    if (opts.signal?.aborted) return makeAborted();
     // Graceful fallback to TS fast engine result if PoB2 VM is busy or unavailable.
   }
 

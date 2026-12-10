@@ -128,8 +128,9 @@ export interface StatAccumulator {
 // 20:chaosRes 21:maxChaos 22:spirit 23:incSpirit 24:incDmg 25:moreDmg 26:incSpd 27:moreSpd
 // 28:critInc 29:critMore 30:flatCrit 31:critMulti 32:pen 33:extra 34:addMin 35:addMax 36:skillLvl
 // 37:incBlk 38:maxBlk 39:armEle 40:flatMana 41:incMana 42:incManaRegen 43:flatManaRegen 44:moveSpd
-// ops: 46:spdAtk 47:spdCast 48:dmgAtk 49:dmgSpell 50:moreLife 51:moreDmg
-const STRIDE = 45;
+// 45:coldRes 46:lightningRes 47:allEleRes
+// ops: 50:moreLife 51:moreDmg 52:spdAtk 53:spdCast 54:dmgAtk 55:dmgSpell
+const STRIDE = 48;
 const ACC_KEYS = 'str,dex,int,incStrPct,incDexPct,incIntPct,flatLife,incLifePct,moreLifeMult,flatEs,incEsPct,flatArmour,incArmourPct,flatEvasion,incEvasionPct,deflectPct,runicWard,eleResPct,fireResPct,maxEleResBonus,chaosResPct,maxChaosResBonus,spirit,incSpiritPct,incDmgPct,moreDmgMult,incSpeedPct,moreSpeedMult,critChanceIncPct,critChanceMoreMult,flatCritBonusPct,critMultiPct,penPct,extraDmgPct,flatAddMin,flatAddMax,skillLevelBonus'.split(',') as Array<keyof StatAccumulator>;
 
 export function createEmptyAccumulator(): StatAccumulator {
@@ -280,11 +281,16 @@ function compileStatLine(rawLine: string): CompiledLine {
     if (lower.includes('resistan') || line.includes('저항')) {
       const noMax = !lower.includes('maximum') && !line.includes('최대');
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(?:all\s+)?elemental\s+resistances?/i))) ops.push(19, safeModNum(m[1], 100));
-      else if ((m = line.match(RX_ALL_ELE))) ops.push(17, mNum(m, 1000));
-      else if (noMax && (m = line.match(RX_ONE_ELE))) {
+      else if ((m = line.match(RX_ALL_ELE))) {
+        const val = mNum(m, 1000);
+        ops.push(17, val, 47, val);
+      } else if (noMax && (m = line.match(RX_ONE_ELE))) {
         const val = safeModNum(m[1] ?? m[4], 1000);
         ops.push(17, val / 3);
-        if (m[2]?.toLowerCase() === 'fire' || m[3] === '화염') ops.push(18, val);
+        const el = m[2]?.toLowerCase() ?? m[3];
+        if (el === 'fire' || el === '화염') ops.push(18, val);
+        else if (el === 'cold' || el === '냉기') ops.push(45, val);
+        else if (el === 'lightning' || el === '번개') ops.push(46, val);
       }
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i))) ops.push(21, safeModNum(m[1], 100));
       else if (noMax && (m = line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance|카오스\s*저항\s*([+-]?\d+)%/i))) ops.push(20, mNum(m, 1000));
@@ -323,13 +329,13 @@ function compileStatLine(rawLine: string): CompiledLine {
   if (!lower.includes('movement') && !line.includes('이동') && (m = line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed|(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/i))) {
     const isAtk = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
     const isCast = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
-    ops.push(isAtk ? 46 : isCast ? 47 : 26, mNum(m, 10_000));
+    ops.push(isAtk ? 52 : isCast ? 53 : 26, mNum(m, 10_000));
   }
   if (!isPer && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
     if ((m = line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage|(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/i))) {
       const isSp = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
       const isAt = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
-      ops.push(isAt ? 48 : isSp ? 49 : 24, mNum(m, 50_000));
+      ops.push(isAt ? 54 : isSp ? 55 : 24, mNum(m, 50_000));
     }
   }
   if (!lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
@@ -366,10 +372,10 @@ function applyLineToBuf(
       const op = ops[i], v = ops[i + 1];
       if (op < 36) { if (op !== 28 || !skipCrit) buf[off + op] += v * scale; }
       else if (op === 36) buf[off + 36] += v;
-      else if (op === 46) { if (isAtk !== false) buf[off + 26] += v * scale; }
-      else if (op === 47) { if (isAtk !== true) buf[off + 26] += v * scale; }
-      else if (op === 48) { if (isAtk !== false) buf[off + 24] += v * scale; }
-      else if (op === 49) { if (isAtk !== true) buf[off + 24] += v * scale; }
+      else if (op === 52) { if (isAtk !== false) buf[off + 26] += v * scale; }
+      else if (op === 53) { if (isAtk !== true) buf[off + 26] += v * scale; }
+      else if (op === 54) { if (isAtk !== false) buf[off + 24] += v * scale; }
+      else if (op === 55) { if (isAtk !== true) buf[off + 24] += v * scale; }
       else if (op === 51) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
     }
   }
@@ -1079,6 +1085,9 @@ function executePob2Build(
   buf[6] = lvlLife + cfg.quest.life; buf[22] = cfg.quest.spirit;
   buf[17] = penPct + cfg.quest.fireResPct / 3 + cfg.quest.coldResPct / 3 + cfg.quest.lightningResPct / 3;
   buf[18] = cfg.quest.fireResPct;
+  buf[45] = cfg.quest.coldResPct;
+  buf[46] = cfg.quest.lightningResPct;
+  buf[47] = penPct;
   if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
   const gear = resolveEffectiveGear(state), actWs: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
@@ -1379,6 +1388,11 @@ function executePob2Build(
   const [reqStr, reqDex, reqInt] = skipExtras ? [0, 0, 0] : estimateAttrRequirements(gear, state.skills, gi, actWs);
   if (trace) finalizeTrace(trace, buf, shield);
 
+  const fireResShare = D[11] > 0 ? buf[18] * (D[11] / 100) : 0;
+  const fireResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[18])));
+  const coldResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[45] + fireResShare)));
+  const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
+
   return {
     trace,
     report: {
@@ -1388,7 +1402,7 @@ function executePob2Build(
       manaCostPerCast: manaCast, manaPerSec: manaPerSecVal, estManaPool, estManaRegenPerSec, netManaPerSec,
       linkProgression, topNextSupports,
       totalLife: d[0], totalEs: d[1], totalArmour: d[3], totalEvasion: d[4], effectiveDeflectPct: d[8],
-      totalRunicWard: d[5], eleResPct: d[10], maxEleResPct: d[9], chaosResPct: d[11],
+      totalRunicWard: d[5], eleResPct: d[10], fireResPct, coldResPct, lightningResPct, maxEleResPct: d[9], chaosResPct: d[11],
       physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16], chaosMaxHit: d[25],
       overallEhp: d[24], effectiveMoveSpeedMod, survivalGrade, str: totalStr, dex: totalDex, int: totalInt,
       reqStr, reqDex, reqInt,
