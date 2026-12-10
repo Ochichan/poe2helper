@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { simulateBuildProposal } from '../src/ai/proposalEngine';
+import { executeAiTool, executeAiToolAsync } from '../src/ai/toolRegistry';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
 import { resolveBuildPreset } from '../src/engine/buildPresetEngine';
@@ -14,6 +15,7 @@ import {
 import { calculatePob2Build } from '../src/engine/pob2Engine';
 import type { Pob2CallFn } from '../src/engine/pob2SynergyBridge';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
+import type { AppStore } from '../src/store/useAppStore';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../src/types/pob2';
 import type { PobAblateResult } from '../src/types/pobPrecise';
 
@@ -150,14 +152,16 @@ describe('PR 4 Causal "Why?" Ablation & Playability Audit Engine', () => {
           groupBLabel: '패시브 경로 확장',
           soloADpsPct: 10,
           soloAEhpPct: 25,
+          soloAPhysMaxHitPct: 12,
           soloBDpsPct: 15,
           soloBEhpPct: 15,
+          soloBPhysMaxHitPct: 18,
           combinedDpsPct: 45,
           combinedEhpPct: 95,
-          combinedPhysMaxHitPct: 85,
+          combinedPhysMaxHitPct: 92,
           synergyDpsPct: 20,
           synergyEhpPct: 55,
-          synergyPhysMaxHitPct: 45,
+          synergyPhysMaxHitPct: 62,
           synergyBonusPct: 40,
         },
       ],
@@ -195,9 +199,115 @@ describe('PR 4 Causal "Why?" Ablation & Playability Audit Engine', () => {
     });
 
     expect(res.audit.engineVerified).toBe('pob2');
-    expect(res.audit.synergyInteractions[0].synergyBonusPct).toBe(55);
+    expect(res.audit.synergyInteractions[0].metric).toBe('maxHit');
+    expect(res.audit.synergyInteractions[0].soloDeltasPct).toEqual([12, 18]);
+    expect(res.audit.synergyInteractions[0].combinedDeltaPct).toBe(92);
+    expect(res.audit.synergyInteractions[0].synergyBonusPct).toBe(62);
     expect(res.audit.synergyInteractions[0].topBreakdownDiffs.length).toBeGreaterThan(0);
     expect(res.audit.synergyInteractions[0].topBreakdownDiffs[0]).toContain('총 EHP');
     expect(res.breakdownDiffs).toHaveLength(1);
+  });
+
+  it('keeps engineVerified as ts_fast when PoB2 ablation times out or skips unsupported ops', async () => {
+    const base = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]).state;
+    const unallocNotable = Object.values(bundle.tree.nodes).find(
+      (n) => n.kind === 'notable' && !n.asc && !base.allocatedNodeIds.includes(n.id),
+    )!;
+    const sim = simulateBuildProposal(bundle, base, '타임아웃/미지원 테스트', '부분 검증 확인', [
+      { kind: 'allocate_node_path', nodeId: unallocNotable.id },
+    ]);
+    expect(sim.ok).toBe(true);
+    const proposal = sim.proposal!;
+
+    const timedOutAblate: PobAblateResult = {
+      baseStats: { CombinedDPS: 10000, TotalEHP: 20000, PhysicalMaximumHitTaken: 5000 },
+      combinedStats: {
+        CombinedDPS: 15000,
+        TotalEHP: 40000,
+        PhysicalMaximumHitTaken: 10000,
+        FireMaximumHitTaken: 20000,
+        ColdMaximumHitTaken: 20000,
+        LightningMaximumHitTaken: 20000,
+        ChaosMaximumHitTaken: 8000,
+        FireResist: 75,
+        ColdResist: 75,
+        LightningResist: 75,
+        ChaosResist: 20,
+      },
+      combinedPct: { dpsPct: 50, ehpPct: 100, physMaxHitPct: 100, eleMaxHitPct: 50, chaosMaxHitPct: 20 },
+      configLock: {
+        bossPreset: 'campaign_boss',
+        chargesForcedOff: true,
+        flasksForcedOff: true,
+        unprovenDebuffsForbidden: true,
+        customModsUntouched: true,
+        disabledUserBuffsKo: [],
+      },
+      ablations: [],
+      pairwiseSynergies: [],
+      breakdownDiffs: [],
+      evals: 1,
+      timedOut: true,
+      ms: 5001,
+    };
+
+    const timedOutRes = await auditBuildProposalAsync(bundle, base, proposal, {
+      bossPreset: 'campaign_boss',
+      withBuild: async <T>(job: (call: Pob2CallFn) => Promise<T>) =>
+        job(async <R>(method: string): Promise<R> => {
+          if (method === 'ablateCandidate') return timedOutAblate as R;
+          throw new Error(`unexpected ${method}`);
+        }),
+    });
+
+    expect(timedOutRes.audit.engineVerified).toBe('ts_fast');
+    expect(timedOutRes.explanationFactsKo.some((line) => line.includes('[부분 검증 안내]'))).toBe(true);
+
+    // Unsupported op (update_skill_supports) must also prevent full PoB2 certification
+    const activeSetup = base.skills[0];
+    const supportProposal = {
+      ...proposal,
+      operations: [
+        ...proposal.operations,
+        {
+          kind: 'update_skill_supports' as const,
+          setupId: activeSetup.id,
+          supportGemIds: activeSetup.supportIds,
+        },
+      ],
+    };
+    const partialRes = await auditBuildProposalAsync(bundle, base, supportProposal, {
+      bossPreset: 'campaign_boss',
+      withBuild: async <T>(job: (call: Pob2CallFn) => Promise<T>) =>
+        job(async <R>(method: string): Promise<R> => {
+          if (method === 'ablateCandidate') return { ...timedOutAblate, timedOut: false } as R;
+          throw new Error(`unexpected ${method}`);
+        }),
+    });
+    expect(partialRes.audit.engineVerified).toBe('ts_fast');
+    expect(partialRes.explanationFactsKo.some((line) => line.includes('미지원 변경'))).toBe(true);
+  });
+
+  it('returns ok: false when audit_build_why receives an unknown proposalId', async () => {
+    const base = resolveBuildPreset(bundle.tree, BUILD_PRESETS[0]).state;
+    const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, base);
+    const mockStore = {
+      pob2Bundle: bundle,
+      pob2State: base,
+      pob2Report: report,
+      aiProposals: [],
+    } as unknown as AppStore;
+
+    const syncRes = executeAiTool('audit_build_why', { proposalId: 'nonexistent-proposal-id' }, mockStore);
+    expect(syncRes.ok).toBe(false);
+    expect((syncRes.data as { error?: string }).error).toBe('proposal not found');
+
+    const asyncRes = await executeAiToolAsync(
+      'audit_build_why',
+      { proposalId: 'nonexistent-proposal-id' },
+      mockStore,
+    );
+    expect(asyncRes.ok).toBe(false);
+    expect((asyncRes.data as { error?: string }).error).toBe('proposal not found');
   });
 });
