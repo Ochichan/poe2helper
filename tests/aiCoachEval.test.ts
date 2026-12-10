@@ -1,5 +1,8 @@
+import * as craftLoader from '../src/services/pob2DataLoader';
+import * as craftWorker from '../src/engine/craftSimWorker';
+import { runCraftSimulation } from '../src/engine/craftSimEngine';
 import fs from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { applyBuildProposal } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
@@ -24,6 +27,7 @@ const bundle = loadEvalBundle();
 
 afterEach(() => {
   setMockAiStreamHandler(null);
+  vi.restoreAllMocks();
 });
 
 describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
@@ -47,7 +51,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     expect(new Set(EVAL_SCENARIOS.map((s) => s.id)).size).toBe(40);
   });
 
-  it('exercises all 11 tools in AI_TOOL_DEFS through a multi-turn tool-calling turn and proposal application', async () => {
+  it('exercises every tool in AI_TOOL_DEFS through a multi-turn tool-calling turn and proposal application', async () => {
     const preset = BUILD_PRESETS[0];
     const resolved = resolveBuildPreset(bundle.tree, preset);
     const store = buildEvalStore(bundle, resolved.state, [
@@ -61,6 +65,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       },
     ]);
 
+    vi.spyOn(craftLoader, 'loadCraftDb').mockResolvedValue(JSON.parse(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
+    vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
     const proposals: BuildProposal[] = [];
     let round = 0;
 
@@ -72,6 +78,11 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
 
       if (round === 1) {
         const batch: Array<[string, Record<string, unknown>]> = [
+          ['query_craft_db', { query: 'Attuned Wand', kind: 'base' }],
+          ['simulate_craft_plan', {
+            baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82,
+            steps: [{ action: 'transmute' }], targetModIds: ['Intelligence1'], seed: 27, trials: 1000,
+          }],
           ['get_calcs_breakdown', { section: 'all' }],
           ['rank_passive_nodes', { metric: 'dps', limit: 3 }],
           ['search_passive_nodes', { query: 'life', limit: 4 }],

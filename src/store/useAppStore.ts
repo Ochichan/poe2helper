@@ -568,8 +568,8 @@ export function useAppStore() {
                       ? 'guide'
                       : 'tree',
   );
-  const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge'>(() =>
-    initialTab === 'market' ? 'market' : initialTab === 'bridge' ? 'bridge' : 'appraise',
+  const [reforgeSubTab, setReforgeSubTab] = useState<'appraise' | 'market' | 'bridge' | 'db' | 'craft'>(() =>
+    initialTab === 'db' || initialTab === 'craft' || initialTab === 'market' || initialTab === 'bridge' ? initialTab : 'appraise',
   );
   const [isCompactHud, setIsCompactHud] = useState<boolean>(() => readInitialView() === 'hud');
 
@@ -1229,7 +1229,7 @@ export function useAppStore() {
       } catch {
         if (requestSeq !== marketRequestSeqRef.current) return;
         setMarketRates((prev) => ({
-          ...prev,
+          ...(prev.league === targetLeague ? prev : FALLBACK_MARKET),
           league: targetLeague,
           isLive: false,
           source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
@@ -2288,8 +2288,8 @@ export function useAppStore() {
     [pob2Bundle, pushToast],
   );
 
-  // The engine uses about 300 MB once booted, so it runs only while the build screen is open.
-  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build');
+  // Boot the engine only for views that use native build calculations.
+  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build' || (activeView === 'reforge' && reforgeSubTab === 'craft'));
 
   const savePob2TreeSpec = useCallback(
     (nameKo: string) => {

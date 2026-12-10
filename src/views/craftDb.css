@@ -1,0 +1,28 @@
+.craft-db { display: grid; grid-template-columns: minmax(260px,.75fr) minmax(440px,1.6fr); gap: 14px; align-items: start; }
+.craft-db .panel, .craft-db .panel-body { min-width: 0; }
+.craft-db-search, .craft-db-controls, .craft-db-links, .craft-db-pages, .craft-db-targets { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.craft-search-box { display:flex; align-items: center; gap: 6px; flex: 1 1 160px; }
+.craft-search-box input { min-width: 0; width: 100%; }
+.craft-db-results { display: grid; margin: 12px 0; max-height: 370px; overflow-y: auto; }
+.craft-hit { display: grid; gap: 6px; grid-template-columns: 60px 1fr; align-items: baseline; width: 100%; text-align: left; color: inherit; padding: 8px; background: transparent; border: 0; border-bottom: 1px solid var(--border-subtle); cursor: pointer; }
+.craft-hit:hover, .craft-hit[aria-pressed=true] { background: var(--bg-surface); color: var(--gold); }
+.craft-hit-type, .craft-hit small, .craft-db-pages, .craft-hit-detail small, .craft-mod-group summary small, .craft-pools h3 small, .craft-mod-tier small { font-size: 12px; color: var(--text-secondary); }
+.craft-hit small, .craft-mod-tier small, .craft-hit-detail small { display: block; }
+.craft-hit-detail { margin-top: 12px; }
+.craft-hit-detail pre { font: inherit; font-size: 12px; white-space: pre-wrap; max-height: 14rem; overflow: auto; }
+.craft-db-controls label { display: flex; align-items: center; gap: 8px; }
+.craft-db-controls input.input { flex: 1 1 130px; min-width: 0; }
+.craft-db-targets { margin: 10px 0; }
+.craft-db-links a { color: var(--gold); }
+.craft-db-links a.btn { text-decoration: none; }
+.craft-db-links { margin-bottom: 16px; }
+.craft-pools { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.craft-pools h3 { color: var(--gold); font-size: 15px; margin: 0 0 6px; }
+.craft-mod-group { border-bottom: 1px solid var(--border-subtle); padding: 6px 0; overflow-wrap: anywhere; }
+.craft-mod-group summary { font-weight: 600; cursor: pointer; }
+.craft-mod-group summary small { display: block; margin-left: 14px; font-weight: 400; }
+.craft-mod-details { margin: 8px 0; }
+.craft-impact { color: var(--jade); font-size: 12px; }
+.craft-mod-tier { display:flex; align-items: baseline; gap: 5px; padding: 5px 0; font-size: 12px; cursor: pointer; }
+@media (max-width: 1000px) { .craft-db { grid-template-columns: 1fr; } }
+@media (max-width: 680px) { .craft-pools { grid-template-columns: 1fr; } }

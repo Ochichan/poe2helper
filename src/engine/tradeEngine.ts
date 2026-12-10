@@ -77,9 +77,13 @@ export function buildOfficialTradePayload(preset: TradePreset): OfficialTradeQue
 }
 
 export function buildOfficialTradeUrl(preset: TradePreset, useKoreanSite = true): string {
+  return officialTradeSearchUrl(preset.league, buildOfficialTradePayload(preset), useKoreanSite);
+}
+
+export function officialTradeSearchUrl(league: string, payload: object, useKoreanSite: boolean): string {
   const host = useKoreanSite ? 'https://poe.kakaogames.com' : 'https://www.pathofexile.com';
-  const leagueEncoded = encodeURIComponent(preset.league);
-  const queryJson = JSON.stringify(buildOfficialTradePayload(preset));
+  const leagueEncoded = encodeURIComponent(league);
+  const queryJson = JSON.stringify(payload);
   return `${host}/trade2/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;
 }
 

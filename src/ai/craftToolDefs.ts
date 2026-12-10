@@ -1,0 +1,30 @@
+import type { AiToolDef } from '../types/ai';
+
+export const actions = ['transmute', 'augment', 'regal', 'exalt', 'chaos', 'annul', 'divine', 'vaal', 'essence', 'forgemark'] as const;
+export const tiers = ['normal', 'greater', 'perfect'] as const;
+export const omens = ['prefix', 'suffix'] as const;
+export const vials = ['none', 'komaki', 'eldra', 'rithva'] as const;
+const itemLevel = { type: 'integer', minimum: 1, maximum: 100 };
+export const craftToolDefs: AiToolDef[] = [
+  {
+    name: 'query_craft_db',
+    description: '내장 제작 DB에서 한·영 이름과 ID를 찾습니다. baseId를 지정하면 해당 베이스와 아이템 레벨에서 생성 가능한 옵션만 반환합니다.',
+    parameters: { type: 'object', properties: {
+      query: { type: 'string' }, kind: { type: 'string', enum: ['base', 'mod', 'essence', 'unique', 'gem', 'rune'] },
+      baseId: { type: 'string' }, ilvl: itemLevel, offset: { type: 'integer', minimum: 0 },
+    } },
+  },
+  {
+    name: 'simulate_craft_plan',
+    description: '일반 베이스에서 시작해 순서대로 화폐를 사용하는 제작 계획을 반복합니다. 목표 모드 ID는 query_craft_db에서 확인하세요. 확률과 비용은 추정입니다.',
+    parameters: { type: 'object', required: ['baseId', 'ilvl', 'steps', 'targetModIds'], properties: {
+      baseId: { type: 'string' }, ilvl: itemLevel, trials: { type: 'integer', minimum: 1000, maximum: 5000 },
+      seed: { type: 'integer' }, targetModIds: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } },
+      steps: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'object', required: ['action'], properties: {
+        action: { type: 'string', enum: actions }, tier: { type: 'string', enum: tiers },
+        omen: { type: 'string', enum: omens }, essenceId: { type: 'string' },
+        vial: { type: 'string', enum: vials }, markedModId: { type: 'string' },
+      } } },
+    } },
+  },
+];

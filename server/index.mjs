@@ -934,6 +934,7 @@ export function createSquadServer(options = {}) {
         source: isLive ? liveSource : `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
         updatedAt: new Date().toISOString(),
         isLive,
+        craftPrices: Object.fromEntries(Array.from(detailsByName, ([name, quote]) => [name, quote.priceEx])),
         items,
       };
 

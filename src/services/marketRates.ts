@@ -403,6 +403,7 @@ export function mergeMarketPrices(
     source: matchedCount > 0 ? liveSource : base.source,
     updatedAt: new Date().toISOString(),
     isLive: matchedCount > 0,
+    craftPrices: Object.fromEntries(priceByName),
     items,
   };
 }

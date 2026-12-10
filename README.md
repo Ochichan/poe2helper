@@ -198,6 +198,9 @@ SQUAD_INVITE_CODE= PORT=8787 node server/index.mjs
 
 # 공식 한·영 옵션 사전 갱신 후 고정된 PoB2 번들에서 제작 DB 재생성
 npm run sync:kakao-trade -- --stats
+python3 scripts/sync-guide-gem-names.py
+python3 scripts/sync-craft-item-names.py
+node scripts/sync-craft-base-levels.mjs
 node scripts/extract-pob2-craft-db.mjs
 node scripts/extract-pob2-craft-db.mjs --verify
 

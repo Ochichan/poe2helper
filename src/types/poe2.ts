@@ -81,6 +81,7 @@ export interface MarketPriceAlert {
 }
 
 export interface MarketRatesPayload {
+  craftPrices?: Record<string, number>;
   league: string;
   source: string;
   updatedAt: string;
