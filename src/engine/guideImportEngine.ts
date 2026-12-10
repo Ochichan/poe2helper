@@ -47,7 +47,10 @@ function decodeText(s: string): string {
 function visibleText(html: string): string {
   return decodeText(html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .replace(/<(script|style|svg|nav|footer|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
-    .replace(/<img\b[^>]*>/gi, tag => ' ' + (/\balt\s*=\s*(["'])(.*?)\1/i.exec(tag)?.[2] ?? '') + ' ')
+    .replace(/<img\b[^>]*>/gi, tag => {
+      const alt = /\balt\s*=\s*(["'])(.*?)\1/i.exec(tag)?.[2] ?? '';
+      return ' ' + (/^[a-z]+(?:-[a-z]+)+$/.test(alt) ? alt.replace(/-/g, ' ') : alt) + ' ';
+    })
     .replace(/<\/?(?:p|div|article|section|h[1-6]|li|br|tr|td|pre|ul|ol|title)\b[^>]*>/gi, '\n')
     .replace(/<\/?[a-z][^>]*>/gi, ''));
 }
@@ -107,11 +110,20 @@ function readGuide(source: string): string {
 }
 
 type Term = Named & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
-function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb) {
+function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) {
   const byName = new Map<string, Term>();
+  const overrides = sections.map(() => new Map<string, Term>());
   function add(term: Term) {
     for (const key of [term.nameEn, term.nameKo]) {
-      if (key && !byName.has(fold(key))) byName.set(fold(key), term);
+      if (!key) continue;
+      const prior = byName.get(fold(key));
+      // A granted active and a socketed support can share a display name (e.g. Unleash).
+      // Use the author's explicit support label in that case. Internal IDs stay unambiguous.
+      if (!prior) byName.set(fold(key), term);
+      else if (term.kind === 'support' && prior.kind === 'active') {
+        const hint = new RegExp('(?:^|[^\\p{L}\\p{N}])' + escape(key) + '[ \\t]+(?:support\\b|보조(?:\\s|$))', 'iu');
+        sections.forEach((section, i) => { if (hint.test(section)) overrides[i].set(fold(key), term); });
+      }
     }
     // Planner exports sometimes use PoB's internal gem ID.
     if (term.kind === 'active' || term.kind === 'support') byName.set(fold(term.id), term);
@@ -139,8 +151,8 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb) {
   const alternatives = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
   // Start/end on a word boundary, including Hangul, without consuming adjacent punctuation.
   const regex = new RegExp('(^|[^\\p{L}\\p{N}_])(' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
-  return (line: string, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
-    const term = byName.get(fold(matched))!;
+  return (line: string, section: number, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
+    const term = overrides[section].get(fold(matched)) ?? byName.get(fold(matched))!;
     hit(term);
     return prefix + term.nameKo;
   });
@@ -181,8 +193,18 @@ function statLookup(db: CraftDb) {
   };
 }
 
+const variantHeading = /^variant\s*:\s*(.{1,120})$/i;
+
+function variantGemRow(line: string, candidates: Term[]): Term[] {
+  const row = line.replace(/^(?:skills?|links?|supports?)\s*:\s*/i, '')
+    .replace(/^\d{1,3}\s*[-.)]\s*/, '').replace(/\s+\([^()]*\)\s*$/, '').trim();
+  const parts = row.split(/\s*,\s*|\s+(?:\+|->|→|[-–]|\/)\s+/);
+  const gems = parts.map(part => candidates.find(g => [g.id, g.nameEn, g.nameKo].some(n => fold(n) === fold(part))));
+  return gems.every((g): g is Term => g !== undefined) ? gems : [];
+}
+
 function stageHeading(s: string) {
-  const bareRange = /^(\d{1,3})\s*[-–~]\s*(\d{1,3})(?:\s*\((?:A|Act\s*)\d+\))?$/i.exec(s);
+  const bareRange = /^(\d{1,3})\s*[-–~]\s*(\d{1,3})(?:\s*\((?:A|Act\s*)\d+(?:\s*\+\s*IL)?\))?$/i.exec(s);
   const namedStage = /^(?:(?:act|막)\s*\d+(?:\s*[-–]\s*\d+)?|(?:levels?|lvl|lv\.?|레벨)\s*\d+(?:\s*(?:[-–~]|to)\s*\d+)?|levell?ing|end\s*game|starter|초반|레벨링|엔드게임)(?:\s*[:(–-].{0,60})?$/i.test(s);
   if (!namedStage && !bareRange) return null;
   const range = bareRange ?? /(?:levels?|lvl|lv\.?|레벨)\s*(\d+)(?:\s*(?:[-–~]|to)\s*(\d+))?/i.exec(s);
@@ -195,12 +217,21 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   if (extracted.length > 200000 || rawLines.length > 6000 || rawLines.some(line => line.length > 30000)) {
     throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
   }
-  const lines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
+  const pageLines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
     .replace(/!?\[([^\[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);
+  // The rendered Mobalytics page includes its game switcher and breadcrumbs before the article.
+  const overview = pageLines.findIndex(line => /^build (?:overview|variants)$/i.test(line));
+  const article = overview < 0 ? -1 : pageLines.slice(0, overview).findIndex(line => /^poe\s*2\s+\S/i.test(line));
+  const lines = article < 0 ? pageLines : pageLines.slice(article);
   if (!lines.length || /^(just a moment|access denied|checking your browser|verify you are human)\b/i.test(lines[0])) {
     throw new Error('가이드 본문을 읽을 수 없습니다. 페이지의 본문을 복사해 붙여넣어 주세요.');
   }
-  const localize = termMatcher(bundle, db);
+  const sections: string[][] = [[]];
+  for (const line of lines) {
+    if (variantHeading.test(line)) sections.push([]);
+    sections[sections.length - 1].push(line);
+  }
+  const localize = termMatcher(bundle, db, sections.map(s => s.join('\n')));
   const lookup = statLookup(db);
   const stages: GuideStage[] = [];
   const glossary = new Map<string, string>();
@@ -221,8 +252,16 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     return stage;
   }
   let stage: GuideStage | undefined;
+  const hasVariants = sections.length > 1;
+  const hasVariantMenu = hasVariants && lines.some(line => /^build variants$/i.test(line));
+  let section = 0;
   const localized = lines.map(line => {
-    const heading = stageHeading(line);
+    const variant = variantHeading.exec(line)?.[1].trim();
+    if (variant) section++;
+    // The same list of tab labels may be repeated before skills, gear, and passives.
+    // Only an explicit variant heading identifies the content of the visible tab.
+    const heading = variant ? stageHeading(variant) ?? { title: variant, minLevel: null, maxLevel: null }
+      : hasVariantMenu ? null : stageHeading(line);
     if (heading) {
       stage = getStage(heading.title, heading.minLevel, heading.maxLevel);
       slot = null; linkedTo = null; inSkills = false;
@@ -242,7 +281,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       optionText = line;
     }
     const hits: Term[] = [];
-    let translated = localize(line, t => {
+    let translated = localize(line, section, t => {
       hits.push(t);
       if (t.nameKo !== t.nameEn) glossary.set(t.nameEn, t.nameKo);
       if (t.kind === 'class' || t.kind === 'ascendancy') {
@@ -259,14 +298,17 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       }
       if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo });
     });
-    const gems = hits.filter(t => t.kind === 'active' || t.kind === 'support');
+    const mentioned = hits.filter(t => t.kind === 'active' || t.kind === 'support');
+    // A numbered variant row can mention different gems in an aside ("later: Spell Echo").
+    // Keep the entire line in the translated body, but allocate only the named row entries.
+    const gems = hasVariants && stage ? variantGemRow(line, mentioned) : hasVariantMenu ? [] : mentioned;
     // Narrative mentions in titles, rotations and gear priorities do not allocate gems.
     const gemLine = gems.some(t => [t.id, t.nameEn, t.nameKo].some(name => fold(name) === fold(line)));
     // A bare gem or a sequence of linked gem names starts a skill group even after gear.
     const linkParts = line.split(/\s+(?:\+|->|→|[-–]|\/)\s+/);
     const bareLinks = linkParts.length > 1 && linkParts.every(part =>
       gems.some(g => [g.id, g.nameEn, g.nameKo].some(name => fold(part) === fold(name))));
-    if (!gear && (gemLine || bareLinks)) {
+    if (!gear && (gemLine || bareLinks || (hasVariants && stage && gems.length > 0))) {
       slot = null;
       optionText = '';
       inSkills = true;
