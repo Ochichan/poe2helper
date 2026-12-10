@@ -26,6 +26,7 @@ const tiers = { normal: '일반', greater: '상급', perfect: '완벽한' } as c
 const rarity = { Normal: '일반', Magic: '마법', Rare: '희귀' };
 const num = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
 const seedValue = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const exchangeHourLabel = (hour: number) => `${new Date(hour * 1_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 function stepLabel(step: CraftStep, db: CraftDb) {
   const essence = db.essences.find(e => e.id === step.essenceId);
@@ -152,7 +153,16 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
     ...(action === 'essence' ? { essenceId: essenceId || essences[0]?.id } : {}),
     ...(action === 'forgemark' ? { markedModId: markable.find(m => m.modId === marked)?.modId ?? markable[0]?.modId, vial } : {}),
   };
-  const prices = useMemo(() => getCraftPrices(store.marketRates, store.selectedLeague), [store.marketRates, store.selectedLeague]);
+  const prices = useMemo(
+    () => getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange),
+    [store.marketRates, store.selectedLeague, store.craftExchange],
+  );
+  const exchangePrices = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
+  const priceSourceLabel = exchangePrices
+    ? `GGG 시간별 거래 이력 · ${exchangeHourLabel(exchangePrices.hour)}`
+    : store.marketRates.league !== store.selectedLeague
+      ? '선택한 리그의 시세 대기 중'
+      : store.marketRates.isLive ? '실시간 시세' : '참고 스냅샷';
   const startItem = start === 'current' ? item : initial;
   const inputKey = useMemo(() => JSON.stringify([startItem, steps, selection.targetModIds, prices, trials, seed]),
     [startItem, steps, selection.targetModIds, prices, trials, seed]);
@@ -198,8 +208,9 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
       <details><summary>PoB2 아이템 원문</summary><textarea className="textarea mono" aria-label="PoB2 아이템 원문"
         readOnly rows={8} value={raw} /></details>
       <h3 className="panel-title">누적 소모</h3><CurrencySpent spent={item.spent} prices={prices} />
-      <small>{store.selectedLeague} · {store.marketRates.league !== store.selectedLeague ? '선택한 리그의 시세 대기 중'
-        : store.marketRates.isLive ? '실시간 시세' : '참고 스냅샷'}</small>
+      <small>
+        {store.selectedLeague} · {priceSourceLabel}
+      </small>
     </section>
 
     <section className="panel panel-body craft-section" aria-label="수동 제작">
@@ -273,7 +284,8 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
           <span>{num(result.hits)} / {num(result.trials)}회</span></div>
           <div><small>성공까지 예상 시도</small><strong>{result.expectedAttempts === null ? '성공 관측 없음' : num(result.expectedAttempts) + '회'}</strong></div>
           <div><small>성공까지 예상 비용</small><strong>{result.expectedCostEx === null ? '산정 불가' : num(result.expectedCostEx) + ' 엑잘'}</strong>
-            {result.expectedCostEx !== null && prices['divine orb'] > 0 && <span>{num(result.expectedCostEx / prices['divine orb'])} 디바인</span>}</div>
+            {result.expectedCostEx !== null && prices['divine orb'] > 0 && <span>{num(result.expectedCostEx / prices['divine orb'])} 디바인</span>}
+            <span>{priceSourceLabel}</span></div>
         </div>
         {result.invalidTrials > 0 && <p>진행 조건 미충족 · {num(result.invalidTrials)}회</p>}
         {result.missingPrices.length > 0 && <p>시세 미확인 · {result.missingPrices.join(', ')}</p>}

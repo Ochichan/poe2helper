@@ -27,6 +27,7 @@ import { loadCraftDb } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { MarketCategory } from '../types/poe2';
+import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
 
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
@@ -725,6 +726,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <option value="change_asc">24시간 하락순</option>
             </select>
           </div>
+
+          <ExchangeHistoryPanel store={store} leagueLabel={currentLeagueLabel} />
 
           <div className="economy-split">
             <section className="panel" aria-label="이코노미 실시간 시세표">
