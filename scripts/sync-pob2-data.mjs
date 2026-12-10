@@ -17,7 +17,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'public', 'data');
 const PIN_PATH = path.join(ROOT, 'src-tauri', 'pob2', 'PIN.json');
-const PUBLISH_LOCK_PATH = path.join(ROOT, '.pob2-publish.lock');
+const PUBLISH_LOCK_PATH = path.join(ROOT, '.pob2-publish.sqlite');
 const OUTPUT_FILES = [
   { name: 'poe2-tree.json', target: path.join(OUT_DIR, 'poe2-tree.json') },
   { name: 'poe2-gems.json', target: path.join(OUT_DIR, 'poe2-gems.json') },

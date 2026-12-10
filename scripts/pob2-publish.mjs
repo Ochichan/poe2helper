@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,34 +9,23 @@ export async function withPublishLock(lockPath, fn, options = {}) {
   const timeoutMs = options.timeoutMs ?? 300_000;
   const retryMs = options.retryMs ?? 100;
   const started = Date.now();
-  const token = randomUUID();
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-
-  while (true) {
-    try {
-      const fd = fs.openSync(lockPath, 'wx');
-      try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token, startedAt: new Date().toISOString() }) + '\n');
-      } finally {
-        fs.closeSync(fd);
-      }
-      break;
-    } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
-      if (Date.now() - started >= timeoutMs) throw new Error(`timed out waiting for PoB2 publication lock: ${lockPath}`);
-      await delay(retryMs);
-    }
-  }
-
+  // Keep the database inode stable. SQLite releases its OS lock even on process death.
+  const db = new DatabaseSync(lockPath);
   try {
+    while (true) {
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        break;
+      } catch (error) {
+        if (error.errcode !== 5) throw error; // SQLITE_BUSY
+        if (Date.now() - started >= timeoutMs) throw new Error(`timed out waiting for PoB2 publication lock: ${lockPath}`);
+        await delay(retryMs);
+      }
+    }
     return await fn();
   } finally {
-    try {
-      const owner = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-      if (owner.token === token) fs.rmSync(lockPath, { force: true });
-    } catch (error) {
-      if (error?.code !== 'ENOENT') throw error;
-    }
+    db.close();
   }
 }
 

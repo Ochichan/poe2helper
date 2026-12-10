@@ -3,7 +3,7 @@
 // Source: POB2_SRC_DIR (a local checkout) or, when unset, the repository and commit in PIN.json.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'src-tauri', 'pob2');
 const pinPath = join(outDir, 'PIN.json');
-const publishLockPath = join(root, '.pob2-publish.lock');
+const publishLockPath = join(root, '.pob2-publish.sqlite');
 
 // Paths relative to the PoB2 repo root that the headless boot never loads.
 const EXCLUDE_PREFIXES = [
@@ -148,15 +148,22 @@ function verify() {
 }
 
 async function main() {
+  const verifyRequested = process.argv.includes('--verify');
+  const checkSource = process.argv.includes('--check-source');
+  if (verifyRequested && !checkSource) {
+    try {
+      return verify();
+    } catch (error) {
+      // A publisher replaces the bundle and PIN separately. Retry a mixed snapshot under its lock.
+      if (!existsSync(publishLockPath)) throw error;
+      return withPublishLock(publishLockPath, verify);
+    }
+  }
   return withPublishLock(publishLockPath, async () => {
-    // --check-source rebuilds from the pinned commit and verifies the committed bundle without writing.
-    const verifyRequested = process.argv.includes('--verify');
-    const checkSource = process.argv.includes('--check-source');
     if (checkSource && (process.env.POB2_SRC_DIR || process.env.POB2_REPO || process.env.POB2_COMMIT)) {
       throw new Error('--check-source downloads PIN.json exactly; unset POB2_SRC_DIR, POB2_REPO, and POB2_COMMIT');
     }
     if (verifyRequested) verify();
-    if (verifyRequested && !checkSource) return;
 
     const src = await resolveSource();
     try {

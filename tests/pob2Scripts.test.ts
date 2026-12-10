@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -262,6 +262,30 @@ describe('PoB2 publication', () => {
     }
   });
 
+  it('releases a live publisher’s lock after a forced process exit', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'pob2-lock-crash-'));
+    const lock = path.join(dir, 'publish.sqlite');
+    try {
+      const script = `
+        import { withPublishLock } from './scripts/pob2-publish.mjs';
+        import { writeFileSync } from 'node:fs';
+        await withPublishLock(process.argv[1], () => {
+          writeFileSync(process.argv[2], 'locked');
+          process.kill(process.pid, 'SIGKILL');
+        });
+      `;
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, lock, path.join(dir, 'entered')], {
+        cwd: ROOT, timeout: 5000,
+      });
+      expect(child.error).toBeUndefined();
+      expect(child.status).not.toBe(0);
+      expect(readFileSync(path.join(dir, 'entered'), 'utf8')).toBe('locked');
+      await expect(publishModule.withPublishLock(lock, () => 'recovered', { timeoutMs: 500 })).resolves.toBe('recovered');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('serializes concurrent publishers with one shared lock', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'pob2-lock-test-'));
     const events: string[] = [];
@@ -294,7 +318,7 @@ describe('PoB2 publication', () => {
       releaseFirst();
       await Promise.all([first, second]);
       expect(events).toEqual(['first-enter', 'first-exit', 'second-enter']);
-      expect(existsSync(lockPath)).toBe(false);
+      expect(existsSync(lockPath)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
