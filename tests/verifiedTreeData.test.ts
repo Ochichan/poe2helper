@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createAppStartupPob2State } from '../src/data/pob2Defaults';
+import { encodePob2BuildCode, decodePob2BuildCode } from '../src/engine/pob2Engine';
 import atlasSource from '../src/data/poe2AtlasSource.json';
 import anointSource from '../src/data/poe2AnointSource.json';
 import {
@@ -54,6 +56,18 @@ describe('pinned RePoE Atlas graph', () => {
     const pruned = tryToggleAtlasNodeWithDeps(allocated.next, rootAdjacent);
     expect(pruned.removedIds).toContain(target.id);
     expect(pruned.next).not.toContain(target.id);
+  });
+
+  it('round-trips all allocatable nodes through the shared-build codec together with legacy IDs', () => {
+    const retired = Array.from({ length: 200 }, (_, n) => 'retired-' + n);
+    let selection = retired;
+    for (const node of POE2_ATLAS_NODES) {
+      if (!selection.includes(node.id)) selection = tryToggleAtlasNodeWithDeps(selection, node.id).next;
+    }
+    const state = { ...createAppStartupPob2State(), atlasNodeIds: selection };
+    expect(selection).toHaveLength(retired.length + POE2_ATLAS_NODES.length);
+    expect(decodePob2BuildCode(encodePob2BuildCode(state))?.atlasNodeIds).toEqual(selection);
+    expect(decodePob2BuildCode(encodePob2BuildCode({ ...state, atlasNodeIds: [...selection, 'one-too-many'] }))).toBeNull();
   });
 
   it('migrates only exact legacy matches and preserves unsupported saved IDs for recovery', () => {

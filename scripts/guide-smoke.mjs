@@ -133,4 +133,19 @@ await runOfflineBrowser(async page => {
   assert.deepEqual(titanRoundTrip.skills.map(skill => skill.id), titanSource.skills.map(skill => skill.id));
   assert.deepEqual(titanRoundTrip.inventory_slots.map(slot => slot.inventory_id), titanSource.inventory_slots.map(slot => slot.inventory_id));
   console.log('PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots');
+
+  const modifiedSlots = structuredClone(titanSource.inventory_slots);
+  modifiedSlots[0].additional_text = '<gold>{테스트 철퇴 메모}';
+  const editor = page.getByLabel('장비 슬롯 ID JSON', { exact: false });
+  await editor.fill(JSON.stringify(modifiedSlots, null, 2));
+  await editor.locator('..').getByRole('button', { name: 'JSON 적용' }).click();
+  await page.getByText('테스트 철퇴 메모', { exact: false }).last().waitFor();
+  await page.reload();
+  await openGuide();
+  const editedDownload = page.waitForEvent('download');
+  await button('.build 저장').click();
+  const edited = JSON.parse(await readFile(await (await editedDownload).path(), 'utf8'));
+  assert.deepEqual(edited, { ...titanSource, inventory_slots: modifiedSlots });
+  console.log('PASS Titan edit: change one slot hint, reload and export; every other official field remains identical');
+
 });

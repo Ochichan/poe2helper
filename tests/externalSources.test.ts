@@ -39,6 +39,12 @@ describe('pinned campaign and gem data in the player guide', () => {
 
 describe('special crafting bases', () => {
   const special = db.specialMods!;
+  it('keeps the upstream tag metadata on each distinct Grand Spectrum jewel variant', () => {
+    const variants = db.uniques.filter(u => u.nameEn === 'Grand Spectrum');
+    expect(variants.find(u => u.baseName === 'Ruby')?.rawText).toContain('{tags:life}2% increased Maximum Life');
+    expect(variants.find(u => u.baseName === 'Sapphire')?.rawText).toContain('{tags:fire,cold,lightning}+6%');
+  });
+
   it('keeps source IDs unique and searches the verified modifier family', () => {
     const ids = [...db.mods, ...special].map(m => m.id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -215,7 +215,7 @@ function extract(data, pin, names, templates, verifiedItems) {
       uniques.push({ id, ...nameFields(nameEn, 'uniques'), baseName, baseNames, slot, rawText });
     }
   }
-  for (const list of [bases, mods, essences, uniques]) {
+  for (const list of [bases, [...mods, ...specialMods], essences, uniques]) {
     if (!list.length || new Set(list.map(row => row.id)).size !== list.length) throw new Error('Empty data or duplicate IDs: ' + list[0]?.id);
   }
   return { schemaVersion: 1, pob2Commit: pin.commit, bases, mods, specialMods, corruptionMods, essences, essenceOnlyMods, unresolvedEssenceModIds, uniques };
