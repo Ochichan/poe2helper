@@ -200,6 +200,7 @@ SQUAD_INVITE_CODE= PORT=8787 node server/index.mjs
 npm run sync:kakao-trade -- --stats
 python3 scripts/sync-guide-gem-names.py
 python3 scripts/sync-craft-item-names.py
+node scripts/sync-craft-base-levels.mjs
 node scripts/extract-pob2-craft-db.mjs
 node scripts/extract-pob2-craft-db.mjs --verify
 

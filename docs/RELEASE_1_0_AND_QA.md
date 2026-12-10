@@ -13,6 +13,7 @@
    npm run sync:kakao-trade -- --stats
    python3 scripts/sync-guide-gem-names.py
    python3 scripts/sync-craft-item-names.py
+   node scripts/sync-craft-base-levels.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs --verify
    ```

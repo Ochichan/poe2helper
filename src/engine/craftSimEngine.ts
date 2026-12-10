@@ -360,10 +360,34 @@ export function craftItemText(db: CraftDb, item: CraftItem): string {
   return sections.join('\n--------\n');
 }
 
+function validateCraftTargets(db: CraftDb, plan: CraftPlan): void {
+  const { item, steps, targetModIds } = plan;
+  const base = index(db).bases.get(item.baseId);
+  if (!base || !isCraftBase(base)) throw new Error('제작 가능한 베이스를 선택하세요.');
+  if (targetModIds.length < 1 || targetModIds.length > 6) throw new Error('목표 옵션 1~6개를 선택하세요.');
+  const possible = new Set(eligibleCraftMods(db, item.baseId, item.ilvl).map(mod => mod.id));
+  // Already-present affixes and slot-specific essence guarantees can be outside the normal spawn pool.
+  for (const mod of item.mods) possible.add(mod.modId);
+  for (const step of steps) {
+    if (step.action !== 'essence') continue;
+    const essence = index(db).essences.get(step.essenceId ?? '');
+    if (essence) for (const mod of essenceChoices(db, base, essence)) possible.add(mod.id);
+  }
+  const groups = new Set<string>();
+  const counts = { Prefix: 0, Suffix: 0 };
+  for (const id of targetModIds) {
+    const mod = index(db).mods.get(id);
+    if (!mod || !possible.has(id)) throw new Error(`이 베이스·아이템 레벨·공정에서 생성할 수 없는 목표 옵션: ${id}`);
+    if (groups.has(mod.group) || ++counts[mod.type] > 3) throw new Error('같이 장착할 수 없는 목표 옵션 조합입니다.');
+    groups.add(mod.group);
+  }
+}
+
 export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
   if (!Number.isInteger(plan.trials) || plan.trials < 1000 || plan.trials > 5000 || !plan.steps.length || plan.steps.length > 32) {
     throw new Error('1~32단계 계획과 1,000~5,000회의 시뮬레이션을 선택하세요.');
   }
+  validateCraftTargets(db, plan);
   const random = rng(plan.seed);
   let hits = 0, invalidTrials = 0;
   const averageSpent: Record<string, number> = {};

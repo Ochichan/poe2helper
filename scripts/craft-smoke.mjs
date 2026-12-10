@@ -23,6 +23,7 @@ await runOfflineBrowser(async page => {
     await first.click();
     await page.getByLabel('선택한 검색 결과').waitFor();
   }
+  await page.getByLabel('선택한 검색 결과').getByText(/드롭 레벨 · 2(?:\n|$)/).waitFor();
   console.log('PASS catalog: bilingual search and detail open for all six data categories');
 
   await search.fill('Crimson Amulet');

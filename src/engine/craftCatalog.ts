@@ -26,7 +26,7 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     const stats = Object.entries({ ...b.weapon, ...b.armour }).map(([name, value]) => name + ' ' + value);
     const requirements = Object.entries(b.requirements).map(([name, value]) => name + ' ' + value);
     add('base', b.id, b.nameEn, b.nameKo, [
-      b.slot, b.implicit, requirements.length ? '장착 요구 · ' + requirements.join(' / ') : '',
+      b.slot, '드롭 레벨 · ' + (b.dropLevel ?? '미확인'), b.implicit, requirements.length ? '장착 요구 · ' + requirements.join(' / ') : '',
       stats.join(' / '), b.tags.join(' · '),
     ].filter(Boolean).join('\n'));
   }

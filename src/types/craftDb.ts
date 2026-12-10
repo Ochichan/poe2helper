@@ -9,6 +9,8 @@ export interface CraftBase {
   socketLimit: number;
   nameKoSource: 'trade2' | 'trade2-items' | 'catalog' | null;
   tags: string[];
+  /** Natural drop level, distinct from the character requirements to equip it. */
+  dropLevel: number | null;
   requirements: Record<string, number>;
   implicit: string;
   weapon: Record<string, number>;

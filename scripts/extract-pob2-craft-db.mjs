@@ -112,6 +112,7 @@ function addTiers(bases, mods) {
 }
 
 function extract(data, pin, names, templates, verifiedItems) {
+  const dropLevels = json(join(ROOT, 'scripts/data/craft-base-levels.json')).entries;
   function nameFields(nameEn, kind) {
     if (kind && Object.hasOwn(verifiedItems[kind], nameEn)) {
       return { nameEn, nameKo: verifiedItems[kind][nameEn], nameKoSource: 'trade2-items' };
@@ -123,7 +124,8 @@ function extract(data, pin, names, templates, verifiedItems) {
   for (const [, file] of entries(data, 'Bases')) {
     for (const [id, base] of Object.entries(readBaseTable(file))) {
       bases.push({
-        id, ...nameFields(base.name, 'bases'), slot: base.type, subType: base.subType ?? null,
+        id, ...nameFields(base.name, 'bases'), slot: base.type,
+        dropLevel: dropLevels[id]?.[0] === base.name ? dropLevels[id][1] : null, subType: base.subType ?? null,
         tags: Object.keys(base.tags).filter(k => base.tags[k]).sort(), requirements: base.req,
         hidden: base.hidden ?? false, implicit: base.implicit ?? '', weapon: base.weapon ?? {},
         armour: base.armour ?? {}, socketLimit: base.socketLimit ?? 0,

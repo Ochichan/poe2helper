@@ -13,7 +13,7 @@ describe('pinned craft catalog', () => {
         if (row.nameKoSource === 'trade2-items') expect(row.nameKo).toBe(verified[kind][row.nameEn]);
       }
     }
-    expect(db.bases.find(b => b.nameEn === 'Attuned Wand')).toMatchObject({ nameKo: '조율된 마법봉', nameKoSource: 'trade2-items' });
+    expect(db.bases.find(b => b.nameEn === 'Attuned Wand')).toMatchObject({ nameKo: '조율된 마법봉', nameKoSource: 'trade2-items', dropLevel: 2 });
     expect(db.uniques.find(u => u.nameEn === 'Lifesprig')).toMatchObject({ nameKo: '생명의 가지', nameKoSource: 'trade2-items' });
     expect(db.bases.filter(b => b.nameKoSource === 'trade2-items').length).toBeGreaterThan(1200);
     expect(db.uniques.filter(u => u.nameKoSource === 'trade2-items').length).toBeGreaterThan(400);

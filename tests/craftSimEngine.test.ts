@@ -193,3 +193,17 @@ it('replays seeded plans, reports partial spend on blocked trials, and propagate
   expect(bad.invalidTrials).toBe(1000); expect(bad.hits).toBe(0);
   expect(bad.averageSpent).toEqual({ 'Orb of Transmutation': 1 });
 });
+
+it('rejects impossible goals before interpreting zero hits as a probability', () => {
+  const plan: CraftPlan = { item: make(wand, 1), steps: [{ action: 'transmute' }],
+    trials: 1000, seed: 1, targetModIds: ['Intelligence2'] };
+  expect(() => runCraftSimulation(db, plan)).toThrow('생성할 수 없는 목표');
+  expect(() => runCraftSimulation(db, { ...plan, item: make(wand, 82), targetModIds: ['Intelligence1', 'Intelligence2'] }))
+    .toThrow('같이 장착할 수 없는');
+  const exclusive = db.essences.find(e => e.nameEn === 'Essence of Horror')!;
+  const gloves = { ...make(base('Stocky Mitts')), rarity: 'Rare' as const,
+    mods: [{ modId: 'Intelligence1', fractured: false, lines: ['+6 to Intelligence'] }] };
+  const targetModIds = [exclusive.mods.Gloves];
+  expect(() => runCraftSimulation(db, { ...plan, item: gloves, targetModIds })).toThrow('생성할 수 없는 목표');
+  expect(runCraftSimulation(db, { ...plan, item: gloves, targetModIds, steps: [{ action: 'essence', essenceId: exclusive.id }] }).hits).toBe(1000);
+});
