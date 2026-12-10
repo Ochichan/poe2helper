@@ -103,7 +103,15 @@ await withPublishLock(join(root,'.pob2-publish.sqlite'), async () => {
     const lua = name => readFileSync(join(temp, 'src/Data', name + '.lua'), 'utf8');
     const localGems = JSON.parse(readFileSync(join(root, 'public/data/poe2-gems.json')));
     const { official, recommendations } = gemIndices(localGems, lua('Gems'), gems);
+    // Map exactly the known crafting currency base items, including their distinct grades.
+    const baseItems = JSON.parse(readFileSync(join(root, 'scripts/data/craft-base-levels.json'))).entries;
+    const currencyName = /^(?:(?:Greater |Perfect )?(?:Exalted Orb|Chaos Orb|Regal Orb|Orb of (?:Transmutation|Augmentation))|Divine Orb|Vaal Orb|Orb of Annulment|(?:Lesser |Greater |Perfect )?Essence of .+|Omen of .+)$/;
+    const currencies = Object.fromEntries(Object.entries(baseItems)
+      .filter(([id, [name]]) => id.startsWith('Metadata/Items/Currency/') && currencyName.test(name))
+      .map(([id, [name]]) => [id, name]));
+    if (new Set(Object.values(currencies)).size !== Object.keys(currencies).length) throw new Error('Ambiguous currency names');
     const results = {
+      'src/data/exchangeCurrencyIds.json': currencies,
       'src/data/officialGemIds.json': official,
       'src/data/recommendedSupports.json': recommendations,
       'src/data/campaignAreaFacts.json': campaignIndex(world, readReturnedTable(lua('QuestRewards'))),

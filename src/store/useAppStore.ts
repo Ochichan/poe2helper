@@ -1,3 +1,4 @@
+import type { ExchangeHour } from '../services/gggExchange';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   INITIAL_ALLOCATED_NODES,
@@ -699,6 +700,7 @@ export function useAppStore() {
   const [savedRegexSlots, setSavedRegexSlots] = useState<SavedRegexSlot[]>(
     saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
   );
+  const [craftExchange, setCraftExchange] = useState<ExchangeHour | null>(null);
   const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
   const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
   const [availableLeagues, setAvailableLeagues] = useState(() => [...DEFAULT_LEAGUE_OPTIONS]);
@@ -3885,6 +3887,8 @@ export function useAppStore() {
     parsedItem,
     reforgeEval,
     marketRates,
+    craftExchange: craftExchange?.league === selectedLeague ? craftExchange : null,
+    setCraftExchange,
     selectedLeague,
     availableLeagues,
     refreshMarketRates,

@@ -57,12 +57,14 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
       throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
     }
     const seed = bounded(args.seed, 1, 0, 0xffffffff);
+    const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
     const data = await runCraftSimulationInWorker(db, {
       item: createCraftItem(base.id, ilvl), steps: args.steps.map(readStep), targetModIds: ids,
-      trials: bounded(args.trials, 1000, 1000, 5000), seed, prices: getCraftPrices(store.marketRates, store.selectedLeague),
+      trials: bounded(args.trials, 1000, 1000, 5000), seed, prices: getCraftPrices(store.marketRates, store.selectedLeague, exchange),
     }, signal);
     return { ok: true, labelKo, summaryKo: `추정 적중 ${data.hits}/${data.trials}회`,
-      data: { ...data, seed, league: store.selectedLeague, priceSource: store.marketRates.source, estimated: true } };
+      data: { ...data, seed, league: store.selectedLeague, priceSource: exchange ? 'GGG Currency Exchange' : store.marketRates.source,
+        priceAsOf: exchange ? new Date(exchange.hour * 1000).toISOString() : store.marketRates.updatedAt, estimated: true } };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, labelKo, summaryKo: message, data: { error: message } };

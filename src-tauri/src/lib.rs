@@ -450,6 +450,18 @@ pub(crate) fn is_allowed_pobb_in_raw_url(url: &str) -> bool {
     }
 }
 
+const EXCHANGE_PREFIX: &str = "https://web.poecdn.com/api/currency-exchange/poe2/";
+
+fn is_exchange_hour_url(url: &str) -> bool {
+    let Some(hour) = url.strip_prefix(EXCHANGE_PREFIX) else {
+        return false;
+    };
+    !hour.is_empty()
+        && hour.len() <= 11
+        && hour.bytes().all(|byte| byte.is_ascii_digit())
+        && hour.parse::<u64>().is_ok_and(|value| value % 3600 == 0)
+}
+
 pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
     if url.contains("..") || url.contains('\\') || url.chars().any(char::is_whitespace) {
         return false;
@@ -485,7 +497,7 @@ pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
             && host == "poe.ninja"
             && (path.starts_with("/poe2/api/economy/")
                 || (path == "/poe2/api/data/index-state" && no_query_or_frag)))
-        || (is_get && is_allowed_pobb_in_raw_url(url))
+        || (is_get && (is_exchange_hour_url(url) || is_allowed_pobb_in_raw_url(url)))
 }
 
 #[tauri::command]
@@ -502,7 +514,8 @@ async fn fetch_trade_api(
     }
 
     let is_pobb = is_allowed_pobb_in_raw_url(&url);
-    let client = if is_pobb {
+    let is_exchange = is_exchange_hour_url(&url);
+    let client = if is_pobb || is_exchange {
         no_redirect_client()?
     } else {
         trade_client()?
@@ -512,6 +525,19 @@ async fn fetch_trade_api(
         "POST" => client.post(&url),
         _ => client.get(&url),
     };
+    if is_exchange {
+        if body.is_some() {
+            return Err("Public currency history requests do not accept a body.".to_owned());
+        }
+        req = req.header(
+            "User-Agent",
+            concat!(
+                "WraeclastLedger/",
+                env!("CARGO_PKG_VERSION"),
+                " (contact: https://github.com/Ochichan/poe2helper/issues)"
+            ),
+        );
+    }
     req = req.header(
         "Accept",
         if is_pobb {
@@ -775,6 +801,49 @@ mod trade_allowlist_tests {
             "https://pobb.in.evil.com/abc/raw"
         ));
         assert!(!is_allowed_pobb_in_raw_url("http://pobb.in/abc123/raw"));
+    }
+
+    #[test]
+    fn currency_history_accepts_only_public_poe2_hourly_gets() {
+        let sample = "https://web.poecdn.com/api/currency-exchange/poe2/1796860800";
+        assert!(is_allowed_trade_or_market_url(sample, "GET"));
+        assert!(!is_allowed_trade_or_market_url(sample, "POST"));
+        for bad in [
+            "https://web.poecdn.com/api/currency-exchange/poe1/1796860800",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860801",
+            "https://web.poecdn.com/api/currency-exchange/poe2/",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860800?league=Standard",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860800#fragment",
+            "https://web.poecdn.com.other.invalid/api/currency-exchange/poe2/1796860800",
+        ] {
+            assert!(!is_allowed_trade_or_market_url(bad, "GET"), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "explicit live GGG CDN verification"]
+    async fn official_exchange_hour_through_desktop_transport() {
+        let sample = "https://web.poecdn.com/api/currency-exchange/poe2/1796860800";
+        let reply = super::fetch_trade_api(sample.into(), "GET".into(), None)
+            .await
+            .expect("public GGG exchange response");
+        assert_eq!(reply.status, 200);
+        let data: serde_json::Value = serde_json::from_str(&reply.body).expect("GGG JSON");
+        assert_eq!(data["next_change_id"], 1796864400);
+        let markets = data["markets"].as_array().expect("markets");
+        let ex = "Metadata/Items/Currency/CurrencyAddModToRare";
+        let div = "Metadata/Items/Currency/CurrencyModValues";
+        let pair = markets
+            .iter()
+            .find(|row| {
+                row["league"] == "Standard"
+                    && row["volume_traded"].get(ex).is_some()
+                    && row["volume_traded"].get(div).is_some()
+            })
+            .expect("Standard Exalted / Divine pair");
+        assert_eq!(pair["volume_traded"][ex], 160485);
+        assert_eq!(pair["volume_traded"][div], 89);
+        println!("{} markets, 160485 Exalted / 89 Divine", markets.len());
     }
 
     #[test]

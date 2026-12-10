@@ -1,3 +1,4 @@
+import { cachedExchangeHour } from '../services/gggExchange';
 import { DISPATCH_PRESETS } from '../data/conquestData';
 import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
 import { REGEX_OPTIONS } from '../data/regexData';
@@ -882,6 +883,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         .filter((item) => matches(query, item.id, item.nameKo, item.nameEn))
         .slice(0, clampLimit(limit, 30, 500))
         .map(({ trend: _trend, ...item }) => item),
+  }),
+  command({
+    name: 'market.craft-prices',
+    group: 'market',
+    summary: 'Choose current prices or a GGG hour already loaded in the market tab for this league.',
+    args: [{ name: 'source', type: 'string', choices: ['current', 'history'], required: true },
+      { name: 'hour', type: 'number', help: 'UTC Unix timestamp in seconds for a previously viewed hour' }],
+    mutates: true,
+    run: ({ source, hour }, ctx) => {
+      const store = ctx.store();
+      const digest = source === 'history' && hour !== undefined ? cachedExchangeHour(store.selectedLeague, hour) : null;
+      if (source === 'history' && !digest) throw new AgentError('bad_argument', 'Open that hourly digest in the market tab first.');
+      store.setCraftExchange(digest);
+      return { source, league: store.selectedLeague, hour: digest?.hour ?? null };
+    },
   }),
   command({
     name: 'market.alert.add',
@@ -3510,6 +3526,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   setActiveItemText: 'item.appraise',
   setMarkedModId: 'reforge.mod.mark',
   refreshMarketRates: 'market.refresh',
+  setCraftExchange: 'market.craft-prices',
   addPriceAlert: 'market.alert.add',
   deletePriceAlert: 'market.alert.delete',
   toggleCampaignStep: 'campaign.step.set',
