@@ -451,6 +451,7 @@ export interface PobBatchCandidateOutput {
   stats?: Record<string, number>;
   deltas?: Record<string, number>;
   pct?: Record<string, number>;
+  unbuffedRatioPct?: number | null;
 }
 
 export interface PobBatchEvalResult {
@@ -497,8 +498,10 @@ export interface PobAblatePairwiseRow {
   groupBLabel: string;
   soloADpsPct: number;
   soloAEhpPct: number;
+  soloAPhysMaxHitPct?: number;
   soloBDpsPct: number;
   soloBEhpPct: number;
+  soloBPhysMaxHitPct?: number;
   combinedDpsPct: number;
   combinedEhpPct: number;
   combinedPhysMaxHitPct: number;

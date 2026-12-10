@@ -151,6 +151,7 @@ describe('PR 3 PoB2 Synergy & Authoritative Layer-2 Verification Bridge', () => 
                 EffectiveMovementSpeedMod: 1.25,
                 Speed: 2.1,
               },
+              unbuffedRatioPct: 81.2,
             },
             ...(secondId
               ? [
@@ -196,16 +197,77 @@ describe('PR 3 PoB2 Synergy & Authoritative Layer-2 Verification Bridge', () => 
       throw new Error(`Unexpected method ${method}`);
     };
 
-    const report = await verifyCandidatesWithPob2((job) => job(mockCall), opt);
+    const report = await verifyCandidatesWithPob2((job) => job(mockCall), opt, { maxCandidates: 2 });
     expect(report.verified).toHaveLength(1);
     expect(report.verified[0].candidate.id).toBe(firstId);
     expect(report.verified[0].certificate.feasible).toBe(true);
     expect(report.verified[0].certificate.floors.every((f) => f.passed)).toBe(true);
-    expect(report.verified[0].unbuffedRatioPct).toBe(78.5);
+    expect(report.verified[0].unbuffedRatioPct).toBe(81.2);
     if (secondId) {
       expect(report.rejectedCount).toBe(1);
       expect(report.rejectedBottlenecksKo.some((b) => b.includes('물리 최대 피격'))).toBe(true);
     }
+  });
+
+  it('rejects candidates whose equipped unique text cannot be resolved and accounts for timed-out candidates', async () => {
+    const state = makeFeasibleState();
+    const opt = runBuildOptimization(bundle, state, {
+      objective: 'balanced',
+      bossPreset: 'campaign_boss',
+      floorOverrides: { minPhysMaxHit: 2500, minEleMaxHit: 4000, minChaosMaxHit: 1000 },
+      maxEvaluations: 60,
+      seed: 19,
+    });
+    expect(opt.candidates.length).toBeGreaterThan(0);
+
+    // Clone candidate with a missing unique (unresolvable in PoB2 DB)
+    const fakeWithMissingUnique = {
+      ...opt,
+      candidates: [
+        {
+          ...opt.candidates[0],
+          id: 'cand-missing-uniq',
+          equippedUniques: [{ slotId: 'helmet' as const, nameKo: '미등록 고유', nameEn: 'Nonexistent Unique 999', priceEx: 5 }],
+        },
+        {
+          ...opt.candidates[0],
+          id: 'cand-timed-out',
+          equippedUniques: [],
+        },
+      ],
+    };
+
+    const mockCall: Pob2CallFn = async <R>(method: string): Promise<R> => {
+      if (method === 'uniqueItem') throw new Error('unknown unique');
+      if (method === 'batchEvaluateCandidates') {
+        const res: PobBatchEvalResult = {
+          baseStats: { CombinedDPS: 10000 },
+          baseUnbuffedRatioPct: 75,
+          isMinion: false,
+          configLock: {
+            bossPreset: 'Boss',
+            chargesForcedOff: true,
+            flasksForcedOff: true,
+            unprovenDebuffsForbidden: true,
+            customModsUntouched: true,
+            disabledUserBuffsKo: [],
+          },
+          results: [], // timed out before returning cand-timed-out
+          evals: 0,
+          timedOut: true,
+          ms: 5000,
+        };
+        return res as R;
+      }
+      throw new Error(`unexpected ${method}`);
+    };
+
+    const report = await verifyCandidatesWithPob2((job) => job(mockCall), fakeWithMissingUnique);
+    expect(report.verified).toHaveLength(0);
+    expect(report.rejectedCount).toBe(2);
+    expect(report.timedOut).toBe(true);
+    expect(report.rejectedBottlenecksKo.some((b) => b.includes('Nonexistent Unique 999'))).toBe(true);
+    expect(report.rejectedBottlenecksKo.some((b) => b.includes('시간 예산 초과'))).toBe(true);
   });
 
   it('dispatches discover_unique_synergies to embedded PoB2 when available', async () => {

@@ -319,6 +319,7 @@ export interface Pob2BatchVerificationReport {
   rejectedCount: number;
   rejectedBottlenecksKo: string[];
   baseUnbuffedRatioPct: number | null;
+  timedOut: boolean;
   evals: number;
   ms: number;
 }
@@ -355,6 +356,7 @@ export async function verifyCandidatesWithPob2(
       rejectedCount: 0,
       rejectedBottlenecksKo: [],
       baseUnbuffedRatioPct: null,
+      timedOut: false,
       evals: 0,
       ms: 0,
     };
@@ -366,12 +368,18 @@ export async function verifyCandidatesWithPob2(
     // Resolve authentic PoB2 raw item text for any equipped unique lacking rawText.
     const rawCache = new Map<string, string | null>();
     const batchInputs: PobBatchCandidateInput[] = [];
+    const rejectedBottlenecks = new Set<string>();
+    let rejectedCount = 0;
 
     for (const cand of candidates) {
       const items: Array<{ slot: string; raw: string }> = [];
+      let missingUniqueName: string | null = null;
       for (const u of cand.equippedUniques) {
         const pobSlot = GEAR_SLOT_TO_POB_SLOT[u.slotId];
-        if (!pobSlot) continue;
+        if (!pobSlot) {
+          missingUniqueName = u.nameEn || u.nameKo;
+          break;
+        }
         let raw = u.rawText ?? null;
         if (!raw && u.nameEn) {
           const cacheKey = u.nameEn.toLowerCase();
@@ -387,9 +395,20 @@ export async function verifyCandidatesWithPob2(
             rawCache.set(cacheKey, raw);
           }
         }
-        if (raw) {
-          items.push({ slot: pobSlot, raw });
+        if (!raw) {
+          missingUniqueName = u.nameEn || u.nameKo;
+          break;
         }
+        items.push({ slot: pobSlot, raw });
+      }
+
+      if (missingUniqueName) {
+        // Never certify a build in PoB2 while silently omitting an equipped unique!
+        rejectedCount++;
+        rejectedBottlenecks.add(
+          `PoB2 정밀 검증 불가(${cand.titleKo}): 고유 아이템 '${missingUniqueName}' 원문을 PoB2 DB에서 찾지 못함`,
+        );
+        continue;
       }
 
       const anointNum = cand.anointNodeId ? Number(cand.anointNodeId) : null;
@@ -402,6 +421,18 @@ export async function verifyCandidatesWithPob2(
       });
     }
 
+    if (batchInputs.length === 0) {
+      return {
+        verified: [],
+        rejectedCount,
+        rejectedBottlenecksKo: [...rejectedBottlenecks],
+        baseUnbuffedRatioPct: null,
+        timedOut: false,
+        evals: 0,
+        ms: 0,
+      };
+    }
+
     const batchRes = await call<PobBatchEvalResult>('batchEvaluateCandidates', {
       bossPreset: optResult.configLock.bossPreset,
       includeUnbuffed: true,
@@ -410,11 +441,11 @@ export async function verifyCandidatesWithPob2(
     });
 
     const byId = new Map(candidates.map((c) => [c.id, c]));
+    const seenIds = new Set<string>();
     const verified: Pob2VerifiedCandidate[] = [];
-    const rejectedBottlenecks = new Set<string>();
-    let rejectedCount = 0;
 
     for (const row of batchRes.results ?? []) {
+      seenIds.add(row.id);
       const cand = byId.get(row.id);
       if (!cand) continue;
       if (!row.ok || !row.stats) {
@@ -424,11 +455,9 @@ export async function verifyCandidatesWithPob2(
       }
 
       const pobMap = row.stats as unknown as PobOutputMap;
-      const pobFloorInput = floorInputFromPobOutputs(pobMap, batchRes.isMinion);
-      // Preserve TS baseSkillSpeed when PoB2 baseSpeed isn't exposed separately so attack/cast speed ratio is accurate.
-      if (cand.report.baseSkillSpeed > 0 && !batchRes.isMinion) {
-        pobFloorInput.baseSkillSpeed = cand.report.baseSkillSpeed;
-      }
+      const pobFloorInput = floorInputFromPobOutputs(pobMap, batchRes.isMinion, {
+        baseSkillSpeed: cand.report.baseSkillSpeed > 0 ? cand.report.baseSkillSpeed : undefined,
+      });
       const pobFloorEval = evaluateHardFloors(pobFloorInput, optResult.floorSpec);
 
       if (!pobFloorEval.feasible) {
@@ -460,8 +489,20 @@ export async function verifyCandidatesWithPob2(
         pobStats: row.stats,
         pobFloorEval,
         certificate,
-        unbuffedRatioPct: batchRes.baseUnbuffedRatioPct ?? null,
+        unbuffedRatioPct:
+          typeof row.unbuffedRatioPct === 'number' && Number.isFinite(row.unbuffedRatioPct)
+            ? row.unbuffedRatioPct
+            : null,
       });
+    }
+
+    // Account explicitly for any submitted candidates omitted due to Lua budgetMs timeout.
+    const missingFromBatch = batchInputs.filter((inp) => !seenIds.has(inp.id));
+    if (missingFromBatch.length > 0) {
+      rejectedCount += missingFromBatch.length;
+      rejectedBottlenecks.add(
+        `PoB2 정밀 검증 시간 예산 초과로 후보 ${missingFromBatch.length}건이 미검증 처리되었습니다.`,
+      );
     }
 
     return {
@@ -469,6 +510,7 @@ export async function verifyCandidatesWithPob2(
       rejectedCount,
       rejectedBottlenecksKo: [...rejectedBottlenecks],
       baseUnbuffedRatioPct: batchRes.baseUnbuffedRatioPct ?? null,
+      timedOut: Boolean(batchRes.timedOut || missingFromBatch.length > 0),
       evals: batchRes.evals ?? 0,
       ms: batchRes.ms ?? 0,
     };

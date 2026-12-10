@@ -1195,6 +1195,7 @@ function formatOptimizationToolResult(
             pob2Verification: {
               verifiedCount: meta.pobVerification.verified.length,
               rejectedCount: meta.pobVerification.rejectedCount,
+              timedOut: meta.pobVerification.timedOut,
               baseUnbuffedRatioPct: meta.pobVerification.baseUnbuffedRatioPct,
               evals: meta.pobVerification.evals,
               ms: meta.pobVerification.ms,
@@ -1252,7 +1253,9 @@ export async function executeAiToolAsync(
           req.divineExRate = market.divineExRate;
         }
         if (market.popularUniqueNames.length > 0) {
-          req.tabooUniques = Array.from(new Set([...(req.tabooUniques ?? []), ...market.popularUniqueNames]));
+          req.antiMetaPopularUniques = Array.from(
+            new Set([...(req.antiMetaPopularUniques ?? []), ...market.popularUniqueNames]),
+          );
         }
       }
       if (opts.signal?.aborted) {
