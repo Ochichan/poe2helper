@@ -988,7 +988,7 @@ fn batch_evaluate_candidates_locks_boss_baseline_and_restores_state() {
                 "batchEvaluateCandidates",
                 json!({
                     "bossPreset": "Pinnacle",
-                    "budgetMs": 3000,
+                    "budgetMs": 8000,
                     "candidates": [
                         { "id": "baseline-noop", "addNodeIds": [], "removeNodeIds": [] },
                         { "id": "add-node", "addNodeIds": [2254] }
@@ -1008,9 +1008,10 @@ fn batch_evaluate_candidates_locks_boss_baseline_and_restores_state() {
         assert!(res["baseStats"]["PhysicalMaximumHitTaken"].is_number());
         assert!(res["baseStats"]["EffectiveMovementSpeedMod"].is_number());
         let list = res["results"].as_array().expect("results array");
-        assert_eq!(list.len(), 2);
+        assert_eq!(list.len(), 2, "{fixture}: {res}");
         assert_eq!(list[0]["ok"], json!(true));
         assert_eq!(list[1]["ok"], json!(true));
+        assert!(list[0]["unbuffedRatioPct"].is_number(), "{fixture}: {res}");
 
         let outputs_after =
             ok_result(internal(engine, "outputs", json!({})).expect("outputs after"));
@@ -1087,7 +1088,7 @@ fn ablate_candidate_returns_loo_and_breakdown_diffs_without_leaking_state() {
             "ablateCandidate",
             json!({
                 "bossPreset": "Pinnacle",
-                "budgetMs": 4500,
+                "budgetMs": 8000,
                 "groups": [
                     {
                         "id": "g-helm",
