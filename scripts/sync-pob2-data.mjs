@@ -6,6 +6,7 @@
  *   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  *   POB2_REPO=owner/fork POB2_COMMIT=<full-sha> POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  */
+import { buildCraftDb } from './extract-pob2-craft-db.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +20,7 @@ const OUT_DIR = path.join(ROOT, 'public', 'data');
 const PIN_PATH = path.join(ROOT, 'src-tauri', 'pob2', 'PIN.json');
 const PUBLISH_LOCK_PATH = path.join(ROOT, '.pob2-publish.sqlite');
 const OUTPUT_FILES = [
+  { name: 'poe2-craft-db.json', target: path.join(OUT_DIR, 'poe2-craft-db.json') },
   { name: 'poe2-tree.json', target: path.join(OUT_DIR, 'poe2-tree.json') },
   { name: 'poe2-gems.json', target: path.join(OUT_DIR, 'poe2-gems.json') },
   { name: 'poe2-socketables.json', target: path.join(OUT_DIR, 'poe2-socketables.json') },
@@ -1068,6 +1070,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`pob2-source: ${activeSource.repo}@${activeSource.commit} tree=${TREE_VERSION}`);
     const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2helper-sync-'));
     try {
+      const craft = buildCraftDb();
+      if (craft.pob2Commit !== activeSource.commit) {
+        throw new Error('Vendor the selected PoB2 revision before syncing its craft database.');
+      }
+      fs.writeFileSync(path.join(staging, 'poe2-craft-db.json'), JSON.stringify(craft) + '\n');
       await buildTree(staging);
       await buildGems(staging);
       await buildSocketables(staging);

@@ -4,6 +4,7 @@
  * from 0_5 -> 1_0 on launch day catches any stale constant immediately.
  */
 import fs from 'node:fs';
+import { buildCraftDb } from './extract-pob2-craft-db.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_TREE_VERSION, resolvePob2Source } from './sync-pob2-data.mjs';
@@ -25,6 +26,10 @@ const gemsVer = String(gems.version ?? 'unknown');
 const socketablesVer = String(socketables.version ?? 'unknown');
 
 const mismatches = [];
+if (fs.readFileSync(path.join(ROOT, 'public/data/poe2-craft-db.json'), 'utf8') !== JSON.stringify(buildCraftDb()) + '\n') {
+  mismatches.push('Craft database differs from the pinned bundle or Korean dictionaries. Run scripts/extract-pob2-craft-db.mjs.');
+}
+
 const registry = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/pob2CodecClasses.json'), 'utf8'));
 if (registry.version !== treeVer) {
   mismatches.push(`XML class registry version (${registry.version}) != tree version (${treeVer})`);

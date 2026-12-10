@@ -364,4 +364,15 @@ describe('settings sent to PoB2', () => {
       { id: 'explicit.stat_3299347043', group: 'explicit', textKo: '생명력 최대치 #', textEn: '# to maximum Life' },
     ]);
   });
+
+  it('skips stat IDs with ambiguous variants in either locale and deduplicates identical entries', () => {
+    const manifest = (entries: string[][]) => ({
+      result: [{ id: 'explicit', entries: entries.map(([id, text]) => ({ id, text })) }],
+    });
+    const en = manifest([['z', 'Life'], ['a', 'Mana'], ['x', 'Area'], ['x', 'Map'], ['y', 'Damage']]);
+    const ko = manifest([['z', '생명력'], ['z', '생명력'], ['x', '지역'], ['y', '피해'], ['y', '지도 피해'], ['a', '마나']]);
+    expect(joinTrade2StatTemplates(en, ko).map(({ id, textEn, textKo }) => [id, textEn, textKo]))
+      .toEqual([['a', 'Mana', '마나'], ['z', 'Life', '생명력']]);
+  });
+
 });

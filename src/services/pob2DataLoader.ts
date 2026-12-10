@@ -1,3 +1,4 @@
+import type { CraftDb } from '../types/craftDb';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../types/pob2';
 
 let treePromise: Promise<Pob2TreeData> | null = null;
@@ -31,6 +32,17 @@ export function loadPob2SocketablesData(): Promise<Pob2SocketablesData> {
     socketablesPromise = fetchJson<Pob2SocketablesData>('/data/poe2-socketables.json');
   }
   return socketablesPromise;
+}
+
+let craftDbPromise: Promise<CraftDb> | null = null;
+
+/** Separate from the workstation bundle so normal startup never reads the craft catalog. */
+export function loadCraftDb(): Promise<CraftDb> {
+  craftDbPromise ??= fetchJson<CraftDb>('/data/poe2-craft-db.json').catch((error) => {
+    craftDbPromise = null;
+    throw error;
+  });
+  return craftDbPromise;
 }
 
 export interface LoadedPob2Bundle {
