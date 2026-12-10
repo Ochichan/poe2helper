@@ -1,31 +1,22 @@
 # 1.0 PoB2 동기화 · SignPath 코드 서명 · 실환경 QA 가이드
 
-## 1. PoE 2 1.0 공식 PoB2 출시 당일 동기화 절차 (목표: 30분 내 배포)
+## 1. 1.0 트리 동기화
 
-`PathOfBuildingCommunity/PathOfBuilding-PoE2`에 `1_0` 패시브 트리·젬 커밋이 올라오면 아래 순서대로 실행합니다.
+공개 도판과 수치의 출처는 [전직 미리보기 검증 기록](ascendancy-preview-sources.md)에 있다. 미리보기에는 게임 노드 ID를 부여하지 않는다. 현재 계산 번들 버전과 커밋은 [PIN.json](../src-tauri/pob2/PIN.json)에서 확인한다.
 
-1. `src-tauri/pob2/PIN.json`의 `commit`을 최신 `dev` 커밋 SHA로 업데이트합니다.
-2. 내장 LuaJIT PoB2 번들을 재생성·검증합니다:
+1. [GGG 트리 원본](https://github.com/grindinggear/poe2-skilltree-export)의 버전과 커밋을 확인한다. [PoB2 포크](https://github.com/Ochichan/PathOfBuilding-PoE2)에서 `src/Export/Scripts/passivetree_ggg.lua`를 참고해 새 버전의 그룹·연결선·직업 시작점·궤도를 변환한다. 화면에는 `TreeData/1_0/tree.json`, 계산기에는 `TreeData/1_0/tree.lua` 및 PoB2의 트리 버전 등록이 필요하다.
+2. 트리, 젬, 소켓 장착물의 출처와 계산 변경을 각각 검토한다. 트리만 공개된 단계에서 0.5 젬이나 계산 코드를 1.0으로 표시하면 안 된다. 포크 커밋을 별도 작업 디렉터리에서 먼저 검증한다. `POB2_REPO`와 `POB2_COMMIT`으로 소스를 지정할 수 있으며 커밋은 40자리 SHA를 사용한다.
+3. 전환할 커밋을 핀에 지정하고 아래 명령을 실행한다. 앱 저장소와 포크는 각각 PR로 검토한다.
    ```bash
    node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
+   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
+   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs --verify
    ```
-3. 프론트엔드 트리·젬·룬 JSON을 `1_0`으로 동기화합니다:
-   ```bash
-   POB2_TREE_VERSION=1_0 FORCE_DOWNLOAD=1 node scripts/sync-pob2-data.mjs
-   ```
-4. 아래 2곳의 기본 트리 버전을 `1_0`으로 올리고 `POB2_ABSENT_GEM_IDS`에서 1.0 신규 젬이 해결되었는지 확인합니다:
-   - `src/engine/pob2XmlCodec.ts`: `POB2_TREE_VERSION = '1_0'`, `POB2_TREE_VERSIONS`에 `'1_0'` 추가
-   - `scripts/sync-pob2-data.mjs`: 기본 `TREE_VERSION`을 `'1_0'`으로 변경
-   - `src/views/BuildView.tsx`: 상단 배지 `PoB2 0.5 데이터` → `PoB2 1.0 데이터`
-5. 일관성 검사 및 전체 게이트 실행:
-   ```bash
-   node scripts/check-pob2-sync-ready.mjs
-   npm run typecheck && npm test && npm run build
-   (cd src-tauri && cargo test -p wraeclast-ctl && cargo test -p poe2helper --lib && cargo run --release --example pob2_selftest)
-   node scripts/tos-guard.mjs && semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri && cargo deny --manifest-path src-tauri/Cargo.toml check bans && npx vitest run tests/tos.test.ts
-   ```
-6. PR 머지 후 릴리즈 태그(`v*`)를 푸시해 GitHub Actions 자동 빌드로 배포합니다.
+4. 동기화가 만든 XML 직업·전직 ID 표와 XML 코덱의 현재·지원 버전, 이전 빌드의 가져오기·내보내기, 지원되지 않던 젬, 동기화 기본 버전을 점검한다. 게임 노드 ID가 없는 공개 도판의 임시 배정을 내보내지 않는다. 기준 빌드로 Lua 계산을 재검증하고 미리보기 표시를 갱신한다.
+5. `node scripts/check-pob2-sync-ready.mjs`와 [프로젝트 게이트](../AGENTS.md)를 실행한다. 실제 클라이언트 검증 항목은 아래 3절에 있다.
+
+동기화와 번들 생성은 저장소 루트의 `.pob2-publish.lock`을 공유한다. 강제 종료 뒤 잠금이 남으면 기록된 PID에 해당하는 작업이 끝났는지 확인하고 남은 잠금을 정리한다. 같은 핀으로 다시 생성한 뒤 두 검증 명령을 실행한다.
 
 ---
 

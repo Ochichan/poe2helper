@@ -241,7 +241,10 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const [baseName, setBaseName] = useState<string>('');
   const [affixes, setAffixes] = useState<PobItemAffixes | null>(null);
   const [itemLevel, setItemLevel] = useState(82);
-  const [quality, setQuality] = useState(20);
+  const patchMode = store.pob2State.patchMode ?? '0.5';
+  const maxQuality = patchMode === '1.0' ? 50 : 40;
+  const [requestedQuality, setQuality] = useState(20);
+  const quality = Math.min(requestedQuality, maxQuality);
   const [prefixes, setPrefixes] = useState<PobCraftedAffix[]>([]);
   const [suffixes, setSuffixes] = useState<PobCraftedAffix[]>([]);
   const [craftName, setCraftName] = useState('');
@@ -327,6 +330,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
             (prefixes.length + suffixes.length > 0 ? `Crafted ${baseName}` : undefined),
           itemLevel,
           quality,
+          patchMode,
           prefixes,
           suffixes,
         }),
@@ -343,7 +347,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tab, withBuild, baseName, itemLevel, quality, prefixes, suffixes, craftName]);
+  }, [tab, withBuild, baseName, itemLevel, quality, patchMode, prefixes, suffixes, craftName]);
 
   useEffect(() => {
     if (tab !== 'unique' && tab !== 'template') return;
@@ -558,9 +562,9 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                       className="input num"
                       type="number"
                       min={0}
-                      max={40}
+                      max={maxQuality}
                       value={quality}
-                      onChange={(e) => setQuality(Math.max(0, Math.min(40, Math.trunc(Number(e.target.value)) || 0)))}
+                      onChange={(e) => setQuality(Math.max(0, Math.min(maxQuality, Math.trunc(Number(e.target.value)) || 0)))}
                     />
                   </label>
                 </div>

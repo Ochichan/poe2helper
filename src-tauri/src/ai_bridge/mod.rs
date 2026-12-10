@@ -226,7 +226,12 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         return Err("외부 링크는 HTTPS 주소만 열 수 있습니다.".to_string());
     }
     let host = parsed.host_str().unwrap_or("");
-    if !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
+    let patch_notes = matches!(
+        raw,
+        "https://pathofexile2.com/community/post/683"
+            | "https://poe2.kakaogames.com/community/post/1278"
+    );
+    if !patch_notes && !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
     }
     Ok(parsed)
@@ -447,6 +452,8 @@ mod tests {
             validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_ok()
         );
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
+        assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());
+        assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278").is_ok());
         assert!(validate_external_url("https://auth.openai.com/api/accounts/authorize").is_ok());
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
         assert!(validate_external_url("javascript:alert(1)").is_err());

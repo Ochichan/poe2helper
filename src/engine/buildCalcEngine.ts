@@ -65,7 +65,7 @@ export function calculateBuildStats(
     treeChaosRes += b.chaosRes ?? 0;
   }
 
-  // Offense (PoE 2 1.0: Passive tree gives 0% crit chance; crit chance from base * gear + weakness)
+  // Offense (This estimate excludes tree crit chance; 1.0 removes most such sources)
   const baseAvg = (state.baseMinDmg + state.baseMaxDmg) / 2;
   const totalIncreasedPct = state.increasedDmgPct + treeIncDmg;
   const supportMult = state.supportMorePcts.reduce((acc, m) => acc * (1 + Math.max(0, m) / 100), 1);

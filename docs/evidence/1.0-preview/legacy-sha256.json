@@ -1,0 +1,6 @@
+{
+  "public/data/poe2-tree.json": "eb71963b8d7d678bb24b8d2b94ee17fd3fc0ff2524240995b409cbdf305ee496",
+  "public/data/poe2-gems.json": "1b1387a78b30513c0ccd70c2d7942e113c3afd565f0bad085d828b5f6835a228",
+  "public/data/poe2-socketables.json": "99afd95752699949fd26a68aed995bdb0cd9db19af45156a87a584bd0d2c3165",
+  "src-tauri/pob2/pob2-bundle.bin": "c1a2d1d89f4cda7568345d39f40eabf22bac33e99fc3c80f3ee03ff4beb32c8c"
+}

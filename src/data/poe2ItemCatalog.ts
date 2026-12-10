@@ -1076,7 +1076,7 @@ export function applyPob2PatchModeTransition(
       ...prev,
       patchMode: '1.0',
       rule10ZeroTreeCrit: true,
-      rule10AllowDupSupports: true,
+      rule10AllowDupSupports: false,
       charms: expandedCharms,
       config: sameBuildConfig(nextConfig, DEFAULT_BUILD_CONFIG) ? undefined : nextConfig,
     };

@@ -256,7 +256,7 @@ export function createInitialPob2State(): Pob2BuildState {
     ascendancyId: 'Disciple of Varashta',
     level: 84,
     rule10ZeroTreeCrit: true,
-    rule10AllowDupSupports: true,
+    rule10AllowDupSupports: false,
     allocatedNodeIds: [],
     socketedJewels: {},
     gear: INITIAL_POB2_GEAR,

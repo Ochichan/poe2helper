@@ -4,28 +4,74 @@
  * Usage:
  *   node scripts/sync-pob2-data.mjs
  *   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
+ *   POB2_REPO=owner/fork POB2_COMMIT=<full-sha> POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const OUT_DIR = path.join(ROOT, 'public', 'data');
-fs.mkdirSync(OUT_DIR, { recursive: true });
+const PIN_PATH = path.join(ROOT, 'src-tauri', 'pob2', 'PIN.json');
+const PUBLISH_LOCK_PATH = path.join(ROOT, '.pob2-publish.lock');
+const OUTPUT_FILES = [
+  { name: 'poe2-tree.json', target: path.join(OUT_DIR, 'poe2-tree.json') },
+  { name: 'poe2-gems.json', target: path.join(OUT_DIR, 'poe2-gems.json') },
+  { name: 'poe2-socketables.json', target: path.join(OUT_DIR, 'poe2-socketables.json') },
+  { name: 'pob2CodecClasses.json', target: path.join(ROOT, 'src', 'data', 'pob2CodecClasses.json') },
+];
 
-const TREE_VERSION = process.env.POB2_TREE_VERSION || '0_5';
-const BASE_RAW = 'https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src';
+export const DEFAULT_TREE_VERSION = '0_5';
+const TREE_VERSION = process.env.POB2_TREE_VERSION || DEFAULT_TREE_VERSION;
+if (!/^\d+_\d+$/.test(TREE_VERSION)) throw new Error(`invalid POB2_TREE_VERSION: ${TREE_VERSION}`);
 
-async function fetchOrRead(relUrl, tmpFallback) {
-  if (tmpFallback && fs.existsSync(tmpFallback) && !process.env.FORCE_DOWNLOAD) {
-    return fs.readFileSync(tmpFallback, 'utf8');
+export function resolvePob2Source(pin, env = process.env) {
+  const repo = env.POB2_REPO || pin.repo;
+  const commit = env.POB2_COMMIT || pin.commit;
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+    throw new Error(`invalid PoB2 repository: ${repo}`);
   }
-  const url = `${BASE_RAW}/${relUrl}`;
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error('PoB2 source must use a full 40-character commit SHA');
+  }
+  return { repo, commit };
+}
+
+let activeSource;
+let baseRaw;
+const CACHE_ROOT = path.resolve(process.env.POB2_CACHE_DIR || path.join(os.tmpdir(), 'poe2helper-pob2-cache'));
+
+export function pob2CachePath(relUrl, source = activeSource, treeVersion = TREE_VERSION, cacheRoot = CACHE_ROOT) {
+  if (!source) throw new Error('PoB2 source has not been selected');
+  const normalized = path.posix.normalize(relUrl);
+  if (normalized.startsWith('../') || normalized === '..' || path.posix.isAbsolute(normalized)) {
+    throw new Error(`invalid PoB2 source path: ${relUrl}`);
+  }
+  const key = createHash('sha256').update(`${source.repo}\0${source.commit}\0${treeVersion}\0${normalized}`).digest('hex');
+  return path.join(cacheRoot, source.repo, source.commit, treeVersion, `${key}-${path.posix.basename(normalized)}`);
+}
+
+async function fetchOrRead(relUrl) {
+  const cachePath = pob2CachePath(relUrl);
+  if (fs.existsSync(cachePath) && !process.env.FORCE_DOWNLOAD) {
+    return fs.readFileSync(cachePath, 'utf8');
+  }
+  const url = `${baseRaw}/${relUrl}`;
   const resp = await fetch(url);
   if (!resp.ok) throw new Error(`Failed to fetch ${url} (${resp.status})`);
   const text = await resp.text();
-  if (tmpFallback) fs.writeFileSync(tmpFallback, text, 'utf8');
+  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+  const stagingPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(stagingPath, text, 'utf8');
+    fs.renameSync(stagingPath, cachePath);
+  } finally {
+    fs.rmSync(stagingPath, { force: true });
+  }
   return text;
 }
 
@@ -38,7 +84,8 @@ const CLASS_KO = {
   Witch: { nameKo: '위치', attr: '지능', startNodeId: '54447', str: 7, dex: 7, int: 15 },
   Sorceress: { nameKo: '소서리스', attr: '지능', startNodeId: '54447', str: 7, dex: 7, int: 15 },
   Monk: { nameKo: '몽크', attr: '민첩 · 지능', startNodeId: '44683', str: 7, dex: 11, int: 11 },
-  Shadow: { nameKo: '쉐도우 (1.0)', attr: '민첩 · 지능', startNodeId: '44683', str: 7, dex: 11, int: 11 },
+  Duelist: { nameKo: '듀얼리스트' },
+  Shadow: { nameKo: '쉐도우', attr: '민첩 · 지능', startNodeId: '44683', str: 7, dex: 11, int: 11 },
 };
 
 const ASC_KO = {
@@ -65,8 +112,10 @@ const ASC_KO = {
   'Martial Artist': '무술가',
   Invoker: '인보커',
   'Acolyte of Chayula': '차율라의 수행사제',
-  Assassin: '암살자 (1.0)',
-  Infiltrator: '침투자 (1.0)',
+  Knight: '나이트',
+  'Master at Arms': '마스터 앳 암즈',
+  Assassin: '어쌔신',
+  Infiltrator: '인필트레이터',
 };
 
 const SKILL_NAME_KO = {
@@ -292,8 +341,8 @@ const SUPPORT_NAME_KO = {
   'Culmination II': '절정 II',
 };
 
-async function buildTree() {
-  const raw = await fetchOrRead(`TreeData/${TREE_VERSION}/tree.json`, `/tmp/pob2_tree_${TREE_VERSION}.json`);
+async function buildTree(outputDir) {
+  const raw = await fetchOrRead(`TreeData/${TREE_VERSION}/tree.json`);
   const t = JSON.parse(raw);
 
   const orbitRadii = t.constants.orbitRadii;
@@ -401,8 +450,84 @@ async function buildTree() {
     groupCenters[gid] = [Math.round(g.x), Math.round(g.y)];
   }
 
-  const classes = (t.classes || []).map((c) => {
-    const meta = CLASS_KO[c.name] || { nameKo: c.name, attr: '', startNodeId: '54447', str: 10, dex: 10, int: 10 };
+  const classes = buildClassRecords(t, nodes, TREE_VERSION);
+
+  // Prune disconnected proxy/hidden nodes (e.g., Sinister Jewel Socket / anoint-only placeholders with 0 edges)
+  for (const [id, nd] of Object.entries(nodes)) {
+    if (nd.adj.length === 0 && nd.kind !== 'start' && nd.kind !== 'ascStart') {
+      delete nodes[id];
+    }
+  }
+
+  const jewelSocketIds = Object.values(nodes)
+    .filter((n) => n.kind === 'jewel' && n.adj.length > 0)
+    .map((n) => n.id);
+
+  for (const cls of classes) {
+    if (!nodes[cls.startNodeId] || ![cls.baseStr, cls.baseDex, cls.baseInt].every((v) => Number.isFinite(v) && v > 0)) {
+      throw new Error(`Missing class start or base attributes for ${cls.name} in ${TREE_VERSION}`);
+    }
+  }
+  if (!classes.length || !edges.length) throw new Error('Parsed tree has no classes or edges');
+  const output = {
+    version: TREE_VERSION,
+    bounds: { minX, maxX, minY, maxY },
+    orbitRadii,
+    classes,
+    jewelSocketIds,
+    groupCenters,
+    nodes,
+    edges,
+  };
+
+  const outPath = path.join(outputDir, 'poe2-tree.json');
+  fs.writeFileSync(outPath, JSON.stringify(output), 'utf8');
+  fs.writeFileSync(path.join(outputDir, 'pob2CodecClasses.json'), JSON.stringify(buildCodecClasses(t, TREE_VERSION)), 'utf8');
+  console.log(
+    `[tree] version=${TREE_VERSION} nodes=${Object.keys(nodes).length} edges=${edges.length} classes=${classes.length} sockets=${jewelSocketIds.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
+  );
+}
+
+export function buildCodecClasses(tree, treeVersion) {
+  const classes = {};
+  for (const cls of tree.classes || []) {
+    if (!cls.name || !Number.isInteger(cls.integerId) || cls.integerId <= 0) {
+      throw new Error(`Missing PoB2 XML class name or integerId for ${cls.name || '<unnamed>'} in ${treeVersion}`);
+    }
+    if (classes[cls.name]) throw new Error(`Duplicate PoB2 XML class ${cls.name} in ${treeVersion}`);
+    const ascendancies = {};
+    for (const [offset, asc] of (cls.ascendancies || []).entries()) {
+      const name = asc.name || asc.id;
+      if (!name || !asc.internalId) {
+        throw new Error(`Missing PoB2 XML ascendancy name or internalId for ${cls.name} at index ${offset + 1} in ${treeVersion}`);
+      }
+      if (ascendancies[name]) throw new Error(`Duplicate PoB2 XML ascendancy ${cls.name}/${name} in ${treeVersion}`);
+      ascendancies[name] = { index: offset + 1, internalId: asc.internalId };
+    }
+    classes[cls.name] = { id: cls.integerId, ascendancies };
+  }
+  if (!Object.keys(classes).length) throw new Error(`Parsed no PoB2 XML classes for ${treeVersion}`);
+  return { version: treeVersion, classes };
+}
+
+function classAttribute(baseStr, baseDex, baseInt) {
+  const max = Math.max(baseStr, baseDex, baseInt);
+  if (max <= 0) return '';
+  const labels = [];
+  if (baseStr === max) labels.push('힘');
+  if (baseDex === max) labels.push('민첩');
+  if (baseInt === max) labels.push('지능');
+  return labels.join(' · ');
+}
+
+export function buildClassRecords(tree, nodes, treeVersion) {
+  const classes = (tree.classes || []).map((c) => {
+    const meta = CLASS_KO[c.name];
+    const legacyMeta = treeVersion === '0_5' ? meta : undefined;
+    const baseStr = Number(c.base_str ?? legacyMeta?.str ?? 0);
+    const baseDex = Number(c.base_dex ?? legacyMeta?.dex ?? 0);
+    const baseInt = Number(c.base_int ?? legacyMeta?.int ?? 0);
+    const classStartNode = Object.entries(tree.nodes || {}).find(([, node]) => node.classesStart?.includes(c.name));
     const ascendancies = (c.ascendancies || []).map((a) => {
       const startNode = Object.values(nodes).find((nd) => nd.asc === a.name && nd.kind === 'ascStart');
       return {
@@ -415,17 +540,19 @@ async function buildTree() {
     return {
       id: c.name,
       name: c.name,
-      nameKo: meta.nameKo,
-      attr: meta.attr,
-      startNodeId: meta.startNodeId,
-      baseStr: meta.str,
-      baseDex: meta.dex,
-      baseInt: meta.int,
+      nameKo: meta?.nameKo || c.name,
+      attr: classAttribute(baseStr, baseDex, baseInt) || meta?.attr || '',
+      startNodeId: classStartNode?.[0] || (treeVersion === '0_5' ? meta?.startNodeId : null) || null,
+      baseStr,
+      baseDex,
+      baseInt,
       ascendancies,
     };
   });
 
-  if (!classes.some((c) => c.id === 'Shadow')) {
+  // The 0.5 UI shipped a Shadow preview before upstream had a Shadow class record.
+  // Keep that legacy dataset stable, but never invent the class for later trees.
+  if (treeVersion === '0_5' && !classes.some((c) => c.id === 'Shadow')) {
     classes.push({
       id: 'Shadow',
       name: 'Shadow',
@@ -441,34 +568,7 @@ async function buildTree() {
       ],
     });
   }
-
-  // Prune disconnected proxy/hidden nodes (e.g., Sinister Jewel Socket / anoint-only placeholders with 0 edges)
-  for (const [id, nd] of Object.entries(nodes)) {
-    if (nd.adj.length === 0 && nd.kind !== 'start' && nd.kind !== 'ascStart') {
-      delete nodes[id];
-    }
-  }
-
-  const jewelSocketIds = Object.values(nodes)
-    .filter((n) => n.kind === 'jewel' && n.adj.length > 0)
-    .map((n) => n.id);
-
-  const output = {
-    version: TREE_VERSION,
-    bounds: { minX, maxX, minY, maxY },
-    orbitRadii,
-    classes,
-    jewelSocketIds,
-    groupCenters,
-    nodes,
-    edges,
-  };
-
-  const outPath = path.join(OUT_DIR, 'poe2-tree.json');
-  fs.writeFileSync(outPath, JSON.stringify(output), 'utf8');
-  console.log(
-    `[tree] version=${TREE_VERSION} nodes=${Object.keys(nodes).length} edges=${edges.length} classes=${classes.length} sockets=${jewelSocketIds.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
-  );
+  return classes;
 }
 
 function parseSkillBlocks(luaText) {
@@ -642,16 +742,16 @@ function extractActiveStats(block, gemTags) {
   };
 }
 
-async function buildGems() {
+async function buildGems(outputDir) {
   const [gemsLua, actStr, actDex, actInt, supStr, supDex, supInt, minionLua] = await Promise.all([
-    fetchOrRead('Data/Gems.lua', '/tmp/pob2_gems.lua'),
-    fetchOrRead('Data/Skills/act_str.lua', '/tmp/act_str.lua'),
-    fetchOrRead('Data/Skills/act_dex.lua', '/tmp/act_dex.lua'),
-    fetchOrRead('Data/Skills/act_int.lua', '/tmp/act_int.lua'),
-    fetchOrRead('Data/Skills/sup_str.lua', '/tmp/sup_str.lua'),
-    fetchOrRead('Data/Skills/sup_dex.lua', '/tmp/sup_dex.lua'),
-    fetchOrRead('Data/Skills/sup_int.lua', '/tmp/sup_int.lua'),
-    fetchOrRead('Data/Skills/minion.lua', '/tmp/minion.lua'),
+    fetchOrRead('Data/Gems.lua'),
+    fetchOrRead('Data/Skills/act_str.lua'),
+    fetchOrRead('Data/Skills/act_dex.lua'),
+    fetchOrRead('Data/Skills/act_int.lua'),
+    fetchOrRead('Data/Skills/sup_str.lua'),
+    fetchOrRead('Data/Skills/sup_dex.lua'),
+    fetchOrRead('Data/Skills/sup_int.lua'),
+    fetchOrRead('Data/Skills/minion.lua'),
   ]);
 
   const skillBlocks = new Map([
@@ -764,7 +864,7 @@ async function buildGems() {
     },
   ];
   for (const s of LAUNCH_1_0_SKILLS) {
-    if (!seenActive.has(s.name)) activeSkills.unshift(s);
+    if (TREE_VERSION === '0_5' && !seenActive.has(s.name)) activeSkills.unshift(s);
   }
 
   activeSkills.sort((a, b) => Number(b.nameKo !== b.name) - Number(a.nameKo !== a.name) || a.nameKo.localeCompare(b.nameKo));
@@ -775,7 +875,8 @@ async function buildGems() {
       a.nameKo.localeCompare(b.nameKo),
   );
 
-  const outPath = path.join(OUT_DIR, 'poe2-gems.json');
+  if (!seenActive.size || !supportGems.length) throw new Error('Parsed no active or support gems');
+  const outPath = path.join(outputDir, 'poe2-gems.json');
   fs.writeFileSync(outPath, JSON.stringify({ version: TREE_VERSION, activeSkills, supportGems }), 'utf8');
   console.log(
     `[gems] active=${activeSkills.length} supports=${supportGems.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
@@ -825,8 +926,8 @@ function localizeRuneName(name) {
     .replace(/Idol/, '우상');
 }
 
-async function buildSocketables() {
-  const runesLua = await fetchOrRead('Data/ModRunes.lua', '/tmp/pob2_runes.lua');
+async function buildSocketables(outputDir) {
+  const runesLua = await fetchOrRead('Data/ModRunes.lua');
   const socketables = [];
 
   const itemRe = /^\t\["([^"]+)"\]\s*=\s*\{([\s\S]*?)^\t\},/gm;
@@ -952,13 +1053,36 @@ async function buildSocketables() {
     },
   ];
 
-  const outPath = path.join(OUT_DIR, 'poe2-socketables.json');
+  if (!socketables.length) throw new Error('Parsed no socketables');
+  const outPath = path.join(outputDir, 'poe2-socketables.json');
   fs.writeFileSync(outPath, JSON.stringify({ version: TREE_VERSION, socketables, jewels }), 'utf8');
   console.log(
     `[socketables] runes_cores=${socketables.length} jewels=${jewels.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
   );
 }
 
-await buildTree();
-await buildGems();
-await buildSocketables();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await withPublishLock(PUBLISH_LOCK_PATH, async () => {
+    activeSource = resolvePob2Source(JSON.parse(fs.readFileSync(PIN_PATH, 'utf8')));
+    baseRaw = `https://raw.githubusercontent.com/${activeSource.repo}/${activeSource.commit}/src`;
+    console.log(`pob2-source: ${activeSource.repo}@${activeSource.commit} tree=${TREE_VERSION}`);
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'poe2helper-sync-'));
+    try {
+      await buildTree(staging);
+      await buildGems(staging);
+      await buildSocketables(staging);
+      const files = OUTPUT_FILES.map(({ name, target }) => ({ source: path.join(staging, name), target }));
+      if (process.argv.includes('--verify')) {
+        for (const { source, target } of files) {
+          if (!fs.readFileSync(target).equals(fs.readFileSync(source))) {
+            throw new Error(`${path.basename(target)} differs from the generated output for ${activeSource.repo}@${activeSource.commit}`);
+          }
+        }
+      } else {
+        publishFileSet(files, { prepareRoot: ROOT });
+      }
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
+  });
+}

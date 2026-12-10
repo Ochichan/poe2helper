@@ -1,0 +1,95 @@
+{
+  "releaseBuild": true,
+  "viewportSizes": [
+    [
+      1440,
+      900
+    ],
+    [
+      1024,
+      768
+    ]
+  ],
+  "decodedPlates": 11,
+  "modalPaging": true,
+  "reloadPreservedBuild": true,
+  "externalNetwork": "blocked",
+  "pageErrors": [],
+  "buildRoutes": [
+    [
+      "vault",
+      "빌드 보관함 · 1.0 모드 · 화면 설정"
+    ],
+    [
+      "skills",
+      "스킬 그룹 · 쥬얼러 링크 · Full DPS"
+    ],
+    [
+      "gear",
+      "장비 · 무기 세트 · 플라스크 · 호신부 · 고유"
+    ],
+    [
+      "config",
+      "계산 설정 · 전투 조건 · 적 능력치"
+    ],
+    [
+      "calcs",
+      "계산 내역 · 방어 분해 · 최대 피격"
+    ],
+    [
+      "trade",
+      "빌드 거래 · 옵션 가중치 · 매물 비교"
+    ],
+    [
+      "guide",
+      "공식 .build 한글 인게임 가이드"
+    ],
+    [
+      "compare",
+      "빌드 비교 · 수치 · 구성 차이"
+    ],
+    [
+      "history",
+      "변경 기록 · 빌드 메모"
+    ],
+    [
+      "tree",
+      "전체 패시브 트리 · 무기 세트 · 성유 · 주얼"
+    ]
+  ],
+  "appRoutes": [
+    [
+      "command",
+      "지휘관 파견 · 골드 수지"
+    ],
+    [
+      "reforge",
+      "감정 · 1.0 재련 기댓값"
+    ],
+    [
+      "campaign",
+      "6막 캠페인 네비게이터"
+    ],
+    [
+      "cheatsheet",
+      "리그 콘텐츠 치트시트"
+    ],
+    [
+      "ai",
+      "AI 빌드 코치 · A2UI 워크스테이션"
+    ],
+    [
+      "regex",
+      "한글 · 영문 정규식 퀵슬롯 빌더"
+    ],
+    [
+      "squad",
+      "파티 방 · 공략 공유 보드"
+    ],
+    [
+      "hud",
+      "현재 구역 · 체류"
+    ]
+  ],
+  "displayedRows": 65
+}

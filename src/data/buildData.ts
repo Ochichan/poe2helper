@@ -83,7 +83,7 @@ export const PASSIVE_TREE_NODES: PassiveNodeDef[] = [
   { id: 'n-top-1', x: 270, y: 90, kind: 'notable', nameKo: '원소 과부하 군집', shortLabelKo: '원소 과부하', summaryKo: '원소·주문·소환수 피해 +48% 증가', pickRatePct: 82, bonuses: { incDmg: 48 } },
   { id: 'n-top-2', x: 152, y: 42, kind: 'jewel', nameKo: '1.0 치명타 군집 주얼 소켓', shortLabelKo: '치명 주얼', summaryKo: '치명타 확률·배율 주얼 장착 핵심 슬롯', pickRatePct: 95, bonuses: { critMulti: 25, incDmg: 20 } },
   { id: 'n-top-3', x: 388, y: 42, kind: 'jewel', nameKo: '1.0 가속·정신력 주얼 소켓', shortLabelKo: '가속 주얼', summaryKo: '공격/시전 속도·정신력 주얼 슬롯', pickRatePct: 89, bonuses: { spirit: 20, incDmg: 22 } },
-  { id: 'n-key-1', x: 270, y: 22, kind: 'keystone', nameKo: '보이지 않는 길 · 치명타 극대화', shortLabelKo: '치명타 극대', summaryKo: '1.0 트리 치확 삭제 대응: 치명타 배율 +45% (치확은 무기/주얼 확보)', pickRatePct: 74, bonuses: { critMulti: 45, incDmg: 30 } },
+  { id: 'n-key-1', x: 270, y: 22, kind: 'keystone', nameKo: '보이지 않는 길 · 치명타 극대화', shortLabelKo: '치명타 극대', summaryKo: '1.0 트리 치확 축소 대응: 치명타 배율 +45% (치확은 무기/주얼 확보)', pickRatePct: 74, bonuses: { critMulti: 45, incDmg: 30 } },
 
   { id: 'n-left-1', x: 112, y: 158, kind: 'notable', nameKo: '민첩한 굴절 방어선', shortLabelKo: '굴절 방어선', summaryKo: '회피 +900 · 굴절 확률 +28%', pickRatePct: 79, bonuses: { evasion: 900, deflectPct: 28 } },
   { id: 'n-left-2', x: 46, y: 98, kind: 'jewel', nameKo: '1.0 회피·이속 군집 주얼 소켓', shortLabelKo: '회피 주얼', summaryKo: '회피·이동속도 주얼 슬롯', pickRatePct: 71, bonuses: { evasion: 450, maxLife: 90 } },
@@ -255,7 +255,7 @@ export const INITIAL_OFFICIAL_BUILD_GUIDE: OfficialBuildGuide = {
       min_level: 61,
       max_level: 90,
       title: '5~6막 오리아스 · 아틀라스 진입',
-      skills_note: '<b>{ 1.0 치명타 트리 삭제 대응 }</b> 일반 트리 치확 대신 켈라리 치명타 약점 + 주얼 소켓 63개 군집 집중.',
+      skills_note: '<b>{ 1.0 트리 치명타 확률 축소 대응 }</b> 일반 트리 치확 대신 켈라리 치명타 약점 + 주얼 소켓 63개 군집 집중.',
       weapon_note: '81+ 베이스 획득 시 진홍빛 철 + 코마키/엘드라 약병으로 분열 재련 시도.',
       armour_note: '회피/ES 하이브리드 + 룬 수호(Runic Ward) 세팅으로 T15 보스 1타 방지.',
       ring_amulet_note: '정신력 +40 이상 목걸이 확보 시 4오라 풀가동 가능.',

@@ -2,6 +2,7 @@ import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
 import type { Pob2CalcReport } from '../../types/pob2';
 import type { PobOutputMap } from '../../types/pobPrecise';
+import { POB2_TREE_VERSION } from '../../engine/pob2XmlCodec';
 import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './pobFormat';
 
 interface Props {
@@ -175,7 +176,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
           <span className="pob-engine-chip is-precise" title={`Path of Building 2 ${view.pobCommit ? view.pobCommit.slice(0, 7) : ''} 엔진으로 계산한 값입니다.`}>
             <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
             PoB2 정밀 계산
-            <span className="pob-engine-meta num">0.5 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+            <span className="pob-engine-meta num">{POB2_TREE_VERSION.replaceAll('_', '.')} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
           </span>
         ) : forceEstimate ? (
           <span className="pob-engine-chip" title="간이 추정 모드가 선택되어 앱 내장 계산기 값을 보여 줍니다.">

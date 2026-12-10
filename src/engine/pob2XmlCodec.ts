@@ -1,3 +1,4 @@
+import codecClassData from '../data/pob2CodecClasses.json';
 import { createInitialPob2State } from '../data/pob2Defaults';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type {
@@ -46,7 +47,8 @@ export { gearTextSignature };
 /** `targetVersion` PoB2 requires. Any other value opens its build conversion dialog and stops the load. */
 export const POB2_TARGET_VERSION = '0_1';
 export const POB2_TREE_VERSION = '0_5';
-/** Tree versions PoB2 ships. A file with any other version cannot be loaded as it is. */
+const ACTIVE_TREE_LABEL = POB2_TREE_VERSION.replaceAll('_', '.');
+/** Versions supported by the current embedded engine. */
 const POB2_TREE_VERSIONS = ['0_1', '0_2', '0_3', '0_4', '0_5'];
 
 const SLOT_TO_POB_NAME: Record<GearSlotId, string> = {
@@ -89,60 +91,8 @@ interface PobClass {
   ascendancies: Record<string, { index: number; internalId: string }>;
 }
 
-/** Classes and ascendancies of the 0_5 passive tree, from `TreeData/0_5/tree.lua` in PoB2. */
-const POB_CLASSES: Record<string, PobClass> = {
-  Ranger: { id: 2, ascendancies: { Deadeye: { index: 1, internalId: 'Ranger1' }, Pathfinder: { index: 2, internalId: 'Ranger3' } } },
-  Huntress: {
-    id: 8,
-    ascendancies: {
-      Amazon: { index: 1, internalId: 'Huntress1' },
-      'Spirit Walker': { index: 2, internalId: 'Huntress2' },
-      Ritualist: { index: 3, internalId: 'Huntress3' },
-    },
-  },
-  Warrior: {
-    id: 6,
-    ascendancies: {
-      Titan: { index: 1, internalId: 'Warrior1' },
-      Warbringer: { index: 2, internalId: 'Warrior2' },
-      'Smith of Kitava': { index: 3, internalId: 'Warrior3' },
-    },
-  },
-  Mercenary: {
-    id: 9,
-    ascendancies: {
-      Tactician: { index: 1, internalId: 'Mercenary1' },
-      Witchhunter: { index: 2, internalId: 'Mercenary2' },
-      'Gemling Legionnaire': { index: 3, internalId: 'Mercenary3' },
-    },
-  },
-  Druid: { id: 11, ascendancies: { Oracle: { index: 1, internalId: 'Druid1' }, Shaman: { index: 2, internalId: 'Druid2' } } },
-  Witch: {
-    id: 1,
-    ascendancies: {
-      Infernalist: { index: 1, internalId: 'Witch1' },
-      'Blood Mage': { index: 2, internalId: 'Witch2' },
-      Lich: { index: 3, internalId: 'Witch3' },
-      'Abyssal Lich': { index: 4, internalId: 'Witch3b' },
-    },
-  },
-  Sorceress: {
-    id: 7,
-    ascendancies: {
-      Stormweaver: { index: 1, internalId: 'Sorceress1' },
-      Chronomancer: { index: 2, internalId: 'Sorceress2' },
-      'Disciple of Varashta': { index: 3, internalId: 'Sorceress3' },
-    },
-  },
-  Monk: {
-    id: 10,
-    ascendancies: {
-      'Martial Artist': { index: 1, internalId: 'Monk1' },
-      Invoker: { index: 2, internalId: 'Monk2' },
-      'Acolyte of Chayula': { index: 3, internalId: 'Monk3' },
-    },
-  },
-};
+/** The sync extracts only upstream classes; preview classes never enter the XML codec. */
+const POB_CLASSES: Record<string, PobClass> = codecClassData.classes;
 
 /** PoB2 renumbered classes between tree versions. Specs without `classInternalId` use the number of their tree version. */
 const LEGACY_CLASS_IDS: Record<string, Record<number, number>> = {
@@ -645,9 +595,9 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const requestedClass = ownValue(POB_CLASSES, state.classId);
   const classKey = requestedClass ? state.classId : DEFAULT_POB_CLASS;
   const classDef = requestedClass ?? POB_CLASSES[DEFAULT_POB_CLASS];
-  if (!requestedClass) warnings.push(`클래스 '${state.classId}'은 PoB2 0.5 트리에 없어 기본 클래스 ${DEFAULT_POB_CLASS}로 내보냈습니다.`);
+  if (!requestedClass) warnings.push(`클래스 '${state.classId}'은 PoB2 ${ACTIVE_TREE_LABEL} 트리에 없어 기본 클래스 ${DEFAULT_POB_CLASS}로 내보냈습니다.`);
   const ascDef = requestedClass ? ownValue(classDef.ascendancies, state.ascendancyId) : undefined;
-  if (requestedClass && state.ascendancyId && !ascDef) warnings.push(`전직 '${state.ascendancyId}'은 PoB2 0.5 트리에 없어 전직 없음으로 내보냈습니다.`);
+  if (requestedClass && state.ascendancyId && !ascDef) warnings.push(`전직 '${state.ascendancyId}'은 PoB2 ${ACTIVE_TREE_LABEL} 트리에 없어 전직 없음으로 내보냈습니다.`);
 
   const treeVersion = POB2_TREE_VERSIONS.includes(bundle?.tree.version ?? '') ? bundle!.tree.version : POB2_TREE_VERSION;
   const mainIndex = Math.max(1, state.skills.findIndex((s) => s.id === state.activeSkillSetupId) + 1);
@@ -767,7 +717,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   w.close('SkillSet');
   w.close('Skills');
   for (const [gemId, name] of absentGems) {
-    warnings.push(`젬 '${name}'(${gemId})은 PoB2 0.5 데이터에 없는 젬이라 PoB2가 알아보지 못합니다. 다른 젬으로 바꾸지 않고 그대로 내보냈습니다.`);
+    warnings.push(`젬 '${name}'(${gemId})은 PoB2 ${ACTIVE_TREE_LABEL} 데이터에 없는 젬이라 PoB2가 알아보지 못합니다. 다른 젬으로 바꾸지 않고 그대로 내보냈습니다.`);
   }
 
   w.open('Items', { activeItemSet: 1, useSecondWeaponSet: secondSet });
@@ -1179,7 +1129,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     const valid = (id: string) => !bundle || Boolean(bundle.tree.nodes[id]);
     const kept = spec.nodes.filter(valid);
     if (kept.length < spec.nodes.length) warnings.push(`트리 '${specLabel}'의 패시브 ${spec.nodes.length - kept.length}개는 트리 데이터에 없어 가져오지 않았습니다.`);
-    if (!POB2_TREE_VERSIONS.includes(spec.treeVersion)) warnings.push(`트리 '${specLabel}'은 PoB2에 없는 트리 버전 ${spec.treeVersion}이라 노드가 0.5 트리와 다를 수 있습니다.`);
+    if (!POB2_TREE_VERSIONS.includes(spec.treeVersion)) warnings.push(`트리 '${specLabel}'은 PoB2에 없는 트리 버전 ${spec.treeVersion}이라 노드가 ${ACTIVE_TREE_LABEL} 트리와 다를 수 있습니다.`);
     const ws2All = [...new Set(spec.weaponSet2.filter(valid))];
     const ws1All = [...new Set(spec.weaponSet1.filter(valid))].filter((id) => !ws2All.includes(id));
     const ws1 = ws1All.slice(0, MAX_WEAPON_SET_NODES);

@@ -4,7 +4,7 @@ The desktop app embeds the calculation code of Path of Building 2 and runs it in
 
 ## Path of Building Community (PoE2)
 
-- Source: <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2>, commit recorded in `PIN.json`.
+- Source: <https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2>, maintained fork <https://github.com/Ochichan/PathOfBuilding-PoE2>. The exact repository and commit are recorded in `PIN.json`.
 - Licence: MIT, Copyright (c) 2016 David Gowor. The full licence text, including the notices for the libraries Path of Building ships, is the file `LICENSE.md` inside `pob2-bundle.bin`.
 - What is embedded: the `src/` Lua code and data (`.lua`, `.txt`, `.json`, `.csv`) and the pure-Lua libraries under `runtime/lua/` (`dkjson`, `xml`, `base64`, `sha1`, `sha2`). `scripts/vendor-pob2.mjs` lists the exact rules. No Path of Building binary, image, or font is embedded.
 - The code is unmodified. `sandbox.lua`, `bridge.lua`, and `wl/*.lua` in this directory are this project's own files and load Path of Building through its headless entry point.

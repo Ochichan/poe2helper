@@ -846,6 +846,28 @@ fn bom_prefixed_bytecode_is_rejected_while_bom_text_loads() {
 }
 
 #[test]
+fn crafted_item_intrinsic_quality_obeys_patch_cap_and_round_trips() {
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "newBuild", json!({})).expect("newBuild"));
+    for (mode, requested, expected) in [
+        (None, 50, 40),
+        (Some("0.5"), 50, 40),
+        (Some("1.0"), 41, 41),
+        (Some("1.0"), 51, 50),
+    ] {
+        let mut args = json!({"baseName": "Shortbow", "rarity": "NORMAL", "quality": requested});
+        if let Some(mode) = mode {
+            args["patchMode"] = json!(mode);
+        }
+        let crafted = ok_result(internal(engine, "craftItem", args).expect("craftItem"));
+        let parsed = ok_result(
+            internal(engine, "parseItem", json!({"raw": crafted["raw"]})).expect("parseItem"),
+        );
+        assert_eq!(parsed["quality"], expected, "{crafted}");
+    }
+}
+
+#[test]
 fn set_item_rolls_preserves_non_affix_line_edits_alongside_crafted_affix_rolls() {
     let (engine, _guard) = shared_engine_guard();
     ok_result(internal(engine, "newBuild", json!({})).expect("newBuild"));

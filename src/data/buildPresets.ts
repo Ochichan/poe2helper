@@ -284,7 +284,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       "옵션 0줄짜리 흰색(노말) 갑옷에 Smith's Masterwork(+연결 주요 노드당 방어도 +200)·Tantalum Alloy(+75% 화저)·Flowing Metal(방어도 50% 원소 적용)·Dedication to Kitava(방어도 100% 카오스 적용)를 직접 제련한다",
       'Coal Stoker로 화염 저항 1줄만 챙겨도 냉기·번개 저항이 절반씩 같이 차올라 장비 가성비가 전 직업 1위다',
       '키스톤 Scarred Faith(물리 경감량의 5% × 적 파워를 ES로 역충전) + 순수 ES 장화(Iron Slippers로 ES 1당 방어도 +2) + Emergent Vigour(힘 요구치 50%만큼 최대 ES)로 전사가 맞을수록 ES가 차오른다',
-      '1.0에서 20~400% 증가로 대버프된 Heat of the Forge(타격 시 화염 주문 자동 발동)에 1.0 노쿨 화염 폭발·개체별 살아있는 폭탄을 꽂아 근접 타격마다 화염 폭격을 퍼붓는다',
+      '1.0에서 20~400% 증가로 대버프된 Heat of the Forge(명중 시 화염 주문)에 1.0 노쿨 화염 폭발·개체별 살아있는 폭탄을 꽂아 명중으로 에너지를 쌓아 화염 주문을 발동한다',
     ],
     weaknessesKo: [
       'Scarred Faith가 ES 자연 재충전·재생을 막으므로 보스전 비피격 구간에서는 ES가 스스로 안 찬다(생명력 재생 + 물리 피격 역충전으로 유지)',
@@ -440,7 +440,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           id: 'sm-iv-2',
           min_level: 31,
           max_level: 60,
-          title: '3~4막: Heat of the Forge 400% 자동 화염 폭격 개통',
+          title: '3~4막: 대장간의 열기 자동 발동 해금',
           skills_note: 'Heat of the Forge(Fire Spell on Hit, 1.0 20~400% 버프)를 찍고 1.0에서 쿨타임이 삭제된 화염 폭발 또는 개체별 살아있는 폭탄을 연결한다. 도약 강타로 찍기만 해도 화염 주문이 연쇄 발동한다.',
           weapon_note: '철퇴에 Rune of Vital Flame과 강철 룬을 박아 화염·물리 기반을 올린다.',
           armour_note: 'Flowing Metal(방어도 50% 원소 적용)과 Sturdy Metal(갑옷 방어도 +80%)을 챙기고, 신발만 순수 ES 신발로 바꿔 Iron Slippers(ES→방어도 2배)를 발동시킨다.',
@@ -639,7 +639,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           max_level: 90,
           title: '5~6막 & 아틀라스: Rupture the Soul 33% 카오스 연쇄폭파',
           skills_note: '4차 전직 Rupture the Soul을 찍고 절망(저주 지대) + 적 개체별 살아있는 폭탄을 뿌리면 화면이 카오스 연쇄폭발로 지워진다.',
-          weapon_note: '마법봉에 Betrayal of Aldur + 상급 시야 룬(치확/치배)을 조합해 1.0 트리 치확 삭제를 보완한다.',
+          weapon_note: '마법봉에 Betrayal of Aldur + 상급 시야 룬(치확/치배)을 조합해 1.0 트리 치확 축소를 보완한다.',
           armour_note: "장화에 Tecrod's Gaze(저생명력 이속 +10%)·투구에 Warding Rune of Courage를 박아 34% 영구 박제의 공짜 보너스를 끝까지 뽑는다.",
           ring_amulet_note: '카오스 저항은 ES가 깨질 비상시 대비용으로 40%+만 맞춰 둔다.',
         },
@@ -656,7 +656,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     ratings: { boss: 5, mapping: 5, survival: 4, budget: 5, ease: 4, fun: 5 },
     strengthsKo: [
       'Stalking Panther는 갑옷 회피를 절반으로 깎는 대신 투구·장갑·장화 회피를 2배로 뻥튀기한다 → 갑옷을 회피 0 순수 ES 갑옷으로 입어 페널티를 0으로 날먹하고 3부위만으로 로컬 회피 3,600을 뽑는다',
-      "투구 Ulaman's Gaze(아이템 회피 1당 명중률 +1)와 Amazon Critical Strike(초과 명중률 25% → 치명타 확률)로 1.0 트리 치확 삭제 환경에서도 확정급 치명타를 띄운다",
+      "투구 Ulaman's Gaze(아이템 회피 1당 명중률 +1)와 Amazon Critical Strike(초과 명중률 25% → 치명타 확률)로 1.0 트리 치확 축소 환경에서도 확정급 치명타를 띄운다",
       'Penetrate(무기 명중률의 25% = 고정 추가 물리 피해) 덕에 남들이 버리는 "명중률 T1" 창이 미러급 무기로 바뀐다',
       '1.0에서 창 스킬 이동 속도 페널티가 70%→50%로 대폭 완화됐고, Predatory Instinct(약점 노출 보스 50% 증폭) + Cooked(+60% 치배)로 보스 폭딜이 폭발한다',
     ],
@@ -1218,7 +1218,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     level: 90,
     ratings: { boss: 5, mapping: 5, survival: 5, budget: 4, ease: 4, fun: 5 },
     strengthsKo: [
-      '공허의 손바닥으로 방어구 아이템 ES 10당 치확 +0.1%와 회피 75당 공속 1% 증폭을 얻어 1.0 트리 치확 삭제를 정면 우회한다',
+      '공허의 손바닥으로 방어구 아이템 ES 10당 치확 +0.1%와 회피 75당 공속 1% 증폭을 얻어 1.0 트리 치확 축소를 정면 우회한다',
       '본체는 무기값 0원 맨손이지만, 1.0 신규 Order of the Keepers 분신은 스킬 자체에 육척봉을 소켓해 마나 0으로 협공한다',
       "1.0 상향된 Chayula's Gift의 받는 물리 피해 20% 카오스 전환을 카오스 면역(CI)으로 0 처리해 조건 없는 물리 20% 감폭을 얻는다",
       'Subterfuge Mask·Spectral Ward·High Alert·Icebreaker·Spaghettification이 CI와 ES/회피 방어구에서 단점 없이 전부 발동한다',
@@ -1420,7 +1420,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
       'Relentless Pursuit(모든 감속 100% 면역) + Running Assault(질주 중 강기절 면역 · 이동 사격 페널티 30% 감폭)로 시간의 사슬·냉각·타르 지도에서도 시간당 경험치(XP/hr)가 1%도 떨어지지 않는다',
       'Enduring Elixirs(풀피에도 생명력 플라스크 유지) + 1.0 플라스크 충전 2.5배 버프 + Fine Belt로 95→100렙 구간 초당 수천 회복 상시 도핑과 Full Life 전용 Legacy of Foxshade(+10% 이속 · +100% 회피)·High Alert를 100% 유지한다',
       'Sustainable Practices(회피의 50%→1.0 60%를 원소 피해 감소로 전환) + Battle-hardened(적 치명타 배율 -20%)로 98~99렙 억까사를 원천 차단한다',
-      '1.0에서 중독 기본 지속이 2초→4초로 2배 늘고 괴사 중독(기존 스택 제한 무시) + 독가스 화살 버프가 들어왔으며, 완전 비치명타라 1.0 트리 치확 삭제 영향 0%로 1레벨부터 100레벨까지 리펙 없이 직진한다',
+      '1.0에서 중독 기본 지속이 2초→4초로 2배 늘고 괴사 중독(기존 스택 제한 무시) + 독가스 화살 버프가 들어왔으며, 완전 비치명타라 1.0 트리 치확 축소 영향 0%로 1레벨부터 100레벨까지 리펙 없이 직진한다',
     ],
     weaknessesKo: [
       '순수 초단기 피너클 보스 1초 컷은 치명타 극딜 빌드보다 느리다(90렙 이전 보스 돌파 시 Enduring Elixirs 대신 Overwhelming Toxicity로 스왑 가능)',
@@ -2036,7 +2036,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
     ratings: { boss: 5, mapping: 4, survival: 5, budget: 5, ease: 4, fun: 4 },
     strengthsKo: [
       '1.0 패치에서 슈퍼차지 강타 이동 중 차징 가능 + 타이탄 Earthbreaker 여진 확률 25%→35% 버프를 동시에 받은 최강 근접 수혜 빌드',
-      '치명타에 전혀 의존하지 않는 순수 물리 강타·방패벽 구조라 1.0 트리 치확 삭제의 영향을 0%만 받으며 가성비가 최상급이다',
+      '치명타에 전혀 의존하지 않는 순수 물리 강타·방패벽 구조라 1.0 트리 치확 축소의 영향을 0%만 받으며 가성비가 최상급이다',
       'Hulking Form(소형 패시브 효과 +50%) + 거인의 피(양손 철퇴+타워 실드 동시 장착) + Mysterious Lineage(최대 생명력 15% 증폭)로 탱킹과 보스 한방 딜을 모두 잡는다',
     ],
     weaknessesKo: [

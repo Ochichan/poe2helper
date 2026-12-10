@@ -40,7 +40,7 @@ export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [
     id: 'p-1',
     group: 'patch_5min',
     titleKo: '치명타 보상 수치 확인 (활 · 주문 · 단검)',
-    detailKo: '일반 패시브 트리 치확 0% 삭제에 따른 무기 기본 치확 보정 확인. 활 보정이 약하면 바라쉬타/오라클/침투자 선택.',
+    detailKo: '일반 패시브 트리 치명타 명중 확률 증가 옵션 축소에 따른 무기 기본 치확 보정 확인. 활 보정이 약하면 바라쉬타/오라클/침투자 선택.',
     completed: false,
   },
   {
@@ -102,7 +102,7 @@ export const STARTER_SCORECARD: StarterScorecardItem[] = [
     classKo: '소서리스 · 안정 1순위',
     riskLabel: '저위험',
     riskTone: 'jade',
-    summaryKo: '무적 진 3인방 명령 + ES 60% 방어도 합산. 0.5.5 SSF 1위·유지율 92%, 트리 치확 삭제 영향 최소.',
+    summaryKo: '무적 진 3인방 명령 + ES 60% 방어도 합산. 0.5.5 SSF 1위·유지율 92%, 트리 치확 축소 영향 최소.',
     patchCheckKo: '진 명령 피해 계수 및 ES 재충전 조정 여부 확인',
   },
   {
@@ -152,7 +152,7 @@ export const STARTER_SCORECARD: StarterScorecardItem[] = [
     classKo: '함정(Bait) 빌드 경고',
     riskLabel: '너프 · 치확 주의',
     riskTone: 'crimson',
-    summaryKo: '개발진이 젬링·트위스터 하향을 직접 예고했고, 일반 트리 치확 삭제로 저자본 CoC 에너지 수급 급감 우려.',
+    summaryKo: '개발진이 젬링·트위스터 하향을 직접 예고했고, 일반 트리 치확 축소로 저자본 CoC 에너지 수급 급감 우려.',
     patchCheckKo: '머서너리는 전술가/위치헌터로, CoC는 비치확 스타터 후 후반 전환',
   },
 ];

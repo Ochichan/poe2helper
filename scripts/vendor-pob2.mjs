@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds src-tauri/pob2/pob2-bundle.bin from a Path of Building 2 source tree.
-// Source: POB2_SRC_DIR (a local checkout) or, when unset, the commit pinned in PIN.json.
+// Source: POB2_SRC_DIR (a local checkout) or, when unset, the repository and commit in PIN.json.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,12 +8,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'src-tauri', 'pob2');
 const pinPath = join(outDir, 'PIN.json');
-const REPO = 'PathOfBuildingCommunity/PathOfBuilding-PoE2';
-const BRANCH = 'dev';
+const publishLockPath = join(root, '.pob2-publish.lock');
 
 // Paths relative to the PoB2 repo root that the headless boot never loads.
 const EXCLUDE_PREFIXES = [
@@ -54,7 +54,16 @@ function wanted(rel) {
   return DATA_EXT.has(ext);
 }
 
+export function resolvePinnedSource(pin, env = process.env) {
+  const repo = env.POB2_REPO || pin.repo;
+  const commit = env.POB2_COMMIT || pin.commit;
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error(`invalid PoB2 repository: ${repo}`);
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('PoB2 source must use a full 40-character commit SHA');
+  return { repo, commit, branch: pin.branch || 'dev' };
+}
+
 function resolveSource() {
+  const selected = resolvePinnedSource(JSON.parse(readFileSync(pinPath, 'utf8')));
   const local = process.env.POB2_SRC_DIR;
   if (local) {
     const dir = resolve(local);
@@ -73,20 +82,26 @@ function resolveSource() {
         throw new Error(`${dir} is a sparse or partial checkout; use the pinned download instead (set POB2_ALLOW_DIRTY=1 to override)`);
       }
     }
-    return { dir, commit, cleanup: () => {} };
+    if (process.env.POB2_COMMIT && commit !== selected.commit) {
+      throw new Error(`POB2_SRC_DIR is ${commit}, expected POB2_COMMIT ${selected.commit}`);
+    }
+    return { ...selected, dir, commit, cleanup: () => {} };
   }
-  const pin = JSON.parse(readFileSync(pinPath, 'utf8'));
-  if (!/^[0-9a-f]{40}$/.test(pin.commit)) throw new Error('PIN.json has no full commit sha');
   const tmp = mkdtempSync(join(tmpdir(), 'pob2-src-'));
-  const url = `https://codeload.github.com/${REPO}/tar.gz/${pin.commit}`;
+  const url = `https://codeload.github.com/${selected.repo}/tar.gz/${selected.commit}`;
   const tarball = join(tmp, 'src.tar.gz');
-  return fetch(url).then(async (res) => {
-    if (!res.ok) throw new Error(`download failed: ${res.status} ${url}`);
-    writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
-    execFileSync('tar', ['-xzf', tarball, '-C', tmp, '--strip-components=1']);
-    rmSync(tarball);
-    return { dir: tmp, commit: pin.commit, cleanup: () => rmSync(tmp, { recursive: true, force: true }) };
-  });
+  return fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`download failed: ${res.status} ${url}`);
+      writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));
+      execFileSync('tar', ['-xzf', tarball, '-C', tmp, '--strip-components=1']);
+      rmSync(tarball);
+      return { ...selected, dir: tmp, cleanup: () => rmSync(tmp, { recursive: true, force: true }) };
+    })
+    .catch((error) => {
+      rmSync(tmp, { recursive: true, force: true });
+      throw error;
+    });
 }
 
 function buildContainer(entries) {
@@ -126,66 +141,85 @@ function verify() {
   got.rawBytes = raw;
   const bad = ['files', 'rawBytes', 'bundleSha256', 'containerSha256'].filter((k) => got[k] !== pin[k]);
   if (bad.length) {
-    console.error('PIN.json mismatch on ' + bad.join(', '));
-    for (const k of bad) console.error(`  ${k}: pin=${pin[k]} actual=${got[k]}`);
-    process.exit(1);
+    const details = bad.map((k) => `  ${k}: pin=${pin[k]} actual=${got[k]}`).join('\n');
+    throw new Error(`PIN.json mismatch on ${bad.join(', ')}\n${details}`);
   }
   console.log(`ok: ${count} files, ${raw} raw bytes, bundle ${got.bundleSha256}, container ${got.containerSha256}`);
 }
 
-if (process.argv.includes('--verify')) {
-  verify();
-  process.exit(0);
-}
-
-// --check-source rebuilds from the pinned commit and verifies the committed bundle without writing.
-const checkSource = process.argv.includes('--check-source');
-if (checkSource && process.env.POB2_SRC_DIR) throw new Error('--check-source downloads the pinned commit; unset POB2_SRC_DIR');
-
-const src = await resolveSource();
-try {
-  const entries = [];
-  for (const abs of walk(src.dir)) {
-    const rel = relative(src.dir, abs).split(sep).join('/');
-    if (!wanted(rel)) continue;
-    entries.push({ path: Buffer.from(rel, 'utf8'), data: readFileSync(abs) });
-  }
-  entries.sort((a, b) => Buffer.compare(a.path, b.path));
-  for (const e of entries) {
-    if (e.path.length > 0xffff) throw new Error('path too long: ' + e.path.toString());
-  }
-  const container = buildContainer(entries);
-  if (checkSource) {
-    const pinned = JSON.parse(readFileSync(pinPath, 'utf8'));
-    const committed = sha256(gunzipSync(readFileSync(join(outDir, 'pob2-bundle.bin'))));
-    const rebuilt = sha256(container);
-    if (rebuilt !== pinned.containerSha256 || rebuilt !== committed) {
-      console.error(`bundle does not match upstream commit ${pinned.commit}`);
-      console.error(`  rebuilt from source: ${rebuilt}`);
-      console.error(`  PIN.json:            ${pinned.containerSha256}`);
-      console.error(`  committed bundle:    ${committed}`);
-      process.exitCode = 1;
-    } else {
-      console.log(`ok: the committed bundle is upstream commit ${pinned.commit} (${entries.length} files, container ${rebuilt})`);
+async function main() {
+  return withPublishLock(publishLockPath, async () => {
+    // --check-source rebuilds from the pinned commit and verifies the committed bundle without writing.
+    const verifyRequested = process.argv.includes('--verify');
+    const checkSource = process.argv.includes('--check-source');
+    if (checkSource && (process.env.POB2_SRC_DIR || process.env.POB2_REPO || process.env.POB2_COMMIT)) {
+      throw new Error('--check-source downloads PIN.json exactly; unset POB2_SRC_DIR, POB2_REPO, and POB2_COMMIT');
     }
-  } else {
-  const bundle = gzipSync(container, { level: 9 });
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, 'pob2-bundle.bin'), bundle);
-  const rawBytes = entries.reduce((n, e) => n + e.data.length, 0);
-  const pin = {
-    repo: REPO,
-    branch: BRANCH,
-    commit: src.commit,
-    files: entries.length,
-    rawBytes,
-    bundleSha256: sha256(bundle),
-    containerSha256: sha256(container),
-  };
-  writeFileSync(pinPath, JSON.stringify(pin, null, 2) + '\n');
-  console.log(`bundle ${bundle.length} bytes, ${entries.length} files, ${rawBytes} raw bytes`);
-  console.log(`sha256 ${pin.bundleSha256}`);
-  }
-} finally {
-  src.cleanup();
+    if (verifyRequested) verify();
+    if (verifyRequested && !checkSource) return;
+
+    const src = await resolveSource();
+    try {
+      const entries = [];
+      for (const abs of walk(src.dir)) {
+        const rel = relative(src.dir, abs).split(sep).join('/');
+        if (!wanted(rel)) continue;
+        entries.push({ path: Buffer.from(rel, 'utf8'), data: readFileSync(abs) });
+      }
+      entries.sort((a, b) => Buffer.compare(a.path, b.path));
+      for (const e of entries) {
+        if (e.path.length > 0xffff) throw new Error('path too long: ' + e.path.toString());
+      }
+      const container = buildContainer(entries);
+      if (checkSource) {
+        const pinned = JSON.parse(readFileSync(pinPath, 'utf8'));
+        const committed = sha256(gunzipSync(readFileSync(join(outDir, 'pob2-bundle.bin'))));
+        const rebuilt = sha256(container);
+        if (rebuilt !== pinned.containerSha256 || rebuilt !== committed) {
+          throw new Error(
+            `bundle does not match upstream commit ${pinned.commit}\n` +
+              `  rebuilt from source: ${rebuilt}\n` +
+              `  PIN.json:            ${pinned.containerSha256}\n` +
+              `  committed bundle:    ${committed}`,
+          );
+        }
+        console.log(`ok: the committed bundle is ${pinned.repo}@${pinned.commit} (${entries.length} files, container ${rebuilt})`);
+      } else {
+        const bundle = gzipSync(container, { level: 9 });
+        const rawBytes = entries.reduce((n, e) => n + e.data.length, 0);
+        const pin = {
+          repo: src.repo,
+          branch: src.branch,
+          commit: src.commit,
+          files: entries.length,
+          rawBytes,
+          bundleSha256: sha256(bundle),
+          containerSha256: sha256(container),
+        };
+        const staging = mkdtempSync(join(tmpdir(), 'pob2-publication-'));
+        try {
+          const stagedBundle = join(staging, 'pob2-bundle.bin');
+          const stagedPin = join(staging, 'PIN.json');
+          writeFileSync(stagedBundle, bundle);
+          writeFileSync(stagedPin, JSON.stringify(pin, null, 2) + '\n');
+          mkdirSync(outDir, { recursive: true });
+          publishFileSet(
+            [
+              { source: stagedBundle, target: join(outDir, 'pob2-bundle.bin') },
+              { source: stagedPin, target: pinPath },
+            ],
+            { prepareRoot: root },
+          );
+        } finally {
+          rmSync(staging, { recursive: true, force: true });
+        }
+        console.log(`bundle ${bundle.length} bytes, ${entries.length} files, ${rawBytes} raw bytes`);
+        console.log(`sha256 ${pin.bundleSha256}`);
+      }
+    } finally {
+      src.cleanup();
+    }
+  });
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

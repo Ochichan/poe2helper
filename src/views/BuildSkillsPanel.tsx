@@ -494,7 +494,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     <span className="plain-check-box" aria-hidden="true">
                       {pob.rule10ZeroTreeCrit && <Check size={10} strokeWidth={3} />}
                     </span>
-                    트리 치확 제외
+                    트리 치확 제외 (추정)
                   </button>
                   <button
                     type="button"
@@ -505,7 +505,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     <span className="plain-check-box" aria-hidden="true">
                       {pob.rule10AllowDupSupports && <Check size={10} strokeWidth={3} />}
                     </span>
-                    중복 보조 허용
+                    동일 보조 중복 계산 (실험)
                   </button>
                 </div>
               </div>
@@ -698,7 +698,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     type="button"
                     className="btn btn-sm"
                     style={{ height: 24, fontSize: 11.5 }}
-                    title={`567개 보조 젬 전체 탐색 최적 ${activeSetup.linkSockets}L 조합 (${optimalLinks.steps[activeSetup.linkSockets - 2].dps.toLocaleString()} DPS)`}
+                    title={`${bundle.gems.supportGems.length}개 보조 젬 기준 최적 ${activeSetup.linkSockets}L 조합 (${optimalLinks.steps[activeSetup.linkSockets - 2].dps.toLocaleString()} DPS)`}
                     onClick={() => {
                       const best = optimalLinks.steps[activeSetup.linkSockets - 2];
                       if (!best) return;
