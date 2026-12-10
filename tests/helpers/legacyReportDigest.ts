@@ -8,6 +8,18 @@ export function legacyReportDigest(report: Pob2CalcReport) {
     topNextSupports,
     resistPenaltyPct: _resistPenaltyPct,
     conditionalLinesSkipped: _conditionalLinesSkipped,
+    baseSkillSpeed: _baseSkillSpeed,
+    chaosMaxHit: _chaosMaxHit,
+    effectiveMoveSpeedMod: _effectiveMoveSpeedMod,
+    estManaPool: _estManaPool,
+    estManaRegenPerSec: _estManaRegenPerSec,
+    netManaPerSec: _netManaPerSec,
+    fireResPct: _fireResPct,
+    coldResPct: _coldResPct,
+    lightningResPct: _lightningResPct,
+    reqStr: _reqStr,
+    reqDex: _reqDex,
+    reqInt: _reqInt,
     ...numbers
   } = report;
   return {

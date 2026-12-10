@@ -30,8 +30,12 @@ describe('XML that this app exported before the PoB2 schema export', () => {
       expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding>')).toBe(true);
       const state = parsePob2Xml(xml, bundle);
       expect(state).not.toBeNull();
-      const report = plain(calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state!));
-      expect(report).toEqual(expected[id]);
+      const report = plain(calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state!)) as Record<string, unknown>;
+      expect(report).toMatchObject(expected[id] as Record<string, unknown>);
+      for (const k of ['chaosMaxHit', 'estManaPool', 'estManaRegenPerSec', 'netManaPerSec', 'baseSkillSpeed', 'effectiveMoveSpeedMod', 'reqStr', 'reqDex', 'reqInt']) {
+        expect(typeof report[k]).toBe('number');
+        expect(Number.isFinite(report[k])).toBe(true);
+      }
     });
   }
 });

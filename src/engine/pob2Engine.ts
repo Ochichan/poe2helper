@@ -127,8 +127,10 @@ export interface StatAccumulator {
 // 11:flatArm 12:incArm 13:flatEva 14:incEva 15:deflect 16:ward 17:eleRes 18:fireRes 19:maxEle
 // 20:chaosRes 21:maxChaos 22:spirit 23:incSpirit 24:incDmg 25:moreDmg 26:incSpd 27:moreSpd
 // 28:critInc 29:critMore 30:flatCrit 31:critMulti 32:pen 33:extra 34:addMin 35:addMax 36:skillLvl
-// 37:incBlk 38:maxBlk 39:armEle | ops: 40:spdAtk 41:spdCast 42:dmgAtk 43:dmgSpell 44:moreLife 45:moreDmg
-const STRIDE = 40;
+// 37:incBlk 38:maxBlk 39:armEle 40:flatMana 41:incMana 42:incManaRegen 43:flatManaRegen 44:moveSpd
+// 45:coldRes 46:lightningRes 47:allEleRes
+// ops: 50:moreLife 51:moreDmg 52:spdAtk 53:spdCast 54:dmgAtk 55:dmgSpell
+const STRIDE = 48;
 const ACC_KEYS = 'str,dex,int,incStrPct,incDexPct,incIntPct,flatLife,incLifePct,moreLifeMult,flatEs,incEsPct,flatArmour,incArmourPct,flatEvasion,incEvasionPct,deflectPct,runicWard,eleResPct,fireResPct,maxEleResBonus,chaosResPct,maxChaosResBonus,spirit,incSpiritPct,incDmgPct,moreDmgMult,incSpeedPct,moreSpeedMult,critChanceIncPct,critChanceMoreMult,flatCritBonusPct,critMultiPct,penPct,extraDmgPct,flatAddMin,flatAddMax,skillLevelBonus'.split(',') as Array<keyof StatAccumulator>;
 
 export function createEmptyAccumulator(): StatAccumulator {
@@ -192,13 +194,18 @@ const ATTR_RX: ReadonlyArray<[RegExp, RegExp, number]> = [
 const PLAYER_SIMPLE_RX: ReadonlyArray<[RegExp, number, number, number]> = [
   [/([+-]?\d+)\s+to\s+maximum\s+life|최대\s*생명력\s*([+-]?\d+)/i, 6, 1, 100_000],
   [/(-?\d+)%\s+increased\s+maximum\s+life|최대\s*생명력\s*(-?\d+)%\s*증가/i, 7, 0, 10_000],
-  [/(\d+)%\s+more\s+maximum\s+life|최대\s*생명력\s*(\d+)%\s*증폭/i, 44, 2, 500],
+  [/(\d+)%\s+more\s+maximum\s+life|최대\s*생명력\s*(\d+)%\s*증폭/i, 50, 2, 500],
   [/([+-]?\d+)\s+to\s+maximum\s+energy\s+shield|최대\s*에너지\s*보호막\s*([+-]?\d+)/i, 9, 1, 100_000],
   [/([+-]?\d+)\s+to\s+evasion\s+rating/i, 13, 1, 200_000],
   [/\+?(\d+)%\s+(?:chance\s+to\s+deflect|to\s+deflect)|굴절(?:\s*확률)?\s*\+?(\d+)%/i, 15, 0, 1000],
   [/([+-]?\d+)\s+to\s+runic\s+ward|룬\s*수호\s*([+-]?\d+)/i, 16, 0, 100_000],
   [/\+?(\d+)\s+to\s+(?:maximum\s+)?spirit|정신력\s*\+(\d+)/i, 22, 0, 10_000],
   [/(-?\d+)%\s+increased\s+(?:maximum\s+)?spirit|정신력\s*(-?\d+)%\s*증가/i, 23, 1, 10_000],
+  [/([+-]?\d+)\s+to\s+maximum\s+mana|최대\s*마나\s*([+-]?\d+)/i, 40, 1, 100_000],
+  [/(-?\d+)%\s+increased\s+maximum\s+mana|최대\s*마나\s*(-?\d+)%\s*증가/i, 41, 0, 10_000],
+  [/(-?\d+)%\s+increased\s+mana\s+regeneration\s+rate|마나\s*재생\s*속도\s*(-?\d+)%\s*증가/i, 42, 0, 10_000],
+  [/regenerate\s+(\d+(?:\.\d+)?)\s+mana\s+per\s+second|초당\s*마나\s*(\d+(?:\.\d+)?)\s*재생/i, 43, 0, 10_000],
+  [/(-?\d+)%\s+increased\s+movement\s+speed|이동\s*속도\s*(-?\d+)%\s*증가/i, 44, 0, 500],
 ];
 const OFFENSE_SIMPLE_RX: ReadonlyArray<[RegExp, number, number]> = [
   [/\+(\d+)\s+to\s+level\s+of\s+(?:all\s+)?(?:[\w\s]+\s+)?(?:skills|skill\s+gems|main\s+skill)|(?:모든\s*)?(?:주문|공격|근접|투사체|소환수|주력)?\s*스킬\s*(?:젬\s*)?레벨\s*\+(\d+)/i, 36, 50],
@@ -256,6 +263,8 @@ function compileStatLine(rawLine: string): CompiledLine {
       if ((fl & 1) && isPer) continue;
       if ((m = line.match(rx))) { const v = mNum(m, cap); ops.push(op, (fl & 2) ? 1 + v / 100 : v); }
     }
+    if ((m = line.match(/(\d+)%\s+reduced\s+movement\s+speed|이동\s*속도\s*(\d+)%\s*감소/i))) ops.push(44, -mNum(m, 500));
+    if ((m = line.match(/(\d+)%\s+reduced\s+mana\s+regeneration\s+rate|마나\s*재생\s*속도\s*(\d+)%\s*감소/i))) ops.push(42, -mNum(m, 1000));
     if (!isPer && !lower.includes('applies') && (m = line.match(/([+-]?\d+)\s+to\s+armour/i))) ops.push(11, safeModNum(m[1], 200_000));
     if (!/\bfrom\s+equipped\b/i.test(line)) {
       if ((m = line.match(/(-?\d+)%\s+increased\s+((?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield)(?:(?:\s*,\s*|\s+and\s+)(?:armour|evasion(?:\s+rating)?|(?:maximum\s+)?energy\s+shield))*)/i))) {
@@ -272,11 +281,16 @@ function compileStatLine(rawLine: string): CompiledLine {
     if (lower.includes('resistan') || line.includes('저항')) {
       const noMax = !lower.includes('maximum') && !line.includes('최대');
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+(?:all\s+)?elemental\s+resistances?/i))) ops.push(19, safeModNum(m[1], 100));
-      else if ((m = line.match(RX_ALL_ELE))) ops.push(17, mNum(m, 1000));
-      else if (noMax && (m = line.match(RX_ONE_ELE))) {
+      else if ((m = line.match(RX_ALL_ELE))) {
+        const val = mNum(m, 1000);
+        ops.push(17, val, 47, val);
+      } else if (noMax && (m = line.match(RX_ONE_ELE))) {
         const val = safeModNum(m[1] ?? m[4], 1000);
         ops.push(17, val / 3);
-        if (m[2]?.toLowerCase() === 'fire' || m[3] === '화염') ops.push(18, val);
+        const el = m[2]?.toLowerCase() ?? m[3];
+        if (el === 'fire' || el === '화염') ops.push(18, val);
+        else if (el === 'cold' || el === '냉기') ops.push(45, val);
+        else if (el === 'lightning' || el === '번개') ops.push(46, val);
       }
       if ((m = line.match(/([+-]?\d+)%\s+to\s+maximum\s+chaos\s+resistance/i))) ops.push(21, safeModNum(m[1], 100));
       else if (noMax && (m = line.match(/([+-]?\d+)%\s+to\s+chaos\s+resistance|카오스\s*저항\s*([+-]?\d+)%/i))) ops.push(20, mNum(m, 1000));
@@ -315,18 +329,18 @@ function compileStatLine(rawLine: string): CompiledLine {
   if (!lower.includes('movement') && !line.includes('이동') && (m = line.match(/(-?\d+)%\s+increased\s+(?:attack\s+and\s+cast|attack|cast|skill)\s+speed|(?:공격\s*및\s*시전|공격|시전)\s*속도\s*(-?\d+)%\s*증가/i))) {
     const isAtk = (lower.includes('attack') && !lower.includes('cast')) || (line.includes('공격') && !line.includes('시전'));
     const isCast = (lower.includes('cast') && !lower.includes('attack')) || (line.includes('시전') && !line.includes('공격'));
-    ops.push(isAtk ? 40 : isCast ? 41 : 26, mNum(m, 10_000));
+    ops.push(isAtk ? 52 : isCast ? 53 : 26, mNum(m, 10_000));
   }
   if (!isPer && !lower.includes('taken') && !lower.includes('critical damage') && !line.includes('치명타 피해') && !lower.includes('ailment')) {
     if ((m = line.match(/(-?\d+)%\s+increased\s+(?:(?:spell|attack|elemental|physical|lightning|cold|fire|chaos|minion|area|projectile|melee|bow|crossbow|quarterstaff|spear|dagger|trap|critical)\s+)*damage|(?:물리|원소|주문|공격|소환수|카오스|화염|냉기|번개|범위|투사체|모든)?\s*피해\s*(-?\d+)%\s*증가/i))) {
       const isSp = (lower.includes('spell damage') && !lower.includes('attack')) || (line.includes('주문 피해') && !line.includes('공격'));
       const isAt = (lower.includes('attack damage') && !lower.includes('spell')) || (line.includes('공격 피해') && !line.includes('주문'));
-      ops.push(isAt ? 42 : isSp ? 43 : 24, mNum(m, 50_000));
+      ops.push(isAt ? 54 : isSp ? 55 : 24, mNum(m, 50_000));
     }
   }
   if (!lower.includes('taken') && !lower.includes('stun') && !lower.includes('ailment')) {
-    if ((m = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, 1 + v / 100); }
-    if ((m = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(45, Math.max(0.25, 1 - v / 100)); }
+    if ((m = line.match(/(\d+)%\s+more\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(51, 1 + v / 100); }
+    if ((m = line.match(/(\d+)%\s+less\s+(?:[\w\s]+\s+)?damage/i))) { const v = safeModNum(m[1], 500); if (v <= 60) ops.push(51, Math.max(0.25, 1 - v / 100)); }
   }
 
   const res: CompiledLine = { raw: rawLine, subj, cond, ops, pEnd, dOps, dTier };
@@ -350,7 +364,7 @@ function applyLineToBuf(
   const ops = cl.ops, pEnd = cl.pEnd;
   for (let i = 0; i < pEnd; i += 2) {
     const op = ops[i], v = ops[i + 1];
-    if (op === 44) { if (multOut) multOut[0] = clampMult(multOut[0] * v); else buf[off + 8] = clampMult(buf[off + 8] * v); }
+    if (op === 50) { if (multOut) multOut[0] = clampMult(multOut[0] * v); else buf[off + 8] = clampMult(buf[off + 8] * v); }
     else buf[off + op] += v * scale;
   }
   if (pEnd < ops.length && allowOff(cl.subj, isMin, isTot)) {
@@ -358,11 +372,11 @@ function applyLineToBuf(
       const op = ops[i], v = ops[i + 1];
       if (op < 36) { if (op !== 28 || !skipCrit) buf[off + op] += v * scale; }
       else if (op === 36) buf[off + 36] += v;
-      else if (op === 40) { if (isAtk !== false) buf[off + 26] += v * scale; }
-      else if (op === 41) { if (isAtk !== true) buf[off + 26] += v * scale; }
-      else if (op === 42) { if (isAtk !== false) buf[off + 24] += v * scale; }
-      else if (op === 43) { if (isAtk !== true) buf[off + 24] += v * scale; }
-      else if (op === 45) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
+      else if (op === 52) { if (isAtk !== false) buf[off + 26] += v * scale; }
+      else if (op === 53) { if (isAtk !== true) buf[off + 26] += v * scale; }
+      else if (op === 54) { if (isAtk !== false) buf[off + 24] += v * scale; }
+      else if (op === 55) { if (isAtk !== true) buf[off + 24] += v * scale; }
+      else if (op === 51) { if (multOut) multOut[1] = clampMult(multOut[1] * v); else buf[off + 25] = clampMult(buf[off + 25] * v); }
     }
   }
 }
@@ -822,7 +836,7 @@ function resetDer(): void {
   DR.dblEvaLbl = '투구·장갑·장화 회피 2배'; DR.halfEvaLbl = '갑옷 회피 절반'; DR.focusLbl = '집중구 보너스 감소';
 }
 
-const DEF_OUT = new Float64Array(25);
+const DEF_OUT = new Float64Array(26);
 function evalDefense(buf: Float64Array, off: number, fLife: number, fArm: number, eResRaw: number, d: Float64Array, shield: boolean, inPhys: number): void {
   const hasCI = d[0] !== 0;
   const life = hasCI ? 1 : Math.max(1, Math.round(safeFinite(Math.max(1, fLife) * Math.max(0, 1 + buf[off + 7] / 100) * clampMult(buf[off + 8]), 1)));
@@ -857,6 +871,8 @@ function evalDefense(buf: Float64Array, off: number, fLife: number, fArm: number
   DEF_OUT[15] = eMit; DEF_OUT[16] = Math.max(1, Math.round(hitP / Math.max(0.05, 1 - eMit))); DEF_OUT[17] = avgM;
   DEF_OUT[18] = rEva; DEF_OUT[19] = avM; DEF_OUT[20] = dM; DEF_OUT[21] = mxBlk; DEF_OUT[22] = efBlk; DEF_OUT[23] = bM;
   DEF_OUT[24] = Math.max(1, Math.round((hitP / Math.max(0.12, 1 - avgM)) * avM * dM * bM));
+  const chaosMit = hasCI ? 1 : Math.max(-0.6, chaos / 100);
+  DEF_OUT[25] = hasCI ? MAX_SAFE : Math.max(1, Math.round(hitP / Math.max(0.05, 1 - chaosMit)));
 }
 
 const FIN_OUT = new Float64Array(7);
@@ -991,6 +1007,48 @@ interface CoreSnap {
 
 const EXEC_BUF = new Float64Array(STRIDE);
 
+const REQ_RAW_STR_RX = /(?:^|\n)\s*Str:\s*(\d+)/i;
+const REQ_RAW_DEX_RX = /(?:^|\n)\s*Dex:\s*(\d+)/i;
+const REQ_RAW_INT_RX = /(?:^|\n)\s*Int:\s*(\d+)/i;
+const REQ_INLINE_STR_RX = /Requires\b[^\n]*?(\d+)\s+Str\b/i;
+const REQ_INLINE_DEX_RX = /Requires\b[^\n]*?(\d+)\s+Dex\b/i;
+const REQ_INLINE_INT_RX = /Requires\b[^\n]*?(\d+)\s+Int\b/i;
+
+function estimateAttrRequirements(
+  gear: Record<GearSlotId, EquippedGearSlot>,
+  skills: readonly SkillLinkSetup[],
+  gi: GemsIdx,
+  actWs: 1 | 2,
+): [number, number, number] {
+  let reqStr = 0;
+  let reqDex = 0;
+  let reqInt = 0;
+  for (const skey in gear) {
+    const slot = gear[skey as GearSlotId];
+    if (!slot) continue;
+    if (slot.rawText) {
+      const mS = slot.rawText.match(REQ_RAW_STR_RX) ?? slot.rawText.match(REQ_INLINE_STR_RX);
+      const mD = slot.rawText.match(REQ_RAW_DEX_RX) ?? slot.rawText.match(REQ_INLINE_DEX_RX);
+      const mI = slot.rawText.match(REQ_RAW_INT_RX) ?? slot.rawText.match(REQ_INLINE_INT_RX);
+      if (mS) reqStr = Math.max(reqStr, safeModNum(mS[1], 1000));
+      if (mD) reqDex = Math.max(reqDex, safeModNum(mD[1], 1000));
+      if (mI) reqInt = Math.max(reqInt, safeModNum(mI[1], 1000));
+    }
+  }
+  for (let i = 0; i < skills.length; i++) {
+    const s = skills[i];
+    if (!s.enabled || (s.weaponSet && s.weaponSet !== 'both' && s.weaponSet !== actWs)) continue;
+    const act = gi.actMap.get(s.activeSkillId)?.sk;
+    if (act) {
+      const gReq = Math.max(0, Math.round(8 + Math.max(0, s.gemLevel - 1) * 7.5));
+      if (act.attr === 'str') reqStr = Math.max(reqStr, gReq);
+      else if (act.attr === 'dex') reqDex = Math.max(reqDex, gReq);
+      else if (act.attr === 'int') reqInt = Math.max(reqInt, gReq);
+    }
+  }
+  return [reqStr, reqDex, reqInt];
+}
+
 export function calculatePob2Build(tree: Pob2TreeData, gemsData: Pob2GemsData, socketablesData: Pob2SocketablesData, state: Pob2BuildState): Pob2CalcReport {
   return executePob2Build(tree, gemsData, socketablesData, state, false, false).report;
 }
@@ -1027,6 +1085,9 @@ function executePob2Build(
   buf[6] = lvlLife + cfg.quest.life; buf[22] = cfg.quest.spirit;
   buf[17] = penPct + cfg.quest.fireResPct / 3 + cfg.quest.coldResPct / 3 + cfg.quest.lightningResPct / 3;
   buf[18] = cfg.quest.fireResPct;
+  buf[45] = cfg.quest.coldResPct;
+  buf[46] = cfg.quest.lightningResPct;
+  buf[47] = penPct;
   if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
   const gear = resolveEffectiveGear(state), actWs: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
@@ -1221,13 +1282,14 @@ function executePob2Build(
   buf[6] = FIN_OUT[0]; buf[11] = FIN_OUT[1]; buf[17] = FIN_OUT[2]; buf[24] = FIN_OUT[3];
   buf[0] = FIN_OUT[4]; buf[1] = FIN_OUT[5]; buf[2] = FIN_OUT[6];
 
-  let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, effCritCh = 0, effCritM = 200;
+  let effGemLvl = 20, effDps = 0, avgHit = 0, aps = 1, baseSkillSpeed = 1, effCritCh = 0, effCritM = 200;
   let totMore = 1, totInc = buf[24], totPen = buf[32], totExt = buf[33], manaCast = 0;
   const linkProgression: LinkExpansionStep[] = [], topNextSupports: SupportRecommendation[] = [];
 
   if (sk && setup) {
     calcSkillBaseInto(SB_OUT, sk, setup, buf[36], buf[34], buf[35], wpn, unarmed, cfg.enemyDamageTakenIncPct);
     effGemLvl = SB_OUT[0];
+    baseSkillSpeed = Math.round(Math.max(0.2, safeFinite(SB_OUT[3], 1)) * 100) / 100;
     const rawInc = safeFinite(buf[24] + SUP_V[1] + SB_OUT[1]), rTotInc = Math.max(0, rawInc), rTotMore = clampMult(buf[25] * SUP_V[0]);
     const rTotExt = Math.max(0, safeFinite(buf[33] + SUP_V[8])), rTotPen = safeFinite(buf[32] + SUP_V[7]);
     const effERes = Math.max(-50, Math.min(75, safeFinite(state.enemyResPct) - rTotPen)), resMult = Math.max(0.25, 1 - effERes / 100);
@@ -1316,19 +1378,34 @@ function executePob2Build(
   const d = DEF_OUT;
   const survivalGrade: '안정' | '주의' | '위험' = d[10] < 70 || d[12] < 2800 || d[24] < 14000 ? '위험' : d[10] < 75 || d[11] < 20 || d[24] < 22000 ? '주의' : '안정';
   const totalSpirit = Math.max(0, Math.round(safeFinite(Math.max(0, buf[22]) * Math.max(0, 1 + buf[23] / 100))));
+  const totalStr = Math.round(buf[0]), totalDex = Math.round(buf[1]), totalInt = Math.round(buf[2]);
+  const baseMana = 34 + state.level * 4 + totalInt * 2;
+  const estManaPool = Math.max(1, Math.round(safeFinite((baseMana + buf[40]) * Math.max(0.1, 1 + buf[41] / 100), baseMana)));
+  const estManaRegenPerSec = Math.round(safeFinite((estManaPool * 0.04) * Math.max(0, 1 + buf[42] / 100) + Math.max(0, buf[43])) * 10) / 10;
+  const manaPerSecVal = Math.round(manaCast * aps);
+  const netManaPerSec = Math.round((estManaRegenPerSec - manaPerSecVal) * 10) / 10;
+  const effectiveMoveSpeedMod = Math.round(Math.max(0.3, Math.min(3.0, 1 + safeFinite(buf[44]) / 100)) * 100) / 100;
+  const [reqStr, reqDex, reqInt] = skipExtras ? [0, 0, 0] : estimateAttrRequirements(gear, state.skills, gi, actWs);
   if (trace) finalizeTrace(trace, buf, shield);
+
+  const fireResShare = D[11] > 0 ? buf[18] * (D[11] / 100) : 0;
+  const fireResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[18])));
+  const coldResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[45] + fireResShare)));
+  const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
 
   return {
     trace,
     report: {
       activeSkill: sk, activeSetup: setup, effectiveGemLevel: effGemLvl, effectiveDps: effDps,
-      avgHit, actionsPerSec: aps, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
+      avgHit, actionsPerSec: aps, baseSkillSpeed, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
       totalMoreMult: totMore, totalIncDmgPct: totInc, totalPenPct: totPen, totalExtraDmgPct: totExt,
-      manaCostPerCast: manaCast, manaPerSec: Math.round(manaCast * aps), linkProgression, topNextSupports,
+      manaCostPerCast: manaCast, manaPerSec: manaPerSecVal, estManaPool, estManaRegenPerSec, netManaPerSec,
+      linkProgression, topNextSupports,
       totalLife: d[0], totalEs: d[1], totalArmour: d[3], totalEvasion: d[4], effectiveDeflectPct: d[8],
-      totalRunicWard: d[5], eleResPct: d[10], maxEleResPct: d[9], chaosResPct: d[11],
-      physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16],
-      overallEhp: d[24], survivalGrade, str: Math.round(buf[0]), dex: Math.round(buf[1]), int: Math.round(buf[2]),
+      totalRunicWard: d[5], eleResPct: d[10], fireResPct, coldResPct, lightningResPct, maxEleResPct: d[9], chaosResPct: d[11],
+      physMitigationPct: Math.round(d[13] * 1000) / 10, physMaxHit: d[14], eleMaxHit: d[16], chaosMaxHit: d[25],
+      overallEhp: d[24], effectiveMoveSpeedMod, survivalGrade, str: totalStr, dex: totalDex, int: totalInt,
+      reqStr, reqDex, reqInt,
       totalSpirit, reservedSpirit: resSpirit, freeSpirit: totalSpirit - resSpirit,
       allocatedPassiveCount: allocPas, allocatedAscendancyCount: allocAsc,
       socketedJewelCount: sockJewels, socketedRuneCount: sockRunes, radiusAmplifiedNodes: radAmp,

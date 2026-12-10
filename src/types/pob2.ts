@@ -394,6 +394,14 @@ export interface Pob2CalcReport {
   totalExtraDmgPct: number;
   manaCostPerCast: number;
   manaPerSec: number;
+  /** Estimated max mana pool (TS fast engine). */
+  estManaPool: number;
+  /** Estimated mana recovery per second (regen + leech, TS fast engine). */
+  estManaRegenPerSec: number;
+  /** Net mana balance per second (`estManaRegenPerSec - manaPerSec`). */
+  netManaPerSec: number;
+  /** Unscaled base attack/cast rate of the active skill before speed modifiers. */
+  baseSkillSpeed: number;
   linkProgression: LinkExpansionStep[];
   topNextSupports: SupportRecommendation[];
   totalLife: number;
@@ -403,16 +411,26 @@ export interface Pob2CalcReport {
   effectiveDeflectPct: number;
   totalRunicWard: number;
   eleResPct: number;
+  fireResPct: number;
+  coldResPct: number;
+  lightningResPct: number;
   maxEleResPct: number;
   chaosResPct: number;
   physMitigationPct: number;
   physMaxHit: number;
   eleMaxHit: number;
+  chaosMaxHit: number;
   overallEhp: number;
+  /** Effective movement speed multiplier (`1.0` = 100% base speed). */
+  effectiveMoveSpeedMod: number;
   survivalGrade: '안정' | '주의' | '위험';
   str: number;
   dex: number;
   int: number;
+  /** Estimated Str/Dex/Int requirements across equipped gear and enabled skills. */
+  reqStr: number;
+  reqDex: number;
+  reqInt: number;
   totalSpirit: number;
   reservedSpirit: number;
   freeSpirit: number;

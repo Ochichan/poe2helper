@@ -19,6 +19,8 @@ import {
   findShortestPassivePath,
   removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
+import { gearSlotFromPobItemText, parsePobItemText, socketableNames } from '../engine/pobItemText';
+import { detectItemCategory } from '../engine/itemParser';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { BuildProposal, BuildProposalDelta, ProposalOp } from '../types/ai';
@@ -59,7 +61,9 @@ const DELTA_SPECS: Array<{
   { key: 'chaosResPct', labelKo: '카오스 저항', unit: '%' },
   { key: 'physMaxHit', labelKo: '물리 최대 피격', unit: '' },
   { key: 'eleMaxHit', labelKo: '원소 최대 피격', unit: '' },
+  { key: 'chaosMaxHit', labelKo: '카오스 최대 피격', unit: '' },
   { key: 'freeSpirit', labelKo: '잔여 정신력', unit: '' },
+  { key: 'netManaPerSec', labelKo: '순 마나 수지(/초)', unit: '' },
 ];
 
 export interface ProposalSimulationResult {
@@ -67,6 +71,58 @@ export interface ProposalSimulationResult {
   proposal?: BuildProposal;
   warningsKo: string[];
   errorKo?: string;
+}
+
+function inferExpectedSlotFromRawItem(raw: string): GearSlotId | null {
+  const parsed = parsePobItemText(raw);
+  const classMatch = raw.match(/^(?:Item Class|아이템 종류)\s*:\s*(.+)$/im);
+  const itemClass = classMatch?.[1]?.trim() ?? '';
+  const cat = detectItemCategory(itemClass, parsed.baseType || parsed.name);
+  switch (cat) {
+    case 'body_armour':
+      return 'body_armour';
+    case 'helmet':
+      return 'helmet';
+    case 'gloves':
+      return 'gloves';
+    case 'boots':
+      return 'boots';
+    case 'belt':
+      return 'belt';
+    case 'amulet':
+      return 'amulet';
+    case 'ring':
+      return 'ring_1';
+    case 'shield':
+    case 'focus':
+    case 'quiver':
+      return 'offhand';
+    case 'bow':
+    case 'crossbow':
+    case 'staff':
+    case 'quarterstaff':
+    case 'spear':
+    case 'wand':
+    case 'sceptre':
+    case 'mace':
+    case 'dagger':
+      return 'weapon';
+    default:
+      return null;
+  }
+}
+
+function isPobItemSlotCompatible(expected: GearSlotId, actual: GearSlotId, raw: string): boolean {
+  if (isSlotCompatible(expected, actual)) return true;
+  // One-handed weapons / sceptres / wands / daggers / maces can also equip in offhand.
+  if (
+    expected === 'weapon' &&
+    actual === 'offhand' &&
+    /\b(?:wand|sceptre|dagger|one hand|mace)\b|마법봉|셉터|단검|한손/i.test(raw)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function resolveClassStartIds(bundle: LoadedPob2Bundle, state: Pob2BuildState): { classStartId: string; ascStartId: string | null } {
@@ -185,6 +241,91 @@ export function applyProposalOperationsToClone(
         break;
       }
 
+      case 'respec_tree': {
+        const { classStartId, ascStartId } = resolveClassStartIds(bundle, next);
+        const cls = bundle.tree.classes.find((c) => c.id === next.classId) ?? bundle.tree.classes[0];
+        const asc = cls?.ascendancies.find((a) => a.id === next.ascendancyId);
+        const allowedAscName = asc?.name;
+        const removeSet = new Set(op.removeNodeIds ?? []);
+        removeSet.delete(classStartId);
+        if (ascStartId) removeSet.delete(ascStartId);
+
+        const candidateSet = new Set<string>();
+        for (const id of next.allocatedNodeIds) {
+          if (!removeSet.has(id) && bundle.tree.nodes[id]) candidateSet.add(id);
+        }
+        if (classStartId && bundle.tree.nodes[classStartId]) candidateSet.add(classStartId);
+        if (ascStartId && next.allocatedNodeIds.includes(ascStartId) && bundle.tree.nodes[ascStartId]) {
+          candidateSet.add(ascStartId);
+        }
+
+        const requestedAddIds = Array.isArray(op.addNodeIds) ? op.addNodeIds : [];
+        for (const rawId of requestedAddIds) {
+          const n = bundle.tree.nodes[rawId];
+          if (!n) continue;
+          if (n.kind === 'start' && rawId !== classStartId) continue;
+          if (n.asc && n.asc !== allowedAscName) continue;
+          candidateSet.add(rawId);
+        }
+
+        // BFS from classStartId and ascStartId to guarantee strict tree connectivity.
+        const connected = new Set<string>();
+        const walkComponent = (startId: string | null, isAsc: boolean) => {
+          if (!startId || !candidateSet.has(startId)) return;
+          const queue: string[] = [startId];
+          connected.add(startId);
+          for (let h = 0; h < queue.length; h++) {
+            const cur = queue[h];
+            const node = bundle.tree.nodes[cur];
+            if (!node) continue;
+            for (const nx of node.adj) {
+              if (connected.has(nx) || !candidateSet.has(nx)) continue;
+              const nn = bundle.tree.nodes[nx];
+              if (!nn) continue;
+              if (isAsc ? nn.asc !== allowedAscName : Boolean(nn.asc)) continue;
+              connected.add(nx);
+              queue.push(nx);
+            }
+          }
+        };
+        walkComponent(classStartId, false);
+        walkComponent(ascStartId, true);
+
+        const droppedAddIds = [...new Set(requestedAddIds)].filter((id) => !connected.has(id));
+        if (droppedAddIds.length > 0) {
+          const preview = droppedAddIds.slice(0, 5).join(', ');
+          warningsKo.push(
+            `원자적 리스펙 요청 노드 중 ${droppedAddIds.length}개(${preview}${droppedAddIds.length > 5 ? ' 외' : ''})가 트리와 연결되지 않거나 유효하지 않아 제외되었습니다.`,
+          );
+        }
+
+        const prevSet = new Set(next.allocatedNodeIds);
+        let removedActual = 0;
+        for (const id of prevSet) if (!connected.has(id)) removedActual++;
+        let addedActual = 0;
+        for (const id of connected) if (!prevSet.has(id)) addedActual++;
+
+        if (removedActual === 0 && addedActual === 0) {
+          warningsKo.push('원자적 리스펙 결과 변경된 연결 패시브 노드가 없습니다.');
+          break;
+        }
+
+        next.allocatedNodeIds = [...connected];
+        const nextJewels = { ...next.socketedJewels };
+        for (const sockId of Object.keys(nextJewels)) {
+          if (!connected.has(sockId)) delete nextJewels[sockId];
+        }
+        next.socketedJewels = nextJewels;
+        const tagLabel =
+          op.temporalTag === 'rent_temp'
+            ? ' [임시 임대]'
+            : op.temporalTag === 'endgame'
+              ? ' [후반 전환]'
+              : '';
+        changesKo.push(`패시브 원자적 리스펙${tagLabel}: -${removedActual}P 해제 / +${addedActual}P 할당`);
+        break;
+      }
+
       case 'set_anoint': {
         if (op.nodeId === null) {
           next.anointedNodeId = null;
@@ -254,6 +395,32 @@ export function applyProposalOperationsToClone(
         const equipped = equipUniqueToSlot(uniq, op.slotId);
         setEffectiveGearSlot(next, op.slotId, equipped);
         changesKo.push(`${equipped.slotKo} 고유 장착: ${uniq.nameKo} (${uniq.nameEn})`);
+        break;
+      }
+
+      case 'equip_pob_item': {
+        const raw = typeof op.rawText === 'string' ? op.rawText.trim() : '';
+        if (!raw) {
+          warningsKo.push(`${op.slotId} 슬롯에 장착할 PoB2 아이템 원문이 비어 있습니다.`);
+          break;
+        }
+        const inferredSlot = inferExpectedSlotFromRawItem(raw);
+        if (inferredSlot && !isPobItemSlotCompatible(inferredSlot, op.slotId, raw)) {
+          warningsKo.push(
+            `아이템 원문(${op.labelKo || inferredSlot})은(는) ${op.slotId} 슬롯과 호환되지 않아 장착을 건너뛰었습니다.`,
+          );
+          break;
+        }
+        const curSlot = getEffectiveGearSlot(next, op.slotId);
+        const names = socketableNames(bundle.socketables);
+        const parsed = gearSlotFromPobItemText(op.slotId, raw, names);
+        const finalSlot: EquippedGearSlot = {
+          ...parsed,
+          slotKo: curSlot?.slotKo ?? parsed.slotKo,
+        };
+        setEffectiveGearSlot(next, op.slotId, finalSlot);
+        const priceNote = typeof op.priceEx === 'number' && Number.isFinite(op.priceEx) ? ` (~${op.priceEx} Ex)` : '';
+        changesKo.push(`${finalSlot.slotKo} PoB2 장비 장착: ${op.labelKo || finalSlot.nameKo || finalSlot.baseType}${priceNote}`);
         break;
       }
 
@@ -578,6 +745,17 @@ export function previewProposalOnState(
     if (op.kind === 'allocate_node_path' || op.kind === 'unallocate_node') {
       if (bundle.tree.nodes[op.nodeId]) {
         focusNodeId = op.nodeId;
+        break;
+      }
+    } else if (op.kind === 'respec_tree') {
+      const addIds = Array.isArray(op.addNodeIds) ? op.addNodeIds : [];
+      const target =
+        addIds.find((id) => {
+          const k = bundle.tree.nodes[id]?.kind;
+          return k === 'keystone' || k === 'notable' || k === 'ascNotable' || k === 'jewel';
+        }) ?? addIds.find((id) => Boolean(bundle.tree.nodes[id]));
+      if (target) {
+        focusNodeId = target;
         break;
       }
     } else if (op.kind === 'set_anoint' && op.nodeId && bundle.tree.nodes[op.nodeId]) {

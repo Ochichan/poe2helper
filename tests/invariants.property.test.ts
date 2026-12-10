@@ -1259,6 +1259,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       search_passive_nodes: { query: 'life', limit: 3 },
       search_gems_and_gear: { kind: 'unique', query: 'headhunter', limit: 3 },
       evaluate_all_skills: {},
+      optimize_support_links: { maxLinks: 6 },
       compute_trade_weights: { slotId: 'weapon', objective: 'balanced', maxExalt: 80 },
       compare_item_text: { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text },
       generate_vendor_regex: { lang: 'ko' },
