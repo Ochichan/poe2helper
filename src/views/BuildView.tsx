@@ -43,6 +43,7 @@ import { BuildAtlasPanel } from './BuildAtlasPanel';
 import { BuildCalcsPanel } from './BuildCalcsPanel';
 import { BuildComparePanel, BuildHistoryPanel } from './BuildComparePanels';
 import { BuildConfigPanel } from './BuildConfigPanel';
+import { BuildGuideImportPanel } from './BuildGuideImportPanel';
 import { BuildGearPanel } from './BuildGearPanel';
 import { BuildSkillsPanel } from './BuildSkillsPanel';
 import { BuildTradePanel } from './BuildTradePanel';
@@ -1851,11 +1852,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </>
       )}
 
+      {store.buildSubTab === 'guide' && (
+        <BuildGuideImportPanel store={store} onEdit={(next) => {
+          store.setOfficialBuildGuide(next);
+          setSelectedIntervalIdx(0);
+          setBuildFileName(`guide-${crypto.randomUUID()}.build`);
+          document.getElementById('official-guide-editor')?.scrollIntoView({ block: 'start' });
+        }} />
+      )}
+
       {store.buildSubTab === 'guide' && activeInterval && (
         <div className="equal-split">
           <section className="panel stretch-panel">
             <div className="panel-header">
-              <h2 className="panel-title">공식 .build 한글 가이드 편집기</h2>
+              <h2 className="panel-title" id="official-guide-editor">공식 .build 한글 가이드 편집기</h2>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn btn-sm" onClick={() => setImportTextOpen((v) => !v)}>
                   <Upload size={13} />

@@ -1,0 +1,19 @@
+.guide-import { margin-bottom: 14px; }
+.guide-import .panel-body, .guide-result { display: grid; gap: 10px; min-width: 0; }
+.guide-result { border-top: 1px solid var(--border-subtle); margin-top: 8px; padding-top: 16px; overflow-wrap: anywhere; }
+.guide-result :is(h3,h4,p) { margin: 0; }
+.guide-actions, .guide-gem, .guide-option { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.guide-actions input[type=url] { flex: 1 1 250px; min-width: 0; }
+.guide-result small { color: var(--text-secondary); }
+.guide-stage { padding: 10px; border: 1px solid var(--border-subtle); border-radius: 6px; }
+.guide-stage legend { padding: 0 4px; font-weight: 600; }
+.guide-gem, .guide-option { padding: 5px; }
+.guide-option { text-align: left; border: none; background: transparent; color: inherit; cursor: pointer; }
+.guide-option[aria-pressed=true] svg { color: var(--gold); }
+.guide-language { padding: 0; margin: 8px 0; border: none; }
+.guide-language legend { float: left; margin-right: 8px; }
+.guide-import .regex-output-box { display: block; }
+.guide-result summary { cursor: pointer; }
+.guide-result dl div { display: flex; gap: 10px; }
+.guide-result dd { margin: 0; }
+.guide-prose { white-space: pre-line; max-height: 24rem; overflow: auto; }
