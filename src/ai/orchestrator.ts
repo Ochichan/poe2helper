@@ -30,21 +30,51 @@ function ensureProposalDiffSurfaces(
   createdProposals: readonly BuildProposal[],
 ): A2uiSurfaceState[] {
   if (createdProposals.length === 0) return [...surfaces];
-  const coveredIds = new Set<string>();
+  const coveredDiffIds = new Set<string>();
+  const coveredAuditIds = new Set<string>();
   for (const surf of surfaces) {
     if (!isSurfaceRenderable(surf)) continue;
     for (const comp of Object.values(surf.components)) {
-      if (comp.componentType !== 'BuildDiffCard') continue;
       const pid = comp.properties?.proposalId;
-      if (typeof pid === 'string' && pid.trim()) {
-        coveredIds.add(pid.trim());
-      }
+      if (typeof pid !== 'string' || !pid.trim()) continue;
+      if (comp.componentType === 'BuildDiffCard') coveredDiffIds.add(pid.trim());
+      if (comp.componentType === 'BuildAuditCard') coveredAuditIds.add(pid.trim());
     }
   }
-  const missing = createdProposals.filter((p) => !coveredIds.has(p.id));
-  if (missing.length === 0) return [...surfaces];
 
-  const childIds = missing.map((_, idx) => `diff_${idx}`);
+  const childIds: string[] = [];
+  const cardComponents: Array<{
+    id: string;
+    '@catalogId': 'wraeclast-poe2';
+    componentType: 'BuildAuditCard' | 'BuildDiffCard';
+    properties: { proposalId: string };
+  }> = [];
+
+  createdProposals.forEach((prop, idx) => {
+    if (prop.audit && !coveredAuditIds.has(prop.id)) {
+      const id = `audit_${idx}`;
+      childIds.push(id);
+      cardComponents.push({
+        id,
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildAuditCard',
+        properties: { proposalId: prop.id },
+      });
+    }
+    if (!coveredDiffIds.has(prop.id)) {
+      const id = `diff_${idx}`;
+      childIds.push(id);
+      cardComponents.push({
+        id,
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: prop.id },
+      });
+    }
+  });
+
+  if (childIds.length === 0) return [...surfaces];
+
   const components = [
     {
       id: 'root',
@@ -52,12 +82,7 @@ function ensureProposalDiffSurfaces(
       properties: { gap: 10 },
       children: childIds,
     },
-    ...missing.map((prop, idx) => ({
-      id: childIds[idx],
-      '@catalogId': 'wraeclast-poe2' as const,
-      componentType: 'BuildDiffCard',
-      properties: { proposalId: prop.id },
-    })),
+    ...cardComponents,
   ];
 
   return applyA2uiEnvelopes(surfaces, [
@@ -275,6 +300,15 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const childIds: string[] = [];
     const components: Array<Record<string, unknown>> = [];
     if (optRes.createdProposal) {
+      if (optRes.createdProposal.audit) {
+        childIds.push('audit_card');
+        components.push({
+          id: 'audit_card',
+          '@catalogId': 'wraeclast-poe2',
+          componentType: 'BuildAuditCard',
+          properties: { proposalId: optRes.createdProposal.id },
+        });
+      }
       childIds.push('diff_card');
       components.push({
         id: 'diff_card',
