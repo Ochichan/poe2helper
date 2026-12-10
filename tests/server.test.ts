@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSquadServer } from '../server/index.mjs';
 
 // Serve the checked-in public/ folder so the suite runs without a prior `npm run build`.
@@ -265,6 +265,44 @@ describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
       body: JSON.stringify({ kind: 'executable', title: 'bad', payload: {} }),
     });
     expect(badKind.status).toBe(400);
+  });
+
+  it('returns the newest 100 party and public posts when timestamps tie', async () => {
+    const base = await startTestServer();
+    const post = async (path: string, body: object, token?: string) => {
+      const response = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(201);
+      return response.json();
+    };
+    const { token } = await post('/api/auth/register', {
+      username: 'mapper', password: 'local-test', inviteCode: 'test-squad',
+    });
+    const titles: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    try {
+      for (let n = 0; n < 105; n++) {
+        const title = '지도 ' + n;
+        titles.push(title);
+        const entry = { kind: 'regex', title, payload: { regex: 'rarity' } };
+        await Promise.all([post('/api/squad/shared', entry, token), post('/api/share', entry)]);
+      }
+      const expected = titles.slice(-100).reverse();
+      for (const filter of ['', '&kind=regex']) {
+        const board = await fetch(base + '/api/squad/shared?limit=100' + filter, {
+          headers: { Authorization: 'Bearer ' + token },
+        });
+        const publicList = await fetch(base + '/api/shares?limit=100' + filter);
+        expect((await board.json()).items.map((item: { title: string }) => item.title)).toEqual(expected);
+        expect((await publicList.json()).shares.map((item: { title: string }) => item.title)).toEqual(expected);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('pobb.in 프록시는 허용되지 않은 URL을 차단하고 레이트 리밋을 적용한다', async () => {

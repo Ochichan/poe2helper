@@ -230,46 +230,91 @@ fn write_build_file(path: String, content: String) -> Result<String, String> {
 
 /// Returns the last `max_lines` non-blank lines within the first `len` bytes,
 /// and the offset just past the last newline-terminated line.
-fn read_tail_lines(path: &Path, len: u64, max_lines: usize) -> (Vec<String>, u64) {
+fn read_tail_lines(
+    file: &mut File,
+    len: u64,
+    max_lines: usize,
+) -> std::io::Result<(Vec<String>, u64)> {
     let start = len.saturating_sub(TAIL_READ_BYTES);
+    file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
-    let read = File::open(path).and_then(|mut file| {
-        file.seek(SeekFrom::Start(start))?;
-        file.take(len - start).read_to_end(&mut bytes)
-    });
-    if read.is_err() {
-        return (Vec::new(), len);
+    file.take(len - start).read_to_end(&mut bytes)?;
+    let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let lines = if max_lines == 0 {
+        Vec::new()
+    } else {
+        let mut lines: Vec<String> = String::from_utf8_lossy(&bytes[..complete])
+            .split_terminator('\n')
+            .skip(usize::from(start > 0))
+            .map(|line| line.trim_end_matches('\r'))
+            .filter(|line| !line.trim().is_empty())
+            .map(str::to_string)
+            .collect();
+        lines.split_off(lines.len().saturating_sub(max_lines))
+    };
+    Ok((lines, start + complete as u64))
+}
+
+struct LogCursor {
+    offset: u64,
+    // A copy-truncated log can already be back to its old length between polls.
+    anchor: Vec<u8>,
+    created: Option<std::time::SystemTime>,
+}
+
+impl LogCursor {
+    fn at(file: &mut File, offset: u64) -> std::io::Result<Self> {
+        let mut anchor = vec![0; offset.min(128) as usize];
+        file.seek(SeekFrom::Start(offset - anchor.len() as u64))?;
+        file.read_exact(&mut anchor)?;
+        Ok(Self {
+            offset,
+            anchor,
+            created: file.metadata()?.created().ok(),
+        })
     }
 
-    // An unterminated last line is still being written; the watcher emits it once complete.
-    let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-    let mut lines: Vec<String> = String::from_utf8_lossy(&bytes[..complete])
-        .split_terminator('\n')
-        .skip(usize::from(start > 0))
-        .map(|line| line.trim_end_matches('\r'))
-        .filter(|line| !line.trim().is_empty())
-        .map(str::to_string)
-        .collect();
-    let tail = lines.split_off(lines.len().saturating_sub(max_lines));
-    (tail, start + complete as u64)
-}
-
-fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    let complete = bytes.iter().rposition(|&b| b == b'\n')? + 1;
-    let text = String::from_utf8_lossy(&bytes[..complete]).into_owned();
-    Some((text, complete as u64))
-}
-
-/// Resumes from 0 for short truncated logs, or skips existing lines for large rotated logs to avoid replaying old history.
-fn offset_after_shrink(path: &Path, len: u64) -> u64 {
-    if len <= TAIL_READ_BYTES {
-        0
-    } else {
-        read_tail_lines(path, len, 0).1
+    fn poll(&mut self, path: &Path) -> std::io::Result<String> {
+        let mut file = File::open(path)?;
+        let meta = file.metadata()?;
+        let len = meta.len();
+        let mut changed = len < self.offset || self.created != meta.created().ok();
+        if !changed && !self.anchor.is_empty() {
+            file.seek(SeekFrom::Start(self.offset - self.anchor.len() as u64))?;
+            let mut previous = [0; 128];
+            file.read_exact(&mut previous[..self.anchor.len()])?;
+            changed = previous[..self.anchor.len()] != self.anchor;
+        }
+        if changed {
+            // A long rotated log may already contain a previous session's history.
+            let start = if len <= TAIL_READ_BYTES {
+                0
+            } else {
+                read_tail_lines(&mut file, len, 0)?.1
+            };
+            *self = Self::at(&mut file, start)?;
+        }
+        if len <= self.offset {
+            return Ok(String::new());
+        }
+        file.seek(SeekFrom::Start(self.offset))?;
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(len - self.offset)
+            .read_to_end(&mut bytes)?;
+        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else {
+            return Ok(String::new());
+        };
+        let complete = &bytes[..=end];
+        // Use the same bytes we emit as the next anchor, even if the writer is rotating the file now.
+        if complete.len() >= 128 {
+            self.anchor = complete[complete.len() - 128..].to_vec();
+        } else {
+            self.anchor.extend_from_slice(complete);
+            self.anchor.drain(..self.anchor.len().saturating_sub(128));
+        }
+        self.offset += complete.len() as u64;
+        Ok(String::from_utf8_lossy(complete).into_owned())
     }
 }
 
@@ -284,44 +329,39 @@ fn start_log_watcher(
         return Err(format!("Client.txt 파일을 찾을 수 없습니다: {path}"));
     }
 
-    if let Ok(mut guard) = state.log_stop.lock() {
-        if let Some(flag) = guard.take() {
-            flag.store(true, Ordering::SeqCst);
-        }
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        *guard = Some(stop_flag.clone());
+    let mut file = File::open(&target).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    let (tail, offset) = read_tail_lines(&mut file, len, 25).map_err(|e| e.to_string())?;
+    let mut cursor = LogCursor::at(&mut file, offset).map_err(|e| e.to_string())?;
+    let mut guard = state.log_stop.lock().map_err(|e| e.to_string())?;
+    if let Some(flag) = guard.take() {
+        flag.store(true, Ordering::SeqCst);
+    }
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *guard = Some(stop_flag.clone());
 
-        let len = fs::metadata(&target).map_err(|e| e.to_string())?.len();
-        let (tail, mut offset) = read_tail_lines(&target, len, 25);
-        for line in tail {
-            let _ = app.emit("client-log-line", line);
-        }
+    for line in tail {
+        let _ = app.emit("client-log-line", line);
+    }
 
-        let watch_path = target.clone();
-        let app_handle = app.clone();
-        thread::spawn(move || {
-            while !stop_flag.load(Ordering::SeqCst) {
-                if let Ok(meta) = fs::metadata(&watch_path) {
-                    let len = meta.len();
-                    if len < offset {
-                        offset = offset_after_shrink(&watch_path, len);
+    let watch_path = target.clone();
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        while !stop_flag.load(Ordering::SeqCst) {
+            if let Ok(text) = cursor.poll(&watch_path) {
+                for line in text.split_terminator('\n') {
+                    if stop_flag.load(Ordering::SeqCst) {
+                        return;
                     }
-                    if len > offset {
-                        if let Some((text, consumed)) = read_complete_lines(&watch_path, offset) {
-                            offset += consumed;
-                            for line in text.split_terminator('\n') {
-                                let trimmed = line.trim_end_matches('\r');
-                                if !trimmed.is_empty() {
-                                    let _ = app_handle.emit("client-log-line", trimmed);
-                                }
-                            }
-                        }
+                    let trimmed = line.trim_end_matches('\r');
+                    if !trimmed.is_empty() {
+                        let _ = app_handle.emit("client-log-line", trimmed);
                     }
                 }
-                thread::sleep(Duration::from_millis(500));
             }
-        });
-    }
+            thread::sleep(Duration::from_millis(500));
+        }
+    });
 
     Ok(path)
 }
@@ -753,7 +793,8 @@ mod client_txt_is_read_only {
         let original = b"2024/01/01 00:00:00 1 a [INFO Client 1] : You have entered Hideout.\n";
         std::fs::write(&path, original).unwrap();
 
-        let (lines, offset) = read_tail_lines(&path, original.len() as u64, 25);
+        let (lines, offset) =
+            read_tail_lines(&mut File::open(&path).unwrap(), original.len() as u64, 25).unwrap();
         assert!(lines.iter().any(|line| line.contains("Hideout")));
         assert!(offset > 0);
         assert_eq!(std::fs::read(&path).unwrap(), original);
@@ -764,6 +805,33 @@ mod client_txt_is_read_only {
             "Client.txt is opened read-only; a write on that handle must fail"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn resumes_after_equal_size_replacement_and_copy_truncate_without_splitting_utf8() {
+        use super::LogCursor;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("wl-log-rotation-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Client.txt");
+        fs::write(&path, b"old log\n").unwrap();
+        let mut cursor = LogCursor::at(&mut File::open(&path).unwrap(), 8).unwrap();
+        let replacement = dir.join("next.txt");
+        fs::write(&replacement, b"new log\n").unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        assert_eq!(cursor.poll(&path).unwrap(), "new log\n");
+        fs::write(&path, b"longer replacement\n").unwrap();
+        assert_eq!(cursor.poll(&path).unwrap(), "longer replacement\n");
+        let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let line = "클리어펠\r\n".as_bytes();
+        writer.write_all(&line[..1]).unwrap();
+        assert!(cursor.poll(&path).unwrap().is_empty());
+        writer.write_all(&line[1..]).unwrap();
+        assert_eq!(cursor.poll(&path).unwrap().as_bytes(), line);
+        assert!(cursor.poll(&path).unwrap().is_empty());
+        drop(writer);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 

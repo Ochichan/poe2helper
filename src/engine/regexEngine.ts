@@ -60,16 +60,26 @@ function buildThresholdRegex(value: number): string {
   if (clamped <= 0) return '';
   if (clamped >= 100) {
     const h = Math.floor(clamped / 100);
-    const t = Math.floor((clamped % 100) / 10);
-    if (h >= 9) return `[9][${t}-9].`;
-    return `(${h}[${t}-9].|[${h + 1}-9]..)`;
+    const remainder = clamped % 100;
+    const t = Math.floor(remainder / 10);
+    const ones = remainder % 10;
+    const alternatives: string[] = [];
+    if (remainder === 0) {
+      alternatives.push(`${h}\\d{2}`);
+    } else {
+      alternatives.push(`${h}${t}[${ones}-9]`);
+      if (t < 9) alternatives.push(`${h}[${t + 1}-9]\\d`);
+    }
+    if (h < 9) alternatives.push(`[${h + 1}-9]\\d{2}`);
+    alternatives.push('\\d{4,}');
+    return alternatives.length === 1 ? alternatives[0] : `(${alternatives.join('|')})`;
   }
   const tens = Math.floor(clamped / 10);
   const ones = clamped % 10;
-  if (tens === 0) return `[${ones}-9]|\\d{2,}`;
-  if (tens >= 9) return `(9[${ones}-9]|\\d{3})`;
-  if (ones === 0) return `([${tens}-9].|\\d{3})`;
-  return `(${tens}[${ones}-9]|[${tens + 1}-9].|\\d{3})`;
+  if (tens === 0) return `([${ones}-9]|\\d{2,})`;
+  if (tens >= 9) return `(9[${ones}-9]|\\d{3,})`;
+  if (ones === 0) return `([${tens}-9]\\d|\\d{3,})`;
+  return `(${tens}[${ones}-9]|[${tens + 1}-9]\\d|\\d{3,})`;
 }
 
 function escapeRegexLiteral(text: string): string {

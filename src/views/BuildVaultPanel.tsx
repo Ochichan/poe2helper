@@ -66,14 +66,22 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
   const handleCopyWlp2 = async () => {
     const code = store.exportPob2ShareCode();
-    await writeClipboard(code);
+    if (!(await writeClipboard(code))) {
+      setUniversalCodeDraft(code);
+      store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 아래 입력칸의 WLP2 코드를 전체 선택해 직접 복사해 주세요.');
+      return;
+    }
     store.pushToast('jade', 'WLP2 코드 복사 완료', '전체 빌드(트리·장비·플라스크·호신부·설정·메모)를 복사했습니다.');
   };
 
   const handleCopyPob2XmlCode = async () => {
     try {
       const code = await encodePob2XmlCode(pob, bundle);
-      await writeClipboard(code);
+      if (!(await writeClipboard(code))) {
+        setUniversalCodeDraft(code);
+        store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 아래 입력칸의 PoB2 코드를 전체 선택해 직접 복사해 주세요.');
+        return;
+      }
       store.pushToast('jade', 'PoB2 호환 코드 복사 완료', 'Path of Building 2 / pobb.in 호환 zlib XML 코드를 복사했습니다.');
     } catch {
       store.pushToast('crimson', 'PoB2 코드 생성 실패', '브라우저 압축 API를 사용할 수 없습니다.');
@@ -369,6 +377,12 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   짧은 링크 공유 (/b/...)
                 </button>
               </div>
+              {pob.pobImportedXml && (
+                <p role="note" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--gold-bright)' }}>
+                  이 빌드는 원본 PoB2 데이터를 포함합니다. WLP2와 짧은 링크에는 앱에서 편집 가능한 데이터만 들어갑니다.
+                  원본 전용 엔진 데이터까지 보존하려면 [PoB2 / pobb.in 코드 복사]를 사용하세요.
+                </p>
+              )}
               <textarea
                 className="textarea mono"
                 rows={3}

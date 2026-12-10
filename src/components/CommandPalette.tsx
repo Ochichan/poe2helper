@@ -343,11 +343,23 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         id: 'act-copy-code',
         groupKo: '빠른 동작',
         titleKo: '현재 빌드 공유 코드(WLP2) 복사',
-        subtitleKo: '클립보드에 전체 빌드 코드를 복사합니다',
+        subtitleKo: store.pob2State.pobImportedXml
+          ? '주의: WLP2는 앱 편집 데이터만 포함합니다. 원본 전용 데이터는 보관함의 PoB2 코드로 보존하세요.'
+          : '클립보드에 전체 빌드 코드를 복사합니다',
         keywords: 'copy code export share 코드 복사 공유',
-        run: () => {
-          void writeClipboard(store.exportPob2ShareCode());
-          store.pushToast('jade', '빌드 코드 복사 완료', 'WLP2 공유 코드를 클립보드에 복사했습니다.');
+        run: async () => {
+          const code = store.exportPob2ShareCode();
+          if (!(await writeClipboard(code))) {
+            store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 빌드 보관함에서 WLP2 코드를 열어 직접 선택해 주세요.');
+            return;
+          }
+          store.pushToast(
+            store.pob2State.pobImportedXml ? 'gold' : 'jade',
+            '빌드 코드 복사 완료',
+            store.pob2State.pobImportedXml
+              ? 'WLP2에는 앱 편집 데이터만 들어갑니다. 원본 전용 엔진 데이터는 보관함의 PoB2 압축 코드로 보존하세요.'
+              : 'WLP2 공유 코드를 클립보드에 복사했습니다.',
+          );
         },
       },
     ];

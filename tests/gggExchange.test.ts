@@ -60,6 +60,23 @@ describe('official hourly currency exchange', () => {
     expect(fetchOfficialTradeApi).toHaveBeenCalledTimes(1);
   });
 
+  it('shares a delayed outage and retries once for 256 waiting consumers', async () => {
+    const time = hour - 2 * 3600;
+    let failRequest!: (error: Error) => void;
+    const transport = vi.mocked(fetchOfficialTradeApi);
+    transport.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRequest = reject; }));
+    const fetchBatch = () => Array.from({ length: 256 }, () => fetchExchangeHour('Standard', time));
+    const waiting = Promise.allSettled(fetchBatch());
+    expect(transport).toHaveBeenCalledTimes(1);
+    failRequest(new Error('connection lost'));
+    expect((await waiting).every(result => result.status === 'rejected')).toBe(true);
+    transport.mockResolvedValueOnce({ status: 200, body: JSON.stringify(payload(time, [pair])), headers: {} });
+    const recovered = await Promise.all(fetchBatch());
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(recovered.every(value => value === recovered[0])).toBe(true);
+    expect(recovered[0].quotes['Divine Orb'].volume).toBe(89);
+  });
+
   it('rejects future/partial hours and offline browsers before transport, and permits retry after a failure', async () => {
     for (const t of [hour + 1, NaN, 0, Math.ceil(Date.now() / 3600000) * 3600]) {
       await expect(fetchExchangeHour('Standard', t)).rejects.toThrow();

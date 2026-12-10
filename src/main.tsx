@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/tokens.css';
 import './styles/app.css';
+import { readWorkspace } from './store/workspaceStorage';
 import { App } from './App';
 import { isTauriRuntime } from './services/nativeBridge';
 
@@ -30,8 +31,14 @@ if (isTauriRuntime()) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+void readWorkspace().then(saved => {
+  root.render(<StrictMode><App saved={saved} /></StrictMode>);
+}).catch(() => {
+  root.render(
+    <main role="alert">
+      <p>저장한 작업 공간을 열지 못했습니다. 기기 저장 공간과 브라우저 설정을 확인해 주세요.</p>
+      <button onClick={() => window.location.reload()}>다시 열기</button>
+    </main>,
+  );
+});

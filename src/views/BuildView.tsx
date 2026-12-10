@@ -327,14 +327,22 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const handleCopyShareCode = async () => {
     const code = store.exportPob2ShareCode();
-    await writeClipboard(code);
+    if (!(await writeClipboard(code))) {
+      setShareCodeDraft(code);
+      store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 아래 입력칸의 WLP2 코드를 전체 선택해 직접 복사해 주세요.');
+      return;
+    }
     store.pushToast('jade', 'WLP2 빌드 코드 복사 완료', '전체 패시브 트리·주얼·장비·플라스크·호신부·스킬 링크가 코드로 복사되었습니다.');
   };
 
   const handleCopyPob2Code = async () => {
     try {
       const code = await encodePob2XmlCode(pob, bundle);
-      await writeClipboard(code);
+      if (!(await writeClipboard(code))) {
+        setShareCodeDraft(code);
+        store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 아래 입력칸의 PoB2 코드를 전체 선택해 직접 복사해 주세요.');
+        return;
+      }
       store.pushToast('jade', 'PoB2 호환 코드 복사 완료', 'Path of Building 2 / pobb.in 호환 코드를 복사했습니다.');
     } catch {
       store.pushToast('crimson', 'PoB2 코드 생성 실패', '압축 API를 사용할 수 없습니다.');
@@ -1311,6 +1319,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   {importingCode ? '가져오는 중...' : '불러오기'}
                 </button>
               </div>
+              {pob.pobImportedXml && (
+                <p role="note" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--gold-bright)' }}>
+                  이 빌드는 원본 PoB2 데이터를 포함합니다. WLP2와 짧은 링크에는 앱에서 편집 가능한 데이터만 들어갑니다.
+                  원본 전용 엔진 데이터까지 보존하려면 [PoB2 / pobb.in 코드 복사]를 사용하세요.
+                </p>
+              )}
             </section>
           )}
 

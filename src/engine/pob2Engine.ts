@@ -32,7 +32,7 @@ import {
   resolveBuildConfig,
   type CompiledConditionMask,
 } from './buildConfigEngine';
-import { isCompleteBuildState } from './buildStateGuard';
+import { isCompleteBuildState, withoutPobImportedXml } from './buildStateGuard';
 
 const MAX_SAFE = 1_000_000;
 const safeFinite = (v: number, fb = 0) => (Number.isFinite(v) ? v : fb);
@@ -1742,7 +1742,8 @@ export function computeOptimalSupportLinks(
 
 export function encodePob2BuildCode(state: Pob2BuildState): string {
   let bin = '';
-  for (const b of new TextEncoder().encode(JSON.stringify(state))) bin += String.fromCharCode(b);
+  const sharedState = state && typeof state === 'object' ? withoutPobImportedXml(state) : state;
+  for (const b of new TextEncoder().encode(JSON.stringify(sharedState))) bin += String.fromCharCode(b);
   return 'WLP2:' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -1757,7 +1758,7 @@ export function decodePob2BuildCode(code: string): Pob2BuildState | null {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-    return isCompleteBuildState(parsed) ? parsed : null;
+    return isCompleteBuildState(parsed) ? withoutPobImportedXml(parsed) : null;
   } catch { return null; }
 }
 
