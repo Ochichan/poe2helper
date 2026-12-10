@@ -2,6 +2,8 @@
 
 2026년 12월 11일 한국 시간 기준. 설치한 앱의 소스 `d601205`를 기준으로 GGG 공개 문서·응답, 앱에 고정된 PoB2 번들, RePoE 덤프를 대조했다. 가장 먼저 적용할 자료는 GGG의 공식 빌드 예제와 패시브 노드별 주입 레시피다. 둘 다 계정이나 새 런타임 네트워크 권한 없이 쓸 수 있다.
 
+구현 후 같은 입력으로 다시 측정한 수치와 재현 명령은 [외부 데이터 검증 기록](evidence/external-data/README.md)에 있다.
+
 ## 1. GGG 예제로 .build 호환성 복구
 
 GGG의 Titan Warrior 예제에는 최상위 `passives` 34개, `skills` 4개, `inventory_slots` 9개가 있다. 예제 JSON을 현재 `parseOfficialBuildJson`에 입력하자 이름은 유지됐지만 클래스는 기본값 `Sorceress`, 전직은 `Warrior1`, 레벨 구간은 빈 배열이 됐다. 이를 다시 내보낸 파일에도 세 배열이 없다. 기존 브라우저 테스트는 앱이 만든 파일의 `level_intervals`를 검사하므로 이 문제를 잡지 못한다. 이 재현은 앱의 가져오기·재출력에 관한 것이며 게임 클라이언트가 기존 파일을 어떻게 표시하는지는 별도 검증이 필요하다. [GGG 객체 명세와 예제](https://www.pathofexile.com/developer/docs/game#exampleBuild) · [앱 파서와 직렬화기](../src/engine/buildCalcEngine.ts) · [브라우저 테스트](../scripts/guide-smoke.mjs)

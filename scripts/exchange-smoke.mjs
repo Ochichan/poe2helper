@@ -34,7 +34,8 @@ await runOfflineBrowser(async page => {
         });
         return { status: 200, headers: {}, body: JSON.stringify({
           next_change_id: hour + 3600,
-          markets: [pair(divine, 840, 6, 130, 150), pair(chaos, 290, 20, 13, 16)],
+          markets: [pair(divine, 840, 6, 130, 150), pair(chaos, 290, 20, 13, 16),
+            pair('Metadata/Items/Currency/CurrencyUpgradeToMagic', 35, 5, 6, 8)],
         }) };
       }
       throw new Error('Offline exchange smoke: ' + cmd);
@@ -74,6 +75,21 @@ await runOfflineBrowser(async page => {
   assert.match(await retained.innerText(), /기존 시세 제공자를 유지합니다/);
   assert.equal(await page.getByRole('button', { name: '이 시간대를 제작 원가에 적용' }).isDisabled(), true);
   console.log('PASS exchange restore: existing market provider is restored explicitly');
+
+  await page.evaluate(() => { window.__EXCHANGE_FAIL__ = false; });
+  await hourInput.fill(inputHour);
+  await page.getByRole('button', { name: '이 시간대를 제작 원가에 적용' }).click();
+  await page.getByRole('tab', { name: '통합 DB', exact: true }).click();
+  await page.getByLabel('데이터 종류').selectOption('base');
+  await page.getByLabel('통합 DB 검색', { exact: true }).fill('Attuned Wand');
+  await page.getByLabel('통합 DB 검색 결과').getByRole('button').first().click();
+  await page.getByRole('button', { name: '제작 시뮬레이터로 열기' }).click();
+  await page.getByLabel('제작 공정', { exact: true }).selectOption('transmute');
+  await page.getByRole('button', { name: '1회 제작' }).click();
+  const output = page.getByRole('region', { name: '제작 결과', exact: true });
+  await output.getByText('합계 7 엑잘').waitFor();
+  assert.match(await output.innerText(), /GGG 시간별 거래 이력/);
+  console.log('PASS historical craft cost: the actual manual roll costs 7 Exalted at the chosen GGG hour');
 });
 
 console.log('PASS exchange browser smoke: zero uncaught browser errors');
