@@ -361,3 +361,186 @@ export interface PobPreciseView {
   pobCommit: string | null;
   epoch: number;
 }
+
+export interface PobLuaConfigLock {
+  bossPreset: 'Pinnacle' | 'Boss' | string;
+  chargesForcedOff: boolean;
+  flasksForcedOff: boolean;
+  unprovenDebuffsForbidden: boolean;
+  customModsUntouched: boolean;
+  disabledUserBuffsKo: string[];
+}
+
+export interface PobUniqueSingleRow {
+  key: string;
+  name: string;
+  baseName: string;
+  type: string;
+  slot: string;
+  priceEx: number | null;
+  isTaboo: boolean;
+  score: number;
+  dpsPct: number;
+  ehpPct: number;
+  physMaxHitPct: number;
+  eleMaxHitPct: number;
+  chaosMaxHitPct: number;
+  raw?: string;
+}
+
+export interface PobUniqueSynergyRow {
+  uniqueKey: string;
+  uniqueName: string;
+  slot: string;
+  priceEx: number | null;
+  isTaboo: boolean;
+  nodeId: number;
+  nodeName: string;
+  nodeType: string;
+  soloUniqueDpsPct: number;
+  soloUniqueEhpPct: number;
+  soloNodeDpsPct: number;
+  soloNodeEhpPct: number;
+  combinedDpsPct: number;
+  combinedEhpPct: number;
+  combinedPhysMaxHitPct: number;
+  synergyDpsPct: number;
+  synergyEhpPct: number;
+  synergyPhysMaxHitPct: number;
+  synergyBonusPct: number;
+  raw?: string;
+}
+
+export interface PobUniqueSynergyScanResult {
+  baseStats: Record<string, number>;
+  configLock: PobLuaConfigLock;
+  singles: PobUniqueSingleRow[];
+  byTier: Array<{
+    maxEx: number;
+    top: Array<{
+      key: string;
+      name: string;
+      slot: string;
+      priceEx: number | null;
+      score: number;
+      dpsPct: number;
+      ehpPct: number;
+      physMaxHitPct: number;
+    }>;
+  }>;
+  synergies: PobUniqueSynergyRow[];
+  antiMetaSynergies: PobUniqueSynergyRow[];
+  uniqueScanned: number;
+  evals: number;
+  timedOut: boolean;
+  ms: number;
+}
+
+export interface PobBatchCandidateInput {
+  id: string;
+  addNodeIds?: number[];
+  removeNodeIds?: number[];
+  anointNodeId?: number | null;
+  items?: Array<{ slot: string; raw: string }>;
+}
+
+export interface PobBatchCandidateOutput {
+  id: string;
+  ok: boolean;
+  error?: string;
+  stats?: Record<string, number>;
+  deltas?: Record<string, number>;
+  pct?: Record<string, number>;
+}
+
+export interface PobBatchEvalResult {
+  baseStats: Record<string, number>;
+  baseUnbuffedRatioPct: number | null;
+  isMinion: boolean;
+  configLock: PobLuaConfigLock;
+  results: PobBatchCandidateOutput[];
+  evals: number;
+  timedOut: boolean;
+  ms: number;
+}
+
+export interface PobAblateGroupInput {
+  id: string;
+  label: string;
+  kind: 'unique' | 'keystone' | 'passive_cluster' | 'anoint' | string;
+  addNodeIds?: number[];
+  removeNodeIds?: number[];
+  anointNodeId?: number | null;
+  items?: Array<{ slot: string; raw: string }>;
+}
+
+export interface PobAblateGroupRow {
+  id: string;
+  label: string;
+  kind: string;
+  soloDpsPct: number;
+  soloEhpPct: number;
+  soloPhysMaxHitPct: number;
+  marginalDpsPct: number;
+  marginalEhpPct: number;
+  marginalPhysMaxHitPct: number;
+  synergyDpsPct: number;
+  synergyEhpPct: number;
+  synergyPhysMaxHitPct: number;
+  synergyBonusPct: number;
+}
+
+export interface PobAblatePairwiseRow {
+  groupAId: string;
+  groupALabel: string;
+  groupBId: string;
+  groupBLabel: string;
+  soloADpsPct: number;
+  soloAEhpPct: number;
+  soloBDpsPct: number;
+  soloBEhpPct: number;
+  combinedDpsPct: number;
+  combinedEhpPct: number;
+  combinedPhysMaxHitPct: number;
+  synergyDpsPct: number;
+  synergyEhpPct: number;
+  synergyPhysMaxHitPct: number;
+  synergyBonusPct: number;
+}
+
+export interface PobBreakdownModDiff {
+  change: 'added' | 'changed' | 'removed';
+  beforeValue?: string;
+  displayValue: string;
+  value: string | number | boolean | null;
+  type: string;
+  source: string;
+  sourceName: string;
+  name: string;
+  nodeId: number | null;
+}
+
+export interface PobStatBreakdownDiff {
+  stat: string;
+  label: string;
+  modDiffs: PobBreakdownModDiff[];
+}
+
+export interface PobAblateResult {
+  baseStats: Record<string, number>;
+  combinedStats: Record<string, number>;
+  combinedPct: {
+    dpsPct: number;
+    ehpPct: number;
+    physMaxHitPct: number;
+    eleMaxHitPct: number;
+    chaosMaxHitPct: number;
+  };
+  configLock: PobLuaConfigLock;
+  ablations: PobAblateGroupRow[];
+  pairwiseSynergies: PobAblatePairwiseRow[];
+  breakdownDiffs: PobStatBreakdownDiff[];
+  evals: number;
+  timedOut: boolean;
+  ms: number;
+}

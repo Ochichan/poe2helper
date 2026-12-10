@@ -9,6 +9,166 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(__dirname, '..', 'dist');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_POBB_PROXY_BYTES = 1024 * 1024;
+const MARKET_CACHE_TTL_MS = 10 * 60 * 1000;
+const POE_NINJA_UNIQUE_CATEGORIES = ['UniqueArmour', 'UniqueWeapon', 'UniqueAccessory', 'UniqueJewel'];
+const POE2SCOUT_UNIQUE_CATEGORIES = ['armour', 'weapon', 'accessory'];
+
+function toPositiveFinite(raw) {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function firstNonEmptyLower(...candidates) {
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' && typeof candidate !== 'number') continue;
+    const trimmed = String(candidate).trim().toLowerCase();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
+function recordMinPositivePrice(target, name, rawPrice) {
+  const rounded = Math.round(rawPrice * 10) / 10;
+  if (!Number.isFinite(rounded) || rounded <= 0) return;
+  const prev = target[name];
+  target[name] = prev === undefined ? rounded : Math.min(prev, rounded);
+}
+
+function addPositiveCount(target, name, count) {
+  if (count === null) return;
+  target[name] = (target[name] ?? 0) + count;
+}
+
+function mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed) {
+  for (const [name, price] of Object.entries(parsed.priceExByName)) {
+    recordMinPositivePrice(priceExByName, name, price);
+  }
+  for (const [name, count] of Object.entries(parsed.listingCountByName)) {
+    addPositiveCount(listingCountByName, name, toPositiveFinite(count));
+  }
+}
+
+function parsePoeNinjaUniqueEconomy(json, fallbackDivineExRate) {
+  const priceExByName = {};
+  const listingCountByName = {};
+  const fallbackRate = toPositiveFinite(fallbackDivineExRate);
+  let divineExRate = fallbackRate;
+
+  if (!json || typeof json !== 'object' || !Array.isArray(json.lines)) {
+    return { priceExByName, listingCountByName, divineExRate };
+  }
+
+  const corePrimary = String(json.core?.primary ?? '').trim().toLowerCase();
+  const rateExalted = toPositiveFinite(json.core?.rates?.exalted);
+  let exaltedPerPrimary = null;
+
+  if (corePrimary === 'exalted') {
+    exaltedPerPrimary = 1;
+  } else if (rateExalted !== null) {
+    exaltedPerPrimary = rateExalted;
+    if (corePrimary === 'divine') {
+      divineExRate = rateExalted;
+    }
+  } else if (corePrimary === 'divine' && fallbackRate !== null) {
+    exaltedPerPrimary = fallbackRate;
+    divineExRate = fallbackRate;
+  } else if (fallbackRate !== null) {
+    exaltedPerPrimary = fallbackRate;
+  }
+
+  const effectiveDivineRate = divineExRate ?? fallbackRate;
+
+  for (const row of json.lines) {
+    if (!row || typeof row !== 'object') continue;
+    const name = firstNonEmptyLower(row.name, row.detailsId, row.id);
+    if (!name) continue;
+
+    const primaryVal = toPositiveFinite(row.primaryValue);
+    const exaltedVal = toPositiveFinite(row.exaltedValue);
+    const divineVal = toPositiveFinite(row.divineValue);
+    const chaosVal = toPositiveFinite(row.chaosEquivalent) ?? toPositiveFinite(row.chaosValue);
+
+    let priceEx = null;
+    if (primaryVal !== null && exaltedPerPrimary !== null) {
+      priceEx = primaryVal * exaltedPerPrimary;
+    } else if (exaltedVal !== null) {
+      priceEx = exaltedVal;
+    } else if (divineVal !== null && effectiveDivineRate !== null) {
+      priceEx = divineVal * effectiveDivineRate;
+    } else if (chaosVal !== null) {
+      priceEx = chaosVal;
+    }
+
+    if (priceEx !== null) {
+      recordMinPositivePrice(priceExByName, name, priceEx);
+    }
+
+    const count =
+      toPositiveFinite(row.count) ??
+      toPositiveFinite(row.listingCount) ??
+      toPositiveFinite(row.volumePrimaryValue);
+    addPositiveCount(listingCountByName, name, count);
+  }
+
+  return { priceExByName, listingCountByName, divineExRate };
+}
+
+function parsePoe2ScoutUniqueEconomy(json) {
+  const priceExByName = {};
+  const listingCountByName = {};
+  if (!json || typeof json !== 'object' || !Array.isArray(json.items)) {
+    return { priceExByName, listingCountByName };
+  }
+
+  for (const row of json.items) {
+    if (!row || typeof row !== 'object') continue;
+    const name = firstNonEmptyLower(row.name, row.text, row.apiId);
+    if (!name) continue;
+
+    const price = toPositiveFinite(row.currentPrice);
+    if (price !== null) {
+      recordMinPositivePrice(priceExByName, name, price);
+    }
+
+    const count =
+      toPositiveFinite(row.quantity) ??
+      toPositiveFinite(row.listingCount) ??
+      toPositiveFinite(row.count);
+    addPositiveCount(listingCountByName, name, count);
+  }
+
+  return { priceExByName, listingCountByName };
+}
+
+function collectNormalizedPositiveEntries(record) {
+  if (!record || typeof record !== 'object') return [];
+  const merged = new Map();
+  for (const [rawKey, rawVal] of Object.entries(record)) {
+    const key = rawKey.trim().toLowerCase();
+    const val = toPositiveFinite(rawVal);
+    if (!key || val === null) continue;
+    const prev = merged.get(key);
+    merged.set(key, prev === undefined ? val : Math.max(prev, val));
+  }
+  return [...merged.entries()];
+}
+
+function extractPopularUniqueNames(priceExByName, listingCountByName, topFraction = 0.2) {
+  const rawFraction = Number.isFinite(topFraction) ? topFraction : 0.2;
+  const clampedFraction = Math.min(0.5, Math.max(0.05, rawFraction));
+  const countEntries = collectNormalizedPositiveEntries(listingCountByName);
+  const entries = countEntries.length >= 3 ? countEntries : collectNormalizedPositiveEntries(priceExByName);
+  if (entries.length === 0) return [];
+
+  entries.sort((a, b) => {
+    if (b[1] !== a[1]) return b[1] - a[1];
+    return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+  });
+
+  const takeCount = Math.max(1, Math.ceil(entries.length * clampedFraction));
+  return [...new Set(entries.slice(0, takeCount).map(([name]) => name))];
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -207,31 +367,33 @@ export function createSquadServer(options = {}) {
 
   const checkRateLimit = createRateLimiter(disableRateLimit);
   const marketCacheByLeague = new Map();
+  const uniqueMarketCacheByLeague = new Map();
+
+  async function tryFetchJson(targetUrl) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4500);
+    try {
+      const resp = await fetch(targetUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'WraeclastLedger/2.1 (self-hosted companion cache)' },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
   async function getMarketRates(league = 'Conquerors of Wraeclast') {
     const cleanLeague = String(league || 'Conquerors of Wraeclast').trim().slice(0, 48);
     const now = Date.now();
     const cached = marketCacheByLeague.get(cleanLeague);
-    if (cached && now - cached.fetchedAt < 10 * 60 * 1000) {
+    if (cached && now - cached.fetchedAt < MARKET_CACHE_TTL_MS) {
       return cached.data;
     }
-
-    const tryFetchJson = async (targetUrl) => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4500);
-      try {
-        const resp = await fetch(targetUrl, {
-          headers: { 'User-Agent': 'WraeclastLedger/2.1 (self-hosted companion cache)' },
-          signal: controller.signal,
-        });
-        if (!resp.ok) return null;
-        return await resp.json();
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timeout);
-      }
-    };
 
     const ninjaJson = skipExternalFetch
       ? null
@@ -334,6 +496,95 @@ export function createSquadServer(options = {}) {
     return merged;
   }
 
+  async function getUniqueMarketSnapshot(league = 'Conquerors of Wraeclast') {
+    const cleanLeague = (String(league ?? '').trim() || 'Conquerors of Wraeclast').slice(0, 48);
+    const cacheKey = cleanLeague.toLowerCase();
+    const now = Date.now();
+    const cached = uniqueMarketCacheByLeague.get(cacheKey);
+    if (cached && now - cached.fetchedAt < MARKET_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    const buildOfflineSnapshot = () => ({
+      league: cleanLeague,
+      source: '오프라인 시세 미확인',
+      updatedAt: new Date().toISOString(),
+      isLive: false,
+      divineExRate: null,
+      priceExByName: {},
+      popularUniqueNames: [],
+    });
+
+    try {
+      if (skipExternalFetch) {
+        const offline = buildOfflineSnapshot();
+        uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: offline });
+        return offline;
+      }
+
+      const encodedLeague = encodeURIComponent(cleanLeague);
+      const priceExByName = {};
+      const listingCountByName = {};
+      let divineExRate = null;
+      let liveSource = '';
+
+      const ninjaResults = await Promise.all(
+        POE_NINJA_UNIQUE_CATEGORIES.map((cat) =>
+          tryFetchJson(
+            `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
+          ),
+        ),
+      );
+
+      for (const json of ninjaResults) {
+        if (!json) continue;
+        const parsed = parsePoeNinjaUniqueEconomy(json);
+        mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
+        if (parsed.divineExRate !== null) {
+          divineExRate = parsed.divineExRate;
+        }
+      }
+
+      if (Object.keys(priceExByName).length > 0) {
+        liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
+      } else {
+        const scoutResults = await Promise.all(
+          POE2SCOUT_UNIQUE_CATEGORIES.map((cat) =>
+            tryFetchJson(`https://api.poe2scout.com/items/unique/${cat}?league=${encodedLeague}`),
+          ),
+        );
+        for (const json of scoutResults) {
+          if (!json) continue;
+          mergeUniqueCategoryResult(priceExByName, listingCountByName, parsePoe2ScoutUniqueEconomy(json));
+        }
+        if (Object.keys(priceExByName).length > 0) {
+          liveSource = `poe2scout 공개 API (${cleanLeague} · 10분 캐시)`;
+        }
+      }
+
+      if (Object.keys(priceExByName).length === 0) {
+        const offline = buildOfflineSnapshot();
+        uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: offline });
+        return offline;
+      }
+
+      const snapshot = {
+        league: cleanLeague,
+        source: liveSource,
+        updatedAt: new Date().toISOString(),
+        isLive: true,
+        divineExRate,
+        priceExByName,
+        popularUniqueNames: extractPopularUniqueNames(priceExByName, listingCountByName),
+        ...(Object.keys(listingCountByName).length > 0 ? { listingCountByName } : {}),
+      };
+      uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: snapshot });
+      return snapshot;
+    } catch {
+      return buildOfflineSnapshot();
+    }
+  }
+
   const server = http.createServer(async (req, res) => {
     const rawReqPath = (req.url || '/').split('?')[0];
     if (/(?:^|\/)(?:\.\.|%2e%2e)(?:\/|$)/i.test(rawReqPath)) {
@@ -373,6 +624,13 @@ export function createSquadServer(options = {}) {
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         const rates = await getMarketRates(league);
         sendJson(res, 200, rates);
+        return;
+      }
+
+      if (pathname === '/api/market/uniques' && method === 'GET') {
+        const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
+        const snapshot = await getUniqueMarketSnapshot(league);
+        sendJson(res, 200, snapshot);
         return;
       }
 
