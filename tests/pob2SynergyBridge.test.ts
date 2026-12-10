@@ -93,7 +93,7 @@ describe('PR 3 PoB2 Synergy & Authoritative Layer-2 Verification Bridge', () => 
         minEleMaxHit: 4000,
         minChaosMaxHit: 1000,
       },
-      budgetMs: 500,
+      maxEvaluations: 80,
       seed: 7,
     });
     expect(opt.feasibleFound).toBe(true);
