@@ -252,6 +252,82 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       `- **예산 ${budgetEx} Ex 맞춤 거래 가중치:** **${tradeData?.slotKo ?? '핵심 부위'}** 공식 거래소 필터를 함께 생성했습니다.`,
       '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.',
     ].join('\n');
+  } else if (/괴물|외계인|극효율|반메타|반\(반\)메타|슈타이너|임시\s*임대|예산\s*계층/.test(q)) {
+    const objective = /생존|탱|방어|ehp/i.test(q)
+      ? 'ehp'
+      : /최대\s*피격|원샷|max\s*hit/i.test(q)
+        ? 'max_hit'
+        : /딜|화력|dps/i.test(q)
+          ? 'dps'
+          : 'balanced';
+    const optRes = await runTool('optimize_build_search', {
+      objective,
+      runAntiMetaPass: true,
+      budgetMs: 1800,
+    });
+    const optData = optRes.data as {
+      feasibleFound?: boolean;
+      configLock?: { bossPresetLabelKo: string };
+      candidates?: Array<{ titleKo: string; summaryKo: string; niche: string }>;
+      bottlenecksKo?: string[];
+      antiMetaBlockedKo?: string[];
+    };
+    const childIds: string[] = [];
+    const components: Array<Record<string, unknown>> = [];
+    if (optRes.createdProposal) {
+      childIds.push('diff_card');
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: optRes.createdProposal.id },
+      });
+    }
+    if (!optData.feasibleFound && (optData.bottlenecksKo?.length ?? 0) > 0) {
+      childIds.push('bottleneck_alert');
+      components.push({
+        id: 'bottleneck_alert',
+        componentType: 'Alert',
+        properties: {
+          tone: 'amber',
+          title: '8대 하드 Floor 통과 해 0건 (무음 완화 금지)',
+          message: optData.bottlenecksKo!.slice(0, 4).join(' · '),
+        },
+      });
+    }
+    if (childIds.length > 0) {
+      await runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `alien-opt-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                { id: 'root', componentType: 'Column', properties: { gap: 10 }, children: childIds },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+    markdown = optData.feasibleFound
+      ? [
+          `**${optData.configLock?.bossPresetLabelKo ?? '피너클 보스 기본 설정'}** (플라스크·충전·미증명 디버프 OFF) 기준으로 8대 하드 Floor를 모두 통과한 후보 **${optData.candidates?.length ?? 0}건**을 발굴했습니다.`,
+          ...(optData.candidates ?? []).slice(0, 3).map((c) => `- **${c.titleKo}:** ${c.summaryKo}`),
+          optData.antiMetaBlockedKo?.length
+            ? `- **반(反)메타 패스 봉쇄 목록:** ${optData.antiMetaBlockedKo.slice(0, 4).join(', ')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `요청 조건(**${optData.configLock?.bossPresetLabelKo ?? '보스 기본 설정'}** · 플라스크 OFF) 안에서 **8대 하드 Floor**를 모두 통과하는 해를 찾지 못했습니다. (무음 완화 금지 원칙에 따라 임의로 기준을 낮추지 않았습니다.)`,
+          `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
+          '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
+        ].join('\n');
   } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
     const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
     const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];
