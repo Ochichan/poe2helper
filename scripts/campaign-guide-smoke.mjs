@@ -53,6 +53,20 @@ await runOfflineBrowser(async page => {
   const act = number => page.getByRole('tablist', { name: '액트 선택' })
     .getByRole('tab', { name: new RegExp('^' + number + '막') });
   if (await follow.getAttribute('aria-pressed') !== 'true') await follow.click();
+  const historyCounts = () => page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'));
+    return [saved.deathLogs.length, saved.mapRuns.length];
+  });
+  const beforeTail = await historyCounts();
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+    event: 'client-log-line', payload: [
+      'You have entered Tower Map.', 'Mapper has been slain.', 'You have entered Shoreline Hideout.',
+      'Mapper (Deadeye) is now level 87', 'You have entered Freythorn.',
+    ],
+  }));
+  await live.getByRole('button', { name: /안개 속의 왕.*보상 체크/ }).waitFor();
+  assert.deepEqual(await historyCounts(), beforeTail);
+  console.log('PASS replaced log: historical tail restores the latest zone without recording old deaths or map runs');
   await enter('You have entered Clearfell.');
   const reward = live.getByRole('button', { name: /베이라.*보상 체크/ });
   await reward.waitFor();

@@ -765,7 +765,16 @@
     "lastZone": "Ogham Farmlands",
     "beforeEqualLengthReplacement": "Mawdun Mine",
     "afterEqualLengthReplacement": "The Grelwood",
-    "expectedAfterReplacement": "The Grelwood"
+    "expectedAfterReplacement": "The Grelwood",
+    "largeReplacement": {
+      "replacedBytes": 174157,
+      "startup": "Clearfell / 86",
+      "afterRotation": "Freythorn / 87",
+      "deathsReplayed": 0,
+      "mapRunsAdded": 0,
+      "completedPartialLine": "Clearfell",
+      "readOnly": true
+    }
   },
   "sameTimestampBoards": {
     "insertedInEachList": 105,

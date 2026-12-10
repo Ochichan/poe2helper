@@ -112,3 +112,6 @@ Workspace startup recovery / Chromium
 Before (6c8ad29): two reloads, only action "다시 열기".
 50 builds saved, 내 빌드 보관함 (50개) after reload; input bytes 168633
 PASS recovery: corrupt JSON downloaded, corrupt text and invalid field types archived, blocked storage isolated, missing record recreated without replacing another tab’s save
+
+Large equal-size log replacement / native macOS QA
+{"replacedBytes": 174157, "startup": "Clearfell / 86", "afterRotation": "Freythorn / 87", "deathsReplayed": 0, "mapRunsAdded": 0, "completedPartialLine": "Clearfell", "readOnly": true}

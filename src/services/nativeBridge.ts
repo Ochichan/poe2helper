@@ -144,11 +144,12 @@ export async function fetchOfficialTradeApi(
   return tauriInvoke<TradeApiBridgeResponse>('fetch_trade_api', { url, method, body });
 }
 
-export async function subscribeLogEvents(onLogLine: (line: string) => void): Promise<() => void> {
+export async function subscribeLogEvents(onLogLine: (line: string) => void, onHistory: (lines: string[]) => void): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
-  const unLog = await listen<string>('client-log-line', (event) => {
-    onLogLine(event.payload);
+  const unLog = await listen<string | string[]>('client-log-line', (event) => {
+    if (Array.isArray(event.payload)) onHistory(event.payload);
+    else onLogLine(event.payload);
   });
   return () => {
     unLog();

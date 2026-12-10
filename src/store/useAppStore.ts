@@ -1605,12 +1605,41 @@ export function useAppStore(saved: SavedWorkspace) {
     [pushToast, selectedBuildId],
   );
 
+  // Historical lines restore display context without adding deaths, recording runs, or playing sounds.
+  const restoreLogContext = useCallback((lines: string[]) => {
+    let zone: string | undefined;
+    let level: number | undefined;
+    for (let i = lines.length - 1; i >= 0 && (!zone || !level); i--) {
+      const event = parseClientLogLine(lines[i], 'history');
+      if (!zone && event?.type === 'zone_enter') zone = event.zone;
+      if (!level && event?.type === 'level_up') level = event.level;
+    }
+    if (level) {
+      characterLevelRef.current = level;
+      setCharacterLevel(level);
+    }
+    if (zone && zone !== currentZoneRef.current) {
+      currentZoneRef.current = zone;
+      isInHideoutRef.current = classifyZone(zone).isHideout;
+      zoneEnteredAtRef.current = Date.now();
+      pendingHideoutSecRef.current = 0;
+      zoneDeathIdsRef.current = [];
+      setCurrentZone(zone);
+      setIsInHideout(isInHideoutRef.current);
+      setZoneEnteredAt(zoneEnteredAtRef.current);
+      setPendingHideoutSec(0);
+    }
+  }, []);
+
   // Desktop startup: auto-detect Client.txt and BuildPlanner folder
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
     let unsub: (() => void) | null = null;
     void (async () => {
+      const off = await subscribeLogEvents(ingestLogLine, restoreLogContext);
+      if (cancelled) { off(); return; }
+      unsub = off;
       // Prefer user-saved log path while the file exists.
       let watching = saved.clientLogPath ? (await startLogWatcher(saved.clientLogPath)).ok : false;
       if (cancelled) return;
@@ -1633,15 +1662,12 @@ export function useAppStore(saved: SavedWorkspace) {
         if (cancelled) return;
         setLocalBuildFiles(files);
       }
-      const off = await subscribeLogEvents(ingestLogLine);
-      if (cancelled) off();
-      else unsub = off;
     })();
     return () => {
       cancelled = true;
       unsub?.();
     };
-  }, [isDesktop, ingestLogLine, saved.clientLogPath, saved.buildPlannerDir]);
+  }, [isDesktop, ingestLogLine, restoreLogContext, saved.clientLogPath, saved.buildPlannerDir]);
 
   const selectedBuild = useMemo(
     () => BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0],
