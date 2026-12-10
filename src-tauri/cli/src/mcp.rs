@@ -19,6 +19,7 @@ pub const ALLOWED_MCP_TOOLS: &[&str] = &[
     "search_gems_and_gear",
     "evaluate_all_skills",
     "optimize_support_links",
+    "optimize_build_search",
     "compute_trade_weights",
     "compare_item_text",
     "generate_vendor_regex",
