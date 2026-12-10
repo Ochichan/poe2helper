@@ -293,6 +293,8 @@ export interface Pob2BuildState {
   notes?: string;
   config?: Pob2BuildConfig;
   patchMode?: Pob2PatchMode;
+  /** Saved while previewing 1.0 so returning to 0.5 restores the build's estimate settings. */
+  patch05EstimateRules?: Pick<Pob2BuildState, 'rule10ZeroTreeCrit' | 'rule10AllowDupSupports'>;
   activeWeaponSet?: 1 | 2;
   weaponSet2?: {
     weapon: EquippedGearSlot;

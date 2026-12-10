@@ -120,7 +120,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
       ascendancyId: preset.ascendancyId,
       level: preset.level,
       rule10ZeroTreeCrit: true,
-      rule10AllowDupSupports: true,
+      rule10AllowDupSupports: false,
       allocatedNodeIds: [...allocated],
       socketedJewels,
       gear: structuredClone(preset.gear),

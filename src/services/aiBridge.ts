@@ -1,3 +1,4 @@
+import { patchNotesEn, patchNotesKo } from '../data/passivePatchPreview';
 import { isTauriRuntime } from './nativeBridge';
 import {
   DEFAULT_AI_AUTH_STATUS,
@@ -70,7 +71,7 @@ const ALLOWED_WEB_HOSTS = new Set([
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname);
+    return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname));
   } catch {
     return false;
   }

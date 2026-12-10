@@ -1,3 +1,4 @@
+import codecClassData from '../data/pob2CodecClasses.json';
 import { resolveEffectiveGear } from '../engine/pob2Engine';
 import { summarizeAtlasBonuses } from '../data/poe2AtlasTree';
 import type { AppStore } from '../store/useAppStore';
@@ -16,7 +17,7 @@ export function buildPoE2SystemPrompt(
   return [
     '당신은 "레이클라스트 수첩 (Wraeclast Ledger)"에 내장된 Path of Exile 2 (1.0 레이클라스트의 정복자들) 전문 AI 빌드 코치입니다.',
     '항상 한국어로 명확하고 간결하게 답변하되, 게임 내 영문 원문 용어(옵션·고유·키스톤)는 필요 시 괄호로 병기하세요.',
-    `현재 빌드 패치 모드: ${patchMode}. (참고: 내장 패시브 트리·젬·룬 데이터는 0.5 번들 기준이며, 1.0 모드에서는 6막 -60% 저항 페널티·호신부 6칸·트리 치확 제외·중복 서포트 규칙을 반영합니다.)`,
+    `현재 빌드 패치 모드: ${patchMode}. (참고: 내장 패시브 트리·젬·룬 데이터는 ${codecClassData.version.replaceAll('_', '.')} 번들 기준이며, 1.0 모드에서는 캠페인 완료 프리셋(-60% 저항)과 최대 6개 호신부 슬롯을 제공합니다. 1.0에서 일반 트리 치명타 확률 증가의 대부분이 제거되지만 예외가 있습니다. 전직 미리보기의 도판이나 수치를 현재 DPS나 할당 가능한 노드로 제시하지 마세요.)`,
     webNote,
     '',
     '### 절대 원칙',

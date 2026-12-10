@@ -256,7 +256,7 @@ export function createInitialPob2State(): Pob2BuildState {
     ascendancyId: 'Disciple of Varashta',
     level: 84,
     rule10ZeroTreeCrit: true,
-    rule10AllowDupSupports: true,
+    rule10AllowDupSupports: false,
     allocatedNodeIds: [],
     socketedJewels: {},
     gear: INITIAL_POB2_GEAR,
@@ -321,14 +321,18 @@ export const APP_STARTUP_POB2_SKILLS: SkillLinkSetup[] = [
   ...INITIAL_POB2_SKILLS.slice(2),
 ];
 
+export const DEFAULT_PATCH_05_ESTIMATE_RULES = {
+  rule10ZeroTreeCrit: false,
+  rule10AllowDupSupports: true,
+} as const;
+
 export function createAppStartupPob2State(): Pob2BuildState {
   return {
     buildName: '소서리스 아크 번개 주문 스타터',
     classId: 'Sorceress',
     ascendancyId: 'Stormweaver',
     level: 84,
-    rule10ZeroTreeCrit: false,
-    rule10AllowDupSupports: true,
+    ...DEFAULT_PATCH_05_ESTIMATE_RULES,
     allocatedNodeIds: [],
     socketedJewels: {},
     gear: structuredClone(APP_STARTUP_POB2_GEAR),

@@ -1,0 +1,87 @@
+2026-12-10 KST | macOS arm64 | Node 24.22.3 | Rust workspace (Cargo 1.96.0)
+base be9d2a24b32813a8e2f82e12e956f4b5aa3d4b47
+
+$ npm ci
+added 210 packages, and audited 211 packages in 1s
+3 vulnerabilities (1 moderate, 2 critical)
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+
+$ npm run typecheck
+exit 0
+
+$ AI_COACH_EVAL=1 npm test (OPENAI_API_KEY and ANTHROPIC_API_KEY unset; wl debug binary built)
+Test Files  38 passed (38)
+Tests  564 passed (564)
+Duration  17.92s (transform 1.91s, setup 0ms, collect 7.04s, tests 28.47s, environment 3ms, prepare 1.09s)
+
+$ npm run build
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 1.20s
+
+$ cargo test -p wraeclast-ctl
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ cargo test -p poe2helper --lib
+test pob2_bridge::tests::crafted_item_intrinsic_quality_obeys_patch_cap_and_round_trips ... ok
+test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.66s
+
+$ cargo fmt --all --check
+exit 0
+
+$ cargo clippy --workspace --all-targets -- -D warnings
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.69s
+
+$ node scripts/tos-guard.mjs
+tos-guard: package-lock.json has none of the banned packages
+tos-guard: 35 pob2_call methods within the allowlist
+tos-guard: 26 commands and 1 capability file(s) within the allowlist
+tos-guard: windows features are only enabled by the Tauri runtime chain
+tos-guard: must-fail fixtures triggered all 9 rules
+tos-guard: should-pass fixtures are clean
+tos-guard: production sources passed semgrep --error
+tos-guard: ok
+
+$ semgrep --error --config .semgrep/tos.yml --metrics=off --exclude src-tauri/target --exclude src-tauri/gen src src-tauri
+• Findings: 0 (0 blocking)
+• Rules run: 9
+• Targets scanned: 129
+
+$ cargo deny --manifest-path src-tauri/Cargo.toml check bans
+bans ok
+
+$ npx vitest run tests/tos.test.ts
+Tests  4 passed (4)
+
+$ node scripts/vendor-pob2.mjs --verify --check-source
+ok: 1004 files, 39503081 raw bytes, bundle c1a2d1d89f4cda7568345d39f40eabf22bac33e99fc3c80f3ee03ff4beb32c8c, container 832c4e1a53c67b0238660279f1be7f04b1b223b7184a302f9f3e6863841249a2
+ok: the committed bundle is Ochichan/PathOfBuilding-PoE2@0ed218c5477844352ee8b1465ae895a64245a6e1 (1004 files, container 832c4e1a53c67b0238660279f1be7f04b1b223b7184a302f9f3e6863841249a2)
+
+$ cargo run --release --example pob2_selftest
+PASS loadBuild and outputs: Life 2047 TotalDPS 4895.1 (loadBuild 151 ms, outputs 1 ms, rss 352 MiB)
+pob2 selftest: all steps passed
+
+$ npm run tauri -- build --debug --bundles app
+exit 0; macOS debug app (ad hoc signature, not notarized)
+
+$ node docs/evidence/1.0-preview/check-sources.mjs
+en_US: reviewed sections and all plate URLs match
+ko_KR: reviewed sections and all plate URLs match
+knight-1.webp: source PNG and shipped WebP match reviewed hashes
+knight-2.webp: source PNG and shipped WebP match reviewed hashes
+master-at-arms-1.webp: source PNG and shipped WebP match reviewed hashes
+master-at-arms-2.webp: source PNG and shipped WebP match reviewed hashes
+master-at-arms-3.webp: source PNG and shipped WebP match reviewed hashes
+master-at-arms-4.webp: source PNG and shipped WebP match reviewed hashes
+master-at-arms-5.webp: source PNG and shipped WebP match reviewed hashes
+assassin-1.webp: source PNG and shipped WebP match reviewed hashes
+assassin-2.webp: source PNG and shipped WebP match reviewed hashes
+infiltrator-1.webp: source PNG and shipped WebP match reviewed hashes
+infiltrator-2.webp: source PNG and shipped WebP match reviewed hashes
+
+
+$ node scripts/sync-pob2-data.mjs --verify
+exit 0; 0_5 tree, gem, socketable JSON and XML class registry regenerated and compared
+$ node scripts/check-pob2-sync-ready.mjs
+exit 0; tree=0_5 gems=0_5 socketables=0_5 codec=0_5 syncDefault=0_5

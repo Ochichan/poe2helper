@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
 import {
   POE2_ATLAS_NODES,
   summarizeAtlasBonuses,
@@ -508,6 +508,26 @@ Item Level: 75
     expect(broadHits.length).toBeGreaterThan(0);
     expect(broadHits.some((h) => h.node.kind === 'keystone' || h.node.kind === 'notable')).toBe(true);
     expect(broadHits[0].node.kind).not.toBe('small');
+  });
+
+  it.each([[false, true], [true, false]])('restores 0.5 estimate rules (%s, %s) after saving a preview', (crit, duplicates) => {
+    const original = { ...createAppStartupPob2State(), rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates };
+    const preview = applyPob2PatchModeTransition(original, '1.0');
+    expect(preview).toMatchObject({ rule10ZeroTreeCrit: true, rule10AllowDupSupports: false });
+    expect(applyPob2PatchModeTransition(preview, '0.5')).toMatchObject({ rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates });
+    const saved = JSON.parse(JSON.stringify({ ...preview, rule10ZeroTreeCrit: false, rule10AllowDupSupports: true }));
+    expect(isCompleteBuildState(saved)).toBe(true);
+    const restored = applyPob2PatchModeTransition(saved, '0.5');
+    expect(restored).toMatchObject({ rule10ZeroTreeCrit: crit, rule10AllowDupSupports: duplicates });
+    expect(restored.patch05EstimateRules).toBeUndefined();
+  });
+
+  it('uses the startup rules when returning from a legacy preview with no saved 0.5 settings', () => {
+    const preview: Pob2BuildState = { ...makeStarterBuild(), patchMode: '1.0' };
+    const restored = applyPob2PatchModeTransition(preview, '0.5');
+    const startup = createAppStartupPob2State();
+    expect(restored.rule10ZeroTreeCrit).toBe(startup.rule10ZeroTreeCrit);
+    expect(restored.rule10AllowDupSupports).toBe(startup.rule10AllowDupSupports);
   });
 
   it('preserves configured charms when expanding to 1.0 and reverts 1.0-only assumptions when returning to 0.5', () => {

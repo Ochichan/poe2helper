@@ -153,6 +153,10 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     inRange(value.enemyResPct, -200, 200) &&
     typeof value.rule10ZeroTreeCrit === 'boolean' &&
     typeof value.rule10AllowDupSupports === 'boolean' &&
+    (value.patch05EstimateRules === undefined ||
+      (isRecord(value.patch05EstimateRules) &&
+        typeof value.patch05EstimateRules.rule10ZeroTreeCrit === 'boolean' &&
+        typeof value.patch05EstimateRules.rule10AllowDupSupports === 'boolean')) &&
     (value.notes === undefined || (isText(value.notes) && value.notes.length <= BUILD_NOTES_MAX_CHARS)) &&
     (value.config === undefined || isRecord(value.config)) &&
     (value.patchMode === undefined || value.patchMode === '0.5' || value.patchMode === '1.0') &&

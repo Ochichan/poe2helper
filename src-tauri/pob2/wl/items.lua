@@ -1219,7 +1219,8 @@ function wl.methods.craftItem(args)
 			if not q then
 				error("quality must be a number", 0)
 			end
-			item.quality = m_floor(m_max(0, m_min(40, q)))
+			local maxQuality = args.patchMode == "1.0" and 50 or 40
+			item.quality = m_floor(m_max(0, m_min(maxQuality, q)))
 		else
 			t_insert(warnings, base.name .. " has no quality, quality ignored")
 		end

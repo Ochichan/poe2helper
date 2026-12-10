@@ -168,7 +168,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         id: 'nav-build-tree',
         groupKo: '빌드 화면',
         titleKo: '패시브 트리 · 무기 세트 · 성유 · 아틀라스',
-        subtitleKo: '4,879노드 패시브 트리 및 주얼·성유·아틀라스 트리',
+        subtitleKo: '패시브 트리 및 주얼·성유·아틀라스 트리',
         keywords: 'tree passive jewel anoint atlas 트리 주얼 성유 아틀라스',
         run: () => {
           store.setBuildSubTab('tree');

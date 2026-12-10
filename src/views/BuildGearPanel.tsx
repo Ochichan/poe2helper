@@ -927,7 +927,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                  장비 소켓 장착물 (PoE 2 실제 룬 · 영혼 핵 · 탈리스만 305종 중 호환 {compatibleRunes.length}종)
+                  장비 소켓 장착물 (PoE 2 실제 룬 · 영혼 핵 · 탈리스만 등 {bundle.socketables.socketables.length}종 중 호환 {compatibleRunes.length}종)
                 </span>
                 <input
                   className="input"

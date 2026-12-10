@@ -417,8 +417,7 @@ export function PassiveTreeCanvas({
               {asc?.nameKo ?? '1.0 신규 전직'} 전용 노드 좌표 동기화 대기
             </strong>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              쉐도우 1.0 전직 노드 좌표는 아직 공개되지 않았습니다. 1.0 패시브 트리 데이터가 공개되면 앱 업데이트로 반영합니다.
-              지금은 <strong>전체 트리</strong>에서 쉐도우 시작점(44683)과 {Object.keys(tree.nodes).length.toLocaleString()}개 전체 패시브를 바로 시뮬레이션할 수 있습니다.
+              현재 트리 번들에는 이 전직의 배정 가능한 노드가 없습니다. 위의 1.0 패시브·전직 미리보기에서 공개된 도판과 효과를 볼 수 있습니다.
             </div>
             {onResetFocusMain && (
               <div>

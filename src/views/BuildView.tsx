@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { previewProposalOnState } from '../ai/proposalEngine';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
+import { PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
@@ -565,9 +566,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             <span
               className="tag tag-quiet"
               style={{ fontSize: 10.5 }}
-              title="현재 내장된 PoB2 계산 엔진과 패시브 트리·젬 데이터는 0.5 기준입니다. 1.0 공식 PoB2 업데이트 공개 시 동기화됩니다."
+              title="현재 빌드에 로드한 패시브 트리 버전입니다."
             >
-              PoB2 0.5 데이터
+              PoB2 {bundle?.tree.version.replaceAll('_', '.') ?? '…'} 트리
             </span>
             {(pob.patchMode ?? '0.5') === '1.0' && (
               <>
@@ -964,7 +965,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
       {!bundle && store.buildSubTab !== 'guide' && store.buildSubTab !== 'history' && store.buildSubTab !== 'vault' && (
         <section className="panel panel-body" style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>
-          PoE 2 전체 패시브 트리 (4,879노드) · 964종 스킬/보조 젬 · 305종 룬/영혼 핵 데이터를 불러오는 중입니다...
+          패시브 트리, 스킬·보조 젬과 장비 소켓 데이터를 불러오는 중입니다…
         </section>
       )}
 
@@ -1017,6 +1018,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
       {store.buildSubTab === 'tree' && bundle && report && (
         <>
+          <PatchTreePreview />
           <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select

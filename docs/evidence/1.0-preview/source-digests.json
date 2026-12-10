@@ -1,0 +1,88 @@
+{
+  "posts": [
+    {
+      "url": "https://pathofexile2.com/internal-api/community/posts/683",
+      "locale": "en_US",
+      "sections": {
+        "Ascendancy Changes": "b560fbae19a98dc538894c6609f8e00c49e85dab7f438799ffc9609033678028",
+        "Passive Skill Tree Changes": "25b03071b64ce522cbfacbf49dc9753666d8b61fd1fb8267f12192d1976944da"
+      }
+    },
+    {
+      "url": "https://poe2.kakaogames.com/internal-api/community/posts/1278",
+      "locale": "ko_KR",
+      "sections": {
+        "전직 변경 사항": "2bfcd4bf45b9966149786e3e433a17da16be27a7603606299e008461ab804589",
+        "패시브 스킬 트리 변경 사항": "e3f8a7c0d5f32be597a79effa0e578bc80f6af290e485dd373423f863abfa40a"
+      }
+    }
+  ],
+  "images": [
+    {
+      "asset": "knight-1.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Knight1.png",
+      "sourceSha256": "0db4e1838a356595196855d4a135f6f55ec0940a0f41d50baf70527cc5bbb5df",
+      "assetSha256": "51823ca46d7bdbd47ef52e6a7ac51e6abfbb1beb490c32cb4c2ef9de1f25b7bd"
+    },
+    {
+      "asset": "knight-2.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Knight2.png",
+      "sourceSha256": "68dacfe1455c561a15923cb6cd63aa9933c1d88de4565f5fc4b1f4201d2cf203",
+      "assetSha256": "43573a817dab44f185f005193ffeb28dc20f92c21aa0315360295c95a5bcdcb9"
+    },
+    {
+      "asset": "master-at-arms-1.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-10/Master1.png",
+      "sourceSha256": "9e8bc348f332582327219554d078dc48a61f2f5b6f075edeca9e3dcb68c95386",
+      "assetSha256": "fdde466261b3d01484c302bb76bc10549ec5922e78e6c0dbe5722a629d599322"
+    },
+    {
+      "asset": "master-at-arms-2.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-10/Master2.png",
+      "sourceSha256": "1cded78922a4fa6f711c0e70ae1fcc729710a7ee5abfdca11262d4d571f2f887",
+      "assetSha256": "43a8b07f065e8fca73d9292902d932835527cf150e1f42e2fd69fcbebe2f805d"
+    },
+    {
+      "asset": "master-at-arms-3.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-10/Master3.png",
+      "sourceSha256": "6c71011104e8c78ceb42ba5c7e73bcc657d73b361b34aeb85edb3b4d767893cd",
+      "assetSha256": "c283ac678b9f864c96b6ee46126c50b36424d3184ec81d129815524f53a93caf"
+    },
+    {
+      "asset": "master-at-arms-4.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-10/Master4.png",
+      "sourceSha256": "c5eaabe9cf5e77c848bf483454aaf093d9e4e6ee1ea1325187bec287ff885ca9",
+      "assetSha256": "be7bbad10f70750705d5cfe0d2785ccc19e2f1b7bc05ed73e596faa8e32f9efe"
+    },
+    {
+      "asset": "master-at-arms-5.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-10/Master5.png",
+      "sourceSha256": "ca7df77d9cb2fbd0206819d1e38c02bd291312c1935332a17da821c981359faa",
+      "assetSha256": "af444224a6bcf624ce7672c46a728251da112c73cf2f0c611e4ecf02764ce8b7"
+    },
+    {
+      "asset": "assassin-1.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Assassin_Tree_Part1.png",
+      "sourceSha256": "b470d49bd3f36241d7f9040c72dd8012af5f6eed0ebea3bc9075b3e17ecf7606",
+      "assetSha256": "9aee6c3d218a6593697562872b068376f6fd88999a7c894c2689bcc67e70c21d"
+    },
+    {
+      "asset": "assassin-2.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Assassin_Tree_Part2.png",
+      "sourceSha256": "7b22258f24e05150b0abfd999acc21640a064350384382a7b195ab23d57d8a5f",
+      "assetSha256": "d01fbab584ebd27153b38c71aa43bac930e166a21c42e570479bf7a0bc401f68"
+    },
+    {
+      "asset": "infiltrator-1.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Infiltrator_Part1.png",
+      "sourceSha256": "06a6de12839f8017888994b73e552aa3a2eae512d3ff0c07bda1b109ff5e5135",
+      "assetSha256": "dc91eb95b39436172b6a126b9f037fcafd3b71e4d93d563a78aa05b99cd30c47"
+    },
+    {
+      "asset": "infiltrator-2.webp",
+      "url": "https://web.poecdn.com/public/news/2026-12-08/Infiltrator_Part2.png",
+      "sourceSha256": "7c32b2de17b435198b2411dd7d9079832c557780861acf56f114a8b34f70285b",
+      "assetSha256": "d3ca5a4ae47fb4d71a0a55036ddacc89380ef094e74d5d7237311bda3473731a"
+    }
+  ]
+}
