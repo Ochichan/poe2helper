@@ -170,11 +170,11 @@ function statLookup(db: CraftDb) {
       // Capture only template placeholders. Literal numbers in the template (e.g. a duration)
       // are part of the stat's meaning and must survive localization and search.
       const pattern = template.en.split('#').map(escape).join('([+-]?\\d+(?:\\.\\d+)?)');
-      const values = new RegExp('^' + pattern + '$', 'i').exec(text)?.slice(1) ?? [];
+      const values = new RegExp('^' + pattern + '$', 'i').exec(text.trim().replace(/[.\s]+$/, ''))?.slice(1) ?? [];
       let at = 0;
       const localized = values.length && values.length === (template.ko.match(/#/g) ?? []).length
         ? template.ko.replace(/([+-]?)#/g, (_, sign: string) => sign + (sign ? values[at++].replace(/^[+-]/, '') : values[at++]))
-        : template.ko;
+        : /\d/.test(text) ? null : template.ko;
       return { textEn: text, textKo: localized, templateEn: template.en, templateKo: template.ko };
     }
     return { textEn: text, textKo: null };
@@ -262,6 +262,15 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     const gems = hits.filter(t => t.kind === 'active' || t.kind === 'support');
     // Narrative mentions in titles, rotations and gear priorities do not allocate gems.
     const gemLine = gems.some(t => [t.id, t.nameEn, t.nameKo].some(name => fold(name) === fold(line)));
+    // A bare gem or a sequence of linked gem names starts a skill group even after gear.
+    const linkParts = line.split(/\s+(?:\+|->|→|[-–]|\/)\s+/);
+    const bareLinks = linkParts.length > 1 && linkParts.every(part =>
+      gems.some(g => [g.id, g.nameEn, g.nameKo].some(name => fold(part) === fold(name))));
+    if (!gear && (gemLine || bareLinks)) {
+      slot = null;
+      optionText = '';
+      inSkills = true;
+    }
     if (!slot && (gemLine || inSkills || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
       for (const gem of gems) {
         stage ??= getStage();

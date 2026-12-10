@@ -89,3 +89,12 @@ it('prioritizes the guide ascendancy over a class mentioned in passing', () => {
   expect(parse('League starter\nUnlike Warrior, play a Stormweaver.\nSkills\nSpark'))
     .toMatchObject({ classId: 'Sorceress', ascendancyId: 'Stormweaver' });
 });
+
+it('reads bare linked gems after a gear suggestion and localizes a punctuated numeric roll', () => {
+  const guide = parse('Sorceress\nLevel 1\nHelmet: +35 to maximum Life.\nSpark - Rapid Casting I');
+  expect(guide.options).toHaveLength(1);
+  expect(guide.options[0].textKo).toBe('생명력 최대치 +35');
+  expect(guide.stages[0].gems.map(g => [g.nameEn, g.linkedTo])).toEqual([
+    ['Spark', null], ['Rapid Casting I', 'SparkPlayer'],
+  ]);
+});
