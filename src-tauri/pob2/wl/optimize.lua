@@ -31,6 +31,9 @@ local function finite(v)
 end
 
 local function now_ms()
+	if wl and type(wl.nowMs) == "function" then
+		return wl.nowMs()
+	end
 	return os.clock() * 1000
 end
 
@@ -943,9 +946,11 @@ function M.batchEvaluateCandidates(args)
 
 		local nodes = b.spec and b.spec.nodes or {}
 		local results = {}
+		local pendingUnbuffed = {}
 		local evals = 0
 		local timedOut = false
 
+		-- Pass 1: fast effective-stat evaluation for every candidate via calcFunc.
 		for idx, cand in ipairs(candidates) do
 			if now_ms() - started >= budgetMs then
 				timedOut = true
@@ -1004,97 +1009,25 @@ function M.batchEvaluateCandidates(args)
 					if okEval and output then
 						local stats = read_full_stats(b, output, true)
 						local deltas, pct = compare_full(baseStats, stats)
-						local candUnbuffedRatioPct = null
-						if includeUnbuffed and now_ms() - started < budgetMs then
-							local effDps = primary_dps(stats)
-							if effDps > 0 then
-								local spec = b.spec
-								local savedAlloc = {}
-								for nid, nd in pairs(spec.allocNodes or {}) do
-									savedAlloc[nid] = nd
-								end
-								local activeSet = b.itemsTab.activeItemSet
-								local savedSlots = {}
-								local savedTemps = {}
-								local nextTempId = -201
-								local prevMode = b.calcsTab.input.misc_buffMode
-								local okCU = pcall(function()
-									for nd in pairs(addNodes) do
-										nd.alloc = true
-										spec.allocNodes[nd.id] = nd
-									end
-									for nd in pairs(removeNodes) do
-										nd.alloc = false
-										spec.allocNodes[nd.id] = nil
-									end
-									for _, sw in ipairs(swaps) do
-										local sl = b.itemsTab.slots[sw.slotName]
-										if sl then
-											local setSl = activeSet and activeSet[sw.slotName]
-											savedSlots[sw.slotName] = {
-												slot = sl,
-												origSel = sl.selItemId,
-												setSlot = setSl,
-												origSetSel = setSl and setSl.selItemId or nil,
-											}
-											local tempId = nextTempId
-											nextTempId = nextTempId - 1
-											savedTemps[tempId] = b.itemsTab.items[tempId]
-											b.itemsTab.items[tempId] = sw.item
-											sl.selItemId = tempId
-											if setSl then
-												setSl.selItemId = tempId
-											end
-										end
-									end
-									b.calcsTab.input.misc_buffMode = "UNBUFFED"
-									spec:BuildAllDependsAndPaths()
-									b.modFlag = true
-									wl.recalc()
-									if b.calcsTab.calcsOutput then
-										local cuStats = read_full_stats(b, b.calcsTab.calcsOutput, true)
-										local unbDps = primary_dps(cuStats)
-										if unbDps >= 0 then
-											candUnbuffedRatioPct = round2(unbDps / effDps * 100)
-										end
-									end
-								end)
-								for nid, nd in pairs(spec.allocNodes or {}) do
-									if not savedAlloc[nid] then
-										nd.alloc = false
-										spec.allocNodes[nid] = nil
-									end
-								end
-								for nid, nd in pairs(savedAlloc) do
-									nd.alloc = true
-									spec.allocNodes[nid] = nd
-								end
-								for _, rec in pairs(savedSlots) do
-									rec.slot.selItemId = rec.origSel
-									if rec.setSlot then
-										rec.setSlot.selItemId = rec.origSetSel
-									end
-								end
-								for tempId, prev in pairs(savedTemps) do
-									b.itemsTab.items[tempId] = prev
-								end
-								b.calcsTab.input.misc_buffMode = prevMode
-								spec:BuildAllDependsAndPaths()
-								b.modFlag = true
-								pcall(wl.recalc)
-								if okCU then
-									calcFunc, calcBase = misc_calculator(b, gemSnap)
-								end
-							end
-						end
-						t_insert(results, {
+						local row = {
 							id = cid,
 							ok = true,
 							stats = stats,
 							deltas = deltas,
 							pct = pct,
-							unbuffedRatioPct = candUnbuffedRatioPct,
-						})
+							unbuffedRatioPct = null,
+						}
+						t_insert(results, row)
+						local effDps = primary_dps(stats)
+						if includeUnbuffed and effDps > 0 then
+							t_insert(pendingUnbuffed, {
+								row = row,
+								effDps = effDps,
+								swaps = swaps,
+								addNodes = addNodes,
+								removeNodes = removeNodes,
+							})
+						end
 					else
 						t_insert(results, {
 							id = cid,
@@ -1104,6 +1037,124 @@ function M.batchEvaluateCandidates(args)
 					end
 				end
 			end
+		end
+
+		-- Pass 2: optional per-candidate UNBUFFED ratio using a single save/restore cycle.
+		if includeUnbuffed and #pendingUnbuffed > 0 and now_ms() - started < budgetMs then
+			local spec = b.spec
+			local savedAlloc = {}
+			for nid, nd in pairs(spec.allocNodes or {}) do
+				savedAlloc[nid] = nd
+			end
+			local activeSet = b.itemsTab.activeItemSet
+			local prevMode = b.calcsTab.input.misc_buffMode
+			local touchedSlots = {}
+			local savedTemps = {}
+			local nextTempId = -201
+
+			local function save_slot_once(slotName)
+				if touchedSlots[slotName] then
+					return touchedSlots[slotName]
+				end
+				local sl = b.itemsTab.slots[slotName]
+				if not sl then
+					return nil
+				end
+				local setSl = activeSet and activeSet[slotName]
+				local rec = {
+					slot = sl,
+					origSel = sl.selItemId,
+					setSlot = setSl,
+					origSetSel = setSl and setSl.selItemId or nil,
+				}
+				touchedSlots[slotName] = rec
+				return rec
+			end
+
+			local function reset_to_base_in_memory()
+				for nid, nd in pairs(spec.allocNodes or {}) do
+					if not savedAlloc[nid] then
+						nd.alloc = false
+						spec.allocNodes[nid] = nil
+					end
+				end
+				for nid, nd in pairs(savedAlloc) do
+					nd.alloc = true
+					spec.allocNodes[nid] = nd
+				end
+				for _, rec in pairs(touchedSlots) do
+					rec.slot.selItemId = rec.origSel
+					if rec.setSlot then
+						rec.setSlot.selItemId = rec.origSetSel
+					end
+				end
+			end
+
+			pcall(function()
+				b.calcsTab.input.misc_buffMode = "UNBUFFED"
+				for _, entry in ipairs(pendingUnbuffed) do
+					if now_ms() - started >= budgetMs then
+						break
+					end
+					reset_to_base_in_memory()
+					for nd in pairs(entry.addNodes) do
+						nd.alloc = true
+						spec.allocNodes[nd.id] = nd
+					end
+					for nd in pairs(entry.removeNodes) do
+						nd.alloc = false
+						spec.allocNodes[nd.id] = nil
+					end
+					for _, sw in ipairs(entry.swaps) do
+						local rec = save_slot_once(sw.slotName)
+						if rec then
+							local tempId = nextTempId
+							nextTempId = nextTempId - 1
+							savedTemps[tempId] = b.itemsTab.items[tempId]
+							b.itemsTab.items[tempId] = sw.item
+							rec.slot.selItemId = tempId
+							if rec.setSlot then
+								rec.setSlot.selItemId = tempId
+							end
+							if sw.item.base and sw.item.base.type == "Sceptre" and string.match(sw.slotName, "^Weapon 1") then
+								local offName = sw.slotName == "Weapon 1" and "Weapon 2" or "Weapon 2 Swap"
+								local offRec = save_slot_once(offName)
+								if offRec then
+									local offItem = offRec.origSel and offRec.origSel ~= 0 and b.itemsTab.items[offRec.origSel]
+									if offItem and offItem.base and offItem.base.type == "Quiver" then
+										offRec.slot.selItemId = 0
+										if offRec.setSlot then
+											offRec.setSlot.selItemId = 0
+										end
+									end
+								end
+							end
+						end
+					end
+					spec:BuildAllDependsAndPaths()
+					b.modFlag = true
+					local okRecalc = pcall(wl.recalc)
+					restore_granted_gems(gemSnap)
+					if okRecalc and b.calcsTab.calcsOutput then
+						local cuStats = read_full_stats(b, b.calcsTab.calcsOutput, true)
+						local unbDps = primary_dps(cuStats)
+						if unbDps >= 0 then
+							entry.row.unbuffedRatioPct = round2(unbDps / entry.effDps * 100)
+						end
+					end
+				end
+			end)
+
+			-- Unconditional single restore back to baseline state.
+			reset_to_base_in_memory()
+			for tempId, prev in pairs(savedTemps) do
+				b.itemsTab.items[tempId] = prev
+			end
+			b.calcsTab.input.misc_buffMode = prevMode
+			spec:BuildAllDependsAndPaths()
+			b.modFlag = true
+			pcall(wl.recalc)
+			restore_granted_gems(gemSnap)
 		end
 
 		return {
