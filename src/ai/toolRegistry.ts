@@ -16,6 +16,14 @@ import {
   findShortestPassivePath,
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
+import {
+  runBuildOptimization,
+  type BuildOptimizationResult,
+  type BuildOptimizerRequest,
+  type OptimizerObjective,
+} from '../engine/buildOptimizer';
+import { runBuildOptimizationInWorker } from '../engine/buildOptimizerWorker';
+import type { BossBaselinePresetId, HardFloorSpec } from '../engine/buildFloors';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
@@ -101,6 +109,33 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
       properties: {
         setupId: { type: 'string', description: '최적화할 스킬 세팅 ID (생략 시 현재 주력 스킬)' },
         maxLinks: { type: 'number', minimum: 2, maximum: 6, description: '반환할 최대 링크 수 (기본 6)' },
+      },
+    },
+  },
+  {
+    name: 'optimize_build_search',
+    description:
+      '인간 편향 없이 2단계 탐색(거시 앵커 GA/SA + 근사 슈타이너 트리 → 미시 1~2P 가지치기 + 반(反)메타 탭부 패스)으로 피너클 보스 고정·플라스크 OFF·8대 하드 Floor(물리/원소/카오스 Max Hit, 저항 75%, 순수 자원 수지 ≥ 0, 정신력/능력치 100%, 최소 이속/공시속)를 통과한 4계층 예산 파레토(맨땅/20Ex/1Div/5Div) 및 시간축 임시 임대→철거 빌드를 발굴합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        objective: { type: 'string', enum: ['balanced', 'dps', 'ehp', 'max_hit'] },
+        bossPreset: { type: 'string', enum: ['pinnacle', 'map_boss', 'campaign_boss'] },
+        maxAdditionalPoints: { type: 'number', minimum: 0, maximum: 30 },
+        maxRespecPoints: {
+          oneOf: [{ type: 'number', minimum: 0, maximum: 150 }, { type: 'string', enum: ['unlimited'] }],
+        },
+        budgetEx: { type: 'number', minimum: 0, maximum: 100000 },
+        minPhysMaxHit: { type: 'number', minimum: 0 },
+        minEleMaxHit: { type: 'number', minimum: 0 },
+        minChaosMaxHit: { type: 'number', minimum: 0 },
+        minMoveSpeedMod: { type: 'number', minimum: 0.5, maximum: 2.0 },
+        allowSelfAppliedDebuffs: { type: 'boolean' },
+        includeUnknownPriceUniques: { type: 'boolean' },
+        runAntiMetaPass: { type: 'boolean' },
+        temporalEnabled: { type: 'boolean' },
+        tempRespecAllowance: { type: 'number', minimum: 5, maximum: 30 },
+        budgetMs: { type: 'number', minimum: 250, maximum: 10000 },
       },
     },
   },
@@ -228,6 +263,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   search_gems_and_gear: '젬·장비·고유 검색',
   evaluate_all_skills: '전체 스킬 DPS 평가',
   optimize_support_links: '보조 젬 2L~6L 최적 조합 탐색',
+  optimize_build_search: '비편향 외계인 빌드 2단계 탐색',
   compute_trade_weights: '거래 가중치 계산',
   compare_item_text: '붙여넣기 매물 비교',
   generate_vendor_regex: '맞춤 정규식 생성',
@@ -486,6 +522,13 @@ export function executeAiTool(
             steps,
           },
         };
+      }
+
+      case 'optimize_build_search': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const req = parseOptimizerRequestArgs(args, store);
+        const result = runBuildOptimization(bundle, pob, req);
+        return formatOptimizationToolResult(labelKo, bundle, pob, result);
       }
 
       case 'compute_trade_weights': {
@@ -782,10 +825,185 @@ function readNum(obj: Record<string, unknown> | null | undefined, key: string): 
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+function parseOptimizerRequestArgs(args: Record<string, unknown>, store: AppStore): BuildOptimizerRequest {
+  const objective = (['balanced', 'dps', 'ehp', 'max_hit'].includes(String(args.objective))
+    ? String(args.objective)
+    : 'balanced') as OptimizerObjective;
+  const bossPreset = ['pinnacle', 'map_boss', 'campaign_boss'].includes(String(args.bossPreset))
+    ? (String(args.bossPreset) as BossBaselinePresetId)
+    : undefined;
+  const floorOverrides: Partial<HardFloorSpec> = {};
+  if (typeof args.minPhysMaxHit === 'number' && Number.isFinite(args.minPhysMaxHit)) {
+    floorOverrides.minPhysMaxHit = Math.max(0, args.minPhysMaxHit);
+  }
+  if (typeof args.minEleMaxHit === 'number' && Number.isFinite(args.minEleMaxHit)) {
+    floorOverrides.minEleMaxHit = Math.max(0, args.minEleMaxHit);
+  }
+  if (typeof args.minChaosMaxHit === 'number' && Number.isFinite(args.minChaosMaxHit)) {
+    floorOverrides.minChaosMaxHit = Math.max(0, args.minChaosMaxHit);
+  }
+  if (typeof args.minMoveSpeedMod === 'number' && Number.isFinite(args.minMoveSpeedMod)) {
+    floorOverrides.minMoveSpeedMod = Math.max(0.5, Math.min(2.0, args.minMoveSpeedMod));
+  }
+
+  const divineItem = store.marketRates?.items?.find(
+    (i) => i.id.toLowerCase() === 'divine' || i.nameEn?.toLowerCase() === 'divine orb',
+  );
+  const divineExRate = divineItem && divineItem.priceEx > 0 ? divineItem.priceEx : 110;
+  const customBudgetEx =
+    typeof args.budgetEx === 'number' && Number.isFinite(args.budgetEx) && args.budgetEx >= 0
+      ? args.budgetEx
+      : undefined;
+
+  return {
+    objective,
+    ...(bossPreset ? { bossPreset } : {}),
+    ...(Object.keys(floorOverrides).length > 0 ? { floorOverrides } : {}),
+    ...(typeof args.allowSelfAppliedDebuffs === 'boolean' ? { allowSelfAppliedDebuffs: args.allowSelfAppliedDebuffs } : {}),
+    ...(typeof args.maxAdditionalPoints === 'number' && Number.isFinite(args.maxAdditionalPoints)
+      ? { maxAdditionalPoints: Math.max(0, Math.min(30, Math.round(args.maxAdditionalPoints))) }
+      : {}),
+    ...(args.maxRespecPoints === 'unlimited'
+      ? { maxRespecPoints: 'unlimited' as const }
+      : typeof args.maxRespecPoints === 'number' && Number.isFinite(args.maxRespecPoints)
+        ? { maxRespecPoints: Math.max(0, Math.min(150, Math.round(args.maxRespecPoints))) }
+        : {}),
+    divineExRate,
+    ...(customBudgetEx !== undefined
+      ? {
+          budgetTiers: [
+            { tier: 'ssf_0ex' as const, labelKo: '맨땅 (0 Ex)', maxEx: 0 },
+            { tier: 'custom' as const, labelKo: `지정 예산 (${Math.round(customBudgetEx)} Ex)`, maxEx: customBudgetEx },
+          ],
+        }
+      : {}),
+    ...(typeof args.includeUnknownPriceUniques === 'boolean'
+      ? { includeUnknownPriceUniques: args.includeUnknownPriceUniques }
+      : {}),
+    ...(typeof args.runAntiMetaPass === 'boolean' ? { runAntiMetaPass: args.runAntiMetaPass } : {}),
+    ...(typeof args.temporalEnabled === 'boolean'
+      ? {
+          temporalPlan: {
+            enabled: args.temporalEnabled,
+            ...(typeof args.tempRespecAllowance === 'number' && Number.isFinite(args.tempRespecAllowance)
+              ? { tempRespecAllowance: Math.max(5, Math.min(30, Math.round(args.tempRespecAllowance))) }
+              : {}),
+          },
+        }
+      : {}),
+    budgetMs:
+      typeof args.budgetMs === 'number' && Number.isFinite(args.budgetMs)
+        ? Math.max(250, Math.min(10_000, Math.round(args.budgetMs)))
+        : 2200,
+  };
+}
+
+function formatOptimizationToolResult(
+  labelKo: string,
+  bundle: NonNullable<AppStore['pob2Bundle']>,
+  pob: AppStore['pob2State'],
+  result: BuildOptimizationResult,
+): AiToolExecutionResult {
+  const best = result.candidates[0] ?? null;
+  let createdProposal: BuildProposal | undefined;
+
+  if (best && best.operations.length > 0) {
+    const sim = simulateBuildProposal(bundle, pob, best.titleKo, best.summaryKo, best.operations);
+    if (sim.ok && sim.proposal) {
+      createdProposal = {
+        ...sim.proposal,
+        audit: {
+          niche: best.niche,
+          engineVerified: 'ts_fast',
+          estimatedCostEx: best.estimatedCostEx,
+          respecPointsUsed: best.respecPointsUsed,
+          certificate: best.certificate,
+          synergyInteractions: [],
+          playability: {
+            grade: best.report.actionsPerSec >= best.report.baseSkillSpeed * 0.9 ? '실전 권장' : '조작감 주의',
+            netManaPerSec: best.report.netManaPerSec,
+            unbuffedRatioPct: null,
+            physMaxHitRatio:
+              best.report.overallEhp > 0
+                ? Math.round((best.report.physMaxHit / best.report.overallEhp) * 1000) / 1000
+                : 0,
+            actionsPerSec: best.report.actionsPerSec,
+            flags: [],
+          },
+          ...(best.temporalPlan ? { temporalPlan: best.temporalPlan } : {}),
+        },
+      };
+    }
+  }
+
+  const compactCandidates = result.candidates.slice(0, 6).map((c) => ({
+    id: c.id,
+    niche: c.niche,
+    budgetTier: c.budgetTier,
+    budgetTierLabelKo: c.budgetTierLabelKo,
+    titleKo: c.titleKo,
+    summaryKo: c.summaryKo,
+    estimatedCostEx: c.estimatedCostEx,
+    respecPointsUsed: c.respecPointsUsed,
+    addedNodeCount: c.addedNodeIds.length,
+    removedNodeCount: c.removedNodeIds.length,
+    anointNodeId: c.anointNodeId,
+    equippedUniques: c.equippedUniques.map((u) => ({ slotId: u.slotId, nameKo: u.nameKo, nameEn: u.nameEn, priceEx: u.priceEx })),
+    antiMetaBlockedKo: c.antiMetaBlockedKo ?? [],
+    temporalPlan: c.temporalPlan ?? null,
+    certificate: c.certificate,
+    metrics: {
+      dps: c.report.effectiveDps,
+      physMaxHit: c.report.physMaxHit,
+      eleMaxHit: c.report.eleMaxHit,
+      chaosMaxHit: c.report.chaosMaxHit,
+      eleResPct: c.report.eleResPct,
+      netManaPerSec: c.report.netManaPerSec,
+      moveSpeedMod: c.report.effectiveMoveSpeedMod,
+      actionsPerSec: c.report.actionsPerSec,
+      freeSpirit: c.report.freeSpirit,
+    },
+    operations: c.operations,
+  }));
+
+  const tierSummary = result.tierResults.map((t) => ({
+    tier: t.tier,
+    labelKo: t.labelKo,
+    maxEx: t.maxEx,
+    feasibleFound: t.feasibleFound,
+    bestDps: t.bestCandidate?.report.effectiveDps ?? null,
+    bestPhysMaxHit: t.bestCandidate?.report.physMaxHit ?? null,
+    estimatedCostEx: t.bestCandidate?.estimatedCostEx ?? null,
+    bottlenecksKo: t.bottlenecksKo,
+  }));
+
+  return {
+    ok: true,
+    labelKo,
+    summaryKo: result.feasibleFound
+      ? `8대 Floor 통과 해 ${result.candidates.length}건 발굴 (${result.diagnostics.evaluations.toLocaleString()}회 평가 · ${result.diagnostics.elapsedMs}ms)`
+      : `요청 조건 내 8대 Floor 통과 해 0건 (무음 완화 없음 · 병목 ${result.bottlenecksKo.length}건 진단)`,
+    data: {
+      feasibleFound: result.feasibleFound,
+      objective: result.objective,
+      bossPreset: result.bossPreset,
+      configLock: result.configLock,
+      floorSpec: result.floorSpec,
+      tierSummary,
+      antiMetaBlockedKo: result.antiMetaBlockedKo,
+      candidates: compactCandidates,
+      bottlenecksKo: result.bottlenecksKo,
+      proposalId: createdProposal?.id ?? null,
+      diagnostics: result.diagnostics,
+    },
+    ...(createdProposal ? { createdProposal } : {}),
+  };
+}
+
 /**
- * Asynchronous AI tool dispatcher. Uses the embedded PoB2 LuaJIT engine (`store.pobPrecise`)
- * when available on desktop to enrich calculation/ranking results, while falling back cleanly
- * to the fast TS engine in web/offline environments.
+ * Asynchronous AI tool dispatcher. Uses Web Worker for heavy optimization and the embedded
+ * PoB2 LuaJIT engine (`store.pobPrecise`) when available on desktop to enrich calculation/ranking
+ * results, while falling back cleanly to the fast TS engine in web/offline environments.
  */
 export async function executeAiToolAsync(
   toolName: string,
@@ -802,6 +1020,29 @@ export async function executeAiToolAsync(
 
   if (opts.signal?.aborted) {
     return makeAborted();
+  }
+
+  if (toolName === 'optimize_build_search') {
+    const labelKo = getAiToolLabelKo(toolName);
+    const bundle = store.pob2Bundle;
+    if (!bundle) {
+      return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+    }
+    try {
+      const req = parseOptimizerRequestArgs(args, store);
+      const result = await runBuildOptimizationInWorker(bundle, store.pob2State, req, {
+        signal: opts.signal,
+        onProgress: opts.onProgress,
+      });
+      return formatOptimizationToolResult(labelKo, bundle, store.pob2State, result);
+    } catch (err) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: err instanceof Error ? err.message : String(err),
+        data: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
   }
 
   const baseResult = executeAiTool(toolName, args, store);
