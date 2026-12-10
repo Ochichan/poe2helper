@@ -1,4 +1,10 @@
-import { POE2_UNIQUE_ITEMS, equipUniqueToSlot, type Poe2UniqueItemDef } from '../data/poe2ItemCatalog';
+import {
+  POE2_UNIQUE_ITEMS,
+  createWeaponSet2FromGear,
+  equipUniqueToSlot,
+  type Poe2UniqueItemDef,
+} from '../data/poe2ItemCatalog';
+import { gearSlotFromPobItemText, socketableNames } from './pobItemText';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type {
   BudgetTierId,
@@ -63,7 +69,10 @@ export interface BuildOptimizerRequest {
   includeUnknownPriceUniques?: boolean;
   extraUniqueCandidates?: OptimizerUniqueCandidate[];
   runAntiMetaPass?: boolean;
+  /** Explicit user-banned uniques applied across all passes. */
   tabooUniques?: string[];
+  /** Live market popular uniques blocked ONLY during the Anti-Meta Taboo Pass (not primary search). */
+  antiMetaPopularUniques?: string[];
   tabooKeystoneIds?: string[];
   temporalPlan?: {
     enabled: boolean;
@@ -72,6 +81,8 @@ export interface BuildOptimizerRequest {
     tempRespecAllowance?: number;
   };
   budgetMs?: number;
+  /** Deterministic evaluation cap (when set, bounds search by eval count instead of wall-clock jitter). */
+  maxEvaluations?: number;
   seed?: number;
 }
 
@@ -109,6 +120,7 @@ export interface BudgetTierOptimizationSummary {
   labelKo: string;
   maxEx: number;
   feasibleFound: boolean;
+  timedOut?: boolean;
   bestCandidate: OptimizedCandidate | null;
   closestInfeasible: OptimizedCandidate | null;
   bottlenecksKo: string[];
@@ -181,6 +193,8 @@ interface EvaluatedGenome {
   respecUsed: number;
   totalMainPoints: number;
   feasible: boolean;
+  extraViolation: number;
+  extraBottlenecksKo: string[];
   totalViolation: number;
 }
 
@@ -540,14 +554,25 @@ export function runBuildOptimization(
   const objective: OptimizerObjective = req.objective ?? 'balanced';
   const bossPreset: BossBaselinePresetId = req.bossPreset ?? defaultBossPresetForLevel(baseState.level);
   const totalBudgetMs = Math.max(250, Math.min(10_000, Math.round(req.budgetMs ?? 3000)));
+  const maxTotalEvaluations =
+    typeof req.maxEvaluations === 'number' && Number.isFinite(req.maxEvaluations) && req.maxEvaluations > 0
+      ? Math.max(20, Math.round(req.maxEvaluations))
+      : null;
   const deadlineAt = startedAt + totalBudgetMs;
 
-  const { evalState: evalBaseState, configLock, floorSpec } = buildBossBaselineState(baseState, {
+  const { evalState: rawEvalBaseState, configLock, floorSpec } = buildBossBaselineState(baseState, {
     preset: bossPreset,
     floorOverrides: req.floorOverrides,
     allowSelfAppliedDebuffs: req.allowSelfAppliedDebuffs ?? false,
     gemsData: bundle.gems,
   });
+  // Clear weapon-set split passives during main-tree optimization so disconnected weapon-set
+  // nodes cannot silently bypass pointCap, respecLimit, or tree connectivity checks.
+  const evalBaseState: Pob2BuildState = {
+    ...rawEvalBaseState,
+    weaponSetNodes: { set1: [], set2: [] },
+  };
+  const sockNames = socketableNames(bundle.socketables);
 
   const cls = bundle.tree.classes.find((c) => c.id === evalBaseState.classId) ?? bundle.tree.classes[0];
   const classStartId = cls?.startNodeId ?? '';
@@ -583,10 +608,16 @@ export function runBuildOptimization(
   let evaluations = 1;
   let timedOut = false;
 
-  const checkStop = (phaseDeadline: number): boolean => {
+  const checkStop = (phaseDeadline: number, phaseEvalCap?: number): boolean => {
     if (hooks.signal?.aborted) return true;
-    if (performance.now() >= Math.min(deadlineAt, phaseDeadline)) {
-      if (performance.now() >= deadlineAt) timedOut = true;
+    if (maxTotalEvaluations !== null) {
+      if (evaluations >= maxTotalEvaluations) return true;
+      if (phaseEvalCap !== undefined && evaluations >= phaseEvalCap) return true;
+      return false;
+    }
+    const now = performance.now();
+    if (now >= Math.min(deadlineAt, phaseDeadline)) {
+      if (now >= deadlineAt) timedOut = true;
       return true;
     }
     return false;
@@ -597,6 +628,8 @@ export function runBuildOptimization(
     respecLimit: number | 'unlimited',
     pointCap: number,
     maxBudgetEx: number,
+    temporalEndgameSet?: ReadonlySet<string>,
+    temporalRentLimit?: number,
   ): EvaluatedGenome => {
     const steiner = buildApproxSteinerTree(cache, genome.anchors, { maxPoints: pointCap });
     const mainNodeIds = steiner.nodeIds;
@@ -608,12 +641,32 @@ export function runBuildOptimization(
 
     const allocatedNodeIds = [...mainNodeIds, ...ascNodeIds];
     const nextGear = { ...evalBaseState.gear };
+    let nextWeaponSet2 = evalBaseState.weaponSet2 ? { ...evalBaseState.weaponSet2 } : undefined;
+    const isWs2 = evalBaseState.activeWeaponSet === 2;
     let estimatedCostEx = 0;
+    let hasDisallowedUnknownPrice = false;
     for (const [slotId, uniq] of Object.entries(genome.uniques) as Array<[GearSlotId, OptimizerUniqueCandidate | undefined]>) {
       if (!uniq) continue;
-      estimatedCostEx += uniq.priceEx ?? 0;
+      if (uniq.priceEx === null) {
+        if (maxBudgetEx <= 0 || !req.includeUnknownPriceUniques) {
+          hasDisallowedUnknownPrice = true;
+        }
+      } else {
+        estimatedCostEx += uniq.priceEx;
+      }
+      let equippedSlot = null;
       if (uniq.catalogDef) {
-        nextGear[slotId] = equipUniqueToSlot(uniq.catalogDef, slotId);
+        equippedSlot = equipUniqueToSlot(uniq.catalogDef, slotId);
+      } else if (uniq.rawText) {
+        equippedSlot = gearSlotFromPobItemText(slotId, uniq.rawText, sockNames);
+      }
+      if (equippedSlot) {
+        if (isWs2 && (slotId === 'weapon' || slotId === 'offhand')) {
+          nextWeaponSet2 = nextWeaponSet2 ?? createWeaponSet2FromGear(nextGear);
+          nextWeaponSet2[slotId] = equippedSlot;
+        } else {
+          nextGear[slotId] = equippedSlot;
+        }
       }
     }
 
@@ -628,6 +681,7 @@ export function runBuildOptimization(
       anointedNodeId: genome.anointNodeId,
       socketedJewels: nextSocketedJewels,
       gear: nextGear,
+      ...(nextWeaponSet2 ? { weaponSet2: nextWeaponSet2 } : {}),
     };
 
     const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, nextState);
@@ -636,15 +690,36 @@ export function runBuildOptimization(
     const objScore = scoreObjective(report, baseReport, objective, floorSpec);
 
     let extraViolation = 0;
-    if (!steiner.connected) extraViolation += 10;
+    const extraBottlenecksKo: string[] = [];
+    if (!steiner.connected) {
+      extraViolation += 10;
+      extraBottlenecksKo.push('패시브 트리 연결성 불일치');
+    }
     if (steiner.totalPoints > pointCap) {
       extraViolation += (steiner.totalPoints - pointCap) / Math.max(1, pointCap);
+      extraBottlenecksKo.push(`패시브 포인트 상한 초과 (${steiner.totalPoints}P / 상한 ${pointCap}P)`);
     }
     if (respecLimit !== 'unlimited' && respecUsed > respecLimit) {
       extraViolation += ((respecUsed - respecLimit) / Math.max(1, respecLimit)) * 2;
+      extraBottlenecksKo.push(`리스펙 허용치 초과 (${respecUsed}P / 상한 ${respecLimit}P)`);
+    }
+    if (temporalEndgameSet && temporalRentLimit !== undefined) {
+      let rentCount = 0;
+      for (const id of mainNodeIds) {
+        if (id !== classStartId && !temporalEndgameSet.has(id)) rentCount++;
+      }
+      if (rentCount > temporalRentLimit) {
+        extraViolation += ((rentCount - temporalRentLimit) / Math.max(1, temporalRentLimit)) * 2;
+        extraBottlenecksKo.push(`임시 임대 상한 초과 (${rentCount}P / 상한 ${temporalRentLimit}P)`);
+      }
+    }
+    if (hasDisallowedUnknownPrice) {
+      extraViolation += 2;
+      extraBottlenecksKo.push(`시세 미확인 고유 아이템은 현재 예산 계층(${maxBudgetEx} Ex)에서 허용되지 않음`);
     }
     if (estimatedCostEx > maxBudgetEx + 1e-6) {
       extraViolation += (estimatedCostEx - maxBudgetEx) / Math.max(1, maxBudgetEx);
+      extraBottlenecksKo.push(`예산 초과 (${Math.round(estimatedCostEx)} Ex / 상한 ${maxBudgetEx} Ex)`);
     }
 
     const totalViolation = floorEval.violationScore + extraViolation;
@@ -662,6 +737,8 @@ export function runBuildOptimization(
       respecUsed,
       totalMainPoints: steiner.totalPoints,
       feasible,
+      extraViolation,
+      extraBottlenecksKo,
       totalViolation,
     };
   };
@@ -676,12 +753,17 @@ export function runBuildOptimization(
     tabooUniques: ReadonlySet<string>;
     warmSeedGenomes: Genome[];
     phaseBudgetMs: number;
+    phaseEvalBudget?: number;
     niche: BuildProposalAudit['niche'];
     antiMetaBlockedKo?: string[];
     referenceEndgameSet?: ReadonlySet<string>;
-    temporalMeta?: { currentLevel: number; targetLevel: number };
-  }): { bestFeasible: OptimizedCandidate | null; closestInfeasible: OptimizedCandidate | null; eliteGenomes: Genome[] } => {
-    const phaseDeadline = performance.now() + opts.phaseBudgetMs;
+    temporalMeta?: { currentLevel: number; targetLevel: number; tempAllowance: number };
+  }): { bestFeasible: OptimizedCandidate | null; closestInfeasible: OptimizedCandidate | null; closestBottlenecksKo: string[]; eliteGenomes: Genome[] } => {
+    const phaseStart = performance.now();
+    const phaseDeadline = phaseStart + opts.phaseBudgetMs;
+    const phaseEvalCap = opts.phaseEvalBudget !== undefined ? evaluations + opts.phaseEvalBudget : undefined;
+    const stage1AEvalCap =
+      opts.phaseEvalBudget !== undefined ? evaluations + Math.max(12, Math.floor(opts.phaseEvalBudget * 0.7)) : undefined;
     const profiles = profileAnchors(
       bundle,
       evalBaseState,
@@ -730,9 +812,11 @@ export function runBuildOptimization(
       for (const [slot, u] of Object.entries(ws.uniques) as Array<[GearSlotId, OptimizerUniqueCandidate | undefined]>) {
         if (!u) continue;
         if (opts.tabooUniques.has(normalizeName(u.nameEn))) continue;
-        if ((u.priceEx ?? 0) + cost <= opts.maxEx) {
+        if (u.priceEx === null && (opts.maxEx <= 0 || !req.includeUnknownPriceUniques)) continue;
+        const uCost = u.priceEx ?? 0;
+        if (opts.maxEx > 0 && uCost + cost <= opts.maxEx) {
           filteredUniques[slot] = u;
-          cost += u.priceEx ?? 0;
+          cost += uCost;
         }
       }
       seeds.push({ anchors: filteredAnchors, anointNodeId: ws.anointNodeId, uniques: filteredUniques });
@@ -779,20 +863,27 @@ export function runBuildOptimization(
     };
 
     for (const g of seeds) {
-      if (checkStop(phaseDeadline)) break;
-      const ev = evaluateGenome(g, opts.respecLimit, opts.pointCap, opts.maxEx);
+      if (checkStop(phaseDeadline, phaseEvalCap)) break;
+      const ev = evaluateGenome(
+        g,
+        opts.respecLimit,
+        opts.pointCap,
+        opts.maxEx,
+        opts.referenceEndgameSet,
+        opts.temporalMeta?.tempAllowance,
+      );
       recordEval(ev);
       pop.push(ev);
     }
     pop.sort((a, b) => (isBetterEval(a, b) ? -1 : 1));
 
     // Stage 1A: Macro Anchor GA + Simulated Annealing (70% of phase budget)
-    const stage1ADeadline = performance.now() + opts.phaseBudgetMs * 0.7;
+    const stage1ADeadline = phaseStart + opts.phaseBudgetMs * 0.7;
     const maxIters = 180;
     let current = pop[0];
 
     for (let iter = 0; iter < maxIters && current; iter++) {
-      if (checkStop(stage1ADeadline)) break;
+      if (checkStop(stage1ADeadline, stage1AEvalCap)) break;
       const temp = Math.max(0.05, 1 - iter / maxIters);
 
       // Crossover (25%) vs Mutation (75%)
@@ -860,6 +951,8 @@ export function runBuildOptimization(
         opts.respecLimit,
         opts.pointCap,
         opts.maxEx,
+        opts.referenceEndgameSet,
+        opts.temporalMeta?.tempAllowance,
       );
       recordEval(childEval);
 
@@ -899,7 +992,7 @@ export function runBuildOptimization(
       // 1-for-1 equal-length highway swaps (choosing small travel nodes with better stats)
       const highwaySwaps = findAlternativeEqualPathSwaps(cache, workingSet, protectedIdx, 16);
       for (const sw of highwaySwaps) {
-        if (checkStop(phaseDeadline)) break;
+        if (checkStop(phaseDeadline, phaseEvalCap)) break;
         const trial = new Set(workingSet);
         trial.delete(sw.dropIdx);
         trial.add(sw.addIdx);
@@ -908,6 +1001,11 @@ export function runBuildOptimization(
         let respecUsed = 0;
         for (const id of baseMainSet) if (id !== classStartId && !trialIds.includes(id)) respecUsed++;
         if (opts.respecLimit !== 'unlimited' && respecUsed > opts.respecLimit) continue;
+        if (opts.referenceEndgameSet && opts.temporalMeta) {
+          let rentCount = 0;
+          for (const id of trialIds) if (id !== classStartId && !opts.referenceEndgameSet.has(id)) rentCount++;
+          if (rentCount > opts.temporalMeta.tempAllowance) continue;
+        }
         const trialState: Pob2BuildState = {
           ...workingState,
           allocatedNodeIds: [...trialIds, ...ascNodeIds],
@@ -916,17 +1014,18 @@ export function runBuildOptimization(
         evaluations++;
         const trialFloor = evaluateHardFloors(floorInputFromTsReport(trialRep, trialState), floorSpec);
         const trialObj = scoreObjective(trialRep, baseReport, objective, floorSpec);
+        const trialFeasible = trialFloor.feasible && ev.extraViolation === 0;
         const improves =
-          (trialFloor.feasible && !workingFeasible) ||
-          (trialFloor.feasible === workingFeasible &&
-            (trialFloor.feasible ? trialObj > workingObj + 1e-6 : trialFloor.violationScore < workingFloor.violationScore - 1e-6));
+          (trialFeasible && !workingFeasible) ||
+          (trialFeasible === workingFeasible &&
+            (trialFeasible ? trialObj > workingObj + 1e-6 : trialFloor.violationScore < workingFloor.violationScore - 1e-6));
         if (improves) {
           workingSet = trial;
           workingState = trialState;
           workingReport = trialRep;
           workingFloor = trialFloor;
           workingObj = trialObj;
-          workingFeasible = trialFloor.feasible;
+          workingFeasible = trialFeasible;
         }
       }
 
@@ -938,7 +1037,7 @@ export function runBuildOptimization(
       // Exact Branch-and-Bound optimal support links for the refined state
       const activeSetup = workingState.skills.find((s) => s.id === workingState.activeSkillSetupId) ?? workingState.skills[0];
       let optimalSupportIds: string[] = activeSetup ? [...activeSetup.supportIds] : [];
-      if (activeSetup && !checkStop(phaseDeadline)) {
+      if (activeSetup && !checkStop(phaseDeadline, phaseEvalCap)) {
         const optSup = computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, workingState);
         const targetLinks = Math.max(2, Math.min(6, activeSetup.linkSockets));
         const step = optSup.steps.find((st) => st.links === targetLinks) ?? optSup.steps[optSup.steps.length - 1];
@@ -954,8 +1053,8 @@ export function runBuildOptimization(
           evaluations++;
           const supFloor = evaluateHardFloors(floorInputFromTsReport(supRep, withSupState), floorSpec);
           const supObj = scoreObjective(supRep, baseReport, objective, floorSpec);
-          // Only adopt support swap if it preserves feasibility (e.g. doesn't break mana sustain Floor!)
-          if (supFloor.feasible && (!workingFeasible || supObj >= workingObj)) {
+          // Only adopt support swap if it preserves full feasibility (both 8 floors and non-floor constraints!)
+          if (supFloor.feasible && ev.extraViolation === 0 && (!workingFeasible || supObj >= workingObj)) {
             workingState = withSupState;
             workingReport = supRep;
             workingFloor = supFloor;
@@ -992,7 +1091,7 @@ export function runBuildOptimization(
       let temporalPlan: OptimizedCandidate['temporalPlan'];
       if (opts.referenceEndgameSet && opts.temporalMeta) {
         const rentNodeIds = [...finalMainSet].filter((id) => id !== classStartId && !opts.referenceEndgameSet!.has(id));
-        const endgamePivotNodeIds = [...opts.referenceEndgameSet].filter((id) => !finalMainSet.has(id)).slice(0, 24);
+        const endgamePivotNodeIds = [...opts.referenceEndgameSet].filter((id) => !finalMainSet.has(id));
         temporalPlan = {
           currentLevel: opts.temporalMeta.currentLevel,
           targetLevel: opts.temporalMeta.targetLevel,
@@ -1047,9 +1146,15 @@ export function runBuildOptimization(
       };
     };
 
+    const closestRef = closestInfeasible as EvaluatedGenome | null;
+    const closestBottlenecksKo = closestRef
+      ? Array.from(new Set([...closestRef.floorEval.bottlenecksKo, ...closestRef.extraBottlenecksKo]))
+      : [...baseFloorEval.bottlenecksKo];
+
     return {
       bestFeasible: refineTarget(bestFeasible),
       closestInfeasible: refineTarget(closestInfeasible),
+      closestBottlenecksKo,
       eliteGenomes: pop.slice(0, 4).map((e) => e.genome),
     };
   };
@@ -1064,13 +1169,33 @@ export function runBuildOptimization(
   const runTemporal =
     req.temporalPlan?.enabled ?? evalBaseState.level < 80;
   const totalPasses = budgetTiers.length + (runAntiMeta ? 1 : 0) + (runTemporal ? 1 : 0);
-  const perPassMs = Math.max(180, Math.floor((totalBudgetMs * 0.88) / Math.max(1, totalPasses)));
+  const perPassEvalBudget =
+    maxTotalEvaluations !== null
+      ? Math.max(8, Math.floor((maxTotalEvaluations - 1) / Math.max(1, totalPasses)))
+      : undefined;
 
   const tierResults: BudgetTierOptimizationSummary[] = [];
   let warmSeeds: Genome[] = [];
 
-  for (const tierSpec of budgetTiers) {
-    if (checkStop(deadlineAt)) break;
+  for (let tierIdx = 0; tierIdx < budgetTiers.length; tierIdx++) {
+    const tierSpec = budgetTiers[tierIdx];
+    const remainingPasses = Math.max(1, totalPasses - tierIdx);
+    const remainingMs = Math.max(0, deadlineAt - performance.now());
+    if (checkStop(deadlineAt)) {
+      // Never silently omit budget tiers — emit an explicit timedOut summary entry.
+      tierResults.push({
+        tier: tierSpec.tier,
+        labelKo: tierSpec.labelKo,
+        maxEx: tierSpec.maxEx,
+        feasibleFound: false,
+        timedOut: true,
+        bestCandidate: null,
+        closestInfeasible: null,
+        bottlenecksKo: ['시간 예산 초과로 이 예산 계층 탐색이 생략되었습니다.'],
+      });
+      continue;
+    }
+    const tierBudgetMs = Math.max(30, Math.floor((remainingMs * 0.92) / remainingPasses));
     hooks.onProgress?.(`예산 계층 [${tierSpec.labelKo}] 거시 앵커 슈타이너 트리 탐색 중…`);
     const pass = runSearchPass({
       labelKo: tierSpec.labelKo,
@@ -1081,7 +1206,8 @@ export function runBuildOptimization(
       tabooKeystones: initialTabooKeystones,
       tabooUniques: initialTabooUniques,
       warmSeedGenomes: warmSeeds,
-      phaseBudgetMs: perPassMs,
+      phaseBudgetMs: tierBudgetMs,
+      phaseEvalBudget: perPassEvalBudget,
       niche: 'alien',
     });
     warmSeeds = pass.eliteGenomes;
@@ -1094,17 +1220,28 @@ export function runBuildOptimization(
       closestInfeasible: pass.bestFeasible ? null : pass.closestInfeasible,
       bottlenecksKo: pass.bestFeasible
         ? []
-        : pass.closestInfeasible?.floorEval.bottlenecksKo ?? baseFloorEval.bottlenecksKo,
+        : pass.closestBottlenecksKo.length > 0
+          ? pass.closestBottlenecksKo
+          : baseFloorEval.bottlenecksKo,
     });
   }
 
-  // 2. Anti-Meta Taboo Pass: intentionally block Pass-1 winner keystones/uniques + top expensive meta uniques
+  // 2. Anti-Meta Taboo Pass: intentionally block Pass-1 winner keystones/uniques + live/fallback popular meta uniques
   let antiMetaCandidate: OptimizedCandidate | null = null;
   const antiMetaBlockedKo: string[] = [];
   if (runAntiMeta && !checkStop(deadlineAt)) {
     hooks.onProgress?.('반(反)메타 탭부 패스: 인기 유니크·키스톤 봉쇄 후 구석 우회 시너지 탐색 중…');
     const tabooKeystones = new Set<string>(initialTabooKeystones);
     const tabooUniques = new Set<string>(initialTabooUniques);
+
+    // Block live market popular uniques ONLY in the Anti-Meta Pass (never in primary 4-tier search)
+    for (const popName of req.antiMetaPopularUniques ?? []) {
+      const norm = normalizeName(popName);
+      if (norm && !tabooUniques.has(norm)) {
+        tabooUniques.add(norm);
+        if (antiMetaBlockedKo.length < 12) antiMetaBlockedKo.push(`실시간 인기 고유: ${popName}`);
+      }
+    }
 
     // Block keystones currently allocated OR picked by best tier winners
     for (const id of evalBaseState.allocatedNodeIds) {
@@ -1140,6 +1277,8 @@ export function runBuildOptimization(
     }
 
     const antiTier = budgetTiers[Math.min(2, budgetTiers.length - 1)] ?? budgetTiers[0];
+    const antiRemainingMs = Math.max(0, deadlineAt - performance.now());
+    const antiBudgetMs = Math.max(30, Math.floor((antiRemainingMs * 0.92) / (runTemporal ? 2 : 1)));
     const antiPass = runSearchPass({
       labelKo: antiTier.labelKo,
       tier: antiTier.tier,
@@ -1149,7 +1288,8 @@ export function runBuildOptimization(
       tabooKeystones,
       tabooUniques,
       warmSeedGenomes: [],
-      phaseBudgetMs: perPassMs,
+      phaseBudgetMs: antiBudgetMs,
+      phaseEvalBudget: perPassEvalBudget,
       niche: 'anti_meta_alien',
       antiMetaBlockedKo: antiMetaBlockedKo.slice(0, 8),
     });
@@ -1170,6 +1310,7 @@ export function runBuildOptimization(
     const endgameRefSet = new Set(endgameRef.filter((id) => !bundle.tree.nodes[id]?.asc));
 
     const tempTier = budgetTiers[Math.min(1, budgetTiers.length - 1)] ?? budgetTiers[0];
+    const tempRemainingMs = Math.max(30, Math.floor((deadlineAt - performance.now()) * 0.95));
     const tempPass = runSearchPass({
       labelKo: `Lv.${currentLevel} 임시 임대 (${tempTier.labelKo})`,
       tier: tempTier.tier,
@@ -1179,10 +1320,11 @@ export function runBuildOptimization(
       tabooKeystones: initialTabooKeystones,
       tabooUniques: initialTabooUniques,
       warmSeedGenomes: warmSeeds,
-      phaseBudgetMs: perPassMs,
+      phaseBudgetMs: tempRemainingMs,
+      phaseEvalBudget: perPassEvalBudget,
       niche: 'temporal_rent',
       referenceEndgameSet: endgameRefSet,
-      temporalMeta: { currentLevel, targetLevel },
+      temporalMeta: { currentLevel, targetLevel, tempAllowance },
     });
     temporalCandidate = tempPass.bestFeasible;
   }
