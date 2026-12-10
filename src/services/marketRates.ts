@@ -305,7 +305,6 @@ export function parsePoeNinjaUniqueEconomy(
     const primaryVal = toPositiveFinite(row.primaryValue);
     const exaltedVal = toPositiveFinite(row.exaltedValue);
     const divineVal = toPositiveFinite(row.divineValue);
-    const chaosVal = toPositiveFinite(row.chaosEquivalent) ?? toPositiveFinite(row.chaosValue);
 
     let priceEx: number | null = null;
     if (primaryVal !== null && exaltedPerPrimary !== null) {
@@ -314,8 +313,6 @@ export function parsePoeNinjaUniqueEconomy(
       priceEx = exaltedVal;
     } else if (divineVal !== null && effectiveDivineRate !== null) {
       priceEx = divineVal * effectiveDivineRate;
-    } else if (chaosVal !== null) {
-      priceEx = chaosVal;
     }
 
     if (priceEx !== null) {
@@ -583,7 +580,10 @@ export async function fetchUniqueMarketSnapshot(
       const raw = (await resp.json()) as unknown;
       const validated = validateUniqueSnapshotPayload(raw, cleanLeague, options?.divineExRate);
       if (!validated) return buildOfflineSnapshot();
-      uniqueMarketCache.set(cacheKey, { fetchedAt: now, data: validated });
+      // Only cache live snapshots so transient offline failures retry on the next request.
+      if (validated.isLive) {
+        uniqueMarketCache.set(cacheKey, { fetchedAt: now, data: validated });
+      }
       return validated;
     } finally {
       clearTimeout(timeout);

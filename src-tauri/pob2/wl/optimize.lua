@@ -1004,12 +1004,96 @@ function M.batchEvaluateCandidates(args)
 					if okEval and output then
 						local stats = read_full_stats(b, output, true)
 						local deltas, pct = compare_full(baseStats, stats)
+						local candUnbuffedRatioPct = null
+						if includeUnbuffed and now_ms() - started < budgetMs then
+							local effDps = primary_dps(stats)
+							if effDps > 0 then
+								local spec = b.spec
+								local savedAlloc = {}
+								for nid, nd in pairs(spec.allocNodes or {}) do
+									savedAlloc[nid] = nd
+								end
+								local activeSet = b.itemsTab.activeItemSet
+								local savedSlots = {}
+								local savedTemps = {}
+								local nextTempId = -201
+								local prevMode = b.calcsTab.input.misc_buffMode
+								local okCU = pcall(function()
+									for nd in pairs(addNodes) do
+										nd.alloc = true
+										spec.allocNodes[nd.id] = nd
+									end
+									for nd in pairs(removeNodes) do
+										nd.alloc = false
+										spec.allocNodes[nd.id] = nil
+									end
+									for _, sw in ipairs(swaps) do
+										local sl = b.itemsTab.slots[sw.slotName]
+										if sl then
+											local setSl = activeSet and activeSet[sw.slotName]
+											savedSlots[sw.slotName] = {
+												slot = sl,
+												origSel = sl.selItemId,
+												setSlot = setSl,
+												origSetSel = setSl and setSl.selItemId or nil,
+											}
+											local tempId = nextTempId
+											nextTempId = nextTempId - 1
+											savedTemps[tempId] = b.itemsTab.items[tempId]
+											b.itemsTab.items[tempId] = sw.item
+											sl.selItemId = tempId
+											if setSl then
+												setSl.selItemId = tempId
+											end
+										end
+									end
+									b.calcsTab.input.misc_buffMode = "UNBUFFED"
+									spec:BuildAllDependsAndPaths()
+									b.modFlag = true
+									wl.recalc()
+									if b.calcsTab.calcsOutput then
+										local cuStats = read_full_stats(b, b.calcsTab.calcsOutput, true)
+										local unbDps = primary_dps(cuStats)
+										if unbDps >= 0 then
+											candUnbuffedRatioPct = round2(unbDps / effDps * 100)
+										end
+									end
+								end)
+								for nid, nd in pairs(spec.allocNodes or {}) do
+									if not savedAlloc[nid] then
+										nd.alloc = false
+										spec.allocNodes[nid] = nil
+									end
+								end
+								for nid, nd in pairs(savedAlloc) do
+									nd.alloc = true
+									spec.allocNodes[nid] = nd
+								end
+								for _, rec in pairs(savedSlots) do
+									rec.slot.selItemId = rec.origSel
+									if rec.setSlot then
+										rec.setSlot.selItemId = rec.origSetSel
+									end
+								end
+								for tempId, prev in pairs(savedTemps) do
+									b.itemsTab.items[tempId] = prev
+								end
+								b.calcsTab.input.misc_buffMode = prevMode
+								spec:BuildAllDependsAndPaths()
+								b.modFlag = true
+								pcall(wl.recalc)
+								if okCU then
+									calcFunc, calcBase = misc_calculator(b, gemSnap)
+								end
+							end
+						end
 						t_insert(results, {
 							id = cid,
 							ok = true,
 							stats = stats,
 							deltas = deltas,
 							pct = pct,
+							unbuffedRatioPct = candUnbuffedRatioPct,
 						})
 					else
 						t_insert(results, {
@@ -1320,8 +1404,10 @@ function M.ablateCandidate(args)
 									groupBLabel = groups[j].label,
 									soloADpsPct = round2(si.dpsPct),
 									soloAEhpPct = round2(si.ehpPct),
+									soloAPhysMaxHitPct = round2(si.physPct),
 									soloBDpsPct = round2(sj.dpsPct),
 									soloBEhpPct = round2(sj.ehpPct),
+									soloBPhysMaxHitPct = round2(sj.physPct),
 									combinedDpsPct = round2(pDps),
 									combinedEhpPct = round2(pEhp),
 									combinedPhysMaxHitPct = round2(pPhys),

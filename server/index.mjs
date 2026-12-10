@@ -87,7 +87,6 @@ function parsePoeNinjaUniqueEconomy(json, fallbackDivineExRate) {
     const primaryVal = toPositiveFinite(row.primaryValue);
     const exaltedVal = toPositiveFinite(row.exaltedValue);
     const divineVal = toPositiveFinite(row.divineValue);
-    const chaosVal = toPositiveFinite(row.chaosEquivalent) ?? toPositiveFinite(row.chaosValue);
 
     let priceEx = null;
     if (primaryVal !== null && exaltedPerPrimary !== null) {
@@ -96,8 +95,6 @@ function parsePoeNinjaUniqueEconomy(json, fallbackDivineExRate) {
       priceEx = exaltedVal;
     } else if (divineVal !== null && effectiveDivineRate !== null) {
       priceEx = divineVal * effectiveDivineRate;
-    } else if (chaosVal !== null) {
-      priceEx = chaosVal;
     }
 
     if (priceEx !== null) {
@@ -515,16 +512,28 @@ export function createSquadServer(options = {}) {
       popularUniqueNames: [],
     });
 
+    const cacheSnapshot = (snap) => {
+      if (!snap.isLive) return;
+      if (uniqueMarketCacheByLeague.size >= 32) {
+        const oldestKey = uniqueMarketCacheByLeague.keys().next().value;
+        if (oldestKey !== undefined) uniqueMarketCacheByLeague.delete(oldestKey);
+      }
+      uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: snap });
+    };
+
     try {
       if (skipExternalFetch) {
-        const offline = buildOfflineSnapshot();
-        uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: offline });
-        return offline;
+        return buildOfflineSnapshot();
       }
 
       const encodedLeague = encodeURIComponent(cleanLeague);
       const priceExByName = {};
       const listingCountByName = {};
+      const fallbackRates = await getMarketRates(cleanLeague).catch(() => null);
+      const fallbackDivine =
+        fallbackRates?.items?.find((it) => it.id === 'divine')?.priceEx ??
+        FALLBACK_MARKET_RATES.items.find((it) => it.id === 'divine')?.priceEx ??
+        112;
       let divineExRate = null;
       let liveSource = '';
 
@@ -538,7 +547,7 @@ export function createSquadServer(options = {}) {
 
       for (const json of ninjaResults) {
         if (!json) continue;
-        const parsed = parsePoeNinjaUniqueEconomy(json);
+        const parsed = parsePoeNinjaUniqueEconomy(json, fallbackDivine);
         mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
         if (parsed.divineExRate !== null) {
           divineExRate = parsed.divineExRate;
@@ -563,9 +572,7 @@ export function createSquadServer(options = {}) {
       }
 
       if (Object.keys(priceExByName).length === 0) {
-        const offline = buildOfflineSnapshot();
-        uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: offline });
-        return offline;
+        return buildOfflineSnapshot();
       }
 
       const snapshot = {
@@ -578,7 +585,7 @@ export function createSquadServer(options = {}) {
         popularUniqueNames: extractPopularUniqueNames(priceExByName, listingCountByName),
         ...(Object.keys(listingCountByName).length > 0 ? { listingCountByName } : {}),
       };
-      uniqueMarketCacheByLeague.set(cacheKey, { fetchedAt: now, data: snapshot });
+      cacheSnapshot(snapshot);
       return snapshot;
     } catch {
       return buildOfflineSnapshot();
@@ -628,6 +635,10 @@ export function createSquadServer(options = {}) {
       }
 
       if (pathname === '/api/market/uniques' && method === 'GET') {
+        if (!checkRateLimit(`market:${clientIp}`, 30)) {
+          sendJson(res, 429, { error: '시세 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         const snapshot = await getUniqueMarketSnapshot(league);
         sendJson(res, 200, snapshot);

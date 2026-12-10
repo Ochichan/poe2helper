@@ -86,7 +86,7 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     expect(parsed.priceExByName['tabula-rasa']).toBe(15.7);
     expect(parsed.priceExByName['zero item']).toBeUndefined();
 
-    // Fallback divine rate when core.rates.exalted is absent
+    // Fallback divine rate when core.rates.exalted is absent; unconverted chaosEquivalent is NOT treated as Exalted.
     const noRatePayload = {
       core: { primary: 'divine' },
       lines: [
@@ -99,7 +99,7 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     expect(fallbackParsed.divineExRate).toBe(110);
     expect(fallbackParsed.priceExByName['dream fragments']).toBe(825);
     expect(fallbackParsed.priceExByName['ingenuity']).toBe(356.4);
-    expect(fallbackParsed.priceExByName['budget ring']).toBe(9.4);
+    expect(fallbackParsed.priceExByName['budget ring']).toBeUndefined();
   });
 
   it('parsePoe2ScoutUniqueEconomy가 currentPrice, 중복 최저가 및 quantity 합산을 파싱한다', () => {
