@@ -30,21 +30,51 @@ function ensureProposalDiffSurfaces(
   createdProposals: readonly BuildProposal[],
 ): A2uiSurfaceState[] {
   if (createdProposals.length === 0) return [...surfaces];
-  const coveredIds = new Set<string>();
+  const coveredDiffIds = new Set<string>();
+  const coveredAuditIds = new Set<string>();
   for (const surf of surfaces) {
     if (!isSurfaceRenderable(surf)) continue;
     for (const comp of Object.values(surf.components)) {
-      if (comp.componentType !== 'BuildDiffCard') continue;
       const pid = comp.properties?.proposalId;
-      if (typeof pid === 'string' && pid.trim()) {
-        coveredIds.add(pid.trim());
-      }
+      if (typeof pid !== 'string' || !pid.trim()) continue;
+      if (comp.componentType === 'BuildDiffCard') coveredDiffIds.add(pid.trim());
+      if (comp.componentType === 'BuildAuditCard') coveredAuditIds.add(pid.trim());
     }
   }
-  const missing = createdProposals.filter((p) => !coveredIds.has(p.id));
-  if (missing.length === 0) return [...surfaces];
 
-  const childIds = missing.map((_, idx) => `diff_${idx}`);
+  const childIds: string[] = [];
+  const cardComponents: Array<{
+    id: string;
+    '@catalogId': 'wraeclast-poe2';
+    componentType: 'BuildAuditCard' | 'BuildDiffCard';
+    properties: { proposalId: string };
+  }> = [];
+
+  createdProposals.forEach((prop, idx) => {
+    if (prop.audit && !coveredAuditIds.has(prop.id)) {
+      const id = `audit_${idx}`;
+      childIds.push(id);
+      cardComponents.push({
+        id,
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildAuditCard',
+        properties: { proposalId: prop.id },
+      });
+    }
+    if (!coveredDiffIds.has(prop.id)) {
+      const id = `diff_${idx}`;
+      childIds.push(id);
+      cardComponents.push({
+        id,
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: prop.id },
+      });
+    }
+  });
+
+  if (childIds.length === 0) return [...surfaces];
+
   const components = [
     {
       id: 'root',
@@ -52,12 +82,7 @@ function ensureProposalDiffSurfaces(
       properties: { gap: 10 },
       children: childIds,
     },
-    ...missing.map((prop, idx) => ({
-      id: childIds[idx],
-      '@catalogId': 'wraeclast-poe2' as const,
-      componentType: 'BuildDiffCard',
-      properties: { proposalId: prop.id },
-    })),
+    ...cardComponents,
   ];
 
   return applyA2uiEnvelopes(surfaces, [
@@ -252,6 +277,91 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       `- **예산 ${budgetEx} Ex 맞춤 거래 가중치:** **${tradeData?.slotKo ?? '핵심 부위'}** 공식 거래소 필터를 함께 생성했습니다.`,
       '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.',
     ].join('\n');
+  } else if (/괴물|외계인|극효율|반메타|반\(반\)메타|슈타이너|임시\s*임대|예산\s*계층/.test(q)) {
+    const objective = /생존|탱|방어|ehp/i.test(q)
+      ? 'ehp'
+      : /최대\s*피격|원샷|max\s*hit/i.test(q)
+        ? 'max_hit'
+        : /딜|화력|dps/i.test(q)
+          ? 'dps'
+          : 'balanced';
+    const optRes = await runTool('optimize_build_search', {
+      objective,
+      runAntiMetaPass: true,
+      budgetMs: 1800,
+    });
+    const optData = optRes.data as {
+      feasibleFound?: boolean;
+      configLock?: { bossPresetLabelKo: string };
+      candidates?: Array<{ titleKo: string; summaryKo: string; niche: string }>;
+      bottlenecksKo?: string[];
+      antiMetaBlockedKo?: string[];
+    };
+    const childIds: string[] = [];
+    const components: Array<Record<string, unknown>> = [];
+    if (optRes.createdProposal) {
+      if (optRes.createdProposal.audit) {
+        childIds.push('audit_card');
+        components.push({
+          id: 'audit_card',
+          '@catalogId': 'wraeclast-poe2',
+          componentType: 'BuildAuditCard',
+          properties: { proposalId: optRes.createdProposal.id },
+        });
+      }
+      childIds.push('diff_card');
+      components.push({
+        id: 'diff_card',
+        '@catalogId': 'wraeclast-poe2',
+        componentType: 'BuildDiffCard',
+        properties: { proposalId: optRes.createdProposal.id },
+      });
+    }
+    if (!optData.feasibleFound && (optData.bottlenecksKo?.length ?? 0) > 0) {
+      childIds.push('bottleneck_alert');
+      components.push({
+        id: 'bottleneck_alert',
+        componentType: 'Alert',
+        properties: {
+          tone: 'amber',
+          title: '8대 하드 Floor 통과 해 0건 (무음 완화 금지)',
+          message: optData.bottlenecksKo!.slice(0, 4).join(' · '),
+        },
+      });
+    }
+    if (childIds.length > 0) {
+      await runTool('render_a2ui_surface', {
+        envelopes: [
+          {
+            protocolVersion: '1.0',
+            agent_to_renderer: {
+              type: 'createSurface',
+              surfaceId: `alien-opt-${Date.now()}`,
+              supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+              components: [
+                { id: 'root', componentType: 'Column', properties: { gap: 10 }, children: childIds },
+                ...components,
+              ] as never,
+            },
+          },
+        ],
+      });
+    }
+    markdown = optData.feasibleFound
+      ? [
+          `**${optData.configLock?.bossPresetLabelKo ?? '피너클 보스 기본 설정'}** (플라스크·충전·미증명 디버프 OFF) 기준으로 8대 하드 Floor를 모두 통과한 후보 **${optData.candidates?.length ?? 0}건**을 발굴했습니다.`,
+          ...(optData.candidates ?? []).slice(0, 3).map((c) => `- **${c.titleKo}:** ${c.summaryKo}`),
+          optData.antiMetaBlockedKo?.length
+            ? `- **반(反)메타 패스 봉쇄 목록:** ${optData.antiMetaBlockedKo.slice(0, 4).join(', ')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `요청 조건(**${optData.configLock?.bossPresetLabelKo ?? '보스 기본 설정'}** · 플라스크 OFF) 안에서 **8대 하드 Floor**를 모두 통과하는 해를 찾지 못했습니다. (무음 완화 금지 원칙에 따라 임의로 기준을 낮추지 않았습니다.)`,
+          `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
+          '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
+        ].join('\n');
   } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
     const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
     const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];

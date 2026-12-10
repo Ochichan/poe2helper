@@ -8,13 +8,15 @@ import {
   ExternalLink,
   GitBranch,
   GitCompareArrows,
+  Lock,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
-import type { BuildProposal } from '../../types/ai';
+import type { BudgetTierId, BuildProposal, BuildProposalAudit } from '../../types/ai';
 import {
   ALLOWED_A2UI_COMPONENTS,
   MAX_A2UI_RENDER_DEPTH,
@@ -58,6 +60,46 @@ function toneClass(tone: string): string {
   if (tone === 'gold' || tone === 'warning') return 'tag-gold';
   if (tone === 'crimson' || tone === 'danger' || tone === 'error') return 'tag-crimson';
   return 'tag-quiet';
+}
+
+const AUDIT_NICHE_META: Record<BuildProposalAudit['niche'], { label: string; toneClass: string }> = {
+  alien: { label: '외계인 탐색해', toneClass: 'tag-sky' },
+  anti_meta_alien: { label: '반(反)메타 우회해', toneClass: 'tag-gold' },
+  temporal_rent: { label: '임시 임대→철거', toneClass: 'tag-gold' },
+  playable: { label: '실전 균형', toneClass: 'tag-jade' },
+  minimal: { label: '최소 변경', toneClass: 'tag-quiet' },
+};
+
+const BUDGET_TIER_LABELS: Record<BudgetTierId, string> = {
+  ssf_0ex: '0 Ex (맨땅)',
+  budget_20ex: '저예산 ≤20 Ex',
+  mid_1div: '중급 ~1 Div',
+  end_5div: '엔드 ~5 Div',
+  custom: '사용자 예산',
+};
+
+function formatAuditBudget(estimatedCostEx: number | null, budgetTier?: BudgetTierId): string | null {
+  if (estimatedCostEx === 0) return '0 Ex (맨땅)';
+  if (estimatedCostEx !== null && Number.isFinite(estimatedCostEx)) return `예상 ~${estimatedCostEx} Ex`;
+  if (budgetTier) return BUDGET_TIER_LABELS[budgetTier] ?? budgetTier;
+  return null;
+}
+
+function formatSignedPct(value: number): string {
+  return `${value >= 0 ? '+' : ''}${value.toFixed(1)}%`;
+}
+
+function hasProposalTreeOps(proposal?: BuildProposal): boolean {
+  return Boolean(
+    proposal?.operations.some(
+      (op) =>
+        op.kind === 'allocate_node_path' ||
+        op.kind === 'unallocate_node' ||
+        op.kind === 'respec_tree' ||
+        op.kind === 'set_anoint' ||
+        op.kind === 'socket_jewel',
+    ),
+  );
 }
 
 export function A2uiSurfaceRenderer({
@@ -444,15 +486,7 @@ export function A2uiSurfaceRenderer({
             currentBuildFingerprint &&
             proposal.baseFingerprint !== currentBuildFingerprint,
         );
-        const hasTreeOps = Boolean(
-          proposal?.operations.some(
-            (op) =>
-              op.kind === 'allocate_node_path' ||
-              op.kind === 'unallocate_node' ||
-              op.kind === 'set_anoint' ||
-              op.kind === 'socket_jewel',
-          ),
-        );
+        const hasTreeOps = hasProposalTreeOps(proposal);
         const highlightDeltas = deltas.slice(0, 4);
 
         return (
@@ -647,6 +681,317 @@ export function A2uiSurfaceRenderer({
                           ? '이후 다른 빌드 변경이 있어 이 제안만 단독 실행 취소할 수 없습니다. 빌드 기록 탭을 이용해 주세요.'
                           : '이 제안의 빌드 변경 사항을 즉시 되돌립니다.'
                       }
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'undoLastBuildChange', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <RotateCcw size={12} />
+                      실행 취소
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      case 'BuildAuditCard': {
+        const proposalId = asString(props.proposalId);
+        const proposal = proposalId ? proposalMap.get(proposalId) : undefined;
+        const inlineAudit = isRecord(props.audit) ? (props.audit as unknown as BuildProposalAudit) : undefined;
+        const audit = inlineAudit ?? proposal?.audit;
+        const title = asString(props.title, proposal?.titleKo ?? '비편향 빌드 감사 & "왜?" 검증');
+
+        if (!audit) {
+          return (
+            <div key={node.id} className="a2ui-card a2ui-audit-card" data-proposal-id={proposalId || undefined}>
+              <div className="a2ui-card-head">
+                <div className="a2ui-card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldAlert size={13} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+                  <span>{title}</span>
+                </div>
+                <span className="tag tag-quiet">감사 대기</span>
+              </div>
+              <div className="a2ui-card-body">
+                <div className="a2ui-text a2ui-text-muted">감사 검증 데이터를 불러올 수 없습니다.</div>
+              </div>
+            </div>
+          );
+        }
+
+        const nicheMeta = AUDIT_NICHE_META[audit.niche] ?? { label: audit.niche, toneClass: 'tag-quiet' };
+        const budgetLabel = formatAuditBudget(audit.estimatedCostEx, audit.certificate.budgetTier);
+        const { configLock, floors, feasible, antiMetaBlockedKo } = audit.certificate;
+        const passedCount = floors.filter((f) => f.passed).length;
+        const totalCount = floors.length;
+        const status = proposal?.status ?? 'pending';
+        const isStale = Boolean(
+          proposal &&
+            status === 'pending' &&
+            currentBuildFingerprint &&
+            proposal.baseFingerprint !== currentBuildFingerprint,
+        );
+        const canPreviewTree = Boolean(proposal && (hasProposalTreeOps(proposal) || audit.temporalPlan));
+
+        return (
+          <div key={node.id} className="a2ui-card a2ui-audit-card" data-proposal-id={proposalId || undefined}>
+            <div className="a2ui-card-head">
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="a2ui-card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldCheck size={14} style={{ color: feasible ? 'var(--jade)' : 'var(--crimson)', flexShrink: 0 }} />
+                  <span>{title}</span>
+                </div>
+                {proposal?.summaryKo && <div className="a2ui-card-sub">{proposal.summaryKo}</div>}
+              </div>
+              <div className="a2ui-audit-badges">
+                <span className={`tag ${nicheMeta.toneClass}`}>{nicheMeta.label}</span>
+                <span className={`tag ${audit.engineVerified === 'pob2' ? 'tag-jade' : 'tag-quiet'}`}>
+                  {audit.engineVerified === 'pob2' ? 'PoB2 정밀 검증' : '고속 TS 엔진'}
+                </span>
+                {budgetLabel && <span className="tag tag-gold num">{budgetLabel}</span>}
+                {audit.respecPointsUsed > 0 && <span className="tag tag-quiet num">리스펙 {audit.respecPointsUsed}P</span>}
+                {isStale && <span className="tag tag-quiet">기준 변경됨</span>}
+              </div>
+            </div>
+
+            <div className="a2ui-card-body">
+              <div className="a2ui-lock-banner" role="note">
+                <div className="a2ui-lock-row">
+                  <Lock size={12} style={{ color: 'var(--gold-bright)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <strong>{configLock.bossPresetLabelKo} 고정</strong> · 저항 페널티 {configLock.resistPenaltyPct}% · 충전/플라스크/미증명 디버프 OFF · customMods 보존
+                  </div>
+                </div>
+                {configLock.selfAppliedDebuffsKo.length > 0 && (
+                  <div className="a2ui-lock-sub">
+                    자력 디버프 허용:{' '}
+                    {configLock.selfAppliedDebuffsKo.map((d) => `${d.debuffKo} (${d.sourceKo})`).join(', ')}
+                  </div>
+                )}
+                {configLock.disabledUserBuffsKo.length > 0 && (
+                  <details className="a2ui-lock-details">
+                    <summary>꺼진 사용자 버프 {configLock.disabledUserBuffsKo.length}건 보기</summary>
+                    <ul className="a2ui-lock-list">
+                      {configLock.disabledUserBuffsKo.map((buff, idx) => (
+                        <li key={idx}>{buff}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+
+              <div className="a2ui-floor-section">
+                <div className="a2ui-floor-head">
+                  <span className="a2ui-section-title">
+                    8대 실전 하드 제약 ({passedCount}/{totalCount} 통과)
+                  </span>
+                  <span className={`tag ${feasible ? 'tag-jade' : 'tag-crimson'}`}>
+                    {feasible ? 'PASS' : 'FAIL · 무음 완화 없음'}
+                  </span>
+                </div>
+                <div className="a2ui-floor-grid">
+                  {floors.map((floor) => (
+                    <div key={floor.id} className={`a2ui-floor-pill ${floor.passed ? 'pass' : 'fail'}`}>
+                      <div className="a2ui-floor-pill-top">
+                        <span className="a2ui-floor-label">{floor.labelKo}</span>
+                        <span className={`a2ui-floor-status ${floor.passed ? 'jade' : 'crimson'}`}>
+                          {floor.passed ? 'PASS' : 'FAIL'}
+                        </span>
+                      </div>
+                      <div className="a2ui-floor-values num">
+                        <span>{floor.actualText}</span>
+                        <span className="a2ui-floor-req">기준 {floor.requiredText}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {antiMetaBlockedKo && antiMetaBlockedKo.length > 0 && (
+                <div className="a2ui-antimeta-strip">
+                  <span className="a2ui-antimeta-label">반(反)메타 차단됨:</span>
+                  <span>{antiMetaBlockedKo.join(', ')}</span>
+                </div>
+              )}
+
+              {audit.temporalPlan && (
+                <div className="a2ui-temporal-badge">
+                  임시 임대 → 철거 계획: Lv.{audit.temporalPlan.currentLevel} 임시 임대{' '}
+                  {audit.temporalPlan.rentNodeIds.length}P → Lv.{audit.temporalPlan.targetLevel} 엔드게임 전환{' '}
+                  {audit.temporalPlan.endgamePivotNodeIds.length}P
+                </div>
+              )}
+
+              {audit.synergyInteractions.length > 0 && (
+                <div className="a2ui-synergy-box">
+                  <div className="a2ui-section-title">&quot;왜?&quot; 인과 시너지 검증</div>
+                  <div className="a2ui-synergy-list">
+                    {audit.synergyInteractions.map((syn, idx) => {
+                      const metricLabel = syn.metric === 'dps' ? 'DPS' : syn.metric === 'ehp' ? 'EHP' : '최대 피격';
+                      return (
+                        <div key={idx} className="a2ui-synergy-item">
+                          <div className="a2ui-synergy-top">
+                            <span className="a2ui-synergy-elements">{syn.elementsKo.join(' + ')}</span>
+                            <span className="tag tag-quiet">{metricLabel}</span>
+                          </div>
+                          <div className="a2ui-synergy-metrics num">
+                            <span>단독 {syn.soloDeltasPct.map(formatSignedPct).join(' / ')}</span>
+                            <span>조합 {formatSignedPct(syn.combinedDeltaPct)}</span>
+                            <span className={`a2ui-synergy-bonus ${syn.synergyBonusPct >= 0 ? 'jade' : 'crimson'}`}>
+                              시너지 보너스 {formatSignedPct(syn.synergyBonusPct)}
+                            </span>
+                          </div>
+                          {syn.topBreakdownDiffs.length > 0 && (
+                            <details className="a2ui-lock-details">
+                              <summary>PoB2 모디파이어 내역 {syn.topBreakdownDiffs.length}줄</summary>
+                              <ul className="a2ui-lock-list mono">
+                                {syn.topBreakdownDiffs.map((line, lIdx) => (
+                                  <li key={lIdx}>{line}</li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="a2ui-playability-strip">
+                <div className="a2ui-playability-head">
+                  <span className={`tag ${audit.playability.grade === '실전 권장' ? 'tag-jade' : 'tag-gold'}`}>
+                    {audit.playability.grade}
+                  </span>
+                  <div className="a2ui-playability-stats num">
+                    <span>
+                      순수 마나/초{' '}
+                      <strong>
+                        {audit.playability.netManaPerSec >= 0 ? '+' : ''}
+                        {audit.playability.netManaPerSec.toFixed(1)}/s
+                      </strong>
+                    </span>
+                    <span>
+                      행동 속도 <strong>{audit.playability.actionsPerSec.toFixed(2)}/s</strong>
+                    </span>
+                    <span>
+                      물리 피격/EHP 비율 <strong>{(audit.playability.physMaxHitRatio * 100).toFixed(0)}%</strong>
+                    </span>
+                    {audit.playability.unbuffedRatioPct !== null && (
+                      <span>
+                        비버프(UNBUFFED) 비율 <strong>{audit.playability.unbuffedRatioPct}%</strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {audit.playability.flags.length > 0 && (
+                  <div className="a2ui-playability-flags">
+                    {audit.playability.flags.map((flag, idx) => (
+                      <div
+                        key={idx}
+                        className={`a2ui-playability-flag ${flag.severity === 'warn' ? 'warn' : 'info'}`}
+                      >
+                        <span className={`tag ${flag.severity === 'warn' ? 'tag-crimson' : 'tag-quiet'}`}>
+                          {flag.severity === 'warn' ? '주의' : '참고'}
+                        </span>
+                        <span>{flag.detailKo}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {proposalId && (
+                <div className="a2ui-action-bar">
+                  {canPreviewTree && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'previewProposalOnTree', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <GitBranch size={12} />
+                      트리에서 미리보기
+                    </button>
+                  )}
+                  {proposal && status === 'pending' && !isStale && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'applyProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <Check size={12} />
+                      변경 사항 적용
+                    </button>
+                  )}
+                  {proposal && status === 'pending' && isStale && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'rebaseProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <RefreshCw size={12} />
+                      현재 빌드로 재계산
+                    </button>
+                  )}
+                  {proposal && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'compareProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <GitCompareArrows size={12} />
+                      상세 비교
+                    </button>
+                  )}
+                  {proposal && status === 'pending' && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'rejectProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <X size={12} />
+                      기각
+                    </button>
+                  )}
+                  {proposal && status === 'applied' && canUndoProposalId === proposalId && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
                       onClick={() =>
                         onDispatchAction({
                           surfaceId: surface.surfaceId,

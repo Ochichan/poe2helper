@@ -17,6 +17,7 @@ export type A2uiComponentType =
   | 'Toggle'
   | 'Slider'
   | 'BuildDiffCard'
+  | 'BuildAuditCard'
   | 'PassiveNodeCard'
   | 'SkillLinkCard'
   | 'TradeSearchCard'

@@ -213,6 +213,13 @@ impl Vm {
         run_chunk(&lua, "lockdown", LOCKDOWN)?;
         run_chunk(&lua, "sandbox.lua", bundle::SANDBOX_LUA)?;
         run_chunk(&lua, "bridge.lua", bundle::BRIDGE_LUA)?;
+        let wl: Table = globals.get("wl").map_err(|e| lua_err("wl table", e))?;
+        let clock_deadline = Arc::clone(&deadline);
+        let now_ms = lua
+            .create_function(move |_, ()| Ok(clock_deadline.base.elapsed().as_secs_f64() * 1000.0))
+            .map_err(|e| lua_err("wl.nowMs", e))?;
+        wl.set("nowMs", now_ms)
+            .map_err(|e| lua_err("wl.nowMs", e))?;
         for (name, src) in bundle::WL_MODULES {
             run_chunk(&lua, name, src)?;
         }
@@ -220,7 +227,6 @@ impl Vm {
             run_chunk(&lua, "test-module", TEST_MODULE)?;
         }
 
-        let wl: Table = globals.get("wl").map_err(|e| lua_err("wl table", e))?;
         let dispatch: Function = wl.get("dispatch").map_err(|e| lua_err("wl.dispatch", e))?;
         Ok(Vm {
             lua,

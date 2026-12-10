@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 /// The public methods defined by `pob2/wl/*.lua`. A test compares this list with the VM.
 pub const POB2_METHODS: &[&str] = &[
+    "ablateCandidate",
+    "batchEvaluateCandidates",
     "calcsBreakdown",
     "calcsSheet",
     "calcsSkillOptions",
@@ -35,6 +37,7 @@ pub const POB2_METHODS: &[&str] = &[
     "powerBase",
     "rareTemplate",
     "rareTemplates",
+    "scanUniqueSynergies",
     "setCalcMode",
     "setCalcsSkill",
     "setConfig",
