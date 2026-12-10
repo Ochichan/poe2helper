@@ -761,6 +761,52 @@ export function createSquadServer(options = {}) {
     }
   }
 
+  async function fetchAllScoutPages(baseUrlWithQuery, maxPages = 10) {
+    const sep = baseUrlWithQuery.includes('?') ? '&' : '?';
+    const first = await tryFetchJson(`${baseUrlWithQuery}${sep}page=1`);
+    if (!first || typeof first !== 'object') return null;
+    const firstItems = first.Items ?? first.items;
+    if (!Array.isArray(firstItems)) return null;
+
+    const declaredPages = Number(first.Pages ?? first.pages ?? 1);
+    const totalPages = Math.min(maxPages, Math.max(1, Number.isFinite(declaredPages) ? Math.floor(declaredPages) : 1));
+    if (totalPages <= 1) return first;
+
+    const allItems = [...firstItems];
+    const restPages = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, i) => tryFetchJson(`${baseUrlWithQuery}${sep}page=${i + 2}`)),
+    );
+    for (const pageJson of restPages) {
+      if (!pageJson || typeof pageJson !== 'object') continue;
+      const pageItems = pageJson.Items ?? pageJson.items;
+      if (Array.isArray(pageItems)) {
+        allItems.push(...pageItems);
+      }
+    }
+    return { ...first, Items: allItems };
+  }
+
+  async function fetchLiveExchangeDivineRate(encodedLeague) {
+    const json = await tryFetchJson(
+      `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=Currency`,
+    );
+    if (!json) return null;
+    const details = parsePoeNinjaExchangeDetails(json);
+    return toPositiveFinite(details.get('divine orb')?.priceEx);
+  }
+
+  function extractLiveDivineFromNinjaPayloads(payloads) {
+    for (const json of payloads) {
+      if (!json || typeof json !== 'object') continue;
+      const corePrimary = String(json.core?.primary ?? '').trim().toLowerCase();
+      const rateExalted = toPositiveFinite(json.core?.rates?.exalted);
+      if (corePrimary === 'divine' && rateExalted !== null) {
+        return rateExalted;
+      }
+    }
+    return null;
+  }
+
   async function getMarketRates(league = 'Conquerors of Wraeclast') {
     const cleanLeague = (String(league || 'Conquerors of Wraeclast').trim() || 'Conquerors of Wraeclast').slice(0, 48);
     const cacheKey = cleanLeague.toLowerCase();
@@ -769,6 +815,23 @@ export function createSquadServer(options = {}) {
     if (cached && now - cached.fetchedAt < cached.ttlMs) {
       return cached.data;
     }
+
+    const buildOfflineRates = () => ({
+      league: cleanLeague,
+      source: `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
+      updatedAt: new Date().toISOString(),
+      isLive: false,
+      items: FALLBACK_MARKET_RATES.items,
+    });
+
+    if (skipExternalFetch) {
+      return buildOfflineRates();
+    }
+    // Never store unknown/arbitrary league names in the bounded cache so random queries cannot evict live entries.
+    if (!(await isKnownLeagueName(cleanLeague))) {
+      return buildOfflineRates();
+    }
+
     const existingInFlight = inFlightMarketByLeague.get(cacheKey);
     if (existingInFlight) return existingInFlight;
 
@@ -776,62 +839,60 @@ export function createSquadServer(options = {}) {
       const detailsByName = new Map();
       let liveSource = null;
 
-      if (!skipExternalFetch && (await isKnownLeagueName(cleanLeague))) {
-        const encodedLeague = encodeURIComponent(cleanLeague);
-        let usedCategories = 0;
+      const encodedLeague = encodeURIComponent(cleanLeague);
+      let usedCategories = 0;
 
-        // Stage 1: probe poe.ninja exchange Currency before fanning out to other categories.
-        const ninjaCurrencyJson = await tryFetchJson(
-          `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=Currency`,
+      // Stage 1: probe poe.ninja exchange Currency before fanning out to other categories.
+      const ninjaCurrencyJson = await tryFetchJson(
+        `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=Currency`,
+      );
+      const parsedCurrency = parsePoeNinjaExchangeDetails(ninjaCurrencyJson);
+      if (parsedCurrency.size > 0) {
+        mergeDetailsMaps(detailsByName, parsedCurrency);
+        usedCategories += 1;
+
+        const restJsons = await Promise.all(
+          POE_NINJA_EXCHANGE_CATEGORIES.slice(1).map((cat) =>
+            tryFetchJson(
+              `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=${cat}`,
+            ),
+          ),
         );
-        const parsedCurrency = parsePoeNinjaExchangeDetails(ninjaCurrencyJson);
-        if (parsedCurrency.size > 0) {
-          mergeDetailsMaps(detailsByName, parsedCurrency);
+        for (const json of restJsons) {
+          if (!json) continue;
+          const parsed = parsePoeNinjaExchangeDetails(json);
+          if (parsed.size > 0) {
+            usedCategories += 1;
+            mergeDetailsMaps(detailsByName, parsed);
+          }
+        }
+        liveSource = `poe.ninja 공개 Exchange API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
+      } else {
+        // Fallback to new realm-scoped poe2scout API with full pagination (probe currency first).
+        const scoutCurrencyJson = await fetchAllScoutPages(
+          `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=currency&perPage=100`,
+        );
+        const parsedScoutCurrency = parsePoe2ScoutCurrencyDetails(scoutCurrencyJson);
+        if (parsedScoutCurrency.size > 0) {
+          mergeDetailsMaps(detailsByName, parsedScoutCurrency);
           usedCategories += 1;
 
-          const restJsons = await Promise.all(
-            POE_NINJA_EXCHANGE_CATEGORIES.slice(1).map((cat) =>
-              tryFetchJson(
-                `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=${cat}`,
+          const extraJsons = await Promise.all(
+            POE2SCOUT_EXTRA_CURRENCY_CATEGORIES.map((cat) =>
+              fetchAllScoutPages(
+                `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=${cat}&perPage=100`,
               ),
             ),
           );
-          for (const json of restJsons) {
+          for (const json of extraJsons) {
             if (!json) continue;
-            const parsed = parsePoeNinjaExchangeDetails(json);
+            const parsed = parsePoe2ScoutCurrencyDetails(json);
             if (parsed.size > 0) {
               usedCategories += 1;
               mergeDetailsMaps(detailsByName, parsed);
             }
           }
-          liveSource = `poe.ninja 공개 Exchange API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
-        } else {
-          // Fallback to new realm-scoped poe2scout API (probe currency first).
-          const scoutCurrencyJson = await tryFetchJson(
-            `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=currency&perPage=100`,
-          );
-          const parsedScoutCurrency = parsePoe2ScoutCurrencyDetails(scoutCurrencyJson);
-          if (parsedScoutCurrency.size > 0) {
-            mergeDetailsMaps(detailsByName, parsedScoutCurrency);
-            usedCategories += 1;
-
-            const extraJsons = await Promise.all(
-              POE2SCOUT_EXTRA_CURRENCY_CATEGORIES.map((cat) =>
-                tryFetchJson(
-                  `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=${cat}&perPage=100`,
-                ),
-              ),
-            );
-            for (const json of extraJsons) {
-              if (!json) continue;
-              const parsed = parsePoe2ScoutCurrencyDetails(json);
-              if (parsed.size > 0) {
-                usedCategories += 1;
-                mergeDetailsMaps(detailsByName, parsed);
-              }
-            }
-            liveSource = `poe2scout 공개 API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
-          }
+          liveSource = `poe2scout 공개 API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
         }
       }
 
@@ -897,13 +958,16 @@ export function createSquadServer(options = {}) {
   async function getUniqueMarketSnapshot(league = 'Conquerors of Wraeclast', divineHint = null) {
     const cleanLeague = (String(league ?? '').trim() || 'Conquerors of Wraeclast').slice(0, 48);
     const cacheKey = cleanLeague.toLowerCase();
+    const liveHint = toPositiveFinite(divineHint);
     const now = Date.now();
     const cached = uniqueMarketCacheByLeague.get(cacheKey);
     if (cached && now - cached.fetchedAt < cached.ttlMs) {
-      return cached.data;
+      // Bypass a cached entry only if it relied on the hardcoded fallback divine rate and we now have a live hint.
+      if (!(liveHint !== null && cached.data._usedFallbackDivine)) {
+        const { _usedFallbackDivine: _, ...publicSnap } = cached.data;
+        return publicSnap;
+      }
     }
-    const existingInFlight = inFlightUniqueMarketByLeague.get(cacheKey);
-    if (existingInFlight) return existingInFlight;
 
     const buildOfflineSnapshot = () => ({
       league: cleanLeague,
@@ -915,74 +979,90 @@ export function createSquadServer(options = {}) {
       popularUniqueNames: [],
     });
 
+    if (skipExternalFetch) {
+      return buildOfflineSnapshot();
+    }
+
+    // Never store unknown/arbitrary league names in the bounded cache so random queries cannot evict live entries.
+    if (!(await isKnownLeagueName(cleanLeague))) {
+      return buildOfflineSnapshot();
+    }
+
+    const existingInFlight = inFlightUniqueMarketByLeague.get(cacheKey);
+    if (existingInFlight) return existingInFlight;
+
     const run = async () => {
       try {
-        if (skipExternalFetch) {
-          const offline = buildOfflineSnapshot();
-          setBoundedCache(uniqueMarketCacheByLeague, cacheKey, offline, OFFLINE_MARKET_CACHE_TTL_MS);
-          return offline;
-        }
-
-        // Guard against arbitrary query-string fan-out DoS by verifying against known/live leagues first.
-        if (!(await isKnownLeagueName(cleanLeague))) {
-          const offline = buildOfflineSnapshot();
-          setBoundedCache(uniqueMarketCacheByLeague, cacheKey, offline, OFFLINE_MARKET_CACHE_TTL_MS);
-          return offline;
-        }
-
         const encodedLeague = encodeURIComponent(cleanLeague);
         const priceExByName = {};
         const listingCountByName = {};
         const cachedMarket = marketCacheByLeague.get(cacheKey);
-        const fallbackDivine =
-          toPositiveFinite(divineHint) ??
-          (cachedMarket?.data?.isLive
-            ? cachedMarket.data.items.find((it) => it.id === 'divine')?.priceEx
-            : undefined) ??
-          FALLBACK_MARKET_RATES.items.find((it) => it.id === 'divine')?.priceEx ??
-          112;
-        let liveDivineExRate = null;
-        let liveSource = '';
-
-        // Stage 1: probe UniqueArmours + UniqueWeapons before fanning out to remaining 4 categories.
-        const probeNinja = await Promise.all(
-          POE_NINJA_UNIQUE_CATEGORIES.slice(0, 2).map((cat) =>
-            tryFetchJson(
-              `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
-            ),
-          ),
+        const leagueDivineFromCache = toPositiveFinite(
+          leaguesCache?.data?.leagues?.find((l) => l.slug.toLowerCase() === cacheKey)?.divineExRate,
         );
-        for (const json of probeNinja) {
-          if (!json) continue;
-          const parsed = parsePoeNinjaUniqueEconomy(json, liveDivineExRate ?? fallbackDivine);
-          mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
-          if (parsed.liveDivineExRate !== null) {
-            liveDivineExRate = parsed.liveDivineExRate;
-          }
-        }
+        const hardcodedFallbackDivine =
+          FALLBACK_MARKET_RATES.items.find((it) => it.id === 'divine')?.priceEx ?? 112;
+        let liveDivineExRate =
+          liveHint ??
+          (cachedMarket?.data?.isLive
+            ? toPositiveFinite(cachedMarket.data.items.find((it) => it.id === 'divine')?.priceEx)
+            : null) ??
+          leagueDivineFromCache;
+        let liveSource = '';
+        let usedFallbackDivine = false;
 
-        if (Object.keys(priceExByName).length > 0) {
-          const restNinja = await Promise.all(
-            POE_NINJA_UNIQUE_CATEGORIES.slice(2).map((cat) =>
+        // Stage 1: collect raw poe.ninja probe payloads (UniqueArmours + UniqueWeapons).
+        const probeNinjaRaw = (
+          await Promise.all(
+            POE_NINJA_UNIQUE_CATEGORIES.slice(0, 2).map((cat) =>
               tryFetchJson(
                 `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
               ),
             ),
-          );
-          for (const json of restNinja) {
-            if (!json) continue;
-            const parsed = parsePoeNinjaUniqueEconomy(json, liveDivineExRate ?? fallbackDivine);
-            mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
-            if (parsed.liveDivineExRate !== null) {
-              liveDivineExRate = parsed.liveDivineExRate;
-            }
+          )
+        ).filter(Boolean);
+
+        const probeHasLines = probeNinjaRaw.some((j) => Array.isArray(j.lines) && j.lines.length > 0);
+        if (probeHasLines) {
+          const restNinjaRaw = (
+            await Promise.all(
+              POE_NINJA_UNIQUE_CATEGORIES.slice(2).map((cat) =>
+                tryFetchJson(
+                  `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
+                ),
+              ),
+            )
+          ).filter(Boolean);
+          const allNinjaRaw = [...probeNinjaRaw, ...restNinjaRaw];
+
+          // Resolve live divine -> exalted rate before converting any divine-denominated prices.
+          const ninjaPayloadDivine = extractLiveDivineFromNinjaPayloads(allNinjaRaw);
+          if (ninjaPayloadDivine !== null) {
+            liveDivineExRate = ninjaPayloadDivine;
+          } else if (liveDivineExRate === null) {
+            liveDivineExRate = await fetchLiveExchangeDivineRate(encodedLeague);
           }
-          liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
-        } else {
-          // Fallback to new realm-scoped poe2scout API (probe armour + weapon first).
+
+          let conversionDivine = liveDivineExRate;
+          if (conversionDivine === null) {
+            conversionDivine = hardcodedFallbackDivine;
+            usedFallbackDivine = true;
+          }
+
+          for (const json of allNinjaRaw) {
+            const parsed = parsePoeNinjaUniqueEconomy(json, conversionDivine);
+            mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
+          }
+          if (Object.keys(priceExByName).length > 0) {
+            liveSource = `poe.ninja 공개 Economy API (${cleanLeague} · 10분 캐시)`;
+          }
+        }
+
+        if (Object.keys(priceExByName).length === 0) {
+          // Fallback to new realm-scoped poe2scout API with full pagination (probe armour + weapon first).
           const probeScout = await Promise.all(
             POE2SCOUT_UNIQUE_CATEGORIES.slice(0, 2).map((cat) =>
-              tryFetchJson(
+              fetchAllScoutPages(
                 `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Uniques/ByCategory?category=${cat}&perPage=250`,
               ),
             ),
@@ -994,7 +1074,7 @@ export function createSquadServer(options = {}) {
           if (Object.keys(priceExByName).length > 0) {
             const restScout = await Promise.all(
               POE2SCOUT_UNIQUE_CATEGORIES.slice(2).map((cat) =>
-                tryFetchJson(
+                fetchAllScoutPages(
                   `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Uniques/ByCategory?category=${cat}&perPage=250`,
                 ),
               ),
@@ -1018,12 +1098,17 @@ export function createSquadServer(options = {}) {
           source: liveSource,
           updatedAt: new Date().toISOString(),
           isLive: true,
-          divineExRate: liveDivineExRate ?? fallbackDivine,
+          divineExRate: liveDivineExRate ?? (usedFallbackDivine ? hardcodedFallbackDivine : null),
           priceExByName,
           popularUniqueNames: extractPopularUniqueNames(priceExByName, listingCountByName),
           ...(Object.keys(listingCountByName).length > 0 ? { listingCountByName } : {}),
         };
-        setBoundedCache(uniqueMarketCacheByLeague, cacheKey, snapshot, MARKET_CACHE_TTL_MS);
+        setBoundedCache(
+          uniqueMarketCacheByLeague,
+          cacheKey,
+          usedFallbackDivine ? { ...snapshot, _usedFallbackDivine: true } : snapshot,
+          usedFallbackDivine ? OFFLINE_MARKET_CACHE_TTL_MS : MARKET_CACHE_TTL_MS,
+        );
         return snapshot;
       } catch {
         const offline = buildOfflineSnapshot();

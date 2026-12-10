@@ -368,5 +368,121 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     expect(liveRates.items.find((i) => i.id === 'divine')?.priceEx).toBe(360);
     expect(liveRates.items.find((i) => i.id === 'chaos')?.priceEx).toBe(18);
     expect(liveRates.items.find((i) => i.id === 'audience-king')?.priceEx).toBe(180);
+
+    // 6. PR #36 ph-review: 40 random unknown leagues must NOT evict the cached live Standard entry.
+    calledUrls.length = 0;
+    for (let i = 0; i < 40; i++) {
+      const r = await fetch(`${base}/api/market/uniques?league=unknown-evict-${i}`);
+      expect(r.status).toBe(200);
+    }
+    const stillCachedUniq = await fetch(`${base}/api/market/uniques?league=Standard`);
+    expect(stillCachedUniq.status).toBe(200);
+    const stillCachedRates = await fetch(`${base}/api/market/rates?league=Standard`);
+    expect(stillCachedRates.status).toBe(200);
+    expect(calledUrls).toHaveLength(0);
+  });
+
+  it('PR #36 리뷰 수정: /api/market/uniques 선행 호출 시 실시간 환율 조회 및 poe2scout 다중 페이지 수집', async () => {
+    // Part A: poe.ninja unique payloads omit core.rates.exalted -> must fetch live exchange Currency divine rate (420), NOT fallback 112.
+    const liveExchangeServer = await startSquadTestServer({
+      skipExternalFetch: false,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/economy/stash/current/item/overview') && url.includes('type=UniqueArmours')) {
+          return new Response(
+            JSON.stringify({
+              core: { primary: 'divine' },
+              lines: [{ name: 'Temporalis', primaryValue: 2, count: 10 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/economy/stash/current/item/overview')) {
+          return new Response(JSON.stringify({ core: { primary: 'divine' }, lines: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/economy/exchange/current/overview') && url.includes('type=Currency')) {
+          return new Response(
+            JSON.stringify({
+              core: { primary: 'divine', rates: { exalted: 420 } },
+              lines: [{ id: 'divine', primaryValue: 1 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+
+    const uniqResp = await fetch(`${liveExchangeServer}/api/market/uniques?league=Standard`);
+    expect(uniqResp.status).toBe(200);
+    const uniqJson = (await uniqResp.json()) as UniqueMarketSnapshot;
+    expect(uniqJson.isLive).toBe(true);
+    expect(uniqJson.divineExRate).toBe(420);
+    expect(uniqJson.priceExByName['temporalis']).toBe(840); // 2 * 420, NOT 2 * 112
+
+    // Part B: poe.ninja 404 -> poe2scout fallback fetches ALL pages (page=1 and page=2) for both currencies and uniques.
+    const paginatedScoutServer = await startSquadTestServer({
+      skipExternalFetch: false,
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.includes('/Currencies/ByCategory') && url.includes('category=currency')) {
+          if (url.includes('page=2')) {
+            return new Response(
+              JSON.stringify({
+                CurrentPage: 2,
+                Pages: 2,
+                Items: [{ ApiId: 'annul', Text: 'Orb of Annulment', CurrentPrice: 55, CurrentQuantity: 80 }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              CurrentPage: 1,
+              Pages: 2,
+              Items: [{ ApiId: 'divine', Text: 'Divine Orb', CurrentPrice: 250, CurrentQuantity: 200 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/Uniques/ByCategory') && url.includes('category=armour')) {
+          if (url.includes('page=2')) {
+            return new Response(
+              JSON.stringify({
+                CurrentPage: 2,
+                Pages: 2,
+                Items: [{ Name: 'Morior Invictus', CurrentPrice: 640, CurrentQuantity: 15 }],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              CurrentPage: 1,
+              Pages: 2,
+              Items: [{ Name: 'Temporalis', CurrentPrice: 2100, CurrentQuantity: 5 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('', { status: 404 });
+      },
+    });
+
+    const scoutRates = (await (await fetch(`${paginatedScoutServer}/api/market/rates?league=Standard`)).json()) as {
+      isLive: boolean;
+      items: Array<{ id: string; priceEx: number }>;
+    };
+    expect(scoutRates.isLive).toBe(true);
+    expect(scoutRates.items.find((i) => i.id === 'divine')?.priceEx).toBe(250);
+    expect(scoutRates.items.find((i) => i.id === 'annul')?.priceEx).toBe(55); // from page=2!
+
+    const scoutUniq = (await (await fetch(`${paginatedScoutServer}/api/market/uniques?league=Standard`)).json()) as UniqueMarketSnapshot;
+    expect(scoutUniq.isLive).toBe(true);
+    expect(scoutUniq.priceExByName['temporalis']).toBe(2100);
+    expect(scoutUniq.priceExByName['morior invictus']).toBe(640); // from page=2!
   });
 });

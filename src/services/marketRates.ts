@@ -704,6 +704,54 @@ async function tryDesktopJsonGet(url: string): Promise<unknown | null> {
   }
 }
 
+async function fetchAllDesktopScoutPages(baseUrlWithQuery: string, maxPages = 10): Promise<unknown | null> {
+  const sep = baseUrlWithQuery.includes('?') ? '&' : '?';
+  const first = await tryDesktopJsonGet(`${baseUrlWithQuery}${sep}page=1`);
+  if (!first || typeof first !== 'object') return null;
+  const firstObj = first as Record<string, unknown>;
+  const firstItems = firstObj.Items ?? firstObj.items;
+  if (!Array.isArray(firstItems)) return null;
+
+  const declaredPages = Number(firstObj.Pages ?? firstObj.pages ?? 1);
+  const totalPages = Math.min(maxPages, Math.max(1, Number.isFinite(declaredPages) ? Math.floor(declaredPages) : 1));
+  if (totalPages <= 1) return first;
+
+  const allItems: unknown[] = [...firstItems];
+  const restPages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, i) => tryDesktopJsonGet(`${baseUrlWithQuery}${sep}page=${i + 2}`)),
+  );
+  for (const pageJson of restPages) {
+    if (!pageJson || typeof pageJson !== 'object') continue;
+    const pageItems = (pageJson as Record<string, unknown>).Items ?? (pageJson as Record<string, unknown>).items;
+    if (Array.isArray(pageItems)) {
+      allItems.push(...pageItems);
+    }
+  }
+  return { ...firstObj, Items: allItems };
+}
+
+function extractLiveDivineFromNinjaPayloads(payloads: readonly unknown[]): number | null {
+  for (const raw of payloads) {
+    if (!raw || typeof raw !== 'object') continue;
+    const payload = raw as { core?: { primary?: unknown; rates?: Record<string, unknown> } };
+    const corePrimary = String(payload.core?.primary ?? '').trim().toLowerCase();
+    const rateExalted = toPositiveFinite(payload.core?.rates?.exalted);
+    if (corePrimary === 'divine' && rateExalted !== null) {
+      return rateExalted;
+    }
+  }
+  return null;
+}
+
+async function fetchDesktopLiveExchangeDivineRate(encodedLeague: string): Promise<number | null> {
+  const json = await tryDesktopJsonGet(
+    `https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=Currency`,
+  );
+  if (!json) return null;
+  const details = parsePoeNinjaEconomyDetails(json);
+  return toPositiveFinite(details.get('divine orb')?.priceEx);
+}
+
 function mergeDetailsMaps(
   targetPrices: Map<string, number>,
   targetDetails: Map<string, MarketPriceDetail>,
@@ -767,10 +815,10 @@ export async function fetchStandaloneDesktopMarketRates(
     }
   }
 
-  // Fallback to new realm-scoped poe2scout API if poe.ninja had no data.
+  // Fallback to new realm-scoped poe2scout API with full pagination if poe.ninja had no data.
   if (priceByName.size === 0) {
     const scoutCurrencyUrl = `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=currency&perPage=100`;
-    const scoutCurrencyJson = await tryDesktopJsonGet(scoutCurrencyUrl);
+    const scoutCurrencyJson = await fetchAllDesktopScoutPages(scoutCurrencyUrl);
     if (scoutCurrencyJson) {
       const parsedCurrency = parsePoe2ScoutEconomyDetails(scoutCurrencyJson);
       if (parsedCurrency.size > 0) {
@@ -780,7 +828,7 @@ export async function fetchStandaloneDesktopMarketRates(
         const extraScoutCats = ['essences', 'ultimatum', 'ritual', 'breach', 'fragments', 'runes', 'delirium', 'expedition', 'abyss'];
         const extraJsons = await Promise.all(
           extraScoutCats.map((cat) =>
-            tryDesktopJsonGet(
+            fetchAllDesktopScoutPages(
               `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=${cat}&perPage=100`,
             ),
           ),
@@ -993,46 +1041,51 @@ export async function fetchUniqueMarketSnapshot(
         let liveDivineExRate: number | null = null;
         let liveSource = '';
 
-        // Stage 1: probe UniqueArmours + UniqueWeapons (some leagues only populate Weapons) before fanning out.
+        // Stage 1: collect raw poe.ninja probe payloads (UniqueArmours + UniqueWeapons) before fanning out.
         const probeCats = POE_NINJA_UNIQUE_CATEGORIES.slice(0, 2);
-        const probeResults = await Promise.all(
-          probeCats.map((cat) =>
-            tryDesktopJsonGet(
-              `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
-            ),
-          ),
-        );
-        for (const json of probeResults) {
-          if (!json) continue;
-          const parsed = parsePoeNinjaUniqueEconomy(json, liveDivineExRate ?? fallbackDivine);
-          mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
-          if (parsed.liveDivineExRate !== null) {
-            liveDivineExRate = parsed.liveDivineExRate;
-          }
-        }
-
-        if (Object.keys(priceExByName).length > 0) {
-          const restNinja = await Promise.all(
-            POE_NINJA_UNIQUE_CATEGORIES.slice(2).map((cat) =>
+        const probeNinjaRaw = (
+          await Promise.all(
+            probeCats.map((cat) =>
               tryDesktopJsonGet(
                 `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
               ),
             ),
-          );
-          for (const json of restNinja) {
-            if (!json) continue;
-            const parsed = parsePoeNinjaUniqueEconomy(json, liveDivineExRate ?? fallbackDivine);
-            mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
-            if (parsed.liveDivineExRate !== null) {
-              liveDivineExRate = parsed.liveDivineExRate;
-            }
+          )
+        ).filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+
+        const probeHasLines = probeNinjaRaw.some((j) => Array.isArray(j.lines) && j.lines.length > 0);
+        if (probeHasLines) {
+          const restNinjaRaw = (
+            await Promise.all(
+              POE_NINJA_UNIQUE_CATEGORIES.slice(2).map((cat) =>
+                tryDesktopJsonGet(
+                  `https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${encodedLeague}&type=${cat}`,
+                ),
+              ),
+            )
+          ).filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'));
+          const allNinjaRaw = [...probeNinjaRaw, ...restNinjaRaw];
+
+          liveDivineExRate = extractLiveDivineFromNinjaPayloads(allNinjaRaw);
+          if (liveDivineExRate === null && fallbackDivine === undefined) {
+            liveDivineExRate = await fetchDesktopLiveExchangeDivineRate(encodedLeague);
           }
-          liveSource = `poe.ninja 공개 API (${cleanLeague} · 데스크톱 직접 조회)`;
-        } else {
-          // Fallback to realm-scoped poe2scout API (probe armour + weapon first).
+
+          const effectiveDivine = liveDivineExRate ?? fallbackDivine;
+          for (const json of allNinjaRaw) {
+            const parsed = parsePoeNinjaUniqueEconomy(json, effectiveDivine);
+            mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
+          }
+          if (Object.keys(priceExByName).length > 0) {
+            liveSource = `poe.ninja 공개 API (${cleanLeague} · 데스크톱 직접 조회)`;
+          }
+        }
+
+        if (Object.keys(priceExByName).length === 0) {
+          // Fallback to realm-scoped poe2scout API with full pagination (probe armour + weapon first).
           const probeScout = await Promise.all(
             POE2SCOUT_UNIQUE_CATEGORIES.slice(0, 2).map((cat) =>
-              tryDesktopJsonGet(
+              fetchAllDesktopScoutPages(
                 `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Uniques/ByCategory?category=${cat}&perPage=250`,
               ),
             ),
@@ -1044,7 +1097,7 @@ export async function fetchUniqueMarketSnapshot(
           if (Object.keys(priceExByName).length > 0) {
             const restScout = await Promise.all(
               POE2SCOUT_UNIQUE_CATEGORIES.slice(2).map((cat) =>
-                tryDesktopJsonGet(
+                fetchAllDesktopScoutPages(
                   `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Uniques/ByCategory?category=${cat}&perPage=250`,
                 ),
               ),
