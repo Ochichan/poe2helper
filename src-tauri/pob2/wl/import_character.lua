@@ -63,6 +63,9 @@ local function validate_character(input)
 	end
 	for setName, nodes in pairs(input.passives.specialisations) do
 		array(nodes, "character.passives.specialisations." .. tostring(setName), 24)
+		if next(nodes) and setName ~= "set1" and setName ~= "set2" then
+			error("unsupported passive weapon set: " .. tostring(setName), 0)
+		end
 	end
 	return input
 end

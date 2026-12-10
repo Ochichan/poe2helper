@@ -130,7 +130,10 @@ function parseCharacterResponse(raw: string): { character: JsonRecord; limitatio
     throw new OfficialCharacterImportError('character.passives.specialisations 객체를 확인해 주세요.');
   }
   for (const [setName, nodes] of Object.entries(specialisations)) {
-    requireUintList(nodes, `character.passives.specialisations.${setName}`, 24);
+    const allocated = requireUintList(nodes, `character.passives.specialisations.${setName}`, 24);
+    if (allocated.length && setName !== 'set1' && setName !== 'set2') {
+      throw new OfficialCharacterImportError(`무기 세트 ${setName}의 전용 패시브를 현재 계산기로 보존할 수 없습니다.`);
+    }
   }
   for (const key of ['skill_overrides', 'mastery_effects', 'jewel_data']) {
     if (passives[key] !== undefined && !isRecord(passives[key])) {

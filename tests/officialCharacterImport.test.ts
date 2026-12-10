@@ -73,6 +73,12 @@ describe('official Account Character JSON import', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('rejects an unsupported third weapon set before it can become a shared passive', async () => {
+    const fixture = JSON.parse(characterRaw);
+    fixture.character.passives.specialisations.set3 = [44871];
+    await expect(importOfficialCharacterJson(JSON.stringify(fixture), bundle)).rejects.toThrow(/무기 세트 set3/);
+  });
+
   it('leaves caller state untouched when the embedded PoB import fails', async () => {
     const active = { buildName: 'Current build' };
     setPob2Transport({

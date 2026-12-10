@@ -549,6 +549,13 @@ fn official_character_json_import_uses_pinned_pob_and_restores_the_loaded_build(
     );
     let after = ok_result(internal(engine, "exportXml", json!({})).expect("after export"));
 
+    let mut third_set = response["character"].clone();
+    third_set["passives"]["specialisations"]["set3"] = json!([44871]);
+    let unsupported = internal(engine, "importCharacter", json!({ "character": third_set }))
+        .expect("third-set response");
+    assert_eq!(unsupported["ok"], false);
+    assert!(unsupported["error"].as_str().unwrap_or("").contains("set3"));
+
     let mut broken_after_switch = response["character"].clone();
     broken_after_switch["skills"][0]["properties"][0]["values"] = json!([]);
     let failed = internal(
