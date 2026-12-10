@@ -318,7 +318,13 @@ fn vm_boots_and_method_list_matches_lua() {
     let modules: Vec<&str> = bundle::WL_MODULES.iter().map(|(name, _)| *name).collect();
     assert_eq!(
         modules,
-        vec!["calcs.lua", "core.lua", "items.lua", "power.lua"]
+        vec![
+            "calcs.lua",
+            "core.lua",
+            "items.lua",
+            "optimize.lua",
+            "power.lua"
+        ]
     );
 }
 
@@ -957,4 +963,158 @@ fn set_item_rolls_preserves_non_affix_line_edits_alongside_crafted_affix_rolls()
         low_prefix, high_prefix,
         "crafted prefix did not change: {low_prefix} vs {high_prefix}"
     );
+}
+
+#[test]
+fn batch_evaluate_candidates_locks_boss_baseline_and_restores_state() {
+    let dir = fixtures_dir();
+    let (engine, _guard) = shared_engine_guard();
+
+    for fixture in [
+        "sorceress-stormweaver-spark-es.xml",
+        "witch-lich-skeletalwarrior.xml",
+    ] {
+        let xml = std::fs::read_to_string(dir.join(fixture)).expect("xml");
+        ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+
+        let outputs_before =
+            ok_result(internal(engine, "outputs", json!({})).expect("outputs before"));
+        let xml_before =
+            ok_result(internal(engine, "exportXml", json!({})).expect("exportXml before"));
+
+        let res = ok_result(
+            internal(
+                engine,
+                "batchEvaluateCandidates",
+                json!({
+                    "bossPreset": "Pinnacle",
+                    "budgetMs": 8000,
+                    "candidates": [
+                        { "id": "baseline-noop", "addNodeIds": [], "removeNodeIds": [] },
+                        { "id": "add-node", "addNodeIds": [2254] }
+                    ]
+                }),
+            )
+            .expect("batchEvaluateCandidates"),
+        );
+
+        assert_eq!(
+            res["configLock"]["bossPreset"],
+            json!("Pinnacle"),
+            "{fixture}: {res}"
+        );
+        assert_eq!(res["configLock"]["chargesForcedOff"], json!(true));
+        assert_eq!(res["configLock"]["flasksForcedOff"], json!(true));
+        assert!(res["baseStats"]["PhysicalMaximumHitTaken"].is_number());
+        assert!(res["baseStats"]["EffectiveMovementSpeedMod"].is_number());
+        let list = res["results"].as_array().expect("results array");
+        assert_eq!(list.len(), 2, "{fixture}: {res}");
+        assert_eq!(list[0]["ok"], json!(true));
+        assert_eq!(list[1]["ok"], json!(true));
+        assert!(list[0]["unbuffedRatioPct"].is_number(), "{fixture}: {res}");
+
+        let outputs_after =
+            ok_result(internal(engine, "outputs", json!({})).expect("outputs after"));
+        let xml_after =
+            ok_result(internal(engine, "exportXml", json!({})).expect("exportXml after"));
+        assert_eq!(outputs_before, outputs_after, "{fixture}: outputs mutated");
+        assert_eq!(xml_before, xml_after, "{fixture}: exportXml mutated");
+    }
+}
+
+#[test]
+fn scan_unique_synergies_respects_budget_and_preserves_build_state() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("sorceress-stormweaver-spark-es.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+
+    let outputs_before = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    let res = ok_result(
+        internal(
+            engine,
+            "scanUniqueSynergies",
+            json!({
+                "bossPreset": "Pinnacle",
+                "slots": ["Helmet", "Body Armour"],
+                "maxUniqueScan": 15,
+                "budgetTiersEx": [0, 20, 110],
+                "includeUnknownPrice": true,
+                "budgetMs": 3500
+            }),
+        )
+        .expect("scanUniqueSynergies"),
+    );
+
+    assert!(res["uniqueScanned"].as_u64().unwrap_or(0) > 0, "{res}");
+    assert!(res["evals"].as_u64().unwrap_or(0) > 0, "{res}");
+    assert!(res["singles"].as_array().is_some());
+    assert!(res["synergies"].as_array().is_some());
+    assert_eq!(res["configLock"]["flasksForcedOff"], json!(true));
+
+    let outputs_after = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+    let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(outputs_before, outputs_after);
+    assert_eq!(xml_before, xml_after);
+}
+
+#[test]
+fn ablate_candidate_returns_loo_and_breakdown_diffs_without_leaking_state() {
+    let dir = fixtures_dir();
+    let xml = std::fs::read_to_string(dir.join("sorceress-stormweaver-spark-es.xml")).expect("xml");
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+
+    let outputs_before = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+
+    // Pick a real unique from PoB2's database so the ablation exercises both item + passive groups.
+    let uniqs = ok_result(
+        internal(engine, "uniques", json!({ "slot": "Helmet", "limit": 5 })).expect("uniques"),
+    );
+    let first_key = uniqs["uniques"][0]["key"]
+        .as_str()
+        .expect("at least one helmet unique");
+    let uniq_item = ok_result(
+        internal(engine, "uniqueItem", json!({ "name": first_key })).expect("uniqueItem"),
+    );
+    let uniq_raw = uniq_item["raw"].as_str().expect("unique raw").to_string();
+
+    let res = ok_result(
+        internal(
+            engine,
+            "ablateCandidate",
+            json!({
+                "bossPreset": "Pinnacle",
+                "budgetMs": 8000,
+                "groups": [
+                    {
+                        "id": "g-helm",
+                        "label": format!("Unique: {first_key}"),
+                        "kind": "unique",
+                        "items": [{ "slot": "Helmet", "raw": uniq_raw }]
+                    },
+                    {
+                        "id": "g-node",
+                        "label": "Node 2254",
+                        "kind": "passive_cluster",
+                        "addNodeIds": [2254]
+                    }
+                ]
+            }),
+        )
+        .expect("ablateCandidate"),
+    );
+
+    let ablations = res["ablations"].as_array().expect("ablations array");
+    assert_eq!(ablations.len(), 2, "{res}");
+    assert!(res["breakdownDiffs"].as_array().is_some(), "{res}");
+    assert!(res["evals"].as_u64().unwrap_or(0) >= 4, "{res}");
+
+    let outputs_after = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+    let xml_after = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(outputs_before, outputs_after);
+    assert_eq!(xml_before, xml_after);
 }

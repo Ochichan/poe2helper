@@ -39,6 +39,8 @@
     "pob2_bridge::pob2_call"
   ],
   "pob2Methods": [
+    "ablateCandidate",
+    "batchEvaluateCandidates",
     "calcsBreakdown",
     "calcsSheet",
     "calcsSkillOptions",
@@ -59,6 +61,7 @@
     "powerBase",
     "rareTemplate",
     "rareTemplates",
+    "scanUniqueSynergies",
     "setCalcMode",
     "setCalcsSkill",
     "setConfig",
