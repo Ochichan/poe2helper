@@ -274,9 +274,9 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'nav-reforge',
         groupKo: '앱 화면',
-        titleKo: '감정 · 재련 확률 · 이코노미 시세',
-        subtitleKo: '아이템 감정, 피의 약병 재련 확률, 시세 알림',
-        keywords: 'reforge appraise market 감정 재련 시세',
+        titleKo: '제작 · DB · 시세',
+        subtitleKo: '통합 DB, 제작 시뮬레이터, 아이템 감정과 시세 알림',
+        keywords: 'reforge appraise market craft db 감정 재련 제작 시세',
         run: () => store.setActiveView('reforge'),
       },
       {

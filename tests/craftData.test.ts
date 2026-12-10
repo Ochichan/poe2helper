@@ -5,6 +5,20 @@ import type { CraftDb } from '../src/types/craftDb';
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('pinned craft catalog', () => {
+  it('uses trade-verified Korean names for equipment and retains untranslated rows', () => {
+    const db: CraftDb = read('public/data/poe2-craft-db.json');
+    const verified = read('scripts/data/craft-item-names.json');
+    for (const kind of ['bases', 'uniques'] as const) {
+      for (const row of db[kind]) {
+        if (row.nameKoSource === 'trade2-items') expect(row.nameKo).toBe(verified[kind][row.nameEn]);
+      }
+    }
+    expect(db.bases.find(b => b.nameEn === 'Attuned Wand')).toMatchObject({ nameKo: '조율된 마법봉', nameKoSource: 'trade2-items' });
+    expect(db.uniques.find(u => u.nameEn === 'Lifesprig')).toMatchObject({ nameKo: '생명의 가지', nameKoSource: 'trade2-items' });
+    expect(db.bases.filter(b => b.nameKoSource === 'trade2-items').length).toBeGreaterThan(1200);
+    expect(db.uniques.filter(u => u.nameKoSource === 'trade2-items').length).toBeGreaterThan(400);
+  });
+
   it('ships bases, item modifiers, slot-specific essences and unique item text', () => {
     const db: CraftDb = read('public/data/poe2-craft-db.json');
     expect(db.schemaVersion).toBe(1);

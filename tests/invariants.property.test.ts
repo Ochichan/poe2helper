@@ -1,3 +1,5 @@
+import * as craftWorker from '../src/engine/craftSimWorker';
+import { runCraftSimulation } from '../src/engine/craftSimEngine';
 import fs from 'node:fs';
 import path from 'node:path';
 import fc from 'fast-check';
@@ -10,7 +12,7 @@ import {
   fingerprintBuildState,
   simulateBuildProposal,
 } from '../src/ai/proposalEngine';
-import { AI_TOOL_DEFS, executeAiTool } from '../src/ai/toolRegistry';
+import { AI_TOOL_DEFS, executeAiToolAsync } from '../src/ai/toolRegistry';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { POE2_ATLAS_NODES } from '../src/data/poe2AtlasTree';
 import {
@@ -1217,7 +1219,11 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
         writeText: writeTextSpy,
       },
     });
-    vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('fetch', (url: unknown) => {
+      if (url === '/data/poe2-craft-db.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
+      return fetchSpy();
+    });
+    vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
 
     const base = createInitialPob2State();
     const init = buildInitialAllocatedNodesForClass(tree, base.classId, base.ascendancyId);
@@ -1255,6 +1261,9 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     } as unknown as AppStore;
 
     const toolArgs: Record<string, Record<string, unknown>> = {
+      query_craft_db: { query: 'life' },
+      simulate_craft_plan: { baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82,
+        steps: [{ action: 'transmute' }], targetModIds: ['Intelligence1'] },
       get_calcs_breakdown: { section: 'all' },
       rank_passive_nodes: { metric: 'dps', limit: 3 },
       search_passive_nodes: { query: 'life', limit: 3 },
@@ -1287,7 +1296,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       },
     };
     for (const def of AI_TOOL_DEFS) {
-      const res = executeAiTool(def.name, toolArgs[def.name] ?? {}, mockStore);
+      const res = await executeAiToolAsync(def.name, toolArgs[def.name] ?? {}, mockStore);
       expect(res.ok, `tool ${def.name} failed`).toBe(true);
     }
 

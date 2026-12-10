@@ -111,8 +111,11 @@ function addTiers(bases, mods) {
   }
 }
 
-function extract(data, pin, names, templates) {
-  function nameFields(nameEn) {
+function extract(data, pin, names, templates, verifiedItems) {
+  function nameFields(nameEn, kind) {
+    if (kind && Object.hasOwn(verifiedItems[kind], nameEn)) {
+      return { nameEn, nameKo: verifiedItems[kind][nameEn], nameKoSource: 'trade2-items' };
+    }
     const match = names.get(nameEn);
     return { nameEn, nameKo: match?.nameKo ?? null, nameKoSource: match?.source ?? null };
   }
@@ -120,7 +123,7 @@ function extract(data, pin, names, templates) {
   for (const [, file] of entries(data, 'Bases')) {
     for (const [id, base] of Object.entries(readBaseTable(file))) {
       bases.push({
-        id, ...nameFields(base.name), slot: base.type, subType: base.subType ?? null,
+        id, ...nameFields(base.name, 'bases'), slot: base.type, subType: base.subType ?? null,
         tags: Object.keys(base.tags).filter(k => base.tags[k]).sort(), requirements: base.req,
         hidden: base.hidden ?? false, implicit: base.implicit ?? '', weapon: base.weapon ?? {},
         armour: base.armour ?? {}, socketLimit: base.socketLimit ?? 0,
@@ -144,6 +147,10 @@ function extract(data, pin, names, templates) {
       lines: Object.keys(mod).filter(k => /^\d+$/.test(k)).map(k => mod[k]), stats,
     };
   }
+  const corruptionMods = Object.entries(readReturnedTable(read(join(data, 'ModCorrupted.lua')))).map(([id, mod]) => ({
+    id, level: mod.level, weightKey: Object.values(mod.weightKey), weightVal: Object.values(mod.weightVal),
+    lines: Object.keys(mod).filter(key => /^\d+$/.test(key)).map(key => mod[key]),
+  }));
   const mods = Object.entries(readReturnedTable(read(join(data, 'ModItem.lua')))).map(([id, mod]) => makeMod(id, mod));
   if (mods.some(mod => !['Prefix', 'Suffix'].includes(mod.type))) throw new Error('Unknown equipment affix type');
   addTiers(bases, mods);
@@ -179,13 +186,13 @@ function extract(data, pin, names, templates) {
       const baseName = candidates.find(base => !base.variants || base.variants.includes(current))?.name ?? null;
       const slot = baseSlots.get(baseName ?? baseNames[0]);
       const id = [category, nameEn, baseNames.join('|')].join('/');
-      uniques.push({ id, ...nameFields(nameEn), baseName, baseNames, slot, rawText });
+      uniques.push({ id, ...nameFields(nameEn, 'uniques'), baseName, baseNames, slot, rawText });
     }
   }
   for (const list of [bases, mods, essences, uniques]) {
     if (!list.length || new Set(list.map(row => row.id)).size !== list.length) throw new Error('Empty data or duplicate IDs: ' + list[0]?.id);
   }
-  return { schemaVersion: 1, pob2Commit: pin.commit, bases, mods, essences, essenceOnlyMods, unresolvedEssenceModIds, uniques };
+  return { schemaVersion: 1, pob2Commit: pin.commit, bases, mods, corruptionMods, essences, essenceOnlyMods, unresolvedEssenceModIds, uniques };
 }
 
 export function buildCraftDb() {
@@ -207,7 +214,7 @@ export function buildCraftDb() {
   const tmp = mkdtempSync(join(tmpdir(), 'wl-craft-db-'));
   try {
     unpackBundle(archive, tmp);
-    return extract(join(tmp, 'src/Data'), pin, names, templates);
+    return extract(join(tmp, 'src/Data'), pin, names, templates, json(join(ROOT, 'scripts/data/craft-item-names.json')));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

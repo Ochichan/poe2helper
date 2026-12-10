@@ -1,3 +1,4 @@
+import { craftToolDefs } from './craftToolDefs';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
@@ -67,6 +68,7 @@ export interface AiToolExecutionResult {
 }
 
 export const AI_TOOL_DEFS: AiToolDef[] = [
+  ...craftToolDefs,
   {
     name: 'get_calcs_breakdown',
     description: '현재 빌드의 생명력·ES·저항·방어·공격 Base/Inc/More 내역과 5종 최대 피격을 계산합니다.',
@@ -316,6 +318,8 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
 
 const TOOL_LABELS_KO: Record<string, string> = {
   get_calcs_breakdown: '상세 계산 내역 분석',
+  query_craft_db: '제작 DB 검색',
+  simulate_craft_plan: '제작 계획 시뮬레이션',
   rank_passive_nodes: '패시브 노드 효율 순위',
   search_passive_nodes: '패시브 노드 검색',
   search_gems_and_gear: '젬·장비·고유 검색',
@@ -1365,6 +1369,11 @@ export async function executeAiToolAsync(
 
   if (opts.signal?.aborted) {
     return makeAborted();
+  }
+
+  if (toolName === 'query_craft_db' || toolName === 'simulate_craft_plan') {
+    const { runCraftTool } = await import('./craftTools');
+    return runCraftTool(toolName, args, store, opts.signal);
   }
 
   const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';
