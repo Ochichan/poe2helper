@@ -162,9 +162,20 @@ function buildPatterns(): KoModPattern[] {
     push(flat(ko, en), ...increased(ko, en));
   }
 
-  push(flat('최대\\s*생명력', 'maximum Life'), ...increased('최대\\s*생명력', 'maximum Life'), ...more('최대\\s*생명력', 'maximum Life'));
-  push(flat('최대\\s*마나', 'maximum Mana'), ...increased('최대\\s*마나', 'maximum Mana'), ...more('최대\\s*마나', 'maximum Mana'));
-  push(flat('최대\\s*에너지\\s*보호막', 'maximum Energy Shield'), ...increased('최대\\s*에너지\\s*보호막', 'maximum Energy Shield'));
+  push(
+    flat('(?:최대\\s*생명력|생명력\\s*최대치)', 'maximum Life'),
+    ...increased('(?:최대\\s*생명력|생명력\\s*최대치)', 'maximum Life'),
+    ...more('(?:최대\\s*생명력|생명력\\s*최대치)', 'maximum Life'),
+  );
+  push(
+    flat('(?:최대\\s*마나|마나\\s*최대치)', 'maximum Mana'),
+    ...increased('(?:최대\\s*마나|마나\\s*최대치)', 'maximum Mana'),
+    ...more('(?:최대\\s*마나|마나\\s*최대치)', 'maximum Mana'),
+  );
+  push(
+    flat('(?:최대\\s*에너지\\s*보호막|에너지\\s*보호막\\s*최대치)', 'maximum Energy Shield'),
+    ...increased('(?:최대\\s*에너지\\s*보호막|에너지\\s*보호막\\s*최대치)', 'maximum Energy Shield'),
+  );
   push(...increased('에너지\\s*보호막', 'maximum Energy Shield'));
   push(flat('에너지\\s*보호막', 'Energy Shield'));
   push(flat('정신력', 'Spirit'), ...increased('정신력', 'Spirit'));
@@ -176,7 +187,7 @@ function buildPatterns(): KoModPattern[] {
   push(...increased('회피\\s*및\\s*에너지\\s*보호막', 'Evasion and Energy Shield'));
   push(...increased('방어도\\s*및\\s*에너지\\s*보호막', 'Armour and Energy Shield'));
   push(...increased('방어도\\s*및\\s*회피', 'Armour and Evasion'));
-  push(...increased('굴절\\s*등급', 'Deflection Rating'));
+  push(...increased('(?:굴절\\s*등급|튕겨내기\\s*평점)', 'Deflection Rating'));
   push(...increased('막기\\s*확률', 'Block chance'), percentTo('막기\\s*확률', 'Block chance'));
   push(flat('기절\\s*한계치', 'Stun Threshold'), ...increased('기절\\s*한계치', 'Stun Threshold'));
   push(...increased('원소\\s*상태\\s*이상\\s*한계치', 'Elemental Ailment Threshold'));
@@ -233,7 +244,7 @@ function buildPatterns(): KoModPattern[] {
   push(...increased('플라스크\\s*마나\\s*회복', 'Mana Recovery from Flasks'));
   push(...increased('플라스크\\s*효과\\s*지속시간', 'Flask Effect Duration'));
   push(...increased('플라스크\\s*충전\\s*획득', 'Flask Charges gained'));
-  push(...increased('아이템\\s*희귀도', 'Rarity of Items found'));
+  push(...increased('(?:발견하는\\s*)?아이템\\s*희귀도', 'Rarity of Items found'));
   push(...increased('획득하는\\s*골드', 'Gold found'));
   push(...increased('빛\\s*반경', 'Light Radius'));
   push([re(`능력치\\s*요구사항\\s*${PLAIN}%\\s*감소`), '$1% reduced Attribute Requirements']);

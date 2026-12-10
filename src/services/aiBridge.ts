@@ -64,7 +64,7 @@ const ALLOWED_WEB_HOSTS = new Set([
   'claude.ai',
   'code.claude.com',
   'docs.anthropic.com',
-  'poe.game.daum.net',
+  'poe.kakaogames.com',
   'www.pathofexile.com',
 ]);
 

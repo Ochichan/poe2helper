@@ -1155,7 +1155,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       'claude.ai',
       'code.claude.com',
       'docs.anthropic.com',
-      'poe.game.daum.net',
+      'poe.kakaogames.com',
       'www.pathofexile.com',
     ]);
 
@@ -1167,16 +1167,17 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
         'file:///etc/passwd',
         'data:text/html,<script>alert(1)</script>',
         'https://www.pathofexile.com.evil.com/trade2',
-        'https://poe.game.daum.net@evil.com/trade2',
+        'https://poe.kakaogames.com@evil.com/trade2',
         'https://evil.com/https://www.pathofexile.com',
         'https://www.pathofexile.com/trade2/search/poe2/Standard',
-        'https://poe.game.daum.net/trade2/search/poe2/Standard',
+        'https://poe.kakaogames.com/trade2/search/poe2/Standard',
       ),
       fc
         .record({
           proto: fc.constantFrom('http:', 'https:', 'ftp:', 'javascript:'),
           host: fc.constantFrom(
             'www.pathofexile.com',
+            'poe.kakaogames.com',
             'poe.game.daum.net',
             'evil.pathofexile.com',
             'www.pathofexile.com.attacker.io',

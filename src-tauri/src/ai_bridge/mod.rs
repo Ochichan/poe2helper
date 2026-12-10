@@ -35,7 +35,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "claude.ai",
     "code.claude.com",
     "docs.anthropic.com",
-    "poe.game.daum.net",
+    "poe.kakaogames.com",
     "www.pathofexile.com",
 ];
 
@@ -449,7 +449,10 @@ mod tests {
     #[test]
     fn external_url_allowlist_blocks_arbitrary_hosts_and_schemes() {
         assert!(
-            validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_ok()
+            validate_external_url("https://poe.kakaogames.com/trade2/search/poe2/Standard").is_ok()
+        );
+        assert!(
+            validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_err()
         );
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());

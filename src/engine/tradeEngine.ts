@@ -77,7 +77,7 @@ export function buildOfficialTradePayload(preset: TradePreset): OfficialTradeQue
 }
 
 export function buildOfficialTradeUrl(preset: TradePreset, useKoreanSite = true): string {
-  const host = useKoreanSite ? 'https://poe.game.daum.net' : 'https://www.pathofexile.com';
+  const host = useKoreanSite ? 'https://poe.kakaogames.com' : 'https://www.pathofexile.com';
   const leagueEncoded = encodeURIComponent(preset.league);
   const queryJson = JSON.stringify(buildOfficialTradePayload(preset));
   return `${host}/trade2/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;

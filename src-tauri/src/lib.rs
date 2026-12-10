@@ -451,12 +451,40 @@ pub(crate) fn is_allowed_pobb_in_raw_url(url: &str) -> bool {
 }
 
 pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
+    if url.contains("..") || url.contains('\\') || url.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let lower = url.to_ascii_lowercase();
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let path = parsed.path();
+    let no_query_or_frag = parsed.query().is_none() && parsed.fragment().is_none();
     let is_get = method.eq_ignore_ascii_case("GET");
-    url.starts_with("https://www.pathofexile.com/api/trade2/")
-        || url.starts_with("https://poe.game.daum.net/api/trade2/")
-        || (is_get && url.starts_with("https://poe2scout.com/api/"))
-        || (is_get && url.starts_with("https://api.poe2scout.com/items/"))
-        || (is_get && url.starts_with("https://poe.ninja/poe2/api/economy/"))
+
+    (host == "www.pathofexile.com" && path.starts_with("/api/trade2/"))
+        || (host == "poe.kakaogames.com" && path.starts_with("/api/trade2/"))
+        || (is_get && host == "poe2scout.com" && path.starts_with("/api/"))
+        || (is_get
+            && host == "api.poe2scout.com"
+            && (path.starts_with("/poe2/") || (path == "/Realms" && no_query_or_frag)))
+        || (is_get
+            && host == "poe.ninja"
+            && (path.starts_with("/poe2/api/economy/")
+                || (path == "/poe2/api/data/index-state" && no_query_or_frag)))
         || (is_get && is_allowed_pobb_in_raw_url(url))
 }
 
@@ -700,5 +728,69 @@ mod trade_allowlist_tests {
             "https://pobb.in.evil.com/abc/raw"
         ));
         assert!(!is_allowed_pobb_in_raw_url("http://pobb.in/abc123/raw"));
+    }
+
+    #[test]
+    fn allows_migrated_kakao_and_updated_market_api_endpoints() {
+        assert!(is_allowed_trade_or_market_url(
+            "https://poe.kakaogames.com/api/trade2/data/leagues",
+            "GET"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://poe.kakaogames.com/api/trade2/search/poe2/Standard",
+            "POST"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://poe.game.daum.net/api/trade2/data/leagues",
+            "GET"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Standard&type=Currency",
+            "GET"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://poe.ninja/poe2/api/data/index-state",
+            "GET"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/Leagues",
+            "GET"
+        ));
+        assert!(is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/Leagues/Standard/Currencies/ByCategory?category=currency",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/Leagues",
+            "POST"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/../admin",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/%2e%2e/admin",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com/poe2/%2E%2E/admin",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://api.poe2scout.com:8443/poe2/Leagues",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://user@api.poe2scout.com/poe2/Leagues",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://poe.ninja/poe2/api/data/index-state?evil=1",
+            "GET"
+        ));
+        assert!(!is_allowed_trade_or_market_url(
+            "https://poe.ninja/poe2/api/data/index-state#frag",
+            "GET"
+        ));
     }
 }

@@ -88,6 +88,14 @@ export interface MarketRatesPayload {
   items: MarketRateEntry[];
 }
 
+export interface LeagueOption {
+  slug: string;
+  labelKo: string;
+  hardcore?: boolean;
+  isLive?: boolean;
+  divineExRate?: number | null;
+}
+
 export interface SavedRegexSlot {
   id: string;
   nameKo: string;

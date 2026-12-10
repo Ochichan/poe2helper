@@ -6,12 +6,13 @@
 
 1. [GGG 트리 원본](https://github.com/grindinggear/poe2-skilltree-export)의 버전과 커밋을 확인한다. [PoB2 포크](https://github.com/Ochichan/PathOfBuilding-PoE2)에서 `src/Export/Scripts/passivetree_ggg.lua`를 참고해 새 버전의 그룹·연결선·직업 시작점·궤도를 변환한다. 화면에는 `TreeData/1_0/tree.json`, 계산기에는 `TreeData/1_0/tree.lua` 및 PoB2의 트리 버전 등록이 필요하다.
 2. 트리, 젬, 소켓 장착물의 출처와 계산 변경을 각각 검토한다. 트리만 공개된 단계에서 0.5 젬이나 계산 코드를 1.0으로 표시하면 안 된다. 포크 커밋을 별도 작업 디렉터리에서 먼저 검증한다. `POB2_REPO`와 `POB2_COMMIT`으로 소스를 지정할 수 있으며 커밋은 40자리 SHA를 사용한다.
-3. 전환할 커밋을 핀에 지정하고 아래 명령을 실행한다. 앱 저장소와 포크는 각각 PR로 검토한다.
+3. 전환할 커밋을 핀에 지정하고 트리·젬·룬을 동기화한다. 카카오 Trade2 한글 사전도 함께 갱신한다. 앱 저장소와 포크는 각각 PR로 검토한다.
    ```bash
    node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs --verify
+   npm run sync:kakao-trade -- --stats
    ```
 4. 동기화가 만든 XML 직업·전직 ID 표와 XML 코덱의 현재·지원 버전, 이전 빌드의 가져오기·내보내기, 지원되지 않던 젬, 동기화 기본 버전을 점검한다. 게임 노드 ID가 없는 공개 도판의 임시 배정을 내보내지 않는다. 기준 빌드로 Lua 계산을 재검증하고 미리보기 표시를 갱신한다.
 5. `node scripts/check-pob2-sync-ready.mjs`와 [프로젝트 게이트](../AGENTS.md)를 실행한다. 실제 클라이언트 검증 항목은 아래 3절에 있다.
