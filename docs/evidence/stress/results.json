@@ -789,5 +789,28 @@
     "retainedMainSkill": "Spark",
     "combinedDPS": 309054.42299117,
     "fullDPS": 1849066.0445462
+  },
+  "skillSelectionMatrix": {
+    "edits": [
+      "quality",
+      "disable",
+      "delete",
+      "replace",
+      "reorder",
+      "truncate-to-first",
+      "truncate-all"
+    ],
+    "distinctMainAndCalcsPairs": 25,
+    "exports": 175,
+    "verifiedSelectionAttributes": 350,
+    "realEngineCalculations": 40,
+    "baselineActiveOrder": [
+      "Shattering Palm",
+      "Freezing Explosion",
+      "Elemental Discharge",
+      "Spark",
+      "Fireball"
+    ],
+    "mismatches": 0
   }
 }

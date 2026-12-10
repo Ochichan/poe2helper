@@ -186,6 +186,154 @@ describe('imported PoB2 numerical fidelity', () => {
     expect(warnings).toContainEqual(expect.stringContaining('액티브 젬을 바꿔'));
   });
 
+  it('keeps the stable group index when a retained granted skill group is selected', () => {
+    const state = imported();
+    const selectedGranted = { ...state, activeSkillSetupId: 'sk-pob-3' };
+    const { xml } = exportPob2XmlDetailed(selectedGranted, bundle);
+    expect(xml).toMatch(/<Build [^>]*mainSocketGroup="3"/);
+    expect(xml).toContain('source="Item:1:Kept Ring"');
+  });
+
+  it('keeps interleaved support order around a secondary active gem after a support edit', () => {
+    const spark = '      <Gem nameSpec="Spark" skillId="SparkPlayer" level="21" quality="20" enabled="true" variantId="SparkOriginal"/>\n';
+    const pierce = '      <Gem nameSpec="Pierce III" skillId="SupportPiercePlayerThree" level="1" quality="0" enabled="true"/>\n';
+    const interleaved = sourceXml.replace(`${spark}${pierce}`, `${pierce}${spark}`);
+    const state = parsePob2XmlDetailed(interleaved, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [{ ...first, supportQualities: [10] }, ...state.skills.slice(1)],
+    };
+    const { xml } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml.indexOf('skillId="SupportPiercePlayerThree"')).toBeLessThan(xml.indexOf('skillId="SparkPlayer"'));
+    expect(xml).toContain('mainActiveSkillCalcs="2"');
+  });
+
+  it('remaps both active indices when removing a support-granted skill before the selected active', () => {
+    const spark = '      <Gem nameSpec="Spark" skillId="SparkPlayer" level="21" quality="20" enabled="true" variantId="SparkOriginal"/>\n';
+    const pierce = '      <Gem nameSpec="Pierce III" skillId="SupportPiercePlayerThree" level="1" quality="0" enabled="true"/>\n';
+    const discharge = '      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true"/>\n';
+    const interleaved = sourceXml
+      .replace(pierce, discharge)
+      .replace(`${spark}${discharge}`, `${discharge}${spark}`)
+      .replace('mainActiveSkill="2" mainActiveSkillCalcs="2"', 'mainActiveSkill="3" mainActiveSkillCalcs="3"');
+    const state = parsePob2XmlDetailed(interleaved, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [{ ...first, supportIds: [], linkSockets: 2 as const }, ...state.skills.slice(1)],
+    };
+    const { xml, warnings } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).not.toContain('skillId="SupportElementalDischargePlayer"');
+    expect(xml).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+    expect(warnings.some((warning) => warning.includes('주력 액티브 선택'))).toBe(false);
+  });
+
+  it('falls back with a warning when the removed support granted the selected active skill', () => {
+    const spark = '      <Gem nameSpec="Spark" skillId="SparkPlayer" level="21" quality="20" enabled="true" variantId="SparkOriginal"/>\n';
+    const pierce = '      <Gem nameSpec="Pierce III" skillId="SupportPiercePlayerThree" level="1" quality="0" enabled="true"/>\n';
+    const discharge = '      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true"/>\n';
+    const interleaved = sourceXml.replace(pierce, discharge).replace(`${spark}${discharge}`, `${discharge}${spark}`);
+    const state = parsePob2XmlDetailed(interleaved, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [{ ...first, supportIds: [], linkSockets: 2 as const }, ...state.skills.slice(1)],
+    };
+    const { xml, warnings } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).toMatch(/<Skill [^>]*mainActiveSkill="1"[^>]*mainActiveSkillCalcs="1"/);
+    expect(warnings).toContainEqual(expect.stringContaining('보조 젬 부여 스킬이 제거되어'));
+  });
+
+  it('remaps visible active indices when an active-granting support is disabled', () => {
+    const group = `<Skill label="Visible skills" mainActiveSkill="3" mainActiveSkillCalcs="3" enabled="true">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true"/>
+      <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Frostbolt" skillId="FrostboltPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>`;
+    const source = sourceXml.replace(/<Skill label="Totem Spark"[\s\S]*?<\/Skill>/, group);
+    const state = parsePob2XmlDetailed(source, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [{ ...first, disabledSupportIndices: [0] }, ...state.skills.slice(1)],
+    };
+    const { xml } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+    expect(xml).toMatch(/skillId="SupportElementalDischargePlayer"[^>]*enabled="false"/);
+  });
+
+  it('tracks the engine-clamped last effect when legacy active indices are above range', () => {
+    const group = `<Skill label="Clamped selection" mainActiveSkill="99" mainActiveSkillCalcs="99" enabled="true">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true"/>
+      <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>`;
+    const source = sourceXml.replace(/<Skill label="Totem Spark"[\s\S]*?<\/Skill>/, group);
+    const state = parsePob2XmlDetailed(source, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [{ ...first, disabledSupportIndices: [0] }, ...state.skills.slice(1)],
+    };
+    const { xml } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+  });
+
+  it('moves a retained active-granting support node and follows its selected skill identity', () => {
+    const group = `<Skill label="Moved grant" mainActiveSkill="2" mainActiveSkillCalcs="2" enabled="true">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true" triggerMarker="keep"/>
+      <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Pierce III" skillId="SupportPiercePlayerThree" level="1" quality="0" enabled="true"/>
+    </Skill>`;
+    const source = sourceXml.replace(/<Skill label="Totem Spark"[\s\S]*?<\/Skill>/, group);
+    const state = parsePob2XmlDetailed(source, bundle)!.state;
+    const first = state.skills[0];
+    const edited = {
+      ...state,
+      skills: [
+        { ...first, supportIds: ['SupportPiercePlayerThree', 'SupportElementalDischargePlayer'] },
+        ...state.skills.slice(1),
+      ],
+    };
+    const { xml, warnings } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml.indexOf('skillId="SupportPiercePlayerThree"')).toBeLessThan(xml.indexOf('skillId="SparkPlayer"'));
+    expect(xml.indexOf('skillId="SparkPlayer"')).toBeLessThan(xml.indexOf('skillId="SupportElementalDischargePlayer"'));
+    expect(xml).toMatch(/skillId="SupportElementalDischargePlayer"[^>]*triggerMarker="keep"/);
+    expect(xml).toMatch(/<Skill [^>]*mainActiveSkill="3"[^>]*mainActiveSkillCalcs="3"/);
+    expect(warnings.some((warning) => warning.includes('제거되어'))).toBe(false);
+  });
+
+  it('preserves source-only enabled and global attributes on the primary active gem', () => {
+    const source = sourceXml.replace(
+      'skillId="SummonMetaTotemSpellTotemPlayer" level="15" quality="20" enabled="true"',
+      'skillId="SummonMetaTotemSpellTotemPlayer" level="15" quality="20" enabled="false" enableGlobal1="false" enableGlobal2="true"',
+    );
+    const state = parsePob2XmlDetailed(source, bundle)!.state;
+    const first = state.skills[0];
+    const edited = { ...state, skills: [{ ...first, quality: 19 }, ...state.skills.slice(1)] };
+    const { xml } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).toMatch(/skillId="SummonMetaTotemSpellTotemPlayer"[^>]*quality="19"[^>]*enabled="false"[^>]*enableGlobal1="false"[^>]*enableGlobal2="true"/);
+  });
+
+  it('matches legacy nameSpec-only active and support gems without rebuilding the group', () => {
+    const source = sourceXml
+      .replace(' skillId="SummonMetaTotemSpellTotemPlayer"', '')
+      .replace(' skillId="SparkPlayer"', '')
+      .replace(' skillId="SupportPiercePlayerThree"', '');
+    const state = parsePob2XmlDetailed(source, bundle)!.state;
+    expect(state.skills[0].activeSkillId).toBe('SummonMetaTotemSpellTotemPlayer');
+    expect(state.skills[0].supportIds).toEqual(['SupportPiercePlayerThree']);
+    const first = state.skills[0];
+    const edited = { ...state, skills: [{ ...first, quality: 19 }, ...state.skills.slice(1)] };
+    const { xml, warnings } = exportPob2XmlDetailed(edited, bundle);
+    expect(xml).toContain('variantId="SparkOriginal"');
+    expect(xml).toContain('skillId="SupportPiercePlayerThree"');
+    expect(warnings.some((warning) => warning.includes('액티브 젬을 바꿔'))).toBe(false);
+  });
+
   it('keeps provenance out of WLP2 but retains it through PoB2 compressed export', async () => {
     const state = imported();
     const wlp2 = encodePob2BuildCode(state);

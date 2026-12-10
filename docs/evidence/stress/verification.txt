@@ -115,3 +115,44 @@ PASS recovery: corrupt JSON downloaded, corrupt text and invalid field types arc
 
 Large equal-size log replacement / native macOS QA
 {"replacedBytes": 174157, "startup": "Clearfell / 86", "afterRotation": "Freythorn / 87", "deathsReplayed": 0, "mapRunsAdded": 0, "completedPartialLine": "Clearfell", "readOnly": true}
+
+Final review regression run / macOS arm64 / Node 24
+cli 0
+npm-ci 0
+tos-guard 0
+typecheck 0
+semgrep 0
+cargo-deny 0
+vendor 0
+lib 0
+fmt 0
+clippy 0
+vitest 0
+vite 0
+tos-tests 0
+Test Files  53 passed (53)
+Tests  704 passed (704)
+test result: ok. 69 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.92s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GGG public exchange over the desktop transport (explicit live check)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.44s
+Pinned-engine multi-effect selection matrix / tests/pob2XmlCodecEngine.test.ts
+{"edits":["quality","disable","delete","replace","reorder","truncate-to-first","truncate-all"],"distinctMainAndCalcsPairs":25,"exports":175,"verifiedSelectionAttributes":350,"realEngineCalculations":40,"baselineActiveOrder":["Shattering Palm","Freezing Explosion","Elemental Discharge","Spark","Fireball"],"mismatches":0}
+Public builds / browser import, reload, export and pinned-engine calculations
+{"name":"-2GFbg4R8R-H.txt","original":"Spark","restored":"Spark","originalDPS":309054.42299117,"restoredDPS":309054.42299117,"playerFields":922,"mismatches":[]}
+{"name":"PxElA0gi5N1Q.txt","original":"Molten Crash","restored":"Molten Crash","originalDPS":4137.7294326613,"restoredDPS":4137.7294326613,"playerFields":718,"mismatches":[]}
+{"name":"Sa6JQka2DReu.txt","original":"Spark","restored":"Spark","originalDPS":1222071.6972926,"restoredDPS":1222071.6972926,"playerFields":916,"mismatches":[]}
+Isolated macOS release application / latest packaged frontend
+{"replacedBytes": 174157, "startup": "Clearfell / 86", "afterRotation": "Freythorn / 87", "deathsReplayed": 0, "mapRunsAdded": 0, "completedPartialLine": "Clearfell", "readOnly": true}
+Three public builds matched expected skill, DPS, life and ES. All 48 compressed exports decompressed to the corresponding raw engine XML.
+Browser regression scripts: browser, campaign-guide, craft, exchange, guide, official-character, pob2-roundtrip, tree-data, vault-storage: 9 passed.
+Extended UI and local server workloads:
+{"rounds":10,"opened":80,"checked":250,"hudRoundTrips":10,"reloads":5,"durationMs":12580}
+{"successfulRequests":690,"accounts":8,"concurrentClients":8,"rounds":32,"datasetWrites":256,"boardPosts":256,"visibleAfterRestart":100,"publicLinks":8,"repeatedPublicReads":128,"sessionAndDatasetRestores":8}
+PASS 8 primary screens and every tab in their navigation bars
+PASS two independent users register and see their party on real SQLite server
+PASS public build link from vault opens and imports in an independent unauthenticated profile
+PASS independent guest imports shared Korean vendor regex
+Unhandled browser errors: 0

@@ -26,6 +26,10 @@ const gemsVer = String(gems.version ?? 'unknown');
 const socketablesVer = String(socketables.version ?? 'unknown');
 
 const mismatches = [];
+const gemDisplay = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/data/pob2GemDisplay.json'), 'utf8'));
+if (gemDisplay.commit !== pin.commit) {
+  mismatches.push('Gem display indices differ from the pinned PoB2 commit. Run node scripts/extract-pob2-gem-display.mjs.');
+}
 if (fs.readFileSync(path.join(ROOT, 'public/data/poe2-craft-db.json'), 'utf8') !== JSON.stringify(buildCraftDb()) + '\n') {
   mismatches.push('Craft database differs from the pinned bundle or Korean dictionaries. Run scripts/extract-pob2-craft-db.mjs.');
 }

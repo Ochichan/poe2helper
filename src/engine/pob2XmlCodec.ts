@@ -22,6 +22,7 @@ import {
   sameBuildConfig,
 } from './buildConfigEngine';
 import type { Pob2BuildConfigPatch } from './buildConfigEngine';
+import { pob2GemDisplayEffects } from './pob2GemDisplayEffects';
 import {
   BUILD_ITEM_TEXT_MAX_CHARS,
   BUILD_ITEM_TEXT_TOTAL_MAX_CHARS,
@@ -1094,6 +1095,7 @@ function mergeImportedSkillGroup(
   generated: XmlNode,
   baseline: { activeSkillId: string; supportIds: string[] },
   current: SkillLinkSetup,
+  resolveGemId: (gem: XmlNode) => string,
   warnings: string[],
 ): XmlNode {
   const merged = cloneXmlNode(source);
@@ -1102,31 +1104,81 @@ function mergeImportedSkillGroup(
   const generatedGems = childNodes(generated, 'Gem');
   const generatedActive = generatedGems[0];
   if (!generatedActive) return merged;
-  const sourceActive = sourceGems.find((gem) => attr(gem, 'skillId') === baseline.activeSkillId);
+  const sourceActive = sourceGems.find((gem) => resolveGemId(gem) === baseline.activeSkillId);
   const usedSupports = new Set<XmlNode>();
   const sourceSupports = baseline.supportIds.map((supportId) => {
-    const found = sourceGems.find((gem) => !usedSupports.has(gem) && gem !== sourceActive && attr(gem, 'skillId') === supportId);
+    const found = sourceGems.find(
+      (gem) => !usedSupports.has(gem) && gem !== sourceActive && resolveGemId(gem) === supportId,
+    );
     if (found) usedSupports.add(found);
     return found;
   });
-  const modeledGemAttrs = ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'enabled', 'count', 'enableGlobal1', 'enableGlobal2'] as const;
+  const displayBefore = sourceGems.flatMap((gem) =>
+    pob2GemDisplayEffects(gem.attrs).map((effectPosition) => ({ gem, effectPosition })),
+  );
+  const selectedBefore = new Map(
+    (['mainActiveSkill', 'mainActiveSkillCalcs'] as const).map((name) => {
+      const index = Math.max(1, Math.floor(attrNumber(merged, name) ?? 1));
+      const effectiveIndex = Math.min(index, displayBefore.length);
+      return [name, effectiveIndex > 0 ? displayBefore[effectiveIndex - 1] : undefined] as const;
+    }),
+  );
+  const modeledActiveAttrs = ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'count'] as const;
+  const modeledSupportAttrs = ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'enabled'] as const;
   if (current.activeSkillId !== baseline.activeSkillId || !sourceActive) {
     merged.children = merged.children.filter((child) => typeof child === 'string' || child.tag !== 'Gem');
     merged.children.push(...generatedGems.map(cloneXmlNode));
+    merged.attrs.mainActiveSkill = '1';
+    merged.attrs.mainActiveSkillCalcs = '1';
     warnings.push(`가져온 PoB2 스킬 그룹 '${current.nameKo}'의 액티브 젬을 바꿔, 그 그룹의 보조 액티브 젬과 엔진 전용 젬 속성은 앱 모델로 다시 만들었습니다.`);
     return merged;
   }
 
-  copySelectedAttrs(sourceActive, generatedActive, modeledGemAttrs);
+  copySelectedAttrs(sourceActive, generatedActive, modeledActiveAttrs);
   const generatedSupports = generatedGems.slice(1);
-  const mergedSupports = generatedSupports.map((generatedSupport, index) => {
-    const original = sourceSupports[index];
-    if (!original || baseline.supportIds[index] !== current.supportIds[index]) return cloneXmlNode(generatedSupport);
-    copySelectedAttrs(original, generatedSupport, modeledGemAttrs);
-    return original;
+  const unusedSourceSupports = new Set(sourceSupports.filter((support): support is XmlNode => Boolean(support)));
+  const desiredSupports = generatedSupports.map((generatedSupport) => {
+    const skillId = resolveGemId(generatedSupport);
+    const original = [...unusedSourceSupports].find((support) => resolveGemId(support) === skillId);
+    const desired = original ?? cloneXmlNode(generatedSupport);
+    if (original) unusedSourceSupports.delete(original);
+    copySelectedAttrs(desired, generatedSupport, modeledSupportAttrs);
+    return desired;
   });
-  merged.children = merged.children.filter((child) => typeof child === 'string' || !usedSupports.has(child));
-  merged.children.push(...mergedSupports);
+  const supportSlots = sourceSupports.filter((support): support is XmlNode => Boolean(support));
+  const supportSlotSet = new Set(supportSlots);
+  let nextSupport = 0;
+  merged.children = merged.children.flatMap((child) => {
+    if (typeof child === 'string' || !supportSlotSet.has(child)) return [child];
+    const desired = desiredSupports[nextSupport++];
+    return desired ? [desired] : [];
+  });
+  merged.children.push(...desiredSupports.slice(nextSupport));
+  const displayAfter = childNodes(merged, 'Gem').flatMap((gem) =>
+    pob2GemDisplayEffects(gem.attrs).map((effectPosition) => ({ gem, effectPosition })),
+  );
+  const displayListChanged =
+    displayBefore.length !== displayAfter.length ||
+    displayBefore.some(
+      (effect, index) =>
+        effect.gem !== displayAfter[index]?.gem || effect.effectPosition !== displayAfter[index]?.effectPosition,
+    );
+  if (displayListChanged) {
+    let selectedSkillRemoved = false;
+    for (const name of ['mainActiveSkill', 'mainActiveSkillCalcs'] as const) {
+      const selected = selectedBefore.get(name);
+      const nextIndex = selected
+        ? displayAfter.findIndex(
+            (effect) => effect.gem === selected.gem && effect.effectPosition === selected.effectPosition,
+          )
+        : -1;
+      if (nextIndex === -1) selectedSkillRemoved = true;
+      merged.attrs[name] = String(nextIndex === -1 ? 1 : nextIndex + 1);
+    }
+    if (selectedSkillRemoved) {
+      warnings.push(`가져온 PoB2 스킬 그룹 '${current.nameKo}'에서 선택했던 보조 젬 부여 스킬이 제거되어 주력 액티브 선택을 1번으로 되돌렸습니다.`);
+    }
+  }
   return merged;
 }
 
@@ -1136,6 +1188,7 @@ function patchImportedSkills(
   state: Pob2BuildState,
   baseline: Record<string, string>,
   skillDetails: NonNullable<Pob2BuildState['pobImportedXml']>['skillDetails'],
+  resolveGemId: (gem: XmlNode) => string,
   changedItems: PatchedItems,
   originalMain: number,
   originalActiveSkillId: string,
@@ -1160,7 +1213,7 @@ function patchImportedSkills(
       const itemId = /^Item:([^:]+)/.exec(sourceRef)?.[1];
       const slot = (attr(group, 'slot') ?? '').toLowerCase();
       if ((itemId && changedItems.changedItemIds.has(itemId)) || (slot && changedItems.changedSlots.has(slot))) return;
-      final.push({ node: group, original: group });
+      final.push({ node: group, id, original: group });
       return;
     }
     if (!Object.hasOwn(baseline, id)) {
@@ -1174,7 +1227,11 @@ function patchImportedSkills(
       const currentSkill = state.skills.find((skill) => skill.id === id);
       const detail = skillDetails[id];
       if (replacement && currentSkill && detail) {
-        final.push({ node: mergeImportedSkillGroup(group, replacement, detail, currentSkill, warnings), id, original: group });
+        final.push({
+          node: mergeImportedSkillGroup(group, replacement, detail, currentSkill, resolveGemId, warnings),
+          id,
+          original: group,
+        });
       }
       return;
     }
@@ -1290,12 +1347,28 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
 
   let mainGroup: number | null = null;
   if (patchedItems.ok && sourceSkills && generatedSkills) {
+    const gemIdByName = new Map<string, string>();
+    for (const gem of bundle?.gems.supportGems ?? []) {
+      gemIdByName.set(gem.name.toLowerCase(), gem.id);
+      gemIdByName.set(gem.nameKo.toLowerCase(), gem.id);
+    }
+    for (const gem of bundle?.gems.activeSkills ?? []) {
+      if (!gemIdByName.has(gem.name.toLowerCase())) gemIdByName.set(gem.name.toLowerCase(), gem.id);
+      if (!gemIdByName.has(gem.nameKo.toLowerCase())) gemIdByName.set(gem.nameKo.toLowerCase(), gem.id);
+    }
+    const resolveGemId = (gem: XmlNode): string => {
+      const skillId = attr(gem, 'skillId');
+      if (skillId) return skillId;
+      const nameSpec = attr(gem, 'nameSpec') ?? '';
+      return gemIdByName.get(nameSpec.toLowerCase()) ?? nameSpec;
+    };
     mainGroup = patchImportedSkills(
       sourceSkills,
       generatedSkills,
       state,
       imported.fingerprints.skills,
       imported.skillDetails,
+      resolveGemId,
       patchedItems,
       sourceMain,
       imported.build.activeSkillSetupId,

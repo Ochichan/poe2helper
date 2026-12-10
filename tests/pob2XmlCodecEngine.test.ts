@@ -23,9 +23,10 @@ const bundle: LoadedPob2Bundle = {
 interface Outputs {
   player: Record<string, unknown>;
   minion: Record<string, unknown> | null;
+  mainSkill: { name: string; socketGroup: number };
   warnings: string[];
   notCounted: unknown[];
-  socketGroups: Array<{ gems: Array<{ nameSpec: string; isSupport: boolean }> }>;
+  socketGroups: Array<{ displaySkillName: string; gems: Array<{ nameSpec: string; isSupport: boolean }> }>;
 }
 
 const run = promisify(execFile);
@@ -115,6 +116,160 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
     const [result] = await runEngine([again]);
     expect(result.itemCount).toBe(10);
   }, 60_000);
+
+  it('preserves support-granted active skill indexing when an interleaved support is edited', async () => {
+    const fixture = fs.readFileSync(path.join(ROOT, 'tests/fixtures/pob2-codec/sorceress-stormweaver.xml'), 'utf8');
+    const skillsAt = fixture.indexOf('<Skills ');
+    const groupAt = fixture.indexOf('<Skill ', skillsAt);
+    const groupEnd = fixture.indexOf('</Skill>', groupAt) + '</Skill>'.length;
+    const group = `<Skill label="Triggered active order" enabled="true" includeInFullDPS="true" mainActiveSkill="3" mainActiveSkillCalcs="3">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true"/>
+      <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Frostbolt" skillId="FrostboltPlayer" level="20" quality="0" enabled="true"/>
+    </Skill>`;
+    const source = fixture.slice(0, groupAt) + group + fixture.slice(groupEnd);
+    const imported = parsePob2Xml(source, bundle)!;
+    const first = imported.skills[0];
+    expect(first.supportIds).toEqual(['SupportElementalDischargePlayer']);
+    const edited = {
+      ...imported,
+      skills: [{ ...first, supportQualities: [10] }, ...imported.skills.slice(1)],
+    };
+    const exported = exportPob2Xml(edited, bundle);
+    expect(exported.indexOf('skillId="SupportElementalDischargePlayer"')).toBeLessThan(
+      exported.indexOf('skillId="SparkPlayer"'),
+    );
+    expect(exported).toMatch(/<Skill [^>]*mainActiveSkill="3"[^>]*mainActiveSkillCalcs="3"/);
+    const removed = exportPob2Xml(
+      {
+        ...imported,
+        skills: [{ ...first, supportIds: [], linkSockets: 2 as const }, ...imported.skills.slice(1)],
+      },
+      bundle,
+    );
+    expect(removed).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+    const replaced = exportPob2Xml(
+      {
+        ...imported,
+        skills: [
+          { ...first, supportIds: ['SupportElementalFocusPlayer'], linkSockets: 2 as const },
+          ...imported.skills.slice(1),
+        ],
+      },
+      bundle,
+    );
+    expect(replaced).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+    const disabled = exportPob2Xml(
+      {
+        ...imported,
+        skills: [{ ...first, disabledSupportIndices: [0] }, ...imported.skills.slice(1)],
+      },
+      bundle,
+    );
+    expect(disabled).toMatch(/<Skill [^>]*mainActiveSkill="2"[^>]*mainActiveSkillCalcs="2"/);
+
+    const [before, after, afterRemoval, afterReplacement, afterDisable] = await runEngine([
+      source,
+      exported,
+      removed,
+      replaced,
+      disabled,
+    ]);
+    expect(after.outputs.warnings).toEqual(before.outputs.warnings);
+    expect(before.outputs.mainSkill.name).toBe('Spark');
+    expect(after.outputs.mainSkill.name).toBe('Spark');
+    expect(afterRemoval.outputs.mainSkill.name).toBe('Spark');
+    expect(afterReplacement.outputs.mainSkill.name).toBe('Spark');
+    expect(afterDisable.outputs.mainSkill.name).toBe('Spark');
+    expect(after.outputs.socketGroups[0].displaySkillName).toBe('Spark');
+    expect(afterRemoval.outputs.socketGroups[0].displaySkillName).toBe('Spark');
+    expect(afterReplacement.outputs.socketGroups[0].displaySkillName).toBe('Spark');
+    expect(afterDisable.outputs.socketGroups[0].displaySkillName).toBe('Spark');
+  }, 60_000);
+
+  it('follows a retained active-granting support when it moves around another active gem', async () => {
+    const fixture = fs.readFileSync(path.join(ROOT, 'tests/fixtures/pob2-codec/sorceress-stormweaver.xml'), 'utf8');
+    const skillsAt = fixture.indexOf('<Skills ');
+    const groupAt = fixture.indexOf('<Skill ', skillsAt);
+    const groupEnd = fixture.indexOf('</Skill>', groupAt) + '</Skill>'.length;
+    const group = `<Skill label="Moved active grant" enabled="true" mainActiveSkill="2" mainActiveSkillCalcs="2">
+      <Gem nameSpec="Arc" skillId="ArcPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Elemental Discharge" skillId="SupportElementalDischargePlayer" level="1" quality="0" enabled="true" triggerMarker="keep"/>
+      <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+      <Gem nameSpec="Pierce III" skillId="SupportPiercePlayerThree" level="1" quality="0" enabled="true"/>
+    </Skill>`;
+    const source = fixture.slice(0, groupAt) + group + fixture.slice(groupEnd);
+    const imported = parsePob2Xml(source, bundle)!;
+    const first = imported.skills[0];
+    const moved = exportPob2Xml(
+      {
+        ...imported,
+        skills: [
+          { ...first, supportIds: ['SupportPiercePlayerThree', 'SupportElementalDischargePlayer'] },
+          ...imported.skills.slice(1),
+        ],
+      },
+      bundle,
+    );
+    expect(moved).toMatch(/<Skill [^>]*mainActiveSkill="3"[^>]*mainActiveSkillCalcs="3"/);
+    expect(moved).toMatch(/skillId="SupportElementalDischargePlayer"[^>]*triggerMarker="keep"/);
+    const [before, after] = await runEngine([source, moved]);
+    expect(before.outputs.mainSkill.name).toBe('Elemental Discharge');
+    expect(after.outputs.mainSkill.name).toBe('Elemental Discharge');
+  }, 60_000);
+
+  it('keeps independent sidebar and calculation selections across support edits', async () => {
+    const fixture = fs.readFileSync(path.join(ROOT, 'tests/fixtures/pob2-codec/sorceress-stormweaver.xml'), 'utf8');
+    const start = fixture.indexOf('<Skill ', fixture.indexOf('<Skills '));
+    const end = fixture.indexOf('</Skill>', start) + '</Skill>'.length;
+    const discharge = 'SupportElementalDischargePlayer';
+    const pierce = 'SupportPiercePlayerThree';
+    const sourceXml = (main: number, calcs: number) => fixture.slice(0, start) +
+      `<Skill label="Effect order" enabled="true" mainActiveSkill="${main}" mainActiveSkillCalcs="${calcs}">
+        <Gem nameSpec="Shattering Palm" skillId="ShatteringPalmPlayer" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Elemental Discharge" skillId="${discharge}" level="1" quality="0" enabled="true"/>
+        <Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true"/>
+        <Gem nameSpec="Pierce III" skillId="${pierce}" level="1" quality="0" enabled="true"/>
+        <Gem nameSpec="Fireball" skillId="FireballPlayer" level="20" quality="0" enabled="true"/>
+      </Skill>` + fixture.slice(end);
+
+    const original = ['Shattering Palm', 'Freezing Explosion', 'Elemental Discharge', 'Spark', 'Fireball'];
+    const withoutGrant = original.filter(name => name !== 'Elemental Discharge');
+    const moved = ['Shattering Palm', 'Freezing Explosion', 'Spark', 'Elemental Discharge', 'Fireball'];
+    const edits: [Partial<SkillLinkSetup>, string[]][] = [
+      [{ supportQualities: [10, 0] }, original],
+      [{ disabledSupportIndices: [0] }, withoutGrant],
+      [{ supportIds: [pierce] }, withoutGrant],
+      [{ supportIds: ['SupportElementalFocusPlayer', pierce] }, withoutGrant],
+      [{ supportIds: [pierce, discharge] }, moved],
+      [{ linkSockets: 2 }, original],
+      [{ supportIds: [] }, withoutGrant],
+    ];
+    const engineInputs = original.map((_, i) => sourceXml(i + 1, 1));
+    const expectedNames = [...original];
+    for (const [i, main] of original.entries()) {
+      for (const [j, calcs] of original.entries()) {
+        const state = parsePob2Xml(sourceXml(i + 1, j + 1), bundle)!;
+        for (const [edit, order] of edits) {
+          const xml = exportPob2Xml({
+            ...state,
+            skills: [{ ...state.skills[0], ...edit }, ...state.skills.slice(1)],
+          }, bundle);
+          const selectedIndex = (name: string) => Math.max(1, order.indexOf(name) + 1);
+          const group = xml.match(/<Skill [^>]*>/)![0];
+          expect(group).toContain(`mainActiveSkill="${selectedIndex(main)}"`);
+          expect(group).toContain(`mainActiveSkillCalcs="${selectedIndex(calcs)}"`);
+          if (j === 0) {
+            engineInputs.push(xml);
+            expectedNames.push(order[selectedIndex(main) - 1]);
+          }
+        }
+      }
+    }
+    const calculated = await runEngine(engineInputs);
+    expect(calculated.map(({ outputs }) => outputs.mainSkill.name)).toEqual(expectedNames);
+  }, 120_000);
 
   it('resolves every gem of the app data except the ones the codec names as absent', async () => {
     const base = createInitialPob2State();
