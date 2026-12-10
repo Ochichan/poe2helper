@@ -458,9 +458,13 @@ export function auditBuildProposal(
   const baseReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, evalBaseState);
   const candidateReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, evalCandidateState);
 
-  const fullDpsPct = pctDelta(baseReport.effectiveDps, candidateReport.effectiveDps);
-  const fullEhpPct = pctDelta(baseReport.overallEhp, candidateReport.overallEhp);
-  const fullPhysPct = pctDelta(baseReport.physMaxHit, candidateReport.physMaxHit);
+  // Compute Leave-One-Out reference from applying `groups` only so ungrouped or capped
+  // operations are never folded into every group's marginal contribution.
+  const groupsFullState = applyGroupsToState(evalBaseState, groups);
+  const groupsFullReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, groupsFullState);
+  const fullDpsPct = pctDelta(baseReport.effectiveDps, groupsFullReport.effectiveDps);
+  const fullEhpPct = pctDelta(baseReport.overallEhp, groupsFullReport.overallEhp);
+  const fullPhysPct = pctDelta(baseReport.physMaxHit, groupsFullReport.physMaxHit);
   const fullScore = compositeScore(fullDpsPct, fullEhpPct, fullPhysPct);
 
   const soloByIdx: Array<{ dpsPct: number; ehpPct: number; physPct: number; score: number }> = [];
@@ -656,6 +660,18 @@ export async function auditBuildProposalAsync(
 
   try {
     opts.onProgress?.('임베디드 PoB2 엔진으로 "왜?" Leave-One-Out 어블레이션 및 모디파이어 차분 분석 중…');
+    // Check whether proposal contains ops not modeled in ablateCandidate (e.g. support swaps, crafting, custom mods)
+    const POB_ABLATE_SUPPORTED_OPS = new Set([
+      'allocate_node_path',
+      'unallocate_node',
+      'respec_tree',
+      'set_anoint',
+      'equip_unique',
+      'equip_pob_item',
+    ]);
+    const hasUnsupportedOps = proposal.operations.some((op) => !POB_ABLATE_SUPPORTED_OPS.has(op.kind));
+    let skippedGroupCount = 0;
+
     const pobRes = await opts.withBuild(async (call) => {
       const luaGroups: PobAblateGroupInput[] = [];
       for (const g of tsAudit.groups) {
@@ -664,6 +680,7 @@ export async function auditBuildProposalAsync(
         const anointNum = g.anointNodeId ? Number(g.anointNodeId) : null;
         const items: Array<{ slot: string; raw: string }> = [];
 
+        let missingItemRaw = false;
         if (g.slotId) {
           const pobSlot = GEAR_SLOT_TO_POB_SLOT[g.slotId];
           if (pobSlot) {
@@ -677,10 +694,13 @@ export async function auditBuildProposalAsync(
               }
             }
             if (raw) items.push({ slot: pobSlot, raw });
+            else missingItemRaw = true;
+          } else {
+            missingItemRaw = true;
           }
         }
 
-        if (addNodeIds.length > 0 || removeNodeIds.length > 0 || anointNum || items.length > 0) {
+        if (!missingItemRaw && (addNodeIds.length > 0 || removeNodeIds.length > 0 || anointNum || items.length > 0)) {
           luaGroups.push({
             id: g.id,
             label: g.labelKo,
@@ -690,6 +710,8 @@ export async function auditBuildProposalAsync(
             ...(anointNum && Number.isInteger(anointNum) ? { anointNodeId: anointNum } : {}),
             ...(items.length > 0 ? { items } : {}),
           });
+        } else {
+          skippedGroupCount++;
         }
       }
 
@@ -702,6 +724,9 @@ export async function auditBuildProposalAsync(
     });
 
     if (!pobRes || opts.signal?.aborted) return tsAudit;
+
+    const isFullPobCoverage =
+      !pobRes.timedOut && !hasUnsupportedOps && skippedGroupCount === 0;
 
     const modDiffLines = formatModDiffLines(pobRes.breakdownDiffs ?? []);
     const upgradedAblations: GroupAblationRow[] = (pobRes.ablations ?? []).map((a) => ({
@@ -725,7 +750,13 @@ export async function auditBuildProposalAsync(
     )
       .slice(0, 4)
       .map((pair, idx) => {
+        const hasPhysSolos =
+          typeof pair.soloAPhysMaxHitPct === 'number' &&
+          Number.isFinite(pair.soloAPhysMaxHitPct) &&
+          typeof pair.soloBPhysMaxHitPct === 'number' &&
+          Number.isFinite(pair.soloBPhysMaxHitPct);
         const metric: 'dps' | 'ehp' | 'maxHit' =
+          hasPhysSolos &&
           Math.abs(pair.synergyPhysMaxHitPct) >= Math.abs(pair.synergyDpsPct) &&
           Math.abs(pair.synergyPhysMaxHitPct) >= Math.abs(pair.synergyEhpPct)
             ? 'maxHit'
@@ -738,7 +769,9 @@ export async function auditBuildProposalAsync(
           soloDeltasPct:
             metric === 'dps'
               ? [pair.soloADpsPct, pair.soloBDpsPct]
-              : [pair.soloAEhpPct, pair.soloBEhpPct],
+              : metric === 'maxHit'
+                ? [pair.soloAPhysMaxHitPct!, pair.soloBPhysMaxHitPct!]
+                : [pair.soloAEhpPct, pair.soloBEhpPct],
           combinedDeltaPct:
             metric === 'dps'
               ? pair.combinedDpsPct
@@ -762,34 +795,46 @@ export async function auditBuildProposalAsync(
       });
     } else if (upgradedInteractions.length === 0 && upgradedAblations.length > 0) {
       const top = upgradedAblations[0];
+      const useEhp = Math.abs(top.marginalEhpPct) >= Math.abs(top.marginalDpsPct);
       upgradedInteractions.push({
         elementsKo: [top.labelKo],
-        metric: Math.abs(top.marginalEhpPct) >= Math.abs(top.marginalDpsPct) ? 'ehp' : 'dps',
-        soloDeltasPct: [
-          Math.abs(top.marginalEhpPct) >= Math.abs(top.marginalDpsPct) ? top.soloEhpPct : top.soloDpsPct,
-        ],
-        combinedDeltaPct:
-          Math.abs(top.marginalEhpPct) >= Math.abs(top.marginalDpsPct)
-            ? pobRes.combinedPct.ehpPct
-            : pobRes.combinedPct.dpsPct,
-        synergyBonusPct: top.synergyBonusPct,
+        metric: useEhp ? 'ehp' : 'dps',
+        soloDeltasPct: [useEhp ? top.soloEhpPct : top.soloDpsPct],
+        combinedDeltaPct: useEhp ? pobRes.combinedPct.ehpPct : pobRes.combinedPct.dpsPct,
+        synergyBonusPct: useEhp ? top.synergyEhpPct : top.synergyDpsPct,
         topBreakdownDiffs: modDiffLines,
       });
     }
 
-    // Upgrade certificate via PoB2 authoritative combinedStats if complete
+    // Upgrade certificate and engineVerified ONLY when PoB2 ablation covered the complete
+    // proposal without timing out or skipping unsupported change groups.
     let upgradedCert = tsAudit.audit.certificate;
-    if (pobRes.combinedStats && typeof pobRes.combinedStats.PhysicalMaximumHitTaken === 'number') {
+    if (
+      isFullPobCoverage &&
+      pobRes.combinedStats &&
+      typeof pobRes.combinedStats.PhysicalMaximumHitTaken === 'number'
+    ) {
       const preset = opts.bossPreset ?? defaultBossPresetForLevel(baseState.level);
       const { floorSpec } = buildBossBaselineState(baseState, {
         preset,
         gemsData: bundle.gems,
         floorOverrides: opts.floorOverrides,
+        allowSelfAppliedDebuffs: opts.allowSelfAppliedDebuffs,
       });
-      const pobFloorInput = floorInputFromPobOutputs(pobRes.combinedStats as unknown as PobOutputMap, false);
-      if (tsAudit.candidateReport.baseSkillSpeed > 0) {
-        pobFloorInput.baseSkillSpeed = tsAudit.candidateReport.baseSkillSpeed;
-      }
+      const activeSetup =
+        baseState.skills.find((s) => s.id === baseState.activeSkillSetupId) ?? baseState.skills[0];
+      const activeGem = activeSetup
+        ? bundle.gems.activeSkills.find((sk) => sk.id === activeSetup.activeSkillId)
+        : undefined;
+      const isMinionBuild = Boolean(activeGem?.tags?.some((t) => t.toLowerCase() === 'minion'));
+      const pobFloorInput = floorInputFromPobOutputs(
+        pobRes.combinedStats as unknown as PobOutputMap,
+        isMinionBuild,
+        {
+          baseSkillSpeed:
+            tsAudit.candidateReport.baseSkillSpeed > 0 ? tsAudit.candidateReport.baseSkillSpeed : undefined,
+        },
+      );
       const pobFloorEval = evaluateHardFloors(pobFloorInput, floorSpec);
       upgradedCert = buildVerificationCertificate(
         {
@@ -810,7 +855,7 @@ export async function auditBuildProposalAsync(
     }
 
     const pobLifeRegen =
-      typeof pobRes.combinedStats?.LifeRegenRecovery === 'number'
+      isFullPobCoverage && typeof pobRes.combinedStats?.LifeRegenRecovery === 'number'
         ? pobRes.combinedStats.LifeRegenRecovery
         : null;
     const upgradedPlayability = evaluatePlayability(tsAudit.candidateReport, {
@@ -821,18 +866,32 @@ export async function auditBuildProposalAsync(
 
     const upgradedAudit: BuildProposalAudit = {
       ...tsAudit.audit,
-      engineVerified: 'pob2',
+      engineVerified: isFullPobCoverage ? 'pob2' : tsAudit.audit.engineVerified,
       certificate: upgradedCert,
-      synergyInteractions: upgradedInteractions,
+      synergyInteractions: isFullPobCoverage ? upgradedInteractions : tsAudit.audit.synergyInteractions.map((s, i) => (
+        i === 0 && modDiffLines.length > 0 ? { ...s, topBreakdownDiffs: modDiffLines } : s
+      )),
       playability: upgradedPlayability,
     };
+
+    const facts = buildExplanationFactsKo(
+      upgradedAudit,
+      isFullPobCoverage && upgradedAblations.length > 0 ? upgradedAblations : tsAudit.groupAblations,
+    );
+    if (!isFullPobCoverage) {
+      const reason = pobRes.timedOut
+        ? 'PoB2 어블레이션 시간 예산 초과'
+        : 'PoB2 어블레이션 미지원 변경(서포트 젬/제작 등) 포함';
+      facts.push(`[부분 검증 안내] ${reason}로 전체 8대 Floor 인증은 고속 TS 엔진 기준으로 유지했습니다.`);
+    }
 
     return {
       ...tsAudit,
       audit: upgradedAudit,
-      groupAblations: upgradedAblations.length > 0 ? upgradedAblations : tsAudit.groupAblations,
+      groupAblations:
+        isFullPobCoverage && upgradedAblations.length > 0 ? upgradedAblations : tsAudit.groupAblations,
       breakdownDiffs: pobRes.breakdownDiffs ?? [],
-      explanationFactsKo: buildExplanationFactsKo(upgradedAudit, upgradedAblations),
+      explanationFactsKo: facts,
     };
   } catch {
     return tsAudit;

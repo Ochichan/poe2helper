@@ -621,9 +621,36 @@ export function executeAiTool(
         const allowSelfAppliedDebuffs =
           typeof args.allowSelfAppliedDebuffs === 'boolean' ? args.allowSelfAppliedDebuffs : false;
         const proposalId = typeof args.proposalId === 'string' && args.proposalId.trim() ? args.proposalId.trim() : null;
-        const targetProposal = proposalId
-          ? (store.aiProposals ?? []).find((p) => p.id === proposalId)
-          : (store.aiProposals ?? []).find((p) => p.status === 'pending') ?? (store.aiProposals ?? [])[0];
+        if (proposalId) {
+          const matched = (store.aiProposals ?? []).find((p) => p.id === proposalId);
+          if (!matched) {
+            return {
+              ok: false,
+              labelKo,
+              summaryKo: `요청한 빌드 제안 ID(${proposalId})를 찾지 못했습니다.`,
+              data: { error: 'proposal not found', proposalId },
+            };
+          }
+          const why = auditBuildProposal(bundle, pob, matched, {
+            bossPreset,
+            allowSelfAppliedDebuffs,
+          });
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `${matched.titleKo} · 8대 Floor ${why.audit.certificate.floors.filter((f) => f.passed).length}/8 · ${why.audit.playability.grade}`,
+            data: {
+              target: 'proposal',
+              proposalId: matched.id,
+              titleKo: matched.titleKo,
+              audit: why.audit,
+              groupAblations: why.groupAblations,
+              breakdownDiffs: why.breakdownDiffs,
+              explanationFactsKo: why.explanationFactsKo,
+            },
+          };
+        }
+        const targetProposal = (store.aiProposals ?? []).find((p) => p.status === 'pending') ?? (store.aiProposals ?? [])[0];
 
         if (targetProposal) {
           const why = auditBuildProposal(bundle, pob, targetProposal, {
@@ -1411,6 +1438,14 @@ export async function executeAiToolAsync(
       return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
     }
     const proposalId = typeof args.proposalId === 'string' && args.proposalId.trim() ? args.proposalId.trim() : null;
+    if (proposalId && !(store.aiProposals ?? []).some((p) => p.id === proposalId)) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: `요청한 빌드 제안 ID(${proposalId})를 찾지 못했습니다.`,
+        data: { error: 'proposal not found', proposalId },
+      };
+    }
     const targetProposal = proposalId
       ? (store.aiProposals ?? []).find((p) => p.id === proposalId)
       : (store.aiProposals ?? []).find((p) => p.status === 'pending') ?? (store.aiProposals ?? [])[0];
