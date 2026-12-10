@@ -290,13 +290,15 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       runAntiMetaPass: true,
       budgetMs: 1800,
     });
-    const optData = optRes.data as {
+    const optData = (optRes.data && typeof optRes.data === 'object' ? optRes.data : {}) as {
+      error?: string;
       feasibleFound?: boolean;
       configLock?: { bossPresetLabelKo: string };
       candidates?: Array<{ titleKo: string; summaryKo: string; niche: string }>;
       bottlenecksKo?: string[];
       antiMetaBlockedKo?: string[];
     };
+    const isSearchError = !optRes.ok || typeof optData.feasibleFound !== 'boolean';
     const childIds: string[] = [];
     const components: Array<Record<string, unknown>> = [];
     if (optRes.createdProposal) {
@@ -317,7 +319,18 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         properties: { proposalId: optRes.createdProposal.id },
       });
     }
-    if (!optData.feasibleFound && (optData.bottlenecksKo?.length ?? 0) > 0) {
+    if (isSearchError) {
+      childIds.push('search_error_alert');
+      components.push({
+        id: 'search_error_alert',
+        componentType: 'Alert',
+        properties: {
+          tone: 'amber',
+          title: '최적화 탐색 실행 오류',
+          message: optData.error || optRes.summaryKo || '빌드 최적화 탐색 결과를 받아오지 못했습니다.',
+        },
+      });
+    } else if (optData.feasibleFound === false && (optData.bottlenecksKo?.length ?? 0) > 0) {
       childIds.push('bottleneck_alert');
       components.push({
         id: 'bottleneck_alert',
@@ -347,21 +360,27 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ],
       });
     }
-    markdown = optData.feasibleFound
+    markdown = isSearchError
       ? [
-          `**${optData.configLock?.bossPresetLabelKo ?? '피너클 보스 기본 설정'}** (플라스크·충전·미증명 디버프 OFF) 기준으로 8대 하드 Floor를 모두 통과한 후보 **${optData.candidates?.length ?? 0}건**을 발굴했습니다.`,
-          ...(optData.candidates ?? []).slice(0, 3).map((c) => `- **${c.titleKo}:** ${c.summaryKo}`),
-          optData.antiMetaBlockedKo?.length
-            ? `- **반(反)메타 패스 봉쇄 목록:** ${optData.antiMetaBlockedKo.slice(0, 4).join(', ')}`
-            : '',
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : [
-          `요청 조건(**${optData.configLock?.bossPresetLabelKo ?? '보스 기본 설정'}** · 플라스크 OFF) 안에서 **8대 하드 Floor**를 모두 통과하는 해를 찾지 못했습니다. (무음 완화 금지 원칙에 따라 임의로 기준을 낮추지 않았습니다.)`,
-          `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
-          '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
-        ].join('\n');
+          '빌드 최적화 탐색 중 오류가 발생해 결과를 산출하지 못했습니다.',
+          `- **원인:** ${optData.error || optRes.summaryKo || '최적화 도구 응답이 불완전합니다.'}`,
+          '- PoB2 트리·젬 데이터가 정상 로드되었는지 확인한 뒤 다시 시도해 주세요.',
+        ].join('\n')
+      : optData.feasibleFound
+        ? [
+            `**${optData.configLock?.bossPresetLabelKo ?? '피너클 보스 기본 설정'}** (플라스크·충전·미증명 디버프 OFF) 기준으로 8대 하드 Floor를 모두 통과한 후보 **${optData.candidates?.length ?? 0}건**을 발굴했습니다.`,
+            ...(optData.candidates ?? []).slice(0, 3).map((c) => `- **${c.titleKo}:** ${c.summaryKo}`),
+            optData.antiMetaBlockedKo?.length
+              ? `- **반(反)메타 패스 봉쇄 목록:** ${optData.antiMetaBlockedKo.slice(0, 4).join(', ')}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : [
+            `요청 조건(**${optData.configLock?.bossPresetLabelKo ?? '보스 기본 설정'}** · 플라스크 OFF) 안에서 **8대 하드 Floor**를 모두 통과하는 해를 찾지 못했습니다. (무음 완화 금지 원칙에 따라 임의로 기준을 낮추지 않았습니다.)`,
+            `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
+            '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
+          ].join('\n');
   } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
     const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
     const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];

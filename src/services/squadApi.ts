@@ -1,4 +1,5 @@
 import type {
+  LeagueOption,
   MarketRatesPayload,
   PublicShareRecord,
   SquadDatasetRecord,
@@ -198,5 +199,11 @@ export const squadApi = {
   marketRates(serverUrl: string, league?: string) {
     const q = league ? `?league=${encodeURIComponent(league)}` : '';
     return apiRequest<MarketRatesPayload>(serverUrl, `/api/market/rates${q}`);
+  },
+  marketLeagues(serverUrl: string) {
+    return apiRequest<{ leagues: LeagueOption[]; isLive: boolean; updatedAt: string }>(
+      serverUrl,
+      '/api/market/leagues',
+    );
   },
 };

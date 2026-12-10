@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { joinTrade2StatTemplates, joinTrade2StaticDictionaries } from '../scripts/sync-kakao-trade2-ko.mjs';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import {
   POE2_AFFIX_TEMPLATES,
@@ -337,5 +338,30 @@ describe('settings sent to PoB2', () => {
     for (const [id, state] of builds) {
       expect(exportPob2XmlDetailed(state, bundle).unmappedSettings.length, id).toBe(expected.engine[id].unmappedSettings);
     }
+  });
+
+  it('translates official Kakao Trade2 client phrasings and joins stable-ID static/stat dictionaries', () => {
+    expect(translateModLineToPob('생명력 최대치 +85')).toEqual({ text: '+85 to maximum Life', translated: true });
+    expect(translateModLineToPob('마나 최대치 +60')).toEqual({ text: '+60 to maximum Mana', translated: true });
+    expect(translateModLineToPob('에너지 보호막 최대치 +120')).toEqual({ text: '+120 to maximum Energy Shield', translated: true });
+    expect(translateModLineToPob('에너지 보호막 최대치 18% 증가')).toEqual({ text: '18% increased maximum Energy Shield', translated: true });
+    expect(translateModLineToPob('튕겨내기 평점 22% 증가')).toEqual({ text: '22% increased Deflection Rating', translated: true });
+    expect(translateModLineToPob('발견하는 아이템 희귀도 25% 증가')).toEqual({ text: '25% increased Rarity of Items found', translated: true });
+
+    const staticJoined = joinTrade2StaticDictionaries(
+      { result: [{ id: 'Currency', entries: [{ id: 'divine', text: 'Divine Orb' }] }] },
+      { result: [{ id: 'Currency', entries: [{ id: 'divine', text: '신성한 오브' }, { id: 'only-kr', text: '미매칭' }] }] },
+    );
+    expect(staticJoined).toEqual([
+      { id: 'divine', category: 'Currency', nameKo: '신성한 오브', nameEn: 'Divine Orb' },
+    ]);
+
+    const statJoined = joinTrade2StatTemplates(
+      { result: [{ id: 'explicit', entries: [{ id: 'explicit.stat_3299347043', text: '# to maximum Life' }] }] },
+      { result: [{ id: 'explicit', entries: [{ id: 'explicit.stat_3299347043', text: '생명력 최대치 #' }] }] },
+    );
+    expect(statJoined).toEqual([
+      { id: 'explicit.stat_3299347043', group: 'explicit', textKo: '생명력 최대치 #', textEn: '# to maximum Life' },
+    ]);
   });
 });

@@ -10,6 +10,7 @@ export function createSquadServer(options?: {
   skipExternalFetch?: boolean;
   disableRateLimit?: boolean;
   trustProxy?: boolean;
+  fetchFn?: typeof fetch;
 }): {
   server: http.Server;
   store: { close: () => void };

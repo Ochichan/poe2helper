@@ -39,6 +39,7 @@ const CLASS_KO = {
   Sorceress: { nameKo: '소서리스', attr: '지능', startNodeId: '54447', str: 7, dex: 7, int: 15 },
   Monk: { nameKo: '몽크', attr: '민첩 · 지능', startNodeId: '44683', str: 7, dex: 11, int: 11 },
   Shadow: { nameKo: '쉐도우 (1.0)', attr: '민첩 · 지능', startNodeId: '44683', str: 7, dex: 11, int: 11 },
+  Duelist: { nameKo: '듀얼리스트 (1.0)', attr: '힘 · 민첩', startNodeId: '50986', str: 11, dex: 11, int: 7 },
 };
 
 const ASC_KO = {
@@ -67,6 +68,8 @@ const ASC_KO = {
   'Acolyte of Chayula': '차율라의 수행사제',
   Assassin: '암살자 (1.0)',
   Infiltrator: '침투자 (1.0)',
+  Knight: '기사 (1.0)',
+  'Master at Arms': '무기의 달인 (1.0)',
 };
 
 const SKILL_NAME_KO = {

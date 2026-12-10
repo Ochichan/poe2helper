@@ -1118,3 +1118,82 @@ fn ablate_candidate_returns_loo_and_breakdown_diffs_without_leaking_state() {
     assert_eq!(outputs_before, outputs_after);
     assert_eq!(xml_before, xml_after);
 }
+
+#[test]
+fn pr35_fixes_preserve_disabled_flasks_reject_unparsed_ablation_items_and_preserve_state() {
+    let dir = fixtures_dir();
+    let raw_xml =
+        std::fs::read_to_string(dir.join("ranger-deadeye-lightningarrow.xml")).expect("xml");
+    // Explicitly mark Flask 1 as disabled (`active="false"`) so `setSlot.active` is `false`.
+    let xml = raw_xml.replacen(
+        r#"<Slot itemId="11" itemPbURL="" name="Flask 1"/>"#,
+        r#"<Slot active="false" itemId="11" itemPbURL="" name="Flask 1"/>"#,
+        1,
+    );
+    assert!(
+        xml.contains(r#"active="false""#),
+        "fixture must contain Flask 1 slot"
+    );
+
+    let (engine, _guard) = shared_engine_guard();
+    ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+
+    // 1. PR #35 #1: `with_boss_baseline` must restore `setSlot.active == false` (never `nil`).
+    let xml_before = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    let batch_res = ok_result(
+        internal(
+            engine,
+            "batchEvaluateCandidates",
+            json!({
+                "bossPreset": "Pinnacle",
+                "budgetMs": 8000,
+                "candidates": [{ "id": "noop", "addNodeIds": [] }]
+            }),
+        )
+        .expect("batchEvaluateCandidates"),
+    );
+    assert_eq!(batch_res["timedOut"], json!(false));
+    let xml_after_batch = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(
+        xml_before, xml_after_batch,
+        "batchEvaluateCandidates must restore flask active=false without turning it into nil"
+    );
+
+    // 2. PR #35 #4: `ablateCandidate` must return an error on unparseable item text
+    // instead of silently dropping the item and reporting ~0% delta, and must still restore state.
+    let bad_ablate = internal(
+        engine,
+        "ablateCandidate",
+        json!({
+            "bossPreset": "Pinnacle",
+            "budgetMs": 5000,
+            "groups": [
+                {
+                    "id": "g-bad",
+                    "label": "Broken Unique",
+                    "kind": "unique",
+                    "items": [{ "slot": "Helmet", "raw": "NOT A VALID POE2 ITEM" }]
+                }
+            ]
+        }),
+    );
+    let err_msg = match bad_ablate {
+        Err(e) => e,
+        Ok(v) if v.get("ok") == Some(&json!(false)) => v
+            .get("error")
+            .and_then(|e| e.as_str())
+            .unwrap_or("")
+            .to_string(),
+        Ok(v) => panic!("expected ablateCandidate to fail on unparseable item, got {v}"),
+    };
+    assert!(
+        err_msg.contains("item parse failed"),
+        "expected item parse error, got: {err_msg}"
+    );
+
+    let xml_after_err = ok_result(internal(engine, "exportXml", json!({})).expect("exportXml"));
+    assert_eq!(
+        xml_before, xml_after_err,
+        "failed ablateCandidate must roll back build state cleanly"
+    );
+}
