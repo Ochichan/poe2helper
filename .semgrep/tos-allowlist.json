@@ -50,6 +50,7 @@
     "equippedItems",
     "exportXml",
     "gemSwapPower",
+    "importCharacter",
     "itemAffixes",
     "itemBases",
     "itemSwapPower",

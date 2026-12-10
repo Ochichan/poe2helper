@@ -1,0 +1,94 @@
+{
+  "character": {
+    "id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "name": "LocalJsonStormweaver",
+    "realm": "pc",
+    "class": "Stormweaver",
+    "league": "Synthetic League",
+    "level": 42,
+    "experience": 1234567,
+    "equipment": [
+      {
+        "realm": "poe2",
+        "verified": true,
+        "w": 2,
+        "h": 4,
+        "icon": "https://example.invalid/ashen-staff.png",
+        "id": "equipment-staff",
+        "name": "",
+        "typeLine": "Ashen Staff",
+        "baseType": "Ashen Staff",
+        "ilvl": 42,
+        "frameType": 0,
+        "inventoryId": "Weapon",
+        "properties": [],
+        "requirements": [],
+        "sockets": [],
+        "socketedItems": [],
+        "implicitMods": [
+          { "description": "Grants Skill: Level 10 Firebolt" }
+        ],
+        "explicitMods": [
+          { "description": "+25 to maximum Mana" }
+        ]
+      }
+    ],
+    "skills": [
+      {
+        "realm": "poe2",
+        "verified": true,
+        "w": 1,
+        "h": 1,
+        "icon": "https://example.invalid/spark.png",
+        "id": "skill-spark",
+        "name": "",
+        "typeLine": "Spark",
+        "baseType": "Spark",
+        "frameType": 4,
+        "support": false,
+        "corrupted": false,
+        "properties": [
+          { "name": "Level", "values": [["12", 0]], "displayMode": 0 },
+          { "name": "Quality", "values": [["5%", 0]], "displayMode": 0 }
+        ],
+        "socketedItems": [
+          {
+            "realm": "poe2",
+            "verified": true,
+            "w": 1,
+            "h": 1,
+            "icon": "https://example.invalid/rapid-casting.png",
+            "id": "support-rapid-casting",
+            "name": "",
+            "typeLine": "Rapid Casting I",
+            "baseType": "Rapid Casting I",
+            "frameType": 4,
+            "support": true,
+            "corrupted": false,
+            "properties": [
+              { "name": "Level", "values": [["1", 0]], "displayMode": 0 },
+              { "name": "Quality", "values": [["0%", 0]], "displayMode": 0 }
+            ]
+          }
+        ]
+      }
+    ],
+    "jewels": [],
+    "passives": {
+      "hashes": [40721, 64789],
+      "hashes_ex": [],
+      "specialisations": {
+        "set1": [44871],
+        "set2": [],
+        "set3": []
+      },
+      "skill_overrides": {},
+      "mastery_effects": {},
+      "jewel_data": {},
+      "quest_stats": ["+10 to [Fire Resistance|Fire Resistance]"]
+    },
+    "metadata": {
+      "version": "1.0.0"
+    }
+  }
+}

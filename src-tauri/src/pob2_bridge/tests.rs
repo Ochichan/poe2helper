@@ -321,6 +321,7 @@ fn vm_boots_and_method_list_matches_lua() {
         vec![
             "calcs.lua",
             "core.lua",
+            "import_character.lua",
             "items.lua",
             "optimize.lua",
             "power.lua"
@@ -359,6 +360,42 @@ fn pinned_chill_scales_enemy_action_speed_once_and_halves_slow_on_pinnacle_bosse
     let result: Value = serde_json::from_str(&measured).expect("JSON result");
     assert_eq!(result["None"], json!({"chill": 30, "speed": 0.7}));
     assert_eq!(result["Pinnacle"], json!({"chill": 30, "speed": 0.85}));
+}
+
+#[test]
+fn physical_attack_leech_reports_life_mana_and_energy_shield_rates() {
+    let vm = Vm::boot(
+        bundle::shared().expect("bundle"),
+        &VmConfig::default(),
+        Arc::new(Deadline::new()),
+    )
+    .expect("vm boots");
+    let measured = vm
+        .eval_for_test(
+            r#"
+            wl.methods.newBuild()
+            local b = wl.build()
+            b.itemsTab:CreateDisplayItemFromRaw("Test Mace\nMarauding Mace\nQuality: 0\nAdds 100 to 100 Physical Damage")
+            local item = b.itemsTab.displayItem
+            b.itemsTab:AddDisplayItem(true)
+            b.itemsTab.slots["Weapon 1"]:SetSelItemId(item.id)
+            b.configTab.input.enemyLevel = 1
+            b.configTab.input.customMods = table.concat({
+                "Nearby enemies have 100% less Armour", "Your hits can't be evaded", "Never deal Critical Hits",
+                "Leech 5% of Physical Damage as Life", "Leech 4% of Physical Damage as Mana",
+                "Leech 3% of Physical Damage as Energy Shield"
+            }, "\n")
+            b.configTab:BuildModList()
+            wl.recalc()
+            local o = b.calcsTab.mainOutput
+            return wl.json.encode({o.LifeLeechRateTotal, o.ManaLeechRateTotal, o.EnergyShieldLeechRateTotal})
+            "#,
+        )
+        .expect("calculate attack leech");
+    let rates: [f64; 3] = serde_json::from_str(&measured).expect("three numeric rates");
+    for (actual, expected) in rates.into_iter().zip([8.52653, 6.82122, 5.11592]) {
+        assert!((actual - expected).abs() < 0.00001);
+    }
 }
 
 #[test]
@@ -459,6 +496,80 @@ fn oversized_builds_are_refused_before_they_load() {
     assert!(
         v["error"].as_str().unwrap_or("").contains("over the limit"),
         "{v}"
+    );
+}
+
+#[test]
+fn official_character_json_import_uses_pinned_pob_and_restores_the_loaded_build() {
+    let (engine, _guard) = shared_engine_guard();
+    let baseline =
+        std::fs::read_to_string(fixtures_dir().join("sorceress-stormweaver-spark-es.xml"))
+            .expect("baseline xml");
+    ok_result(internal(engine, "loadBuild", json!({ "xml": baseline })).expect("loadBuild"));
+    let before_outputs = ok_result(internal(engine, "outputs", json!({})).expect("before outputs"));
+
+    let fixture_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("tests")
+        .join("fixtures")
+        .join("official-character")
+        .join("sorceress-stormweaver.json");
+    let response: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture_path).expect("character fixture"))
+            .expect("character json");
+    let imported = ok_result(
+        internal(
+            engine,
+            "importCharacter",
+            json!({ "character": response["character"] }),
+        )
+        .expect("importCharacter"),
+    );
+    assert_eq!(imported["summary"]["className"], json!("Sorceress"));
+    assert_eq!(imported["summary"]["ascendClassName"], json!("Stormweaver"));
+    assert_eq!(imported["summary"]["level"], json!(42));
+    assert_eq!(imported["limitations"], json!([]));
+    assert!(
+        imported["summary"]["socketGroupCount"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1
+    );
+    assert!(imported["summary"]["allocatedNodes"].as_u64().unwrap_or(0) >= 2);
+    let xml = imported["xml"].as_str().expect("imported xml");
+    assert!(xml.contains("Ashen Staff"), "equipment missing");
+    assert!(xml.contains("Spark"), "active skill missing");
+    assert!(xml.contains("Rapid Casting I"), "support missing");
+    assert!(xml.contains("44871"), "passive missing");
+
+    let after_outputs = ok_result(internal(engine, "outputs", json!({})).expect("after outputs"));
+    assert_eq!(
+        before_outputs, after_outputs,
+        "temporary import changed calculated outputs"
+    );
+    let after = ok_result(internal(engine, "exportXml", json!({})).expect("after export"));
+
+    let mut broken_after_switch = response["character"].clone();
+    broken_after_switch["skills"][0]["properties"][0]["values"] = json!([]);
+    let failed = internal(
+        engine,
+        "importCharacter",
+        json!({ "character": broken_after_switch }),
+    )
+    .expect("failed import reply");
+    assert_eq!(failed["ok"], json!(false));
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Classes/ImportTab.lua"),
+        "failure did not occur inside the temporary PoB import: {failed}"
+    );
+    let after_failure =
+        ok_result(internal(engine, "exportXml", json!({})).expect("after failed export"));
+    assert_eq!(
+        after, after_failure,
+        "failed import changed the loaded build"
     );
 }
 

@@ -19,8 +19,14 @@ import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { calculatePob2Build } from '../engine/pob2Engine';
+import {
+  importOfficialCharacterJson,
+  MAX_OFFICIAL_CHARACTER_JSON_BYTES,
+  OfficialCharacterImportError,
+} from '../engine/officialCharacterImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { writeClipboard } from '../services/nativeBridge';
+import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
+import { hasPob2Engine } from '../services/pob2Bridge';
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences, Pob2PatchMode } from '../types/pob2';
 
@@ -33,6 +39,10 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const [newBuildTags, setNewBuildTags] = useState<string>('');
   const [universalCodeDraft, setUniversalCodeDraft] = useState<string>('');
   const [importingCode, setImportingCode] = useState<boolean>(false);
+  const [importingCharacter, setImportingCharacter] = useState<boolean>(false);
+  const [characterImportReport, setCharacterImportReport] = useState<{
+    fileName: string; warnings: string[]; limitations: string[];
+  } | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -40,6 +50,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const savedBuilds = store.savedBuilds;
   const prefs = store.displayPrefs;
   const patchMode: Pob2PatchMode = pob.patchMode ?? '0.5';
+  const canImportOfficialCharacter = isTauriRuntime() || hasPob2Engine();
 
   const handleSaveNewBuild = () => {
     const name = newBuildName.trim() || pob.buildName;
@@ -107,6 +118,38 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       store.pushToast('crimson', '빌드 코드 인식 실패', '코드를 읽는 중 오류가 났습니다. 코드 전체를 다시 복사해 붙여 넣어 주세요.');
     } finally {
       setImportingCode(false);
+    }
+  };
+
+  const handleOfficialCharacterFile = async (file: File | null) => {
+    if (!file || importingCharacter) return;
+    if (file.size > MAX_OFFICIAL_CHARACTER_JSON_BYTES) {
+      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', '캐릭터 JSON 파일은 4MB 이하여야 합니다.');
+      return;
+    }
+    if (!bundle) {
+      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', 'PoB2 데이터가 아직 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.');
+      return;
+    }
+    setImportingCharacter(true);
+    setCharacterImportReport(null);
+    try {
+      const result = await importOfficialCharacterJson(await file.text(), bundle);
+      if (!store.createBlankBuildInVault(result.source.name, result.state)) return;
+      setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });
+      const issueCount = result.warnings.length + result.limitations.length;
+      store.pushToast(
+        issueCount ? 'gold' : 'jade',
+        `GGG 캐릭터 JSON 가져오기 완료 · ${result.source.name}`,
+        issueCount ? `장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다. 아래 제한 사항 ${issueCount}건을 확인해 주세요.` : '장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다.',
+      );
+    } catch (error) {
+      const message = error instanceof OfficialCharacterImportError
+        ? error.message
+        : '내장 PoB2 엔진이 이 파일을 변환하지 못했습니다.';
+      store.pushToast('crimson', '캐릭터 JSON 가져오기 실패', `${message} 현재 빌드는 바뀌지 않았습니다.`);
+    } finally {
+      setImportingCharacter(false);
     }
   };
 
@@ -278,6 +321,29 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               </h2>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <label className="btn btn-sm" aria-disabled={importingCharacter || !canImportOfficialCharacter}
+                  style={{ opacity: importingCharacter || !canImportOfficialCharacter ? 0.55 : 1, cursor: importingCharacter || !canImportOfficialCharacter ? 'not-allowed' : 'pointer' }}>
+                  <Upload size={12} />
+                  {importingCharacter ? '캐릭터 변환 중...' : 'GGG 캐릭터 JSON 파일'}
+                  <input type="file" accept="application/json,.json" style={{ display: 'none' }}
+                    disabled={importingCharacter || !canImportOfficialCharacter}
+                    onChange={(event) => {
+                      void handleOfficialCharacterFile(event.target.files?.[0] ?? null);
+                      event.currentTarget.value = '';
+                    }} />
+                </label>
+                <small className="panel-hint">공식 Get Character 상세 응답을 로컬에서 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.</small>
+              </div>
+              {characterImportReport && (characterImportReport.limitations.length > 0 || characterImportReport.warnings.length > 0) && (
+                <details>
+                  <summary>{characterImportReport.fileName} · 가져오기 제한 사항</summary>
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+                    {characterImportReport.limitations.map((line) => <li key={`limit-${line}`}>{line}</li>)}
+                    {characterImportReport.warnings.map((line) => <li key={`warning-${line}`}>{line}</li>)}
+                  </ul>
+                </details>
+              )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-sm" onClick={() => void handleCopyWlp2()}>
                   <Copy size={12} />

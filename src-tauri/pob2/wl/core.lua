@@ -81,6 +81,7 @@ local function has_build()
 	local b = wl.build()
 	return wl.buildLoaded and __mainObject__.main.mode == "BUILD" and b.calcsTab ~= nil and b.calcsTab.mainOutput ~= nil
 end
+wl.hasBuild = has_build
 
 wl.noBuildMethods.status = true
 wl.noBuildMethods.newBuild = true
@@ -149,10 +150,13 @@ local function switch_to_build(name, xml)
 	runCallback("OnFrame")
 	return wl.takePrompt()
 end
+wl.switchToBuild = switch_to_build
 
 local function blank_build()
 	return switch_to_build("Unnamed build")
 end
+wl.blankBuild = blank_build
+wl.collectWarnings = collect_warnings
 
 function M.newBuild()
 	wl.buildLoaded = false
