@@ -971,6 +971,7 @@ function formatOptimizationToolResult(
     labelKo: t.labelKo,
     maxEx: t.maxEx,
     feasibleFound: t.feasibleFound,
+    timedOut: Boolean(t.timedOut),
     bestDps: t.bestCandidate?.report.effectiveDps ?? null,
     bestPhysMaxHit: t.bestCandidate?.report.physMaxHit ?? null,
     estimatedCostEx: t.bestCandidate?.estimatedCostEx ?? null,

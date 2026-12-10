@@ -66,14 +66,14 @@ function makeStrongTestBuild(): Pob2BuildState {
 }
 
 describe('buildOptimizer — 2-Stage Steiner GA/SA + Anti-Meta + 4-Tier Budget + Zero Silent Relaxation', () => {
-  it('produces deterministic results for identical seeds and enforces Flask-OFF Boss Baseline Config Lock', () => {
+  it('produces deterministic results for identical seeds under maxEvaluations and enforces Flask-OFF Boss Baseline Config Lock', () => {
     const state = makeStrongTestBuild();
     const req = {
       objective: 'balanced' as const,
       bossPreset: 'campaign_boss' as const,
       floorOverrides: { minPhysMaxHit: 2500, minEleMaxHit: 6000, minChaosMaxHit: 2500 },
       maxRespecPoints: 18,
-      budgetMs: 650,
+      maxEvaluations: 120,
       seed: 424242,
       runAntiMetaPass: true,
     };
@@ -88,13 +88,16 @@ describe('buildOptimizer — 2-Stage Steiner GA/SA + Anti-Meta + 4-Tier Budget +
     expect(r1.feasibleFound).toBe(true);
     expect(r1.candidates.length).toBeGreaterThan(0);
 
-    // Deterministic output for identical seed & budget (check best objective/candidate structure)
+    // Exact deterministic output for identical seed + maxEvaluations (CI-speed independent)
     expect(r1.candidates[0].niche).toBe(r2.candidates[0].niche);
+    expect(r1.candidates[0].objectiveScore).toBe(r2.candidates[0].objectiveScore);
+    expect(r1.candidates[0].addedNodeIds).toEqual(r2.candidates[0].addedNodeIds);
+    expect(r1.candidates[0].removedNodeIds).toEqual(r2.candidates[0].removedNodeIds);
     expect(r1.tierResults.length).toBe(4);
     expect(r1.tierResults.map((t) => t.tier)).toEqual(['ssf_0ex', 'budget_20ex', 'mid_1div', 'end_5div']);
   });
 
-  it('guarantees strict tree connectivity and 8-Floor PASS on every returned feasible candidate', () => {
+  it('guarantees strict tree connectivity, temporal rent allowance, and 8-Floor PASS on every returned feasible candidate', () => {
     const state = makeStrongTestBuild();
     const cls = bundle.tree.classes.find((c) => c.id === state.classId)!;
     const cache = getAnchorMetricCache(bundle.tree, cls.startNodeId);
@@ -104,7 +107,7 @@ describe('buildOptimizer — 2-Stage Steiner GA/SA + Anti-Meta + 4-Tier Budget +
       bossPreset: 'campaign_boss',
       floorOverrides: { minPhysMaxHit: 2500, minEleMaxHit: 6000, minChaosMaxHit: 2500 },
       maxRespecPoints: 20,
-      budgetMs: 700,
+      maxEvaluations: 140,
       seed: 1337,
       runAntiMetaPass: true,
       temporalPlan: { enabled: true, currentLevel: 72, targetLevel: 88, tempRespecAllowance: 18 },
@@ -135,6 +138,7 @@ describe('buildOptimizer — 2-Stage Steiner GA/SA + Anti-Meta + 4-Tier Budget +
     if (res.temporalCandidate) {
       expect(res.temporalCandidate.niche).toBe('temporal_rent');
       expect(res.temporalCandidate.temporalPlan?.targetLevel).toBe(88);
+      expect(res.temporalCandidate.temporalPlan!.rentNodeIds.length).toBeLessThanOrEqual(18);
     }
   });
 
