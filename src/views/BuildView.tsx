@@ -271,6 +271,17 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     () => new Set(proposalTreePreview?.removedNodeIds ?? []),
     [proposalTreePreview],
   );
+  const proposalRentTempNodeSet = useMemo(() => {
+    const out = new Set<string>(activePreviewProposal?.audit?.temporalPlan?.rentNodeIds ?? []);
+    if (activePreviewProposal) {
+      for (const op of activePreviewProposal.operations) {
+        if (op.kind === 'respec_tree' && op.temporalTag === 'rent_temp') {
+          for (const id of op.addNodeIds) out.add(id);
+        }
+      }
+    }
+    return out;
+  }, [activePreviewProposal]);
   const switchableAiProposals = useMemo(
     () => store.aiProposals.filter((p) => p.status !== 'rejected').slice(0, 6),
     [store.aiProposals],
@@ -1313,6 +1324,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                             ? ` / -${proposalTreePreview.removedNodeIds.length}P`
                             : ''}
                         </span>
+                        {proposalRentTempNodeSet.size > 0 && (
+                          <span className="tag tag-gold num">
+                            임시 임대(추후 철거) {proposalRentTempNodeSet.size}P
+                          </span>
+                        )}
                         {proposalTreePreview.isStale && activePreviewProposal.status === 'pending' && (
                           <span className="tag tag-quiet">기준 변경됨</span>
                         )}
@@ -1449,6 +1465,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   powerHighlightIds={powerHighlightIds}
                   proposalAddedIds={proposalAddedNodeSet}
                   proposalRemovedIds={proposalRemovedNodeSet}
+                  proposalRentTempIds={proposalRentTempNodeSet}
                   heatmap={shownHeatmap}
                   heatmapSourceLabel={store.pobPrecise.view.available ? (nodePower.fresh ? 'PoB2 정밀' : '간이 추정') : undefined}
                   onSelectNode={(id) => setSelectedNodeId(id)}

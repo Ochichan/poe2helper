@@ -28,6 +28,7 @@ export const ALLOWED_A2UI_COMPONENTS = new Set<A2uiComponentType>([
   'Toggle',
   'Slider',
   'BuildDiffCard',
+  'BuildAuditCard',
   'PassiveNodeCard',
   'SkillLinkCard',
   'TradeSearchCard',

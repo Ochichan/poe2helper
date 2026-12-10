@@ -29,7 +29,21 @@ import {
   verifyCandidatesWithPob2,
   type Pob2BatchVerificationReport,
 } from '../engine/pob2SynergyBridge';
-import type { BossBaselinePresetId, HardFloorSpec } from '../engine/buildFloors';
+import {
+  auditBuildProposal,
+  auditBuildProposalAsync,
+  evaluatePlayability,
+} from '../engine/buildWhyAudit';
+import {
+  buildBossBaselineState,
+  buildVerificationCertificate,
+  defaultBossPresetForLevel,
+  evaluateHardFloors,
+  floorInputFromTsReport,
+  type BossBaselinePresetId,
+  type HardFloorSpec,
+} from '../engine/buildFloors';
+import { calculatePob2Build } from '../engine/pob2Engine';
 import { fetchUniqueMarketSnapshot } from '../services/marketRates';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
@@ -170,6 +184,20 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: 'audit_build_why',
+    description:
+      '생성된 빌드 제안(또는 현재 빌드)을 피너클 보스 고정·플라스크 OFF 기준으로 Leave-One-Out 어블레이션 및 2-Way 시너지 분해(Δ(A+B) - Δ(A) - Δ(B))하여 "왜 이 고유/키스톤/패시브가 시너지를 내는지"의 수학적 근거, PoB2 statBreakdown 모디파이어 차분, 8대 Floor 통과표, 그리고 실전 조작감 경고를 산출합니다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        proposalId: { type: 'string', description: '감사할 빌드 제안 ID (생략 시 가장 최근 제안 또는 현재 빌드 감사)' },
+        bossPreset: { type: 'string', enum: ['pinnacle', 'map_boss', 'campaign_boss'] },
+        allowSelfAppliedDebuffs: { type: 'boolean' },
+        budgetMs: { type: 'number', minimum: 250, maximum: 10000 },
+      },
+    },
+  },
+  {
     name: 'compute_trade_weights',
     description: '특정 장비 부위의 스탯별 DPS/EHP 기여도 가중치와 공식 PoE 2 거래소 검색 URL을 계산합니다.',
     parameters: {
@@ -243,7 +271,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
   {
     name: 'render_a2ui_surface',
     description:
-      'A2UI v1.0 선언적 위젯을 채팅 버블 안에 렌더링합니다. 권장 단일 엔벨로프 형식: { protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "unique-id", rootId: "root", dataModel: { key: "초기값" }, components: [{ id: "root", componentType: "Card", properties: { title: "제목", subtitle: "설명", badge: "A2UI" }, children: ["col"] }, { id: "col", componentType: "Column", properties: { gap: 10 }, children: ["chips", "btn"] }, { id: "chips", componentType: "ChoiceChips", properties: { label: "선택", value: "@path:/key", options: ["옵션1", "옵션2"] } }, { id: "btn", componentType: "Button", properties: { label: "제출", variant: "primary", "@call": { function: "submitFormReply", arguments: { key: "@path:/key" } } } }] } }. 지원 컴포넌트: basic(Column, Row, Card, Text, Badge, Divider, MetricGrid, Table, Alert, Button, ChoiceChips, Slider, Select, TextField, Toggle) 및 wraeclast-poe2(BuildDiffCard, PassiveNodeCard, SkillLinkCard, TradeSearchCard, RegexCopyCard, CheatsheetAlertCard).',
+      'A2UI v1.0 선언적 위젯을 채팅 버블 안에 렌더링합니다. 권장 단일 엔벨로프 형식: { protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "unique-id", rootId: "root", dataModel: { key: "초기값" }, components: [{ id: "root", componentType: "Card", properties: { title: "제목", subtitle: "설명", badge: "A2UI" }, children: ["col"] }, { id: "col", componentType: "Column", properties: { gap: 10 }, children: ["chips", "btn"] }, { id: "chips", componentType: "ChoiceChips", properties: { label: "선택", value: "@path:/key", options: ["옵션1", "옵션2"] } }, { id: "btn", componentType: "Button", properties: { label: "제출", variant: "primary", "@call": { function: "submitFormReply", arguments: { key: "@path:/key" } } } }] } }. 지원 컴포넌트: basic(Column, Row, Card, Text, Badge, Divider, MetricGrid, Table, Alert, Button, ChoiceChips, Slider, Select, TextField, Toggle) 및 wraeclast-poe2(BuildDiffCard, BuildAuditCard, PassiveNodeCard, SkillLinkCard, TradeSearchCard, RegexCopyCard, CheatsheetAlertCard).',
     parameters: {
       type: 'object',
       properties: {
@@ -295,6 +323,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   optimize_support_links: '보조 젬 2L~6L 최적 조합 탐색',
   optimize_build_search: '비편향 외계인 빌드 2단계 탐색',
   discover_unique_synergies: '고유 × 키스톤 2-Way 시너지 발굴',
+  audit_build_why: '빌드 "왜?" 시너지·실전성 감사',
   compute_trade_weights: '거래 가중치 계산',
   compare_item_text: '붙여넣기 매물 비교',
   generate_vendor_regex: '맞춤 정규식 생성',
@@ -580,6 +609,103 @@ export function executeAiTool(
             ...scan,
             marketSource: '내장 카탈로그 (동기 모드)',
             isMarketLive: false,
+          },
+        };
+      }
+
+      case 'audit_build_why': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const bossPreset = ['pinnacle', 'map_boss', 'campaign_boss'].includes(String(args.bossPreset))
+          ? (String(args.bossPreset) as BossBaselinePresetId)
+          : undefined;
+        const allowSelfAppliedDebuffs =
+          typeof args.allowSelfAppliedDebuffs === 'boolean' ? args.allowSelfAppliedDebuffs : false;
+        const proposalId = typeof args.proposalId === 'string' && args.proposalId.trim() ? args.proposalId.trim() : null;
+        if (proposalId) {
+          const matched = (store.aiProposals ?? []).find((p) => p.id === proposalId);
+          if (!matched) {
+            return {
+              ok: false,
+              labelKo,
+              summaryKo: `요청한 빌드 제안 ID(${proposalId})를 찾지 못했습니다.`,
+              data: { error: 'proposal not found', proposalId },
+            };
+          }
+          const why = auditBuildProposal(bundle, pob, matched, {
+            bossPreset,
+            allowSelfAppliedDebuffs,
+          });
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `${matched.titleKo} · 8대 Floor ${why.audit.certificate.floors.filter((f) => f.passed).length}/8 · ${why.audit.playability.grade}`,
+            data: {
+              target: 'proposal',
+              proposalId: matched.id,
+              titleKo: matched.titleKo,
+              audit: why.audit,
+              groupAblations: why.groupAblations,
+              breakdownDiffs: why.breakdownDiffs,
+              explanationFactsKo: why.explanationFactsKo,
+            },
+          };
+        }
+        const targetProposal = (store.aiProposals ?? []).find((p) => p.status === 'pending') ?? (store.aiProposals ?? [])[0];
+
+        if (targetProposal) {
+          const why = auditBuildProposal(bundle, pob, targetProposal, {
+            bossPreset,
+            allowSelfAppliedDebuffs,
+          });
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `${targetProposal.titleKo} · 8대 Floor ${why.audit.certificate.floors.filter((f) => f.passed).length}/8 · ${why.audit.playability.grade}`,
+            data: {
+              target: 'proposal',
+              proposalId: targetProposal.id,
+              titleKo: targetProposal.titleKo,
+              audit: why.audit,
+              groupAblations: why.groupAblations,
+              breakdownDiffs: why.breakdownDiffs,
+              explanationFactsKo: why.explanationFactsKo,
+            },
+          };
+        }
+
+        const preset = bossPreset ?? defaultBossPresetForLevel(pob.level);
+        const { evalState, configLock, floorSpec } = buildBossBaselineState(pob, {
+          preset,
+          gemsData: bundle.gems,
+          allowSelfAppliedDebuffs,
+        });
+        const rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, evalState);
+        const floorEval = evaluateHardFloors(floorInputFromTsReport(rep, evalState), floorSpec);
+        const cert = buildVerificationCertificate(configLock, floorEval);
+        const playability = evaluatePlayability(rep);
+        const audit = {
+          niche: 'playable' as const,
+          engineVerified: 'ts_fast' as const,
+          estimatedCostEx: null,
+          respecPointsUsed: 0,
+          certificate: cert,
+          synergyInteractions: [],
+          playability,
+        };
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `현재 빌드 8대 Floor ${cert.floors.filter((f) => f.passed).length}/8 통과 · ${playability.grade}`,
+          data: {
+            target: 'current_build',
+            proposalId: null,
+            audit,
+            bottlenecksKo: floorEval.bottlenecksKo,
+            explanationFactsKo: [
+              `[검증 전제] ${configLock.bossPresetLabelKo} 고정 · 충전/플라스크 OFF · 8대 Floor ${cert.floors.filter((f) => f.passed).length}/8 통과`,
+              ...(floorEval.bottlenecksKo.length > 0 ? [`[미달 병목] ${floorEval.bottlenecksKo.join(' · ')}`] : []),
+              `[실전 조작감] ${playability.grade} · 순수 마나 ${playability.netManaPerSec >= 0 ? '+' : ''}${playability.netManaPerSec}/s`,
+            ],
           },
         };
       }
@@ -1072,24 +1198,35 @@ function formatOptimizationToolResult(
         });
       }
 
+      const initialAudit: NonNullable<BuildProposal['audit']> = {
+        niche: best.niche,
+        engineVerified: bestPob ? 'pob2' : 'ts_fast',
+        estimatedCostEx: best.estimatedCostEx,
+        respecPointsUsed: best.respecPointsUsed,
+        certificate: best.certificate,
+        synergyInteractions: [],
+        playability: {
+          grade: flags.some((f) => f.severity === 'warn') ? '조작감 주의' : '실전 권장',
+          netManaPerSec: best.report.netManaPerSec,
+          unbuffedRatioPct,
+          physMaxHitRatio: physRatio,
+          actionsPerSec: best.report.actionsPerSec,
+          flags,
+        },
+        ...(best.temporalPlan ? { temporalPlan: best.temporalPlan } : {}),
+      };
+
+      const whyAudit = auditBuildProposal(bundle, pob, sim.proposal, {
+        bossPreset: result.bossPreset,
+        existingAudit: initialAudit,
+        unbuffedRatioPct,
+      });
+
       createdProposal = {
         ...sim.proposal,
         audit: {
-          niche: best.niche,
-          engineVerified: bestPob ? 'pob2' : 'ts_fast',
-          estimatedCostEx: best.estimatedCostEx,
-          respecPointsUsed: best.respecPointsUsed,
-          certificate: best.certificate,
-          synergyInteractions: [],
-          playability: {
-            grade: flags.some((f) => f.severity === 'warn') ? '조작감 주의' : '실전 권장',
-            netManaPerSec: best.report.netManaPerSec,
-            unbuffedRatioPct,
-            physMaxHitRatio: physRatio,
-            actionsPerSec: best.report.actionsPerSec,
-            flags,
-          },
-          ...(best.temporalPlan ? { temporalPlan: best.temporalPlan } : {}),
+          ...initialAudit,
+          synergyInteractions: whyAudit.audit.synergyInteractions,
         },
       };
     }
@@ -1292,6 +1429,61 @@ export async function executeAiToolAsync(
         data: { error: err instanceof Error ? err.message : String(err) },
       };
     }
+  }
+
+  if (toolName === 'audit_build_why') {
+    const labelKo = getAiToolLabelKo(toolName);
+    const bundle = store.pob2Bundle;
+    if (!bundle) {
+      return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+    }
+    const proposalId = typeof args.proposalId === 'string' && args.proposalId.trim() ? args.proposalId.trim() : null;
+    if (proposalId && !(store.aiProposals ?? []).some((p) => p.id === proposalId)) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: `요청한 빌드 제안 ID(${proposalId})를 찾지 못했습니다.`,
+        data: { error: 'proposal not found', proposalId },
+      };
+    }
+    const targetProposal = proposalId
+      ? (store.aiProposals ?? []).find((p) => p.id === proposalId)
+      : (store.aiProposals ?? []).find((p) => p.status === 'pending') ?? (store.aiProposals ?? [])[0];
+
+    if (targetProposal) {
+      const bossPreset = ['pinnacle', 'map_boss', 'campaign_boss'].includes(String(args.bossPreset))
+        ? (String(args.bossPreset) as BossBaselinePresetId)
+        : undefined;
+      const allowSelfAppliedDebuffs =
+        typeof args.allowSelfAppliedDebuffs === 'boolean' ? args.allowSelfAppliedDebuffs : false;
+      const budgetMs =
+        typeof args.budgetMs === 'number' && Number.isFinite(args.budgetMs)
+          ? Math.max(250, Math.min(10_000, Math.round(args.budgetMs)))
+          : 4500;
+      const why = await auditBuildProposalAsync(bundle, store.pob2State, targetProposal, {
+        bossPreset,
+        allowSelfAppliedDebuffs,
+        budgetMs,
+        withBuild: canUsePob2 ? store.pobPrecise.withBuild : undefined,
+        signal: opts.signal,
+        onProgress: opts.onProgress,
+      });
+      return {
+        ok: true,
+        labelKo,
+        summaryKo: `${targetProposal.titleKo} (${why.audit.engineVerified === 'pob2' ? 'PoB2 정밀' : 'TS 고속'}) · 8대 Floor ${why.audit.certificate.floors.filter((f) => f.passed).length}/8 · ${why.audit.playability.grade}`,
+        data: {
+          target: 'proposal',
+          proposalId: targetProposal.id,
+          titleKo: targetProposal.titleKo,
+          audit: why.audit,
+          groupAblations: why.groupAblations,
+          breakdownDiffs: why.breakdownDiffs,
+          explanationFactsKo: why.explanationFactsKo,
+        },
+      };
+    }
+    return executeAiTool(toolName, args, store);
   }
 
   if (toolName === 'discover_unique_synergies') {
