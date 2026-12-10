@@ -177,7 +177,9 @@ export function findCampaignZone(name: string | null | undefined, steps: readonl
   if (!key) return null;
   const zones = steps.length ? zonesWithNotes(steps) : CAMPAIGN_ZONE_GUIDES;
   const found = zones.filter(zone => matches(zone, key));
-  return found.length === 1 ? found[0] : null;
+  // Legacy notes entered on another act tab could be saved as Act 5. A hand-entered
+  // duplicate must not suppress the known Client.txt zone. Keep the note browsable in its act.
+  return found.find(zone => zone.kind === 'verified') ?? (found.length === 1 ? found[0] : null);
 }
 
 export function campaignZonesForAct(act: Act, steps: readonly CampaignRewardStep[] = []): CampaignZoneGuide[] {

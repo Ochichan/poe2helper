@@ -8,6 +8,11 @@ const note = (id: string, zoneKo: string, act: 5 | 6 = 5): CampaignRewardStep =>
 });
 
 describe('campaign navigation', () => {
+  it('prefers a verified live route when an old Oriath note uses the same zone name', () => {
+    const steps = [note('poi-1', '클리어펠')];
+    expect(findCampaignZone('Clearfell', steps)?.id).toBe('clearfell');
+    expect(campaignZonesForAct(5, steps).map(zone => zone.id)).toContain('poi-1');
+  });
   it('resolves the collected EN and KO names to the same zone, independently of checked rewards', () => {
     expect(new Set(CAMPAIGN_ZONE_GUIDES.map(z => z.id)).size).toBe(CAMPAIGN_ZONE_GUIDES.length);
     for (const zone of CAMPAIGN_ZONE_GUIDES) {
