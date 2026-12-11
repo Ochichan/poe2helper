@@ -1,4 +1,5 @@
 import { isEmptyGearSlot } from './pobItemText';
+import { gemLevelWithCorruption } from './gemLevel';
 import { activeGearSet, gearInWeaponSet, type ActiveGearSet } from './activeGear';
 import type {
   EquippedGearSlot,
@@ -547,9 +548,11 @@ function emitOffenseTrace(
     if (g.incSpeedPct) sIS.push({ ...meta, value: g.incSpeedPct });
     if (g.moreSpeedPct) sMS.push({ ...meta, value: cs.mSpd });
   }
+  const corruptionBonus = gemLevelWithCorruption(setup) - setup.gemLevel;
+  addSrc(trace, 'skillLevel', 'base', setup.nameKo, '타락으로 인한 젬 레벨', corruptionBonus);
   trace.offense = {
     skillId: sk.id, skillNameKo: sk.nameKo, isAttack: sk.isAttack, unarmedQuarterstaff: unarmed,
-    baseGemLevel: setup.gemLevel, skillLevelBonus: buf[36], effectiveGemLevel: SB_OUT[0],
+    baseGemLevel: setup.gemLevel, skillLevelBonus: buf[36] + corruptionBonus, effectiveGemLevel: SB_OUT[0],
     quality: setup.quality, qualityIncPct: SB_OUT[1], rawBaseAvg: SB_OUT[2],
     flatAddMin: buf[34], flatAddMax: buf[35], rawIncDmgPct: rawInc,
     totalIncDmgPct: totInc, totalMoreMult: totMore, totalExtraDmgPct: totExt,
@@ -792,7 +795,7 @@ const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
   const verifiedLevels = sk.damageMultiplierByLevel ? Object.keys(sk.damageMultiplierByLevel).map(Number).filter(Number.isFinite) : [];
   const maxLevel = verifiedLevels.length ? Math.max(...verifiedLevels) : 35;
-  const lvl = Math.min(maxLevel, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
+  const lvl = Math.min(maxLevel, Math.max(1, gemLevelWithCorruption(setup) + lvlB)), diff = lvl - 20;
   let rawAvg = 0, spd = 1 / Math.max(0.2, sk.castTime), crit = sk.baseCrit;
   if (sk.isAttack) {
     const verifiedMultiplier = sk.damageMultiplierByLevel?.[String(lvl)];
@@ -855,7 +858,8 @@ export function calculationRuntimeInfo(
   }
 
   const limitations = [...provenance.limitations];
-  const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))]) && skill?.isAttack === true;
+  const gemMultiplier = setup && skill?.damageMultiplierByLevel?.[String(gemLevelWithCorruption(setup))];
+  const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(gemMultiplier) && skill?.isAttack === true;
   if (!verifiedBaseMultiplier) limitations.push(`active skill ${setup?.activeSkillId ?? '<none>'} is outside verified 1.0 coverage`);
   const enabledSupportIds = (setup?.supportIds ?? []).slice(0, Math.max(0, (setup?.linkSockets ?? 1) - 1))
     .filter((_, index) => !(setup?.disabledSupportIndices ?? []).includes(index));
@@ -879,7 +883,7 @@ export function calculationRuntimeInfo(
     },
     includesCharacterModifiers: false,
     verifiedBaseMultiplier,
-    verifiedBaseMultiplierPct: verifiedBaseMultiplier ? (skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))] ?? null) : null,
+    verifiedBaseMultiplierPct: verifiedBaseMultiplier ? (gemMultiplier ?? null) : null,
     primaryWeaponBaseHit: null,
     verifiedAttackSpeedModifierPct: verifiedBaseMultiplier ? (skill?.attackSpeedModifierPct ?? null) : null,
     verifiedWeaponPhysicalRate: false,
