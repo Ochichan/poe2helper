@@ -1,4 +1,5 @@
 import verifiedGemNames from '../data/guideGemNames.json';
+import launchUniqueNames from '../data/launchUniqueNames.json';
 import releaseCatalog from '../data/poe2ReleaseCatalog.json';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
@@ -20,11 +21,14 @@ export interface CatalogEntry {
 }
 
 export const RELEASE_CATALOG_SOURCE = releaseCatalog.source;
+const uniqueNamesByEnglish = new Map(Object.entries(launchUniqueNames));
 
 export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): CatalogEntry[] {
   const entries: CatalogEntry[] = [];
-  function add(kind: CraftKind, id: string, nameEn: string, nameKo: string | null, detail: string) {
-    entries.push({ kind, id, nameEn, nameKo, detail, keywords: [id, nameEn, nameKo, detail].join(' ').toLowerCase() });
+  function add(kind: CraftKind, id: string, nameEn: string, nameKo: string | null, detail: string, alias?: string | null) {
+    const terms = [id, nameEn, nameKo, detail];
+    if (alias && alias !== nameKo) terms.push(alias);
+    entries.push({ kind, id, nameEn, nameKo, detail, keywords: terms.join(' ').toLowerCase() });
   }
   for (const b of db.bases.filter(b => !b.hidden)) {
     const stats = Object.entries({ ...b.weapon, ...b.armour }).map(([name, value]) => name + ' ' + value);
@@ -67,11 +71,13 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     add('essence', e.id, e.nameEn, e.nameKo,
       Object.entries(e.mods).map(([slot, id]) => slot + ' · ' + (modText.get(id) ?? id + ' (효과 미확인)')).join('\n'));
   }
-  for (const u of db.uniques) add('unique', u.id, u.nameEn, u.nameKo, u.rawText);
+  for (const u of db.uniques) {
+    add('unique', u.id, u.nameEn, uniqueNamesByEnglish.get(u.nameEn) ?? u.nameKo, u.rawText, u.nameKo);
+  }
   const representedUniqueNames = new Set(db.uniques.map(unique => unique.nameEn));
   for (const unique of releaseCatalog.uniques) {
     if (representedUniqueNames.has(unique.nameEn)) continue;
-    add('unique', unique.id, unique.nameEn, null,
+    add('unique', unique.id, unique.nameEn, uniqueNamesByEnglish.get(unique.nameEn) ?? null,
       [unique.itemClass, unique.origin ? '기원 · ' + unique.origin : '',
         `${releaseCatalog.source.gameVersion} 출시 카탈로그 전용 · 고유 옵션 텍스트는 미포함`].filter(Boolean).join('\n'));
   }

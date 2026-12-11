@@ -38,6 +38,11 @@ GGG 1.0.0.1 압축을 푼 번들의 바이트 오프셋과 길이는 아래와 �
 | koPassiveSkills.bin | [C5](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/C5/balance.datc64.bundle.bin) | 117139 | 6263736 |
 | enBaseItemTypes.bin | [A1](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/A1/statdescriptions.bundle.bin) | 40010 | 3077483 |
 | koBaseItemTypes.bin | [DA](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/DA/balance.datc64.bundle.bin) | 0 | 2976407 |
+| enWords.bin | [6F](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/6F/statdescriptions.bundle.bin) | 2533705 | 453286 |
+| koWords.bin | [AC](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/AC/balance.datc64.bundle.bin) | 8731225 | 492226 |
+| layout.bin (UniqueStashLayout) | [A1](https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/Folders/data/A1/statdescriptions.bundle.bin) | 3310618 | 42923 |
+
+고유 장비는 `UniqueStashLayout.WordsKey`가 가리키는 영·한 `Words.Text2`를 출시 카탈로그 517행의 영문명과 대조한다. 중복 이름을 합친 509개의 한국어 표시명은 `python3 scripts/extract-launch-names.py --unique-items --verify <DAT 디렉터리>`로 재검증할 수 있다.
 
 ## 테스트 실행
 

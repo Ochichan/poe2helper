@@ -16,6 +16,7 @@ await runOfflineBrowser(async page => {
   const hits = page.getByLabel('통합 DB 검색 결과');
   for (const [category, query, expected] of [
     ['mod', '생명력 최대치', /생명력/], ['unique', 'Headhunter', /헤드헌터/],
+    ['unique', '세스케의 숟가락', /Seske's Spoon/], ['unique', '영원한 시선', /영원한 응시/],
     ['essence', 'Essence of the Body', /육신의 에센스/], ['gem', 'Spark', /전기불꽃/],
     ['rune', 'Rune', /룬|Rune/i], ['special', '경로석', /Monsters|Area|Waystone/], ['base', 'Attuned Wand', /조율된 마법봉/],
   ]) {

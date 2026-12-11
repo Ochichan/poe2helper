@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import bloodforgedSuffixes from '../src/data/bloodforgedSuffixes.json';
+import releaseCatalog from '../src/data/poe2ReleaseCatalog.json';
 import { BUILD_REFORGE_PRESETS } from '../src/data/reforgeData';
 import { craftCatalog } from '../src/engine/craftCatalog';
 import { eligibleCraftMods, runCraftSimulation, createCraftItem } from '../src/engine/craftSimEngine';
@@ -84,6 +85,22 @@ function candidates(item: ParsedItem, vial: BloodvialId): string[] {
 }
 
 describe('1.0.0.2 craft and reforge consumers', () => {
+  it('makes every launch unique searchable by its client Korean name and retains previous search names', () => {
+    const entries = craftCatalog(releaseDb, null).filter(entry => entry.kind === 'unique');
+    const byEnglish = new Map(entries.map(entry => [entry.nameEn, entry]));
+    const missing = releaseCatalog.uniques.filter(unique => {
+      const entry = byEnglish.get(unique.nameEn);
+      return !entry?.nameKo || !entry.keywords.includes(entry.nameKo.toLowerCase());
+    });
+    expect(missing).toEqual([]);
+    expect(byEnglish.get("Seske's Spoon")).toMatchObject({ id: 'exiledata-unique-513', nameKo: '세스케의 숟가락' });
+    expect(byEnglish.get('Greentusk')?.nameKo).toBe('초록엄니');
+    expect(byEnglish.get('Agnar')?.nameKo).toBe('아그나');
+    expect(byEnglish.get('The Everlasting Gaze')).toMatchObject({
+      nameKo: '영원한 응시', keywords: expect.stringContaining('영원한 시선'),
+    });
+  });
+
   it('labels current equipment and Bloodforged sources without relabelling the pinned 1.0.0.1 catalog', () => {
     const catalog = craftCatalog(releaseDb, null);
     expect(releaseDb.releaseSource?.gameVersion).toBe('1.0.0.2');
