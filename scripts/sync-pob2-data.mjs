@@ -428,6 +428,8 @@ export function compactTree(t, treeVersion) {
       y,
       kind,
       asc: n.ascendancyName || undefined,
+      ...Object.fromEntries(['containJewelSocket', 'isFreeAllocate', 'isMultipleChoiceOption', 'isMultipleChoice', 'isOnlyImage']
+        .filter(flag => n[flag]).map(flag => [flag, true])),
       stats: Array.isArray(n.stats) ? n.stats : [],
       adj: [],
       group: n.group,
@@ -769,7 +771,7 @@ function extractActiveStats(block, gemTags) {
   };
 }
 
-async function buildGems(outputDir) {
+async function buildGems(outputDir, craftBases) {
   const [gemsLua, actStr, actDex, actInt, supStr, supDex, supInt, minionLua] = await Promise.all([
     fetchOrRead('Data/Gems.lua'),
     fetchOrRead('Data/Skills/act_str.lua'),
@@ -835,6 +837,8 @@ async function buildGems(outputDir) {
       if (seenActive.has(name)) continue;
       seenActive.add(name);
       const st = extractActiveStats(skillBlock, tags);
+      const allowedWeapons = skillBlock.match(/weaponTypes\s*=\s*\{([^}]*)\}/)?.[1] ?? '';
+      const weaponTypes = [...allowedWeapons.matchAll(/\["([^"]+)"\]\s*=\s*true/g)].map(match => match[1]);
       activeSkills.push({
         id: grantedId,
         name,
@@ -842,6 +846,7 @@ async function buildGems(outputDir) {
         attr,
         gemType,
         tagString,
+        ...(weaponTypes.length ? { weaponTypes } : {}),
         tags: tags.filter((t) => !['grants_active_skill', 'strength', 'dexterity', 'intelligence'].includes(t)),
         ...st,
         desc: desc.slice(0, 140),
@@ -904,7 +909,12 @@ async function buildGems(outputDir) {
 
   if (!seenActive.size || !supportGems.length) throw new Error('Parsed no active or support gems');
   const outPath = path.join(outputDir, 'poe2-gems.json');
-  fs.writeFileSync(outPath, JSON.stringify({ version: TREE_VERSION, activeSkills, supportGems }), 'utf8');
+  const weaponTypesByBase = {};
+  for (const item of craftBases) {
+    if (!item.id.startsWith('Metadata/Items/Weapons/') && !['Shield', 'Focus', 'Quiver'].includes(item.slot)) continue;
+    for (const name of [item.nameEn, item.nameKo]) if (name) weaponTypesByBase[name.toLowerCase()] = item.slot;
+  }
+  fs.writeFileSync(outPath, JSON.stringify({ version: TREE_VERSION, activeSkills, supportGems, weaponTypesByBase }), 'utf8');
   console.log(
     `[gems] active=${activeSkills.length} supports=${supportGems.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
   );
@@ -1104,7 +1114,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       fs.writeFileSync(path.join(staging, 'poe2-craft-db.json'), JSON.stringify(craft) + '\n');
       await buildTree(staging);
-      await buildGems(staging);
+      await buildGems(staging, craft.bases);
       await buildSocketables(staging);
       const files = OUTPUT_FILES.map(({ name, target }) => ({ source: path.join(staging, name), target }));
       if (process.argv.includes('--verify')) {

@@ -156,6 +156,7 @@ export interface TreeRenderFrameArgs {
   powerHighlightIds: Set<string>;
   proposalAddedIds?: Set<string>;
   proposalRemovedIds?: Set<string>;
+  proposalMovedIds?: Set<string>;
   proposalRentTempIds?: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
   selectedNodeId: string | null;
@@ -182,6 +183,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     ctx, tree, cache, size, dpr, camera, focusMode, allocatedSet: al, ws1Set: w1, ws2Set: w2,
     effectiveAllocForHover: ef, anointedNodeId: anoId, hoverPathSet: hp, searchMatches: sm,
     powerHighlightIds: pw, proposalAddedIds: pAdd = EMPTY_ID_SET, proposalRemovedIds: pRem = EMPTY_ID_SET,
+    proposalMovedIds: pMove = EMPTY_ID_SET,
     proposalRentTempIds: pRent = EMPTY_ID_SET,
     heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelMap, cls,
   } = a;
@@ -267,9 +269,13 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const list = hiE[g];
     if (list.length === 0) continue;
     const [bl, bMin, bMul, cr, cMin, cMul] = EDGE_STYLES[g];
+    ctx.save();
+    if (g === 1) ctx.setLineDash([9, 4]);
+    else if (g === 2) ctx.setLineDash([2.5, 4]);
     ctx.beginPath(); for (let i = 0; i < list.length; i++) addE(list[i]);
     ctx.strokeStyle = bl; ctx.lineWidth = Math.max(bMin, bMul * z); ctx.stroke();
     ctx.strokeStyle = cr; ctx.lineWidth = Math.max(cMin, cMul * z); ctx.stroke();
+    ctx.restore();
   }
 
   const nodes = cache.visibleNodes, dIdx = cache.denseIdx;
@@ -302,7 +308,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     const n = nodes[i], id = n.id;
     if (n.x < vMinX || n.x > vMaxX || n.y < vMinY || n.y > vMaxY) continue;
     if (al.has(id) || w1.has(id) || w2.has(id) || anoId === id || (n.kind === 'start' && id === cls?.startNodeId)) { allocL.push(n); continue; }
-    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pRent.has(id);
+    const spec = id === hovId || id === selId || hp.has(id) || sm.has(id) || pw.has(id) || pAdd.has(id) || pRem.has(id) || pMove.has(id) || pRent.has(id);
     if (n.kind === 'small' || n.kind === 'ascSmall') {
       if (spec) specUn.push(n); else { const sx = sxOf(n.x), sy = syOf(n.y); ctx.moveTo(sx + rSm, sy); ctx.arc(sx, sy, rSm, 0, PI2); anySm = true; }
     } else if (!spec && n.kind === 'notable') plainNb.push(n);
@@ -324,15 +330,16 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       const n = list[li], sx = sxOf(n.x), sy = syOf(n.y), id = n.id, k = n.kind;
       const alloc = al.has(id), in1 = w1.has(id), in2 = w2.has(id), ano = anoId === id;
       const mat = sm.has(id), pow = pw.has(id), sel = selId === id, hov = hovId === id;
-      const propAdd = pAdd.has(id), propRem = pRem.has(id), propRent = pRent.has(id);
+      const propAdd = pAdd.has(id), propRem = pRem.has(id), propMove = pMove.has(id), propRent = pRent.has(id);
       const actS = k === 'start' && id === cls?.startNodeId, hasJ = k === 'jewel' && Boolean(sj[id]);
       const isNb = k === 'notable' || k === 'ascNotable';
       const r = Math.max(k === 'small' || k === 'ascSmall' ? 2.5 : k === 'notable' ? 4.8 : 6.0,
         (k === 'start' ? 140 : k === 'keystone' ? 102 : k === 'jewel' ? 88 : isNb || k === 'ascStart' ? 76 : 42) * z);
 
-      if (ano || in1 || in2 || mat || pow || sel || hov || hasJ || actS || propRent || propAdd || propRem || (alloc && k !== 'small')) {
-        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : propRent || propAdd || propRem ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
+      if (ano || in1 || in2 || mat || pow || sel || hov || hasJ || actS || propRent || propAdd || propRem || propMove || (alloc && k !== 'small')) {
+        ctx.beginPath(); ctx.arc(sx, sy, r + (ano ? 9 : propRent || propAdd || propRem || propMove ? 9 : mat ? 8 : actS ? 7 : 4.5), 0, PI2);
         ctx.fillStyle = ano ? 'rgba(192,132,252,0.36)' : propRent ? 'rgba(245,158,11,0.44)' : propAdd ? 'rgba(88,196,255,0.40)' : propRem ? 'rgba(240,104,104,0.40)'
+          : propMove ? 'rgba(192,132,252,0.42)'
           : mat ? 'rgba(71,201,148,0.34)' : in1 ? 'rgba(226,109,90,0.28)'
           : in2 ? 'rgba(79,209,165,0.28)' : hasJ ? 'rgba(71,201,148,0.28)' : pow ? 'rgba(228,189,110,0.34)'
           : hov || sel ? 'rgba(245,242,236,0.26)' : 'rgba(224,180,92,0.22)';
@@ -346,15 +353,36 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
         ctx.closePath();
       } else ctx.arc(sx, sy, r, 0, PI2);
 
-      ctx.fillStyle = ano ? '#b983ff' : propRent ? '#f59e0b' : propAdd ? '#38bdf8' : propRem ? '#e05a5a' : in1 ? '#e26d5a' : in2 ? '#4fd1a5'
+      // Ownership remains the fill colour; proposal add/remove is carried by the halo/outline.
+      ctx.fillStyle = ano ? '#b983ff' : in1 ? '#e26d5a' : in2 ? '#4fd1a5' : propRent ? '#f59e0b' : propAdd ? '#38bdf8' : propRem ? '#e05a5a'
         : alloc || actS ? (k === 'jewel' ? (hasJ ? '#3ec28d' : '#d4a853') : k === 'keystone' || actS ? '#e8c272' : isNb ? '#d8ae58' : '#cfa34e')
         : hp.has(id) ? '#39a77a' : k === 'keystone' ? '#1b202c' : isNb || k === 'jewel' ? '#161b26' : '#10141d';
       ctx.fill();
-      ctx.lineWidth = hov || sel || propRent || propAdd || propRem ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
-      ctx.strokeStyle = hov || sel ? '#f5f2ec' : propRent ? '#fef08a' : propAdd ? '#bae6fd' : propRem ? '#fecaca' : mat ? '#5ee0a9'
+      ctx.lineWidth = hov || sel || propRent || propAdd || propRem || propMove ? 2.2 : k === 'keystone' || actS ? 2.0 : alloc ? 1.55 : 1.1;
+      ctx.strokeStyle = hov || sel ? '#f5f2ec' : propRent ? '#fef08a' : propAdd ? '#bae6fd' : propRem ? '#fecaca' : propMove ? '#e9d5ff' : mat ? '#5ee0a9'
         : k === 'jewel' ? (hasJ ? '#7ff3c3' : alloc ? '#f3d89b' : '#578779')
         : alloc || actS ? '#fae5b4' : k === 'keystone' ? '#9c824e' : isNb ? '#65728b' : '#313a4d';
       ctx.stroke();
+
+      if (propMove) {
+        ctx.save();
+        ctx.font = `800 ${Math.max(8, Math.min(13, r * 0.8))}px Inter,"Noto Sans KR",sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f5f2ec';
+        ctx.fillText('→', sx, sy - r - 5);
+        ctx.restore();
+      }
+
+      if ((in1 || in2) && r >= 5) {
+        ctx.save();
+        ctx.font = `700 ${Math.max(7, Math.min(12, r * 0.72))}px Inter,"Noto Sans KR",sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#081018';
+        ctx.fillText(in1 ? 'I' : 'II', sx, sy + 0.5);
+        ctx.restore();
+      }
 
       if (propRent) {
         ctx.save();

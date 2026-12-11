@@ -37,6 +37,7 @@ function hasPassiveTreeChange(proposal: BuildProposal): boolean {
     (op) =>
       op.kind === 'allocate_node_path' ||
       op.kind === 'unallocate_node' ||
+      op.kind === 'respec_tree' ||
       op.kind === 'set_anoint' ||
       op.kind === 'socket_jewel',
   );
@@ -151,6 +152,53 @@ export function AiProposalCard({
               </span>
             </div>
           ))}
+        </div>
+      )}
+
+      {!isStale && proposal.weaponSetComparison && (
+        <div className="table-x-scroll" aria-label="무기 세트별 제안 비교">
+          <div className="ai-prop-summary">
+            일반 추가 지출 {proposal.weaponSetComparison.paidDelta}P · 환불 {proposal.weaponSetComparison.refundNodeCount}P ·{' '}
+            {proposal.weaponSetComparison.engineVerified === 'pob2' ? 'PoB2 정밀 검산' : 'TS 고속 추정'}
+          </div>
+          {proposal.weaponSetComparison.budgetNoteKo && (
+            <div className="a2ui-stale-note">예산 출처: {proposal.weaponSetComparison.budgetNoteKo}</div>
+          )}
+          <table className="data-table a2ui-table">
+            <thead>
+              <tr>
+                <th>역할</th>
+                <th>선택 스킬</th>
+                <th className="right">DPS 전 → 후</th>
+                <th className="right">EHP 전 → 후</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(['set1', 'set2'] as const).map((setKey, index) => {
+                const comparison = proposal.weaponSetComparison![setKey];
+                const warnings = [...new Set([...comparison.before.warnings, ...comparison.after.warnings])];
+                const preset = index === 0
+                  ? proposal.weaponSetPlanOptions?.set1BossPreset
+                  : proposal.weaponSetPlanOptions?.set2BossPreset;
+                const scenarioKo = preset === 'pinnacle' ? '피너클 보스' : preset === 'map_boss' ? '맵 보스' : preset === 'campaign_boss' ? '캠페인 보스' : '현재 설정';
+                return (
+                  <tr key={setKey}>
+                    <td>무기 {index === 0 ? 'I' : 'II'}</td>
+                    <td>
+                      {comparison.after.skill} <span className="muted">· {scenarioKo}</span>
+                      {warnings.length > 0 && <div className="muted">경고: {warnings.join(' · ')}</div>}
+                    </td>
+                    <td className="right num">
+                      {comparison.before.dps.toLocaleString()} → {comparison.after.dps.toLocaleString()}
+                    </td>
+                    <td className="right num">
+                      {comparison.before.ehp.toLocaleString()} → {comparison.after.ehp.toLocaleString()}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

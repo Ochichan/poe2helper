@@ -1273,6 +1273,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       search_gems_and_gear: { kind: 'unique', query: 'headhunter', limit: 3 },
       evaluate_all_skills: {},
       optimize_support_links: { maxLinks: 6 },
+      optimize_weapon_set_passives: { scope: 'set2', maxAdditionalPoints: 2, maxEvaluations: 24 },
       optimize_build_search: { objective: 'balanced', budgetMs: 350, minPhysMaxHit: 1000, minEleMaxHit: 2000, minChaosMaxHit: 500 },
       discover_unique_synergies: { objective: 'balanced', slots: ['helmet', 'body_armour'] },
       audit_build_why: { bossPreset: 'campaign_boss' },

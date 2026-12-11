@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DependencyList } from 'react';
+import { planPassiveAllocation, type PassiveAllocationPlan } from '../engine/buildTreeExtras';
 import { hitTestSpatial, prepareTreeRenderCache, renderTreeFrame } from '../engine/passiveTreeRender';
 import { findAllocatedNodesInRadius, findShortestPassivePath } from '../engine/pob2Engine';
 import type {
+  Pob2BuildState,
   Pob2SocketablesData,
   Pob2TreeData,
   Pob2TreeHeatmapResult,
@@ -23,11 +25,16 @@ interface PassiveTreeCanvasProps {
   focusNodeId?: string | null;
   focusNonce?: number;
   weaponSetNodes?: Pob2WeaponSetNodes;
+  displayAllocatedNodeIds?: string[];
+  displayWeaponSetNodes?: Pob2WeaponSetNodes;
   treeEditMode?: 'main' | 'ws1' | 'ws2';
+  viewFilter?: 'all' | 'set1' | 'set2';
+  allocationState: Pob2BuildState;
   anointedNodeId?: string | null;
   powerHighlightIds: Set<string>;
   proposalAddedIds?: Set<string>;
   proposalRemovedIds?: Set<string>;
+  proposalMovedIds?: Set<string>;
   proposalRentTempIds?: Set<string>;
   heatmap?: Pob2TreeHeatmapResult | null;
   heatmapSourceLabel?: string;
@@ -60,11 +67,16 @@ export function PassiveTreeCanvas({
   focusNodeId,
   focusNonce,
   weaponSetNodes,
+  displayAllocatedNodeIds,
+  displayWeaponSetNodes,
   treeEditMode = 'main',
+  viewFilter = 'all',
+  allocationState,
   anointedNodeId,
   powerHighlightIds,
   proposalAddedIds,
   proposalRemovedIds,
+  proposalMovedIds,
   proposalRentTempIds,
   heatmap = null,
   heatmapSourceLabel,
@@ -101,8 +113,11 @@ export function PassiveTreeCanvas({
     [cls, ascendancyId],
   );
   const allocatedSet = useMemo(() => new Set(allocatedNodeIds), [allocatedNodeIds]);
-  const ws1Set = useMemo(() => new Set(weaponSetNodes?.set1 ?? []), [weaponSetNodes]);
-  const ws2Set = useMemo(() => new Set(weaponSetNodes?.set2 ?? []), [weaponSetNodes]);
+  const displayAllocatedSet = useMemo(() => new Set(displayAllocatedNodeIds ?? allocatedNodeIds), [displayAllocatedNodeIds, allocatedNodeIds]);
+  const currentWs1Set = useMemo(() => new Set(weaponSetNodes?.set1 ?? []), [weaponSetNodes]);
+  const currentWs2Set = useMemo(() => new Set(weaponSetNodes?.set2 ?? []), [weaponSetNodes]);
+  const ws1Set = useMemo(() => new Set(viewFilter === 'set2' ? [] : displayWeaponSetNodes?.set1 ?? weaponSetNodes?.set1 ?? []), [displayWeaponSetNodes, weaponSetNodes, viewFilter]);
+  const ws2Set = useMemo(() => new Set(viewFilter === 'set1' ? [] : displayWeaponSetNodes?.set2 ?? weaponSetNodes?.set2 ?? []), [displayWeaponSetNodes, weaponSetNodes, viewFilter]);
   const effectiveAllocForHover = useMemo(() => {
     if (treeEditMode === 'ws1') return new Set([...allocatedNodeIds, ...(weaponSetNodes?.set1 ?? [])]);
     if (treeEditMode === 'ws2') return new Set([...allocatedNodeIds, ...(weaponSetNodes?.set2 ?? [])]);
@@ -134,16 +149,25 @@ export function PassiveTreeCanvas({
   }, [visibleNodes, searchQuery]);
 
   // Hover shortest-path preview: O(pathLen) via heatmap BFS parent tree when no weapon-set passives could bridge the path
-  const hasWeaponSetPassives = ws1Set.size > 0 || ws2Set.size > 0;
+  const hasWeaponSetPassives = currentWs1Set.size > 0 || currentWs2Set.size > 0;
+  const hoverPlan = useMemo<PassiveAllocationPlan | null>(() => {
+    if (!hoveredId || !cls) return null;
+    return planPassiveAllocation(tree, allocationState, {
+      scope: treeEditMode === 'ws1' ? 'set1' : treeEditMode === 'ws2' ? 'set2' : 'shared',
+      targetNodeId: hoveredId,
+      allowSharedPromotion: treeEditMode !== 'main',
+    });
+  }, [tree, allocationState, hoveredId, cls, treeEditMode]);
   const hoverPathSet = useMemo(() => {
     if (!hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
+    if (hoverPlan?.ok) return new Set(hoverPlan.path);
     if (treeEditMode === 'main' && !hasWeaponSetPassives && heatmap) {
       const fastPath = heatmap.getShortestPath(hoveredId);
       if (fastPath.length > 0) return new Set(fastPath);
     }
     const path = findShortestPassivePath(tree, effectiveAllocForHover, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
     return new Set(path);
-  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap]);
+  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap, hoverPlan]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -246,7 +270,7 @@ export function PassiveTreeCanvas({
       dpr,
       camera,
       focusMode,
-      allocatedSet,
+      allocatedSet: displayAllocatedSet,
       ws1Set,
       ws2Set,
       effectiveAllocForHover,
@@ -256,6 +280,7 @@ export function PassiveTreeCanvas({
       powerHighlightIds,
       proposalAddedIds,
       proposalRemovedIds,
+      proposalMovedIds,
       proposalRentTempIds,
       heatmap,
       selectedNodeId,
@@ -270,7 +295,7 @@ export function PassiveTreeCanvas({
     camera,
     focusMode,
     renderCache,
-    allocatedSet,
+    displayAllocatedSet,
     ws1Set,
     ws2Set,
     effectiveAllocForHover,
@@ -280,6 +305,7 @@ export function PassiveTreeCanvas({
     powerHighlightIds,
     proposalAddedIds,
     proposalRemovedIds,
+    proposalMovedIds,
     proposalRentTempIds,
     heatmap,
     selectedNodeId,
@@ -321,19 +347,13 @@ export function PassiveTreeCanvas({
     if (rect) setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
 
-  const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const wasDrag = dragRef.current.moved;
-    dragRef.current.active = false;
-    dragRef.current.moved = false;
-    if (wasDrag || e.button !== 0) return;
-
-    const hit = hitTestNode(e.clientX, e.clientY);
+  const activateNode = (hit: Pob2TreeNode) => {
     if (!hit || !cls) return;
     onSelectNode(hit.id);
 
     if (treeEditMode === 'ws1' || treeEditMode === 'ws2') {
       const setNum: 1 | 2 = treeEditMode === 'ws1' ? 1 : 2;
-      const inWs = setNum === 1 ? ws1Set.has(hit.id) : ws2Set.has(hit.id);
+      const inWs = setNum === 1 ? currentWs1Set.has(hit.id) : currentWs2Set.has(hit.id);
       if (inWs) onUnallocateWeaponSetNode?.(setNum, hit.id);
       else if (!allocatedSet.has(hit.id)) onAllocateWeaponSetNode?.(setNum, hit.id);
       return;
@@ -342,20 +362,30 @@ export function PassiveTreeCanvas({
     if (allocatedSet.has(hit.id)) {
       if (hit.kind !== 'jewel' && hit.kind !== 'start' && hit.kind !== 'ascStart') onUnallocateNode(hit.id);
     } else {
+      const plan = planPassiveAllocation(tree, allocationState, { scope: 'shared', targetNodeId: hit.id });
       const hmPath = !hasWeaponSetPassives && heatmap ? heatmap.getShortestPath(hit.id) : [];
-      const path =
-        hmPath.length > 0
-          ? hmPath
-          : findShortestPassivePath(tree, allocatedSet, hit.id, cls.startNodeId, asc?.startNodeId ?? null);
+      const path = plan.ok ? plan.path : hmPath.length > 0
+        ? hmPath
+        : findShortestPassivePath(tree, allocatedSet, hit.id, cls.startNodeId, asc?.startNodeId ?? null);
       if (path.length > 0) onAllocatePath(path);
     }
+  };
+
+  const handleMouseUp = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const wasDrag = dragRef.current.moved;
+    dragRef.current.active = false;
+    dragRef.current.moved = false;
+    if (wasDrag || e.button !== 0) return;
+
+    const hit = hitTestNode(e.clientX, e.clientY);
+    if (hit) activateNode(hit);
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const hit = hitTestNode(e.clientX, e.clientY);
     if (!hit) return;
-    if ((treeEditMode === 'ws1' && ws1Set.has(hit.id)) || (treeEditMode === 'ws2' && ws2Set.has(hit.id))) {
+    if ((treeEditMode === 'ws1' && currentWs1Set.has(hit.id)) || (treeEditMode === 'ws2' && currentWs2Set.has(hit.id))) {
       onUnallocateWeaponSetNode?.(treeEditMode === 'ws1' ? 1 : 2, hit.id);
     } else if (allocatedSet.has(hit.id)) {
       onUnallocateNode(hit.id);
@@ -377,6 +407,9 @@ export function PassiveTreeCanvas({
     >
       <canvas
         ref={canvasRef}
+        tabIndex={0}
+        role="img"
+        aria-label={`패시브 트리. 현재 배정 소속: ${treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}. 검색이나 상세 패널에서 노드를 선택한 뒤 Enter로 배정할 수 있습니다.`}
         style={{ display: 'block', width: '100%', height: '100%', cursor: hoveredId ? 'pointer' : 'grab' }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
@@ -386,7 +419,20 @@ export function PassiveTreeCanvas({
           setHoveredId(null);
         }}
         onContextMenu={handleContextMenu}
+        onKeyDown={(event) => {
+          if ((event.key === 'Enter' || event.key === ' ') && selectedNodeId && tree.nodes[selectedNodeId]) {
+            event.preventDefault();
+            activateNode(tree.nodes[selectedNodeId]);
+          }
+        }}
       />
+
+      <div
+        aria-live="polite"
+        style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}
+      >
+        공용은 금색, 무기 세트 I은 빨강과 I 표식, 무기 세트 II는 초록과 II 표식입니다.
+      </div>
 
       {focusMode === 'ascendancy' && visibleNodes.length === 0 && (
         <div
@@ -494,9 +540,16 @@ export function PassiveTreeCanvas({
               DPS {hoveredHeatmap.dpsGainPct >= 0 ? `+${hoveredHeatmap.dpsGainPct}` : hoveredHeatmap.dpsGainPct}% · EHP {hoveredHeatmap.ehpGainPct >= 0 ? `+${hoveredHeatmap.ehpGainPct}` : hoveredHeatmap.ehpGainPct}% ({hoveredHeatmap.pathLen}P)
             </div>
           )}
-          {!allocatedSet.has(hoveredNode.id) && hoverPathSet.size > 0 && (
+          {hoverPlan?.ok && (hoverPlan.added.length > 0 || hoverPlan.promotions.length > 0) && (
             <div style={{ marginTop: 5, fontSize: 12, color: 'var(--jade)', fontWeight: 600 }}>
-              클릭 시 최단 경로 +{hoverPathSet.size}포인트 자동 배정
+              경로 {hoverPlan.path.length}노드 · 일반 추가 지출 {Math.max(0, hoverPlan.usageAfter.ordinarySpent - hoverPlan.usageBefore.ordinarySpent)}P
+              {treeEditMode !== 'main' && ` · ${treeEditMode === 'ws1' ? 'I' : 'II'} 전용 ${hoverPlan.setAdded.length}P`}
+              {hoverPlan.promotions.length > 0 && ` · 공용 승격 ${hoverPlan.promotions.length}개`}
+            </div>
+          )}
+          {hoverPlan && !hoverPlan.ok && !effectiveAllocForHover.has(hoveredNode.id) && (
+            <div style={{ marginTop: 5, fontSize: 11.5, color: 'var(--crimson-bright)' }}>
+              {hoverPlan.errorKo}
             </div>
           )}
           {allocatedSet.has(hoveredNode.id) && hoveredNode.kind !== 'start' && (

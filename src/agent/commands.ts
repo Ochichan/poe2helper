@@ -48,16 +48,16 @@ import {
   type TradeWeightObjective,
 } from '../engine/buildTradeEngine';
 import {
-  allocateWeaponSetPassive,
   getAnointRecipeForNode,
   normalizeWeaponSetNodes,
+  planPassiveAllocation,
+  planPassiveUnallocation,
 } from '../engine/buildTreeExtras';
 import { parseClientLogLine } from '../engine/clientLogParser';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import {
   computeTopNodePower,
   decodePob2BuildCode,
-  findShortestPassivePath,
   getSocketableModsForGearSlot,
   isSocketableCompatibleWithSlot,
   resolveEffectiveGear,
@@ -308,12 +308,6 @@ function requireBundle(store: AppStore): LoadedPob2Bundle {
     throw new AgentError('not_ready', 'Build data is still loading. Try again in a second.');
   }
   return store.pob2Bundle;
-}
-
-function buildClass(store: AppStore, bundle: LoadedPob2Bundle) {
-  const cls = bundle.tree.classes.find((c) => c.id === store.pob2State.classId) ?? bundle.tree.classes[0];
-  const asc = cls.ascendancies.find((a) => a.id === store.pob2State.ascendancyId) ?? null;
-  return { cls, asc };
 }
 
 function matches(query: string | undefined, ...fields: (string | undefined)[]): boolean {
@@ -1243,43 +1237,55 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     name: 'build.node.allocate',
     group: 'build',
     summary: 'Allocate a passive node together with the shortest path that reaches it.',
-    args: [{ name: 'node', type: 'string', required: true }],
+    args: [
+      { name: 'node', type: 'string', required: true },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2'], help: 'ownership (default shared)' },
+      { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
+      { name: 'setBudget', type: 'number', help: 'explicit target weapon-set point limit' },
+    ],
     mutates: true,
-    run: async ({ node }, ctx) => {
+    run: async ({ node, scope, budget, setBudget }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
       if (!bundle.tree.nodes[node]) throw new AgentError('not_found', `No passive node "${node}". Find ids with build.node.search.`);
-      const allocated = new Set(store.pob2State.allocatedNodeIds);
-      if (allocated.has(node)) return { added: [], ...buildNumbers(store) };
-      const { cls, asc } = buildClass(store, bundle);
-      const path = findShortestPassivePath(bundle.tree, allocated, node, cls.startNodeId, asc?.startNodeId ?? null);
-      const added = path.filter((id) => !allocated.has(id));
-      if (added.length === 0) {
-        throw new AgentError('bad_state', `Node "${node}" cannot be reached from the allocated tree of this class.`);
-      }
-      store.allocatePob2PassivePath(path);
-      return { added, ...buildNumbers(await settled(ctx)) };
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2';
+      const explicitBudget = budget === undefined && setBudget === undefined ? undefined : {
+        ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
+        ...(setBudget === undefined || targetScope === 'shared' ? {} : {
+          weaponSetPoints: { [targetScope]: Math.max(0, Math.floor(setBudget)) },
+        }),
+      };
+      const plan = planPassiveAllocation(bundle.tree, store.pob2State, { scope: targetScope, targetNodeId: node, budget: explicitBudget });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? `Node "${node}" cannot be reached.`);
+      store.setPob2State(plan.nextState);
+      return {
+        scope: targetScope,
+        path: plan.path,
+        added: plan.added,
+        promotions: plan.promotions,
+        pointUsage: plan.usageAfter,
+        ...buildNumbers(await settled(ctx)),
+      };
     },
   }),
   command({
     name: 'build.node.unallocate',
     group: 'build',
     summary: 'Remove a passive node. Nodes that lose their connection to the start are removed too.',
-    args: [{ name: 'node', type: 'string', required: true }],
+    args: [
+      { name: 'node', type: 'string', required: true },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2'], help: 'ownership (default shared)' },
+    ],
     mutates: true,
-    run: async ({ node }, ctx) => {
+    run: async ({ node, scope }, ctx) => {
       const store = ctx.store();
-      const { cls, asc } = buildClass(store, requireBundle(store));
-      if (!store.pob2State.allocatedNodeIds.includes(node)) {
-        throw new AgentError('bad_state', `Node "${node}" is not allocated.`);
-      }
-      if (node === cls.startNodeId || node === asc?.startNodeId) {
-        throw new AgentError('bad_state', 'A start node cannot be removed. Use build.class.set to change class.');
-      }
-      const before = store.pob2State.allocatedNodeIds.length;
-      store.unallocatePob2PassiveNode(node);
+      const bundle = requireBundle(store);
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2';
+      const plan = planPassiveUnallocation(bundle.tree, store.pob2State, { scope: targetScope, targetNodeId: node });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? `Node "${node}" is not allocated in ${targetScope}.`);
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
-      return { removed: before - next.pob2State.allocatedNodeIds.length, ...buildNumbers(next) };
+      return { scope: targetScope, removed: plan.removed, pointUsage: plan.usageAfter, ...buildNumbers(next) };
     },
   }),
   command({
@@ -1318,23 +1324,37 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.allocate',
     group: 'build',
-    summary: 'Allocate a passive node and its path into Weapon Set I or II (max 24 points per set).',
+    summary: 'Allocate a passive node and its legal path into Weapon Set I or II.',
     args: [
       { name: 'set', type: 'number', required: true, help: '1 or 2' },
       { name: 'node', type: 'string', required: true },
+      { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
+      { name: 'setBudget', type: 'number', help: 'explicit limit for this weapon set' },
     ],
     mutates: true,
-    run: async ({ set, node }, ctx) => {
+    run: async ({ set, node, budget, setBudget }, ctx) => {
       if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
       const store = ctx.store();
       const bundle = requireBundle(store);
-      const check = allocateWeaponSetPassive(bundle.tree, store.pob2State, set, node);
-      if (check.errorKo) throw new AgentError('bad_state', check.errorKo);
-      store.allocatePob2WeaponSetNode(set, node);
+      const plan = planPassiveAllocation(bundle.tree, store.pob2State, {
+        scope: set === 1 ? 'set1' : 'set2',
+        targetNodeId: node,
+        budget: budget === undefined && setBudget === undefined ? undefined : {
+          ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
+          ...(setBudget === undefined ? {} : {
+            weaponSetPoints: { [set === 1 ? 'set1' : 'set2']: Math.max(0, Math.floor(setBudget)) },
+          }),
+        },
+      });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? 'Weapon-set allocation failed.');
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
       return {
         set,
-        added: check.added,
+        path: plan.path,
+        added: plan.added,
+        promotions: plan.promotions,
+        pointUsage: plan.usageAfter,
         weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
         ...buildNumbers(next),
       };
@@ -1356,10 +1376,17 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const cur = normalizeWeaponSetNodes(store.pob2State.weaponSetNodes);
       const list = set === 1 ? cur.set1 : cur.set2;
       if (!list.includes(node)) throw new AgentError('bad_state', `Node "${node}" is not allocated in weapon set ${set}.`);
-      store.unallocatePob2WeaponSetNode(set, node);
+      const plan = planPassiveUnallocation(requireBundle(store).tree, store.pob2State, {
+        scope: set === 1 ? 'set1' : 'set2',
+        targetNodeId: node,
+      });
+      if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? 'Weapon-set unallocation failed.');
+      store.setPob2State(plan.nextState);
       const next = await settled(ctx);
       return {
         set,
+        removed: plan.removed,
+        pointUsage: plan.usageAfter,
         weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes),
         ...buildNumbers(next),
       };
@@ -3386,7 +3413,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     mutates: true,
     run: async ({ id }, ctx) => {
       findById(ctx.store().aiProposals, id, 'AI proposal');
-      const res = ctx.store().rebaseAiProposal(id);
+      const res = await ctx.store().rebaseAiProposal(id);
       if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 재계산할 수 없습니다.');
       const next = await settled(ctx);
       const updated = next.aiProposals.find((p) => p.id === id);
@@ -3545,6 +3572,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   toggleBuildTag: 'build.profile.set',
   togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
   setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
+  getCurrentPob2State: 'state',
   setPob2State: 'build.set',
   setPob2ClassAndAscendancy: 'build.class.set',
   allocatePob2PassivePath: 'build.node.allocate',

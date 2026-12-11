@@ -16,14 +16,22 @@ import {
 } from '../engine/buildConfigEngine';
 import {
   calculatePob2Build,
-  findShortestPassivePath,
-  removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
+import {
+  calculatePassivePointUsage,
+  passiveNodeOwner,
+  planPassiveAllocation,
+  planPassiveRespec,
+  planPassiveUnallocation,
+} from '../engine/buildTreeExtras';
+import { skillAvailableInSet, skillRequiresBothSets, weaponSetScenario } from '../engine/weaponSetScenario';
+import { buildBossBaselineState } from '../engine/buildFloors';
+import type { WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
 import { gearSlotFromPobItemText, parsePobItemText, socketableNames } from '../engine/pobItemText';
 import { detectItemCategory } from '../engine/itemParser';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
-import type { BuildProposal, BuildProposalDelta, ProposalOp } from '../types/ai';
+import type { BuildProposal, BuildProposalDelta, PassiveTreeScope, ProposalOp } from '../types/ai';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 
 function canonicalSerialize(value: unknown): string {
@@ -71,6 +79,89 @@ export interface ProposalSimulationResult {
   proposal?: BuildProposal;
   warningsKo: string[];
   errorKo?: string;
+}
+
+const PROPOSAL_GEAR_SLOTS = new Set<GearSlotId>([
+  'weapon', 'offhand', 'helmet', 'body_armour', 'gloves', 'boots', 'amulet', 'ring_1', 'ring_2', 'belt',
+]);
+
+function validateProposalOperations(operations: readonly unknown[]): string | null {
+  const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+  const stringArray = (value: unknown) => Array.isArray(value) && value.every(text);
+  const validScope = (value: unknown) => value === undefined || value === 'shared' || value === 'set1' || value === 'set2';
+  const validWeaponSet = (value: unknown) => value === undefined || value === 1 || value === 2;
+  for (const [index, raw] of operations.entries()) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `operations[${index}]는 객체여야 합니다.`;
+    const op = raw as Record<string, unknown>;
+    const fail = (detail: string) => `operations[${index}] (${String(op.kind ?? 'kind 없음')}): ${detail}`;
+    switch (op.kind) {
+      case 'allocate_node_path':
+      case 'unallocate_node':
+        if (!text(op.nodeId)) return fail('nodeId가 필요합니다.');
+        if (!validScope(op.scope)) return fail('scope는 shared, set1, set2만 지원합니다. 세트 III는 지원하지 않습니다.');
+        break;
+      case 'respec_tree':
+        if (!stringArray(op.removeNodeIds) || !stringArray(op.addNodeIds)) return fail('removeNodeIds/addNodeIds는 문자열 배열이어야 합니다.');
+        if (!validScope(op.scope)) return fail('scope는 shared, set1, set2만 지원합니다. 세트 III는 지원하지 않습니다.');
+        if (op.temporalTag !== undefined && op.temporalTag !== 'rent_temp' && op.temporalTag !== 'endgame') return fail('지원하지 않는 temporalTag입니다.');
+        break;
+      case 'set_anoint':
+        if (op.nodeId !== null && !text(op.nodeId)) return fail('nodeId는 문자열 또는 null이어야 합니다.');
+        break;
+      case 'socket_jewel':
+        if (!text(op.socketNodeId) || (op.jewelId !== null && !text(op.jewelId))) return fail('socketNodeId와 jewelId가 올바르지 않습니다.');
+        break;
+      case 'equip_unique':
+        if (!PROPOSAL_GEAR_SLOTS.has(op.slotId as GearSlotId) || !text(op.uniqueId) || !validWeaponSet(op.weaponSet)) return fail('slotId, uniqueId 또는 weaponSet(1/2)가 올바르지 않습니다.');
+        break;
+      case 'equip_pob_item':
+        if (!PROPOSAL_GEAR_SLOTS.has(op.slotId as GearSlotId) || !text(op.rawText) || !validWeaponSet(op.weaponSet)) return fail('slotId, rawText 또는 weaponSet(1/2)가 올바르지 않습니다.');
+        break;
+      case 'craft_base':
+        if (!PROPOSAL_GEAR_SLOTS.has(op.slotId as GearSlotId) || !text(op.baseId) || !validWeaponSet(op.weaponSet)) return fail('slotId, baseId 또는 weaponSet(1/2)가 올바르지 않습니다.');
+        if (op.extraModLines !== undefined && !stringArray(op.extraModLines)) return fail('extraModLines는 문자열 배열이어야 합니다.');
+        break;
+      case 'update_gear_mods':
+        if (!PROPOSAL_GEAR_SLOTS.has(op.slotId as GearSlotId) || !stringArray(op.modLines) || !validWeaponSet(op.weaponSet)) return fail('slotId, modLines 또는 weaponSet(1/2)가 올바르지 않습니다.');
+        break;
+      case 'update_skill_supports':
+        if (op.setupId !== undefined && !text(op.setupId)) return fail('setupId가 올바르지 않습니다.');
+        if (!stringArray(op.supportGemIds)) return fail('supportGemIds는 문자열 배열이어야 합니다.');
+        if (op.disabledSupportIndices !== undefined && (!Array.isArray(op.disabledSupportIndices) || !op.disabledSupportIndices.every(Number.isInteger))) return fail('disabledSupportIndices는 정수 배열이어야 합니다.');
+        break;
+      case 'toggle_skill':
+        if (!text(op.setupId) || typeof op.enabled !== 'boolean') return fail('setupId와 enabled가 필요합니다.');
+        break;
+      case 'update_skill_weapon_set':
+        if (!text(op.setupId) || (op.weaponSet !== 'both' && op.weaponSet !== 1 && op.weaponSet !== 2)) return fail('weaponSet은 both, 1, 2만 지원합니다.');
+        break;
+      case 'add_skill_setup':
+        if (!text(op.activeSkillId)) return fail('activeSkillId가 필요합니다.');
+        if (op.supportGemIds !== undefined && !stringArray(op.supportGemIds)) return fail('supportGemIds는 문자열 배열이어야 합니다.');
+        break;
+      case 'update_config':
+        if (!op.patch || typeof op.patch !== 'object' || Array.isArray(op.patch)) return fail('patch 객체가 필요합니다.');
+        break;
+      case 'toggle_flask':
+        if (!text(op.flaskId) || typeof op.enabled !== 'boolean') return fail('flaskId와 enabled가 필요합니다.');
+        break;
+      case 'toggle_charm':
+        if (!text(op.charmId) || typeof op.enabled !== 'boolean') return fail('charmId와 enabled가 필요합니다.');
+        break;
+      case 'toggle_atlas_node':
+        if (!text(op.nodeId)) return fail('nodeId가 필요합니다.');
+        break;
+      case 'switch_patch_mode':
+        if (op.mode !== '0.5' && op.mode !== '1.0') return fail('mode는 0.5 또는 1.0이어야 합니다.');
+        break;
+      case 'set_notes':
+        if (typeof op.notes !== 'string') return fail('notes 문자열이 필요합니다.');
+        break;
+      default:
+        return fail('지원하지 않는 오퍼레이션 kind입니다.');
+    }
+  }
+  return null;
 }
 
 function inferExpectedSlotFromRawItem(raw: string): GearSlotId | null {
@@ -125,37 +216,38 @@ function isPobItemSlotCompatible(expected: GearSlotId, actual: GearSlotId, raw: 
   return false;
 }
 
-function resolveClassStartIds(bundle: LoadedPob2Bundle, state: Pob2BuildState): { classStartId: string; ascStartId: string | null } {
-  const cls = bundle.tree.classes.find((c) => c.id === state.classId) ?? bundle.tree.classes[0];
-  const asc = cls?.ascendancies.find((a) => a.id === state.ascendancyId);
-  return {
-    classStartId: cls?.startNodeId ?? '',
-    ascStartId: asc?.startNodeId ?? null,
-  };
-}
-
 function isSlotCompatible(expected: GearSlotId, actual: GearSlotId): boolean {
   if (expected === actual) return true;
   return (expected === 'ring_1' || expected === 'ring_2') && (actual === 'ring_1' || actual === 'ring_2');
 }
 
-function getEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId): EquippedGearSlot | undefined {
-  if (state.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+function getEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, weaponSet?: 1 | 2): EquippedGearSlot | undefined {
+  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+    if (state.weaponSet2Shared?.[slotId]) return state.gear[slotId];
     return (state.weaponSet2 ?? createWeaponSet2FromGear(state.gear))[slotId];
   }
   return state.gear[slotId];
 }
 
-function setEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, item: EquippedGearSlot): void {
-  if (state.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+function setEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, item: EquippedGearSlot, weaponSet?: 1 | 2): string | null {
+  if (weaponSet !== undefined && slotId !== 'weapon' && slotId !== 'offhand') {
+    return `${slotId} 슬롯은 무기 세트별 대상이 아닙니다.`;
+  }
+  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+    if (state.weaponSet2Shared?.[slotId]) {
+      return `무기 세트 II의 ${slotId} 슬롯은 무기 I과 공유 중입니다. I/II 동시 변경을 명시하지 않은 제안은 적용할 수 없습니다.`;
+    }
     const ws2 = state.weaponSet2 ?? createWeaponSet2FromGear(state.gear);
     state.weaponSet2 = {
       ...ws2,
       [slotId]: item,
     };
-    return;
+    return null;
   }
   state.gear = { ...state.gear, [slotId]: item };
+  return null;
 }
 
 function clampLinkSockets(count: number): 2 | 3 | 4 | 5 | 6 {
@@ -183,146 +275,61 @@ export function applyProposalOperationsToClone(
           warningsKo.push(`패시브 노드 ID(${op.nodeId})를 찾을 수 없어 건너뛰었습니다.`);
           break;
         }
-        if (next.allocatedNodeIds.includes(op.nodeId)) {
-          warningsKo.push(`"${localizePoe2NodeNameKo(node)}" 노드는 이미 할당되어 있습니다.`);
+        const scope = op.scope ?? 'shared';
+        const plan = planPassiveAllocation(bundle.tree, next, { scope, targetNodeId: op.nodeId });
+        if (!plan.ok) {
+          warningsKo.push(plan.errorKo ?? `"${localizePoe2NodeNameKo(node)}" 노드까지 합법 경로를 찾지 못했습니다.`);
           break;
         }
-        const { classStartId, ascStartId } = resolveClassStartIds(bundle, next);
-        const path = findShortestPassivePath(
-          bundle.tree,
-          new Set(next.allocatedNodeIds),
-          op.nodeId,
-          classStartId,
-          ascStartId,
+        next = plan.nextState;
+        const setLabel = scope === 'shared' ? '공용' : scope === 'set1' ? '무기 I' : '무기 II';
+        const ordinaryDelta = plan.usageAfter.ordinarySpent - plan.usageBefore.ordinarySpent;
+        changesKo.push(
+          `${setLabel} 패시브 경로 할당: ${localizePoe2NodeNameKo(node)} (경로 ${plan.added.length}노드 · 일반 추가 지출 ${ordinaryDelta}P${scope === 'shared' ? '' : ` · ${setLabel} 전용 ${plan.setAdded.length}P 사용`})`,
         );
-        if (path.length === 0) {
-          warningsKo.push(`"${localizePoe2NodeNameKo(node)}" 노드까지 연결 경로를 찾지 못했습니다.`);
-          break;
-        }
-        const set = new Set(next.allocatedNodeIds);
-        for (const id of path) set.add(id);
-        next.allocatedNodeIds = [...set];
-        changesKo.push(`패시브 경로 할당: ${localizePoe2NodeNameKo(node)} (+${path.length}P)`);
         break;
       }
 
       case 'unallocate_node': {
-        if (!next.allocatedNodeIds.includes(op.nodeId)) {
-          warningsKo.push(`노드(${op.nodeId})는 할당되어 있지 않습니다.`);
-          break;
-        }
-        const { classStartId, ascStartId } = resolveClassStartIds(bundle, next);
-        if (op.nodeId === classStartId || op.nodeId === ascStartId) {
-          warningsKo.push(`클래스/전직 시작 노드(${op.nodeId})는 해제할 수 없습니다.`);
-          break;
-        }
+        const scope = op.scope ?? 'shared';
         const node = bundle.tree.nodes[op.nodeId];
-        const beforeCount = next.allocatedNodeIds.length;
-        const pruned = removeNodeAndPruneOrphans(
-          bundle.tree,
-          next.allocatedNodeIds,
-          op.nodeId,
-          classStartId,
-          ascStartId,
-        );
-        const removedCount = beforeCount - pruned.length;
-        if (removedCount === 0) {
-          warningsKo.push(`노드(${op.nodeId})를 해제할 수 없습니다.`);
+        const plan = planPassiveUnallocation(bundle.tree, next, { scope, targetNodeId: op.nodeId });
+        if (!plan.ok) {
+          warningsKo.push(plan.errorKo ?? `노드(${op.nodeId})를 해제할 수 없습니다.`);
           break;
         }
-        next.allocatedNodeIds = pruned;
-        const keepSet = new Set(pruned);
-        for (const sockId of Object.keys(next.socketedJewels)) {
-          if (!keepSet.has(sockId)) delete next.socketedJewels[sockId];
-        }
+        next = plan.nextState;
+        const setLabel = scope === 'shared' ? '공용' : scope === 'set1' ? '무기 I' : '무기 II';
+        const removedCount = plan.removed.length;
         changesKo.push(
-          `패시브 노드 해제: ${node ? localizePoe2NodeNameKo(node) : op.nodeId}${removedCount > 1 ? ` (연결 노드 포함 -${removedCount}P)` : ''}`,
+          `${setLabel} 패시브 노드 해제: ${node ? localizePoe2NodeNameKo(node) : op.nodeId}${removedCount > 1 ? ` (연결 노드 포함 -${removedCount})` : ''}`,
         );
         break;
       }
 
       case 'respec_tree': {
-        const { classStartId, ascStartId } = resolveClassStartIds(bundle, next);
-        const cls = bundle.tree.classes.find((c) => c.id === next.classId) ?? bundle.tree.classes[0];
-        const asc = cls?.ascendancies.find((a) => a.id === next.ascendancyId);
-        const allowedAscName = asc?.name;
-        const removeSet = new Set(op.removeNodeIds ?? []);
-        removeSet.delete(classStartId);
-        if (ascStartId) removeSet.delete(ascStartId);
-
-        const candidateSet = new Set<string>();
-        for (const id of next.allocatedNodeIds) {
-          if (!removeSet.has(id) && bundle.tree.nodes[id]) candidateSet.add(id);
-        }
-        if (classStartId && bundle.tree.nodes[classStartId]) candidateSet.add(classStartId);
-        if (ascStartId && next.allocatedNodeIds.includes(ascStartId) && bundle.tree.nodes[ascStartId]) {
-          candidateSet.add(ascStartId);
-        }
-
-        const requestedAddIds = Array.isArray(op.addNodeIds) ? op.addNodeIds : [];
-        for (const rawId of requestedAddIds) {
-          const n = bundle.tree.nodes[rawId];
-          if (!n) continue;
-          if (n.kind === 'start' && rawId !== classStartId) continue;
-          if (n.asc && n.asc !== allowedAscName) continue;
-          candidateSet.add(rawId);
-        }
-
-        // BFS from classStartId and ascStartId to guarantee strict tree connectivity.
-        const connected = new Set<string>();
-        const walkComponent = (startId: string | null, isAsc: boolean) => {
-          if (!startId || !candidateSet.has(startId)) return;
-          const queue: string[] = [startId];
-          connected.add(startId);
-          for (let h = 0; h < queue.length; h++) {
-            const cur = queue[h];
-            const node = bundle.tree.nodes[cur];
-            if (!node) continue;
-            for (const nx of node.adj) {
-              if (connected.has(nx) || !candidateSet.has(nx)) continue;
-              const nn = bundle.tree.nodes[nx];
-              if (!nn) continue;
-              if (isAsc ? nn.asc !== allowedAscName : Boolean(nn.asc)) continue;
-              connected.add(nx);
-              queue.push(nx);
-            }
-          }
-        };
-        walkComponent(classStartId, false);
-        walkComponent(ascStartId, true);
-
-        const droppedAddIds = [...new Set(requestedAddIds)].filter((id) => !connected.has(id));
-        if (droppedAddIds.length > 0) {
-          const preview = droppedAddIds.slice(0, 5).join(', ');
-          warningsKo.push(
-            `원자적 리스펙 요청 노드 중 ${droppedAddIds.length}개(${preview}${droppedAddIds.length > 5 ? ' 외' : ''})가 트리와 연결되지 않거나 유효하지 않아 제외되었습니다.`,
-          );
-        }
-
-        const prevSet = new Set(next.allocatedNodeIds);
-        let removedActual = 0;
-        for (const id of prevSet) if (!connected.has(id)) removedActual++;
-        let addedActual = 0;
-        for (const id of connected) if (!prevSet.has(id)) addedActual++;
-
-        if (removedActual === 0 && addedActual === 0) {
-          warningsKo.push('원자적 리스펙 결과 변경된 연결 패시브 노드가 없습니다.');
+        const scope = op.scope ?? 'shared';
+        const plan = planPassiveRespec(bundle.tree, next, {
+          operations: [
+            ...(op.removeNodeIds ?? []).map((targetNodeId) => ({ kind: 'unallocate' as const, scope, targetNodeId })),
+            ...(op.addNodeIds ?? []).map((targetNodeId) => ({ kind: 'allocate' as const, scope, targetNodeId })),
+          ],
+        });
+        if (!plan.ok) {
+          warningsKo.push(plan.errorKo ?? '원자적 리스펙을 적용할 수 없습니다.');
           break;
         }
-
-        next.allocatedNodeIds = [...connected];
-        const nextJewels = { ...next.socketedJewels };
-        for (const sockId of Object.keys(nextJewels)) {
-          if (!connected.has(sockId)) delete nextJewels[sockId];
-        }
-        next.socketedJewels = nextJewels;
+        next = plan.nextState;
+        const removedActual = plan.removed.length;
+        const addedActual = plan.added.length;
         const tagLabel =
           op.temporalTag === 'rent_temp'
             ? ' [임시 임대]'
             : op.temporalTag === 'endgame'
               ? ' [후반 전환]'
               : '';
-        changesKo.push(`패시브 원자적 리스펙${tagLabel}: -${removedActual}P 해제 / +${addedActual}P 할당`);
+        const setLabel = scope === 'shared' ? '공용' : scope === 'set1' ? '무기 I' : '무기 II';
+        changesKo.push(`${setLabel} 패시브 원자적 리스펙${tagLabel}: -${removedActual} 해제 / +${addedActual} 할당`);
         break;
       }
 
@@ -393,7 +400,11 @@ export function applyProposalOperationsToClone(
           break;
         }
         const equipped = equipUniqueToSlot(uniq, op.slotId);
-        setEffectiveGearSlot(next, op.slotId, equipped);
+        const setError = setEffectiveGearSlot(next, op.slotId, equipped, op.weaponSet);
+        if (setError) {
+          warningsKo.push(setError);
+          break;
+        }
         changesKo.push(`${equipped.slotKo} 고유 장착: ${uniq.nameKo} (${uniq.nameEn})`);
         break;
       }
@@ -411,14 +422,18 @@ export function applyProposalOperationsToClone(
           );
           break;
         }
-        const curSlot = getEffectiveGearSlot(next, op.slotId);
+        const curSlot = getEffectiveGearSlot(next, op.slotId, op.weaponSet);
         const names = socketableNames(bundle.socketables);
         const parsed = gearSlotFromPobItemText(op.slotId, raw, names);
         const finalSlot: EquippedGearSlot = {
           ...parsed,
           slotKo: curSlot?.slotKo ?? parsed.slotKo,
         };
-        setEffectiveGearSlot(next, op.slotId, finalSlot);
+        const setError = setEffectiveGearSlot(next, op.slotId, finalSlot, op.weaponSet);
+        if (setError) {
+          warningsKo.push(setError);
+          break;
+        }
         const priceNote = typeof op.priceEx === 'number' && Number.isFinite(op.priceEx) ? ` (~${op.priceEx} Ex)` : '';
         changesKo.push(`${finalSlot.slotKo} PoB2 장비 장착: ${op.labelKo || finalSlot.nameKo || finalSlot.baseType}${priceNote}`);
         break;
@@ -435,23 +450,31 @@ export function applyProposalOperationsToClone(
           break;
         }
         const crafted = craftGearSlotFromBase(base, op.slotId, op.customNameKo, op.extraModLines ?? []);
-        setEffectiveGearSlot(next, op.slotId, crafted);
+        const setError = setEffectiveGearSlot(next, op.slotId, crafted, op.weaponSet);
+        if (setError) {
+          warningsKo.push(setError);
+          break;
+        }
         changesKo.push(`${crafted.slotKo} 제작 장비 장착: ${crafted.nameKo}`);
         break;
       }
 
       case 'update_gear_mods': {
-        const curSlot = getEffectiveGearSlot(next, op.slotId);
+        const curSlot = getEffectiveGearSlot(next, op.slotId, op.weaponSet);
         if (!curSlot) {
           warningsKo.push(`유효하지 않은 장비 슬롯입니다: ${op.slotId}`);
           break;
         }
         const filteredMods = op.modLines.filter((l) => l.trim().length > 0).slice(0, 12);
-        setEffectiveGearSlot(next, op.slotId, {
+        const setError = setEffectiveGearSlot(next, op.slotId, {
           ...curSlot,
           ...(op.nameKo ? { nameKo: op.nameKo } : {}),
           modLines: filteredMods,
-        });
+        }, op.weaponSet);
+        if (setError) {
+          warningsKo.push(setError);
+          break;
+        }
         changesKo.push(`${curSlot.slotKo} 옵션 갱신 (${filteredMods.length}줄)`);
         break;
       }
@@ -504,6 +527,32 @@ export function applyProposalOperationsToClone(
           s.id === setup.id ? { ...s, enabled: Boolean(op.enabled) } : s,
         );
         changesKo.push(`스킬 "${setup.nameKo}" ${op.enabled ? '활성화' : '비활성화'}`);
+        break;
+      }
+
+      case 'update_skill_weapon_set': {
+        const setup = next.skills.find((s) => s.id === op.setupId);
+        if (!setup) {
+          warningsKo.push(`스킬 세팅(${op.setupId})을 찾지 못했습니다.`);
+          break;
+        }
+        if (setup.weaponSetExcluded) {
+          warningsKo.push(`스킬 "${setup.nameKo}"은 양쪽 무기 세트에서 제외된 그룹이라 역할을 지정할 수 없습니다.`);
+          break;
+        }
+        if (skillRequiresBothSets(setup) && op.weaponSet !== 'both') {
+          warningsKo.push(`스킬 "${setup.nameKo}"은 양쪽 무기 세트 지정이 강제됩니다.`);
+          break;
+        }
+        const targetSets = op.weaponSet === 'both' ? ([1, 2] as const) : ([op.weaponSet] as const);
+        const proposed = { ...setup, weaponSet: op.weaponSet };
+        const unavailable = targetSets.find((set) => !skillAvailableInSet(proposed, set, next));
+        if (unavailable) {
+          warningsKo.push(`스킬 "${setup.nameKo}"은 무기 세트 ${unavailable === 1 ? 'I' : 'II'}에서 사용할 수 없습니다.`);
+          break;
+        }
+        next.skills = next.skills.map((skill) => skill.id === setup.id ? proposed : skill);
+        changesKo.push(`스킬 "${setup.nameKo}" 허용 세트: ${op.weaponSet === 'both' ? 'I + II' : op.weaponSet === 1 ? 'I' : 'II'}`);
         break;
       }
 
@@ -635,15 +684,80 @@ export function buildProposalDeltas(
   return deltas;
 }
 
+function isWeaponSetCoordinatedOperation(op: ProposalOp): boolean {
+  return (('scope' in op) && (op.scope === 'set1' || op.scope === 'set2')) ||
+    (('weaponSet' in op) && (op.weaponSet === 1 || op.weaponSet === 2)) ||
+    op.kind === 'update_skill_weapon_set';
+}
+
+function inferProposalWeaponSetScope(operations: readonly ProposalOp[]): 'set1' | 'set2' | 'both' {
+  let set1 = false;
+  let set2 = false;
+  for (const op of operations) {
+    if ('scope' in op && op.scope === 'set1') set1 = true;
+    if ('scope' in op && op.scope === 'set2') set2 = true;
+    if ('weaponSet' in op && (op.weaponSet === 1 || op.weaponSet === 'both')) set1 = true;
+    if ('weaponSet' in op && (op.weaponSet === 2 || op.weaponSet === 'both')) set2 = true;
+  }
+  return set1 && set2 ? 'both' : set1 ? 'set1' : 'set2';
+}
+
+function buildPassiveOwnershipChanges(before: Pob2BuildState, after: Pob2BuildState): NonNullable<BuildProposal['passiveChanges']> {
+  const ids = new Set([
+    ...before.allocatedNodeIds,
+    ...(before.weaponSetNodes?.set1 ?? []),
+    ...(before.weaponSetNodes?.set2 ?? []),
+    ...after.allocatedNodeIds,
+    ...(after.weaponSetNodes?.set1 ?? []),
+    ...(after.weaponSetNodes?.set2 ?? []),
+  ]);
+  const owner = (state: Pob2BuildState, id: string): PassiveTreeScope | null => {
+    const value = passiveNodeOwner(state, id);
+    return value === 'shared' || value === 'set1' || value === 'set2' ? value : null;
+  };
+  return [...ids].flatMap((nodeId) => {
+    const beforeOwner = owner(before, nodeId);
+    const afterOwner = owner(after, nodeId);
+    if (beforeOwner === afterOwner) return [];
+    return [{
+      nodeId,
+      beforeOwner,
+      afterOwner,
+      action: beforeOwner === null ? 'add' as const : afterOwner === null ? 'remove' as const : 'move' as const,
+    }];
+  });
+}
+
+function fastWeaponSetMetrics(report: Pob2CalcReport) {
+  const warnings: string[] = [];
+  if (report.freeSpirit < 0) warnings.push(`정신력 ${Math.abs(report.freeSpirit)} 부족`);
+  if (report.str < report.reqStr || report.dex < report.reqDex || report.int < report.reqInt) warnings.push('장비 또는 스킬 요구 능력치 부족');
+  return {
+    dps: report.effectiveDps,
+    ehp: report.overallEhp,
+    skill: report.activeSetup?.nameKo ?? report.activeSkill?.nameKo ?? '배정된 스킬 없음',
+    str: report.str,
+    dex: report.dex,
+    int: report.int,
+    eleResPct: report.eleResPct,
+    warnings,
+  };
+}
+
 export function simulateBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
   titleKo: string,
   summaryKo: string,
   operations: readonly ProposalOp[],
+  weaponSetPlanOptions?: WeaponSetPlanOptions,
 ): ProposalSimulationResult {
   if (!Array.isArray(operations) || operations.length === 0) {
     return { ok: false, warningsKo: [], errorKo: '적용할 변경 오퍼레이션이 비어 있습니다.' };
+  }
+  const contractError = validateProposalOperations(operations);
+  if (contractError) {
+    return { ok: false, warningsKo: [], errorKo: `제안 오퍼레이션 계약 오류: ${contractError}` };
   }
 
   const { nextState, changesKo, warningsKo } = applyProposalOperationsToClone(
@@ -651,6 +765,13 @@ export function simulateBuildProposal(
     currentState,
     operations,
   );
+  if (operations.some(isWeaponSetCoordinatedOperation) && warningsKo.length > 0) {
+    return {
+      ok: false,
+      warningsKo,
+      errorKo: `무기 세트 연동 제안을 원자적으로 검증하지 못했습니다: ${warningsKo[0]}`,
+    };
+  }
   if (changesKo.length === 0) {
     return {
       ok: false,
@@ -662,6 +783,63 @@ export function simulateBuildProposal(
   const before = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, currentState);
   const after = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, nextState);
   const deltas = buildProposalDeltas(before, after);
+  const passiveChanges = buildPassiveOwnershipChanges(currentState, nextState);
+  const hasWeaponSetIntent = operations.some(isWeaponSetCoordinatedOperation) || Boolean(weaponSetPlanOptions);
+  let weaponSetComparison: BuildProposal['weaponSetComparison'];
+  if (hasWeaponSetIntent) {
+    const scenarioReport = (state: Pob2BuildState, set: 1 | 2) => {
+      const setupId = set === 1 ? weaponSetPlanOptions?.set1SetupId : weaponSetPlanOptions?.set2SetupId;
+      const preset = set === 1 ? weaponSetPlanOptions?.set1BossPreset : weaponSetPlanOptions?.set2BossPreset;
+      const scenario = weaponSetScenario(state, set, setupId, bundle.gems);
+      const evalState = preset ? buildBossBaselineState(scenario, { preset, gemsData: bundle.gems }).evalState : scenario;
+      return calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, evalState);
+    };
+    const beforeSet1 = scenarioReport(currentState, 1);
+    const beforeSet2 = scenarioReport(currentState, 2);
+    const afterSet1 = scenarioReport(nextState, 1);
+    const afterSet2 = scenarioReport(nextState, 2);
+    const beforeUsage = calculatePassivePointUsage(bundle.tree, currentState);
+    const afterUsage = calculatePassivePointUsage(bundle.tree, nextState);
+    weaponSetComparison = {
+      scope: weaponSetPlanOptions?.scope ?? inferProposalWeaponSetScope(operations),
+      engineVerified: 'ts_fast',
+      paidDelta: afterUsage.ordinarySpent - beforeUsage.ordinarySpent,
+      refundNodeCount: passiveChanges.filter((change) => change.action === 'remove').length,
+      ordinaryBudget: beforeUsage.ordinaryBudget,
+      set1Cap: beforeUsage.set1Cap,
+      set2Cap: beforeUsage.set2Cap,
+      budgetSource: currentState.passivePointBudget?.source ?? 'unknown',
+      budgetNoteKo: !currentState.passivePointBudget
+        ? '획득 포인트 진행도가 없어 가정 기반 비교이며 확정 배정 예산이 아닙니다.'
+        : currentState.passivePointBudget.source === 'assumed_endgame'
+          ? '완주 가정 예산이며 현재 캐릭터에서 확인한 획득 포인트가 아닙니다.'
+          : '입력된 캐릭터/사용자 포인트 예산을 사용했습니다.',
+      set1: { before: fastWeaponSetMetrics(beforeSet1), after: fastWeaponSetMetrics(afterSet1) },
+      set2: { before: fastWeaponSetMetrics(beforeSet2), after: fastWeaponSetMetrics(afterSet2) },
+    };
+    if (weaponSetPlanOptions) {
+      if (weaponSetComparison.paidDelta > weaponSetPlanOptions.maxAdditionalPoints) {
+        return { ok: false, warningsKo, errorKo: `재계산 결과 일반 추가 지출 ${weaponSetComparison.paidDelta}P가 원래 한도 ${weaponSetPlanOptions.maxAdditionalPoints}P를 초과합니다.` };
+      }
+      if (weaponSetComparison.refundNodeCount > (weaponSetPlanOptions.maxRespecPoints ?? 0)) {
+        return { ok: false, warningsKo, errorKo: `재계산 결과 환불 ${weaponSetComparison.refundNodeCount}P가 원래 한도를 초과합니다.` };
+      }
+      const scopes = weaponSetPlanOptions.scope === 'both' ? (['set1', 'set2'] as const) : ([weaponSetPlanOptions.scope] as const);
+      for (const scope of scopes) {
+        const role = weaponSetComparison[scope];
+        if (weaponSetPlanOptions.minEleResPct !== undefined && (role.after.eleResPct ?? -Infinity) < weaponSetPlanOptions.minEleResPct) {
+          return { ok: false, warningsKo, errorKo: `${scope === 'set1' ? '무기 I' : '무기 II'} 원소 저항이 원래 하한을 충족하지 못합니다.` };
+        }
+        const objective = weaponSetPlanOptions[scope === 'set1' ? 'set1Objective' : 'set2Objective'] ?? weaponSetPlanOptions.objective;
+        if (!objective) continue;
+        const dpsGain = (role.after.dps - role.before.dps) / Math.max(1, role.before.dps);
+        const ehpGain = (role.after.ehp - role.before.ehp) / Math.max(1, role.before.ehp);
+        if ((objective === 'dps' && dpsGain < 0) || (objective === 'ehp' && ehpGain < 0) || (objective === 'balanced' && dpsGain + ehpGain < 0)) {
+          return { ok: false, warningsKo, errorKo: `${scope === 'set1' ? '무기 I' : '무기 II'} ${objective.toUpperCase()} 목표가 재계산에서 악화됩니다.` };
+        }
+      }
+    }
+  }
 
   const proposal: BuildProposal = {
     id: `prop-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
@@ -673,6 +851,9 @@ export function simulateBuildProposal(
     operations: structuredClone([...operations]),
     changesKo,
     deltas,
+    ...(passiveChanges.length > 0 ? { passiveChanges } : {}),
+    ...(weaponSetComparison ? { weaponSetComparison } : {}),
+    ...(weaponSetPlanOptions ? { weaponSetPlanOptions: structuredClone(weaponSetPlanOptions) } : {}),
     simulatedState: nextState,
   };
 
@@ -809,6 +990,7 @@ export function rebaseBuildProposal(
     proposal.titleKo,
     proposal.summaryKo,
     proposal.operations,
+    proposal.weaponSetPlanOptions,
   );
   if (!sim.ok || !sim.proposal) return sim;
   return {
@@ -841,6 +1023,10 @@ export function applyBuildProposal(
   if (proposal.status === 'rejected') {
     return { ok: false, errorKo: '이미 기각된 제안은 적용할 수 없습니다.' };
   }
+  const contractError = validateProposalOperations(proposal.operations);
+  if (contractError) {
+    return { ok: false, errorKo: `저장된 제안 오퍼레이션 계약 오류: ${contractError}` };
+  }
   const currentFingerprint = fingerprintBuildState(currentState);
   if (currentFingerprint !== proposal.baseFingerprint) {
     return {
@@ -854,6 +1040,12 @@ export function applyBuildProposal(
     return { ok: true, nextState: structuredClone(proposal.simulatedState) };
   }
   const reapplied = applyProposalOperationsToClone(bundle, currentState, proposal.operations);
+  if (proposal.operations.some(isWeaponSetCoordinatedOperation) && reapplied.warningsKo.length > 0) {
+    return {
+      ok: false,
+      errorKo: `저장된 무기 세트 제안을 원자적으로 재검증하지 못했습니다: ${reapplied.warningsKo[0]}`,
+    };
+  }
   if (reapplied.changesKo.length === 0) {
     return {
       ok: false,

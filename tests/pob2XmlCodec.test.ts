@@ -15,6 +15,7 @@ import {
   importUniversalBuildCode,
   parsePob2Xml,
   parsePob2XmlDetailed,
+  pob2VerificationBlockers,
 } from '../src/engine/pob2XmlCodec';
 import { buildPobItemText, parsePobItemText } from '../src/engine/pobItemText';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
@@ -320,6 +321,132 @@ describe('round trip through the state', () => {
       count: 3,
       includeInFullDps: true,
     });
+  });
+
+  it('round-trips weapon-set branches above historical gameplay defaults without truncation', () => {
+    const base = createInitialPob2State();
+    const ids = Object.keys(bundle.tree.nodes).filter((id) => /^\d+$/.test(id));
+    const set1 = ids.slice(0, 101);
+    const set2 = ids.slice(101, 202);
+    const state: Pob2BuildState = {
+      ...base,
+      allocatedNodeIds: [],
+      weaponSetNodes: { set1, set2 },
+    };
+    const back = parsePob2XmlDetailed(exportPob2Xml(state, bundle), bundle)!;
+    expect(back.state.weaponSetNodes).toEqual({ set1, set2 });
+    expect(back.warnings).toEqual([]);
+  });
+
+  it('retains set III and duplicate ownership while blocking exact two-set verification', () => {
+    const base = createInitialPob2State();
+    const ids = Object.keys(bundle.tree.nodes).filter((id) => /^\d+$/.test(id));
+    const state: Pob2BuildState = {
+      ...base,
+      allocatedNodeIds: [],
+      weaponSetNodes: { set1: [ids[0]], set2: [ids[0]], set3: [ids[1]] },
+    };
+    const exported = exportPob2XmlDetailed(state, bundle);
+    expect(exported.xml).toContain(`<WeaponSet3 nodes="${ids[1]}"/>`);
+    const back = parsePob2XmlDetailed(exported.xml, bundle)!;
+    expect(back.state.weaponSetNodes).toEqual(state.weaponSetNodes);
+    expect(back.state.formatDiagnostics).toMatchObject({
+      duplicateNodeIds: [ids[0]],
+      unsupportedWeaponSets: [3],
+    });
+    expect(back.warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining('중복'),
+      expect.stringContaining('세트 III'),
+    ]));
+  });
+
+  it('keeps third-set ownership through unrelated edits and a saved-code round trip', () => {
+    const base = createInitialPob2State();
+    const ids = Object.keys(bundle.tree.nodes).filter((id) => /^\d+$/.test(id));
+    const edited: Pob2BuildState = {
+      ...base,
+      buildName: 'Renamed after import',
+      notes: 'unrelated edit',
+      allocatedNodeIds: [ids[0]],
+      weaponSetNodes: { set1: [ids[1]], set2: [ids[2]], set3: [ids[3], ids[4]] },
+    };
+    const back = parsePob2Xml(exportPob2Xml(edited, bundle), bundle)!;
+    expect(back.buildName).toBe('Renamed after import');
+    expect(back.notes).toBe('unrelated edit');
+    expect(back.weaponSetNodes).toEqual(edited.weaponSetNodes);
+    expect(pob2VerificationBlockers(back)).toContainEqual(expect.stringContaining('세트 III'));
+  });
+
+  it('blocks precise verification for mixed tree versions and preserved unknown IDs', () => {
+    const base = createInitialPob2State();
+    const state: Pob2BuildState = {
+      ...base,
+      treeVersion: '0_4',
+      allocatedNodeIds: ['9999999999'],
+    };
+    const imported = parsePob2XmlDetailed(exportPob2Xml(state, bundle), bundle)!;
+    expect(imported.state.allocatedNodeIds).toContain('9999999999');
+    expect(pob2VerificationBlockers(imported.state)).toEqual(expect.arrayContaining([
+      expect.stringContaining('현재 트리에 없는'),
+      expect.stringContaining('트리 버전'),
+    ]));
+  });
+
+  it('does not truncate or duplicate ownership when an imported spec is saved under a new name', () => {
+    const base = createInitialPob2State();
+    const ids = Object.keys(bundle.tree.nodes).filter((id) => /^\d+$/.test(id));
+    const set1 = ids.slice(0, 101);
+    const set2 = ids.slice(101, 202);
+    const state: Pob2BuildState = {
+      ...base,
+      buildName: 'Saved copy',
+      allocatedNodeIds: [],
+      weaponSetNodes: { set1, set2 },
+      activeTreeSpecId: 'copy',
+      treeSpecs: [{
+        id: 'copy', nameKo: 'Imported copy', allocatedNodeIds: [], socketedJewels: {},
+        weaponSetNodes: { set1, set2 }, treeVersion: bundle.tree.version,
+      }],
+    };
+    const back = parsePob2Xml(exportPob2Xml(state, bundle), bundle)!;
+    expect(back.buildName).toBe('Saved copy');
+    expect(back.weaponSetNodes).toEqual({ set1, set2 });
+    expect(new Set([...back.weaponSetNodes!.set1, ...back.weaponSetNodes!.set2]).size).toBe(202);
+    expect(back.formatDiagnostics?.duplicateNodeIds).toBeUndefined();
+  });
+
+  it('round-trips both-false skill flags and granted weapon-set metadata', () => {
+    const base = createInitialPob2State();
+    const state: Pob2BuildState = {
+      ...base,
+      skills: [{
+        ...base.skills[0],
+        weaponSetExcluded: true,
+        grantedBySlot: 'weapon',
+        grantedWeaponSet: 2,
+      }],
+    };
+    const xml = exportPob2Xml(state, bundle);
+    expect(xml).toMatch(/<Skill [^>]*set1="false"[^>]*set2="false"[^>]*slot="Weapon 1 Swap"/);
+    expect(parsePob2Xml(xml, bundle)?.skills[0]).toMatchObject({
+      weaponSetExcluded: true,
+      grantedBySlot: 'weapon',
+      grantedWeaponSet: 2,
+    });
+  });
+
+  it('uses one PoB item reference for explicitly shared weapon slots', () => {
+    const base = createInitialPob2State();
+    const state: Pob2BuildState = {
+      ...base,
+      weaponSet2: { weapon: { ...base.gear.weapon }, offhand: { ...base.gear.offhand } },
+      weaponSet2Shared: { weapon: true, offhand: false },
+    };
+    const xml = exportPob2Xml(state, bundle);
+    const primary = /<Slot name="Weapon 1" itemId="(\d+)"/.exec(xml)?.[1];
+    expect(primary).toBeDefined();
+    expect(xml).toContain(`<Slot name="Weapon 1 Swap" itemId="${primary}"`);
+    expect(parsePob2Xml(xml, bundle)?.weaponSet2Shared).toEqual({ weapon: true, offhand: false });
   });
 
   it('survives the compressed share code', async () => {
