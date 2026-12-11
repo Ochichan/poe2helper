@@ -42,23 +42,25 @@ const latestCheckpoints = [
   ['fractured.stat_2954116742|62001', '할당 날카로운 폭풍', 'Allocates Sharpened Storm'],
   ['fractured.stat_2954116742|63659', '할당 교묘한 구조물', 'Allocates Clever Construction'],
   ['rune.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌', 'Deal #% of Overkill damage to enemies within 2 metres of the enemy killed'],
+  ['implicit.stat_1964837119', '이 무기로 매복 명중 시 방어구 # 파괴', 'Ambushing Hits with this weapon Break # Armour'],
+  ['rune.stat_2881298780', '#~# 물리 가시 피해', '# to # Physical Thorns damage'],
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8103-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8105-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T16:36:43Z',
-      globalSha256: '785e7a4eb12d0e3afb8eaf771ecaff9651a7b96814f8f433fdf18de8694b2b43',
-      kakaoSha256: '0c0acccf193ba70d2ec2610efb2d946009b9884996fabc9742157608662e0226',
-      canonicalSha256: '913297338ee7f0bc93bbc6ea7d984dbacb86d38f73ac58aeee3614638a8b682e',
-      snapshotSha256: '0e46ad7d05bea8142a4d0efc095631f6071481106d972dfe6fee343c582210b2',
-      globalSourceFile: 'www.pathofexile.com-stats-62ba8f60f53fb84c85c8a511e1ca56e943479115e12e003b6ef2f2df3f6a8d67.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-e2e6b2b70d3962ea6d978924d166792e1c8ea087f365c4e4681b70ecfaecc7ba.json',
-      count: 8103,
+      verifiedAt: '2026-12-11T17:28:39Z',
+      globalSha256: '37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc',
+      kakaoSha256: '7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376',
+      canonicalSha256: '2d936c9fc6fcc88d6be05c19554962a9d015e45e1e136008979db1b386f3870a',
+      snapshotSha256: '85aff00f882197336068abd8f8de1affe15be42d0978980e14192f522e5b502c',
+      globalSourceFile: 'www.pathofexile.com-stats-37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376.json',
+      count: 8105,
     });
-    expect(dictionary).toHaveLength(8103);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8103);
+    expect(dictionary).toHaveLength(8105);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8105);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -70,8 +72,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8103, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8221);
+    expect(dictionary).toMatchObject({ currentCount: 8105, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8223);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',

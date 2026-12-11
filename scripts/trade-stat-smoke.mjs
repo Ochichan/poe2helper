@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click({ force: true });
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click({ force: true });
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/최신 8,103개 · 레거시 118개/).waitFor();
+  await panel.getByText(/최신 8,105개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -43,6 +43,8 @@ await runOfflineBrowser(async page => {
     ['fractured.stat_2954116742|62001', '할당 날카로운 폭풍'],
     ['fractured.stat_2954116742|63659', '할당 교묘한 구조물'],
     ['rune.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌'],
+    ['implicit.stat_1964837119', '이 무기로 매복 명중 시 방어구 # 파괴'],
+    ['rune.stat_2881298780', '#~# 물리 가시 피해'],
   ]) {
     await search.fill(id);
     await panel.getByText(korean, { exact: true }).waitFor();
@@ -59,7 +61,7 @@ await runOfflineBrowser(async page => {
   assert.equal(await panel.getByRole('link').count(), 0);
 
   console.log(JSON.stringify({
-    currentDictionaryCount: 8103,
+    currentDictionaryCount: 8105,
     historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
