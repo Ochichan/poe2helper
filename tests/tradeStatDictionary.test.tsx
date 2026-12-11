@@ -58,23 +58,25 @@ const latestCheckpoints = [
   ['explicit.stat_177874018', '주 무기의 힘 요구사항 무시', 'Ignore Strength Requirements of main hand Weapon'],
   ['fractured.stat_2886964002', '주문 피해 #% 증폭', '#% more Spell Damage'],
   ['skill.fungal_terrain', '스킬 부여: #레벨 곰팡이 지형', 'Grants Skill: Level # Fungal Terrain'],
+  ['explicit.stat_3725547027', '음영 생명력 최대치 #% 증가', 'Shades have #% increased maximum Life'],
+  ['implicit.stat_2177210146', '고유 적에게 마무리 타격 가능', 'Culling Strike against Unique Enemies'],
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8187-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8192-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T20:23:36Z',
-      globalSha256: '90a15f3c142375ae08cc2f3e2e50f783efbec15e68a44cdfc000d34df53eae4d',
-      kakaoSha256: '58f1fd761963128881f569eeb2300eccacd62417569f8c72ed1dddb8a7403327',
-      canonicalSha256: 'e3fc5b0f4cb8047f5b115ecfa36a53d28bb189060c4f68c7f3f91a7b438e680f',
-      snapshotSha256: '8c272e22cb3a158ff7660846da019b52bcf19842ac2ae1a9a7a4accf02bb4fa4',
-      globalSourceFile: 'www.pathofexile.com-stats-90a15f3c142375ae08cc2f3e2e50f783efbec15e68a44cdfc000d34df53eae4d.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-58f1fd761963128881f569eeb2300eccacd62417569f8c72ed1dddb8a7403327.json',
-      count: 8187,
+      verifiedAt: '2026-12-11T20:37:38Z',
+      globalSha256: '9daa49008e8b04ec6ee03069cc50bc2b3aa2469f13737c28b8877541c5ef23ff',
+      kakaoSha256: 'f5802536ad11e7f3dd9078a79cd38a48efdf6360fc4ba7222a76f09ffccabba5',
+      canonicalSha256: 'c10181142d741251b332ae1915b8397beb8c86cab06f775af19bd6317e8fd42a',
+      snapshotSha256: 'b28dc1ffca4fdf65d43eb04cda5238a72133186ba170ee2506f277105cc12a53',
+      globalSourceFile: 'www.pathofexile.com-stats-9daa49008e8b04ec6ee03069cc50bc2b3aa2469f13737c28b8877541c5ef23ff.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-f5802536ad11e7f3dd9078a79cd38a48efdf6360fc4ba7222a76f09ffccabba5.json',
+      count: 8192,
     });
-    expect(dictionary).toHaveLength(8187);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8187);
+    expect(dictionary).toHaveLength(8192);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8192);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -86,8 +88,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8187, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8305);
+    expect(dictionary).toMatchObject({ currentCount: 8192, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8310);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',
