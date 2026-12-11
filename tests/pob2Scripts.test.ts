@@ -9,6 +9,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const syncModule = (await import(pathToFileURL(path.join(ROOT, 'scripts/sync-pob2-data.mjs')).href)) as {
   DEFAULT_TREE_VERSION: string;
+  readPobTreeLua: (raw: string) => unknown;
+  compactTree: (source: unknown, version: string) => {
+    nodes: Record<string, { x: number; y: number; stats: string[]; adj: string[] }>;
+    edges: unknown[]; orbitRadii: number[];
+  };
   resolvePob2Source: (pin: { repo: string; commit: string }, env?: Record<string, string>) => { repo: string; commit: string };
   pob2CachePath: (
     relUrl: string,
@@ -76,6 +81,26 @@ describe('PoB2 source selection', () => {
     expect(syncModule.pob2CachePath('Data/Gems.lua', PIN, '1_0', '/cache')).not.toBe(base);
     expect(syncModule.pob2CachePath('Data/ModRunes.lua', PIN, '0_5', '/cache')).not.toBe(base);
     expect(() => syncModule.pob2CachePath('../PIN.json', PIN, '0_5', '/cache')).toThrow(/invalid PoB2 source path/);
+  });
+});
+
+describe('PoB2 Lua tree import', () => {
+  const source = `return {
+    classes={{name="Shadow", integerId=4, base_str=7, base_dex=11, base_int=11, ascendancies={}}},
+    constants={orbitRadii={0,82}, skillsPerOrbit={1,12}, orbitAnglesByOrbit={{0},{0,1.57079632679}}},
+    groups={[7]={x=100,y=200}}, nodes={
+      [1001]={group=7, orbit=0, classesStart={"Shadow"}, connections={{id=4002,orbit=-1}}},
+      [4002]={group=7, orbit=1, orbitIndex=1, stats={"example"}, connections={{id=1001,orbit=1}}}
+    }
+  }`;
+  it('preserves passive and group IDs, array origins, and signed arc direction', () => {
+    const tree = syncModule.compactTree(syncModule.readPobTreeLua(source), '1_0');
+    expect(tree.orbitRadii).toEqual([0, 82]);
+    expect(tree.nodes['4002']).toMatchObject({ x: 182, y: 200, stats: ['example'], adj: ['1001'] });
+    expect(tree.edges).toEqual([['1001', '4002', 0, -1]]);
+  });
+  it('rejects sequence gaps instead of shifting orbit indices', () => {
+    expect(() => syncModule.readPobTreeLua(source.replace('{0,82}', '{[1]=0,[3]=82}'))).toThrow(/Sparse/);
   });
 });
 

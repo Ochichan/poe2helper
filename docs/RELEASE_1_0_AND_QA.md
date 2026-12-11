@@ -4,18 +4,24 @@
 
 공개 도판과 수치의 출처는 [전직 미리보기 검증 기록](ascendancy-preview-sources.md)에 있다. 미리보기에는 게임 노드 ID를 부여하지 않는다. 현재 계산 번들 버전과 커밋은 [PIN.json](../src-tauri/pob2/PIN.json)에서 확인한다.
 
-1. [GGG 트리 원본](https://github.com/grindinggear/poe2-skilltree-export)의 버전과 커밋을 확인한다. [PoB2 포크](https://github.com/Ochichan/PathOfBuilding-PoE2)에서 `src/Export/Scripts/passivetree_ggg.lua`를 참고해 새 버전의 그룹·연결선·직업 시작점·궤도를 변환한다. 화면에는 `TreeData/1_0/tree.json`, 계산기에는 `TreeData/1_0/tree.lua` 및 PoB2의 트리 버전 등록이 필요하다.
-2. 트리, 젬, 소켓 장착물의 출처와 계산 변경을 각각 검토한다. 트리만 공개된 단계에서 0.5 젬이나 계산 코드를 1.0으로 표시하면 안 된다. 포크 커밋을 별도 작업 디렉터리에서 먼저 검증한다. `POB2_REPO`와 `POB2_COMMIT`으로 소스를 지정할 수 있으며 커밋은 40자리 SHA를 사용한다.
-3. 전환할 커밋을 핀에 지정하고 트리·젬·룬을 동기화한다. 카카오 Trade2 한글 사전도 함께 갱신한다. 앱 저장소와 포크는 각각 PR로 검토한다.
+1. `node scripts/check-pob2-1-0-tree.mjs`로 [GGG 1.0.0 원본](https://github.com/grindinggear/poe2-skilltree-export/releases/tag/1.0.0)과 [PoB2 트리 PR](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/pull/2699)의 고정 커밋을 대조한다. 이 명령은 메모리에서 실행한다. GGG의 `out`과 `connections`로 이동 경로와 곡선 방향을 확인하고, 감정 주입 레시피와 신규 직업·전직 시작점, XML ID를 검증한다. 화면과 계산기 모두 1.0에서는 `TreeData/1_0/tree.lua`를 사용한다. 머지 후에는 `POB2_REPO`와 40자리 `POB2_COMMIT`으로 같은 검사를 새 리비전에 실행한다.
+2. 소스별로 공개 여부를 판정한다.
+   - **PoB2** — 버전 등록과 트리 머지를 확인한 뒤 별도로 데이터 export 커밋에서 신규 젬의 레벨별 수치, 베이스·모드·룬을 대조한다. 듀얼리스트·쉐도우의 무기 미장착 계산과 대표 빌드를 실측한다.
+     - 공식 1.0.0 트리의 `isMultipleChoiceVariant` 노드 15개는 이동 연결과 별도로 검사한다. 패스파인더의 Brew Concoction(57141)을 열어 다섯 선택지를 확인하고 Shattering Concoction(효과 18940)이 선택·저장·재로드 후 계산에 반영되는지 확인한다. 이 효과는 `variantEffects` 안에 있다. [공식 원본](https://github.com/grindinggear/poe2-skilltree-export/blob/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json)
+     - [PoB2 수정 후보](https://github.com/NavroO/PathOfBuilding-PoE2/pull/1)는 빈 능력치 노드와 역병 주얼 소켓 6개의 `sinister` 표시를 처리한다. 채택할 커밋에서 빈 능력치 노드 열기와 Zarokh’s Gift·Voices의 소켓 계산을 검증한다. 후보의 스킬 테스트는 목걸이로 Shattering Concoction을 부여하므로 위의 패시브 선택 경로도 직접 확인한다.
+   - **RePoE** — 게임 버전이 명시된 커밋에서 `skill_gems`, `base_items`, `mods`, `mods_by_base`, `world_areas`, `passive_skill_trees/Atlas`를 확인한다. 5·6막의 실제 구역 ID와 액트를 확인해 `sync-external-indices.mjs`의 기존 1~4막 필터를 갱신한다.
+   - **거래 사전** — 글로벌·카카오 Trade2의 items/static/stats에서 신규 항목의 양쪽 표기와 대응 ID를 확인한다. 리그 목록과 항목 수만으로 한글 사전 반영을 판정하지 않는다.
+3. 소스가 갖춰지면 별도 작업 디렉터리에서 [PoB2 포크](https://github.com/Ochichan/PathOfBuilding-PoE2)의 검증된 커밋을 번들로 만든다. 먼저 트리 동기화 기본값과 XML 코덱을 1.0으로 전환하고, 기존 빌드의 지원 버전을 보존한다. `sync-verified-tree-data.mjs`의 GGG 원본·레시피 프로필과 RePoE 아틀라스 고정값, `sync-craft-base-levels.mjs`의 RePoE 리비전, `sync-external-indices.mjs`의 리비전과 네 파일의 SHA-256을 갱신한다. 아틀라스 노드·루트·연결 수는 새 덤프에서 검증한다. 포크와 앱 변경은 각각 PR로 검토한다.
    ```bash
-   node scripts/vendor-pob2.mjs
+   # FORK_SHA는 위에서 검증한 포크의 40자리 커밋으로 설정한다.
+   POB2_COMMIT="${FORK_SHA:?}" node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
    npm run sync:kakao-trade -- --stats
    python3 scripts/sync-guide-gem-names.py
    python3 scripts/sync-craft-item-names.py
    node scripts/sync-craft-base-levels.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
-   # 새 버전에서 확인한 GGG·RePoE 커밋과 체크섬으로 생성기의 고정값을 먼저 갱신한다.
+   node scripts/extract-pob2-gem-display.mjs
    node scripts/sync-verified-tree-data.mjs
    node scripts/sync-verified-tree-data.mjs --verify
    node scripts/sync-external-indices.mjs

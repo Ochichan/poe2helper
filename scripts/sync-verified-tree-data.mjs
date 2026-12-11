@@ -14,7 +14,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = path.join(ROOT, 'src', 'data');
 
-export const GGG_TREE_COMMIT = 'bd87e6512c92b868542eddfb1ba4ea8b6dc2da36';
+export const GGG_TREE_1_0 = {
+  commit: '73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18',
+  gameVersion: '1.0.0', nodeCount: 5422, recipeCount: 960,
+};
+const BUNDLED_ANOINT_SOURCE = {
+  commit: 'bd87e6512c92b868542eddfb1ba4ea8b6dc2da36',
+  gameVersion: '0.5.5', nodeCount: 4912, recipeCount: 875,
+};
+export const GGG_TREE_COMMIT = BUNDLED_ANOINT_SOURCE.commit;
 export const REPOE_COMMIT = '4eb0262760c83dde068921479bfa689bb9d576cd';
 export const GGG_TREE_URL = `https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/${GGG_TREE_COMMIT}/data.json`;
 export const ATLAS_URL = `https://raw.githubusercontent.com/repoe-fork/poe2/${REPOE_COMMIT}/data/passive_skill_trees/Atlas.json`;
@@ -30,7 +38,7 @@ async function fetchJson(url) {
   return response.json();
 }
 
-export function buildAnointSource(source) {
+export function buildAnointSource(source, pin = BUNDLED_ANOINT_SOURCE) {
   const nodes = {};
   let recipeCount = 0;
   for (const [numericId, node] of Object.entries(source.nodes ?? {})) {
@@ -41,13 +49,13 @@ export function buildAnointSource(source) {
     if (recipe) recipeCount += 1;
     nodes[numericId] = recipe ? { passiveId: node.id, recipe } : { passiveId: node.id };
   }
-  if (Object.keys(nodes).length !== 4912 || recipeCount !== 875) {
+  if (Object.keys(nodes).length !== pin.nodeCount || recipeCount !== pin.recipeCount) {
     throw new Error(`Unexpected GGG tree shape: ${Object.keys(nodes).length} nodes, ${recipeCount} recipes`);
   }
   return {
-    source: GGG_TREE_URL,
-    commit: GGG_TREE_COMMIT,
-    gameVersion: '0.5.5',
+    source: `https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/${pin.commit}/data.json`,
+    commit: pin.commit,
+    gameVersion: pin.gameVersion,
     nodeCount: Object.keys(nodes).length,
     recipeCount,
     nodes,
