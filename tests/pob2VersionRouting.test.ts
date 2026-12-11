@@ -1,3 +1,4 @@
+import { encodePob2BuildCode } from '../src/engine/pob2Engine';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -58,7 +59,19 @@ describe('version-routed PoB2 runtimes', () => {
       classId: 'Duelist',
       ascendancyId: 'Knight',
     });
-    expect(imported?.state.skills[0]).toMatchObject({ activeSkillId: 'AnchorDropPlayer', nameKo: 'Anchor Drop' });
+    expect(imported?.state.skills[0]).toMatchObject({ activeSkillId: 'AnchorDropPlayer', nameKo: '닻 낙하' });
+  });
+
+  it('resolves a release share code using its own tree while viewing 0.5', async () => {
+    const state = { ...createInitialPob2State(), patchMode: '1.0' as const, treeVersion: '1_0',
+      classId: 'Duelist', ascendancyId: 'Master at Arms', allocatedNodeIds: ['62386', '635', '36093'],
+      variantOverrides: { '635': '19007' },
+    };
+    const resolve = vi.fn(async () => bundle10);
+    const imported = await importUniversalBuildCode(encodePob2BuildCode(state), bundle05, resolve);
+    expect(resolve).toHaveBeenCalledWith('1_0');
+    expect(imported?.state.variantOverrides).toEqual({ '635': '19007' });
+    expect(imported?.state.allocatedNodeIds).toContain('52449');
   });
 
   it('drops the precise result fingerprint when a runtime becomes unavailable', () => {

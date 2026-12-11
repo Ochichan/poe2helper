@@ -1,4 +1,4 @@
-import { createWeaponSet2FromGear } from '../data/poe2ItemCatalog';
+import { equipActiveSlot } from './activeGear';
 import { loadCraftDb, type LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
@@ -546,22 +546,11 @@ function stateWithPicks(
   base: Pob2BuildState,
   picks: readonly PreparedListing[],
 ): Pob2BuildState {
-  let gear = base.gear;
-  let weaponSet2 = base.weaponSet2;
-  const activeWeaponSet = base.activeWeaponSet === 2 ? 2 : 1;
-
-  for (const pick of picks) {
-    if (activeWeaponSet === 2 && (pick.targetSlot === 'weapon' || pick.targetSlot === 'offhand') && !base.weaponSet2Shared?.[pick.targetSlot]) {
-      weaponSet2 ??= createWeaponSet2FromGear(base.gear);
-      weaponSet2 = { ...weaponSet2, [pick.targetSlot]: pick.item };
-    } else {
-      if (gear === base.gear) gear = { ...base.gear };
-      gear[pick.targetSlot] = pick.item;
-    }
-  }
+  let state = base;
+  for (const pick of picks) state = equipActiveSlot(state, pick.targetSlot, pick.item);
   const amuletPick = picks.find((pick) => pick.targetSlot === 'amulet');
   const anointedNodeId = amuletPick ? (amuletPick.anointNodeId ?? null) : base.anointedNodeId;
-  return { ...base, gear, ...(weaponSet2 ? { weaponSet2 } : {}), anointedNodeId };
+  return { ...state, anointedNodeId };
 }
 
 function abortError(): Error {

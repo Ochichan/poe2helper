@@ -3,7 +3,7 @@ import {
   craftItemText, createCraftItem, createCraftTargetPreview, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
-import { loadCraftDb } from '../services/pob2DataLoader';
+import { calculationVersionForPatchMode, loadCraftDb } from '../services/pob2DataLoader';
 import { getCraftPrices } from '../services/craftPrices';
 import type { AppStore } from '../store/useAppStore';
 import { actions, tiers, omens, vials } from './craftToolDefs';
@@ -36,7 +36,8 @@ function readStep(value: unknown): CraftStep {
 export async function runCraftTool(name: string, args: Record<string, unknown>, store: AppStore, signal?: AbortSignal): Promise<AiToolExecutionResult> {
   const labelKo = name === 'query_craft_db' ? '제작 DB 검색' : '제작 계획 시뮬레이션';
   try {
-    const db = await loadCraftDb();
+    const version = calculationVersionForPatchMode(store.pob2State.patchMode, store.pob2State.treeVersion);
+    const db = await loadCraftDb(version);
     const ilvl = bounded(args.ilvl, 82, 1, 100);
     const base = db.bases.find(b => b.id === args.baseId);
     if (args.baseId !== undefined && (!base || !isCraftBase(base))) throw new Error('제작할 수 있는 베이스 ID를 선택하세요.');

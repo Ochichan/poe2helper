@@ -41,7 +41,7 @@ await runOfflineBrowser(async page => {
   const saved05Summary = await saved05Card.locator('.num').filter({ hasText: /^DPS / }).innerText();
   assert.ok(!saved05Summary.includes('검증 불가') && !saved05Summary.includes('계산 대기'), 'saved 0.5 preview must keep its 0.5 runtime while 1.0 is active');
   await saved05Card.getByRole('button', { name: '혼합 버전 검사 비교 기준으로 지정' }).click();
-  await page.getByRole('heading', { name: '부분 추정 수치 비교 · 공격 제외' }).waitFor();
+  await page.getByRole('heading', { name: '전체 수치 비교 · 검증 범위 외' }).waitFor();
   await tab('보관함');
   await page.waitForFunction(() => {
     const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
@@ -52,7 +52,7 @@ await runOfflineBrowser(async page => {
   await page.getByLabel('패시브 노드 검색').fill('맹신자의 서약');
   await page.locator('.meta-chip.num').filter({ hasText: /^1\/\d+$/ }).first().waitFor();
   await tab('스킬 · 링크');
-  await page.getByText('전체 DPS · 초당 사용 검증 불가', { exact: true }).first().waitFor();
+  await page.getByText('전체 캐릭터 DPS 검증 불가', { exact: true }).first().waitFor();
   const fullDpsToggle = page.getByRole('button', { name: /Full DPS 포함/ }).first();
   await fullDpsToggle.waitFor();
   assert.equal(await fullDpsToggle.isDisabled(), true, '1.0 Full DPS action must be disabled');
@@ -71,7 +71,67 @@ await runOfflineBrowser(async page => {
     return raw && JSON.parse(raw).pob2State?.patchMode === '0.5';
   });
   assert.deepEqual(await readBuildCore(), coreBeforePatchToggle, 'returning to 0.5 must restore without replacing saved build inputs');
-  console.log('PASS build runtime: 0.5 → 1.0 → 0.5 preserves inputs, version-routes saved/compare reports, and gates unverified Full DPS');
+  await button('1.0 부분 검증').click();
+  await page.getByLabel('1.0 계산 검증 범위').first().waitFor();
+  await page.evaluate(() => {
+    const key = 'wraeclast_ledger_state_v2';
+    const raw = window.localStorage.getItem(key);
+    if (!raw) throw new Error('missing persisted app state for measured-rate smoke fixture');
+    const persisted = JSON.parse(raw);
+    const state = persisted.pob2State;
+    if (!state?.skills?.length || !state.gear?.weapon) {
+      throw new Error('missing persisted build inputs for measured-rate smoke fixture');
+    }
+    for (const item of Object.values(state.gear)) {
+      item.modLines = [];
+      item.socketedIds = [];
+    }
+    Object.assign(state.gear.offhand, { baseType: '', nameKo: '비움', rawText: undefined });
+    Object.assign(state.gear.weapon, {
+      baseType: 'Gothic Sword',
+      runeSlotKeys: ['sword', 'weapon'],
+      physMin: 100,
+      physMax: 200,
+      eleMin: 0,
+      eleMax: 0,
+      attacksPerSec: 1,
+      modLines: [],
+      socketedIds: [],
+    });
+    const setup = state.skills.find(({ id }) => id === state.activeSkillSetupId) ?? state.skills[0];
+    Object.assign(setup, {
+      activeSkillId: 'CyclonePlayer',
+      gemLevel: 20,
+      corruptLevel: 0,
+      supportIds: [],
+      supportLevels: [],
+      supportQualities: [],
+      supportCorruptLevels: [],
+      disabledSupportIndices: [],
+      enabled: true,
+    });
+    state.activeSkillSetupId = setup.id;
+    window.localStorage.setItem(key, JSON.stringify(persisted));
+  });
+  await page.reload();
+  await open(/^빌드/);
+  await tab('스킬 · 링크');
+  const measuredRateChip = page.getByText(/주 무기 물리 기본 DPS/).first();
+  await measuredRateChip.waitFor();
+  assert.ok((await measuredRateChip.innerText()).includes('277.2'), 'Cyclone measured rate must match the analytical weapon oracle');
+  await open('AI 빌드 코치');
+  const coachInspector = page.getByLabel('실시간 빌드 및 AI 제안 인스펙터');
+  await coachInspector.getByText('주무기 물리 기본률', { exact: true }).waitFor();
+  await coachInspector.getByText('277.2 DPS', { exact: true }).waitFor();
+  assert.ok((await coachInspector.innerText()).includes('검증 범위 외'), 'AI coach must not expose unverified full-character defense values');
+  await open(/^빌드/);
+  await tab('보관함');
+  await button('0.5 번들 기준 (안정)').click();
+  await page.waitForFunction(() => {
+    const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
+    return raw && JSON.parse(raw).pob2State?.patchMode === '0.5';
+  });
+  console.log('PASS build runtime: version-routes saved/compare reports, preserves inputs, shows verified Cyclone weapon rate in AI, and hides unverified full-character metrics');
 
   await tab('전체 트리 · 주얼');
   await page.getByLabel('패시브 노드 검색').fill('생명력');

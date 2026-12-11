@@ -426,6 +426,7 @@ function withFiniteNumbers(slot: EquippedGearSlot): EquippedGearSlot {
 
 export interface GearTextOptions {
   keepAllocates?: boolean;
+  releaseWeaponClasses?: Readonly<Record<string, string>>;
 }
 
 /** Preserves English rawText for verbatim export; omits Hangul text. */
@@ -444,7 +445,7 @@ export function gearSlotFromPobItemText(
       itemLevel: parsed.itemLevel ?? 0,
       sockets: Math.min(6, Math.max(parsed.sockets, parsed.runes.length)),
       mods: parsed.modLines.map((text) => ({ text })),
-    }),
+    }, options.releaseWeaponClasses),
   );
   slot.socketedIds = runeIdsFor(parsed.runes, names);
   delete slot.rawText;

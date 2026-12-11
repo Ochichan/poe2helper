@@ -8,6 +8,7 @@ import type {
 } from '../types/pob2';
 import { skillAvailableInSet } from './weaponSetScenario';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
+import { activeGearSet, type ActiveGearSet } from './activeGear';
 
 export interface DetectedGrantedSkill {
   slotId: GearSlotId;
@@ -26,9 +27,9 @@ export interface EvaluatedSkillRow {
   enabled: boolean;
   includeInFullDps: boolean;
   count: number;
-  weaponSet: 'both' | 1 | 2;
+  weaponSet: 'both' | ActiveGearSet;
   activeInCurrentWeaponSet: boolean;
-  castSet: 1 | 2 | null;
+  castSet: ActiveGearSet | null;
   grantedBySlot: GearSlotId | null;
   linkSockets: number;
   activeSupportCount: number;
@@ -127,7 +128,7 @@ export function evaluateAllSkillSetups(
   socketablesData: Pob2SocketablesData,
   state: Pob2BuildState,
 ): BuildSkillsSummary {
-  const activeWeaponSet: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const activeWeaponSet = activeGearSet(state);
   const skillMap = new Map(gemsData.activeSkills.map((g) => [g.id, g]));
   const supportMap = new Map(gemsData.supportGems.map((g) => [g.id, g]));
 
@@ -138,10 +139,11 @@ export function evaluateAllSkillSetups(
 
   for (const setup of state.skills) {
     const skill = skillMap.get(setup.activeSkillId) ?? null;
-    const weaponSet: 'both' | 1 | 2 = setup.weaponSet ?? 'both';
+    const weaponSet: 'both' | ActiveGearSet = setup.weaponSet ?? 'both';
     const activeInCurrentWeaponSet = skillAvailableInSet(setup, activeWeaponSet, state);
-    const alternate = activeWeaponSet === 1 ? 2 : 1;
-    const castSet = activeInCurrentWeaponSet ? activeWeaponSet : skillAvailableInSet(setup, alternate, state) ? alternate : null;
+    const castSet = activeInCurrentWeaponSet
+      ? activeWeaponSet
+      : ([1, 2, 3] as const).find((set) => set !== activeWeaponSet && skillAvailableInSet(setup, set, state)) ?? null;
     const maxSlots = Math.max(0, setup.linkSockets - 1);
     const disabledSet = new Set(setup.disabledSupportIndices ?? []);
 

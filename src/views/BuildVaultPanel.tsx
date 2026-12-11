@@ -299,7 +299,9 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap', gap: 6 }}>
                         <span className="num">
                           {entryReport
-                            ? `DPS ${completeDpsText(entryReport)} · ${entryReport.calculation.completeDpsAvailable ? 'EHP' : '부분 추정 EHP'} ${entryReport.overallEhp.toLocaleString()} · 생존 ${entryReport.survivalGrade}`
+                            ? entryReport.calculation.completeDpsAvailable
+                              ? `DPS ${completeDpsText(entryReport)} · EHP ${entryReport.overallEhp.toLocaleString()} · 생존 ${entryReport.survivalGrade}`
+                              : `전체 DPS 검증 불가 · ${entryReport.calculation.verifiedWeaponPhysicalRate && entryReport.calculation.primaryPhysicalDpsWithSupports !== null ? `주무기 물리 기본률 ${entryReport.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : '주무기 물리 기본률 검증 범위 외'} · 전체 방어 검증 범위 외`
                             : '계산 대기 중'}
                         </span>
                         <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>

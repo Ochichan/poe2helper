@@ -46,6 +46,11 @@ describe('pinned craft catalog', () => {
     });
     expect(releaseCraft.bases).toHaveLength(1852);
     expect(releaseCraft.mods).toHaveLength(1628);
+    const bladeId = 'Metadata/Items/Weapons/OneHandWeapons/Daggers/EtherealBlade1';
+    expect(legacy.bases.some(base => base.id === bladeId)).toBe(true);
+    expect(catalog.find(entry => entry.id === bladeId)?.detail).toContain('카탈로그 전용');
+    expect(db.bases.some(base => base.id === bladeId)).toBe(false);
+    expect(db.bases.every(base => base.dataVersion === '1.0.0.1')).toBe(true);
     expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
     expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
       kind: 'base', detail: expect.stringMatching(/1\.0\.0\.1[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
@@ -60,6 +65,38 @@ describe('pinned craft catalog', () => {
     expect(bloodforged).toMatchObject({ probabilityAvailable: false, rows: expect.any(Array) });
     expect(bloodforged.rows).toHaveLength(67);
     expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(67);
+  });
+
+  it('inherits trade mappings only when the exact 1.0 stat wording and range shape still match', () => {
+    const legacy: CraftDb = read('public/data/poe2-craft-db.json');
+    const releaseCraft: ReleaseCraftDb = read('public/data/poe2-release-craft-db.json');
+    const tradeStats = read('public/data/poe2-kakao-stats-ko-current.json');
+    const db = mergeReleaseCraftDb(legacy, releaseCraft, tradeStats);
+
+    expect(db.mods.find(mod => mod.id === 'AdditionalArrowChance1')).toMatchObject({
+      lines: ['Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile'],
+      stats: [{
+        tradeHash: '2463230181',
+        textEn: 'Bow Attacks have #% Surpassing chance to fire an additional Projectile',
+        textKo: '활 공격 시 추가 투사체를 발사할 초과 확률 #%',
+        lines: ['Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile'],
+      }],
+    });
+    expect(db.mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')).toMatchObject({
+      lines: ['+1 to Level of all Trap Skills'],
+      stats: [],
+    });
+    expect(db.mods.find(mod => mod.id === 'AddedColdDamage1')?.stats).toContainEqual({
+      tradeHash: '4067062424',
+      textEn: 'Adds # to # Cold damage to Attacks',
+      textKo: '공격 시 냉기 피해 #~# 추가',
+      lines: ['Adds 1 to (2-3) Cold damage to Attacks'],
+    });
+
+    const inherited = db.mods.filter(mod => mod.stats.length > 0);
+    expect(inherited.length).toBeGreaterThan(500);
+    expect(inherited.length).toBeLessThan(releaseCraft.mods.length);
+    expect(inherited.every(mod => mod.stats.every(stat => stat.lines.every(line => mod.lines.includes(line))))).toBe(true);
   });
 
   it('uses trade-verified Korean names for equipment and retains untranslated rows', () => {
@@ -104,6 +141,7 @@ it('retries a failed offline asset read and shares subsequent reads', async () =
   const fetch = vi.fn((url: string) => {
     if (url === '/data/poe2-craft-db.json' && legacyAttempts++ === 0) return Promise.resolve(new Response(null, { status: 503 }));
     if (url === '/data/poe2-craft-db.json') return Promise.resolve(Response.json({ schemaVersion: 1, bases: [], mods: [] }));
+    if (url === '/data/poe2-kakao-stats-ko-current.json') return Promise.resolve(Response.json({ source: 'test', count: 0, pairs: [] }));
     return Promise.resolve(Response.json({ schemaVersion: 1, source: { gameVersion: '1.0.0.1' }, bases: [], pools: {}, mods: [] }));
   });
   vi.stubGlobal('fetch', fetch);
@@ -111,7 +149,8 @@ it('retries a failed offline asset read and shares subsequent reads', async () =
   expect(fetch).not.toHaveBeenCalled();
   await expect(loadCraftDb()).rejects.toThrow('503');
   await Promise.all([loadCraftDb(), loadCraftDb()]);
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(6);
   expect(fetch.mock.calls.filter(([url]) => url === '/data/poe2-craft-db.json')).toHaveLength(2);
   expect(fetch.mock.calls.filter(([url]) => url === '/data/poe2-release-craft-db.json')).toHaveLength(2);
+  expect(fetch.mock.calls.filter(([url]) => url === '/data/poe2-kakao-stats-ko-current.json')).toHaveLength(2);
 });

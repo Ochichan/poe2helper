@@ -2,6 +2,9 @@ import codecClassData from '../data/pob2CodecClasses.json';
 import { resolveEffectiveGear } from '../engine/pob2Engine';
 import { summarizeAtlasBonuses } from '../data/poe2AtlasTree';
 import { calculatePassivePointUsage } from '../engine/buildTreeExtras';
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
+import { skillAvailableInSet } from '../engine/weaponSetScenario';
+import { isPassiveNodeAvailableForVariants } from '../engine/passiveVariantBranches';
 import type { AppStore } from '../store/useAppStore';
 import type { AiContextSlices, AiWebSearchMode } from '../types/ai';
 import type { Pob2PatchMode } from '../types/pob2';
@@ -19,7 +22,7 @@ export function buildPoE2SystemPrompt(
   return [
     '당신은 "레이클라스트 수첩 (Wraeclast Ledger)"에 내장된 Path of Exile 2 (1.0 레이클라스트의 정복자들) 전문 AI 빌드 코치입니다.',
     '항상 한국어로 명확하고 간결하게 답변하되, 게임 내 영문 원문 용어(옵션·고유·키스톤)는 필요 시 괄호로 병기하세요.',
-    `현재 빌드 패치 모드: ${patchMode}. 선택된 계산 데이터: ${calculationVersion.replaceAll('_', '.')}. 0.5는 내장 PoB2 정밀 검증을 사용할 수 있지만, 1.0은 ExileData 1.0.0.1로 교차 검증한 일부 공격 스킬의 레벨별 기본 배율만 검증된 부분 범위입니다. 계산 도구의 calculation.confidence·limitations을 반드시 확인하고, DPS 수치에 데이터 버전과 검증 범위를 함께 제시하세요.`,
+    `현재 빌드 패치 모드: ${patchMode}. 선택된 계산 데이터: ${calculationVersion.replaceAll('_', '.')}. 0.5는 내장 PoB2 정밀 검증을 사용할 수 있지만, 1.0은 독립 GGPK/CDN 자료가 일치한 일부 공격의 기본 계수와 주무기 물리 기본률만 검증된 부분 범위입니다. calculation.scope·context·includesCharacterModifiers·limitations을 반드시 확인하고, 클래스·전직·선택 스타일을 문맥으로 설명하되 includesCharacterModifiers=false이면 그 효과가 계산에 반영됐다고 주장하지 마세요.`,
     webNote,
     '',
     '### 절대 원칙',
@@ -27,8 +30,8 @@ export function buildPoE2SystemPrompt(
     '2. **제안 후 승인:** 패시브 노드 추가, 장비/고유 교체, 서포트 젬 최적화, 설정·아틀라스 변경을 권할 때는 `propose_build_changes`를 호출해 Before/After 시뮬레이션 검증된 제안을 만들고, `render_a2ui_surface`로 `BuildDiffCard`를 함께 렌더링하세요. 여러 대안을 비교할 때는 핵심 제안 2~4개로 간결하게 묶고, 각 제안의 장단점·수치 차이를 한국어로 명확히 정리하세요.',
     '   - 전체 빌드나 패시브 경로를 요청받으면 현재 트리에서 도달할 노드를 조회하고, 추가가 필요한 경로는 실제 노드 ID로 allocate_node_path 또는 respec_tree에 포함하세요. changesKo와 warningsKo로 실제 배정을 확인하세요. 기존 경로를 유지하거나 장비·성유만 바꾸는 경우에는 그 범위를 명시하세요. 목걸이 성유는 패시브 포인트를 배정하지 않습니다.',
     '   - 저장한 매물이나 특정 옵션의 매물 조합을 요청받으면 optimize_listing_combinations를 사용하세요. 사용자가 지정한 총예산(Ex), 목표, 최저 원소 저항으로 비교하고, 기록 시각·호가·실제 평가 수·PoB2 검증 수·부분 탐색 여부를 밝혀 주세요. 이미 생성된 제안 ID를 사용하세요.',
-    '   - 무기 I/II 중 한쪽을 보호하거나 역할을 나눠 달라는 요청에는 `optimize_weapon_set_passives`를 사용하고 scope(set1/set2/both), 세트별 목표·스킬, 추가 일반 지출 및 환불 한도를 명시하세요. 패시브 op에는 scope(shared/set1/set2), 무기/보조장비 op에는 weaponSet(1/2), 스킬 역할 변경에는 update_skill_weapon_set을 사용하세요. 생략된 구형 패시브 scope만 shared로 읽습니다.',
-    '   - 무기 세트 결과는 I과 II의 전후 수치·선택 스킬·경고를 나란히 제시하세요. 두 세트 DPS를 더하지 말고, 공용/I/II 소속 이동과 일반 추가 지출·전용 사용·환불을 구분하세요. 세트 III는 현재 정밀 검증 대상으로 주장하지 마세요.',
+    '   - 무기 I/II 최적화 요청에는 `optimize_weapon_set_passives`를 사용하고 scope(set1/set2/both), 세트별 목표·스킬, 추가 일반 지출 및 환불 한도를 명시하세요. Master at Arms의 무기 III는 현재 선택 장비·스킬·계산 문맥을 정확히 읽되, I/II 전용 최적화 도구가 III까지 탐색했다고 주장하지 마세요.',
+    '   - 무기 세트 결과는 I, II, 그리고 존재할 때 III를 구분하세요. 세트별 DPS를 더하지 말고, 공용/전용 소속과 활성 세트를 명시하세요.',
     '3. **비편향 외계인 탐색 & "왜?" 인과 설명 (Neuro-Symbolic 원칙):**',
     '   - 유저가 순수 효율 최적화·외계인/괴물 빌드·반(反)메타 우회·예산 계층(맨땅/20Ex/1Div/5Div) 비교·초반 임시 임대→후반 철거(리스펙) 빌드를 요청하면, 인간 메타 기억으로 노드 이름을 찍지 말고 반드시 `optimize_build_search` (및 필요 시 `discover_unique_synergies`, `audit_build_why`)를 먼저 호출하세요.',
     '   - 탐색 결과를 설명할 때는 다음 순서를 반드시 지키세요: ① **고정된 보스 기준 설정과 8대 하드 Floor 통과 기준 공개** (`피너클/일반 보스 고정 · 충전/플라스크/미증명 디버프 OFF`, 통과 해가 0건이면 무음 완화 금지 원칙과 정확한 병목만 보고), ② **"왜?" 인과 설명** (`synergyInteractions`의 단독 vs 조합 vs 시너지 보너스 수치와 PoB2 `topBreakdownDiffs`만 근거로 설명), ③ **인간 편향 돌파 포인트** (반메타 차단 우회·저평가 고유·시간축 임시 임대→철거 타이밍), ④ **실전 조작감·생존 기제 점검** (마나 유지·비버프 비율·단타 원샷 위험)과 함께 `BuildAuditCard` 및 `BuildDiffCard`를 렌더링하세요.',
@@ -51,13 +54,42 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
     const activeSkill = pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
     const atlas = summarizeAtlasBonuses(pob.atlasNodeIds ?? []);
     const passiveUsage = store.pob2Bundle ? calculatePassivePointUsage(store.pob2Bundle.tree, pob) : null;
+    const allocatedNodeIds = new Set([
+      ...pob.allocatedNodeIds,
+      ...(pob.weaponSetNodes?.set1 ?? []),
+      ...(pob.weaponSetNodes?.set2 ?? []),
+      ...(pob.weaponSetNodes?.set3 ?? []),
+    ].filter((id) => !store.pob2Bundle || isPassiveNodeAvailableForVariants(store.pob2Bundle.tree, pob, id)));
+    const ascendancyNodes = store.pob2Bundle
+      ? [...allocatedNodeIds].map((id) => store.pob2Bundle!.tree.nodes[id]).filter((node) => node?.asc)
+        .map((node) => ({ id: node.id, name: node.name, asc: node.asc }))
+      : [];
+    const currentAscendancyName = store.pob2Bundle?.tree.classes
+      .find((entry) => entry.id === pob.classId)?.ascendancies
+      .find((entry) => entry.id === pob.ascendancyId)?.name ?? null;
+    const selectedStyles = store.pob2Bundle
+      ? Object.entries(pob.variantOverrides ?? {}).flatMap(([nodeId, effectId]) => {
+          const node = store.pob2Bundle!.tree.nodes[nodeId];
+          const effect = node?.choiceEffects?.find((candidate) => candidate.id === effectId);
+          if (!node || !effect || !pob.allocatedNodeIds.includes(nodeId)
+            || (node.asc && node.asc !== currentAscendancyName)) return [];
+          return [{ nodeId, nodeName: node.name, effectId, styleName: effect.name, grantedSkill: effect.grantedSkill ?? null }];
+        })
+      : [];
     const summaryObj = {
       buildName: pob.buildName,
       classId: pob.classId,
       ascendancyId: pob.ascendancyId,
       level: pob.level,
       patchMode: pob.patchMode ?? '0.5',
-      activeWeaponSet: pob.activeWeaponSet ?? 1,
+      activeWeaponSet: activeGearSet(pob),
+      ascendancyContext: {
+        classId: pob.classId,
+        ascendancyId: pob.ascendancyId,
+        allocatedNodes: ascendancyNodes,
+        selectedStyles,
+        calculationAppliesTheseModifiers: rep?.calculation.includesCharacterModifiers ?? null,
+      },
       weaponSets: {
         passivePointBudget: {
           source: pob.passivePointBudget?.source ?? 'unknown',
@@ -70,17 +102,17 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
               ? '완주 가정 예산: 캐릭터에서 확인한 획득 포인트가 아님'
               : '입력된 캐릭터/사용자 예산',
         },
-        sharedNodeCount: pob.allocatedNodeIds.length,
+        sharedNodeCount: pob.allocatedNodeIds.filter((id) => !store.pob2Bundle || isPassiveNodeAvailableForVariants(store.pob2Bundle.tree, pob, id)).length,
         set1: {
-          exclusiveNodeIds: pob.weaponSetNodes?.set1 ?? [],
+          exclusiveNodeIds: (pob.weaponSetNodes?.set1 ?? []).filter((id) => !store.pob2Bundle || isPassiveNodeAvailableForVariants(store.pob2Bundle.tree, pob, id)),
           weapon: { nameKo: pob.gear.weapon.nameKo, sharedWithSet2: pob.weaponSet2Shared?.weapon ?? false },
           offhand: { nameKo: pob.gear.offhand.nameKo, sharedWithSet2: pob.weaponSet2Shared?.offhand ?? false },
           skills: pob.skills
-            .filter((skill) => !skill.weaponSetExcluded && (skill.weaponSet === undefined || skill.weaponSet === 'both' || skill.weaponSet === 1))
-            .map((skill) => ({ id: skill.id, nameKo: skill.nameKo, weaponSet: skill.weaponSet ?? 'both', grantedWeaponSet: skill.grantedWeaponSet ?? null })),
+            .filter((skill) => skillAvailableInSet(skill, 1, pob))
+            .map((skill) => ({ id: skill.id, nameKo: skill.nameKo, weaponSet: skill.weaponSet ?? 'both', allowedWeaponSets: skill.allowedWeaponSets ?? null, grantedWeaponSet: skill.grantedWeaponSet ?? null })),
         },
         set2: {
-          exclusiveNodeIds: pob.weaponSetNodes?.set2 ?? [],
+          exclusiveNodeIds: (pob.weaponSetNodes?.set2 ?? []).filter((id) => !store.pob2Bundle || isPassiveNodeAvailableForVariants(store.pob2Bundle.tree, pob, id)),
           weapon: pob.weaponSet2Shared?.weapon
             ? { nameKo: pob.gear.weapon.nameKo, sharedWithSet1: true }
             : { nameKo: pob.weaponSet2?.weapon.nameKo ?? pob.gear.weapon.nameKo, sharedWithSet1: false },
@@ -88,14 +120,23 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
             ? { nameKo: pob.gear.offhand.nameKo, sharedWithSet1: true }
             : { nameKo: pob.weaponSet2?.offhand.nameKo ?? pob.gear.offhand.nameKo, sharedWithSet1: false },
           skills: pob.skills
-            .filter((skill) => !skill.weaponSetExcluded && (skill.weaponSet === undefined || skill.weaponSet === 'both' || skill.weaponSet === 2))
-            .map((skill) => ({ id: skill.id, nameKo: skill.nameKo, weaponSet: skill.weaponSet ?? 'both', grantedWeaponSet: skill.grantedWeaponSet ?? null })),
+            .filter((skill) => skillAvailableInSet(skill, 2, pob))
+            .map((skill) => ({ id: skill.id, nameKo: skill.nameKo, weaponSet: skill.weaponSet ?? 'both', allowedWeaponSets: skill.allowedWeaponSets ?? null, grantedWeaponSet: skill.grantedWeaponSet ?? null })),
+        },
+        set3: {
+          available: hasThirdWeaponSet(pob),
+          exclusiveNodeIds: (pob.weaponSetNodes?.set3 ?? []).filter((id) => !store.pob2Bundle || isPassiveNodeAvailableForVariants(store.pob2Bundle.tree, pob, id)),
+          weapon: { nameKo: pob.weaponSet3?.weapon.nameKo ?? null },
+          offhand: { nameKo: pob.weaponSet3?.offhand.nameKo ?? null },
+          skills: pob.skills
+            .filter((skill) => skillAvailableInSet(skill, 3, pob))
+            .map((skill) => ({ id: skill.id, nameKo: skill.nameKo, weaponSet: skill.weaponSet ?? 'both', allowedWeaponSets: skill.allowedWeaponSets ?? null, grantedWeaponSet: skill.grantedWeaponSet ?? null })),
         },
         excludedSkillIds: pob.skills.filter((skill) => skill.weaponSetExcluded).map((skill) => skill.id),
-        unsupportedSet3NodeCount: pob.weaponSetNodes?.set3?.length ?? 0,
+        set3NodeCount: pob.weaponSetNodes?.set3?.length ?? 0,
       },
       savedLeagueListingCount: store.listingCandidates?.length ?? 0,
-      allocatedNodeCount: pob.allocatedNodeIds.length,
+      allocatedNodeCount: allocatedNodeIds.size,
       anointedNodeId: pob.anointedNodeId ?? null,
       atlasTotalPoints: atlas.totalPoints,
       rule10ZeroTreeCrit: pob.rule10ZeroTreeCrit,
@@ -113,18 +154,18 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
         ? {
             calculation: rep.calculation,
             effectiveDps: rep.calculation.completeDpsAvailable ? rep.effectiveDps : null,
-            overallEhp: rep.overallEhp,
-            totalLife: rep.totalLife,
-            totalEs: rep.totalEs,
-            totalArmour: rep.totalArmour,
-            totalEvasion: rep.totalEvasion,
-            eleResPct: rep.eleResPct,
-            maxEleResPct: rep.maxEleResPct,
-            chaosResPct: rep.chaosResPct,
-            physMaxHit: rep.physMaxHit,
-            eleMaxHit: rep.eleMaxHit,
-            freeSpirit: rep.freeSpirit,
-            totalSpirit: rep.totalSpirit,
+            overallEhp: rep.calculation.completeDpsAvailable ? rep.overallEhp : null,
+            totalLife: rep.calculation.completeDpsAvailable ? rep.totalLife : null,
+            totalEs: rep.calculation.completeDpsAvailable ? rep.totalEs : null,
+            totalArmour: rep.calculation.completeDpsAvailable ? rep.totalArmour : null,
+            totalEvasion: rep.calculation.completeDpsAvailable ? rep.totalEvasion : null,
+            eleResPct: rep.calculation.completeDpsAvailable ? rep.eleResPct : null,
+            maxEleResPct: rep.calculation.completeDpsAvailable ? rep.maxEleResPct : null,
+            chaosResPct: rep.calculation.completeDpsAvailable ? rep.chaosResPct : null,
+            physMaxHit: rep.calculation.completeDpsAvailable ? rep.physMaxHit : null,
+            eleMaxHit: rep.calculation.completeDpsAvailable ? rep.eleMaxHit : null,
+            freeSpirit: rep.calculation.completeDpsAvailable ? rep.freeSpirit : null,
+            totalSpirit: rep.calculation.completeDpsAvailable ? rep.totalSpirit : null,
             effectiveCritChancePct: rep.calculation.completeDpsAvailable ? rep.effectiveCritChancePct : null,
           }
         : null,
@@ -141,13 +182,13 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
       mods: slot.modLines.slice(0, 4),
     }));
     const gaps: string[] = [];
-    if (rep) {
+    if (rep?.calculation.completeDpsAvailable) {
       if (rep.eleResPct < rep.maxEleResPct) gaps.push(`원소 저항 미달 (${rep.eleResPct}% / 상한 ${rep.maxEleResPct}%)`);
       if (rep.chaosResPct < 30) gaps.push(`카오스 저항 낮음 (${rep.chaosResPct}%)`);
       if (rep.freeSpirit < 0) gaps.push(`정신력 초과 (${rep.freeSpirit})`);
       if (rep.physMaxHit < 9000) gaps.push(`물리 최대 피격 취약 (${rep.physMaxHit})`);
     }
-    sections.push(`[장비 요약 & 결손]\n결손: ${gaps.length > 0 ? gaps.join(', ') : '주요 저항/정신력 양호'}\n${JSON.stringify(gearCompact)}`);
+    sections.push(`[장비 요약 & 결손]\n결손: ${rep?.calculation.completeDpsAvailable ? (gaps.length > 0 ? gaps.join(', ') : '주요 저항/정신력 양호') : '1.0 전체 캐릭터 계산 검증 범위 외'}\n${JSON.stringify(gearCompact)}`);
   }
 
   if (slices.recentDeaths && store.deathLogs.length > 0) {

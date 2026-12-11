@@ -284,7 +284,10 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       const result = await runTool('get_calcs_breakdown', {});
       const calculation = store.pob2Report.calculation;
       const base = calculation.verifiedBaseMultiplierPct;
-      markdown = [result.summaryKo, base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '',
+      const rate = calculation.verifiedWeaponPhysicalRate && calculation.primaryPhysicalDpsWithSupports !== null
+        ? `표시된 주무기 기준 검증 물리 기본률은 ${calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS입니다${calculation.appliedVerifiedSupportIds.includes('SupportBrutalityPlayer') ? ' (Brutality I 적용)' : ''}. 이 값은 전체 캐릭터 DPS가 아닙니다.`
+        : '';
+      markdown = [result.summaryKo, base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '', rate,
         '1.0 전체 DPS와 변경 전후의 차이를 검증할 수 없어 장비·패시브 교체 추천을 보류합니다.'].filter(Boolean).join('\n\n');
     }
   } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {

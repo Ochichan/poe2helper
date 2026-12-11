@@ -1,3 +1,4 @@
+import releaseGemIds from '../data/pob2CodecGemIds10.json';
 import { officialAscendancyId } from './buildCalcEngine';
 import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive } from '../data/buildData';
 import officialGemIds from '../data/officialGemIds.json';
@@ -19,11 +20,19 @@ const inventoryIds: Record<string, string> = {
 const gemIds: Readonly<Record<string, string>> = officialGemIds;
 
 function officialGemId(id: string): string | undefined {
-  return gemIds[id] ?? (OFFICIAL_LAUNCH_GEM_BY_ID.has(id) ? id : undefined);
+  if (OFFICIAL_LAUNCH_GEM_BY_ID.has(id)) return id;
+  const native = (releaseGemIds as Readonly<Record<string, string>>)[id];
+  if (typeof native === 'string') {
+    // GGG's published guide catalogue uses both spellings. Emit its exact ID.
+    for (const candidate of [native, native.replace('/Gems/', '/Gem/')]) {
+      if (OFFICIAL_LAUNCH_GEM_BY_ID.has(candidate)) return candidate;
+    }
+  }
+  return Object.hasOwn(gemIds, id) ? gemIds[id] : undefined;
 }
 
 function officialPassive(passive: GuidePassive, classId: string) {
-  const id = classId === 'Duelist' ? passive.officialPassiveId : getOfficialPassiveIdForNode(passive.id);
+  const id = passive.officialPassiveId ?? (classId === 'Duelist' ? undefined : getOfficialPassiveIdForNode(passive.id));
   if (!id) return null;
   if (passive.weaponSet === undefined && passive.levelInterval === undefined && passive.additionalText === undefined) return id;
   return {
@@ -71,7 +80,7 @@ export function officialPassivesFromBuildState(
       unmapped++;
       continue;
     }
-    const officialId = getOfficialPassiveIdForNode(id);
+    const officialId = bundle?.tree.nodes[id]?.officialPassiveId ?? getOfficialPassiveIdForNode(id);
     if (!officialId) {
       unmapped++;
       continue;
@@ -196,10 +205,34 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const maxLevel = isLevel(stage.maxLevel) ? stage.maxLevel : 100;
   const fromLevel = Number.isFinite(stage.minLevel) ? Math.trunc(stage.minLevel!) : 1;
   const level = Math.max(1, Math.min(maxLevel, fromLevel));
+  const guideNodes = guide.passives.filter((passive) => {
+    const node = bundle.tree.nodes[passive.id];
+    return node && (!node.asc || node.asc === asc?.name);
+  });
+  const sharedGuideNodeIds = guideNodes
+    .filter((passive) => !passive.weaponSet)
+    .map((passive) => passive.id);
+  const allocatedNodeIds = [...new Set([
+    cls.startNodeId,
+    ...(asc?.startNodeId ? [asc.startNodeId] : []),
+    ...sharedGuideNodeIds,
+  ])];
+  const variantOverrides = Object.fromEntries(guide.passives.flatMap((passive) => {
+    if (!passive.variantParentId || !passive.variantEffectId || !allocatedNodeIds.includes(passive.variantParentId)) return [];
+    const effectExists = bundle.tree.nodes[passive.variantParentId]?.choiceEffects
+      ?.some((effect) => effect.id === passive.variantEffectId);
+    return effectExists ? [[passive.variantParentId, passive.variantEffectId]] : [];
+  }));
   return {
     ...state, buildName: guide.title, classId: cls.id, ascendancyId: asc?.id ?? '',
     level, skills, activeSkillSetupId: skills[0].id,
-    allocatedNodeIds: [cls.startNodeId, ...(asc?.startNodeId ? [asc.startNodeId] : [])],
+    allocatedNodeIds,
+    weaponSetNodes: {
+      set1: guideNodes.filter((passive) => passive.weaponSet === 1).map((passive) => passive.id),
+      set2: guideNodes.filter((passive) => passive.weaponSet === 2).map((passive) => passive.id),
+      set3: guideNodes.filter((passive) => passive.weaponSet === 3).map((passive) => passive.id),
+    },
+    variantOverrides,
     notes: [stage.title, guide.passives.map((p) => p.nameKo).join(' · '), guide.body].filter(Boolean).join('\n'),
   };
 }

@@ -1,3 +1,4 @@
+import { activeGearSet } from '../engine/activeGear';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BLOODVIALS } from '../data/reforgeData';
 import {
@@ -56,7 +57,8 @@ function CurrencySpent({ spent, prices }: { spent: Record<string, number>; price
 
 function comparisonSlot(slot: GearSlotId, state: Pob2BuildState) {
   const key = POB_SLOT_OF_GEAR[slot];
-  return state.activeWeaponSet === 2 && (slot === 'weapon' || slot === 'offhand') ? key + ' Swap' : key;
+  if (slot !== 'weapon' && slot !== 'offhand') return key;
+  return key + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
 }
 
 function CraftComparison({ store, base, raw }: { store: AppStore; base: CraftBase; raw: string }) {

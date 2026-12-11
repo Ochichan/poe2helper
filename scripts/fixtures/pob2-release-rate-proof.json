@@ -1,0 +1,4 @@
+[
+  {"method": "newBuild", "args": {}},
+  {"method": "devVerifyReleaseRateCases", "args": {}}
+]

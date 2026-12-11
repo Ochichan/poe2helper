@@ -401,12 +401,12 @@ export function AiProposalCompareMatrix({
   );
 
   const previews = useMemo(() => {
-    if (!store.pob2Bundle) return [];
+    if (!store.pob2Bundle || store.pob2Report?.calculation.completeDpsAvailable === false) return [];
     return visibleProposals.map((proposal) => ({
       proposal,
       preview: previewProposalOnState(store.pob2Bundle!, store.pob2State, proposal),
     }));
-  }, [store.pob2Bundle, store.pob2State, visibleProposals]);
+  }, [store.pob2Bundle, store.pob2Report?.calculation.completeDpsAvailable, store.pob2State, visibleProposals]);
 
   const baseReport = store.pob2Report;
 

@@ -10,6 +10,7 @@ import {
 } from '../data/launchTreeChoices';
 import { existingAscendancyChanges, passiveChanges, patchNotesKo } from '../data/passivePatchPreview';
 import { formatAnointIngredientKo } from '../engine/buildTreeExtras';
+import { isPassiveNodeAvailableForVariants } from '../engine/passiveVariantBranches';
 import { resolveLaunchClassTree, type ResolvedLaunchTreeNode } from '../engine/launchTreeClassOverrides';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { isTauriRuntime } from '../services/nativeBridge';
@@ -119,11 +120,15 @@ export function LaunchTreeChoiceEffects({
   node,
   selectedEffectId,
   storageStatus,
+  mode = 'launch',
+  allocated = true,
   onSelect,
 }: {
   node: Pob2TreeNode;
   selectedEffectId: string | null;
   storageStatus: 'saved' | 'memory' | null;
+  mode?: 'launch' | 'build';
+  allocated?: boolean;
   onSelect: (effectId: string | null) => void;
 }) {
   if (!node.choiceEffects?.length) return null;
@@ -135,9 +140,14 @@ export function LaunchTreeChoiceEffects({
     return effect.name || effect.grantedSkill || fallback;
   };
   const selected = node.choiceEffects.find((effect) => effect.id === selectedEffectId) ?? null;
+  const buildMode = mode === 'build';
   return (
     <fieldset className="preview-choice-effects">
-      <legend>선택 효과 · {node.choiceEffects.length}개 중 1개</legend>
+      <legend>{buildMode && node.asc ? `${node.asc} · ` : ''}선택 효과 · {node.choiceEffects.length}개 중 1개</legend>
+      {buildMode && !allocated && <p role="status">부모 노드를 먼저 배정해야 선택할 수 있습니다.</p>}
+      {buildMode && allocated && !selected && (
+        <p role="alert">이 노드는 효과 1개를 명시적으로 골라야 합니다. 앱은 첫 옵션을 자동 선택하지 않습니다.</p>
+      )}
       {node.choiceEffects.map((effect, index) => (
         <label key={effect.id} className={selectedEffectId === effect.id ? 'selected' : ''}>
           <span>
@@ -145,22 +155,23 @@ export function LaunchTreeChoiceEffects({
               type="radio"
               name={`launch-tree-choice-${node.id}`}
               checked={selectedEffectId === effect.id}
+              disabled={buildMode && !allocated}
               onChange={() => onSelect(effect.id)}
             />
             <strong>{effectLabel(effect, index)}</strong>
             <span className="meta-chip">효과 ID {effect.id}</span>
-            {selectedEffectId === effect.id && <span className="tag tag-jade">현재 선택</span>}
+            {selectedEffectId === effect.id && <span className="tag tag-jade">{buildMode ? '현재 빌드 선택' : '현재 선택'}</span>}
           </span>
           {effect.stats.map((stat) => <small key={stat}>• {stat}</small>)}
         </label>
       ))}
       {selected && (
         <div className="preview-selected-choice" role="status">
-          <strong>{storageStatus === 'memory' ? '현재 세션 선택' : '이 기기에 저장된 선택'}: {effectLabel(selected, node.choiceEffects.indexOf(selected))}</strong>
+          <strong>{buildMode ? '현재 빌드에 저장된 선택' : storageStatus === 'memory' ? '현재 세션 선택' : '이 기기에 저장된 선택'}: {effectLabel(selected, node.choiceEffects.indexOf(selected))}</strong>
           <span className="num">부모 {node.id} · 효과 {selected.id}</span>
           {selected.grantedSkillProperties?.map((property) => <p key={property}>• {property}</p>)}
           {selected.grantedSkillStats?.map((stat) => <p key={stat}>• {stat}</p>)}
-          <p>공식 스킬 설명 열람용이며 캐릭터 DPS 계산에는 적용되지 않습니다.</p>
+          <p>{buildMode ? '공식 효과 ID가 빌드와 함께 저장됩니다.' : '공식 스킬 설명 열람용이며 캐릭터 DPS 계산에는 적용되지 않습니다.'}</p>
           <button type="button" className="btn btn-sm" onClick={() => onSelect(null)}>선택 해제</button>
         </div>
       )}
@@ -276,6 +287,14 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
     () => resolveLaunchClassTree(tree, selectedClass.id, selectedAscendancy?.id),
     [tree, selectedClass.id, selectedAscendancy?.id],
   );
+  const variantOverrides = useMemo(() => Object.fromEntries(
+    Object.values(resolvedTree.nodes)
+      .filter((node) => node.choiceEffects?.length)
+      .flatMap((node) => {
+        const selected = selectedLaunchTreeEffect(resolvedTree, choiceSelections, node.id);
+        return selected ? [[node.id, selected]] : [];
+      }),
+  ), [resolvedTree, choiceSelections]);
   const selectedNode = resolvedTree.nodes[selectedNodeId] ?? null;
   const selectedEffectId = selectedNode ? selectedLaunchTreeEffect(resolvedTree, choiceSelections, selectedNode.id) : null;
   const searchResults = useMemo(() => {
@@ -283,12 +302,13 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
     if (!query) return [];
     return Object.values(resolvedTree.nodes).filter((node) => {
       if (focusMode === 'ascendancy' ? node.asc !== selectedAscendancy?.name : Boolean(node.asc)) return false;
+      if (!isPassiveNodeAvailableForVariants(resolvedTree, { variantOverrides }, node.id)) return false;
       return node.name.toLowerCase().includes(query) || node.nameKo?.includes(query)
         || node.officialPassiveId?.toLowerCase().includes(query)
         || node.officialSkillId?.toLowerCase().includes(query)
         || node.stats.some((stat) => stat.toLowerCase().includes(query));
     }).slice(0, 30);
-  }, [focusMode, resolvedTree.nodes, search, selectedAscendancy]);
+  }, [focusMode, resolvedTree, search, selectedAscendancy, variantOverrides]);
 
   const chooseNode = (id: string) => {
     setSelectedNodeId(id);
@@ -366,6 +386,7 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
           selectedNodeId={selectedNodeId}
           focusNodeId={selectedNodeId}
           focusNonce={focusNonce}
+          variantOverrides={variantOverrides}
           powerHighlightIds={new Set()}
           onSelectNode={setSelectedNodeId}
           onAllocatePath={() => undefined}

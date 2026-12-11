@@ -225,18 +225,24 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                   <span className="kpi-value gold num">{completeDpsText(rep)}</span>
                 </div>
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '부분 추정 체력' : '유효 체력'}</span>
-                  <span className="kpi-value jade num">{rep ? rep.overallEhp.toLocaleString() : '-'}</span>
+                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '주무기 물리 기본률' : '유효 체력'}</span>
+                  <span className="kpi-value jade num">
+                    {rep?.calculation.completeDpsAvailable === false
+                      ? rep.calculation.verifiedWeaponPhysicalRate && rep.calculation.primaryPhysicalDpsWithSupports !== null
+                        ? `${rep.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS`
+                        : '검증 범위 외'
+                      : rep ? rep.overallEhp.toLocaleString() : '-'}
+                  </span>
                 </div>
                 <div className="ai-live-kpi">
                   <span className="kpi-label">원소/카오스 저항</span>
                   <span className="kpi-value num">
-                    {rep ? `${rep.eleResPct}% / ${rep.chaosResPct}%` : '-'}
+                    {rep?.calculation.completeDpsAvailable === false ? '검증 범위 외' : rep ? `${rep.eleResPct}% / ${rep.chaosResPct}%` : '-'}
                   </span>
                 </div>
                 <div className="ai-live-kpi">
                   <span className="kpi-label">잔여 정신력</span>
-                  <span className="kpi-value num">{rep ? rep.freeSpirit : '-'}</span>
+                  <span className="kpi-value num">{rep?.calculation.completeDpsAvailable === false ? '검증 범위 외' : rep ? rep.freeSpirit : '-'}</span>
                 </div>
               </div>
 

@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { BUILD_PRESETS } from '../data/buildPresets';
@@ -118,6 +119,8 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
   }, [open, onClose]);
 
   const staticEntries = useMemo<PaletteEntry[]>(() => {
+    const currentSet = activeGearSet(store.pob2State);
+    const nextSet = currentSet === 1 ? 2 : currentSet === 2 && hasThirdWeaponSet(store.pob2State) ? 3 : 1;
     const entries: PaletteEntry[] = [
       {
         id: 'nav-ai-coach',
@@ -334,10 +337,10 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'act-ws-toggle',
         groupKo: '빠른 동작',
-        titleKo: `무기 세트 전환 (현재 세트 ${store.pob2State.activeWeaponSet === 2 ? 'II → I' : 'I → II'})`,
+        titleKo: `무기 세트 전환 (현재 세트 ${'I'.repeat(currentSet)} → ${'I'.repeat(nextSet)})`,
         subtitleKo: '무기 세트 I/II 및 무기 세트 패시브 즉시 전환',
         keywords: 'weapon set swap 무기 세트 전환',
-        run: () => store.setPob2ActiveWeaponSet(store.pob2State.activeWeaponSet === 2 ? 1 : 2),
+        run: () => store.setPob2ActiveWeaponSet(nextSet),
       },
       {
         id: 'act-copy-code',

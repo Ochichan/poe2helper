@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const clientNames = JSON.parse(readFileSync(resolve(ROOT, 'scripts/data/release-client-names-ko.json'), 'utf8'));
 const PIN = {
   gameVersion: '1.0.0.1',
   archiveUrl: 'https://data.exiledata.dev/poe2/1.0.0.1/poe2-1.0.0.1.zip',
@@ -230,7 +231,8 @@ function buildReleaseCraftDb(baseItems, mods, modsByBase, files) {
         ['EnergyShield', midpoint(properties.energy_shield)], ['Block', midpoint(properties.block)],
       ].filter(([, value]) => value !== null));
       return {
-        id, nameEn: base.name, nameKo: null, nameKoSource: null,
+        id, nameEn: base.name, nameKo: clientNames.names[id] ?? null,
+        nameKoSource: clientNames.names[id] ? 'game-client' : null,
         slot: SLOT_BY_ITEM_CLASS[base.item_class] ?? base.item_class,
         itemClass: base.item_class, dropLevel: base.drop_level, subType: base.item_class === 'Warstaff' ? 'Warstaff' : null,
         tags: [...new Set(base.tags ?? [])].sort(), requirements: base.requirements ?? {}, hidden: false,

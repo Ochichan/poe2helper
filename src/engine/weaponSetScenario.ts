@@ -1,3 +1,4 @@
+import { gearInWeaponSet, hasThirdWeaponSet, type ActiveGearSet } from './activeGear';
 import type { Pob2BuildState, Pob2GemsData, SkillLinkSetup } from '../types/pob2';
 
 import { isEmptyGearSlot } from './pobItemText';
@@ -10,20 +11,22 @@ export function skillRequiresBothSets(skill: SkillLinkSetup): boolean {
   return bothOnly.has(skill.activeSkillId);
 }
 
-export function skillAvailableInSet(skill: SkillLinkSetup, set: WeaponSet, state?: Pob2BuildState): boolean {
+export function skillAvailableInSet(skill: SkillLinkSetup, set: ActiveGearSet, state?: Pob2BuildState): boolean {
+  if (set === 3 && (!state || !hasThirdWeaponSet(state))) return false;
   if (!skill.enabled || skill.weaponSetExcluded) return false;
   if (skill.grantedWeaponSet && skill.grantedWeaponSet !== set &&
       (skill.grantedBySlot === 'weapon' || skill.grantedBySlot === 'offhand') &&
-      !state?.weaponSet2Shared?.[skill.grantedBySlot]) return false;
+      (skill.grantedWeaponSet === 3 || set === 3 || !state?.weaponSet2Shared?.[skill.grantedBySlot])) return false;
+  if (skill.allowedWeaponSets) return skill.allowedWeaponSets.includes(set);
   return skill.weaponSet === undefined || skill.weaponSet === 'both' || skill.weaponSet === set;
 }
 
 // Match only identified base types. The pinned PoB engine resolves unknown bases,
 // granted skills, transformed attacks and special unarmed rules during verification.
-export function skillWeaponCompatible(state: Pob2BuildState, set: WeaponSet, types?: string[], bases?: Record<string, string>): boolean {
+export function skillWeaponCompatible(state: Pob2BuildState, set: ActiveGearSet, types?: string[], bases?: Record<string, string>): boolean {
   if (!types?.length || !bases) return true;
-  const slots = (['weapon', 'offhand'] as const).map(slot =>
-    set === 2 && state.weaponSet2 && !state.weaponSet2Shared?.[slot] ? state.weaponSet2[slot] : state.gear[slot]);
+  const gear = gearInWeaponSet(state, set);
+  const slots = [gear.weapon, gear.offhand];
   const equipped = slots.filter(slot => !isEmptyGearSlot(slot));
   if (!equipped.length) return true;
   if (types.includes('Talisman') || types.includes('None')) return true;

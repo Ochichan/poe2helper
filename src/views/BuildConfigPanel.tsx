@@ -142,14 +142,25 @@ export function BuildConfigPanel({ store }: PanelProps) {
         </div>
         {report && !store.pobPrecise.view.outputs && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[
-              { labelKo: report.calculation.completeDpsAvailable ? '유효 DPS' : '전체 DPS', value: completeDpsText(report) },
-              { labelKo: '원소 저항', value: `${report.eleResPct}% / 상한 ${report.maxEleResPct}%` },
-              { labelKo: '생명력', value: report.totalLife.toLocaleString('ko-KR') },
-              { labelKo: '정신력', value: `${report.freeSpirit} 남음 / ${report.totalSpirit}` },
-              { labelKo: '물리 최대 피격', value: report.physMaxHit.toLocaleString('ko-KR') },
-              { labelKo: '원소 최대 피격', value: report.eleMaxHit.toLocaleString('ko-KR') },
-            ].map((item) => (
+            {(report.calculation.completeDpsAvailable
+              ? [
+                  { labelKo: '유효 DPS', value: completeDpsText(report) },
+                  { labelKo: '원소 저항', value: `${report.eleResPct}% / 상한 ${report.maxEleResPct}%` },
+                  { labelKo: '생명력', value: report.totalLife.toLocaleString('ko-KR') },
+                  { labelKo: '정신력', value: `${report.freeSpirit} 남음 / ${report.totalSpirit}` },
+                  { labelKo: '물리 최대 피격', value: report.physMaxHit.toLocaleString('ko-KR') },
+                  { labelKo: '원소 최대 피격', value: report.eleMaxHit.toLocaleString('ko-KR') },
+                ]
+              : [
+                  { labelKo: '전체 DPS · 방어', value: '검증 범위 외' },
+                  {
+                    labelKo: '주무기 물리 기본률',
+                    value: report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null
+                      ? `${report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS`
+                      : '검증 범위 외',
+                  },
+                  { labelKo: '기본 적중 계수', value: report.calculation.verifiedBaseMultiplierPct !== null ? `${report.calculation.verifiedBaseMultiplierPct}%` : '검증 범위 외' },
+                ]).map((item) => (
               <span key={item.labelKo} className="tag tag-quiet">
                 {item.labelKo} <span className="num">{item.value}</span>
               </span>

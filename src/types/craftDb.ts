@@ -9,7 +9,7 @@ export interface CraftBase {
   hidden: boolean;
   subType: string | null;
   socketLimit: number;
-  nameKoSource: 'trade2' | 'trade2-items' | 'catalog' | null;
+  nameKoSource: 'trade2' | 'trade2-items' | 'catalog' | 'game-client' | null;
   tags: string[];
   /** Natural drop level, distinct from the character requirements to equip it. */
   dropLevel: number | null;

@@ -11,6 +11,7 @@ import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { ListingCollectionPanel } from '../components/ListingCollectionPanel';
+import { TradeStatSearch } from '../components/TradeStatSearch';
 
 interface BuildTradePanelProps {
   store: AppStore;
@@ -60,7 +61,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
   const report = store.pob2Report;
 
   const weightReport = useMemo(() => {
-    if (!bundle) return null;
+    if (!bundle || report?.calculation.completeDpsAvailable === false) return null;
     return computeSlotStatWeights(
       bundle.tree,
       bundle.gems,
@@ -71,24 +72,25 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       maxExalt,
       store.selectedLeague,
     );
-  }, [bundle, pob, slotId, objective, maxExalt, store.selectedLeague]);
+  }, [bundle, report?.calculation.completeDpsAvailable, pob, slotId, objective, maxExalt, store.selectedLeague]);
 
   const comparison = useMemo(() => {
-    if (!bundle || !pasteDraft.trim()) return null;
+    if (!bundle || report?.calculation.completeDpsAvailable === false || !pasteDraft.trim()) return null;
     const override = compareSlotOverride === 'auto' ? undefined : compareSlotOverride;
     return comparePastedItemAgainstSlot(bundle.tree, bundle.gems, bundle.socketables, pob, pasteDraft, override);
-  }, [bundle, pob, pasteDraft, compareSlotOverride]);
+  }, [bundle, report?.calculation.completeDpsAvailable, pob, pasteDraft, compareSlotOverride]);
 
   const buildRegex = useMemo(() => {
     if (!report) return null;
     return buildVendorRegexFromBuild(pob, report, regexLang);
   }, [pob, report, regexLang]);
 
-  if (!bundle || !report || !weightReport) return null;
+  if (!bundle || !report) return null;
 
   if (!report.calculation.completeDpsAvailable) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <TradeStatSearch league={store.selectedLeague} />
         <section className="panel panel-body" role="status" aria-label="1.0 거래 계산 비활성">
           <strong>장비 가중치·매물 비교 비활성</strong>
           <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
@@ -99,6 +101,8 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       </div>
     );
   }
+
+  if (!weightReport) return null;
 
   const tradeUrl = siteLang === 'kr' ? weightReport.tradeUrlKr : weightReport.tradeUrlGlobal;
 
@@ -116,6 +120,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <TradeStatSearch league={store.selectedLeague} />
       <div className="equal-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">

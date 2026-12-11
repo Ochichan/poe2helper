@@ -885,6 +885,10 @@ describe('wl CLI command registry coverage', () => {
     // 13. Build Vault, Code, XML, Preset, History, Notes, Config, Calcs, Compare, Guide
     const exportedCode = await call('build.code.export');
     await call('build.code.import', { code: exportedCode.code });
+    // This mock intentionally exposes only the pinned 0.5 bundle. Keep the compressed XML
+    // round-trip on the same calculation version instead of asking the importer to fetch 1.0.
+    await call('build.set', { patch: { patchMode: '0.5' } });
+    await call('build.class.set', { class: 'Sorceress', ascendancy: 'Stormweaver' });
     const xmlExport = await call('build.xml.export', { raw: false });
     await call('build.xml.import', { code: xmlExport.code });
     const savedV = await call('build.vault.save', { name: '1호기 저장', tags: ['테스트'] });

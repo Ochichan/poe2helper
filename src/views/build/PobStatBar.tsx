@@ -114,7 +114,7 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
 
 function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell[] }> {
   const incomplete = !r.calculation.completeDpsAvailable;
-  return [
+  const groups: Array<{ titleKo: string; cells: Cell[] }> = [
     {
       titleKo: incomplete ? '1.0 검증 공격 범위' : '공격',
       cells: [
@@ -123,11 +123,11 @@ function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell
         { key: 'crit', labelKo: incomplete ? '기본 적중 계수' : '치명타', value: incomplete ? fmtPct(r.calculation.verifiedBaseMultiplierPct) : fmtPct(r.effectiveCritChancePct, 1) },
         {
           key: 'speed',
-          labelKo: incomplete ? '공격 속도 필드' : '초당 사용',
+          labelKo: incomplete ? '검증 물리 기본률' : '초당 사용',
           value: incomplete
-            ? r.calculation.verifiedAttackSpeedModifierPct === null
-              ? '검증 범위 외'
-              : `${r.calculation.verifiedAttackSpeedModifierPct >= 0 ? '+' : ''}${r.calculation.verifiedAttackSpeedModifierPct}%`
+            ? r.calculation.verifiedWeaponPhysicalRate && r.calculation.primaryPhysicalDpsWithSupports !== null && r.calculation.weaponAttacksPerSecond !== null
+              ? `${fmtCompact(r.calculation.primaryPhysicalDpsWithSupports)} DPS @ ${r.calculation.weaponAttacksPerSecond}/s`
+              : '검증 범위 외'
             : r.actionsPerSec.toLocaleString('ko-KR', { maximumFractionDigits: 2 }),
         },
       ],
@@ -164,6 +164,7 @@ function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell
       ],
     },
   ];
+  return incomplete ? groups.slice(0, 1) : groups;
 }
 
 export function PobStatBar({ store, report, forceEstimate = false, onInspect, onShowNotCounted }: Props) {

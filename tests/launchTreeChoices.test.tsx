@@ -60,6 +60,16 @@ describe('official 1.0 launch-tree choice planning', () => {
     expect(selectedLaunchTreeEffect(tree, loadLaunchTreeChoices(tree, storage), '57141')).toBe('18940');
   });
 
+  it('pins the four Warband positions to exact GGG unlock effect IDs', () => {
+    expect(tree.nodes['635'].choiceBranches).toEqual([
+      { placeholderNodeId: '36093', nodesByEffectId: { 19007: '52449', 19993: '40578', 20051: '2349' } },
+      { placeholderNodeId: '2714', nodesByEffectId: { 19007: '15479', 19993: '26959', 20051: '5252' } },
+      { placeholderNodeId: '56149', nodesByEffectId: { 19007: '29066', 19993: '54987', 20051: '9029' } },
+      { placeholderNodeId: '65349', nodesByEffectId: { 19007: '15234', 19993: '38214', 20051: '62321' } },
+    ]);
+    expect(Object.values(tree.nodes).filter((node) => node.choiceBranches?.length)).toHaveLength(1);
+  });
+
   it('drops corrupt, stale-version, unknown-parent and invalid-effect selections', () => {
     const storage = memoryStorage();
     storage.setItem(LAUNCH_TREE_CHOICES_STORAGE_KEY, JSON.stringify({
@@ -136,5 +146,34 @@ describe('official 1.0 launch-tree choice planning', () => {
     expect(html).toContain("Target: Cadigan&#x27;s Forge · Remnants of Kalguur");
     expect(html).toContain("Target: Cadigan&#x27;s Forge · Conductive Runes");
     expect(html).toContain("Target: Cadigan&#x27;s Forge · Fragments Of The Past");
+  });
+
+  it('renders build selections as ascendancy-specific and never implies automatic allocation', () => {
+    const locked = renderToStaticMarkup(
+      <LaunchTreeChoiceEffects
+        node={tree.nodes['635']}
+        selectedEffectId={null}
+        storageStatus={null}
+        mode="build"
+        allocated={false}
+        onSelect={() => undefined}
+      />,
+    );
+    expect(locked).toContain('Master at Arms · 선택 효과');
+    expect(locked).toContain('부모 노드를 먼저 배정');
+    expect(locked).toContain('disabled=""');
+
+    const pending = renderToStaticMarkup(
+      <LaunchTreeChoiceEffects
+        node={tree.nodes['635']}
+        selectedEffectId={null}
+        storageStatus={null}
+        mode="build"
+        allocated
+        onSelect={() => undefined}
+      />,
+    );
+    expect(pending).toContain('자동 선택하지 않습니다');
+    expect(pending).not.toContain('checked=""');
   });
 });

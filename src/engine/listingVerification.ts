@@ -1,3 +1,4 @@
+import { activeGearSet } from './activeGear';
 import { listingOperations } from '../ai/listingOperations';
 import { applyProposalOperationsToClone } from '../ai/proposalEngine';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
@@ -102,9 +103,8 @@ function outputProblems(outputs: PobOutputs, baseline: PobOutputs): string[] {
 }
 
 function pobSlot(slotId: ListingBuild['picks'][number]['slotId'], state: Pob2BuildState): string {
-  if (state.activeWeaponSet === 2) {
-    if (slotId === 'weapon') return 'Weapon 1 Swap';
-    if (slotId === 'offhand') return 'Weapon 2 Swap';
+  if (slotId === 'weapon' || slotId === 'offhand') {
+    return GEAR_SLOT_TO_POB_SLOT[slotId] + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
   }
   return GEAR_SLOT_TO_POB_SLOT[slotId];
 }

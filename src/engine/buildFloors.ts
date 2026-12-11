@@ -1,3 +1,4 @@
+import { activeGearSet, gearInWeaponSet } from './activeGear';
 import type {
   BudgetTierId,
   HardFloorId,
@@ -211,12 +212,7 @@ const GEAR_DEBUFF_RULES: ReadonlyArray<{ id: SelfDebuffId; rx: RegExp }> = [
 ];
 
 function activeGearSlots(state: Pob2BuildState): EquippedGearSlot[] {
-  const gearMap: Record<string, EquippedGearSlot | undefined> = { ...state.gear };
-  if (state.activeWeaponSet === 2 && state.weaponSet2) {
-    if (!state.weaponSet2Shared?.weapon) gearMap.weapon = state.weaponSet2.weapon;
-    if (!state.weaponSet2Shared?.offhand) gearMap.offhand = state.weaponSet2.offhand;
-  }
-  return Object.values(gearMap).filter((slot): slot is EquippedGearSlot => Boolean(slot));
+  return Object.values(gearInWeaponSet(state, activeGearSet(state)));
 }
 
 export function detectSelfAppliedDebuffs(

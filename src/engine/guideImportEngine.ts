@@ -9,6 +9,9 @@ import { buildPoe2Regex } from './regexEngine';
 type Named = { id: string; nameEn: string; nameKo: string };
 export interface GuidePassive extends Named {
   officialPassiveId?: string;
+  /** Exact 1.0 passive choice identity when the guide names a released style option. */
+  variantParentId?: string;
+  variantEffectId?: string;
   /** GGG BuildPassive ownership: 0 shared, 1–3 weapon sets. */
   weaponSet?: 0 | 1 | 2 | 3;
   levelInterval?: number | [number, number];
@@ -164,6 +167,17 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   for (const node of Object.values(bundle.tree.nodes)) {
     if (node.choiceOption || ['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
       add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive', officialPassiveId: node.officialPassiveId });
+    }
+    for (const effect of node.choiceEffects ?? []) {
+      if (!effect.name) continue;
+      add({
+        id: effect.id,
+        nameEn: effect.name,
+        nameKo: effect.name,
+        kind: 'passive',
+        variantParentId: node.id,
+        variantEffectId: effect.id,
+      });
     }
   }
   for (const item of [...db.bases, ...db.uniques, ...db.essences]) {
@@ -332,7 +346,13 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
           classRank = Math.max(rank, classRank);
         }
       }
-      if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo, ...(t.officialPassiveId ? { officialPassiveId: t.officialPassiveId } : {}) });
+      if (t.kind === 'passive') passives.set(t.id, {
+        id: t.id,
+        nameEn: t.nameEn,
+        nameKo: t.nameKo,
+        ...(t.officialPassiveId ? { officialPassiveId: t.officialPassiveId } : {}),
+        ...(t.variantParentId && t.variantEffectId ? { variantParentId: t.variantParentId, variantEffectId: t.variantEffectId } : {}),
+      });
     });
     const mentioned = hits.filter(t => t.kind === 'active' || t.kind === 'support');
     // A numbered variant row can mention different gems in an aside ("later: Spell Echo").

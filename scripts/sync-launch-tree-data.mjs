@@ -108,6 +108,41 @@ export function buildLaunchTreeData(official, parsedPobTree) {
     if (source.multipleChoiceParent != null) node.choiceParentId = String(source.multipleChoiceParent);
   }
 
+  // GGG encodes choice-dependent branches with exact unlockConstraint effect IDs. Pair each
+  // released node with the blank positional node that shares its orbit slot. Official ID
+  // substrings are deliberately not used: placeholder/mastery names are not reliable indices.
+  for (const [parentId, parent] of Object.entries(tree.nodes)) {
+    const effectIds = (parent.choiceEffects ?? []).map((effect) => effect.id);
+    if (effectIds.length === 0) continue;
+    const effectIdSet = new Set(effectIds);
+    const conditional = Object.entries(official.nodes ?? {}).flatMap(([nodeId, source]) => {
+      if (!tree.nodes[nodeId]) return [];
+      const unlockEffectIds = (source.unlockConstraint?.nodes ?? [])
+        .map(String)
+        .filter((effectId) => effectIdSet.has(effectId));
+      return unlockEffectIds.map((effectId) => ({ nodeId, effectId, source }));
+    });
+    if (conditional.length === 0) continue;
+    const slots = (official.nodes?.[parentId]?.out ?? []).flatMap((placeholderIdRaw) => {
+      const placeholderNodeId = String(placeholderIdRaw);
+      const placeholder = official.nodes?.[placeholderNodeId];
+      if (!placeholder || !tree.nodes[placeholderNodeId]) return [];
+      const nodesByEffectId = Object.fromEntries(effectIds.flatMap((effectId) => {
+        const matches = conditional.filter((entry) =>
+          entry.effectId === effectId &&
+          entry.source.orbit === placeholder.orbit &&
+          entry.source.orbitIndex === placeholder.orbitIndex
+        );
+        if (matches.length > 1) throw new Error(`Multiple conditional nodes for ${parentId}/${effectId}/${placeholderNodeId}`);
+        return matches.length === 1 ? [[effectId, matches[0].nodeId]] : [];
+      }));
+      return Object.keys(nodesByEffectId).length === effectIds.length
+        ? [{ placeholderNodeId, nodesByEffectId }]
+        : [];
+    });
+    if (slots.length > 0) parent.choiceBranches = slots;
+  }
+
   for (const cls of tree.classes) {
     const officialClass = (official.classes ?? []).find((entry) => entry.name === cls.name);
     if (!officialClass) throw new Error(`PoB2 class ${cls.name} is missing from the pinned GGG export`);

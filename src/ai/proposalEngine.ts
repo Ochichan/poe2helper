@@ -1,3 +1,4 @@
+import { activeGearSet, emptyThirdWeaponSet, gearInWeaponSet } from '../engine/activeGear';
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -222,7 +223,8 @@ function isSlotCompatible(expected: GearSlotId, actual: GearSlotId): boolean {
 }
 
 function getEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, weaponSet?: 1 | 2): EquippedGearSlot | undefined {
-  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  const targetSet = weaponSet ?? activeGearSet(state);
+  if (targetSet === 3) return gearInWeaponSet(state, targetSet)[slotId];
   if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
     if (state.weaponSet2Shared?.[slotId]) return state.gear[slotId];
     return (state.weaponSet2 ?? createWeaponSet2FromGear(state.gear))[slotId];
@@ -234,7 +236,11 @@ function setEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, item: E
   if (weaponSet !== undefined && slotId !== 'weapon' && slotId !== 'offhand') {
     return `${slotId} 슬롯은 무기 세트별 대상이 아닙니다.`;
   }
-  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  const targetSet = weaponSet ?? activeGearSet(state);
+  if (targetSet === 3 && (slotId === 'weapon' || slotId === 'offhand')) {
+    state.weaponSet3 = { ...(state.weaponSet3 ?? emptyThirdWeaponSet()), [slotId]: item };
+    return null;
+  }
   if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
     if (state.weaponSet2Shared?.[slotId]) {
       return `무기 세트 II의 ${slotId} 슬롯은 무기 I과 공유 중입니다. I/II 동시 변경을 명시하지 않은 제안은 적용할 수 없습니다.`;

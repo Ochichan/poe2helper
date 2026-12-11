@@ -567,10 +567,11 @@ export function executeAiTool(
   const calculation = store.pob2Report?.calculation;
   const needsCompleteDps = new Set([
     'evaluate_all_skills', 'optimize_support_links', 'optimize_build_search', 'optimize_weapon_set_passives',
-    'discover_unique_synergies', 'audit_build_why', 'compute_trade_weights', 'compare_item_text', 'propose_build_changes',
+    'discover_unique_synergies', 'audit_build_why', 'compute_trade_weights', 'optimize_listing_combinations',
+    'compare_item_text', 'propose_build_changes',
   ]);
   if (calculation && !calculation.completeDpsAvailable &&
-      (needsCompleteDps.has(toolName) || (toolName === 'rank_passive_nodes' && String(args.metric ?? 'dps') === 'dps'))) {
+      (needsCompleteDps.has(toolName) || toolName === 'rank_passive_nodes')) {
     return {
       ok: false,
       labelKo,
@@ -586,6 +587,14 @@ export function executeAiTool(
           return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
         }
         const bd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
+        if (calculation?.completeDpsAvailable === false) {
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `전체 DPS·방어 검증 불가${calculation.verifiedWeaponPhysicalRate && calculation.primaryPhysicalDpsWithSupports !== null ? ` · 주무기 물리 기본률 ${calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : ''}`,
+            data: { calculation, fullCharacterMetricsAvailable: false },
+          };
+        }
         const section = typeof args.section === 'string' ? args.section : 'all';
         const data =
           section === 'offense'
@@ -623,7 +632,7 @@ export function executeAiTool(
         return {
           ok: true,
           labelKo,
-          summaryKo: calculation?.completeDpsAvailable === false ? `전체 DPS 검증 불가 · 부분 추정 EHP ${bd.ehp.overallEhp.toLocaleString()}` : `DPS ${(bd.offense?.effectiveDps ?? store.pob2Report?.effectiveDps ?? 0).toLocaleString()} · EHP ${bd.ehp.overallEhp.toLocaleString()}`,
+          summaryKo: `DPS ${(bd.offense?.effectiveDps ?? store.pob2Report?.effectiveDps ?? 0).toLocaleString()} · EHP ${bd.ehp.overallEhp.toLocaleString()}`,
           data: versionedData,
         };
       }
@@ -758,6 +767,7 @@ export function executeAiTool(
               id: g.id, nameKo: g.nameKo, name: g.name, tags: g.tags, spiritCost: g.spiritCost,
               calculationAvailable: g.calculationAvailable !== false,
               unavailableReason: g.unavailableReason ?? null,
+              weaponPhysicalRateModel: g.weaponPhysicalRateModel ?? null,
             }));
           return { ok: true, labelKo, summaryKo: `액티브 스킬 ${hits.length}건`, data: hits };
         }
@@ -777,6 +787,7 @@ export function executeAiTool(
               critMultiPct: g.calculationAvailable === false ? null : g.critMultiPct,
               penPct: g.calculationAvailable === false ? null : g.penPct,
               extraDmgPct: g.calculationAvailable === false ? null : g.extraDmgPct,
+              verifiedEffects: g.verifiedEffects ?? null,
             }));
           return { ok: true, labelKo, summaryKo: `서포트 젬 ${hits.length}건`, data: hits };
         }
@@ -1072,6 +1083,14 @@ export function executeAiTool(
         }
         if (!store.pob2Report) {
           return { ok: false, labelKo, summaryKo: '계산 결과 없음', data: { error: 'no report' } };
+        }
+        if (!store.pob2Report.calculation.completeDpsAvailable) {
+          return {
+            ok: false,
+            labelKo,
+            summaryKo: '1.0 전체 캐릭터 방어·자원 계산이 검증되기 전에는 빌드 기반 상인 정규식을 만들지 않습니다.',
+            data: { error: 'calculation_coverage', calculation: store.pob2Report.calculation },
+          };
         }
         const res = buildVendorRegexFromBuild(pob, store.pob2Report, lang);
         return {

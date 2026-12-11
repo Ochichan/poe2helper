@@ -85,3 +85,9 @@ GGG #683의 현재 body에만 “오류로 삭제된” caster prefix 네 줄이
 | static | 673 | 673 |
 
 이 수치는 API 원본의 행 수다. 앱의 기존 저장본과 공통 키로 비교하면 stats는 추가 18개·누락 118개·내용 차이 318개, static은 추가 24개·누락 148개·내용 차이 1개였다. 마지막 API 응답이 그대로라는 결과와 앱 사전이 일치하는지는 비교 기준이 다르다. 양쪽 리그 목록은 Standard와 Hardcore였으며 출시 리그의 호가·거래량을 측정할 수 없었다. [글로벌 items](https://www.pathofexile.com/api/trade2/data/items) · [카카오 items](https://poe.kakaogames.com/api/trade2/data/items) · [카카오 stats](https://poe.kakaogames.com/api/trade2/data/stats) · [카카오 static](https://poe.kakaogames.com/api/trade2/data/static) · [리그 목록](https://www.pathofexile.com/api/trade2/data/leagues)
+
+## 21:22 KST 재확인
+
+`repoe-fork/poe2`와 별도로 PoBR이 사용하는 `ackness/repoe`에서 20:48 KST에 1.0.0.1 국제판 facts ZIP을 공개했다. 실제 다운로드의 SHA-256을 배포 체크섬과 대조했고, 공격 계수·속도 8,440개가 앱과 일치했다. PoBR의 공개 WASM은 0.5.5.10이며 1.0 데이터 채택 PR은 검증 중이다. [배포 파일](https://github.com/ackness/repoe/releases/tag/facts/1.0.0.1-1) · [채택 PR](https://github.com/ackness/pobr/pull/447) · [다른 계산기 검산](independent-dps.md)
+
+20:26·20:41의 Trade2 신규 8쌍은 글로벌과 카카오 원문에서 확인했다. 앱 사전은 기존 8,157행에 8행을 추가했고, 1.0 제작 모드와 연결할 때는 현행 API 양쪽에 남아 있는 8,065쌍을 별도로 사용한다. [거래 속성 대조](trade-stats-update.md)

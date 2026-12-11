@@ -196,4 +196,25 @@ describe('1.0 듀얼리스트 .build 가이드', () => {
     expect(JSON.parse(serializeOfficialBuildJson(parseOfficialBuildJson(output)!))).toEqual(file);
     expect(workstationFromGuide(guide, guide.stages[0].id, 'Duelist', bundle)).toBeNull();
   });
+
+  it('carries an explicitly named Master at Arms style into the opened workstation build', () => {
+    const guide = parseBuildGuide([
+      'Duelist / Master at Arms',
+      'Passives',
+      'Lessons in War: Mutewind',
+      'Skills',
+      'Spark',
+    ].join('\n'), launch, db);
+    expect(guide.passives).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: '635' }),
+      expect.objectContaining({ variantParentId: '635', variantEffectId: '19993' }),
+    ]));
+    const state = workstationFromGuide(guide, guide.stages[0].id, 'Duelist', launch);
+    expect(state).toMatchObject({
+      classId: 'Duelist',
+      ascendancyId: 'Master at Arms',
+      variantOverrides: { 635: '19993' },
+    });
+    expect(state?.allocatedNodeIds).toContain('635');
+  });
 });

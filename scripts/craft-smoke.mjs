@@ -114,6 +114,13 @@ await runOfflineBrowser(async page => {
   assert.equal(await page.getByRole('textbox', { name: '1.0 목표 아이템 원문' }).inputValue(), raw);
   console.log('PASS previous base: Attuned Wand uses the 1.0 pool, blocks legacy calculator comparisons, and never exposes seed/trial odds');
 
+  await tab('통합 DB');
+  await kind.selectOption('base');
+  await search.fill('Ethereal Blade');
+  await hits.getByRole('button').first().click();
+  await page.getByLabel('선택한 검색 결과').getByText(/카탈로그 전용/).waitFor();
+  await page.getByLabel('제작 데이터 버전').selectOption('0_5');
+  await page.getByText(/0.5 제작 시뮬레이션 · PoB2/).waitFor();
   let action, output;
   for (const [name, cap] of [['Thawing Charm', 2], ['Lesser Life Flask', 2], ['Waystone (Tier 1)', 6]]) {
     await tab('통합 DB');

@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { officialPassivesFromBuildState } from '../engine/guideExport';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,7 +26,7 @@ import {
 } from 'lucide-react';
 import { previewProposalOnState } from '../ai/proposalEngine';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
-import { PatchTreePreview } from '../components/PatchTreePreview';
+import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
@@ -43,6 +44,7 @@ import {
   findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { normalizePassiveVariantChoices } from '../engine/passiveVariantChoices';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -82,8 +84,8 @@ const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trad
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
-  const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2'>('main');
-  const [treeViewFilter, setTreeViewFilter] = useState<'all' | 'set1' | 'set2'>('all');
+  const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2' | 'ws3'>('main');
+  const [treeViewFilter, setTreeViewFilter] = useState<'all' | 'set1' | 'set2' | 'set3'>('all');
   const [treeSearch, setTreeSearch] = useState<string>('');
   const [searchMatchIdx, setSearchMatchIdx] = useState<number>(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -130,19 +132,25 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     }
     return {
       dpsLabel: completeDpsAvailable ? '유효 DPS' : '전체 DPS',
-      ehpLabel: completeDpsAvailable ? '유효 체력' : '부분 추정 EHP',
+      ehpLabel: completeDpsAvailable ? '유효 체력' : '전체 방어',
       dps: completeDpsText(report),
-      ehp: report ? report.overallEhp.toLocaleString() : '—',
+      ehp: report ? (completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외') : '—',
     };
   }, [precisePlayer, preciseOutputs, report, completeDpsAvailable]);
   const guide = store.officialBuildGuide;
   const activeInterval = guide.level_intervals[selectedIntervalIdx] ?? guide.level_intervals[0];
   const wsNodes = useMemo(() => normalizeWeaponSetNodes(pob.weaponSetNodes), [pob.weaponSetNodes]);
+  const thirdWeaponSetAvailable = hasThirdWeaponSet(pob);
   const passivePointUsage = useMemo(
     () => bundle ? calculatePassivePointUsage(bundle.tree, pob) : null,
     [bundle, pob],
   );
   const treeSpecs = pob.treeSpecs ?? [];
+
+  useEffect(() => {
+    if (!thirdWeaponSetAvailable && treeEditMode === 'ws3') setTreeEditMode('main');
+    if (!thirdWeaponSetAvailable && treeViewFilter === 'set3') setTreeViewFilter('all');
+  }, [thirdWeaponSetAvailable, treeEditMode, treeViewFilter]);
 
   // Clear import warnings when switching to another build unless this render is the import itself.
   const importedNowRef = useRef(false);
@@ -331,8 +339,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     [store.aiProposals],
   );
 
-  const activeSetup = report?.activeSetup ?? pob.skills[0];
-
   const { pob2History, pob2RedoCount, undoPob2Build, redoPob2Build, pushToast } = store;
   const canUndo = pob2History.length > 0;
   const canRedo = pob2RedoCount > 0;
@@ -385,7 +391,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const handleUniversalImport = async () => {
     const raw = shareCodeDraft.trim();
-    if (!raw || importingCode) return;
+    const importTree = bundle?.tree;
+    if (!raw || importingCode || !importTree) return;
     setImportingCode(true);
     try {
       const resolved = await resolveBuildImportInput(raw, store.serverUrl);
@@ -417,7 +424,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         return;
       }
       importedNowRef.current = true;
-      store.setPob2State(res.state);
+      store.setPob2State(normalizePassiveVariantChoices(importTree, res.state));
       setShareCodeDraft('');
       setShareModalOpen(false);
       setImportWarnings(res.warnings ?? []);
@@ -620,10 +627,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 부분 검증</span>
               </>
             )}
-            {pob.activeWeaponSet === 2 && (
+            {activeGearSet(pob) > 1 && (
               <>
                 <span className="inline-dot" />
-                <span className="tag tag-gold" style={{ fontSize: 11 }}>무기 세트 II</span>
+                <span className="tag tag-gold" style={{ fontSize: 11 }}>무기 세트 {'I'.repeat(activeGearSet(pob))}</span>
               </>
             )}
             {report && store.buildSubTab !== 'skills' && (
@@ -684,7 +691,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 void store.publishSharedItem(
                   'snapshot',
                   `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `DPS ${completeDpsText(report)} · EHP ${report.overallEhp.toLocaleString()} (${report.calculation.confidence}) · 패시브 ${report.allocatedPassiveCount}P · ${activeSetup?.linkSockets ?? 6}링크`,
+                  `전체 DPS ${completeDpsText(report)} · ${report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null ? `주무기 물리 기본률 ${report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : '주무기 물리 기본률 검증 범위 외'} · 전체 방어 ${report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
                   { pob2State: pob },
                 )
               }
@@ -779,14 +786,18 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
                 )}
                 <span>
-                  전체 DPS <strong className="gold">{completeDpsText(report)}</strong> · {completeDpsAvailable ? 'EHP' : '부분 추정 EHP'}{' '}
-                  <strong className="jade">{report.overallEhp.toLocaleString()}</strong> · 생명력{' '}
-                  <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong>
+                  전체 DPS <strong className="gold">{completeDpsText(report)}</strong> · {completeDpsAvailable ? 'EHP' : '전체 방어'}{' '}
+                  <strong className="jade">{completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'}</strong>
+                  {!completeDpsAvailable && report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null && (
+                    <> · 주무기 물리 기본률 <strong className="gold">{report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS</strong></>
+                  )}
+                  {completeDpsAvailable && <> · 생명력 <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong></>}
                 </span>
               </span>
               <span className="num">
-                원소 <strong>{report.eleResPct}%</strong> · 카오스 <strong>{report.chaosResPct}%</strong> · 물리 최대피격{' '}
-                <strong>{report.physMaxHit.toLocaleString()}</strong> · 잔여 정신력 <strong>{report.freeSpirit}</strong>
+                {completeDpsAvailable
+                  ? <>원소 <strong>{report.eleResPct}%</strong> · 카오스 <strong>{report.chaosResPct}%</strong> · 물리 최대피격 <strong>{report.physMaxHit.toLocaleString()}</strong> · 잔여 정신력 <strong>{report.freeSpirit}</strong></>
+                  : '저항 · 최대 피격 · 자원은 1.0 전체 의미론 검증 범위 외'}
               </span>
             </>
           )}
@@ -1250,8 +1261,18 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   >
                     무기 세트 II ({wsNodes.set2.length}/{passivePointUsage?.set2Cap ?? WEAPON_SET_PASSIVE_CAP})
                   </button>
+                  {thirdWeaponSetAvailable && (
+                    <button
+                      type="button"
+                      className={`segmented-btn ${treeEditMode === 'ws3' ? 'active' : ''}`}
+                      style={{ padding: '3px 9px', fontSize: 12 }}
+                      onClick={() => setTreeEditMode('ws3')}
+                    >
+                      무기 세트 III ({(wsNodes.set3 ?? []).length}/{passivePointUsage?.set3Cap ?? WEAPON_SET_PASSIVE_CAP})
+                    </button>
+                  )}
                 </div>
-                {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0) && (
+                {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0 || (wsNodes.set3?.length ?? 0) > 0) && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
@@ -1265,7 +1286,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>보기</span>
                 <div className="segmented" role="group" aria-label="패시브 소속 보기 필터">
-                  {([['all', '전체'], ['set1', 'I만'], ['set2', 'II만']] as const).map(([value, label]) => (
+                  {([['all', '전체'], ['set1', 'I만'], ['set2', 'II만'], ...(thirdWeaponSetAvailable ? [['set3', 'III만']] as const : [])] as const).map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
@@ -1424,15 +1445,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 )}
               </div>
 
-              {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0) && (
+              {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0 || (wsNodes.set3?.length ?? 0) > 0) && (
                 <details style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>
-                    소속 노드 목록 · I {wsNodes.set1.length}개 / II {wsNodes.set2.length}개
+                    소속 노드 목록 · I {wsNodes.set1.length}개 / II {wsNodes.set2.length}개 / III {(wsNodes.set3 ?? []).length}개
                   </summary>
                   <div style={{ display: 'flex', gap: 10, marginTop: 6, maxWidth: 520 }}>
-                    {([['I', wsNodes.set1], ['II', wsNodes.set2]] as const).map(([label, ids]) => (
+                    {([['I', wsNodes.set1], ['II', wsNodes.set2], ['III', wsNodes.set3 ?? []]] as const).map(([label, ids]) => (
                       <div key={label} style={{ minWidth: 0, flex: 1 }}>
-                        <strong style={{ color: label === 'I' ? '#f08675' : '#6fe6be' }}>{label}</strong>
+                        <strong style={{ color: label === 'I' ? '#f08675' : label === 'II' ? '#6fe6be' : '#a78bfa' }}>{label}</strong>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
                           {ids.slice(0, 12).map((id) => (
                             <button key={id} type="button" className="filter-chip" onClick={() => jumpToTreeNode(id)}>
@@ -1649,6 +1670,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   viewFilter={treeViewFilter}
                   allocationState={pob}
                   anointedNodeId={previewTree.anointedNodeId ?? null}
+                  variantOverrides={previewTree.variantOverrides}
                   powerHighlightIds={powerHighlightIds}
                   proposalAddedIds={proposalAddedNodeSet}
                   proposalRemovedIds={proposalRemovedNodeSet}
@@ -1666,10 +1688,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
                 <div className="panel-footer" style={{ padding: '9px 16px' }}>
                   <span>
-                    드래그 이동 · 휠 확대 · 좌클릭 배정 ({treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}) · 우클릭 해제
+                    드래그 이동 · 휠 확대 · 좌클릭 배정 ({treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : treeEditMode === 'ws2' ? '무기 세트 II' : '무기 세트 III'}) · 우클릭 해제
                     {' · '}<span style={{ color: '#e8c170' }}>● 공용</span>
                     {' · '}<span style={{ color: '#f08675' }}>━ I</span>
                     {' · '}<span style={{ color: '#6fe6be' }}>┄ II</span>
+                    {' · '}<span style={{ color: '#a78bfa' }}>┈ III</span>
                   </span>
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <button
@@ -1698,10 +1721,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <h2 className="panel-title">실시간 빌드 스냅샷</h2>
                     {precisePlayer ? (
                       <span className="tag tag-quiet">PoB2 정밀</span>
-                    ) : (
+                    ) : completeDpsAvailable ? (
                       <span className={`tag ${report.survivalGrade === '안정' ? 'tag-jade' : report.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
                         생존 {report.survivalGrade}
                       </span>
+                    ) : (
+                      <span className="tag tag-quiet">전체 수치 검증 범위 외</span>
                     )}
                   </div>
                   <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
@@ -1710,7 +1735,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
                         {precisePlayer
                           ? `${fmtInt(pobNum(precisePlayer, 'Life'))} / ${fmtInt(pobNum(precisePlayer, 'EnergyShield'))}`
-                          : `${report.totalLife.toLocaleString()} / ${report.totalEs.toLocaleString()}`}
+                          : completeDpsAvailable ? `${report.totalLife.toLocaleString()} / ${report.totalEs.toLocaleString()}` : '검증 범위 외'}
                       </span>
                     </div>
                     <div className="metric-cell" style={{ padding: '9px 13px' }}>
@@ -1718,7 +1743,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
                         {precisePlayer
                           ? `${fmtPct(Math.min(pobNum(precisePlayer, 'FireResist') ?? 0, pobNum(precisePlayer, 'ColdResist') ?? 0, pobNum(precisePlayer, 'LightningResist') ?? 0))} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`
-                          : `${report.eleResPct}% / ${report.chaosResPct}%`}
+                          : completeDpsAvailable ? `${report.eleResPct}% / ${report.chaosResPct}%` : '검증 범위 외'}
                       </span>
                     </div>
                     <div className="metric-cell" style={{ padding: '9px 13px' }}>
@@ -1726,7 +1751,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       <span className="num" style={{ fontSize: 14, fontWeight: 700 }}>
                         {precisePlayer
                           ? `${fmtInt(pobNum(precisePlayer, 'Str'))} / ${fmtInt(pobNum(precisePlayer, 'Dex'))} / ${fmtInt(pobNum(precisePlayer, 'Int'))}`
-                          : `${report.str} / ${report.dex} / ${report.int}`}
+                          : completeDpsAvailable ? `${report.str} / ${report.dex} / ${report.int}` : '검증 범위 외'}
                       </span>
                     </div>
                   </div>
@@ -1786,7 +1811,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                             className={`tag ${
                               previewNodeStatus ? 'tag-sky' : pob.anointedNodeId === activeNode.id
                                 ? 'tag-gold'
-                                : allocatedSet.has(activeNode.id) || wsNodes.set1.includes(activeNode.id) || wsNodes.set2.includes(activeNode.id)
+                                : allocatedSet.has(activeNode.id) || wsNodes.set1.includes(activeNode.id) || wsNodes.set2.includes(activeNode.id) || (wsNodes.set3 ?? []).includes(activeNode.id)
                                   ? 'tag-jade'
                                   : 'tag-quiet'
                             }`}
@@ -1797,6 +1822,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                 ? '무기 세트 I'
                                 : wsNodes.set2.includes(activeNode.id)
                                   ? '무기 세트 II'
+                                  : (wsNodes.set3 ?? []).includes(activeNode.id)
+                                    ? '무기 세트 III'
                                   : allocatedSet.has(activeNode.id)
                                     ? '배정됨'
                                     : '미배정')}
@@ -1875,15 +1902,26 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                               </div>
                             )}
 
+                            {activeNode.choiceEffects?.length ? (
+                              <LaunchTreeChoiceEffects
+                                node={activeNode}
+                                selectedEffectId={pob.variantOverrides?.[activeNode.id] ?? null}
+                                storageStatus={null}
+                                mode="build"
+                                allocated={allocatedSet.has(activeNode.id)}
+                                onSelect={(effectId) => store.setPob2PassiveVariantChoice(activeNode.id, effectId)}
+                              />
+                            ) : null}
+
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {activeNode.kind !== 'start' && activeNode.kind !== 'ascStart' && currentClass && (
                                 <button
                                   type="button"
                                   className="btn btn-sm"
                                   onClick={() => {
-                                    if (treeEditMode === 'ws1' || treeEditMode === 'ws2') {
-                                      const setNum: 1 | 2 = treeEditMode === 'ws1' ? 1 : 2;
-                                      const list = setNum === 1 ? wsNodes.set1 : wsNodes.set2;
+                                    if (treeEditMode !== 'main') {
+                                      const setNum: 1 | 2 | 3 = treeEditMode === 'ws1' ? 1 : treeEditMode === 'ws2' ? 2 : 3;
+                                      const list = setNum === 1 ? wsNodes.set1 : setNum === 2 ? wsNodes.set2 : wsNodes.set3 ?? [];
                                       if (list.includes(activeNode.id)) store.unallocatePob2WeaponSetNode(setNum, activeNode.id);
                                       else store.allocatePob2WeaponSetNode(setNum, activeNode.id);
                                       return;
@@ -1903,9 +1941,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                   }}
                                 >
                                   {treeEditMode !== 'main'
-                                    ? (treeEditMode === 'ws1' ? wsNodes.set1 : wsNodes.set2).includes(activeNode.id)
+                                    ? (treeEditMode === 'ws1' ? wsNodes.set1 : treeEditMode === 'ws2' ? wsNodes.set2 : wsNodes.set3 ?? []).includes(activeNode.id)
                                       ? '무기 세트 해제'
-                                      : `무기 세트 ${treeEditMode === 'ws1' ? 'I' : 'II'} 배정`
+                                      : `무기 세트 ${treeEditMode === 'ws1' ? 'I' : treeEditMode === 'ws2' ? 'II' : 'III'} 배정`
                                     : allocatedSet.has(activeNode.id)
                                       ? '이 노드 배정 해제'
                                       : '최단 경로로 배정하기'}

@@ -2,8 +2,8 @@
   "dateKst": "2026-12-11",
   "environment": "macOS arm64, Node 24.24.0, Chromium, isolated Tauri release profile",
   "vitest": {
-    "files": 73,
-    "passed": 856,
+    "files": 81,
+    "passed": 908,
     "skipped": 0
   },
   "rust": [
@@ -18,7 +18,7 @@
       "PASS AI proposal delete: pending/rejected/applied records removed, references cleaned, applied build and saved builds preserved across reload"
     ],
     "browser-smoke": [
-      "PASS build runtime: 0.5 → 1.0 → 0.5 preserves inputs, version-routes saved/compare reports, and gates unverified Full DPS",
+      "PASS build runtime: version-routes saved/compare reports, preserves inputs, shows verified Cyclone weapon rate in AI, and hides unverified full-character metrics",
       "PASS build: passive tree loads, node search accepts input, .build editor opens",
       "PASS AI coach: offline build inspector toggles",
       "PASS regex: vendor preset produces a quickslot that survives reload",
@@ -80,8 +80,14 @@
       "PASS offline: two quoted listings survived reload. Baseline and wand fit 18 Ex; 28 Ex helmet excluded.",
       "PASS proposal: applying equipped the quoted wand. Undo restored the original weapon."
     ],
+    "master-at-arms-set3-smoke": [
+      "PASS Master at Arms browser smoke: explicit unlock, Set III persistence, Knight invalidation, gear preservation"
+    ],
     "official-character-smoke": [
       "PASS official character: native PoB2 bridge converted file input into a separate validated vault build and a mid-import failure preserved the active vault build"
+    ],
+    "trade-stat-smoke": [
+      "PASS Trade2 stat UI smoke: exact ID, bilingual text, numeric template, and Kakao link"
     ],
     "tree-data-smoke": [
       "PASS Atlas graph: root-adjacent allocation, connected allocation, removal and reload persistence",
@@ -129,7 +135,7 @@
   },
   "gateOutput": {
     "tosGuard": "9 must-fail fixtures, allowlisted 27 commands",
-    "semgrep": "9 rules, 173 files, 0 findings",
+    "semgrep": "Ran 9 rules on 179 files: 0 findings.",
     "cargoDeny": "bans ok",
     "vendor": "ok: the committed bundle is Ochichan/PathOfBuilding-PoE2@8909711e5eb8ff5fd212d4787eb84cf1f380eb1c (1004 files, container e1694506266308e8a7816094b48670d4be33b577422299f62aadeb2b600048be)",
     "npmAudit": {
@@ -142,10 +148,49 @@
     }
   },
   "macos": {
-    "signing": "ad-hoc; codesign --verify --deep --strict passed",
+    "signing": "ad-hoc, codesign --verify --deep --strict passed",
     "notarized": false,
     "bundleIdentifier": "dev.ochichan.poe2helper",
     "version": "1.0.0",
-    "executableSha256": "46399cb609b17fe29fde91d516628f6f556915061644a25e28be875db1cdf4c9"
+    "executableSha256": "2c25b8dd86fdfd9f2830d28e6654e46c22d59593769a4a0f3ca5953f884a53f7"
+  },
+  "weaponMatrix": {
+    "weapons": 508,
+    "skills": 25,
+    "levels": 40,
+    "configurations": 2,
+    "checks": 1016000,
+    "calculated": 80360,
+    "rejected": 935640,
+    "familyChecks": {
+      "FishingRod": 2000,
+      "Dagger": 48000,
+      "One Hand Sword": 52000,
+      "Two Hand Sword": 72000,
+      "One Hand Axe": 42000,
+      "Two Hand Axe": 42000,
+      "One Hand Mace": 88000,
+      "Two Hand Mace": 86000,
+      "Spear": 74000,
+      "Claw": 26000,
+      "Warstaff": 78000,
+      "Flail": 42000,
+      "Wand": 38000,
+      "Staff": 38000,
+      "Bow": 74000,
+      "Crossbow": 76000,
+      "Sceptre": 32000,
+      "TrapTool": 44000,
+      "Talisman": 62000
+    }
+  },
+  "liveSet3Claude": "claude-live-set3.json",
+  "installedMacosCandidate": {
+    "signing": "ad-hoc, codesign --verify --deep --strict passed",
+    "notarized": false,
+    "bundleIdentifier": "dev.ochichan.poe2helper.releaseqa",
+    "version": "1.0.0",
+    "executableSha256": "0e3482fa99d887c92d24e51de36d4a68427b005dc17a330b7675306401bc525f",
+    "smoke": "Installed application started and the local control CLI discovered build.gear.weaponset.set."
   }
 }

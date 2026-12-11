@@ -342,7 +342,9 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 <p className="ai-welcome-sub">
                   현재 빌드 <strong>{store.pob2State.buildName}</strong>
                   {store.pob2Report
-                    ? ` (DPS ${completeDpsText(store.pob2Report)} · ${store.pob2Report.calculation.completeDpsAvailable ? 'EHP' : '부분 추정 EHP'} ${store.pob2Report.overallEhp.toLocaleString()})`
+                    ? store.pob2Report.calculation.completeDpsAvailable
+                      ? ` (DPS ${completeDpsText(store.pob2Report)} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
+                      : ` (전체 DPS·방어 검증 범위 외${store.pob2Report.calculation.verifiedWeaponPhysicalRate && store.pob2Report.calculation.primaryPhysicalDpsWithSupports !== null ? ` · 주무기 물리 기본률 ${store.pob2Report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : ''})`
                     : ''}
                   를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
                 </p>

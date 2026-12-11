@@ -21,6 +21,8 @@ export interface Pob2TreeNode {
   officialAscendancyId?: string;
   recipe?: [string, string, string];
   choiceEffects?: Pob2TreeChoiceEffect[];
+  /** Conditional positional branches sourced from GGG unlockConstraint effect IDs. */
+  choiceBranches?: Pob2TreeChoiceBranchSlot[];
   choiceOption?: boolean;
   choiceParentId?: string;
 }
@@ -32,6 +34,13 @@ export interface Pob2TreeChoiceEffect {
   grantedSkillProperties?: string[];
   grantedSkillStats?: string[];
   stats: string[];
+}
+
+export interface Pob2TreeChoiceBranchSlot {
+  /** Blank positional node shown until the parent effect is selected. */
+  placeholderNodeId: string;
+  /** Exact official effect ID -> released passive node occupying this position. */
+  nodesByEffectId: Record<string, string>;
 }
 
 export interface Pob2TreeProvenance {
@@ -97,12 +106,22 @@ export interface Pob2CalculationDataProvenance {
   generatedBy: string;
   levelRange: [number, number];
   activeSkillIds: string[];
-  coverage: 'verified_attack_base_multiplier';
+  weaponPhysicalRateSkillIds?: string[];
+  coverage: 'verified_attack_base_multiplier' | 'verified_attack_base_multiplier_and_weapon_rate';
+  independentVerification?: {
+    source: string;
+    matchedRateSkills: number;
+    matchedSocketables?: number;
+    socketableTextVariances?: { normal: string[]; bonded: string[] };
+    files: Record<string, string>;
+  };
   limitations: string[];
 }
 
 export interface Pob2ActiveSkill {
   weaponTypes?: string[];
+  rateWeaponClasses?: string[];
+  convertedPhysicalPct?: number;
   id: string;
   name: string;
   nameKo: string;
@@ -122,8 +141,10 @@ export interface Pob2ActiveSkill {
   dmgMultLv20: number;
   /** Exact client-derived attack multiplier by gem level when the source provides it. */
   damageMultiplierByLevel?: Record<string, number>;
-  /** Verified client field, retained for audit but not applied without complete PoB semantics. */
+  /** Verified client field; applied only by an independently matched primary weapon-rate model. */
   attackSpeedModifierPct?: number;
+  /** Independently matched primary stat-set model. It is not whole-skill DPS. */
+  weaponPhysicalRateModel?: 'ordinary_primary' | 'cyclone_primary';
   baseMinLv20: number;
   baseMaxLv20: number;
   desc: string;
@@ -150,9 +171,14 @@ export interface Pob2SupportGem {
   desc: string;
   calculationAvailable?: boolean;
   unavailableReason?: string;
+  verifiedEffects?: {
+    gainAllAsPhysicalPct: number;
+    elementalDamageFinalPct: number;
+  };
 }
 
 export interface Pob2GemsData {
+  releaseWeaponClasses?: Record<string, string>;
   weaponTypesByBase?: Record<string, string>;
   version: string;
   activeSkills: Pob2ActiveSkill[];
@@ -167,6 +193,29 @@ export interface Pob2SocketableItem {
   kind: string; // Rune | SoulCore | Talisman | Idol
   levelReq: number;
   slots: Record<string, string[]>;
+  slotRules?: Pob2SocketableSlotRule[];
+  gates?: {
+    uniqueItems: boolean;
+    corruptedSanctified: boolean;
+    jewellery: boolean;
+    chakraSlots: boolean;
+    socketBound: boolean;
+  };
+  limit?: string;
+  limitId?: string;
+  limitCount?: number;
+  calculationAvailable?: boolean;
+  unavailableReason?: string;
+  sourceDisagreements?: string[];
+}
+
+export interface Pob2SocketableSlotRule {
+  key: string;
+  category: string;
+  itemClasses: string[];
+  targets: string[];
+  mods: string[];
+  bondedMods?: string[];
 }
 
 export interface Pob2JewelItem {
@@ -188,18 +237,36 @@ export interface Pob2SocketablesData {
   calculation?: Pob2CalculationDataProvenance;
 }
 
-export type Pob2CalculationConfidence = 'verified_base' | 'partial' | 'estimate';
+export type Pob2CalculationConfidence = 'verified_rate' | 'verified_base' | 'partial' | 'estimate';
 
 export interface Pob2CalculationRuntimeInfo {
   dataVersion: string;
   gameVersion: string | null;
   engine: 'ts_fast';
   confidence: Pob2CalculationConfidence;
+  scope: 'whole_character_estimate' | 'verified_base_hit' | 'verified_primary_weapon_physical_rate';
+  context: {
+    classId: string;
+    ascendancyId: string;
+    activeWeaponSet: 1 | 2 | 3;
+    variantOverrides: Record<string, string>;
+  };
+  /** False for the bounded 1.0 weapon-rate model; no passive/ascendancy/item modifier is implied. */
+  includesCharacterModifiers: boolean;
   verifiedBaseMultiplier: boolean;
   verifiedBaseMultiplierPct: number | null;
-  /** Primary main-hand weapon average multiplied by the verified coefficient; not complete skill damage. */
+  /** Primary main-hand physical average multiplied by the verified coefficient; not complete skill damage. */
   primaryWeaponBaseHit: number | null;
   verifiedAttackSpeedModifierPct: number | null;
+  /** Exact primary physical hit rate using displayed main-hand physical damage and weapon APS. */
+  verifiedWeaponPhysicalRate: boolean;
+  weaponPhysicalRateModel: 'ordinary_primary' | 'cyclone_primary' | null;
+  weaponPhysicalAverage: number | null;
+  weaponAttacksPerSecond: number | null;
+  primaryPhysicalHit: number | null;
+  primaryPhysicalDps: number | null;
+  primaryPhysicalDpsWithSupports: number | null;
+  appliedVerifiedSupportIds: string[];
   completeDpsAvailable: boolean;
   limitations: string[];
 }
@@ -220,6 +287,12 @@ export interface EquippedGearSlot {
   slotId: GearSlotId;
   slotKo: string;
   runeSlotKeys: string[];
+  /** Exact current game item class when known (for example `Two Hand Mace` or `Warstaff`). */
+  itemClass?: string;
+  rarity?: 'normal' | 'magic' | 'rare' | 'unique';
+  corruptedSanctified?: boolean;
+  /** Special socket mechanics are source-visible but remain disabled until explicitly verified. */
+  socketContext?: 'normal' | 'jewellery' | 'chakra' | 'bonded';
   nameKo: string;
   baseType: string;
   itemLevel: number;
@@ -262,13 +335,15 @@ export interface SkillLinkSetup {
   enabled: boolean;
   groupName?: string;
   includeInFullDps?: boolean;
-  weaponSet?: 'both' | 1 | 2;
+  weaponSet?: 'both' | 1 | 2 | 3;
+  /** Explicit two-of-three mask in release PoB XML. */
+  allowedWeaponSets?: (1 | 2 | 3)[];
   /** PoB2 group has both set1 and set2 disabled. Distinct from disabling the whole group. */
   weaponSetExcluded?: boolean;
   disabledSupportIndices?: number[];
   grantedBySlot?: GearSlotId;
   /** Weapon set containing the item which granted this group, when source metadata identifies it. */
-  grantedWeaponSet?: 1 | 2;
+  grantedWeaponSet?: 1 | 2 | 3;
   count?: number;
 }
 
@@ -314,6 +389,7 @@ export interface Pob2GearSet {
   };
   /** A true slot in weapon set II refers to the corresponding set I item. */
   weaponSet2Shared?: Pob2WeaponSetSharedSlots;
+  weaponSet3?: { weapon: EquippedGearSlot; offhand: EquippedGearSlot };
   flasks?: Pob2FlaskSlot[];
   charms?: Pob2CharmSlot[];
 }
@@ -348,6 +424,8 @@ export interface Pob2PassivePointBudget {
 }
 
 export interface Pob2TreeSpec {
+  classId?: string;
+  ascendancyId?: string;
   id: string;
   nameKo: string;
   allocatedNodeIds: string[];
@@ -418,13 +496,14 @@ export interface Pob2BuildState {
   treeVersion?: string;
   /** Saved while previewing 1.0 so returning to 0.5 restores the build's estimate settings. */
   patch05EstimateRules?: Pick<Pob2BuildState, 'rule10ZeroTreeCrit' | 'rule10AllowDupSupports'>;
-  activeWeaponSet?: 1 | 2;
+  activeWeaponSet?: 1 | 2 | 3;
   weaponSet2?: {
     weapon: EquippedGearSlot;
     offhand: EquippedGearSlot;
   };
   /** A true slot in weapon set II refers to the corresponding set I item. */
   weaponSet2Shared?: Pob2WeaponSetSharedSlots;
+  weaponSet3?: { weapon: EquippedGearSlot; offhand: EquippedGearSlot };
   flasks?: Pob2FlaskSlot[];
   charms?: Pob2CharmSlot[];
   itemStash?: Pob2StashedItem[];

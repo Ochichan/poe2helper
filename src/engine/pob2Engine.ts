@@ -1,3 +1,5 @@
+import { isEmptyGearSlot } from './pobItemText';
+import { activeGearSet, gearInWeaponSet, type ActiveGearSet } from './activeGear';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -34,6 +36,7 @@ import {
 } from './buildConfigEngine';
 import { skillAvailableInSet, skillWeaponCompatible } from './weaponSetScenario';
 import { isCompleteBuildState } from './buildStateGuard';
+export { getSocketableModsForGearSlot, isSocketableCompatibleWithSlot, isSocketableLimitCompatible } from './pob2Socketables';
 
 const MAX_SAFE = 1_000_000;
 const safeFinite = (v: number, fb = 0) => (Number.isFinite(v) ? v : fb);
@@ -49,18 +52,14 @@ export type CalcSourceCategory =
   | 'gearBase' | 'gearMod' | 'rune' | 'flask' | 'charm' | 'support' | 'custom' | 'derived';
 
 export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
-  if (state.activeWeaponSet !== 2 || !state.weaponSet2) return state.gear;
-  return {
-    ...state.gear,
-    weapon: state.weaponSet2Shared?.weapon ? state.gear.weapon : state.weaponSet2.weapon,
-    offhand: state.weaponSet2Shared?.offhand ? state.gear.offhand : state.weaponSet2.offhand,
-  };
+  return gearInWeaponSet(state, activeGearSet(state));
 }
 
 export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
   const ws = state.weaponSetNodes;
   if (!ws) return state.allocatedNodeIds;
-  const a = state.activeWeaponSet === 2 ? ws.set2 : ws.set1;
+  const set = activeGearSet(state);
+  const a = set === 3 ? ws.set3 : set === 2 ? ws.set2 : ws.set1;
   return !a || a.length === 0 ? state.allocatedNodeIds : [...new Set([...state.allocatedNodeIds, ...a])];
 }
 
@@ -692,7 +691,9 @@ function getSockIdx(data: Pob2SocketablesData): SockIdx {
   }
   for (const item of data.socketables) {
     const slots: Record<string, CompiledLine[]> = {};
-    for (const k in item.slots) slots[k] = item.slots[k].map(compileStatLine);
+    if (item.calculationAvailable !== false) {
+      for (const k in item.slots) slots[k] = item.slots[k].map(compileStatLine);
+    }
     rMap.set(item.id, { item, slots });
   }
   const si: SockIdx = { jMap, rMap };
@@ -787,15 +788,6 @@ export function findAllocatedNodesInRadius(
   return { smallCount, notableCount, nodeIds };
 }
 
-export function getSocketableModsForGearSlot(item: Pob2SocketableItem, slot: EquippedGearSlot): string[] {
-  for (const k of slot.runeSlotKeys) if (item.slots[k]?.length) return item.slots[k];
-  return [];
-}
-
-export function isSocketableCompatibleWithSlot(item: Pob2SocketableItem, slot: EquippedGearSlot): boolean {
-  return slot.runeSlotKeys.some((k) => Boolean(item.slots[k]?.length));
-}
-
 const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
   const verifiedLevels = sk.damageMultiplierByLevel ? Object.keys(sk.damageMultiplierByLevel).map(Number).filter(Number.isFinite) : [];
@@ -830,10 +822,24 @@ export function calculationRuntimeInfo(
       gameVersion: null,
       engine: 'ts_fast',
       confidence: 'estimate',
+      scope: 'whole_character_estimate',
+      context: {
+        classId: state.classId, ascendancyId: state.ascendancyId,
+        activeWeaponSet: activeGearSet(state), variantOverrides: { ...(state.variantOverrides ?? {}) },
+      },
+      includesCharacterModifiers: true,
       verifiedBaseMultiplier: false,
       verifiedBaseMultiplierPct: null,
       primaryWeaponBaseHit: null,
       verifiedAttackSpeedModifierPct: null,
+      verifiedWeaponPhysicalRate: false,
+      weaponPhysicalRateModel: null,
+      weaponPhysicalAverage: null,
+      weaponAttacksPerSecond: null,
+      primaryPhysicalHit: null,
+      primaryPhysicalDps: null,
+      primaryPhysicalDpsWithSupports: null,
+      appliedVerifiedSupportIds: [],
       completeDpsAvailable: true,
       limitations: ['compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
     };
@@ -842,22 +848,136 @@ export function calculationRuntimeInfo(
   const limitations = [...provenance.limitations];
   const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))]) && skill?.isAttack === true;
   if (!verifiedBaseMultiplier) limitations.push(`active skill ${setup?.activeSkillId ?? '<none>'} is outside verified 1.0 coverage`);
-  if ((setup?.supportIds.length ?? 0) > 0) limitations.push('linked supports are outside verified 1.0 coverage');
+  const enabledSupportIds = (setup?.supportIds ?? []).slice(0, Math.max(0, (setup?.linkSockets ?? 1) - 1))
+    .filter((_, index) => !(setup?.disabledSupportIndices ?? []).includes(index));
+  if (enabledSupportIds.some((id) => gemsData.supportGems.find((support) => support.id === id)?.calculationAvailable !== true)) {
+    limitations.push('one or more enabled supports are outside verified 1.0 coverage');
+  }
   if (state.allocatedNodeIds.some((id) => tree.nodes[id] && !['start', 'ascStart'].includes(tree.nodes[id].kind))) limitations.push('allocated passive effects use the partial compact parser');
   if (Object.values(state.gear).some((item) => item.modLines.length > 0)) limitations.push('item modifier effects use the compact parser');
   if (Object.values(state.socketedJewels).some(Boolean) || Object.values(state.gear).some((item) => item.socketedIds.length > 0)) limitations.push('jewels and socketables are outside verified 1.0 coverage');
+  if (Object.keys(state.variantOverrides ?? {}).length > 0) limitations.push('selected ascendancy style effects are recorded but not applied to the verified weapon rate');
   if (tree.version !== provenance.dataVersion || socketablesData.version !== provenance.dataVersion) limitations.push('runtime dataset versions do not match');
   return {
     dataVersion: provenance.dataVersion,
     gameVersion: provenance.gameVersion,
     engine: 'ts_fast',
     confidence: verifiedBaseMultiplier && limitations.length === provenance.limitations.length ? 'verified_base' : 'partial',
+    scope: 'verified_base_hit',
+    context: {
+      classId: state.classId, ascendancyId: state.ascendancyId,
+      activeWeaponSet: activeGearSet(state), variantOverrides: { ...(state.variantOverrides ?? {}) },
+    },
+    includesCharacterModifiers: false,
     verifiedBaseMultiplier,
     verifiedBaseMultiplierPct: verifiedBaseMultiplier ? (skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))] ?? null) : null,
     primaryWeaponBaseHit: null,
     verifiedAttackSpeedModifierPct: verifiedBaseMultiplier ? (skill?.attackSpeedModifierPct ?? null) : null,
+    verifiedWeaponPhysicalRate: false,
+    weaponPhysicalRateModel: skill?.weaponPhysicalRateModel ?? null,
+    weaponPhysicalAverage: null,
+    weaponAttacksPerSecond: null,
+    primaryPhysicalHit: null,
+    primaryPhysicalDps: null,
+    primaryPhysicalDpsWithSupports: null,
+    appliedVerifiedSupportIds: [],
     completeDpsAvailable: false,
     limitations: [...new Set(limitations)],
+  };
+}
+
+export interface VerifiedWeaponPhysicalRateResult {
+  available: boolean;
+  reason: string | null;
+  model: 'ordinary_primary' | 'cyclone_primary' | null;
+  weaponPhysicalAverage: number | null;
+  attacksPerSecond: number | null;
+  physicalHit: number | null;
+  physicalDps: number | null;
+  physicalDpsWithSupports: number | null;
+  appliedSupportIds: string[];
+}
+
+const rateRound = (value: number): number => Math.round(value * 10_000) / 10_000;
+
+export function calculateVerifiedWeaponPhysicalRate(
+  skill: Pob2ActiveSkill | null | undefined,
+  setup: SkillLinkSetup | null | undefined,
+  weapon: EquippedGearSlot,
+  offhand: EquippedGearSlot,
+  supports: Pob2SupportGem[],
+  coefficientPct: number | null,
+  releaseClasses: Record<string, string> = {},
+): VerifiedWeaponPhysicalRateResult {
+  const unavailable = (reason: string): VerifiedWeaponPhysicalRateResult => ({
+    available: false, reason, model: skill?.weaponPhysicalRateModel ?? null,
+    weaponPhysicalAverage: null, attacksPerSecond: null, physicalHit: null, physicalDps: null,
+    physicalDpsWithSupports: null, appliedSupportIds: [],
+  });
+  if (!skill?.weaponPhysicalRateModel || coefficientPct === null) return unavailable('active skill has no independently verified primary weapon-rate model');
+  if (!setup) return unavailable('active skill setup is missing');
+  const physicalAverage = ((weapon.physMin ?? 0) + (weapon.physMax ?? 0)) / 2;
+  const weaponAps = weapon.attacksPerSec ?? 0;
+  if (!(physicalAverage > 0) || !(weaponAps > 0)) return unavailable('main-hand physical damage and attacks per second are required');
+  const classOf = (item: EquippedGearSlot) => {
+    const key = item.baseType.trim().toLowerCase();
+    return Object.hasOwn(releaseClasses, key) ? releaseClasses[key] : null;
+  };
+  const weaponClass = classOf(weapon);
+  if (!weaponClass) return unavailable('main-hand base is absent from the verified 1.0 weapon catalogue');
+  if (!skill.rateWeaponClasses?.includes(weaponClass)) {
+    return unavailable(`main-hand weapon is not in the skill's verified weapon restrictions (${skill.weaponTypes?.join(', ')})`);
+  }
+  if (!isEmptyGearSlot(offhand)) {
+    const offhandClass = classOf(offhand);
+    if (!offhandClass) return unavailable('offhand base is absent from the verified 1.0 equipment catalogue');
+    if (!['TowerShield', 'CrestShield', 'Targe', 'Buckler', 'Shield', 'Focus', 'Quiver'].includes(offhandClass)) {
+      return unavailable('dual-wield hit ordering is outside the verified primary weapon-rate model');
+    }
+    if (weaponClass.startsWith('Two Hand ') || ['Warstaff', 'Talisman'].includes(weaponClass) || offhandClass === 'Quiver') {
+      return unavailable('this offhand combination is outside the verified primary weapon-rate model');
+    }
+  }
+  const enabledIds = setup.supportIds.slice(0, Math.max(0, setup.linkSockets - 1))
+    .filter((_, index) => !(setup.disabledSupportIndices ?? []).includes(index));
+  const linked = enabledIds.map((id) => supports.find((support) => support.id === id));
+  if (linked.some((support) => !support || support.calculationAvailable !== true)) {
+    return unavailable('one or more enabled supports are outside verified 1.0 coverage');
+  }
+  if (linked.some((support) => support!.id !== 'SupportBrutalityPlayer')) {
+    return unavailable('only Brutality I is supported by the verified primary weapon-rate model');
+  }
+  if (enabledIds.filter((id) => id === 'SupportBrutalityPlayer').length > 1) {
+    return unavailable('duplicate Brutality I links are not a supported game configuration');
+  }
+  const brutality = linked.find((support) => support?.id === 'SupportBrutalityPlayer');
+  if (brutality && ((weapon.eleMin ?? 0) > 0 || (weapon.eleMax ?? 0) > 0)) {
+    return unavailable('Brutality I with mixed physical and elemental weapon damage is outside the verified operation-order scope');
+  }
+  const speedFactor = 1 + (skill.attackSpeedModifierPct ?? 0) / 100;
+  if (!(speedFactor > 0)) return unavailable('verified attack-speed field does not produce a positive action rate');
+  const attacksPerSecond = weaponAps * speedFactor;
+  const convertedPct = skill.convertedPhysicalPct;
+  if (convertedPct === undefined || !Number.isFinite(convertedPct) || convertedPct < 0 || convertedPct > 100) {
+    return unavailable('skill conversion has no verified release value');
+  }
+  if (brutality && convertedPct > 0) return unavailable('Brutality I with intrinsic skill conversion requires a verified damage-order model');
+  const physicalHit = physicalAverage * coefficientPct / 100 * (1 - convertedPct / 100);
+  const physicalDps = physicalHit * attacksPerSecond;
+  const gainPct = brutality?.verifiedEffects?.gainAllAsPhysicalPct ?? 0;
+  if (brutality && (gainPct !== 25 || brutality.verifiedEffects?.elementalDamageFinalPct !== -50)) {
+    return unavailable('Brutality I source constants do not match the pinned verified effect');
+  }
+  return {
+    available: true,
+    reason: null,
+    model: skill.weaponPhysicalRateModel,
+    weaponPhysicalAverage: rateRound(physicalAverage),
+    attacksPerSecond: rateRound(attacksPerSecond),
+    physicalHit: rateRound(physicalHit),
+    physicalDps: rateRound(physicalDps),
+    physicalDpsWithSupports: rateRound(physicalDps * (1 + gainPct / 100)),
+    appliedSupportIds: brutality ? [brutality.id] : [],
   };
 }
 
@@ -1070,7 +1190,7 @@ function estimateAttrRequirements(
   gear: Record<GearSlotId, EquippedGearSlot>,
   skills: readonly SkillLinkSetup[],
   gi: GemsIdx,
-  actWs: 1 | 2,
+  actWs: ActiveGearSet,
   state: Pob2BuildState,
 ): [number, number, number] {
   let reqStr = 0;
@@ -1120,7 +1240,7 @@ function executePob2Build(
   let setup: SkillLinkSetup | null = null;
   for (let i = 0; i < state.skills.length; i++) if (state.skills[i].id === state.activeSkillSetupId) { setup = state.skills[i]; break; }
   if (!setup && state.skills.length > 0) setup = state.skills[0];
-  const actWs = state.activeWeaponSet ?? 1;
+  const actWs = activeGearSet(state);
   if (setup && !skillAvailableInSet(setup, actWs, state)) setup = null;
   let cAct = setup ? (gi.actMap.get(setup.activeSkillId) ?? null) : null;
   if (setup && (state.activeWeaponSet || state.weaponSet2 || setup.weaponSet) &&
@@ -1151,7 +1271,11 @@ function executePob2Build(
   if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
   const gear = resolveEffectiveGear(state);
-  const scopedNodes = actWs === 2 ? state.weaponSetNodes?.set2 : state.weaponSetNodes?.set1;
+  const scopedNodes = actWs === 3
+    ? state.weaponSetNodes?.set3
+    : actWs === 2
+      ? state.weaponSetNodes?.set2
+      : state.weaponSetNodes?.set1;
   const aEp = ++ti.aEp, aSeen = ti.aSeen;
   const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (scopedNodes?.length ?? 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
   let nLen = 0;
@@ -1159,10 +1283,9 @@ function executePob2Build(
     const u = ti.id2i.get(state.allocatedNodeIds[i]);
     if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
   }
-  if (state.weaponSetNodes) {
-    const ws = actWs === 2 ? state.weaponSetNodes.set2 : state.weaponSetNodes.set1;
-    if (ws) for (let i = 0; i < ws.length; i++) {
-      const u = ti.id2i.get(ws[i]);
+  if (scopedNodes) {
+    for (let i = 0; i < scopedNodes.length; i++) {
+      const u = ti.id2i.get(scopedNodes[i]);
       if (u !== undefined && aSeen[u] !== aEp) { aSeen[u] = aEp; nArr[nLen++] = u; }
     }
   }
@@ -1315,7 +1438,14 @@ function executePob2Build(
     if (D[5] > 0 && D[6] > 0) { hpCritB = Math.floor(hpEs / D[6]) * D[5]; buf[30] += hpCritB; }
     if (D[7] > 0 && D[8] > 0) { hpSpdM = 1 + (Math.floor(hpEva / D[8]) * D[7]) / 100; buf[27] *= hpSpdM; }
   }
-  const shield = (offh.runeSlotKeys.includes('shield') || offh.runeSlotKeys.includes('buckler')) && Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
+  const defensiveOffhand = Boolean((offh.armour ?? 0) > 0 || (offh.evasion ?? 0) > 0 || (offh.energyShield ?? 0) > 0);
+  // The 0.5 calculator historically received the broad default offhand keys when creating or
+  // importing a Focus, which enabled its estimated block multiplier. Keep that frozen model
+  // stable even though release socket matching now uses precise item classes.
+  const shield = defensiveOffhand && ((tree.version === '0_5' && (offh.itemClass === 'Focus' || state.treeVersion === '0_1'))
+    || offh.runeSlotKeys.includes('shield')
+    || offh.runeSlotKeys.includes('buckler')
+    || ['Shield', 'TowerShield', 'CrestShield', 'Targe', 'Buckler'].includes(offh.itemClass ?? ''));
 
   const actSups: CSup[] = [];
   resetSupV(SUP_V);
@@ -1367,9 +1497,10 @@ function executePob2Build(
     totMore = Math.round(rTotMore * 100) / 100; totInc = Math.round(rTotInc); totPen = Math.round(rTotPen); totExt = Math.round(rTotExt);
     manaCast = Math.max(0, Math.round(safeFinite(SB_OUT[5] * SUP_V[9])));
     if (gemsData.calculation) {
-      // The 1.0 fallback verifies primary hit coefficients, not complete action-rate/resource
-      // semantics. Keep the base hit auditable but never present an inferred complete DPS.
+      // Versioned 1.0 outputs live only in report.calculation. Never leak the legacy compact
+      // character estimate into fields consumers historically treat as whole-skill DPS.
       effDps = 0;
+      avgHit = 0;
       aps = 0;
       manaCast = 0;
     }
@@ -1465,12 +1596,26 @@ function executePob2Build(
   const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
 
   const calculation = calculationRuntimeInfo(tree, gemsData, socketablesData, state);
-  if (calculation.verifiedBaseMultiplier && sk) {
-    calculation.verifiedBaseMultiplierPct = sk.damageMultiplierByLevel?.[String(effGemLvl)] ?? calculation.verifiedBaseMultiplierPct;
-  }
   if (calculation.verifiedBaseMultiplierPct !== null) {
-    const primaryAverage = ((wpn.physMin ?? 0) + (wpn.eleMin ?? 0) + (wpn.physMax ?? 0) + (wpn.eleMax ?? 0)) / 2;
-    calculation.primaryWeaponBaseHit = Math.round(primaryAverage * calculation.verifiedBaseMultiplierPct) / 100;
+    const primaryPhysicalAverage = ((wpn.physMin ?? 0) + (wpn.physMax ?? 0)) / 2;
+    calculation.primaryWeaponBaseHit = Math.round(primaryPhysicalAverage * calculation.verifiedBaseMultiplierPct) / 100;
+    const rate = calculateVerifiedWeaponPhysicalRate(
+      sk, setup, wpn, offh, gemsData.supportGems, calculation.verifiedBaseMultiplierPct, gemsData.releaseWeaponClasses,
+    );
+    if (rate.available) {
+      calculation.confidence = 'verified_rate';
+      calculation.scope = 'verified_primary_weapon_physical_rate';
+      calculation.verifiedWeaponPhysicalRate = true;
+      calculation.weaponPhysicalRateModel = rate.model;
+      calculation.weaponPhysicalAverage = rate.weaponPhysicalAverage;
+      calculation.weaponAttacksPerSecond = rate.attacksPerSecond;
+      calculation.primaryPhysicalHit = rate.physicalHit;
+      calculation.primaryPhysicalDps = rate.physicalDps;
+      calculation.primaryPhysicalDpsWithSupports = rate.physicalDpsWithSupports;
+      calculation.appliedVerifiedSupportIds = rate.appliedSupportIds;
+    } else if (calculation.weaponPhysicalRateModel && rate.reason) {
+      calculation.limitations = [...new Set([...calculation.limitations, rate.reason])];
+    }
   }
   return {
     trace,

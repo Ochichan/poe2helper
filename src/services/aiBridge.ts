@@ -145,6 +145,17 @@ export async function probeClaudeCli(): Promise<ClaudeCliProbeResult> {
   }
 }
 
+/** Keep an independently verified Claude CLI probe from being hidden by a blocked/stale vault refresh. */
+export function mergeClaudeCliReadiness(
+  status: AiAuthStatus,
+  probe: ClaudeCliProbeResult,
+): AiAuthStatus {
+  return {
+    ...status,
+    claudeCli: probe.installed || !status.claudeCli.installed ? probe : status.claudeCli,
+  };
+}
+
 export async function loginOpenAiSiwc(): Promise<AiAuthStatus> {
   if (!isTauriRuntime()) {
     throw new Error('ChatGPT 구독 OAuth 로그인은 데스크톱 앱(Windows/macOS)에서 사용할 수 있습니다.');

@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
@@ -81,6 +82,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     if (!bundle) return [];
     const q = activeSkillQuery.trim().toLowerCase();
     return bundle.gems.activeSkills
+      .filter(g => !g.name.startsWith('[DNT-UNUSED]'))
       .filter((g) => (includeSpiritSkillsInPicker ? true : !g.isBuff && g.spiritCost === 0))
       .filter((g) => !q || g.nameKo.toLowerCase().includes(q) || g.name.toLowerCase().includes(q) || g.tagString.toLowerCase().includes(q))
       .slice(0, 100);
@@ -91,6 +93,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     const q = supportSearch.trim().toLowerCase();
     return bundle.gems.supportGems
       .filter((g) => {
+        if (g.name.startsWith('[DNT-UNUSED]')) return false;
         if (supportFilterMode === 'dps') {
           const hasStat =
             g.moreDmgPct !== 0 ||
@@ -143,7 +146,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               {(skillsSummary.fullDps > 0 ? skillsSummary.fullDps : report.effectiveDps).toLocaleString()}
             </span>
             <span className="kpi-meta">
-              유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {pob.activeWeaponSet === 2 ? 'II' : 'I'}
+              유효 체력 {report.overallEhp.toLocaleString()} · 물리 최대피격 {report.physMaxHit.toLocaleString()} · 무기 세트 {'I'.repeat(activeGearSet(pob))}
             </span>
           </div>
           <div className="metric-cell">
@@ -236,7 +239,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     </td>
                     <td className="nowrap">
                       <span className={`tag ${row.weaponSet === 'both' ? 'tag-quiet' : row.activeInCurrentWeaponSet ? 'tag-jade' : 'tag-crimson'}`}>
-                        {row.castSet === null ? '사용 불가' : row.activeInCurrentWeaponSet ? (row.weaponSet === 'both' ? '공용' : `세트 ${row.castSet === 1 ? 'I' : 'II'}`) : `교체 → ${row.castSet === 1 ? 'I' : 'II'}`}
+                        {row.castSet === null ? '사용 불가' : row.activeInCurrentWeaponSet ? (row.weaponSet === 'both' ? '공용' : `세트 ${'I'.repeat(row.castSet)}`) : `교체 → ${'I'.repeat(row.castSet)}`}
                       </span>
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
@@ -368,18 +371,18 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">선택 스킬 상세 · 링크 소켓</h2>
             <div className="segmented" role="group" aria-label="스킬 무기 세트 지정">
-              {(['both', 1, 2] as const).map((ws) => (
+              {(['both', 1, 2, 3] as const).filter(ws => ws !== 3 || hasThirdWeaponSet(pob)).map((ws) => (
                 <button
                   key={String(ws)}
                   type="button"
-                  className={`segmented-btn ${(activeSetup.weaponSet ?? 'both') === ws ? 'active' : ''}`}
+                  className={`segmented-btn ${(activeSetup.allowedWeaponSets ? ws !== 'both' && activeSetup.allowedWeaponSets.includes(ws) : (activeSetup.weaponSet ?? 'both') === ws) ? 'active' : ''}`}
                   style={{ padding: '3px 9px', fontSize: 12 }}
                   disabled={(ws !== 'both' && skillRequiresBothSets(activeSetup)) ||
                     Boolean(activeSetup.grantedWeaponSet && (activeSetup.grantedBySlot === 'weapon' || activeSetup.grantedBySlot === 'offhand') &&
                       !pob.weaponSet2Shared?.[activeSetup.grantedBySlot] && ws !== activeSetup.grantedWeaponSet)}
-                  onClick={() => store.updatePob2SkillSetup(activeSetup.id, { weaponSet: ws, weaponSetExcluded: false })}
+                  onClick={() => store.updatePob2SkillSetup(activeSetup.id, { weaponSet: ws, allowedWeaponSets: undefined, weaponSetExcluded: false })}
                 >
-                  {ws === 'both' ? '공용' : ws === 1 ? '무기 I' : '무기 II'}
+                  {ws === 'both' ? '공용' : `무기 ${'I'.repeat(ws)}`}
                 </button>
               ))}
             </div>
@@ -779,6 +782,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     const free = pobNum(p, 'SpiritUnreserved') ?? 0;
                     return `PoB2 정밀 · 점유 ${fmtInt(Math.max(0, total - free))} / ${fmtInt(total)}`;
                   }
+                  if (!completeDpsAvailable) return '점유 · 정신력 검증 범위 외';
                   return `${store.pobPrecise.view.available ? '간이 추정 · ' : ''}점유 ${report.reservedSpirit} / ${report.totalSpirit}`;
                 })()}
               </span>
