@@ -127,6 +127,15 @@ function readGuide(source: string): string {
 }
 
 type Term = GuidePassive & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
+type GuideSection = 'skills' | 'passives' | 'gear' | 'general';
+
+function termGroup(term: Term): GuideSection | 'class' | 'ascendancy' {
+  if (term.kind === 'active' || term.kind === 'support') return 'skills';
+  if (term.kind === 'passive') return 'passives';
+  if (term.kind === 'item') return 'gear';
+  return term.kind;
+}
+
 function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) {
   const byDisplayName = new Map<string, Term[]>();
   const byExactId = new Map<string, Term>();
@@ -189,10 +198,15 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
     .sort((a, b) => b.length - a.length).map(escape);
   // Start/end on a word boundary, including Hangul, without consuming adjacent punctuation.
   const regex = new RegExp('(^|[^\\p{L}\\p{N}_])(' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
-  return (line: string, section: number, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
+  return (line: string, section: number, context: GuideSection, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
     const name = fold(matched);
     let term = byExactId.get(name);
-    const candidates = byDisplayName.get(name) ?? [];
+    let candidates = byDisplayName.get(name) ?? [];
+    if (!term && candidates.length > 1) {
+      // Preserve the original kind priority in prose. Section headings disambiguate cross-kind names.
+      const group = candidates.some(candidate => termGroup(candidate) === context) ? context : termGroup(candidates[0]);
+      candidates = candidates.filter(candidate => termGroup(candidate) === group);
+    }
     if (!term && candidates.length === 1) term = candidates[0];
     if (!term && candidates.length > 1) {
       // A granted active and socketed support may share a display name (for example
@@ -292,7 +306,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   let ascendancyId: string | null = null;
   let slot: string | null = null;
   let linkedTo: string | null = null;
-  let inSkills = false;
+  let context: GuideSection = 'general';
   function getStage(title = '전체 구간', minLevel: number | null = null, maxLevel: number | null = null) {
     let stage = stages.find(s => s.title === title);
     if (!stage) {
@@ -314,24 +328,26 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       : hasVariantMenu ? null : stageHeading(line);
     if (heading) {
       stage = getStage(heading.title, heading.minLevel, heading.maxLevel);
-      slot = null; linkedTo = null; inSkills = false;
+      slot = null; linkedTo = null; context = 'general';
     }
     const gear = slotHeading.exec(line);
     let optionText = '';
     if (gear) {
       slot = SLOT_ALIAS[fold(gear[1])]; optionText = gear[2] ?? '';
-      linkedTo = null; inSkills = false;
+      linkedTo = null; context = 'gear';
     } else if (GEAR_SECTION.test(line)) {
-      slot = 'Any'; inSkills = false; linkedTo = null;
+      slot = 'Any'; context = 'gear'; linkedTo = null;
     } else if (SKILL_SECTION.test(line)) {
-      slot = null; inSkills = true;
-    } else if (/^(?:passives?|keystones?|passive tree|overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
-      slot = null; inSkills = false; linkedTo = null;
+      slot = null; context = 'skills';
+    } else if (/^(?:passives?|keystones?|passive tree)\s*:?$/i.test(line)) {
+      slot = null; context = 'passives'; linkedTo = null;
+    } else if (/^(?:overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
+      slot = null; context = 'general'; linkedTo = null;
     } else if (slot) {
       optionText = line;
     }
     const hits: Term[] = [];
-    let translated = localize(line, section, t => {
+    let translated = localize(line, section, context, t => {
       hits.push(t);
       if (t.nameKo !== t.nameEn) glossary.set(t.nameEn, t.nameKo);
       if (t.kind === 'class' || t.kind === 'ascendancy') {
@@ -367,9 +383,9 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     if (!gear && (gemLine || bareLinks || (hasVariants && stage && gems.length > 0))) {
       slot = null;
       optionText = '';
-      inSkills = true;
+      context = 'skills';
     }
-    if (!slot && (gemLine || inSkills || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
+    if (!slot && (gemLine || context === 'skills' || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
       for (const gem of gems) {
         stage ??= getStage();
         const parent = gem.kind === 'support' ? linkedTo : null;

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import {
@@ -158,19 +159,22 @@ describe('shared passive allocation planner', () => {
 
 const manifoldTree: Pob2TreeData = {
   ...tree,
+  classes: [{ ...tree.classes[0], ascendancies: [{ id: 'Master at Arms', name: 'Master at Arms', nameKo: '마스터 앳 암즈', startNodeId: 'asc' }] }],
   nodes: {
-    s: node('s', 'start', [MANIFOLD_MASTER_NODE_ID, 'a']),
-    [MANIFOLD_MASTER_NODE_ID]: node(MANIFOLD_MASTER_NODE_ID, 'notable', ['s', 'free-a', 'free-b']),
+    s: node('s', 'start', ['a']),
+    asc: node('asc', 'ascStart', [MANIFOLD_MASTER_NODE_ID], { asc: 'Master at Arms' }),
+    [MANIFOLD_MASTER_NODE_ID]: node(MANIFOLD_MASTER_NODE_ID, 'notable', ['asc', 'free-a', 'free-b'], { asc: 'Master at Arms' }),
     a: node('a', 'small', ['s', 'b']),
     b: node('b', 'small', ['a']),
-    'free-a': node('free-a', 'notable', [MANIFOLD_MASTER_NODE_ID], { isFreeAllocate: true }),
-    'free-b': node('free-b', 'notable', [MANIFOLD_MASTER_NODE_ID], { isFreeAllocate: true }),
+    'free-a': node('free-a', 'notable', [MANIFOLD_MASTER_NODE_ID], { asc: 'Master at Arms', isFreeAllocate: true }),
+    'free-b': node('free-b', 'notable', [MANIFOLD_MASTER_NODE_ID], { asc: 'Master at Arms', isFreeAllocate: true }),
   },
 };
 
 describe('Manifold Master weapon set III', () => {
   const manifoldState = (patch: Partial<Pob2BuildState> = {}) => state({
-    allocatedNodeIds: ['s', MANIFOLD_MASTER_NODE_ID],
+    ascendancyId: 'Master at Arms',
+    allocatedNodeIds: ['s', 'asc', MANIFOLD_MASTER_NODE_ID],
     weaponSetNodes: { set1: [], set2: [], set3: [] },
     ...patch,
   });
@@ -211,7 +215,26 @@ describe('Manifold Master weapon set III', () => {
       targetNodeId: MANIFOLD_MASTER_NODE_ID,
     });
     expect(removed.ok).toBe(true);
-    expect(removed.nextState.allocatedNodeIds).toEqual(['s']);
+    expect(removed.nextState.allocatedNodeIds).toEqual(['s', 'asc']);
     expect(removed.next).toEqual({ set1: [], set2: [], set3: [] });
   });
 });
+
+it.each(['public/data/poe2-tree.json', 'public/data/pob2/1_0/poe2-tree.json'])(
+  'preserves free shared ascendancy nodes in %s', file => {
+    const data: Pob2TreeData = JSON.parse(readFileSync(file, 'utf8'));
+    for (const id of ['8415', '9988', '28254']) {
+      const name = data.nodes[id].asc!;
+      const cls = data.classes.find(c => c.ascendancies.some(a => a.id === name))!;
+      const asc = cls.ascendancies.find(a => a.id === name)!;
+      if (!asc.startNodeId) throw new Error('Missing ascendancy start for ' + name);
+      const current = state({ classId: cls.id, ascendancyId: name, allocatedNodeIds: [cls.startNodeId, asc.startNodeId] });
+      const plan = planPassiveAllocation(data, current, { scope: 'shared', targetNodeId: id });
+      expect(plan.ok).toBe(true);
+      expect(planPassiveAllocation(data, current, { scope: 'set1', targetNodeId: id }).ok).toBe(false);
+      expect(validatePassiveAllocations(data, plan.nextState)).toEqual([]);
+      const adjacent = data.nodes[cls.startNodeId].adj.find(n => data.nodes[n]?.kind === 'small')!;
+      expect(planPassiveAllocation(data, plan.nextState, { scope: 'shared', targetNodeId: adjacent }).ok).toBe(true);
+    }
+  },
+);

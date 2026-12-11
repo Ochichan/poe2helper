@@ -3242,13 +3242,11 @@ export function useAppStore() {
     aiAuthStatusRef.current = immediate;
     setAiAuthStatus(immediate);
     void refreshAiModels('claude_cli', immediate);
-    void fullStatusPromise.then((fullStatus) => {
-      const merged = mergeClaudeCliReadiness(fullStatus, claudeCli);
-      aiAuthStatusRef.current = merged;
-      setAiAuthStatus(merged);
-      void refreshAiModels(undefined, merged);
-    });
-    return immediate;
+    const merged = mergeClaudeCliReadiness(await fullStatusPromise, claudeCli);
+    aiAuthStatusRef.current = merged;
+    setAiAuthStatus(merged);
+    void refreshAiModels(undefined, merged);
+    return merged;
   }, [refreshAiModels]);
 
   useEffect(() => {

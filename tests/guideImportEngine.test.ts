@@ -218,3 +218,12 @@ describe('1.0 듀얼리스트 .build 가이드', () => {
     expect(state?.allocatedNodeIds).toContain('635');
   });
 });
+
+it('resolves gems and passives with the same display name by section', () => {
+  const guide = parse('Ranger\nSkills\nWhirling Assault\nStaggering Palm\nLightning Rod\nApocalypse\nPassives\nLightning Rod');
+  expect(guide.stages.flatMap(stage => stage.gems.map(g => g.id))).toEqual([
+    'WhirlingAssaultPlayer', 'StaggeringPalmPlayer', 'LightningRodPlayer', 'ApocalypsePlayer',
+  ]);
+  expect(guide.passives.some(p => p.nameEn === 'Lightning Rod')).toBe(true);
+  expect(guide.body).toContain('피뢰침');
+});

@@ -172,7 +172,7 @@ export function passiveSetContext(
     scope,
     available: setNum !== 3 || state.allocatedNodeIds.includes(MANIFOLD_MASTER_NODE_ID),
     effectiveNodeIds: new Set([...state.allocatedNodeIds, ...owned]),
-    freeMasteryNodeId: owned.find((id) => tree.nodes[id]?.isFreeAllocate) ?? null,
+    freeMasteryNodeId: owned.find((id) => isWeaponMastery(tree.nodes[id])) ?? null,
   };
 }
 
@@ -181,8 +181,12 @@ function isPaidOrdinaryNode(tree: Pob2TreeData, nodeId: string): boolean {
   return Boolean(node && !node.asc && !node.isFreeAllocate && node.kind !== 'start' && node.kind !== 'ascStart');
 }
 
+function isWeaponMastery(node: Pob2TreeNode | undefined): boolean {
+  return node?.asc === 'Master at Arms' && node.isFreeAllocate === true;
+}
+
 function isSharedOnlyNode(node: Pob2TreeNode | undefined): boolean {
-  if (node?.isFreeAllocate) return false;
+  if (isWeaponMastery(node)) return false;
   return Boolean(
     !node ||
     node.asc ||
@@ -294,7 +298,7 @@ export function validatePassiveAllocations(
     }
   }
   for (const id of shared) {
-    if (tree.nodes[id]?.isFreeAllocate) {
+    if (isWeaponMastery(tree.nodes[id])) {
       issues.push({ code: 'forbidden_set_node', nodeId: id, scope: 'shared', messageKo: `무료 Weapon Mastery ${id}는 무기 세트 I·II·III 중 하나에 배정해야 합니다.` });
     }
   }
@@ -304,7 +308,7 @@ export function validatePassiveAllocations(
         issues.push({ code: 'forbidden_set_node', nodeId: id, scope, messageKo: `노드 ${id}는 ${setLabel(scope)} 전용으로 배정할 수 없습니다.` });
       }
     }
-    const freeMasteries = [...ids].filter((id) => tree.nodes[id]?.isFreeAllocate);
+    const freeMasteries = [...ids].filter((id) => isWeaponMastery(tree.nodes[id]));
     if (freeMasteries.length > 1) {
       issues.push({ code: 'free_mastery_limit', scope, messageKo: `무기 세트 ${setLabel(scope)}에는 무료 Weapon Mastery를 1개만 선택할 수 있습니다.` });
     }
@@ -313,7 +317,7 @@ export function validatePassiveAllocations(
   if (set3.size > 0 && !manifoldAllocated) {
     issues.push({ code: 'set3_locked', scope: 'set3', nodeId: MANIFOLD_MASTER_NODE_ID, messageKo: '무기 세트 III는 Manifold Master를 배정해야 사용할 수 있습니다.' });
   }
-  if (!manifoldAllocated && [...set1, ...set2, ...set3].some((id) => tree.nodes[id]?.isFreeAllocate)) {
+  if (!manifoldAllocated && [...set1, ...set2, ...set3].some((id) => isWeaponMastery(tree.nodes[id]))) {
     issues.push({ code: 'free_mastery_locked', nodeId: MANIFOLD_MASTER_NODE_ID, messageKo: '무료 Weapon Mastery는 Manifold Master를 배정해야 선택할 수 있습니다.' });
   }
   const roots = classRoots(tree, state);
@@ -510,7 +514,7 @@ export function planPassiveAllocation(
   if (scope === 'set3' && !state.allocatedNodeIds.includes(MANIFOLD_MASTER_NODE_ID)) {
     return failedPlan(tree, state, scope, targetNodeId, budget, '무기 세트 III는 Manifold Master를 먼저 배정해야 합니다.');
   }
-  if (node.isFreeAllocate) {
+  if (isWeaponMastery(node)) {
     if (!state.allocatedNodeIds.includes(MANIFOLD_MASTER_NODE_ID)) {
       return failedPlan(tree, state, scope, targetNodeId, budget, '무료 Weapon Mastery는 Manifold Master를 먼저 배정해야 합니다.');
     }
@@ -529,7 +533,7 @@ export function planPassiveAllocation(
     return failedPlan(tree, state, scope, targetNodeId, budget, '키스톤·전직·시작점·주얼 소켓은 공용으로만 배정할 수 있습니다.');
   }
   // Opposite-set allocation is represented as an explicit promotion, never duplication.
-  if (scope !== 'shared' && owner !== 'unallocated' && owner !== 'shared' && owner !== scope && !node.isFreeAllocate) {
+  if (scope !== 'shared' && owner !== 'unallocated' && owner !== 'shared' && owner !== scope && !isWeaponMastery(node)) {
     if (!request.allowSharedPromotion) {
       return failedPlan(tree, state, scope, targetNodeId, budget, '다른 무기 세트가 점유한 노드입니다. 공용 승격을 명시해 주세요.');
     }
