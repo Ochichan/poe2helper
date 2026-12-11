@@ -26,8 +26,8 @@ await runOfflineBrowser(async page => {
   );
   const openBuildTab = async name => {
     const buildNav = page.getByRole('navigation', { name: '주요 기능 메뉴' }).getByRole('button', { name: /^빌드/ });
-    if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click({ force: true });
-    await page.getByRole('tab', { name, exact: true }).click({ force: true });
+    if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click();
+    await page.getByRole('tab', { name, exact: true }).click();
   };
   const openTree = async () => {
     await openBuildTab('전체 트리 · 주얼');
