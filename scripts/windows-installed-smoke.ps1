@@ -47,11 +47,9 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 
 $installer = Start-Process (Join-Path $assets 'Wraeclast-Ledger-windows-x64-setup.exe') -ArgumentList "/S /D=$installDir" -Wait -PassThru
 if ($installer.ExitCode -ne 0) { throw "NSIS installation failed ($($installer.ExitCode))." }
-$portableHash = (Get-FileHash (Join-Path $assets 'Wraeclast-Ledger-windows-x64-portable.exe')).Hash
-$installed = @(Get-ChildItem $installDir -Filter '*.exe' | Where-Object { (Get-FileHash $_.FullName).Hash -eq $portableHash })
-if ($installed.Count -ne 1) { throw 'The installed executable did not match the packaged portable executable.' }
-
-$app = Start-Process $installed[0].FullName -PassThru
+# The NSIS bundler stamps the installed executable with a different bundle-type marker.
+$installed = Get-Item -LiteralPath (Join-Path $installDir 'poe2helper.exe')
+$app = Start-Process $installed.FullName -PassThru
 try {
     $setup = Find-AppControl $app '연동' ([System.Windows.Automation.ControlType]::Button)
     $setup.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -84,7 +82,7 @@ try {
         Invoke-Ledger hud.set --enabled $enabled | Out-Null
         if ((Invoke-Ledger state).app.compactHud -ne [bool]::Parse($enabled)) { throw "HUD did not switch to $enabled." }
     }
-    Write-Host 'PASS installed app: matching executable, visible settings, opt-in control, Titan .build equality and HUD round-trip.'
+    Write-Host 'PASS installed app: visible settings, opt-in control, Titan .build equality and HUD round-trip.'
 } finally {
     $app.Refresh()
     if (-not $app.HasExited) {
@@ -95,7 +93,7 @@ try {
 
 $uninstaller = Join-Path $installDir 'uninstall.exe'
 $removal = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
-if ($removal.ExitCode -ne 0 -or (Test-Path $installed[0].FullName)) {
+if ($removal.ExitCode -ne 0 -or (Test-Path -LiteralPath $installed.FullName)) {
     throw 'NSIS uninstall did not remove the installed executable.'
 }
 Write-Host 'PASS current-user uninstall removed the installed executable.'
