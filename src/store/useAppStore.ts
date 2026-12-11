@@ -1630,7 +1630,8 @@ export function useAppStore() {
         parsed.mods.filter((m) => m.kind === 'explicit').slice(-1)[0] ??
         null;
       setMarkedModId(worstExplicit?.id ?? null);
-      pushToast('gold', `아이템 감정 완료 · ${parsed.name}`, `${parsed.baseType} (${parsed.itemLevel}레벨)`);
+      const level = parsed.itemLevelKnown === false ? '아이템 레벨 미확인' : `${parsed.itemLevel}레벨`;
+      pushToast('gold', `아이템 감정 완료 · ${parsed.name}`, `${parsed.baseType} (${level})`);
     },
     [pushToast, selectedBuildId],
   );
@@ -2530,7 +2531,7 @@ export function useAppStore() {
         return null;
       }
       const fresh = imported ? structuredClone(imported) : createBlankWorkstationBuild(pob2Bundle!.tree, current.classId);
-      fresh.buildName = nameKo?.trim() || `새 PoE 2 빌드 ${savedBuilds.length + 1}`;
+      fresh.buildName = nameKo?.trim() || `새 PoE 2 빌드 ${savedBuildsRef.current.length + 1}`;
       const id = crypto.randomUUID();
       const entry: SavedBuildEntry = {
         id,
@@ -2546,12 +2547,12 @@ export function useAppStore() {
       pushToast('gold', `새 빌드 생성 · ${fresh.buildName}`, '보관함에 새 슬롯을 만들고 전환했습니다.');
       return id;
     },
-    [pob2Bundle, savedBuilds, pushToast, setSavedBuilds, vaultHasRoom],
+    [pob2Bundle, pushToast, setSavedBuilds, vaultHasRoom],
   );
 
   const loadSavedBuildFromVault = useCallback(
     (buildId: string) => {
-      const found = savedBuilds.find((b) => b.id === buildId);
+      const found = savedBuildsRef.current.find((b) => b.id === buildId);
       if (!found) return false;
       setActiveSavedBuildId(found.id);
       baselineNextRef.current = true;
@@ -2559,12 +2560,12 @@ export function useAppStore() {
       pushToast('gold', `빌드 전환 · ${found.nameKo}`, '보관함에 저장된 빌드를 불러왔습니다.');
       return true;
     },
-    [savedBuilds, pushToast],
+    [pushToast],
   );
 
   const duplicateSavedBuildInVault = useCallback(
     (buildId: string) => {
-      const found = savedBuilds.find((b) => b.id === buildId);
+      const found = savedBuildsRef.current.find((b) => b.id === buildId);
       if (!found || !vaultHasRoom(1)) return null;
       const id = crypto.randomUUID();
       const copy: SavedBuildEntry = {
@@ -2577,7 +2578,7 @@ export function useAppStore() {
       pushToast('jade', `빌드 복제 완료 · ${copy.nameKo}`, '원본은 유지하고 새 사본을 만들었습니다.');
       return id;
     },
-    [savedBuilds, pushToast, setSavedBuilds, vaultHasRoom],
+    [pushToast, setSavedBuilds, vaultHasRoom],
   );
 
   const deleteSavedBuildFromVault = useCallback((buildId: string) => {
@@ -2587,12 +2588,12 @@ export function useAppStore() {
 
   const setPob2CompareFromVault = useCallback(
     (buildId: string) => {
-      const found = savedBuilds.find((b) => b.id === buildId);
+      const found = savedBuildsRef.current.find((b) => b.id === buildId);
       if (!found) return false;
       setPob2CompareRefState({ labelKo: `보관함 · ${found.nameKo}`, state: structuredClone(found.state) });
       return true;
     },
-    [savedBuilds],
+    [],
   );
 
   const updateDisplayPrefs = useCallback((patch: Partial<DisplayPreferences>) => {

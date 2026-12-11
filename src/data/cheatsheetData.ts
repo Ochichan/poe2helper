@@ -1,3 +1,4 @@
+import bloodforged from './bloodforgedSuffixes.json';
 import type { CheatEntry, CheatSheet } from '../types/cheatsheet';
 
 type EntryOptions = Omit<CheatEntry, 'id' | 'nameKo' | 'text'>;
@@ -156,7 +157,7 @@ const CONQUERORS: CheatSheet = {
           nameEn: "Forgemaster's Bench",
           note: '분열 속성은 영구히 고정되어 이후 제작으로 바뀌지 않습니다. 영문 이름은 1.0.0에서 Reforging Bench에서 바뀌었습니다.',
         }),
-        row('blood', '피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)', 'GGG 1.0 필터 목록과 1.0.0.1 클라이언트에서 네 약병 이름과 혈흔 전용 옵션 후보 67개를 확인했습니다.', {
+        row('blood', '피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)', `GGG 필터 목록에서 약병 네 종류를 확인했습니다. ${bloodforged.gameVersion} 제작 자료에는 혈흔 접미 후보 ${bloodforged.rows.length}개가 있습니다.`, {
           nameEn: 'Bloodvial of Komaki / Eldra / Rithva / Sevira',
           note: '코마키=카루이, 엘드라=에조미어, 리트바=마라케스, 세비라=흡혈귀 장신구 태그로 연결됩니다. 실제 등장 확률과 드롭률은 미확인입니다.',
         }),

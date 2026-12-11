@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Generate compact 1.0.0.1 campaign, Atlas and catalog data from the pinned ExileData archive.
-// Download the exact archive/manifest named below, then run:
-// node scripts/sync-release-readiness.mjs --archive /path/to/poe2-1.0.0.1.zip --manifest /path/to/manifest.json
+// Generate historical 1.0.0.1 campaign/Atlas/catalog data and current craft data from pinned archives.
+// Historical only: --archive poe2-1.0.0.1.zip --manifest manifest-1.0.0.1.json
+// Craft only: --craft-only --craft-archive poe2-1.0.0.2.zip --craft-manifest manifest-1.0.0.2.json
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,13 @@ const PIN = {
   archiveSha256: 'ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec',
   manifestSha256: '612865107b852d234889072c6e42c760f16acfb19c3757f26ef64577462d5fd0',
 };
+const CRAFT_PIN = {
+  gameVersion: '1.0.0.2',
+  archiveUrl: 'https://data.exiledata.dev/poe2/1.0.0.2/poe2-1.0.0.2.zip',
+  manifestUrl: 'https://data.exiledata.dev/poe2/1.0.0.2/manifest.json',
+  archiveSha256: '3a163c75f968ead37f3b233c2fb21d7fc1e2202277127e5d0543e8d38ee4f3ee',
+  manifestSha256: '0ac7e2e2ac2fac6013d4cff729eaae769cfb21ef5d34499513c1c0887808a51c',
+};
 
 const args = new Map();
 for (let i = 2; i < process.argv.length; i += 1) {
@@ -26,6 +33,9 @@ for (let i = 2; i < process.argv.length; i += 1) {
 }
 const archive = resolve(args.get('--archive') ?? process.env.EXILEDATA_ARCHIVE ?? 'poe2-1.0.0.1.zip');
 const manifestPath = resolve(args.get('--manifest') ?? process.env.EXILEDATA_MANIFEST ?? 'exiledata-manifest.json');
+const craftArchiveArg = args.get('--craft-archive') ?? process.env.EXILEDATA_CRAFT_ARCHIVE;
+const craftManifestArg = args.get('--craft-manifest') ?? process.env.EXILEDATA_CRAFT_MANIFEST;
+const craftOnly = process.argv.includes('--craft-only');
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function readPinned(path, expected, label) {
@@ -35,27 +45,39 @@ function readPinned(path, expected, label) {
   return bytes;
 }
 
-const manifestBytes = readPinned(manifestPath, PIN.manifestSha256, 'manifest');
-readPinned(archive, PIN.archiveSha256, 'archive');
-const manifest = JSON.parse(manifestBytes);
-if (manifest.gameVersion !== PIN.gameVersion || manifest.schemaVersion !== '0.2.0') {
-  throw new Error(`Unexpected manifest version: ${manifest.gameVersion}/${manifest.schemaVersion}`);
+function loadSource(pin, archivePath, sourceManifestPath, label) {
+  const manifestBytes = readPinned(sourceManifestPath, pin.manifestSha256, `${label} manifest`);
+  readPinned(archivePath, pin.archiveSha256, `${label} archive`);
+  const manifest = JSON.parse(manifestBytes);
+  if (manifest.gameVersion !== pin.gameVersion || manifest.schemaVersion !== '0.2.0') {
+    throw new Error(`Unexpected ${label} manifest version: ${manifest.gameVersion}/${manifest.schemaVersion}`);
+  }
+  function manifestFile(path) {
+    const entry = manifest.files.find(file => file.path === path);
+    if (!entry?.min?.path || !entry.min.sha256) throw new Error(`Missing pinned ${label} manifest entry: ${path}`);
+    return entry;
+  }
+  function archiveJson(path) {
+    const entry = manifestFile(path);
+    const member = `poe2-${pin.gameVersion}/${entry.min.path}`;
+    const bytes = execFileSync('unzip', ['-p', archivePath, member], { maxBuffer: 32 * 1024 * 1024 });
+    const actual = sha256(bytes);
+    if (actual !== entry.min.sha256) throw new Error(`${member} SHA-256 mismatch: ${actual}`);
+    return { data: JSON.parse(bytes), entry };
+  }
+  return { pin, manifestFile, archiveJson };
 }
 
-function manifestFile(path) {
-  const entry = manifest.files.find(file => file.path === path);
-  if (!entry?.min?.path || !entry.min.sha256) throw new Error(`Missing pinned manifest entry: ${path}`);
-  return entry;
+if (Boolean(craftArchiveArg) !== Boolean(craftManifestArg)) {
+  throw new Error('--craft-archive and --craft-manifest must be provided together.');
 }
-
-function archiveJson(path) {
-  const entry = manifestFile(path);
-  const member = `poe2-${PIN.gameVersion}/${entry.min.path}`;
-  const bytes = execFileSync('unzip', ['-p', archive, member], { maxBuffer: 32 * 1024 * 1024 });
-  const actual = sha256(bytes);
-  if (actual !== entry.min.sha256) throw new Error(`${member} SHA-256 mismatch: ${actual}`);
-  return { data: JSON.parse(bytes), entry };
+if (craftOnly && !craftArchiveArg) {
+  throw new Error('--craft-only requires --craft-archive and --craft-manifest.');
 }
+const releaseSource = craftOnly ? null : loadSource(PIN, archive, manifestPath, 'release');
+const craftSource = craftArchiveArg && craftManifestArg
+  ? loadSource(CRAFT_PIN, resolve(craftArchiveArg), resolve(craftManifestArg), 'craft')
+  : null;
 
 function buildUndirectedAdjacency(groups) {
   const adjacency = new Map();
@@ -184,7 +206,7 @@ function midpoint(value) {
   return null;
 }
 
-function buildReleaseCraftDb(baseItems, mods, modsByBase, files) {
+function buildReleaseCraftDb(baseItems, mods, modsByBase, files, pin) {
   const pools = new Map();
   for (const groups of Object.values(modsByBase)) {
     for (const group of Object.values(groups)) {
@@ -237,7 +259,7 @@ function buildReleaseCraftDb(baseItems, mods, modsByBase, files) {
         itemClass: base.item_class, dropLevel: base.drop_level, subType: base.item_class === 'Warstaff' ? 'Warstaff' : null,
         tags: [...new Set(base.tags ?? [])].sort(), requirements: base.requirements ?? {}, hidden: false,
         implicit: (base.implicit_text ?? []).filter(Boolean).join('\n'), weapon, armour,
-        socketLimit: properties.socket_limit ?? 0, dataVersion: PIN.gameVersion,
+        socketLimit: properties.socket_limit ?? 0, dataVersion: pin.gameVersion,
         probabilityModel: 'unavailable', calculatorSupported: false,
         poolKey: compactPool(id),
       };
@@ -251,7 +273,7 @@ function buildReleaseCraftDb(baseItems, mods, modsByBase, files) {
       id, type, affix: mod.name ?? '', group: mod.groups[0], level: mod.required_level, tier: null,
       statOrder: [], weightKey: mod.spawn_weights.map(row => row.tag),
       weightVal: mod.spawn_weights.map(row => row.weight), modTags: mod.implicit_tags ?? [],
-      lines: [cleanModText(mod.text)], stats: [], dataVersion: PIN.gameVersion,
+      lines: [cleanModText(mod.text)], stats: [], dataVersion: pin.gameVersion,
     };
   }).sort((a, b) => a.id.localeCompare(b.id));
   if (bases.length !== 1852 || releaseMods.length !== 1628 || Object.keys(compactPools).length !== 79) {
@@ -259,15 +281,15 @@ function buildReleaseCraftDb(baseItems, mods, modsByBase, files) {
   }
   return {
     schemaVersion: 1,
-    source: { gameVersion: PIN.gameVersion, archiveUrl: PIN.archiveUrl, manifestUrl: PIN.manifestUrl,
-      artifactSha256: PIN.archiveSha256, manifestSha256: PIN.manifestSha256,
+    source: { gameVersion: pin.gameVersion, archiveUrl: pin.archiveUrl, manifestUrl: pin.manifestUrl,
+      artifactSha256: pin.archiveSha256, manifestSha256: pin.manifestSha256,
       baseItemsSha256: files.baseItems.min.sha256, modsSha256: files.mods.min.sha256,
       modsByBaseSha256: files.modsByBase.min.sha256 },
     bases, pools: compactPools, mods: releaseMods,
   };
 }
 
-function buildBloodforgedSuffixes(mods) {
+function buildBloodforgedSuffixes(mods, source, bases) {
   const rows = Object.entries(mods).filter(([, mod]) =>
     mod.implicit_tags.some(tag => tag.startsWith('conquerors_') && tag.endsWith('_mod')))
     .map(([id, mod]) => ({
@@ -275,36 +297,62 @@ function buildBloodforgedSuffixes(mods) {
       factionTags: mod.implicit_tags.filter(tag => tag.startsWith('conquerors_') && tag.endsWith('_mod')),
       spawnWeights: mod.spawn_weights,
     })).sort((a, b) => a.id.localeCompare(b.id));
-  if (rows.length !== 67 || rows.some(row => row.level !== 65)) {
+  if (rows.length !== 70 || rows.some(row => row.level !== 65)) {
     throw new Error(`Unexpected bloodforged suffix shape: ${rows.length}`);
   }
+  // Keep exactly the base tags needed for a Bloodvial decision, including
+  // positive evidence of two-handedness when a roll excludes one-handed weapons.
+  const relevant = new Set(rows.flatMap(row => row.spawnWeights.map(weight => weight.tag)));
+  relevant.add('two_hand_weapon');
+  const namesByTags = new Map();
+  for (const base of bases) {
+    const tags = base.tags.filter(tag => relevant.has(tag)).sort();
+    const key = tags.join('\n');
+    const group = namesByTags.get(key) ?? { tags, names: new Set() };
+    group.names.add(base.nameEn);
+    if (base.nameKo) group.names.add(base.nameKo);
+    namesByTags.set(key, group);
+  }
+  const baseTagGroups = [...namesByTags.values()].map(({ tags, names }) => ({ tags, names: [...names].sort() }));
   return {
-    source: `${PIN.archiveUrl}#mods.min.json`, gameVersion: PIN.gameVersion,
-    artifactSha256: PIN.archiveSha256, manifestSha256: PIN.manifestSha256,
-    sourceSha256: manifestFile('mods.json').min.sha256,
+    source: `${source.pin.archiveUrl}#mods.min.json`, gameVersion: source.pin.gameVersion,
+    artifactSha256: source.pin.archiveSha256, manifestSha256: source.pin.manifestSha256,
+    sourceSha256: source.manifestFile('mods.json').min.sha256,
     probabilityAvailable: false,
-    rows,
+    rows, baseTagGroups,
   };
 }
 
-const atlasFile = archiveJson('passive_skill_trees/Atlas.json');
-const worldFile = archiveJson('world_areas.json');
-const baseItemsFile = archiveJson('base_items.json');
-const uniqueDetailsFile = archiveJson('unique_details.json');
-const modsFile = archiveJson('mods.json');
-const modsByBaseFile = archiveJson('mods_by_base.json');
-const generated = {
-  'src/data/poe2AtlasSource.json': buildAtlas(atlasFile.data, atlasFile.entry.min.sha256),
-  'src/data/campaignAreaFacts10.json': buildCampaignFacts(worldFile.data),
-  'src/data/poe2ReleaseCatalog.json': buildCatalog(baseItemsFile.data, uniqueDetailsFile.data, {
-    baseItems: baseItemsFile.entry, uniqueDetails: uniqueDetailsFile.entry,
-  }),
-  'src/data/bloodforgedSuffixes.json': buildBloodforgedSuffixes(modsFile.data),
-  'public/data/poe2-release-craft-db.json': buildReleaseCraftDb(
+const generated = {};
+if (releaseSource) {
+  const atlasFile = releaseSource.archiveJson('passive_skill_trees/Atlas.json');
+  const worldFile = releaseSource.archiveJson('world_areas.json');
+  const baseItemsFile = releaseSource.archiveJson('base_items.json');
+  const uniqueDetailsFile = releaseSource.archiveJson('unique_details.json');
+  Object.assign(generated, {
+    'src/data/poe2AtlasSource.json': buildAtlas(atlasFile.data, atlasFile.entry.min.sha256),
+    'src/data/campaignAreaFacts10.json': buildCampaignFacts(worldFile.data),
+    'src/data/poe2ReleaseCatalog.json': buildCatalog(baseItemsFile.data, uniqueDetailsFile.data, {
+      baseItems: baseItemsFile.entry, uniqueDetails: uniqueDetailsFile.entry,
+    }),
+  });
+}
+if (craftSource) {
+  const baseItemsFile = craftSource.archiveJson('base_items.json');
+  const modsFile = craftSource.archiveJson('mods.json');
+  const modsByBaseFile = craftSource.archiveJson('mods_by_base.json');
+  const craftDb = buildReleaseCraftDb(
     baseItemsFile.data, modsFile.data, modsByBaseFile.data,
     { baseItems: baseItemsFile.entry, mods: modsFile.entry, modsByBase: modsByBaseFile.entry },
-  ),
-};
+    craftSource.pin,
+  );
+  Object.assign(generated, {
+    'src/data/bloodforgedSuffixes.json': buildBloodforgedSuffixes(modsFile.data, craftSource, craftDb.bases),
+    'public/data/poe2-release-craft-db.json': craftDb,
+  });
+} else if (!craftOnly) {
+  console.log('skipped current craft data (provide --craft-archive and --craft-manifest to generate it)');
+}
 
 for (const [relative, value] of Object.entries(generated)) {
   const target = join(ROOT, relative);

@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click({ force: true });
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click({ force: true });
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/8,165개/).waitFor();
+  await panel.getByText(/최신 8,103개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -18,19 +18,56 @@ await runOfflineBrowser(async page => {
   const href = await kakao.getAttribute('href');
   assert.ok(href?.includes('poe.kakaogames.com/trade2/search/poe2/'));
   assert.ok(decodeURIComponent(href ?? '').includes('explicit.stat_4029077262'));
+  const global = panel.getByRole('link', { name: 'Global', exact: true });
+  const globalHref = await global.getAttribute('href');
+  assert.ok(globalHref?.includes('pathofexile.com/trade2/search/poe2/'));
+  assert.ok(decodeURIComponent(globalHref ?? '').includes('explicit.stat_4029077262'));
 
   await search.fill('마무리 타격 한계치 25% 증가');
   await panel.getByText('explicit.stat_2830644599', { exact: true }).waitFor();
   assert.ok(await panel.getByText('#% increased Culling Strike Threshold', { exact: true }).count() >= 1);
 
+  await search.fill('fractured.stat_316295639');
+  await panel.getByText('반경 내 소형 패시브 스킬이 에너지 보호막 최대치의 #%를 상태 이상 한계치에 추가도 부여', { exact: true }).waitFor();
+
+  await search.fill('rune.stat_4185805262');
+  await panel.getByText('마나를 200 사용한 후 다음 식물 스킬이 과성장', { exact: true }).waitFor();
+  assert.equal(await panel.getByText('After spending 200 mana your next Plant skill will be Overgrown', { exact: true }).count(), 1);
+
+  await search.fill('rune.stat_4267287107');
+  await panel.getByText('결속됨: 격노 효과 #% 증가', { exact: true }).waitFor();
+  assert.equal(await panel.getByText('Bonded: #% increased effects of Rage', { exact: true }).count(), 1);
+
+  for (const [id, korean] of [
+    ['fractured.stat_2954116742|27290', '할당 묵직한 검'],
+    ['fractured.stat_2954116742|62001', '할당 날카로운 폭풍'],
+    ['fractured.stat_2954116742|63659', '할당 교묘한 구조물'],
+    ['rune.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌'],
+  ]) {
+    await search.fill(id);
+    await panel.getByText(korean, { exact: true }).waitFor();
+    for (const link of [kakao, global]) {
+      const url = new URL(await link.getAttribute('href'));
+      const filter = JSON.parse(url.searchParams.get('q')).query.stats[0].filters[0];
+      assert.equal(filter.id, id);
+    }
+  }
+
+  await search.fill('crafted.stat_2954116742|13407');
+  await panel.getByText('할당 심장 분쇄', { exact: true }).waitFor();
+  await panel.getByText('레거시', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('link').count(), 0);
+
   console.log(JSON.stringify({
-    canonicalDictionaryCount: 8165,
+    currentDictionaryCount: 8103,
+    historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
     exactEnglish: 'Freezes targets with Opening Blows',
     concreteRangeResolvedId: 'explicit.stat_2830644599',
-    kakaoExactIdLink: true,
+    bilingualExactIdLinks: true,
+    legacyLinksSuppressed: true,
   }));
 });
 
-console.log('PASS Trade2 stat UI smoke: exact ID, bilingual text, numeric template, and Kakao link');
+console.log('PASS Trade2 stat UI smoke: current-first text, bilingual exact-ID links, numeric template, and legacy link suppression');

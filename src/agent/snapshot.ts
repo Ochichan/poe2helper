@@ -80,7 +80,9 @@ function reforge(store: AppStore) {
     bloodvial: store.selectedBloodvial,
     bloodvials: BLOODVIALS.map((vial) => ({ id: vial.id, name: vial.nameKo, focus: vial.focusKo })),
     markedModId: store.markedModId,
-    item: item ? (({ rawText: _rawText, ...rest }) => rest)(item) : null,
+    item: item ? (({ rawText: _rawText, ...rest }) => ({
+      ...rest, itemLevel: rest.itemLevelKnown === false ? null : rest.itemLevel,
+    }))(item) : null,
     evaluation: evaluation
       ? {
           ...evaluation,

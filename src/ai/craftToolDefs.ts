@@ -16,7 +16,7 @@ export const craftToolDefs: AiToolDef[] = [
   },
   {
     name: 'simulate_craft_plan',
-    description: '목표 모드 ID는 query_craft_db에서 확인하세요. 결과 가중치가 없는 1.0 베이스는 후보·티어·아이템 레벨만 검증하며 반복 확률을 만들지 않습니다.',
+    description: '목표 모드 ID는 query_craft_db에서 확인하세요. 결과 가중치가 없는 출시 베이스는 공정 형식과 목표 후보·티어·아이템 레벨만 검증하며, 공정을 실행하거나 반복 확률을 만들지 않습니다.',
     parameters: { type: 'object', required: ['baseId', 'ilvl', 'steps', 'targetModIds'], properties: {
       baseId: { type: 'string' }, ilvl: itemLevel, trials: { type: 'integer', minimum: 1000, maximum: 5000 },
       seed: { type: 'integer' }, targetModIds: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } },

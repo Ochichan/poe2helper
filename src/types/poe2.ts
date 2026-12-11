@@ -204,6 +204,8 @@ export interface ParsedItem {
   name: string;
   baseType: string;
   itemLevel: number;
+  /** False when the pasted item omitted Item Level or did not contain a positive integer. */
+  itemLevelKnown?: boolean;
   quality: number;
   corrupted: boolean;
   hasFractured: boolean;
@@ -258,10 +260,10 @@ export interface ReforgeEvaluation {
   ineligibleReasonEn?: string;
   targetSlot: 'prefix' | 'suffix' | 'any';
   probabilityKnown: false;
-  hitProbability: number;
-  highValueProbability: number;
-  expectedAttempts: number;
-  totalWeight: number;
+  hitProbability: number | null;
+  highValueProbability: number | null;
+  expectedAttempts: number | null;
+  totalWeight: number | null;
   verdict: 'GO' | 'RISKY' | 'SKIP';
   candidates: ReforgeCandidateOdd[];
 }

@@ -811,7 +811,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'item.appraise',
     group: 'reforge',
-    summary: 'Appraise an item from the text the game copies with Ctrl+C. Returns the parsed item and its reforge odds.',
+    summary: 'Appraise copied item text and return its verified Forgemark eligibility and Bloodvial candidates.',
     args: [{ name: 'text', type: 'string', required: true, help: 'item text. Use @file or @- to pass several lines' }],
     mutates: true,
     run: async ({ text }, ctx) => {

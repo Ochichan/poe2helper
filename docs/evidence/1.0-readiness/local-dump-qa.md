@@ -1,6 +1,6 @@
 # 로컬 덤프로 검산한 1.0 계산과 저장 기능
 
-2026년 12월 12일에 macOS arm64와 Node 24에서 실행했다. 앱의 1.0 데이터는 로컬 클라이언트 **1.0.0.1**로 고정했다. 공개된 **1.0.0.2**의 GGG DAT 네 개와 ExileData 아카이브로 공격 수치를 다시 확인했다. 주문은 .2 아카이브와 .1 GGPK의 별도 추출물을 대조했다. [GGG .2 인덱스](https://patch-poe2.poecdn.com/1.0.0.2/Bundles2/_.index.bin) · [ExileData .2 명세](https://data.exiledata.dev/poe2/1.0.0.2/manifest.json) · [로컬 추출 재현 방법](local-export.md)
+2026년 12월 12일에 macOS arm64와 Node 24에서 실행했다. 빌드의 1.0 계산 데이터는 로컬 클라이언트 **1.0.0.1**, 제작 후보는 **1.0.0.2**로 고정했다. 공개된 **1.0.0.2**의 GGG DAT 네 개와 ExileData 아카이브로 공격 수치를 다시 확인했다. 주문은 .2 아카이브와 .1 GGPK의 별도 추출물을 대조했다. [GGG .2 인덱스](https://patch-poe2.poecdn.com/1.0.0.2/Bundles2/_.index.bin) · [ExileData .2 명세](https://data.exiledata.dev/poe2/1.0.0.2/manifest.json) · [로컬 추출 재현 방법](local-export.md)
 
 | 검증 대상 | 입력과 관측값 |
 | --- | --- |
@@ -10,7 +10,13 @@
 | 주문 8종 | 연쇄 번개, 뼈 창살, 혜성, 겨울의 눈, 사술 폭발, 얼음 폭발, 번개 도관, 전기불꽃의 레벨 1~40에서 기본 적중 범위·기본 마나와 해당 주문의 시전 시간을 대조했다. 전기불꽃 10레벨은 번개 3~61, 시전 0.7초, 기본 마나 19다. 개별 효과의 범위는 [생성된 카탈로그](../../../src/data/spellIntrinsics.generated.ts)에 기록했다. |
 | 방어와 장비 | 현재 무기 세트에서 장비에 표시된 방어도·회피·에너지 보호막·룬 수호를 합산했다. 모르는 값, 빈 슬롯, 명시적 0을 구분한다. 1.0 전체 캐릭터 DPS, EHP, 저항 및 최대 피격은 검증 범위 밖이다. |
 | 네이티브 호스트 | 로컬 데이터로 재구성한 1.0 PoB 시험 호스트에서 젬 1,332개와 전직 27개를 로드하고 계산 호출을 마쳤다. 무기·보조장비 베이스 720종을 별도 추출물과 맞췄다. 내장 0.5 PoB는 잘못된 XML, 400개 트리 스펙, 타임아웃, 메모리 고갈 후 후속 호출이 정상적으로 동작했다. |
-| 제작 | 1,852개 베이스, 1,628개 제작 옵션, 79개 풀에서 같은 계열 안의 등급을 사용한다. 혈흔 접미 67개의 아이템 종류·요구 레벨·접미 자리를 검사한다. 실제 성공 확률은 미확인이다. |
+| 제작 | 1,852개 베이스와 1,628개 일반 옵션으로 구성된 79개 풀을 대조했다. 1.0.0.2의 혈흔 접미 70개, 원본 스탯 범위 2,083개, 장비·일반 옵션 조합 273,572개가 일치했다. 동결·점화·감전 옵션 9개가 빠진 베이스 1,807종에서 이전의 잘못된 조합 16,263개가 제거됐다. 장비 이름을 한글과 영문으로 감정해 혈흔 후보를 원본과 장비별로 대조했다. 일치한 약병·베이스·옵션 조합은 코마키 1,681개, 엘드라 4,577개, 리트바 296개, 세비라 290개다. 실제 성공 확률은 미확인이다. |
+
+## 거래 옵션 사전
+
+12월 12일 00:22, 00:36, 00:51, 01:06, 01:36 KST 보관본에서 같은 stat ID와 그룹에 대응하는 영문·한글 쌍이 차례로 21개, 8개, 3개, 2개, 4개 추가됐다. 01:36 원본을 다시 조인한 결과는 8,103쌍이다. 직전 앱 현행판 8,065쌍에서 삭제되거나 문구가 달라진 쌍은 없었다. 이 수치는 패치 버전과 별개로 변하는 거래 API 사전의 스냅샷이다. [글로벌 원본](https://www.pathofexile.com/api/trade2/data/stats) · [카카오 원본](https://poe.kakaogames.com/api/trade2/data/stats)
+
+앱은 현행 사전의 한글·영문 검색 결과에 같은 ID의 거래 필터 링크를 제공한다. 이전 번역 자료에만 남은 118개는 레거시로 표시하고 설명을 읽을 수 있게 했다. 현행과 레거시를 합친 8,221개 ID를 각각 검색해 모두 해당 항목이 맨 앞에 나오는지 확인했다. 01:06에 추가된 두 룬 옵션은 마나 200 사용 후 다음 식물 스킬 과성장(`rune.stat_4185805262`), 결속 시 격노 효과 증가(`rune.stat_4267287107`)다. 01:36에는 묵직한 검·날카로운 폭풍·교묘한 구조물 할당과 과잉살상 피해 룬이 추가됐다. 브라우저에서 패시브 번호까지 포함한 전체 ID가 두 거래소 링크에 들어가는지 확인했다. 두 원본 파일의 바이트 SHA-256과 보관 시각은 [현행 사전](../../../public/data/poe2-kakao-stats-ko-current.json)에 기록돼 있다.
 
 ## 저장과 사용 흐름
 
@@ -24,9 +30,9 @@
 
 | 검사 | 결과 |
 | --- | --- |
-| TypeScript, Vitest, Vite | 클린 설치 후 타입 검사와 프로덕션 빌드 통과. 외부 가이드·실제 `wl` 바이너리·추출 데이터·1.0 원본 호스트를 연결한 91개 테스트 파일, 1,007개 테스트 통과. Vite의 대형 메인 청크 경고가 남아 있다. |
-| Chromium | 브라우저 스모크 15개 통과. 보관함 50개를 채운 상태에서 저장·복제·새 빌드를 시도해 기존 슬롯과 편집 중인 빌드를 보존했다. |
-| macOS 앱과 CLI | 별도 프로필에 패키징한 앱에서 `wl`로 1.0 빈 빌드 생성, 전기불꽃 10레벨 설정, 장비 조회와 보관함 저장을 실행했다. 앱 재실행 후 동일한 적중·마나와 빈 장비를 읽었다. 읽기 전용 파일 감시로 자정을 넘는 테스트 로그를 읽어 맵 321초·은신처 45초·사망 1회를 확인했다. |
+| TypeScript, Vitest, Vite | 클린 설치 후 타입 검사와 프로덕션 빌드 통과. 외부 가이드·실제 `wl` 바이너리·추출 데이터·1.0 원본 호스트를 연결한 94개 테스트 파일, 1,022개 테스트 통과. Vite의 대형 메인 청크 경고가 남아 있다. |
+| Chromium | 브라우저 스모크 15개 통과. 보관함 50개를 채운 상태에서 저장·복제·새 빌드를 시도해 기존 슬롯과 편집 중인 빌드를 보존했다. 저장·복제·새 빌드 생성·비교를 한 렌더 사이에 연달아 실행하는 회귀 테스트도 통과했다. |
+| macOS 앱과 CLI | 별도 프로필에 패키징한 앱에서 `wl`로 1.0 빈 빌드 생성, 전기불꽃 10레벨 설정, 장비 조회와 보관함 저장을 실행했다. 앱 재실행 후 동일한 적중·마나와 빈 장비를 읽었다. 약병 감정에서 활·쇠뇌·덫 도구의 64·65·82레벨 후보, 한손 검 제외·양손 검 포함, 방패·집중구의 상속 태그와 미확인 확률의 `null` 반환을 확인했다. 읽기 전용 파일 감시로 자정을 넘는 테스트 로그를 읽어 맵 321초·은신처 45초·사망 1회를 확인했다. |
 | Rust·배포 데이터 | 데스크톱 라이브러리 68개와 CLI 6개 테스트 통과. 기본 실행에서 제외된 공식 거래소 실시간 검사도 별도로 통과했다. rustfmt, Clippy, ToS 검사, Semgrep, cargo deny 및 내장 PoB 번들 1,004개 파일의 고정 커밋 재생성을 확인했다. |
 
 ## 재현
@@ -40,6 +46,17 @@ node scripts/generate-spell-intrinsics.mjs --source "$DUMP1" --pob "$FLAT" \
   --output src/data/spellIntrinsics.generated.ts --check --compare-hotfix "$DUMP2"
 node scripts/sync-pob2-runtime-1-0.mjs --archive "$DUMP1" --pob-data "$FLAT" --verify
 python3 scripts/check-pobr-release-facts.py "$REPOE_FACTS_ZIP"
+node scripts/sync-release-readiness.mjs --craft-only --craft-archive "$DUMP2" --craft-manifest "$CRAFT_MANIFEST" --verify
+python3 scripts/verify-release-craft-hotfix.py "$DAT2" "$DUMP2"
 ```
+
+거래 사전은 같은 시점에 저장한 두 응답 파일을 지정해 재현할 수 있다. `GLOBAL_STATS`와 `KAKAO_STATS`에 각각 글로벌·카카오 원본 경로를 넣는다.
+
+```sh
+node scripts/sync-kakao-trade2-ko.mjs --stats-current \
+  --stats-en="$GLOBAL_STATS" --stats-ko="$KAKAO_STATS" --verified-at=2026-12-11T16:36:43Z
+```
+
+제작 검산에서 `DAT2`에는 GGG `data/balance`의 `Mods.bin`, `Tags.bin`, `Stats.bin`, `ModFamily.bin`, `BaseItemTypes.bin`, `ConquerorsCurrencyTypes.bin` 및 `metadata/items` 아래의 장비 템플릿이 필요하다. .2 패치 인덱스의 SHA-256은 `d159a1e75b5dfd444ad7412b71c1e061110c70af0bbaa4b702044a9271511deb`이다. 38개 템플릿의 상속 태그와 베이스 고유 태그를 합쳐 비교했다. 각인 재료 테이블의 최대 아이템 레벨 필드(오프셋 32)는 진홍철·다홍색 가죽·주홍빛 골드 세 가지 모두 64다. 같은 테이블의 대상 장비군에서 진홍철은 화살통을 포함하고 코마키는 제외하며, 다홍색 가죽은 허리띠를 포함하고 엘드라는 제외한다. 검증 스크립트에는 원시 테이블별 SHA-256과 바이트 오프셋이 있다. [공식 GGG 인덱스](https://patch-poe2.poecdn.com/1.0.0.2/Bundles2/_.index.bin) · [제작 검산 스크립트](../../../scripts/verify-release-craft-hotfix.py)
 
 무기 조합 전수 검사는 `POE2_RELEASE_DATA_DIR`에 .1 ZIP을 푼 디렉터리를 지정하고 `npx vitest run tests/pob2ReleaseWeaponMatrix.test.ts`로 실행한다. 웹 스모크는 `npm run build` 후 `PLAYWRIGHT_MODULE`과 `CHROMIUM_PATH`를 지정하고 `node scripts/browser-smoke.mjs`로 시작한다. [보관함·가이드 검사](../../../scripts/guide-smoke.mjs) · [공식 캐릭터 검사](../../../scripts/official-character-smoke.mjs)

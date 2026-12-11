@@ -36,6 +36,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const quotes = useMemo(() => getCraftPrices(store.marketRates, store.selectedLeague), [store.marketRates, store.selectedLeague]);
   const quote = detail && quotes[detail.nameEn.toLowerCase()];
   const base = db.bases.find(b => b.id === selection.baseId);
+  const sourceVersion = db.releaseSource?.gameVersion ?? db.gameVersion ?? base?.dataVersion ?? '1.0';
   const pool = useMemo(() => base && isCraftBase(base) ? eligibleCraftMods(db, base.id, selection.ilvl) : [],
     [db, base, selection.ilvl]);
   const targets = pool.filter(m => selection.targetModIds.includes(m.id));
@@ -137,7 +138,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
             onChange={e => setPoolQuery(e.target.value)} />
         </div>
         <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.
-          {base.probabilityModel === 'unavailable' && ' 후보·접두/접미·요구 아이템 레벨은 1.0.0.1 mods_by_base 기준이며 결과 확률은 제공하지 않습니다.'}</p>
+          {base.probabilityModel === 'unavailable' && ` 후보·접두/접미·요구 아이템 레벨은 ${sourceVersion} mods_by_base 기준이며 결과 확률은 제공하지 않습니다.`}</p>
         <div className="craft-db-targets" aria-label="목표 옵션">
           <strong>목표 {targets.length}개</strong>
           {targets.map(m => <button type="button" className="btn btn-sm" key={m.id} onClick={() => toggleTarget(m)}>

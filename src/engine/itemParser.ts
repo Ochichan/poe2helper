@@ -9,11 +9,11 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bswords?\b|검/i, category: 'sword' },
   { pattern: /\bflails?\b|도리깨/i, category: 'flail' },
   { pattern: /\btalismans?\b|부적/i, category: 'talisman' },
-  { pattern: /\btrap tools?\b|덫 도구/i, category: 'trap' },
+  { pattern: /\btrap\s*tools?\b|덫 도구/i, category: 'trap' },
   { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
   { pattern: /\bspears?\b|창/i, category: 'spear' },
-  { pattern: /\bquartersta\w*|육척봉|쿼터스태프/i, category: 'quarterstaff' },
+  { pattern: /\bquartersta\w*|\bwarsta(?:ff|ves|ffs)\b|육척봉|쿼터스태프/i, category: 'quarterstaff' },
   { pattern: /\bstaves?\b|\bstaff\b|지팡이/i, category: 'staff' },
   { pattern: /\bsceptres?\b|셉터/i, category: 'sceptre' },
   { pattern: /\bwands?\b|마법봉/i, category: 'wand' },
@@ -23,7 +23,7 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bgloves\b|장갑/i, category: 'gloves' },
   { pattern: /\bboots\b|\bshoes\b|\bgreaves\b|\bsandals\b|\bsabatons\b|장화/i, category: 'boots' },
   { pattern: /\bbelts?\b|허리띠/i, category: 'belt' },
-  { pattern: /\bshields?\b|\bbucklers?\b|방패|버클러/i, category: 'shield' },
+  { pattern: /\bshields?\b|\bbucklers?\b|\btarges?\b|\b(?:tower|crest)\s*shields?\b|방패|버클러/i, category: 'shield' },
   { pattern: /\bfoci\b|\bfocus\b|집중구/i, category: 'focus' },
   { pattern: /\brings?\b|반지/i, category: 'ring' },
   { pattern: /\bamulets?\b|목걸이/i, category: 'amulet' },
@@ -202,6 +202,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   const category = detectItemCategory(itemClass, baseType);
 
   let itemLevel = 1;
+  let itemLevelKnown = false;
   let quality = 0;
   let sockets = 0;
   let corrupted = false;
@@ -222,7 +223,12 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
     let isMetaSection = false;
     for (const line of sec) {
       if (/^(Item Level|아이템 레벨)\s*:/i.test(line)) {
-        itemLevel = Number(line.match(/\d+/)?.[0] ?? 1);
+        const value = line.slice(line.indexOf(':') + 1).trim();
+        const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+        if (Number.isSafeInteger(parsed) && parsed > 0) {
+          itemLevel = parsed;
+          itemLevelKnown = true;
+        }
         isMetaSection = true;
       } else if (/^(Quality|퀄리티)\s*:/i.test(line)) {
         quality = Number(line.match(/\d+/)?.[0] ?? 0);
@@ -278,6 +284,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
     name,
     baseType,
     itemLevel,
+    itemLevelKnown,
     quality,
     corrupted,
     hasFractured,

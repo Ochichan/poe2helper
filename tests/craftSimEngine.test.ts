@@ -31,7 +31,7 @@ function example(b = wand, ilvl = 82, full = false) {
 describe('equipment craft steps', () => {
   it.each(['Gothic Sword', 'Hexed Blade'])('plans exact 1.0 affixes for new %s bases without inventing roll odds', (name) => {
     const releaseBase = releaseDb.bases.find(base => base.nameEn === name)!;
-    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.1', probabilityModel: 'unavailable', calculatorSupported: false });
+    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.2', probabilityModel: 'unavailable', calculatorSupported: false });
     const pool = eligibleCraftMods(releaseDb, releaseBase.id, 82);
     expect(pool.length).toBeGreaterThan(100);
     expect(pool.every(mod => releaseBase.poolModIds?.includes(mod.id) && mod.level <= 82)).toBe(true);
@@ -54,7 +54,7 @@ describe('equipment craft steps', () => {
 
   it('uses the 1.0 pool for a previous base while retaining only explicit calculator compatibility', () => {
     const releaseWand = releaseDb.bases.find(base => base.nameEn === 'Attuned Wand')!;
-    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.1', calculatorSupported: false, probabilityModel: 'unavailable' });
+    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.2', calculatorSupported: false, probabilityModel: 'unavailable' });
     expect(releaseWand.poolModIds).toContain('MoreSpellDamageOnWeapon1');
     expect(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => mod.id)).not.toContain('not-a-release-mod');
   });

@@ -3,6 +3,7 @@ export interface TradeStatDictionaryEntry {
   group: string;
   textKo: string;
   textEn: string;
+  legacyOnly?: boolean;
 }
 
 export interface TradeStatDictionaryPayload {
@@ -11,9 +12,16 @@ export interface TradeStatDictionaryPayload {
   pairs: TradeStatDictionaryEntry[];
 }
 
+export interface TradeStatDictionary {
+  entries: readonly TradeStatDictionaryEntry[];
+  currentCount: number;
+  legacyOnlyCount: number;
+  historicalAvailable: boolean;
+}
+
 const MAX_STAT_ENTRIES = 20_000;
 const MAX_FIELD_LENGTH = 1_000;
-let dictionaryPromise: Promise<readonly TradeStatDictionaryEntry[]> | null = null;
+let dictionaryPromise: Promise<TradeStatDictionary> | null = null;
 
 function clean(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -21,7 +29,7 @@ function clean(value: unknown): string {
 
 /** The file is canonical by stat ID even when the upstream response repeats rows in grouped sections. */
 export function normalizeTradeStatDictionary(payload: TradeStatDictionaryPayload): TradeStatDictionaryEntry[] {
-  if (!payload || !Array.isArray(payload.pairs) || payload.pairs.length > MAX_STAT_ENTRIES) {
+  if (!payload || !Array.isArray(payload.pairs) || payload.count !== payload.pairs.length || payload.pairs.length > MAX_STAT_ENTRIES) {
     throw new Error('Invalid Trade2 stat dictionary payload.');
   }
   const byId = new Map<string, TradeStatDictionaryEntry>();
@@ -45,6 +53,33 @@ export function normalizeTradeStatDictionary(payload: TradeStatDictionaryPayload
   return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Current official text wins by ID; historical-only IDs remain searchable as an explicit fallback. */
+export function mergeTradeStatDictionaries(
+  currentPayload: TradeStatDictionaryPayload,
+  historicalPayload: TradeStatDictionaryPayload | null,
+): TradeStatDictionary {
+  const current = normalizeTradeStatDictionary(currentPayload);
+  if (!current.length) throw new Error('Empty current Trade2 stat dictionary.');
+  const currentIds = new Set(current.map((entry) => entry.id));
+  let historical: TradeStatDictionaryEntry[] | null = null;
+  if (historicalPayload) {
+    try {
+      historical = normalizeTradeStatDictionary(historicalPayload);
+    } catch {
+      // The independently versioned legacy asset is optional.
+    }
+  }
+  const historicalOnly = (historical ?? [])
+    .filter((entry) => !currentIds.has(entry.id))
+    .map((entry) => ({ ...entry, legacyOnly: true as const }));
+  return {
+    entries: [...current, ...historicalOnly].sort((a, b) => a.id.localeCompare(b.id)),
+    currentCount: current.length,
+    legacyOnlyCount: historicalOnly.length,
+    historicalAvailable: historical !== null,
+  };
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -64,6 +99,8 @@ export function searchTradeStats(
 ): TradeStatDictionaryEntry[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
+  // Numeric placeholders match pasted values. A stat ID uses its own syntax.
+  const hasPastedValue = /\d/.test(needle) && !/^[a-z]+\.[\w|.-]+$/.test(needle);
   const capped = Math.max(1, Math.min(100, Math.floor(limit)));
   const groupRank = (group: string) => group === 'explicit' ? 0 : group === 'implicit' ? 1 : group === 'rune' ? 2 : 3;
   return dictionary.flatMap((entry) => {
@@ -74,20 +111,29 @@ export function searchTradeStats(
       : id.includes(needle) ? 1
         : ko === needle || en === needle ? 2
           : ko.includes(needle) || en.includes(needle) || entry.group.toLocaleLowerCase().includes(needle) ? 3
-            : tradeStatTemplateMatches(entry.textKo, query) || tradeStatTemplateMatches(entry.textEn, query) ? 4
+            : hasPastedValue && (tradeStatTemplateMatches(entry.textKo, query) || tradeStatTemplateMatches(entry.textEn, query)) ? 4
               : null;
     return score === null ? [] : [{ entry, score }];
-  }).sort((a, b) => a.score - b.score || groupRank(a.entry.group) - groupRank(b.entry.group) || a.entry.id.localeCompare(b.entry.id))
+  }).sort((a, b) => a.score - b.score
+    || Number(Boolean(a.entry.legacyOnly)) - Number(Boolean(b.entry.legacyOnly))
+    || groupRank(a.entry.group) - groupRank(b.entry.group)
+    || a.entry.id.localeCompare(b.entry.id))
     .slice(0, capped)
     .map(({ entry }) => entry);
 }
 
-export function loadTradeStatDictionary(): Promise<readonly TradeStatDictionaryEntry[]> {
-  dictionaryPromise ??= fetch('/data/poe2-kakao-stats-ko.json')
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`Trade2 stat dictionary HTTP ${response.status}`);
-      return normalizeTradeStatDictionary(await response.json() as TradeStatDictionaryPayload);
-    })
+async function fetchDictionary(url: string): Promise<TradeStatDictionaryPayload> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Trade2 stat dictionary HTTP ${response.status}`);
+  return response.json() as Promise<TradeStatDictionaryPayload>;
+}
+
+export function loadTradeStatDictionary(): Promise<TradeStatDictionary> {
+  dictionaryPromise ??= Promise.all([
+    fetchDictionary('/data/poe2-kakao-stats-ko-current.json'),
+    fetchDictionary('/data/poe2-kakao-stats-ko.json').catch(() => null),
+  ])
+    .then(([current, historical]) => mergeTradeStatDictionaries(current, historical))
     .catch((error) => {
       dictionaryPromise = null;
       throw error;

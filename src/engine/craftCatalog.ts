@@ -42,7 +42,7 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     if (representedBaseIds.has(base.id)) continue;
     add('base', base.id, base.nameEn, null, [
       base.itemClass, '드롭 레벨 · ' + base.dropLevel, base.tags.join(' · '),
-      '1.0.0.1 출시 카탈로그 전용 · 옵션 풀과 제작 시뮬레이션은 아직 지원하지 않음',
+      `${releaseCatalog.source.gameVersion} 출시 카탈로그 전용 · 옵션 풀과 제작 시뮬레이션은 아직 지원하지 않음`,
     ].join('\n'));
   }
   for (const m of db.mods) {
@@ -57,7 +57,7 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
   }
   for (const mod of bloodforgedSuffixes.rows) {
     add('special', mod.id, mod.text ?? mod.id, null, [
-      '1.0.0.1 혈흔 전용 접미 후보', `요구 레벨 · ${mod.level}`,
+      `${bloodforgedSuffixes.gameVersion} 혈흔 전용 접미 후보`, `요구 레벨 · ${mod.level}`,
       mod.factionTags.join(' · '), mod.spawnWeights.map(weight => `${weight.tag}=${weight.weight}`).join(' · '),
       '후보 태그이며 실제 등장 확률은 공개 데이터로 산정할 수 없음',
     ].join('\n'));
@@ -73,7 +73,7 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     if (representedUniqueNames.has(unique.nameEn)) continue;
     add('unique', unique.id, unique.nameEn, null,
       [unique.itemClass, unique.origin ? '기원 · ' + unique.origin : '',
-        '1.0.0.1 출시 카탈로그 전용 · 고유 옵션 텍스트는 미포함'].filter(Boolean).join('\n'));
+        `${releaseCatalog.source.gameVersion} 출시 카탈로그 전용 · 고유 옵션 텍스트는 미포함`].filter(Boolean).join('\n'));
   }
   if (bundle) {
     const names: Readonly<Record<string, string>> = verifiedGemNames;

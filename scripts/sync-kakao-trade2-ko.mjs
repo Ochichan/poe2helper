@@ -10,8 +10,12 @@
  * Usage:
  *   node scripts/sync-kakao-trade2-ko.mjs
  *   node scripts/sync-kakao-trade2-ko.mjs --stats
+ *   node scripts/sync-kakao-trade2-ko.mjs --stats-current \
+ *     --stats-en=/path/to/global.json --stats-ko=/path/to/kakao.json \
+ *     --verified-at=2026-12-11T15:51:24Z
  */
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 import path from 'node:path';
@@ -26,12 +30,33 @@ const HEADERS = {
   Accept: 'application/json',
 };
 
+function argumentValue(name) {
+  const prefix = `${name}=`;
+  return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length) ?? null;
+}
+
+function sha256(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
 async function fetchJson(url) {
   const resp = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
   if (!resp.ok) {
     throw new Error(`HTTP ${resp.status} from ${url}`);
   }
   return resp.json();
+}
+
+async function loadStatSource(inputPath, url) {
+  if (inputPath) {
+    const resolved = path.resolve(inputPath);
+    const bytes = fs.readFileSync(resolved);
+    return { payload: JSON.parse(bytes), sha256: sha256(bytes), file: path.basename(resolved) };
+  }
+  const resp = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000) });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
+  const bytes = Buffer.from(await resp.arrayBuffer());
+  return { payload: JSON.parse(bytes), sha256: sha256(bytes), file: null };
 }
 
 export function joinTrade2StaticDictionaries(enPayload, krPayload) {
@@ -80,9 +105,10 @@ function indexStatTemplates(payload) {
     for (const entry of group?.entries ?? []) {
       const id = String(entry?.id ?? '').trim();
       const text = String(entry?.text ?? '').trim();
+      const groupId = String(group.id ?? '').trim();
       if (!id || !text) continue;
-      if (!byId.has(id)) byId.set(id, { text, group: String(group.id ?? '').trim() });
-      else if (byId.get(id)?.text !== text) byId.set(id, null);
+      if (!byId.has(id)) byId.set(id, { text, group: groupId });
+      else if (byId.get(id)?.text !== text || byId.get(id)?.group !== groupId) byId.set(id, null);
     }
   }
   return byId;
@@ -102,36 +128,66 @@ export function joinTrade2StatTemplates(enPayload, krPayload) {
 }
 
 async function main() {
-  const includeStats = process.argv.includes('--stats');
-  const [enStatic, krStatic] = await Promise.all([
-    fetchJson('https://www.pathofexile.com/api/trade2/data/static'),
-    fetchJson('https://poe.kakaogames.com/api/trade2/data/static'),
-  ]);
-
-  const items = joinTrade2StaticDictionaries(enStatic, krStatic);
-  const categories = [...new Set(items.map((it) => it.category))];
-  const payload = {
-    source: 'pathofexile.com + poe.kakaogames.com (/api/trade2/data/static)',
-    count: items.length,
-    categories,
-    items,
-  };
-
-  if (!items.length) throw new Error('No matching static items in the two API responses.');
-  const outputs = new Map([[OUT_STATIC_PATH, JSON.stringify(payload, null, 2) + '\n']]);
+  const writeCurrentStats = process.argv.includes('--stats-current');
+  const includeStats = process.argv.includes('--stats') || writeCurrentStats;
+  const enStatsInput = argumentValue('--stats-en');
+  const koStatsInput = argumentValue('--stats-ko');
+  if (Boolean(enStatsInput) !== Boolean(koStatsInput)) {
+    throw new Error('--stats-en and --stats-ko must be passed together.');
+  }
+  if ((enStatsInput || koStatsInput) && !includeStats) {
+    throw new Error('Local stat sources require --stats or --stats-current.');
+  }
+  // Current stats are an independently versioned release asset. Never let that
+  // command rewrite the static item dictionary as a side effect.
+  const statsOnly = writeCurrentStats || Boolean(enStatsInput && koStatsInput);
+  const outputs = new Map();
+  let items = [];
+  let categories = [];
+  if (!statsOnly) {
+    const [enStatic, krStatic] = await Promise.all([
+      fetchJson('https://www.pathofexile.com/api/trade2/data/static'),
+      fetchJson('https://poe.kakaogames.com/api/trade2/data/static'),
+    ]);
+    items = joinTrade2StaticDictionaries(enStatic, krStatic);
+    categories = [...new Set(items.map((it) => it.category))];
+    if (!items.length) throw new Error('No matching static items in the two API responses.');
+    outputs.set(OUT_STATIC_PATH, JSON.stringify({
+      source: 'pathofexile.com + poe.kakaogames.com (/api/trade2/data/static)',
+      count: items.length,
+      categories,
+      items,
+    }, null, 2) + '\n');
+  }
   if (includeStats) {
     const [enStats, krStats] = await Promise.all([
-      fetchJson('https://www.pathofexile.com/api/trade2/data/stats'),
-      fetchJson('https://poe.kakaogames.com/api/trade2/data/stats'),
+      loadStatSource(enStatsInput, 'https://www.pathofexile.com/api/trade2/data/stats'),
+      loadStatSource(koStatsInput, 'https://poe.kakaogames.com/api/trade2/data/stats'),
     ]);
-    const pairs = joinTrade2StatTemplates(enStats, krStats);
+    const pairs = joinTrade2StatTemplates(enStats.payload, krStats.payload);
     if (!pairs.length) throw new Error('No matching stat templates in the two API responses.');
-    const output = path.join(ROOT, 'public', 'data', 'poe2-kakao-stats-ko.json');
-    const stats = {
+    const output = path.join(ROOT, 'public', 'data', writeCurrentStats
+      ? 'poe2-kakao-stats-ko-current.json'
+      : 'poe2-kakao-stats-ko.json');
+    const canonical = {
       source: 'pathofexile.com + poe.kakaogames.com (/api/trade2/data/stats)',
       count: pairs.length,
       pairs,
     };
+    const stats = writeCurrentStats ? {
+      source: canonical.source,
+      verifiedAt: argumentValue('--verified-at') ?? new Date().toISOString(),
+      globalSha256: enStats.sha256,
+      kakaoSha256: krStats.sha256,
+      canonicalSha256: sha256(`${JSON.stringify(canonical)}\n`),
+      snapshotSha256: sha256(`${JSON.stringify(canonical, null, 2)}\n`),
+      ...(enStats.file && krStats.file ? {
+        globalSourceFile: enStats.file,
+        kakaoSourceFile: krStats.file,
+      } : {}),
+      count: canonical.count,
+      pairs: canonical.pairs,
+    } : canonical;
     outputs.set(output, JSON.stringify(stats) + '\n');
     console.log(`[sync-kakao-trade2-ko] joined ${pairs.length} matched stat templates -> ${path.relative(ROOT, output)}`);
   }
@@ -146,9 +202,11 @@ async function main() {
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
-  console.log(
-    `[sync-kakao-trade2-ko] wrote ${items.length} stable-ID Korean<->English static items across ${categories.length} categories -> ${path.relative(ROOT, OUT_STATIC_PATH)}`,
-  );
+  if (!statsOnly) {
+    console.log(
+      `[sync-kakao-trade2-ko] wrote ${items.length} stable-ID Korean<->English static items across ${categories.length} categories -> ${path.relative(ROOT, OUT_STATIC_PATH)}`,
+    );
+  }
 }
 
 const isDirectRun =

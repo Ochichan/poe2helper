@@ -18,6 +18,7 @@ import {
   SAMPLE_CLIPBOARD_ITEMS,
 } from '../data/reforgeData';
 import { KR_EN_MOD_BRIDGE } from '../data/squadData';
+import { BLOODFORGED_CANDIDATE_COUNT, BLOODFORGED_SOURCE_VERSION } from '../engine/reforgeEngine';
 import { DEFAULT_LEAGUE_OPTIONS } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -70,6 +71,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const [simOpened, setSimOpened] = useState(subTab === 'craft');
   const { session: { selection }, select, version, switchVersion } = useCraftWorkbench();
   const db = loadedDb?.version === version ? loadedDb.data : null;
+  const craftSourceVersion = db?.releaseSource?.gameVersion ?? db?.gameVersion ?? '1.0';
   useEffect(() => {
     if (!craftOpen || db) return;
     let active = true;
@@ -213,7 +215,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span className="inline-dot" />
                 <span>약관 3.30.0 준수 · 수동 1클릭 감정</span>
                 <span className="inline-dot" />
-                <span className="tag tag-gold">1.0.0.1 후보 데이터 · 확률 미확인</span>
+                <span className="tag tag-gold">{BLOODFORGED_SOURCE_VERSION} 후보 데이터 · 확률 미확인</span>
               </>
             )}
           </div>
@@ -292,7 +294,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       {craftOpen && <label className="calc-field">제작 데이터 버전
         <select aria-label="제작 데이터 버전" className="select" value={version}
           onChange={event => switchVersion(event.target.value === '0_5' ? '0_5' : '1_0')}>
-          <option value="1_0">1.0.0.1 목표 옵션 계획</option>
+          <option value="1_0">{craftSourceVersion} 장비 목표 옵션 계획</option>
           <option value="0_5">0.5 화폐 제작 시뮬레이션</option>
         </select>
       </label>}
@@ -338,7 +340,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             onChange={(e) => store.ingestClipboardItem(e.target.value)}
           />
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            ※ 1.0.0.1 클라이언트는 후보 태그를 제공하지만 실제 결과 빈도는 제공하지 않습니다. 이 화면은 성공률이나 기대 비용을 계산하지 않습니다.
+            ※ {BLOODFORGED_SOURCE_VERSION} 클라이언트는 후보 태그를 제공하지만 실제 결과 빈도는 제공하지 않습니다. 이 화면은 성공률이나 기대 비용을 계산하지 않습니다.
           </div>
         </section>
       )}
@@ -406,7 +408,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   <div className="item-base">{item.baseType}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="meta-chip meta-chip-gold num">{item.itemLevel}레벨</span>
+                  <span className="meta-chip meta-chip-gold num">{item.itemLevelKnown === false ? '아이템 레벨 미확인' : `${item.itemLevel}레벨`}</span>
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -498,7 +500,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   </div>
                   <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
                     {evaluation.eligible
-                      ? '1.0.0.1 원본은 후보 태그를 제공하지만 결과 빈도는 제공하지 않습니다. 후보를 검토하되 성공률·기대 비용으로 해석하지 마세요.'
+                      ? `${BLOODFORGED_SOURCE_VERSION} 원본은 후보 태그를 제공하지만 결과 빈도는 제공하지 않습니다. 후보를 검토하되 성공률·기대 비용으로 해석하지 마세요.`
                       : evaluation.ineligibleReasonKo}
                   </p>
                 </div>
@@ -578,7 +580,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               </div>
               <div className="panel-footer">
                 <span>클라이언트의 0/1 스폰 플래그는 확률이 아닙니다.</span>
-                <span className="num">우선 검토 {Math.min(5, evaluation.candidates.length)}개 표시 · 전체 67개는 통합 DB</span>
+                <span className="num">우선 검토 {Math.min(5, evaluation.candidates.length)}개 표시 · 전체 {BLOODFORGED_CANDIDATE_COUNT}개는 통합 DB</span>
               </div>
             </section>
           </div>
@@ -608,7 +610,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span className="kpi-value" style={{ fontSize: 18 }}>
                   {komakiRate ?? '—'} / {eldraRate ?? '—'} / {rithvaRate ?? '—'} 엑잘 · 세비라 시세 미수집
                 </span>
-                <span className="kpi-meta">네 약병의 세력 태그와 혈흔 후보 67개 확인 · 실제 확률은 미확인</span>
+                <span className="kpi-meta">네 약병의 세력 태그와 혈흔 후보 {BLOODFORGED_CANDIDATE_COUNT}개 확인 · 실제 확률은 미확인</span>
               </div>
             </div>
           </section>
