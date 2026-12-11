@@ -1,5 +1,11 @@
-const advancedModifierHeader = /^[ \t]*\{[ \t]+(?:(?:Prefix|Suffix|Unique) Modifier\b|(?:접두어?|접미어?|고유) 속성)[^{}\n]*\}[ \t]*$/im;
+const advancedModifierHeader = /^[ \t]*\{[ \t]+((?:\p{L}+[ \t]+)*(?:Modifier|Enhancement|속성|강화))(?=[ \t}])[^{}\n]*\}[ \t]*$/imu;
 const inlineRollRange = /(\d)\([+-]?\d+(?:\.\d+)?[ \t]*[-~–][ \t]*[+-]?\d+(?:\.\d+)?\)/g;
+const originHeaders = [
+  ['implicit', /\bimplicit\b|고정/i],
+  ['fractured', /\bfractured\b|분열/i],
+  ['enchant', /\benhancement\b|강화/i],
+] as const;
+const existingOrigin = /\((?:implicit|enchant|rune|crafted|fractured|desecrated|고정|인챈트|룬|분열)\)$/i;
 
 /** Game copies can show a roll followed by its possible range, e.g. 72(50-75)%. */
 export function itemCopyForParsing(rawText: string): string {
@@ -13,8 +19,21 @@ export function itemCopyForParsing(rawText: string): string {
   const gameRarity = /^(?:Rarity|아이템 희귀도)[ \t]*:/im.test(header);
   if (!gameClass && !(gameRarity && advancedModifierHeader.test(body))) return text;
 
-  const lines = body.split('\n').filter(line => !advancedModifierHeader.test(line));
-  return text.slice(0, bodyStart) + lines.map(line =>
-    line.replace(inlineRollRange, '$1').replace(/[ \t]+— Unscalable Value[ \t]*$/, ''),
-  ).join('\n');
+  const lines: string[] = [];
+  let origin = '';
+  for (const rawLine of body.split('\n')) {
+    const heading = advancedModifierHeader.exec(rawLine);
+    if (heading) {
+      origin = originHeaders.find(([, pattern]) => pattern.test(heading[1]))?.[0] ?? '';
+      continue;
+    }
+    if (/^-{4,}$/.test(rawLine.trim())) origin = '';
+    let line = rawLine.replace(inlineRollRange, '$1').replace(/[ \t]+[-—] Unscalable Value[ \t]*$/, '');
+    const trimmed = line.trim();
+    if (origin && trimmed && !trimmed.startsWith('(') && !existingOrigin.test(trimmed)) {
+      line = line.trimEnd() + ' (' + origin + ')';
+    }
+    lines.push(line);
+  }
+  return text.slice(0, bodyStart) + lines.join('\n');
 }

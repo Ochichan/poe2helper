@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createGearSlotFromPastedItem, guessGearSlotFromItemText } from '../src/data/poe2ItemCatalog';
 import { parsePoe2ItemText } from '../src/engine/itemParser';
@@ -413,6 +414,36 @@ it('uses the rolled values in an advanced game copy and exports its original Eng
   const gear = gearSlotFromPobItemText('weapon', raw);
   expect(gear.modLines.slice(1)).toEqual(expected);
   expect(buildPobItemText(gear)).toBe(raw);
+});
+
+it('imports the two implicits from an advanced Darkness Enthroned copy', () => {
+  // PoB2 dcfa74d, spec/System/TestItemParse_spec.lua, helmet-augment clipboard fixture.
+  const raw = readFileSync('tests/fixtures/pob2/darkness-enthroned-advanced.txt', 'utf8').trimEnd();
+  const expected = ['Flasks gain 0.17 charges per Second', 'Has 1 Charm Slot'];
+  const appraisal = parsePoe2ItemText(raw)!;
+  const pob = parsePobItemText(raw);
+  expect(appraisal.mods.filter(m => m.kind === 'implicit').map(m => m.text)).toEqual(expected);
+  expect(pob.implicitLines).toEqual(expected);
+  expect(appraisal.mods.map(m => m.text)).not.toContainEqual(expect.stringMatching(/^\{/));
+  expect(pob.modLines).not.toContainEqual(expect.stringMatching(/^\{/));
+  expect(pob.explicitLines).toContain('61% increased effect of Socketed Augment Items');
+  expect(buildPobItemText(gearSlotFromPobItemText('belt', raw))).toBe(raw);
+});
+
+it('keeps modifier origins across multiple lines and clears them at the next header or divider', () => {
+  const raw = [
+    'Item Class: Rings', 'Rarity: Rare', 'Test Ring', 'Gold Ring', '--------',
+    '{ Fractured Suffix Modifier "of the Fox" }', '+7(5-9) to Dexterity', '+3 to Dexterity (fractured)',
+    '{ Desecrated Prefix Modifier "Frigid" (Tier: 6) - Damage }', 'Adds 8(7-8) to 13(12-14) Cold damage to Attacks',
+    '{ 고정 속성 }', '+4 to maximum Life', '--------', '+5 to Intelligence',
+  ].join('\n');
+  const appraisal = parsePoe2ItemText(raw)!;
+  expect(appraisal.mods.map(m => [m.kind, m.text])).toEqual([
+    ['fractured', '+7 to Dexterity'], ['fractured', '+3 to Dexterity'],
+    ['explicit', 'Adds 8 to 13 Cold damage to Attacks'], ['implicit', '+4 to maximum Life'],
+    ['explicit', '+5 to Intelligence'],
+  ]);
+  expect(parsePobItemText(raw).implicitLines).toEqual(['+4 to maximum Life']);
 });
 
 it('reads signed and decimal rolls in Korean copies and preserves editable PoB ranges', () => {
