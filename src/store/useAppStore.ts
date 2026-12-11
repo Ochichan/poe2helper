@@ -2174,9 +2174,9 @@ export function useAppStore() {
       setPob2State((prev) => {
         return equipActiveSlot(prev, slotId, nextSlot);
       });
-      pushToast('jade', `${parsed.name} 장착 완료`, `${parsed.mods.length}개 옵션이 시뮬레이터에 즉시 반영되었습니다.`);
+      pushToast('jade', `${parsed.name} 장착 완료`, `장비에서 읽은 문구 ${nextSlot.modLines.length}줄을 저장했습니다.`);
     },
-    [selectedBuild, pushToast],
+    [selectedBuild, pob2Bundle, pushToast],
   );
 
   const updatePob2Flask = useCallback((flaskId: string, patch: Partial<Pob2FlaskSlot>) => {

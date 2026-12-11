@@ -1,4 +1,5 @@
 import { MOD_POOL } from '../data/reforgeData';
+import { itemCopyForParsing } from './itemCopyText';
 import { readWeaponDamageProperties, weaponDamageLabel } from './weaponDamageProperties';
 import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
 
@@ -165,7 +166,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
   if (!normalized) return null;
 
-  const sections = normalized
+  const sections = itemCopyForParsing(normalized)
     .split(/\n-{4,}\n/)
     .map((sec) =>
       sec
