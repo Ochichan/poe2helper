@@ -155,4 +155,25 @@ await runOfflineBrowser(async page => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await nav.waitFor();
   console.log('PASS HUD: current route and next unchecked imported support appear; operations mode and full app return');
+  await page.evaluate(async () => {
+    const lines = [
+      '2026/12/11 23:55:00 [INFO Client 1] : You have entered Shoreline Hideout.',
+      '2026/12/11 23:55:45 [INFO Client 1] : You have entered Savannah.',
+      '2026/12/11 23:56:10 [INFO Client 1] : Ranger has been slain.',
+      '2026/12/12 00:01:04 [DEBUG Client 1] Generating level 80 area "Hideout" with seed 42',
+      '2026/12/12 00:01:06 [INFO Client 1] : You have entered Shoreline Hideout.',
+    ];
+    for (const payload of lines) {
+      await window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'client-log-line', payload });
+    }
+  });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).mapRuns[0]?.zone === 'Savannah');
+  const run = await page.evaluate(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).mapRuns[0]);
+  assert.equal(run.startedAt, '23:55');
+  assert.equal(run.durationSec, 321);
+  assert.equal(run.hideoutBeforeSec, 45);
+  assert.equal(run.deaths, 1);
+  assert.equal(run.tier, 0);
+  console.log('PASS Client.txt batch across midnight: one map return, 321s active, 45s hideout, one death, no inferred tier');
+
 });

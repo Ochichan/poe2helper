@@ -238,6 +238,19 @@ describe('offline listing combination search', () => {
     expect(staffResult.top.some((row) => row.picks.some((pick) => pick.listingId === 'staff'))).toBe(false);
   });
 
+  it.each([
+    ['claw', 'Claws', 'Razor Claw'],
+    ['axe', 'One Hand Axes', 'Dull Hatchet'],
+    ['sword', 'Two Hand Swords', 'Gothic Sword'],
+    ['flail', 'Flails', 'Chain Flail'],
+    ['talisman', 'Talismans', 'Ashbark Talisman'],
+    ['trap', 'Trap Tools', 'Basic Trap Device'],
+  ])('accepts pinned 1.0 %s listings instead of treating the item class as unknown', (_category, itemClass, baseType) => {
+    const candidate = listing(`release-${_category}`, 'weapon', rawItem(itemClass, 'Release Rare', baseType));
+    expect(() => validateListing(candidate)).not.toThrow();
+    expect(listingEquipText(candidate)).toBe(candidate.rawText);
+  });
+
   it('preserves Korean two-hand mace identity after canonicalization', async () => {
     const koreanMaul = listing(
       'korean-maul',

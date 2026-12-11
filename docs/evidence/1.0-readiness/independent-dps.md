@@ -69,3 +69,20 @@ At level 31 the released calculator and the app both returned **53.2 DPS**. At l
 ### Independent Rust runtime replay
 
 Using the published facts and compatibility seed from PoBR PR 447, the unmodified strict pack stopped at `RaiseHuskPlayer has no reviewed compatibility decision`. A non-strict pack produced 57 snapshot and nine common files. A level-90 Duelist with a Gothic Sword and level-20 Cyclone encoded successfully, but the CLI stopped during data loading because the passive-jewel catalogue declared tree `0_5` where game version `1.0.0.1` requires `1_0`. No character calculation ran. [Compiler commit](https://github.com/ackness/pobr/commit/af6826e7d00dea0c8d7ea3da7cc3e4a28686747c) · [Candidate data lock](https://github.com/ackness/pobr/pull/447)
+
+### PoBR v0.1.0 standalone replay
+
+Observed December 12 at 02:28 KST. The published Rust/WASM package uses schema 26 and client data 1.0.0.1. All 82 game-data file hashes in the package matched the deployed manifest. Its source commit was `aa115b185b1f7c3206a790ade2e9e2acde6216fb`. Its data lock names RePoE as the game-facts source. The engine implements its own calculation. [Published package and checksums](https://github.com/ackness/pobr/releases/tag/v0.1.0) · [Deployed data manifest](https://pobr.win/data/manifest.json) · [Pinned data sources](https://github.com/ackness/pobr/blob/aa115b185b1f7c3206a790ade2e9e2acde6216fb/pipeline/data.lock.json)
+
+Both calculators received normal weapons with zero quality, no passives and a primary hit with no support gems in the first two rows. In PoBR we used level-90 characters with effective mode disabled, enemy tier set to none, 100% chance to hit and zero critical chance. Ledger used the same base damage and exact attack time from the GGG weapon tables. Rows with Brutality I used the canonical `SupportBrutalityPlayer` at level 1.
+
+| Input | Ledger | PoBR v0.1.0 |
+| --- | --- | --- |
+| Level-20 Cyclone, Bastard Sword, no support | 9.52 physical hit, 4.125 actions/s, 39.27 DPS | 9.52, 4.125, 39.27 |
+| Level-31 Siphoning Strike, Wrapped Quarterstaff, no support | 38 physical hit, 53.2213 DPS with the 714 ms base | 38, 53.22129 DPS |
+| Level-20 Cyclone, Gothic Sword alone | Skill rate unavailable under the two-hand or dual-wield requirement | 117.84348 DPS with the invalid loadout |
+| Level-20 Cyclone, Bastard Sword and Brutality I | 49.0875 physical DPS | 39.27 DPS, unchanged by the support |
+
+For both valid weapons, all 40 gem levels without support gems matched to the four-decimal precision of Ledger's primary-hit output when comparing at the same attack rate. A copied Wrapped Quarterstaff displays 1.40 APS. Giving Ledger that displayed rate produces 53.2 DPS at level 31. PoBR uses 1,000 / 714 = 1.400560224 APS. Its separate Pure Brutality control increased Cyclone to 51.051 DPS, and its exported build retained the enabled Brutality I gem. The latter's extra physical damage was absent from the result at all 80 tested levels. GGG's 1.0 data gives Brutality I 25% extra physical damage on this isolated physical weapon stream. These comparisons cover the primary hit. Full character DPS, EHP, dual-wield timing and the 1.0.0.2 engine remain outside this verification. [Cyclone weapon requirements](https://poe2db.tw/us/Cyclone) · [Brutality I change](https://poe2db.tw/us/Brutality_I)
+
+Download the v0.1.0 standalone archive and verify its SHA-256 is `d7dec8c23ae95547857f633cd462cf90ff7f36232827d66ee0098c204417753a`. Set `POBR_STANDALONE_DIR` to the unpacked directory, then run `npx vitest run tests/pobrStandaloneRelease.test.ts` for the 80 comparable levels. The test also verifies the bindings, WASM and data archive hashes before execution.

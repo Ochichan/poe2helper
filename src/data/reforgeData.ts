@@ -22,7 +22,8 @@ export const FORGEMARK_MATERIALS: Record<
   crimson_iron: {
     nameKo: '진홍철',
     nameEn: 'Crimson Iron',
-    categories: ['bow', 'crossbow', 'spear', 'quarterstaff', 'wand'],
+    categories: ['bow', 'crossbow', 'claw', 'axe', 'sword', 'flail', 'talisman', 'trap', 'spear', 'quarterstaff',
+      'wand', 'mace', 'staff', 'dagger', 'sceptre', 'quiver'],
     accent: '#C84B4B',
     sourceKo: '무기 · 화살통 전용 각인 재료 (지휘관 보물고 드랍)',
     sourceEn: 'Weapons & Quivers Forgemark (Commander Treasuries)',
@@ -30,7 +31,7 @@ export const FORGEMARK_MATERIALS: Record<
   scarlet_hide: {
     nameKo: '다홍색 가죽',
     nameEn: 'Scarlet Hide',
-    categories: ['body_armour', 'gloves', 'boots'],
+    categories: ['body_armour', 'helmet', 'gloves', 'boots', 'belt', 'shield', 'focus'],
     accent: '#D47B4A',
     sourceKo: '방어구 · 허리띠 전용 각인 재료',
     sourceEn: 'Armour & Belts Forgemark',

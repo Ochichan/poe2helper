@@ -1,3 +1,4 @@
+import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { officialPassivesFromBuildState } from '../engine/guideExport';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -47,7 +48,7 @@ import {
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { normalizePassiveVariantChoices } from '../engine/passiveVariantChoices';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { downloadBuildFiles, isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
+import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { BuildAtlasPanel } from './BuildAtlasPanel';
@@ -105,7 +106,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [buildFileName, setBuildFileName] = useState<string>('arc-stormweaver-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
-  const [folderBuildFiles, setFolderBuildFiles] = useState<string[]>([]);
+  const { localBuildFiles: folderBuildFiles, refreshLocalBuildFiles } = store;
   const [scanningBuildFiles, setScanningBuildFiles] = useState<boolean>(false);
 
   const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
@@ -131,11 +132,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         ehp: fmtCompact(pobNum(precisePlayer, 'TotalEHP')),
       };
     }
+    const spell = spellIntrinsicForReport(report);
     const scoped = !completeDpsAvailable && report ? report.calculation.scopedDps : null;
     return {
-      dpsLabel: scoped ? scopedDpsLabel(scoped.scope, report?.calculation.weaponPhysicalRateModel) : '유효 DPS',
+      dpsLabel: spell ? `주문 기본 적중 · Lv.${spell.level}` : scoped ? scopedDpsLabel(scoped.scope, report?.calculation.weaponPhysicalRateModel) : '유효 DPS',
       ehpLabel: completeDpsAvailable ? '유효 체력' : '전체 방어',
-      dps: scoped ? scoped.value?.toLocaleString() ?? '—' : completeDpsText(report),
+      dps: spell ? `${spell.minHit}–${spell.maxHit}` : scoped ? scoped.value?.toLocaleString() ?? '—' : completeDpsText(report),
       ehp: report ? (completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외') : '—',
     };
   }, [precisePlayer, preciseOutputs, report, completeDpsAvailable]);
@@ -441,28 +443,22 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const refreshBuildPlannerFiles = async () => {
-    if (!isTauriRuntime() || !store.buildPlannerDir) {
-      setFolderBuildFiles([]);
-      return;
-    }
     setScanningBuildFiles(true);
     try {
-      const files = await listBuildFiles(store.buildPlannerDir);
-      setFolderBuildFiles(files);
+      await refreshLocalBuildFiles();
     } finally {
       setScanningBuildFiles(false);
     }
   };
 
   useEffect(() => {
-    if (store.buildSubTab === 'guide' && isTauriRuntime() && store.buildPlannerDir) {
-      void refreshBuildPlannerFiles();
+    if (store.buildSubTab === 'guide' && isTauriRuntime()) {
+      void refreshLocalBuildFiles();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.buildSubTab, store.buildPlannerDir]);
+  }, [store.buildSubTab, refreshLocalBuildFiles]);
 
   const handleLoadBuildFileFromPath = async (fullPath: string) => {
-    const content = await readBuildFile(fullPath);
+    const content = await store.loadLocalBuildFile(fullPath);
     if (!content) {
       store.pushToast('crimson', '.build 파일 읽기 실패', fullPath);
       return;
@@ -596,8 +592,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() => {
-                store.saveCurrentBuildToVault(store.activePublicShare?.title || pob.buildName, ['공유']);
-                store.dismissPublicShare();
+                if (store.saveCurrentBuildToVault(store.activePublicShare?.title || pob.buildName, ['공유'])) store.dismissPublicShare();
               }}
             >
               내 보관함에 저장

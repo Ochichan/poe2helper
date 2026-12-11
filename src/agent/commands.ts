@@ -1,4 +1,6 @@
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
+import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
+import { selectedSpellIntrinsic } from '../engine/spellIntrinsics';
 import { cachedExchangeHour } from '../services/gggExchange';
 import { DISPATCH_PRESETS } from '../data/conquestData';
 import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
@@ -18,6 +20,7 @@ import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
   applyPob2PatchModeTransition,
+  legacyModeUnavailable,
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
@@ -808,7 +811,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'item.appraise',
     group: 'reforge',
-    summary: 'Appraise an item from the text the game copies with Ctrl+C. Returns the parsed item and its reforge odds.',
+    summary: 'Appraise copied item text and return its verified Forgemark eligibility and Bloodvial candidates.',
     args: [{ name: 'text', type: 'string', required: true, help: 'item text. Use @file or @- to pass several lines' }],
     mutates: true,
     run: async ({ text }, ctx) => {
@@ -1199,6 +1202,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       if (changes.patchMode !== undefined && changes.patchMode !== '0.5' && changes.patchMode !== '1.0') {
         throw new AgentError('bad_argument', '--patch.patchMode must be "0.5" or "1.0".');
+      }
+      if (changes.patchMode === '0.5' && legacyModeUnavailable(store.pob2State)) {
+        throw new AgentError('bad_argument', '이 빌드의 패시브 ID는 1.0 트리에 속합니다. 보관함에서 0.5 빌드를 여세요.');
       }
       if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2 && !(changes.activeWeaponSet === 3 && hasThirdWeaponSet(store.pob2State) && changes.patchMode !== '0.5')) {
         throw new AgentError('bad_argument', '--patch.activeWeaponSet must be an unlocked weapon set (1, 2, or 3).');
@@ -2361,6 +2367,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (!name.trim()) throw new AgentError('bad_argument', '--name cannot be empty.');
       const tagList = parseIdList(tags);
       const id = ctx.store().saveCurrentBuildToVault(name.trim(), tagList);
+      if (!id) throw new AgentError('bad_state', 'The build vault is full.');
       const next = await settled(ctx);
       return { id, count: next.savedBuilds.length };
     },
@@ -2386,6 +2393,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     mutates: true,
     run: async ({ name }, ctx) => {
       const id = ctx.store().createBlankBuildInVault(name);
+      if (!id) throw new AgentError('bad_state', 'Could not create a build. Check vault capacity and data availability.');
       const next = await settled(ctx);
       return { id, name: next.pob2State.buildName, ...buildNumbers(next) };
     },
@@ -2412,6 +2420,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ id }, ctx) => {
       findById(ctx.store().savedBuilds, id, 'saved build');
       const copyId = ctx.store().duplicateSavedBuildInVault(id);
+      if (!copyId) throw new AgentError('bad_state', 'Could not duplicate the build. Check vault capacity.');
       const next = await settled(ctx);
       return { id: copyId, count: next.savedBuilds.length };
     },
@@ -2717,13 +2726,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       {
         name: 'section',
         type: 'string',
-        choices: ['all', 'maxhit', 'ehp', 'pools', 'resistances', 'deflect', 'block', 'spirit', 'attributes', 'offense'],
+        choices: ['all', 'equipment', 'maxhit', 'ehp', 'pools', 'resistances', 'deflect', 'block', 'spirit', 'attributes', 'offense'],
         help: 'return only one part of the breakdown (default all)',
       },
     ],
     run: ({ section }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      if (section === 'equipment') return { displayedEquipmentDefences: displayedEquipmentDefences(store.pob2State) };
+      if (bundle.tree.version === '1_0') {
+        const calc = store.pob2Report?.calculation;
+        if (!calc || calc.dataVersion !== '1_0') throw new AgentError('bad_state', '1.0 계산 데이터가 준비되지 않았습니다.');
+        if (section && section !== 'all' && section !== 'offense') throw new AgentError('bad_state', '이 전체 캐릭터 수치는 1.0에서 검증되지 않았습니다. 장비 방어 소계는 --section equipment로 조회하세요.');
+        return { calculation: calc, scopedDps: calc.scopedDps, spellIntrinsic: selectedSpellIntrinsic(store.pob2State, calc.gameVersion),
+          ...(section === 'offense' ? {} : { displayedEquipmentDefences: displayedEquipmentDefences(store.pob2State) }), fullCharacterMetricsAvailable: false };
+      }
       const breakdown = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
       if (!section || section === 'all') return breakdown;
       if (section === 'maxhit') return { assumptions: breakdown.assumptions, maxHits: breakdown.maxHits };
@@ -2889,9 +2906,20 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Set the game build planner folder used by build.guide.save.',
     args: [{ name: 'path', type: 'string', required: true }],
     mutates: true,
-    run: ({ path }, ctx) => {
-      ctx.store().setBuildPlannerDir(path);
-      return { buildPlannerDir: path };
+    run: async ({ path }, ctx) => {
+      await ctx.store().setBuildPlannerDir(path);
+      return { buildPlannerDir: (await settled(ctx)).buildPlannerDir };
+    },
+  }),
+  command({
+    name: 'build.file.list',
+    group: 'build',
+    summary: 'Scan the selected BuildPlanner folder for official .build files.',
+    args: [],
+    run: async (_args, ctx) => {
+      await ctx.store().refreshLocalBuildFiles();
+      const store = await settled(ctx);
+      return { folder: store.buildPlannerDir, files: store.localBuildFiles };
     },
   }),
   command({
@@ -3641,6 +3669,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   importSharedItem: 'squad.import',
   setClientLogPath: 'log.path.set',
   setBuildPlannerDir: 'build.guide.dir.set',
+  refreshLocalBuildFiles: 'build.file.list',
   toggleLogWatcher: 'log.watch',
   setHideoutSoundEnabled: 'sound.set',
   dismissToast: 'toast.dismiss',

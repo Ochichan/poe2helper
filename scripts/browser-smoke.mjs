@@ -47,7 +47,19 @@ await runOfflineBrowser(async page => {
     const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
     return raw && JSON.parse(raw).pob2State?.patchMode === '1.0';
   });
-  assert.deepEqual(await readBuildCore(), coreBeforePatchToggle, 'switching to 1.0 must preserve skills, gear, and allocated nodes');
+  const releaseCore = await readBuildCore();
+  assert.deepEqual(releaseCore.skills, coreBeforePatchToggle.skills);
+  assert.deepEqual(releaseCore.gear, coreBeforePatchToggle.gear);
+  assert.equal(releaseCore.activeSkillSetupId, coreBeforePatchToggle.activeSkillSetupId);
+  const releaseTree = await page.evaluate(async () => {
+    const state = JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).pob2State;
+    const tree = await (await fetch('/data/pob2/1_0/poe2-tree.json')).json();
+    const cls = tree.classes.find(entry => entry.id === state.classId);
+    const asc = cls.ascendancies.find(entry => entry.id === state.ascendancyId);
+    return { roots: [cls.startNodeId, asc?.startNodeId].filter(Boolean), jewels: state.socketedJewels };
+  });
+  assert.deepEqual(releaseCore.allocatedNodeIds, releaseTree.roots);
+  assert.deepEqual(releaseTree.jewels, {});
   await tab('전체 트리 · 주얼');
   await page.getByLabel('패시브 노드 검색').fill('맹신자의 서약');
   await page.locator('.meta-chip.num').filter({ hasText: /^1\/\d+$/ }).first().waitFor();
@@ -63,7 +75,12 @@ await runOfflineBrowser(async page => {
   const scopedOffense = page.getByLabel('1.0 범위 제한 DPS');
   await scopedOffense.waitFor();
   assert.match(await scopedOffense.innerText(), /[\d,.]+ DPS/);
-  assert.equal(await button('생명력 · 방어 (검증 불가)').isDisabled(), true);
+  await button('생명력 · 방어 (장비 표시값)').click();
+  const displayedDefences = page.getByLabel('1.0 장착 장비 표시 방어 수치');
+  await displayedDefences.waitFor();
+  assert.match(await displayedDefences.innerText(), /장착 장비 표시 방어 소계[\s\S]*표시값 소계/);
+  assert.match(await displayedDefences.innerText(), /최종 캐릭터 방어도·에너지 보호막·유효 체력 수치가 아닙니다/);
+  assert.equal(await button('최대 피격 · EHP (검증 불가)').isDisabled(), true);
   await tab('거래 · 매물');
   await page.getByLabel('1.0 거래 계산 비활성').waitFor();
   await tab('보관함');
@@ -90,7 +107,8 @@ await runOfflineBrowser(async page => {
     }
     Object.assign(state.gear.offhand, { baseType: '', nameKo: '비움', rawText: undefined });
     Object.assign(state.gear.weapon, {
-      baseType: 'Gothic Sword',
+      baseType: 'Bastard Sword',
+      itemClass: 'Two Hand Sword',
       runeSlotKeys: ['sword', 'weapon'],
       physMin: 100,
       physMax: 200,
@@ -180,7 +198,18 @@ await runOfflineBrowser(async page => {
   await open(/시세$/);
   await tab('감정 · 재련');
   await button('샘플 아이템으로 체험').click();
-  await page.getByLabel('재련 후보 검토').waitFor();
+  const appraisal = page.getByLabel('재련 후보 검토');
+  await appraisal.waitFor();
+  await button('원문 편집').click();
+  const pastedItem = page.getByRole('textbox', { name: '아이템 텍스트 원문' });
+  const sceptre = ['Item Class: Sceptres', 'Rarity: Rare', 'QA Rare', 'Rattling Sceptre',
+    '--------', 'Item Level: 65', '--------', '+35% to Fire Resistance'].join('\n');
+  await pastedItem.fill(sceptre);
+  await appraisal.getByRole('button', { name: '코마키의 피 약병', exact: true }).click();
+  await appraisal.getByText('판정 보류', { exact: true }).waitFor();
+  await appraisal.getByText(/약병의 장비 종류·레벨 조건을 충족/).waitFor();
+  await pastedItem.fill(sceptre.replace('Item Level: 65', 'Item Level: 64'));
+  await appraisal.getByText('적용 불가', { exact: true }).waitFor();
   await tab('이코노미 시세');
   await page.getByRole('heading', { name: '참고 시세 현황 (오프라인 스냅샷)' }).waitFor();
   console.log('PASS appraisal and market: sample item evaluation and offline prices render');

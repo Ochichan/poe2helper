@@ -156,6 +156,12 @@ export interface TroopCounterRule {
 export type ItemCategory =
   | 'bow'
   | 'crossbow'
+  | 'claw'
+  | 'axe'
+  | 'sword'
+  | 'flail'
+  | 'talisman'
+  | 'trap'
   | 'spear'
   | 'quarterstaff'
   | 'wand'
@@ -198,6 +204,8 @@ export interface ParsedItem {
   name: string;
   baseType: string;
   itemLevel: number;
+  /** False when the pasted item omitted Item Level or did not contain a positive integer. */
+  itemLevelKnown?: boolean;
   quality: number;
   corrupted: boolean;
   hasFractured: boolean;
@@ -248,14 +256,16 @@ export interface ReforgeEvaluation {
   materialNameKo: string;
   materialNameEn: string;
   eligible: boolean;
+  /** False when the available item data cannot establish eligibility either way. */
+  eligibilityKnown: boolean;
   ineligibleReasonKo?: string;
   ineligibleReasonEn?: string;
   targetSlot: 'prefix' | 'suffix' | 'any';
   probabilityKnown: false;
-  hitProbability: number;
-  highValueProbability: number;
-  expectedAttempts: number;
-  totalWeight: number;
+  hitProbability: number | null;
+  highValueProbability: number | null;
+  expectedAttempts: number | null;
+  totalWeight: number | null;
   verdict: 'GO' | 'RISKY' | 'SKIP';
   candidates: ReforgeCandidateOdd[];
 }
@@ -289,6 +299,8 @@ export interface MapRunRecord {
 export interface ClientLogEvent {
   id: string;
   timestamp: string;
+  loggedAt?: number;
+  generatedArea?: boolean;
   type: 'zone_enter' | 'level_up' | 'death' | 'whisper' | 'system';
   zone?: string;
   isHideout?: boolean;

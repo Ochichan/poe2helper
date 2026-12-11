@@ -1,7 +1,8 @@
+import { guideEffectsByItem } from './guideGemIdentity';
 import { duelistAscendancies } from '../data/duelistAscendancies';
 import verifiedGemNames from '../data/guideGemNames.json';
 import { OFFICIAL_LAUNCH_SKILL_GEMS, OFFICIAL_LAUNCH_SUPPORT_GEMS } from '../data/officialLaunchGemCatalog';
-import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type { LoadedPob2Bundle, Pob2CalculationVersion } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import { NODE_NAME_KO } from '../utils/pob2Ko';
 import { buildPoe2Regex } from './regexEngine';
@@ -34,6 +35,7 @@ export interface GuideOption {
   uniqueName?: string;
 }
 export interface ImportedGuide {
+  dataVersion?: Pob2CalculationVersion;
   title: string; classId: string | null; ascendancyId: string | null;
   stages: GuideStage[]; passives: GuidePassive[]; options: GuideOption[];
   originalText?: string; body: string; glossary: { en: string; ko: string }[];
@@ -161,16 +163,26 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   for (const asc of duelistAscendancies) {
     add({ id: asc.name, nameEn: asc.name, nameKo: asc.nameKo, kind: 'ascendancy', parent: 'Duelist' });
   }
-  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
-    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'active' });
-  }
-  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
-    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'support' });
+  add({ id: 'Shadow', nameEn: 'Shadow', nameKo: '쉐도우', kind: 'class' });
+  const effectsByItem = guideEffectsByItem(bundle.gems.guideGemIds);
+  for (const [kind, gems] of [['active', OFFICIAL_LAUNCH_SKILL_GEMS], ['support', OFFICIAL_LAUNCH_SUPPORT_GEMS]] as const) {
+    for (const gem of gems) {
+      const term = { id: effectsByItem.get(gem.id) ?? gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind };
+      add(term);
+      byExactId.set(fold(gem.id), term);
+    }
   }
   const official: Readonly<Record<string, string>> = verifiedGemNames;
   for (const [kind, gems] of [['active', bundle.gems.activeSkills], ['support', bundle.gems.supportGems]] as const) {
     for (const gem of gems) {
-      add({ id: gem.id, nameEn: gem.name, nameKo: Object.hasOwn(official, gem.name) ? official[gem.name] : gem.name, kind });
+      const term = { id: gem.id, nameEn: gem.name,
+        nameKo: (Object.hasOwn(official, gem.name) ? official[gem.name] : gem.nameKo) || gem.name, kind };
+      const itemId = bundle.gems.guideGemIds?.[gem.id];
+      const primary = itemId && effectsByItem.get(itemId);
+      // A secondary effect can share the gem's name; keep it addressable by its own ID.
+      if (primary && primary !== gem.id) byExactId.set(fold(gem.id), term);
+      else add(term);
+      if (itemId && effectsByItem.get(itemId) === gem.id) byExactId.set(fold(itemId), term);
     }
   }
   for (const node of Object.values(bundle.tree.nodes)) {
@@ -408,7 +420,8 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     return translated;
   });
   if (!stages.length) getStage();
-  return { originalText: lines.join('\n'), title: localized[0].slice(0, 120), classId, ascendancyId, stages,
+  return { dataVersion: bundle.tree.version === '1_0' ? '1_0' : '0_5',
+    originalText: lines.join('\n'), title: localized[0].slice(0, 120), classId, ascendancyId, stages,
     passives: [...passives.values()], options: [...options.values()], body: localized.join('\n'),
     glossary: [...glossary].map(([en, ko]) => ({ en, ko })) };
 }

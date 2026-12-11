@@ -137,7 +137,8 @@ export function CompactHudView({ store }: CompactHudViewProps) {
                         marginLeft: 4,
                       }}
                     >
-                      {reforge?.eligible ? `후보 ${reforge.candidates.length}개 · 확률 미확인` : '판정 없음'}
+                      {reforge?.eligibilityKnown === false ? '판정 보류'
+                        : reforge?.eligible ? `후보 ${reforge.candidates.length}개 · 확률 미확인` : '판정 없음'}
                     </span>
                   </div>
                 </div>

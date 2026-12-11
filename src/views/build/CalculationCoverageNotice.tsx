@@ -1,3 +1,4 @@
+import { formatSpellIntrinsicHit, spellIntrinsicForReport } from '../../engine/spellIntrinsics';
 import type { Pob2CalcReport } from '../../types/pob2';
 
 export function completeDpsText(report: Pob2CalcReport | null | undefined): string {
@@ -17,6 +18,8 @@ export function scopedDpsLabel(scope: string, model?: string | null): string {
 export function buildDpsSummary(report: Pob2CalcReport): string {
   const calc = report.calculation;
   if (calc.completeDpsAvailable) return `전체 DPS ${completeDpsText(report)}`;
+  const spell = spellIntrinsicForReport(report);
+  if (spell) return `주문 기본 적중 · 젬 Lv.${spell.level} · ${formatSpellIntrinsicHit(spell)}`;
   const metric = calc.scopedDps;
   if (metric.value === null) return '피해율 계산에 필요한 주무기 물리 피해와 공격 속도를 확인하세요.';
   return `${scopedDpsLabel(metric.scope, calc.weaponPhysicalRateModel)} · ${metric.value.toLocaleString()} DPS`;
@@ -26,6 +29,7 @@ export function CalculationCoverageNotice({ report, compact = false }: { report:
   const calc = report.calculation;
   if (calc.completeDpsAvailable) return null;
   const speed = calc.verifiedAttackSpeedModifierPct;
+  const spell = spellIntrinsicForReport(report);
   return (
     <section
       className="pobx-notice"
@@ -37,7 +41,7 @@ export function CalculationCoverageNotice({ report, compact = false }: { report:
         <strong style={{ fontSize: compact ? 12 : 13 }}>
           {calc.gameVersion ?? calc.dataVersion} 부분 검증
         </strong>
-        {calc.scopedDps.value !== null && <strong className="num gold">{buildDpsSummary(report)}</strong>}
+        {(spell || calc.scopedDps.value !== null) && <strong className="num gold">{buildDpsSummary(report)}</strong>}
         <span className="tag tag-quiet">전체 캐릭터 DPS 검증 불가</span>
         {calc.verifiedBaseMultiplierPct !== null && (
           <span className="meta-chip num">기본 적중 계수 {calc.verifiedBaseMultiplierPct}%</span>
@@ -60,9 +64,9 @@ export function CalculationCoverageNotice({ report, compact = false }: { report:
       </div>
       {!compact && (
         <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          {calc.verifiedWeaponPhysicalRate
-            ? '독립 GGPK/CDN 자료가 일치한 주 스탯셋 계수와 속도 필드로, 표시된 주무기 물리 피해의 1차 적중률만 계산합니다. Brutality I 외 보조 젬, 패시브·전직·선택 스타일 보정, 추가 타격, 전환, 치명타, 상태 이상, 적 방어와 스킬 고유 기믹은 포함하지 않습니다.'
-            : '게임 클라이언트와 교차 검증된 주 스탯셋 레벨별 계수만 표시합니다. 보조 젬, 소켓 아이템, 자원 소모, 스킬 고유 타격 주기와 전체 PoB2 1.0 의미론이 없으므로 0을 DPS로 해석하지 않습니다.'}
+          {spell ? spell.scopeKo : calc.verifiedWeaponPhysicalRate
+            ? '표시된 주무기 피해와 공격 속도로 주 타격의 초당 피해를 계산합니다. 검증된 고유 전환과 지원하는 보조 젬은 계산 내역에 표시합니다.'
+            : '지원하는 공격의 젬 레벨별 기본 적중 계수와 주무기 표시 수치를 확인할 수 있습니다.'}
           {' '}EHP·저항·자원 등 전체 캐릭터 수치는 1.0 검증 범위 밖이므로 표시하지 않습니다.
         </p>
       )}

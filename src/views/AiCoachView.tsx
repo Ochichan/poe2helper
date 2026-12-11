@@ -1,3 +1,4 @@
+import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { useMemo, useState } from 'react';
 import {
   Copy,
@@ -57,6 +58,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   };
 
   const rep = store.pob2Report;
+  const spell = spellIntrinsicForReport(rep);
   const scopedDps = rep?.calculation.completeDpsAvailable === false ? rep.calculation.scopedDps : null;
   const pendingCount = store.aiProposals.filter((p) => p.status === 'pending').length;
 
@@ -222,9 +224,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
               <div className="ai-live-kpi-grid">
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">{scopedDps ? scopedDpsLabel(scopedDps.scope, rep?.calculation.weaponPhysicalRateModel) : '유효 DPS'}</span>
+                  <span className="kpi-label">{spell ? `주문 기본 적중 · 젬 Lv.${spell.level}` : scopedDps ? scopedDpsLabel(scopedDps.scope, rep?.calculation.weaponPhysicalRateModel) : '유효 DPS'}</span>
                   <span className="kpi-value gold num">
-                    {scopedDps ? (scopedDps.value !== null ? `${scopedDps.value.toLocaleString()} DPS` : '범위 제한 값 없음') : completeDpsText(rep)}
+                    {spell ? `${spell.minHit}–${spell.maxHit}` : scopedDps ? (scopedDps.value !== null ? `${scopedDps.value.toLocaleString()} DPS` : '범위 제한 값 없음') : completeDpsText(rep)}
                   </span>
                 </div>
                 <div className="ai-live-kpi">

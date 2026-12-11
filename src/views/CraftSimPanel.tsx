@@ -127,6 +127,7 @@ function CraftComparison({ store, base, raw }: { store: AppStore; base: CraftBas
 }
 
 function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftBase }) {
+  const sourceVersion = base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0';
   const [copied, setCopied] = useState(false);
   const preview = useMemo(() => {
     try {
@@ -141,7 +142,7 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
   return <div className="craft-session">
     <section className="panel panel-body craft-section" aria-label="1.0 목표 옵션 계획">
       <h2 className="panel-title">{base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small></h2>
-      <p className="panel-hint">1.0.0.1 mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도, 시드, 반복 확률과 예상 비용은 비활성화됩니다.</p>
+      <p className="panel-hint">{sourceVersion} mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도, 시드, 반복 확률과 예상 비용은 비활성화됩니다.</p>
       {selection.targetModIds.length === 0
         ? <p role="status">통합 DB에서 목표 옵션을 선택하세요.</p>
         : <ol className="craft-plan">{selection.targetModIds.map(id => {

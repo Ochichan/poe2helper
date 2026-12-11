@@ -52,6 +52,7 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
           ({ id, kind, nameEn, nameKo, detail: detail.slice(0, 300) })) } };
     }
     if (!base || !Array.isArray(args.steps) || !args.steps.length || args.steps.length > 32) throw new Error('베이스와 공정 1–32개가 필요합니다.');
+    const steps = args.steps.map(readStep);
     const ids = args.targetModIds;
     const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
     if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
@@ -59,15 +60,17 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     }
     if (base.probabilityModel === 'unavailable') {
       const item = createCraftTargetPreview(db, base.id, ilvl, ids);
-      return { ok: true, labelKo: '제작 목표 검증', summaryKo: `1.0 후보 ${ids.length}개 · 확률 미공개`, data: {
-        mode: 'deterministic-plan', gameVersion: base.dataVersion, baseId: base.id, ilvl,
+      const gameVersion = base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0';
+      return { ok: true, labelKo: '제작 목표 검증', summaryKo: `${gameVersion} 목표 ${ids.length}개만 검증 · 확률 미공개`, data: {
+        mode: 'deterministic-plan', gameVersion, baseId: base.id, ilvl,
         targetModIds: ids, itemText: craftItemText(db, item), probabilityAvailable: false,
+        stepsValidated: steps.length, stepsExecuted: false,
       } };
     }
     const seed = bounded(args.seed, 1, 0, 0xffffffff);
     const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
     const data = await runCraftSimulationInWorker(db, {
-      item: createCraftItem(base.id, ilvl), steps: args.steps.map(readStep), targetModIds: ids,
+      item: createCraftItem(base.id, ilvl), steps, targetModIds: ids,
       trials: bounded(args.trials, 1000, 1000, 5000), seed, prices: getCraftPrices(store.marketRates, store.selectedLeague, exchange),
     }, signal);
     return { ok: true, labelKo, summaryKo: `추정 적중 ${data.hits}/${data.trials}회`,

@@ -117,7 +117,11 @@ function poolFor(db: CraftDb, baseId: string): Pool | undefined {
   const all = source.filter(mod => exactIds ? exactIds.has(mod.id) : allowed(mod)).map(m => ({ ...m }));
   const series = new Map<string, CraftMod[]>();
   for (const mod of all) {
-    const key = mod.type + '/' + (base.poolModIds ? mod.group : mod.statOrder.join(','));
+    const releaseSeries = mod.lines.map(line => line.toLowerCase()
+      .replace(/\(?[+-]?\d+(?:\.\d+)?(?:\s*(?:-|~|–|to)\s*[+-]?\d+(?:\.\d+)?)?\)?/g, '#')
+      .replace(/\s+/g, ' ')
+      .trim()).join('\n');
+    const key = mod.type + '/' + (base.poolModIds ? `${mod.group}/${releaseSeries || mod.id}` : mod.statOrder.join(','));
     const list = series.get(key) ?? [];
     list.push(mod); series.set(key, list);
   }
@@ -420,7 +424,7 @@ function validateCraftTargets(db: CraftDb, plan: CraftPlan): void {
 export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
   const base = index(db).bases.get(plan.item.baseId);
   if (base?.probabilityModel === 'unavailable') {
-    throw new Error('1.0.0.1은 후보 자격만 제공하고 결과 가중치는 제공하지 않아 반복 확률 실험을 지원하지 않습니다.');
+    throw new Error(`버전 ${base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0'} 데이터는 후보 자격만 제공하고 결과 가중치는 제공하지 않아 반복 확률 실험을 지원하지 않습니다.`);
   }
   if (!Number.isInteger(plan.trials) || plan.trials < 1000 || plan.trials > 5000 || !plan.steps.length || plan.steps.length > 32) {
     throw new Error('1~32단계 계획과 1,000~5,000회의 시뮬레이션을 선택하세요.');

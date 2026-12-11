@@ -17,7 +17,8 @@ export function readGuideProgress(): GuideProgress | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as GuideProgress | null;
     const g = saved?.guide;
-    if (!saved || !g || (saved.selectedClass !== undefined && typeof saved.selectedClass !== 'string') ||
+    if (!saved || !g || (g.dataVersion !== undefined && g.dataVersion !== '0_5' && g.dataVersion !== '1_0') ||
+        (saved.selectedClass !== undefined && typeof saved.selectedClass !== 'string') ||
         (g.originalText !== undefined && typeof g.originalText !== 'string') || typeof g.title !== 'string' || typeof g.body !== 'string' ||
         !strings(saved.checked) || !strings(saved.starred) ||
         typeof saved.translation !== 'string' || typeof saved.sourceUrl !== 'string' ||

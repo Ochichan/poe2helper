@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   loadTradeStatDictionary,
   searchTradeStats,
+  type TradeStatDictionary,
   type TradeStatDictionaryEntry,
 } from '../services/tradeStatDictionary';
 import { officialTradeSearchUrl } from '../engine/tradeEngine';
@@ -26,6 +27,14 @@ function statTradeUrl(league: string, id: string, korean: boolean): string {
   }, korean);
 }
 
+export function tradeStatCoverageLabel(dictionary: TradeStatDictionary): string {
+  const current = `글로벌 · 카카오 최신 ${dictionary.currentCount.toLocaleString()}개`;
+  if (!dictionary.historicalAvailable) return `${current} · 레거시 사전 미사용`;
+  return dictionary.legacyOnlyCount > 0
+    ? `${current} · 레거시 ${dictionary.legacyOnlyCount.toLocaleString()}개`
+    : current;
+}
+
 export function TradeStatSearchResults({
   entries,
   league,
@@ -42,11 +51,16 @@ export function TradeStatSearchResults({
             <div lang="en" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{entry.textEn}</div>
             <span className="meta-chip">{GROUP_KO[entry.group] ?? entry.group}</span>{' '}
             <span className="meta-chip num">{entry.id}</span>
+            {entry.legacyOnly ? <> <span className="meta-chip">레거시</span></> : null}
           </div>
-          <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-            <a className="btn btn-sm" href={statTradeUrl(league, entry.id, true)} target="_blank" rel="noreferrer">카카오 검색</a>
-            <a className="btn btn-sm" href={statTradeUrl(league, entry.id, false)} target="_blank" rel="noreferrer">Global</a>
-          </div>
+          {entry.legacyOnly
+            ? <span className="panel-hint" style={{ flexShrink: 0 }}>현재 검색 미지원</span>
+            : (
+              <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                <a className="btn btn-sm" href={statTradeUrl(league, entry.id, true)} target="_blank" rel="noreferrer">카카오 검색</a>
+                <a className="btn btn-sm" href={statTradeUrl(league, entry.id, false)} target="_blank" rel="noreferrer">Global</a>
+              </div>
+            )}
         </div>
       ))}
     </div>
@@ -54,7 +68,7 @@ export function TradeStatSearchResults({
 }
 
 export function TradeStatSearch({ league }: { league: string }) {
-  const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[]>([]);
+  const [dictionary, setDictionary] = useState<TradeStatDictionary | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -66,12 +80,12 @@ export function TradeStatSearch({ league }: { league: string }) {
     });
     return () => { active = false; };
   }, []);
-  const results = useMemo(() => searchTradeStats(dictionary, query), [dictionary, query]);
+  const results = useMemo(() => dictionary ? searchTradeStats(dictionary.entries, query) : [], [dictionary, query]);
   return (
     <section className="panel" aria-label="공식 Trade2 옵션 사전 검색">
       <div className="panel-header">
         <h2 className="panel-title">공식 거래 옵션 검색</h2>
-        <span className="panel-hint">글로벌 · 카카오 Trade2 ID 대응 {dictionary.length.toLocaleString()}개</span>
+        <span className="panel-hint">{dictionary ? tradeStatCoverageLabel(dictionary) : error ? '' : '사전 불러오는 중'}</span>
       </div>
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <input
@@ -82,7 +96,7 @@ export function TradeStatSearch({ league }: { league: string }) {
           onChange={(event) => setQuery(event.target.value)}
         />
         {error ? <p role="alert">거래 옵션 사전을 불러오지 못했습니다.</p>
-          : query.trim() && results.length === 0 ? <p role="status">일치하는 공식 거래 옵션이 없습니다.</p>
+          : dictionary && query.trim() && results.length === 0 ? <p role="status">일치하는 공식 거래 옵션이 없습니다.</p>
             : <TradeStatSearchResults entries={results} league={league} />}
       </div>
     </section>

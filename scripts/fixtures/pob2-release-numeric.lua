@@ -1,5 +1,5 @@
 function wl.methods.devEquipReleaseWeapon(args)
-	assert(args.base == "Gothic Sword" or args.base == "Bladed Trap")
+	assert(args.base == "Bastard Sword" or args.base == "Bladed Trap")
 	local b = wl.build()
 	local item = new("Item"):Item(table.concat({
 		"Rarity: RARE",
@@ -92,6 +92,9 @@ end
 
 local function exactPairAllowed(skillId, base)
 	local actual = restrictionId(base)
+	if skillId == "CyclonePlayer" and actual ~= "Two Hand Sword" then
+		return false, actual
+	end
 	for _, allowed in ipairs(assert(rateRestrictions[skillId], "unknown rate skill " .. tostring(skillId))) do
 		if actual == allowed then return true, actual end
 	end
@@ -165,7 +168,7 @@ function wl.methods.devVerifyReleaseRateCases()
 	local cases = {
 		cycloneSword = wl.methods.devReleaseRateCase({
 			active = "Cyclone", skillId = "CyclonePlayer",
-			gemId = "Metadata/Items/Gems/SkillGemCyclone", base = "Gothic Sword",
+			gemId = "Metadata/Items/Gems/SkillGemCyclone", base = "Bastard Sword",
 		}),
 		cycloneMace = wl.methods.devReleaseRateCase({
 			active = "Cyclone", skillId = "CyclonePlayer",
@@ -189,9 +192,9 @@ function wl.methods.devVerifyReleaseRateCases()
 		}),
 	}
 
-	assert(cases.cycloneSword.allowed, "Cyclone + one-hand sword must be allowed")
-	near(cases.cycloneSword.output.PhysicalStoredCombinedAvg, 25.95, "Cyclone physical hit")
-	near(cases.cycloneSword.output.Speed, 4.785, "Cyclone action rate")
+	assert(cases.cycloneSword.allowed, "Cyclone + two-hand sword must be allowed")
+	near(cases.cycloneSword.output.PhysicalStoredCombinedAvg, 9.52, "Cyclone physical hit")
+	near(cases.cycloneSword.output.Speed, 4.125, "Cyclone action rate")
 	assert(not cases.cycloneMace.allowed and cases.cycloneMace.output.CombinedDPS == 0,
 		"Cyclone + mace must fail closed")
 

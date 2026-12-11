@@ -109,7 +109,7 @@ function M.apply(data, context)
 
 	-- Native GrantedEffectsPerLevel has 230 here. PoB stores that field as a
 	-- additive percentage over the base attack rate: CalcOffence uses 1 + 230/100,
-	-- so the 1.45 APS Gothic Sword oracle becomes 4.785 APS before other modifiers.
+	-- so the 1.25 APS Bastard Sword oracle becomes 4.125 APS before other modifiers.
 	-- It is not a direct 2.30x multiplier. The missing generated-data
 	-- piece is the attack/melee/area base flags used to admit weapon damage.
 	local cyclone = expectSkill(data, "CyclonePlayer", "Cyclone", 3)

@@ -94,16 +94,19 @@ function slotAcceptsCategory(slotId: GearSlotId, category: string, rawText: stri
   if (slotId === 'belt') return category === 'belt';
   if (slotId === 'amulet') return category === 'amulet';
   if (slotId === 'weapon') {
-    return ['bow', 'crossbow', 'staff', 'quarterstaff', 'spear', 'wand', 'sceptre', 'mace', 'dagger'].includes(
+    return ['bow', 'crossbow', 'claw', 'axe', 'sword', 'flail', 'talisman', 'trap', 'staff', 'quarterstaff',
+      'spear', 'wand', 'sceptre', 'mace', 'dagger'].includes(
       category,
     );
   }
   if (slotId === 'offhand') {
     if (['shield', 'focus', 'quiver'].includes(category)) return true;
+    const oneHandWeapon = ['wand', 'sceptre', 'mace', 'dagger', 'claw', 'flail'].includes(category)
+      || (['axe', 'sword'].includes(category) && /one[ -]?hand(?:ed)?|한손/i.test(rawText));
     return (
-      ['wand', 'sceptre', 'mace', 'dagger'].includes(category) &&
+      oneHandWeapon &&
       !/two[ -]?hand(?:ed)?|양손/i.test(rawText) &&
-      /\b(?:wand|sceptre|dagger|one hand|mace)\b|마법봉|셉터|단검|한손|철퇴/i.test(rawText)
+      /\b(?:wand|sceptre|dagger|claw|flail|one hand|mace)\b|마법봉|셉터|단검|클로|도리깨|한손|철퇴/i.test(rawText)
     );
   }
   return false;
@@ -125,6 +128,12 @@ function listingCategory(parsedCategory: string, rawText: string): string {
     [/^quivers?$/i, 'quiver'],
     [/^crossbows?$/i, 'crossbow'],
     [/^bows?$/i, 'bow'],
+    [/^claws?$/i, 'claw'],
+    [/^(?:one|two)[ -]?hand(?:ed)? axes?$/i, 'axe'],
+    [/^(?:one|two)[ -]?hand(?:ed)? swords?$/i, 'sword'],
+    [/^flails?$/i, 'flail'],
+    [/^talismans?$/i, 'talisman'],
+    [/^trap tools?$/i, 'trap'],
     [/^quarterstaves?$/i, 'quarterstaff'],
     [/^(?:staff|staves)$/i, 'staff'],
     [/^spears?$/i, 'spear'],
@@ -192,6 +201,12 @@ const ITEM_CLASS_EN: Readonly<Record<string, string>> = {
   sceptre: 'Sceptres',
   mace: 'Maces',
   dagger: 'Daggers',
+  claw: 'Claws',
+  axe: 'Axes',
+  sword: 'Swords',
+  flail: 'Flails',
+  talisman: 'Talismans',
+  trap: 'Trap Tools',
   shield: 'Shields',
   focus: 'Foci',
   quiver: 'Quivers',
@@ -295,15 +310,18 @@ function canonicalItemClass(
   rawText: string,
   craftBase?: { slot: string; tags: readonly string[] },
 ): string | undefined {
-  if (category === 'mace') {
+  if (category === 'mace' || category === 'axe' || category === 'sword') {
+    const plural = category === 'mace' ? 'Maces' : category === 'axe' ? 'Axes' : 'Swords';
     const twoHanded = /(?:item class|아이템 종류)\s*:\s*(?:two[ -]?hand(?:ed)? maces?|양손 철퇴)/i.test(rawText)
+      || new RegExp(`(?:item class|아이템 종류)\\s*:\\s*(?:two[ -]?hand(?:ed)? ${plural}|양손 (?:도끼|검))`, 'i').test(rawText)
       || craftBase?.slot === 'Two Hand Mace'
       || craftBase?.tags.includes('twohand');
-    if (twoHanded) return 'Two Hand Maces';
+    if (twoHanded) return `Two Hand ${plural}`;
     const oneHanded = /(?:item class|아이템 종류)\s*:\s*(?:one[ -]?hand(?:ed)? maces?|한손 철퇴)/i.test(rawText)
+      || new RegExp(`(?:item class|아이템 종류)\\s*:\\s*(?:one[ -]?hand(?:ed)? ${plural}|한손 (?:도끼|검))`, 'i').test(rawText)
       || craftBase?.slot === 'One Hand Mace'
       || craftBase?.tags.includes('onehand');
-    if (oneHanded) return 'One Hand Maces';
+    if (oneHanded) return `One Hand ${plural}`;
   }
   return ITEM_CLASS_EN[category];
 }
@@ -521,6 +539,7 @@ function classifyHand(
   const explicitTwoHanded = /two[ -]?hand(?:ed)?|양손/.test(text)
     || item.runeSlotKeys.some((key) => /^(?:two[ -]?hand|twohand)/i.test(key.trim()));
   if (explicitTwoHanded || category === 'staff' || category === 'quarterstaff' || category === 'crossbow'
+    || category === 'talisman' || category === 'trap'
     || /\bsta(?:ff|ves)\b|quartersta(?:ff|ves)|crossbows?|지팡이|육척봉|쿼터스태프|석궁|쇠뇌/.test(text)) {
     return 'two-hand';
   }
@@ -528,8 +547,8 @@ function classifyHand(
   if (category === 'mace' || /\b(?:mace|maul|greatclub|greathammer)\b|철퇴|대형 망치|대곤봉/.test(text)) {
     return 'unknown';
   }
-  if (['spear', 'wand', 'sceptre', 'dagger'].includes(category)
-    || /\b(?:spears?|wands?|sceptres?|daggers?)\b|창|마법봉|셉터|단검/.test(text)) {
+  if (['spear', 'wand', 'sceptre', 'dagger', 'claw', 'flail'].includes(category)
+    || /\b(?:spears?|wands?|sceptres?|daggers?|claws?|flails?)\b|창|마법봉|셉터|단검|클로|도리깨/.test(text)) {
     return 'one-hand';
   }
   return 'unknown';

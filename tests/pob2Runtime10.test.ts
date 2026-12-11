@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { executeAiTool } from '../src/ai/toolRegistry';
+import { createAgentRuntime } from '../src/agent/runtime';
 import { runAiTurn } from '../src/ai/orchestrator';
 import { buildAiContextBlock } from '../src/ai/contextBuilder';
 import { calculationRuntimeInfo, executePob2BuildWithTrace } from '../src/engine/pob2Engine';
@@ -28,7 +29,7 @@ function cyclone(level: number): Pob2BuildState {
   }
   gear.offhand = { ...gear.offhand, baseType: '', modLines: [], nameKo: '비움' };
   Object.assign(gear.weapon, {
-    baseType: 'Gothic Sword', runeSlotKeys: ['sword', 'weapon'],
+    baseType: 'Bastard Sword', itemClass: 'Two Hand Sword', runeSlotKeys: ['sword', 'weapon'],
     physMin: 100, physMax: 200, eleMin: 0, eleMax: 0, attacksPerSec: 1,
   });
   return {
@@ -109,6 +110,62 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       primaryPhysicalHit: 223.5,
       weaponAttacksPerSecond: 3.3,
       primaryPhysicalDps: 737.55,
+    });
+  });
+
+  it('requires both hands for Cyclone and reproduces the normal Bastard Sword rate', () => {
+    const normalBastardSword = cyclone(20);
+    Object.assign(normalBastardSword.gear.weapon, {
+      baseType: 'Bastard Sword', itemClass: 'Two Hand Sword', physMin: 12, physMax: 22, attacksPerSec: 1.25,
+    });
+    const verified = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, normalBastardSword).report.calculation;
+    expect(verified).toMatchObject({
+      verifiedWeaponPhysicalRate: true,
+      weaponPhysicalAverage: 17,
+      weaponAttacksPerSecond: 4.125,
+      primaryPhysicalHit: 9.52,
+      primaryPhysicalDps: 39.27,
+    });
+
+    for (const offhand of [
+      { ...normalBastardSword.gear.offhand },
+      { ...normalBastardSword.gear.offhand, baseType: 'Hardwood Targe', itemClass: 'Targe' },
+    ]) {
+      const oneHanded = cyclone(20);
+      Object.assign(oneHanded.gear.weapon, { baseType: 'Gothic Sword', itemClass: 'One Hand Sword' });
+      oneHanded.gear.offhand = offhand;
+      const rejected = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, oneHanded).report.calculation;
+      expect(rejected.verifiedWeaponPhysicalRate).toBe(false);
+      expect(rejected.limitations).toContain(
+        'skill requires both hands; a one-handed main hand needs a supported dual-wield calculation',
+      );
+    }
+  });
+
+  it('fails closed for distance-dependent Leap Slam rate and caps Thunderous Leap at its minimum use time', () => {
+    const leapSlam = cyclone(20);
+    leapSlam.skills[0].activeSkillId = 'LeapSlamPlayer';
+    Object.assign(leapSlam.gear.weapon, { baseType: 'Wooden Club', itemClass: 'One Hand Mace' });
+    const leap = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, leapSlam).report.calculation;
+    expect(leap).toMatchObject({
+      verifiedBaseMultiplier: true,
+      verifiedWeaponPhysicalRate: false,
+      weaponPhysicalRateModel: 'ordinary_primary',
+      scopedDps: { scope: 'raw_weapon_physical_dps' },
+    });
+    expect(leap.limitations).toContain(
+      'skill action time varies by travel distance; a verified primary weapon rate requires that distance',
+    );
+
+    const thunderousLeap = cyclone(20);
+    thunderousLeap.skills[0].activeSkillId = 'ThunderousLeapPlayer';
+    Object.assign(thunderousLeap.gear.weapon, {
+      baseType: 'Akoyan Spear', itemClass: 'Spear', attacksPerSec: 2,
+    });
+    const thunder = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, thunderousLeap).report.calculation;
+    expect(thunder).toMatchObject({
+      verifiedWeaponPhysicalRate: true,
+      weaponAttacksPerSecond: 1.4286,
     });
   });
 
@@ -476,6 +533,32 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(result.report.calculation).toMatchObject({ confidence: 'partial', verifiedBaseMultiplier: false });
     expect(result.report.calculation.limitations).toContain('active skill SparkPlayer is outside verified 1.0 coverage');
     expect(spark).toEqual(before);
+  });
+
+  it('returns the selected spell and equipped defence subtotal through the AI and CLI without inventing EHP', async () => {
+    const state = cyclone(10);
+    state.skills[0] = { ...state.skills[0], activeSkillId: 'SparkPlayer', nameKo: '전기불꽃' };
+    Object.assign(state.gear.helmet, { nameKo: '강철 투구', baseType: 'Iron Crown', armour: 91, energyShield: 17 });
+    const report = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report;
+    const store = { pob2Bundle: bundle, pob2State: state, pob2Report: report, commanders: [] } as unknown as AppStore;
+    const spell = { skillId: 'SparkPlayer', level: 10, minHit: 3, maxHit: 61, baseCost: { amount: 19 } };
+    const cli = createAgentRuntime(() => store);
+    expect(executeAiTool('get_calcs_breakdown', { section: 'offense' }, store)).toMatchObject({
+      ok: true, data: { spellIntrinsic: spell }, summaryKo: expect.stringContaining('번개 3–61'),
+    });
+    expect(executeAiTool('evaluate_all_skills', {}, store)).toMatchObject({
+      ok: true, data: { rows: [{ spellIntrinsic: spell }] },
+    });
+    expect(executeAiTool('get_calcs_breakdown', { section: 'defense' }, store)).toMatchObject({
+      ok: true, data: { displayedEquipmentDefences: { rows: expect.arrayContaining([expect.objectContaining({ slotId: 'helmet', armour: 91 })]) } },
+    });
+    for (const section of ['life', 'es', 'resists']) {
+      expect(executeAiTool('get_calcs_breakdown', { section }, store)).toMatchObject({ ok: false, data: { error: 'calculation_coverage', section } });
+    }
+    expect(await cli.handle({ command: 'build.calcs', args: {} })).toMatchObject({
+      ok: true, result: { spellIntrinsic: spell, displayedEquipmentDefences: { activeWeaponSet: 1 }, fullCharacterMetricsAvailable: false },
+    });
+    expect(await cli.handle({ command: 'build.calcs', args: { section: 'ehp' } })).toMatchObject({ ok: false, error: { code: 'bad_state' } });
   });
 
   it('exposes catalogue availability to AI and blocks tools that require complete DPS', () => {

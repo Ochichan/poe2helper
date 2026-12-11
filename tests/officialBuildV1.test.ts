@@ -5,6 +5,13 @@ import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../src/engin
 const titanRaw = readFileSync('tests/fixtures/official-build/titan-warrior.build', 'utf8');
 
 describe('official GGG .build v1', () => {
+  it('reads a Windows UTF-8 BOM and CRLF through the desktop text parser', () => {
+    const raw = '\uFEFF' + titanRaw.replace(/\r?\n/g, '\r\n');
+    const parsed = parseOfficialBuildJson(raw);
+    expect(parsed).not.toBeNull();
+    expect(JSON.parse(serializeOfficialBuildJson(parsed!))).toEqual(JSON.parse(titanRaw));
+  });
+
   it('round-trips the published Titan Warrior example without changing official fields', () => {
     const source = JSON.parse(titanRaw);
     const parsed = parseOfficialBuildJson(titanRaw);

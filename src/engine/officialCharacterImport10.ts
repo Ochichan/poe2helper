@@ -1,0 +1,455 @@
+import { emptyGearSlot, gearSlotFromPobItemText } from './pobItemText';
+import { CONFIG_LIMITS } from './buildConfigEngine';
+import { guideEffectsByItem, primaryEffectForGuideItem } from './guideGemIdentity';
+import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import type {
+  EquippedGearSlot,
+  GearSlotId,
+  Pob2BuildConfig,
+  Pob2BuildState,
+  Pob2FormatDiagnostics,
+  SkillLinkSetup,
+} from '../types/pob2';
+
+type JsonRecord = Record<string, unknown>;
+
+export interface OfficialCharacter10Result {
+  state: Pob2BuildState;
+  warnings: string[];
+  limitations: string[];
+}
+
+export class OfficialCharacter10Error extends Error {}
+
+const GEAR_SLOTS: GearSlotId[] = [
+  'weapon', 'offhand', 'helmet', 'body_armour', 'gloves', 'boots', 'amulet', 'ring_1', 'ring_2', 'belt',
+];
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function unique(lines: string[]): string[] {
+  return [...new Set(lines.map((line) => line.trim()).filter(Boolean))];
+}
+
+function recordArray(value: unknown, path: string, max: number): JsonRecord[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > max || !value.every(isRecord)) {
+    throw new OfficialCharacter10Error(`${path} 배열 형식을 확인해 주세요.`);
+  }
+  return value;
+}
+
+function resolveClass(raw: string, bundle: LoadedPob2Bundle): { classId: string; ascendancyId: string } | null {
+  const wanted = raw.toLowerCase();
+  for (const cls of bundle.tree.classes) {
+    if ([cls.id, cls.name, cls.nameKo].some((candidate) => candidate.toLowerCase() === wanted)) {
+      return { classId: cls.id, ascendancyId: '' };
+    }
+    const ascendancy = cls.ascendancies.find((candidate) =>
+      [candidate.id, candidate.name, candidate.nameKo, candidate.officialId]
+        .some((value) => value?.toLowerCase() === wanted));
+    if (ascendancy) return { classId: cls.id, ascendancyId: ascendancy.id };
+  }
+  return null;
+}
+
+function propertyNumber(item: JsonRecord, propertyName: string, required: boolean): number | null {
+  const properties = Array.isArray(item.properties) ? item.properties : [];
+  const property = properties.find((candidate) => isRecord(candidate) && text(candidate.name).toLowerCase() === propertyName.toLowerCase());
+  if (!isRecord(property) || !Array.isArray(property.values) || !Array.isArray(property.values[0])) {
+    return required ? null : 0;
+  }
+  const parsed = Number(String(property.values[0][0] ?? '').replace(/[^\d.-]/gu, ''));
+  return Number.isFinite(parsed) ? parsed : required ? null : 0;
+}
+
+function metadataId(item: JsonRecord): string {
+  return text(item.baseTypeId) || text(item.gameId) || text(item.metadataId);
+}
+
+function gemName(item: JsonRecord): string {
+  return text(item.baseType) || text(item.typeLine) || text(item.name);
+}
+
+function preferredNamedGem<T extends { id: string; name: string; nameKo: string }>(
+  item: JsonRecord,
+  gems: readonly T[],
+  guideByItem: ReadonlyMap<string, string>,
+  primaryEffects: ReadonlySet<string>,
+): T | null {
+  const officialId = metadataId(item);
+  if (officialId) {
+    const effectId = primaryEffectForGuideItem(officialId) ?? guideByItem.get(officialId);
+    if (effectId) return gems.find((gem) => gem.id === effectId) ?? null;
+  }
+  const wanted = gemName(item).toLowerCase();
+  if (!wanted) return null;
+  const matches = gems.filter((gem) =>
+    primaryEffects.has(gem.id) && (gem.name.toLowerCase() === wanted || gem.nameKo.toLowerCase() === wanted));
+  if (matches.length === 1) return matches[0];
+  return null;
+}
+
+function readSkills(character: JsonRecord, bundle: LoadedPob2Bundle, warnings: string[], limitations: string[]): SkillLinkSetup[] {
+  const released = bundle.gems.guideGemIds ?? {};
+  const guideByItem = guideEffectsByItem(released);
+  const primaryEffects = new Set(guideByItem.values());
+  const sourceSkills = character.skills as JsonRecord[];
+  const skills: SkillLinkSetup[] = [];
+  for (let index = 0; index < sourceSkills.length; index += 1) {
+    const source = sourceSkills[index];
+    const active = preferredNamedGem(source, bundle.gems.activeSkills, guideByItem, primaryEffects);
+    if (!active) {
+      limitations.push(`스킬 '${gemName(source) || `#${index + 1}`}'은 1.0 젬 카탈로그에 하나로 매핑되지 않아 제외했습니다.`);
+      continue;
+    }
+    const gemLevel = propertyNumber(source, 'Level', true);
+    if (gemLevel === null || !Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > 40) {
+      throw new OfficialCharacter10Error(`스킬 '${active.name}'의 Level 속성을 확인해 주세요.`);
+    }
+    const quality = propertyNumber(source, 'Quality', false) ?? 0;
+    if (!Number.isInteger(quality) || quality < 0 || quality > 30) {
+      throw new OfficialCharacter10Error(`스킬 '${active.name}'의 Quality 속성을 확인해 주세요.`);
+    }
+    const sourceSupports = recordArray(source.socketedItems, `character.skills[${index}].socketedItems`, 20);
+    const supportIds: string[] = [];
+    const supportLevels: number[] = [];
+    const supportQualities: number[] = [];
+    for (const supportSource of sourceSupports.slice(0, 5)) {
+      const support = preferredNamedGem(supportSource, bundle.gems.supportGems, guideByItem, primaryEffects);
+      if (!support) {
+        limitations.push(`'${active.name}'의 보조 젬 '${gemName(supportSource) || '이름 없음'}'을 매핑하지 못해 제외했습니다.`);
+        continue;
+      }
+      const supportLevel = propertyNumber(supportSource, 'Level', true);
+      if (supportLevel === null || !Number.isInteger(supportLevel) || supportLevel < 1 || supportLevel > 40) {
+        throw new OfficialCharacter10Error(`보조 젬 '${support.name}'의 Level 속성을 확인해 주세요.`);
+      }
+      const supportQuality = propertyNumber(supportSource, 'Quality', false) ?? 0;
+      if (!Number.isInteger(supportQuality) || supportQuality < 0 || supportQuality > 30) {
+        throw new OfficialCharacter10Error(`보조 젬 '${support.name}'의 Quality 속성을 확인해 주세요.`);
+      }
+      supportIds.push(support.id);
+      supportLevels.push(supportLevel);
+      supportQualities.push(supportQuality);
+    }
+    if (sourceSupports.length > 5) limitations.push(`'${active.name}'의 여섯 번째 이후 보조 젬은 앱의 6링크 한도를 넘어 제외했습니다.`);
+    if (source.corrupted === true || sourceSupportCorrupted(sourceSupports)) {
+      warnings.push(`'${active.name}' 링크에 타락 표시가 있지만 타락 레벨 증감은 응답에 없어 적용하지 않았습니다.`);
+    }
+    const weaponSet = Number(source.weaponSet ?? source.weapon_set);
+    const ownedSet = weaponSet === 1 || weaponSet === 2 || weaponSet === 3 ? weaponSet : undefined;
+    skills.push({
+      id: `official-release-skill-${index + 1}`,
+      nameKo: active.nameKo,
+      activeSkillId: active.id,
+      gemLevel,
+      quality,
+      linkSockets: Math.max(2, Math.min(6, supportIds.length + 1)) as SkillLinkSetup['linkSockets'],
+      supportIds,
+      ...(supportLevels.length > 0 ? { supportLevels } : {}),
+      ...(supportQualities.some((value) => value !== 0) ? { supportQualities } : {}),
+      enabled: true,
+      groupName: '공식 캐릭터',
+      ...(ownedSet ? { weaponSet: ownedSet } : {}),
+    });
+  }
+  if (skills.length === 0) {
+    throw new OfficialCharacter10Error('1.0 젬 카탈로그에 매핑할 수 있는 활성 스킬이 없습니다. 원본 skills 항목을 확인해 주세요.');
+  }
+  return skills;
+}
+
+function sourceSupportCorrupted(supports: JsonRecord[]): boolean {
+  return supports.some((support) => support.corrupted === true);
+}
+
+function itemClass(baseType: string, item: JsonRecord, bundle: LoadedPob2Bundle): string {
+  return text(item.itemClass) || bundle.gems.releaseWeaponClasses?.[baseType.toLowerCase()] || '';
+}
+
+function modDescription(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  return isRecord(value) ? text(value.description) || text(value.text) : '';
+}
+
+function propertyLine(value: unknown): string {
+  if (!isRecord(value)) return '';
+  const name = text(value.name);
+  if (!name || !Array.isArray(value.values)) return '';
+  const parts = value.values
+    .filter(Array.isArray)
+    .map((entry) => String(entry[0] ?? '').trim())
+    .filter(Boolean);
+  return parts.length > 0 ? `${name}: ${parts.join(', ')}` : '';
+}
+
+function rarity(frameType: unknown): string {
+  if (frameType === 0) return 'NORMAL';
+  if (frameType === 1) return 'MAGIC';
+  if (frameType === 3) return 'UNIQUE';
+  return 'RARE';
+}
+
+function socketableIds(item: JsonRecord, bundle: LoadedPob2Bundle, limitations: string[]): string[] {
+  const source = recordArray(item.socketedItems, `character.equipment.${text(item.inventoryId) || 'unknown'}.socketedItems`, 12);
+  const byId = new Map(bundle.socketables.socketables.map((entry) => [entry.id, entry]));
+  const byName = new Map(bundle.socketables.socketables.flatMap((entry) => [[entry.name.toLowerCase(), entry], [entry.nameKo.toLowerCase(), entry]] as const));
+  const ids: string[] = [];
+  for (const socketed of source) {
+    const id = metadataId(socketed) || text(socketed.id);
+    const resolved = byId.get(id) ?? byName.get(gemName(socketed).toLowerCase());
+    if (resolved) ids.push(resolved.id);
+    else limitations.push(`장비 소켓 '${gemName(socketed) || id || '이름 없음'}'을 1.0 소켓 카탈로그에 매핑하지 못했습니다.`);
+  }
+  return ids;
+}
+
+function importedGearSlot(slotId: GearSlotId, item: JsonRecord, bundle: LoadedPob2Bundle, limitations: string[]): EquippedGearSlot {
+  const baseType = text(item.baseType) || text(item.typeLine);
+  const name = text(item.name) || text(item.typeLine) || baseType;
+  const properties = Array.isArray(item.properties) ? item.properties.map(propertyLine).filter(Boolean) : [];
+  const implicits = Array.isArray(item.implicitMods) ? item.implicitMods.map(modDescription).filter(Boolean) : [];
+  const explicits = ['explicitMods', 'craftedMods', 'fracturedMods', 'enchantMods']
+    .flatMap((field) => Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : [])
+    .filter(Boolean);
+  const sockets = recordArray(item.sockets, `character.equipment.${text(item.inventoryId) || 'unknown'}.sockets`, 12).length;
+  const mappedSocketableIds = socketableIds(item, bundle, limitations);
+  const runeModCount = Array.isArray(item.runeMods) ? item.runeMods.map(modDescription).filter(Boolean).length : 0;
+  if (mappedSocketableIds.length > sockets) {
+    limitations.push(`장비 '${name}'의 소켓 아이템 ${mappedSocketableIds.length}개 중 실제 소켓 수 ${sockets}개만 보존했습니다.`);
+  }
+  if (runeModCount > 0) {
+    limitations.push(mappedSocketableIds.length > 0
+      ? `장비 '${name}'의 runeMods ${runeModCount}줄은 매핑된 소켓 아이템 효과와 중복 적용하지 않았습니다.`
+      : `장비 '${name}'의 runeMods ${runeModCount}줄은 대응하는 소켓 아이템 증거가 없어 적용하지 않았습니다.`);
+  }
+  if (Array.isArray(item.requirements) && item.requirements.length > 0) {
+    limitations.push(`장비 '${name}'의 요구 능력치는 현재 장비 상태 모델에 저장하지 않습니다.`);
+  }
+  if (item.corrupted === true) {
+    limitations.push(`장비 '${name}'의 일반 타락 여부는 현재 장비 상태 모델에 저장하지 않습니다.`);
+  }
+  const itemRarity = rarity(item.frameType);
+  const equipmentClass = itemClass(baseType, item, bundle);
+  const lines = [
+    ...(equipmentClass ? [`Item Class: ${equipmentClass}`] : []),
+    `Rarity: ${itemRarity}`,
+    name,
+    ...(itemRarity !== 'NORMAL' && itemRarity !== 'MAGIC' && name !== baseType ? [baseType] : []),
+    '--------',
+    `Item Level: ${Number.isInteger(item.ilvl) ? item.ilvl : 1}`,
+    ...properties,
+    ...(sockets > 0 ? [`Sockets: ${'S '.repeat(sockets).trim()}`] : []),
+    '--------',
+    `Implicits: ${implicits.length}`,
+    ...implicits,
+    ...explicits,
+  ];
+  const parsed = gearSlotFromPobItemText(slotId, lines.join('\n'), undefined, {
+    releaseWeaponClasses: bundle.gems.releaseWeaponClasses,
+  });
+  // The API supplies an undecorated base even when the one-line magic name contains affixes.
+  if (baseType) parsed.baseType = baseType;
+  parsed.maxSockets = sockets;
+  parsed.socketedIds = mappedSocketableIds.slice(0, sockets);
+  return parsed;
+}
+
+type InventoryTarget = { slotId: GearSlotId; weaponSet: 1 | 2 | 3 };
+
+function inventoryTarget(raw: string): InventoryTarget | null {
+  const key = raw.replace(/[\s_-]/gu, '').toLowerCase();
+  const direct: Record<string, InventoryTarget> = {
+    weapon: { slotId: 'weapon', weaponSet: 1 }, weapon1: { slotId: 'weapon', weaponSet: 1 },
+    offhand: { slotId: 'offhand', weaponSet: 1 }, offhand1: { slotId: 'offhand', weaponSet: 1 },
+    shield: { slotId: 'offhand', weaponSet: 1 }, quiver: { slotId: 'offhand', weaponSet: 1 },
+    weapon2: { slotId: 'weapon', weaponSet: 2 }, offhand2: { slotId: 'offhand', weaponSet: 2 },
+    weapon3: { slotId: 'weapon', weaponSet: 3 }, offhand3: { slotId: 'offhand', weaponSet: 3 },
+    helm: { slotId: 'helmet', weaponSet: 1 }, helmet: { slotId: 'helmet', weaponSet: 1 },
+    bodyarmour: { slotId: 'body_armour', weaponSet: 1 }, gloves: { slotId: 'gloves', weaponSet: 1 },
+    boots: { slotId: 'boots', weaponSet: 1 }, amulet: { slotId: 'amulet', weaponSet: 1 },
+    ring: { slotId: 'ring_1', weaponSet: 1 }, ring1: { slotId: 'ring_1', weaponSet: 1 },
+    ring2: { slotId: 'ring_2', weaponSet: 1 }, belt: { slotId: 'belt', weaponSet: 1 },
+  };
+  return Object.hasOwn(direct, key) ? direct[key] : null;
+}
+
+function readGear(character: JsonRecord, bundle: LoadedPob2Bundle, limitations: string[]) {
+  const gear = Object.fromEntries(GEAR_SLOTS.map((slotId) => [slotId, emptyGearSlot(slotId, [])])) as Record<GearSlotId, EquippedGearSlot>;
+  let weaponSet2: Pob2BuildState['weaponSet2'];
+  let weaponSet3: Pob2BuildState['weaponSet3'];
+  const used = new Set<string>();
+  for (const item of character.equipment as JsonRecord[]) {
+    const inventoryId = text(item.inventoryId);
+    const target = inventoryTarget(inventoryId);
+    if (!target) {
+      limitations.push(`장비 '${text(item.typeLine) || text(item.name) || '이름 없음'}'의 inventoryId '${inventoryId || '없음'}'은 지원하지 않아 제외했습니다.`);
+      continue;
+    }
+    const key = `${target.weaponSet}:${target.slotId}`;
+    if (used.has(key)) {
+      limitations.push(`inventoryId '${inventoryId}'가 중복되어 첫 번째 장비만 보존했습니다.`);
+      continue;
+    }
+    used.add(key);
+    const parsed = importedGearSlot(target.slotId, item, bundle, limitations);
+    if (target.weaponSet === 1) gear[target.slotId] = parsed;
+    else if (target.weaponSet === 2) {
+      weaponSet2 ??= { weapon: emptyGearSlot('weapon', []), offhand: emptyGearSlot('offhand', []) };
+      weaponSet2[target.slotId as 'weapon' | 'offhand'] = parsed;
+    } else {
+      weaponSet3 ??= { weapon: emptyGearSlot('weapon', []), offhand: emptyGearSlot('offhand', []) };
+      weaponSet3[target.slotId as 'weapon' | 'offhand'] = parsed;
+    }
+  }
+  return { gear, weaponSet2, weaponSet3 };
+}
+
+function importQuestStats(passives: JsonRecord, limitations: string[]): Pob2BuildConfig {
+  const quest = { spirit: 0, life: 0, fireResPct: 0, coldResPct: 0, lightningResPct: 0 };
+  let unmapped = 0;
+  for (const raw of passives.quest_stats as string[]) {
+    const line = raw.replace(/\[([^|\]]+)\|([^\]]+)\]/gu, '$2').trim();
+    const match = line.match(/^\+(\d+) to (Fire Resistance|Cold Resistance|Lightning Resistance|Maximum Life|Spirit)$/iu);
+    if (!match) {
+      unmapped += 1;
+      continue;
+    }
+    const value = Number(match[1]);
+    const label = match[2].toLowerCase();
+    if (label === 'fire resistance') quest.fireResPct += value;
+    else if (label === 'cold resistance') quest.coldResPct += value;
+    else if (label === 'lightning resistance') quest.lightningResPct += value;
+    else if (label === 'maximum life') quest.life += value;
+    else quest.spirit += value;
+  }
+  if (quest.spirit > CONFIG_LIMITS.questSpirit[1] || quest.life > CONFIG_LIMITS.questLife[1] ||
+    quest.fireResPct > CONFIG_LIMITS.questResPct[1] || quest.coldResPct > CONFIG_LIMITS.questResPct[1] ||
+    quest.lightningResPct > CONFIG_LIMITS.questResPct[1]) {
+    throw new OfficialCharacter10Error('character.passives.quest_stats 합계가 앱의 검증 범위를 벗어납니다.');
+  }
+  if (unmapped > 0) limitations.push(`quest_stats ${unmapped}개는 현재 퀘스트 보상 모델에 정확히 매핑되지 않아 적용하지 않았습니다.`);
+  return {
+    resistPenaltyActs: null,
+    quest,
+    conditions: null,
+    customModLines: [],
+    enemyDamageTakenIncPct: 0,
+    enemyHitDamage: 3500,
+  };
+}
+
+function importPassiveAncillary(
+  passives: JsonRecord,
+  bundle: LoadedPob2Bundle,
+  limitations: string[],
+): Record<string, 'str' | 'dex' | 'int'> {
+  const choices: Record<string, 'str' | 'dex' | 'int'> = {};
+  let unmappedOverrides = 0;
+  const choiceByName: Record<string, 'str' | 'dex' | 'int'> = {
+    strength: 'str', dexterity: 'dex', intelligence: 'int',
+  };
+  for (const [nodeId, raw] of Object.entries(passives.skill_overrides as JsonRecord)) {
+    const node = bundle.tree.nodes[nodeId];
+    const label = isRecord(raw) ? text(raw.name).toLowerCase() : '';
+    const choice = Object.hasOwn(choiceByName, label) ? choiceByName[label] : undefined;
+    if (node?.stats?.includes('+5 to any Attribute') && choice) choices[nodeId] = choice;
+    else unmappedOverrides += 1;
+  }
+  if (unmappedOverrides > 0) {
+    limitations.push(`skill_overrides ${unmappedOverrides}개는 1.0 속성 선택 노드에 정확히 매핑되지 않아 적용하지 않았습니다.`);
+  }
+  const masteryCount = Object.keys(passives.mastery_effects as JsonRecord).length;
+  if (masteryCount > 0) limitations.push(`mastery_effects ${masteryCount}개는 1.0 트리 모델에 대응 필드가 없어 적용하지 않았습니다.`);
+  const jewelDataCount = Object.keys(passives.jewel_data as JsonRecord).length;
+  if (jewelDataCount > 0) limitations.push(`jewel_data ${jewelDataCount}개는 동적 주얼 하위 트리를 안전하게 복원할 수 없어 적용하지 않았습니다.`);
+  return choices;
+}
+
+export function importOfficialCharacter10(
+  character: JsonRecord,
+  bundle: LoadedPob2Bundle,
+  inheritedLimitations: string[],
+): OfficialCharacter10Result {
+  const name = character.name as string;
+  const className = character.class as string;
+  const level = character.level as number;
+  const resolvedClass = resolveClass(className, bundle);
+  if (!resolvedClass) throw new OfficialCharacter10Error(`1.0 트리에서 클래스 또는 전직 '${className}'을 찾지 못했습니다.`);
+  const warnings: string[] = [];
+  const limitations = [...inheritedLimitations];
+  const skills = readSkills(character, bundle, warnings, limitations);
+  const { gear, weaponSet2, weaponSet3 } = readGear(character, bundle, limitations);
+
+  const passives = character.passives as JsonRecord;
+  const config = importQuestStats(passives, limitations);
+  const attributeNodeChoices = importPassiveAncillary(passives, bundle, limitations);
+  const specialisations = passives.specialisations as JsonRecord;
+  const sets = {
+    set1: ((specialisations.set1 as number[] | undefined) ?? []).map(String),
+    set2: ((specialisations.set2 as number[] | undefined) ?? []).map(String),
+    set3: ((specialisations.set3 as number[] | undefined) ?? []).map(String),
+  };
+  const owners = new Map<string, number[]>();
+  for (const [set, ids] of [[1, sets.set1], [2, sets.set2], [3, sets.set3]] as const) {
+    for (const id of ids) owners.set(id, [...(owners.get(id) ?? []), set]);
+  }
+  const duplicateNodeIds = [...owners].filter(([, nodeOwners]) => nodeOwners.length > 1).map(([id]) => id);
+  const specialised = new Set([...sets.set1, ...sets.set2, ...sets.set3]);
+  const allocatedNodeIds = (passives.hashes as number[]).map(String).filter((id) => !specialised.has(id));
+  const unknownNodeIds = [...new Set([...allocatedNodeIds, ...specialised].filter((id) => !bundle.tree.nodes[id]))];
+  if (unknownNodeIds.length > 0) limitations.push(`현재 트리에 없는 패시브 ${unknownNodeIds.length}개의 원본 ID를 보존했습니다.`);
+  if (duplicateNodeIds.length > 0) limitations.push(`여러 무기 세트에 중복된 패시브 ${duplicateNodeIds.length}개의 원본 소속을 보존했으며 검산할 수 없습니다.`);
+  if ((character.jewels as JsonRecord[]).length > 0) limitations.push('공식 jewels 항목은 패시브 소켓과 안전하게 연결할 수 없어 장착하지 않았습니다.');
+  limitations.push(`공식 응답에 적 설정이 없어 적 레벨은 ${level}, 저항은 0%로 초기화했습니다.`);
+  limitations.push('공식 응답에 계산 추정 토글이 없어 두 실험 옵션을 비활성 상태로 초기화했습니다.');
+  limitations.push('1.0 직접 가져오기는 원본 필드 보존 범위만 검증하며 전체 DPS를 검증한 것으로 표시하지 않습니다.');
+
+  const verificationBlockedReasons = unique([
+    ...(unknownNodeIds.length > 0 ? [`현재 트리에 없는 패시브 ID가 ${unknownNodeIds.length}개 있습니다.`] : []),
+    ...(duplicateNodeIds.length > 0 ? [`여러 무기 세트에 중복된 패시브 ID가 ${duplicateNodeIds.length}개 있습니다.`] : []),
+  ]);
+  const diagnostics: Pob2FormatDiagnostics | undefined = unknownNodeIds.length > 0 || duplicateNodeIds.length > 0
+    ? {
+        source: 'official_character',
+        ...(unknownNodeIds.length > 0 ? { unknownNodeIds } : {}),
+        ...(duplicateNodeIds.length > 0 ? { duplicateNodeIds } : {}),
+        ...(verificationBlockedReasons.length > 0 ? { verificationBlockedReasons } : {}),
+      }
+    : undefined;
+  const hasWeaponSets = sets.set1.length > 0 || sets.set2.length > 0 || sets.set3.length > 0;
+  return {
+    state: {
+      buildName: name,
+      classId: resolvedClass.classId,
+      ascendancyId: resolvedClass.ascendancyId,
+      level,
+      rule10ZeroTreeCrit: false,
+      rule10AllowDupSupports: false,
+      allocatedNodeIds,
+      socketedJewels: {},
+      gear,
+      skills,
+      activeSkillSetupId: skills[0].id,
+      enemyResPct: 0,
+      enemyLevel: level,
+      config,
+      patchMode: '1.0',
+      treeVersion: bundle.tree.version,
+      ...(Object.keys(attributeNodeChoices).length > 0 ? { attributeNodeChoices } : {}),
+      ...(weaponSet2 ? { weaponSet2 } : {}),
+      ...(weaponSet3 ? { weaponSet3 } : {}),
+      ...(hasWeaponSets ? { weaponSetNodes: sets } : {}),
+      ...(diagnostics ? { formatDiagnostics: diagnostics } : {}),
+    },
+    warnings: unique(warnings),
+    limitations: unique(limitations),
+  };
+}

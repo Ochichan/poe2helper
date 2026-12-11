@@ -25,7 +25,7 @@ describe('pinned craft catalog', () => {
     }
   });
 
-  it('merges the manifest-verified 1.0.0.1 base pools without claiming probabilities', () => {
+  it('merges the current manifest-verified equipment pools without relabelling the pinned launch catalog', () => {
     const legacy: CraftDb = read('public/data/poe2-craft-db.json');
     const releaseCraft = read('public/data/poe2-release-craft-db.json');
     const db = mergeReleaseCraftDb(legacy, releaseCraft);
@@ -41,7 +41,11 @@ describe('pinned craft catalog', () => {
     expect(release.bases).toHaveLength(1853);
     expect(release.uniques).toHaveLength(517);
     expect(releaseCraft).toMatchObject({
-      source: { gameVersion: '1.0.0.1', modsByBaseSha256: 'b8c29e0582cf56b7211ffdf013b689156baaba039f807d13518dee4838669abc' },
+      source: {
+        gameVersion: '1.0.0.2',
+        artifactSha256: '3a163c75f968ead37f3b233c2fb21d7fc1e2202277127e5d0543e8d38ee4f3ee',
+        modsByBaseSha256: '2e2f9ee7b77f74198638e6fbf9e9a90d32432d0442a7e63f3345e2facca38a9f',
+      },
       bases: expect.any(Array), mods: expect.any(Array), pools: expect.any(Object),
     });
     expect(releaseCraft.bases).toHaveLength(1852);
@@ -50,21 +54,21 @@ describe('pinned craft catalog', () => {
     expect(legacy.bases.some(base => base.id === bladeId)).toBe(true);
     expect(catalog.find(entry => entry.id === bladeId)?.detail).toContain('카탈로그 전용');
     expect(db.bases.some(base => base.id === bladeId)).toBe(false);
-    expect(db.bases.every(base => base.dataVersion === '1.0.0.1')).toBe(true);
+    expect(db.bases.every(base => base.dataVersion === '1.0.0.2')).toBe(true);
     expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
     expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
-      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.1[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
+      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.2[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
     });
     expect(db.bases.find(base => base.nameEn === 'Gothic Sword')).toMatchObject({
-      dataVersion: '1.0.0.1', probabilityModel: 'unavailable', calculatorSupported: false,
+      dataVersion: '1.0.0.2', probabilityModel: 'unavailable', calculatorSupported: false,
       poolModIds: expect.arrayContaining(['LocalIncreasedPhysicalDamagePercent1']),
     });
     expect(db.bases.find(base => base.nameEn === 'Attuned Wand')).toMatchObject({
-      dataVersion: '1.0.0.1', calculatorSupported: false, nameKo: '조율된 마법봉',
+      dataVersion: '1.0.0.2', calculatorSupported: false, nameKo: '조율된 마법봉',
     });
-    expect(bloodforged).toMatchObject({ probabilityAvailable: false, rows: expect.any(Array) });
-    expect(bloodforged.rows).toHaveLength(67);
-    expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(67);
+    expect(bloodforged).toMatchObject({ gameVersion: '1.0.0.2', probabilityAvailable: false, rows: expect.any(Array) });
+    expect(bloodforged.rows).toHaveLength(70);
+    expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(70);
   });
 
   it('inherits trade mappings only when the exact 1.0 stat wording and range shape still match', () => {

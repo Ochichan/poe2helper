@@ -533,7 +533,9 @@ interface TextHints {
 function hintsFrom(slot: SignedText & { rawText?: string }): TextHints | null {
   if (!slot.rawText) return null;
   const parsed = parsePobItemText(slot.rawText, { keepAllocates: hasAllocatesField(slot) });
-  if (parsed.name !== slot.nameKo || parsed.baseType !== slot.baseType) return null;
+  if (parsed.name !== slot.nameKo) return null;
+  const singleName = parsed.rarity === 'MAGIC' || parsed.rarity === 'NORMAL';
+  if (parsed.baseType !== slot.baseType && !(singleName && parsed.name.includes(slot.baseType))) return null;
   const hints: TextHints = { rarity: parsed.rarity, quality: parsed.quality };
   if (parsed.hasImplicitsHeader) {
     const leading = parsed.implicitLines;
@@ -597,7 +599,7 @@ export function buildPobItemText(slot: EquippedGearSlot, options: BuildTextOptio
 
   const report = options.onUntranslated;
   const hints = hintsFrom(slot);
-  const head = pobItemHead(slot.nameKo, slot.baseType, hints?.rarity, report);
+  const head = pobItemHead(slot.nameKo, slot.baseType, hints?.rarity ?? slot.rarity?.toUpperCase(), report);
   const out: string[] = [`Rarity: ${head.rarity}`, ...head.lines];
   if (slot.itemLevel > 0) out.push(`Item Level: ${slot.itemLevel}`);
   if (hints?.quality !== undefined) out.push(`Quality: ${hints.quality}`);

@@ -4,8 +4,8 @@
   "levels": 40,
   "configurations": 2,
   "checks": 1056640,
-  "calculated": 81840,
-  "rejected": 974800,
+  "calculated": 72880,
+  "rejected": 983760,
   "familyChecks": {
     "FishingRod": 2080,
     "Dagger": 49920,

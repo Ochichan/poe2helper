@@ -373,6 +373,14 @@ describe('settings sent to PoB2', () => {
     const ko = manifest([['z', '생명력'], ['z', '생명력'], ['x', '지역'], ['y', '피해'], ['y', '지도 피해'], ['a', '마나']]);
     expect(joinTrade2StatTemplates(en, ko).map(({ id, textEn, textKo }) => [id, textEn, textKo]))
       .toEqual([['a', 'Mana', '마나'], ['z', 'Life', '생명력']]);
+
+    const duplicateGroup = (text: string) => ({
+      result: [
+        { id: 'explicit', entries: [{ id: 'same-id', text }] },
+        { id: 'implicit', entries: [{ id: 'same-id', text }] },
+      ],
+    });
+    expect(joinTrade2StatTemplates(duplicateGroup('Same text'), duplicateGroup('같은 문구'))).toEqual([]);
   });
 
 });

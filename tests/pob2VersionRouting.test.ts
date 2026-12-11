@@ -7,6 +7,10 @@ import { calculatePob2BuildForRuntime, runtimeBundleForState } from '../src/engi
 import { activePob2XmlCalculationVersion, importUniversalBuildCode } from '../src/engine/pob2XmlCodec';
 import type { LoadedPob2Bundle, Pob2CalculationVersion } from '../src/services/pob2DataLoader';
 import { invalidatePobPreciseResultCache } from '../src/store/usePobPrecise';
+import { createBlankWorkstationBuild, resolveBuildPreset } from '../src/engine/buildPresetEngine';
+import { isCompleteBuildState } from '../src/engine/buildStateGuard';
+import { isEmptyGearSlot } from '../src/engine/pobItemText';
+import { BUILD_PRESETS } from '../src/data/buildPresets';
 
 const DATA = path.resolve(process.cwd(), 'public', 'data');
 
@@ -23,6 +27,26 @@ const bundle05 = bundle('0_5');
 const bundle10 = bundle('1_0');
 
 describe('version-routed PoB2 runtimes', () => {
+  it('opens each release preset with the tree that supplied its allocated node IDs', () => {
+    for (const preset of BUILD_PRESETS) {
+      const resolved = resolveBuildPreset(bundle10.tree, preset);
+      expect(resolved.classFound).toBe(true);
+      expect(runtimeBundleForState({ '0_5': bundle05, '1_0': bundle10 }, resolved.state)).toBe(bundle10);
+    }
+  });
+
+  it.each([bundle05, bundle10])('starts a blank vault entry on its class root, without the example equipment or linked gems', (data) => {
+    for (const cls of data.tree.classes) {
+      const state = createBlankWorkstationBuild(data.tree, cls.id);
+      expect(isCompleteBuildState(state)).toBe(true);
+      expect(state.allocatedNodeIds).toEqual([cls.startNodeId]);
+      expect(state.activeSkillSetupId).toBe(state.skills[0].id);
+      expect(state.skills[0].activeSkillId).toBe('');
+      expect(Object.values(state.gear).every(isEmptyGearSlot)).toBe(true);
+      expect(state.level).toBe(1);
+      expect(runtimeBundleForState({ '0_5': bundle05, '1_0': bundle10 }, state)).toBe(data);
+    }
+  });
   it('calculates saved and comparison states only with their own runtime version', () => {
     const state05 = createInitialPob2State();
     const state10 = { ...state05, patchMode: '1.0' as const, treeVersion: '1_0' };

@@ -1,6 +1,10 @@
 // Build first; uses PLAYWRIGHT_MODULE / CHROMIUM_PATH as in browser-smoke.mjs.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { runOfflineBrowser } from './offline-browser.mjs';
+
+const releaseCraft = JSON.parse(readFileSync('public/data/poe2-release-craft-db.json', 'utf8'));
+const craftGameVersion = releaseCraft.source.gameVersion;
 
 await runOfflineBrowser(async page => {
   const button = name => page.getByRole('button', { name, exact: true });
@@ -29,7 +33,7 @@ await runOfflineBrowser(async page => {
   await kind.selectOption('base');
   await search.fill('Gothic Sword');
   await hits.getByRole('button').first().click();
-  await page.getByLabel('선택한 검색 결과').getByText(/1\.0\.0\.1.*mods_by_base 확정 후보.*결과 가중치 · 미공개/s).waitFor();
+  await page.getByLabel('선택한 검색 결과').getByText(new RegExp(`${craftGameVersion.replaceAll('.', '\\.')}.*mods_by_base 확정 후보.*결과 가중치 · 미공개`, 's')).waitFor();
   const ilvl = page.getByRole('slider', { name: '아이템 레벨' });
   await ilvl.press('End');
   const swordMod = page.getByLabel('LocalIncreasedPhysicalDamagePercent8 목표 옵션', { exact: true });
@@ -59,10 +63,11 @@ await runOfflineBrowser(async page => {
 
   await tab('통합 DB');
   await kind.selectOption('special');
-  await search.fill('ConquerorsBowPoisonOnHit1');
+  await search.fill('ConquerorsBowAttacksRepeat1');
   await hits.getByRole('button').first().click();
-  await page.getByLabel('선택한 검색 결과').getByText(/실제 등장 확률은 공개 데이터로 산정할 수 없음/).waitFor();
-  console.log('PASS 1.0 catalog: bloodforged candidate exposes no invented odds');
+  const bloodDetail = page.getByLabel('선택한 검색 결과');
+  await bloodDetail.getByText(new RegExp(`${craftGameVersion.replaceAll('.', '\\.')}.*bow=1.*default=0.*실제 등장 확률은 공개 데이터로 산정할 수 없음`, 's')).waitFor();
+  console.log('PASS current catalog: new bow Bloodforged candidate exposes verified tags and no invented odds');
 
   await kind.selectOption('base');
   await search.fill('Crimson Amulet');

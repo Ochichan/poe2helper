@@ -3,6 +3,7 @@ import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
   applyPob2PatchModeTransition,
+  legacyModeUnavailable,
   craftGearSlotFromBase,
   createDefaultCharms,
   createDefaultFlasks,
@@ -650,6 +651,10 @@ export function applyProposalOperationsToClone(
       }
 
       case 'switch_patch_mode': {
+        if (op.mode === '0.5' && legacyModeUnavailable(next)) {
+          warningsKo.push('1.0 트리의 빌드는 0.5 패시브 ID로 변환할 수 없습니다.');
+          break;
+        }
         next = applyPob2PatchModeTransition(next, op.mode);
         changesKo.push(`패치 모드 ${op.mode} 전환`);
         break;

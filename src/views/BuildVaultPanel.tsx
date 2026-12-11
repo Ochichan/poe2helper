@@ -16,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
-import { applyPob2PatchModeTransition } from '../data/poe2ItemCatalog';
+import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
@@ -50,8 +50,9 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const report = store.pob2Report;
   const savedBuilds = store.savedBuilds;
   const prefs = store.displayPrefs;
-  const patchMode: Pob2PatchMode = pob.patchMode ?? '0.5';
-  const canImportOfficialCharacter = isTauriRuntime() || hasPob2Engine();
+  const patchMode: Pob2PatchMode = pob.treeVersion === '1_0' ? '1.0' : pob.patchMode ?? '0.5';
+  const releaseCharacterImport = bundle?.gems.version === '1_0' || bundle?.tree.version === '1_0';
+  const canImportOfficialCharacter = releaseCharacterImport || isTauriRuntime() || hasPob2Engine();
 
   const handleSaveNewBuild = () => {
     const name = newBuildName.trim() || pob.buildName;
@@ -60,7 +61,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       .map((t) => t.trim())
       .filter(Boolean)
       .slice(0, 6);
-    store.saveCurrentBuildToVault(name, tags);
+    if (!store.saveCurrentBuildToVault(name, tags)) return;
     setNewBuildName('');
     setNewBuildTags('');
   };
@@ -158,7 +159,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (nextMode === patchMode) return;
     store.setPob2State((prev) => applyPob2PatchModeTransition(prev, nextMode));
     if (nextMode === '1.0') {
-      store.pushToast('gold', '1.0 부분 검증 모드 활성', '무기와 젬에서 계산 가능한 기본 DPS를 표시합니다.');
+      store.pushToast('gold', '1.0 부분 검증 모드 활성', '1.0 전용 패시브 프로필과 계산 데이터를 불러왔습니다.');
     } else {
       store.pushToast('gold', '0.5 번들 기준 모드 전환', '0.5 저항 페널티·퀘스트 보상·호신부 3칸 기준으로 복원했습니다.');
     }
@@ -339,7 +340,10 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                       event.currentTarget.value = '';
                     }} />
                 </label>
-                <small className="panel-hint">공식 Get Character 상세 응답을 로컬에서 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.</small>
+                <small className="panel-hint">
+                  공식 Get Character 상세 응답을 로컬에서 읽습니다. 계정 로그인이나 API 연결 기능이 아닙니다.
+                  {releaseCharacterImport && ' 1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다.'}
+                </small>
               </div>
               {characterImportReport && (characterImportReport.limitations.length > 0 || characterImportReport.warnings.length > 0) && (
                 <details>
@@ -411,6 +415,8 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 <button
                   type="button"
                   className={`segmented-btn ${patchMode === '0.5' ? 'active' : ''}`}
+                  disabled={legacyModeUnavailable(pob)}
+                  title={legacyModeUnavailable(pob) ? '이 빌드의 패시브 ID는 1.0 트리에 속합니다. 0.5 빌드는 보관함에서 열 수 있습니다.' : undefined}
                   onClick={() => handleSwitchPatchMode('0.5')}
                 >
                   0.5 번들 기준 (안정)
@@ -425,7 +431,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
-                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 전환해도 저장된 스킬·장비·패시브를 자동 교체하지 않습니다.'
+                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>

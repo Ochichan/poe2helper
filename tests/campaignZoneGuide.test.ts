@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_CAMPAIGN_STEPS, mergeCampaignProgress } from '../src/data/campaignData';
 import { CAMPAIGN_ZONE_GUIDES, campaignZonesForAct, findCampaignZone } from '../src/data/campaignZoneGuide';
+import { classifyZone } from '../src/engine/clientLogParser';
+import { createCompletedMapRun } from '../src/engine/telemetryEngine';
 import type { CampaignRewardStep } from '../src/types/poe2';
 
 const note = (id: string, zoneKo: string, act: 5 | 6 = 5): CampaignRewardStep => ({
@@ -53,6 +55,26 @@ describe('campaign navigation', () => {
     }
   });
 
+  it('keeps canonical reward rows in the verified route act while preserving legacy progress', () => {
+    for (const zone of CAMPAIGN_ZONE_GUIDES) {
+      for (const rewardId of zone.rewardIds) {
+        expect(INITIAL_CAMPAIGN_STEPS.find(step => step.id === rewardId), rewardId).toMatchObject({ act: zone.act });
+      }
+    }
+
+    const legacy = {
+      ...INITIAL_CAMPAIGN_STEPS.find(step => step.id === 'a4-blackjaw')!,
+      act: 4 as const,
+      completed: true,
+      userNote: '0.5 저장 기록',
+    };
+    expect(mergeCampaignProgress([legacy]).find(step => step.id === legacy.id)).toMatchObject({
+      act: 3,
+      completed: true,
+      userNote: '0.5 저장 기록',
+    });
+  });
+
   it('uses the complete 1.0.0.1 Act 5/6 route and explicit reward records', () => {
     expect(campaignZonesForAct(5)).toHaveLength(18);
     expect(campaignZonesForAct(6)).toHaveLength(8);
@@ -62,6 +84,26 @@ describe('campaign navigation', () => {
     expect(findCampaignZone('그랜드 아레나')).toEqual(findCampaignZone('The Grand Arena'));
     expect(findCampaignZone('Blighted Crypt')?.rewardIds).toEqual(['a5-blighted']);
     expect(findCampaignZone('Nexus of Nightmare')?.rewardIds).toEqual(['a6-beast-book']);
+  });
+
+  it('does not classify any verified campaign route as an Atlas map', () => {
+    for (const zone of CAMPAIGN_ZONE_GUIDES) {
+      expect(classifyZone(zone.zoneEn), zone.zoneEn).toMatchObject({ isMap: false });
+      expect(classifyZone(zone.zoneKo), zone.zoneKo).toMatchObject({ isMap: false });
+    }
+    expect(classifyZone('Savannah')).toMatchObject({ isHideout: false, isTown: false, isMap: true });
+  });
+
+  it('records only a real map-to-hideout transition without inventing its tier', () => {
+    const transition = (zone: string, isTrial = false) => createCompletedMapRun({
+      id: 'run-transition', zone, timestamp: '12:34', durationSec: 321, hideoutBeforeSec: 45, deaths: 2, isTrial,
+    });
+    expect(transition('The Riverbank')).toBeNull();
+    expect(transition('Trial of the Sekhemas', true)).toBeNull();
+    expect(transition('Savannah')).toEqual({
+      id: 'run-transition', zone: 'Savannah', tier: 0, startedAt: '12:34', durationSec: 321,
+      hideoutBeforeSec: 45, deaths: 2, completed: true,
+    });
   });
 
   it('includes only recorded POIs in unverified areas, retaining multiple local or shared checks', () => {

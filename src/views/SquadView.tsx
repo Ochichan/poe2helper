@@ -40,7 +40,7 @@ export function SquadView({ store }: SquadViewProps) {
     : '로컬 단독 모드 (로그인 시 동기화)';
 
   const activeRoom = store.squadRoom;
-  const activeInviteCode = activeRoom?.inviteCode || 'wraeclast10';
+  const activeInviteCode = activeRoom?.inviteCode || null;
   const maxMembers = activeRoom?.maxMembers ?? 0;
   const memberCapLabel =
     maxMembers > 0 ? `${store.squadMembers.length} / ${maxMembers}명` : `${store.squadMembers.length}명 (정원 무제한)`;
@@ -48,6 +48,7 @@ export function SquadView({ store }: SquadViewProps) {
     maxMembers > 0 ? `여유 슬롯 ${Math.max(0, maxMembers - store.squadMembers.length)}석` : '파티 정원 제한 없음';
 
   const handleCopyInvite = async () => {
+    if (!activeInviteCode) return;
     await writeClipboard(activeInviteCode);
     setCopiedInvite(true);
     store.pushToast('jade', '파티 초대코드 복사 완료', `친구에게 초대코드(${activeInviteCode})와 서버 주소를 전달하세요.`);
@@ -114,10 +115,11 @@ export function SquadView({ store }: SquadViewProps) {
           <button
             type="button"
             className="btn btn-primary"
+            disabled={!activeInviteCode}
             onClick={() => void handleCopyInvite()}
           >
             {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
-            {copiedInvite ? '초대코드 복사됨' : '파티 초대코드 복사'}
+            {copiedInvite ? '초대코드 복사됨' : activeInviteCode ? '파티 초대코드 복사' : '파티 방 생성 후 초대코드 복사'}
           </button>
         </div>
       </div>
@@ -274,7 +276,7 @@ export function SquadView({ store }: SquadViewProps) {
                     }}
                   >
                     <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      현재 방 코드 <strong className="mono" style={{ color: 'var(--gold-bright)', marginLeft: 6 }}>{activeInviteCode}</strong>
+                      현재 방 코드 <strong className="mono" style={{ color: 'var(--gold-bright)', marginLeft: 6 }}>{activeInviteCode ?? '—'}</strong>
                     </span>
                     <span className="num" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                       {memberCapLabel}

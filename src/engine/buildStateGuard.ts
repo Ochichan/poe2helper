@@ -184,6 +184,63 @@ const isPassivePointBudget = (value: unknown): boolean =>
     (value.ordinaryPoints === undefined || isWholeInRange(value.ordinaryPoints, 0, 300)) &&
     (value.source === 'character' || value.source === 'manual' || value.source === 'assumed_endgame'));
 
+const isTreeSpecs = (value: unknown): boolean =>
+  value === undefined ||
+  (Array.isArray(value) &&
+    value.length <= 20 &&
+    value.every(
+      (spec) =>
+        isRecord(spec) &&
+        isText(spec.id) &&
+        isText(spec.nameKo) &&
+        (spec.classId === undefined || isText(spec.classId)) &&
+        (spec.ascendancyId === undefined || isText(spec.ascendancyId)) &&
+        isNodeIdList(spec.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
+        (spec.treeVersion === undefined || (isText(spec.treeVersion) && spec.treeVersion.length <= 32)) &&
+        isRecord(spec.socketedJewels) &&
+        Object.values(spec.socketedJewels).every(isText) &&
+        isWeaponSetNodes(spec.weaponSetNodes) &&
+        isJewelItems(spec.jewelItems) &&
+        isAttributeNodeChoices(spec.attributeNodeChoices) &&
+        isVariantOverrides(spec.variantOverrides) &&
+        (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
+    ));
+
+const isPatchModeProfile = (value: unknown, mode: '0.5' | '1.0'): boolean =>
+  isRecord(value) &&
+  (value.treeVersion === undefined || (isText(value.treeVersion) && value.treeVersion.length <= 32)) &&
+  (mode === '1.0' ? value.treeVersion === '1_0' : value.treeVersion !== '1_0') &&
+  isText(value.classId) &&
+  isText(value.ascendancyId) &&
+  typeof value.rule10ZeroTreeCrit === 'boolean' &&
+  typeof value.rule10AllowDupSupports === 'boolean' &&
+  isNodeIdList(value.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
+  isRecord(value.socketedJewels) &&
+  Object.values(value.socketedJewels).every(isText) &&
+  (value.config === undefined || isRecord(value.config)) &&
+  isCharmList(value.charms) &&
+  (value.activeWeaponSet === undefined || value.activeWeaponSet === 1 || value.activeWeaponSet === 2 || value.activeWeaponSet === 3) &&
+  isWeaponSetNodes(value.weaponSetNodes) &&
+  (value.anointedNodeId === undefined || value.anointedNodeId === null || isText(value.anointedNodeId)) &&
+  isTreeSpecs(value.treeSpecs) &&
+  (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
+  validAtlasIds(value.atlasNodeIds) &&
+  isJewelItems(value.jewelItems) &&
+  isAttributeNodeChoices(value.attributeNodeChoices) &&
+  isVariantOverrides(value.variantOverrides) &&
+  isPobConfig(value.pobConfig) &&
+  isPobConfig(value.pobMappedAtImport) &&
+  isFormatDiagnostics(value.formatDiagnostics) &&
+  isPassivePointBudget(value.passivePointBudget) &&
+  (value.ascendancyPointBudget === undefined || isWholeInRange(value.ascendancyPointBudget, 0, 8));
+
+const isPatchModeProfiles = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).every((key) => key === '0.5' || key === '1.0') &&
+    (value['0.5'] === undefined || isPatchModeProfile(value['0.5'], '0.5')) &&
+    (value['1.0'] === undefined || isPatchModeProfile(value['1.0'], '1.0')));
+
 export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
   if (!isRecord(value)) return false;
   if (value.activeWeaponSet === 3 && (!Array.isArray(value.allocatedNodeIds) || !hasThirdWeaponSet({
@@ -204,7 +261,14 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     (value.patch05EstimateRules === undefined ||
       (isRecord(value.patch05EstimateRules) &&
         typeof value.patch05EstimateRules.rule10ZeroTreeCrit === 'boolean' &&
-        typeof value.patch05EstimateRules.rule10AllowDupSupports === 'boolean')) &&
+        typeof value.patch05EstimateRules.rule10AllowDupSupports === 'boolean' &&
+        (value.patch05EstimateRules.treeVersion === undefined ||
+          (isText(value.patch05EstimateRules.treeVersion) && value.patch05EstimateRules.treeVersion.length <= 32)) &&
+        (value.patch05EstimateRules.quest === undefined || isRecord(value.patch05EstimateRules.quest)) &&
+        (value.patch05EstimateRules.resistPenaltyActs === undefined ||
+          value.patch05EstimateRules.resistPenaltyActs === null ||
+          isWholeInRange(value.patch05EstimateRules.resistPenaltyActs, 0, 6)))) &&
+    isPatchModeProfiles(value.patchModeProfiles) &&
     (value.notes === undefined || (isText(value.notes) && value.notes.length <= BUILD_NOTES_MAX_CHARS)) &&
     (value.config === undefined || isRecord(value.config)) &&
     (value.patchMode === undefined || value.patchMode === '0.5' || value.patchMode === '1.0') &&
@@ -244,26 +308,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     (value.activeGearSetId === undefined || isText(value.activeGearSetId)) &&
     isWeaponSetNodes(value.weaponSetNodes) &&
     (value.anointedNodeId === undefined || value.anointedNodeId === null || isText(value.anointedNodeId)) &&
-    (value.treeSpecs === undefined ||
-      (Array.isArray(value.treeSpecs) &&
-        value.treeSpecs.length <= 20 &&
-        value.treeSpecs.every(
-          (spec) =>
-            isRecord(spec) &&
-            isText(spec.id) &&
-            isText(spec.nameKo) &&
-            (spec.classId === undefined || isText(spec.classId)) &&
-            (spec.ascendancyId === undefined || isText(spec.ascendancyId)) &&
-            isNodeIdList(spec.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
-            (spec.treeVersion === undefined || (isText(spec.treeVersion) && spec.treeVersion.length <= 32)) &&
-            isRecord(spec.socketedJewels) &&
-            Object.values(spec.socketedJewels).every(isText) &&
-            isWeaponSetNodes(spec.weaponSetNodes) &&
-            isJewelItems(spec.jewelItems) &&
-            isAttributeNodeChoices(spec.attributeNodeChoices) &&
-            isVariantOverrides(spec.variantOverrides) &&
-            (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
-        ))) &&
+    isTreeSpecs(value.treeSpecs) &&
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
     validAtlasIds(value.atlasNodeIds) &&
     isJewelItems(value.jewelItems) &&

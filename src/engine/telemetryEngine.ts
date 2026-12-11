@@ -1,4 +1,5 @@
 import type { CampaignRewardStep, CommanderSlot, MapRunRecord } from '../types/poe2';
+import { classifyZone } from './clientLogParser';
 
 export interface MappingTelemetrySummary {
   totalMaps: number;
@@ -8,6 +9,29 @@ export interface MappingTelemetrySummary {
   hideoutLavaPct: number;
   totalDeaths: number;
   totalActiveSec: number;
+}
+
+export function createCompletedMapRun(input: {
+  id: string;
+  zone: string;
+  timestamp: string;
+  durationSec: number;
+  hideoutBeforeSec: number;
+  deaths: number;
+  isTrial: boolean;
+}): MapRunRecord | null {
+  if (input.isTrial || !classifyZone(input.zone).isMap) return null;
+  return {
+    id: input.id,
+    zone: input.zone,
+    // Client.txt does not expose the consumed Waystone tier on hideout return.
+    tier: 0,
+    startedAt: input.timestamp,
+    durationSec: input.durationSec,
+    hideoutBeforeSec: input.hideoutBeforeSec,
+    deaths: input.deaths,
+    completed: true,
+  };
 }
 
 export function computeMappingTelemetry(runs: MapRunRecord[]): MappingTelemetrySummary {
