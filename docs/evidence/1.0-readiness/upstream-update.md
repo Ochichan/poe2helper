@@ -91,3 +91,7 @@ GGG #683의 현재 body에만 “오류로 삭제된” caster prefix 네 줄이
 `repoe-fork/poe2`와 별도로 PoBR이 사용하는 `ackness/repoe`에서 20:48 KST에 1.0.0.1 국제판 facts ZIP을 공개했다. 실제 다운로드의 SHA-256을 배포 체크섬과 대조했고, 공격 계수·속도 8,440개가 앱과 일치했다. PoBR의 공개 WASM은 0.5.5.10이며 1.0 데이터 채택 PR은 검증 중이다. [배포 파일](https://github.com/ackness/repoe/releases/tag/facts/1.0.0.1-1) · [채택 PR](https://github.com/ackness/pobr/pull/447) · [다른 계산기 검산](independent-dps.md)
 
 20:26·20:41의 Trade2 신규 8쌍은 글로벌과 카카오 원문에서 확인했다. 앱 사전은 기존 8,157행에 8행을 추가했고, 1.0 제작 모드와 연결할 때는 현행 API 양쪽에 남아 있는 8,065쌍을 별도로 사용한다. [거래 속성 대조](trade-stats-update.md)
+
+## 21:29 KST 공식 PoB2 배포
+
+PoB2가 2026-12-11 21:29:48 KST에 정식판 v0.25.0을 공개했다. 태그는 앞서 검사한 `dev` 커밋 `9a094f80853e72e5ca4a71530363dd5ea478dcb0`을 가리킨다. Windows 설치 파일과 포터블 ZIP이 공개됐고 포터블 ZIP 420,499,210바이트를 내려받아 게시된 SHA-256과 대조했다. 1.0 트리와 세 번째 무기 세트가 포함됐다. 배포본에 포함된 젬과 계산기의 실제 검사는 [DPS 검산 기록](independent-dps.md)에 있다. [공식 릴리스](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.25.0)

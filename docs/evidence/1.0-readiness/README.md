@@ -46,9 +46,12 @@ Node 24에서 패키지 설치, 타입 검사, Vitest, Vite 빌드를 수행했�
 ```sh
 EXTERNAL_GUIDE_CORPUS=1 AI_COACH_EVAL=1 \
 POB2_UPSTREAM_SRC="$HISTORICAL_POB2" POB2_NATIVE_VARIANTS_SRC="$FIXED_POB2" \
+POB2_1_0_QA_SRC="$NATIVE_1_0_HOST" POE2_RELEASE_DATA_DIR="$EXPANDED_RELEASE_DATA" \
 WL_TEST_BINARY="$BUILT_WL" npm test
 ```
 
 Rust CLI·라이브러리 테스트, rustfmt, Clippy, ToS guard, Semgrep, cargo-deny 및 내장 PoB2 파일 1,004개의 해시 대조가 통과했다. 공개 웹 자료는 조회 시점에 종속된다. 브라우저 검사는 출시 빌드의 Chromium UI를 사용했다. 게임 조작, Windows 실행, 미연결 AI 제공자별 실제 로그인은 이 결과에 포함되지 않는다.
 
 1.0.0 QA 후보를 Mac의 사용자 응용 프로그램 폴더에 기존 공개판과 함께 설치하고 서명과 CLI 기동을 확인했다. 공개 최신판은 v0.5.0이다. 외부 계산기에서 같은 범위의 값을 재현한 결과는 [별도 검산 기록](independent-dps.md)에 있다.
+
+21:36 KST에 기본 설치 위치의 macOS 앱을 1.0.0으로 교체했다. 교체 전후에 앱 식별자와 실행 파일 SHA-256을 위 기록과 대조하고 `codesign --verify --deep --strict`로 서명을 검증했다. 기존 0.5.0 번들은 별도로 보관했다. 같은 커밋의 깨끗한 체크아웃에서도 전체 테스트 908개와 저장소 필수 검사가 다시 통과했다.

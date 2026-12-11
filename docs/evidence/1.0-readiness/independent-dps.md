@@ -37,3 +37,35 @@ PoBR's data supplier published the independent extraction on December 11 at 20:4
 Maxroll's public 1.0 Preview editor offered Duelist, Master at Arms and three weapon sets. In the tested UI it could record equipment and passives but exposed no comparable full-character DPS for the selected build. [Maxroll planner](https://maxroll.gg/poe2/planner)
 
 An actual paste of a normal Gothic Sword into the GamersCalc weapon calculator produced 63.8 physical DPS for displayed physical damage 35–53 at 1.45 attacks per second. The independent arithmetic is `(35 + 53) / 2 × 1.45 = 63.8`. The input contains no skill, passive, enemy or support effects. [Tested calculator](https://gamerscalc.com/poe2/weapon-dps/) · [Published formula](https://gamerscalc.com/poe2/weapon-dps/formula/)
+
+## Published PoB2 v0.25.0 on December 11
+
+The community project published the portable Windows ZIP at 21:29 KST. Its SHA-256 is `53a1c864a462170c34c732f84781f5bdb0a98be0a346f02beab4cceeca3f4fe8`. We loaded its shipped Lua skill tables and compared each level's `baseMultiplier × 100` and `attackSpeedMultiplier` against the companion's 1.0.0.1 data. Both fields must match at the same effect ID and level. [Official release assets](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.25.0)
+
+| Result across the app's 25 physical-rate models | Skills | Level comparisons |
+| --- | --- | ---: |
+| Both fields agree at levels 1–40 | Blood Hunt, Cull The Weak, Disengage, Flicker Strike, Ice Strike, Killing Palm, Leap Slam, Lunar Assault, Primal Strikes, Rake, Shattering Spite, Siphoning Strike, Storm Wave, Thunderous Leap, Wing Blast | 600 |
+| At least one field differs at every level | Armour Breaker, Earthquake, Glacial Cascade, Hand of Chayula, Wave of Frost, Wind Blast | 240 |
+| Player effect absent from the released calculator | Cyclone, Engage, Haemorrhage, Skewer | 160 |
+
+At level 20, Armour Breaker has a 181% coefficient in both sources. PoB2 applies −20% attack speed and the client supplies 0%. Wind Blast has 265% in PoB2 and 296% in the client, with the same −25% attack speed. The shipped client values also matched the independent PoBR extraction above. The game client and public calculator can thus be compared separately for damage, speed and skill availability.
+
+Among all 211 published app attack-effect curves at levels 1–40, 3,565 rows matched on both fields, 877 differed and 3,998 lacked a corresponding PoB2 level row. This scan included the official active, support, minion, spectre and other skill definitions. With a Duelist / Master at Arms build allocating Manifold Master (node 50042), the released calculator set `AdditionalWeaponSet` to true. Its runtime reported no player Cyclone gem or skill definition, so the third set is verifiable while Cyclone damage cannot be calculated by this release.
+
+### Running the released calculator
+
+On macOS, LuaJIT executed the calculator modules and game data from the checksum-verified portable ZIP. The headless adapter loaded build XML and read the official Calcs outputs. The character was a Monk with a normal Wrapped Quarterstaff (7–12 physical, 1.40 attacks per second), zero quality, one Siphoning Strike gem and no supports. We chose Unbuffed and used PoB custom modifiers to isolate hit damage. The engine reported 100% chance to hit and 0% crit in each run. Open the [level-31 PoB build](pob025-siphoning-strike.xml) and change the gem level to reproduce the series.
+
+| Gem level | App base physical hit | PoB physical hit after rounding | App base physical DPS | PoB Unbuffed DPS |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 7.125 | 7 | 9.975 | 9.8 |
+| 10 | 13.68 | 13.5 | 19.152 | 18.9 |
+| 20 | 22.23 | 22 | 31.122 | 30.8 |
+| 31 | 38 | 38 | 53.2 | 53.2 |
+| 40 | 58.995 | 59 | 82.593 | 82.6 |
+
+At level 31 the released calculator and the app both returned **53.2 DPS**. At level 20 the unrounded range was 16.38–28.08. PoB used the whole-number endpoints 16–28 before averaging, yielding 22 × 1.4 = 30.8. The app retained the fractional endpoints, yielding 22.23 × 1.4 = 31.122. The rounding accounts for the observed difference in all four fractional cases above. On a second build, level-20 Leap Slam with a normal Wooden Club, PoB's attack-rate breakdown started at 1.45 and ended at 0.74646 attacks per second. The app's base weapon rate excludes skill-specific attack time. These outputs should be compared at their corresponding stages.
+
+### Independent Rust runtime replay
+
+Using the published facts and compatibility seed from PoBR PR 447, the unmodified strict pack stopped at `RaiseHuskPlayer has no reviewed compatibility decision`. A non-strict pack produced 57 snapshot and nine common files. A level-90 Duelist with a Gothic Sword and level-20 Cyclone encoded successfully, but the CLI stopped during data loading because the passive-jewel catalogue declared tree `0_5` where game version `1.0.0.1` requires `1_0`. No character calculation ran. [Compiler commit](https://github.com/ackness/pobr/commit/af6826e7d00dea0c8d7ea3da7cc3e4a28686747c) · [Candidate data lock](https://github.com/ackness/pobr/pull/447)
