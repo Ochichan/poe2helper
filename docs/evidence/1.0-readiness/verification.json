@@ -1,0 +1,151 @@
+{
+  "dateKst": "2026-12-11",
+  "environment": "macOS arm64, Node 24.24.0, Chromium, isolated Tauri release profile",
+  "vitest": {
+    "files": 73,
+    "passed": 856,
+    "skipped": 0
+  },
+  "rust": [
+    "1 passed; 0 failed; 0 ignored",
+    "4 passed; 0 failed; 0 ignored",
+    "0 passed; 0 failed; 0 ignored",
+    "67 passed; 0 failed; 1 ignored",
+    "1 passed; 0 failed; 0 ignored"
+  ],
+  "browser": {
+    "ai-proposal-delete-smoke": [
+      "PASS AI proposal delete: pending/rejected/applied records removed, references cleaned, applied build and saved builds preserved across reload"
+    ],
+    "browser-smoke": [
+      "PASS build runtime: 0.5 → 1.0 → 0.5 preserves inputs, version-routes saved/compare reports, and gates unverified Full DPS",
+      "PASS build: passive tree loads, node search accepts input, .build editor opens",
+      "PASS AI coach: offline build inspector toggles",
+      "PASS regex: vendor preset produces a quickslot that survives reload",
+      "PASS campaign, atlas, deaths and cheatsheet: Act 2 reward toggles, analytics open, note persists",
+      "PASS appraisal and market: sample item evaluation and offline prices render",
+      "PASS commander and trade: dispatch and asynchronous watchlist open",
+      "PASS squad: local board opens and launch checklist toggles",
+      "PASS HUD: mini window view opens and returns to the app; zero uncaught browser errors"
+    ],
+    "campaign-guide-smoke": [
+      "PASS support suggestions: Spark recommendations are visible without adding authored checklist entries",
+      "PASS campaign source: Clearfell shows level, waypoint, exits and the pinned +10% cold resistance reward",
+      "PASS campaign: English/Korean Clearfell entries select Act 1; Beira checklist survives reload",
+      "PASS route selection: manual browsing stays in Act 2, re-enabling follow jumps to Act 1, partial name stays unmatched",
+      "PASS legacy checklist: Blackjaw remains checkable in Act 3 when switching between acts",
+      "PASS release campaign: 17+7 playable areas plus two towns, and the Blighted reward are browsable",
+      "PASS preview: both late acts disclose source limits, a user-authored Act 5 route appears in manual browsing",
+      "PASS HUD: current route and next unchecked imported support appear; operations mode and full app return"
+    ],
+    "craft-smoke": [
+      "PASS catalog: bilingual search and detail open for all seven data categories",
+      "PASS 1.0 planning: new sword and dagger select exact pools, target T1 and export deterministic item text without trials",
+      "PASS 1.0 catalog: bloodforged candidate exposes no invented odds",
+      "PASS build impact: matching life probe shows both build deltas for the stated +100 sample",
+      "PASS modifiers: 1.0 ilvl filters tiers; checked target creates both league-specific market searches",
+      "PASS previous base: Attuned Wand uses the 1.0 pool, blocks legacy calculator comparisons, and never exposes seed/trial odds",
+      "PASS special crafting: Thawing Charm rolls 2 legal affixes; unsupported actions hidden",
+      "PASS special crafting: Lesser Life Flask rolls 2 legal affixes; unsupported actions hidden",
+      "PASS special crafting: Waystone (Tier 1) rolls 6 legal affixes; unsupported actions hidden"
+    ],
+    "exchange-smoke": [
+      "PASS exchange apply: user-selected historical UTC hour renders weighted range and becomes the craft source",
+      "PASS exchange failure: a failed later hour keeps and identifies the previously applied source",
+      "PASS exchange restore: existing market provider is restored explicitly",
+      "PASS historical craft cost: the actual manual roll costs 7 Exalted at the chosen GGG hour",
+      "PASS exchange browser smoke: zero uncaught browser errors"
+    ],
+    "external-guide-corpus-smoke": [
+      "PASS external .build UI corpus: 38 files round-trip losslessly; user settings preserved"
+    ],
+    "guide-smoke": [
+      "PASS import: URL fallback, two stages, localized gems, support checks persist across reload",
+      "PASS vendor: both saved language variants match the selected life modifier",
+      "PASS export: official v1 .build contains author, ascendancy, skill/support links, ranges and inventory ids",
+      "PASS workstation: imported class, ascendancy and linked support are present in active build",
+      "PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems",
+      "PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots",
+      "PASS Titan edit: change one slot hint, reload and export; every other official field remains identical"
+    ],
+    "launch-data-smoke": [
+      "PASS offline tree: both Duelist starts, Lessons in War, and a recipe outside the displayed graph",
+      "PASS Brew Concoction 57141: switch from Explosive to Shattering 18940 and reload with only Shattering selected",
+      "PASS .build file import, editing, download, re-import and reload: Duelist2 AscendancyDuelist2Notable7 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater",
+      "PASS .build file import, editing, download, re-import and reload: Duelist1 AscendancyDuelist1StyleSelection2 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater",
+      "PASS manual Duelist selection resolves an unclassified guide against 1.0 and preserves the active calculator build",
+      "PASS filter clipboard: shield class, individual base, renamed target; retired base has no copy action"
+    ],
+    "listing-search-smoke": [
+      "PASS offline: two quoted listings survived reload. Baseline and wand fit 18 Ex; 28 Ex helmet excluded.",
+      "PASS proposal: applying equipped the quoted wand. Undo restored the original weapon."
+    ],
+    "official-character-smoke": [
+      "PASS official character: native PoB2 bridge converted file input into a separate validated vault build and a mid-import failure preserved the active vault build"
+    ],
+    "tree-data-smoke": [
+      "PASS Atlas graph: root-adjacent allocation, connected allocation, removal and reload persistence",
+      "PASS Atlas legacy: exact mapping renders allocated; unsupported saved ID is preserved with a visible notice",
+      "PASS anoint UI: Self Immolation renders the exact ordered GGG ingredient IDs",
+      "PASS tree data browser smoke: zero uncaught browser errors"
+    ],
+    "weapon-set-coach-smoke": [
+      "PASS weapon-set coach: 2 scoped operations; shared 29 unchanged; Set I 0 unchanged; Set II 0 -> 23; approval survived reload."
+    ],
+    "weapon-set-tree-smoke": [
+      "PASS red I / green II canvas pixels, both view filters, independent equipment selection, .build 3+6 ownership, keyboard refund and reload"
+    ]
+  },
+  "aiEvaluation": {
+    "local_coach": {
+      "transport": "local_coach",
+      "totalScenarios": 40,
+      "goalAttainmentCount": 40,
+      "illegalNodeProposalCount": 0,
+      "proposalDeltaExactMatchPct": 100,
+      "staleRejectionRatePct": 100
+    },
+    "mock_tool_calling": {
+      "transport": "mock_tool_calling",
+      "totalScenarios": 40,
+      "goalAttainmentCount": 40,
+      "illegalNodeProposalCount": 0,
+      "proposalDeltaExactMatchPct": 100,
+      "staleRejectionRatePct": 100
+    }
+  },
+  "liveDesktopCoach": {
+    "provider": "claude_cli",
+    "model": "sonnet",
+    "toolTraces": [
+      {
+        "name": "get_calcs_breakdown",
+        "status": "ok",
+        "summaryKo": "전체 DPS 검증 불가 · 부분 추정 EHP 15,938"
+      }
+    ],
+    "dataVersion": "1_0",
+    "completeDpsAvailable": false
+  },
+  "gateOutput": {
+    "tosGuard": "9 must-fail fixtures, allowlisted 27 commands",
+    "semgrep": "9 rules, 173 files, 0 findings",
+    "cargoDeny": "bans ok",
+    "vendor": "ok: the committed bundle is Ochichan/PathOfBuilding-PoE2@8909711e5eb8ff5fd212d4787eb84cf1f380eb1c (1004 files, container e1694506266308e8a7816094b48670d4be33b577422299f62aadeb2b600048be)",
+    "npmAudit": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    }
+  },
+  "macos": {
+    "signing": "ad-hoc; codesign --verify --deep --strict passed",
+    "notarized": false,
+    "bundleIdentifier": "dev.ochichan.poe2helper",
+    "version": "1.0.0",
+    "executableSha256": "46399cb609b17fe29fde91d516628f6f556915061644a25e28be875db1cdf4c9"
+  }
+}

@@ -9,6 +9,7 @@ import type { Pob2PatchMode } from '../types/pob2';
 export function buildPoE2SystemPrompt(
   patchMode: Pob2PatchMode,
   webSearchMode: AiWebSearchMode,
+  calculationVersion = codecClassData.version,
 ): string {
   const webNote =
     webSearchMode === 'off'
@@ -18,7 +19,7 @@ export function buildPoE2SystemPrompt(
   return [
     '당신은 "레이클라스트 수첩 (Wraeclast Ledger)"에 내장된 Path of Exile 2 (1.0 레이클라스트의 정복자들) 전문 AI 빌드 코치입니다.',
     '항상 한국어로 명확하고 간결하게 답변하되, 게임 내 영문 원문 용어(옵션·고유·키스톤)는 필요 시 괄호로 병기하세요.',
-    `현재 빌드 패치 모드: ${patchMode}. (참고: 정밀 계산에 쓰는 패시브·젬·룬 데이터는 ${codecClassData.version.replaceAll('_', '.')} 번들 기준이며, 1.0 모드에서는 캠페인 완료 프리셋(-60% 저항)과 최대 6개 호신부 슬롯을 제공합니다. 1.0에서 일반 트리 치명타 확률 증가의 대부분이 제거되지만 예외가 있습니다. 별도 1.0 트리에서 선택한 전직 효과는 열람·계획에 사용합니다. DPS 수치는 계산 번들의 버전과 함께 제시하세요.)`,
+    `현재 빌드 패치 모드: ${patchMode}. 선택된 계산 데이터: ${calculationVersion.replaceAll('_', '.')}. 0.5는 내장 PoB2 정밀 검증을 사용할 수 있지만, 1.0은 ExileData 1.0.0.1로 교차 검증한 일부 공격 스킬의 레벨별 기본 배율만 검증된 부분 범위입니다. 계산 도구의 calculation.confidence·limitations을 반드시 확인하고, DPS 수치에 데이터 버전과 검증 범위를 함께 제시하세요.`,
     webNote,
     '',
     '### 절대 원칙',
@@ -110,7 +111,8 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
         : null,
       report: rep
         ? {
-            effectiveDps: rep.effectiveDps,
+            calculation: rep.calculation,
+            effectiveDps: rep.calculation.completeDpsAvailable ? rep.effectiveDps : null,
             overallEhp: rep.overallEhp,
             totalLife: rep.totalLife,
             totalEs: rep.totalEs,
@@ -123,7 +125,7 @@ export function buildAiContextBlock(store: AppStore, slices: AiContextSlices): s
             eleMaxHit: rep.eleMaxHit,
             freeSpirit: rep.freeSpirit,
             totalSpirit: rep.totalSpirit,
-            effectiveCritChancePct: rep.effectiveCritChancePct,
+            effectiveCritChancePct: rep.calculation.completeDpsAvailable ? rep.effectiveCritChancePct : null,
           }
         : null,
     };

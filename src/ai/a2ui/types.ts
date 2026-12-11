@@ -27,6 +27,7 @@ export type A2uiComponentType =
 export type A2uiActionFunction =
   | 'applyProposal'
   | 'rejectProposal'
+  | 'deleteProposal'
   | 'rebaseProposal'
   | 'compareProposal'
   | 'previewProposalOnTree'

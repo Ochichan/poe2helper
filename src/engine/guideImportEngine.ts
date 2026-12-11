@@ -125,22 +125,21 @@ function readGuide(source: string): string {
 
 type Term = GuidePassive & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
 function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) {
-  const byName = new Map<string, Term>();
-  const overrides = sections.map(() => new Map<string, Term>());
+  const byDisplayName = new Map<string, Term[]>();
+  const byExactId = new Map<string, Term>();
   function add(term: Term) {
     for (const key of [term.nameEn, term.nameKo]) {
       if (!key) continue;
-      const prior = byName.get(fold(key));
-      // A granted active and a socketed support can share a display name (e.g. Unleash).
-      // Use the author's explicit support label in that case. Internal IDs stay unambiguous.
-      if (!prior) byName.set(fold(key), term);
-      else if (term.kind === 'support' && prior.kind === 'active') {
-        const hint = new RegExp('(?:^|[^\\p{L}\\p{N}])' + escape(key) + '[ \\t]+(?:support\\b|보조(?:\\s|$))', 'iu');
-        sections.forEach((section, i) => { if (hint.test(section)) overrides[i].set(fold(key), term); });
-      }
+      const name = fold(key);
+      const candidates = byDisplayName.get(name) ?? [];
+      if (!candidates.some(candidate => candidate.id === term.id && candidate.kind === term.kind)) candidates.push(term);
+      byDisplayName.set(name, candidates);
     }
-    // Planner exports sometimes use PoB's internal gem ID.
-    if (term.kind === 'active' || term.kind === 'support') byName.set(fold(term.id), term);
+    // Planner exports use both PoB IDs and exact GGG metadata paths. An explicit ID
+    // is authoritative even when two gems share the same localized display name.
+    if ((term.kind === 'active' || term.kind === 'support') && !byExactId.has(fold(term.id))) {
+      byExactId.set(fold(term.id), term);
+    }
   }
   for (const cls of bundle.tree.classes) {
     add({ ...cls, nameEn: cls.name, kind: 'class' });
@@ -150,17 +149,17 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   for (const asc of duelistAscendancies) {
     add({ id: asc.name, nameEn: asc.name, nameKo: asc.nameKo, kind: 'ascendancy', parent: 'Duelist' });
   }
+  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
+    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'active' });
+  }
+  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
+    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'support' });
+  }
   const official: Readonly<Record<string, string>> = verifiedGemNames;
   for (const [kind, gems] of [['active', bundle.gems.activeSkills], ['support', bundle.gems.supportGems]] as const) {
     for (const gem of gems) {
       add({ id: gem.id, nameEn: gem.name, nameKo: Object.hasOwn(official, gem.name) ? official[gem.name] : gem.name, kind });
     }
-  }
-  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
-    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'active' });
-  }
-  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
-    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'support' });
   }
   for (const node of Object.values(bundle.tree.nodes)) {
     if (node.choiceOption || ['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
@@ -172,11 +171,24 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   }
   for (const item of bundle.socketables.socketables) add({ id: item.id, nameEn: item.name, nameKo: item.nameKo, kind: 'item' });
   for (const jewel of bundle.socketables.jewels) add({ id: jewel.id, nameEn: jewel.nameEn, nameKo: jewel.nameKo, kind: 'item' });
-  const alternatives = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
+  const alternatives = [...new Set([...byDisplayName.keys(), ...byExactId.keys()])]
+    .sort((a, b) => b.length - a.length).map(escape);
   // Start/end on a word boundary, including Hangul, without consuming adjacent punctuation.
   const regex = new RegExp('(^|[^\\p{L}\\p{N}_])(' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
   return (line: string, section: number, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
-    const term = overrides[section].get(fold(matched)) ?? byName.get(fold(matched))!;
+    const name = fold(matched);
+    let term = byExactId.get(name);
+    const candidates = byDisplayName.get(name) ?? [];
+    if (!term && candidates.length === 1) term = candidates[0];
+    if (!term && candidates.length > 1) {
+      // A granted active and socketed support may share a display name (for example
+      // Unleash). Resolve only an explicit support label; same-kind collisions stay
+      // unresolved until the author supplies the exact metadata ID.
+      const supports = candidates.filter(candidate => candidate.kind === 'support');
+      const hint = new RegExp('(?:^|[^\\p{L}\\p{N}])' + escape(matched) + '[ \\t]+(?:support\\b|보조(?:\\s|$))', 'iu');
+      if (supports.length === 1 && hint.test(sections[section] ?? line)) term = supports[0];
+    }
+    if (!term) return prefix + matched;
     hit(term);
     return prefix + term.nameKo;
   });

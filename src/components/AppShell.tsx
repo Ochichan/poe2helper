@@ -175,13 +175,13 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           >
             <div className="rail-summary-head">
               <span>신성한 오브 시세</span>
-              {store.marketRates.isLive ? (
+              {store.marketRates.isLive && divineItem?.change24h != null ? (
                 <span className="num" style={{ color: (divineItem?.change24h ?? 0) >= 0 ? 'var(--jade)' : '#f39595' }}>
                   {(divineItem?.change24h ?? 0) >= 0 ? '+' : ''}
                   {(divineItem?.change24h ?? 0).toFixed(1)}%
                 </span>
               ) : (
-                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>참고값</span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{store.marketRates.isLive ? '등락 미확인' : '참고값'}</span>
               )}
             </div>
             <div className="rail-summary-val num">

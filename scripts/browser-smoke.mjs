@@ -9,6 +9,17 @@ await runOfflineBrowser(async page => {
   const open = (name) => nav.getByRole('button', { name }).click();
   const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const readBuildCore = () => page.evaluate(() => {
+    const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
+    const state = raw ? JSON.parse(raw).pob2State : null;
+    if (!state) return null;
+    return {
+      skills: state.skills,
+      gear: state.gear,
+      allocatedNodeIds: state.allocatedNodeIds,
+      activeSkillSetupId: state.activeSkillSetupId,
+    };
+  });
   const checkStep = async () => {
     const check = page.getByRole('button', { name: /완료 토글$/ }).first();
     const wasChecked = await check.locator('svg').count();
@@ -17,6 +28,51 @@ await runOfflineBrowser(async page => {
   };
 
   await open(/^빌드/);
+  await tab('보관함');
+  await page.getByRole('group', { name: '패치 모드 선택' }).waitFor();
+  await page.getByLabel('보관함에 저장할 빌드 이름').fill('혼합 버전 검사');
+  await button('현재 빌드 저장').click();
+  const saved05Card = page.getByLabel('보관함 빌드 혼합 버전 검사');
+  await saved05Card.waitFor();
+  const coreBeforePatchToggle = await readBuildCore();
+  assert.ok(coreBeforePatchToggle, 'default build state should be persisted before switching calculation data');
+  await button('1.0 부분 검증').click();
+  await page.getByLabel('1.0 계산 검증 범위').first().waitFor();
+  const saved05Summary = await saved05Card.locator('.num').filter({ hasText: /^DPS / }).innerText();
+  assert.ok(!saved05Summary.includes('검증 불가') && !saved05Summary.includes('계산 대기'), 'saved 0.5 preview must keep its 0.5 runtime while 1.0 is active');
+  await saved05Card.getByRole('button', { name: '혼합 버전 검사 비교 기준으로 지정' }).click();
+  await page.getByRole('heading', { name: '부분 추정 수치 비교 · 공격 제외' }).waitFor();
+  await tab('보관함');
+  await page.waitForFunction(() => {
+    const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
+    return raw && JSON.parse(raw).pob2State?.patchMode === '1.0';
+  });
+  assert.deepEqual(await readBuildCore(), coreBeforePatchToggle, 'switching to 1.0 must preserve skills, gear, and allocated nodes');
+  await tab('전체 트리 · 주얼');
+  await page.getByLabel('패시브 노드 검색').fill('맹신자의 서약');
+  await page.locator('.meta-chip.num').filter({ hasText: /^1\/\d+$/ }).first().waitFor();
+  await tab('스킬 · 링크');
+  await page.getByText('전체 DPS · 초당 사용 검증 불가', { exact: true }).first().waitFor();
+  const fullDpsToggle = page.getByRole('button', { name: /Full DPS 포함/ }).first();
+  await fullDpsToggle.waitFor();
+  assert.equal(await fullDpsToggle.isDisabled(), true, '1.0 Full DPS action must be disabled');
+  await tab('장비 · 룬 · 호신부');
+  await page.getByText('PoB2 아이템 편집기 · 1.0 미지원', { exact: true }).waitFor();
+  await tab('계산');
+  const unverifiedOffense = button('공격 · 자원 (검증 불가)');
+  await unverifiedOffense.waitFor();
+  assert.equal(await unverifiedOffense.isDisabled(), true, '1.0 offense breakdown must be disabled');
+  await tab('거래 · 매물');
+  await page.getByLabel('1.0 거래 계산 비활성').waitFor();
+  await tab('보관함');
+  await button('0.5 번들 기준 (안정)').click();
+  await page.waitForFunction(() => {
+    const raw = window.localStorage.getItem('wraeclast_ledger_state_v2');
+    return raw && JSON.parse(raw).pob2State?.patchMode === '0.5';
+  });
+  assert.deepEqual(await readBuildCore(), coreBeforePatchToggle, 'returning to 0.5 must restore without replacing saved build inputs');
+  console.log('PASS build runtime: 0.5 → 1.0 → 0.5 preserves inputs, version-routes saved/compare reports, and gates unverified Full DPS');
+
   await tab('전체 트리 · 주얼');
   await page.getByLabel('패시브 노드 검색').fill('생명력');
   await page.getByLabel('전체 패시브 스킬 트리 캔버스').locator('canvas').waitFor();
@@ -62,7 +118,7 @@ await runOfflineBrowser(async page => {
   await open(/시세$/);
   await tab('감정 · 재련');
   await button('샘플 아이템으로 체험').click();
-  await page.getByLabel('재련 기댓값 판정').waitFor();
+  await page.getByLabel('재련 후보 검토').waitFor();
   await tab('이코노미 시세');
   await page.getByRole('heading', { name: '참고 시세 현황 (오프라인 스냅샷)' }).waitFor();
   console.log('PASS appraisal and market: sample item evaluation and offline prices render');

@@ -86,6 +86,20 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   if (!bundle || !report || !weightReport) return null;
 
+  if (!report.calculation.completeDpsAvailable) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <section className="panel panel-body" role="status" aria-label="1.0 거래 계산 비활성">
+          <strong>장비 가중치·매물 비교 비활성</strong>
+          <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            전체 DPS와 1.0 장비·보조 효과가 검증되기 전에는 거래 가중치, 업그레이드 판정, 최적화 URL을 만들지 않습니다.
+            붙여넣은 매물과 현재 장비는 변경되지 않습니다.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
   const tradeUrl = siteLang === 'kr' ? weightReport.tradeUrlKr : weightReport.tradeUrlGlobal;
 
   const handlePasteFromClipboard = async () => {

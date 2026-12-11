@@ -1389,7 +1389,7 @@ export const BUILD_PRESETS: BuildPreset[] = [
           armour_note:
             'Subterfuge Mask(투구 ES→회피)와 Spectral Ward(갑옷 회피→ES)를 찍고 유령 무용 + 위축의 존재를 켠다. 4막 전 원소 저항 75%를 먼저 맞춘다.',
           ring_amulet_note:
-            '장갑과 목걸이의 모든 근접 스킬 레벨 +2가 공허의 손바닥 기본 물리딜을 직선으로 끌어올린다. 재련대 주홍빛 가죽으로 투구 ES·갑옷 회피/ES를 분열 고정한다.',
+            '장갑과 목걸이의 모든 근접 스킬 레벨 +2가 공허의 손바닥 기본 물리딜을 직선으로 끌어올린다. 재련은 게임 안의 재료 대상과 후보를 확인한 뒤 사용한다.',
         },
         {
           id: 'chd-iv-3',

@@ -61,6 +61,7 @@ import { PobBreakdownDrawer, type PobBreakdownTarget } from './build/PobBreakdow
 import { PobCalcsSheet } from './build/PobCalcsSheet';
 import { PobConfigPanel } from './build/PobConfigPanel';
 import { PobStatBar } from './build/PobStatBar';
+import { CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
 import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './build/pobFormat';
 import { usePobNodePower } from './build/usePobNodePower';
 
@@ -113,6 +114,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+  const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
   const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
   const precisePlayer = preciseOutputs?.player ?? null;
@@ -127,12 +129,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       };
     }
     return {
-      dpsLabel: '유효 DPS',
-      ehpLabel: '유효 체력',
-      dps: report ? report.effectiveDps.toLocaleString() : '—',
+      dpsLabel: completeDpsAvailable ? '유효 DPS' : '전체 DPS',
+      ehpLabel: completeDpsAvailable ? '유효 체력' : '부분 추정 EHP',
+      dps: completeDpsText(report),
       ehp: report ? report.overallEhp.toLocaleString() : '—',
     };
-  }, [precisePlayer, preciseOutputs, report]);
+  }, [precisePlayer, preciseOutputs, report, completeDpsAvailable]);
   const guide = store.officialBuildGuide;
   const activeInterval = guide.level_intervals[selectedIntervalIdx] ?? guide.level_intervals[0];
   const wsNodes = useMemo(() => normalizeWeaponSetNodes(pob.weaponSetNodes), [pob.weaponSetNodes]);
@@ -251,9 +253,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const treeHeatmap = useMemo(() => {
-    if (!bundle || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
+    if (!bundle || !completeDpsAvailable || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
     return computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
-  }, [bundle, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
+  }, [bundle, completeDpsAvailable, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
 
   const nodePower = usePobNodePower(store.pobPrecise, bundle?.tree ?? null, treeHeatmap, nodePowerMetric, 5);
   const shownHeatmap = nodePower.heatmap ?? treeHeatmap;
@@ -615,7 +617,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             {(pob.patchMode ?? '0.5') === '1.0' && (
               <>
                 <span className="inline-dot" />
-                <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 규칙 프리뷰</span>
+                <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 부분 검증</span>
               </>
             )}
             {pob.activeWeaponSet === 2 && (
@@ -682,7 +684,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 void store.publishSharedItem(
                   'snapshot',
                   `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `DPS ${report.effectiveDps.toLocaleString()} · EHP ${report.overallEhp.toLocaleString()} · 패시브 ${report.allocatedPassiveCount}P · ${activeSetup?.linkSockets ?? 6}링크`,
+                  `DPS ${completeDpsText(report)} · EHP ${report.overallEhp.toLocaleString()} (${report.calculation.confidence}) · 패시브 ${report.allocatedPassiveCount}P · ${activeSetup?.linkSockets ?? 6}링크`,
                   { pob2State: pob },
                 )
               }
@@ -695,16 +697,19 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       </div>
 
       {bundle && report && SUMMARY_TABS.has(store.buildSubTab) && (
-        <PobStatBar
-          store={store}
-          report={report}
-          forceEstimate={forceEstimateCalcs}
-          onInspect={(stat, titleKo) => setStatTarget({ kind: 'stat', stat, titleKo })}
-          onShowNotCounted={() => {
-            setCalcsEngine('pob2');
-            store.setBuildSubTab('calcs');
-          }}
-        />
+        <>
+          <CalculationCoverageNotice report={report} />
+          <PobStatBar
+            store={store}
+            report={report}
+            forceEstimate={forceEstimateCalcs}
+            onInspect={(stat, titleKo) => setStatTarget({ kind: 'stat', stat, titleKo })}
+            onShowNotCounted={() => {
+              setCalcsEngine('pob2');
+              store.setBuildSubTab('calcs');
+            }}
+          />
+        </>
       )}
       <PobBreakdownDrawer store={store} target={statTarget} onClose={() => setStatTarget(null)} onJumpNode={jumpToTreeNode} />
       {importWarnings.length > 0 && (
@@ -774,7 +779,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
                 )}
                 <span>
-                  DPS <strong className="gold">{report.effectiveDps.toLocaleString()}</strong> · EHP{' '}
+                  전체 DPS <strong className="gold">{completeDpsText(report)}</strong> · {completeDpsAvailable ? 'EHP' : '부분 추정 EHP'}{' '}
                   <strong className="jade">{report.overallEhp.toLocaleString()}</strong> · 생명력{' '}
                   <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong>
                 </span>
@@ -1946,6 +1951,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           className={`segmented-btn ${nodePowerMetric === m.id ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
                           onClick={() => setNodePowerMetric(m.id)}
+                          disabled={!completeDpsAvailable}
+                          title={!completeDpsAvailable ? '1.0 전체 계산 의미론이 없어 투자 효율 순위를 만들지 않습니다.' : undefined}
                         >
                           {m.label}
                         </button>
@@ -1988,6 +1995,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </div>
                   )}
                   {nodePower.state.error && <p className="pobx-error" style={{ margin: '8px 14px' }}>{nodePower.state.error}</p>}
+                  {!completeDpsAvailable && (
+                    <p role="status" style={{ margin: '10px 14px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      1.0 패시브·보조 젬·완전 DPS 의미론이 없어 다음 투자 효율 순위와 자동 배정을 비활성화했습니다.
+                    </p>
+                  )}
                   <table className="data-table compact">
                     <tbody>
                       {nodePowerList.length > 0 ? (
@@ -2025,7 +2037,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       ) : (
                         <tr>
                           <td style={{ color: 'var(--text-muted)', fontSize: 12.5, padding: '10px 15px' }}>
-                            상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.
+                            {completeDpsAvailable
+                              ? '상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.'
+                              : '1.0 부분 검증 모드에서는 효율 추천을 제공하지 않습니다.'}
                           </td>
                         </tr>
                       )}

@@ -1,0 +1,81 @@
+{
+  "client": "1.0.0.1",
+  "cdn": "https://patch-poe2.poecdn.com/1.0.0.1/Bundles2/",
+  "index_sha256": "c2aeea475640a4bfff933fed859eeb71b4aa5db45cd4be066a28c82c82c92c63",
+  "bundle_reader": "pathofexile-dat@16.1.0",
+  "schema_sha256": "e0fb7662ce2bbdf1b600d042a0788abf5239a42a527acc4b2babd08b8a727b59",
+  "tables": {
+    "BaseItemTypes": {
+      "bundle": "Folders/data/A1/statdescriptions.bundle.bin",
+      "offset": 40010,
+      "size": 3077483,
+      "sha256": "97c20ec978a1ae67864b4cfa4755a0e60de1d043f2dad906b5f06e966874dee0"
+    },
+    "SkillGems": {
+      "bundle": "Folders/data/78/statdescriptions.bundle.bin",
+      "offset": 836533,
+      "size": 484108,
+      "sha256": "8a46b76719886ffc5ad0cdc3a3ef2d441e47530abca0bededf43728f70dbe7c0"
+    },
+    "GemEffects": {
+      "bundle": "Folders/data/A0/statdescriptions.bundle.bin",
+      "offset": 45172,
+      "size": 602924,
+      "sha256": "3b6ad04f0295e368b59a4f78877fe1ace16a32d348ec29890d41010ba95c1111"
+    },
+    "GrantedEffects": {
+      "bundle": "Folders/data/5D/balance.datc64.bundle.bin",
+      "offset": 52790,
+      "size": 3615496,
+      "sha256": "3e2638e62739ad6c50c6747c11ed93f321165afc8627f7cedfc9cbae380345b5"
+    },
+    "GrantedEffectsPerLevel": {
+      "bundle": "Folders/data/32/balance.datc64.bundle.bin",
+      "offset": 8984,
+      "size": 6006584,
+      "sha256": "8ebd8d9b895636ca9ffeb318de7c4d34c394e760fc1c0b7fec0c44f58d28c6ae"
+    },
+    "GrantedEffectStatSets": {
+      "bundle": "Folders/data/D0/balance.datc64.bundle.bin",
+      "offset": 64159,
+      "size": 2511287,
+      "sha256": "c08d79227b23030fc2ca33f4ce46f7a2dbfa376a7c926f5fd623cd7d3d040158"
+    },
+    "GrantedEffectStatSetsPerLevel": {
+      "bundle": "Folders/data/61/balance.datc64.bundle.bin",
+      "offset": 12802,
+      "size": 13349328,
+      "sha256": "903e2fa08df21e5aa9846a42d2f57863eda8cf0fd13d68f5c9a5c325e4b9a9c8"
+    },
+    "ConquerorsCurrencyTypes": {
+      "bundle": "Folders/data/82/statdescriptions.bundle.bin",
+      "offset": 33278,
+      "size": 5201,
+      "sha256": "685d52d3ed8be9d9658c7a37050d62eb392f691c87208ccb1430851152fd8ce3"
+    },
+    "Mods": {
+      "bundle": "Folders/data/C0/balance.datc64.bundle.bin",
+      "offset": 34196,
+      "size": 15385865,
+      "sha256": "85ce949a0b94525fb5362a5507b6fd7349ea777dba7db05aa7fc21ac6fb99946"
+    },
+    "Tags": {
+      "bundle": "Folders/data/10/statdescriptions.bundle.bin",
+      "offset": 1211482,
+      "size": 110046,
+      "sha256": "b3a457d99b81f9a170823166010d94a0716c1c6ad87096d1f5648a9129b99f4e"
+    },
+    "KeywordPopups": {
+      "bundle": "Folders/data/44/statdescriptions.bundle.bin",
+      "offset": 679962,
+      "size": 591410,
+      "sha256": "05eb031ba8c2d7681978f37ae2e83344ad48f4c6e1bcbf40c16e5f9886e7d32b"
+    },
+    "CurrencyItems": {
+      "bundle": "Folders/data/1B/statdescriptions.bundle.bin",
+      "offset": 65676,
+      "size": 533827,
+      "sha256": "19bf169e881be6c626d0e6ba91e3788e02cbf26fd01f9d7e69b73ca2bed0b55a"
+    }
+  }
+}

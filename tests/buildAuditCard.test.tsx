@@ -227,10 +227,15 @@ describe('A2UI BuildAuditCard', () => {
     const staleHtml = renderAuditSurface(proposal, { currentBuildFingerprint: 'fp-changed' });
     expect(staleHtml).toContain('현재 빌드로 재계산');
     expect(staleHtml).not.toContain('변경 사항 적용');
+    expect(staleHtml).toContain('제안 삭제');
 
     const appliedProposal: BuildProposal = { ...proposal, status: 'applied' };
     const undoHtml = renderAuditSurface(appliedProposal, { canUndoProposalId: appliedProposal.id });
     expect(undoHtml).toContain('실행 취소');
+    expect(undoHtml).toContain('제안 삭제');
+
+    const rejectedHtml = renderAuditSurface({ ...proposal, status: 'rejected' });
+    expect(rejectedHtml).toContain('제안 삭제');
 
     const noAuditProposal = makeProposal(undefined);
     const fallbackHtml = renderAuditSurface(noAuditProposal);

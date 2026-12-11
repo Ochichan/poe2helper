@@ -744,6 +744,12 @@ function fastWeaponSetMetrics(report: Pob2CalcReport) {
   };
 }
 
+function canVerifyProposal(bundle: LoadedPob2Bundle, state: Pob2BuildState): boolean {
+  return bundle.tree.version === '0_5' && state.patchMode !== '1.0' && state.treeVersion !== '1_0';
+}
+
+const proposalCoverageError = '선택한 버전에서는 제안 전후의 전체 DPS를 검증할 수 없습니다.';
+
 export function simulateBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
@@ -765,6 +771,9 @@ export function simulateBuildProposal(
     currentState,
     operations,
   );
+  if (!canVerifyProposal(bundle, currentState) || !canVerifyProposal(bundle, nextState)) {
+    return { ok: false, warningsKo, errorKo: proposalCoverageError };
+  }
   if (operations.some(isWeaponSetCoordinatedOperation) && warningsKo.length > 0) {
     return {
       ok: false,
@@ -1036,10 +1045,14 @@ export function applyBuildProposal(
         '제안 생성 이후 빌드가 변경되어 구(stale) 제안을 적용할 수 없습니다. 현재 빌드 기준으로 다시 제안을 생성해 주세요.',
     };
   }
+  if (!canVerifyProposal(bundle, currentState) || (proposal.simulatedState && !canVerifyProposal(bundle, proposal.simulatedState))) {
+    return { ok: false, errorKo: proposalCoverageError };
+  }
   if (proposal.simulatedState) {
     return { ok: true, nextState: structuredClone(proposal.simulatedState) };
   }
   const reapplied = applyProposalOperationsToClone(bundle, currentState, proposal.operations);
+  if (!canVerifyProposal(bundle, reapplied.nextState)) return { ok: false, errorKo: proposalCoverageError };
   if (proposal.operations.some(isWeaponSetCoordinatedOperation) && reapplied.warningsKo.length > 0) {
     return {
       ok: false,

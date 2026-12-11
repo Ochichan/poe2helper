@@ -20,9 +20,10 @@ export interface CampaignZoneGuide {
 
 const BOSS_GUIDE = 'https://raiddex.com/en/path-of-exile-2/guides/act-bosses';
 const EXILECON_DAY_ONE = 'https://www.youtube.com/watch?v=8FKW2rKJyxA';
+const RELEASE_AREAS = 'https://data.exiledata.dev/poe2/1.0.0.1/world_areas.min.json';
 export const CAMPAIGN_PREVIEW_NOTES: Record<5 | 6, { text: string; sourceUrl: string }> = {
-  5: { text: '출시 전 시연에서는 항구에서 빈민가와 저수조를 거쳐 광장에 도착했습니다. 이후 구역의 연결 순서와 공식 한글 지명은 출시 후 확인이 필요합니다.', sourceUrl: EXILECON_DAY_ONE + '&t=20245s' },
-  6: { text: '1.0 패치 노트에서 6막이 이야기의 마지막 장이라고 발표했습니다. 개별 구역과 보스 공략은 출시 후 확인이 필요합니다.', sourceUrl: 'https://pathofexile2.com/fullrelease' },
+  5: { text: '1.0.0.1 클라이언트에서 마을을 제외한 17개 구역과 연결·레벨·거점을 확인했습니다. 절차 생성 지형의 방위와 실제 선택 보상 UI는 플레이 확인 전까지 단정하지 않습니다.', sourceUrl: RELEASE_AREAS },
+  6: { text: '1.0.0.1 클라이언트에서 마지막 7개 구역과 꿈 4갈래, 야수 영역으로 이어지는 연결을 확인했습니다. 보스 공략과 최종 보상 지급 시점은 플레이 확인이 필요합니다.', sourceUrl: RELEASE_AREAS },
 };
 
 type Details = Partial<Pick<CampaignZoneGuide, 'quest' | 'waypoint' | 'boss' | 'resistance' | 'skippable' | 'rewardIds' | 'sourceUrl'>>;
@@ -32,6 +33,10 @@ function area(act: Act, zoneEn: string, zoneKo: string, route: string, details: 
     waypoint: null, quest: null, boss: null, resistance: null, skippable: false, rewardIds: [],
     sourceUrl: 'https://poe2db.tw/kr/Act_' + act, kind: 'verified', ...details,
   };
+}
+
+function releaseArea(act: 5 | 6, zoneEn: string, zoneKo: string, route: string, details: Details = {}): CampaignZoneGuide {
+  return area(act, zoneEn, zoneKo, route, { sourceUrl: RELEASE_AREAS, skippable: null, ...details });
 }
 
 // Acts 1–4 follow the published 0.5 campaign. The order within Act 2's horn quests and
@@ -118,17 +123,67 @@ export const CAMPAIGN_ZONE_GUIDES: CampaignZoneGuide[] = [
   area(4, 'Ngakanu', '응가카누', '마을을 지나 부족의 심장부로 향하세요.'),
   area(4, 'Heart of the Tribe', '부족의 심장부', '회관에서 부족장 타바카이의 마지막 전투를 진행하세요.', { boss: '마지막 변신 뒤에는 바닥에 남는 공격을 피해 이동할 공간을 확보하세요.', resistance: '화염 · 냉기', sourceUrl: BOSS_GUIDE }),
 
-  area(5, 'Oriath Harbour', '오리아스 항구', '항구에서 경비대장 오디그를 지나 빈민가 쪽으로 가세요.', {
+  releaseArea(5, 'Oriath Harbour', '오리아스 항구', '지역 데이터상 은신처 마을로 이어지는 시작 구역입니다.', {
     boss: '오디그를 때리면 방패에서 불이 뿜어져 나옵니다. 불붙은 바닥을 가로지르는 돌진을 피하세요.', resistance: '화염',
-    sourceUrl: EXILECON_DAY_ONE + '&t=20245s', skippable: null,
+    sourceUrl: EXILECON_DAY_ONE + '&t=20245s',
   }),
-  area(5, 'The Slums', '빈민가', '빈민가에서 다음 성벽 아래의 저수조로 내려가세요.', { boss: '우르세아와 싸울 때는 몸에서 분리한 소환수도 살피세요.', sourceUrl: EXILECON_DAY_ONE + '&t=21160s', skippable: null }),
-  area(5, 'The Cisterns', '저수조', '하수도를 통과해 후원자의 광장으로 올라가세요.', {
-    boss: '쥐 떼가 다가오면 무리 속으로 물러서지 마세요. 떼가 빠지는 쪽에 후퇴할 공간이 생깁니다.', sourceUrl: EXILECON_DAY_ONE + '&t=21931s', skippable: null,
+  releaseArea(5, 'The Hideaway', '은신처', '오리아스 항구와 테오폴리스 빈민가를 잇는 5막 마을입니다.', {
+    waypoint: '마을 거점을 활성화하세요.', skippable: false,
   }),
-  area(5, 'Plaza of Patrons', '후원자의 광장', '저수조를 지나 도착하는 광장입니다. 검은 점액에 잠식된 석상이 움직이므로 석상 사이를 지날 때 퇴로를 남겨 두세요.', { sourceUrl: 'https://karuipolska.pl/poe2/newsy/exilecon-2026-path-of-exile-2-gameplay-showcase', skippable: null }),
-  area(5, 'Den of Pleasure', '덴 오브 플레저', '상류층 연회장에서 안쪽의 공연장으로 이동하세요.', { boss: '공연장 안쪽의 보스는 아르만도입니다.', sourceUrl: EXILECON_DAY_ONE + '&t=8609s', skippable: null }),
-  area(5, 'Grand Arena', '대투기장', '투기장 안에서 외눈박이 검투사 트락스와 맞섭니다.', { sourceUrl: EXILECON_DAY_ONE + '&t=24985s', skippable: null }),
+  releaseArea(5, 'Slums of Theopolis', '테오폴리스 빈민가', '은신처에서 저수조로 이어집니다.', {
+    boss: '우르세아와 싸울 때는 몸에서 분리한 소환수도 살피세요.', sourceUrl: EXILECON_DAY_ONE + '&t=21160s',
+  }),
+  releaseArea(5, 'The Cisterns', '저수조', '테오폴리스 빈민가와 후원자의 광장을 잇습니다.', {
+    quest: '보급 복구 보상으로 수수께끼의 약병이 연결되어 있습니다.', rewardIds: ['a5-restoring-supply'],
+    waypoint: '클라이언트 데이터에 거점이 기록되어 있습니다.',
+    boss: '쥐 떼가 다가오면 무리 속으로 물러서지 마세요. 떼가 빠지는 쪽에 후퇴할 공간이 생깁니다.', sourceUrl: EXILECON_DAY_ONE + '&t=21931s',
+  }),
+  releaseArea(5, 'Plaza of Patrons', '후원자의 광장', '저수조에서 도착하며 대투기장과 영원한 판테온으로 갈라집니다.', {
+    sourceUrl: 'https://karuipolska.pl/poe2/newsy/exilecon-2026-path-of-exile-2-gameplay-showcase',
+  }),
+  releaseArea(5, 'The Grand Arena', '대투기장', '후원자의 광장에서 이어지는 막다른 갈래입니다.', {
+    quest: '친애하는 베로니카 퀘스트의 전문화의 서를 챙기세요.', rewardIds: ['a5-dear-veronica'],
+    sourceUrl: EXILECON_DAY_ONE + '&t=24985s',
+  }),
+  releaseArea(5, 'Eternal Pantheon', '영원한 판테온', '후원자의 광장과 신성한 무덤을 잇습니다.'),
+  releaseArea(5, 'The Hallowed Tombs', '신성한 무덤', '영원한 판테온에서 들어와 역병 걸린 지하 묘지 또는 세실리아의 정원으로 갈라집니다.'),
+  releaseArea(5, 'Blighted Crypt', '역병 걸린 지하 묘지', '신성한 무덤에서 이어지는 막다른 갈래입니다.', {
+    quest: '역병 퀘스트의 아이템 레벨 58 미가공 스킬 젬 보상을 확인하세요.', rewardIds: ['a5-blighted'],
+  }),
+  releaseArea(5, 'Gardens of Cecilia', '세실리아의 정원', '신성한 무덤과 몰락한 영지를 잇습니다.'),
+  releaseArea(5, 'Fallen Estates', '몰락한 영지', '세실리아의 정원에서 들어와 대사제의 영지와 쾌락의 소굴로 갈라집니다.', {
+    quest: '고립 퀘스트에서 아이템 레벨 44 장화 6종 중 하나를 고릅니다.', rewardIds: ['a5-pinned-down'],
+  }),
+  releaseArea(5, 'Estate of the High Templar', '대사제의 영지', '몰락한 영지와 지하실을 잇습니다.'),
+  releaseArea(5, 'The Undercroft', '지하실', '대사제의 영지에서 들어와 쾌락의 소굴 또는 아홉의 요람으로 이어집니다.'),
+  releaseArea(5, 'Den of Pleasure', '쾌락의 소굴', '몰락한 영지와 지하실 양쪽에서 들어갈 수 있는 갈래입니다.', {
+    quest: '쾌락과 고통 퀘스트의 전문화의 서를 사용하세요.', rewardIds: ['a5-pleasure-pain'],
+    boss: '출시 전 시연의 공연장 보스는 아르만도입니다.', sourceUrl: EXILECON_DAY_ONE + '&t=8609s',
+  }),
+  releaseArea(5, 'Cradle of the Nine', '아홉의 요람', '지하실에서 행렬 회랑으로 이어집니다.'),
+  releaseArea(5, 'The Procession Hall', '행렬 회랑', '아홉의 요람과 귀족 테라스를 잇습니다.'),
+  releaseArea(5, 'Noble Terraces', '귀족 테라스', '행렬 회랑에서 구원자의 광장으로 이어집니다.'),
+  releaseArea(5, 'Square of the Saviour', '구원자의 광장', '귀족 테라스에서 도착하는 5막 마지막 구역이며 6막 마을로 연결됩니다.'),
+
+  releaseArea(6, 'All That Remains', '남겨진 모든 것', '구원자의 광장과 타락한 광야를 잇는 6막 마을입니다.', {
+    waypoint: '마을 거점을 활성화하세요.', skippable: false,
+  }),
+  releaseArea(6, 'Corrupted Expanse', '타락한 광야', '마을에서 들어와 아살라·도리아니·타바카이·오리아나의 꿈 네 갈래로 이어집니다.'),
+  releaseArea(6, "Asala's Dream", '아살라의 꿈', '타락한 광야로 되돌아오는 꿈 갈래입니다.', {
+    quest: '신성한 세케마를 구하기 위해 아살라를 상대하는 퀘스트가 연결됩니다.',
+  }),
+  releaseArea(6, "Doryani's Dream", '도리아니의 꿈', '타락한 광야로 되돌아오는 꿈 갈래입니다.', {
+    quest: '천재를 구하기 위해 도리아니를 상대하는 퀘스트가 연결됩니다.',
+  }),
+  releaseArea(6, "Tavakai's Dream", '타바카이의 꿈', '타락한 광야로 되돌아오는 꿈 갈래입니다.', {
+    quest: '족장을 구하기 위해 타바카이를 상대하는 퀘스트가 연결됩니다.',
+  }),
+  releaseArea(6, "Oriana's Dream", '오리아나의 꿈', '타락한 광야에서 야수의 영역으로 이어지는 꿈 갈래입니다.'),
+  releaseArea(6, 'Domain of the Beast', '야수의 영역', '오리아나의 꿈과 악몽의 연결점을 잇습니다.'),
+  releaseArea(6, 'Nexus of Nightmare', '악몽의 연결점', '야수의 영역에서 도착하며 엔드게임 마을로 연결됩니다.', {
+    quest: '망각의 끝 퀘스트에는 전문화의 서 오퍼가 있으나 실제 지급 시점은 아직 플레이로 확인되지 않았습니다.',
+    rewardIds: ['a6-beast-book'],
+  }),
 ];
 
 const ADDITIONAL_NAMES: Record<string, string[]> = {
@@ -136,7 +191,7 @@ const ADDITIONAL_NAMES: Record<string, string[]> = {
   'jungle-ruins': ['정글 폐허'], 'jiquanis-machinarium': ['지쿠아니의 기계실'],
   'the-azak-bog': ['아자크 늪지대'], 'the-venom-crypts': ['맹독 납골당'], 'the-molten-vault': ['용암 금고'],
   'halls-of-the-dead': ['망자의 전당'], 'oriath-harbour': ['Oriath Harbor'],
-  'the-slums': ['Slums of Theopolis'], 'grand-arena': ['그랜드 아레나'],
+  'slums-of-theopolis': ['The Slums', '빈민가'], 'the-grand-arena': ['Grand Arena', '그랜드 아레나'],
 };
 
 function normalizeZone(name: string): string {

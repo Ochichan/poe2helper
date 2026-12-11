@@ -34,8 +34,7 @@ function makeFixture() {
   const p1 = simulateBuildProposal(bundle, pob2State, '공격 우선 2포인트안', '화력 중심 패시브 경로입니다.', [
     { kind: 'allocate_node_path', nodeId: notables[0].id },
   ]).proposal!;
-  const p2 = simulateBuildProposal(bundle, pob2State, '1.0 규칙 미리보기안', '1.0 규칙과 생존 노드를 점검합니다.', [
-    { kind: 'switch_patch_mode', mode: '1.0' },
+  const p2 = simulateBuildProposal(bundle, pob2State, '생존 패시브 미리보기안', '생존 노드를 점검합니다.', [
     { kind: 'allocate_node_path', nodeId: notables[1].id },
   ]).proposal!;
 
@@ -58,6 +57,7 @@ function makeFixture() {
     currentBuildFingerprint: fingerprintBuildState(pob2State),
     applyAiProposal: () => ({ ok: true }),
     rejectAiProposal: () => {},
+    deleteAiProposal: () => ({ ok: true }),
     rebaseAiProposal: () => ({ ok: true }),
     setPreviewAiProposalId: () => {},
     setPob2CompareFromProposal: () => true,
@@ -227,6 +227,17 @@ describe('A2UI consultation form and AI Proposal readability / comparison UI', (
     expect(staleHtml).toContain('현재 빌드로 재계산');
   });
 
+  it('offers direct deletion separately from rejection for pending, applied, and rejected proposals', () => {
+    const { store, p1 } = makeFixture();
+    for (const status of ['pending', 'applied', 'rejected'] as const) {
+      const html = renderToStaticMarkup(<AiProposalCard proposal={{ ...p1, status }} store={store} />);
+      expect(html).toContain(`aria-label="제안 삭제: ${p1.titleKo}"`);
+      expect(html).toContain('>삭제</button>');
+      if (status === 'pending') expect(html).toContain('>기각</button>');
+      else expect(html).not.toContain('>기각</button>');
+    }
+  });
+
   it('renders side-by-side AiProposalCompareMatrix and directional AI proposal diff in BuildComparePanel', () => {
     const { store, p1, p2 } = makeFixture();
 
@@ -236,6 +247,7 @@ describe('A2UI consultation form and AI Proposal readability / comparison UI', (
     expect(matrixHtml).toContain(p2.titleKo);
     expect(matrixHtml).toContain('패시브 변화');
     expect(matrixHtml).toContain('세부 비교');
+    expect(matrixHtml).toContain(`aria-label="제안 삭제: ${p1.titleKo}"`);
 
     const compareHtml = renderToStaticMarkup(<BuildComparePanel store={store} />);
     expect(compareHtml).toContain('AI 빌드 코치 제안 한눈에 비교 (2)');

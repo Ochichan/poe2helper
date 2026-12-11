@@ -122,4 +122,19 @@ describe('official 1.0 launch-tree choice planning', () => {
     expect(html).toContain('12 to 18 base Cold Damage');
     expect(html).toContain('DPS 계산에는 적용되지 않습니다');
   });
+
+  it('disambiguates choices whose upstream option names are identical', () => {
+    const html = renderToStaticMarkup(
+      <LaunchTreeChoiceEffects
+        node={tree.nodes['15622']}
+        selectedEffectId="53147"
+        storageStatus="saved"
+        onSelect={() => undefined}
+      />,
+    );
+    expect(html).toContain("Target: Cadigan&#x27;s Forge · Leylines");
+    expect(html).toContain("Target: Cadigan&#x27;s Forge · Remnants of Kalguur");
+    expect(html).toContain("Target: Cadigan&#x27;s Forge · Conductive Runes");
+    expect(html).toContain("Target: Cadigan&#x27;s Forge · Fragments Of The Past");
+  });
 });

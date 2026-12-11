@@ -38,6 +38,7 @@ import { fmtCompact, fmtInt, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildGearPanelProps {
   store: AppStore;
@@ -784,6 +785,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     PoB2 아이템 편집기
                   </button>
                 )}
+                {!store.pobPrecise.view.available && !report.calculation.completeDpsAvailable && (
+                  <span className="tag tag-quiet" title="호환되는 PoB2 1.0 계산 번들이 없어 편집기 기반 재계산을 제공하지 않습니다.">
+                    PoB2 아이템 편집기 · 1.0 미지원
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1071,7 +1077,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               <span className="num">
                 {precisePlayer
                   ? `PoB2 정밀 DPS ${fmtCompact(headlineDps(precisePlayer, store.pobPrecise.view.outputs?.minion ?? null).value)}`
-                  : `유효 DPS ${report.effectiveDps.toLocaleString()}`}
+                  : `전체 DPS ${completeDpsText(report)}`}
               </span>
             </div>
           </section>

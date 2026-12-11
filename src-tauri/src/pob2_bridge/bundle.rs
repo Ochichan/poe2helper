@@ -23,10 +23,19 @@ const MAX_RAW_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CalculationPin {
+    pub tree_version: String,
+    pub game_patch: Option<String>,
+    pub coverage: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Pin {
     pub commit: String,
     pub files: usize,
     pub raw_bytes: u64,
+    pub calculation: CalculationPin,
     pub bundle_sha256: String,
     pub container_sha256: String,
 }

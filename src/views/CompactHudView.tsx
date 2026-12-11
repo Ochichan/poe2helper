@@ -27,8 +27,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
     window.addEventListener('storage', refresh);
     return () => window.removeEventListener('storage', refresh);
   }, [guideMode]);
-  const verdict = store.reforgeEval?.verdict ?? 'GO';
-  const hitPct = store.reforgeEval?.hitProbability ?? 0;
+  const reforge = store.reforgeEval;
   const notice = store.toastMessage;
   const noticeColor = notice?.tone === 'jade' ? 'var(--jade)' : notice?.tone === 'crimson' ? '#eb7a7a' : 'var(--gold)';
 
@@ -126,7 +125,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
               </div>
             ) : (
               <div className="hud-group">
-                <Sparkles size={15} style={{ color: verdict === 'GO' ? 'var(--jade)' : 'var(--gold)' }} />
+                <Sparkles size={15} style={{ color: reforge?.eligible ? 'var(--gold)' : 'var(--text-muted)' }} />
                 <div>
                   <div className="hud-label">최근 클립보드 재련 판정</div>
                   <div className="hud-val">
@@ -134,11 +133,11 @@ export function CompactHudView({ store }: CompactHudViewProps) {
                     <span
                       className="mono"
                       style={{
-                        color: verdict === 'GO' ? 'var(--jade)' : verdict === 'RISKY' ? 'var(--amber)' : '#eb7a7a',
+                        color: reforge?.eligible ? 'var(--amber)' : 'var(--text-muted)',
                         marginLeft: 4,
                       }}
                     >
-                      {verdict === 'GO' ? '추천' : verdict === 'RISKY' ? '주의' : '패스'} {hitPct.toFixed(1)}%
+                      {reforge?.eligible ? `후보 ${reforge.candidates.length}개 · 확률 미확인` : '판정 없음'}
                     </span>
                   </div>
                 </div>

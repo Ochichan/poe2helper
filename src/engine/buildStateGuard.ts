@@ -79,6 +79,12 @@ const isAttributeNodeChoices = (value: unknown): boolean =>
     Object.keys(value).length <= ATTRIBUTE_CHOICES_MAX_ENTRIES &&
     Object.entries(value).every(([key, choice]) => isNodeId(key) && (choice === 'str' || choice === 'dex' || choice === 'int')));
 
+const isVariantOverrides = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= ATTRIBUTE_CHOICES_MAX_ENTRIES &&
+    Object.entries(value).every(([nodeId, effectId]) => isNodeId(nodeId) && typeof effectId === 'string' && isNodeId(effectId)));
+
 const isPobConfig = (value: unknown): boolean =>
   value === undefined ||
   (isRecord(value) &&
@@ -246,12 +252,14 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isWeaponSetNodes(spec.weaponSetNodes) &&
             isJewelItems(spec.jewelItems) &&
             isAttributeNodeChoices(spec.attributeNodeChoices) &&
+            isVariantOverrides(spec.variantOverrides) &&
             (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
         ))) &&
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
     validAtlasIds(value.atlasNodeIds) &&
     isJewelItems(value.jewelItems) &&
     isAttributeNodeChoices(value.attributeNodeChoices) &&
+    isVariantOverrides(value.variantOverrides) &&
     isPobConfig(value.pobConfig) &&
     isPobConfig(value.pobMappedAtImport) &&
     isNodeIdList(value.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&

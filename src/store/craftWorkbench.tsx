@@ -19,19 +19,26 @@ function newSession(selection: CraftSelection): Workbench {
 
 const Context = createContext<{
   session: Workbench;
+  version: '1_0' | '0_5';
+  switchVersion: (version: '1_0' | '0_5') => void;
   update: (patch: Partial<Omit<Workbench, 'selection'>>) => void;
   select: (selection: CraftSelection) => void;
 } | null>(null);
 
 export function CraftWorkbenchProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState(() => newSession({
+  const [version, switchVersion] = useState<'1_0' | '0_5'>('1_0');
+  const initialSession = () => newSession({
     baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82, targetModIds: [],
-  }));
+  });
+  const [sessions, setSessions] = useState(() => ({ '1_0': initialSession(), '0_5': initialSession() }));
+  const session = sessions[version];
+  const setSession = (updater: (previous: Workbench) => Workbench) =>
+    setSessions(previous => ({ ...previous, [version]: updater(previous[version]) }));
   const update = (patch: Partial<Omit<Workbench, 'selection'>>) => setSession(prev => ({ ...prev, ...patch }));
   const select = (selection: CraftSelection) => setSession(prev =>
     prev.selection.baseId === selection.baseId && prev.selection.ilvl === selection.ilvl
       ? { ...prev, selection } : newSession(selection));
-  return <Context.Provider value={{ session, update, select }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ session, update, select, version, switchVersion }}>{children}</Context.Provider>;
 }
 
 export function useCraftWorkbench() {

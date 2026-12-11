@@ -3,7 +3,7 @@ import type { AiToolDef } from '../types/ai';
 export const actions = ['transmute', 'augment', 'regal', 'exalt', 'chaos', 'annul', 'divine', 'vaal', 'essence', 'forgemark'] as const;
 export const tiers = ['normal', 'greater', 'perfect'] as const;
 export const omens = ['prefix', 'suffix'] as const;
-export const vials = ['none', 'komaki', 'eldra', 'rithva'] as const;
+export const vials = ['none', 'komaki', 'eldra', 'rithva', 'sevira'] as const;
 const itemLevel = { type: 'integer', minimum: 1, maximum: 100 };
 export const craftToolDefs: AiToolDef[] = [
   {
@@ -16,7 +16,7 @@ export const craftToolDefs: AiToolDef[] = [
   },
   {
     name: 'simulate_craft_plan',
-    description: '일반 베이스에서 시작해 순서대로 화폐를 사용하는 제작 계획을 반복합니다. 목표 모드 ID는 query_craft_db에서 확인하세요. 확률과 비용은 추정입니다.',
+    description: '목표 모드 ID는 query_craft_db에서 확인하세요. 결과 가중치가 없는 1.0 베이스는 후보·티어·아이템 레벨만 검증하며 반복 확률을 만들지 않습니다.',
     parameters: { type: 'object', required: ['baseId', 'ilvl', 'steps', 'targetModIds'], properties: {
       baseId: { type: 'string' }, ilvl: itemLevel, trials: { type: 'integer', minimum: 1000, maximum: 5000 },
       seed: { type: 'integer' }, targetModIds: { type: 'array', minItems: 1, maxItems: 6, items: { type: 'string' } },

@@ -26,7 +26,7 @@ const OVERRIDES_OUTPUT = path.join(ROOT, 'src', 'data', 'launchTreeClassOverride
 
 export const POB2_TREE_1_0 = {
   repo: 'PathOfBuildingCommunity/PathOfBuilding-PoE2',
-  commit: '9749e7f08309c73b53f18513215fb3bfbc5d226e',
+  commit: '8522a8184509b53a9813fe296f57e9b6875925e1',
   treeVersion: '1_0',
 };
 
@@ -52,9 +52,15 @@ function readableText(value) {
     .trim();
 }
 
-function compactChoiceEffects(node) {
+function compactChoiceEffects(node, pobNode) {
   if (!Array.isArray(node.variantEffects)) return undefined;
-  const effects = node.variantEffects.map((effect) => {
+  const options = Object.values(pobNode.options ?? {});
+  if (options.length !== node.variantEffects.length) throw new Error(`Choice count differs for ${node.id}`);
+  const effects = node.variantEffects.map((effect, i) => {
+    const option = options[i];
+    if (String(option.effectId) !== String(effect.effect) || !option.name) {
+      throw new Error(`Choice ID differs for ${node.id} at option ${i + 1}`);
+    }
     const stats = Array.isArray(effect.stats) ? effect.stats.map(readableText).filter(Boolean) : [];
     const grantedSkill = effect.grantedSkill?.name || effect.grantedSkill?.typeLine;
     const grantedSkillProperties = (effect.grantedSkill?.properties ?? []).map((property) => {
@@ -67,6 +73,7 @@ function compactChoiceEffects(node) {
     ).filter(Boolean))];
     return {
       id: String(effect.effect),
+      name: option.name,
       ...(grantedSkill ? { grantedSkill: readableText(grantedSkill) } : {}),
       ...(grantedSkillProperties.length ? { grantedSkillProperties } : {}),
       ...(grantedSkillStats.length ? { grantedSkillStats } : {}),
@@ -92,7 +99,7 @@ export function buildLaunchTreeData(official, parsedPobTree) {
       node.recipe = recipe;
       displayedRecipeCount += 1;
     }
-    const choiceEffects = compactChoiceEffects(source);
+    const choiceEffects = compactChoiceEffects(source, parsedPobTree.nodes[id]);
     if (choiceEffects) {
       node.choiceEffects = choiceEffects;
       choiceNodeCount += 1;

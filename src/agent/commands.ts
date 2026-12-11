@@ -319,11 +319,17 @@ function clampLimit(limit: number | undefined, fallback: number, max: number): n
   return Math.max(1, Math.min(max, Math.floor(limit ?? fallback)));
 }
 
+function requireCompleteCalculation(store: AppStore) {
+  if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+    throw new AgentError('bad_state', 'Full DPS is unavailable for the selected calculation version.');
+  }
+}
+
 function buildNumbers(store: AppStore) {
   const report = store.pob2Report;
   return {
     allocatedNodes: store.pob2State.allocatedNodeIds.length,
-    dps: report?.effectiveDps ?? null,
+    dps: report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
     ehp: report?.overallEhp ?? null,
     survival: report?.survivalGrade ?? null,
   };
@@ -819,7 +825,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'reforge.bloodvial.set',
     group: 'reforge',
-    summary: 'Choose the bloodvial used for the reforge odds.',
+    summary: 'Record a bloodvial name for candidate review; odds are unavailable.',
     args: [{ name: 'bloodvial', type: 'string', required: true, choices: BLOODVIALS.map((v) => v.id) }],
     mutates: true,
     run: ({ bloodvial }, ctx) => {
@@ -1311,6 +1317,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ limit, metric }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeTopNodePower(
         bundle.tree,
         bundle.gems,
@@ -1746,6 +1753,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: (_args, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
     },
   }),
@@ -2180,6 +2188,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ slot, objective, maxExalt, league }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeSlotStatWeights(
         bundle.tree,
         bundle.gems,
@@ -2204,6 +2213,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const bundle = requireBundle(store);
       requireItemText(text, store);
+      requireCompleteCalculation(store);
       const res = comparePastedItemAgainstSlot(
         bundle.tree,
         bundle.gems,
@@ -3406,6 +3416,28 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'ai.proposal.delete',
+    group: 'ai',
+    summary: 'Delete one AI proposal record and its preview/chat references without undoing applied build changes.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const proposal = findById(ctx.store().aiProposals, id, 'AI proposal');
+      const res = ctx.store().deleteAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 삭제할 수 없습니다.');
+      const next = await settled(ctx);
+      if (next.aiProposals.some((candidate) => candidate.id === id)) {
+        throw new AgentError('failed', 'The AI proposal was not removed.');
+      }
+      return {
+        deleted: id,
+        status: proposal.status,
+        buildChangesPreserved: true,
+        hadAppliedChanges: proposal.status === 'applied',
+      };
+    },
+  }),
+  command({
     name: 'ai.proposal.rebase',
     group: 'ai',
     summary: 'Re-simulate an AI build proposal against the current build state so stale sibling proposals can be compared or applied cleanly.',
@@ -3573,6 +3605,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
   setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
   getCurrentPob2State: 'state',
+  pob2BundleForState: { notExposed: 'Internal version-aware runtime selection for saved-build previews.' },
   setPob2State: 'build.set',
   setPob2ClassAndAscendancy: 'build.class.set',
   allocatePob2PassivePath: 'build.node.allocate',
@@ -3654,6 +3687,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   cancelAiMessage: 'ai.cancel',
   applyAiProposal: 'ai.proposal.apply',
   rejectAiProposal: 'ai.proposal.reject',
+  deleteAiProposal: 'ai.proposal.delete',
   rebaseAiProposal: 'ai.proposal.rebase',
   setPreviewAiProposalId: 'ai.proposal.preview',
   updateA2uiSurfaceDataModel: {

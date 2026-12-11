@@ -128,7 +128,7 @@ it('keeps separately pasted variants and preserves annotations in the translated
 
 it('recovers tabbed HTML rows after gear and reads a support gem icon label', () => {
   const guide = parse('<article><h1>Arc starter</h1><h2>VARIANT: Map Start</h2><p>Helmet: maximum life</p>' +
-    '<p>1 - Arc</p><p><img alt="rapid-casting-i"></p></article>');
+    '<p>1 - Arc</p><p><img alt="rapid-casting-i" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p></article>');
   expect(guide.options).toHaveLength(1);
   expect(guide.stages[0].gems.map(g => [g.nameEn, g.linkedTo])).toEqual([
     ['Arc', null], ['Rapid Casting I', 'ArcPlayer'],
@@ -148,6 +148,33 @@ it('resolves a shared gem name explicitly identified as a support while preservi
     ['SparkPlayer', null], ['SupportUnleashPlayer', 'SparkPlayer'], ['SupportRapidCastingPlayer', 'SparkPlayer'],
   ]);
   expect(guide.stages[1].gems.map(g => [g.id, g.kind])).toEqual([['UnleashPlayer', 'active']]);
+});
+
+it('matches official launch gems by either client language and preserves the exact metadata ID', () => {
+  const korean = parse('Duelist\nSkills\n비전 흘려보내기');
+  expect(korean.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gem/SkillGemArcaneParry',
+    nameEn: 'Arcane Parry',
+    nameKo: '비전 흘려보내기',
+  }));
+  const english = parse('Duelist\nSkills\nArcane Parry');
+  expect(english.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gem/SkillGemArcaneParry',
+    nameEn: 'Arcane Parry',
+    nameKo: '비전 흘려보내기',
+  }));
+
+  const exact = parse('Shadow\nSkills\nMetadata/Items/Gems/UniqueSkillGemRendingDash');
+  expect(exact.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gems/UniqueSkillGemRendingDash',
+    nameEn: 'Rending Dash',
+    nameKo: '찢는 질주',
+  }));
+});
+
+it('does not guess a metadata ID when multiple official gems share a display name', () => {
+  const guide = parse('Shadow\nSkills\nRending Dash\n찢는 질주');
+  expect(guide.stages.flatMap(stage => stage.gems)).toEqual([]);
 });
 
 describe('1.0 듀얼리스트 .build 가이드', () => {

@@ -160,6 +160,31 @@ describe('import of PoB2 sample builds', () => {
     expect(state.weaponSetNodes?.set1).toEqual(['4', '16']);
   });
 
+  it('round-trips PoB2 1.0 variant overrides without routing them through legacy attribute choices', () => {
+    const xml = [
+      '<PathOfBuilding2>',
+      '  <Build level="50" className="Witch" ascendClassName="Infernalist"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec title="Launch" treeVersion="1_0" nodes="57141">',
+      '      <Overrides>',
+      '        <VariantOverride nodeId="57141" effectId="18940"/>',
+      '      </Overrides>',
+      '    </Spec>',
+      '  </Tree>',
+      '</PathOfBuilding2>',
+    ].join('\n');
+    const first = parsePob2XmlDetailed(xml, bundle)!;
+    expect(first.state.variantOverrides).toEqual({ '57141': '18940' });
+    expect(first.state.attributeNodeChoices).toBeUndefined();
+    expect(pob2VerificationBlockers(first.state)).toContain('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
+
+    const exported = exportPob2Xml(first.state, bundle);
+    expect(exported).toContain('<VariantOverride nodeId="57141" effectId="18940"/>');
+    const second = parsePob2Xml(exported, bundle)!;
+    expect(second.variantOverrides).toEqual(first.state.variantOverrides);
+    expect(second.attributeNodeChoices).toBeUndefined();
+  });
+
   it('rejects text that is not PoB2 XML', () => {
     expect(parsePob2Xml('<html></html>', bundle)).toBeNull();
     expect(parsePob2Xml('<PathOfBuilding2><Build></PathOfBuilding2>', bundle)).toBeNull();

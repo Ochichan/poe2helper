@@ -24,19 +24,19 @@ await runOfflineBrowser(async page => {
   const atlasNode = id => page.getByRole('button').filter({ hasText: `#${id}` });
 
   await openAtlas();
-  const rootAdjacent = atlasNode('34041'); // Strongbox Chance -> source root 25703
-  const connected = atlasNode('27828'); // Inlaid Inscriptions -> 34041
+  const rootAdjacent = atlasNode('9153'); // Treasured Caches -> source root 25703
+  const connected = atlasNode('58856'); // Bribed Officials -> 9153
   await rootAdjacent.click();
-  await waitForAtlasIds([{ id: '34041', present: true }]);
+  await waitForAtlasIds([{ id: '9153', present: true }]);
   await connected.click();
-  await waitForAtlasIds([{ id: '34041', present: true }, { id: '27828', present: true }]);
+  await waitForAtlasIds([{ id: '9153', present: true }, { id: '58856', present: true }]);
   await connected.click();
-  await waitForAtlasIds([{ id: '34041', present: true }, { id: '27828', present: false }]);
+  await waitForAtlasIds([{ id: '9153', present: true }, { id: '58856', present: false }]);
 
   await page.reload();
   await openAtlas();
-  assert.equal(await atlasNode('34041').getAttribute('aria-pressed'), 'true');
-  assert.equal(await atlasNode('27828').getAttribute('aria-pressed'), 'false');
+  assert.equal(await atlasNode('9153').getAttribute('aria-pressed'), 'true');
+  assert.equal(await atlasNode('58856').getAttribute('aria-pressed'), 'false');
   console.log('PASS Atlas graph: root-adjacent allocation, connected allocation, removal and reload persistence');
 
   await page.evaluate(key => {
@@ -50,7 +50,7 @@ await runOfflineBrowser(async page => {
   }, STORAGE_KEY);
   await page.reload();
   await openAtlas();
-  await page.getByText(/이전 요약 트리 선택 1개는 실제 0\.5\.5\.10 노드와 검증된 대응이 없어 보존만 했습니다/).waitFor();
+  await page.getByText(/이전 트리 선택 1개는 1\.0\.0\.1 노드와 검증된 대응이 없어 보존만 했습니다/).waitFor();
   await page.getByRole('button', { name: /^의식 \(/ }).click();
   assert.equal(await atlasNode('62548').getAttribute('aria-pressed'), 'true');
   const legacyState = await snapshot();

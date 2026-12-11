@@ -127,6 +127,13 @@ export function LaunchTreeChoiceEffects({
   onSelect: (effectId: string | null) => void;
 }) {
   if (!node.choiceEffects?.length) return null;
+  const effectLabel = (effect: NonNullable<typeof node.choiceEffects>[number], index: number) => {
+    const fallback = `선택 ${index + 1}`;
+    if (effect.name && effect.grantedSkill && effect.name !== effect.grantedSkill) {
+      return `${effect.name} · ${effect.grantedSkill}`;
+    }
+    return effect.name || effect.grantedSkill || fallback;
+  };
   const selected = node.choiceEffects.find((effect) => effect.id === selectedEffectId) ?? null;
   return (
     <fieldset className="preview-choice-effects">
@@ -140,7 +147,7 @@ export function LaunchTreeChoiceEffects({
               checked={selectedEffectId === effect.id}
               onChange={() => onSelect(effect.id)}
             />
-            <strong>{effect.grantedSkill || `선택 ${index + 1}`}</strong>
+            <strong>{effectLabel(effect, index)}</strong>
             <span className="meta-chip">효과 ID {effect.id}</span>
             {selectedEffectId === effect.id && <span className="tag tag-jade">현재 선택</span>}
           </span>
@@ -149,7 +156,7 @@ export function LaunchTreeChoiceEffects({
       ))}
       {selected && (
         <div className="preview-selected-choice" role="status">
-          <strong>{storageStatus === 'memory' ? '현재 세션 선택' : '이 기기에 저장된 선택'}: {selected.grantedSkill || `효과 ${selected.id}`}</strong>
+          <strong>{storageStatus === 'memory' ? '현재 세션 선택' : '이 기기에 저장된 선택'}: {effectLabel(selected, node.choiceEffects.indexOf(selected))}</strong>
           <span className="num">부모 {node.id} · 효과 {selected.id}</span>
           {selected.grantedSkillProperties?.map((property) => <p key={property}>• {property}</p>)}
           {selected.grantedSkillStats?.map((stat) => <p key={stat}>• {stat}</p>)}
@@ -217,15 +224,16 @@ function LaunchAnointLookup({ tree, onChooseNode }: { tree: Pob2TreeData; onChoo
     return Object.values(tree.launchAnoints ?? {}).filter((entry) =>
       entry.nodeId === value
       || entry.name.toLowerCase().includes(value)
+      || tree.launchNamesKo?.[entry.officialPassiveId]?.includes(value)
       || entry.officialPassiveId.toLowerCase().includes(value)
       || entry.recipe.some((ingredient) => ingredient.toLowerCase().includes(value)),
     ).slice(0, 50);
-  }, [query, tree.launchAnoints]);
+  }, [query, tree.launchAnoints, tree.launchNamesKo]);
   return (
     <section className="preview-anoint-lookup" aria-label="공식 1.0 성유 조합 검색">
       <div>
         <h4>1.0 성유 조합 검색 <span>{Object.keys(tree.launchAnoints ?? {}).length.toLocaleString()}개</span></h4>
-        <p className="preview-note">그래프에서 빠진 조합 전용 노드까지 공식 ID·영문 이름·재료로 찾습니다.</p>
+        <p className="preview-note">그래프에서 빠진 조합 전용 노드까지 공식 ID·이름·재료로 찾습니다.</p>
       </div>
       <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="노드 이름 · 공식 ID · 재료 ID" />
       {query && entries.length === 0 && <p className="preview-note">일치하는 공식 1.0 조합이 없습니다.</p>}
@@ -234,7 +242,7 @@ function LaunchAnointLookup({ tree, onChooseNode }: { tree: Pob2TreeData; onChoo
           {entries.map((entry) => (
             <article key={entry.nodeId}>
               <div>
-                <strong>{entry.name}</strong>
+                <strong>{tree.launchNamesKo?.[entry.officialPassiveId] ?? entry.name}</strong> {tree.launchNamesKo?.[entry.officialPassiveId] && <small lang="en">{entry.name}</small>}
                 <span className={`tag ${entry.inGraph ? 'tag-jade' : 'tag-quiet'}`}>
                   {entry.inGraph ? '그래프 표시' : '조합 전용 · 그래프 미표시'}
                 </span>
@@ -275,7 +283,7 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
     if (!query) return [];
     return Object.values(resolvedTree.nodes).filter((node) => {
       if (focusMode === 'ascendancy' ? node.asc !== selectedAscendancy?.name : Boolean(node.asc)) return false;
-      return node.name.toLowerCase().includes(query)
+      return node.name.toLowerCase().includes(query) || node.nameKo?.includes(query)
         || node.officialPassiveId?.toLowerCase().includes(query)
         || node.officialSkillId?.toLowerCase().includes(query)
         || node.stats.some((stat) => stat.toLowerCase().includes(query));
@@ -338,7 +346,7 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
         {searchResults.length > 0 && (
           <select className="select preview-tree-results" aria-label="1.0 노드 검색 결과" value="" onChange={(event) => { if (event.target.value) chooseNode(event.target.value); }}>
             <option value="">검색 결과 {searchResults.length}개</option>
-            {searchResults.map((node) => <option key={node.id} value={node.id}>{node.name} · {node.officialPassiveId}</option>)}
+            {searchResults.map((node) => <option key={node.id} value={node.id}>{node.nameKo && node.nameKo + " · "}{node.name} · {node.officialPassiveId}</option>)}
           </select>
         )}
       </div>

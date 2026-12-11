@@ -564,6 +564,20 @@ export function executeAiTool(
   const labelKo = getAiToolLabelKo(toolName);
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
+  const calculation = store.pob2Report?.calculation;
+  const needsCompleteDps = new Set([
+    'evaluate_all_skills', 'optimize_support_links', 'optimize_build_search', 'optimize_weapon_set_passives',
+    'discover_unique_synergies', 'audit_build_why', 'compute_trade_weights', 'compare_item_text', 'propose_build_changes',
+  ]);
+  if (calculation && !calculation.completeDpsAvailable &&
+      (needsCompleteDps.has(toolName) || (toolName === 'rank_passive_nodes' && String(args.metric ?? 'dps') === 'dps'))) {
+    return {
+      ok: false,
+      labelKo,
+      summaryKo: `선택된 ${calculation.gameVersion ?? calculation.dataVersion} 런타임은 전체 DPS 계산을 제공하지 않습니다.`,
+      data: { error: 'calculation_coverage', calculation },
+    };
+  }
 
   try {
     switch (toolName) {
@@ -603,11 +617,14 @@ export function executeAiTool(
                         maxHits: bd.maxHits,
                         ehp: bd.ehp,
                       };
+        const versionedData = data && typeof data === 'object'
+          ? { calculation: store.pob2Report?.calculation ?? null, ...data }
+          : { calculation: store.pob2Report?.calculation ?? null, value: data };
         return {
           ok: true,
           labelKo,
-          summaryKo: `DPS ${(bd.offense?.effectiveDps ?? store.pob2Report?.effectiveDps ?? 0).toLocaleString()} · EHP ${bd.ehp.overallEhp.toLocaleString()}`,
-          data,
+          summaryKo: calculation?.completeDpsAvailable === false ? `전체 DPS 검증 불가 · 부분 추정 EHP ${bd.ehp.overallEhp.toLocaleString()}` : `DPS ${(bd.offense?.effectiveDps ?? store.pob2Report?.effectiveDps ?? 0).toLocaleString()} · EHP ${bd.ehp.overallEhp.toLocaleString()}`,
+          data: versionedData,
         };
       }
 
@@ -737,7 +754,11 @@ export function executeAiTool(
           const hits = bundle.gems.activeSkills
             .filter((g) => !q || `${g.name} ${g.nameKo} ${g.tagString}`.toLowerCase().includes(q))
             .slice(0, limit)
-            .map((g) => ({ id: g.id, nameKo: g.nameKo, name: g.name, tags: g.tags, spiritCost: g.spiritCost }));
+            .map((g) => ({
+              id: g.id, nameKo: g.nameKo, name: g.name, tags: g.tags, spiritCost: g.spiritCost,
+              calculationAvailable: g.calculationAvailable !== false,
+              unavailableReason: g.unavailableReason ?? null,
+            }));
           return { ok: true, labelKo, summaryKo: `액티브 스킬 ${hits.length}건`, data: hits };
         }
         if (kind === 'support') {
@@ -748,12 +769,14 @@ export function executeAiTool(
               id: g.id,
               nameKo: g.nameKo,
               name: g.name,
-              moreDmgPct: g.moreDmgPct,
-              incDmgPct: g.incDmgPct,
-              moreSpeedPct: g.moreSpeedPct,
-              critMultiPct: g.critMultiPct,
-              penPct: g.penPct,
-              extraDmgPct: g.extraDmgPct,
+              calculationAvailable: g.calculationAvailable !== false,
+              unavailableReason: g.unavailableReason ?? null,
+              moreDmgPct: g.calculationAvailable === false ? null : g.moreDmgPct,
+              incDmgPct: g.calculationAvailable === false ? null : g.incDmgPct,
+              moreSpeedPct: g.calculationAvailable === false ? null : g.moreSpeedPct,
+              critMultiPct: g.calculationAvailable === false ? null : g.critMultiPct,
+              penPct: g.calculationAvailable === false ? null : g.penPct,
+              extraDmgPct: g.calculationAvailable === false ? null : g.extraDmgPct,
             }));
           return { ok: true, labelKo, summaryKo: `서포트 젬 ${hits.length}건`, data: hits };
         }
@@ -1609,8 +1632,23 @@ export async function executeAiToolAsync(
   }
 
   const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';
+  const calculation = store.pob2Report?.calculation;
+  const unavailableAsyncTools = new Set([
+    'optimize_listing_combinations', 'optimize_weapon_set_passives', 'optimize_build_search',
+    'audit_build_why', 'discover_unique_synergies',
+  ]);
+  if (calculation && !calculation.completeDpsAvailable && unavailableAsyncTools.has(toolName)) {
+    return {
+      ok: false,
+      labelKo: getAiToolLabelKo(toolName),
+      summaryKo: `선택된 ${calculation.gameVersion ?? calculation.dataVersion} 런타임은 전체 DPS 검증을 제공하지 않습니다.`,
+      data: { error: 'calculation_coverage', calculation },
+    };
+  }
   const canUsePob2 =
     enginePref !== 'fast' &&
+    store.pob2Bundle?.tree.version === '0_5' &&
+    (currentPob2State().patchMode ?? '0.5') === '0.5' &&
     hasPob2Engine() &&
     Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
 

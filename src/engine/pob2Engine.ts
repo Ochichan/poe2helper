@@ -645,11 +645,12 @@ function getGemsIdx(data: Pob2GemsData): GemsIdx {
   for (let i = 0; i < data.activeSkills.length; i++) {
     const sk = data.activeSkills[i], low = sk.tags.map((t) => t.toLowerCase());
     const ca: CAct = { sk, min: sk.tags.includes('minion'), tot: sk.tags.includes('totem'), totTag: low.includes('totem'), wcTag: low.includes('warcry') };
-    actMap.set(sk.id, ca);
+    if (sk.calculationAvailable !== false) actMap.set(sk.id, ca);
   }
   const supMap = new Map<string, CSup>(), topNext: CSup[] = [], anyPos: CSup[] = [];
   for (let i = 0; i < data.supportGems.length; i++) {
     const g = data.supportGems[i];
+    if (g.calculationAvailable === false) continue;
     const hasTop = g.moreDmgPct > 0 || g.moreSpeedPct > 0 || g.incSpeedPct > 0 || g.critMultiPct > 0 || g.penPct > 0 || g.extraDmgPct > 0;
     const hasPos = hasTop || g.incDmgPct > 0 || g.critChancePct > 0 || g.critChanceMorePct > 0;
     const tags = new Set(g.tags.map((t) => t.toLowerCase())), ts = g.tagString.toLowerCase(), nl = g.name.toLowerCase();
@@ -797,10 +798,13 @@ export function isSocketableCompatibleWithSlot(item: Pob2SocketableItem, slot: E
 
 const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
-  const lvl = Math.min(35, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
+  const verifiedLevels = sk.damageMultiplierByLevel ? Object.keys(sk.damageMultiplierByLevel).map(Number).filter(Number.isFinite) : [];
+  const maxLevel = verifiedLevels.length ? Math.max(...verifiedLevels) : 35;
+  const lvl = Math.min(maxLevel, Math.max(1, setup.gemLevel + lvlB)), diff = lvl - 20;
   let rawAvg = 0, spd = 1 / Math.max(0.2, sk.castTime), crit = sk.baseCrit;
   if (sk.isAttack) {
-    const sM = (sk.dmgMultLv20 || 210) * Math.pow(1.06, diff);
+    const verifiedMultiplier = sk.damageMultiplierByLevel?.[String(lvl)];
+    const sM = verifiedMultiplier ?? (sk.dmgMultLv20 || 210) * Math.pow(1.06, diff);
     if (unarmed) { const u = Math.pow(1.08, diff); rawAvg = ((155 * u + mn + 235 * u + mx) / 2) * (sM / 100); spd = 1.4; crit = 5; }
     else { rawAvg = (((wpn.physMin ?? 110) + (wpn.eleMin ?? 45) + mn + (wpn.physMax ?? 210) + (wpn.eleMax ?? 95) + mx) / 2) * (sM / 100); spd = wpn.attacksPerSec ?? 1.45; crit = wpn.weaponCritPct ?? sk.baseCrit; }
   } else {
@@ -809,6 +813,52 @@ function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillL
   }
   out[0] = lvl; out[1] = Math.round(setup.quality); out[2] = rawAvg; out[3] = spd; out[4] = crit;
   out[5] = sk.manaCost * Math.pow(1.05, diff); out[6] = Math.max(0.1, 1 + safeFinite(eTakenPct) / 100);
+}
+
+export function calculationRuntimeInfo(
+  tree: Pob2TreeData,
+  gemsData: Pob2GemsData,
+  socketablesData: Pob2SocketablesData,
+  state: Pob2BuildState,
+): Pob2CalcReport['calculation'] {
+  const setup = state.skills.find((skill) => skill.id === state.activeSkillSetupId) ?? state.skills[0];
+  const skill = setup ? gemsData.activeSkills.find((entry) => entry.id === setup.activeSkillId) : undefined;
+  const provenance = gemsData.calculation;
+  if (!provenance) {
+    return {
+      dataVersion: gemsData.version,
+      gameVersion: null,
+      engine: 'ts_fast',
+      confidence: 'estimate',
+      verifiedBaseMultiplier: false,
+      verifiedBaseMultiplierPct: null,
+      primaryWeaponBaseHit: null,
+      verifiedAttackSpeedModifierPct: null,
+      completeDpsAvailable: true,
+      limitations: ['compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
+    };
+  }
+
+  const limitations = [...provenance.limitations];
+  const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))]) && skill?.isAttack === true;
+  if (!verifiedBaseMultiplier) limitations.push(`active skill ${setup?.activeSkillId ?? '<none>'} is outside verified 1.0 coverage`);
+  if ((setup?.supportIds.length ?? 0) > 0) limitations.push('linked supports are outside verified 1.0 coverage');
+  if (state.allocatedNodeIds.some((id) => tree.nodes[id] && !['start', 'ascStart'].includes(tree.nodes[id].kind))) limitations.push('allocated passive effects use the partial compact parser');
+  if (Object.values(state.gear).some((item) => item.modLines.length > 0)) limitations.push('item modifier effects use the compact parser');
+  if (Object.values(state.socketedJewels).some(Boolean) || Object.values(state.gear).some((item) => item.socketedIds.length > 0)) limitations.push('jewels and socketables are outside verified 1.0 coverage');
+  if (tree.version !== provenance.dataVersion || socketablesData.version !== provenance.dataVersion) limitations.push('runtime dataset versions do not match');
+  return {
+    dataVersion: provenance.dataVersion,
+    gameVersion: provenance.gameVersion,
+    engine: 'ts_fast',
+    confidence: verifiedBaseMultiplier && limitations.length === provenance.limitations.length ? 'verified_base' : 'partial',
+    verifiedBaseMultiplier,
+    verifiedBaseMultiplierPct: verifiedBaseMultiplier ? (skill?.damageMultiplierByLevel?.[String(Math.max(1, Math.min(40, setup?.gemLevel ?? 20)))] ?? null) : null,
+    primaryWeaponBaseHit: null,
+    verifiedAttackSpeedModifierPct: verifiedBaseMultiplier ? (skill?.attackSpeedModifierPct ?? null) : null,
+    completeDpsAvailable: false,
+    limitations: [...new Set(limitations)],
+  };
 }
 
 function evalDps(sb: Float64Array, rawAvg: number, incD: number, mD: number, incS: number, mS: number, cInc: number, fC: number, cM: number, cMu: number, pen: number, ext: number, eRes: number, noC: boolean): number {
@@ -1316,10 +1366,17 @@ function executePob2Build(
     effCritCh = Math.round(rCritCh * 10) / 10; effCritM = Math.round(rCritM);
     totMore = Math.round(rTotMore * 100) / 100; totInc = Math.round(rTotInc); totPen = Math.round(rTotPen); totExt = Math.round(rTotExt);
     manaCast = Math.max(0, Math.round(safeFinite(SB_OUT[5] * SUP_V[9])));
+    if (gemsData.calculation) {
+      // The 1.0 fallback verifies primary hit coefficients, not complete action-rate/resource
+      // semantics. Keep the base hit auditable but never present an inferred complete DPS.
+      effDps = 0;
+      aps = 0;
+      manaCast = 0;
+    }
 
     if (trace) emitOffenseTrace(trace, sk, setup, actSups, buf, unarmed, sNoCrit, state.enemyResPct, cfg.enemyDamageTakenIncPct, rawInc, totInc, totMore, totExt, totPen, effERes, resMult, effCritCh, effCritM, critAvg, aps, avgHit, effDps, manaCast);
 
-    if (!collectTrace && !skipExtras) {
+    if (!collectTrace && !skipExtras && !gemsData.calculation) {
       resetSupV(PROG_V);
       let pNC = false, pCnt = 0, prevD = 0;
       const dis = setup.disabledSupportIndices, seenIds: string[] = [];
@@ -1407,9 +1464,18 @@ function executePob2Build(
   const coldResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[45] + fireResShare)));
   const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
 
+  const calculation = calculationRuntimeInfo(tree, gemsData, socketablesData, state);
+  if (calculation.verifiedBaseMultiplier && sk) {
+    calculation.verifiedBaseMultiplierPct = sk.damageMultiplierByLevel?.[String(effGemLvl)] ?? calculation.verifiedBaseMultiplierPct;
+  }
+  if (calculation.verifiedBaseMultiplierPct !== null) {
+    const primaryAverage = ((wpn.physMin ?? 0) + (wpn.eleMin ?? 0) + (wpn.physMax ?? 0) + (wpn.eleMax ?? 0)) / 2;
+    calculation.primaryWeaponBaseHit = Math.round(primaryAverage * calculation.verifiedBaseMultiplierPct) / 100;
+  }
   return {
     trace,
     report: {
+      calculation,
       activeSkill: sk, activeSetup: setup, effectiveGemLevel: effGemLvl, effectiveDps: effDps,
       avgHit, actionsPerSec: aps, baseSkillSpeed, effectiveCritChancePct: effCritCh, effectiveCritMultiPct: effCritM,
       totalMoreMult: totMore, totalIncDmgPct: totInc, totalPenPct: totPen, totalExtraDmgPct: totExt,

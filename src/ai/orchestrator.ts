@@ -171,7 +171,123 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     && /저장|수집|후보|비교함|모아\s*둔|모은|담아\s*둔|담은/.test(q);
   const quotedEx = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
   const budgetEx = quotedEx ? Number(quotedEx[1].replaceAll(',', '')) : undefined;
-  if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
+  async function explainDeaths() {
+    const deathRes = await runTool('search_poe2_knowledge', { topic: 'deaths' });
+    const bdRes = await runTool('get_calcs_breakdown', { section: 'defense' });
+    const regexRes = await runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
+    const regexData = regexRes.data as {
+      regex: string;
+      charCount?: number;
+      selectedIds?: string[];
+      reasonsKo?: string[];
+    };
+    const deathData = deathRes.data as {
+      totalDeaths: number;
+      recent: Array<{ zone: string; damageType: string; killer?: string; modIds?: string[] }>;
+    };
+    const topZone = deathData.recent[0]?.zone ?? '현재 맵핑 구간';
+    const topKind = deathData.recent[0]?.damageType ?? '원소/카오스 피해';
+    const reasonSummary = (regexData.reasonsKo ?? []).slice(0, 4).join(', ') || '위험 경로석 모드';
+    const charCount = regexData.charCount ?? (regexData.regex?.length ?? 0);
+
+    const env: A2uiEnvelope = {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: `death-diag-${Date.now()}`,
+        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        components: [
+          {
+            id: 'root',
+            componentType: 'Column',
+            properties: { gap: 10 },
+            children: ['alert_card', 'regex_card'],
+          },
+          {
+            id: 'alert_card',
+            '@catalogId': 'wraeclast-poe2',
+            componentType: 'CheatsheetAlertCard',
+            properties: {
+              title: `사망 취약점 분석 (${deathData.totalDeaths}건 기반)`,
+              sheetId: 'pinnacle-bosses',
+              tips: [
+                `주요 위험 구간: ${topZone} · 피해 유형: ${topKind}`,
+                `제외 대상 경로석 모드: ${reasonSummary}`,
+                `현재 빌드 방어 지표(${bdRes.summaryKo}) 기준으로 원소 저항 75% 및 카오스 저항·물리 최대 피격을 점검하세요.`,
+              ],
+            },
+          },
+          {
+            id: 'regex_card',
+            '@catalogId': 'wraeclast-poe2',
+            componentType: 'RegexCopyCard',
+            properties: {
+              title: `사망 로그 기반 경로석 제외 정규식 (${charCount}/250자)`,
+              regex: regexData.regex || '"!관통|최대 원소 저항"',
+              mode: 'waystone',
+              clientLang: 'ko',
+            },
+          },
+        ],
+      },
+    };
+    await runTool('render_a2ui_surface', { envelopes: [env] });
+    markdown = [
+      `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 정규식**을 생성했습니다.`,
+      `- **주요 위험 패턴:** ${topZone} (${topKind})`,
+      `- **제외 대상 위험 모드:** ${reasonSummary}`,
+      `- **방어 현황:** ${bdRes.summaryKo} (원소 저항 · 카오스 저항 · 유효 체력 기준)`,
+      `- **경로석 제외 정규식 (${charCount}/250자):** \`${regexData.regex}\``,
+      '- 아래 **정규식 복사 카드**를 바로 복사해 지도 보관함 필터에 붙여넣으세요.',
+    ].join('\n');
+  }
+
+  async function explainCheatsheet() {
+    const kRes = await runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: '' });
+    const kData = kRes.data as {
+      sheets: Array<{ id: string; titleKo: string; subtitleKo: string; entries: Array<{ titleKo: string; counterplayKo: string }> }>;
+    };
+    const first = kData.sheets[0];
+    const tips = first
+      ? first.entries.slice(0, 4).map((e) => `${e.titleKo}: ${e.counterplayKo}`)
+      : ['1.0 정복자 리그에서는 6막 저항 페널티(-60%)와 호신부 6칸 구성을 먼저 점검하세요.'];
+    const env: A2uiEnvelope = {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: `cheatsheet-qa-${Date.now()}`,
+        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        components: [
+          {
+            id: 'root',
+            '@catalogId': 'wraeclast-poe2',
+            componentType: 'CheatsheetAlertCard',
+            properties: {
+              title: first?.titleKo ?? 'PoE 2 1.0 콘텐츠 핵심 요약',
+              sheetId: first?.id ?? 'basics',
+              tips,
+            },
+          },
+        ],
+      },
+    };
+    await runTool('render_a2ui_surface', { envelopes: [env] });
+    markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
+  }
+
+  if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+    if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
+      await explainDeaths();
+    } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영/.test(q)) {
+      await explainCheatsheet();
+    } else {
+      const result = await runTool('get_calcs_breakdown', {});
+      const calculation = store.pob2Report.calculation;
+      const base = calculation.verifiedBaseMultiplierPct;
+      markdown = [result.summaryKo, base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '',
+        '1.0 전체 DPS와 변경 전후의 차이를 검증할 수 없어 장비·패시브 교체 추천을 보류합니다.'].filter(Boolean).join('\n\n');
+    }
+  } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
     const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
       ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
     const objective = listingObjective(q);
@@ -538,74 +654,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     await runTool('render_a2ui_surface', { envelopes: [formEnv] });
     markdown = `현재 앱에 내장된 1.0 스타터 프리셋 **${presets.length}종**과 실시간 계산기를 바탕으로 맞춤 빌드를 설계할 수 있습니다.\n\n아래 **A2UI 상담 카드**에서 목표·방어 계층·예산을 선택한 뒤 버튼을 누르면, 해당 조건에 맞춘 패시브·장비 제안을 바로 시뮬레이션해 드립니다.`;
   } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
-    const deathRes = await runTool('search_poe2_knowledge', { topic: 'deaths' });
-    const bdRes = await runTool('get_calcs_breakdown', { section: 'defense' });
-    const regexRes = await runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
-    const regexData = regexRes.data as {
-      regex: string;
-      charCount?: number;
-      selectedIds?: string[];
-      reasonsKo?: string[];
-    };
-    const deathData = deathRes.data as {
-      totalDeaths: number;
-      recent: Array<{ zone: string; damageType: string; killer?: string; modIds?: string[] }>;
-    };
-    const topZone = deathData.recent[0]?.zone ?? '현재 맵핑 구간';
-    const topKind = deathData.recent[0]?.damageType ?? '원소/카오스 피해';
-    const reasonSummary = (regexData.reasonsKo ?? []).slice(0, 4).join(', ') || '위험 경로석 모드';
-    const charCount = regexData.charCount ?? (regexData.regex?.length ?? 0);
-
-    const env: A2uiEnvelope = {
-      protocolVersion: '1.0',
-      agent_to_renderer: {
-        type: 'createSurface',
-        surfaceId: `death-diag-${Date.now()}`,
-        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
-        components: [
-          {
-            id: 'root',
-            componentType: 'Column',
-            properties: { gap: 10 },
-            children: ['alert_card', 'regex_card'],
-          },
-          {
-            id: 'alert_card',
-            '@catalogId': 'wraeclast-poe2',
-            componentType: 'CheatsheetAlertCard',
-            properties: {
-              title: `사망 취약점 분석 (${deathData.totalDeaths}건 기반)`,
-              sheetId: 'pinnacle-bosses',
-              tips: [
-                `주요 위험 구간: ${topZone} · 피해 유형: ${topKind}`,
-                `제외 대상 경로석 모드: ${reasonSummary}`,
-                `현재 빌드 방어 지표(${bdRes.summaryKo}) 기준으로 원소 저항 75% 및 카오스 저항·물리 최대 피격을 점검하세요.`,
-              ],
-            },
-          },
-          {
-            id: 'regex_card',
-            '@catalogId': 'wraeclast-poe2',
-            componentType: 'RegexCopyCard',
-            properties: {
-              title: `사망 로그 기반 경로석 제외 정규식 (${charCount}/250자)`,
-              regex: regexData.regex || '"!관통|최대 원소 저항"',
-              mode: 'waystone',
-              clientLang: 'ko',
-            },
-          },
-        ],
-      },
-    };
-    await runTool('render_a2ui_surface', { envelopes: [env] });
-    markdown = [
-      `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 정규식**을 생성했습니다.`,
-      `- **주요 위험 패턴:** ${topZone} (${topKind})`,
-      `- **제외 대상 위험 모드:** ${reasonSummary}`,
-      `- **방어 현황:** ${bdRes.summaryKo} (원소 저항 · 카오스 저항 · 유효 체력 기준)`,
-      `- **경로석 제외 정규식 (${charCount}/250자):** \`${regexData.regex}\``,
-      '- 아래 **정규식 복사 카드**를 바로 복사해 지도 보관함 필터에 붙여넣으세요.',
-    ].join('\n');
+    await explainDeaths();
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
     const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
     const skRes = await runTool('evaluate_all_skills', {});
@@ -1310,36 +1359,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `현재 빌드 기준으로 **${wData.slotKo}** 부위의 옵션별 실측 DPS·EHP 가중치를 산출했습니다.\n\n가장 효율이 높은 옵션은 **${wData.weights[0]?.labelKo ?? '핵심 옵션'}**입니다. 아래 카드에서 공식 거래소 링크를 클릭하면 가중합 필터가 적용된 검색 페이지가 안전하게 열립니다.`;
   } else if (/치트|보스|기믹|정복자|1\.0|컨텐츠|콘텐츠|균열|의식|탐험|환영/.test(q)) {
-    const kRes = await runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: '' });
-    const kData = kRes.data as {
-      sheets: Array<{ id: string; titleKo: string; subtitleKo: string; entries: Array<{ titleKo: string; counterplayKo: string }> }>;
-    };
-    const first = kData.sheets[0];
-    const tips = first
-      ? first.entries.slice(0, 4).map((e) => `${e.titleKo}: ${e.counterplayKo}`)
-      : ['1.0 정복자 리그에서는 6막 저항 페널티(-60%)와 호신부 6칸 구성을 먼저 점검하세요.'];
-    const env: A2uiEnvelope = {
-      protocolVersion: '1.0',
-      agent_to_renderer: {
-        type: 'createSurface',
-        surfaceId: `cheatsheet-qa-${Date.now()}`,
-        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
-        components: [
-          {
-            id: 'root',
-            '@catalogId': 'wraeclast-poe2',
-            componentType: 'CheatsheetAlertCard',
-            properties: {
-              title: first?.titleKo ?? 'PoE 2 1.0 콘텐츠 핵심 요약',
-              sheetId: first?.id ?? 'basics',
-              tips,
-            },
-          },
-        ],
-      },
-    };
-    await runTool('render_a2ui_surface', { envelopes: [env] });
-    markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
+    await explainCheatsheet();
   } else {
     const metric = /생존|방어|ehp|생명력|취약/.test(q) ? 'ehp' : 'dps';
     const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
@@ -1453,7 +1473,7 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
   }
 
   const patchMode = store.pob2State.patchMode ?? '0.5';
-  const systemPrompt = `${buildPoE2SystemPrompt(patchMode, settings.webSearchMode)}\n\n### 실시간 앱 컨텍스트\n${buildAiContextBlock(store, settings.contextSlices)}`;
+  const systemPrompt = `${buildPoE2SystemPrompt(patchMode, settings.webSearchMode, store.pob2Report?.calculation.dataVersion)}\n\n### 실시간 앱 컨텍스트\n${buildAiContextBlock(store, settings.contextSlices)}`;
   const catalogEntry = store.aiModels?.find(
     (m) => m.provider === settings.provider && m.id === settings.model,
   );

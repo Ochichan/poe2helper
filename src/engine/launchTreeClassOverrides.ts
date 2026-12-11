@@ -68,6 +68,7 @@ export function resolveLaunchClassTree(
     nodes[slotId] = {
       ...base,
       name: override.name,
+      nameKo: tree.launchNamesKo?.[override.officialPassiveId],
       stats: [...override.stats],
       officialPassiveId: override.officialPassiveId,
       officialSkillId: override.officialSkillId,

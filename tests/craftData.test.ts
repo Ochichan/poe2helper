@@ -1,10 +1,67 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CraftDb } from '../src/types/craftDb';
+import type { CraftDb, ReleaseCraftDb } from '../src/types/craftDb';
+import { craftCatalog } from '../src/engine/craftCatalog';
+import { mergeReleaseCraftDb } from '../src/services/pob2DataLoader';
 
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('pinned craft catalog', () => {
+  it('matches the restored 1.0 caster prefix limits for wands and staves', () => {
+    const release: ReleaseCraftDb = read('public/data/poe2-release-craft-db.json');
+    const schools = ['', 'Chaos', 'Cold', 'Fire', 'Lightning', 'Physical'];
+    for (const weapon of ['Weapon', 'TwoHandWeapon']) {
+      for (const school of schools) {
+        const prefix = `Global${school}SpellGemsLevel${weapon}Prefix`;
+        const rows = release.mods.filter(mod => mod.id.startsWith(prefix));
+        const maximum = (weapon === 'Weapon' ? 3 : 4) + Number(Boolean(school));
+        expect(rows).toHaveLength(maximum);
+        for (let level = 1; level <= maximum; level++) {
+          expect(rows.find(mod => mod.id === prefix + level)).toMatchObject({
+            type: 'Prefix', lines: [`+${level} to Level of all ${school ? school + ' ' : ''}Spell Skills`],
+          });
+        }
+      }
+    }
+  });
+
+  it('merges the manifest-verified 1.0.0.1 base pools without claiming probabilities', () => {
+    const legacy: CraftDb = read('public/data/poe2-craft-db.json');
+    const releaseCraft = read('public/data/poe2-release-craft-db.json');
+    const db = mergeReleaseCraftDb(legacy, releaseCraft);
+    const release = read('src/data/poe2ReleaseCatalog.json');
+    const bloodforged = read('src/data/bloodforgedSuffixes.json');
+    const catalog = craftCatalog(db, null);
+    expect(release.source).toMatchObject({
+      gameVersion: '1.0.0.1',
+      artifactSha256: 'ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec',
+      baseItemRecords: 5921,
+      uniqueRecords: 517,
+    });
+    expect(release.bases).toHaveLength(1853);
+    expect(release.uniques).toHaveLength(517);
+    expect(releaseCraft).toMatchObject({
+      source: { gameVersion: '1.0.0.1', modsByBaseSha256: 'b8c29e0582cf56b7211ffdf013b689156baaba039f807d13518dee4838669abc' },
+      bases: expect.any(Array), mods: expect.any(Array), pools: expect.any(Object),
+    });
+    expect(releaseCraft.bases).toHaveLength(1852);
+    expect(releaseCraft.mods).toHaveLength(1628);
+    expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
+    expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
+      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.1[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
+    });
+    expect(db.bases.find(base => base.nameEn === 'Gothic Sword')).toMatchObject({
+      dataVersion: '1.0.0.1', probabilityModel: 'unavailable', calculatorSupported: false,
+      poolModIds: expect.arrayContaining(['LocalIncreasedPhysicalDamagePercent1']),
+    });
+    expect(db.bases.find(base => base.nameEn === 'Attuned Wand')).toMatchObject({
+      dataVersion: '1.0.0.1', calculatorSupported: false, nameKo: '조율된 마법봉',
+    });
+    expect(bloodforged).toMatchObject({ probabilityAvailable: false, rows: expect.any(Array) });
+    expect(bloodforged.rows).toHaveLength(67);
+    expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(67);
+  });
+
   it('uses trade-verified Korean names for equipment and retains untranslated rows', () => {
     const db: CraftDb = read('public/data/poe2-craft-db.json');
     const verified = read('scripts/data/craft-item-names.json');
@@ -43,14 +100,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('retries a failed offline asset read and shares subsequent reads', async () => {
   vi.resetModules();
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ schemaVersion: 1 }));
+  let legacyAttempts = 0;
+  const fetch = vi.fn((url: string) => {
+    if (url === '/data/poe2-craft-db.json' && legacyAttempts++ === 0) return Promise.resolve(new Response(null, { status: 503 }));
+    if (url === '/data/poe2-craft-db.json') return Promise.resolve(Response.json({ schemaVersion: 1, bases: [], mods: [] }));
+    return Promise.resolve(Response.json({ schemaVersion: 1, source: { gameVersion: '1.0.0.1' }, bases: [], pools: {}, mods: [] }));
+  });
   vi.stubGlobal('fetch', fetch);
   const { loadCraftDb } = await import('../src/services/pob2DataLoader');
   expect(fetch).not.toHaveBeenCalled();
   await expect(loadCraftDb()).rejects.toThrow('503');
   await Promise.all([loadCraftDb(), loadCraftDb()]);
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch).toHaveBeenLastCalledWith('/data/poe2-craft-db.json');
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch.mock.calls.filter(([url]) => url === '/data/poe2-craft-db.json')).toHaveLength(2);
+  expect(fetch.mock.calls.filter(([url]) => url === '/data/poe2-release-craft-db.json')).toHaveLength(2);
 });

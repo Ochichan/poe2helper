@@ -37,6 +37,12 @@ export function resetPobPreciseForTests(): void {
   loadedMeta = null;
 }
 
+export function invalidatePobPreciseResultCache(cache: { current: string | null }): void {
+  cache.current = null;
+  loadedFingerprint = null;
+  loadedMeta = null;
+}
+
 async function ensureLoaded(
   call: EngineCall,
   xml: string,
@@ -100,15 +106,34 @@ const INITIAL_VIEW: PobPreciseView = {
 };
 
 export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | null, enabled = true): PobPreciseApi {
-  const available = useMemo(() => hasPob2Engine(), []);
+  const installed = useMemo(() => hasPob2Engine(), []);
+  const compatible = bundle?.tree.version === '0_5' && (state.patchMode ?? '0.5') === '0.5';
+  const available = installed && compatible;
   const [view, setView] = useState<PobPreciseView>(() => ({
     ...INITIAL_VIEW,
     available,
     state: available ? 'idle' : 'unavailable',
+    error: installed && !compatible ? '내장 PoB2 정밀 엔진은 0.5 계산 데이터와만 호환됩니다.' : null,
   }));
   const [nonce, setNonce] = useState(0);
   // Allows refresh() (e.g. CLI) to compute once while enabled is false.
   const [forced, setForced] = useState(false);
+  const resultFingerprint = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!available) invalidatePobPreciseResultCache(resultFingerprint);
+    setView((current) => {
+      if (!available) {
+        return {
+          ...INITIAL_VIEW,
+          available: false,
+          state: 'unavailable',
+          error: installed && !compatible ? '내장 PoB2 정밀 엔진은 0.5 계산 데이터와만 호환됩니다.' : null,
+        };
+      }
+      return current.available ? current : { ...current, available: true, state: 'idle', error: null };
+    });
+  }, [available, compatible, installed]);
 
   const exported = useMemo(() => {
     if (!available || !(enabled || forced) || !bundle) return null;
@@ -124,7 +149,6 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
 
   const exportedRef = useRef(exported);
   exportedRef.current = exported;
-  const resultFingerprint = useRef<string | null>(null);
   const activeRef = useRef(enabled || forced);
   activeRef.current = enabled || forced;
   const enabledRef = useRef(enabled);

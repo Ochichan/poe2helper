@@ -49,6 +49,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+  const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const activeSetup = report?.activeSetup ?? pob.skills[0];
 
   const skillsSummary = useMemo(
@@ -56,22 +57,23 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     [bundle, pob],
   );
   const optimalLinks = useMemo(
-    () => (bundle ? computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
-    [bundle, pob],
+    () => (bundle && completeDpsAvailable ? computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
+    [bundle, completeDpsAvailable, pob],
   );
 
   const dpsSupportTotalCount = useMemo(() => {
     if (!bundle) return 0;
     return bundle.gems.supportGems.filter(
       (g) =>
-        g.moreDmgPct !== 0 ||
-        g.incDmgPct !== 0 ||
-        g.moreSpeedPct !== 0 ||
-        g.incSpeedPct !== 0 ||
-        g.critChancePct !== 0 ||
-        g.critMultiPct !== 0 ||
-        g.penPct !== 0 ||
-        g.extraDmgPct !== 0,
+        g.calculationAvailable !== false &&
+        (g.moreDmgPct !== 0 ||
+          g.incDmgPct !== 0 ||
+          g.moreSpeedPct !== 0 ||
+          g.incSpeedPct !== 0 ||
+          g.critChancePct !== 0 ||
+          g.critMultiPct !== 0 ||
+          g.penPct !== 0 ||
+          g.extraDmgPct !== 0),
     ).length;
   }, [bundle]);
 
@@ -121,7 +123,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {!store.pobPrecise.view.outputs && (
+      {completeDpsAvailable && !store.pobPrecise.view.outputs && (
         <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
           <div className="metric-cell">
             <span className="kpi-label">
@@ -244,6 +246,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                           className={`plain-check ${row.includeInFullDps ? 'checked' : ''}`}
                           aria-label={`${row.skillNameKo} Full DPS 포함`}
                           aria-pressed={row.includeInFullDps}
+                          disabled={!completeDpsAvailable}
+                          title={!completeDpsAvailable ? '1.0 전체 DPS 계산을 제공하지 않습니다.' : undefined}
                           onClick={() => store.updatePob2SkillSetup(setup.id, { includeInFullDps: !row.includeInFullDps })}
                         >
                           <span className="plain-check-box" aria-hidden="true">
@@ -273,7 +277,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       {row.linkSockets}L ({row.activeSupportCount}활성{row.disabledSupportCount > 0 ? `/${row.disabledSupportCount}끔` : ''})
                     </td>
                     <td className="right num cell-strong nowrap">
-                      {row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프'}
+                      {completeDpsAvailable ? (row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프') : '검증 불가'}
                     </td>
                     <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'inline-flex', gap: 3 }}>
@@ -629,13 +633,19 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           </div>
 
           <div className="panel-footer">
-            <span>간이 추정 · 누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
-            <span className="num">마나 {report.manaCostPerCast}/회</span>
+            {completeDpsAvailable ? (
+              <>
+                <span>간이 추정 · 누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
+                <span className="num">마나 {report.manaCostPerCast}/회</span>
+              </>
+            ) : (
+              <span>1.0 보조 젬 효과·자원 소모·전체 DPS는 선택과 저장만 보존하고 수치를 제시하지 않습니다.</span>
+            )}
           </div>
         </section>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 11, height: '100%' }}>
-          <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
+          {completeDpsAvailable && <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">링크별 DPS 변화</h2>
               <span className="panel-hint">간이 추정 · 2L → 6L 쥬얼러 효율</span>
@@ -690,9 +700,9 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 </tbody>
               </table>
             </div>
-          </section>
+          </section>}
 
-          <section className="panel" aria-label="최적 보조 젬 추천">
+          {completeDpsAvailable && <section className="panel" aria-label="최적 보조 젬 추천">
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">추천 보조 젬 TOP 3</h2>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -756,7 +766,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 ))}
               </div>
             </div>
-          </section>
+          </section>}
 
           <section className="panel stretch-panel" style={{ flex: 1 }} aria-label="정신력 오라 설정">
             <div className="panel-header" style={{ padding: '9px 16px' }}>

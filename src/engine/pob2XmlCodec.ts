@@ -1,6 +1,6 @@
 import codecClassData from '../data/pob2CodecClasses.json';
 import { createInitialPob2State } from '../data/pob2Defaults';
-import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
+import { loadFullPob2Bundle, type LoadedPob2Bundle, type Pob2CalculationVersion } from '../services/pob2DataLoader';
 import type {
   EquippedGearSlot,
   GearSlotId,
@@ -79,6 +79,7 @@ const MAX_IMPORT_CHARMS = 6;
 const MAX_IMPORT_SPECS = 20;
 const MAX_JEWEL_ITEMS = 50;
 const MAX_ATTRIBUTE_CHOICES = 600;
+const MAX_VARIANT_OVERRIDES = 600;
 const MAX_CONFIG_ENTRIES = 600;
 const MAX_CONFIG_NAME_CHARS = 100;
 const MAX_CONFIG_TEXT_CHARS = 1000;
@@ -212,6 +213,20 @@ function firstChild(node: XmlNode | undefined, tag: string): XmlNode | undefined
   return childNodes(node, tag)[0];
 }
 
+function activeTreeVersionFromXmlRoot(root: XmlNode): string | null {
+  const tree = firstChild(root, 'Tree');
+  const specs = tree ? childNodes(tree, 'Spec') : childNodes(root, 'Spec');
+  if (specs.length === 0) return null;
+  const activeIndex = Math.min(specs.length, Math.max(1, Math.floor(attrNumber(tree, 'activeSpec') ?? 1))) - 1;
+  return attr(specs[activeIndex], 'treeVersion') ?? POB2_TREE_VERSION;
+}
+
+export function activePob2XmlCalculationVersion(xml: string): Pob2CalculationVersion | null {
+  const root = parseXml(xml);
+  if (!root || (root.tag !== 'PathOfBuilding2' && root.tag !== 'PathOfBuilding')) return null;
+  return activeTreeVersionFromXmlRoot(root) === '1_0' ? '1_0' : '0_5';
+}
+
 function textOf(node: XmlNode): string {
   return node.children.filter((c): c is string => typeof c === 'string').join('\n');
 }
@@ -294,6 +309,7 @@ interface SpecSnapshot {
   weaponSetNodes?: Pob2WeaponSetNodes;
   anointedNodeId?: string | null;
   attributeNodeChoices: Record<string, 'str' | 'dex' | 'int'>;
+  variantOverrides: Record<string, string>;
 }
 
 function snapshotOfActive(state: Pob2BuildState, title: string): SpecSnapshot {
@@ -306,6 +322,7 @@ function snapshotOfActive(state: Pob2BuildState, title: string): SpecSnapshot {
     weaponSetNodes: state.weaponSetNodes,
     anointedNodeId: state.anointedNodeId,
     attributeNodeChoices: state.attributeNodeChoices ?? {},
+    variantOverrides: state.variantOverrides ?? {},
   };
 }
 
@@ -319,6 +336,7 @@ function snapshotOfSpec(spec: Pob2TreeSpec): SpecSnapshot {
     weaponSetNodes: spec.weaponSetNodes,
     anointedNodeId: spec.anointedNodeId,
     attributeNodeChoices: spec.attributeNodeChoices ?? {},
+    variantOverrides: spec.variantOverrides ?? {},
   };
 }
 
@@ -658,13 +676,19 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     for (const [nodeId, choice] of Object.entries(spec.attributeNodeChoices)) {
       if (/^\d+$/.test(nodeId) && (choice === 'str' || choice === 'dex' || choice === 'int')) byAttr[choice].push(nodeId);
     }
-    if (byAttr.str.length + byAttr.dex.length + byAttr.int.length > 0) {
+    const variants = Object.entries(spec.variantOverrides).filter(
+      ([nodeId, effectId]) => isNodeIdText(nodeId) && isNodeIdText(effectId),
+    );
+    if (byAttr.str.length + byAttr.dex.length + byAttr.int.length > 0 || variants.length > 0) {
       w.open('Overrides');
-      w.leaf('AttributeOverride', {
-        strNodes: byAttr.str.join(','),
-        dexNodes: byAttr.dex.join(','),
-        intNodes: byAttr.int.join(','),
-      });
+      if (byAttr.str.length + byAttr.dex.length + byAttr.int.length > 0) {
+        w.leaf('AttributeOverride', {
+          strNodes: byAttr.str.join(','),
+          dexNodes: byAttr.dex.join(','),
+          intNodes: byAttr.int.join(','),
+        });
+      }
+      for (const [nodeId, effectId] of variants) w.leaf('VariantOverride', { nodeId, effectId });
       w.close('Overrides');
     }
     w.close('Spec');
@@ -872,9 +896,16 @@ export interface Pob2XmlImport {
 /** Reasons the pinned two-set PoB2 engine must not be presented as an exact verification. */
 export function pob2VerificationBlockers(state: Pob2BuildState): string[] {
   const reasons = new Set(state.formatDiagnostics?.verificationBlockedReasons ?? []);
+  if (state.patchMode === '1.0' || state.treeVersion === '1_0') {
+    reasons.add('내장 PoB2 엔진의 생성 게임 데이터는 0.5 기준이라 1.0 빌드를 정밀 검증할 수 없습니다.');
+  }
   const sets = [state.weaponSetNodes, ...(state.treeSpecs ?? []).map((spec) => spec.weaponSetNodes)];
   if (sets.some((nodes) => (nodes?.set3?.length ?? 0) > 0)) {
     reasons.add('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
+  }
+  const variants = [state.variantOverrides, ...(state.treeSpecs ?? []).map((spec) => spec.variantOverrides)];
+  if (variants.some((entries) => Object.keys(entries ?? {}).length > 0)) {
+    reasons.add('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
   }
   return [...reasons];
 }
@@ -890,6 +921,7 @@ interface ParsedSpec {
   weaponSet3: string[];
   jewelItemIds: Record<string, string>;
   attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
+  variantOverrides: Record<string, string>;
   anointedNode?: string;
 }
 
@@ -936,6 +968,12 @@ function readSpec(node: XmlNode): ParsedSpec {
     for (const id of idList(attr(override, 'dexNodes'))) if (isNodeIdText(id)) attributeChoices[id] = 'dex';
     for (const id of idList(attr(override, 'intNodes'))) if (isNodeIdText(id)) attributeChoices[id] = 'int';
   }
+  const variantOverrides: Record<string, string> = {};
+  for (const override of childNodes(firstChild(node, 'Overrides'), 'VariantOverride')) {
+    const nodeId = attr(override, 'nodeId');
+    const effectId = attr(override, 'effectId');
+    if (nodeId && effectId && isNodeIdText(nodeId) && isNodeIdText(effectId)) variantOverrides[nodeId] = effectId;
+  }
 
   return {
     title: attr(node, 'title') ?? '',
@@ -948,6 +986,7 @@ function readSpec(node: XmlNode): ParsedSpec {
     weaponSet3: weaponSets[2],
     jewelItemIds,
     attributeChoices,
+    variantOverrides,
     anointedNode: attr(node, 'anointedNode'),
   };
 }
@@ -1048,7 +1087,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     warnings.push(`트리 스펙 ${specs.length}개 중 앞의 ${MAX_IMPORT_SPECS}개만 가져왔습니다.`);
     specs = specs.slice(0, MAX_IMPORT_SPECS);
   }
-  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: POB2_TREE_VERSION, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], weaponSet3: [], jewelItemIds: {}, attributeChoices: {} });
+  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: POB2_TREE_VERSION, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], weaponSet3: [], jewelItemIds: {}, attributeChoices: {}, variantOverrides: {} });
   const activeSpecIndex = Math.min(specs.length, Math.max(1, Math.floor(attrNumber(treeNode, 'activeSpec') ?? 1))) - 1;
   const activeSpec = specs[activeSpecIndex];
 
@@ -1177,6 +1216,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     socketedJewels: Record<string, string>;
     jewelItems: Record<string, string>;
     attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
+    variantOverrides: Record<string, string>;
   }> = specs.map((spec, specIdx) => {
     const specLabel = spec.title || String(specIdx + 1);
     const valid = (id: string) => !bundle || Boolean(bundle.tree.nodes[id]);
@@ -1228,7 +1268,15 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       warnings.push(`트리 '${specLabel}'의 능력치 선택 ${choiceEntries.length}개 중 앞의 ${MAX_ATTRIBUTE_CHOICES}개만 가져왔습니다.`);
     }
     const attributeChoices = Object.fromEntries(choiceEntries.slice(0, MAX_ATTRIBUTE_CHOICES)) as Record<string, 'str' | 'dex' | 'int'>;
-    return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, attributeChoices };
+    const variantEntries = Object.entries(spec.variantOverrides);
+    if (variantEntries.length > MAX_VARIANT_OVERRIDES) {
+      warnings.push(`트리 '${specLabel}'의 변형 선택 ${variantEntries.length}개 중 앞의 ${MAX_VARIANT_OVERRIDES}개만 가져왔습니다.`);
+    }
+    const variantOverrides = Object.fromEntries(variantEntries.slice(0, MAX_VARIANT_OVERRIDES));
+    if (variantEntries.length > 0) {
+      verificationBlockedReasons.add('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
+    }
+    return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, attributeChoices, variantOverrides };
   });
 
   const toSpec = (idx: number): Pob2TreeSpec => {
@@ -1245,6 +1293,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
         : {}),
       anointedNodeId: spec.anointedNode ?? null,
       ...(Object.keys(st.attributeChoices).length > 0 ? { attributeNodeChoices: st.attributeChoices } : {}),
+      ...(Object.keys(st.variantOverrides).length > 0 ? { variantOverrides: st.variantOverrides } : {}),
       ...(Object.keys(st.jewelItems).length > 0 ? { jewelItems: st.jewelItems } : {}),
     };
   };
@@ -1407,6 +1456,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     ...settingsState,
     buildName: attr(build, 'buildName')?.trim() || `PoB2 가져온 빌드 (${ascendancyId || classId})`,
     treeVersion: activeSpec.treeVersion,
+    patchMode: activeSpec.treeVersion === '1_0' ? '1.0' : '0.5',
     classId,
     ascendancyId,
     allocatedNodeIds: active.allocated,
@@ -1420,6 +1470,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       : {}),
     ...(anointedNodeId ? { anointedNodeId } : {}),
     ...(Object.keys(activeSpecAttrs.attributeChoices).length > 0 ? { attributeNodeChoices: activeSpecAttrs.attributeChoices } : {}),
+    ...(Object.keys(activeSpecAttrs.variantOverrides).length > 0 ? { variantOverrides: activeSpecAttrs.variantOverrides } : {}),
     ...(Object.keys(active.jewelItems).length > 0 ? { jewelItems: active.jewelItems } : {}),
     ...(Object.keys(pobConfig).length > 0 ? { pobConfig } : {}),
     ...(Object.keys(pobMappedAtImport).length > 0 ? { pobMappedAtImport } : {}),
@@ -1510,6 +1561,7 @@ export function checkSharedItemText(state: Pob2BuildState, names?: SocketableNam
 export async function importUniversalBuildCode(
   input: string,
   bundle?: LoadedPob2Bundle | null,
+  resolveBundle: (version: Pob2CalculationVersion) => Promise<LoadedPob2Bundle> = loadFullPob2Bundle,
 ): Promise<{ format: 'wlp2' | 'pob2_xml' | 'pob2_code'; state: Pob2BuildState; warnings?: string[] } | null> {
   const trimmed = input.trim();
   if (!trimmed) return null;
@@ -1522,7 +1574,16 @@ export async function importUniversalBuildCode(
   }
 
   if (trimmed.startsWith('<')) {
-    const parsed = parsePob2XmlDetailed(trimmed, bundle);
+    const calculationVersion = activePob2XmlCalculationVersion(trimmed);
+    let importBundle = bundle;
+    if (calculationVersion && importBundle?.tree.version !== calculationVersion) {
+      try {
+        importBundle = await resolveBundle(calculationVersion);
+      } catch {
+        return null;
+      }
+    }
+    const parsed = parsePob2XmlDetailed(trimmed, importBundle);
     return parsed ? { format: 'pob2_xml', state: parsed.state, warnings: parsed.warnings } : null;
   }
 
@@ -1530,7 +1591,12 @@ export async function importUniversalBuildCode(
     const rawBytes = base64UrlToBytes(trimmed);
     const inflated = await decompressZlib(rawBytes);
     const xml = new TextDecoder().decode(inflated);
-    const parsed = parsePob2XmlDetailed(xml, bundle);
+    const calculationVersion = activePob2XmlCalculationVersion(xml);
+    let importBundle = bundle;
+    if (calculationVersion && importBundle?.tree.version !== calculationVersion) {
+      importBundle = await resolveBundle(calculationVersion);
+    }
+    const parsed = parsePob2XmlDetailed(xml, importBundle);
     return parsed ? { format: 'pob2_code', state: parsed.state, warnings: parsed.warnings } : null;
   } catch {
     return null;

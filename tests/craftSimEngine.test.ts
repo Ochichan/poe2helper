@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   applyCraftStep, availableEssences, craftItemText, createCraftItem, eligibleCraftMods, isCraftBase,
-  runCraftSimulation, type CraftItem, type CraftStep, type CraftPlan,
+  createCraftTargetPreview, runCraftSimulation, type CraftItem, type CraftStep, type CraftPlan,
 } from '../src/engine/craftSimEngine';
 import type { CraftBase, CraftDb } from '../src/types/craftDb';
 import { parsePoe2ItemText } from '../src/engine/itemParser';
+import { mergeReleaseCraftDb } from '../src/services/pob2DataLoader';
 
 const db: CraftDb = JSON.parse(readFileSync('public/data/poe2-craft-db.json', 'utf8'));
+const releaseDb = mergeReleaseCraftDb(db, JSON.parse(readFileSync('public/data/poe2-release-craft-db.json', 'utf8')));
 const base = (name: string) => db.bases.find(b => b.nameEn === name && isCraftBase(b))!;
 const wand = base('Attuned Wand');
 const bow = base('Crude Bow');
@@ -27,6 +29,36 @@ function example(b = wand, ilvl = 82, full = false) {
 }
 
 describe('equipment craft steps', () => {
+  it.each(['Gothic Sword', 'Hexed Blade'])('plans exact 1.0 affixes for new %s bases without inventing roll odds', (name) => {
+    const releaseBase = releaseDb.bases.find(base => base.nameEn === name)!;
+    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.1', probabilityModel: 'unavailable', calculatorSupported: false });
+    const pool = eligibleCraftMods(releaseDb, releaseBase.id, 82);
+    expect(pool.length).toBeGreaterThan(100);
+    expect(pool.every(mod => releaseBase.poolModIds?.includes(mod.id) && mod.level <= 82)).toBe(true);
+    const target = pool.find(mod => mod.id === 'LocalIncreasedPhysicalDamagePercent8') ?? pool[0];
+    expect(target.tier).toBe(1);
+    expect(eligibleCraftMods(releaseDb, releaseBase.id, Math.max(1, target.level - 1)).map(mod => mod.id)).not.toContain(target.id);
+    const sameGroup = pool.find(mod => mod.group === target.group && mod.id !== target.id)!;
+    expect(() => createCraftTargetPreview(releaseDb, releaseBase.id, 82, [target.id, sameGroup.id]))
+      .toThrow('같이 장착할 수 없는');
+    const preview = createCraftTargetPreview(releaseDb, releaseBase.id, 82, [target.id]);
+    const raw = craftItemText(releaseDb, preview);
+    expect(raw).toContain(`Item Class: ${releaseBase.itemClass}`);
+    expect(raw).toContain(name);
+    expect(raw).not.toMatch(/\(-?\d+(?:\.\d+)?--?\d/);
+    expect(applyCraftStep(releaseDb, createCraftItem(releaseBase.id, 82), { action: 'transmute' }, 1))
+      .toMatchObject({ ok: false, error: expect.stringContaining('검증된 기본 화폐') });
+    expect(() => runCraftSimulation(releaseDb, { item: createCraftItem(releaseBase.id, 82), steps: [{ action: 'transmute' }],
+      targetModIds: [target.id], trials: 1000, seed: 1 })).toThrow('결과 가중치');
+  });
+
+  it('uses the 1.0 pool for a previous base while retaining only explicit calculator compatibility', () => {
+    const releaseWand = releaseDb.bases.find(base => base.nameEn === 'Attuned Wand')!;
+    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.1', calculatorSupported: false, probabilityModel: 'unavailable' });
+    expect(releaseWand.poolModIds).toContain('MoreSpellDamageOnWeapon1');
+    expect(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => mod.id)).not.toContain('not-a-release-mod');
+  });
+
   it('uses the first matching spawn key including a zero and enforces ilvl', () => {
     const tags = new Set(wand.tags);
     const pool = eligibleCraftMods(db, wand.id, 12);
@@ -154,12 +186,11 @@ describe('equipment craft steps', () => {
     expect(applyCraftStep(db, forged, { action: 'forgemark', markedModId: fixed.modId }, 1).ok).toBe(false);
   });
 
-  it.each([[bow, 'komaki'], [helmet, 'eldra'], [ring, 'rithva']] as const)('uses the appropriate bloodvial at endgame', (b, vial) => {
+  it.each([['komaki', bow], ['eldra', helmet], ['rithva', ring], ['sevira', ring]] as const)('does not invent a %s bloodvial pool at endgame', (vial, b) => {
     const rare = example(b, 82, true);
     const target = rare.mods.find(m => mods.get(m.modId)?.type === 'Suffix')!;
-    const forged = use(rare, { action: 'forgemark', markedModId: target.modId, vial });
-    expect(forged.mods).toHaveLength(6);
-    expect(mods.get(forged.mods.find(m => m.fractured)!.modId)?.type).toBe('Suffix');
+    expect(applyCraftStep(db, rare, { action: 'forgemark', markedModId: target.modId, vial }, 1))
+      .toMatchObject({ ok: false, error: expect.stringContaining('확률') });
     expect(applyCraftStep(db, rare, { action: 'forgemark', markedModId: target.modId }, 1).ok).toBe(false);
   });
 

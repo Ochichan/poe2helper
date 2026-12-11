@@ -296,7 +296,7 @@ export const INITIAL_OFFICIAL_BUILD_GUIDE: OfficialBuildGuide = {
       max_level: 90,
       title: '5~6막 오리아스 · 아틀라스 진입',
       skills_note: '<b>{ 1.0 트리 치명타 확률 축소 대응 }</b> 일반 트리 치확 대신 켈라리 치명타 약점 + 주얼 소켓 63개 군집 집중.',
-      weapon_note: '81+ 베이스 획득 시 진홍빛 철 + 코마키/엘드라 약병으로 분열 재련 시도.',
+      weapon_note: '분열 재련 전 게임 안에서 재료 대상과 후보를 다시 확인하세요. 약병별 후보 연결과 실제 확률은 현재 미확인입니다.',
       armour_note: '회피/ES 하이브리드 + 룬 수호(Runic Ward) 세팅으로 T15 보스 1타 방지.',
       ring_amulet_note: '정신력 +40 이상 목걸이 확보 시 4오라 풀가동 가능.',
     },

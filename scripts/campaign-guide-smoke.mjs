@@ -107,6 +107,14 @@ await runOfflineBrowser(async page => {
 
   await act(5).click();
   await page.getByLabel('5막 미리보기').waitFor();
+  assert.equal(await manual.locator('option').count(), 18);
+  await manual.selectOption('blighted-crypt');
+  await page.getByLabel('선택한 구역 안내').getByRole('button', { name: /역병.*보상 체크/ }).waitFor();
+  await act(6).click();
+  await page.getByLabel('6막 미리보기').waitFor();
+  assert.equal(await manual.locator('option').count(), 8);
+  console.log('PASS release campaign: 17+7 playable areas plus two towns, and the Blighted reward are browsable');
+  await act(5).click();
   await button('오리아스 메모 추가').click();
   await page.getByPlaceholder(/구역명/).fill('오리아스 검증 지점');
   await page.getByPlaceholder('보상 또는 보스명').fill('지도 조각');

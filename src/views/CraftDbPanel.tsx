@@ -42,7 +42,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const slot = base && isCraftBase(base) && !specialCraftBase(base) ? craftGearSlot(base) : null;
   const weights = useMemo(() => {
     const bundle = store.pob2Bundle;
-    if (!bundle || !slot) return new Map<string, StatWeightResult>();
+    if (!bundle || bundle.tree.version !== '0_5' || !slot) return new Map<string, StatWeightResult>();
     const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, store.pob2State, slot);
     return new Map(report.weights.map(w => [w.statId, w]));
   }, [slot, store.pob2State, store.pob2Bundle]);
@@ -83,7 +83,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   return <section className="craft-db" aria-label="통합 제작 데이터베이스">
     <section className="panel">
       <header className="panel-header"><h2 className="panel-title">통합 DB</h2>
-        <span className="panel-hint">PoB2 {db.pob2Commit.slice(0, 7)}</span></header>
+        <span className="panel-hint">{db.releaseSource ? db.releaseSource.gameVersion + ' mods_by_base 제작 풀' : '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7)}</span></header>
       <div className="panel-body">
         <div className="craft-db-search">
           <label className="craft-search-box"><Search size={16} aria-hidden="true" />
@@ -124,7 +124,9 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
     {base && <section className="panel">
       <header className="panel-header"><div><div className="craft-hit-type">{pobItemTypeKo(base.slot)}</div>
         <h2 className="panel-title">{base.nameKo ?? base.nameEn}</h2></div>
-        <button type="button" className="btn btn-primary" onClick={onSimulate}>제작 시뮬레이터로 열기</button>
+        <button type="button" className="btn btn-primary" onClick={onSimulate}>
+          {base.probabilityModel === 'unavailable' ? '목표 옵션 계획으로 열기' : '제작 시뮬레이터로 열기'}
+        </button>
       </header>
       <div className="panel-body">
         <div className="craft-db-controls">
@@ -134,7 +136,8 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           <input className="input" aria-label="베이스 옵션 필터" placeholder="이 베이스의 옵션 필터" value={poolQuery}
             onChange={e => setPoolQuery(e.target.value)} />
         </div>
-        <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.</p>
+        <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.
+          {base.probabilityModel === 'unavailable' && ' 후보·접두/접미·요구 아이템 레벨은 1.0.0.1 mods_by_base 기준이며 결과 확률은 제공하지 않습니다.'}</p>
         <div className="craft-db-targets" aria-label="목표 옵션">
           <strong>목표 {targets.length}개</strong>
           {targets.map(m => <button type="button" className="btn btn-sm" key={m.id} onClick={() => toggleTarget(m)}>

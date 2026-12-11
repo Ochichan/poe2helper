@@ -1,6 +1,7 @@
 export interface Pob2TreeNode {
   id: string;
   name: string;
+  nameKo?: string;
   x: number;
   y: number;
   kind: 'start' | 'small' | 'notable' | 'keystone' | 'jewel' | 'ascStart' | 'ascSmall' | 'ascNotable';
@@ -26,6 +27,7 @@ export interface Pob2TreeNode {
 
 export interface Pob2TreeChoiceEffect {
   id: string;
+  name?: string;
   grantedSkill?: string;
   grantedSkillProperties?: string[];
   grantedSkillStats?: string[];
@@ -83,6 +85,20 @@ export interface Pob2TreeData {
   provenance?: Pob2TreeProvenance;
   /** All official 1.0 recipes, including anoint-only nodes omitted from the visual graph. */
   launchAnoints?: Record<string, Pob2LaunchAnoint>;
+  launchNamesKo?: Readonly<Record<string, string>>;
+  calculation?: Pob2CalculationDataProvenance;
+}
+
+export interface Pob2CalculationDataProvenance {
+  gameVersion: string;
+  dataVersion: string;
+  source: string;
+  sourceSha256: string;
+  generatedBy: string;
+  levelRange: [number, number];
+  activeSkillIds: string[];
+  coverage: 'verified_attack_base_multiplier';
+  limitations: string[];
 }
 
 export interface Pob2ActiveSkill {
@@ -100,7 +116,14 @@ export interface Pob2ActiveSkill {
   spiritCost: number;
   isAttack: boolean;
   isBuff: boolean;
+  /** False keeps the released gem selectable/importable without inventing numerical output. */
+  calculationAvailable?: boolean;
+  unavailableReason?: string;
   dmgMultLv20: number;
+  /** Exact client-derived attack multiplier by gem level when the source provides it. */
+  damageMultiplierByLevel?: Record<string, number>;
+  /** Verified client field, retained for audit but not applied without complete PoB semantics. */
+  attackSpeedModifierPct?: number;
   baseMinLv20: number;
   baseMaxLv20: number;
   desc: string;
@@ -125,6 +148,8 @@ export interface Pob2SupportGem {
   manaMult: number;
   spiritAdd: number;
   desc: string;
+  calculationAvailable?: boolean;
+  unavailableReason?: string;
 }
 
 export interface Pob2GemsData {
@@ -132,6 +157,7 @@ export interface Pob2GemsData {
   version: string;
   activeSkills: Pob2ActiveSkill[];
   supportGems: Pob2SupportGem[];
+  calculation?: Pob2CalculationDataProvenance;
 }
 
 export interface Pob2SocketableItem {
@@ -159,6 +185,23 @@ export interface Pob2SocketablesData {
   version: string;
   socketables: Pob2SocketableItem[];
   jewels: Pob2JewelItem[];
+  calculation?: Pob2CalculationDataProvenance;
+}
+
+export type Pob2CalculationConfidence = 'verified_base' | 'partial' | 'estimate';
+
+export interface Pob2CalculationRuntimeInfo {
+  dataVersion: string;
+  gameVersion: string | null;
+  engine: 'ts_fast';
+  confidence: Pob2CalculationConfidence;
+  verifiedBaseMultiplier: boolean;
+  verifiedBaseMultiplierPct: number | null;
+  /** Primary main-hand weapon average multiplied by the verified coefficient; not complete skill damage. */
+  primaryWeaponBaseHit: number | null;
+  verifiedAttackSpeedModifierPct: number | null;
+  completeDpsAvailable: boolean;
+  limitations: string[];
 }
 
 export type GearSlotId =
@@ -313,6 +356,8 @@ export interface Pob2TreeSpec {
   treeVersion?: string;
   anointedNodeId?: string | null;
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
+  /** PoB2 1.0 passive variant selection: passive node id -> effect id. */
+  variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
 }
 
@@ -391,6 +436,8 @@ export interface Pob2BuildState {
   activeTreeSpecId?: string;
   atlasNodeIds?: string[];
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
+  /** PoB2 1.0 passive variant selection: passive node id -> effect id. */
+  variantOverrides?: Record<string, string>;
   jewelItems?: Record<string, string>;
   pobConfig?: Record<string, number | boolean | string>;
   /** Import-time mapped defaults omitted on export while unchanged. */
@@ -468,6 +515,7 @@ export interface Pob2OptimalSupportLinksResult {
 }
 
 export interface Pob2CalcReport {
+  calculation: Pob2CalculationRuntimeInfo;
   activeSkill: Pob2ActiveSkill | null;
   activeSetup: SkillLinkSetup | null;
   effectiveGemLevel: number;

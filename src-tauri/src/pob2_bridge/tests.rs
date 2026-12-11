@@ -278,6 +278,9 @@ fn bundle_parses_and_matches_pin() {
     let b = bundle::shared().expect("bundle loads and both hashes match");
     assert_eq!(b.len(), pin.files);
     assert_eq!(b.data_bytes() as u64, pin.raw_bytes);
+    assert_eq!(pin.calculation.tree_version, "0_5");
+    assert!(pin.calculation.game_patch.is_none());
+    assert_eq!(pin.calculation.coverage, "pob2-generated-data-at-commit");
     assert!(b.get("src/Modules/Common.lua").is_some());
     let mut bad = pin.clone();
     bad.container_sha256 = "0".repeat(64);

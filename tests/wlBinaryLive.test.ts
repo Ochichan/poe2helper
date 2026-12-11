@@ -55,7 +55,7 @@ import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { AppStore } from '../src/store/useAppStore';
 import type { DisplayPreferences, GearSlotId, Pob2BuildState, SavedBuildEntry } from '../src/types/pob2';
 
-const WL_BIN = path.resolve(
+const WL_BIN = process.env.WL_TEST_BINARY ?? path.resolve(
   process.cwd(),
   'src-tauri',
   'target',
@@ -387,6 +387,14 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
         return { ok: true };
       },
       rejectAiProposal: (id: string) => { store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p)); },
+      deleteAiProposal: (id: string) => {
+        const found = store.aiProposals.some((p: BuildProposal) => p.id === id);
+        if (!found) return { ok: false, errorKo: 'not found' };
+        store.aiProposals = store.aiProposals.filter((p: BuildProposal) => p.id !== id);
+        if (store.previewAiProposalId === id) store.previewAiProposalId = null;
+        if (store.pob2CompareRef?.proposalId === id) store.pob2CompareRef = null;
+        return { ok: true };
+      },
       executeAiToolCommand: (name: string, args: Record<string, unknown>) => {
         if (!AI_TOOL_DEFS.some((t) => t.name === name)) {
           return { ok: false, labelKo: name, summaryKo: 'blocked', data: { error: 'not allowed' } };
@@ -546,6 +554,15 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
     const propApply = await runWl(['ai.proposal.apply', '--id', aiAskJson.proposals[0].id, '--compact']);
     expect(propApply.status).toBe(0);
     expect(JSON.parse(propApply.stdout).applied).toBe(aiAskJson.proposals[0].id);
+    const buildAfterProposal = structuredClone(store.pob2State);
+    const propDelete = await runWl(['ai.proposal.delete', '--id', aiAskJson.proposals[0].id, '--compact']);
+    expect(propDelete.status).toBe(0);
+    expect(JSON.parse(propDelete.stdout)).toMatchObject({
+      deleted: aiAskJson.proposals[0].id,
+      status: 'applied',
+      buildChangesPreserved: true,
+    });
+    expect(store.pob2State).toEqual(buildAfterProposal);
 
     const a2uiDisp = await runWl(['ai.a2ui.dispatch', '--surfaceId', 'live-s', '--fn', 'jumpToTreeNode', '--args', '{"nodeId":"1"}', '--compact']);
     expect(a2uiDisp.status).toBe(0);

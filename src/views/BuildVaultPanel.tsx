@@ -29,6 +29,7 @@ import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences, Pob2PatchMode } from '../types/pob2';
+import { CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildVaultPanelProps {
   store: AppStore;
@@ -157,7 +158,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (nextMode === patchMode) return;
     store.setPob2State((prev) => applyPob2PatchModeTransition(prev, nextMode));
     if (nextMode === '1.0') {
-      store.pushToast('gold', '1.0 정복자 프리뷰 모드 활성', '6막 저항 페널티(-60%), 호신부 6칸 확장(기존 유지), 1.0 패치 규칙이 적용되었습니다.');
+      store.pushToast('gold', '1.0 부분 검증 모드 활성', '저장 데이터는 유지됩니다. 전체 DPS 대신 클라이언트 검증 주 스탯셋 계수만 표시합니다.');
     } else {
       store.pushToast('gold', '0.5 번들 기준 모드 전환', '0.5 저항 페널티·퀘스트 보상·호신부 3칸 기준으로 복원했습니다.');
     }
@@ -165,6 +166,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {report && <CalculationCoverageNotice report={report} />}
       <div className="equal-split">
         <section className="panel stretch-panel" aria-label="로컬 빌드 보관함">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -226,13 +228,15 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 420, overflowY: 'auto' }}>
                 {savedBuilds.map((entry) => {
                   const isActive = store.activeSavedBuildId === entry.id;
-                  const entryReport = bundle
-                    ? calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, entry.state)
+                  const entryBundle = store.pob2BundleForState(entry.state);
+                  const entryReport = entryBundle
+                    ? calculatePob2Build(entryBundle.tree, entryBundle.gems, entryBundle.socketables, entry.state)
                     : null;
-                  const clsName = bundle?.tree.classes.find((c) => c.id === entry.state.classId)?.nameKo ?? entry.state.classId;
+                  const clsName = entryBundle?.tree.classes.find((c) => c.id === entry.state.classId)?.nameKo ?? entry.state.classId;
                   return (
                     <div
                       key={entry.id}
+                      aria-label={`보관함 빌드 ${entry.nameKo}`}
                       style={{
                         border: `1px solid ${isActive ? 'var(--gold)' : 'var(--border-subtle)'}`,
                         borderRadius: 6,
@@ -295,7 +299,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap', gap: 6 }}>
                         <span className="num">
                           {entryReport
-                            ? `DPS ${entryReport.effectiveDps.toLocaleString()} · EHP ${entryReport.overallEhp.toLocaleString()} · 생존 ${entryReport.survivalGrade}`
+                            ? `DPS ${completeDpsText(entryReport)} · ${entryReport.calculation.completeDpsAvailable ? 'EHP' : '부분 추정 EHP'} ${entryReport.overallEhp.toLocaleString()} · 생존 ${entryReport.survivalGrade}`
                             : '계산 대기 중'}
                         </span>
                         <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
@@ -414,12 +418,12 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   className={`segmented-btn ${patchMode === '1.0' ? 'active' : ''}`}
                   onClick={() => handleSwitchPatchMode('1.0')}
                 >
-                  1.0 정복자 프리뷰
+                  1.0 부분 검증
                 </button>
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
-                  ? '캠페인 완료 프리셋은 저항 페널티 -60%를 사용하며 호신부를 최대 6칸까지 편집할 수 있습니다. 간이 계산에서 트리 치확을 제외하거나 실험용으로 동일 보조를 중복 계산할 수 있습니다. 실제 1.0 트리에는 치확 증가 효과가 일부 남습니다.'
+                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 주 스탯셋의 레벨별 기본 적중 계수와 공격 속도 필드만 클라이언트에서 검증됐으며, 보조 젬 효과와 전체 DPS는 검증 불가로 표시합니다. 전환해도 저장된 스킬·장비·패시브를 자동 교체하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>
@@ -501,7 +505,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
           </h2>
           {report && (
             <span className="panel-hint num">
-              현재: {pob.buildName} · DPS {report.effectiveDps.toLocaleString()}
+              현재: {pob.buildName} · DPS {completeDpsText(report)}
             </span>
           )}
         </div>

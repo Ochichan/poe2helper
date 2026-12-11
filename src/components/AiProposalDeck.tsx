@@ -9,12 +9,14 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { previewProposalOnState, type ProposalPreviewResult } from '../ai/proposalEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { BuildProposal, BuildProposalDelta } from '../types/ai';
 import type { Pob2CalcReport } from '../types/pob2';
+import { CalculationCoverageNotice } from '../views/build/CalculationCoverageNotice';
 
 function formatDeltaShort(d: BuildProposalDelta): string {
   if (d.delta === 0) return `${d.after.toLocaleString()}${d.unit}`;
@@ -69,16 +71,17 @@ export function AiProposalCard({
 
   const isPreviewing = store.previewAiProposalId === proposal.id;
   const isComparing = store.pob2CompareRef?.proposalId === proposal.id;
+  const fullCalculationAvailable = store.pob2Report?.calculation.completeDpsAvailable ?? true;
 
   const livePreview = useMemo<ProposalPreviewResult | null>(() => {
-    if (!store.pob2Bundle) return null;
+    if (!store.pob2Bundle || !fullCalculationAvailable) return null;
     if (!isStale && proposal.deltas.length > 0 && !expanded) return null;
     return previewProposalOnState(store.pob2Bundle, store.pob2State, proposal);
-  }, [store.pob2Bundle, store.pob2State, proposal, isStale, expanded]);
+  }, [store.pob2Bundle, store.pob2State, proposal, isStale, expanded, fullCalculationAvailable]);
 
   const effectiveDeltas = isStale && livePreview ? livePreview.deltas : proposal.deltas;
   const effectiveChanges = isStale && livePreview ? livePreview.changesKo : proposal.changesKo;
-  const keyDeltas = effectiveDeltas.slice(0, compact ? 4 : 4);
+  const keyDeltas = fullCalculationAvailable ? effectiveDeltas.slice(0, compact ? 4 : 4) : [];
   const treeRelated = hasPassiveTreeChange(proposal);
   const canToggleDetails = effectiveChanges.length > 2 || effectiveDeltas.length > 0;
 
@@ -138,6 +141,12 @@ export function AiProposalCard({
         </div>
       </header>
 
+      {!fullCalculationAvailable && (
+        <div className="a2ui-stale-note">
+          1.0 전체 계산이 검증되지 않아 이 제안의 수치, 재계산, 최적화 적용을 사용할 수 없습니다. 제안 기록은 그대로 보존됩니다.
+        </div>
+      )}
+
       {keyDeltas.length > 0 && (
         <div className={`ai-prop-kpi-grid ${compact ? 'compact' : ''}`}>
           {keyDeltas.map((d) => (
@@ -155,7 +164,7 @@ export function AiProposalCard({
         </div>
       )}
 
-      {!isStale && proposal.weaponSetComparison && (
+      {fullCalculationAvailable && !isStale && proposal.weaponSetComparison && (
         <div className="table-x-scroll" aria-label="무기 세트별 제안 비교">
           <div className="ai-prop-summary">
             일반 추가 지출 {proposal.weaponSetComparison.paidDelta}P · 환불 {proposal.weaponSetComparison.refundNodeCount}P ·{' '}
@@ -213,7 +222,7 @@ export function AiProposalCard({
         </ul>
       )}
 
-      {expanded && effectiveDeltas.length > 0 && (
+      {fullCalculationAvailable && expanded && effectiveDeltas.length > 0 && (
         <div className="table-x-scroll">
           <table className="data-table a2ui-table">
             <thead>
@@ -251,7 +260,7 @@ export function AiProposalCard({
       )}
 
       <div className="ai-prop-actions">
-        {proposal.status === 'pending' && !isStale && (
+        {fullCalculationAvailable && proposal.status === 'pending' && !isStale && (
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -261,7 +270,7 @@ export function AiProposalCard({
             적용
           </button>
         )}
-        {proposal.status === 'pending' && isStale && (
+        {fullCalculationAvailable && proposal.status === 'pending' && isStale && (
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -328,6 +337,20 @@ export function AiProposalCard({
             기각
           </button>
         )}
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          aria-label={`제안 삭제: ${proposal.titleKo}`}
+          title={
+            proposal.status === 'applied'
+              ? '제안 기록만 삭제합니다. 이미 적용된 빌드 변경은 유지됩니다.'
+              : '이 제안 기록을 삭제합니다.'
+          }
+          onClick={() => store.deleteAiProposal(proposal.id)}
+        >
+          <Trash2 size={11} />
+          삭제
+        </button>
       </div>
     </article>
   );
@@ -389,6 +412,17 @@ export function AiProposalCompareMatrix({
 
   if (!store.pob2Bundle || !baseReport) {
     return null;
+  }
+
+  if (!baseReport.calculation.completeDpsAvailable) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <CalculationCoverageNotice report={baseReport} compact />
+        <div className="ai-prop-empty">
+          1.0 전체 계산 의미론이 검증되기 전에는 수치 기반 AI 제안 비교·재계산·최적화 적용을 제공하지 않습니다.
+        </div>
+      </div>
+    );
   }
 
   if (store.aiProposals.length === 0) {
@@ -634,6 +668,20 @@ export function AiProposalCompareMatrix({
                         >
                           <GitCompareArrows size={11} />
                           세부 비교
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          aria-label={`제안 삭제: ${proposal.titleKo}`}
+                          title={
+                            proposal.status === 'applied'
+                              ? '제안 기록만 삭제합니다. 이미 적용된 빌드 변경은 유지됩니다.'
+                              : '이 제안 기록을 삭제합니다.'
+                          }
+                          onClick={() => store.deleteAiProposal(proposal.id)}
+                        >
+                          <Trash2 size={11} />
+                          삭제
                         </button>
                       </div>
                     </td>

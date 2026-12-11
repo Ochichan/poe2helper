@@ -1,4 +1,6 @@
 import verifiedGemNames from '../data/guideGemNames.json';
+import releaseCatalog from '../data/poe2ReleaseCatalog.json';
+import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import { officialTradeSearchUrl } from './tradeEngine';
@@ -17,6 +19,8 @@ export interface CatalogEntry {
   keywords: string;
 }
 
+export const RELEASE_CATALOG_SOURCE = releaseCatalog.source;
+
 export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): CatalogEntry[] {
   const entries: CatalogEntry[] = [];
   function add(kind: CraftKind, id: string, nameEn: string, nameKo: string | null, detail: string) {
@@ -26,9 +30,20 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     const stats = Object.entries({ ...b.weapon, ...b.armour }).map(([name, value]) => name + ' ' + value);
     const requirements = Object.entries(b.requirements).map(([name, value]) => name + ' ' + value);
     add('base', b.id, b.nameEn, b.nameKo, [
-      b.slot, '드롭 레벨 · ' + (b.dropLevel ?? '미확인'), b.implicit, requirements.length ? '장착 요구 · ' + requirements.join(' / ') : '',
+      b.itemClass ?? b.slot, b.dataVersion ? `게임 데이터 · ${b.dataVersion}` : '',
+      b.poolModIds ? `mods_by_base 확정 후보 · ${b.poolModIds.length}개` : '',
+      b.probabilityModel === 'unavailable' ? '결과 가중치 · 미공개' : '',
+      '드롭 레벨 · ' + (b.dropLevel ?? '미확인'), b.implicit, requirements.length ? '장착 요구 · ' + requirements.join(' / ') : '',
       stats.join(' / '), b.tags.join(' · '),
     ].filter(Boolean).join('\n'));
+  }
+  const representedBaseIds = new Set(db.bases.map(base => base.id));
+  for (const base of releaseCatalog.bases) {
+    if (representedBaseIds.has(base.id)) continue;
+    add('base', base.id, base.nameEn, null, [
+      base.itemClass, '드롭 레벨 · ' + base.dropLevel, base.tags.join(' · '),
+      '1.0.0.1 출시 카탈로그 전용 · 옵션 풀과 제작 시뮬레이션은 아직 지원하지 않음',
+    ].join('\n'));
   }
   for (const m of db.mods) {
     const ko = m.stats.map(s => s.textKo).filter(Boolean).join(' / ');
@@ -40,12 +55,26 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     add('special', m.id, m.lines.join(' / '), m.stats.map(s => s.textKo).filter(Boolean).join(' / ') || null,
       [specialNames[m.slot], side, 'iLv ' + m.level, m.group, ...m.modTags].join(' · '));
   }
+  for (const mod of bloodforgedSuffixes.rows) {
+    add('special', mod.id, mod.text ?? mod.id, null, [
+      '1.0.0.1 혈흔 전용 접미 후보', `요구 레벨 · ${mod.level}`,
+      mod.factionTags.join(' · '), mod.spawnWeights.map(weight => `${weight.tag}=${weight.weight}`).join(' · '),
+      '후보 태그이며 실제 등장 확률은 공개 데이터로 산정할 수 없음',
+    ].join('\n'));
+  }
   const modText = new Map([...db.mods, ...db.essenceOnlyMods].map(mod => [mod.id, mod.lines.join(' / ')]));
   for (const e of db.essences) {
     add('essence', e.id, e.nameEn, e.nameKo,
       Object.entries(e.mods).map(([slot, id]) => slot + ' · ' + (modText.get(id) ?? id + ' (효과 미확인)')).join('\n'));
   }
   for (const u of db.uniques) add('unique', u.id, u.nameEn, u.nameKo, u.rawText);
+  const representedUniqueNames = new Set(db.uniques.map(unique => unique.nameEn));
+  for (const unique of releaseCatalog.uniques) {
+    if (representedUniqueNames.has(unique.nameEn)) continue;
+    add('unique', unique.id, unique.nameEn, null,
+      [unique.itemClass, unique.origin ? '기원 · ' + unique.origin : '',
+        '1.0.0.1 출시 카탈로그 전용 · 고유 옵션 텍스트는 미포함'].filter(Boolean).join('\n'));
+  }
   if (bundle) {
     const names: Readonly<Record<string, string>> = verifiedGemNames;
     for (const g of [...bundle.gems.activeSkills, ...bundle.gems.supportGems]) {

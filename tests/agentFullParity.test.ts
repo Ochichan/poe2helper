@@ -629,6 +629,24 @@ function createStatefulMockStore() {
     rejectAiProposal: (id: string) => {
       store.aiProposals = store.aiProposals.map((p: BuildProposal) => (p.id === id ? { ...p, status: 'rejected' } : p));
     },
+    deleteAiProposal: (id: string) => {
+      const proposal = store.aiProposals.find((p: BuildProposal) => p.id === id);
+      if (!proposal) return { ok: false, errorKo: 'not found' };
+      store.aiProposals = store.aiProposals.filter((p: BuildProposal) => p.id !== id);
+      store.aiThreads = store.aiThreads.map((thread: AiChatThread) => ({
+        ...thread,
+        messages: thread.messages.map(message => ({
+          ...message,
+          proposalIds: message.proposalIds.filter(proposalId => proposalId !== id),
+          surfaces: message.surfaces.filter(surface =>
+            !Object.values(surface.components).some(component => component.properties?.proposalId === id)),
+        })),
+      }));
+      if (store.previewAiProposalId === id) store.previewAiProposalId = null;
+      if (store.pob2CompareRef?.proposalId === id) store.pob2CompareRef = null;
+      if (store.canUndoProposalId === id) store.canUndoProposalId = null;
+      return { ok: true };
+    },
     rebaseAiProposal: (id: string) => {
       const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
       if (!prop) return { ok: false, errorKo: 'not found' };
@@ -644,7 +662,7 @@ function createStatefulMockStore() {
       const prop = store.aiProposals.find((p: BuildProposal) => p.id === id);
       if (!prop) return false;
       const preview = previewProposalOnState(bundle, store.pob2State, prop);
-      store.pob2CompareRef = { labelKo: `AI 제안 · ${prop.titleKo}`, state: preview.simulatedState };
+      store.pob2CompareRef = { labelKo: `AI 제안 · ${prop.titleKo}`, state: preview.simulatedState, proposalId: prop.id };
       store.pob2CompareReport = preview.afterReport;
       return true;
     },
@@ -670,6 +688,7 @@ function createStatefulMockStore() {
     dispatchA2uiAction: async (dispatch: A2uiActionDispatch) => {
       if (dispatch.call.function === 'applyProposal') return store.applyAiProposal(String(dispatch.resolvedArgs.proposalId));
       if (dispatch.call.function === 'rejectProposal') { store.rejectAiProposal(String(dispatch.resolvedArgs.proposalId)); return { ok: true }; }
+      if (dispatch.call.function === 'deleteProposal') return store.deleteAiProposal(String(dispatch.resolvedArgs.proposalId));
       if (dispatch.call.function === 'jumpToTreeNode') { store.activeView = 'build'; store.buildSubTab = 'tree'; return { ok: true }; }
       return { ok: true };
     },
@@ -975,7 +994,14 @@ describe('wl CLI command registry coverage', () => {
     await call('build.compare.set', { proposal: propList.proposals[0].id });
     await call('ai.proposal.rebase', { id: propList.proposals[0].id });
     await call('ai.proposal.preview', {});
-    await call('ai.proposal.apply', { id: propList.proposals[0].id });
+    const appliedProposalId = propList.proposals[0].id;
+    await call('ai.proposal.apply', { id: appliedProposalId });
+    const appliedBuildState = structuredClone(store.pob2State);
+    const deletedProposal = await call('ai.proposal.delete', { id: appliedProposalId });
+    expect(deletedProposal).toMatchObject({ deleted: appliedProposalId, status: 'applied', buildChangesPreserved: true });
+    expect(store.pob2State).toEqual(appliedBuildState);
+    expect(store.aiProposals.some((proposal: BuildProposal) => proposal.id === appliedProposalId)).toBe(false);
+    expect(store.pob2CompareRef).toBeNull();
     const ask2 = await call('ai.ask', { prompt: '생존 EHP 효율 패시브 제안해 줘' });
     if (ask2.proposals.length > 0) {
       const rejectedId = ask2.proposals[0].id;

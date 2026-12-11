@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { BudgetTierId, BuildProposal, BuildProposalAudit } from '../../types/ai';
@@ -31,6 +32,7 @@ import type { A2uiActionDispatch, A2uiComponentNode, A2uiSurfaceState } from './
 interface SurfaceRendererProps {
   surface: A2uiSurfaceState;
   proposals: readonly BuildProposal[];
+  completeDpsAvailable?: boolean;
   currentBuildFingerprint?: string;
   canUndoProposalId?: string | null;
   onDispatchAction: (dispatch: A2uiActionDispatch) => void;
@@ -105,6 +107,7 @@ function hasProposalTreeOps(proposal?: BuildProposal): boolean {
 export function A2uiSurfaceRenderer({
   surface,
   proposals,
+  completeDpsAvailable = true,
   currentBuildFingerprint,
   canUndoProposalId,
   onDispatchAction,
@@ -115,6 +118,20 @@ export function A2uiSurfaceRenderer({
     setLocalModel(surface.dataModel);
   }, [surface.surfaceId, surface.dataModel]);
   const dataModel = localModel;
+
+  function unavailableProposalCard(nodeId: string, proposal?: BuildProposal) {
+    if (!proposal) return null;
+    return (
+      <div key={nodeId} className="a2ui-card" data-proposal-id={proposal.id}>
+        <strong>{proposal.titleKo}</strong>
+        <p>현재 계산 버전으로는 이 제안의 전체 DPS를 검증할 수 없습니다.</p>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onDispatchAction({
+          surfaceId: surface.surfaceId, call: { function: 'deleteProposal', arguments: { proposalId: proposal.id } },
+          resolvedArgs: { proposalId: proposal.id },
+        })}>제안 삭제</button>
+      </div>
+    );
+  }
 
   const proposalMap = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 
@@ -475,6 +492,8 @@ export function A2uiSurfaceRenderer({
       case 'BuildDiffCard': {
         const proposalId = asString(props.proposalId);
         const proposal = proposalId ? proposalMap.get(proposalId) : undefined;
+        if (proposalId && !proposal) return null;
+        if (!completeDpsAvailable) return unavailableProposalCard(node.id, proposal);
         const title = asString(props.title, proposal?.titleKo ?? '빌드 변경 제안');
         const summary = asString(props.summary, proposal?.summaryKo ?? '');
         const changes = proposal?.changesKo ?? (Array.isArray(props.changes) ? props.changes.map((c) => asString(c)) : []);
@@ -736,6 +755,24 @@ export function A2uiSurfaceRenderer({
                       실행 취소
                     </button>
                   )}
+                  {proposal && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`제안 삭제: ${title}`}
+                      title={status === 'applied' ? '제안 기록만 삭제하며 적용된 빌드 변경은 유지합니다.' : '이 제안 기록을 삭제합니다.'}
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'deleteProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <Trash2 size={12} />
+                      제안 삭제
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -746,6 +783,8 @@ export function A2uiSurfaceRenderer({
       case 'BuildAuditCard': {
         const proposalId = asString(props.proposalId);
         const proposal = proposalId ? proposalMap.get(proposalId) : undefined;
+        if (proposalId && !proposal) return null;
+        if (!completeDpsAvailable) return unavailableProposalCard(node.id, proposal);
         const inlineAudit = isRecord(props.audit) ? (props.audit as unknown as BuildProposalAudit) : undefined;
         const audit = inlineAudit ?? proposal?.audit;
         const title = asString(props.title, proposal?.titleKo ?? '비편향 빌드 감사 & "왜?" 검증');
@@ -762,6 +801,25 @@ export function A2uiSurfaceRenderer({
               </div>
               <div className="a2ui-card-body">
                 <div className="a2ui-text a2ui-text-muted">감사 검증 데이터를 불러올 수 없습니다.</div>
+                {proposal && (
+                  <div className="a2ui-action-bar">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`제안 삭제: ${title}`}
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'deleteProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <Trash2 size={12} />
+                      제안 삭제
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -1045,6 +1103,24 @@ export function A2uiSurfaceRenderer({
                     >
                       <RotateCcw size={12} />
                       실행 취소
+                    </button>
+                  )}
+                  {proposal && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label={`제안 삭제: ${title}`}
+                      title={status === 'applied' ? '제안 기록만 삭제하며 적용된 빌드 변경은 유지합니다.' : '이 제안 기록을 삭제합니다.'}
+                      onClick={() =>
+                        onDispatchAction({
+                          surfaceId: surface.surfaceId,
+                          call: { function: 'deleteProposal', arguments: { proposalId } },
+                          resolvedArgs: { proposalId },
+                        })
+                      }
+                    >
+                      <Trash2 size={12} />
+                      제안 삭제
                     </button>
                   )}
                 </div>

@@ -443,20 +443,20 @@ const MIME_TYPES = {
 
 const FALLBACK_MARKET_RATES = {
   league: 'Conquerors of Wraeclast',
-  source: 'poe.ninja · poe2scout 공개 API (10분 캐시)',
-  updatedAt: new Date().toISOString(),
+  source: '오프라인 예시 시세',
+  updatedAt: '2026-12-07T15:50:00.000Z',
   items: [
     { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 4.2, volumeLevel: '높음', trend: [101, 98, 105, 103, 109, 107, 112], category: 'currency' },
     { id: 'annul', nameKo: '소멸의 오브', nameEn: 'Orb of Annulment', priceEx: 38, change24h: 6.5, volumeLevel: '높음', trend: [33, 35, 32, 34, 37, 36, 38], category: 'currency' },
     { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: -1.8, volumeLevel: '높음', trend: [15.4, 15.8, 15.1, 14.7, 15.0, 14.8, 14.5], category: 'currency' },
     { id: 'chance', nameKo: '기회의 오브', nameEn: 'Orb of Chance', priceEx: 7.2, change24h: 2.1, volumeLevel: '높음', trend: [7.0, 6.7, 6.9, 7.3, 7.0, 7.1, 7.2], category: 'currency' },
     { id: 'vaal', nameKo: '바알 오브', nameEn: 'Vaal Orb', priceEx: 2.4, change24h: -4.0, volumeLevel: '높음', trend: [2.7, 2.9, 2.6, 2.5, 2.6, 2.5, 2.4], category: 'currency' },
-    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [23, 25, 24, 29, 28, 33, 34], category: 'conquest' },
-    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [18, 17, 19, 18.5, 20.5, 19.5, 21], category: 'conquest' },
-    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [22, 24, 23, 25, 27, 26, 28], category: 'conquest' },
-    { id: 'vial-komaki', nameKo: '코마키의 피의 약병 (공격·치명)', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [46, 44, 50, 48, 55, 53, 58], category: 'conquest' },
-    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병 (원소·주문)', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [41, 43, 40, 42, 45, 44, 46], category: 'conquest' },
-    { id: 'vial-rithva', nameKo: '리스바의 피의 약병 (생존·카오스)', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [41, 43, 40, 42, 40, 39.8, 39], category: 'conquest' },
+    { id: 'crimson-iron', nameKo: '진홍철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [23, 25, 24, 29, 28, 33, 34], category: 'conquest' },
+    { id: 'scarlet-hide', nameKo: '다홍색 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [18, 17, 19, 18.5, 20.5, 19.5, 21], category: 'conquest' },
+    { id: 'vermilion-gold', nameKo: '주홍빛 골드 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [22, 24, 23, 25, 27, 26, 28], category: 'conquest' },
+    { id: 'vial-komaki', nameKo: '코마키의 피 약병', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [46, 44, 50, 48, 55, 53, 58], category: 'conquest' },
+    { id: 'vial-eldra', nameKo: '엘드라의 피 약병', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [41, 43, 40, 42, 45, 44, 46], category: 'conquest' },
+    { id: 'vial-rithva', nameKo: '리트바의 피 약병', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [41, 43, 40, 42, 40, 39.8, 39], category: 'conquest' },
     { id: 'sc-azcapa', nameKo: '아즈카파 영혼 핵 (희귀도·정신력)', nameEn: 'Soul Core of Azcapa', priceEx: 168, change24h: 8.4, volumeLevel: '보통', trend: [148, 144, 155, 151, 162, 160, 168], category: 'essence_rune' },
     { id: 'sc-cita', nameKo: '시타쿠알로틀 영혼 핵 (모든 저항)', nameEn: 'Soul Core of Citaqualotl', priceEx: 44, change24h: 3.2, volumeLevel: '높음', trend: [40, 42, 39, 41, 43, 42, 44], category: 'essence_rune' },
     { id: 'ess-haste', nameKo: '상급 가속의 에센스', nameEn: 'Greater Essence of Haste', priceEx: 85, change24h: 11.2, volumeLevel: '보통', trend: [71, 74, 72, 79, 77, 83, 85], category: 'essence_rune' },
@@ -818,8 +818,8 @@ export function createSquadServer(options = {}) {
 
     const buildOfflineRates = () => ({
       league: cleanLeague,
-      source: `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
-      updatedAt: new Date().toISOString(),
+      source: `오프라인 예시 시세 (${cleanLeague} · 실거래 미확인)`,
+      updatedAt: FALLBACK_MARKET_RATES.updatedAt,
       isLive: false,
       items: FALLBACK_MARKET_RATES.items,
     });
@@ -909,33 +909,29 @@ export function createSquadServer(options = {}) {
         }
       }
 
-      let matchedCount = 0;
-      const items = FALLBACK_MARKET_RATES.items.map((item) => {
-        if (detailsByName.size === 0) return item;
-        const enLower = normalizeMarketKey(item.nameEn);
-        const idAlias = MARKET_ID_ALIASES[item.id.toLowerCase()];
-        const detail = (enLower ? detailsByName.get(enLower) : undefined) ?? (idAlias ? detailsByName.get(idAlias) : undefined);
-        if (detail !== undefined) {
-          matchedCount += 1;
-          return {
-            ...item,
-            priceEx: round1(detail.priceEx),
-            ...(detail.change24h !== undefined ? { change24h: detail.change24h } : {}),
-            ...(detail.trend && detail.trend.length >= 2 ? { trend: detail.trend } : {}),
-            ...(detail.volumeLevel ? { volumeLevel: detail.volumeLevel } : {}),
-          };
-        }
-        return item;
-      });
+      const items = [];
+      for (const item of FALLBACK_MARKET_RATES.items) {
+        const name = normalizeMarketKey(item.nameEn);
+        const alias = MARKET_ID_ALIASES[item.id.toLowerCase()];
+        const detail = detailsByName.get(name) ?? detailsByName.get(alias);
+        if (!detail || toPositiveFinite(detail.priceEx) === null) continue;
+        items.push({
+          ...item,
+          priceEx: detail.priceEx,
+          change24h: detail.change24h,
+          trend: detail.trend ?? [],
+          volumeLevel: detail.volumeLevel,
+        });
+      }
 
-      const isLive = Boolean(liveSource) && matchedCount > 0;
+      const isLive = Boolean(liveSource) && items.length > 0;
       const merged = {
         league: cleanLeague,
-        source: isLive ? liveSource : `오프라인 참고 스냅샷 (${cleanLeague} · API 미응답 시 표시)`,
-        updatedAt: new Date().toISOString(),
+        source: isLive ? liveSource : `오프라인 예시 시세 (${cleanLeague} · 실거래 미확인)`,
+        updatedAt: isLive ? new Date().toISOString() : FALLBACK_MARKET_RATES.updatedAt,
         isLive,
         craftPrices: Object.fromEntries(Array.from(detailsByName, ([name, quote]) => [name, quote.priceEx])),
-        items,
+        items: isLive ? items : FALLBACK_MARKET_RATES.items,
       };
 
       setBoundedCache(
@@ -963,11 +959,7 @@ export function createSquadServer(options = {}) {
     const now = Date.now();
     const cached = uniqueMarketCacheByLeague.get(cacheKey);
     if (cached && now - cached.fetchedAt < cached.ttlMs) {
-      // Bypass a cached entry only if it relied on the hardcoded fallback divine rate and we now have a live hint.
-      if (!(liveHint !== null && cached.data._usedFallbackDivine)) {
-        const { _usedFallbackDivine: _, ...publicSnap } = cached.data;
-        return publicSnap;
-      }
+      if (!liveHint || cached.data.divineExRate === liveHint) return cached.data;
     }
 
     const buildOfflineSnapshot = () => ({
@@ -1001,8 +993,6 @@ export function createSquadServer(options = {}) {
         const leagueDivineFromCache = toPositiveFinite(
           leaguesCache?.data?.leagues?.find((l) => l.slug.toLowerCase() === cacheKey)?.divineExRate,
         );
-        const hardcodedFallbackDivine =
-          FALLBACK_MARKET_RATES.items.find((it) => it.id === 'divine')?.priceEx ?? 112;
         let liveDivineExRate =
           liveHint ??
           (cachedMarket?.data?.isLive
@@ -1010,7 +1000,6 @@ export function createSquadServer(options = {}) {
             : null) ??
           leagueDivineFromCache;
         let liveSource = '';
-        let usedFallbackDivine = false;
 
         // Stage 1: collect raw poe.ninja probe payloads (UniqueArmours + UniqueWeapons).
         const probeNinjaRaw = (
@@ -1044,14 +1033,8 @@ export function createSquadServer(options = {}) {
             liveDivineExRate = await fetchLiveExchangeDivineRate(encodedLeague);
           }
 
-          let conversionDivine = liveDivineExRate;
-          if (conversionDivine === null) {
-            conversionDivine = hardcodedFallbackDivine;
-            usedFallbackDivine = true;
-          }
-
           for (const json of allNinjaRaw) {
-            const parsed = parsePoeNinjaUniqueEconomy(json, conversionDivine);
+            const parsed = parsePoeNinjaUniqueEconomy(json, liveDivineExRate);
             mergeUniqueCategoryResult(priceExByName, listingCountByName, parsed);
           }
           if (Object.keys(priceExByName).length > 0) {
@@ -1099,7 +1082,7 @@ export function createSquadServer(options = {}) {
           source: liveSource,
           updatedAt: new Date().toISOString(),
           isLive: true,
-          divineExRate: liveDivineExRate ?? (usedFallbackDivine ? hardcodedFallbackDivine : null),
+          divineExRate: liveDivineExRate,
           priceExByName,
           popularUniqueNames: extractPopularUniqueNames(priceExByName, listingCountByName),
           ...(Object.keys(listingCountByName).length > 0 ? { listingCountByName } : {}),
@@ -1107,8 +1090,8 @@ export function createSquadServer(options = {}) {
         setBoundedCache(
           uniqueMarketCacheByLeague,
           cacheKey,
-          usedFallbackDivine ? { ...snapshot, _usedFallbackDivine: true } : snapshot,
-          usedFallbackDivine ? OFFLINE_MARKET_CACHE_TTL_MS : MARKET_CACHE_TTL_MS,
+          snapshot,
+          MARKET_CACHE_TTL_MS,
         );
         return snapshot;
       } catch {

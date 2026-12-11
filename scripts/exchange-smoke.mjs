@@ -80,6 +80,8 @@ await runOfflineBrowser(async page => {
   await hourInput.fill(inputHour);
   await page.getByRole('button', { name: '이 시간대를 제작 원가에 적용' }).click();
   await page.getByRole('tab', { name: '통합 DB', exact: true }).click();
+  await page.getByLabel('제작 데이터 버전').selectOption('0_5');
+  await page.getByText(/0.5 제작 시뮬레이션 · PoB2/).waitFor();
   await page.getByLabel('데이터 종류').selectOption('base');
   await page.getByLabel('통합 DB 검색', { exact: true }).fill('Attuned Wand');
   await page.getByLabel('통합 DB 검색 결과').getByRole('button').first().click();

@@ -356,6 +356,8 @@ function ResistBreakdownRows({
 export function BuildCalcsPanel({ store }: PanelProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
+  const report = store.pob2Report;
+  const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
 
   const [section, setSection] = useState<CalcsSectionFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -400,7 +402,7 @@ export function BuildCalcsPanel({ store }: PanelProps) {
   const showMaxHit = section === 'all' || section === 'maxhit';
   const showDefense = section === 'all' || section === 'defense';
   const showResists = section === 'all' || section === 'resists';
-  const showOffense = section === 'all' || section === 'offense';
+  const showOffense = completeDpsAvailable && (section === 'all' || section === 'offense');
 
   const { assumptions, ehp, maxHits, deflect, block, resistances, spirit, offense } = breakdown;
   const gradeTag = ehp.survivalGrade === '안정' ? 'tag-jade' : ehp.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson';
@@ -417,8 +419,10 @@ export function BuildCalcsPanel({ store }: PanelProps) {
                 className={`segmented-btn ${section === f.id ? 'active' : ''}`}
                 style={{ padding: '4px 10px', fontSize: 12.5 }}
                 onClick={() => setSection(f.id)}
+                disabled={f.id === 'offense' && !completeDpsAvailable}
+                title={f.id === 'offense' && !completeDpsAvailable ? '1.0 전체 공격 계산은 검증 범위 밖입니다.' : undefined}
               >
-                {f.labelKo}
+                {f.labelKo}{f.id === 'offense' && !completeDpsAvailable ? ' (검증 불가)' : ''}
               </button>
             ))}
           </div>

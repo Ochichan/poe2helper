@@ -39,6 +39,7 @@ export const ALLOWED_A2UI_COMPONENTS = new Set<A2uiComponentType>([
 export const ALLOWED_A2UI_ACTIONS = new Set<A2uiActionFunction>([
   'applyProposal',
   'rejectProposal',
+  'deleteProposal',
   'rebaseProposal',
   'compareProposal',
   'previewProposalOnTree',

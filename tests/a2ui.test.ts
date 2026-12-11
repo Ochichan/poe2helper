@@ -139,6 +139,7 @@ describe('A2UI v1.0 Protocol Processor & Security Guards', () => {
     expect(extractCallSpec({ '@call': { function: 'eval', arguments: { code: 'alert(1)' } } })).toBeNull();
     expect(extractCallSpec({ '@call': { function: 'applyProposal', arguments: { proposalId: 'p1' } } })).not.toBeNull();
     expect(ALLOWED_A2UI_ACTIONS.has('applyProposal')).toBe(true);
+    expect(ALLOWED_A2UI_ACTIONS.has('deleteProposal')).toBe(true);
     expect(ALLOWED_A2UI_COMPONENTS.has('BuildDiffCard')).toBe(true);
 
     const many = Array.from({ length: 120 }, (_, i) => ({

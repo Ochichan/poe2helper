@@ -81,8 +81,8 @@ export const INITIAL_LAUNCH_CHECKLIST: LaunchChecklistItem[] = [
   {
     id: 'prep-2',
     group: 'prep_5day',
-    titleKo: '12월 11일(금) 16:00 서버 점검 및 150GB 사전 다운로드',
-    detailKo: 'SSD 여유 공간 160GB 이상 확보 후 카카오게임즈/스팀 사전 패치 완료.',
+    titleKo: '12월 11일(금) 16:00 서버 점검 및 사전 다운로드 시작',
+    detailKo: '공식 FAQ 기준 전체 설치 용량은 약 160GB입니다. 사용하는 클라이언트에서 사전 패치를 받으세요.',
     completed: false,
   },
   {

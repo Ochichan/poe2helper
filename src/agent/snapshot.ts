@@ -277,7 +277,7 @@ function summary(store: AppStore, nowMs: number) {
       classId: store.pob2State.classId,
       ascendancyId: store.pob2State.ascendancyId,
       level: store.pob2State.level,
-      dps: report?.effectiveDps ?? null,
+      dps: report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
       ehp: report?.overallEhp ?? null,
       survival: report?.survivalGrade ?? null,
     },

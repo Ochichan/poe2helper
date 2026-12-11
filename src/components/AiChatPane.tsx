@@ -27,6 +27,7 @@ import {
   type AiWebSearchMode,
 } from '../types/ai';
 import { AiMarkdown } from './AiMarkdown';
+import { completeDpsText } from '../views/build/CalculationCoverageNotice';
 
 interface AiChatPaneProps {
   store: AppStore;
@@ -341,7 +342,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 <p className="ai-welcome-sub">
                   현재 빌드 <strong>{store.pob2State.buildName}</strong>
                   {store.pob2Report
-                    ? ` (DPS ${store.pob2Report.effectiveDps.toLocaleString()} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
+                    ? ` (DPS ${completeDpsText(store.pob2Report)} · ${store.pob2Report.calculation.completeDpsAvailable ? 'EHP' : '부분 추정 EHP'} ${store.pob2Report.overallEhp.toLocaleString()})`
                     : ''}
                   를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
                 </p>
@@ -450,6 +451,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                             key={surface.surfaceId}
                             surface={surface}
                             proposals={store.aiProposals}
+                            completeDpsAvailable={store.pob2Report?.calculation.completeDpsAvailable ?? false}
                             currentBuildFingerprint={store.currentBuildFingerprint}
                             canUndoProposalId={store.canUndoProposalId}
                             onDispatchAction={(dispatch) => {

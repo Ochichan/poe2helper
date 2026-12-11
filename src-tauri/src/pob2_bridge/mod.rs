@@ -81,6 +81,9 @@ pub struct Pob2Status {
     pub available: bool,
     pub booted: bool,
     pub pob_commit: Option<String>,
+    pub calculation_tree_version: Option<String>,
+    pub calculation_game_patch: Option<String>,
+    pub calculation_coverage: Option<String>,
     pub boot_ms: Option<u64>,
     pub last_error: Option<String>,
 }
@@ -88,10 +91,14 @@ pub struct Pob2Status {
 #[tauri::command]
 pub async fn pob2_status(state: tauri::State<'_, Pob2State>) -> Result<Pob2Status, String> {
     let s = state.engine.status();
+    let pin = bundle::pin().ok();
     Ok(Pob2Status {
         available: true,
         booted: s.booted,
-        pob_commit: bundle::pin().ok().map(|p| p.commit),
+        pob_commit: pin.as_ref().map(|p| p.commit.clone()),
+        calculation_tree_version: pin.as_ref().map(|p| p.calculation.tree_version.clone()),
+        calculation_game_patch: pin.as_ref().and_then(|p| p.calculation.game_patch.clone()),
+        calculation_coverage: pin.as_ref().map(|p| p.calculation.coverage.clone()),
         boot_ms: s.boot_ms,
         last_error: s.last_error,
     })

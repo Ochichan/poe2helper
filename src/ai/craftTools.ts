@@ -1,6 +1,6 @@
 import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
 import {
-  createCraftItem, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
+  craftItemText, createCraftItem, createCraftTargetPreview, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
 import { loadCraftDb } from '../services/pob2DataLoader';
@@ -55,6 +55,13 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
     if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
       throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
+    }
+    if (base.probabilityModel === 'unavailable') {
+      const item = createCraftTargetPreview(db, base.id, ilvl, ids);
+      return { ok: true, labelKo: '제작 목표 검증', summaryKo: `1.0 후보 ${ids.length}개 · 확률 미공개`, data: {
+        mode: 'deterministic-plan', gameVersion: base.dataVersion, baseId: base.id, ilvl,
+        targetModIds: ids, itemText: craftItemText(db, item), probabilityAvailable: false,
+      } };
     }
     const seed = bounded(args.seed, 1, 0, 0xffffffff);
     const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;

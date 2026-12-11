@@ -11,6 +11,7 @@ import {
 } from '../engine/buildCompareEngine';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
 
 interface PanelProps {
   store: AppStore;
@@ -71,6 +72,9 @@ export function BuildComparePanel({ store }: PanelProps) {
   const report = store.pob2Report;
   const reference = store.pob2CompareRef;
   const referenceReport = store.pob2CompareReport;
+  const numericComparisonAvailable = Boolean(
+    report?.calculation.completeDpsAvailable && referenceReport?.calculation.completeDpsAvailable,
+  );
 
   const comparedProposal = useMemo(
     () => (reference?.proposalId ? store.aiProposals.find((p) => p.id === reference.proposalId) ?? null : null),
@@ -102,11 +106,13 @@ export function BuildComparePanel({ store }: PanelProps) {
       skill: (id) => bundle.gems.activeSkills.find((gem) => gem.id === id)?.nameKo ?? id,
     });
   }, [bundle, reference, store.pob2State]);
-  const shownRows = changedOnly ? rows.filter((row) => row.delta !== 0) : rows;
+  const comparableRows = numericComparisonAvailable ? rows : rows.filter((row) => row.group !== '공격');
+  const shownRows = changedOnly ? comparableRows.filter((row) => row.delta !== 0) : comparableRows;
   const effectiveProposalDraftId = proposalDraftId || store.aiProposals[0]?.id || '';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {report && <CalculationCoverageNotice report={report} />}
       {store.aiProposals.length > 0 && (
         <section className="panel panel-body" aria-label="AI 빌드 코치 제안 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -328,7 +334,7 @@ export function BuildComparePanel({ store }: PanelProps) {
         <>
           <section className="panel" aria-label="수치 비교">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
-              <h2 className="panel-title">수치 비교</h2>
+              <h2 className="panel-title">{numericComparisonAvailable ? '수치 비교' : '부분 추정 수치 비교 · 공격 제외'}</h2>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 <input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />
                 다른 항목만

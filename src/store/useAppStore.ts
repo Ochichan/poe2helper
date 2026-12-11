@@ -7,7 +7,7 @@ import {
   type BuildCalculatorState,
   type OfficialBuildGuide,
 } from '../data/buildData';
-import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../data/campaignData';
+import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS, mergeCampaignProgress } from '../data/campaignData';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { DISPATCH_PRESETS, INITIAL_COMMANDERS, INITIAL_LEDGER, TROOP_COUNTER_MATRIX } from '../data/conquestData';
 import { BUILD_PRESETS } from '../data/buildPresets';
@@ -56,10 +56,17 @@ import {
   encodePob2BuildCode,
   isSocketableCompatibleWithSlot,
 } from '../engine/pob2Engine';
+import { calculatePob2BuildForRuntime, runtimeBundleForState, type Pob2RuntimeBundles } from '../engine/pob2RuntimeBundle';
 import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
+import {
+  proposalRefreshCanCommit,
+  registerProposalUnlessDeleted,
+  removeDeletedProposalReferencesFromMessagePatch,
+  removeProposalReferencesFromThreads,
+} from '../ai/proposalReferences';
 import {
   applyBuildProposal,
   fingerprintBuildState,
@@ -78,7 +85,7 @@ import {
   openAllowedExternalUrl,
   saveAiApiKey,
 } from '../services/aiBridge';
-import { loadFullPob2Bundle, type LoadedPob2Bundle } from '../services/pob2DataLoader';
+import { calculationVersionForPatchMode, loadFullPob2Bundle } from '../services/pob2DataLoader';
 import {
   detectBuildPlannerDir,
   detectClientLogPath,
@@ -170,7 +177,7 @@ const TOKEN_KEY = 'wraeclast_squad_token';
 
 const FALLBACK_MARKET: MarketRatesPayload = {
   league: 'Conquerors of Wraeclast',
-  source: '오프라인 참고 스냅샷 (실시간 시세 갱신 전)',
+  source: '오프라인 예시 시세 (실거래 미확인)',
   updatedAt: '2026-12-07T15:50:00.000Z',
   isLive: false,
   items: [
@@ -179,12 +186,12 @@ const FALLBACK_MARKET: MarketRatesPayload = {
     { id: 'chaos', nameKo: '카오스 오브', nameEn: 'Chaos Orb', priceEx: 14.5, change24h: -1.8, volumeLevel: '높음', trend: [15.4, 15.8, 15.1, 14.7, 15.0, 14.8, 14.5], category: 'currency' },
     { id: 'chance', nameKo: '기회의 오브', nameEn: 'Orb of Chance', priceEx: 7.2, change24h: 2.1, volumeLevel: '높음', trend: [7.0, 6.7, 6.9, 7.3, 7.0, 7.1, 7.2], category: 'currency' },
     { id: 'vaal', nameKo: '바알 오브', nameEn: 'Vaal Orb', priceEx: 2.4, change24h: -4.0, volumeLevel: '높음', trend: [2.7, 2.9, 2.6, 2.5, 2.6, 2.5, 2.4], category: 'currency' },
-    { id: 'crimson-iron', nameKo: '진홍빛 철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [23, 25, 24, 29, 28, 33, 34], category: 'conquest' },
-    { id: 'scarlet-hide', nameKo: '주홍빛 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [18, 17, 19, 18.5, 20.5, 19.5, 21], category: 'conquest' },
-    { id: 'vermilion-gold', nameKo: '주사빛 황금 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [22, 24, 23, 25, 27, 26, 28], category: 'conquest' },
-    { id: 'vial-komaki', nameKo: '코마키의 피의 약병 (공격·치명)', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [46, 44, 50, 48, 55, 53, 58], category: 'conquest' },
-    { id: 'vial-eldra', nameKo: '엘드라의 피의 약병 (원소·주문)', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [41, 43, 40, 42, 45, 44, 46], category: 'conquest' },
-    { id: 'vial-rithva', nameKo: '리스바의 피의 약병 (생존·카오스)', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [41, 43, 40, 42, 40, 39.8, 39], category: 'conquest' },
+    { id: 'crimson-iron', nameKo: '진홍철 (무기 각인)', nameEn: 'Crimson Iron', priceEx: 34, change24h: 18.5, volumeLevel: '높음', trend: [23, 25, 24, 29, 28, 33, 34], category: 'conquest' },
+    { id: 'scarlet-hide', nameKo: '다홍색 가죽 (방어구 각인)', nameEn: 'Scarlet Hide', priceEx: 21, change24h: 9.4, volumeLevel: '높음', trend: [18, 17, 19, 18.5, 20.5, 19.5, 21], category: 'conquest' },
+    { id: 'vermilion-gold', nameKo: '주홍빛 골드 (장신구 각인)', nameEn: 'Vermilion Gold', priceEx: 28, change24h: 12.0, volumeLevel: '보통', trend: [22, 24, 23, 25, 27, 26, 28], category: 'conquest' },
+    { id: 'vial-komaki', nameKo: '코마키의 피 약병', nameEn: 'Bloodvial of Komaki', priceEx: 58, change24h: 15.2, volumeLevel: '보통', trend: [46, 44, 50, 48, 55, 53, 58], category: 'conquest' },
+    { id: 'vial-eldra', nameKo: '엘드라의 피 약병', nameEn: 'Bloodvial of Eldra', priceEx: 46, change24h: 6.8, volumeLevel: '보통', trend: [41, 43, 40, 42, 45, 44, 46], category: 'conquest' },
+    { id: 'vial-rithva', nameKo: '리트바의 피 약병', nameEn: 'Bloodvial of Rithva', priceEx: 39, change24h: -3.1, volumeLevel: '보통', trend: [41, 43, 40, 42, 40, 39.8, 39], category: 'conquest' },
     { id: 'sc-azcapa', nameKo: '아즈카파 영혼 핵 (희귀도·정신력)', nameEn: 'Soul Core of Azcapa', priceEx: 168, change24h: 8.4, volumeLevel: '보통', trend: [148, 144, 155, 151, 162, 160, 168], category: 'essence_rune' },
     { id: 'sc-cita', nameKo: '시타쿠알로틀 영혼 핵 (모든 저항)', nameEn: 'Soul Core of Citaqualotl', priceEx: 44, change24h: 3.2, volumeLevel: '높음', trend: [40, 42, 39, 41, 43, 42, 44], category: 'essence_rune' },
     { id: 'ess-haste', nameKo: '상급 가속의 에센스', nameEn: 'Greater Essence of Haste', priceEx: 85, change24h: 11.2, volumeLevel: '보통', trend: [71, 74, 72, 79, 77, 83, 85], category: 'essence_rune' },
@@ -202,8 +209,8 @@ const FALLBACK_MARKET: MarketRatesPayload = {
 
 const INITIAL_PRICE_ALERTS: MarketPriceAlert[] = [
   { id: 'al-1', itemId: 'divine', itemNameKo: '신성한 오브', direction: 'below', targetEx: 115 },
-  { id: 'al-2', itemId: 'crimson-iron', itemNameKo: '진홍빛 철 (무기 각인)', direction: 'below', targetEx: 30 },
-  { id: 'al-3', itemId: 'vial-komaki', itemNameKo: '코마키의 피의 약병 (공격·치명)', direction: 'above', targetEx: 55 },
+  { id: 'al-2', itemId: 'crimson-iron', itemNameKo: '진홍철 (무기 각인)', direction: 'below', targetEx: 30 },
+  { id: 'al-3', itemId: 'vial-komaki', itemNameKo: '코마키의 피 약병', direction: 'above', targetEx: 55 },
 ];
 
 const INITIAL_SAVED_REGEX_SLOTS: SavedRegexSlot[] = [
@@ -360,7 +367,7 @@ function createCleanCommanders(): CommanderSlot[] {
 }
 
 function createCleanCampaignSteps(): CampaignRewardStep[] {
-  return INITIAL_CAMPAIGN_STEPS.map((s) => ({ ...s, completed: false }));
+  return mergeCampaignProgress(undefined);
 }
 
 function readInitialView(): ViewId {
@@ -651,7 +658,7 @@ export function useAppStore() {
   const [markedModId, setMarkedModId] = useState<string | null>(saved.markedModId ?? null);
 
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
-    saved.campaignSteps ?? createCleanCampaignSteps(),
+    mergeCampaignProgress(saved.campaignSteps),
   );
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? []);
   // Track post-load runs whose deaths are already counted in sessionDeaths.
@@ -682,7 +689,7 @@ export function useAppStore() {
   const [officialBuildGuide, setOfficialBuildGuide] = useState<OfficialBuildGuide>(
     saved.officialBuildGuide ?? INITIAL_OFFICIAL_BUILD_GUIDE,
   );
-  const [pob2Bundle, setPob2Bundle] = useState<LoadedPob2Bundle | null>(null);
+  const [loadedPob2Bundles, setPob2Bundles] = useState<Pob2RuntimeBundles>({});
   const [pob2State, setPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createAppStartupPob2State());
   const [savedBuilds, setSavedBuilds] = useState<SavedBuildEntry[]>(() =>
     Array.isArray(saved.savedBuilds) ? saved.savedBuilds : [],
@@ -753,6 +760,11 @@ export function useAppStore() {
     state: Pob2BuildState;
     proposalId?: string;
   } | null>(null);
+  const pob2Bundle = runtimeBundleForState(loadedPob2Bundles, pob2State);
+  const pob2BundleForState = useCallback(
+    (state: Pick<Pob2BuildState, 'patchMode' | 'treeVersion'>) => runtimeBundleForState(loadedPob2Bundles, state),
+    [loadedPob2Bundles],
+  );
 
   const pushToast = useCallback((tone: 'gold' | 'jade' | 'crimson', title: string, detail: string) => {
     const id = `toast-${Date.now()}`;
@@ -1209,7 +1221,10 @@ export function useAppStore() {
   const refreshMarketRates = useCallback(
     async (leagueOverride?: string) => {
       const targetLeague = leagueOverride ?? selectedLeague;
-      if (leagueOverride) setSelectedLeague(leagueOverride);
+      if (targetLeague !== selectedLeague) {
+        setSelectedLeague(targetLeague);
+        setMarketRates({ ...FALLBACK_MARKET, league: targetLeague });
+      }
       const requestSeq = ++marketRequestSeqRef.current;
 
       if (isTauriRuntime()) {
@@ -1279,7 +1294,8 @@ export function useAppStore() {
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
-    const requestSeq = ++marketRequestSeqRef.current;
+    const requestSeq = marketRequestSeqRef.current;
+    if (requestSeq !== 0) return;
     void fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET).then((direct) => {
       if (!cancelled && requestSeq === marketRequestSeqRef.current && direct && direct.isLive) {
         setMarketRates(direct);
@@ -1657,10 +1673,11 @@ export function useAppStore() {
 
   useEffect(() => {
     let mounted = true;
-    void loadFullPob2Bundle()
+    const calculationVersion = calculationVersionForPatchMode(pob2State.patchMode, pob2State.treeVersion);
+    void loadFullPob2Bundle(calculationVersion)
       .then((bundle) => {
         if (!mounted) return;
-        setPob2Bundle(bundle);
+        setPob2Bundles((prev) => (prev[calculationVersion] === bundle ? prev : { ...prev, [calculationVersion]: bundle }));
         setPob2State((prev) => {
           if (prev.allocatedNodeIds.length > 0) return prev;
           const init = buildInitialAllocatedNodesForClass(bundle.tree, prev.classId, prev.ascendancyId);
@@ -1683,7 +1700,28 @@ export function useAppStore() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [pob2State.patchMode, pob2State.treeVersion]);
+
+  useEffect(() => {
+    let mounted = true;
+    const versions = new Set([
+      ...savedBuilds.map((entry) => calculationVersionForPatchMode(entry.state.patchMode, entry.state.treeVersion)),
+      ...(pob2CompareRef
+        ? [calculationVersionForPatchMode(pob2CompareRef.state.patchMode, pob2CompareRef.state.treeVersion)]
+        : []),
+    ]);
+    for (const version of versions) {
+      if (loadedPob2Bundles[version]) continue;
+      void loadFullPob2Bundle(version)
+        .then((bundle) => {
+          if (mounted) setPob2Bundles((prev) => (prev[version] === bundle ? prev : { ...prev, [version]: bundle }));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [loadedPob2Bundles, pob2CompareRef, savedBuilds]);
 
   // Auto-open a public short share link (`/b/<id>`) when accessed directly in a web browser.
   useEffect(() => {
@@ -1786,11 +1824,8 @@ export function useAppStore() {
   );
 
   const pob2CompareReport = useMemo<Pob2CalcReport | null>(
-    () =>
-      pob2Bundle && pob2CompareRef
-        ? calculatePob2Build(pob2Bundle.tree, pob2Bundle.gems, pob2Bundle.socketables, pob2CompareRef.state)
-        : null,
-    [pob2Bundle, pob2CompareRef],
+    () => (pob2CompareRef ? calculatePob2BuildForRuntime(loadedPob2Bundles, pob2CompareRef.state) : null),
+    [loadedPob2Bundles, pob2CompareRef],
   );
 
   const defenceNow = useMemo<DeathDefenceNow | null>(
@@ -2341,6 +2376,7 @@ export function useAppStore() {
           weaponSetNodes: prev.weaponSetNodes ? structuredClone(prev.weaponSetNodes) : undefined,
           anointedNodeId: prev.anointedNodeId ?? null,
           ...(prev.attributeNodeChoices ? { attributeNodeChoices: { ...prev.attributeNodeChoices } } : {}),
+          ...(prev.variantOverrides ? { variantOverrides: { ...prev.variantOverrides } } : {}),
           ...(prev.jewelItems ? { jewelItems: { ...prev.jewelItems } } : {}),
         };
         return {
@@ -2368,6 +2404,7 @@ export function useAppStore() {
           anointedNodeId: spec.anointedNodeId ?? null,
           // A spec saved before these fields existed leaves the current choices in place.
           attributeNodeChoices: spec.attributeNodeChoices ? { ...spec.attributeNodeChoices } : undefined,
+          variantOverrides: spec.variantOverrides ? { ...spec.variantOverrides } : undefined,
           jewelItems: spec.jewelItems ? { ...spec.jewelItems } : undefined,
           activeTreeSpecId: spec.id,
         };
@@ -2665,7 +2702,7 @@ export function useAppStore() {
       totalReturned,
       netGold,
       totalEx,
-      activeHourlyUpkeep: Math.max(activeHourlyUpkeep, 14500),
+      activeHourlyUpkeep,
       readyCount,
     };
   }, [ledger, commanders]);
@@ -3009,8 +3046,18 @@ export function useAppStore() {
   aiAuthStatusRef.current = aiAuthStatus;
   const lastAppliedProposalUndoRef = useRef(lastAppliedProposalUndo);
   lastAppliedProposalUndoRef.current = lastAppliedProposalUndo;
+  const deletedAiProposalIdsRef = useRef<Set<string>>(new Set());
   const aiAbortRef = useRef<AbortController | null>(null);
   const storeSelfRef = useRef<AppStore | null>(null);
+
+  const registerAiProposal = useCallback((proposal: BuildProposal) => {
+    if (deletedAiProposalIdsRef.current.has(proposal.id)) return;
+    setAiProposals((prev) => {
+      const next = registerProposalUnlessDeleted(prev, proposal, deletedAiProposalIdsRef.current);
+      aiProposalsRef.current = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -3363,7 +3410,7 @@ export function useAppStore() {
       }
       const res = await executeAiToolAsync(name, args, liveStore);
       if (res.createdProposal) {
-        setAiProposals((prev) => [res.createdProposal!, ...prev].slice(0, 40));
+        registerAiProposal(res.createdProposal);
       }
       const a2uiEnvelopes = res.a2uiEnvelopes ?? [];
       let dispatchedSurfaces: A2uiSurfaceState[] = [];
@@ -3431,7 +3478,7 @@ export function useAppStore() {
           : {}),
       };
     },
-    [createAiThread],
+    [createAiThread, registerAiProposal],
   );
 
   const rejectAiProposal = useCallback(
@@ -3441,6 +3488,41 @@ export function useAppStore() {
       );
       setPreviewAiProposalId((prev) => (prev === proposalId ? null : prev));
       pushToast('gold', 'AI 제안 기각', '해당 빌드 변경 제안을 적용하지 않고 닫았습니다.');
+    },
+    [pushToast],
+  );
+
+  const deleteAiProposal = useCallback(
+    (proposalId: string): { ok: boolean; errorKo?: string } => {
+      const proposal = aiProposalsRef.current.find(candidate => candidate.id === proposalId);
+      if (!proposal) return { ok: false, errorKo: `제안(${proposalId})을 찾을 수 없습니다.` };
+
+      deletedAiProposalIdsRef.current.add(proposalId);
+      const remaining = aiProposalsRef.current.filter(candidate => candidate.id !== proposalId);
+      aiProposalsRef.current = remaining;
+      setAiProposals(remaining);
+      setAiThreads((prev) => {
+        const next = removeProposalReferencesFromThreads(prev, proposalId);
+        aiThreadsRef.current = next;
+        return next;
+      });
+      setPreviewAiProposalId((prev) => (prev === proposalId ? null : prev));
+      setPob2CompareRefState((prev) => (prev?.proposalId === proposalId ? null : prev));
+      if (lastAppliedProposalUndoRef.current?.proposalId === proposalId) {
+        lastAppliedProposalUndoRef.current = null;
+        setLastAppliedProposalUndo(null);
+      }
+
+      const title = proposal.status === 'applied'
+        ? '적용된 AI 제안 기록 삭제'
+        : proposal.status === 'rejected'
+          ? '기각된 AI 제안 삭제'
+          : '대기 AI 제안 삭제';
+      const detail = proposal.status === 'applied'
+        ? '제안 기록만 삭제했습니다. 이미 적용된 빌드 변경과 빌드 기록은 그대로 유지됩니다.'
+        : '제안 기록과 연결된 미리보기·비교 카드를 삭제했습니다.';
+      pushToast('gold', title, detail);
+      return { ok: true };
     },
     [pushToast],
   );
@@ -3482,7 +3564,7 @@ export function useAppStore() {
         }
       }
       if (fingerprintBuildState(pob2StateRef.current) !== updated.baseFingerprint ||
-          aiProposalsRef.current.find(p => p.id === proposalId) !== proposal) {
+          !proposalRefreshCanCommit(aiProposalsRef.current, proposal)) {
         const errorKo = '검산 중 빌드 또는 제안이 변경되었습니다.';
         pushToast('gold', '제안 재계산 불가', errorKo);
         return { ok: false, errorKo };
@@ -3593,17 +3675,23 @@ export function useAppStore() {
       setAiStreaming(true);
 
       const patchAssistant = (patch: Partial<AiChatMessage>) => {
-        setAiThreads((prev) =>
-          prev.map((t) =>
+        const cleanedPatch = removeDeletedProposalReferencesFromMessagePatch(
+          patch,
+          deletedAiProposalIdsRef.current,
+        );
+        setAiThreads((prev) => {
+          const next = prev.map((t) =>
             t.id === threadId
               ? {
                   ...t,
                   updatedAt: Date.now(),
-                  messages: t.messages.map((m) => (m.id === assistantId ? { ...m, ...patch } : m)),
+                  messages: t.messages.map((m) => (m.id === assistantId ? { ...m, ...cleanedPatch } : m)),
                 }
               : t,
-          ),
-        );
+          );
+          aiThreadsRef.current = next;
+          return next;
+        });
       };
 
       try {
@@ -3614,13 +3702,15 @@ export function useAppStore() {
           userText: prompt,
           signal: controller.signal,
           onUpdate: patchAssistant,
-          onRegisterProposal: (proposal) => {
-            setAiProposals((prev) => [proposal, ...prev].slice(0, 40));
-          },
+          onRegisterProposal: registerAiProposal,
         });
+        const cleanedResult = removeDeletedProposalReferencesFromMessagePatch(
+          res,
+          deletedAiProposalIdsRef.current,
+        );
         return {
           ...assistantSeed,
-          ...res,
+          ...cleanedResult,
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -3644,7 +3734,7 @@ export function useAppStore() {
         setAiStreaming(false);
       }
     },
-    [createAiThread, pushToast, setActiveView],
+    [createAiThread, pushToast, registerAiProposal, setActiveView],
   );
 
   const dispatchA2uiAction = useCallback(
@@ -3666,6 +3756,11 @@ export function useAppStore() {
           const id = String(resolvedArgs.proposalId ?? '');
           rejectAiProposal(id);
           return { ok: true, messageKo: '제안을 기각했습니다.' };
+        }
+        case 'deleteProposal': {
+          const id = String(resolvedArgs.proposalId ?? '');
+          const res = deleteAiProposal(id);
+          return { ok: res.ok, messageKo: res.errorKo ?? '제안 기록을 삭제했습니다.' };
         }
         case 'rebaseProposal': {
           const id = String(resolvedArgs.proposalId ?? '');
@@ -3837,6 +3932,7 @@ export function useAppStore() {
     [
       applyAiProposal,
       rejectAiProposal,
+      deleteAiProposal,
       rebaseAiProposal,
       setPob2CompareFromProposal,
       pob2Bundle,
@@ -3982,6 +4078,7 @@ export function useAppStore() {
     setBuildCalc,
     buildCalcResult,
     pob2Bundle,
+    pob2BundleForState,
     pob2State,
     getCurrentPob2State: () => pob2StateRef.current,
     setPob2State,
@@ -4090,6 +4187,7 @@ export function useAppStore() {
     cancelAiMessage,
     applyAiProposal,
     rejectAiProposal,
+    deleteAiProposal,
     rebaseAiProposal,
     updateA2uiSurfaceDataModel,
     executeAiToolCommand,
