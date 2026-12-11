@@ -207,7 +207,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </span>
                 <span className="inline-dot" />
                 <span className={`tag ${store.marketRates.isLive ? 'tag-jade' : 'tag-quiet'}`}>
-                  {store.marketRates.isLive ? '실시간 연동' : '오프라인 참고 스냅샷'}
+                  {store.marketRates.awaitingQuotes ? '시세 집계 대기' : store.marketRates.isLive ? '실시간 연동' : '오프라인 참고 스냅샷'}
                 </span>
               </>
             ) : (
@@ -697,9 +697,16 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             <section className="panel" aria-label="이코노미 실시간 시세표">
               <div className="panel-header" style={{ padding: '10px 16px' }}>
                 <h2 className="panel-title">
-                  {store.marketRates.isLive ? '실시간 시세 현황' : '참고 시세 현황 (오프라인 스냅샷)'}
+                  {store.marketRates.awaitingQuotes ? '공개 시세 집계 대기' : store.marketRates.isLive ? '실시간 시세 현황' : '참고 시세 현황 (오프라인 스냅샷)'}
                 </h2>
-                <span className="panel-hint num">{store.marketRates.source}</span>
+                <span className="panel-hint num">
+                  {store.marketRates.source}
+                  {(store.marketRates.isLive || store.marketRates.awaitingQuotes) && (
+                    <time dateTime={store.marketRates.updatedAt}>
+                      {' · '}{new Date(store.marketRates.updatedAt).toLocaleTimeString('ko-KR')} 조회
+                    </time>
+                  )}
+                </span>
               </div>
               <div>
                 <table className="data-table economy-table">

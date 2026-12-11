@@ -1,9 +1,13 @@
 import http from 'node:http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSquadServer } from '../server/index.mjs';
+import * as nativeBridge from '../src/services/nativeBridge';
+import type { MarketRatesPayload } from '../src/types/poe2';
 import {
+  clearDesktopMarketCache,
   clearUniqueMarketCache,
   extractPopularUniqueNames,
+  fetchStandaloneDesktopMarketRates,
   fetchUniqueMarketSnapshot,
   parsePoe2ScoutUniqueEconomy,
   parsePoeNinjaUniqueEconomy,
@@ -60,6 +64,55 @@ afterEach(async () => {
 });
 
 describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', () => {
+  it('distinguishes two empty currency feeds from an outage and picks up the first quote on desktop and server', async () => {
+    const league = 'Conquerors of Wraeclast';
+    let currencyFeed: 'offline' | 'empty' | 'priced' = 'offline';
+    const provider = async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url.includes('/api/trade2/data/leagues')) return Response.json({ result: [{ id: league, realm: 'poe2' }] });
+      if (url.includes('type=Currency')) {
+        if (currencyFeed === 'offline') return new Response(null, { status: 503 });
+        const lines = currencyFeed === 'priced' ? [{ id: 'divine', primaryValue: 8.5 }] : [];
+        return Response.json({ core: { primary: 'exalted' }, lines });
+      }
+      if (url.includes('category=currency')) return Response.json({ Pages: 0, Items: [] });
+      return new Response(null, { status: 404 });
+    };
+    const base = await startSquadTestServer({ skipExternalFetch: false, fetchFn: provider });
+    const endpoint = `${base}/api/market/rates?league=${encodeURIComponent(league)}`;
+    const rates = async (): Promise<MarketRatesPayload> => (await fetch(endpoint)).json();
+    const clock = vi.spyOn(Date, 'now');
+    const time = Date.now();
+    vi.spyOn(nativeBridge, 'isTauriRuntime').mockReturnValue(true);
+    vi.spyOn(nativeBridge, 'fetchOfficialTradeApi').mockImplementation(async (url) => {
+      const response = await provider(url);
+      return { status: response.status, body: await response.text(), headers: {} };
+    });
+    clearDesktopMarketCache();
+    try {
+      const offline = await rates();
+      expect(offline.isLive).toBe(false);
+      expect(offline.items.length).toBeGreaterThan(0);
+      expect(await fetchStandaloneDesktopMarketRates(league, offline)).toBeNull();
+      currencyFeed = 'empty';
+      clock.mockReturnValue(time + 61_000);
+      const waiting = { league, isLive: false, awaitingQuotes: true, items: [] };
+      expect(await rates()).toMatchObject(waiting);
+      expect(await fetchStandaloneDesktopMarketRates(league, offline)).toMatchObject(waiting);
+      expect(await fetchStandaloneDesktopMarketRates(league, offline)).toMatchObject(waiting);
+      currencyFeed = 'priced';
+      clock.mockReturnValue(time + 122_000);
+      for (const live of [await rates(), await fetchStandaloneDesktopMarketRates(league, offline)]) {
+        expect(live?.isLive).toBe(true);
+        expect(live?.awaitingQuotes).toBeFalsy();
+        expect(live?.items.find((row) => row.id === 'divine')?.priceEx).toBe(8.5);
+      }
+    } finally {
+      clearDesktopMarketCache();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('parsePoeNinjaUniqueEconomy가 Divine->Ex 환율, 폴백 환율, 최저가 중복 병합 및 매물 수를 처리한다', () => {
     const payload = {
       core: {

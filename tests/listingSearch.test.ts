@@ -219,11 +219,14 @@ describe('offline listing combination search', () => {
     }
   });
 
-  it('preserves fractional per-element ranges when a Korean trap listing becomes English item text', async () => {
+  it.each([
+    ['14.3~24.05', '7.7~12.95'],
+    ['14.3(12~16)~24.05(22~26)', '7.7(6~9)~12.95(11~13)'],
+  ])('preserves Korean trap ranges %s and %s in English listing text', async (physical, fire) => {
     const release = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-release-craft-db.json'), 'utf8'));
     const loader = vi.spyOn(pob2DataLoader, 'loadCraftDb').mockResolvedValue(pob2DataLoader.mergeReleaseCraftDb(craftDb, release));
     try {
-      const raw = '아이템 종류: 덫\n아이템 희귀도: 희귀\n시험용 덫\n화로 덫\n--------\n물리 피해: 14.3~24.05\n화염 피해: 7.7~12.95\n초당 공격 횟수: 1.65';
+      const raw = `아이템 종류: 덫\n아이템 희귀도: 희귀\n시험용 덫\n화로 덫\n--------\n물리 피해: ${physical}\n화염 피해: ${fire}\n초당 공격 횟수: 1.65`;
       const result = await prepareListingQuotes([listing('brazier', 'weapon', raw)]);
       expect(result.excluded).toEqual([]);
       const text = result.listings[0].rawText;

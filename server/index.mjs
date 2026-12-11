@@ -48,7 +48,7 @@ const POE2SCOUT_EXTRA_CURRENCY_CATEGORIES = [
 const POE2SCOUT_UNIQUE_CATEGORIES = ['armour', 'weapon', 'accessory', 'jewel', 'flask', 'map', 'sanctum'];
 const DEFAULT_LEAGUE_OPTIONS = [
   { slug: 'Conquerors of Wraeclast', labelKo: '정복자 리그 1.0', hardcore: false },
-  { slug: 'Hardcore Conquerors', labelKo: '하드코어 정복자', hardcore: true },
+  { slug: 'HC Conquerors of Wraeclast', labelKo: '하드코어 정복자', hardcore: true },
   { slug: 'Standard', labelKo: '스탠다드', hardcore: false },
   { slug: 'Hardcore', labelKo: '하드코어', hardcore: true },
 ];
@@ -266,7 +266,7 @@ function mergeDiscoveredLeagues(discovered) {
     if (lg.isLive && !isPerm && !lg.hardcore) return 0;
     if (lg.isLive && !isPerm && lg.hardcore) return 1;
     if (lower === 'conquerors of wraeclast') return 2;
-    if (lower === 'hardcore conquerors') return 3;
+    if (lower === 'hc conquerors of wraeclast') return 3;
     if (lower === 'standard') return 4;
     if (lower === 'hardcore') return 5;
     return 6;
@@ -682,7 +682,7 @@ export function createSquadServer(options = {}) {
       const discovered = [];
       if (ninjaIndex && Array.isArray(ninjaIndex.economyLeagues)) {
         for (const row of ninjaIndex.economyLeagues) {
-          if (!row || typeof row !== 'object' || row.isPrivate === true) continue;
+          if (!row || typeof row !== 'object' || row.isPrivate === true || row.indexed === false) continue;
           const slug = String(row.name ?? row.displayName ?? '').trim();
           if (!slug) continue;
           discovered.push({
@@ -872,6 +872,16 @@ export function createSquadServer(options = {}) {
         const scoutCurrencyJson = await fetchAllScoutPages(
           `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=currency&perPage=100`,
         );
+        const ninjaLines = ninjaCurrencyJson?.lines;
+        const scoutItems = scoutCurrencyJson?.Items ?? scoutCurrencyJson?.items;
+        if (Array.isArray(ninjaLines) && !ninjaLines.length && Array.isArray(scoutItems) && !scoutItems.length) {
+          const data = {
+            league: cleanLeague, source: 'poe.ninja · PoE2Scout 화폐 시세 미집계',
+            isLive: false, awaitingQuotes: true, updatedAt: new Date().toISOString(), items: [],
+          };
+          setBoundedCache(marketCacheByLeague, cacheKey, data, OFFLINE_MARKET_CACHE_TTL_MS);
+          return data;
+        }
         const parsedScoutCurrency = parsePoe2ScoutCurrencyDetails(scoutCurrencyJson);
         if (parsedScoutCurrency.size > 0) {
           mergeDetailsMaps(detailsByName, parsedScoutCurrency);

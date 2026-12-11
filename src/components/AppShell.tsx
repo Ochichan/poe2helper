@@ -181,13 +181,13 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   {(divineItem?.change24h ?? 0).toFixed(1)}%
                 </span>
               ) : (
-                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{store.marketRates.isLive ? '등락 미확인' : '참고값'}</span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{store.marketRates.awaitingQuotes ? '집계 대기' : store.marketRates.isLive ? '등락 미확인' : '참고값'}</span>
               )}
             </div>
             <div className="rail-summary-val num">
-              {store.marketRates.isLive
+              {store.marketRates.awaitingQuotes ? '환율 미집계' : store.marketRates.isLive
                 ? `1 디바인 = ${divineItem?.priceEx ?? '-'} 엑잘`
-                : `스냅샷 · ${divineItem?.priceEx ?? 112} 엑잘`}
+                : `스냅샷 · ${divineItem?.priceEx ?? '—'} 엑잘`}
             </div>
           </button>
         </div>

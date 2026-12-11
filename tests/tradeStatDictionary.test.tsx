@@ -47,6 +47,17 @@ const latestCheckpoints = [
   ['explicit.stat_2886964002', '주문 피해 #% 증폭', '#% more Spell Damage'],
   ['explicit.stat_3217704906', '주문 피해 #% 증폭', '#% more Spell Damage'],
   ['explicit.stat_586295982', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_239953100', '모든 덫 스킬 레벨 #', '# to Level of all Trap Skills'],
+  ['implicit.stat_2439995214', '균열이 #%의 초과 확률로 1회 추가 파생', 'Fissures Branch an additional time'],
+  ['explicit.stat_1538237135', '혼백 없음', 'Has No Spirit'],
+  ['skill.trap_lightning_beam', '스킬 부여: #레벨 도관', 'Grants Skill: Level # Conduit'],
+  ['explicit.stat_3868419741', '접근해 있는 동료들이 플레이어의\n주 무기 피해의 #%와 동일한 추가 공격 피해 획득', 'Allies in your Presence gain added Attack Damage equal\nto #% of your main hand Weapon\'s damage'],
+  ['fractured.stat_3217704906', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_4228756144', '물리 피해의 #%를 카오스 피해로 획득', '#% of Physical Damage taken as Chaos Damage'],
+  ['desecrated.stat_239953100', '모든 덫 스킬 레벨 #', '# to Level of all Trap Skills'],
+  ['fractured.stat_239953100', '모든 덫 스킬 레벨 #', '# to Level of all Trap Skills'],
+  ['skill.poison_coating', '스킬 부여: #레벨 DNT Poison Coating', 'Grants Skill: Level # DNT Poison Coating'],
+  ['desecrated.stat_586295982', '주문 피해 #% 증폭', '#% more Spell Damage'],
   ['skill.radiance', '스킬 부여: #레벨 광휘', 'Grants Skill: Level # Radiance'],
   ['skill.blessing_of_lunaris', '스킬 부여: #레벨 루나리스의 축복', 'Grants Skill: Level # Blessing of Lunaris'],
   ['explicit.stat_3686924792', '5초마다 번갈아 적용:\n방어도 #% 증가\n회피 #% 증가', 'Alternating every 5 seconds:\n#% increased Armour\n#% increased Evasion Rating'],
@@ -67,20 +78,20 @@ const latestCheckpoints = [
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8251-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8359-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T21:09:58Z',
-      globalSha256: '7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d',
-      kakaoSha256: '426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1',
-      canonicalSha256: 'ee8fe4301371f2688a28de0feaad568eded1a61b910728e6a7a72417d9403882',
-      snapshotSha256: '6da65700c49c1b317f286bfa2a02c45d17850c0b228a0d14d3beebec3326031c',
-      globalSourceFile: 'www.pathofexile.com-stats-7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1.json',
-      count: 8251,
+      verifiedAt: '2026-12-11T22:42:09Z',
+      globalSha256: '7d45d8bdeadf24bf9b75fe02c4c97b794c9ca404374d24d8382204094bf1a78c',
+      kakaoSha256: '17c20a3e96c1cfaa4241766c77d1222d2df46a13be4438d45dae54affe326e67',
+      canonicalSha256: 'c414ca68a48ef299cd04eaab82af186c83dc801727c9c5d79d02ec19d8039f26',
+      snapshotSha256: 'fd0fdfc35bca6f748e78934a0ba445449820c19a4a4e8a575384b76c318a8d37',
+      globalSourceFile: 'www.pathofexile.com-stats-7d45d8bdeadf24bf9b75fe02c4c97b794c9ca404374d24d8382204094bf1a78c.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-17c20a3e96c1cfaa4241766c77d1222d2df46a13be4438d45dae54affe326e67.json',
+      count: 8359,
     });
-    expect(dictionary).toHaveLength(8251);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8251);
+    expect(dictionary).toHaveLength(8359);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8359);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -92,8 +103,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8251, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8369);
+    expect(dictionary).toMatchObject({ currentCount: 8359, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8477);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',
@@ -124,6 +135,19 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
     expect(searchTradeStats(dictionary, '마무리 타격 한계치 25% 증가')[0]?.id).toBe('explicit.stat_2830644599');
   });
 
+  it('matches the projectile damage roll while keeping both distance thresholds and the starting bonus fixed', () => {
+    const dictionary = normalizeTradeStatDictionary(currentPayload);
+    const id = 'explicit.stat_4097623660';
+    const row = dictionary.find((entry) => entry.id === id)!;
+    for (const template of [row.textEn, row.textKo]) {
+      const copied = template.replace('#', '25');
+      expect(searchTradeStats(dictionary, copied).map((entry) => entry.id)).toContain(id);
+      for (const changed of [copied.replace('3.5', '3.6'), copied.replace('7', '8'), copied.replace('0%', '5%')]) {
+        expect(tradeStatTemplateMatches(template, changed)).toBe(false);
+      }
+    }
+  });
+
   it('prefers current text ties before limiting while preserving exact legacy ID lookup', () => {
     const current = {
       id: 'crafted.stat_current', group: 'crafted', textKo: '같은 문구', textEn: 'Same text',
@@ -144,6 +168,17 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
     expect(html).toContain('explicit.stat_4029077262');
     expect(html).toContain('비고정');
     expect(html).toContain('poe.kakaogames.com/trade2/search/poe2/Standard');
+  });
+
+  it('shows the Korean Trade2 group on actual pseudo, sanctum, desecrated and augment rows', () => {
+    const entries = normalizeTradeStatDictionary(currentPayload);
+    for (const [group, korean] of [
+      ['pseudo', '유사'], ['sanctum', '성역'], ['desecrated', '훼손된'], ['rune', '증강물'],
+    ]) {
+      const entry = entries.find(row => row.group === group)!;
+      const html = renderToStaticMarkup(<TradeStatSearchResults entries={[entry]} league="Standard" />);
+      expect(html).toContain(`<span class="meta-chip">${korean}</span>`);
+    }
   });
 
   it('marks historical-only rows without altering their exact Trade2 ID', () => {
