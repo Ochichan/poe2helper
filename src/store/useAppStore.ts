@@ -37,7 +37,7 @@ import {
   type BuildHistory,
 } from '../engine/buildCompareEngine';
 import { mergeBuildConfig, sameBuildConfig, type Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
-import { resolveBuildPreset } from '../engine/buildPresetEngine';
+import { createBlankWorkstationBuild, resolveBuildPreset } from '../engine/buildPresetEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
 import {
   normalizeWeaponSetNodes,
@@ -46,11 +46,11 @@ import {
 } from '../engine/buildTreeExtras';
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../engine/passiveVariantChoices';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
-import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
+import { parseClientLogLine } from '../engine/clientLogParser';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { buildPoe2Regex } from '../engine/regexEngine';
-import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../engine/telemetryEngine';
+import { commanderEndsAtMs, createCompletedMapRun, normalizeCommanders, settleCommanders } from '../engine/telemetryEngine';
 import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
@@ -695,7 +695,8 @@ export function useAppStore() {
     saved.officialBuildGuide ?? INITIAL_OFFICIAL_BUILD_GUIDE,
   );
   const [loadedPob2Bundles, setPob2Bundles] = useState<Pob2RuntimeBundles>({});
-  const [pob2State, setRawPob2State] = useState<Pob2BuildState>(() => saved.pob2State ?? createAppStartupPob2State());
+  const initialPob2State = useMemo(() => saved.pob2State ?? createAppStartupPob2State(), [saved]);
+  const [pob2State, setRawPob2State] = useState<Pob2BuildState>(initialPob2State);
   const setPob2State = useCallback((update: React.SetStateAction<Pob2BuildState>) => {
     setRawPob2State(previous => {
       const next = typeof update === 'function' ? update(previous) : update;
@@ -703,9 +704,15 @@ export function useAppStore() {
     });
   }, []);
 
-  const [savedBuilds, setSavedBuilds] = useState<SavedBuildEntry[]>(() =>
+  const [savedBuilds, setRawSavedBuilds] = useState<SavedBuildEntry[]>(() =>
     Array.isArray(saved.savedBuilds) ? saved.savedBuilds : [],
   );
+  const savedBuildsRef = useRef(savedBuilds);
+  const setSavedBuilds = useCallback((update: React.SetStateAction<SavedBuildEntry[]>) => {
+    const next = typeof update === 'function' ? update(savedBuildsRef.current) : update;
+    savedBuildsRef.current = next;
+    setRawSavedBuilds(next);
+  }, []);
   const [activeSavedBuildId, setActiveSavedBuildId] = useState<string>(() =>
     typeof saved.activeSavedBuildId === 'string' ? saved.activeSavedBuildId : '',
   );
@@ -737,8 +744,7 @@ export function useAppStore() {
   currentZoneRef.current = currentZone;
   const isInHideoutRef = useRef(isInHideout);
   isInHideoutRef.current = isInHideout;
-  const zoneEnteredAtRef = useRef(zoneEnteredAt);
-  zoneEnteredAtRef.current = zoneEnteredAt;
+  const observedZoneEntry = useRef<{ at: number; timestamp: string } | null>(null);
   const hideoutSoundRef = useRef(hideoutSoundEnabled);
   hideoutSoundRef.current = hideoutSoundEnabled;
   const pendingHideoutSecRef = useRef(pendingHideoutSec);
@@ -1537,41 +1543,39 @@ export function useAppStore() {
         return;
       }
 
-      if (evt.type === 'zone_enter' && evt.zone) {
-        const elapsed = Math.max(5, Math.floor((Date.now() - zoneEnteredAtRef.current) / 1000));
+      if (evt.type === 'zone_enter' && evt.zone && !evt.generatedArea) {
+        const arrival = evt.loggedAt ?? Date.now();
+        const previousEntry = observedZoneEntry.current;
+        observedZoneEntry.current = { at: arrival, timestamp: evt.timestamp.slice(0, 5) };
+        const elapsed = previousEntry && arrival >= previousEntry.at ? Math.floor((arrival - previousEntry.at) / 1000) : null;
         const prevZone = currentZoneRef.current;
         const wasHideout = isInHideoutRef.current;
 
         if (wasHideout) {
-          setPendingHideoutSec(elapsed);
-        } else if (evt.isHideout) {
+          pendingHideoutSecRef.current = elapsed ?? 0;
+          setPendingHideoutSec(pendingHideoutSecRef.current);
+        } else if (evt.isHideout && previousEntry && elapsed !== null) {
           const hideoutBeforeSec = pendingHideoutSecRef.current;
-          // Only attach map deaths to a run; campaign/trial stay in deathLogs & sessionDeaths.
-          const prevWasMap =
-            classifyZone(prevZone).isMap && matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category !== 'trial';
-          const zoneDeathIds = prevWasMap ? [...zoneDeathIdsRef.current] : [];
-          const runId = `run-${Date.now()}`;
-          for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
-          if (zoneDeathIds.length > 0) {
-            const stamped = new Set(zoneDeathIds);
-            setDeathLogs((prev) => prev.map((log) => (stamped.has(log.id) && !log.runId ? { ...log, runId } : log)));
+          const runId = crypto.randomUUID();
+          const zoneDeathIds = [...zoneDeathIdsRef.current];
+          const run = createCompletedMapRun({
+            id: runId,
+            zone: prevZone,
+            timestamp: previousEntry.timestamp,
+            durationSec: elapsed,
+            hideoutBeforeSec,
+            deaths: zoneDeathIds.length,
+            isTrial: matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category === 'trial',
+          });
+          if (run) {
+            for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
+            if (zoneDeathIds.length > 0) {
+              const stamped = new Set(zoneDeathIds);
+              setDeathLogs((prev) => prev.map((log) => (stamped.has(log.id) && !log.runId ? { ...log, runId } : log)));
+            }
+            setSessionRunIds((prev) => [...prev, runId]);
+            setMapRuns((prev) => [run, ...prev].slice(0, 30));
           }
-          setSessionRunIds((prev) => [...prev, runId]);
-          setMapRuns((prev) =>
-            [
-              {
-                id: runId,
-                zone: prevZone,
-                tier: 15,
-                startedAt: evt.timestamp.slice(0, 5),
-                durationSec: elapsed,
-                hideoutBeforeSec,
-                deaths: zoneDeathIds.length,
-                completed: true,
-              },
-              ...prev,
-            ].slice(0, 30),
-          );
         }
 
         setCurrentZone(evt.zone);
@@ -1691,7 +1695,16 @@ export function useAppStore() {
         if (!mounted) return;
         setPob2Bundles((prev) => (prev[calculationVersion] === bundle ? prev : { ...prev, [calculationVersion]: bundle }));
         setPob2State((prev) => {
-          if (prev.allocatedNodeIds.length > 0) return prev;
+          if (prev.allocatedNodeIds.length > 0 || calculationVersionForPatchMode(prev.patchMode, prev.treeVersion) !== calculationVersion) return prev;
+          // Only the first-launch example owns the sample path and its jewel.
+          if (saved.pob2State || prev !== initialPob2State || calculationVersion !== '0_5') {
+            if (!prev.patchModeProfiles) return prev;
+            const cls = bundle.tree.classes.find(entry => entry.id === prev.classId);
+            if (!cls) return prev;
+            const ascendancy = cls.ascendancies.find(entry => entry.id === prev.ascendancyId);
+            const roots = [cls.startNodeId, ascendancy?.startNodeId].filter((id): id is string => !!id && !!bundle.tree.nodes[id]);
+            return roots.length ? { ...prev, allocatedNodeIds: [...new Set(roots)] } : prev;
+          }
           const init = buildInitialAllocatedNodesForClass(bundle.tree, prev.classId, prev.ascendancyId);
           const nextJewels = { ...prev.socketedJewels };
           if (init.defaultJewelSocketId && !nextJewels[init.defaultJewelSocketId]) {
@@ -1712,7 +1725,7 @@ export function useAppStore() {
     return () => {
       mounted = false;
     };
-  }, [pob2State.patchMode, pob2State.treeVersion]);
+  }, [pob2State.patchMode, pob2State.treeVersion, initialPob2State, saved]);
 
   useEffect(() => {
     let mounted = true;
@@ -2462,9 +2475,16 @@ export function useAppStore() {
     [pob2BundleForState, pushToast],
   );
 
+  const vaultHasRoom = useCallback((needed: number) => {
+    if (savedBuildsRef.current.length + needed <= 50) return true;
+    pushToast('crimson', '보관함 공간이 부족합니다', '빈 슬롯을 확보하거나 기존 빌드를 선택해 덮어쓸 수 있습니다.');
+    return false;
+  }, [pushToast]);
+
   const saveCurrentBuildToVault = useCallback(
     (nameKo: string, tags: string[] = []) => {
-      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      if (!vaultHasRoom(1)) return null;
+      const id = crypto.randomUUID();
       const entry: SavedBuildEntry = {
         id,
         nameKo: nameKo.trim() || pob2StateRef.current.buildName,
@@ -2472,12 +2492,12 @@ export function useAppStore() {
         updatedAt: Date.now(),
         state: structuredClone({ ...pob2StateRef.current, buildName: nameKo.trim() || pob2StateRef.current.buildName }),
       };
-      setSavedBuilds((prev) => [entry, ...prev].slice(0, 50));
+      setSavedBuilds((prev) => [entry, ...prev]);
       setActiveSavedBuildId(id);
       pushToast('jade', `빌드 보관함 저장 · ${entry.nameKo}`, '보관함에서 언제든 불러오거나 다른 빌드와 비교할 수 있습니다.');
       return id;
     },
-    [pushToast],
+    [pushToast, setSavedBuilds, vaultHasRoom],
   );
 
   const overwriteSavedBuild = useCallback(
@@ -2498,23 +2518,20 @@ export function useAppStore() {
     (nameKo?: string, imported?: Pob2BuildState) => {
       // Keep unsaved workstation edits when a guide opens in a separate slot.
       const current = pob2StateRef.current;
-      const backup = imported && !savedBuilds.some((build) =>
+      const backup = imported && !savedBuildsRef.current.some((build) =>
         JSON.stringify(build.state) === JSON.stringify(current),
       ) ? {
         id: crypto.randomUUID(), nameKo: current.buildName, tags: ['가져오기 전'],
         updatedAt: Date.now(), state: structuredClone(current),
       } : null;
-      if (imported && savedBuilds.length + 1 + Number(Boolean(backup)) > 50) {
-        pushToast('crimson', '보관함 공간이 부족합니다', '빌드를 내보낸 뒤 보관함 슬롯을 비워 주세요.');
+      if (!vaultHasRoom(backup ? 2 : 1)) return null;
+      if (!imported && !pob2Bundle) {
+        pushToast('gold', '빌드 데이터 준비 중', '트리를 불러온 뒤 새 빌드를 만들 수 있습니다.');
         return null;
       }
-      const fresh = imported ?? createAppStartupPob2State();
-      if (pob2Bundle && !imported) {
-        const init = buildInitialAllocatedNodesForClass(pob2Bundle.tree, fresh.classId, fresh.ascendancyId);
-        fresh.allocatedNodeIds = init.allocatedNodeIds;
-      }
+      const fresh = imported ? structuredClone(imported) : createBlankWorkstationBuild(pob2Bundle!.tree, current.classId);
       fresh.buildName = nameKo?.trim() || `새 PoE 2 빌드 ${savedBuilds.length + 1}`;
-      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const id = crypto.randomUUID();
       const entry: SavedBuildEntry = {
         id,
         nameKo: fresh.buildName,
@@ -2522,16 +2539,14 @@ export function useAppStore() {
         updatedAt: Date.now(),
         state: structuredClone(fresh),
       };
-      setSavedBuilds((prev) => imported
-        ? [entry, ...(backup ? [backup] : []), ...prev]
-        : [entry, ...prev].slice(0, 50));
+      setSavedBuilds((prev) => [entry, ...(backup ? [backup] : []), ...prev]);
       setActiveSavedBuildId(id);
       baselineNextRef.current = true;
       setPob2State(fresh);
       pushToast('gold', `새 빌드 생성 · ${fresh.buildName}`, '보관함에 새 슬롯을 만들고 전환했습니다.');
       return id;
     },
-    [pob2Bundle, savedBuilds, pushToast],
+    [pob2Bundle, savedBuilds, pushToast, setSavedBuilds, vaultHasRoom],
   );
 
   const loadSavedBuildFromVault = useCallback(
@@ -2550,19 +2565,19 @@ export function useAppStore() {
   const duplicateSavedBuildInVault = useCallback(
     (buildId: string) => {
       const found = savedBuilds.find((b) => b.id === buildId);
-      if (!found) return null;
-      const id = `bld-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      if (!found || !vaultHasRoom(1)) return null;
+      const id = crypto.randomUUID();
       const copy: SavedBuildEntry = {
         ...structuredClone(found),
         id,
         nameKo: `${found.nameKo} (복사)`,
         updatedAt: Date.now(),
       };
-      setSavedBuilds((prev) => [copy, ...prev].slice(0, 50));
+      setSavedBuilds((prev) => [copy, ...prev]);
       pushToast('jade', `빌드 복제 완료 · ${copy.nameKo}`, '원본은 유지하고 새 사본을 만들었습니다.');
       return id;
     },
-    [savedBuilds, pushToast],
+    [savedBuilds, pushToast, setSavedBuilds, vaultHasRoom],
   );
 
   const deleteSavedBuildFromVault = useCallback((buildId: string) => {

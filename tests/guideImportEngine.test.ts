@@ -1,4 +1,4 @@
-import { officialGuideFromImport, workstationFromGuide } from '../src/engine/guideExport';
+import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../src/engine/guideExport';
 import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../src/engine/buildCalcEngine';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +11,36 @@ const data = (name: string) => JSON.parse(read('public/data/poe2-' + name + '.js
 const db: CraftDb = data('craft-db');
 const bundle: LoadedPob2Bundle = { tree: data('tree'), gems: data('gems'), socketables: data('socketables') };
 const parse = (s: string) => parseBuildGuide(s, bundle, db);
+const releaseData = (name: string) => JSON.parse(read('public/data/pob2/1_0/poe2-' + name + '.json'));
+const release: LoadedPob2Bundle = { tree: releaseData('tree'), gems: releaseData('gems'), socketables: releaseData('socketables') };
+
+it.each(['Cyclone', '회오리바람', 'CyclonePlayer', 'Metadata/Items/Gem/SkillGemCyclone'])('preserves the release skill and support through guide, vault and official export: %s', (name) => {
+  const guide = parseBuildGuide(['Duelist / Knight', 'Skills', name + ' - Brutality I'].join('\n'), release, db);
+  expect(guide.dataVersion).toBe('1_0');
+  const stage = guide.stages[0];
+  expect(stage.gems.map(gem => gem.id)).toEqual(['CyclonePlayer', 'SupportBrutalityPlayer']);
+  const build = workstationFromGuide(guide, stage.id, 'Duelist', release);
+  expect(build).toMatchObject({ patchMode: '1.0', treeVersion: '1_0', classId: 'Duelist', ascendancyId: 'Knight' });
+  expect(build?.skills[0].supportIds).toEqual(['SupportBrutalityPlayer']);
+  expect(workstationFromGuide(guide, stage.id, 'Duelist', bundle)).toBeNull();
+  const official = officialGuideFromImport(guide, 'Duelist', '', release.gems.guideGemIds);
+  expect(official.skills?.[0]).toMatchObject({ id: 'Metadata/Items/Gem/SkillGemCyclone', support_skills: [
+    expect.objectContaining({ id: 'Metadata/Items/Gems/SupportGemBrutality' }),
+  ] });
+});
+it('restores a saved launch guide with item metadata IDs and selects its native primary effect', () => {
+  const input = 'Duelist / Knight\nSkills\nArcane Parry - Brutality I';
+  const current = parseBuildGuide(input, release, db);
+  expect(current.stages[0].gems[0].id).toBe('ArcaneParryPlayer');
+  const old = parse(input);
+  delete old.dataVersion;
+  const stage = old.stages[0];
+  expect(stage.gems[0].id).toBe('Metadata/Items/Gem/SkillGemArcaneParry');
+  expect(guideStageHasCalculableSkill(stage, release)).toBe(true);
+  expect(workstationFromGuide(old, stage.id, 'Duelist', release)?.skills[0]).toMatchObject({
+    activeSkillId: 'ArcaneParryPlayer', supportIds: ['SupportBrutalityPlayer'],
+  });
+});
 const markdown = `# Stormweaver starter
 Sorceress / Stormweaver
 ## Leveling (Levels 1-60)

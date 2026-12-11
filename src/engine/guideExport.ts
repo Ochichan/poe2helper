@@ -1,3 +1,5 @@
+import { guideEffectsByItem } from './guideGemIdentity';
+import { resolveLaunchClassTree } from './launchTreeClassOverrides';
 import releaseGemIds from '../data/pob2CodecGemIds10.json';
 import { officialAscendancyId } from './buildCalcEngine';
 import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive, type OfficialBuildSkill, type OfficialBuildInventorySlot } from '../data/buildData';
@@ -74,6 +76,7 @@ export function officialPassivesFromBuildState(
 ): OfficialPassiveExportResult {
   const warnings: string[] = [];
   const passives: Array<string | OfficialBuildPassive> = [];
+  const tree = bundle?.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, state.classId, state.ascendancyId) : bundle?.tree;
   const owners = new Map<string, number[]>();
   for (const id of state.allocatedNodeIds) owners.set(id, [...(owners.get(id) ?? []), 0]);
   for (const [set, ids] of [[1, state.weaponSetNodes?.set1 ?? []], [2, state.weaponSetNodes?.set2 ?? []], [3, state.weaponSetNodes?.set3 ?? []]] as const) {
@@ -85,11 +88,11 @@ export function officialPassivesFromBuildState(
   for (const [id, nodeOwners] of owners) {
     const owner = nodeOwners[0];
     if (nodeOwners.length > 1) continue;
-    if (bundle && !bundle.tree.nodes[id]) {
+    if (tree && !tree.nodes[id]) {
       unmapped++;
       continue;
     }
-    const officialId = bundle?.tree.nodes[id]?.officialPassiveId ?? getOfficialPassiveIdForNode(id);
+    const officialId = tree?.nodes[id]?.officialPassiveId ?? (tree?.version === '1_0' ? undefined : getOfficialPassiveIdForNode(id));
     if (!officialId) {
       unmapped++;
       continue;
@@ -127,7 +130,7 @@ function guideIntervals(guide: ImportedGuide) {
     skills_note: guide.stages.map((stage) => [stage.title, gemNotes(stage)].filter(Boolean).join('\n')).join('\n\n') }];
 }
 
-export function officialGuideFromImport(guide: ImportedGuide, classId: string, translation: string): OfficialBuildGuide {
+export function officialGuideFromImport(guide: ImportedGuide, classId: string, translation: string, released?: Readonly<Record<string, string>>): OfficialBuildGuide {
   const exportedIntervals = guideIntervals(guide);
   const stageRanges = new Map<string, [number, number]>();
   for (const interval of exportedIntervals) {
@@ -145,15 +148,15 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
   };
   const notes = [guide.passives.map((p) => p.nameKo).join(' · '), translation || guide.body].filter(Boolean);
   const skills = exportedIntervals.flatMap((interval) => interval.stages.flatMap((stage) => stage.gems
-    .filter((gem) => gem.kind === 'active' && officialGemId(gem.id))
+    .filter((gem) => gem.kind === 'active' && officialGemId(gem.id, released))
     .map((gem) => ({
-      id: officialGemId(gem.id)!,
+      id: officialGemId(gem.id, released)!,
       level_interval: [interval.min_level, interval.max_level] as [number, number],
       additional_text: [stage.title, gem.nameKo].filter(Boolean).join(' · '),
       support_skills: stage.gems
-        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && officialGemId(support.id))
+        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && officialGemId(support.id, released))
         .map((support) => ({
-          id: officialGemId(support.id)!,
+          id: officialGemId(support.id, released)!,
           level_interval: [interval.min_level, interval.max_level] as [number, number],
           additional_text: support.nameKo,
         })),
@@ -192,17 +195,20 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
 }
 
 export function workstationFromGuide(guide: ImportedGuide, stageId: string, classId: string, bundle: LoadedPob2Bundle) {
+  if (guide.dataVersion && guide.dataVersion !== bundle.tree.version) return null;
   const cls = bundle.tree.classes.find((c) => c.id === classId);
   const stage = guide.stages.find((s) => s.id === stageId);
   if (!cls || !stage) return null;
+  const byItem = guideEffectsByItem(bundle.gems.guideGemIds);
+  const effectId = (id: string) => byItem.get(id) ?? id;
   const calculableActiveIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
   const calculableSupportIds = new Set(bundle.gems.supportGems.map((gem) => gem.id));
   const skills: SkillLinkSetup[] = stage.gems
-    .filter((g) => g.kind === 'active' && calculableActiveIds.has(g.id)).map((g) => {
+    .filter((g) => g.kind === 'active' && calculableActiveIds.has(effectId(g.id))).map((g) => {
     const supportIds = stage.gems.filter((s) => s.kind === 'support' && s.linkedTo === g.id)
-      .map((s) => s.id).filter((id) => calculableSupportIds.has(id)).slice(0, 5);
+      .map((s) => effectId(s.id)).filter((id) => calculableSupportIds.has(id)).slice(0, 5);
     return {
-      id: g.key, nameKo: g.nameKo, activeSkillId: g.id, gemLevel: 1, quality: 0, supportIds,
+      id: g.key, nameKo: g.nameKo, activeSkillId: effectId(g.id), gemLevel: 1, quality: 0, supportIds,
       supportLevels: supportIds.map(() => 1),
       linkSockets: Math.max(2, supportIds.length + 1) as SkillLinkSetup['linkSockets'], enabled: true,
     };
@@ -214,8 +220,9 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const maxLevel = isLevel(stage.maxLevel) ? stage.maxLevel : 100;
   const fromLevel = Number.isFinite(stage.minLevel) ? Math.trunc(stage.minLevel!) : 1;
   const level = Math.max(1, Math.min(maxLevel, fromLevel));
+  const tree = bundle.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, cls.id, asc?.id) : bundle.tree;
   const guideNodes = guide.passives.filter((passive) => {
-    const node = bundle.tree.nodes[passive.id];
+    const node = tree.nodes[passive.id];
     return node && (!node.asc || node.asc === asc?.name);
   });
   const sharedGuideNodeIds = guideNodes
@@ -228,12 +235,13 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   ])];
   const variantOverrides = Object.fromEntries(guide.passives.flatMap((passive) => {
     if (!passive.variantParentId || !passive.variantEffectId || !allocatedNodeIds.includes(passive.variantParentId)) return [];
-    const effectExists = bundle.tree.nodes[passive.variantParentId]?.choiceEffects
+    const effectExists = tree.nodes[passive.variantParentId]?.choiceEffects
       ?.some((effect) => effect.id === passive.variantEffectId);
     return effectExists ? [[passive.variantParentId, passive.variantEffectId]] : [];
   }));
   return {
     ...state, buildName: guide.title, classId: cls.id, ascendancyId: asc?.id ?? '',
+    ...(bundle.tree.version === '1_0' ? { treeVersion: '1_0', patchMode: '1.0' as const, rule10ZeroTreeCrit: true, rule10AllowDupSupports: false } : {}),
     level, skills, activeSkillSetupId: skills[0].id,
     allocatedNodeIds,
     weaponSetNodes: {
@@ -249,7 +257,8 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
 export function guideStageHasCalculableSkill(stage: GuideStage | undefined, bundle: LoadedPob2Bundle | null): boolean {
   if (!stage || !bundle) return false;
   const activeIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
-  return stage.gems.some((gem) => gem.kind === 'active' && activeIds.has(gem.id));
+  const byItem = guideEffectsByItem(bundle.gems.guideGemIds);
+  return stage.gems.some((gem) => gem.kind === 'active' && activeIds.has(byItem.get(gem.id) ?? gem.id));
 }
 
 const workstationSlots: Record<GearSlotId, string> = {

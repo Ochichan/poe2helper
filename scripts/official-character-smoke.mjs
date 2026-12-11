@@ -59,9 +59,16 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   page.setDefaultTimeout(20000);
   const errors = [];
+  let rejectLegacyCalls = false;
+  let rejectedLegacyCalls = 0;
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
-    const origin = new URL(route.request().url()).origin;
+    const requestUrl = new URL(route.request().url());
+    const origin = requestUrl.origin;
+    if (rejectLegacyCalls && origin === bridgeUrl && requestUrl.pathname === '/call') {
+      rejectedLegacyCalls++;
+      return route.abort();
+    }
     return origin === appOrigin || origin === bridgeUrl ? route.continue() : route.abort();
   });
   await page.goto(appOrigin);
@@ -105,8 +112,49 @@ try {
   assert.deepEqual(afterFailure.pob2State, beforeFailure.pob2State);
   assert.equal(afterFailure.activeSavedBuildId, beforeFailure.activeSavedBuildId);
   assert.equal(afterFailure.savedBuilds.length, beforeFailure.savedBuilds.length);
+
+  await page.getByRole('button', { name: '1.0 부분 검증', exact: true }).click();
+  await page.getByText(/1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다/).waitFor();
+  const release = JSON.parse(await readFile(fixture, 'utf8'));
+  release.character.name = 'LocalJsonRelease';
+  release.character.class = 'Master at Arms';
+  release.character.level = 77;
+  release.character.passives.hashes = [];
+  release.character.passives.specialisations = { set1: [], set2: [], set3: [] };
+  release.character.passives.skill_overrides = {};
+  release.character.passives.mastery_effects = {};
+  release.character.passives.jewel_data = {};
+  release.character.skills[0].typeLine = 'Cyclone';
+  release.character.skills[0].baseType = 'Cyclone';
+  release.character.skills[0].baseTypeId = 'Metadata/Items/Gem/SkillGemCyclone';
+  release.character.skills[0].socketedItems = [];
+  rejectLegacyCalls = true;
+  const beforeRelease = await snapshot();
+  await picker.setInputFiles({
+    name: 'release-character.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(release)),
+  });
+  await page.waitForFunction(() => {
+    const state = JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'));
+    return state?.pob2State?.buildName === 'LocalJsonRelease';
+  });
+  const afterRelease = await snapshot();
+  assert.equal(afterRelease.pob2State.patchMode, '1.0');
+  assert.equal(afterRelease.pob2State.treeVersion, '1_0');
+  assert.equal(afterRelease.pob2State.classId, 'Duelist');
+  assert.equal(afterRelease.pob2State.ascendancyId, 'Master at Arms');
+  assert.equal(afterRelease.pob2State.level, 77);
+  assert.deepEqual(afterRelease.pob2State.allocatedNodeIds, []);
+  assert.equal(afterRelease.pob2State.weaponSetNodes, undefined);
+  assert.ok(afterRelease.pob2State.skills.some(skill => skill.activeSkillId === 'CyclonePlayer'));
+  assert.ok(afterRelease.savedBuilds.length >= beforeRelease.savedBuilds.length + 1);
+  await page.reload();
+  await page.getByRole('navigation', { name: '주요 기능 메뉴' }).waitFor();
+  assert.deepEqual((await snapshot()).pob2State, afterRelease.pob2State);
+  assert.equal(rejectedLegacyCalls, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS official character: native PoB2 bridge converted file input into a separate validated vault build and a mid-import failure preserved the active vault build');
+  console.log('PASS official character: 0.5 native conversion, failure rollback, and 1.0 browser vault import without any legacy bridge call');
 } finally {
   await browser?.close();
   await vite?.close();

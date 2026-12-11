@@ -59,6 +59,23 @@ describe('equipment craft steps', () => {
     expect(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => mod.id)).not.toContain('not-a-release-mod');
   });
 
+  it('ranks 1.0 tiers within each modifier series instead of across its exclusion group', () => {
+    const releaseWand = releaseDb.bases.find(base => base.nameEn === 'Attuned Wand')!;
+    const pool = new Map(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => [mod.id, mod]));
+
+    for (const id of [
+      'GlobalSpellGemsLevelWeaponPrefix3',
+      'GlobalChaosSpellGemsLevelWeaponPrefix4',
+      'GlobalColdSpellGemsLevelWeaponPrefix4',
+      'GlobalFireSpellGemsLevelWeaponPrefix4',
+      'GlobalLightningSpellGemsLevelWeaponPrefix4',
+      'GlobalPhysicalSpellGemsLevelWeaponPrefix4',
+    ]) {
+      expect(pool.get(id), id).toMatchObject({ tier: 1 });
+    }
+    expect(pool.get('GlobalColdSpellGemsLevelWeaponPrefix3')).toMatchObject({ tier: 2 });
+  });
+
   it('uses the first matching spawn key including a zero and enforces ilvl', () => {
     const tags = new Set(wand.tags);
     const pool = eligibleCraftMods(db, wand.id, 12);

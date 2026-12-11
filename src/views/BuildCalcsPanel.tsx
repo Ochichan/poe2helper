@@ -1,3 +1,4 @@
+import { formatSpellIntrinsicHit, spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { scopedDpsLabel } from './build/CalculationCoverageNotice';
 import { Fragment, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
@@ -10,7 +11,9 @@ import {
   type ResistanceBreakdown,
   type StatPoolBreakdown,
 } from '../engine/buildCalcBreakdown';
+import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
 import type { AppStore } from '../store/useAppStore';
+import { DisplayedEquipmentDefencesPanel } from './build/DisplayedEquipmentDefencesPanel';
 
 interface PanelProps {
   store: AppStore;
@@ -360,7 +363,8 @@ export function BuildCalcsPanel({ store }: PanelProps) {
   const report = store.pob2Report;
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const scopedDps = report?.calculation.scopedDps;
-  const scopedDpsAvailable = !completeDpsAvailable && scopedDps?.value != null;
+  const spell = spellIntrinsicForReport(report);
+  const scopedOffenseAvailable = !completeDpsAvailable && (scopedDps?.value != null || spell !== null);
 
   const [section, setSection] = useState<CalcsSectionFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -369,6 +373,7 @@ export function BuildCalcsPanel({ store }: PanelProps) {
     () => (bundle ? calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
     [bundle, pob],
   );
+  const displayedDefences = useMemo(() => displayedEquipmentDefences(pob), [pob]);
 
   if (!breakdown) return null;
 
@@ -404,6 +409,7 @@ export function BuildCalcsPanel({ store }: PanelProps) {
 
   const showMaxHit = completeDpsAvailable && (section === 'all' || section === 'maxhit');
   const showDefense = completeDpsAvailable && (section === 'all' || section === 'defense');
+  const showDisplayedDefense = !completeDpsAvailable && (section === 'all' || section === 'defense');
   const showResists = completeDpsAvailable && (section === 'all' || section === 'resists');
   const showOffense = completeDpsAvailable && (section === 'all' || section === 'offense');
 
@@ -416,7 +422,8 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="segmented" role="group" aria-label="계산 섹션 필터" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             {SECTION_FILTERS.map((f) => {
-              const available = completeDpsAvailable || (scopedDpsAvailable && (f.id === 'all' || f.id === 'offense'));
+              const available = completeDpsAvailable || f.id === 'all' || f.id === 'defense' ||
+                (scopedOffenseAvailable && f.id === 'offense');
               return (
                 <button
                   key={f.id}
@@ -427,7 +434,9 @@ export function BuildCalcsPanel({ store }: PanelProps) {
                   disabled={!available}
                   title={!available ? '1.0 전체 캐릭터 계산은 검증 범위 밖입니다.' : undefined}
                 >
-                  {f.labelKo}{!completeDpsAvailable ? (available ? ' (범위 제한)' : ' (검증 불가)') : ''}
+                  {f.labelKo}{!completeDpsAvailable
+                    ? (f.id === 'defense' ? ' (장비 표시값)' : available ? ' (범위 제한)' : ' (검증 불가)')
+                    : ''}
                 </button>
               );
             })}
@@ -478,6 +487,15 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </div>
       </section>
 
+      {spell && (section === 'all' || section === 'offense') && (
+        <section className="panel" aria-label="주문 기본 적중">
+          <div className="panel-header">
+            <h2 className="panel-title">{spell.name} · 젬 Lv.{spell.level}</h2>
+            <strong className="num gold">{formatSpellIntrinsicHit(spell)}</strong>
+          </div>
+          <p className="panel-body">{spell.scopeKo}</p>
+        </section>
+      )}
       {!completeDpsAvailable && scopedDps && scopedDps.value !== null && (section === 'all' || section === 'offense') && (
         <section className="panel" aria-label="1.0 범위 제한 DPS">
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
@@ -522,9 +540,11 @@ export function BuildCalcsPanel({ store }: PanelProps) {
 
       {!completeDpsAvailable && (
         <section className="panel panel-body" role="status" aria-label="1.0 전체 캐릭터 계산 비활성">
-          전체 DPS, 방어, 저항, 자원과 최대 피격은 1.0 전체 의미론 검증 범위 밖입니다. 위 수치는 표시된 범위만 계산한 값입니다.
+          전체 캐릭터 DPS, 최종 방어 계산, 저항, 자원과 최대 피격은 1.0 전체 의미론 검증 범위 밖입니다. 장비 방어 소계와 공격 수치는 각각 표시된 범위만 계산합니다.
         </section>
       )}
+
+      {showDisplayedDefense && <DisplayedEquipmentDefencesPanel summary={displayedDefences} />}
 
       {showMaxHit && (
         <section className="panel" aria-label="피해 유형별 최대 피격">

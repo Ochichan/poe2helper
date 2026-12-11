@@ -19,6 +19,7 @@ import {
   equipUniqueToSlot,
   extractPoe2ItemNumbers,
   guessGearSlotFromItemText,
+  legacyModeUnavailable,
   restoreGearSetSnapshot,
 } from '../src/data/poe2ItemCatalog';
 import { indexPassiveNodesForPalette, searchPassiveNodesForPalette } from '../src/components/CommandPalette';
@@ -41,6 +42,7 @@ import {
   buildInitialAllocatedNodesForClass,
   calculatePob2Build,
   computeTopNodePower,
+  decodePob2BuildCode,
   encodePob2BuildCode,
 } from '../src/engine/pob2Engine';
 import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode, parsePob2Xml } from '../src/engine/pob2XmlCodec';
@@ -53,6 +55,9 @@ const bundle: LoadedPob2Bundle = {
   gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
   socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
 };
+const releaseTree = JSON.parse(
+  fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-tree.json'), 'utf8'),
+) as LoadedPob2Bundle['tree'];
 
 function makeStarterBuild(): Pob2BuildState {
   const base = createInitialPob2State();
@@ -162,6 +167,12 @@ Item Level: 83
       }),
     ).toBe(false);
     expect(isCompleteBuildState({ ...valid, charms: Array.from({ length: 7 }, () => createDefaultCharms(1)[0]) })).toBe(false);
+
+    const profiled = applyPob2PatchModeTransition(applyPob2PatchModeTransition(valid, '1.0'), '0.5');
+    expect(isCompleteBuildState(profiled)).toBe(true);
+    const mismatchedProfile = structuredClone(profiled);
+    mismatchedProfile.patchModeProfiles!['1.0']!.treeVersion = '0_5';
+    expect(isCompleteBuildState(mismatchedProfile)).toBe(false);
   });
 });
 
@@ -562,8 +573,6 @@ Item Level: 75
       ...in10,
       charms: in10.charms!.map((c, idx) => (idx === 4 ? { ...c, enabled: true } : c)),
     };
-    const rep10 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, in10WithExtraCharm);
-
     const backTo05 = applyPob2PatchModeTransition(in10WithExtraCharm, '0.5');
     expect(backTo05.patchMode).toBe('0.5');
     expect(backTo05.charms).toHaveLength(3);
@@ -572,8 +581,147 @@ Item Level: 75
     expect(backTo05.config?.resistPenaltyActs).toBeNull();
     expect(backTo05.config?.quest.life).toBe(0);
     expect(backTo05.config?.customModLines).toEqual(['+50 to maximum Life']);
-    const rep05 = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, backTo05);
-    expect(rep05.totalLife).toBeLessThan(rep10.totalLife);
-    expect(rep05.totalArmour).toBeLessThan(rep10.totalArmour);
+  });
+
+  it('keeps independent 0.5 and 1.0 passive ownership profiles across persistence round trips', () => {
+    const legacyNodeIds = Object.keys(bundle.tree.nodes);
+    expect(legacyNodeIds.filter((id) => releaseTree.nodes[id] && bundle.tree.nodes[id].name !== releaseTree.nodes[id].name)).toHaveLength(390);
+    expect(legacyNodeIds.filter((id) => !releaseTree.nodes[id])).toHaveLength(128);
+    expect(bundle.tree.nodes['151'].name).toBe('Accuracy');
+    expect(releaseTree.nodes['151'].name).toBe('Frenzy Charge Duration');
+
+    const charm05 = createDefaultCharms(3).map((charm, index) =>
+      index === 1 ? { ...charm, enabled: true, nameKo: '0.5 전용 호신부' } : charm,
+    );
+    const state05: Pob2BuildState = {
+      ...makeStarterBuild(),
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151', '5005'],
+      socketedJewels: { '151': 'legacy-jewel' },
+      weaponSetNodes: { set1: ['151'], set2: ['5005'] },
+      anointedNodeId: '151',
+      treeSpecs: [{
+        id: 'legacy-spec',
+        nameKo: '0.5 트리',
+        treeVersion: '0_5',
+        allocatedNodeIds: ['151', '5005'],
+        socketedJewels: { '151': 'legacy-jewel' },
+        attributeNodeChoices: { '151': 'str' },
+        variantOverrides: { '151': '9005' },
+        jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+      }],
+      activeTreeSpecId: 'legacy-spec',
+      attributeNodeChoices: { '151': 'str' },
+      variantOverrides: { '151': '9005' },
+      jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+      charms: charm05,
+    };
+
+    const initial10 = applyPob2PatchModeTransition(state05, '1.0');
+    expect(initial10).toMatchObject({
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: [],
+      socketedJewels: {},
+    });
+    expect(initial10.weaponSetNodes).toBeUndefined();
+    expect(initial10.treeSpecs).toBeUndefined();
+    expect(initial10.attributeNodeChoices).toBeUndefined();
+    expect(initial10.variantOverrides).toBeUndefined();
+    expect(initial10.jewelItems).toBeUndefined();
+
+    const charm10 = initial10.charms!.map((charm, index) =>
+      index === 4 ? { ...charm, enabled: true, nameKo: '1.0 다섯째 호신부' } : charm,
+    );
+    const edited10: Pob2BuildState = {
+      ...initial10,
+      allocatedNodeIds: ['151', '1010'],
+      socketedJewels: { '151': 'release-jewel' },
+      weaponSetNodes: { set1: ['1010'], set2: ['151'], set3: ['3010'] },
+      anointedNodeId: '1010',
+      treeSpecs: [{
+        id: 'release-spec',
+        nameKo: '1.0 트리',
+        treeVersion: '1_0',
+        allocatedNodeIds: ['151', '1010'],
+        socketedJewels: { '151': 'release-jewel' },
+        attributeNodeChoices: { '151': 'dex' },
+        variantOverrides: { '151': '9010' },
+        jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+      }],
+      activeTreeSpecId: 'release-spec',
+      attributeNodeChoices: { '151': 'dex' },
+      variantOverrides: { '151': '9010' },
+      jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+      charms: charm10,
+    };
+
+    const restored05 = applyPob2PatchModeTransition(edited10, '0.5');
+    expect(restored05).toMatchObject({
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151', '5005'],
+      socketedJewels: { '151': 'legacy-jewel' },
+      weaponSetNodes: { set1: ['151'], set2: ['5005'] },
+      activeTreeSpecId: 'legacy-spec',
+      attributeNodeChoices: { '151': 'str' },
+      variantOverrides: { '151': '9005' },
+      jewelItems: { '151': 'Rarity: Rare\nLegacy Jewel' },
+    });
+    expect(restored05.treeSpecs?.[0]?.id).toBe('legacy-spec');
+    expect(restored05.charms).toEqual(charm05);
+
+    const persisted05 = decodePob2BuildCode(encodePob2BuildCode(restored05));
+    expect(persisted05).not.toBeNull();
+    expect(isCompleteBuildState(persisted05)).toBe(true);
+    const restored10 = applyPob2PatchModeTransition(persisted05!, '1.0');
+    expect(restored10).toMatchObject({
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: ['151', '1010'],
+      socketedJewels: { '151': 'release-jewel' },
+      weaponSetNodes: { set1: ['1010'], set2: ['151'], set3: ['3010'] },
+      activeTreeSpecId: 'release-spec',
+      attributeNodeChoices: { '151': 'dex' },
+      variantOverrides: { '151': '9010' },
+      jewelItems: { '151': 'Rarity: Rare\nRelease Jewel' },
+    });
+    expect(restored10.treeSpecs?.[0]?.id).toBe('release-spec');
+    expect(restored10.charms).toEqual(charm10);
+
+    let cycled = restored10;
+    for (let iteration = 0; iteration < 100; iteration++) {
+      const inLegacy = applyPob2PatchModeTransition(cycled, '0.5');
+      cycled = applyPob2PatchModeTransition(decodePob2BuildCode(encodePob2BuildCode(inLegacy))!, '1.0');
+    }
+    expect(cycled.allocatedNodeIds).toEqual(['151', '1010']);
+    expect(cycled.patchModeProfiles?.['0.5']?.allocatedNodeIds).toEqual(['151', '5005']);
+    expect(cycled.charms).toEqual(charm10);
+  });
+
+  it('allows historical previews to return to 0.5 but blocks fresh 1.0 ownership from relabelling IDs', () => {
+    const historicalPreview = applyPob2PatchModeTransition({
+      ...makeStarterBuild(),
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151'],
+    }, '1.0');
+    const storedHistorical = JSON.parse(JSON.stringify(historicalPreview)) as Pob2BuildState;
+    expect(legacyModeUnavailable(storedHistorical)).toBe(false);
+    expect(applyPob2PatchModeTransition(storedHistorical, '0.5')).toMatchObject({
+      patchMode: '0.5',
+      treeVersion: '0_5',
+      allocatedNodeIds: ['151'],
+    });
+
+    const fresh10: Pob2BuildState = {
+      ...makeStarterBuild(),
+      patchMode: '1.0',
+      treeVersion: '1_0',
+      allocatedNodeIds: ['151'],
+    };
+    expect(legacyModeUnavailable(fresh10)).toBe(true);
+    expect(applyPob2PatchModeTransition(fresh10, '0.5')).toBe(fresh10);
   });
 });

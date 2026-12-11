@@ -156,6 +156,12 @@ export interface TroopCounterRule {
 export type ItemCategory =
   | 'bow'
   | 'crossbow'
+  | 'claw'
+  | 'axe'
+  | 'sword'
+  | 'flail'
+  | 'talisman'
+  | 'trap'
   | 'spear'
   | 'quarterstaff'
   | 'wand'
@@ -289,6 +295,8 @@ export interface MapRunRecord {
 export interface ClientLogEvent {
   id: string;
   timestamp: string;
+  loggedAt?: number;
+  generatedArea?: boolean;
   type: 'zone_enter' | 'level_up' | 'death' | 'whisper' | 'system';
   zone?: string;
   isHideout?: boolean;

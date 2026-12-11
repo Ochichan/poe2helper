@@ -1,6 +1,8 @@
 import type { BuildPreset } from '../data/buildPresets';
+import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { Pob2BuildState, Pob2TreeData } from '../types/pob2';
 import { findShortestPassivePath } from './pob2Engine';
+import { emptyGearSlot } from './pobItemText';
 
 export interface ResolvedBuildPreset {
   classFound: boolean;
@@ -12,6 +14,21 @@ export interface ResolvedBuildPreset {
 }
 
 const MAX_JEWEL_DETOUR = 10;
+
+/** An editable first skill group keeps a new build valid before the player picks a gem. */
+export function createBlankWorkstationBuild(tree: Pob2TreeData, classId: string): Pob2BuildState {
+  const base = createAppStartupPob2State();
+  const cls = tree.classes.find(entry => entry.id === classId) ?? tree.classes[0];
+  const release = tree.version === '1_0';
+  for (const { slotId, runeSlotKeys } of Object.values(base.gear)) base.gear[slotId] = emptyGearSlot(slotId, runeSlotKeys);
+  return {
+    ...base, buildName: '새 빌드', classId: cls.id, ascendancyId: '', level: 1, enemyLevel: 1, enemyResPct: 0,
+    treeVersion: tree.version, patchMode: release ? '1.0' : '0.5',
+    rule10ZeroTreeCrit: release, rule10AllowDupSupports: !release,
+    allocatedNodeIds: [cls.startNodeId], activeSkillSetupId: 'skill-1',
+    skills: [{ id: 'skill-1', nameKo: '스킬 선택', activeSkillId: '', enabled: true, gemLevel: 1, quality: 0, linkSockets: 2, supportIds: [] }],
+  };
+}
 
 /** Resolves preset targets by English name, connecting nearest first. */
 export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): ResolvedBuildPreset {
@@ -116,6 +133,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
     classFound: allocated.size > 0,
     state: {
       buildName: preset.nameKo,
+      ...(tree.version === '1_0' ? { treeVersion: '1_0', patchMode: '1.0' as const } : {}),
       classId: preset.classId,
       ascendancyId: preset.ascendancyId,
       level: preset.level,

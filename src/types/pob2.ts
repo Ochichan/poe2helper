@@ -144,6 +144,12 @@ export interface Pob2ActiveSkill {
   damageMultiplierByLevel?: Record<string, number>;
   /** Verified client field; applied only by an independently matched primary weapon-rate model. */
   attackSpeedModifierPct?: number;
+  /** Source skill type: a one-handed main hand is legal only with another weapon. */
+  rateRequiresBothHands?: boolean;
+  /** Source minimum use time, used as a hard ceiling on primary actions per second. */
+  rateMinimumUseTimeMs?: number;
+  /** Source travel-time addition. The rate fails closed until travel distance is supplied. */
+  rateAddedAttackTimeByDistanceMs?: number;
   /** Independently matched primary stat-set model. It is not whole-skill DPS. */
   weaponPhysicalRateModel?: 'ordinary_primary' | 'cyclone_primary' | 'projectile_primary';
   baseMinLv20: number;
@@ -475,6 +481,33 @@ export interface Pob2TreeSpec {
 
 export type Pob2PatchMode = '0.5' | '1.0';
 
+/** Patch-owned state whose numeric passive IDs must never be interpreted by another tree version. */
+export interface Pob2PatchModeProfile {
+  treeVersion?: string;
+  classId: string;
+  ascendancyId: string;
+  rule10ZeroTreeCrit: boolean;
+  rule10AllowDupSupports: boolean;
+  allocatedNodeIds: string[];
+  socketedJewels: Record<string, string>;
+  config?: Pob2BuildConfig;
+  charms?: Pob2CharmSlot[];
+  activeWeaponSet?: 1 | 2 | 3;
+  weaponSetNodes?: Pob2WeaponSetNodes;
+  anointedNodeId?: string | null;
+  treeSpecs?: Pob2TreeSpec[];
+  activeTreeSpecId?: string;
+  atlasNodeIds?: string[];
+  attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
+  variantOverrides?: Record<string, string>;
+  jewelItems?: Record<string, string>;
+  pobConfig?: Record<string, number | boolean | string>;
+  pobMappedAtImport?: Record<string, number | boolean | string>;
+  formatDiagnostics?: Pob2FormatDiagnostics;
+  passivePointBudget?: Pob2PassivePointBudget;
+  ascendancyPointBudget?: number;
+}
+
 export interface SavedBuildEntry {
   id: string;
   nameKo: string;
@@ -529,7 +562,10 @@ export interface Pob2BuildState {
   /** Passive tree version attached to imported ownership data. */
   treeVersion?: string;
   /** Saved while previewing 1.0 so returning to 0.5 restores the build's estimate settings. */
-  patch05EstimateRules?: Pick<Pob2BuildState, 'rule10ZeroTreeCrit' | 'rule10AllowDupSupports'>;
+  patch05EstimateRules?: Pick<Pob2BuildState, 'rule10ZeroTreeCrit' | 'rule10AllowDupSupports' | 'treeVersion'>
+    & Partial<Pick<Pob2BuildConfig, 'quest' | 'resistPenaltyActs'>>;
+  /** Independent version snapshots; prevents colliding numeric IDs from being relabelled on mode switches. */
+  patchModeProfiles?: Partial<Record<Pob2PatchMode, Pob2PatchModeProfile>>;
   activeWeaponSet?: 1 | 2 | 3;
   weaponSet2?: {
     weapon: EquippedGearSlot;

@@ -42,6 +42,9 @@ const EXPECTED_SOCKETABLE_TEXT_VARIANCES = {
   normal: [],
   bonded: ['Rune of the Blossom'],
 };
+// The independent export stores active skill types as one-based numeric keys;
+// active_skill_types.min.json identifies zero-based entry 247 as RequiresBothHands.
+const INDEPENDENT_REQUIRES_BOTH_HANDS_SKILL_TYPE = '248';
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const stableJson = (value) => `${JSON.stringify(value)}\n`;
@@ -183,6 +186,13 @@ function verifyIndependentExport(directory, verifiedSkills, brutality, socketabl
     if (Number(source.levels[0]?.attackSpeedMultiplier ?? 0) !== generated.attackSpeedModifierPct) {
       throw new Error(`independent GGPK attack speed mismatch for ${id}`);
     }
+    const independentStats = Object.fromEntries(source.statSets[0].constantStats ?? []);
+    const independentRequiresBothHands = source.skillTypes?.[INDEPENDENT_REQUIRES_BOTH_HANDS_SKILL_TYPE] === true;
+    if (independentRequiresBothHands !== (generated.rateRequiresBothHands === true) ||
+        independentStats.skill_minimum_use_time_ms !== generated.rateMinimumUseTimeMs ||
+        independentStats.skill_added_attack_time_by_distance_ms !== generated.rateAddedAttackTimeByDistanceMs) {
+      throw new Error(`independent GGPK rate profile mismatch for ${id}`);
+    }
     if (id === 'LightningArrowPlayer') {
       const independentRestrictions = Object.keys(source.weaponTypes ?? {}).sort();
       if (JSON.stringify(independentRestrictions) !== JSON.stringify([...(generated.rateWeaponClasses ?? [])].sort())) {
@@ -265,6 +275,7 @@ export function generateRuntimeFiles(archive, independentDirectory) {
     const conversion = VERIFIED_RATE_SKILL_IDS.has(wanted.id)
       ? convertedPhysicalProfile((statSet.static.stats ?? []).map(stat => [stat.id, stat.value]))
       : null;
+    const primaryStats = Object.fromEntries((statSet.static.stats ?? []).map((stat) => [stat.id, stat.value]));
     return {
       id: wanted.id,
       name: gem.base_item.display_name,
@@ -290,9 +301,16 @@ export function generateRuntimeFiles(archive, independentDirectory) {
       damageMultiplierByLevel,
       attackSpeedModifierPct: Number(skill.static?.attack_speed_multiplier ?? 0),
       ...(VERIFIED_RATE_SKILL_IDS.has(wanted.id)
-        ? { weaponPhysicalRateModel: wanted.id === 'CyclonePlayer'
-          ? 'cyclone_primary'
-          : wanted.id === 'LightningArrowPlayer' ? 'projectile_primary' : 'ordinary_primary' }
+        ? {
+          weaponPhysicalRateModel: wanted.id === 'CyclonePlayer'
+            ? 'cyclone_primary'
+            : wanted.id === 'LightningArrowPlayer' ? 'projectile_primary' : 'ordinary_primary',
+          ...(skill.active_skill.types.includes('RequiresBothHands') ? { rateRequiresBothHands: true } : {}),
+          ...(Number.isFinite(primaryStats.skill_minimum_use_time_ms)
+            ? { rateMinimumUseTimeMs: primaryStats.skill_minimum_use_time_ms } : {}),
+          ...(Number.isFinite(primaryStats.skill_added_attack_time_by_distance_ms)
+            ? { rateAddedAttackTimeByDistanceMs: primaryStats.skill_added_attack_time_by_distance_ms } : {}),
+        }
         : {}),
       baseMinLv20: 0,
       baseMaxLv20: 0,

@@ -1,3 +1,4 @@
+import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { officialPassivesFromBuildState } from '../engine/guideExport';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -131,11 +132,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         ehp: fmtCompact(pobNum(precisePlayer, 'TotalEHP')),
       };
     }
+    const spell = spellIntrinsicForReport(report);
     const scoped = !completeDpsAvailable && report ? report.calculation.scopedDps : null;
     return {
-      dpsLabel: scoped ? scopedDpsLabel(scoped.scope, report?.calculation.weaponPhysicalRateModel) : '유효 DPS',
+      dpsLabel: spell ? `주문 기본 적중 · Lv.${spell.level}` : scoped ? scopedDpsLabel(scoped.scope, report?.calculation.weaponPhysicalRateModel) : '유효 DPS',
       ehpLabel: completeDpsAvailable ? '유효 체력' : '전체 방어',
-      dps: scoped ? scoped.value?.toLocaleString() ?? '—' : completeDpsText(report),
+      dps: spell ? `${spell.minHit}–${spell.maxHit}` : scoped ? scoped.value?.toLocaleString() ?? '—' : completeDpsText(report),
       ehp: report ? (completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외') : '—',
     };
   }, [precisePlayer, preciseOutputs, report, completeDpsAvailable]);
@@ -596,8 +598,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               type="button"
               className="btn btn-sm btn-primary"
               onClick={() => {
-                store.saveCurrentBuildToVault(store.activePublicShare?.title || pob.buildName, ['공유']);
-                store.dismissPublicShare();
+                if (store.saveCurrentBuildToVault(store.activePublicShare?.title || pob.buildName, ['공유'])) store.dismissPublicShare();
               }}
             >
               내 보관함에 저장

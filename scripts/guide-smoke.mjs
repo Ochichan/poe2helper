@@ -148,4 +148,49 @@ await runOfflineBrowser(async page => {
   assert.deepEqual(edited, { ...titanSource, inventory_slots: modifiedSlots });
   console.log('PASS Titan edit: change one slot hint, reload and export; every other official field remains identical');
 
+  await page.getByLabel('가이드 본문', { exact: true }).fill('Duelist / Knight\nSkills\n회오리바람 - Brutality I');
+  await button('붙여넣은 가이드 분석').click();
+  await page.getByRole('checkbox', { name: /회오리바람 장착/ }).waitFor();
+  await button('새 PoB2 빌드로 열기').click();
+  await page.getByLabel('1.0 계산 검증 범위').first().waitFor();
+  await page.reload();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).pob2State.classId === 'Duelist');
+  const releaseBuild = (await snapshot()).pob2State;
+  assert.equal(releaseBuild.patchMode, '1.0');
+  assert.equal(releaseBuild.ascendancyId, 'Knight');
+  assert.equal(releaseBuild.skills[0].activeSkillId, 'CyclonePlayer');
+  assert.deepEqual(releaseBuild.skills[0].supportIds, ['SupportBrutalityPlayer']);
+  await page.getByRole('navigation', { name: '주요 기능 메뉴' }).getByRole('button', { name: /^빌드/ }).click();
+  await page.getByRole('tab', { name: '보관함', exact: true }).click();
+  await button('새 빈 빌드').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).pob2State.level === 1);
+  const fresh = (await snapshot()).pob2State;
+  assert.equal(fresh.patchMode, '1.0');
+  assert.equal(fresh.classId, 'Duelist');
+  assert.equal(fresh.allocatedNodeIds.length, 1);
+  assert.equal(fresh.skills[0].activeSkillId, '');
+  assert.ok(Object.values(fresh.gear).every(slot => !slot.modLines.length && !slot.physMax));
+  console.log('PASS release guide: Korean launch skill, linked support, reload and blank vault build use the release data');
+
+  await page.evaluate(() => {
+    const key = 'wraeclast_ledger_state_v2';
+    const state = JSON.parse(localStorage.getItem(key));
+    const template = state.savedBuilds[0];
+    state.savedBuilds = Array.from({ length: 50 }, (_, i) => ({ ...template, id: 'saved-' + i, nameKo: '보관함 ' + i }));
+    localStorage.setItem(key, JSON.stringify(state));
+  });
+  await page.reload();
+  await page.getByRole('navigation', { name: '주요 기능 메뉴' }).getByRole('button', { name: /^빌드/ }).click();
+  await page.getByRole('tab', { name: '보관함', exact: true }).click();
+  const fullVault = await snapshot();
+  await button('새 빈 빌드').click();
+  await page.getByText('보관함 공간이 부족합니다', { exact: true }).waitFor();
+  await page.getByLabel('보관함에 저장할 빌드 이름').fill('보존 검사');
+  await button('현재 빌드 저장').click();
+  await page.getByRole('button', { name: '보관함 0 복제', exact: true }).click();
+  const afterFull = await snapshot();
+  assert.deepEqual(afterFull.savedBuilds, fullVault.savedBuilds);
+  assert.deepEqual(afterFull.pob2State, fullVault.pob2State);
+  console.log('PASS full vault: save, duplicate and new preserve all 50 builds and the current workstation');
+
 });

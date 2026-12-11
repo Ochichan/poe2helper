@@ -2,6 +2,8 @@ import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import { pob2Call } from '../services/pob2Bridge';
 import type { Pob2BuildState } from '../types/pob2';
 import { importUniversalBuildCode } from './pob2XmlCodec';
+import { isCompleteBuildState } from './buildStateGuard';
+import { importOfficialCharacter10, OfficialCharacter10Error } from './officialCharacterImport10';
 
 export const MAX_OFFICIAL_CHARACTER_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_ITEMS = 100;
@@ -180,6 +182,25 @@ export async function importOfficialCharacterJson(
   bundle: LoadedPob2Bundle,
 ): Promise<OfficialCharacterImportResult> {
   const { character, limitations } = parseCharacterResponse(raw);
+  if (bundle.gems.version === '1_0' || bundle.tree.version === '1_0') {
+    try {
+      const imported = importOfficialCharacter10(character, bundle, limitations);
+      if (!isCompleteBuildState(imported.state)) {
+        throw new OfficialCharacterImportError('이 캐릭터의 입력값이 보관함 저장 범위를 벗어납니다.');
+      }
+      return {
+        ...imported,
+        source: {
+          name: character.name as string,
+          className: character.class as string,
+          level: character.level as number,
+        },
+      };
+    } catch (error) {
+      if (error instanceof OfficialCharacter10Error) throw new OfficialCharacterImportError(error.message);
+      throw error;
+    }
+  }
   const passives = character.passives as JsonRecord;
   const specialisations = passives.specialisations as JsonRecord;
   // The pinned PoB2 engine knows only sets I/II. Never let set III silently become shared;

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
+import { gearSlotFromPobItemText } from '../src/engine/pobItemText';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import { useAppStore, type AppStore } from '../src/store/useAppStore';
 import type { Pob2BuildState } from '../src/types/pob2';
@@ -27,8 +28,8 @@ function unsupportedLinkedCyclone(): Pob2BuildState {
   }
   gear.weapon = {
     ...gear.weapon,
-    itemClass: 'One Hand Sword',
-    baseType: 'Gothic Sword',
+    itemClass: 'Two Hand Sword',
+    baseType: 'Bastard Sword',
     runeSlotKeys: ['sword', 'weapon'],
     physMin: 100,
     physMax: 200,
@@ -69,6 +70,46 @@ function lightningArrowProjectile(): Pob2BuildState {
 }
 
 describe('1.0 scoped DPS UI', () => {
+  it('shows active equipped-item displayed defences without claiming final character defence', () => {
+    const pob2State = unsupportedLinkedCyclone();
+    pob2State.gear.body_armour = gearSlotFromPobItemText('body_armour', `Item Class: Body Armours
+Rarity: NORMAL
+Ancient Mail
+Armour: 273
+Energy Shield: 76
+Item Level: 1
+Implicits: 0`);
+    const pob2Report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, pob2State);
+    const store = {
+      pob2Bundle: bundle,
+      pob2State,
+      pob2Report,
+      setBuildSubTab: () => {},
+    } as unknown as AppStore;
+    const html = renderToStaticMarkup(<BuildCalcsPanel store={store} />);
+    expect(html).toContain('aria-label="1.0 장착 장비 표시 방어 수치"');
+    expect(html).toContain('장착 장비 표시 방어 소계');
+    expect(html).toContain('Ancient Mail');
+    expect(html).toContain('>273<');
+    expect(html).toContain('>76<');
+    expect(html).toContain('최종 캐릭터 방어도·에너지 보호막·유효 체력 수치가 아닙니다');
+    expect(html).toContain('무기 세트 I');
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>생명력 · 방어 \(장비 표시값\)<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>최대 피격 · EHP \(검증 불가\)<\/button>/);
+    expect(html).not.toContain('전체 DPS, 방어, 저항, 자원과 최대 피격은');
+  });
+
+  it('can open spell offense without an equipped weapon', () => {
+    const pob2State = unsupportedLinkedCyclone();
+    Object.assign(pob2State.skills[0], { activeSkillId: 'SparkPlayer', gemLevel: 10 });
+    Object.assign(pob2State.gear.weapon, { baseType: '', physMin: 0, physMax: 0, attacksPerSec: 0 });
+    const pob2Report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, pob2State);
+    const store = { pob2Bundle: bundle, pob2State, pob2Report } as unknown as AppStore;
+    const html = renderToStaticMarkup(<BuildCalcsPanel store={store} />);
+    expect(html).toContain('번개 3–61 · 시전 0.7초 · 기본 마나 19');
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>공격 · 자원 \(범위 제한\)<\/button>/);
+  });
+
   it('shows the verified unlinked primary rate and raw weapon pDPS in the Calcs panel', () => {
     const pob2State = unsupportedLinkedCyclone();
     const pob2Report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, pob2State);

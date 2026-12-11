@@ -114,12 +114,100 @@ describe('아이템 클립보드 파서 & 1.0 재련/분열 엔진', () => {
       candidate.probability === null && candidate.mod.tags.includes('conquerors_karui_mod'))).toBe(true);
   });
 
+  it('피 약병의 1.0 대상 장비군과 접미 교체 제한을 적용하고 실제 재료명을 표시한다', () => {
+    const item = parsePoe2ItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, BUILD_REFORGE_PRESETS[0])!;
+    const prefix = item.mods.find((mod) => mod.kind === 'explicit' && mod.slot === 'prefix')!;
+    const suffix = item.mods.find((mod) => mod.kind === 'explicit' && mod.slot === 'suffix')!;
+
+    const wrongClass = evaluateReforge(item, suffix.id, BUILD_REFORGE_PRESETS[0], 'eldra');
+    expect(wrongClass).toMatchObject({
+      eligible: false,
+      materialNameKo: '엘드라의 피 약병',
+      candidates: [],
+      ineligibleReasonKo: expect.stringContaining('무기'),
+    });
+
+    const wrongAffix = evaluateReforge(item, prefix.id, BUILD_REFORGE_PRESETS[0], 'komaki');
+    expect(wrongAffix).toMatchObject({
+      eligible: false,
+      materialNameKo: '코마키의 피 약병',
+      candidates: [],
+      ineligibleReasonKo: expect.stringContaining('접미'),
+    });
+
+    const supported = evaluateReforge(item, suffix.id, BUILD_REFORGE_PRESETS[0], 'komaki');
+    expect(supported.eligible).toBe(true);
+    expect(supported.materialNameKo).toBe('코마키의 피 약병');
+    expect(supported.candidates.length).toBeGreaterThan(0);
+
+    const belowCandidateLevel = evaluateReforge({ ...item, itemLevel: 64 }, suffix.id, BUILD_REFORGE_PRESETS[0], 'komaki');
+    expect(belowCandidateLevel).toMatchObject({
+      eligible: false,
+      candidates: [],
+      ineligibleReasonKo: expect.stringContaining('아이템 레벨'),
+    });
+  });
+
+  it('방어구의 실제 방어 속성 태그로 엘드라 혈흔 후보를 필터링한다', () => {
+    const bodyArmour = (defences: string[]) => parsePoe2ItemText([
+      'Item Class: Body Armours',
+      'Rarity: Rare',
+      'Verified Carapace',
+      'Expert Vaal Cuirass',
+      '--------',
+      'Item Level: 82',
+      ...defences,
+      '--------',
+      '+35% to Fire Resistance',
+    ].join('\n'), BUILD_REFORGE_PRESETS[0])!;
+    const evaluate = (item: ReturnType<typeof bodyArmour>) => evaluateReforge(
+      item,
+      item.mods.find((mod) => mod.kind === 'explicit' && mod.slot === 'suffix')!.id,
+      BUILD_REFORGE_PRESETS[0],
+      'eldra',
+    );
+
+    const armourOnly = evaluate(bodyArmour(['Armour: 1200']));
+    const energyShieldOnly = evaluate(bodyArmour(['Energy Shield: 600']));
+    expect(armourOnly.candidates.map((candidate) => candidate.mod.id)).toContain(
+      'ConquerorsBodyArmourAvoidArmourBreak1',
+    );
+    expect(armourOnly.candidates.map((candidate) => candidate.mod.id)).not.toContain(
+      'ConquerorsBodyArmourManaRecoupFromEle1',
+    );
+    expect(energyShieldOnly.candidates.map((candidate) => candidate.mod.id)).not.toContain(
+      'ConquerorsBodyArmourAvoidArmourBreak1',
+    );
+    expect(energyShieldOnly.candidates.map((candidate) => candidate.mod.id)).toContain(
+      'ConquerorsBodyArmourManaRecoupFromEle1',
+    );
+  });
+
   it('이미 분열된 아이템은 재련 불가로 차단한다', () => {
     const fracturedText = `${SAMPLE_CLIPBOARD_ITEMS[0].text}\n+40% to Fire Resistance (fractured)`;
     const item = parsePoe2ItemText(fracturedText, BUILD_REFORGE_PRESETS[0])!;
     const ev = evaluateReforge(item, null, BUILD_REFORGE_PRESETS[0], 'none');
     expect(ev.eligible).toBe(false);
     expect(ev.verdict).toBe('SKIP');
+  });
+
+  it('지원하지 않는 장비 종류를 진홍철 무기로 추측하지 않는다', () => {
+    const unsupported = parsePoe2ItemText([
+      'Item Class: Relics',
+      'Rarity: Rare',
+      'Unknown Trophy',
+      'Unverified Relic',
+      '--------',
+      'Item Level: 82',
+      '--------',
+      '+35% to Fire Resistance',
+    ].join('\n'), BUILD_REFORGE_PRESETS[0])!;
+    expect(unsupported.category).toBe('unknown');
+    expect(evaluateReforge(unsupported, null, BUILD_REFORGE_PRESETS[0], 'none')).toMatchObject({
+      eligible: false,
+      candidates: [],
+      ineligibleReasonKo: expect.stringContaining('지원하지 않는 장비 종류'),
+    });
   });
 });
 

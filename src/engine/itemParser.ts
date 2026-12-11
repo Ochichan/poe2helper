@@ -3,6 +3,13 @@ import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from
 
 const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bcrossbows?\b|석궁|쇠뇌/i, category: 'crossbow' },
+  { pattern: /\bclaws?\b|클로/i, category: 'claw' },
+  { pattern: /\baxes?\b|도끼/i, category: 'axe' },
+  { pattern: /\bdaggers?\b|단검/i, category: 'dagger' },
+  { pattern: /\bswords?\b|검/i, category: 'sword' },
+  { pattern: /\bflails?\b|도리깨/i, category: 'flail' },
+  { pattern: /\btalismans?\b|부적/i, category: 'talisman' },
+  { pattern: /\btrap tools?\b|덫 도구/i, category: 'trap' },
   { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
   { pattern: /\bspears?\b|창/i, category: 'spear' },
@@ -11,7 +18,7 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bsceptres?\b|셉터/i, category: 'sceptre' },
   { pattern: /\bwands?\b|마법봉/i, category: 'wand' },
   { pattern: /\bmaces?\b|철퇴/i, category: 'mace' },
-  { pattern: /\bbody armour\b|갑옷/i, category: 'body_armour' },
+  { pattern: /\bbody armours?\b|갑옷/i, category: 'body_armour' },
   { pattern: /\bhelmets?\b|투구/i, category: 'helmet' },
   { pattern: /\bgloves\b|장갑/i, category: 'gloves' },
   { pattern: /\bboots\b|\bshoes\b|\bgreaves\b|\bsandals\b|\bsabatons\b|장화/i, category: 'boots' },
@@ -20,7 +27,6 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bfoci\b|\bfocus\b|집중구/i, category: 'focus' },
   { pattern: /\brings?\b|반지/i, category: 'ring' },
   { pattern: /\bamulets?\b|목걸이/i, category: 'amulet' },
-  { pattern: /\bdaggers?\b|단검/i, category: 'dagger' },
 ];
 
 export function detectItemCategory(itemClass: string, baseType: string): ItemCategory {

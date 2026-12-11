@@ -588,7 +588,7 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
               <div className="panel-footer">
                 <span>Client.txt 구역 입장 로그 자동 집계</span>
-                <span className="num">무사망 클리어 {store.mapRuns.filter((r) => r.deaths === 0).length}/{store.mapRuns.length}</span>
+                <span className="num">사망 없이 귀환 {store.mapRuns.filter((r) => r.deaths === 0).length}/{store.mapRuns.length}</span>
               </div>
             </section>
           </div>

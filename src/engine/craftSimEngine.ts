@@ -117,7 +117,11 @@ function poolFor(db: CraftDb, baseId: string): Pool | undefined {
   const all = source.filter(mod => exactIds ? exactIds.has(mod.id) : allowed(mod)).map(m => ({ ...m }));
   const series = new Map<string, CraftMod[]>();
   for (const mod of all) {
-    const key = mod.type + '/' + (base.poolModIds ? mod.group : mod.statOrder.join(','));
+    const releaseSeries = mod.lines.map(line => line.toLowerCase()
+      .replace(/\(?[+-]?\d+(?:\.\d+)?(?:\s*(?:-|~|–|to)\s*[+-]?\d+(?:\.\d+)?)?\)?/g, '#')
+      .replace(/\s+/g, ' ')
+      .trim()).join('\n');
+    const key = mod.type + '/' + (base.poolModIds ? `${mod.group}/${releaseSeries || mod.id}` : mod.statOrder.join(','));
     const list = series.get(key) ?? [];
     list.push(mod); series.set(key, list);
   }

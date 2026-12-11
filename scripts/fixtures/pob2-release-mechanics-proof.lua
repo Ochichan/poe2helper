@@ -95,20 +95,20 @@ end
 -- Independent arithmetic oracles over exact native constants. PoB CalcOffence uses
 -- 1 + attackSpeedMultiplier/100; raw hit values are before accuracy, crit, armour,
 -- resistance, and the engine's per-component rounding.
-local swordPhysicalAverage = (35 + 53) / 2
-near(1.45 * (1 + cyclone.levels[1].attackSpeedMultiplier / 100), 4.785)
-near(swordPhysicalAverage * cyclone.levels[1].baseMultiplier, 7.92)
-near(swordPhysicalAverage * cyclone.levels[20].baseMultiplier, 24.64)
-near(swordPhysicalAverage * cyclone.levels[40].baseMultiplier, 65.56)
+local swordPhysicalAverage = (12 + 22) / 2 -- Bastard Sword, 1.0.0.1
+near(1.25 * (1 + cyclone.levels[1].attackSpeedMultiplier / 100), 4.125)
+near(swordPhysicalAverage * cyclone.levels[1].baseMultiplier, 3.06)
+near(swordPhysicalAverage * cyclone.levels[20].baseMultiplier, 9.52)
+near(swordPhysicalAverage * cyclone.levels[40].baseMultiplier, 25.33)
 
 local level20Physical = swordPhysicalAverage * cyclone.levels[20].baseMultiplier
 local level20Fire = 20 * cyclone.levels[20].baseMultiplier
-near(level20Physical + (level20Physical + level20Fire) * 0.25, 33.6)
+near(level20Physical + (level20Physical + level20Fire) * 0.25, 14.7)
 near(level20Fire * 0.5, 5.6)
 local trapPhysicalAverage = (18 + 33) / 2 -- Bladed Trap, 1.0.0.1
 near(trapPhysicalAverage * skills.NullTrapPlayer.levels[20].baseMultiplier, 115.515)
 
 print(table.concat(result.patched, "\n"))
-print("oracle Cyclone APS: 4.785")
-print("oracle Brutality L20 mixed hit: 33.6 Physical + 5.6 Fire")
+print("oracle Cyclone APS: 4.125")
+print("oracle Brutality L20 mixed hit: 14.7 Physical + 5.6 Fire")
 print("oracle Bladed Trap L20 converted Chaos hit: 115.515")

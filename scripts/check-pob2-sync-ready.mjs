@@ -74,12 +74,12 @@ for (const [name, expected] of Object.entries(runtime10Manifest.files ?? {})) {
   if (bytes.length !== expected.bytes || sha256(bytes) !== expected.sha256) mismatches.push(`versioned 1.0 runtime hash mismatch: ${name}`);
 }
 const calculable = runtime10Gems.activeSkills.filter((skill) => skill.calculationAvailable !== false);
-const measuredRates = calculable.filter((skill) => skill.weaponPhysicalRateModel);
+const weaponRateProfiles = calculable.filter((skill) => skill.weaponPhysicalRateModel);
 const calculableSupports = runtime10Gems.supportGems.filter((support) => support.calculationAvailable !== false);
 if (runtime10Gems.activeSkills.length !== runtime10Manifest.counts.activeSkills ||
     runtime10Gems.supportGems.length !== runtime10Manifest.counts.supportGems ||
     calculable.length !== runtime10Manifest.counts.calculableActiveSkills ||
-    measuredRates.length !== runtime10Manifest.counts.weaponPhysicalRateSkills ||
+    weaponRateProfiles.length !== runtime10Manifest.counts.weaponPhysicalRateSkills ||
     calculableSupports.length !== runtime10Manifest.counts.calculableSupportGems) {
   mismatches.push('versioned 1.0 runtime catalogue counts differ from its manifest');
 }
@@ -90,7 +90,7 @@ if (calculable.some((skill) => Object.keys(skill.damageMultiplierByLevel ?? {}).
 console.log(
   `pob2-sync-check: pin=${pin.repo}@${String(pin.commit).slice(0, 7)} tree=${treeVer} gems=${gemsVer} socketables=${socketablesVer} codec=${codecVer} syncDefault=${syncDefault}`,
 );
-console.log(`pob2-1.0-runtime: catalogue=${runtime10Gems.activeSkills.length} active/${runtime10Gems.supportGems.length} support calculableBaseHits=${calculable.length} measuredWeaponRates=${measuredRates.length} verifiedSupports=${calculableSupports.length} completeDps=unavailable`);
+console.log(`pob2-1.0-runtime: catalogue=${runtime10Gems.activeSkills.length} active/${runtime10Gems.supportGems.length} support calculableBaseHits=${calculable.length} weaponRateProfiles=${weaponRateProfiles.length} verifiedSupports=${calculableSupports.length} completeDps=unavailable`);
 if (mismatches.length > 0) {
   for (const m of mismatches) console.error(`MISMATCH: ${m}`);
   process.exit(1);

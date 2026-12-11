@@ -288,6 +288,11 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       await explainDeaths();
     } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영/.test(q)) {
       await explainCheatsheet();
+    } else if (/생명력|저항|\blife\b|resist/i.test(q) && !/방어도|회피|보호막|룬\s*수호/.test(q)) {
+      markdown = (await runTool('get_calcs_breakdown', { section: /저항|resist/i.test(q) ? 'resists' : 'life' })).summaryKo;
+    } else if (/방어|방어도|회피|보호막|룬\s*수호|최대\s*피격|생존|ehp|defen[cs]e/i.test(q)) {
+      const defence = await runTool('get_calcs_breakdown', { section: 'defense' });
+      markdown = `${defence.summaryKo}\n\n캐릭터 EHP와 최대 피격량은 현재 계산 범위 밖입니다.`;
     } else {
       const result = await runTool('get_calcs_breakdown', {});
       const calculation = store.pob2Report.calculation;
@@ -309,7 +314,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         result.summaryKo + (usedBrutality ? ' (Brutality I 적용)' : ''),
         split,
         base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '',
-        metric.value !== null ? [scope, '이 값은 전체 캐릭터 DPS가 아닙니다.'].filter(Boolean).join(' ') : '',
+        result.data && typeof result.data === 'object' && 'spellIntrinsic' in result.data && result.data.spellIntrinsic
+          ? '이 수치는 선택한 레벨에서 한 번 적중할 때의 기본 피해입니다. 전체 캐릭터 DPS는 검증되지 않았습니다.'
+          : metric.value !== null ? [scope, '이 값은 전체 캐릭터 DPS가 아닙니다.'].filter(Boolean).join(' ') : '',
       ].filter(Boolean).join('\n\n');
     }
   } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {

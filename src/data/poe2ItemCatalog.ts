@@ -13,6 +13,7 @@ import type {
   Pob2CharmSlot,
   Pob2FlaskSlot,
   Pob2PatchMode,
+  Pob2PatchModeProfile,
 } from '../types/pob2';
 
 export interface Poe2ItemBaseTemplate {
@@ -1108,53 +1109,155 @@ export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob
   };
 }
 
+export function legacyModeUnavailable(state: Pob2BuildState): boolean {
+  return state.treeVersion === '1_0' && !state.patchModeProfiles?.['0.5'] && !state.patch05EstimateRules;
+}
+
+function cloneOptional<T>(value: T | undefined): T | undefined {
+  return value === undefined ? undefined : structuredClone(value);
+}
+
+function patchModeProfile(state: Pob2BuildState): Pob2PatchModeProfile {
+  return {
+    treeVersion: state.treeVersion,
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    rule10ZeroTreeCrit: state.rule10ZeroTreeCrit,
+    rule10AllowDupSupports: state.rule10AllowDupSupports,
+    allocatedNodeIds: structuredClone(state.allocatedNodeIds),
+    socketedJewels: structuredClone(state.socketedJewels),
+    config: cloneOptional(state.config),
+    charms: cloneOptional(state.charms),
+    activeWeaponSet: state.activeWeaponSet,
+    weaponSetNodes: cloneOptional(state.weaponSetNodes),
+    anointedNodeId: state.anointedNodeId,
+    treeSpecs: cloneOptional(state.treeSpecs),
+    activeTreeSpecId: state.activeTreeSpecId,
+    atlasNodeIds: cloneOptional(state.atlasNodeIds),
+    attributeNodeChoices: cloneOptional(state.attributeNodeChoices),
+    variantOverrides: cloneOptional(state.variantOverrides),
+    jewelItems: cloneOptional(state.jewelItems),
+    pobConfig: cloneOptional(state.pobConfig),
+    pobMappedAtImport: cloneOptional(state.pobMappedAtImport),
+    formatDiagnostics: cloneOptional(state.formatDiagnostics),
+    passivePointBudget: cloneOptional(state.passivePointBudget),
+    ascendancyPointBudget: state.ascendancyPointBudget,
+  };
+}
+
+function freshReleaseProfile(state: Pob2BuildState): Pob2PatchModeProfile {
+  const existingCharms = state.charms ? structuredClone(state.charms) : createDefaultCharms(3);
+  const existingIds = new Set(existingCharms.map((charm) => charm.id));
+  const charms = [
+    ...existingCharms,
+    ...createDefaultCharms(6).filter((charm) => !existingIds.has(charm.id)),
+  ].slice(0, 6);
+  return {
+    treeVersion: '1_0',
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    rule10ZeroTreeCrit: true,
+    rule10AllowDupSupports: false,
+    allocatedNodeIds: [],
+    socketedJewels: {},
+    config: mergeBuildConfig(state.config, {
+      resistPenaltyActs: 6,
+      quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
+    }),
+    charms,
+    activeWeaponSet: state.activeWeaponSet,
+  };
+}
+
+function applyPatchModeProfile(
+  state: Pob2BuildState,
+  mode: Pob2PatchMode,
+  profile: Pob2PatchModeProfile,
+  profiles: NonNullable<Pob2BuildState['patchModeProfiles']>,
+): Pob2BuildState {
+  return {
+    ...state,
+    patchMode: mode,
+    treeVersion: mode === '1.0' ? '1_0' : profile.treeVersion === '1_0' ? undefined : profile.treeVersion,
+    classId: profile.classId,
+    ascendancyId: profile.ascendancyId,
+    rule10ZeroTreeCrit: profile.rule10ZeroTreeCrit,
+    rule10AllowDupSupports: profile.rule10AllowDupSupports,
+    allocatedNodeIds: structuredClone(profile.allocatedNodeIds),
+    socketedJewels: structuredClone(profile.socketedJewels),
+    config: cloneOptional(profile.config),
+    charms: cloneOptional(profile.charms),
+    activeWeaponSet: profile.activeWeaponSet,
+    weaponSetNodes: cloneOptional(profile.weaponSetNodes),
+    anointedNodeId: profile.anointedNodeId,
+    treeSpecs: cloneOptional(profile.treeSpecs),
+    activeTreeSpecId: profile.activeTreeSpecId,
+    atlasNodeIds: cloneOptional(profile.atlasNodeIds),
+    attributeNodeChoices: cloneOptional(profile.attributeNodeChoices),
+    variantOverrides: cloneOptional(profile.variantOverrides),
+    jewelItems: cloneOptional(profile.jewelItems),
+    pobConfig: cloneOptional(profile.pobConfig),
+    pobMappedAtImport: cloneOptional(profile.pobMappedAtImport),
+    formatDiagnostics: cloneOptional(profile.formatDiagnostics),
+    passivePointBudget: cloneOptional(profile.passivePointBudget),
+    ascendancyPointBudget: profile.ascendancyPointBudget,
+    patchModeProfiles: structuredClone(profiles),
+  };
+}
+
 export function applyPob2PatchModeTransition(
   prev: Pob2BuildState,
   nextMode: Pob2PatchMode,
 ): Pob2BuildState {
-  const currentMode: Pob2PatchMode = prev.patchMode ?? '0.5';
-  if (currentMode === nextMode) return prev;
+  const currentMode: Pob2PatchMode = prev.treeVersion === '1_0' ? '1.0' : prev.patchMode ?? '0.5';
+  if (currentMode === nextMode || (nextMode === '0.5' && legacyModeUnavailable(prev))) return prev;
 
   if (nextMode === '1.0') {
-    const existing = prev.charms ? structuredClone(prev.charms) : createDefaultCharms(3);
-    const existingIds = new Set(existing.map((c) => c.id));
-    const extras = createDefaultCharms(6).filter((c) => !existingIds.has(c.id));
-    const expandedCharms = [...existing, ...extras].slice(0, 6);
-
-    const nextConfig = mergeBuildConfig(prev.config, {
-      resistPenaltyActs: 6,
-      quest: { ...QUEST_REWARDS_ALL_DONE, life: 40 },
-    });
-
+    const profiles = structuredClone(prev.patchModeProfiles ?? {});
+    const legacyProfile = patchModeProfile(prev);
+    legacyProfile.charms ??= createDefaultCharms(3);
+    profiles['0.5'] = legacyProfile;
+    const target = profiles['1.0'] ?? freshReleaseProfile(prev);
+    const next = applyPatchModeProfile(prev, '1.0', target, profiles);
     return {
-      ...prev,
-      patchMode: '1.0',
+      ...next,
       patch05EstimateRules: {
+        treeVersion: prev.treeVersion,
+        quest: { ...(prev.config?.quest ?? DEFAULT_BUILD_CONFIG.quest) },
+        resistPenaltyActs: prev.config?.resistPenaltyActs ?? null,
         rule10ZeroTreeCrit: prev.rule10ZeroTreeCrit,
         rule10AllowDupSupports: prev.rule10AllowDupSupports,
       },
-      rule10ZeroTreeCrit: true,
-      rule10AllowDupSupports: false,
-      charms: expandedCharms,
-      config: sameBuildConfig(nextConfig, DEFAULT_BUILD_CONFIG) ? undefined : nextConfig,
     };
   }
 
-  const revertedConfig = mergeBuildConfig(prev.config, {
-    resistPenaltyActs: null,
-    quest: { ...DEFAULT_BUILD_CONFIG.quest },
-  });
-  const trimmedCharms = prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined;
-  const { patch05EstimateRules = DEFAULT_PATCH_05_ESTIMATE_RULES, ...build } = prev;
-
-  return {
-    ...build,
-    patchMode: '0.5',
-    rule10ZeroTreeCrit: patch05EstimateRules.rule10ZeroTreeCrit,
-    rule10AllowDupSupports: patch05EstimateRules.rule10AllowDupSupports,
-    charms: trimmedCharms,
-    config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
-  };
+  const profiles = structuredClone(prev.patchModeProfiles ?? {});
+  let target = profiles['0.5'];
+  if (target) {
+    profiles['1.0'] = patchModeProfile(prev);
+  } else {
+    const legacyRules: NonNullable<Pob2BuildState['patch05EstimateRules']> = {
+      ...DEFAULT_PATCH_05_ESTIMATE_RULES,
+      ...prev.patch05EstimateRules,
+    };
+    const revertedConfig = mergeBuildConfig(prev.config, {
+      resistPenaltyActs: legacyRules.resistPenaltyActs ?? null,
+      quest: { ...(legacyRules.quest ?? DEFAULT_BUILD_CONFIG.quest) },
+    });
+    target = {
+      ...patchModeProfile(prev),
+      treeVersion: legacyRules.treeVersion === '1_0' ? undefined : legacyRules.treeVersion,
+      rule10ZeroTreeCrit: legacyRules.rule10ZeroTreeCrit,
+      rule10AllowDupSupports: legacyRules.rule10AllowDupSupports,
+      charms: prev.charms ? structuredClone(prev.charms.slice(0, 3)) : undefined,
+      config: sameBuildConfig(revertedConfig, DEFAULT_BUILD_CONFIG) ? undefined : revertedConfig,
+      activeWeaponSet: prev.activeWeaponSet === 3 ? 1 : prev.activeWeaponSet,
+    };
+    profiles['0.5'] = target;
+  }
+  const restored = applyPatchModeProfile(prev, '0.5', target, profiles);
+  const { patch05EstimateRules: _legacyRules, ...result } = restored;
+  return result;
 }
 
 export function guessGearSlotFromItemText(rawText: string): GearSlotId {

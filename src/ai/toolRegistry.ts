@@ -5,6 +5,8 @@ import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
 import { POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
+import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
+import { formatSpellIntrinsicHit, selectedSpellIntrinsic } from '../engine/spellIntrinsics';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import {
   buildVendorRegexFromBuild,
@@ -591,8 +593,23 @@ export function executeAiTool(
         if (!bundle) {
           return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
         }
-        const bd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
+        const section = typeof args.section === 'string' ? args.section : 'all';
         if (calculation?.completeDpsAvailable === false) {
+          const defences = displayedEquipmentDefences(pob);
+          const spell = selectedSpellIntrinsic(pob, calculation.gameVersion);
+          if (section === 'defense') {
+            const { armour, evasion, energyShield, runicWard } = defences.totals;
+            return { ok: true, labelKo, summaryKo: defences.confirmedSlotCount
+              ? `표시된 장비 방어 소계 · 방어도 ${armour}, 회피 ${evasion}, 에너지 보호막 ${energyShield}, 룬 수호 ${runicWard}`
+              : '현재 장착한 아이템에서 확인된 방어 수치가 없습니다.',
+            data: { displayedEquipmentDefences: defences, fullCharacterMetricsAvailable: false } };
+          }
+          if (section !== 'all' && section !== 'offense') {
+            return {
+              ok: false, labelKo, summaryKo: '캐릭터 생명력·보호막·저항은 1.0에서 검증되지 않았습니다.',
+              data: { error: 'calculation_coverage', section, fullCharacterMetricsAvailable: false },
+            };
+          }
           const metric = calculation.scopedDps;
           const projectilePrimary = calculation.weaponPhysicalRateModel === 'projectile_primary';
           const scopeKo = metric.scope === 'verified_linked_primary_weapon_origin_rate'
@@ -609,13 +626,14 @@ export function executeAiTool(
           return {
             ok: true,
             labelKo,
-            summaryKo: metric.value !== null
+            summaryKo: spell ? `${spell.name} 젬 Lv.${spell.level} 기본 적중 · ${formatSpellIntrinsicHit(spell)}` : metric.value !== null
               ? `${scopeKo} ${metric.value.toLocaleString()} DPS`
               : '주무기의 물리 피해 범위와 초당 공격 횟수를 확인해 주세요.',
-            data: { calculation, scopedDps: metric, fullCharacterMetricsAvailable: false },
+            data: { calculation, scopedDps: metric, spellIntrinsic: spell,
+              ...(section === 'all' ? { displayedEquipmentDefences: defences } : {}), fullCharacterMetricsAvailable: false },
           };
         }
-        const section = typeof args.section === 'string' ? args.section : 'all';
+        const bd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
         const data =
           section === 'offense'
             ? bd.offense
@@ -831,17 +849,15 @@ export function executeAiTool(
               scopedDps: { value: null, scope: 'unavailable', includesSupports: false, wholeCharacter: false, reason: 'skill is unavailable in every equipped weapon set' },
               limitations: ['skill is unavailable in every equipped weapon set'],
             };
-            const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, {
-              ...pob,
-              activeSkillSetupId: setup.id,
-              activeWeaponSet: row.castSet,
-            });
+            const selected = { ...pob, activeSkillSetupId: setup.id, activeWeaponSet: row.castSet };
+            const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, selected);
             return {
               setupId: row.setupId,
               nameKo: row.nameKo,
               activeSkillId: row.activeSkillId,
               enabled: row.enabled,
               scopedDps: report.calculation.scopedDps,
+              spellIntrinsic: selectedSpellIntrinsic(selected, report.calculation.gameVersion),
               limitations: report.calculation.limitations,
             };
           });
@@ -849,7 +865,7 @@ export function executeAiTool(
           return {
             ok: true,
             labelKo,
-            summaryKo: `스킬 ${rows.length}개 · 범위 제한 DPS ${available}개 계산`,
+            summaryKo: `스킬 ${rows.length}개 · 범위 제한 DPS ${available}개 · 주문 기본 적중 ${rows.filter(row => row.spellIntrinsic).length}개`,
             data: { rows, fullDps: null, fullDpsAvailable: false },
           };
         }

@@ -198,7 +198,7 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
   },
   {
     id: 'a4-blackjaw',
-    act: 4,
+    act: 3,
     zoneEn: "Jiquani's Machinarium",
     zoneKo: '지쿠아니의 기계실',
     rewardType: 'resistance',
@@ -211,7 +211,7 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
   },
   {
     id: 'a4-venom',
-    act: 4,
+    act: 3,
     zoneEn: 'The Venom Crypts',
     zoneKo: '맹독 납골당',
     rewardType: 'choice',
@@ -224,7 +224,7 @@ export const INITIAL_CAMPAIGN_STEPS: CampaignRewardStep[] = [
   },
   {
     id: 'a4-aggorat',
-    act: 4,
+    act: 3,
     zoneEn: 'Aggorat',
     zoneKo: '아고라트',
     rewardType: 'passive',

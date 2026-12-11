@@ -785,16 +785,22 @@ describe('wl CLI command registry coverage', () => {
     // 9. Build Core, Tree, Weapon Set Passives, Anoint, Specs, Atlas
     await call('build.class.list');
     await call('build.class.set', { class: 'Sorceress', ascendancy: 'Disciple of Varashta' });
+    const legacyNodeIds = [...store.pob2State.allocatedNodeIds];
     await call('build.set', { patch: { level: 92, patchMode: '1.0', activeWeaponSet: 1 } });
     expect(store.pob2State.patchMode).toBe('1.0');
     expect(store.pob2State.config?.resistPenaltyActs).toBe(6);
     expect(store.pob2State.config?.quest.life).toBe(40);
     expect(store.pob2State.charms?.length).toBe(6);
-    // Restore 1.0 mode for subsequent 6-charm commands
+    expect(store.pob2State.allocatedNodeIds).toEqual([]);
     await call('build.set', { patch: { patchMode: '0.5' } });
     expect(store.pob2State.config).toBeUndefined();
     expect(store.pob2State.charms?.length).toBe(3);
+    expect(store.pob2State.allocatedNodeIds).toEqual(legacyNodeIds);
     await call('build.set', { patch: { patchMode: '1.0' } });
+    expect(store.pob2State.charms?.length).toBe(6);
+    expect(store.pob2State.allocatedNodeIds).toEqual([]);
+    await call('build.set', { patch: { patchMode: '0.5' } });
+    expect(store.pob2State.allocatedNodeIds).toEqual(legacyNodeIds);
     const nodes = await call('build.node.search', { query: 'Spell', limit: 5 });
     expect(nodes.length).toBeGreaterThan(0);
 

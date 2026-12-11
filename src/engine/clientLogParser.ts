@@ -1,4 +1,5 @@
 import type { ClientLogEvent } from '../types/poe2';
+import { findCampaignZone } from '../data/campaignZoneGuide';
 
 const TOWN_KEYWORDS = [
   'clearfell encampment',
@@ -67,7 +68,7 @@ export function classifyZone(zone: string): {
   const lower = zone.toLowerCase();
   const isHideout = HIDEOUT_KEYWORDS.some((k) => lower.includes(k));
   const isTown = !isHideout && TOWN_KEYWORDS.some((k) => lower.includes(k));
-  const isCampaign = CAMPAIGN_ZONE_KEYWORDS.some((k) => lower.includes(k));
+  const isCampaign = findCampaignZone(zone) !== null || CAMPAIGN_ZONE_KEYWORDS.some((k) => lower.includes(k));
   const isMap = !isHideout && !isTown && !isCampaign;
   return { isHideout, isTown, isMap };
 }
@@ -78,6 +79,8 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
 
   const timeMatch = trimmed.match(/^(\d{4}\/\d{2}\/\d{2}\s+(\d{2}:\d{2}:\d{2}))/);
   const timestamp = timeMatch ? timeMatch[2] : new Date().toTimeString().slice(0, 8);
+  const loggedAt = timeMatch ? Date.parse(timeMatch[1].replaceAll('/', '-').replace(/\s+/, 'T')) : NaN;
+  const time = Number.isFinite(loggedAt) ? { loggedAt } : {};
   const id = idSeed ?? `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   // Extract message payload after PoE 2 log prefix: "... [INFO Client PID] : <message>" or "[DEBUG Client PID] Generating level ..."
@@ -89,7 +92,7 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   if (genMatch) {
     const zone = genMatch[2].trim();
     const flags = classifyZone(zone);
-    return { id, timestamp, type: 'zone_enter', zone, level: Number(genMatch[1]), ...flags, raw: trimmed };
+    return { id, timestamp, ...time, generatedArea: true, type: 'zone_enter', zone, level: Number(genMatch[1]), ...flags, raw: trimmed };
   }
 
   // English zone enter: "You have entered Shoreline Hideout."
@@ -97,7 +100,7 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   if (enZone) {
     const zone = enZone[1].trim();
     const flags = classifyZone(zone);
-    return { id, timestamp, type: 'zone_enter', zone, ...flags, raw: trimmed };
+    return { id, timestamp, ...time, type: 'zone_enter', zone, ...flags, raw: trimmed };
   }
 
   // Korean zone enter: "해안 은신처에 입장했습니다." or "오리아스 사원 구역 지역에 입장했습니다."
@@ -105,7 +108,7 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   if (krZone) {
     const zone = krZone[1].trim();
     const flags = classifyZone(zone);
-    return { id, timestamp, type: 'zone_enter', zone, ...flags, raw: trimmed };
+    return { id, timestamp, ...time, type: 'zone_enter', zone, ...flags, raw: trimmed };
   }
 
   // English level up: "CharacterName (Deadeye) is now level 84"

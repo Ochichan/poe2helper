@@ -959,6 +959,9 @@ export function calculateVerifiedWeaponPhysicalRate(
   if (!skill.rateWeaponClasses?.includes(weaponClass)) {
     return unavailable(`main-hand weapon is not in the skill's verified weapon restrictions (${skill.weaponTypes?.join(', ')})`);
   }
+  if (skill.rateRequiresBothHands && !weaponClass.startsWith('Two Hand ')) {
+    return unavailable('skill requires both hands; a one-handed main hand needs a supported dual-wield calculation');
+  }
   if (!isEmptyGearSlot(offhand)) {
     const offhandClass = classOf(offhand);
     if (!offhandClass) return unavailable('offhand base is absent from the verified 1.0 equipment catalogue');
@@ -991,9 +994,23 @@ export function calculateVerifiedWeaponPhysicalRate(
   if (brutality && ((weapon.eleMin ?? 0) > 0 || (weapon.eleMax ?? 0) > 0)) {
     return unavailable('Brutality I with mixed physical and elemental weapon damage is outside the verified operation-order scope');
   }
+  if (skill.rateAddedAttackTimeByDistanceMs !== undefined &&
+      (!Number.isFinite(skill.rateAddedAttackTimeByDistanceMs) || skill.rateAddedAttackTimeByDistanceMs < 0)) {
+    return unavailable('verified distance-dependent attack-time field is invalid');
+  }
+  if (skill.rateAddedAttackTimeByDistanceMs !== undefined && skill.rateAddedAttackTimeByDistanceMs > 0) {
+    return unavailable('skill action time varies by travel distance; a verified primary weapon rate requires that distance');
+  }
   const speedFactor = 1 + (skill.attackSpeedModifierPct ?? 0) / 100;
   if (!(speedFactor > 0)) return unavailable('verified attack-speed field does not produce a positive action rate');
-  const attacksPerSecond = weaponAps * speedFactor;
+  const uncappedAttacksPerSecond = weaponAps * speedFactor;
+  if (skill.rateMinimumUseTimeMs !== undefined &&
+      (!Number.isFinite(skill.rateMinimumUseTimeMs) || !(skill.rateMinimumUseTimeMs > 0))) {
+    return unavailable('verified minimum use time does not produce a positive action rate');
+  }
+  const attacksPerSecond = skill.rateMinimumUseTimeMs !== undefined
+    ? Math.min(uncappedAttacksPerSecond, 1000 / skill.rateMinimumUseTimeMs)
+    : uncappedAttacksPerSecond;
   const convertedPct = skill.convertedPhysicalPct;
   if (convertedPct === undefined || !Number.isFinite(convertedPct) || convertedPct < 0 || convertedPct > 100) {
     return unavailable('skill conversion has no verified release value');

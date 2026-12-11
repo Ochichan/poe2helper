@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import { skillRequiresBothSets } from '../engine/weaponSetScenario';
 import { calculatePob2Build, computeOptimalSupportLinks } from '../engine/pob2Engine';
+import { formatSpellIntrinsicHit, getSpellIntrinsic, getSpellIntrinsicExclusion, spellIntrinsicsSource } from '../engine/spellIntrinsics';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2CalcReport, SkillLinkSetup } from '../types/pob2';
 import { fmtInt, pobNum } from './build/pobFormat';
@@ -143,6 +144,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   const activeRow = skillsSummary.rows.find((r) => r.setupId === activeSetup.id);
   const disabledSet = new Set(activeSetup.disabledSupportIndices ?? []);
+  const releaseData = report.calculation.gameVersion === spellIntrinsicsSource.gameVersion;
+  const spellIntrinsic = releaseData ? getSpellIntrinsic(activeSetup.activeSkillId, activeSetup.gemLevel) : null;
+  const spellIntrinsicExclusion = releaseData ? getSpellIntrinsicExclusion(activeSetup.activeSkillId) : null;
+  const maxGemLevel = bundle.tree.version === '1_0' ? 40 : 30;
 
   const toggleSupportDisabled = (idx: number) => {
     const next = new Set(activeSetup.disabledSupportIndices ?? []);
@@ -484,15 +489,15 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
               <label className="calc-field">
-                기본 젬 레벨 (장비 +{report.effectiveGemLevel - activeSetup.gemLevel})
+                {completeDpsAvailable ? `기본 젬 레벨 (장비 +${report.effectiveGemLevel - activeSetup.gemLevel})` : '계산할 젬 레벨'}
                 <input
                   type="number"
                   min={1}
-                  max={30}
+                  max={maxGemLevel}
                   className="input num"
                   value={activeSetup.gemLevel}
                   onChange={(e) =>
-                    store.updatePob2SkillSetup(activeSetup.id, { gemLevel: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
+                    store.updatePob2SkillSetup(activeSetup.id, { gemLevel: Math.max(1, Math.min(maxGemLevel, Math.trunc(Number(e.target.value)) || 1)) })
                   }
                 />
               </label>
@@ -523,6 +528,40 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 />
               </label>
             </div>
+
+            {spellIntrinsic && (
+              <div
+                aria-label="검증된 주문 기본 적중"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  padding: '9px 11px',
+                  border: '1px solid rgba(106, 184, 214, 0.28)',
+                  borderRadius: 6,
+                  background: 'rgba(74, 151, 182, 0.08)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 12.5 }}>검증된 주문 기본 적중 · 젬 Lv.{spellIntrinsic.level}</strong>
+                  <span className="num" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    {formatSpellIntrinsicHit(spellIntrinsic)}
+                  </span>
+                </div>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {spellIntrinsic.scopeKo} · 1회 기본 적중만 표시하며 캐릭터 배율, 보조 젬, 반복/다중 적중을 합산한 DPS가 아닙니다.
+                </span>
+              </div>
+            )}
+            {!spellIntrinsic && spellIntrinsicExclusion && (
+              <div
+                aria-label="복합 주문 기본 적중 제외"
+                style={{ padding: '8px 11px', borderRadius: 6, background: 'rgba(255, 255, 255, 0.035)', fontSize: 11.5, color: 'var(--text-muted)' }}
+              >
+                <strong style={{ color: 'var(--text-secondary)' }}>복합 주문 기본 적중 제외</strong>
+                {' · '}{spellIntrinsicExclusion} · 임의 합산 DPS는 표시하지 않습니다.
+              </div>
+            )}
 
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>

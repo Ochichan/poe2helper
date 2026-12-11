@@ -13,6 +13,8 @@ await runOfflineBrowser(async page => {
     .getByRole('button', { name: 'AI 빌드 코치', exact: true })
     .click();
   const composer = page.getByRole('textbox', { name: 'AI 빌드 코치에게 질문 입력' });
+  // The first-run example receives its starting path after the tree bundle has loaded.
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.pob2State?.allocatedNodeIds?.length > 0, APP_STATE_KEY);
   const before = await readBuild();
   const beforeShared = [...before.allocatedNodeIds].sort();
   const beforeSet1 = [...(before.weaponSetNodes?.set1 ?? [])].sort();
