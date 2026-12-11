@@ -100,3 +100,18 @@ In PoBR v0.1.0 (data 1.0.0.1), a level-90 Monk with the same skill, gem level an
 ExileData 1.0.0.2 gives `FourTrap5` a base range of 22–37 and the implicit `TrapImplicitFireDamageAndSpread1`, which assigns 35% of base damage to fire. Both PoE2DB language pages display 14.3–24.05 physical and 7.7–12.95 fire at 1.65 attacks per second. PoB2 dev `591a6aab` floors each damage endpoint during export and stores 14–24 physical and 7–12 fire. The sources establish how each represents the weapon. In-game rounding remains unverified. [ExileData manifest](https://data.exiledata.dev/poe2/1.0.0.2/manifest.json) · [English item](https://poe2db.tw/us/Brazier_Trap) · [Korean item](https://poe2db.tw/kr/Brazier_Trap) · [PoB2 exporter](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/591a6aab85ae331a808db0cce5ae8a8228100579/src/Export/Scripts/bases.lua#L292)
 
 For the decimal display, mean physical damage per hit is 19.175 and mean fire damage is 10.325. At the displayed attack rate the weapon contributes 31.63875 physical DPS and 17.03625 fire DPS. Ledger's whole-number item preview shows 32 physical, 17 elemental, and 49 total weapon DPS. The build panel's four-decimal weapon result is 31.6388 physical DPS.
+
+## Solved Exile catalog and PTR controls
+
+On 2026-12-11 at 21:09 UTC, the public catalog identified PoB source `7d150589c2ed798d3336d962ebf758e2ddb50d2a` and engine manifest `c7feaad5e0ce260c`. All 14 served catalog files matched their declared SHA-256. The active catalog contains 571 rows including Cyclone, Siphoning Strike and Blade Vortex. Blade Vortex also appeared in the gem picker on both Live and PTR. The separate PTR pointer stayed at revision 26, data `574644876f10`, browser calculator `97b6447e79de`. [Catalog provenance](https://app.solvedexile.com/poe2-data/client-data/provenance.json) · [PTR pointer](https://e4-poe2-ptr-pointer.solvedexile.com/)
+
+The planner routed a 1.0-tree build imported from Live to PTR. For the following primary attacks we read **Calcs → Unbuffed → Skill DPS**, with no allocated passives, normal quality-zero weapons, guaranteed hits and zero crit. The sidebar exposes a separate DPS field. [PTR planner](https://app.solvedexile.com/poe2/ptr)
+
+| Input | Calcs result |
+|---|---|
+| Siphoning Strike 31, Wrapped Quarterstaff, 7–12 physical, 1.40 APS | Average hit 38, DPS 53.2. A second import with tree 0.5 on Live gave the same result. |
+| Siphoning Strike 20, same weapon | DPS 30.8 without supports and 38.5 with Brutality I, a 25% gain. |
+| Cyclone 20, single normal Shortsword, empty off hand | DPS 30.69. The client's skill type requires both hands, so this loadout should be ineligible. |
+| Cyclone 20, Bastard Sword selected | The creator displayed 12–22 at 1.25 APS. Equipping it produced Iron Greatsword, 13–23 at 1.35 APS. The resulting 62.37 DPS belongs to that substituted weapon. |
+
+The earlier Lightning Arrow smoke case reproduced on PTR with a level-1 Shadow, level-20 gem, and a quality-20 Crude Bow displaying 7–11 at 1.20 APS. The sidebar showed skill DPS 2, 20% hit chance, 40 mana cost and 48 EHP. The import results establish the listed fixtures only. The Cyclone weapon substitution and solo-sword result leave full 1.0.0.2 calculations unverified.

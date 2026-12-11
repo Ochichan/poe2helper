@@ -62,23 +62,25 @@ const latestCheckpoints = [
   ['implicit.stat_2177210146', '고유 적에게 마무리 타격 가능', 'Culling Strike against Unique Enemies'],
   ['implicit.stat_3314057862', '플레이어가 유발한 점화가 0.5초 동안 1.5미터 내에 머무르는\n다른 적들에게 확산', 'Ignites you inflict spread to other Enemies that\nstay within 1.5 metres for 0.5 seconds'],
   ['skill.shadow_illusion', '스킬 부여: #레벨 그림자 환상', 'Grants Skill: Level # Shadow Illusion'],
+  ['explicit.forgemarked|17', '제련의 징표 업그레이드 (무기)', 'Upgrading Forgemark (Weapons)'],
+  ['explicit.forgemarked|18', '제련의 징표 업그레이드 (방어구)', 'Upgrading Forgemark (Armour)'],
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8220-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8251-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T20:53:34Z',
-      globalSha256: '122abc8773732f51a803bba0f6ddc5a4af2269db029df98ac7e2fd642afeb44b',
-      kakaoSha256: '3d990dd35beb4d19fa630aeec901adce9b1f37d60169f7bcd84d4e142af5c566',
-      canonicalSha256: 'f41f763b03d7ed4b306d42e17c8c0c14528858db3a6129c9d6b2c73208559a52',
-      snapshotSha256: 'bae9ebea936229b568bd1daad5f7914676e6ce52ff6f0b2b0052af312fce56fe',
-      globalSourceFile: 'www.pathofexile.com-stats-122abc8773732f51a803bba0f6ddc5a4af2269db029df98ac7e2fd642afeb44b.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-3d990dd35beb4d19fa630aeec901adce9b1f37d60169f7bcd84d4e142af5c566.json',
-      count: 8220,
+      verifiedAt: '2026-12-11T21:09:58Z',
+      globalSha256: '7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d',
+      kakaoSha256: '426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1',
+      canonicalSha256: 'ee8fe4301371f2688a28de0feaad568eded1a61b910728e6a7a72417d9403882',
+      snapshotSha256: '6da65700c49c1b317f286bfa2a02c45d17850c0b228a0d14d3beebec3326031c',
+      globalSourceFile: 'www.pathofexile.com-stats-7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1.json',
+      count: 8251,
     });
-    expect(dictionary).toHaveLength(8220);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8220);
+    expect(dictionary).toHaveLength(8251);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8251);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -90,8 +92,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8220, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8338);
+    expect(dictionary).toMatchObject({ currentCount: 8251, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8369);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',
