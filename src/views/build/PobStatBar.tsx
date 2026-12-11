@@ -113,14 +113,23 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
 }
 
 function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell[] }> {
-  return [
+  const incomplete = !r.calculation.completeDpsAvailable;
+  const groups: Array<{ titleKo: string; cells: Cell[] }> = [
     {
-      titleKo: '공격',
+      titleKo: incomplete ? '1.0 검증 공격 범위' : '공격',
       cells: [
-        { key: 'dps', labelKo: 'DPS', value: fmtCompact(r.effectiveDps), tone: 'gold' },
-        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(r.avgHit) },
-        { key: 'crit', labelKo: '치명타', value: fmtPct(r.effectiveCritChancePct, 1) },
-        { key: 'speed', labelKo: '초당 사용', value: r.actionsPerSec.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) },
+        { key: 'dps', labelKo: '전체 DPS', value: incomplete ? '검증 불가' : fmtCompact(r.effectiveDps), tone: 'gold' },
+        { key: 'avg', labelKo: incomplete ? '주무기 기본 적중' : '평균 피해', value: incomplete ? fmtCompact(r.calculation.primaryWeaponBaseHit) : fmtCompact(r.avgHit) },
+        { key: 'crit', labelKo: incomplete ? '기본 적중 계수' : '치명타', value: incomplete ? fmtPct(r.calculation.verifiedBaseMultiplierPct) : fmtPct(r.effectiveCritChancePct, 1) },
+        {
+          key: 'speed',
+          labelKo: incomplete ? '검증 물리 기본률' : '초당 사용',
+          value: incomplete
+            ? r.calculation.verifiedWeaponPhysicalRate && r.calculation.primaryPhysicalDpsWithSupports !== null && r.calculation.weaponAttacksPerSecond !== null
+              ? `${fmtCompact(r.calculation.primaryPhysicalDpsWithSupports)} DPS @ ${r.calculation.weaponAttacksPerSecond}/s`
+              : '검증 범위 외'
+            : r.actionsPerSec.toLocaleString('ko-KR', { maximumFractionDigits: 2 }),
+        },
       ],
     },
     {
@@ -155,6 +164,7 @@ function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell
       ],
     },
   ];
+  return incomplete ? groups.slice(0, 1) : groups;
 }
 
 export function PobStatBar({ store, report, forceEstimate = false, onInspect, onShowNotCounted }: Props) {
@@ -162,11 +172,13 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
   const precise = !forceEstimate && view.available && view.outputs ? view.outputs : null;
   const groups = precise ? preciseGroups(precise.player, precise.minion) : report ? estimateGroups(report) : [];
   if (groups.length === 0) return null;
+  if (!report) return null;
 
   const notCounted = precise?.notCounted.length ?? 0;
   // The load step and the calculation report some warnings twice. Each one counts once.
   const warnings = precise ? new Set([...precise.warnings, ...view.loadWarnings]).size : 0;
   const previewRules = (store.pob2State.patchMode ?? '0.5') === '1.0';
+  const incomplete = !report.calculation.completeDpsAvailable;
   const busy = view.state === 'calculating';
 
   return (
@@ -177,6 +189,12 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
             <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
             PoB2 정밀 계산
             <span className="pob-engine-meta num">{POB2_TREE_VERSION.replaceAll('_', '.')} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+          </span>
+        ) : incomplete ? (
+          <span className="pob-engine-chip" title="1.0.0.1 클라이언트에서 교차 검증한 주 스탯셋 계수 범위입니다.">
+            <Cpu size={12} />
+            1.0 부분 검증
+            <span className="pob-engine-meta">전체 DPS 검증 불가</span>
           </span>
         ) : forceEstimate ? (
           <span className="pob-engine-chip" title="간이 추정 모드가 선택되어 앱 내장 계산기 값을 보여 줍니다.">
@@ -201,6 +219,11 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
           {precise && previewRules && (
             <span className="meta-chip" title="PoB2에는 1.0 트리와 규칙이 아직 없습니다. 1.0 프리뷰 규칙은 간이 추정에만 들어갑니다.">
               1.0 프리뷰 규칙 미반영
+            </span>
+          )}
+          {incomplete && (
+            <span className="meta-chip" title={report.calculation.limitations.join(' · ')}>
+              제한 {report.calculation.limitations.length}건
             </span>
           )}
           {notCounted > 0 && (

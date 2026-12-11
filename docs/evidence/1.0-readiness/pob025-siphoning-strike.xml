@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Monk" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="10" classInternalId="10" ascendClassId="0" nodes=""/>
+  </Tree>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: NORMAL
+Wrapped Quarterstaff
+--------
+Item Level: 1
+    </Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="0"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" includeInFullDPS="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+        <Gem gemId="Metadata/Items/Gem/SkillGemSiphoningStrike" skillId="SiphoningStrikePlayer" variantId="SiphoningStrike" nameSpec="Siphoning Strike" level="31" quality="0" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><CustomModifierBlock title="Accuracy control" enabled="true">Your Hits can't be Evaded
+Never deal Critical Hits</CustomModifierBlock></ConfigSet></Config>
+</PathOfBuilding2>

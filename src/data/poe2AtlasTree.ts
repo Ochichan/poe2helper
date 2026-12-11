@@ -38,7 +38,9 @@ export interface AtlasTreeBranch {
 
 export const ATLAS_SOURCE = {
   url: atlasSource.source,
-  commit: atlasSource.commit,
+  artifactSha256: atlasSource.artifactSha256,
+  manifestSha256: atlasSource.manifestSha256,
+  sourceSha256: atlasSource.sourceSha256,
   gameVersion: atlasSource.gameVersion,
   nodeCount: atlasSource.nodeCount,
   edgeCount: atlasSource.edgeCount,
@@ -208,7 +210,7 @@ export function tryToggleAtlasNodeWithDeps(selectedIds: readonly string[], rawNo
       action: 'rejected',
       addedIds: [],
       removedIds: [],
-      errorKo: `고정된 0.5.5.10 원본에 없는 아틀라스 노드입니다: ${rawNodeId}`,
+      errorKo: `고정된 1.0.0.1 원본에 없는 아틀라스 노드입니다: ${rawNodeId}`,
     };
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_CAMPAIGN_STEPS } from '../src/data/campaignData';
+import { INITIAL_CAMPAIGN_STEPS, mergeCampaignProgress } from '../src/data/campaignData';
 import { CAMPAIGN_ZONE_GUIDES, campaignZonesForAct, findCampaignZone } from '../src/data/campaignZoneGuide';
 import type { CampaignRewardStep } from '../src/types/poe2';
 
@@ -8,6 +8,17 @@ const note = (id: string, zoneKo: string, act: 5 | 6 = 5): CampaignRewardStep =>
 });
 
 describe('campaign navigation', () => {
+  it('migrates old progress and custom POIs while replacing retired preview rows', () => {
+    const clearfell = { ...INITIAL_CAMPAIGN_STEPS[0], completed: true, userNote: '완료 기록' };
+    const custom = note('poi-1234', '나의 폐허', 6);
+    const retired = { ...clearfell, id: 'a6-spire', zoneEn: 'The Shattered Spire' };
+    const migrated = mergeCampaignProgress([clearfell, custom, retired]);
+    expect(migrated.find(step => step.id === clearfell.id)).toMatchObject({ completed: true, userNote: '완료 기록' });
+    expect(migrated).toContainEqual(custom);
+    expect(migrated.some(step => step.id === 'a6-spire')).toBe(false);
+    expect(migrated.some(step => step.id === 'a6-beast-book')).toBe(true);
+  });
+
   it('prefers a verified live route when an old Oriath note uses the same zone name', () => {
     const steps = [note('poi-1', '클리어펠')];
     expect(findCampaignZone('Clearfell', steps)?.id).toBe('clearfell');
@@ -42,16 +53,20 @@ describe('campaign navigation', () => {
     }
   });
 
-  it('matches Act 5 showcase names and only supplies the published route or encounter', () => {
-    expect(findCampaignZone('The Slums of Theopolis')).toMatchObject({ act: 5, zoneKo: '빈민가' });
+  it('uses the complete 1.0.0.1 Act 5/6 route and explicit reward records', () => {
+    expect(campaignZonesForAct(5)).toHaveLength(18);
+    expect(campaignZonesForAct(6)).toHaveLength(8);
+    expect(findCampaignZone('The Slums of Theopolis')).toMatchObject({ act: 5, zoneKo: '테오폴리스 빈민가' });
     expect(findCampaignZone('The Cisterns')?.route).toContain(findCampaignZone('Plaza of Patrons')?.zoneKo);
     expect(findCampaignZone('The Den of Pleasure')).toMatchObject({ act: 5, boss: expect.stringContaining('아르만도'), skippable: null });
     expect(findCampaignZone('그랜드 아레나')).toEqual(findCampaignZone('The Grand Arena'));
+    expect(findCampaignZone('Blighted Crypt')?.rewardIds).toEqual(['a5-blighted']);
+    expect(findCampaignZone('Nexus of Nightmare')?.rewardIds).toEqual(['a6-beast-book']);
   });
 
   it('includes only recorded POIs in unverified areas, retaining multiple local or shared checks', () => {
     const steps = [...INITIAL_CAMPAIGN_STEPS, note('poi-1234', '나의 폐허', 6), note('poi-sh-1235', '나의 폐허', 6)];
-    expect(campaignZonesForAct(6, steps)).toHaveLength(1);
+    expect(campaignZonesForAct(6, steps)).toHaveLength(9);
     expect(findCampaignZone('나의 폐허', steps)).toMatchObject({ act: 6, kind: 'custom', route: '도착하면 기록 확인', rewardIds: ['poi-1234', 'poi-sh-1235'] });
     expect(findCampaignZone('나의 폐허', [...steps, note('poi-999', '나의 폐허', 5)])).toBeNull();
     expect(findCampaignZone('Oriath Outer Cove', steps)).toBeNull();
@@ -64,6 +79,6 @@ describe('campaign navigation', () => {
     expect(known).toMatchObject({ kind: 'verified', rewardIds: ['poi-21', 'poi-sh-22'] });
     expect(campaignZonesForAct(5, steps).filter(z => z.id === known!.id)).toEqual([known]);
     expect(findCampaignZone('Oriath Harbour')?.rewardIds).toEqual([]);
-    expect(campaignZonesForAct(6, steps)).toEqual([]);
+    expect(campaignZonesForAct(6, steps)).toEqual(campaignZonesForAct(6));
   });
 });

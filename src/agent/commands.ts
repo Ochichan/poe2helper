@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { cachedExchangeHour } from '../services/gggExchange';
 import { DISPATCH_PRESETS } from '../data/conquestData';
 import { BLOODVIALS, BUILD_REFORGE_PRESETS } from '../data/reforgeData';
@@ -319,13 +320,19 @@ function clampLimit(limit: number | undefined, fallback: number, max: number): n
   return Math.max(1, Math.min(max, Math.floor(limit ?? fallback)));
 }
 
+function requireCompleteCalculation(store: AppStore) {
+  if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+    throw new AgentError('bad_state', 'Full DPS is unavailable for the selected calculation version.');
+  }
+}
+
 function buildNumbers(store: AppStore) {
   const report = store.pob2Report;
   return {
     allocatedNodes: store.pob2State.allocatedNodeIds.length,
-    dps: report?.effectiveDps ?? null,
-    ehp: report?.overallEhp ?? null,
-    survival: report?.survivalGrade ?? null,
+    dps: report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
+    ehp: report?.calculation.completeDpsAvailable ? report.overallEhp : null,
+    survival: report?.calculation.completeDpsAvailable ? report.survivalGrade : null,
   };
 }
 
@@ -819,7 +826,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'reforge.bloodvial.set',
     group: 'reforge',
-    summary: 'Choose the bloodvial used for the reforge odds.',
+    summary: 'Record a bloodvial name for candidate review; odds are unavailable.',
     args: [{ name: 'bloodvial', type: 'string', required: true, choices: BLOODVIALS.map((v) => v.id) }],
     mutates: true,
     run: ({ bloodvial }, ctx) => {
@@ -1187,8 +1194,8 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.patchMode !== undefined && changes.patchMode !== '0.5' && changes.patchMode !== '1.0') {
         throw new AgentError('bad_argument', '--patch.patchMode must be "0.5" or "1.0".');
       }
-      if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2) {
-        throw new AgentError('bad_argument', '--patch.activeWeaponSet must be 1 or 2.');
+      if (changes.activeWeaponSet !== undefined && changes.activeWeaponSet !== 1 && changes.activeWeaponSet !== 2 && !(changes.activeWeaponSet === 3 && hasThirdWeaponSet(store.pob2State) && changes.patchMode !== '0.5')) {
+        throw new AgentError('bad_argument', '--patch.activeWeaponSet must be an unlocked weapon set (1, 2, or 3).');
       }
       if (changes.activeSkillSetupId !== undefined) findById(store.pob2State.skills, changes.activeSkillSetupId, 'skill setup');
       store.setPob2State((prev) => {
@@ -1239,7 +1246,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Allocate a passive node together with the shortest path that reaches it.',
     args: [
       { name: 'node', type: 'string', required: true },
-      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2'], help: 'ownership (default shared)' },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2', 'set3'], help: 'ownership (default shared)' },
       { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
       { name: 'setBudget', type: 'number', help: 'explicit target weapon-set point limit' },
     ],
@@ -1248,7 +1255,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const bundle = requireBundle(store);
       if (!bundle.tree.nodes[node]) throw new AgentError('not_found', `No passive node "${node}". Find ids with build.node.search.`);
-      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2';
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2' | 'set3';
       const explicitBudget = budget === undefined && setBudget === undefined ? undefined : {
         ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
         ...(setBudget === undefined || targetScope === 'shared' ? {} : {
@@ -1274,13 +1281,13 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Remove a passive node. Nodes that lose their connection to the start are removed too.',
     args: [
       { name: 'node', type: 'string', required: true },
-      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2'], help: 'ownership (default shared)' },
+      { name: 'scope', type: 'string', choices: ['shared', 'set1', 'set2', 'set3'], help: 'ownership (default shared)' },
     ],
     mutates: true,
     run: async ({ node, scope }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
-      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2';
+      const targetScope = (scope ?? 'shared') as 'shared' | 'set1' | 'set2' | 'set3';
       const plan = planPassiveUnallocation(bundle.tree, store.pob2State, { scope: targetScope, targetNodeId: node });
       if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? `Node "${node}" is not allocated in ${targetScope}.`);
       store.setPob2State(plan.nextState);
@@ -1311,6 +1318,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ limit, metric }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeTopNodePower(
         bundle.tree,
         bundle.gems,
@@ -1324,25 +1332,25 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.allocate',
     group: 'build',
-    summary: 'Allocate a passive node and its legal path into Weapon Set I or II.',
+    summary: 'Allocate a passive node and its legal path into a selected weapon set.',
     args: [
-      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'set', type: 'number', required: true, help: '1, 2, or 3' },
       { name: 'node', type: 'string', required: true },
       { name: 'budget', type: 'number', help: 'explicit ordinary-point budget when progression is unknown' },
       { name: 'setBudget', type: 'number', help: 'explicit limit for this weapon set' },
     ],
     mutates: true,
     run: async ({ set, node, budget, setBudget }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      if (set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
       const store = ctx.store();
       const bundle = requireBundle(store);
       const plan = planPassiveAllocation(bundle.tree, store.pob2State, {
-        scope: set === 1 ? 'set1' : 'set2',
+        scope: set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2',
         targetNodeId: node,
         budget: budget === undefined && setBudget === undefined ? undefined : {
           ...(budget === undefined ? {} : { ordinaryPoints: Math.max(0, Math.floor(budget)) }),
           ...(setBudget === undefined ? {} : {
-            weaponSetPoints: { [set === 1 ? 'set1' : 'set2']: Math.max(0, Math.floor(setBudget)) },
+            weaponSetPoints: { [set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2']: Math.max(0, Math.floor(setBudget)) },
           }),
         },
       });
@@ -1363,21 +1371,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.unallocate',
     group: 'build',
-    summary: 'Remove a passive node from Weapon Set I or II (and prune disconnected weapon-set nodes).',
+    summary: 'Remove a passive node from a selected weapon set (and prune disconnected weapon-set nodes).',
     args: [
-      { name: 'set', type: 'number', required: true, help: '1 or 2' },
+      { name: 'set', type: 'number', required: true, help: '1, 2, or 3' },
       { name: 'node', type: 'string', required: true },
     ],
     mutates: true,
     run: async ({ set, node }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      if (set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
       const store = ctx.store();
       requireBundle(store);
       const cur = normalizeWeaponSetNodes(store.pob2State.weaponSetNodes);
-      const list = set === 1 ? cur.set1 : cur.set2;
+      const list = set === 3 ? cur.set3 ?? [] : set === 1 ? cur.set1 : cur.set2;
       if (!list.includes(node)) throw new AgentError('bad_state', `Node "${node}" is not allocated in weapon set ${set}.`);
       const plan = planPassiveUnallocation(requireBundle(store).tree, store.pob2State, {
-        scope: set === 1 ? 'set1' : 'set2',
+        scope: set === 3 ? 'set3' : set === 1 ? 'set1' : 'set2',
         targetNodeId: node,
       });
       if (!plan.ok) throw new AgentError('bad_state', plan.errorKo ?? 'Weapon-set unallocation failed.');
@@ -1395,12 +1403,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.tree.weaponset.clear',
     group: 'build',
-    summary: 'Clear Weapon Set I, Weapon Set II, or both weapon-set passive points.',
-    args: [{ name: 'set', type: 'number', help: '1 or 2; omit to clear both' }],
+    summary: 'Clear one or all weapon-set passive allocations.',
+    args: [{ name: 'set', type: 'number', help: '1, 2, or 3; omit to clear all sets' }],
     mutates: true,
     run: async ({ set }, ctx) => {
-      if (set !== undefined && set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
-      ctx.store().clearPob2WeaponSetNodes(set as 1 | 2 | undefined);
+      if (set !== undefined && set !== 1 && set !== 2 && set !== 3) throw new AgentError('bad_argument', '--set must be 1, 2, or 3.');
+      ctx.store().clearPob2WeaponSetNodes(set as 1 | 2 | 3 | undefined);
       const next = await settled(ctx);
       return { weaponSetNodes: normalizeWeaponSetNodes(next.pob2State.weaponSetNodes), ...buildNumbers(next) };
     },
@@ -1681,8 +1689,8 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.quality !== undefined && (changes.quality < 0 || changes.quality > 40)) {
         throw new AgentError('bad_argument', '--patch.quality must be between 0 and 40.');
       }
-      if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2) {
-        throw new AgentError('bad_argument', '--patch.weaponSet must be "both", 1 or 2.');
+      if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2 && !(changes.weaponSet === 3 && hasThirdWeaponSet(store.pob2State))) {
+        throw new AgentError('bad_argument', '--patch.weaponSet must be "both" or an unlocked weapon set.');
       }
       if (changes.disabledSupportIndices !== undefined) {
         const list = changes.disabledSupportIndices;
@@ -1702,7 +1710,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (supports.length > links - 1) {
         throw new AgentError('bad_argument', `${links} links hold ${links - 1} support gem(s), but ${supports.length} are set.`);
       }
-      store.updatePob2SkillSetup(current.id, changes);
+      store.updatePob2SkillSetup(current.id, changes.weaponSet === undefined ? changes : { ...changes, allowedWeaponSets: undefined });
       const next = await settled(ctx);
       return { setup: findById(next.pob2State.skills, current.id, 'skill setup'), ...buildNumbers(next) };
     },
@@ -1746,6 +1754,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: (_args, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, store.pob2State);
     },
   }),
@@ -1898,14 +1907,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.gear.weaponset.set',
     group: 'build',
-    summary: 'Switch the active Weapon Set between I (1) and II (2).',
-    args: [{ name: 'set', type: 'number', required: true, help: '1 or 2' }],
+    summary: 'Select a weapon set. Manifold Master unlocks set III.',
+    args: [{ name: 'set', type: 'number', required: true, help: '1, 2, or 3 with Manifold Master' }],
     mutates: true,
     run: async ({ set }, ctx) => {
-      if (set !== 1 && set !== 2) throw new AgentError('bad_argument', '--set must be 1 or 2.');
+      if (set !== 1 && set !== 2 && !(set === 3 && hasThirdWeaponSet(ctx.store().pob2State))) throw new AgentError('bad_argument', '--set must be an unlocked weapon set.');
       ctx.store().setPob2ActiveWeaponSet(set);
       const next = await settled(ctx);
-      return { activeWeaponSet: next.pob2State.activeWeaponSet ?? 1, ...buildNumbers(next) };
+      return { activeWeaponSet: activeGearSet(next.pob2State), ...buildNumbers(next) };
     },
   }),
   command({
@@ -2180,6 +2189,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: ({ slot, objective, maxExalt, league }, ctx) => {
       const store = ctx.store();
       const bundle = requireBundle(store);
+      requireCompleteCalculation(store);
       return computeSlotStatWeights(
         bundle.tree,
         bundle.gems,
@@ -2204,6 +2214,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const bundle = requireBundle(store);
       requireItemText(text, store);
+      requireCompleteCalculation(store);
       const res = comparePastedItemAgainstSlot(
         bundle.tree,
         bundle.gems,
@@ -2228,6 +2239,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ lang, save }, ctx) => {
       const store = ctx.store();
       if (!store.pob2Report) throw new AgentError('not_ready', 'Build report is still calculating.');
+      requireCompleteCalculation(store);
       const clientLang = (lang ?? 'ko') as 'ko' | 'en';
       const result = buildVendorRegexFromBuild(store.pob2State, store.pob2Report, clientLang);
       if (save) {
@@ -2736,7 +2748,10 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (!store.pob2Report || !store.pob2CompareReport) throw new AgentError('bad_state', 'The comparison is not calculated yet. Try again in a second.');
       return {
         reference: reference.labelKo,
-        rows: compareBuildReports(store.pob2Report, store.pob2CompareReport),
+        rows: store.pob2Report.calculation.completeDpsAvailable && store.pob2CompareReport.calculation.completeDpsAvailable
+          ? compareBuildReports(store.pob2Report, store.pob2CompareReport)
+          : null,
+        calculationScope: store.pob2Report.calculation.scope,
         structure: compareBuildStructure(bundle.tree, store.pob2State, reference.state, {
           skill: (id) => bundle.gems.activeSkills.find((gem) => gem.id === id)?.name ?? id,
         }),
@@ -3406,6 +3421,28 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'ai.proposal.delete',
+    group: 'ai',
+    summary: 'Delete one AI proposal record and its preview/chat references without undoing applied build changes.',
+    args: [{ name: 'id', type: 'string', required: true }],
+    mutates: true,
+    run: async ({ id }, ctx) => {
+      const proposal = findById(ctx.store().aiProposals, id, 'AI proposal');
+      const res = ctx.store().deleteAiProposal(id);
+      if (!res.ok) throw new AgentError('bad_state', res.errorKo ?? '제안을 삭제할 수 없습니다.');
+      const next = await settled(ctx);
+      if (next.aiProposals.some((candidate) => candidate.id === id)) {
+        throw new AgentError('failed', 'The AI proposal was not removed.');
+      }
+      return {
+        deleted: id,
+        status: proposal.status,
+        buildChangesPreserved: true,
+        hadAppliedChanges: proposal.status === 'applied',
+      };
+    },
+  }),
+  command({
     name: 'ai.proposal.rebase',
     group: 'ai',
     summary: 'Re-simulate an AI build proposal against the current build state so stale sibling proposals can be compared or applied cleanly.',
@@ -3573,6 +3610,8 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   togglePassiveNode: { notExposed: 'Belongs to the earlier small tree, which no screen shows.' },
   setBuildCalc: { notExposed: 'Belongs to the earlier calculator, which no screen shows.' },
   getCurrentPob2State: 'state',
+  pob2BundleForState: { notExposed: 'Internal version-aware runtime selection for saved-build previews.' },
+  setPob2PassiveVariantChoice: { notExposed: 'UI selection for versioned passive choice effects.' },
   setPob2State: 'build.set',
   setPob2ClassAndAscendancy: 'build.class.set',
   allocatePob2PassivePath: 'build.node.allocate',
@@ -3654,6 +3693,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   cancelAiMessage: 'ai.cancel',
   applyAiProposal: 'ai.proposal.apply',
   rejectAiProposal: 'ai.proposal.reject',
+  deleteAiProposal: 'ai.proposal.delete',
   rebaseAiProposal: 'ai.proposal.rebase',
   setPreviewAiProposalId: 'ai.proposal.preview',
   updateA2uiSurfaceDataModel: {

@@ -124,7 +124,16 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/status') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(
-        JSON.stringify({ available: true, booted: bootMs !== null, pobCommit: pin.commit, bootMs, lastError }),
+        JSON.stringify({
+          available: true,
+          booted: bootMs !== null,
+          pobCommit: pin.commit,
+          calculationTreeVersion: pin.calculation?.treeVersion ?? null,
+          calculationGamePatch: pin.calculation?.gamePatch ?? null,
+          calculationCoverage: pin.calculation?.coverage ?? null,
+          bootMs,
+          lastError,
+        }),
       );
     }
     if (req.method === 'POST' && req.url === '/call') {

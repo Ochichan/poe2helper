@@ -28,6 +28,11 @@ const bundle: LoadedPob2Bundle = {
   gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
   socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
 };
+const launchBundle: LoadedPob2Bundle = {
+  tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-tree.json'), 'utf8')),
+  gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-gems.json'), 'utf8')),
+  socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'pob2', '1_0', 'poe2-socketables.json'), 'utf8')),
+};
 
 const readFixture = (name: string): string => fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
 
@@ -160,6 +165,52 @@ describe('import of PoB2 sample builds', () => {
     expect(state.weaponSetNodes?.set1).toEqual(['4', '16']);
   });
 
+  it('round-trips PoB2 1.0 variant overrides without routing them through legacy attribute choices', () => {
+    const xml = [
+      '<PathOfBuilding2>',
+      '  <Build level="50" className="Witch" ascendClassName="Infernalist"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec title="Launch" treeVersion="1_0" nodes="57141">',
+      '      <Overrides>',
+      '        <VariantOverride nodeId="57141" effectId="18940"/>',
+      '      </Overrides>',
+      '    </Spec>',
+      '  </Tree>',
+      '</PathOfBuilding2>',
+    ].join('\n');
+    const first = parsePob2XmlDetailed(xml, bundle)!;
+    expect(first.state.variantOverrides).toEqual({ '57141': '18940' });
+    expect(first.state.attributeNodeChoices).toBeUndefined();
+    expect(pob2VerificationBlockers(first.state)).toContain('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
+
+    const exported = exportPob2Xml(first.state, bundle);
+    expect(exported).toContain('<VariantOverride nodeId="57141" effectId="18940"/>');
+    const second = parsePob2Xml(exported, bundle)!;
+    expect(second.variantOverrides).toEqual(first.state.variantOverrides);
+    expect(second.attributeNodeChoices).toBeUndefined();
+  });
+
+  it('remaps imported Warband branch positions to the selected official effect', async () => {
+    const xml = [
+      '<PathOfBuilding2>',
+      '  <Build level="50" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec title="Launch" treeVersion="1_0" nodes="635,52449">',
+      '      <Overrides><VariantOverride nodeId="635" effectId="19993"/></Overrides>',
+      '    </Spec>',
+      '  </Tree>',
+      '</PathOfBuilding2>',
+    ].join('\n');
+    const imported = await importUniversalBuildCode(xml, launchBundle);
+    expect(imported?.state.variantOverrides).toEqual({ '635': '19993' });
+    expect(imported?.state.allocatedNodeIds).toEqual(expect.arrayContaining(['635', '40578']));
+    expect(imported?.state.allocatedNodeIds).not.toContain('52449');
+
+    const exported = exportPob2Xml(imported!.state, launchBundle);
+    expect(exported).toContain('<VariantOverride nodeId="635" effectId="19993"/>');
+    expect(exported).toContain('40578');
+  });
+
   it('rejects text that is not PoB2 XML', () => {
     expect(parsePob2Xml('<html></html>', bundle)).toBeNull();
     expect(parsePob2Xml('<PathOfBuilding2><Build></PathOfBuilding2>', bundle)).toBeNull();
@@ -194,6 +245,35 @@ describe('export of PoB2 XML', () => {
     expect(xml).toMatch(/<Gem [^>]*nameSpec="Rapid Casting II"[^>]*enabled="false"/);
   });
 
+  it('uses exact game-gem and granted-effect IDs when 1.0 has duplicate display names', () => {
+    const base = createAppStartupPob2State();
+    const spark = launchBundle.gems.activeSkills.find((gem) => gem.id === 'SparkPlayer')!;
+    expect(launchBundle.gems.activeSkills.filter((gem) => gem.name === spark.name).map((gem) => gem.id)).toEqual([
+      'SparkPlayer',
+      'UniqueEarthboundTriggeredSparkPlayer',
+    ]);
+    const state: Pob2BuildState = {
+      ...base,
+      treeVersion: '1_0',
+      skills: [{
+        ...base.skills[0],
+        id: 'spark-1-0',
+        nameKo: 'Spark',
+        activeSkillId: 'SparkPlayer',
+        supportIds: [],
+        linkSockets: 2,
+      }],
+      activeSkillSetupId: 'spark-1-0',
+    };
+    const xml = exportPob2Xml(state, launchBundle);
+    expect(xml).toMatch(/<Gem nameSpec="Spark" skillId="SparkPlayer" gemId="Metadata\/Items\/Gems\/SkillGemSpark"/);
+    expect(xml).not.toContain('UniqueEarthboundTriggeredSparkPlayer');
+    expect(parsePob2Xml(xml, launchBundle)?.skills[0].activeSkillId).toBe('SparkPlayer');
+
+    const withoutGrantedEffectId = xml.replace(' skillId="SparkPlayer"', '');
+    expect(parsePob2Xml(withoutGrantedEffectId, launchBundle)?.skills[0].activeSkillId).toBe('SparkPlayer');
+  });
+
   it('exports a default state without optional PoB2 fields', () => {
     const state = createInitialPob2State();
     expect(state.pobConfig).toBeUndefined();
@@ -206,7 +286,7 @@ describe('export of PoB2 XML', () => {
     expect(xml).toContain('Rarity: RARE');
     expect(xml).toContain('Attuned Wand');
     // Support gems without stored levels keep the old level 20 and quality 0.
-    expect(xml).toMatch(/skillId="SupportConcentratedAreaPlayer" level="20" quality="0"/);
+    expect(xml).toMatch(/skillId="SupportConcentratedAreaPlayer"[^>]* level="20" quality="0"/);
     expect(() => exportPob2Xml(state)).not.toThrow();
     expect(() => exportPob2Xml(state, null)).not.toThrow();
   });

@@ -1,4 +1,5 @@
 import source from './officialLaunchBaseTypes.json';
+import clientNames from './launchGemNames.json';
 
 export type OfficialLaunchGemKind = 'skill' | 'support';
 
@@ -7,6 +8,8 @@ export interface OfficialLaunchGem {
   name: string;
   literal: string;
   kind: OfficialLaunchGemKind;
+  nameEn: string;
+  nameKo: string;
 }
 
 interface SourceEntry {
@@ -22,6 +25,7 @@ interface SourceCategory {
   entries: SourceEntry[];
 }
 
+const names: Record<string, { en: string; ko: string }> = clientNames;
 const categories = (source as { categories: SourceCategory[] }).categories;
 
 function exactNewGems(category: 'Skill Gems' | 'Support Gems', kind: OfficialLaunchGemKind): OfficialLaunchGem[] {
@@ -32,6 +36,8 @@ function exactNewGems(category: 'Skill Gems' | 'Support Gems', kind: OfficialLau
   return group.entries.filter((entry) => entry.status === 'new').map((entry) => ({
     id: entry.id,
     name: entry.name,
+    nameEn: names[entry.id].en,
+    nameKo: names[entry.id].ko,
     literal: entry.literal,
     kind,
   }));

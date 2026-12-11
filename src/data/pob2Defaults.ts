@@ -4,7 +4,9 @@ export const INITIAL_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
   weapon: {
     slotId: 'weapon',
     slotKo: '주 무기',
-    runeSlotKeys: ['wand', 'caster', 'weapon', 'staff', 'martial weapon'],
+    runeSlotKeys: ['wand', 'caster', 'weapon'],
+    itemClass: 'Wand',
+    rarity: 'rare',
     nameKo: '심연의 시선 (조율 마법봉)',
     baseType: '조율 마법봉',
     itemLevel: 82,
@@ -27,7 +29,9 @@ export const INITIAL_POB2_GEAR: Record<GearSlotId, EquippedGearSlot> = {
   offhand: {
     slotId: 'offhand',
     slotKo: '보조 장비',
-    runeSlotKeys: ['focus', 'shield', 'armour', 'quiver'],
+    runeSlotKeys: ['focus', 'armour'],
+    itemClass: 'Focus',
+    rarity: 'rare',
     nameKo: '오리아스 성물 집중구',
     baseType: '타살리오 집중구',
     itemLevel: 81,

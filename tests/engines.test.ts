@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_ALLOCATED_NODES, INITIAL_BUILD_CALC, INITIAL_OFFICIAL_BUILD_GUIDE } from '../src/data/buildData';
 import { INITIAL_CAMPAIGN_STEPS, INITIAL_MAP_RUNS } from '../src/data/campaignData';
-import { BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
+import { BLOODVIALS, BUILD_REFORGE_PRESETS, SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
 import { INITIAL_TRADE_PRESETS } from '../src/data/tradeData';
 import {
   calculateBuildStats,
@@ -70,6 +70,16 @@ describe('Client.txt 로그 파서 (한글·영문 지원)', () => {
 });
 
 describe('아이템 클립보드 파서 & 1.0 재련/분열 엔진', () => {
+  it('1.0.0.1 통화 행의 네 피 약병을 정확한 세력 태그에 연결한다', () => {
+    expect(BLOODVIALS.map(vial => [vial.id, vial.nameKo, vial.factionTag])).toEqual([
+      ['none', '미사용 (전체 모드 풀)', null],
+      ['komaki', '코마키의 피 약병', 'conquerors_karui_mod'],
+      ['eldra', '엘드라의 피 약병', 'conquerors_ezomyte_mod'],
+      ['rithva', '리트바의 피 약병', 'conquerors_maraketh_mod'],
+      ['sevira', '세비라의 피 약병', 'conquerors_vampire_mod'],
+    ]);
+  });
+
   it('한글 활 아이템 텍스트를 파싱하고 DPS와 슬롯을 계산한다', () => {
     const item = parsePoe2ItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, BUILD_REFORGE_PRESETS[0]);
     expect(item).not.toBeNull();
@@ -87,7 +97,7 @@ describe('아이템 클립보드 파서 & 1.0 재련/분열 엔진', () => {
     expect(resolveForgemarkMaterial('ring')).toBe('vermilion_gold');
   });
 
-  it('피의 약병 적용 시 타겟 적중 확률이 유의미하게 계산된다', () => {
+  it('후보 태그를 보여 주되 클라이언트 스폰 플래그를 확률로 환산하지 않는다', () => {
     const item = parsePoe2ItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, BUILD_REFORGE_PRESETS[0])!;
     const badMod = item.mods.find((m) => m.group === 'stun_duration')!;
     const baseEval = evaluateReforge(item, badMod.id, BUILD_REFORGE_PRESETS[0], 'none');
@@ -95,8 +105,13 @@ describe('아이템 클립보드 파서 & 1.0 재련/분열 엔진', () => {
 
     expect(baseEval.eligible).toBe(true);
     expect(baseEval.targetSlot).toBe('suffix');
-    expect(komakiEval.hitProbability).toBeGreaterThan(baseEval.hitProbability);
-    expect(komakiEval.verdict).toBe('GO');
+    expect(baseEval.probabilityKnown).toBe(false);
+    expect(baseEval.hitProbability).toBe(0);
+    expect(baseEval.expectedAttempts).toBe(0);
+    expect(baseEval.candidates).toEqual([]);
+    expect(komakiEval.candidates.length).toBeGreaterThan(0);
+    expect(komakiEval.candidates.every(candidate =>
+      candidate.probability === null && candidate.mod.tags.includes('conquerors_karui_mod'))).toBe(true);
   });
 
   it('이미 분열된 아이템은 재련 불가로 차단한다', () => {
@@ -301,7 +316,9 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(merged.items[0].priceEx).toBe(140);
     expect(merged.items[1].priceEx).toBe(42);
     // Short id "annul" must never fuzzy-match "Omen of Sinistral Annulment".
-    expect(merged.items[2].priceEx).toBe(295);
+    expect(merged.items.map((item) => item.id)).toEqual(['divine', 'annul']);
+    expect(merged.items[0].trend).toEqual([]);
+    expect(merged.items[0].change24h).toBeUndefined();
 
     const unmatched = mergeMarketPrices(
       {

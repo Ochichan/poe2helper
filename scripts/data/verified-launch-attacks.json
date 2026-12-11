@@ -1,0 +1,846 @@
+[
+  {
+    "id": "AcidicConcoctionPlayer",
+    "statSet": "AcidicConcoctionPlayer"
+  },
+  {
+    "id": "AncestralCryProjectilePlayer",
+    "statSet": "AncestralCryProjectilePlayer"
+  },
+  {
+    "id": "AncestralCryShockwavePlayer",
+    "statSet": "AncestralCryShockwavePlayer"
+  },
+  {
+    "id": "AnchorDropPlayer",
+    "statSet": "AnchorDropPlayer"
+  },
+  {
+    "id": "ArcaneParryExplosionPlayer",
+    "statSet": "ArcaneParryExplosionPlayer"
+  },
+  {
+    "id": "ArcticCyclonePlayer",
+    "statSet": "ArcticCyclonePlayer"
+  },
+  {
+    "id": "ArmourBreakerPlayer",
+    "statSet": "ArmourBreakerPlayer"
+  },
+  {
+    "id": "ArmourPiercingBoltsPlayer",
+    "statSet": "ArmourPiercingBoltsPlayer"
+  },
+  {
+    "id": "ArtilleryBallistaProjectilePlayer",
+    "statSet": "ArtilleryBallistaProjectilePlayer"
+  },
+  {
+    "id": "AscendancyFragmentsOfThePastPlayer",
+    "statSet": "AscendancyFragmentsOfThePastPlayer"
+  },
+  {
+    "id": "BearFuryOfTheMountainPlayer",
+    "statSet": "BearFuryOfTheMountainPlayer"
+  },
+  {
+    "id": "BearLandslidePlayer",
+    "statSet": "BearLandslidePlayer"
+  },
+  {
+    "id": "BearMaulPlayer",
+    "statSet": "BearMaulPlayer"
+  },
+  {
+    "id": "BearRampagePlayer",
+    "statSet": "BearRampagePlayer"
+  },
+  {
+    "id": "BladeConduitPlayer",
+    "statSet": "BladeConduitPlayer"
+  },
+  {
+    "id": "BladeDancePlayer",
+    "statSet": "BladeDancePlayer"
+  },
+  {
+    "id": "BladePlungePlayer",
+    "statSet": "BladePlungePlayer"
+  },
+  {
+    "id": "BladeVortexPlayer",
+    "statSet": "BladeVortexPlayer"
+  },
+  {
+    "id": "BlazingVortexPlayer",
+    "statSet": "BlazingVortexPlayer"
+  },
+  {
+    "id": "BloodHuntPlayer",
+    "statSet": "BloodHuntPlayer"
+  },
+  {
+    "id": "BloodstalkerProjectilePlayer",
+    "statSet": "BloodstalkerProjectilePlayer"
+  },
+  {
+    "id": "BrinerotArcingLightningPlayer",
+    "statSet": "BrinerotArcingLightningPlayer"
+  },
+  {
+    "id": "BrinerotLivingLightningZapPlayer",
+    "statSet": "BrinerotLivingLightningZapPlayer"
+  },
+  {
+    "id": "ChannelledBloodiedBladePlayer",
+    "statSet": "ChannelledBloodiedBladePlayer"
+  },
+  {
+    "id": "ChannelledSandScourPlayer",
+    "statSet": "ChannelledSandScourPlayer"
+  },
+  {
+    "id": "ChargedArcBoltsPlayer",
+    "statSet": "ChargedArcBoltsPlayer"
+  },
+  {
+    "id": "ChargedStaffShockwavePlayer",
+    "statSet": "ChargedStaffShockwavePlayer"
+  },
+  {
+    "id": "ClawRakePlayer",
+    "statSet": "ClawRakePlayer"
+  },
+  {
+    "id": "CloneSiegeOfSandsDashPlayer",
+    "statSet": "CloneSiegeOfSandsDashPlayer"
+  },
+  {
+    "id": "CloneSiegeOfTimeDashPlayer",
+    "statSet": "CloneSiegeOfTimeDashPlayer"
+  },
+  {
+    "id": "ClusterGrenadePlayer",
+    "statSet": "ClusterGrenadePlayer"
+  },
+  {
+    "id": "ClusterTrapPlayer",
+    "statSet": "ClusterTrapPlayer"
+  },
+  {
+    "id": "CrossbowRequiemPlayer",
+    "statSet": "CrossbowRequiemPlayer"
+  },
+  {
+    "id": "CrushingFearPlayer",
+    "statSet": "CrushingFearPlayer"
+  },
+  {
+    "id": "CullTheWeakPlayer",
+    "statSet": "CullTheWeakPlayer"
+  },
+  {
+    "id": "CulturalBannerKaruiStonePlayer",
+    "statSet": "CulturalBannerKaruiStonePlayer"
+  },
+  {
+    "id": "CurseOfRepulsionShockwavePlayer",
+    "statSet": "CurseOfRepulsionShockwavePlayer"
+  },
+  {
+    "id": "CyclonePlayer",
+    "statSet": "CyclonePlayer"
+  },
+  {
+    "id": "DetonatingArrowPlayer",
+    "statSet": "DetonatingArrowPlayer"
+  },
+  {
+    "id": "DisengagePlayer",
+    "statSet": "DisengagePlayer"
+  },
+  {
+    "id": "DuplicityPlayer",
+    "statSet": "DuplicityPlayer"
+  },
+  {
+    "id": "EarthquakePlayer",
+    "statSet": "EarthquakePlayer"
+  },
+  {
+    "id": "EarthrendPlayer",
+    "statSet": "EarthrendPlayer"
+  },
+  {
+    "id": "ElectrocutingArrowPlayer",
+    "statSet": "ElectrocutingArrowPlayer"
+  },
+  {
+    "id": "ElementalSiphonPlayer",
+    "statSet": "ElementalSiphonPlayer"
+  },
+  {
+    "id": "EngagePlayer",
+    "statSet": "EngagePlayer"
+  },
+  {
+    "id": "EngulfedInDarknessFromHitWithChaosSkillsPlayer",
+    "statSet": "EngulfedInDarknessFromHitWithChaosSkillsPlayer"
+  },
+  {
+    "id": "EngulfedInDarknessPlayer",
+    "statSet": "EngulfedInDarknessPlayer"
+  },
+  {
+    "id": "EscapeShotIceFragmentPlayer",
+    "statSet": "EscapeShotIceFragmentPlayer"
+  },
+  {
+    "id": "EscapeShotPlayer",
+    "statSet": "EscapeShotPlayer"
+  },
+  {
+    "id": "EtherealKnivesPlayer",
+    "statSet": "EtherealKnivesPlayer"
+  },
+  {
+    "id": "EvisceratePlayer",
+    "statSet": "EvisceratePlayer"
+  },
+  {
+    "id": "ExplodeShadowIllusionPlayer",
+    "statSet": "ExplodeShadowIllusionPlayer"
+  },
+  {
+    "id": "ExplodeVoidIllusionPlayer",
+    "statSet": "ExplodeVoidIllusionPlayer"
+  },
+  {
+    "id": "ExplodingPoisonToadPlayer",
+    "statSet": "ExplodingPoisonToadPlayer"
+  },
+  {
+    "id": "ExplosiveGrenadePlayer",
+    "statSet": "ExplosiveGrenadePlayer"
+  },
+  {
+    "id": "ExplosiveShotPlayer",
+    "statSet": "ExplosiveShotPlayer"
+  },
+  {
+    "id": "ExplosiveSpearPlayer",
+    "statSet": "ExplosiveSpearPlayer"
+  },
+  {
+    "id": "FallingThunderPlayer",
+    "statSet": "FallingThunderPlayer"
+  },
+  {
+    "id": "FangsOfAgnarDividePlayer",
+    "statSet": "FangsOfAgnarPlayer"
+  },
+  {
+    "id": "FangsOfFrostPlayer",
+    "statSet": "FangsOfFrostPlayer"
+  },
+  {
+    "id": "FireTrapPlayer",
+    "statSet": "FireTrapPlayer"
+  },
+  {
+    "id": "FlickerStrikePlayer",
+    "statSet": "FlickerStrikePlayer"
+  },
+  {
+    "id": "ForgeHammerPlayer",
+    "statSet": "ForgeHammerPlayer"
+  },
+  {
+    "id": "FortifyingCryShockwavePlayer",
+    "statSet": "FortifyingCryShockwavePlayer"
+  },
+  {
+    "id": "FragmentsOfThePastPlayer",
+    "statSet": "FragmentsOfThePastPlayer"
+  },
+  {
+    "id": "FreezingSalvoPlayer",
+    "statSet": "FreezingSalvoPlayer"
+  },
+  {
+    "id": "FreezingTrapPlayer",
+    "statSet": "FreezingTrapPlayer"
+  },
+  {
+    "id": "FulminatingConcoctionPlayer",
+    "statSet": "FulminatingConcoctionPlayer"
+  },
+  {
+    "id": "GaleStrikePlayer",
+    "statSet": "GaleStrikePlayer"
+  },
+  {
+    "id": "GalvanicRoundsPlayer",
+    "statSet": "GalvanicRoundsPlayer"
+  },
+  {
+    "id": "GasArrowPlayer",
+    "statSet": "GasArrowPlayer"
+  },
+  {
+    "id": "GatheringStormPlayer",
+    "statSet": "GatheringStormPlayer"
+  },
+  {
+    "id": "GlacialCascadePlayer",
+    "statSet": "GlacialCascadePlayer"
+  },
+  {
+    "id": "GlacialLancePlayer",
+    "statSet": "GlacialLancePlayer"
+  },
+  {
+    "id": "GladiatorsProwessPlayer",
+    "statSet": "GladiatorsProwessPlayer"
+  },
+  {
+    "id": "GravenStakesPlayer",
+    "statSet": "GravenStakesPlayer"
+  },
+  {
+    "id": "GuillotineDropPlayer",
+    "statSet": "GuillotineDropPlayer"
+  },
+  {
+    "id": "HaemorrhagePlayer",
+    "statSet": "HaemorrhagePlayer"
+  },
+  {
+    "id": "HailstormRoundsPlayer",
+    "statSet": "HailstormRoundsPlayer"
+  },
+  {
+    "id": "HammerOfNgamahu",
+    "statSet": "NgamahuMoltenBlast"
+  },
+  {
+    "id": "HammerOfTheGodsPlayer",
+    "statSet": "HammerOfTheGodsPlayer"
+  },
+  {
+    "id": "HandOfChayulaPlayer",
+    "statSet": "HandOfChayulaPlayer"
+  },
+  {
+    "id": "HighVelocityRoundsPlayer",
+    "statSet": "HighVelocityRoundsPlayer"
+  },
+  {
+    "id": "HollowResonancePlayer",
+    "statSet": "HollowResonancePlayer"
+  },
+  {
+    "id": "HonourboundBladeShockwavePlayer",
+    "statSet": "HonourboundBladeShockwavePlayer"
+  },
+  {
+    "id": "IceShardsPlayer",
+    "statSet": "IceShardsPlayer"
+  },
+  {
+    "id": "IceShotPlayer",
+    "statSet": "IceShotPlayer"
+  },
+  {
+    "id": "IceStrikePlayer",
+    "statSet": "IceStrikePlayer"
+  },
+  {
+    "id": "IceTippedArrowsIceFragmentPlayer",
+    "statSet": "IceTippedArrowsIceFragmentPlayer"
+  },
+  {
+    "id": "IncendiaryShotPlayer",
+    "statSet": "IncendiaryShotPlayer"
+  },
+  {
+    "id": "InfernalCryCorpseExplosionPlayer",
+    "statSet": "InfernalCryCorpseExplosionPlayer"
+  },
+  {
+    "id": "InfernalStepPlayer",
+    "statSet": "InfernalStepPlayer"
+  },
+  {
+    "id": "KillingPalmPlayer",
+    "statSet": "KillingPalmPlayer"
+  },
+  {
+    "id": "KnifeInTheDarkPlayer",
+    "statSet": "KnifeInTheDarkPlayer"
+  },
+  {
+    "id": "LeapSlamPlayer",
+    "statSet": "LeapSlamPlayer"
+  },
+  {
+    "id": "LeapingAxeCatchPlayer",
+    "statSet": "LeapingAxeCatchPlayer"
+  },
+  {
+    "id": "LightningArrowPlayer",
+    "statSet": "LightningArrowPlayer"
+  },
+  {
+    "id": "LightningSpearPlayer",
+    "statSet": "LightningSpearPlayer"
+  },
+  {
+    "id": "LunarAssaultPlayer",
+    "statSet": "LunarAssaultPlayer"
+  },
+  {
+    "id": "MagmaSprayPlayer",
+    "statSet": "MagmaSprayPlayer"
+  },
+  {
+    "id": "MagneticSalvoPlayer",
+    "statSet": "MagneticSalvoPlayer"
+  },
+  {
+    "id": "MaligarosPerfectionPlayer",
+    "statSet": "MaligarosPerfectionExtractionPlayer"
+  },
+  {
+    "id": "MoltenBlastPlayer",
+    "statSet": "MoltenBlastPlayer"
+  },
+  {
+    "id": "MoltenCrashPlayer",
+    "statSet": "MoltenCrashPlayer"
+  },
+  {
+    "id": "MoltenForgeFallPlayer",
+    "statSet": "MoltenForgeFallPlayer"
+  },
+  {
+    "id": "MountedChargePlayer",
+    "statSet": "MountedChargePlayer"
+  },
+  {
+    "id": "MutewindTempestSnowballPlayer",
+    "statSet": "MutewindTempestSnowballPlayer"
+  },
+  {
+    "id": "NightfallSoaringMidnightPlayer",
+    "statSet": "NightfallSoaringMidnightPlayer"
+  },
+  {
+    "id": "NightmarePlayer",
+    "statSet": "NightmarePlayer"
+  },
+  {
+    "id": "NightmareStrikePlayer",
+    "statSet": "NightmareStrikePlayer"
+  },
+  {
+    "id": "NullTrapPlayer",
+    "statSet": "NullTrapPlayer"
+  },
+  {
+    "id": "OilBarragePlayer",
+    "statSet": "OilBarragePlayer"
+  },
+  {
+    "id": "ParryDaggerPlayer",
+    "statSet": "ParryDaggerPlayer"
+  },
+  {
+    "id": "ParryPlayer",
+    "statSet": "ParryPlayer"
+  },
+  {
+    "id": "ParryQuarterstaffPlayer",
+    "statSet": "ParryQuarterstaff"
+  },
+  {
+    "id": "ParrySwordPlayer",
+    "statSet": "ParrySwordPlayer"
+  },
+  {
+    "id": "ParrySwordTwoHandPlayer",
+    "statSet": "ParrySwordTwoHandPlayer"
+  },
+  {
+    "id": "PerfectDrawPlayer",
+    "statSet": "PerfectDrawPlayer"
+  },
+  {
+    "id": "PerfectStrikePlayer",
+    "statSet": "PerfectStrikePlayer"
+  },
+  {
+    "id": "PermafrostBoltsPlayer",
+    "statSet": "PermafrostBoltsPlayer"
+  },
+  {
+    "id": "PestilentVolleyPlayer",
+    "statSet": "PestilentVolleyPlayer"
+  },
+  {
+    "id": "PhantasmalArrowPlayer",
+    "statSet": "PhantasmalArrowPlayer"
+  },
+  {
+    "id": "PlasmaBlastPlayer",
+    "statSet": "PlasmaBlastPlayer"
+  },
+  {
+    "id": "PoisonBurstArrowPlayer",
+    "statSet": "PoisonBurstArrowPlayer"
+  },
+  {
+    "id": "PoisonTrapPlayer",
+    "statSet": "PoisonTrapPlayer"
+  },
+  {
+    "id": "PrimalStrikesPlayer",
+    "statSet": "PrimalStrikesPlayer"
+  },
+  {
+    "id": "RainOfArrowsPlayer",
+    "statSet": "RainOfArrowsPlayer"
+  },
+  {
+    "id": "RainOfBladesTriggeredPlayer",
+    "statSet": "RainOfBladesTriggeredPlayer"
+  },
+  {
+    "id": "RakePlayer",
+    "statSet": "RakePlayer"
+  },
+  {
+    "id": "RedbladeForgeEruptionPlayer",
+    "statSet": "RedbladeForgeEruptionPlayer"
+  },
+  {
+    "id": "ReleaseDartsPlayer",
+    "statSet": "ReleaseDartsPlayer"
+  },
+  {
+    "id": "ResonatingShieldPlayer",
+    "statSet": "ResonatingShieldPlayer"
+  },
+  {
+    "id": "RighteousDescentPlayer",
+    "statSet": "RighteousDescentPlayer"
+  },
+  {
+    "id": "SandDiskPlayer",
+    "statSet": "WeaponmasterEncrustSandDiskPlayer"
+  },
+  {
+    "id": "SeethingMetalProjectilePlayer",
+    "statSet": "SeethingMetalProjectilePlayer"
+  },
+  {
+    "id": "ShadowAssaultPlayer",
+    "statSet": "ShadowAssaultPlayer"
+  },
+  {
+    "id": "ShadowAssaultShadeStabPlayer",
+    "statSet": "ShadowAssaultShadeStabPlayer"
+  },
+  {
+    "id": "ShadowExtractionBackstabPlayer",
+    "statSet": "ShadowExtractionBackstabPlayer"
+  },
+  {
+    "id": "ShadowExtractionPlayer",
+    "statSet": "ShadowExtractionPlayer"
+  },
+  {
+    "id": "ShadowThiefSlashPlayer",
+    "statSet": "ShadowThiefSlashPlayer"
+  },
+  {
+    "id": "ShatteringConcoctionPlayer",
+    "statSet": "ShatteringConcoctionPlayer"
+  },
+  {
+    "id": "ShatteringPalmExplosionPlayer",
+    "statSet": "ShatteringPalmExplosionPlayer"
+  },
+  {
+    "id": "ShatteringPalmPlayer",
+    "statSet": "ShatteringPalmPlayer"
+  },
+  {
+    "id": "ShatteringSpitePlayer",
+    "statSet": "ShatteringSpitePlayer"
+  },
+  {
+    "id": "ShieldBlockPlayer",
+    "statSet": "ShieldBlockPlayer"
+  },
+  {
+    "id": "ShieldChargePlayer",
+    "statSet": "ShieldChargePlayer"
+  },
+  {
+    "id": "ShieldThrowPlayer",
+    "statSet": "ShieldThrowPlayer"
+  },
+  {
+    "id": "ShockGrenadePlayer",
+    "statSet": "ShockGrenadePlayer"
+  },
+  {
+    "id": "ShockburstShardsPlayer",
+    "statSet": "ShockburstShardsPlayer"
+  },
+  {
+    "id": "ShockwaveTotemQuakePlayer",
+    "statSet": "ShockwaveTotemQuakePlayer"
+  },
+  {
+    "id": "ShrapnelTrapPlayer",
+    "statSet": "ShrapnelTrapPlayer"
+  },
+  {
+    "id": "ShroudPlayer",
+    "statSet": "ShroudPlayer"
+  },
+  {
+    "id": "SiegeBallistaProjectilePlayer",
+    "statSet": "SiegeBallistaProjectilePlayer"
+  },
+  {
+    "id": "SiegeOfSandsPlayer",
+    "statSet": "SiegeOfSandsPlayer"
+  },
+  {
+    "id": "SiegeOfTimePlayer",
+    "statSet": "SiegeOfTimePlayer"
+  },
+  {
+    "id": "SiphoningStrikePlayer",
+    "statSet": "SiphoningStrikePlayer"
+  },
+  {
+    "id": "SkewerPlayer",
+    "statSet": "SkewerPlayer"
+  },
+  {
+    "id": "SlicingWindsShockwavePlayer",
+    "statSet": "SlicingWindsShockwavePlayer"
+  },
+  {
+    "id": "SmashToSmithereensPlayer",
+    "statSet": "SmashToSmithereensPlayer"
+  },
+  {
+    "id": "SpearOfSolarisPlayer",
+    "statSet": "SpearOfSolarisImpactPlayer"
+  },
+  {
+    "id": "SpearThrowPlayer",
+    "statSet": "SpearThrowPlayer"
+  },
+  {
+    "id": "SpinningFlailPlayer",
+    "statSet": "SpinningFlailPlayer"
+  },
+  {
+    "id": "SpinningThrowPlayer",
+    "statSet": "SpinningThrowPlayer"
+  },
+  {
+    "id": "SpiralVolleyPlayer",
+    "statSet": "SpiralVolleyPlayer"
+  },
+  {
+    "id": "StaggeringPalmPlayer",
+    "statSet": "StaggeringPalmPlayer"
+  },
+  {
+    "id": "StaggeringPalmProjectilePlayer",
+    "statSet": "StaggeringPalmProjectilePlayer"
+  },
+  {
+    "id": "StampedePlayer",
+    "statSet": "StampedePlayer"
+  },
+  {
+    "id": "StarbornOnslaughtPlayer",
+    "statSet": "StarbornOnslaughtPlayer"
+  },
+  {
+    "id": "StormBladePlayer",
+    "statSet": "StormBladePlayer"
+  },
+  {
+    "id": "StormLancePlayer",
+    "statSet": "StormLancePlayer"
+  },
+  {
+    "id": "StormWavePlayer",
+    "statSet": "StormWavePlayer"
+  },
+  {
+    "id": "StormcallerArrowPlayer",
+    "statSet": "StormcallerArrowPlayer"
+  },
+  {
+    "id": "StormhuntPlayer",
+    "statSet": "StormhuntPlayer"
+  },
+  {
+    "id": "StormshroudPlayer",
+    "statSet": "StormshroudPlayer"
+  },
+  {
+    "id": "SunderPlayer",
+    "statSet": "SunderPlayer"
+  },
+  {
+    "id": "TasaliosChargePlayer",
+    "statSet": "TasaliosChargePlayer"
+  },
+  {
+    "id": "TearThroughRealityPlayer",
+    "statSet": "TearThroughRealityPlayer"
+  },
+  {
+    "id": "ThunderousLeapPlayer",
+    "statSet": "ThunderousLeapPlayer"
+  },
+  {
+    "id": "TornadoShotPlayer",
+    "statSet": "TornadoShotPlayer"
+  },
+  {
+    "id": "ToxicDomainPustulePlayer",
+    "statSet": "ToxicDomainPustulePlayer"
+  },
+  {
+    "id": "ToxicGrowthPlayer",
+    "statSet": "ToxicGrowthPlayer"
+  },
+  {
+    "id": "TriggeredBuriedBladeFromFrenzyChargePlayer",
+    "statSet": "TriggeredBuriedBladeFromFrenzyChargePlayer"
+  },
+  {
+    "id": "TriggeredCraterFromEnduranceChargePlayer",
+    "statSet": "TriggeredCraterFromEnduranceChargePlayer"
+  },
+  {
+    "id": "TriggeredFleshChunksOnKillPlayer",
+    "statSet": "TriggeredFleshChunksOnKillPlayer"
+  },
+  {
+    "id": "TriggeredIceFragmentsOnHitPlayer",
+    "statSet": "TriggeredIceFragmentsOnHitPlayer"
+  },
+  {
+    "id": "TriggeredImpalingBladeOnStunPlayer",
+    "statSet": "TriggeredImpalingBladeOnStunPlayer"
+  },
+  {
+    "id": "TriggeredMoltenShowerPlayer",
+    "statSet": "TriggeredMoltenShowerPlayer"
+  },
+  {
+    "id": "TriggeredMoonbeamFromPowerChargePlayer",
+    "statSet": "TriggeredMoonbeamFromPowerChargePlayer"
+  },
+  {
+    "id": "TriggeredMountainsWakePlayer",
+    "statSet": "TriggeredMountainsWakePlayer"
+  },
+  {
+    "id": "TriggeredToxicPustuleOnPoisonPlayer",
+    "statSet": "TriggeredToxicPustuleOnPoisonPlayer"
+  },
+  {
+    "id": "TriggeredViperStrikeNovaPlayer",
+    "statSet": "TriggeredViperStrikeNovaPlayer"
+  },
+  {
+    "id": "TriggeredWindDancerPlayer",
+    "statSet": "TriggeredWindDancerPlayer"
+  },
+  {
+    "id": "TwisterPlayer",
+    "statSet": "TwisterPlayer"
+  },
+  {
+    "id": "VaultingImpactPlayer",
+    "statSet": "VaultingImpactPlayer"
+  },
+  {
+    "id": "ViridisWrathPlayer",
+    "statSet": "ViridisWrathPlayer"
+  },
+  {
+    "id": "VolcanicFissurePlayer",
+    "statSet": "VolcanicFissurePlayer"
+  },
+  {
+    "id": "VoltaicBarrierPlayer",
+    "statSet": "VoltaicBarrierPlayer"
+  },
+  {
+    "id": "VoltaicBarrierTriggeredChainLightningPlayer",
+    "statSet": "VoltaicBarrierTriggeredChainLightningPlayer"
+  },
+  {
+    "id": "WalkingCalamityMeteorPlayer",
+    "statSet": "WalkingCalamityMeteorPlayer"
+  },
+  {
+    "id": "WaveOfFrostPlayer",
+    "statSet": "WaveOfFrostPlayer"
+  },
+  {
+    "id": "WeaponmasterTriggeredBladePillarPlayer",
+    "statSet": "WeaponmasterTriggeredBladePillarPlayer"
+  },
+  {
+    "id": "WhirlingBladesPlayer",
+    "statSet": "WhirlingBladesPlayer"
+  },
+  {
+    "id": "WhirlwindLancePlayer",
+    "statSet": "WhirlwindLancePlayer"
+  },
+  {
+    "id": "WindBladeAttackPlayer",
+    "statSet": "WindBladeAttackPlayer"
+  },
+  {
+    "id": "WindSerpentsFuryPlayer",
+    "statSet": "WindSerpentsFuryPlayer"
+  },
+  {
+    "id": "WingBlastPlayer",
+    "statSet": "WingBlastPlayer"
+  },
+  {
+    "id": "WolfShredPlayer",
+    "statSet": "WolfShredPlayer"
+  },
+  {
+    "id": "WorldcutterPlayer",
+    "statSet": "WorldcutterPlayer"
+  },
+  {
+    "id": "WyvernFlameBreathPlayer",
+    "statSet": "WyvernFlameBreathPlayer"
+  },
+  {
+    "id": "WyvernRendPlayer",
+    "statSet": "WyvernRendPlayer"
+  }
+]

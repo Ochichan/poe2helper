@@ -1,9 +1,9 @@
 import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
 import {
-  createCraftItem, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
+  craftItemText, createCraftItem, createCraftTargetPreview, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
-import { loadCraftDb } from '../services/pob2DataLoader';
+import { calculationVersionForPatchMode, loadCraftDb } from '../services/pob2DataLoader';
 import { getCraftPrices } from '../services/craftPrices';
 import type { AppStore } from '../store/useAppStore';
 import { actions, tiers, omens, vials } from './craftToolDefs';
@@ -36,7 +36,8 @@ function readStep(value: unknown): CraftStep {
 export async function runCraftTool(name: string, args: Record<string, unknown>, store: AppStore, signal?: AbortSignal): Promise<AiToolExecutionResult> {
   const labelKo = name === 'query_craft_db' ? '제작 DB 검색' : '제작 계획 시뮬레이션';
   try {
-    const db = await loadCraftDb();
+    const version = calculationVersionForPatchMode(store.pob2State.patchMode, store.pob2State.treeVersion);
+    const db = await loadCraftDb(version);
     const ilvl = bounded(args.ilvl, 82, 1, 100);
     const base = db.bases.find(b => b.id === args.baseId);
     if (args.baseId !== undefined && (!base || !isCraftBase(base))) throw new Error('제작할 수 있는 베이스 ID를 선택하세요.');
@@ -55,6 +56,13 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
     if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
       throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
+    }
+    if (base.probabilityModel === 'unavailable') {
+      const item = createCraftTargetPreview(db, base.id, ilvl, ids);
+      return { ok: true, labelKo: '제작 목표 검증', summaryKo: `1.0 후보 ${ids.length}개 · 확률 미공개`, data: {
+        mode: 'deterministic-plan', gameVersion: base.dataVersion, baseId: base.id, ilvl,
+        targetModIds: ids, itemText: craftItemText(db, item), probabilityAvailable: false,
+      } };
     }
     const seed = bounded(args.seed, 1, 0, 0xffffffff);
     const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;

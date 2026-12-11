@@ -277,7 +277,8 @@ const STAT_SPECS: StatSpec[] = [
 ];
 
 export function compareBuildReports(current: Pob2CalcReport, reference: Pob2CalcReport): BuildStatRow[] {
-  return STAT_SPECS.map((spec) => {
+  const includeOffense = current.calculation.completeDpsAvailable && reference.calculation.completeDpsAvailable;
+  return STAT_SPECS.filter(spec => includeOffense || spec.group !== '공격').map((spec) => {
     const cur = Number(current[spec.key]);
     const ref = Number(reference[spec.key]);
     const delta = cur - ref;

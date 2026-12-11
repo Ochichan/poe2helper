@@ -9,6 +9,9 @@ import { buildPoe2Regex } from './regexEngine';
 type Named = { id: string; nameEn: string; nameKo: string };
 export interface GuidePassive extends Named {
   officialPassiveId?: string;
+  /** Exact 1.0 passive choice identity when the guide names a released style option. */
+  variantParentId?: string;
+  variantEffectId?: string;
   /** GGG BuildPassive ownership: 0 shared, 1–3 weapon sets. */
   weaponSet?: 0 | 1 | 2 | 3;
   levelInterval?: number | [number, number];
@@ -124,23 +127,31 @@ function readGuide(source: string): string {
 }
 
 type Term = GuidePassive & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
+type GuideSection = 'skills' | 'passives' | 'gear' | 'general';
+
+function termGroup(term: Term): GuideSection | 'class' | 'ascendancy' {
+  if (term.kind === 'active' || term.kind === 'support') return 'skills';
+  if (term.kind === 'passive') return 'passives';
+  if (term.kind === 'item') return 'gear';
+  return term.kind;
+}
+
 function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) {
-  const byName = new Map<string, Term>();
-  const overrides = sections.map(() => new Map<string, Term>());
+  const byDisplayName = new Map<string, Term[]>();
+  const byExactId = new Map<string, Term>();
   function add(term: Term) {
     for (const key of [term.nameEn, term.nameKo]) {
       if (!key) continue;
-      const prior = byName.get(fold(key));
-      // A granted active and a socketed support can share a display name (e.g. Unleash).
-      // Use the author's explicit support label in that case. Internal IDs stay unambiguous.
-      if (!prior) byName.set(fold(key), term);
-      else if (term.kind === 'support' && prior.kind === 'active') {
-        const hint = new RegExp('(?:^|[^\\p{L}\\p{N}])' + escape(key) + '[ \\t]+(?:support\\b|보조(?:\\s|$))', 'iu');
-        sections.forEach((section, i) => { if (hint.test(section)) overrides[i].set(fold(key), term); });
-      }
+      const name = fold(key);
+      const candidates = byDisplayName.get(name) ?? [];
+      if (!candidates.some(candidate => candidate.id === term.id && candidate.kind === term.kind)) candidates.push(term);
+      byDisplayName.set(name, candidates);
     }
-    // Planner exports sometimes use PoB's internal gem ID.
-    if (term.kind === 'active' || term.kind === 'support') byName.set(fold(term.id), term);
+    // Planner exports use both PoB IDs and exact GGG metadata paths. An explicit ID
+    // is authoritative even when two gems share the same localized display name.
+    if ((term.kind === 'active' || term.kind === 'support') && !byExactId.has(fold(term.id))) {
+      byExactId.set(fold(term.id), term);
+    }
   }
   for (const cls of bundle.tree.classes) {
     add({ ...cls, nameEn: cls.name, kind: 'class' });
@@ -150,21 +161,32 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   for (const asc of duelistAscendancies) {
     add({ id: asc.name, nameEn: asc.name, nameKo: asc.nameKo, kind: 'ascendancy', parent: 'Duelist' });
   }
+  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
+    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'active' });
+  }
+  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
+    add({ id: gem.id, nameEn: gem.nameEn, nameKo: gem.nameKo, kind: 'support' });
+  }
   const official: Readonly<Record<string, string>> = verifiedGemNames;
   for (const [kind, gems] of [['active', bundle.gems.activeSkills], ['support', bundle.gems.supportGems]] as const) {
     for (const gem of gems) {
       add({ id: gem.id, nameEn: gem.name, nameKo: Object.hasOwn(official, gem.name) ? official[gem.name] : gem.name, kind });
     }
   }
-  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
-    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'active' });
-  }
-  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
-    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'support' });
-  }
   for (const node of Object.values(bundle.tree.nodes)) {
     if (node.choiceOption || ['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
       add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive', officialPassiveId: node.officialPassiveId });
+    }
+    for (const effect of node.choiceEffects ?? []) {
+      if (!effect.name) continue;
+      add({
+        id: effect.id,
+        nameEn: effect.name,
+        nameKo: effect.name,
+        kind: 'passive',
+        variantParentId: node.id,
+        variantEffectId: effect.id,
+      });
     }
   }
   for (const item of [...db.bases, ...db.uniques, ...db.essences]) {
@@ -172,11 +194,29 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   }
   for (const item of bundle.socketables.socketables) add({ id: item.id, nameEn: item.name, nameKo: item.nameKo, kind: 'item' });
   for (const jewel of bundle.socketables.jewels) add({ id: jewel.id, nameEn: jewel.nameEn, nameKo: jewel.nameKo, kind: 'item' });
-  const alternatives = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
+  const alternatives = [...new Set([...byDisplayName.keys(), ...byExactId.keys()])]
+    .sort((a, b) => b.length - a.length).map(escape);
   // Start/end on a word boundary, including Hangul, without consuming adjacent punctuation.
   const regex = new RegExp('(^|[^\\p{L}\\p{N}_])(' + alternatives.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
-  return (line: string, section: number, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
-    const term = overrides[section].get(fold(matched)) ?? byName.get(fold(matched))!;
+  return (line: string, section: number, context: GuideSection, hit: (term: Term) => void) => line.replace(regex, (_, prefix: string, matched: string) => {
+    const name = fold(matched);
+    let term = byExactId.get(name);
+    let candidates = byDisplayName.get(name) ?? [];
+    if (!term && candidates.length > 1) {
+      // Preserve the original kind priority in prose. Section headings disambiguate cross-kind names.
+      const group = candidates.some(candidate => termGroup(candidate) === context) ? context : termGroup(candidates[0]);
+      candidates = candidates.filter(candidate => termGroup(candidate) === group);
+    }
+    if (!term && candidates.length === 1) term = candidates[0];
+    if (!term && candidates.length > 1) {
+      // A granted active and socketed support may share a display name (for example
+      // Unleash). Resolve only an explicit support label; same-kind collisions stay
+      // unresolved until the author supplies the exact metadata ID.
+      const supports = candidates.filter(candidate => candidate.kind === 'support');
+      const hint = new RegExp('(?:^|[^\\p{L}\\p{N}])' + escape(matched) + '[ \\t]+(?:support\\b|보조(?:\\s|$))', 'iu');
+      if (supports.length === 1 && hint.test(sections[section] ?? line)) term = supports[0];
+    }
+    if (!term) return prefix + matched;
     hit(term);
     return prefix + term.nameKo;
   });
@@ -266,7 +306,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   let ascendancyId: string | null = null;
   let slot: string | null = null;
   let linkedTo: string | null = null;
-  let inSkills = false;
+  let context: GuideSection = 'general';
   function getStage(title = '전체 구간', minLevel: number | null = null, maxLevel: number | null = null) {
     let stage = stages.find(s => s.title === title);
     if (!stage) {
@@ -288,24 +328,26 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       : hasVariantMenu ? null : stageHeading(line);
     if (heading) {
       stage = getStage(heading.title, heading.minLevel, heading.maxLevel);
-      slot = null; linkedTo = null; inSkills = false;
+      slot = null; linkedTo = null; context = 'general';
     }
     const gear = slotHeading.exec(line);
     let optionText = '';
     if (gear) {
       slot = SLOT_ALIAS[fold(gear[1])]; optionText = gear[2] ?? '';
-      linkedTo = null; inSkills = false;
+      linkedTo = null; context = 'gear';
     } else if (GEAR_SECTION.test(line)) {
-      slot = 'Any'; inSkills = false; linkedTo = null;
+      slot = 'Any'; context = 'gear'; linkedTo = null;
     } else if (SKILL_SECTION.test(line)) {
-      slot = null; inSkills = true;
-    } else if (/^(?:passives?|keystones?|passive tree|overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
-      slot = null; inSkills = false; linkedTo = null;
+      slot = null; context = 'skills';
+    } else if (/^(?:passives?|keystones?|passive tree)\s*:?$/i.test(line)) {
+      slot = null; context = 'passives'; linkedTo = null;
+    } else if (/^(?:overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
+      slot = null; context = 'general'; linkedTo = null;
     } else if (slot) {
       optionText = line;
     }
     const hits: Term[] = [];
-    let translated = localize(line, section, t => {
+    let translated = localize(line, section, context, t => {
       hits.push(t);
       if (t.nameKo !== t.nameEn) glossary.set(t.nameEn, t.nameKo);
       if (t.kind === 'class' || t.kind === 'ascendancy') {
@@ -320,7 +362,13 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
           classRank = Math.max(rank, classRank);
         }
       }
-      if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo, ...(t.officialPassiveId ? { officialPassiveId: t.officialPassiveId } : {}) });
+      if (t.kind === 'passive') passives.set(t.id, {
+        id: t.id,
+        nameEn: t.nameEn,
+        nameKo: t.nameKo,
+        ...(t.officialPassiveId ? { officialPassiveId: t.officialPassiveId } : {}),
+        ...(t.variantParentId && t.variantEffectId ? { variantParentId: t.variantParentId, variantEffectId: t.variantEffectId } : {}),
+      });
     });
     const mentioned = hits.filter(t => t.kind === 'active' || t.kind === 'support');
     // A numbered variant row can mention different gems in an aside ("later: Spell Echo").
@@ -335,9 +383,9 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     if (!gear && (gemLine || bareLinks || (hasVariants && stage && gems.length > 0))) {
       slot = null;
       optionText = '';
-      inSkills = true;
+      context = 'skills';
     }
-    if (!slot && (gemLine || inSkills || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
+    if (!slot && (gemLine || context === 'skills' || /\s(?:\+|->|→|[-–]|\/)\s|(?:skills?|links?|supports?):/i.test(line))) {
       for (const gem of gems) {
         stage ??= getStage();
         const parent = gem.kind === 'support' ? linkedTo : null;

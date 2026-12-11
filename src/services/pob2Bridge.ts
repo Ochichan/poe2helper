@@ -4,6 +4,9 @@ export interface Pob2EngineStatus {
   available: boolean;
   booted: boolean;
   pobCommit: string | null;
+  calculationTreeVersion?: string | null;
+  calculationGamePatch?: string | null;
+  calculationCoverage?: string | null;
   bootMs: number | null;
   lastError: string | null;
 }
@@ -28,6 +31,9 @@ const UNAVAILABLE: Pob2EngineStatus = {
   available: false,
   booted: false,
   pobCommit: null,
+  calculationTreeVersion: null,
+  calculationGamePatch: null,
+  calculationCoverage: null,
   bootMs: null,
   lastError: null,
 };

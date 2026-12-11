@@ -1,3 +1,4 @@
+import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { useMemo, useState } from 'react';
 import {
   Archive,
@@ -38,6 +39,7 @@ import { fmtCompact, fmtInt, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildGearPanelProps {
   store: AppStore;
@@ -88,7 +90,8 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const pob = store.pob2State;
   const report = store.pob2Report;
   const precisePlayer = store.pobPrecise.view.outputs?.player ?? null;
-  const activeWeaponSet: 1 | 2 = pob.activeWeaponSet === 2 ? 2 : 1;
+  const activeWeaponSet = activeGearSet(pob);
+  const setLabel = ['I', 'II', 'III'][activeWeaponSet - 1];
 
   const effectiveGear = useMemo(() => resolveEffectiveGear(pob), [pob]);
   const activeGear = effectiveGear[selectedGearSlot];
@@ -147,7 +150,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
     for (const sid of activeGear.socketedIds.slice(0, activeGear.maxSockets)) {
       if (!sid) continue;
       const rune = bundle.socketables.socketables.find((r) => r.id === sid);
-      if (!rune) continue;
+      if (!rune || rune.calculationAvailable === false) continue;
       for (const rm of getSocketableModsForGearSlot(rune, activeGear)) applyStatLine(rm, acc);
     }
     const items: Array<{ label: string; value: string }> = [];
@@ -292,6 +295,10 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               >
                 세트 II
               </button>
+              {hasThirdWeaponSet(pob) && (
+                <button type="button" className={`segmented-btn ${activeWeaponSet === 3 ? 'active' : ''}`}
+                  onClick={() => store.setPob2ActiveWeaponSet(3)}>세트 III</button>
+              )}
             </div>
           </div>
 
@@ -409,7 +416,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
           <section className="panel" aria-label="장비 10부위 장착 목록">
             <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
               <h2 className="panel-title">
-                장비 10부위 {activeWeaponSet === 2 ? '· 무기 세트 II 활성' : '· 무기 세트 I'}
+                장비 10부위 · 무기 세트 {setLabel}
               </h2>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <span className="panel-hint num">장착 룬·핵 {report.socketedRuneCount}개</span>
@@ -560,7 +567,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                               className={`tag ${activeWeaponSet === 2 ? 'tag-jade' : 'tag-quiet'}`}
                               style={{ marginLeft: 5, fontSize: 10.5 }}
                             >
-                              {activeWeaponSet === 2 ? 'II' : 'I'}
+                              {setLabel}
                             </span>
                           )}
                         </td>
@@ -596,11 +603,13 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   PoB2 정밀 · 방어 {fmtInt(pobNum(precisePlayer, 'Armour'))} · 회피 {fmtInt(pobNum(precisePlayer, 'Evasion'))} · 에너지 보호막{' '}
                   {fmtInt(pobNum(precisePlayer, 'EnergyShield'))}
                 </span>
-              ) : (
+              ) : report.calculation.completeDpsAvailable ? (
                 <>
                   <span>방어 {report.totalArmour.toLocaleString()} · 회피 {report.totalEvasion.toLocaleString()} · 룬 수호 {report.totalRunicWard.toLocaleString()}</span>
                   <span className="num">원소 {report.eleResPct}% / 카오스 {report.chaosResPct}%</span>
                 </>
+              ) : (
+                <span>방어 · 회피 · 룬 수호 · 저항은 1.0 전체 의미론 검증 범위 외</span>
               )}
             </div>
           </section>
@@ -783,6 +792,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     <Hammer size={13} />
                     PoB2 아이템 편집기
                   </button>
+                )}
+                {!store.pobPrecise.view.available && !report.calculation.completeDpsAvailable && (
+                  <span className="tag tag-quiet" title="호환되는 PoB2 1.0 계산 번들이 없어 편집기 기반 재계산을 제공하지 않습니다.">
+                    PoB2 아이템 편집기 · 1.0 미지원
+                  </span>
                 )}
               </div>
             </div>
@@ -980,7 +994,8 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                               )}
                               {compatibleRunes.map((r) => (
                                 <option key={r.id} value={r.id}>
-                                  [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Talisman' ? '탈리스만' : '룬'}] {r.nameKo}
+                                  [{r.kind === 'SoulCore' ? '영혼 핵' : r.kind === 'Idol' ? '우상' : r.kind === 'AbyssalEye' ? '심연의 눈' : '룬'}] {r.nameKo}
+                                  {r.calculationAvailable === false ? ' · 수치 미적용' : ''}
                                 </option>
                               ))}
                             </select>
@@ -996,8 +1011,9 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             )}
                           </div>
                           {chosenMods.length > 0 && (
-                            <div style={{ fontSize: 12.5, color: 'var(--jade)', paddingLeft: 2, lineHeight: 1.45 }}>
-                              적용 효과 ({activeGear.slotKo}): {chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
+                            <div style={{ fontSize: 12.5, color: chosen?.calculationAvailable === false ? 'var(--text-muted)' : 'var(--jade)', paddingLeft: 2, lineHeight: 1.45 }}>
+                              {chosen?.calculationAvailable === false ? '1.0 원본 효과 · 계산 미적용' : `적용 효과 (${activeGear.slotKo})`}:
+                              {' '}{chosenMods.map((m) => localizePoe2StatKo(m)).join(' · ')}
                             </div>
                           )}
                         </div>
@@ -1071,7 +1087,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               <span className="num">
                 {precisePlayer
                   ? `PoB2 정밀 DPS ${fmtCompact(headlineDps(precisePlayer, store.pobPrecise.view.outputs?.minion ?? null).value)}`
-                  : `유효 DPS ${report.effectiveDps.toLocaleString()}`}
+                  : `전체 DPS ${completeDpsText(report)}`}
               </span>
             </div>
           </section>

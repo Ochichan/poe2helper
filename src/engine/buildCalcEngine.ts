@@ -1,3 +1,4 @@
+import releaseClasses from '../data/pob2CodecClasses10.json';
 import { duelistAscendancies } from '../data/duelistAscendancies';
 import classTable from '../data/pob2CodecClasses.json';
 import {
@@ -169,7 +170,8 @@ export function calculateBuildStats(
 export function officialAscendancyId(className: string, ascendancy: string): string {
   if (className === 'Duelist') return duelistAscendancies.find(asc => asc.name === ascendancy)?.id ?? ascendancy;
   const classes: Record<string, { ascendancies: Record<string, { internalId: string }> }> = classTable.classes;
-  return classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
+  const release: typeof classes = releaseClasses.classes;
+  return release[className]?.ascendancies?.[ascendancy]?.internalId ?? classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
 }
 
 export function isStructuredGuide(guide: OfficialBuildGuide): boolean {

@@ -244,7 +244,7 @@ describe('undo, redo and restore', () => {
 });
 
 describe('compareBuildReports', () => {
-  const report = (patch: Partial<Pob2CalcReport>) => ({ effectiveDps: 100, manaCostPerCast: 10, freeSpirit: 0, ...patch }) as Pob2CalcReport;
+  const report = (patch: Partial<Pob2CalcReport>) => ({ calculation: { completeDpsAvailable: true }, effectiveDps: 100, manaCostPerCast: 10, freeSpirit: 0, ...patch }) as Pob2CalcReport;
 
   it('lists rows in the fixed order with signed deltas', () => {
     const rows = compareBuildReports(report({ effectiveDps: 150 }), report({}));

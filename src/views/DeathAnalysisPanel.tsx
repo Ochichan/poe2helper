@@ -195,9 +195,9 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
           <div className="panel-header">
             <h2 className="panel-title">취약점 진단</h2>
             <span className="panel-hint">
-              {store.pob2Report
+              {store.pob2Report?.calculation.completeDpsAvailable
                 ? `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`
-                : '빌드 데이터를 불러오는 중'}
+                : store.pob2Report ? '현재 1.0 빌드 방어 수치는 검증 범위 외' : '빌드 데이터를 불러오는 중'}
             </span>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

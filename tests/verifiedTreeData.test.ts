@@ -30,13 +30,14 @@ describe('pinned GGG anoint source', () => {
   });
 });
 
-describe('pinned RePoE Atlas graph', () => {
+describe('pinned ExileData 1.0.0.1 Atlas graph', () => {
   it('contains the complete source graph and only exposes allocatable named nodes', () => {
-    expect(atlasSource.commit).toBe('4eb0262760c83dde068921479bfa689bb9d576cd');
-    expect(atlasSource.nodeCount).toBe(575);
-    expect(atlasSource.edgeCount).toBe(586);
+    expect(atlasSource.artifactSha256).toBe('ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec');
+    expect(atlasSource.sourceSha256).toBe('6a066759b4ccb1152300ce3ed9842e5f7e73c1ebc811da168dc8adbd08f2af54');
+    expect(atlasSource.nodeCount).toBe(281);
+    expect(atlasSource.edgeCount).toBe(300);
     expect(atlasSource.rootIds).toHaveLength(7);
-    expect(POE2_ATLAS_NODES).toHaveLength(530);
+    expect(POE2_ATLAS_NODES).toHaveLength(274);
 
     for (const [id, node] of Object.entries(atlasSource.nodes)) {
       for (const adjacent of node.adj) {

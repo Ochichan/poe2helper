@@ -37,7 +37,7 @@ await runOfflineBrowser(async page => {
   const openConcoction = async () => {
     await tree.getByRole('combobox', { name: '클래스', exact: true }).selectOption('Ranger');
     await tree.getByRole('combobox', { name: '전직', exact: true }).selectOption('Pathfinder');
-    await tree.getByLabel('노드 검색', { exact: true }).fill('Brew Concoction');
+    await tree.getByLabel('노드 검색', { exact: true }).fill('혼합물 조제');
     await tree.getByLabel('1.0 노드 검색 결과').selectOption('57141');
   };
   await openConcoction();
@@ -86,7 +86,7 @@ await runOfflineBrowser(async page => {
     await filePicker.setInputFiles({ name: 'duelist.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
     await page.getByRole('button', { name, exact: true }).click();
     await page.getByLabel('가이드에 전직 패시브 추가').selectOption(passive);
-    const gem = page.getByLabel('GGG 메타데이터 경로');
+    const gem = page.getByLabel('젬 선택', { exact: true });
     const active = 'Metadata/Items/Gems/SkillGemNullTrap';
     const support = 'Metadata/Items/Gem/SupportGemDeatheater';
     await gem.selectOption(active);

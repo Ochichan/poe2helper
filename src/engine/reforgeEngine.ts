@@ -1,9 +1,11 @@
-import { FORGEMARK_MATERIALS, MOD_POOL } from '../data/reforgeData';
+import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
+import { BLOODVIALS, FORGEMARK_MATERIALS } from '../data/reforgeData';
 import type {
   BloodvialId,
   BuildReforgePreset,
   ForgemarkMaterialId,
   ItemCategory,
+  ModPoolEntry,
   ParsedItem,
   ReforgeCandidateOdd,
   ReforgeEvaluation,
@@ -19,14 +21,36 @@ export function resolveForgemarkMaterial(category: ItemCategory): ForgemarkMater
   return 'crimson_iron';
 }
 
-function mapCategoryToPoolKey(category: ItemCategory): ItemCategory {
-  if (category === 'helmet' || category === 'belt' || category === 'shield' || category === 'focus') {
-    return 'body_armour';
-  }
-  if (category === 'mace' || category === 'dagger') return 'spear';
-  if (category === 'staff' || category === 'sceptre') return 'wand';
-  if (category === 'quiver' || category === 'unknown') return 'bow';
+function categorySpawnTag(category: ItemCategory): string | null {
+  if (category === 'quarterstaff') return 'warstaff';
+  if (category === 'sceptre') return 'scepter';
+  if (category === 'unknown' || category === 'quiver' || category === 'shield' || category === 'focus') return null;
   return category;
+}
+
+function bloodforgedCandidates(category: ItemCategory, vial: BloodvialId): ModPoolEntry[] {
+  const factionTag = BLOODVIALS.find(entry => entry.id === vial)?.factionTag;
+  const itemTag = categorySpawnTag(category);
+  if (!factionTag || !itemTag) return [];
+  const itemTags = new Set([itemTag, 'default']);
+  return bloodforgedSuffixes.rows.filter(row => {
+    if (!row.factionTags.includes(factionTag)) return false;
+    const firstMatch = row.spawnWeights.find(weight => itemTags.has(weight.tag));
+    return (firstMatch?.weight ?? 0) > 0;
+  }).map(row => ({
+    id: row.id,
+    group: row.groups[0] ?? row.id,
+    slot: 'suffix',
+    labelKo: row.text ?? row.id,
+    labelEn: row.text ?? row.id,
+    minIlvl: row.level,
+    weight: 0,
+    tiers: 1,
+    tags: row.factionTags,
+    bloodvials: [vial],
+    categories: [category],
+    pattern: '',
+  }));
 }
 
 export function evaluateReforge(
@@ -47,6 +71,7 @@ export function evaluateReforge(
       ineligibleReasonKo: '희귀(Rare) 등급 아이템만 각인 재련이 가능합니다.',
       ineligibleReasonEn: 'Only Rare items can be Forgemarked.',
       targetSlot: 'any',
+      probabilityKnown: false,
       hitProbability: 0,
       highValueProbability: 0,
       expectedAttempts: 0,
@@ -65,6 +90,7 @@ export function evaluateReforge(
       ineligibleReasonKo: '타락(Corrupted)된 아이템은 각인 재련을 적용할 수 없습니다.',
       ineligibleReasonEn: 'Corrupted items cannot be Forgemarked.',
       targetSlot: 'any',
+      probabilityKnown: false,
       hitProbability: 0,
       highValueProbability: 0,
       expectedAttempts: 0,
@@ -83,6 +109,7 @@ export function evaluateReforge(
       ineligibleReasonKo: '이미 분열(Fractured) 옵션이 있는 아이템은 재련 각인이 불가합니다 (아이템당 1회 제한).',
       ineligibleReasonEn: 'Already has a Fractured modifier (limit 1 per item).',
       targetSlot: 'any',
+      probabilityKnown: false,
       hitProbability: 0,
       highValueProbability: 0,
       expectedAttempts: 0,
@@ -95,7 +122,6 @@ export function evaluateReforge(
   const explicitMods = item.mods.filter((m) => m.kind === 'explicit');
   const markedMod = explicitMods.find((m) => m.id === markedModId) ?? explicitMods[explicitMods.length - 1] ?? null;
   const remainingMods = explicitMods.filter((m) => m.id !== markedMod?.id);
-  const remainingGroups = new Set(remainingMods.map((m) => m.group));
 
   const remainingPrefixes = remainingMods.filter((m) => m.slot === 'prefix').length;
   const remainingSuffixes = remainingMods.filter((m) => m.slot === 'suffix').length;
@@ -107,31 +133,20 @@ export function evaluateReforge(
     targetSlot = 'prefix';
   }
 
-  const effectiveCategory: ItemCategory = mapCategoryToPoolKey(item.category);
-
-  let pool = MOD_POOL.filter((entry) => {
-    if (!entry.categories.includes(effectiveCategory)) return false;
-    if (entry.minIlvl > item.itemLevel) return false;
-    if (remainingGroups.has(entry.group)) return false;
-    if (targetSlot !== 'any' && entry.slot !== targetSlot) return false;
-    return true;
-  });
-
-  if (bloodvial !== 'none') {
-    const vialFiltered = pool.filter((entry) => entry.bloodvials.includes(bloodvial));
-    if (vialFiltered.length > 0) {
-      pool = vialFiltered;
-    }
-  }
-
-  const totalWeight = pool.reduce((sum, entry) => sum + entry.weight, 0);
-  if (totalWeight <= 0) {
+  void preset;
+  // The bilingual ConquerorsCurrencyTypes rows pin each vial to one faction tag. The
+  // ordered 0/1 spawn flags can then answer candidate eligibility for known item tags,
+  // but still do not provide outcome frequencies.
+  const pool = bloodforgedCandidates(item.category, bloodvial)
+    .filter(entry => entry.minIlvl <= item.itemLevel);
+  if (pool.length === 0) {
     return {
       material,
       materialNameKo: matInfo.nameKo,
       materialNameEn: matInfo.nameEn,
       eligible: true,
       targetSlot,
+      probabilityKnown: false,
       hitProbability: 0,
       highValueProbability: 0,
       expectedAttempts: 0,
@@ -144,32 +159,15 @@ export function evaluateReforge(
   const candidates: ReforgeCandidateOdd[] = pool
     .map((mod) => ({
       mod,
-      probability: (mod.weight / totalWeight) * 100,
+      probability: null,
       isDesired: preset.desiredGroups.includes(mod.group),
       isHighValue: preset.highValueGroups.includes(mod.group),
     }))
     .sort((a, b) => {
       if (a.isHighValue !== b.isHighValue) return a.isHighValue ? -1 : 1;
       if (a.isDesired !== b.isDesired) return a.isDesired ? -1 : 1;
-      return b.probability - a.probability;
+      return a.mod.id.localeCompare(b.mod.id);
     });
-
-  const hitProbability = candidates
-    .filter((c) => c.isDesired)
-    .reduce((sum, c) => sum + c.probability, 0);
-
-  const highValueProbability = candidates
-    .filter((c) => c.isHighValue)
-    .reduce((sum, c) => sum + c.probability, 0);
-
-  const expectedAttempts = hitProbability > 0 ? Math.round((100 / hitProbability) * 10) / 10 : 0;
-
-  let verdict: ReforgeEvaluation['verdict'] = 'SKIP';
-  if (hitProbability >= 42 || highValueProbability >= 22) {
-    verdict = 'GO';
-  } else if (hitProbability >= 24 || highValueProbability >= 12) {
-    verdict = 'RISKY';
-  }
 
   return {
     material,
@@ -177,11 +175,12 @@ export function evaluateReforge(
     materialNameEn: matInfo.nameEn,
     eligible: true,
     targetSlot,
-    hitProbability: Math.round(hitProbability * 10) / 10,
-    highValueProbability: Math.round(highValueProbability * 10) / 10,
-    expectedAttempts,
-    totalWeight,
-    verdict,
+    probabilityKnown: false,
+    hitProbability: 0,
+    highValueProbability: 0,
+    expectedAttempts: 0,
+    totalWeight: 0,
+    verdict: 'SKIP',
     candidates,
   };
 }

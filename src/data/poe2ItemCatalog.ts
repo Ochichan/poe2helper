@@ -161,7 +161,7 @@ export const POE2_ITEM_BASES: Poe2ItemBaseTemplate[] = [
     slotId: 'weapon',
     nameKo: '광신도 대형 철퇴',
     nameEn: 'Cultist Greathammer',
-    runeSlotKeys: ['mace', 'martial weapon', 'weapon'],
+    runeSlotKeys: ['two hand mace', 'martial weapon', 'weapon'],
     itemLevel: 82,
     maxSockets: 2,
     physMin: 145,
@@ -971,17 +971,59 @@ const DEFAULT_RUNE_SLOT_KEYS: Record<GearSlotId, string[]> = {
   belt: ['belt'],
 };
 
-function inferRuneSlotKeysFromText(slotId: GearSlotId, rawText: string): string[] {
+function inferItemClassFromText(
+  rawText: string,
+  baseType = '',
+  releaseWeaponClasses?: Readonly<Record<string, string>>,
+): string | undefined {
   const lower = rawText.toLowerCase();
+  const classes: Array<[RegExp, string]> = [
+    [/(?:item class:\s*two hand maces?|아이템 종류:\s*양손 철퇴)/i, 'Two Hand Mace'],
+    [/(?:item class:\s*one hand maces?|아이템 종류:\s*한손 철퇴)/i, 'One Hand Mace'],
+    [/(?:item class:\s*two hand swords?|아이템 종류:\s*양손 검)/i, 'Two Hand Sword'],
+    [/(?:item class:\s*one hand swords?|아이템 종류:\s*한손 검)/i, 'One Hand Sword'],
+    [/(?:item class:\s*(?:quarterstaff|quarterstaves|warstaff|warstaves)|아이템 종류:\s*육척봉)/i, 'Warstaff'],
+    [/(?:item class:\s*(?:staff|staves)|아이템 종류:\s*지팡이)/i, 'Staff'],
+    [/(?:item class:\s*wands?|아이템 종류:\s*마법봉)/i, 'Wand'],
+    [/(?:item class:\s*sceptres?|아이템 종류:\s*셉터)/i, 'Sceptre'],
+    [/(?:item class:\s*crossbows?|아이템 종류:\s*석궁)/i, 'Crossbow'],
+    [/(?:item class:\s*bows?|아이템 종류:\s*활)/i, 'Bow'],
+    [/(?:item class:\s*spears?|아이템 종류:\s*창)/i, 'Spear'],
+    [/(?:item class:\s*daggers?|아이템 종류:\s*단검)/i, 'Dagger'],
+    [/(?:item class:\s*(?:focus|foci)|아이템 종류:\s*집중구)/i, 'Focus'],
+    [/(?:item class:\s*bucklers?|아이템 종류:\s*버클러)/i, 'Buckler'],
+    [/(?:item class:\s*targes?|아이템 종류:\s*타지)/i, 'Targe'],
+    [/(?:item class:\s*tower shields?|아이템 종류:\s*대형 방패)/i, 'TowerShield'],
+    [/(?:item class:\s*shields?|아이템 종류:\s*방패)/i, 'CrestShield'],
+    [/(?:item class:\s*quivers?|아이템 종류:\s*화살통)/i, 'Quiver'],
+    [/(?:item class:\s*body armours?|아이템 종류:\s*갑옷)/i, 'Body Armour'],
+    [/(?:item class:\s*helmets?|아이템 종류:\s*투구)/i, 'Helmet'],
+    [/(?:item class:\s*gloves|아이템 종류:\s*장갑)/i, 'Gloves'],
+    [/(?:item class:\s*boots|아이템 종류:\s*장화)/i, 'Boots'],
+    [/(?:item class:\s*amulets|아이템 종류:\s*목걸이)/i, 'Amulet'],
+    [/(?:item class:\s*rings|아이템 종류:\s*반지)/i, 'Ring'],
+    [/(?:item class:\s*belts|아이템 종류:\s*허리띠)/i, 'Belt'],
+  ];
+  return classes.find(([pattern]) => pattern.test(lower))?.[1]
+    ?? releaseWeaponClasses?.[baseType.trim().toLowerCase()];
+}
+
+function inferRuneSlotKeysFromText(slotId: GearSlotId, itemClass?: string): string[] {
   if (slotId === 'weapon') {
-    if (/(?:wand|staff|staves|sceptre|마법봉|지팡이|셉터)/i.test(lower)) {
-      return ['wand', 'caster', 'weapon', 'staff'];
-    }
+    if (itemClass === 'Wand') return ['wand', 'caster', 'weapon'];
+    if (itemClass === 'Staff') return ['staff', 'caster', 'weapon'];
+    if (itemClass === 'Sceptre') return ['sceptre', 'caster', 'weapon'];
+    if (itemClass === 'Warstaff') return ['quarterstaff', 'martial weapon', 'weapon'];
+    if (itemClass) return [itemClass.toLowerCase(), 'martial weapon', 'weapon'];
     return ['martial weapon', 'weapon'];
   }
   if (slotId === 'offhand') {
-    if (/(?:focus|foci|집중구)/i.test(lower)) return ['focus', 'armour'];
-    if (/(?:quiver|화살통)/i.test(lower)) return ['quiver'];
+    if (itemClass === 'Focus') return ['focus', 'armour'];
+    if (itemClass === 'Quiver') return ['quiver'];
+    if (itemClass === 'Buckler') return ['buckler', 'shield', 'armour'];
+    if (itemClass === 'Targe') return ['targe', 'shield', 'armour'];
+    if (itemClass === 'TowerShield') return ['tower shield', 'shield', 'armour'];
+    if (itemClass === 'CrestShield') return ['crest shield', 'shield', 'armour'];
     return ['shield', 'armour'];
   }
   return [...DEFAULT_RUNE_SLOT_KEYS[slotId]];
@@ -997,12 +1039,21 @@ export function createGearSlotFromPastedItem(
     sockets: number;
     mods: Array<{ text: string }>;
   },
+  releaseWeaponClasses?: Readonly<Record<string, string>>,
 ): EquippedGearSlot {
   const nums = extractPoe2ItemNumbers(rawText);
+  const itemClass = inferItemClassFromText(rawText, parsed.baseType, releaseWeaponClasses);
   const slot: EquippedGearSlot = {
     slotId,
     slotKo: GEAR_SLOT_LABELS_KO[slotId],
-    runeSlotKeys: inferRuneSlotKeysFromText(slotId, rawText),
+    runeSlotKeys: inferRuneSlotKeysFromText(slotId, itemClass),
+    itemClass,
+    rarity: /(?:rarity:\s*unique|(?:아이템 )?희귀도:\s*고유)/i.test(rawText)
+      ? 'unique'
+      : /(?:rarity:\s*magic|(?:아이템 )?희귀도:\s*마법)/i.test(rawText)
+        ? 'magic'
+        : /(?:rarity:\s*normal|(?:아이템 )?희귀도:\s*일반)/i.test(rawText) ? 'normal' : 'rare',
+    corruptedSanctified: /corrupted sanctified|타락[^\n]*성화/i.test(rawText),
     nameKo: parsed.name || GEAR_SLOT_LABELS_KO[slotId],
     baseType: parsed.baseType || '',
     itemLevel: parsed.itemLevel || 80,
@@ -1048,10 +1099,11 @@ export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob
     ...prev,
     gear: structuredClone(found.gear),
     weaponSet2Shared: found.weaponSet2Shared ? { ...found.weaponSet2Shared } : undefined,
+    weaponSet3: found.weaponSet3 ? structuredClone(found.weaponSet3) : undefined,
     weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : undefined,
     flasks: found.flasks ? structuredClone(found.flasks) : undefined,
     charms: found.charms ? structuredClone(found.charms) : undefined,
-    activeWeaponSet: found.weaponSet2 ? prev.activeWeaponSet : 1,
+    activeWeaponSet: prev.activeWeaponSet === 3 ? (found.weaponSet3 ? 3 : 1) : found.weaponSet2 ? prev.activeWeaponSet : 1,
     activeGearSetId: found.id,
   };
 }

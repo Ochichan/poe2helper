@@ -140,9 +140,9 @@ const CONQUERORS: CheatSheet = {
       table: {
         columns: ['재료', '영문', '쓸 수 있는 장비', '최대 아이템 레벨'],
         rows: [
-          ['진홍빛 철', 'Crimson Iron', '희귀 무기, 화살통', '64'],
-          ['주홍빛 가죽', 'Scarlet Hide', '희귀 방어구, 허리띠', '64'],
-          ['주사빛 황금', 'Vermilion Gold', '희귀 장신구', '64'],
+          ['진홍철', 'Crimson Iron', '희귀 무기, 화살통', '64'],
+          ['다홍색 가죽', 'Scarlet Hide', '희귀 방어구, 허리띠', '64'],
+          ['주홍빛 골드', 'Vermilion Gold', '희귀 장신구', '64'],
         ],
       },
     },
@@ -156,9 +156,9 @@ const CONQUERORS: CheatSheet = {
           nameEn: "Forgemaster's Bench",
           note: '분열 속성은 영구히 고정되어 이후 제작으로 바뀌지 않습니다. 영문 이름은 1.0.0에서 Reforging Bench에서 바뀌었습니다.',
         }),
-        row('blood', '피의 약병 3종 (코마키 · 엘드라 · 리스바)', '원하는 계열의 속성이 나오도록 유도하는 주입 재료 3종이 poe2db 1.0 화폐 목록에 확인되었습니다.', {
-          nameEn: 'Bloodvial of Komaki / Eldra / Rithva',
-          note: '구체적인 가중치 수치와 드롭률은 1.0 출시 후 확정됩니다.',
+        row('blood', '피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)', 'GGG 1.0 필터 목록과 1.0.0.1 클라이언트에서 네 약병 이름과 혈흔 전용 옵션 후보 67개를 확인했습니다.', {
+          nameEn: 'Bloodvial of Komaki / Eldra / Rithva / Sevira',
+          note: '코마키=카루이, 엘드라=에조미어, 리트바=마라케스, 세비라=흡혈귀 장신구 태그로 연결됩니다. 실제 등장 확률과 드롭률은 미확인입니다.',
         }),
       ],
     },

@@ -15,7 +15,7 @@ describe('pinned offline 1.0 launch tree', () => {
     expect(vendorPin.commit).toBe('8909711e5eb8ff5fd212d4787eb84cf1f380eb1c');
     expect(launchTree.provenance?.ggg.commit).toBe('73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18');
     expect(launchTree.provenance?.pob2.repo).toBe('PathOfBuildingCommunity/PathOfBuilding-PoE2');
-    expect(launchTree.provenance?.pob2.commit).toBe('9749e7f08309c73b53f18513215fb3bfbc5d226e');
+    expect(launchTree.provenance?.pob2.commit).toBe('8522a8184509b53a9813fe296f57e9b6875925e1');
   });
 
   it('exposes the full visual graph with reciprocal navigation', () => {

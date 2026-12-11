@@ -13,6 +13,7 @@ import { AiChatPane } from '../components/AiChatPane';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { completeDpsText } from './build/CalculationCoverageNotice';
 
 interface AiCoachViewProps {
   store: AppStore;
@@ -220,22 +221,28 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
               <div className="ai-live-kpi-grid">
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">유효 DPS</span>
-                  <span className="kpi-value gold num">{rep ? rep.effectiveDps.toLocaleString() : '-'}</span>
+                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '전체 DPS' : '유효 DPS'}</span>
+                  <span className="kpi-value gold num">{completeDpsText(rep)}</span>
                 </div>
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">유효 체력</span>
-                  <span className="kpi-value jade num">{rep ? rep.overallEhp.toLocaleString() : '-'}</span>
+                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '주무기 물리 기본률' : '유효 체력'}</span>
+                  <span className="kpi-value jade num">
+                    {rep?.calculation.completeDpsAvailable === false
+                      ? rep.calculation.verifiedWeaponPhysicalRate && rep.calculation.primaryPhysicalDpsWithSupports !== null
+                        ? `${rep.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS`
+                        : '검증 범위 외'
+                      : rep ? rep.overallEhp.toLocaleString() : '-'}
+                  </span>
                 </div>
                 <div className="ai-live-kpi">
                   <span className="kpi-label">원소/카오스 저항</span>
                   <span className="kpi-value num">
-                    {rep ? `${rep.eleResPct}% / ${rep.chaosResPct}%` : '-'}
+                    {rep?.calculation.completeDpsAvailable === false ? '검증 범위 외' : rep ? `${rep.eleResPct}% / ${rep.chaosResPct}%` : '-'}
                   </span>
                 </div>
                 <div className="ai-live-kpi">
                   <span className="kpi-label">잔여 정신력</span>
-                  <span className="kpi-value num">{rep ? rep.freeSpirit : '-'}</span>
+                  <span className="kpi-value num">{rep?.calculation.completeDpsAvailable === false ? '검증 범위 외' : rep ? rep.freeSpirit : '-'}</span>
                 </div>
               </div>
 

@@ -164,7 +164,7 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       [
         { kind: 'set_anoint', nodeId: notable.id },
         { kind: 'equip_unique', slotId: 'belt', uniqueId: headhunter.id },
-        { kind: 'switch_patch_mode', mode: '1.0' },
+        { kind: 'set_notes', notes: '검증 메모' },
       ],
     );
 
@@ -173,7 +173,8 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(sim.proposal!.changesKo).toHaveLength(3);
     expect(sim.proposal!.deltas.length).toBeGreaterThanOrEqual(2);
     expect(sim.proposal!.baseFingerprint).toBe(fingerprintBuildState(store.pob2State));
-    expect(sim.proposal!.simulatedState?.patchMode).toBe('1.0');
+    expect(sim.proposal!.simulatedState?.notes).toBe('검증 메모');
+    expect(simulateBuildProposal(bundle, store.pob2State, '패치 전환', '', [{ kind: 'switch_patch_mode', mode: '1.0' }]).ok).toBe(false);
     expect(sim.proposal!.simulatedState?.anointedNodeId).toBe(notable.id);
     expect(sim.proposal!.simulatedState?.gear.belt.nameKo).toContain('헤드헌터');
 
@@ -679,9 +680,9 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
             callId: 'call_p1',
             name: 'propose_build_changes',
             argumentsJson: JSON.stringify({
-              titleKo: '1.0 규칙 전환 제안',
-              summaryKo: '패치 모드를 1.0으로 전환합니다.',
-              operations: [{ kind: 'switch_patch_mode', mode: '1.0' }],
+              titleKo: '빌드 메모 제안',
+              summaryKo: '빌드에 검증 메모를 남깁니다.',
+              operations: [{ kind: 'set_notes', notes: '검증 메모' }],
             }),
           },
         });

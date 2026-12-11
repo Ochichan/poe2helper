@@ -309,7 +309,7 @@ describe('import warnings and gem corruption metadata', () => {
     expect(state.skills[0].corruptLevel).toBe(1);
     expect(state.skills[0].supportCorruptLevels).toBeUndefined();
     expect(isCompleteBuildState(state)).toBe(true);
-    expect(exportPob2Xml(state, bundle)).toContain('skillId="BoneshatterPlayer" level="20" quality="0" corruptLevel="1"');
+    expect(exportPob2Xml(state, bundle)).toMatch(/skillId="BoneshatterPlayer"[^>]* level="20" quality="0" corruptLevel="1"/);
     const support = xml.replace(/(<Gem corruptLevel=)"nil"( corrupted="nil" count="1" enableGlobal1="true" enableGlobal2="nil" enabled="true" gemId="[^"]*SupportGemHeavySwing")/, '$1"-1"$2');
     expect(support).not.toBe(xml);
     const supported = imported(support).state;
@@ -427,11 +427,11 @@ describe('export warnings, tree versions, and support gem alignment', () => {
     const supports = ['SupportElementalFocusPlayer', '', 'SupportConcentratedAreaPlayer'];
     const setup = (levels: number[]) => ({ ...state.skills[0], supportIds: supports, supportLevels: levels, supportQualities: [5, 5], linkSockets: 4 as const });
     const aligned = exportPob2XmlDetailed({ ...state, skills: [setup([3, 20, 7])] }, bundle);
-    expect(aligned.xml).toMatch(/skillId="SupportElementalFocusPlayer" level="3"/);
-    expect(aligned.xml).toMatch(/skillId="SupportConcentratedAreaPlayer" level="7"/);
+    expect(aligned.xml).toMatch(/skillId="SupportElementalFocusPlayer"[^>]* level="3"/);
+    expect(aligned.xml).toMatch(/skillId="SupportConcentratedAreaPlayer"[^>]* level="7"/);
     const misaligned = exportPob2XmlDetailed({ ...state, skills: [setup([3, 7])] }, bundle);
-    expect(misaligned.xml).toMatch(/skillId="SupportElementalFocusPlayer" level="20" quality="0"/);
-    expect(misaligned.xml).toMatch(/skillId="SupportConcentratedAreaPlayer" level="20" quality="0"/);
+    expect(misaligned.xml).toMatch(/skillId="SupportElementalFocusPlayer"[^>]* level="20" quality="0"/);
+    expect(misaligned.xml).toMatch(/skillId="SupportConcentratedAreaPlayer"[^>]* level="20" quality="0"/);
     expect(misaligned.warnings.filter((w) => w.includes('보조 젬'))).toHaveLength(2);
   });
 

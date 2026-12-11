@@ -1,6 +1,7 @@
 -- Dev only. Builds a complete PoB2 build by driving the same objects the UI drives.
 -- spec = { class, ascendancy, level, nodes, ascNodes, keywords = { [text] = weight },
---          gear = { { slot, rare | unique } }, groups = { { label, active, supports, fullDps } },
+--          gear = { { slot, rare | unique } },
+--          groups = { { label, active, activeSkillId?, activeGemId?, supports, fullDps } },
 --          main, config = { var = value } }
 
 local function node_text(node)
@@ -143,7 +144,17 @@ function wl.methods.devMakeBuild(args)
 		groups[i] = nil
 	end
 	for _, g in ipairs(args.groups or {}) do
-		local gems = { { nameSpec = g.active, level = 20, quality = 0, enabled = true, count = 1, new = true, enableGlobal1 = true } }
+		local gems = { {
+			nameSpec = g.active,
+			skillId = g.activeSkillId,
+			gemId = g.activeGemId,
+			level = 20,
+			quality = 0,
+			enabled = true,
+			count = 1,
+			new = true,
+			enableGlobal1 = true,
+		} }
 		for _, name in ipairs(g.supports or {}) do
 			gems[#gems + 1] = { nameSpec = name, level = 20, quality = 0, enabled = true, count = 1, new = true, enableGlobal1 = true }
 		end
@@ -153,6 +164,12 @@ function wl.methods.devMakeBuild(args)
 			if gem.errMsg then
 				diag[#diag + 1] = gem.errMsg
 			end
+		end
+		if g.activeSkillId and gems[1].skillId ~= g.activeSkillId then
+			diag[#diag + 1] = "active skill ID mismatch: expected " .. g.activeSkillId .. ", got " .. tostring(gems[1].skillId)
+		end
+		if g.activeGemId and gems[1].gemId ~= g.activeGemId then
+			diag[#diag + 1] = "active game gem ID mismatch: expected " .. g.activeGemId .. ", got " .. tostring(gems[1].gemId)
 		end
 		groups[#groups + 1] = group
 	end

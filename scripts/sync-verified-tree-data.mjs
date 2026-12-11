@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,9 +24,14 @@ const BUNDLED_ANOINT_SOURCE = {
   gameVersion: '0.5.5', nodeCount: 4912, recipeCount: 875,
 };
 export const GGG_TREE_COMMIT = BUNDLED_ANOINT_SOURCE.commit;
-export const REPOE_COMMIT = '4eb0262760c83dde068921479bfa689bb9d576cd';
 export const GGG_TREE_URL = `https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/${GGG_TREE_COMMIT}/data.json`;
-export const ATLAS_URL = `https://raw.githubusercontent.com/repoe-fork/poe2/${REPOE_COMMIT}/data/passive_skill_trees/Atlas.json`;
+export const ATLAS_URL = 'https://data.exiledata.dev/poe2/1.0.0.1/passive_skill_trees/Atlas.min.json';
+const EXILEDATA_ATLAS = {
+  version: '1.0.0.1',
+  sourceSha256: '6a066759b4ccb1152300ce3ed9842e5f7e73c1ebc811da168dc8adbd08f2af54',
+  artifactSha256: 'ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec',
+  manifestSha256: '612865107b852d234889072c6e42c760f16acfb19c3757f26ef64577462d5fd0',
+};
 
 const OUTPUTS = {
   anoints: path.join(OUT_DIR, 'poe2AnointSource.json'),
@@ -36,6 +42,15 @@ async function fetchJson(url) {
   const response = await fetch(url, { headers: { 'user-agent': 'poe2helper-source-sync' } });
   if (!response.ok) throw new Error(`Failed to fetch ${url} (${response.status})`);
   return response.json();
+}
+
+async function fetchPinnedJson(url, expectedSha256) {
+  const response = await fetch(url, { headers: { 'user-agent': 'poe2helper-source-sync' } });
+  if (!response.ok) throw new Error(`Failed to fetch ${url} (${response.status})`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const actual = createHash('sha256').update(bytes).digest('hex');
+  if (actual !== expectedSha256) throw new Error(`Source checksum mismatch: ${url} (${actual})`);
+  return JSON.parse(bytes);
 }
 
 export function buildAnointSource(source, pin = BUNDLED_ANOINT_SOURCE) {
@@ -64,7 +79,7 @@ export function buildAnointSource(source, pin = BUNDLED_ANOINT_SOURCE) {
 
 function buildUndirectedAdjacency(groups) {
   const adjacency = new Map();
-  for (const group of groups ?? []) {
+  for (const group of Object.values(groups ?? {})) {
     for (const passive of group.passives ?? []) {
       const from = String(passive.hash);
       if (!adjacency.has(from)) adjacency.set(from, new Set());
@@ -136,13 +151,16 @@ export function buildAtlasSource(source) {
   }
 
   const edgeCount = [...adjacency.entries()].reduce((sum, [, next]) => sum + next.size, 0) / 2;
-  if (Object.keys(nodes).length !== 575 || rootIds.length !== 7 || edgeCount !== 586) {
+  if (Object.keys(nodes).length !== 281 || rootIds.length !== 7 || edgeCount !== 300) {
     throw new Error(`Unexpected Atlas shape: ${Object.keys(nodes).length} nodes, ${rootIds.length} roots, ${edgeCount} edges`);
   }
   return {
-    source: ATLAS_URL,
-    commit: REPOE_COMMIT,
-    gameVersion: '0.5.5.10',
+    source: 'https://data.exiledata.dev/poe2/1.0.0.1/poe2-1.0.0.1.zip#passive_skill_trees/Atlas.min.json',
+    manifest: 'https://data.exiledata.dev/poe2/1.0.0.1/manifest.json',
+    artifactSha256: EXILEDATA_ATLAS.artifactSha256,
+    manifestSha256: EXILEDATA_ATLAS.manifestSha256,
+    sourceSha256: EXILEDATA_ATLAS.sourceSha256,
+    gameVersion: EXILEDATA_ATLAS.version,
     nodeCount: Object.keys(nodes).length,
     edgeCount,
     rootIds,
@@ -155,7 +173,10 @@ function serialize(value) {
 }
 
 async function main() {
-  const [gggTree, atlas] = await Promise.all([fetchJson(GGG_TREE_URL), fetchJson(ATLAS_URL)]);
+  const [gggTree, atlas] = await Promise.all([
+    fetchJson(GGG_TREE_URL),
+    fetchPinnedJson(ATLAS_URL, EXILEDATA_ATLAS.sourceSha256),
+  ]);
   const generated = {
     anoints: serialize(buildAnointSource(gggTree)),
     atlas: serialize(buildAtlasSource(atlas)),

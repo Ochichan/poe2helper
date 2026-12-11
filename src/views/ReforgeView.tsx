@@ -3,14 +3,12 @@ import {
   AlertTriangle,
   Bell,
   BellPlus,
-  CheckCircle2,
   ClipboardPaste,
   ExternalLink,
   RefreshCw,
   Search,
   Sparkles,
   Trash2,
-  XCircle,
 } from 'lucide-react';
 import {
   BLOODVIALS,
@@ -32,28 +30,13 @@ import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
 const TITLES = {
-  appraise: '감정 · 1.0 재련 기댓값', market: '이코노미 시세 · 환산 · 목표가 알림',
+  appraise: '감정 · 1.0 재련 후보 검토', market: '이코노미 시세 · 환산 · 목표가 알림',
   bridge: '한-영 옵션 브릿지 · 3:1 도감', db: '통합 DB', craft: '제작 시뮬레이터',
 };
 
 interface ReforgeViewProps {
   store: AppStore;
 }
-
-const VERDICT_COPY = {
-  GO: {
-    badge: '재련 추천',
-    desc: '목표 핵심 옵션 적중 기대값이 높습니다.',
-  },
-  RISKY: {
-    badge: '도박 주의',
-    desc: '피의 약병으로 태그를 좁히면 성공률이 크게 올라갑니다.',
-  },
-  SKIP: {
-    badge: '재련 비추천',
-    desc: '기대값이 낮거나 재련 불가 상태입니다.',
-  },
-} as const;
 
 const MARKET_CATEGORIES: Array<{ id: 'all' | MarketCategory; label: string }> = [
   { id: 'all', label: '전체' },
@@ -81,22 +64,23 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const setSubTab = store.setReforgeSubTab;
 
   const craftOpen = subTab === 'db' || subTab === 'craft';
-  const [db, setDb] = useState<CraftDb | null>(null);
+  const [loadedDb, setDb] = useState<{ version: string; data: CraftDb } | null>(null);
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const [simOpened, setSimOpened] = useState(subTab === 'craft');
-  const { session: { selection }, select } = useCraftWorkbench();
+  const { session: { selection }, select, version, switchVersion } = useCraftWorkbench();
+  const db = loadedDb?.version === version ? loadedDb.data : null;
   useEffect(() => {
     if (!craftOpen || db) return;
     let active = true;
     setLoadError('');
-    loadCraftDb().then(value => {
-      if (active) setDb(value);
+    loadCraftDb(version).then(value => {
+      if (active) setDb({version, data: value});
     }).catch(error => {
       if (active) setLoadError(String(error));
     });
     return () => { active = false; };
-  }, [craftOpen, db, retry]);
+  }, [craftOpen, db, retry, version]);
   useEffect(() => {
     if (subTab === 'craft') setSimOpened(true);
   }, [subTab]);
@@ -115,14 +99,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const item = store.parsedItem;
   const evaluation = store.reforgeEval;
 
-  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? 112;
-  const chaosRate = store.marketRates.items.find((i) => i.id === 'chaos')?.priceEx ?? 14.5;
-  const crimsonRate = store.marketRates.items.find((i) => i.id === 'crimson-iron')?.priceEx ?? 34;
-  const scarletRate = store.marketRates.items.find((i) => i.id === 'scarlet-hide')?.priceEx ?? 21;
-  const vermilionRate = store.marketRates.items.find((i) => i.id === 'vermilion-gold')?.priceEx ?? 28;
-  const komakiRate = store.marketRates.items.find((i) => i.id === 'vial-komaki')?.priceEx ?? 58;
-  const eldraRate = store.marketRates.items.find((i) => i.id === 'vial-eldra')?.priceEx ?? 46;
-  const rithvaRate = store.marketRates.items.find((i) => i.id === 'vial-rithva')?.priceEx ?? 39;
+  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx;
+  const chaosRate = store.marketRates.items.find((i) => i.id === 'chaos')?.priceEx;
+  const crimsonRate = store.marketRates.items.find((i) => i.id === 'crimson-iron')?.priceEx;
+  const scarletRate = store.marketRates.items.find((i) => i.id === 'scarlet-hide')?.priceEx;
+  const vermilionRate = store.marketRates.items.find((i) => i.id === 'vermilion-gold')?.priceEx;
+  const komakiRate = store.marketRates.items.find((i) => i.id === 'vial-komaki')?.priceEx;
+  const eldraRate = store.marketRates.items.find((i) => i.id === 'vial-eldra')?.priceEx;
+  const rithvaRate = store.marketRates.items.find((i) => i.id === 'vial-rithva')?.priceEx;
 
   const leagueOptions =
     store.availableLeagues && store.availableLeagues.length > 0
@@ -145,8 +129,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       );
     });
     return [...list].sort((a, b) => {
-      if (marketSort === 'change_desc') return b.change24h - a.change24h;
-      if (marketSort === 'change_asc') return a.change24h - b.change24h;
+      if (marketSort === 'change_desc') return (b.change24h ?? -Infinity) - (a.change24h ?? -Infinity);
+      if (marketSort === 'change_asc') return (a.change24h ?? Infinity) - (b.change24h ?? Infinity);
       return b.priceEx - a.priceEx;
     });
   }, [store.marketRates.items, marketCategory, marketQuery, marketSort]);
@@ -161,7 +145,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const convTotalEx =
     convItemId === 'exalt'
       ? Math.max(0, convQty)
-      : Math.max(0, convQty) * (convSourceItem?.priceEx ?? divineRate);
+      : convSourceItem ? Math.max(0, convQty) * convSourceItem.priceEx : null;
 
   const openKoreanTradeForItem = () => {
     const url = `https://poe.kakaogames.com/trade2/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
@@ -169,6 +153,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   };
 
   const renderSparkline = (values: number[], positive: boolean) => {
+    if (values.length < 2) return '—';
     const min = Math.min(...values);
     const max = Math.max(...values);
     const span = Math.max(max - min, 0.1);
@@ -209,7 +194,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </span>
                 <span className="inline-dot" />
                 <span>
-                  1 디바인 = <strong className="num">{divineRate} 엑잘</strong>
+                  1 디바인 = <strong className="num">{divineRate ?? '—'} 엑잘</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>
@@ -228,7 +213,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <span className="inline-dot" />
                 <span>약관 3.30.0 준수 · 수동 1클릭 감정</span>
                 <span className="inline-dot" />
-                <span className="tag tag-gold">1.0 추정 가중치 모델</span>
+                <span className="tag tag-gold">1.0.0.1 후보 데이터 · 확률 미확인</span>
               </>
             )}
           </div>
@@ -304,6 +289,13 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
       </nav>
 
+      {craftOpen && <label className="calc-field">제작 데이터 버전
+        <select aria-label="제작 데이터 버전" className="select" value={version}
+          onChange={event => switchVersion(event.target.value === '0_5' ? '0_5' : '1_0')}>
+          <option value="1_0">1.0.0.1 목표 옵션 계획</option>
+          <option value="0_5">0.5 화폐 제작 시뮬레이션</option>
+        </select>
+      </label>}
       {craftOpen && !db && (loadError
         ? <div role="alert">{loadError} <button type="button" className="btn" onClick={() => setRetry(n => n + 1)}>다시 읽기</button></div>
         : <p role="status">제작 DB를 읽는 중입니다.</p>)}
@@ -321,7 +313,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             <div>
               <h2 className="panel-title" style={{ marginBottom: 4 }}>감정할 아이템을 붙여넣어 주세요</h2>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                게임에서 아이템 위에 마우스를 올리고 <kbd>Ctrl+C</kbd>를 누른 뒤 우상단 <strong>[클립보드 감정]</strong>을 클릭하거나 아래 입력창에 붙여넣으면 옵션 분석과 1.0 재련 기댓값을 계산합니다.
+                게임에서 아이템 위에 마우스를 올리고 <kbd>Ctrl+C</kbd>를 누른 뒤 우상단 <strong>[클립보드 감정]</strong>을 클릭하거나 아래 입력창에 붙여넣으면 옵션과 재련 후보를 검토합니다.
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -346,7 +338,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             onChange={(e) => store.ingestClipboardItem(e.target.value)}
           />
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            ※ 1.0 재련 기댓값은 공식 데이터마이닝 확정 전 추정 가중치 기반 참고치이며, 1.0 정식 데이터 공개 시 업데이트됩니다.
+            ※ 1.0.0.1 클라이언트는 후보 태그를 제공하지만 실제 결과 빈도는 제공하지 않습니다. 이 화면은 성공률이나 기대 비용을 계산하지 않습니다.
           </div>
         </section>
       )}
@@ -489,48 +481,32 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <div className="panel-footer">
                 <span>적용 각인 재료</span>
                 <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                  {evaluation.materialNameKo} · 아이템당 1회 영구 분열
+                  {evaluation.materialNameKo} · 교체된 분열 옵션은 후속 제작에도 고정
                 </span>
               </div>
             </section>
 
-            <section className="panel stretch-panel" aria-label="재련 기댓값 판정">
-              <div className={`verdict-banner ${evaluation.verdict}`}>
+            <section className="panel stretch-panel" aria-label="재련 후보 검토">
+              <div className={`verdict-banner ${evaluation.eligible ? 'RISKY' : 'SKIP'}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      className={`tag ${
-                        evaluation.verdict === 'GO'
-                          ? 'tag-jade'
-                          : evaluation.verdict === 'RISKY'
-                            ? 'tag-gold'
-                            : 'tag-crimson'
-                      }`}
-                    >
-                      {evaluation.verdict === 'GO' ? (
-                        <CheckCircle2 size={12} />
-                      ) : evaluation.verdict === 'RISKY' ? (
-                        <AlertTriangle size={12} />
-                      ) : (
-                        <XCircle size={12} />
-                      )}
-                      {VERDICT_COPY[evaluation.verdict].badge}
+                    <span className={`tag ${evaluation.eligible ? 'tag-gold' : 'tag-crimson'}`}>
+                      <AlertTriangle size={12} />
+                      {evaluation.eligible ? '확률 미확인' : '적용 불가'}
                     </span>
                     <span className="meta-chip">{evaluation.materialNameKo}</span>
                   </div>
                   <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
                     {evaluation.eligible
-                      ? VERDICT_COPY[evaluation.verdict].desc
+                      ? '1.0.0.1 원본은 후보 태그를 제공하지만 결과 빈도는 제공하지 않습니다. 후보를 검토하되 성공률·기대 비용으로 해석하지 마세요.'
                       : evaluation.ineligibleReasonKo}
                   </p>
                 </div>
 
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div className={`verdict-score ${evaluation.verdict}`}>
-                    {evaluation.hitProbability.toFixed(1)}%
-                  </div>
+                  <div className="verdict-score RISKY">—</div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                    유효 분열 확률
+                    공개 확률 없음
                   </div>
                 </div>
               </div>
@@ -546,11 +522,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               >
                 <div className="inline-summary" style={{ fontSize: 13 }}>
                   <span>
-                    최상급 <strong className="num gold">{evaluation.highValueProbability.toFixed(1)}%</strong>
-                  </span>
-                  <span className="inline-dot" />
-                  <span>
-                    기대 시도 <strong className="num">{evaluation.expectedAttempts > 0 ? `${evaluation.expectedAttempts}회` : '-'}</strong>
+                    검토 후보 <strong className="num gold">{evaluation.candidates.length}개</strong>
                   </span>
                   <span className="inline-dot" />
                   <span>
@@ -562,16 +534,13 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} aria-label="재련 재료 후보 필터">
                   {BLOODVIALS.map((vial) => (
-                    <button
-                      key={vial.id}
-                      type="button"
+                    <button key={vial.id} type="button"
                       className={`filter-chip ${store.selectedBloodvial === vial.id ? 'active' : ''}`}
-                      onClick={() => store.setSelectedBloodvial(vial.id)}
-                      title={vial.focusKo}
-                    >
-                      {vial.id === 'none' ? '약병 미사용' : vial.nameKo.replace('의 피의 약병', ' 약병')}
+                      aria-pressed={store.selectedBloodvial === vial.id}
+                      onClick={() => store.setSelectedBloodvial(vial.id)} title={vial.focusKo}>
+                      {vial.id === 'none' ? '일반 각인' : vial.nameKo}
                     </button>
                   ))}
                 </div>
@@ -583,7 +552,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <tr>
                       <th>후보 분열 옵션</th>
                       <th>판정</th>
-                      <th className="right">확률</th>
+                      <th className="right">공개 확률</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -600,17 +569,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                           )}
                         </td>
                         <td className="right nowrap">
-                          <div className="prob-bar-wrap">
-                            <div className="prob-bar">
-                              <div
-                                className={`progress-fill ${cand.isHighValue ? '' : cand.isDesired ? 'jade' : 'neutral'}`}
-                                style={{ width: `${Math.min(100, cand.probability * 2.2)}%` }}
-                              />
-                            </div>
-                            <span className="num" style={{ width: 46, textAlign: 'right' }}>
-                              {cand.probability.toFixed(1)}%
-                            </span>
-                          </div>
+                          <span className="panel-hint">미확인</span>
                         </td>
                       </tr>
                     ))}
@@ -618,8 +577,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </table>
               </div>
               <div className="panel-footer">
-                <span>수첩의 추정 가중치로 계산한 확률</span>
-                <span className="num">상위 {Math.min(5, evaluation.candidates.length)}개 후보 표시</span>
+                <span>클라이언트의 0/1 스폰 플래그는 확률이 아닙니다.</span>
+                <span className="num">우선 검토 {Math.min(5, evaluation.candidates.length)}개 표시 · 전체 67개는 통합 DB</span>
               </div>
             </section>
           </div>
@@ -627,29 +586,29 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           <section className="panel" aria-label="1.0 정복자 재련 재료 기준표">
             <div className="panel-header" style={{ padding: '9px 16px' }}>
               <h2 className="panel-title">1.0 정복자 재련 재료 시세</h2>
-              <span className="panel-hint">현재 이코노미 기준 · 1회 시도당 예상 원가</span>
+              <span className="panel-hint">{store.marketRates.isLive ? '선택 리그에서 조회한 단가' : store.marketRates.source}</span>
             </div>
             <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
-                <span className="kpi-label">진홍빛 철 (무기 각인)</span>
+                <span className="kpi-label">진홍철 (무기 각인)</span>
                 <span className="kpi-value gold" style={{ fontSize: 18 }}>
-                  {crimsonRate} 엑잘
+                  {crimsonRate ?? '—'} 엑잘
                 </span>
                 <span className="kpi-meta">활 · 쇠뇌 · 창 · 육척봉 · 마법봉 전용</span>
               </div>
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
-                <span className="kpi-label">주홍빛 가죽 / 주사빛 황금</span>
+                <span className="kpi-label">다홍색 가죽 / 주홍빛 골드</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
-                  {scarletRate} / {vermilionRate} 엑잘
+                  {scarletRate ?? '—'} / {vermilionRate ?? '—'} 엑잘
                 </span>
                 <span className="kpi-meta">방어구(가죽) · 반지/목걸이(황금) 전용</span>
               </div>
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
-                <span className="kpi-label">피의 약병 3종 (코마키 · 엘드라 · 리스바)</span>
+                <span className="kpi-label">피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
-                  {komakiRate} / {eldraRate} / {rithvaRate} 엑잘
+                  {komakiRate ?? '—'} / {eldraRate ?? '—'} / {rithvaRate ?? '—'} 엑잘 · 세비라 시세 미수집
                 </span>
-                <span className="kpi-meta">원하는 태그 가중치 집중 · 기댓값 2배 이상 상승</span>
+                <span className="kpi-meta">네 약병의 세력 태그와 혈흔 후보 67개 확인 · 실제 확률은 미확인</span>
               </div>
             </div>
           </section>
@@ -753,7 +712,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 <tbody>
                   {pagedMarket.map((row) => {
                     const hasAlert = alertedItemIds.has(row.id);
-                    const deltaText = `${row.change24h >= 0 ? '+' : ''}${row.change24h.toFixed(1)}%`;
+                    const deltaText = row.change24h === undefined ? '—' : `${(row.change24h ?? 0) >= 0 ? '+' : ''}${row.change24h.toFixed(1)}%`;
                     return (
                       <tr key={row.id}>
                         <td style={{ maxWidth: 245 }}>
@@ -784,11 +743,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                         </td>
                         <td className="right num cell-strong nowrap">{row.priceEx.toLocaleString()} 엑잘</td>
                         <td className="right num nowrap" style={{ color: '#e6dcc8', fontWeight: 600 }}>
-                          {(row.priceEx / Math.max(1, divineRate)).toFixed(2)} 디바
+                          {divineRate ? (row.priceEx / divineRate).toFixed(2) : '—'} 디바
                         </td>
                         <td
                           className="right num nowrap"
-                          style={{ color: row.change24h >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
+                          style={{ color: (row.change24h ?? 0) >= 0 ? 'var(--jade)' : '#f39595', fontWeight: 600 }}
                         >
                           {deltaText}
                         </td>
@@ -802,10 +761,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                                   : 'tag-quiet'
                             }`}
                           >
-                            {row.volumeLevel}
+                            {row.volumeLevel ?? '—'}
                           </span>
                         </td>
-                        <td style={{ textAlign: 'center' }}>{renderSparkline(row.trend, row.change24h >= 0)}</td>
+                        <td style={{ textAlign: 'center' }}>{renderSparkline(row.trend, (row.change24h ?? 0) >= 0)}</td>
                         <td className="right nowrap">
                           <button
                             type="button"
@@ -866,7 +825,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <section className="panel" aria-label="다중 화폐 환산기">
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">다중 화폐 환산기</h2>
-                  <span className="panel-hint num">1 디바 = {divineRate} 엑잘</span>
+                  <span className="panel-hint num">1 디바 = {divineRate ?? '—'} 엑잘</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 8 }}>
@@ -903,23 +862,23 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <div className="metric-cell">
                       <span className="kpi-label">엑잘티드 환산</span>
                       <span className="kpi-value" style={{ fontSize: 19 }}>
-                        {(Math.round(convTotalEx * 10) / 10).toLocaleString()} 엑잘
+                        {convTotalEx === null ? '—' : (Math.round(convTotalEx * 10) / 10).toLocaleString()} 엑잘
                       </span>
                     </div>
                     <div className="metric-cell">
                       <span className="kpi-label">신성한 오브</span>
                       <span className="kpi-value" style={{ fontSize: 19, color: '#e6dcc8' }}>
-                        {(convTotalEx / Math.max(1, divineRate)).toFixed(2)} 디바
+                        {convTotalEx !== null && divineRate ? (convTotalEx / divineRate).toFixed(2) : '—'} 디바
                       </span>
                     </div>
                   </div>
                   <div className="inline-summary" style={{ fontSize: 12.5 }}>
                     <span>
-                      카오스 <strong className="num">{(convTotalEx / Math.max(1, chaosRate)).toFixed(1)}개</strong>
+                      카오스 <strong className="num">{convTotalEx !== null && chaosRate ? (convTotalEx / chaosRate).toFixed(1) : '—'}개</strong>
                     </span>
                     <span className="inline-dot" />
                     <span>
-                      진홍빛 철 <strong className="num">{(convTotalEx / Math.max(1, crimsonRate)).toFixed(1)}개</strong>
+                      진홍철 <strong className="num">{convTotalEx !== null && crimsonRate ? (convTotalEx / crimsonRate).toFixed(1) : '—'}개</strong>
                     </span>
                   </div>
                 </div>
@@ -976,17 +935,18 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
                   <div className="flat-list">
                     {store.priceAlerts.map((al) => {
-                      const live = store.marketRates.items.find((i) => i.id === al.itemId);
-                      const currentEx = live?.priceEx ?? 0;
+                      const currentEx = store.marketRates.isLive
+                        ? store.marketRates.items.find((i) => i.id === al.itemId)?.priceEx
+                        : undefined;
                       const triggered =
-                        live !== undefined &&
+                        currentEx !== undefined &&
                         (al.direction === 'below' ? currentEx <= al.targetEx : currentEx >= al.targetEx);
                       return (
                         <div key={al.id} className="flat-list-row">
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 13, fontWeight: 600 }}>{al.itemNameKo}</div>
                             <div className="num" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                              현재 {currentEx} 엑잘 · 목표 {al.targetEx} 엑잘 {al.direction === 'below' ? '이하' : '이상'}
+                              현재 {currentEx ?? '—'} 엑잘 · 목표 {al.targetEx} 엑잘 {al.direction === 'below' ? '이하' : '이상'}
                             </div>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>

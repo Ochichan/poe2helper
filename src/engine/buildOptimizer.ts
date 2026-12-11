@@ -1,6 +1,6 @@
+import { equipActiveSlot } from './activeGear';
 import {
   POE2_UNIQUE_ITEMS,
-  createWeaponSet2FromGear,
   equipUniqueToSlot,
   type Poe2UniqueItemDef,
 } from '../data/poe2ItemCatalog';
@@ -641,9 +641,7 @@ export function runBuildOptimization(
     }
 
     const allocatedNodeIds = [...mainNodeIds, ...ascNodeIds];
-    const nextGear = { ...evalBaseState.gear };
-    let nextWeaponSet2 = evalBaseState.weaponSet2 ? { ...evalBaseState.weaponSet2 } : undefined;
-    const isWs2 = evalBaseState.activeWeaponSet === 2;
+    let gearState = evalBaseState;
     let estimatedCostEx = 0;
     let hasDisallowedUnknownPrice = false;
     for (const [slotId, uniq] of Object.entries(genome.uniques) as Array<[GearSlotId, OptimizerUniqueCandidate | undefined]>) {
@@ -661,14 +659,7 @@ export function runBuildOptimization(
       } else if (uniq.rawText) {
         equippedSlot = gearSlotFromPobItemText(slotId, uniq.rawText, sockNames);
       }
-      if (equippedSlot) {
-        if (isWs2 && (slotId === 'weapon' || slotId === 'offhand') && !baseState.weaponSet2Shared?.[slotId]) {
-          nextWeaponSet2 = nextWeaponSet2 ?? createWeaponSet2FromGear(nextGear);
-          nextWeaponSet2[slotId] = equippedSlot;
-        } else {
-          nextGear[slotId] = equippedSlot;
-        }
-      }
+      if (equippedSlot) gearState = equipActiveSlot(gearState, slotId, equippedSlot);
     }
 
     const nextSocketedJewels: Record<string, string> = {};
@@ -681,8 +672,9 @@ export function runBuildOptimization(
       allocatedNodeIds,
       anointedNodeId: genome.anointNodeId,
       socketedJewels: nextSocketedJewels,
-      gear: nextGear,
-      ...(nextWeaponSet2 ? { weaponSet2: nextWeaponSet2 } : {}),
+      gear: gearState.gear,
+      weaponSet2: gearState.weaponSet2,
+      weaponSet3: gearState.weaponSet3,
     };
 
     const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, nextState);

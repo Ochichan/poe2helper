@@ -13,7 +13,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
-import { DISPATCH_PRESETS } from '../data/conquestData';
+import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -78,7 +78,7 @@ export function CommandView({ store }: CommandViewProps) {
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimGold, setClaimGold] = useState<string>('21500');
   const [claimEx, setClaimEx] = useState<string>('36');
-  const [claimNote, setClaimNote] = useState<string>('진홍빛 철 1 · 화폐 꾸러미');
+  const [claimNote, setClaimNote] = useState<string>('실제 수령 전리품을 기록하세요');
   const [tradeEditorOpen, setTradeEditorOpen] = useState<boolean>(false);
 
   const activeTradePreset = useMemo(
@@ -98,7 +98,7 @@ export function CommandView({ store }: CommandViewProps) {
     setClaimingId(id);
     setClaimGold(String(Math.round(defaultCost * 1.45)));
     setClaimEx(String(defaultEx));
-    setClaimNote('진홍빛 철 1 · 화폐 꾸러미');
+    setClaimNote('실제 수령 전리품을 기록하세요');
   };
 
   const handleConfirmClaim = (id: string) => {
@@ -381,13 +381,13 @@ export function CommandView({ store }: CommandViewProps) {
                   className={`underline-tab ${bottomTab === 'counters' ? 'active' : ''}`}
                   onClick={() => setBottomTab('counters')}
                 >
-                  병종 상성 치트시트
+                  확인된 1.0 정보
                 </button>
               </div>
               <span className="panel-hint">
                 {bottomTab === 'ledger'
-                  ? '3대 진영 중도 변경 시 현재 성채 진행도 초기화 주의'
-                  : '요새 공성 그리드 배치 기준'}
+                  ? '수동으로 기록한 실제 결과만 집계합니다.'
+                  : `${CONQUEST_RELEASE_FACTS.clientVersion} 클라이언트 · 공식 패치 노트`}
               </span>
             </div>
 
@@ -441,31 +441,15 @@ export function CommandView({ store }: CommandViewProps) {
                 </table>
               </div>
             ) : (
-              <div className="table-x-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>적군 병종</th>
-                      <th>추천 카운터</th>
-                      <th>배치 요령</th>
-                      <th className="right">승률 보정</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {store.troopCounters.map((rule) => (
-                      <tr key={rule.id}>
-                        <td className="cell-strong nowrap">{rule.enemyKo}</td>
-                        <td className="nowrap" style={{ color: 'var(--jade)', fontWeight: 600 }}>
-                          {rule.counterUnitKo}
-                        </td>
-                        <td>{rule.bonusTipKo}</td>
-                        <td className="right num nowrap" style={{ color: 'var(--gold-bright)', fontWeight: 600 }}>
-                          {rule.winRateBoost}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="panel-body">
+                <p>{CONQUEST_RELEASE_FACTS.verifiedMechanics[0]}</p>
+                <ul>
+                  {CONQUEST_RELEASE_FACTS.verifiedMechanics.slice(1).map(fact => <li key={fact}>{fact}</li>)}
+                </ul>
+                <p className="panel-hint">진영 · {CONQUEST_RELEASE_FACTS.factions.map(faction => faction.nameEn).join(' · ')}</p>
+                <p className="panel-hint">캠페인 접점 · {CONQUEST_RELEASE_FACTS.campaignSites.map(([name, level]) => `${name} (${level})`).join(' · ')}</p>
+                <p className="panel-hint">{CONQUEST_RELEASE_FACTS.unknowns}</p>
+                <a href={CONQUEST_RELEASE_FACTS.sourceUrl} target="_blank" rel="noreferrer">GGG 1.0 패치 노트 ↗</a>
               </div>
             )}
             <div className="panel-footer">

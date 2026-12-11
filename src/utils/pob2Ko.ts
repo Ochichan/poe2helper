@@ -344,7 +344,8 @@ export function localizePoe2StatKo(raw: string): string {
     .replace(/\bMana\b/gi, '마나');
 }
 
-export function localizePoe2NodeNameKo(node: Pick<Pob2TreeNode, 'name' | 'kind' | 'stats'>): string {
+export function localizePoe2NodeNameKo(node: Pick<Pob2TreeNode, 'name' | 'nameKo' | 'kind' | 'stats'>): string {
+  if (node.nameKo) return node.nameKo;
   if (/[가-힣]/.test(node.name)) return node.name;
   if (NODE_NAME_KO[node.name]) return NODE_NAME_KO[node.name];
   if (node.kind === 'jewel') return '주얼 소켓';

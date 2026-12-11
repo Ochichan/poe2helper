@@ -128,7 +128,7 @@ it('keeps separately pasted variants and preserves annotations in the translated
 
 it('recovers tabbed HTML rows after gear and reads a support gem icon label', () => {
   const guide = parse('<article><h1>Arc starter</h1><h2>VARIANT: Map Start</h2><p>Helmet: maximum life</p>' +
-    '<p>1 - Arc</p><p><img alt="rapid-casting-i"></p></article>');
+    '<p>1 - Arc</p><p><img alt="rapid-casting-i" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p></article>');
   expect(guide.options).toHaveLength(1);
   expect(guide.stages[0].gems.map(g => [g.nameEn, g.linkedTo])).toEqual([
     ['Arc', null], ['Rapid Casting I', 'ArcPlayer'],
@@ -150,6 +150,33 @@ it('resolves a shared gem name explicitly identified as a support while preservi
   expect(guide.stages[1].gems.map(g => [g.id, g.kind])).toEqual([['UnleashPlayer', 'active']]);
 });
 
+it('matches official launch gems by either client language and preserves the exact metadata ID', () => {
+  const korean = parse('Duelist\nSkills\n비전 흘려보내기');
+  expect(korean.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gem/SkillGemArcaneParry',
+    nameEn: 'Arcane Parry',
+    nameKo: '비전 흘려보내기',
+  }));
+  const english = parse('Duelist\nSkills\nArcane Parry');
+  expect(english.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gem/SkillGemArcaneParry',
+    nameEn: 'Arcane Parry',
+    nameKo: '비전 흘려보내기',
+  }));
+
+  const exact = parse('Shadow\nSkills\nMetadata/Items/Gems/UniqueSkillGemRendingDash');
+  expect(exact.stages[0].gems).toContainEqual(expect.objectContaining({
+    id: 'Metadata/Items/Gems/UniqueSkillGemRendingDash',
+    nameEn: 'Rending Dash',
+    nameKo: '찢는 질주',
+  }));
+});
+
+it('does not guess a metadata ID when multiple official gems share a display name', () => {
+  const guide = parse('Shadow\nSkills\nRending Dash\n찢는 질주');
+  expect(guide.stages.flatMap(stage => stage.gems)).toEqual([]);
+});
+
 describe('1.0 듀얼리스트 .build 가이드', () => {
   const launch = { ...bundle, tree: data('tree-1-0') } satisfies LoadedPob2Bundle;
   it.each([
@@ -169,4 +196,34 @@ describe('1.0 듀얼리스트 .build 가이드', () => {
     expect(JSON.parse(serializeOfficialBuildJson(parseOfficialBuildJson(output)!))).toEqual(file);
     expect(workstationFromGuide(guide, guide.stages[0].id, 'Duelist', bundle)).toBeNull();
   });
+
+  it('carries an explicitly named Master at Arms style into the opened workstation build', () => {
+    const guide = parseBuildGuide([
+      'Duelist / Master at Arms',
+      'Passives',
+      'Lessons in War: Mutewind',
+      'Skills',
+      'Spark',
+    ].join('\n'), launch, db);
+    expect(guide.passives).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: '635' }),
+      expect.objectContaining({ variantParentId: '635', variantEffectId: '19993' }),
+    ]));
+    const state = workstationFromGuide(guide, guide.stages[0].id, 'Duelist', launch);
+    expect(state).toMatchObject({
+      classId: 'Duelist',
+      ascendancyId: 'Master at Arms',
+      variantOverrides: { 635: '19993' },
+    });
+    expect(state?.allocatedNodeIds).toContain('635');
+  });
+});
+
+it('resolves gems and passives with the same display name by section', () => {
+  const guide = parse('Ranger\nSkills\nWhirling Assault\nStaggering Palm\nLightning Rod\nApocalypse\nPassives\nLightning Rod');
+  expect(guide.stages.flatMap(stage => stage.gems.map(g => g.id))).toEqual([
+    'WhirlingAssaultPlayer', 'StaggeringPalmPlayer', 'LightningRodPlayer', 'ApocalypsePlayer',
+  ]);
+  expect(guide.passives.some(p => p.nameEn === 'Lightning Rod')).toBe(true);
+  expect(guide.body).toContain('피뢰침');
 });

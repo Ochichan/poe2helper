@@ -1,4 +1,4 @@
-import { BLOODVIALS, FORGEMARK_MATERIALS, MOD_POOL } from '../data/reforgeData';
+import { FORGEMARK_MATERIALS } from '../data/reforgeData';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import type { GearSlotId } from '../types/pob2';
 import type { BloodvialId } from '../types/poe2';
@@ -54,6 +54,7 @@ export function affixesPerSide(base: CraftBase): number {
   return base.slot === 'Jewel' ? 2 : 3;
 }
 export function supportedCraftAction(base: CraftBase, action: CraftAction): boolean {
+  if (base.probabilityModel === 'unavailable') return false;
   if (!specialCraftBase(base)) return true;
   if (action === 'vaal' || action === 'essence' || action === 'forgemark') return false;
   return affixesPerSide(base) !== 1 || !['regal', 'exalt', 'chaos'].includes(action);
@@ -112,10 +113,11 @@ function poolFor(db: CraftDb, baseId: string): Pool | undefined {
     return i >= 0 && mod.weightVal[i] > 0;
   }
   const source = specialCraftBase(base) ? (db.specialMods ?? []).filter(m => m.slot === base.slot) : db.mods;
-  const all = source.filter(allowed).map(m => ({ ...m }));
+  const exactIds = base.poolModIds ? new Set(base.poolModIds) : null;
+  const all = source.filter(mod => exactIds ? exactIds.has(mod.id) : allowed(mod)).map(m => ({ ...m }));
   const series = new Map<string, CraftMod[]>();
   for (const mod of all) {
-    const key = mod.type + '/' + mod.statOrder.join(',');
+    const key = mod.type + '/' + (base.poolModIds ? mod.group : mod.statOrder.join(','));
     const list = series.get(key) ?? [];
     list.push(mod); series.set(key, list);
   }
@@ -187,6 +189,27 @@ function rollLines(lines: string[], random: Random): string[] {
     const max = Math.round(Number(high) * scale);
     return String((min + Math.floor(random() * (max - min + 1))) / scale);
   }));
+}
+
+/** Deterministic target preview for 1.0 pools whose eligibility is known but roll odds are not. */
+export function createCraftTargetPreview(db: CraftDb, baseId: string, ilvl: number, targetModIds: readonly string[]): CraftItem {
+  const item = createCraftItem(baseId, ilvl);
+  item.rarity = 'Rare';
+  const eligible = new Map(eligibleCraftMods(db, baseId, ilvl).map(mod => [mod.id, mod]));
+  const groups = new Set<string>();
+  const sides = { Prefix: 0, Suffix: 0 };
+  const base = index(db).bases.get(baseId);
+  if (!base) throw new Error('알 수 없는 베이스입니다.');
+  for (const id of targetModIds) {
+    const mod = eligible.get(id);
+    if (!mod) throw new Error(`이 베이스·아이템 레벨에서 생성할 수 없는 목표 옵션: ${id}`);
+    if (groups.has(mod.group) || ++sides[mod.type] > affixesPerSide(base)) {
+      throw new Error('같이 장착할 수 없는 목표 옵션 조합입니다.');
+    }
+    groups.add(mod.group);
+    item.mods.push({ modId: id, lines: rollLines(mod.lines, () => 0.5), fractured: false });
+  }
+  return item;
 }
 
 const CURRENCY: Record<CraftAction, string> = {
@@ -308,14 +331,7 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
         currency = FORGEMARK_MATERIALS[material].nameEn;
         item.mods.splice(item.mods.indexOf(selected), 1); roll(() => true, true);
       } else {
-        const needed = { crimson_iron: 'komaki', scarlet_hide: 'eldra', vermilion_gold: 'rithva' }[material];
-        if (vial !== needed || item.ilvl < 65 || definition(selected).type !== 'Suffix') throw new Error('이 약병에 맞는 65레벨 이상 장비와 접미 옵션을 고르세요.');
-        currency = BLOODVIALS.find(v => v.id === vial)!.nameEn;
-        item.mods.splice(item.mods.indexOf(selected), 1);
-        // The pinned release predates bloodmarks. Use the same estimated vial tags
-        // as the appraisal workbench, never report these as observed special mods.
-        const tags = new Set(MOD_POOL.filter(m => m.bloodvials.includes(vial)).flatMap(m => m.tags));
-        roll(m => m.type === 'Suffix' && m.level >= 65 && m.modTags.some(tag => tags.has(tag)), true);
+        throw new Error('피 약병의 세력 태그 후보는 확인했지만 실제 결과 확률이 없어 시뮬레이션하지 않습니다.');
       }
       break;
     }
@@ -364,7 +380,7 @@ export function applyCraftStep(db: CraftDb, item: CraftItem, step: CraftStep, se
 export function craftItemText(db: CraftDb, item: CraftItem): string {
   const base = index(db).bases.get(item.baseId);
   if (!base) throw new Error('알 수 없는 베이스입니다.');
-  const sections = [['Item Class: ' + base.slot, 'Rarity: ' + item.rarity,
+  const sections = [['Item Class: ' + (base.itemClass ?? base.slot), 'Rarity: ' + item.rarity,
     ...(item.rarity === 'Rare' ? ['Ledger Craft'] : []), base.nameEn].join('\n')];
   sections.push('Item Level: ' + item.ilvl);
   sections.push('Quality: +' + item.quality + '%');
@@ -402,6 +418,10 @@ function validateCraftTargets(db: CraftDb, plan: CraftPlan): void {
 }
 
 export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
+  const base = index(db).bases.get(plan.item.baseId);
+  if (base?.probabilityModel === 'unavailable') {
+    throw new Error('1.0.0.1은 후보 자격만 제공하고 결과 가중치는 제공하지 않아 반복 확률 실험을 지원하지 않습니다.');
+  }
   if (!Number.isInteger(plan.trials) || plan.trials < 1000 || plan.trials > 5000 || !plan.steps.length || plan.steps.length > 32) {
     throw new Error('1~32단계 계획과 1,000~5,000회의 시뮬레이션을 선택하세요.');
   }

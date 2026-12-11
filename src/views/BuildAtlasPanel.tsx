@@ -89,7 +89,7 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
               <strong>{branchDef.labelKo}</strong> — {branchDef.descKo}. 노드를 클릭하면 고정 원본의 최단 연결 경로를 함께 배정합니다.
             </div>
             <span className="tag tag-quiet" style={{ fontSize: 10.5 }} title={ATLAS_SOURCE.url}>
-              RePoE {ATLAS_SOURCE.commit.slice(0, 8)} · 인게임 포인트 한도는 별도 확인
+              ExileData {ATLAS_SOURCE.gameVersion} · ZIP {ATLAS_SOURCE.artifactSha256.slice(0, 8)} · 인게임 포인트 한도는 별도 확인
             </span>
           </div>
 
@@ -107,7 +107,7 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
 
           {summary.unmappedLegacyIds.length > 0 && (
             <div role="status" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>
-              이전 요약 트리 선택 {summary.unmappedLegacyIds.length}개는 실제 0.5.5.10 노드와 검증된 대응이 없어 보존만 했습니다. 실제 노드를 다시 선택하거나 초기화하세요.
+              이전 트리 선택 {summary.unmappedLegacyIds.length}개는 1.0.0.1 노드와 검증된 대응이 없어 보존만 했습니다. 실제 노드를 다시 선택하거나 초기화하세요.
             </div>
           )}
           {allocationErrorKo && <div role="alert" style={{ fontSize: 12.5, color: '#f29b9b' }}>{allocationErrorKo}</div>}

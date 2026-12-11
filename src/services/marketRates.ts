@@ -373,38 +373,29 @@ export function mergeMarketPrices(
   liveSource: string,
   detailsByName?: Map<string, MarketPriceDetail>,
 ): MarketRatesPayload {
-  let matchedCount = 0;
-  const items = base.items.map((item) => {
-    if (priceByName.size === 0 && (!detailsByName || detailsByName.size === 0)) return item;
-    const enLower = normalizeMarketKey(item.nameEn);
-    const idAlias = MARKET_ID_ALIASES[item.id.toLowerCase()];
-    const detail =
-      (enLower ? detailsByName?.get(enLower) : undefined) ??
-      (idAlias ? detailsByName?.get(idAlias) : undefined);
-    const matched =
-      detail?.priceEx ??
-      (enLower ? priceByName.get(enLower) : undefined) ??
-      (idAlias ? priceByName.get(idAlias) : undefined);
-    if (matched !== undefined) {
-      matchedCount += 1;
-      return {
-        ...item,
-        priceEx: round1(matched),
-        ...(detail?.change24h !== undefined ? { change24h: detail.change24h } : {}),
-        ...(detail?.trend && detail.trend.length >= 2 ? { trend: detail.trend } : {}),
-        ...(detail?.volumeLevel ? { volumeLevel: detail.volumeLevel } : {}),
-      };
-    }
-    return item;
-  });
+  const items: MarketRateEntry[] = [];
+  for (const item of base.items) {
+    const name = normalizeMarketKey(item.nameEn);
+    const alias = MARKET_ID_ALIASES[item.id.toLowerCase()];
+    const detail = detailsByName?.get(name) ?? detailsByName?.get(alias);
+    const price = toPositiveFinite(detail?.priceEx ?? priceByName.get(name) ?? priceByName.get(alias));
+    if (price === null) continue;
+    items.push({
+      ...item,
+      priceEx: price,
+      change24h: detail?.change24h,
+      trend: detail?.trend ?? [],
+      volumeLevel: detail?.volumeLevel,
+    });
+  }
 
   return {
     league,
-    source: matchedCount > 0 ? liveSource : base.source,
-    updatedAt: new Date().toISOString(),
-    isLive: matchedCount > 0,
+    source: items.length ? liveSource : base.source,
+    updatedAt: items.length ? new Date().toISOString() : base.updatedAt,
+    isLive: items.length > 0,
     craftPrices: Object.fromEntries(priceByName),
-    items,
+    items: items.length ? items : base.items,
   };
 }
 

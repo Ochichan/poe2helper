@@ -1,19 +1,20 @@
+import { activeGearSet } from '../engine/activeGear';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BLOODVIALS } from '../data/reforgeData';
 import {
-  applyCraftStep, availableEssences, specialCraftBase, supportedCraftAction, craftGearSlot, craftItemText, createCraftItem,
-  type CraftStep,
+  applyCraftStep, availableEssences, eligibleCraftMods, specialCraftBase, supportedCraftAction, craftGearSlot, craftItemText, createCraftItem,
+  createCraftTargetPreview, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
 import { gearSlotFromPobItemText, socketableNames } from '../engine/pobItemText';
 import { getCraftPrices } from '../services/craftPrices';
+import { writeClipboard } from '../services/nativeBridge';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftBase, CraftDb } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
 import type { GearSlotId, Pob2BuildState } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
-import type { BloodvialId } from '../types/poe2';
 import { POB_SLOT_OF_GEAR, pobSlotKo } from './build/pobSlots';
 import './craftSim.css';
 
@@ -56,7 +57,8 @@ function CurrencySpent({ spent, prices }: { spent: Record<string, number>; price
 
 function comparisonSlot(slot: GearSlotId, state: Pob2BuildState) {
   const key = POB_SLOT_OF_GEAR[slot];
-  return state.activeWeaponSet === 2 && (slot === 'weapon' || slot === 'offhand') ? key + ' Swap' : key;
+  if (slot !== 'weapon' && slot !== 'offhand') return key;
+  return key + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
 }
 
 function CraftComparison({ store, base, raw }: { store: AppStore; base: CraftBase; raw: string }) {
@@ -124,6 +126,46 @@ function CraftComparison({ store, base, raw }: { store: AppStore; base: CraftBas
   </section>;
 }
 
+function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftBase }) {
+  const [copied, setCopied] = useState(false);
+  const preview = useMemo(() => {
+    try {
+      const item = createCraftTargetPreview(db, base.id, selection.ilvl, selection.targetModIds);
+      return { item, raw: craftItemText(db, item), error: null };
+    } catch (error) {
+      return { item: null, raw: '', error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [base.id, db, selection.ilvl, selection.targetModIds]);
+  const mods = useMemo(() => new Map(eligibleCraftMods(db, base.id, selection.ilvl).map(mod => [mod.id, mod])),
+    [base.id, db, selection.ilvl]);
+  return <div className="craft-session">
+    <section className="panel panel-body craft-section" aria-label="1.0 목표 옵션 계획">
+      <h2 className="panel-title">{base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small></h2>
+      <p className="panel-hint">1.0.0.1 mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도, 시드, 반복 확률과 예상 비용은 비활성화됩니다.</p>
+      {selection.targetModIds.length === 0
+        ? <p role="status">통합 DB에서 목표 옵션을 선택하세요.</p>
+        : <ol className="craft-plan">{selection.targetModIds.map(id => {
+          const mod = mods.get(id);
+          return <li key={id}><strong>{mod?.type === 'Prefix' ? '접두' : '접미'} · {mod?.tier ? `T${mod.tier}` : '동일 레벨 변형'}</strong>
+            <span>{mod?.lines.join(' / ') ?? id} · 요구 iLv {mod?.level ?? '?'}</span></li>;
+        })}</ol>}
+      {preview.error && <p role="alert">{preview.error}</p>}
+      {preview.raw && <>
+        <textarea className="textarea mono" aria-label="1.0 목표 아이템 원문" readOnly rows={10} value={preview.raw} />
+        <div className="craft-actions"><button type="button" className="btn btn-primary" onClick={async () => {
+          await writeClipboard(preview.raw); setCopied(true);
+        }}>{copied ? '클립보드에 복사됨' : '아이템 원문 복사'}</button></div>
+      </>}
+    </section>
+    {preview.raw && base.calculatorSupported
+      ? <CraftComparison store={store} base={base} raw={preview.raw} />
+      : <section className="panel panel-body craft-section" aria-label="계산 지원 상태">
+        <h3 className="panel-title">PoB2 계산 지원</h3>
+        <p className="panel-hint">1.0 장비의 기본 수치와 옵션은 내장 엔진의 0.5 데이터와 다를 수 있습니다. 목표 계획과 아이템 원문 복사를 지원합니다.</p>
+      </section>}
+  </div>;
+}
+
 function CraftSession({ store, db, selection, base }: Props & { base: CraftBase }) {
   const initial = useMemo(() => createCraftItem(base.id, selection.ilvl), [base.id, selection.ilvl]);
   const { session, update } = useCraftWorkbench();
@@ -134,7 +176,6 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
   const [omen, setOmen] = useState<'' | NonNullable<CraftStep['omen']>>('');
   const [essenceId, setEssenceId] = useState('');
   const [marked, setMarked] = useState('');
-  const [vial, setVial] = useState<BloodvialId>('none');
   const [error, setError] = useState('');
   const [simError, setSimError] = useState('');
   const [running, setRunning] = useState(false);
@@ -151,7 +192,7 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
   const step: CraftStep = { action,
     ...(tiered ? { tier } : {}), ...(omenable && omen ? { omen } : {}),
     ...(action === 'essence' ? { essenceId: essenceId || essences[0]?.id } : {}),
-    ...(action === 'forgemark' ? { markedModId: markable.find(m => m.modId === marked)?.modId ?? markable[0]?.modId, vial } : {}),
+    ...(action === 'forgemark' ? { markedModId: markable.find(m => m.modId === marked)?.modId ?? markable[0]?.modId } : {}),
   };
   const prices = useMemo(
     () => getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange),
@@ -234,12 +275,9 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
             {!markable.length && <option value="">각인할 옵션 없음</option>}
             {markable.map(m => <option key={m.modId} value={m.modId}>{m.lines.join(' / ')}</option>)}
           </select></label>
-          <label>피의 약병 <select className="select" value={vial} onChange={e => setVial(e.target.value as BloodvialId)}>
-            {BLOODVIALS.map(v => <option key={v.id} value={v.id}>{v.nameKo}</option>)}
-          </select></label>
         </>}
       </div>
-      {action === 'forgemark' && <p className="panel-hint">기본 각인은 아이템 레벨 64 이하, 피의 약병은 65 이상에서 사용합니다. 전용 옵션 풀이 공개되지 않아 기존 재련 도구의 태그로 일반 옵션을 추정합니다.</p>}
+      {action === 'forgemark' && <p className="panel-hint">기본 각인만 후보 미리보기를 지원합니다. 피 약병 4종의 세력 태그 후보는 확인했지만 실제 결과 확률이 없어 시뮬레이션하지 않습니다.</p>}
       <div className="craft-actions">
         <button className="btn btn-primary" type="button" onClick={craftOnce}>1회 제작</button>
         <button className="btn" type="button" disabled={steps.length >= 32} onClick={() => update({ steps: [...steps, step] })}>계획에 추가</button>
@@ -276,7 +314,7 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
           onClick={() => void simulate()}>계획 실험 실행</button>
         {running && <button type="button" className="btn" onClick={() => pending.current?.abort()}>실험 취소</button>}
       </div>
-      <small>실제 등장 가중치가 공개되지 않아 성공률과 비용은 추정치입니다. 매회 같은 시작 아이템과 목표 옵션을 사용합니다.</small>
+      <small>실제 결과 빈도가 공개되지 않아 이 반복 결과는 관측 확률이 아닌 모델 비교치입니다. 매회 같은 시작 아이템과 목표 옵션을 사용합니다.</small>
       {running && <p role="status">제작 계획을 반복 실험하고 있습니다…</p>}
       {simError && <p role="alert">{simError}</p>}
       {result && <section className="craft-section" aria-label="실험 결과" role="region">
@@ -299,6 +337,8 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
 export function CraftSimPanel(props: Props) {
   const base = props.db.bases.find(b => b.id === props.selection.baseId);
   return base
-    ? <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+    ? base.probabilityModel === 'unavailable'
+      ? <ReleaseCraftPlan key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+      : <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
     : <p>통합 DB에서 제작할 베이스를 선택하세요.</p>;
 }

@@ -1,10 +1,23 @@
-import type { CraftDb } from '../types/craftDb';
+import type { CraftBase, CraftDb, ReleaseCraftDb } from '../types/craftDb';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../types/pob2';
+import type { TradeStatDictionaryEntry, TradeStatDictionaryPayload } from './tradeStatDictionary';
 
-let treePromise: Promise<Pob2TreeData> | null = null;
+export type Pob2CalculationVersion = '0_5' | '1_0';
+
+const treePromises = new Map<Pob2CalculationVersion, Promise<Pob2TreeData>>();
 let launchTreePromise: Promise<Pob2TreeData> | null = null;
-let gemsPromise: Promise<Pob2GemsData> | null = null;
-let socketablesPromise: Promise<Pob2SocketablesData> | null = null;
+const gemsPromises = new Map<Pob2CalculationVersion, Promise<Pob2GemsData>>();
+const socketablesPromises = new Map<Pob2CalculationVersion, Promise<Pob2SocketablesData>>();
+
+const runtimeUrl = (version: Pob2CalculationVersion, file: string): string =>
+  version === '0_5' ? `/data/${file}` : `/data/pob2/1_0/${file}`;
+
+function withLaunchNames(tree: Pob2TreeData, names: Record<string, string>): Pob2TreeData {
+  for (const node of Object.values(tree.nodes)) {
+    if (node.officialPassiveId) node.nameKo = names[node.officialPassiveId];
+  }
+  return { ...tree, launchNamesKo: names };
+}
 
 async function fetchJson<T>(url: string): Promise<T> {
   const resp = await fetch(url);
@@ -14,17 +27,26 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await resp.json()) as T;
 }
 
-export function loadPob2TreeData(): Promise<Pob2TreeData> {
-  if (!treePromise) {
-    treePromise = fetchJson<Pob2TreeData>('/data/poe2-tree.json');
-  }
-  return treePromise;
+export function loadPob2TreeData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2TreeData> {
+  const cached = treePromises.get(version);
+  if (cached) return cached;
+  const pending = version === '1_0'
+    ? Promise.all([
+        fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json')),
+        fetchJson<Record<string, string>>('/data/poe2-launch-node-names-ko.json'),
+      ]).then(([tree, names]) => withLaunchNames(tree, names))
+    : fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json'));
+  treePromises.set(version, pending);
+  return pending;
 }
 
 /** Read-only official 1.0 graph. Kept separate from the calculator/input tree and its vendor pin. */
 export function loadPob2LaunchTreeData(): Promise<Pob2TreeData> {
   if (!launchTreePromise) {
-    launchTreePromise = fetchJson<Pob2TreeData>('/data/poe2-tree-1-0.json').catch((error) => {
+    launchTreePromise = Promise.all([
+      fetchJson<Pob2TreeData>('/data/poe2-tree-1-0.json'),
+      fetchJson<Record<string, string>>('/data/poe2-launch-node-names-ko.json'),
+    ]).then(([tree, names]) => withLaunchNames(tree, names)).catch((error) => {
       launchTreePromise = null;
       throw error;
     });
@@ -32,25 +54,124 @@ export function loadPob2LaunchTreeData(): Promise<Pob2TreeData> {
   return launchTreePromise;
 }
 
-export function loadPob2GemsData(): Promise<Pob2GemsData> {
-  if (!gemsPromise) {
-    gemsPromise = fetchJson<Pob2GemsData>('/data/poe2-gems.json');
-  }
-  return gemsPromise;
+export function loadPob2GemsData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2GemsData> {
+  const cached = gemsPromises.get(version);
+  if (cached) return cached;
+  const pending = fetchJson<Pob2GemsData>(runtimeUrl(version, 'poe2-gems.json'));
+  gemsPromises.set(version, pending);
+  return pending;
 }
 
-export function loadPob2SocketablesData(): Promise<Pob2SocketablesData> {
-  if (!socketablesPromise) {
-    socketablesPromise = fetchJson<Pob2SocketablesData>('/data/poe2-socketables.json');
-  }
-  return socketablesPromise;
+export function loadPob2SocketablesData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2SocketablesData> {
+  const cached = socketablesPromises.get(version);
+  if (cached) return cached;
+  const pending = fetchJson<Pob2SocketablesData>(runtimeUrl(version, 'poe2-socketables.json'));
+  socketablesPromises.set(version, pending);
+  return pending;
 }
 
 let craftDbPromise: Promise<CraftDb> | null = null;
 
+function craftStatShape(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2')
+    .replace(/\(?[+-]?\d+(?:\.\d+)?(?:\s*(?:-|~|–|to)\s*[+-]?\d+(?:\.\d+)?)?\)?/g, '#')
+    .replace(/\+#/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function officialExplicitStats(payload?: TradeStatDictionaryPayload): Map<string, TradeStatDictionaryEntry> {
+  const byShape = new Map<string, TradeStatDictionaryEntry | null>();
+  for (const entry of payload?.pairs ?? []) {
+    if (entry.group !== 'explicit' || !entry.id.startsWith('explicit.stat_')) continue;
+    const shape = craftStatShape(entry.textEn);
+    const previous = byShape.get(shape);
+    if (!byShape.has(shape)) byShape.set(shape, entry);
+    else if (previous === null) continue;
+    else if (previous && previous.id !== entry.id) byShape.set(shape, null);
+  }
+  return new Map([...byShape].flatMap(([shape, entry]) => entry ? [[shape, entry]] : []));
+}
+
+function mergeReleaseModStats(
+  releaseLines: string[],
+  releaseStats: CraftDb['mods'][number]['stats'],
+  legacyStats: CraftDb['mods'][number]['stats'],
+  officialByShape: ReadonlyMap<string, TradeStatDictionaryEntry>,
+): CraftDb['mods'][number]['stats'] {
+  const linesByShape = new Map<string, string[]>();
+  for (const line of releaseLines) {
+    const shape = craftStatShape(line);
+    linesByShape.set(shape, [...(linesByShape.get(shape) ?? []), line]);
+  }
+  const result = new Map<string, CraftDb['mods'][number]['stats'][number]>();
+  const acceptMapped = (stat: CraftDb['mods'][number]['stats'][number]) => {
+    const probes = stat.lines.length ? stat.lines : stat.textEn ? [stat.textEn] : [];
+    const shapes = probes.map(craftStatShape);
+    if (shapes.length === 0 || shapes.some((shape) => !linesByShape.has(shape))) return;
+    const official = shapes.length === 1 ? officialByShape.get(shapes[0]) : undefined;
+    const tradeHash = official?.id.replace(/^explicit\.stat_/, '') ?? stat.tradeHash;
+    result.set(tradeHash, {
+      tradeHash,
+      textEn: official?.textEn ?? stat.textEn,
+      textKo: official?.textKo ?? stat.textKo,
+      lines: shapes.flatMap((shape) => linesByShape.get(shape) ?? []),
+    });
+  };
+  for (const stat of releaseStats) acceptMapped(stat);
+  for (const stat of legacyStats) acceptMapped(stat);
+  for (const [shape, lines] of linesByShape) {
+    const official = officialByShape.get(shape);
+    if (!official) continue;
+    const tradeHash = official.id.replace(/^explicit\.stat_/, '');
+    result.set(tradeHash, { tradeHash, textEn: official.textEn, textKo: official.textKo, lines });
+  }
+  return [...result.values()];
+}
+
+export function mergeReleaseCraftDb(
+  legacy: CraftDb,
+  release: ReleaseCraftDb,
+  tradeStats?: TradeStatDictionaryPayload,
+): CraftDb {
+  const legacyBases = new Map(legacy.bases.map(base => [base.id, base]));
+  const legacyMods = new Map(legacy.mods.map(mod => [mod.id, mod]));
+  const bases: CraftBase[] = release.bases.map(({ poolKey, ...base }) => {
+    const previous = legacyBases.get(base.id);
+    const poolModIds = release.pools[poolKey];
+    if (!poolModIds?.length) throw new Error(`1.0 제작 풀 누락: ${base.id}`);
+    return {
+      ...base,
+      nameKo: base.nameKo ?? previous?.nameKo ?? null,
+      nameKoSource: base.nameKo ? base.nameKoSource : previous?.nameKoSource ?? null,
+      calculatorSupported: false,
+      poolModIds,
+    };
+  });
+  const officialByShape = officialExplicitStats(tradeStats);
+  const mods = release.mods.map(mod => ({
+    ...mod,
+    stats: mergeReleaseModStats(mod.lines, mod.stats, legacyMods.get(mod.id)?.stats ?? [], officialByShape),
+  }));
+  return {
+    ...legacy,
+    gameVersion: release.source.gameVersion,
+    releaseSource: release.source,
+    bases,
+    mods,
+  };
+}
+
 /** Separate from the workstation bundle so normal startup never reads the craft catalog. */
-export function loadCraftDb(): Promise<CraftDb> {
-  craftDbPromise ??= fetchJson<CraftDb>('/data/poe2-craft-db.json').catch((error) => {
+export function loadCraftDb(version: Pob2CalculationVersion = '1_0'): Promise<CraftDb> {
+  if (version === '0_5') return fetchJson<CraftDb>('/data/poe2-craft-db.json');
+  craftDbPromise ??= Promise.all([
+    fetchJson<CraftDb>('/data/poe2-craft-db.json'),
+    fetchJson<ReleaseCraftDb>('/data/poe2-release-craft-db.json'),
+    fetchJson<TradeStatDictionaryPayload>('/data/poe2-kakao-stats-ko-current.json'),
+  ]).then(([legacy, release, tradeStats]) => mergeReleaseCraftDb(legacy, release, tradeStats)).catch((error) => {
     craftDbPromise = null;
     throw error;
   });
@@ -63,11 +184,19 @@ export interface LoadedPob2Bundle {
   socketables: Pob2SocketablesData;
 }
 
-export async function loadFullPob2Bundle(): Promise<LoadedPob2Bundle> {
+export async function loadFullPob2Bundle(version: Pob2CalculationVersion = '0_5'): Promise<LoadedPob2Bundle> {
   const [tree, gems, socketables] = await Promise.all([
-    loadPob2TreeData(),
-    loadPob2GemsData(),
-    loadPob2SocketablesData(),
+    loadPob2TreeData(version),
+    loadPob2GemsData(version),
+    loadPob2SocketablesData(version),
   ]);
   return { tree, gems, socketables };
+}
+
+/** A 1.0 mode selects only 1.0 data; callers must never silently combine it with the 0.5 PoB2 VM. */
+export function calculationVersionForPatchMode(
+  patchMode: '0.5' | '1.0' | undefined,
+  treeVersion?: string,
+): Pob2CalculationVersion {
+  return patchMode === '1.0' || treeVersion === '1_0' ? '1_0' : '0_5';
 }

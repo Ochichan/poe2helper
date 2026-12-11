@@ -4,7 +4,7 @@ import { buildCodecClasses, compactTree, readPobTreeLua, resolvePob2Source } fro
 import { buildAnointSource, GGG_TREE_1_0 } from './sync-verified-tree-data.mjs';
 
 const pob = resolvePob2Source({
-  repo: 'PathOfBuildingCommunity/PathOfBuilding-PoE2', commit: '9749e7f08309c73b53f18513215fb3bfbc5d226e',
+  repo: 'PathOfBuildingCommunity/PathOfBuilding-PoE2', commit: '8522a8184509b53a9813fe296f57e9b6875925e1',
 });
 async function raw(repo, commit, file) {
   const url = `https://raw.githubusercontent.com/${repo}/${commit}/${file}`;

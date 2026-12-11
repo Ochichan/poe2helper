@@ -66,8 +66,8 @@ export interface MarketRateEntry {
   nameKo: string;
   nameEn?: string;
   priceEx: number;
-  change24h: number;
-  volumeLevel: '높음' | '보통' | '낮음';
+  change24h?: number;
+  volumeLevel?: '높음' | '보통' | '낮음';
   trend: number[];
   category: MarketCategory;
 }
@@ -177,7 +177,7 @@ export type ItemCategory =
 
 export type ForgemarkMaterialId = 'crimson_iron' | 'scarlet_hide' | 'vermilion_gold';
 
-export type BloodvialId = 'none' | 'komaki' | 'eldra' | 'rithva';
+export type BloodvialId = 'none' | 'komaki' | 'eldra' | 'rithva' | 'sevira';
 
 export interface ParsedModLine {
   id: string;
@@ -237,7 +237,8 @@ export interface BuildReforgePreset {
 
 export interface ReforgeCandidateOdd {
   mod: ModPoolEntry;
-  probability: number;
+  /** Client spawn flags are eligibility data, not an observed outcome probability. */
+  probability: null;
   isDesired: boolean;
   isHighValue: boolean;
 }
@@ -250,6 +251,7 @@ export interface ReforgeEvaluation {
   ineligibleReasonKo?: string;
   ineligibleReasonEn?: string;
   targetSlot: 'prefix' | 'suffix' | 'any';
+  probabilityKnown: false;
   hitProbability: number;
   highValueProbability: number;
   expectedAttempts: number;

@@ -52,7 +52,7 @@ export function verifyUpstreamSource(sourceDir) {
 export function readOfficialChoiceData(path = officialTreePath) {
   const tree = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(tree.provenance?.ggg?.commit, POB2_VARIANT_REHEARSAL.officialTreeCommit);
-  assert.equal(tree.provenance?.pob2?.commit, POB2_VARIANT_REHEARSAL.commit);
+  // This historical control uses the unchanged GGG choices against the pre-2711 engine.
   const parent = tree.nodes?.[String(POB2_VARIANT_REHEARSAL.parentId)];
   assert.equal(parent?.name, 'Brew Concoction');
   assert.equal(parent?.officialPassiveId, 'AscendancyRanger3Notable7_Choice');

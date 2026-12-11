@@ -123,6 +123,15 @@ function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
+function calculationPin(sourceDir) {
+  const versions = readFileSync(join(sourceDir, 'src', 'GameVersions.lua'), 'utf8');
+  const latest = versions.match(/latestTreeVersion\s*=\s*treeVersionList\[#treeVersionList\]/)
+    ? [...versions.matchAll(/"(\d+_\d+)"/g)].map((m) => m[1]).at(-1)
+    : versions.match(/latestTreeVersion\s*=\s*"(\d+_\d+)"/)?.[1];
+  if (!latest) throw new Error('cannot determine the PoB2 calculation tree version');
+  return { treeVersion: latest, gamePatch: null, coverage: 'pob2-generated-data-at-commit' };
+}
+
 function verify() {
   const pin = JSON.parse(readFileSync(pinPath, 'utf8'));
   const bundle = readFileSync(join(outDir, 'pob2-bundle.bin'));
@@ -200,6 +209,7 @@ async function main() {
           commit: src.commit,
           files: entries.length,
           rawBytes,
+          calculation: calculationPin(src.dir),
           bundleSha256: sha256(bundle),
           containerSha256: sha256(container),
         };

@@ -356,6 +356,8 @@ function ResistBreakdownRows({
 export function BuildCalcsPanel({ store }: PanelProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
+  const report = store.pob2Report;
+  const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
 
   const [section, setSection] = useState<CalcsSectionFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -397,10 +399,10 @@ export function BuildCalcsPanel({ store }: PanelProps) {
     breakdown.attributes.int,
   ];
 
-  const showMaxHit = section === 'all' || section === 'maxhit';
-  const showDefense = section === 'all' || section === 'defense';
-  const showResists = section === 'all' || section === 'resists';
-  const showOffense = section === 'all' || section === 'offense';
+  const showMaxHit = completeDpsAvailable && (section === 'all' || section === 'maxhit');
+  const showDefense = completeDpsAvailable && (section === 'all' || section === 'defense');
+  const showResists = completeDpsAvailable && (section === 'all' || section === 'resists');
+  const showOffense = completeDpsAvailable && (section === 'all' || section === 'offense');
 
   const { assumptions, ehp, maxHits, deflect, block, resistances, spirit, offense } = breakdown;
   const gradeTag = ehp.survivalGrade === '안정' ? 'tag-jade' : ehp.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson';
@@ -417,8 +419,10 @@ export function BuildCalcsPanel({ store }: PanelProps) {
                 className={`segmented-btn ${section === f.id ? 'active' : ''}`}
                 style={{ padding: '4px 10px', fontSize: 12.5 }}
                 onClick={() => setSection(f.id)}
+                disabled={!completeDpsAvailable}
+                title={!completeDpsAvailable ? '1.0 전체 캐릭터 계산은 검증 범위 밖입니다.' : undefined}
               >
-                {f.labelKo}
+                {f.labelKo}{!completeDpsAvailable ? ' (검증 불가)' : ''}
               </button>
             ))}
           </div>
@@ -467,6 +471,12 @@ export function BuildCalcsPanel({ store }: PanelProps) {
           )}
         </div>
       </section>
+
+      {!completeDpsAvailable && (
+        <section className="panel panel-body" role="status" aria-label="1.0 전체 캐릭터 계산 비활성">
+          전체 DPS, 방어, 저항, 자원과 최대 피격은 1.0 전체 의미론 검증 범위 밖입니다. 상단의 주무기 물리 기본률만 제한된 검증값입니다.
+        </section>
+      )}
 
       {showMaxHit && (
         <section className="panel" aria-label="피해 유형별 최대 피격">

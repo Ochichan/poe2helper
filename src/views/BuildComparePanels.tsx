@@ -11,6 +11,7 @@ import {
 } from '../engine/buildCompareEngine';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
 
 interface PanelProps {
   store: AppStore;
@@ -71,6 +72,9 @@ export function BuildComparePanel({ store }: PanelProps) {
   const report = store.pob2Report;
   const reference = store.pob2CompareRef;
   const referenceReport = store.pob2CompareReport;
+  const numericComparisonAvailable = Boolean(
+    report?.calculation.completeDpsAvailable && referenceReport?.calculation.completeDpsAvailable,
+  );
 
   const comparedProposal = useMemo(
     () => (reference?.proposalId ? store.aiProposals.find((p) => p.id === reference.proposalId) ?? null : null),
@@ -85,11 +89,11 @@ export function BuildComparePanel({ store }: PanelProps) {
 
   // When inspecting an AI proposal, show `proposal - current` so positive deltas always mean proposal gains.
   const rows = useMemo(() => {
-    if (!report || !referenceReport) return [];
+    if (!report || !referenceReport || !numericComparisonAvailable) return [];
     return isProposalCompare
       ? compareBuildReports(referenceReport, report)
       : compareBuildReports(report, referenceReport);
-  }, [report, referenceReport, isProposalCompare]);
+  }, [report, referenceReport, isProposalCompare, numericComparisonAvailable]);
 
   const structure = useMemo(() => {
     if (!bundle || !reference) return null;
@@ -102,11 +106,13 @@ export function BuildComparePanel({ store }: PanelProps) {
       skill: (id) => bundle.gems.activeSkills.find((gem) => gem.id === id)?.nameKo ?? id,
     });
   }, [bundle, reference, store.pob2State]);
-  const shownRows = changedOnly ? rows.filter((row) => row.delta !== 0) : rows;
+  const comparableRows = numericComparisonAvailable ? rows : [];
+  const shownRows = changedOnly ? comparableRows.filter((row) => row.delta !== 0) : comparableRows;
   const effectiveProposalDraftId = proposalDraftId || store.aiProposals[0]?.id || '';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {report && <CalculationCoverageNotice report={report} />}
       {store.aiProposals.length > 0 && (
         <section className="panel panel-body" aria-label="AI 빌드 코치 제안 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -328,7 +334,7 @@ export function BuildComparePanel({ store }: PanelProps) {
         <>
           <section className="panel" aria-label="수치 비교">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
-              <h2 className="panel-title">수치 비교</h2>
+              <h2 className="panel-title">{numericComparisonAvailable ? '수치 비교' : '전체 수치 비교 · 검증 범위 외'}</h2>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 <input type="checkbox" checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />
                 다른 항목만
@@ -383,7 +389,7 @@ export function BuildComparePanel({ store }: PanelProps) {
             </div>
             {shownRows.length === 0 && (
               <p style={{ margin: 0, padding: '14px 18px', fontSize: 13, color: 'var(--text-secondary)' }}>
-                두 빌드의 수치가 모두 같습니다.
+                {numericComparisonAvailable ? '두 빌드의 수치가 모두 같습니다.' : '구성 차이만 표시합니다. 1.0 전체 캐릭터 수치는 검증 범위 밖입니다.'}
               </p>
             )}
           </section>

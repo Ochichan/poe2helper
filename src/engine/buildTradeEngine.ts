@@ -1,3 +1,4 @@
+import { activeGearSet, equipActiveSlot, gearInWeaponSet } from './activeGear';
 import {
   GEAR_SLOT_LABELS_KO,
   createGearSlotFromPastedItem,
@@ -249,47 +250,12 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
 ];
 
 function withAddedModOnSlot(state: Pob2BuildState, slotId: GearSlotId, modLine: string): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand') && !state.weaponSet2Shared?.[slotId]) {
-    return {
-      ...state,
-      weaponSet2: {
-        ...state.weaponSet2,
-        [slotId]: {
-          ...state.weaponSet2[slotId],
-          modLines: [...state.weaponSet2[slotId].modLines, modLine],
-        },
-      },
-    };
-  }
-  return {
-    ...state,
-    gear: {
-      ...state.gear,
-      [slotId]: {
-        ...state.gear[slotId],
-        modLines: [...state.gear[slotId].modLines, modLine],
-      },
-    },
-  };
+  const item = gearInWeaponSet(state, activeGearSet(state))[slotId];
+  return equipActiveSlot(state, slotId, { ...item, modLines: [...item.modLines, modLine] });
 }
 
 function withReplacedSlot(state: Pob2BuildState, slotId: GearSlotId, candidate: EquippedGearSlot): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand') && !state.weaponSet2Shared?.[slotId]) {
-    return {
-      ...state,
-      weaponSet2: {
-        ...state.weaponSet2,
-        [slotId]: candidate,
-      },
-    };
-  }
-  return {
-    ...state,
-    gear: {
-      ...state.gear,
-      [slotId]: candidate,
-    },
-  };
+  return equipActiveSlot(state, slotId, candidate);
 }
 
 export function computeSlotStatWeights(
@@ -397,7 +363,12 @@ export function comparePastedItemAgainstSlot(
   const slotId = slotOverride ?? guessGearSlotFromItemText(rawText);
   const effectiveGear = resolveEffectiveGear(state);
   const current = effectiveGear[slotId];
-  const candidate = createGearSlotFromPastedItem(slotId, rawText, parsed);
+  const candidate = createGearSlotFromPastedItem(
+    slotId,
+    rawText,
+    parsed,
+    gemsData.version === '1_0' ? gemsData.releaseWeaponClasses : undefined,
+  );
 
   const before = calculatePob2Build(tree, gemsData, socketablesData, state);
   const after = calculatePob2Build(tree, gemsData, socketablesData, withReplacedSlot(state, slotId, candidate));

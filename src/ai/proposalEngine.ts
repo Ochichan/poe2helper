@@ -1,3 +1,4 @@
+import { activeGearSet, emptyThirdWeaponSet, gearInWeaponSet } from '../engine/activeGear';
 import {
   POE2_ITEM_BASES,
   POE2_UNIQUE_ITEMS,
@@ -222,7 +223,8 @@ function isSlotCompatible(expected: GearSlotId, actual: GearSlotId): boolean {
 }
 
 function getEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, weaponSet?: 1 | 2): EquippedGearSlot | undefined {
-  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  const targetSet = weaponSet ?? activeGearSet(state);
+  if (targetSet === 3) return gearInWeaponSet(state, targetSet)[slotId];
   if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
     if (state.weaponSet2Shared?.[slotId]) return state.gear[slotId];
     return (state.weaponSet2 ?? createWeaponSet2FromGear(state.gear))[slotId];
@@ -234,7 +236,11 @@ function setEffectiveGearSlot(state: Pob2BuildState, slotId: GearSlotId, item: E
   if (weaponSet !== undefined && slotId !== 'weapon' && slotId !== 'offhand') {
     return `${slotId} 슬롯은 무기 세트별 대상이 아닙니다.`;
   }
-  const targetSet = weaponSet ?? state.activeWeaponSet ?? 1;
+  const targetSet = weaponSet ?? activeGearSet(state);
+  if (targetSet === 3 && (slotId === 'weapon' || slotId === 'offhand')) {
+    state.weaponSet3 = { ...(state.weaponSet3 ?? emptyThirdWeaponSet()), [slotId]: item };
+    return null;
+  }
   if (targetSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
     if (state.weaponSet2Shared?.[slotId]) {
       return `무기 세트 II의 ${slotId} 슬롯은 무기 I과 공유 중입니다. I/II 동시 변경을 명시하지 않은 제안은 적용할 수 없습니다.`;
@@ -744,6 +750,12 @@ function fastWeaponSetMetrics(report: Pob2CalcReport) {
   };
 }
 
+function canVerifyProposal(bundle: LoadedPob2Bundle, state: Pob2BuildState): boolean {
+  return bundle.tree.version === '0_5' && state.patchMode !== '1.0' && state.treeVersion !== '1_0';
+}
+
+const proposalCoverageError = '선택한 버전에서는 제안 전후의 전체 DPS를 검증할 수 없습니다.';
+
 export function simulateBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
@@ -765,6 +777,9 @@ export function simulateBuildProposal(
     currentState,
     operations,
   );
+  if (!canVerifyProposal(bundle, currentState) || !canVerifyProposal(bundle, nextState)) {
+    return { ok: false, warningsKo, errorKo: proposalCoverageError };
+  }
   if (operations.some(isWeaponSetCoordinatedOperation) && warningsKo.length > 0) {
     return {
       ok: false,
@@ -1036,10 +1051,14 @@ export function applyBuildProposal(
         '제안 생성 이후 빌드가 변경되어 구(stale) 제안을 적용할 수 없습니다. 현재 빌드 기준으로 다시 제안을 생성해 주세요.',
     };
   }
+  if (!canVerifyProposal(bundle, currentState) || (proposal.simulatedState && !canVerifyProposal(bundle, proposal.simulatedState))) {
+    return { ok: false, errorKo: proposalCoverageError };
+  }
   if (proposal.simulatedState) {
     return { ok: true, nextState: structuredClone(proposal.simulatedState) };
   }
   const reapplied = applyProposalOperationsToClone(bundle, currentState, proposal.operations);
+  if (!canVerifyProposal(bundle, reapplied.nextState)) return { ok: false, errorKo: proposalCoverageError };
   if (proposal.operations.some(isWeaponSetCoordinatedOperation) && reapplied.warningsKo.length > 0) {
     return {
       ok: false,

@@ -54,7 +54,7 @@ function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: A
         {facts.bosses.length > 0 && <details><summary>보스 데이터 ID</summary>
           <ul>{facts.bosses.map(id => <li key={id}>{id}</li>)}</ul>
         </details>}
-        <small>RePoE 0.5.5.10 · PoB2 보상 자료</small>
+        <small>{facts.act >= 5 ? 'ExileData 1.0.0.1 · GGG 클라이언트 구역 자료' : 'RePoE 0.5.5.10 · PoB2 보상 자료'}</small>
       </details>}
       {guide.skippable !== null && <span className="panel-hint">{guide.skippable ? '선택 동선' : '캠페인 진행 동선'}</span>}
       {rewards.length > 0 && <div className="campaign-zone-rewards">{rewards.map((step) =>

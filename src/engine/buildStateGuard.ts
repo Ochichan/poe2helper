@@ -1,3 +1,4 @@
+import { hasThirdWeaponSet } from './activeGear';
 import { POE2_ATLAS_NODES, resolveAtlasNodeId } from '../data/poe2AtlasTree';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
@@ -78,6 +79,12 @@ const isAttributeNodeChoices = (value: unknown): boolean =>
   (isRecord(value) &&
     Object.keys(value).length <= ATTRIBUTE_CHOICES_MAX_ENTRIES &&
     Object.entries(value).every(([key, choice]) => isNodeId(key) && (choice === 'str' || choice === 'dex' || choice === 'int')));
+
+const isVariantOverrides = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.keys(value).length <= ATTRIBUTE_CHOICES_MAX_ENTRIES &&
+    Object.entries(value).every(([nodeId, effectId]) => isNodeId(nodeId) && typeof effectId === 'string' && isNodeId(effectId)));
 
 const isPobConfig = (value: unknown): boolean =>
   value === undefined ||
@@ -179,6 +186,10 @@ const isPassivePointBudget = (value: unknown): boolean =>
 
 export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
   if (!isRecord(value)) return false;
+  if (value.activeWeaponSet === 3 && (!Array.isArray(value.allocatedNodeIds) || !hasThirdWeaponSet({
+    classId: String(value.classId), ascendancyId: String(value.ascendancyId), allocatedNodeIds: value.allocatedNodeIds,
+    patchMode: value.patchMode as Pob2BuildState['patchMode'], treeVersion: String(value.treeVersion ?? ''),
+  }))) return false;
   const { gear, skills } = value;
   return (
     isText(value.buildName) &&
@@ -198,9 +209,10 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     (value.config === undefined || isRecord(value.config)) &&
     (value.patchMode === undefined || value.patchMode === '0.5' || value.patchMode === '1.0') &&
     (value.treeVersion === undefined || (isText(value.treeVersion) && value.treeVersion.length <= 32)) &&
-    (value.activeWeaponSet === undefined || value.activeWeaponSet === 1 || value.activeWeaponSet === 2) &&
+    (value.activeWeaponSet === undefined || value.activeWeaponSet === 1 || value.activeWeaponSet === 2 || value.activeWeaponSet === 3) &&
     (value.weaponSet2 === undefined ||
       (isRecord(value.weaponSet2) && isGearSlotItem(value.weaponSet2.weapon) && isGearSlotItem(value.weaponSet2.offhand))) &&
+    (value.weaponSet3 === undefined || (isRecord(value.weaponSet3) && isGearSlotItem(value.weaponSet3.weapon) && isGearSlotItem(value.weaponSet3.offhand))) &&
     isWeaponSetShared(value.weaponSet2Shared) &&
     isFlaskList(value.flasks) &&
     isCharmList(value.charms) &&
@@ -226,6 +238,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             GEAR_SLOTS.every((slot) => isGearSlotItem((gs.gear as Record<string, unknown>)[slot])) &&
             (gs.weaponSet2 === undefined ||
               (isRecord(gs.weaponSet2) && isGearSlotItem(gs.weaponSet2.weapon) && isGearSlotItem(gs.weaponSet2.offhand))) &&
+            (gs.weaponSet3 === undefined || (isRecord(gs.weaponSet3) && isGearSlotItem(gs.weaponSet3.weapon) && isGearSlotItem(gs.weaponSet3.offhand))) &&
             isWeaponSetShared(gs.weaponSet2Shared),
         ))) &&
     (value.activeGearSetId === undefined || isText(value.activeGearSetId)) &&
@@ -239,6 +252,8 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isRecord(spec) &&
             isText(spec.id) &&
             isText(spec.nameKo) &&
+            (spec.classId === undefined || isText(spec.classId)) &&
+            (spec.ascendancyId === undefined || isText(spec.ascendancyId)) &&
             isNodeIdList(spec.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
             (spec.treeVersion === undefined || (isText(spec.treeVersion) && spec.treeVersion.length <= 32)) &&
             isRecord(spec.socketedJewels) &&
@@ -246,12 +261,14 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isWeaponSetNodes(spec.weaponSetNodes) &&
             isJewelItems(spec.jewelItems) &&
             isAttributeNodeChoices(spec.attributeNodeChoices) &&
+            isVariantOverrides(spec.variantOverrides) &&
             (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
         ))) &&
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
     validAtlasIds(value.atlasNodeIds) &&
     isJewelItems(value.jewelItems) &&
     isAttributeNodeChoices(value.attributeNodeChoices) &&
+    isVariantOverrides(value.variantOverrides) &&
     isPobConfig(value.pobConfig) &&
     isPobConfig(value.pobMappedAtImport) &&
     isNodeIdList(value.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
@@ -279,13 +296,14 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
           (Array.isArray(setup.supportCorruptLevels) && setup.supportCorruptLevels.length <= 5 && setup.supportCorruptLevels.every(isCorruptLevel))) &&
         (setup.groupName === undefined || isText(setup.groupName)) &&
         (setup.includeInFullDps === undefined || typeof setup.includeInFullDps === 'boolean') &&
-        (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2) &&
+        (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2 || setup.weaponSet === 3) &&
+        (setup.allowedWeaponSets === undefined || (Array.isArray(setup.allowedWeaponSets) && setup.allowedWeaponSets.length <= 3 && setup.allowedWeaponSets.every(id => id === 1 || id === 2 || id === 3))) &&
         (setup.weaponSetExcluded === undefined || typeof setup.weaponSetExcluded === 'boolean') &&
         (setup.disabledSupportIndices === undefined ||
           (Array.isArray(setup.disabledSupportIndices) &&
             setup.disabledSupportIndices.every((idx) => isWholeInRange(idx, 0, 4)))) &&
         (setup.grantedBySlot === undefined || GEAR_SLOTS.includes(setup.grantedBySlot as GearSlotId)) &&
-        (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2) &&
+        (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) &&
         (setup.count === undefined || isWholeInRange(setup.count, 1, 50)),
     ) &&
     isFormatDiagnostics(value.formatDiagnostics) &&
@@ -354,6 +372,7 @@ export function capItemTextBudget(
   };
 
   const gear = fitGear(state.gear);
+  const weaponSet3 = fitPair(state.weaponSet3);
   const weaponSet2 = fitPair(state.weaponSet2);
   const flasks = fitList(state.flasks);
   const charms = fitList(state.charms);
@@ -368,12 +387,13 @@ export function capItemTextBudget(
   });
   const gearSets = state.gearSets?.map((set) => {
     const setGear = fitGear(set.gear);
+    const set3 = fitPair(set.weaponSet3);
     const setPair = fitPair(set.weaponSet2);
     const setFlasks = fitList(set.flasks);
     const setCharms = fitList(set.charms);
-    return setGear === set.gear && setPair === set.weaponSet2 && setFlasks === set.flasks && setCharms === set.charms
+    return set3 === set.weaponSet3 && setGear === set.gear && setPair === set.weaponSet2 && setFlasks === set.flasks && setCharms === set.charms
       ? set
-      : { ...set, gear: setGear, weaponSet2: setPair, flasks: setFlasks, charms: setCharms };
+      : { ...set, gear: setGear, weaponSet2: setPair, weaponSet3: set3, flasks: setFlasks, charms: setCharms };
   });
 
   if (droppedCount === 0) return { state, droppedCount };
@@ -381,6 +401,7 @@ export function capItemTextBudget(
     state: {
       ...state,
       gear,
+      ...(weaponSet3 ? { weaponSet3 } : {}),
       ...(weaponSet2 ? { weaponSet2 } : {}),
       ...(flasks ? { flasks } : {}),
       ...(charms ? { charms } : {}),

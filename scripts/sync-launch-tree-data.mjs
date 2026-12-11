@@ -26,7 +26,7 @@ const OVERRIDES_OUTPUT = path.join(ROOT, 'src', 'data', 'launchTreeClassOverride
 
 export const POB2_TREE_1_0 = {
   repo: 'PathOfBuildingCommunity/PathOfBuilding-PoE2',
-  commit: '9749e7f08309c73b53f18513215fb3bfbc5d226e',
+  commit: '8522a8184509b53a9813fe296f57e9b6875925e1',
   treeVersion: '1_0',
 };
 
@@ -52,9 +52,15 @@ function readableText(value) {
     .trim();
 }
 
-function compactChoiceEffects(node) {
+function compactChoiceEffects(node, pobNode) {
   if (!Array.isArray(node.variantEffects)) return undefined;
-  const effects = node.variantEffects.map((effect) => {
+  const options = Object.values(pobNode.options ?? {});
+  if (options.length !== node.variantEffects.length) throw new Error(`Choice count differs for ${node.id}`);
+  const effects = node.variantEffects.map((effect, i) => {
+    const option = options[i];
+    if (String(option.effectId) !== String(effect.effect) || !option.name) {
+      throw new Error(`Choice ID differs for ${node.id} at option ${i + 1}`);
+    }
     const stats = Array.isArray(effect.stats) ? effect.stats.map(readableText).filter(Boolean) : [];
     const grantedSkill = effect.grantedSkill?.name || effect.grantedSkill?.typeLine;
     const grantedSkillProperties = (effect.grantedSkill?.properties ?? []).map((property) => {
@@ -67,6 +73,7 @@ function compactChoiceEffects(node) {
     ).filter(Boolean))];
     return {
       id: String(effect.effect),
+      name: option.name,
       ...(grantedSkill ? { grantedSkill: readableText(grantedSkill) } : {}),
       ...(grantedSkillProperties.length ? { grantedSkillProperties } : {}),
       ...(grantedSkillStats.length ? { grantedSkillStats } : {}),
@@ -92,13 +99,48 @@ export function buildLaunchTreeData(official, parsedPobTree) {
       node.recipe = recipe;
       displayedRecipeCount += 1;
     }
-    const choiceEffects = compactChoiceEffects(source);
+    const choiceEffects = compactChoiceEffects(source, parsedPobTree.nodes[id]);
     if (choiceEffects) {
       node.choiceEffects = choiceEffects;
       choiceNodeCount += 1;
     }
     if (source.isMultipleChoiceOption) node.choiceOption = true;
     if (source.multipleChoiceParent != null) node.choiceParentId = String(source.multipleChoiceParent);
+  }
+
+  // GGG encodes choice-dependent branches with exact unlockConstraint effect IDs. Pair each
+  // released node with the blank positional node that shares its orbit slot. Official ID
+  // substrings are deliberately not used: placeholder/mastery names are not reliable indices.
+  for (const [parentId, parent] of Object.entries(tree.nodes)) {
+    const effectIds = (parent.choiceEffects ?? []).map((effect) => effect.id);
+    if (effectIds.length === 0) continue;
+    const effectIdSet = new Set(effectIds);
+    const conditional = Object.entries(official.nodes ?? {}).flatMap(([nodeId, source]) => {
+      if (!tree.nodes[nodeId]) return [];
+      const unlockEffectIds = (source.unlockConstraint?.nodes ?? [])
+        .map(String)
+        .filter((effectId) => effectIdSet.has(effectId));
+      return unlockEffectIds.map((effectId) => ({ nodeId, effectId, source }));
+    });
+    if (conditional.length === 0) continue;
+    const slots = (official.nodes?.[parentId]?.out ?? []).flatMap((placeholderIdRaw) => {
+      const placeholderNodeId = String(placeholderIdRaw);
+      const placeholder = official.nodes?.[placeholderNodeId];
+      if (!placeholder || !tree.nodes[placeholderNodeId]) return [];
+      const nodesByEffectId = Object.fromEntries(effectIds.flatMap((effectId) => {
+        const matches = conditional.filter((entry) =>
+          entry.effectId === effectId &&
+          entry.source.orbit === placeholder.orbit &&
+          entry.source.orbitIndex === placeholder.orbitIndex
+        );
+        if (matches.length > 1) throw new Error(`Multiple conditional nodes for ${parentId}/${effectId}/${placeholderNodeId}`);
+        return matches.length === 1 ? [[effectId, matches[0].nodeId]] : [];
+      }));
+      return Object.keys(nodesByEffectId).length === effectIds.length
+        ? [{ placeholderNodeId, nodesByEffectId }]
+        : [];
+    });
+    if (slots.length > 0) parent.choiceBranches = slots;
   }
 
   for (const cls of tree.classes) {

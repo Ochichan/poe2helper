@@ -3,6 +3,7 @@ import type { Pob2CalcReport } from '../../src/types/pob2';
 /** The fields of a report that existed before the settings tab, in a form that compares as JSON. */
 export function legacyReportDigest(report: Pob2CalcReport) {
   const {
+    calculation: _calculation,
     activeSkill,
     activeSetup,
     topNextSupports,

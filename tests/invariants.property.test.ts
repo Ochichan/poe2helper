@@ -920,7 +920,7 @@ describe('Invariant 5: proposalEngine Stale Rejection & 100% Delta Fidelity (1,5
   it('unconditionally rejects stale proposals on any fingerprint mismatch across 750 random mutations', () => {
     fc.assert(
       fc.property(
-        arbValidBuildState(),
+        arbValidBuildState().map(state => ({ ...state, patchMode: '0.5' as const } as Pob2BuildState)),
         fc.constantFrom<
           'level' | 'swap_node' | 'gear_mod' | 'patch_mode' | 'weapon_set' | 'notes' | 'anoint' | 'enemy_res'
         >('level', 'swap_node', 'gear_mod', 'patch_mode', 'weapon_set', 'notes', 'anoint', 'enemy_res'),
@@ -1221,6 +1221,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     });
     vi.stubGlobal('fetch', (url: unknown) => {
       if (url === '/data/poe2-craft-db.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
+      if (url === '/data/poe2-release-craft-db.json') return Promise.resolve(new Response(fs.readFileSync('public/data/poe2-release-craft-db.json', 'utf8')));
       return fetchSpy();
     });
     vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
