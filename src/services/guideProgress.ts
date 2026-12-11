@@ -3,6 +3,7 @@ import type { ImportedGuide } from '../engine/guideImportEngine';
 const STORAGE_KEY = 'wraeclast.guide-progress.v1';
 export interface GuideProgress {
   guide: ImportedGuide;
+  selectedClass?: string;
   checked: string[];
   starred: string[];
   translation: string;
@@ -16,7 +17,8 @@ export function readGuideProgress(): GuideProgress | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as GuideProgress | null;
     const g = saved?.guide;
-    if (!saved || !g || typeof g.title !== 'string' || typeof g.body !== 'string' ||
+    if (!saved || !g || (saved.selectedClass !== undefined && typeof saved.selectedClass !== 'string') ||
+        (g.originalText !== undefined && typeof g.originalText !== 'string') || typeof g.title !== 'string' || typeof g.body !== 'string' ||
         !strings(saved.checked) || !strings(saved.starred) ||
         typeof saved.translation !== 'string' || typeof saved.sourceUrl !== 'string' ||
         !Array.isArray(g.stages) || !Array.isArray(g.options) || !Array.isArray(g.glossary) ||

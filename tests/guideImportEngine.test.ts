@@ -1,3 +1,5 @@
+import { officialGuideFromImport, workstationFromGuide } from '../src/engine/guideExport';
+import { parseOfficialBuildJson, serializeOfficialBuildJson } from '../src/engine/buildCalcEngine';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildGuideRegex, parseBuildGuide } from '../src/engine/guideImportEngine';
@@ -146,4 +148,25 @@ it('resolves a shared gem name explicitly identified as a support while preservi
     ['SparkPlayer', null], ['SupportUnleashPlayer', 'SparkPlayer'], ['SupportRapidCastingPlayer', 'SparkPlayer'],
   ]);
   expect(guide.stages[1].gems.map(g => [g.id, g.kind])).toEqual([['UnleashPlayer', 'active']]);
+});
+
+describe('1.0 듀얼리스트 .build 가이드', () => {
+  const launch = { ...bundle, tree: data('tree-1-0') } satisfies LoadedPob2Bundle;
+  it.each([
+    ['Master at Arms', 'Duelist1', 'Karui Artefacts', 'AscendancyDuelist1Style3Choice3Notable1'],
+    ['Knight', 'Duelist2', 'Honourbound', 'AscendancyDuelist2Notable7'],
+    ['Master at Arms', 'Duelist1', 'Lessons in War', 'AscendancyDuelist1StyleSelection2'],
+  ])('%s retains its official ascendancy and passive ID through .build export', (asc, id, notable, passiveId) => {
+    const text = ['Duelist / ' + asc, 'Passives', notable, 'Skills', 'Spark'].join('\n');
+    const guide = parseBuildGuide(text, launch, db);
+    expect(guide).toMatchObject({ classId: 'Duelist', ascendancyId: asc });
+    const definition = launch.tree.classes.find((c: { id: string }) => c.id === 'Duelist');
+    expect(definition.ascendancies.find((a: { name: string }) => a.name === asc).officialId).toBe(id);
+    const output = serializeOfficialBuildJson(officialGuideFromImport(guide, 'Duelist', ''));
+    const file = JSON.parse(output);
+    expect(file.ascendancy).toBe(id);
+    expect(file.passives).toContain(passiveId);
+    expect(JSON.parse(serializeOfficialBuildJson(parseOfficialBuildJson(output)!))).toEqual(file);
+    expect(workstationFromGuide(guide, guide.stages[0].id, 'Duelist', bundle)).toBeNull();
+  });
 });

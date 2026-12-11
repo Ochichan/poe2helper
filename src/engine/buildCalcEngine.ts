@@ -1,3 +1,4 @@
+import { duelistAscendancies } from '../data/duelistAscendancies';
 import classTable from '../data/pob2CodecClasses.json';
 import {
   PASSIVE_TREE_NODES,
@@ -166,6 +167,7 @@ export function calculateBuildStats(
 }
 
 export function officialAscendancyId(className: string, ascendancy: string): string {
+  if (className === 'Duelist') return duelistAscendancies.find(asc => asc.name === ascendancy)?.id ?? ascendancy;
   const classes: Record<string, { ascendancies: Record<string, { internalId: string }> }> = classTable.classes;
   return classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
 }
@@ -223,7 +225,7 @@ function parsePassive(value: unknown): string | OfficialBuildPassive | null {
   const level_interval = parseLevelInterval(value.level_interval);
   const additional_text = optionalText(value.additional_text);
   if (level_interval === null || additional_text === null ||
-    (value.weapon_set !== undefined && (!Number.isInteger(value.weapon_set) || (value.weapon_set as number) < 0 || (value.weapon_set as number) > 2))) return null;
+    (value.weapon_set !== undefined && (!Number.isInteger(value.weapon_set) || (value.weapon_set as number) < 0 || (value.weapon_set as number) > 3))) return null;
   return {
     id: value.id,
     ...(level_interval === undefined ? {} : { level_interval }),
@@ -314,7 +316,7 @@ function compatibilityIntervals(
       max_level: Math.max(1, max_level),
       title: ranges.size === 1 ? name : `레벨 ${min_level}~${max_level}`,
       skills_note: skillNotes.join('\n') || (index === 0 ? description : ''),
-      weapon_note: notes(['Weapon1', 'Weapon2', 'Offhand1', 'Offhand2', 'Shield1', 'Quiver1']),
+      weapon_note: notes(['Weapon1', 'Weapon2', 'Weapon3', 'Offhand1', 'Offhand2', 'Offhand3', 'Shield1', 'Quiver1']),
       armour_note: notes(['BodyArmour1', 'Helm1', 'Gloves1', 'Boots1']),
       ring_amulet_note: notes(['Ring1', 'Ring2', 'Amulet1', 'Belt1']),
     };

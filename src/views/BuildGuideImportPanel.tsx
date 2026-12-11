@@ -1,12 +1,13 @@
+import { resolveLaunchClassTree } from '../engine/launchTreeClassOverrides';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
 import { Star } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
-import { officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
+import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import { fetchGuidePage, translateGuideText } from '../services/guidePage';
 import { readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
-import { loadCraftDb, loadFullPob2Bundle } from '../services/pob2DataLoader';
+import { loadCraftDb, loadFullPob2Bundle, loadPob2LaunchTreeData } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import './build/guideImport.css';
 
@@ -21,7 +22,6 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const [draft, setDraft] = useState('');
   const [language, setLanguage] = useState<'ko' | 'en'>('ko');
   const [stageChoice, setStageChoice] = useState('');
-  const [classChoice, setClassChoice] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState(false);
   const [busy, setBusy] = useState('');
@@ -63,17 +63,35 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       const source = fromUrl ? await fetchGuidePage(url) : draft;
       const [bundle, db] = await Promise.all([loadFullPob2Bundle(), loadCraftDb()]);
       if (signal.aborted) return;
-      const guide = parseBuildGuide(source, bundle, db);
+      let guide = parseBuildGuide(source, bundle, db);
+      if (guide.classId === 'Duelist') {
+        const tree = resolveLaunchClassTree(await loadPob2LaunchTreeData(), 'Duelist');
+        if (signal.aborted) return;
+        guide = parseBuildGuide(source, { ...bundle, tree }, db);
+      }
       const original = progress && JSON.stringify(guide) === JSON.stringify(progress.guide) ? progress : null;
       update({ guide, checked: original?.checked ?? [], starred: original?.starred ?? [],
         translation: original?.translation ?? '', sourceUrl: fromUrl ? url.trim() : '' });
-      setClassChoice('');
       setStageChoice('');
     });
   }
 
   const guide = progress?.guide;
-  const classId = classChoice || guide?.classId || '';
+  const classId = progress?.selectedClass ?? guide?.classId ?? '';
+  function chooseClass(next: string) {
+    if (!progress || !guide) return;
+    if ((next === 'Duelist') === (classId === 'Duelist')) {
+      update({ ...progress, selectedClass: next });
+      return;
+    }
+    void run('패시브 대조 중', async (signal) => {
+      const [bundle, db] = await Promise.all([loadFullPob2Bundle(), loadCraftDb()]);
+      const tree = next === 'Duelist' ? resolveLaunchClassTree(await loadPob2LaunchTreeData(), next) : bundle.tree;
+      if (signal.aborted) return;
+      const parsed = parseBuildGuide(guide.originalText ?? guide.body, { ...bundle, tree }, db);
+      update({ ...progress, selectedClass: next, guide: { ...guide, passives: parsed.passives } });
+    });
+  }
   const stage = guide?.stages.find((s) => s.id === stageChoice) ??
     guide?.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide?.stages[0];
   const regex = guide && progress ? buildGuideRegex(guide.options, progress.starred, language) : '';
@@ -163,16 +181,18 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             {progress.translation && <p className="guide-prose">{progress.translation}</p>}
           </details>
           <div className="guide-actions">
-            <label>빌드 클래스 <select className="select" value={classId} onChange={(e) => setClassChoice(e.target.value)}>
+            <label>빌드 클래스 <select className="select" value={classId} disabled={!!busy} onChange={(e) => chooseClass(e.target.value)}>
               <option value="" disabled>클래스 선택</option>
+              {!store.pob2Bundle?.tree.classes.some(c => c.id === 'Duelist') && <option value="Duelist">듀얼리스트</option>}
               {store.pob2Bundle?.tree.classes.map((c) => <option key={c.id} value={c.id}>{c.nameKo}</option>)}
             </select></label>
             {guide.stages.length > 1 && <label>워크스테이션 구간 <select className="select" value={stage?.id ?? ''} onChange={(e) => setStageChoice(e.target.value)}>
               {guide.stages.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
             </select></label>}
           </div>
+          {classId === 'Duelist' && <p className="panel-hint">듀얼리스트는 1.0 .build 가이드로 저장할 수 있습니다. 현재 PoB2 계산기는 0.5 트리를 사용합니다.</p>}
           <div className="guide-actions">
-            <button type="button" className="btn btn-primary" disabled={!!busy || !classId || !store.pob2Bundle || !stage?.gems.some((g) => g.kind === 'active')}
+            <button type="button" className="btn btn-primary" disabled={!!busy || !store.pob2Bundle?.tree.classes.some(c => c.id === classId) || !guideStageHasCalculableSkill(stage, store.pob2Bundle)}
               onClick={() => {
                 if (!stage || !store.pob2Bundle) return;
                 const state = workstationFromGuide(guide, stage.id, classId, store.pob2Bundle);

@@ -12,7 +12,7 @@ import type {
 } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
-interface PassiveTreeCanvasProps {
+type PassiveTreeCanvasProps = {
   tree: Pob2TreeData;
   socketables: Pob2SocketablesData;
   classId: string;
@@ -29,7 +29,6 @@ interface PassiveTreeCanvasProps {
   displayWeaponSetNodes?: Pob2WeaponSetNodes;
   treeEditMode?: 'main' | 'ws1' | 'ws2';
   viewFilter?: 'all' | 'set1' | 'set2';
-  allocationState: Pob2BuildState;
   anointedNodeId?: string | null;
   powerHighlightIds: Set<string>;
   proposalAddedIds?: Set<string>;
@@ -44,7 +43,7 @@ interface PassiveTreeCanvasProps {
   onAllocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
   onUnallocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
   onResetFocusMain?: () => void;
-}
+} & ({ readOnly: true; allocationState?: never } | { readOnly?: false; allocationState: Pob2BuildState });
 
 /** Runs `draw` on the next animation frame after `deps` change, so bursts of updates paint once. */
 function useAnimationFrameEffect(draw: () => void, deps: DependencyList): void {
@@ -86,6 +85,7 @@ export function PassiveTreeCanvas({
   onAllocateWeaponSetNode,
   onUnallocateWeaponSetNode,
   onResetFocusMain,
+  readOnly,
 }: PassiveTreeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -151,15 +151,15 @@ export function PassiveTreeCanvas({
   // Hover shortest-path preview: O(pathLen) via heatmap BFS parent tree when no weapon-set passives could bridge the path
   const hasWeaponSetPassives = currentWs1Set.size > 0 || currentWs2Set.size > 0;
   const hoverPlan = useMemo<PassiveAllocationPlan | null>(() => {
-    if (!hoveredId || !cls) return null;
+    if (readOnly || !hoveredId || !cls) return null;
     return planPassiveAllocation(tree, allocationState, {
       scope: treeEditMode === 'ws1' ? 'set1' : treeEditMode === 'ws2' ? 'set2' : 'shared',
       targetNodeId: hoveredId,
       allowSharedPromotion: treeEditMode !== 'main',
     });
-  }, [tree, allocationState, hoveredId, cls, treeEditMode]);
+  }, [tree, allocationState, hoveredId, cls, treeEditMode, readOnly]);
   const hoverPathSet = useMemo(() => {
-    if (!hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
+    if (readOnly || !hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
     if (hoverPlan?.ok) return new Set(hoverPlan.path);
     if (treeEditMode === 'main' && !hasWeaponSetPassives && heatmap) {
       const fastPath = heatmap.getShortestPath(hoveredId);
@@ -167,7 +167,7 @@ export function PassiveTreeCanvas({
     }
     const path = findShortestPassivePath(tree, effectiveAllocForHover, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
     return new Set(path);
-  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap, hoverPlan]);
+  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap, hoverPlan, readOnly]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -350,6 +350,7 @@ export function PassiveTreeCanvas({
   const activateNode = (hit: Pob2TreeNode) => {
     if (!hit || !cls) return;
     onSelectNode(hit.id);
+    if (readOnly) return;
 
     if (treeEditMode === 'ws1' || treeEditMode === 'ws2') {
       const setNum: 1 | 2 = treeEditMode === 'ws1' ? 1 : 2;
@@ -383,6 +384,7 @@ export function PassiveTreeCanvas({
 
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (readOnly) return;
     const hit = hitTestNode(e.clientX, e.clientY);
     if (!hit) return;
     if ((treeEditMode === 'ws1' && currentWs1Set.has(hit.id)) || (treeEditMode === 'ws2' && currentWs2Set.has(hit.id))) {
@@ -409,7 +411,7 @@ export function PassiveTreeCanvas({
         ref={canvasRef}
         tabIndex={0}
         role="img"
-        aria-label={`패시브 트리. 현재 배정 소속: ${treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}. 검색이나 상세 패널에서 노드를 선택한 뒤 Enter로 배정할 수 있습니다.`}
+        aria-label={readOnly ? '공식 1.0 패시브 트리. 노드를 선택하면 상세 정보를 볼 수 있습니다.' : `패시브 트리. 현재 배정 소속: ${treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}. 검색이나 상세 패널에서 노드를 선택한 뒤 Enter로 배정할 수 있습니다.`}
         style={{ display: 'block', width: '100%', height: '100%', cursor: hoveredId ? 'pointer' : 'grab' }}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}

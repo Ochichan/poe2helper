@@ -67,7 +67,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             AI 빌드 코치 · A2UI 워크스테이션
           </h1>
           <div className="inline-summary">
-            <span>OpenAI ChatGPT 구독 OAuth · Claude 로컬 CLI 구독(MCP 샌드박스) · API 키 · 내장 로컬 엔진으로 PoE 2 1.0 빌드를 실시간 계산기 검증과 함께 설계합니다.</span>
+            <span>1.0 빌드 가이드를 상담하고 장비·스킬 변경을 비교합니다. 정밀 계산은 앱에 동봉된 0.5 PoB2 데이터를 사용합니다.</span>
           </div>
         </div>
         <div className="page-actions" style={{ gap: 6, flexWrap: 'wrap' }}>

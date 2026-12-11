@@ -52,23 +52,23 @@ it('exports actual level ranges, translated notes and armour options to .build f
   expect(output.inventory_slots).toContainEqual(expect.objectContaining({ inventory_id: 'Helm1', level_interval: [1, 60] }));
 });
 
-it('exports structured passive ownership and second-set inventory linkage without changing legacy entries', () => {
+it.each([2, 3] as const)('exports structured passive ownership and inventory linkage for set %i', (weaponSet) => {
   const passive = guide.passives[0];
   const result = officialGuideFromImport({
     ...guide,
-    passives: [{ ...passive, weaponSet: 2, levelInterval: [20, 100], additionalText: 'boss branch' }],
+    passives: [{ ...passive, weaponSet, levelInterval: [20, 100], additionalText: 'boss branch' }],
     options: [{
-      id: 'set2-weapon', slot: 'Weapon', weaponSet: 2, textEn: 'boss weapon', textKo: null,
+      id: 'scoped-weapon', slot: 'Weapon', weaponSet, textEn: 'boss weapon', textKo: null,
       slotX: 1, slotY: 0, uniqueName: 'Test Unique',
     }],
   }, 'Sorceress', '');
   expect(result.passives).toContainEqual(expect.objectContaining({
-    weapon_set: 2,
+    weapon_set: weaponSet,
     level_interval: [20, 100],
     additional_text: 'boss branch',
   }));
   expect(result.inventory_slots).toContainEqual(expect.objectContaining({
-    inventory_id: 'Weapon2',
+    inventory_id: `Weapon${weaponSet}`,
     slot_x: 1,
     slot_y: 0,
     unique_name: 'Test Unique',
@@ -86,13 +86,12 @@ it('exports active workstation passives with ownership only when the official ID
   expect(result).toMatchObject({ blocked: false, warnings: [] });
   expect(result.passives).toContainEqual(expect.objectContaining({ weapon_set: 1 }));
 
-  const unsupported = officialPassivesFromBuildState({
+  const third = officialPassivesFromBuildState({
     ...state,
     allocatedNodeIds: [],
     weaponSetNodes: { set1: [], set2: [], set3: [passiveId] },
   });
-  expect(unsupported.blocked).toBe(true);
-  expect(unsupported.warnings).toContainEqual(expect.stringContaining('세트 III'));
+  expect(third).toMatchObject({ blocked: false, warnings: [], passives: [{ weapon_set: 3, id: 'passive_keystone_mind_over_matter' }] });
 });
 
 it('closes open level ranges at the next starting level and clears a superseded ascendancy', () => {

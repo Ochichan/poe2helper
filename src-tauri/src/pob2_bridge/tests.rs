@@ -702,6 +702,8 @@ fn deadline_hook_stops_a_plain_loop() {
         vm: test_vm_config(),
         ..EngineOptions::default()
     });
+    // VM startup has a separate deadline. Time only the call that exercises the loop hook.
+    ok_result(internal(&engine, "status", json!({})).expect("boot before timing"));
     let started = std::time::Instant::now();
     let v = internal(&engine, "_spinPlain", json!({})).expect("reply");
     assert_eq!(v["ok"], json!(false), "{v}");

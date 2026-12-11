@@ -1,10 +1,25 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, Expand, X } from 'lucide-react';
 import { ascendancyPreviews, type AscendancyPreview } from '../data/ascendancyPreview';
+import {
+  loadLaunchTreeChoices,
+  saveLaunchTreeChoices,
+  selectedLaunchTreeEffect,
+  updateLaunchTreeChoice,
+  type LaunchTreeChoiceSelections,
+} from '../data/launchTreeChoices';
 import { existingAscendancyChanges, passiveChanges, patchNotesKo } from '../data/passivePatchPreview';
+import { formatAnointIngredientKo } from '../engine/buildTreeExtras';
+import { resolveLaunchClassTree, type ResolvedLaunchTreeNode } from '../engine/launchTreeClassOverrides';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { isTauriRuntime } from '../services/nativeBridge';
+import { loadPob2LaunchTreeData } from '../services/pob2DataLoader';
+import type { Pob2SocketablesData, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { PassiveTreeCanvas } from './PassiveTreeCanvas';
 import './PatchTreePreview.css';
+
+const EMPTY_SOCKETABLES: Pob2SocketablesData = { version: '1_0', socketables: [], jewels: [] };
 
 function EffectList({ entries }: { entries: ReadonlyArray<readonly [string, string]> }) {
   return (
@@ -100,6 +115,270 @@ function AscendancyPlates({ entry }: { entry: AscendancyPreview }) {
   );
 }
 
+export function LaunchTreeChoiceEffects({
+  node,
+  selectedEffectId,
+  storageStatus,
+  onSelect,
+}: {
+  node: Pob2TreeNode;
+  selectedEffectId: string | null;
+  storageStatus: 'saved' | 'memory' | null;
+  onSelect: (effectId: string | null) => void;
+}) {
+  if (!node.choiceEffects?.length) return null;
+  const selected = node.choiceEffects.find((effect) => effect.id === selectedEffectId) ?? null;
+  return (
+    <fieldset className="preview-choice-effects">
+      <legend>선택 효과 · {node.choiceEffects.length}개 중 1개</legend>
+      {node.choiceEffects.map((effect, index) => (
+        <label key={effect.id} className={selectedEffectId === effect.id ? 'selected' : ''}>
+          <span>
+            <input
+              type="radio"
+              name={`launch-tree-choice-${node.id}`}
+              checked={selectedEffectId === effect.id}
+              onChange={() => onSelect(effect.id)}
+            />
+            <strong>{effect.grantedSkill || `선택 ${index + 1}`}</strong>
+            <span className="meta-chip">효과 ID {effect.id}</span>
+            {selectedEffectId === effect.id && <span className="tag tag-jade">현재 선택</span>}
+          </span>
+          {effect.stats.map((stat) => <small key={stat}>• {stat}</small>)}
+        </label>
+      ))}
+      {selected && (
+        <div className="preview-selected-choice" role="status">
+          <strong>{storageStatus === 'memory' ? '현재 세션 선택' : '이 기기에 저장된 선택'}: {selected.grantedSkill || `효과 ${selected.id}`}</strong>
+          <span className="num">부모 {node.id} · 효과 {selected.id}</span>
+          {selected.grantedSkillProperties?.map((property) => <p key={property}>• {property}</p>)}
+          {selected.grantedSkillStats?.map((stat) => <p key={stat}>• {stat}</p>)}
+          <p>공식 스킬 설명 열람용이며 캐릭터 DPS 계산에는 적용되지 않습니다.</p>
+          <button type="button" className="btn btn-sm" onClick={() => onSelect(null)}>선택 해제</button>
+        </div>
+      )}
+      {storageStatus === 'memory' && (
+        <p className="preview-choice-storage-error" role="alert">
+          브라우저 저장소에 기록하지 못했습니다. 선택 또는 선택 해제는 이 세션에서만 유지됩니다.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+function NodeDetails({
+  node,
+  selectedEffectId,
+  choiceStorageStatus,
+  onSelectEffect,
+}: {
+  node: ResolvedLaunchTreeNode | null;
+  selectedEffectId: string | null;
+  choiceStorageStatus: 'saved' | 'memory' | null;
+  onSelectEffect: (effectId: string | null) => void;
+}) {
+  if (!node) return <p className="preview-note">캔버스에서 노드를 선택하세요.</p>;
+  return (
+    <section className="preview-tree-detail" aria-label="선택한 1.0 노드 상세">
+      <div>
+        <h4>{localizePoe2NodeNameKo(node)} <small lang="en">{node.name}</small></h4>
+        <p className="preview-tree-ids">
+          해시 <span className="num">{node.id}</span> · 공식 ID <span className="num">{node.officialPassiveId}</span>
+          {node.officialSkillId && <> · 공식 스킬 <span className="num">{node.officialSkillId}</span></>}
+          {node.officialAscendancyId && <> · 전직 ID <span className="num">{node.officialAscendancyId}</span></>}
+        </p>
+        {node.baseOfficialPassiveId && node.baseOfficialPassiveId !== node.officialPassiveId && (
+          <p className="preview-tree-ids">그래프 기본 ID {node.baseOfficialPassiveId}에서 현재 클래스용 공식 ID로 치환됨</p>
+        )}
+      </div>
+      {node.stats.length > 0 && (
+        <ul>
+          {node.stats.map((stat) => <li key={stat}>{localizePoe2StatKo(stat)}</li>)}
+        </ul>
+      )}
+      {node.recipe && (
+        <p className="preview-tree-recipe">
+          <strong>1.0 성유 조합</strong> {node.recipe.map(formatAnointIngredientKo).join(' + ')}
+        </p>
+      )}
+      <LaunchTreeChoiceEffects node={node} selectedEffectId={selectedEffectId} storageStatus={choiceStorageStatus} onSelect={onSelectEffect} />
+      {node.choiceOption && node.choiceParentId && (
+        <p className="preview-note">다중 선택 노드 · 상위 노드 해시 {node.choiceParentId}</p>
+      )}
+    </section>
+  );
+}
+
+function LaunchAnointLookup({ tree, onChooseNode }: { tree: Pob2TreeData; onChooseNode: (id: string) => void }) {
+  const [query, setQuery] = useState('');
+  const entries = useMemo(() => {
+    const value = query.trim().toLowerCase();
+    if (!value) return [];
+    return Object.values(tree.launchAnoints ?? {}).filter((entry) =>
+      entry.nodeId === value
+      || entry.name.toLowerCase().includes(value)
+      || entry.officialPassiveId.toLowerCase().includes(value)
+      || entry.recipe.some((ingredient) => ingredient.toLowerCase().includes(value)),
+    ).slice(0, 50);
+  }, [query, tree.launchAnoints]);
+  return (
+    <section className="preview-anoint-lookup" aria-label="공식 1.0 성유 조합 검색">
+      <div>
+        <h4>1.0 성유 조합 검색 <span>{Object.keys(tree.launchAnoints ?? {}).length.toLocaleString()}개</span></h4>
+        <p className="preview-note">그래프에서 빠진 조합 전용 노드까지 공식 ID·영문 이름·재료로 찾습니다.</p>
+      </div>
+      <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="노드 이름 · 공식 ID · 재료 ID" />
+      {query && entries.length === 0 && <p className="preview-note">일치하는 공식 1.0 조합이 없습니다.</p>}
+      {entries.length > 0 && (
+        <div className="preview-anoint-results">
+          {entries.map((entry) => (
+            <article key={entry.nodeId}>
+              <div>
+                <strong>{entry.name}</strong>
+                <span className={`tag ${entry.inGraph ? 'tag-jade' : 'tag-quiet'}`}>
+                  {entry.inGraph ? '그래프 표시' : '조합 전용 · 그래프 미표시'}
+                </span>
+              </div>
+              <p className="num">{entry.officialPassiveId} · {entry.nodeId}</p>
+              <p>{entry.recipe.map(formatAnointIngredientKo).join(' + ')}</p>
+              {entry.inGraph && <button type="button" className="btn btn-sm" onClick={() => onChooseNode(entry.nodeId)}>그래프에서 보기</button>}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
+  const initialClass = tree.classes.find((entry) => entry.id === 'Duelist') ?? tree.classes[0];
+  const [classId, setClassId] = useState(initialClass.id);
+  const selectedClass = tree.classes.find((entry) => entry.id === classId) ?? initialClass;
+  const [ascendancyId, setAscendancyId] = useState(selectedClass.ascendancies[0]?.id ?? '');
+  const selectedAscendancy = selectedClass.ascendancies.find((entry) => entry.id === ascendancyId)
+    ?? selectedClass.ascendancies[0]
+    ?? null;
+  const [focusMode, setFocusMode] = useState<'main' | 'ascendancy'>('main');
+  const [search, setSearch] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState(selectedClass.startNodeId);
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [choiceSelections, setChoiceSelections] = useState<LaunchTreeChoiceSelections>(() => loadLaunchTreeChoices(tree));
+  const [choiceStorageStatus, setChoiceStorageStatus] = useState<'saved' | 'memory' | null>(null);
+  const resolvedTree = useMemo(
+    () => resolveLaunchClassTree(tree, selectedClass.id, selectedAscendancy?.id),
+    [tree, selectedClass.id, selectedAscendancy?.id],
+  );
+  const selectedNode = resolvedTree.nodes[selectedNodeId] ?? null;
+  const selectedEffectId = selectedNode ? selectedLaunchTreeEffect(resolvedTree, choiceSelections, selectedNode.id) : null;
+  const searchResults = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return [];
+    return Object.values(resolvedTree.nodes).filter((node) => {
+      if (focusMode === 'ascendancy' ? node.asc !== selectedAscendancy?.name : Boolean(node.asc)) return false;
+      return node.name.toLowerCase().includes(query)
+        || node.officialPassiveId?.toLowerCase().includes(query)
+        || node.officialSkillId?.toLowerCase().includes(query)
+        || node.stats.some((stat) => stat.toLowerCase().includes(query));
+    }).slice(0, 30);
+  }, [focusMode, resolvedTree.nodes, search, selectedAscendancy]);
+
+  const chooseNode = (id: string) => {
+    setSelectedNodeId(id);
+    setFocusNonce((value) => value + 1);
+  };
+  const chooseClass = (nextClassId: string) => {
+    const nextClass = tree.classes.find((entry) => entry.id === nextClassId) ?? initialClass;
+    setClassId(nextClass.id);
+    setAscendancyId(nextClass.ascendancies[0]?.id ?? '');
+    setFocusMode('main');
+    chooseNode(nextClass.startNodeId);
+  };
+  const chooseAscendancy = (nextAscendancyId: string) => {
+    const next = selectedClass.ascendancies.find((entry) => entry.id === nextAscendancyId);
+    setAscendancyId(nextAscendancyId);
+    setFocusMode('ascendancy');
+    if (next?.startNodeId) chooseNode(next.startNodeId);
+  };
+  const chooseEffect = (effectId: string | null) => {
+    if (!selectedNode) return;
+    const next = updateLaunchTreeChoice(resolvedTree, choiceSelections, selectedNode.id, effectId);
+    setChoiceStorageStatus(saveLaunchTreeChoices(resolvedTree, next) ? 'saved' : 'memory');
+    setChoiceSelections(next);
+  };
+
+  return (
+    <section className="preview-launch-tree" aria-label="공식 1.0 패시브 트리 탐색기">
+      <div className="preview-tree-toolbar">
+        <label>
+          클래스
+          <select className="select" value={selectedClass.id} onChange={(event) => chooseClass(event.target.value)}>
+            {tree.classes.map((entry) => <option key={entry.id} value={entry.id}>{entry.nameKo} · {entry.name}</option>)}
+          </select>
+        </label>
+        <label>
+          전직
+          <select className="select" value={selectedAscendancy?.id ?? ''} onChange={(event) => chooseAscendancy(event.target.value)}>
+            {selectedClass.ascendancies.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.nameKo} · {entry.name} ({entry.officialId})</option>
+            ))}
+          </select>
+        </label>
+        <div className="segmented" role="group" aria-label="1.0 트리 표시 범위">
+          <button type="button" className={`segmented-btn ${focusMode === 'main' ? 'active' : ''}`} onClick={() => { setFocusMode('main'); chooseNode(selectedClass.startNodeId); }}>
+            일반 트리
+          </button>
+          <button type="button" className={`segmented-btn ${focusMode === 'ascendancy' ? 'active' : ''}`} disabled={!selectedAscendancy} onClick={() => { setFocusMode('ascendancy'); if (selectedAscendancy?.startNodeId) chooseNode(selectedAscendancy.startNodeId); }}>
+            전직 트리
+          </button>
+        </div>
+        <label className="preview-tree-search">
+          노드 검색
+          <input className="input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="이름 · 효과 · 공식 ID" />
+        </label>
+        {searchResults.length > 0 && (
+          <select className="select preview-tree-results" aria-label="1.0 노드 검색 결과" value="" onChange={(event) => { if (event.target.value) chooseNode(event.target.value); }}>
+            <option value="">검색 결과 {searchResults.length}개</option>
+            {searchResults.map((node) => <option key={node.id} value={node.id}>{node.name} · {node.officialPassiveId}</option>)}
+          </select>
+        )}
+      </div>
+      <p className="preview-note">
+        노드를 누르면 공식 ID와 성유 조합을 볼 수 있습니다. 선택형 노드의 효과는 이 기기에 저장됩니다. 현재 DPS 계산은 0.5 트리를 사용합니다.
+      </p>
+      <div className="preview-tree-canvas">
+        <PassiveTreeCanvas
+          tree={resolvedTree}
+          socketables={EMPTY_SOCKETABLES}
+          classId={selectedClass.id}
+          ascendancyId={selectedAscendancy?.id ?? ''}
+          allocatedNodeIds={[]}
+          socketedJewels={{}}
+          searchQuery={search}
+          focusMode={focusMode}
+          selectedNodeId={selectedNodeId}
+          focusNodeId={selectedNodeId}
+          focusNonce={focusNonce}
+          powerHighlightIds={new Set()}
+          onSelectNode={setSelectedNodeId}
+          onAllocatePath={() => undefined}
+          onUnallocateNode={() => undefined}
+          readOnly
+        />
+      </div>
+      <NodeDetails
+        node={selectedNode}
+        selectedEffectId={selectedEffectId}
+        choiceStorageStatus={choiceStorageStatus}
+        onSelectEffect={chooseEffect}
+      />
+      <LaunchAnointLookup tree={resolvedTree} onChooseNode={(id) => { setFocusMode('main'); chooseNode(id); }} />
+      <p className="preview-tree-provenance num">
+        GGG {tree.provenance?.ggg.commit} · PoB2 {tree.provenance?.pob2.commit} · {tree.provenance?.displayedNodeCount.toLocaleString()} nodes · {tree.provenance?.displayedEdgeCount.toLocaleString()} links
+      </p>
+    </section>
+  );
+}
+
 export function PatchTreePreview() {
   const [open, setOpen] = useState(false);
   const [linkError, setLinkError] = useState('');
@@ -111,15 +390,24 @@ export function PatchTreePreview() {
       if (!result.ok) setLinkError(result.error ?? '원문을 열 수 없습니다.');
     });
   };
-  const first = ascendancyPreviews.find((entry) => /master/i.test(entry.name)) ?? ascendancyPreviews[0];
-  const [section, setSection] = useState(first.name);
+  const [section, setSection] = useState('launch-tree');
+  const [launchTree, setLaunchTree] = useState<Pob2TreeData | null>(null);
+  const [treeError, setTreeError] = useState('');
+  useEffect(() => {
+    if (!open || section !== 'launch-tree' || launchTree || treeError) return;
+    let active = true;
+    void loadPob2LaunchTreeData().then(
+      (tree) => { if (active) setLaunchTree(tree); },
+      (error: unknown) => { if (active) setTreeError(error instanceof Error ? error.message : '1.0 트리를 불러오지 못했습니다.'); },
+    );
+    return () => { active = false; };
+  }, [launchTree, open, section, treeError]);
   const entry = ascendancyPreviews.find((item) => item.name === section);
   return (
     <details className="panel patch-preview" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <BookOpen size={17} />
-        <strong>1.0 패시브·전직 미리보기</strong>
-        <span className="preview-readonly">열람 전용</span>
+        <strong>공식 1.0 패시브·전직 트리</strong>
         <span className="preview-toggle">
           <ChevronDown size={14} />
           {open ? '접기' : '펼치기'}
@@ -130,7 +418,8 @@ export function PatchTreePreview() {
           <div className="preview-controls">
             <label className="preview-picker">
               살펴볼 트리
-              <select className="select" value={section} onChange={(e) => setSection(e.target.value)}>
+              <select aria-label="살펴볼 트리" className="select" value={section} onChange={(e) => setSection(e.target.value)}>
+                <option value="launch-tree">공식 1.0 실제 트리 · 노드와 연결</option>
                 {(['Duelist', 'Shadow'] as const).map((cls) => (
                   <optgroup key={cls} label={cls === 'Duelist' ? '듀얼리스트' : '쉐도우'}>
                     {ascendancyPreviews
@@ -146,9 +435,11 @@ export function PatchTreePreview() {
                 <option value="existing">기존 전직 변경</option>
               </select>
             </label>
-            <p className="preview-note">빌드 배정과 DPS 계산에는 반영되지 않습니다.</p>
+            {section !== 'launch-tree' && <p className="preview-note">도판은 전직 변경 안내입니다. 현재 빌드의 노드 배정은 유지됩니다.</p>}
           </div>
-          {entry ? (
+          {section === 'launch-tree' ? (
+            launchTree ? <LaunchTreeBrowser tree={launchTree} /> : treeError ? <p role="alert">{treeError}</p> : <p className="preview-note">공식 1.0 트리를 불러오는 중…</p>
+          ) : entry ? (
             <AscendancyPlates key={entry.name} entry={entry} />
           ) : (
             <section className="preview-changes">
