@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click();
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click();
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/최신 8,314개 · 레거시 118개/).waitFor();
+  await panel.getByText(/최신 8,324개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -66,6 +66,9 @@ await runOfflineBrowser(async page => {
     ['explicit.stat_239953100', '모든 덫 스킬 레벨 #'],
     ['explicit.stat_1538237135', '혼백 없음'],
     ['skill.trap_lightning_beam', '스킬 부여: #레벨 도관'],
+    ['explicit.stat_3868419741', '접근해 있는 동료들이 플레이어의\n주 무기 피해의 #%와 동일한 추가 공격 피해 획득'],
+    ['fractured.stat_3217704906', '주문 피해 #% 증폭'],
+    ['explicit.stat_4228756144', '물리 피해의 #%를 카오스 피해로 획득'],
     ['desecrated.stat_239953100', '모든 덫 스킬 레벨 #'],
     ['fractured.stat_239953100', '모든 덫 스킬 레벨 #'],
     ['skill.poison_coating', '스킬 부여: #레벨 DNT Poison Coating'],
@@ -94,7 +97,7 @@ await runOfflineBrowser(async page => {
   assert.equal(await panel.getByRole('link').count(), 0);
 
   console.log(JSON.stringify({
-    currentDictionaryCount: 8314,
+    currentDictionaryCount: 8324,
     historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
