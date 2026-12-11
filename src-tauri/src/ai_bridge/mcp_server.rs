@@ -6,7 +6,7 @@ use super::AiToolDef;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -67,7 +67,7 @@ impl EphemeralMcpServer {
         request_id: String,
         tools: Vec<AiToolDef>,
         pending_calls: PendingMcpCalls,
-        cancel: Arc<AtomicBool>,
+        cancel: watch::Receiver<bool>,
     ) -> Result<Self, String> {
         let filtered_tools: Arc<Vec<AiToolDef>> = Arc::new(
             tools
@@ -161,7 +161,7 @@ async fn dispatch_webview_tool(
     app: &AppHandle,
     request_id: &str,
     pending_calls: &PendingMcpCalls,
-    cancel: &Arc<AtomicBool>,
+    cancel: &watch::Receiver<bool>,
     seq: &Arc<AtomicU64>,
     tool_name: String,
     arguments: Value,
@@ -212,7 +212,7 @@ async fn dispatch_webview_tool(
 
     let deadline = tokio::time::Instant::now() + TOOL_EXEC_TIMEOUT;
     let outcome = loop {
-        if cancel.load(Ordering::SeqCst) {
+        if *cancel.borrow() {
             break McpToolReplyPayload {
                 result_json: json!({ "ok": false, "error": "사용자가 AI 응답을 중단했습니다." })
                     .to_string(),

@@ -156,3 +156,32 @@ PASS two independent users register and see their party on real SQLite server
 PASS public build link from vault opens and imports in an independent unauthenticated profile
 PASS independent guest imports shared Korean vendor regex
 Unhandled browser errors: 0
+
+AI request lifecycle / isolated macOS debug app, actual Tauri commands; empty test vault
+before {'requests': 128, 'concurrency': 8, 'missingKeyErrors': 128, 'staleCancellations': 128, 'unexpected': 0, 'sample': ''}
+after {'requests': 128, 'concurrency': 8, 'missingKeyErrors': 128, 'staleCancellations': 0, 'unexpected': 0, 'sample': ''}
+Silent loopback connection / cancellation measured after proxy accepted the request
+before {'accepted': True, 'result': 'still-waiting', 'elapsedMs': 2002}
+after {'accepted': True, 'result': 'ok', 'elapsedMs': 1}
+Translation / Tauri IPC event mock
+{"concurrent":64,"charactersPerGuide":60000,"glossarySupplied":550,"glossarySent":500,"interleavedKoreanUnicodeDeltas":2048,"partialErrorRejected":true,"emptyReplyRejected":true,"overLimitRejected":true,"cancelledBeforeAndDuring":true,"remainingCallbacks":0,"liveApiRequests":0}
+Rust regressions / unopened response headers, stalled body, terminal SSE before EOF, registry shutdown
+test ai_bridge::tests::cancel_and_shutdown_wake_idle_chats_and_release_every_id ... ok
+test ai_bridge::tests::provider_streams_finish_on_terminal_events_and_cancel_during_network_silence ... ok
+Final required gates after AI fixes / exit status
+cli 0
+npm-ci 0
+tos-guard 0
+typecheck 0
+semgrep 0
+cargo-deny 0
+vendor 0
+lib 0
+fmt 0
+clippy 0
+vitest 0
+vite 0
+tos-tests 0
+Test Files  53 passed (53)
+Tests  705 passed (705)
+test result: ok. 71 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.26s

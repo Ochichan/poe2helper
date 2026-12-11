@@ -812,5 +812,48 @@
       "Fireball"
     ],
     "mismatches": 0
+  },
+  "aiRequestLifecycle": {
+    "missingKeyInMacDesktop": {
+      "before": {
+        "requests": 128,
+        "concurrency": 8,
+        "missingKeyErrors": 128,
+        "staleCancellations": 128,
+        "unexpected": 0
+      },
+      "after": {
+        "requests": 128,
+        "concurrency": 8,
+        "missingKeyErrors": 128,
+        "staleCancellations": 0,
+        "unexpected": 0
+      }
+    },
+    "silentConnectionInMacDesktop": {
+      "before": {
+        "accepted": true,
+        "result": "still-waiting",
+        "elapsedMs": 2002
+      },
+      "after": {
+        "accepted": true,
+        "result": "ok",
+        "elapsedMs": 1
+      }
+    },
+    "translationEventRouting": {
+      "concurrent": 64,
+      "charactersPerGuide": 60000,
+      "glossarySupplied": 550,
+      "glossarySent": 500,
+      "interleavedKoreanUnicodeDeltas": 2048,
+      "partialErrorRejected": true,
+      "emptyReplyRejected": true,
+      "overLimitRejected": true,
+      "cancelledBeforeAndDuring": true,
+      "remainingCallbacks": 0,
+      "liveApiRequests": 0
+    }
   }
 }
