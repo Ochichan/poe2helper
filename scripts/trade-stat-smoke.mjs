@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click();
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click();
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/최신 8,324개 · 레거시 118개/).waitFor();
+  await panel.getByText(/최신 8,359개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -36,6 +36,20 @@ await runOfflineBrowser(async page => {
       const url = new URL(await link.getAttribute('href'));
       const filter = JSON.parse(url.searchParams.get('q')).query.stats[0].filters[0];
       assert.deepEqual(filter, { id: 'implicit.stat_2439995214', value: {}, disabled: false });
+    }
+  }
+
+  for (const query of ['Grants Skill: Level 20 Storm Caster', '스킬 부여: 20레벨 폭풍 시전자']) {
+    await search.fill(query);
+    const rows = panel.locator('.flat-list-row');
+    for (const id of ['skill.byrnabas_tornado_cold', 'skill.byrnabas_tornado_lightning']) {
+      const row = rows.filter({ has: page.getByText(id, { exact: true }) });
+      await row.getByText('스킬 부여: #레벨 폭풍 시전자', { exact: true }).waitFor();
+      for (const name of ['카카오 검색', 'Global']) {
+        const href = await row.getByRole('link', { name, exact: true }).getAttribute('href');
+        const filter = JSON.parse(new URL(href).searchParams.get('q')).query.stats[0].filters[0];
+        assert.equal(filter.id, id);
+      }
     }
   }
 
@@ -97,7 +111,7 @@ await runOfflineBrowser(async page => {
   assert.equal(await panel.getByRole('link').count(), 0);
 
   console.log(JSON.stringify({
-    currentDictionaryCount: 8324,
+    currentDictionaryCount: 8359,
     historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
