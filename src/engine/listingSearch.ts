@@ -551,7 +551,7 @@ function stateWithPicks(
   const activeWeaponSet = base.activeWeaponSet === 2 ? 2 : 1;
 
   for (const pick of picks) {
-    if (activeWeaponSet === 2 && (pick.targetSlot === 'weapon' || pick.targetSlot === 'offhand')) {
+    if (activeWeaponSet === 2 && (pick.targetSlot === 'weapon' || pick.targetSlot === 'offhand') && !base.weaponSet2Shared?.[pick.targetSlot]) {
       weaponSet2 ??= createWeaponSet2FromGear(base.gear);
       weaponSet2 = { ...weaponSet2, [pick.targetSlot]: pick.item };
     } else {

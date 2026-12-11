@@ -39,9 +39,9 @@ import { mergeBuildConfig, sameBuildConfig, type Pob2BuildConfigPatch } from '..
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
 import {
-  allocateWeaponSetPassive,
   normalizeWeaponSetNodes,
-  unallocateWeaponSetPassive,
+  planPassiveAllocation,
+  planPassiveUnallocation,
 } from '../engine/buildTreeExtras';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { classifyZone, parseClientLogLine } from '../engine/clientLogParser';
@@ -55,7 +55,6 @@ import {
   decodePob2BuildCode,
   encodePob2BuildCode,
   isSocketableCompatibleWithSlot,
-  removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
 import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { evaluateReforge } from '../engine/reforgeEngine';
@@ -67,7 +66,8 @@ import {
   previewProposalOnState,
   rebaseBuildProposal,
 } from '../ai/proposalEngine';
-import { AI_TOOL_DEFS, executeAiToolAsync } from '../ai/toolRegistry';
+import { hasPob2Engine } from '../services/pob2Bridge';
+import { AI_TOOL_DEFS, executeAiToolAsync, preciselyVerifyWeaponSetProposal } from '../ai/toolRegistry';
 import { applyA2uiEnvelopes } from '../ai/a2ui/processor';
 import type { A2uiActionDispatch, A2uiSurfaceState } from '../ai/a2ui/types';
 import {
@@ -1858,6 +1858,8 @@ export function useAppStore() {
         ascendancyId: nextAscId,
         allocatedNodeIds: init.allocatedNodeIds,
         socketedJewels: jewels,
+        weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [] },
+        attributeNodeChoices: {},
       }));
       pushToast('gold', `스타팅 전환 · ${cls.nameKo}`, '실제 패시브 트리 시작점과 추천 초기 경로를 적용했습니다.');
     },
@@ -1865,30 +1867,31 @@ export function useAppStore() {
   );
 
   const allocatePob2PassivePath = useCallback((nodeIds: string[]) => {
+    if (!pob2Bundle || nodeIds.length === 0) return;
+    const targetNodeId = nodeIds[nodeIds.length - 1];
     setPob2State((prev) => {
-      const merged = new Set([...prev.allocatedNodeIds, ...nodeIds]);
-      return { ...prev, allocatedNodeIds: [...merged] };
+      const plan = planPassiveAllocation(pob2Bundle.tree, prev, { scope: 'shared', targetNodeId });
+      if (!plan.ok) {
+        pushToast('crimson', '패시브 배정 불가', plan.errorKo ?? '합법적인 경로를 찾을 수 없습니다.');
+        return prev;
+      }
+      return plan.nextState;
     });
-  }, []);
+  }, [pob2Bundle, pushToast]);
 
   const unallocatePob2PassiveNode = useCallback(
     (nodeId: string) => {
       if (!pob2Bundle) return;
       setPob2State((prev) => {
-        const cls = pob2Bundle.tree.classes.find((c) => c.id === prev.classId);
-        const asc = cls?.ascendancies.find((a) => a.id === prev.ascendancyId);
-        if (!cls) return prev;
-        const nextIds = removeNodeAndPruneOrphans(
-          pob2Bundle.tree,
-          prev.allocatedNodeIds,
-          nodeId,
-          cls.startNodeId,
-          asc?.startNodeId ?? null,
-        );
-        return { ...prev, allocatedNodeIds: nextIds };
+        const plan = planPassiveUnallocation(pob2Bundle.tree, prev, { scope: 'shared', targetNodeId: nodeId });
+        if (!plan.ok) {
+          pushToast('crimson', '패시브 해제 불가', plan.errorKo ?? '노드를 해제할 수 없습니다.');
+          return prev;
+        }
+        return plan.nextState;
       });
     },
-    [pob2Bundle],
+    [pob2Bundle, pushToast],
   );
 
   const resetPob2PassiveTree = useCallback(() => {
@@ -1897,7 +1900,13 @@ export function useAppStore() {
       const cls = pob2Bundle.tree.classes.find((c) => c.id === prev.classId);
       const asc = cls?.ascendancies.find((a) => a.id === prev.ascendancyId);
       const startIds = [cls?.startNodeId, asc?.startNodeId].filter((x): x is string => Boolean(x));
-      return { ...prev, allocatedNodeIds: startIds, socketedJewels: {} };
+      return {
+        ...prev,
+        allocatedNodeIds: startIds,
+        socketedJewels: {},
+        weaponSetNodes: { ...normalizeWeaponSetNodes(prev.weaponSetNodes), set1: [], set2: [] },
+        attributeNodeChoices: {},
+      };
     });
     pushToast('gold', '패시브 트리 초기화', '시작점 노드만 남기고 모든 패시브 포인트를 반환했습니다.');
   }, [pob2Bundle, pushToast]);
@@ -1937,11 +1946,16 @@ export function useAppStore() {
         enabled: true,
         ...extra,
       };
-      setPob2State((prev) => ({
-        ...prev,
-        skills: [...prev.skills, newSetup],
-        activeSkillSetupId: sk?.spiritCost && !extra?.grantedBySlot ? prev.activeSkillSetupId : newId,
-      }));
+      setPob2State((prev) => {
+        const setup = extra?.grantedBySlot === 'weapon' || extra?.grantedBySlot === 'offhand'
+          ? { ...newSetup, grantedWeaponSet: extra.grantedWeaponSet ?? prev.activeWeaponSet ?? 1 }
+          : newSetup;
+        return {
+          ...prev,
+          skills: [...prev.skills, setup],
+          activeSkillSetupId: sk?.spiritCost && !extra?.grantedBySlot ? prev.activeSkillSetupId : newId,
+        };
+      });
       pushToast('jade', `스킬 추가 · ${newSetup.nameKo}`, '링크 확장과 보조 젬을 자유롭게 구성하세요.');
     },
     [pob2Bundle, pushToast],
@@ -2008,7 +2022,9 @@ export function useAppStore() {
 
   const updatePob2GearSlot = useCallback((slotId: GearSlotId, patch: Partial<EquippedGearSlot>) => {
     setPob2State((prev) => {
-      if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+      const weaponSlot = slotId === 'weapon' || slotId === 'offhand';
+      const linkedFromSet2 = weaponSlot && Boolean(prev.weaponSet2Shared?.[slotId]);
+      if (prev.activeWeaponSet === 2 && weaponSlot && !linkedFromSet2) {
         const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
         return {
           ...prev,
@@ -2031,7 +2047,8 @@ export function useAppStore() {
   const socketPob2GearRune = useCallback(
     (slotId: GearSlotId, socketIdx: number, runeId: string) => {
       const curState = pob2StateRef.current;
-      const curUseWs2 = curState.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+      const curWeaponSlot = slotId === 'weapon' || slotId === 'offhand';
+      const curUseWs2 = curState.activeWeaponSet === 2 && curWeaponSlot && !curState.weaponSet2Shared?.[slotId];
       const curSlot = curUseWs2
         ? (curState.weaponSet2 ?? createWeaponSet2FromGear(curState.gear))[slotId as 'weapon' | 'offhand']
         : curState.gear[slotId];
@@ -2043,7 +2060,8 @@ export function useAppStore() {
         }
       }
       setPob2State((prev) => {
-        const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+        const weaponSlot = slotId === 'weapon' || slotId === 'offhand';
+        const useWs2 = prev.activeWeaponSet === 2 && weaponSlot && !prev.weaponSet2Shared?.[slotId];
         const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
         const slot = useWs2 && ws2 ? ws2[slotId as 'weapon' | 'offhand'] : prev.gear[slotId];
         if (socketIdx < 0 || socketIdx >= slot.maxSockets) return prev;
@@ -2081,7 +2099,8 @@ export function useAppStore() {
       }
       const nextSlot = createGearSlotFromPastedItem(slotId, rawText, parsed);
       setPob2State((prev) => {
-        const useWs2 = prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand');
+        const weaponSlot = slotId === 'weapon' || slotId === 'offhand';
+        const useWs2 = prev.activeWeaponSet === 2 && weaponSlot && !prev.weaponSet2Shared?.[slotId];
         const ws2 = useWs2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : null;
         if (useWs2 && ws2) {
           return { ...prev, weaponSet2: { ...ws2, [slotId]: nextSlot } };
@@ -2136,7 +2155,13 @@ export function useAppStore() {
       setPob2State((prev) => {
         const entry = (prev.itemStash ?? []).find((e) => e.id === stashId);
         if (!entry) return prev;
-        const useWs2 = prev.activeWeaponSet === 2 && (entry.slotId === 'weapon' || entry.slotId === 'offhand');
+        const weaponSlot = entry.slotId === 'weapon' || entry.slotId === 'offhand';
+        const sharedWithSet1 = entry.slotId === 'weapon'
+          ? prev.weaponSet2Shared?.weapon
+          : entry.slotId === 'offhand'
+            ? prev.weaponSet2Shared?.offhand
+            : false;
+        const useWs2 = prev.activeWeaponSet === 2 && weaponSlot && !sharedWithSet1;
         if (useWs2) {
           const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
           return {
@@ -2170,6 +2195,7 @@ export function useAppStore() {
           nameKo: nameKo.trim() || `장비 세트 ${(prev.gearSets?.length ?? 0) + 1}`,
           gear: structuredClone(prev.gear),
           weaponSet2: prev.weaponSet2 ? structuredClone(prev.weaponSet2) : undefined,
+          weaponSet2Shared: prev.weaponSet2Shared ? { ...prev.weaponSet2Shared } : undefined,
           flasks: prev.flasks ? structuredClone(prev.flasks) : undefined,
           charms: prev.charms ? structuredClone(prev.charms) : undefined,
         };
@@ -2203,18 +2229,21 @@ export function useAppStore() {
   const allocatePob2WeaponSetNode = useCallback(
     (setNum: 1 | 2, nodeId: string) => {
       if (!pob2Bundle) return;
-      const result = allocateWeaponSetPassive(pob2Bundle.tree, pob2StateRef.current, setNum, nodeId);
-      if (result.errorKo) {
-        pushToast('crimson', '무기 세트 패시브 배정 불가', result.errorKo);
+      const plan = planPassiveAllocation(pob2Bundle.tree, pob2StateRef.current, {
+        scope: setNum === 1 ? 'set1' : 'set2',
+        targetNodeId: nodeId,
+        allowSharedPromotion: true,
+      });
+      if (!plan.ok) {
+        pushToast('crimson', '무기 세트 패시브 배정 불가', plan.errorKo ?? '합법적인 경로를 찾을 수 없습니다.');
         return;
       }
-      if (result.added.length === 0) return;
-      setPob2State((prev) => ({
-        ...prev,
-        activeWeaponSet: setNum,
-        weaponSet2: setNum === 2 ? prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear) : prev.weaponSet2,
-        weaponSetNodes: result.next,
-      }));
+      if (plan.added.length === 0 && plan.promotions.length === 0) return;
+      setPob2State((prev) => planPassiveAllocation(pob2Bundle.tree, prev, {
+        scope: setNum === 1 ? 'set1' : 'set2',
+        targetNodeId: nodeId,
+        allowSharedPromotion: true,
+      }).nextState);
     },
     [pob2Bundle, pushToast],
   );
@@ -2223,9 +2252,11 @@ export function useAppStore() {
     (setNum: 1 | 2, nodeId: string) => {
       if (!pob2Bundle) return;
       setPob2State((prev) => {
-        const res = unallocateWeaponSetPassive(pob2Bundle.tree, prev, setNum, nodeId);
-        if (res.removed === 0) return prev;
-        return { ...prev, weaponSetNodes: res.next };
+        const plan = planPassiveUnallocation(pob2Bundle.tree, prev, {
+          scope: setNum === 1 ? 'set1' : 'set2',
+          targetNodeId: nodeId,
+        });
+        return plan.ok ? plan.nextState : prev;
       });
     },
     [pob2Bundle],
@@ -2236,7 +2267,7 @@ export function useAppStore() {
       const cur = normalizeWeaponSetNodes(prev.weaponSetNodes);
       if (setNum === 1) return { ...prev, weaponSetNodes: { ...cur, set1: [] } };
       if (setNum === 2) return { ...prev, weaponSetNodes: { ...cur, set2: [] } };
-      return { ...prev, weaponSetNodes: { set1: [], set2: [] } };
+      return { ...prev, weaponSetNodes: { ...cur, set1: [], set2: [] } };
     });
   }, []);
 
@@ -2282,7 +2313,8 @@ export function useAppStore() {
       const names = pob2Bundle ? socketableNames(pob2Bundle.socketables) : undefined;
       const item = gearSlotFromPobItemText(slotId, rawText, names);
       setPob2State((prev) => {
-        if (prev.activeWeaponSet === 2 && (slotId === 'weapon' || slotId === 'offhand')) {
+        const weaponSlot = slotId === 'weapon' || slotId === 'offhand';
+        if (prev.activeWeaponSet === 2 && weaponSlot && !prev.weaponSet2Shared?.[slotId]) {
           const ws2 = prev.weaponSet2 ?? createWeaponSet2FromGear(prev.gear);
           return { ...prev, weaponSet2: { ...ws2, [slotId]: { ...item, slotKo: ws2[slotId].slotKo } } };
         }
@@ -2302,6 +2334,7 @@ export function useAppStore() {
       setPob2State((prev) => {
         const spec: Pob2TreeSpec = {
           id,
+          treeVersion: prev.treeVersion ?? pob2Bundle?.tree.version,
           nameKo: nameKo.trim() || `트리 스펙 ${(prev.treeSpecs?.length ?? 0) + 1}`,
           allocatedNodeIds: [...prev.allocatedNodeIds],
           socketedJewels: { ...prev.socketedJewels },
@@ -2318,7 +2351,7 @@ export function useAppStore() {
       });
       pushToast('jade', `트리 스펙 저장 · ${nameKo}`, '트리 전환 메뉴에서 언제든 불러올 수 있습니다.');
     },
-    [pushToast],
+    [pushToast, pob2Bundle],
   );
 
   const switchPob2TreeSpec = useCallback(
@@ -2328,13 +2361,14 @@ export function useAppStore() {
         if (!spec) return prev;
         return {
           ...prev,
+          treeVersion: spec.treeVersion ?? prev.treeVersion,
           allocatedNodeIds: [...spec.allocatedNodeIds],
           socketedJewels: { ...spec.socketedJewels },
           weaponSetNodes: spec.weaponSetNodes ? structuredClone(spec.weaponSetNodes) : undefined,
           anointedNodeId: spec.anointedNodeId ?? null,
           // A spec saved before these fields existed leaves the current choices in place.
-          ...(spec.attributeNodeChoices ? { attributeNodeChoices: { ...spec.attributeNodeChoices } } : {}),
-          ...(spec.jewelItems ? { jewelItems: { ...spec.jewelItems } } : {}),
+          attributeNodeChoices: spec.attributeNodeChoices ? { ...spec.attributeNodeChoices } : undefined,
+          jewelItems: spec.jewelItems ? { ...spec.jewelItems } : undefined,
           activeTreeSpecId: spec.id,
         };
       });
@@ -3412,7 +3446,7 @@ export function useAppStore() {
   );
 
   const rebaseAiProposal = useCallback(
-    (proposalId: string): { ok: boolean; errorKo?: string } => {
+    async (proposalId: string): Promise<{ ok: boolean; errorKo?: string }> => {
       const proposal = aiProposalsRef.current.find((p) => p.id === proposalId);
       if (!proposal) {
         return { ok: false, errorKo: `제안(${proposalId})을 찾을 수 없습니다.` };
@@ -3430,13 +3464,30 @@ export function useAppStore() {
       if (!pob2Bundle) {
         return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
       }
-      const res = rebaseBuildProposal(pob2Bundle, pob2StateRef.current, proposal);
+      const base = pob2StateRef.current;
+      const res = rebaseBuildProposal(pob2Bundle, base, proposal);
       if (!res.ok || !res.proposal) {
         const errMsg = res.errorKo ?? '현재 빌드 기준으로 제안을 재계산할 수 없습니다.';
         pushToast('gold', '제안 재계산 불가', errMsg);
         return { ok: false, errorKo: errMsg };
       }
-      setAiProposals((prev) => prev.map((p) => (p.id === proposalId ? res.proposal! : p)));
+      let updated = res.proposal;
+      if (proposal.weaponSetComparison && (hasPob2Engine() || proposal.weaponSetComparison.engineVerified === 'pob2')) {
+        try {
+          updated = await preciselyVerifyWeaponSetProposal(pob2Bundle, base, updated, proposal.weaponSetPlanOptions ?? {});
+        } catch (error) {
+          const errorKo = error instanceof Error ? error.message : '무기 세트를 다시 검증할 수 없습니다.';
+          pushToast('gold', '제안 재계산 불가', errorKo);
+          return { ok: false, errorKo };
+        }
+      }
+      if (fingerprintBuildState(pob2StateRef.current) !== updated.baseFingerprint ||
+          aiProposalsRef.current.find(p => p.id === proposalId) !== proposal) {
+        const errorKo = '검산 중 빌드 또는 제안이 변경되었습니다.';
+        pushToast('gold', '제안 재계산 불가', errorKo);
+        return { ok: false, errorKo };
+      }
+      setAiProposals((prev) => prev.map((p) => (p === proposal ? updated : p)));
       pushToast(
         'jade',
         `현재 빌드 기준 재계산 완료 · ${proposal.titleKo}`,
@@ -3618,7 +3669,7 @@ export function useAppStore() {
         }
         case 'rebaseProposal': {
           const id = String(resolvedArgs.proposalId ?? '');
-          const res = rebaseAiProposal(id);
+          const res = await rebaseAiProposal(id);
           return { ok: res.ok, messageKo: res.errorKo ?? '현재 빌드 기준으로 제안을 재계산했습니다.' };
         }
         case 'compareProposal': {
@@ -3932,6 +3983,7 @@ export function useAppStore() {
     buildCalcResult,
     pob2Bundle,
     pob2State,
+    getCurrentPob2State: () => pob2StateRef.current,
     setPob2State,
     pob2Report,
     setPob2ClassAndAscendancy,

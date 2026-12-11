@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
+import { skillRequiresBothSets } from '../engine/weaponSetScenario';
 import { computeOptimalSupportLinks } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
 import type { SkillLinkSetup } from '../types/pob2';
@@ -233,7 +234,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     </td>
                     <td className="nowrap">
                       <span className={`tag ${row.weaponSet === 'both' ? 'tag-quiet' : row.activeInCurrentWeaponSet ? 'tag-jade' : 'tag-crimson'}`}>
-                        {row.weaponSet === 'both' ? '공용' : `세트 ${row.weaponSet === 1 ? 'I' : 'II'}`}
+                        {row.castSet === null ? '사용 불가' : row.activeInCurrentWeaponSet ? (row.weaponSet === 'both' ? '공용' : `세트 ${row.castSet === 1 ? 'I' : 'II'}`) : `교체 → ${row.castSet === 1 ? 'I' : 'II'}`}
                       </span>
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
@@ -369,7 +370,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   type="button"
                   className={`segmented-btn ${(activeSetup.weaponSet ?? 'both') === ws ? 'active' : ''}`}
                   style={{ padding: '3px 9px', fontSize: 12 }}
-                  onClick={() => store.updatePob2SkillSetup(activeSetup.id, { weaponSet: ws })}
+                  disabled={(ws !== 'both' && skillRequiresBothSets(activeSetup)) ||
+                    Boolean(activeSetup.grantedWeaponSet && (activeSetup.grantedBySlot === 'weapon' || activeSetup.grantedBySlot === 'offhand') &&
+                      !pob.weaponSet2Shared?.[activeSetup.grantedBySlot] && ws !== activeSetup.grantedWeaponSet)}
+                  onClick={() => store.updatePob2SkillSetup(activeSetup.id, { weaponSet: ws, weaponSetExcluded: false })}
                 >
                   {ws === 'both' ? '공용' : ws === 1 ? '무기 I' : '무기 II'}
                 </button>

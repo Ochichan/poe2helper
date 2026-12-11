@@ -1047,6 +1047,7 @@ export function restoreGearSetSnapshot(prev: Pob2BuildState, setId: string): Pob
   return {
     ...prev,
     gear: structuredClone(found.gear),
+    weaponSet2Shared: found.weaponSet2Shared ? { ...found.weaponSet2Shared } : undefined,
     weaponSet2: found.weaponSet2 ? structuredClone(found.weaponSet2) : undefined,
     flasks: found.flasks ? structuredClone(found.flasks) : undefined,
     charms: found.charms ? structuredClone(found.charms) : undefined,

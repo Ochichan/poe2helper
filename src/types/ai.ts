@@ -5,6 +5,7 @@ import type {
 } from './pob2';
 import type { Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
 import type { A2uiSurfaceState } from '../ai/a2ui/types';
+import type { WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
 
 export type AiProviderId =
   | 'openai_siwc'
@@ -224,18 +225,22 @@ export interface AiToolTrace {
   summaryKo?: string;
 }
 
+export type PassiveTreeScope = 'shared' | 'set1' | 'set2';
+export type WeaponSetRole = 'both' | 1 | 2;
+
 export type ProposalOp =
-  | { kind: 'allocate_node_path'; nodeId: string }
-  | { kind: 'unallocate_node'; nodeId: string }
-  | { kind: 'respec_tree'; removeNodeIds: string[]; addNodeIds: string[]; temporalTag?: 'rent_temp' | 'endgame' }
+  | { kind: 'allocate_node_path'; nodeId: string; scope?: PassiveTreeScope }
+  | { kind: 'unallocate_node'; nodeId: string; scope?: PassiveTreeScope }
+  | { kind: 'respec_tree'; removeNodeIds: string[]; addNodeIds: string[]; scope?: PassiveTreeScope; temporalTag?: 'rent_temp' | 'endgame' }
   | { kind: 'set_anoint'; nodeId: string | null }
   | { kind: 'socket_jewel'; socketNodeId: string; jewelId: string | null }
-  | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string }
-  | { kind: 'equip_pob_item'; slotId: GearSlotId; rawText: string; labelKo?: string; priceEx?: number }
-  | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[] }
-  | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string }
+  | { kind: 'equip_unique'; slotId: GearSlotId; uniqueId: string; weaponSet?: 1 | 2 }
+  | { kind: 'equip_pob_item'; slotId: GearSlotId; rawText: string; labelKo?: string; priceEx?: number; weaponSet?: 1 | 2 }
+  | { kind: 'craft_base'; slotId: GearSlotId; baseId: string; customNameKo?: string; extraModLines?: string[]; weaponSet?: 1 | 2 }
+  | { kind: 'update_gear_mods'; slotId: GearSlotId; modLines: string[]; nameKo?: string; weaponSet?: 1 | 2 }
   | { kind: 'update_skill_supports'; setupId?: string; supportGemIds: string[]; disabledSupportIndices?: number[] }
   | { kind: 'toggle_skill'; setupId: string; enabled: boolean }
+  | { kind: 'update_skill_weapon_set'; setupId: string; weaponSet: WeaponSetRole }
   | { kind: 'add_skill_setup'; activeSkillId: string; nameKo?: string; supportGemIds?: string[]; includeInFullDps?: boolean }
   | { kind: 'update_config'; patch: Pob2BuildConfigPatch }
   | { kind: 'toggle_flask'; flaskId: string; enabled: boolean }
@@ -283,6 +288,8 @@ export interface VerificationCertificate {
 export interface BuildProposalAudit {
   niche: 'alien' | 'anti_meta_alien' | 'playable' | 'temporal_rent' | 'minimal';
   engineVerified: 'pob2' | 'ts_fast';
+  /** PoB2 certificates from the legacy optimizer cover one active scenario unless explicitly upgraded. */
+  verificationScope?: 'active_set' | 'both_weapon_sets';
   estimatedCostEx: number | null;
   respecPointsUsed: number;
   certificate: VerificationCertificate;
@@ -324,6 +331,38 @@ export interface BuildProposalDelta {
   unit: '' | '%';
 }
 
+export interface WeaponSetProposalMetrics {
+  dps: number;
+  ehp: number;
+  skill: string;
+  warnings: string[];
+  str?: number;
+  dex?: number;
+  int?: number;
+  eleResPct?: number;
+}
+
+export interface WeaponSetProposalComparison {
+  scope: 'set1' | 'set2' | 'both';
+  engineVerified: 'pob2' | 'ts_fast';
+  paidDelta: number;
+  refundNodeCount: number;
+  ordinaryBudget?: number | null;
+  set1Cap?: number;
+  set2Cap?: number;
+  budgetSource?: 'character' | 'manual' | 'assumed_endgame' | 'unknown';
+  budgetNoteKo?: string;
+  set1: { before: WeaponSetProposalMetrics; after: WeaponSetProposalMetrics };
+  set2: { before: WeaponSetProposalMetrics; after: WeaponSetProposalMetrics };
+}
+
+export interface PassiveOwnershipChange {
+  nodeId: string;
+  beforeOwner: PassiveTreeScope | null;
+  afterOwner: PassiveTreeScope | null;
+  action: 'add' | 'remove' | 'move';
+}
+
 export interface BuildProposal {
   id: string;
   titleKo: string;
@@ -334,6 +373,12 @@ export interface BuildProposal {
   operations: ProposalOp[];
   changesKo: string[];
   deltas: BuildProposalDelta[];
+  /** Ownership-aware passive diff; includes moves where the union of node IDs is unchanged. */
+  passiveChanges?: PassiveOwnershipChange[];
+  /** Set I and II are never summed; each role is shown as an independent before/after scenario. */
+  weaponSetComparison?: WeaponSetProposalComparison;
+  /** Exact role/setup/boss/budget contract used to create and rebase a scoped planner proposal. */
+  weaponSetPlanOptions?: WeaponSetPlanOptions;
   simulatedState?: Pob2BuildState;
   audit?: BuildProposalAudit;
 }

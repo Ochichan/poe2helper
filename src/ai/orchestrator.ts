@@ -182,6 +182,45 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
     markdown = result.summaryKo;
     if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
+  } else if (/(?:무기\s*(?:i{1,2}|1|2)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
+    const onlySet2 = /(?:ii|2)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:ii|2)(?:는|을|를)?\s*(?:보스|수정|강화|최적)/i.test(q);
+    const onlySet1 = /(?:^|\s)(?:i|1)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:i|1)(?:은|는|을|를)?\s*(?:맵|수정|강화|최적)/i.test(q) && !onlySet2;
+    const scope = onlySet2 ? 'set2' : onlySet1 ? 'set1' : 'both';
+    const pointMatch = q.match(/(\d+)\s*(?:포인트|점|p)\s*(?:안|이내|까지|추가)?/i);
+    const refundMatch = q.match(/환불\s*(?:비용|포인트)?\s*(\d+)/i);
+    const maxAdditionalPoints = Math.max(0, Math.min(30, Number(pointMatch?.[1] ?? 6)));
+    const set1Objective = /(?:i|1)[^\n]{0,20}(?:맵|mapping)/i.test(q) ? 'balanced' : /생존|방어|ehp/i.test(q) ? 'ehp' : 'balanced';
+    const set2Objective = /(?:ii|2)[^\n]{0,24}(?:보스|boss|딜|dps|화력)/i.test(q) || /보스용/i.test(q)
+      ? 'dps'
+      : /생존|방어|ehp/i.test(q) ? 'ehp' : 'balanced';
+    const result = await runTool('optimize_weapon_set_passives', {
+      scope,
+      maxAdditionalPoints,
+      maxRespecPoints: Math.max(0, Math.min(150, Number(refundMatch?.[1] ?? 0))),
+      set1Objective,
+      set2Objective,
+      ...(/(?:i|1)[^\n]{0,20}(?:맵|mapping)/i.test(q) ? { set1BossPreset: 'map_boss' } : {}),
+      ...(/(?:ii|2)[^\n]{0,24}(?:보스|boss)/i.test(q) || /보스용/i.test(q) ? { set2BossPreset: 'pinnacle' } : {}),
+      maxEvaluations: 384,
+      budgetMs: 1800,
+    });
+    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
+    if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
+    const data = (result.data && typeof result.data === 'object' ? result.data : {}) as {
+      candidates?: Array<{ set1?: { dps: number; ehp: number; skill: string }; set2?: { dps: number; ehp: number; skill: string } }>;
+      evaluations?: number;
+      timedOut?: boolean;
+    };
+    const best = data.candidates?.[0];
+    markdown = best
+      ? [
+          `무기 ${scope === 'set1' ? 'I' : scope === 'set2' ? 'II' : 'I/II'} 범위를 일반 추가 지출 **${maxAdditionalPoints}P 이내**에서 역할별로 탐색했습니다.`,
+          `- **무기 I:** ${best.set1?.skill ?? '현재 스킬'} · DPS ${(best.set1?.dps ?? 0).toLocaleString()} · EHP ${(best.set1?.ehp ?? 0).toLocaleString()}`,
+          `- **무기 II:** ${best.set2?.skill ?? '현재 스킬'} · DPS ${(best.set2?.dps ?? 0).toLocaleString()} · EHP ${(best.set2?.ehp ?? 0).toLocaleString()}`,
+          `- **탐색 범위:** ${data.evaluations ?? 0}회 평가${data.timedOut ? ' · 제한 도달(부분 탐색)' : ''}. 두 세트 DPS는 합산하지 않았습니다.`,
+          '- 아래 Before/After 카드에서 공용/I/II 소속, 일반 추가 지출, 환불, 양쪽 수치를 확인한 뒤 한 번에 적용하세요.',
+        ].join('\n')
+      : `${result.summaryKo}\n\n요청한 세트 범위와 포인트·환불 한도는 낮추지 않았습니다. 반대쪽 보호 조건을 유지한 대안이 없습니다.`;
   } else if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);

@@ -1,12 +1,12 @@
 import { officialAscendancyId } from './buildCalcEngine';
-import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide } from '../data/buildData';
+import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive } from '../data/buildData';
 import officialGemIds from '../data/officialGemIds.json';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
-import type { GuideStage, ImportedGuide } from './guideImportEngine';
+import type { GuidePassive, GuideStage, ImportedGuide } from './guideImportEngine';
 import { getOfficialPassiveIdForNode } from './buildTreeExtras';
 import { emptyGearSlot } from './pobItemText';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
-import type { SkillLinkSetup } from '../types/pob2';
+import type { Pob2BuildState, SkillLinkSetup } from '../types/pob2';
 
 const weaponSlots = ['Weapon', 'Offhand', 'Quiver', 'Shield'];
 const jewellerySlots = ['Ring', 'Amulet', 'Belt'];
@@ -16,6 +16,68 @@ const inventoryIds: Record<string, string> = {
   Ring: 'Ring1', Amulet: 'Amulet1', Belt: 'Belt1',
 };
 const gemIds: Readonly<Record<string, string>> = officialGemIds;
+
+function officialPassive(passive: GuidePassive) {
+  const id = getOfficialPassiveIdForNode(passive.id);
+  if (!id) return null;
+  if (passive.weaponSet === undefined && passive.levelInterval === undefined && passive.additionalText === undefined) return id;
+  return {
+    id,
+    ...(passive.levelInterval === undefined ? {} : { level_interval: passive.levelInterval }),
+    ...(passive.weaponSet === undefined ? {} : { weapon_set: passive.weaponSet }),
+    ...(passive.additionalText === undefined ? {} : { additional_text: passive.additionalText }),
+  };
+}
+
+function officialInventoryId(slot: string, weaponSet: 1 | 2 | undefined): string | undefined {
+  const base = inventoryIds[slot];
+  if (!base || weaponSet !== 2) return base;
+  if (base === 'Weapon1') return 'Weapon2';
+  if (base === 'Offhand1') return 'Offhand2';
+  return base;
+}
+
+export interface OfficialPassiveExportResult {
+  passives: Array<string | OfficialBuildPassive>;
+  warnings: string[];
+  /** True means writing the returned subset would claim a lossy scoped-passive export. */
+  blocked: boolean;
+}
+
+/** Converts the active workstation tree to GGG BuildPassive entries with explicit I/II ownership. */
+export function officialPassivesFromBuildState(
+  state: Pob2BuildState,
+  bundle?: LoadedPob2Bundle | null,
+): OfficialPassiveExportResult {
+  const warnings: string[] = [];
+  const passives: Array<string | OfficialBuildPassive> = [];
+  const owners = new Map<string, number[]>();
+  for (const id of state.allocatedNodeIds) owners.set(id, [...(owners.get(id) ?? []), 0]);
+  for (const [set, ids] of [[1, state.weaponSetNodes?.set1 ?? []], [2, state.weaponSetNodes?.set2 ?? []], [3, state.weaponSetNodes?.set3 ?? []]] as const) {
+    for (const id of ids) owners.set(id, [...(owners.get(id) ?? []), set]);
+  }
+  const duplicates = [...owners].filter(([, nodeOwners]) => nodeOwners.length > 1);
+  if (duplicates.length > 0) warnings.push(`패시브 ${duplicates.length}개가 여러 소속에 중복되어 공식 가이드로 내보낼 수 없습니다.`);
+  const set3Count = state.weaponSetNodes?.set3?.length ?? 0;
+  if (set3Count > 0) warnings.push(`공식 가이드의 검증된 weapon_set 범위는 0~2라 무기 세트 III 패시브 ${set3Count}개를 내보낼 수 없습니다.`);
+  let unmapped = 0;
+  for (const [id, nodeOwners] of owners) {
+    const owner = nodeOwners[0];
+    if (owner === 3 || nodeOwners.length > 1) continue;
+    if (bundle && !bundle.tree.nodes[id]) {
+      unmapped++;
+      continue;
+    }
+    const officialId = getOfficialPassiveIdForNode(id);
+    if (!officialId) {
+      unmapped++;
+      continue;
+    }
+    passives.push(owner === 0 ? officialId : { id: officialId, weapon_set: owner });
+  }
+  if (unmapped > 0) warnings.push(`공식 PassiveSkills ID로 바꿀 수 없는 패시브 ${unmapped}개를 내보낼 수 없습니다.`);
+  return { passives, warnings, blocked: duplicates.length > 0 || set3Count > 0 || unmapped > 0 };
+}
 
 function gemNotes(stage: GuideStage) {
   return stage.gems.map((gem) => {
@@ -76,13 +138,16 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
         })),
     }))));
   const inventory_slots = guide.options.flatMap((option) => {
-    const inventory_id = inventoryIds[option.slot];
+    const inventory_id = officialInventoryId(option.slot, option.weaponSet);
     if (!inventory_id) return [];
     const range = option.stageId ? stageRanges.get(option.stageId) : undefined;
     if (option.stageId && !range) return [];
     return [{
       inventory_id,
       ...(range ? { level_interval: range } : {}),
+      ...(option.slotX === undefined ? {} : { slot_x: option.slotX }),
+      ...(option.slotY === undefined ? {} : { slot_y: option.slotY }),
+      ...(option.uniqueName === undefined ? {} : { unique_name: option.uniqueName }),
       additional_text: option.textKo ?? option.textEn,
     }];
   });
@@ -93,7 +158,7 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
     class: classId,
     ascendancy: guide.classId === classId ? officialAscendancyId(classId, guide.ascendancyId ?? '') : '',
     version: INITIAL_OFFICIAL_BUILD_GUIDE.version,
-    passives: guide.passives.map((passive) => getOfficialPassiveIdForNode(passive.id)).filter((id): id is string => Boolean(id)),
+    passives: guide.passives.map(officialPassive).filter((passive): passive is NonNullable<typeof passive> => passive !== null),
     skills,
     inventory_slots,
     level_intervals: exportedIntervals.map(({ stages, ...stage }, index) => ({

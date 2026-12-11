@@ -1,3 +1,4 @@
+import { officialPassivesFromBuildState } from '../engine/guideExport';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -29,9 +30,11 @@ import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import {
+  calculatePassivePointUsage,
   formatAnointIngredientKo,
   getAnointRecipeForNode,
   normalizeWeaponSetNodes,
+  passiveNodeOwner,
   WEAPON_SET_PASSIVE_CAP,
 } from '../engine/buildTreeExtras';
 import {
@@ -79,6 +82,7 @@ const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trad
 export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
   const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2'>('main');
+  const [treeViewFilter, setTreeViewFilter] = useState<'all' | 'set1' | 'set2'>('all');
   const [treeSearch, setTreeSearch] = useState<string>('');
   const [searchMatchIdx, setSearchMatchIdx] = useState<number>(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -132,6 +136,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const guide = store.officialBuildGuide;
   const activeInterval = guide.level_intervals[selectedIntervalIdx] ?? guide.level_intervals[0];
   const wsNodes = useMemo(() => normalizeWeaponSetNodes(pob.weaponSetNodes), [pob.weaponSetNodes]);
+  const passivePointUsage = useMemo(
+    () => bundle ? calculatePassivePointUsage(bundle.tree, pob) : null,
+    [bundle, pob],
+  );
   const treeSpecs = pob.treeSpecs ?? [];
 
   // Clear import warnings when switching to another build unless this render is the import itself.
@@ -271,15 +279,23 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     if (!bundle || !activePreviewProposal) return null;
     return previewProposalOnState(bundle, pob, activePreviewProposal);
   }, [bundle, pob, activePreviewProposal]);
-  const proposalAddedNodeSet = useMemo(
-    () => new Set(proposalTreePreview?.addedNodeIds ?? []),
-    [proposalTreePreview],
-  );
-  const proposalRemovedNodeSet = useMemo(
-    () => new Set(proposalTreePreview?.removedNodeIds ?? []),
-    [proposalTreePreview],
-  );
   const previewTree = proposalTreePreview?.simulatedState ?? pob;
+  const proposalOwnershipDiff = useMemo(() => {
+    const currentIds = new Set([
+      ...pob.allocatedNodeIds,
+      ...normalizeWeaponSetNodes(pob.weaponSetNodes).set1,
+      ...normalizeWeaponSetNodes(pob.weaponSetNodes).set2,
+    ]);
+    const nextWs = normalizeWeaponSetNodes(previewTree.weaponSetNodes);
+    const nextIds = new Set([...previewTree.allocatedNodeIds, ...nextWs.set1, ...nextWs.set2]);
+    const added = new Set([...nextIds].filter((id) => !currentIds.has(id)));
+    const removed = new Set([...currentIds].filter((id) => !nextIds.has(id)));
+    const moved = new Set([...currentIds].filter((id) => nextIds.has(id) && passiveNodeOwner(pob, id) !== passiveNodeOwner(previewTree, id)));
+    return { added, removed, moved };
+  }, [pob, previewTree]);
+  const proposalAddedNodeSet = proposalOwnershipDiff.added;
+  const proposalRemovedNodeSet = proposalOwnershipDiff.removed;
+  const proposalMovedNodeSet = proposalOwnershipDiff.moved;
   const treeReport = proposalTreePreview?.afterReport ?? report;
   const treeAnoint = previewTree.anointedNodeId ? bundle?.tree.nodes[previewTree.anointedNodeId] : null;
   const hasPassivePathOp = activePreviewProposal?.operations.some(
@@ -635,6 +651,19 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </div>
 
         <div className="page-actions">
+          {bundle && store.buildSubTab === 'tree' && (
+            <button type="button" className="btn" onClick={() => {
+              const exported = officialPassivesFromBuildState(pob, bundle);
+              if (exported.blocked) {
+                store.pushToast('crimson', '패시브 가이드 저장 불가', exported.warnings.join(' · '));
+                return;
+              }
+              void store.saveOfficialBuildToDisk(`wl-passives-${Date.now()}.build`, {
+                name: pob.buildName, class: pob.classId, ascendancy: pob.ascendancyId,
+                version: guide.version, level_intervals: [], passives: exported.passives,
+              });
+            }}><Download size={14} />패시브 .build 저장</button>
+          )}
           {store.buildSubTab === 'guide' ? (
             <button
               type="button"
@@ -1204,23 +1233,17 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     type="button"
                     className={`segmented-btn ${treeEditMode === 'ws1' ? 'active' : ''}`}
                     style={{ padding: '3px 9px', fontSize: 12 }}
-                    onClick={() => {
-                      setTreeEditMode('ws1');
-                      store.setPob2ActiveWeaponSet(1);
-                    }}
+                    onClick={() => setTreeEditMode('ws1')}
                   >
-                    무기 세트 I ({wsNodes.set1.length}/{WEAPON_SET_PASSIVE_CAP})
+                    무기 세트 I ({wsNodes.set1.length}/{passivePointUsage?.set1Cap ?? WEAPON_SET_PASSIVE_CAP})
                   </button>
                   <button
                     type="button"
                     className={`segmented-btn ${treeEditMode === 'ws2' ? 'active' : ''}`}
                     style={{ padding: '3px 9px', fontSize: 12 }}
-                    onClick={() => {
-                      setTreeEditMode('ws2');
-                      store.setPob2ActiveWeaponSet(2);
-                    }}
+                    onClick={() => setTreeEditMode('ws2')}
                   >
-                    무기 세트 II ({wsNodes.set2.length}/{WEAPON_SET_PASSIVE_CAP})
+                    무기 세트 II ({wsNodes.set2.length}/{passivePointUsage?.set2Cap ?? WEAPON_SET_PASSIVE_CAP})
                   </button>
                 </div>
                 {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0) && (
@@ -1232,6 +1255,113 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     무기 포인트 비우기
                   </button>
                 )}
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>보기</span>
+                <div className="segmented" role="group" aria-label="패시브 소속 보기 필터">
+                  {([['all', '전체'], ['set1', 'I만'], ['set2', 'II만']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`segmented-btn ${treeViewFilter === value ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: 12 }}
+                      aria-pressed={treeViewFilter === value}
+                      onClick={() => setTreeViewFilter(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginLeft: 4 }}>계산 무기</span>
+                <select
+                  className="select"
+                  style={{ height: 30, fontSize: 12 }}
+                  aria-label="계산에 사용할 무기 세트"
+                  value={pob.activeWeaponSet ?? 1}
+                  onChange={(event) => store.setPob2ActiveWeaponSet(Number(event.target.value) === 2 ? 2 : 1)}
+                >
+                  <option value={1}>무기 I</option>
+                  <option value={2}>무기 II</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>포인트 예산</span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  퀘스트
+                  <input
+                    className="input num"
+                    type="number"
+                    min={0}
+                    max={24}
+                    style={{ width: 62, height: 30, fontSize: 12 }}
+                    aria-label="실제 획득 무기 세트 퀘스트 포인트"
+                    value={pob.passivePointBudget?.questPassivePoints ?? ''}
+                    placeholder="미입력"
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      store.setPob2State((prev) => raw === ''
+                        ? { ...prev, passivePointBudget: undefined }
+                        : {
+                            ...prev,
+                            passivePointBudget: {
+                              questPassivePoints: Math.max(0, Math.min(24, Math.floor(Number(raw) || 0))),
+                              ordinaryPoints: prev.passivePointBudget?.ordinaryPoints,
+                              source: 'manual',
+                            },
+                          });
+                    }}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  일반 총점
+                  <input
+                    className="input num"
+                    type="number"
+                    min={0}
+                    max={300}
+                    style={{ width: 68, height: 30, fontSize: 12 }}
+                    aria-label="실제 획득 일반 패시브 총점"
+                    value={pob.passivePointBudget?.ordinaryPoints ?? ''}
+                    placeholder={pob.passivePointBudget ? String(Math.max(0, pob.level - 1) + pob.passivePointBudget.questPassivePoints) : '미입력'}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      store.setPob2State((prev) => ({
+                        ...prev,
+                        passivePointBudget: {
+                          questPassivePoints: prev.passivePointBudget?.questPassivePoints ?? 0,
+                          ordinaryPoints: raw === '' ? undefined : Math.max(0, Math.min(300, Math.floor(Number(raw) || 0))),
+                          source: 'manual',
+                        },
+                      }));
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => store.setPob2State((prev) => ({
+                    ...prev,
+                    passivePointBudget: { questPassivePoints: 24, source: 'assumed_endgame' },
+                  }))}
+                >
+                  완주 24P 가정
+                </button>
+                <label style={{ fontSize: 11 }}>
+                  전직 획득 <input type="number" min={0} max={8} className="input num" style={{ width: 55 }}
+                    aria-label="획득한 전직 포인트" placeholder="최대 8" value={pob.ascendancyPointBudget ?? ''}
+                    onChange={event => {
+                      const raw = event.currentTarget.value;
+                      store.setPob2State(prev => ({ ...prev, ascendancyPointBudget: raw === '' ? undefined : Math.min(8, Math.max(0, Math.floor(Number(raw)))) }));
+                    }} />
+                </label>
+                <span className="meta-chip num" title="일반 지출 = 공용 + max(I, II)">
+                  지출 {passivePointUsage?.ordinarySpent ?? 0}P / {passivePointUsage?.ordinaryBudget ?? '미확정'}P
+                </span>
+                <span style={{ fontSize: 11, color: pob.passivePointBudget?.source === 'assumed_endgame' ? 'var(--gold-bright)' : 'var(--text-muted)' }}>
+                  {pob.passivePointBudget?.source === 'character' ? '캐릭터 진행도' : pob.passivePointBudget?.source === 'manual' ? '사용자 입력' : pob.passivePointBudget?.source === 'assumed_endgame' ? '완주 가정' : '진행도 미입력'}
+                </span>
               </div>
 
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1288,6 +1418,29 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   </button>
                 )}
               </div>
+
+              {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0) && (
+                <details style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <summary style={{ cursor: 'pointer', color: 'var(--text-muted)' }}>
+                    소속 노드 목록 · I {wsNodes.set1.length}개 / II {wsNodes.set2.length}개
+                  </summary>
+                  <div style={{ display: 'flex', gap: 10, marginTop: 6, maxWidth: 520 }}>
+                    {([['I', wsNodes.set1], ['II', wsNodes.set2]] as const).map(([label, ids]) => (
+                      <div key={label} style={{ minWidth: 0, flex: 1 }}>
+                        <strong style={{ color: label === 'I' ? '#f08675' : '#6fe6be' }}>{label}</strong>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
+                          {ids.slice(0, 12).map((id) => (
+                            <button key={id} type="button" className="filter-chip" onClick={() => jumpToTreeNode(id)}>
+                              {bundle.tree.nodes[id] ? localizePoe2NodeNameKo(bundle.tree.nodes[id]) : id}
+                            </button>
+                          ))}
+                          {ids.length > 12 && <span className="meta-chip">+{ids.length - 12}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
             </div>
           )}
 
@@ -1485,11 +1638,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   focusNodeId={focusNode?.id ?? null}
                   focusNonce={focusNode?.nonce ?? 0}
                   weaponSetNodes={wsNodes}
+                  displayAllocatedNodeIds={proposalTreePreview ? previewTree.allocatedNodeIds : undefined}
+                  displayWeaponSetNodes={proposalTreePreview ? normalizeWeaponSetNodes(previewTree.weaponSetNodes) : undefined}
                   treeEditMode={treeEditMode}
+                  viewFilter={treeViewFilter}
+                  allocationState={pob}
                   anointedNodeId={previewTree.anointedNodeId ?? null}
                   powerHighlightIds={powerHighlightIds}
                   proposalAddedIds={proposalAddedNodeSet}
                   proposalRemovedIds={proposalRemovedNodeSet}
+                  proposalMovedIds={proposalMovedNodeSet}
                   proposalRentTempIds={proposalRentTempNodeSet}
                   heatmap={shownHeatmap}
                   heatmapSourceLabel={store.pobPrecise.view.available ? (nodePower.fresh ? 'PoB2 정밀' : '간이 추정') : undefined}
@@ -1502,7 +1660,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 />
 
                 <div className="panel-footer" style={{ padding: '9px 16px' }}>
-                  <span>드래그 이동 · 휠 확대 · 좌클릭 배정 ({treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}) · 우클릭 해제</span>
+                  <span>
+                    드래그 이동 · 휠 확대 · 좌클릭 배정 ({treeEditMode === 'main' ? '공용' : treeEditMode === 'ws1' ? '무기 세트 I' : '무기 세트 II'}) · 우클릭 해제
+                    {' · '}<span style={{ color: '#e8c170' }}>● 공용</span>
+                    {' · '}<span style={{ color: '#f08675' }}>━ I</span>
+                    {' · '}<span style={{ color: '#6fe6be' }}>┄ II</span>
+                  </span>
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <button
                       type="button"

@@ -372,12 +372,12 @@ describe('malformed input handling and guard limits', () => {
     expect(warnings.some((w) => w.includes('트리 스펙 21개'))).toBe(true);
   });
 
-  it('keeps 24 of 25 weapon set nodes', () => {
+  it('keeps legitimate weapon set allocations above the historical 24-point default', () => {
     const ids = Object.keys(bundle.tree.nodes).slice(0, 30);
     const set1 = ids.slice(0, 25).join(',');
     const { state, warnings } = imported(wrap(`<Tree activeSpec="1"><Spec title="Default" nodes="${ids.join(',')}"><WeaponSet1 nodes="${set1}"/></Spec></Tree>`));
-    expect(state.weaponSetNodes?.set1).toHaveLength(24);
-    expect(warnings.some((w) => w.includes('무기 세트 패시브는 세트당 24개'))).toBe(true);
+    expect(state.weaponSetNodes?.set1).toHaveLength(25);
+    expect(warnings.some((w) => w.includes('세트당 24개'))).toBe(false);
     expect(isCompleteBuildState(state)).toBe(true);
   });
 

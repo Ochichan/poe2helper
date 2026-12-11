@@ -213,8 +213,8 @@ const GEAR_DEBUFF_RULES: ReadonlyArray<{ id: SelfDebuffId; rx: RegExp }> = [
 function activeGearSlots(state: Pob2BuildState): EquippedGearSlot[] {
   const gearMap: Record<string, EquippedGearSlot | undefined> = { ...state.gear };
   if (state.activeWeaponSet === 2 && state.weaponSet2) {
-    gearMap.weapon = state.weaponSet2.weapon;
-    gearMap.offhand = state.weaponSet2.offhand;
+    if (!state.weaponSet2Shared?.weapon) gearMap.weapon = state.weaponSet2.weapon;
+    if (!state.weaponSet2Shared?.offhand) gearMap.offhand = state.weaponSet2.offhand;
   }
   return Object.values(gearMap).filter((slot): slot is EquippedGearSlot => Boolean(slot));
 }

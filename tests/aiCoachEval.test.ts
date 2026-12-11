@@ -93,6 +93,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['evaluate_all_skills', {}],
           ['optimize_support_links', { maxLinks: 6 }],
           ['optimize_build_search', { objective: 'balanced', budgetMs: 350, minPhysMaxHit: 1000, minEleMaxHit: 2000, minChaosMaxHit: 500 }],
+          ['optimize_weapon_set_passives', { scope: 'set2', maxAdditionalPoints: 1, maxEvaluations: 4, budgetMs: 100 }],
           ['discover_unique_synergies', { objective: 'balanced', slots: ['helmet'] }],
           ['audit_build_why', { bossPreset: 'campaign_boss' }],
           ['compute_trade_weights', { slotId: 'weapon', objective: 'balanced', maxExalt: 80 }],
@@ -197,19 +198,21 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
     const expectedAllToolNames = AI_TOOL_DEFS.map((t) => t.name).sort();
     expect(executedToolNames).toEqual(expectedAllToolNames);
 
-    expect(proposals).toHaveLength(1);
-    const applied = applyBuildProposal(bundle, resolved.state, proposals[0]);
+    expect(proposals.length).toBeGreaterThanOrEqual(1);
+    const integratedProposal = proposals.find((proposal) => proposal.titleKo === '11개 전체 도구 통합 검증 제안')!;
+    expect(integratedProposal).toBeDefined();
+    const applied = applyBuildProposal(bundle, resolved.state, integratedProposal);
     expect(applied.ok).toBe(true);
     expect(applied.nextState).toBeDefined();
 
     const beforeRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, resolved.state);
     const afterRep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, applied.nextState!);
-    for (const d of proposals[0].deltas) {
+    for (const d of integratedProposal.deltas) {
       expect(d.before).toBe(Number(beforeRep[d.key as keyof typeof beforeRep]));
       expect(d.after).toBe(Number(afterRep[d.key as keyof typeof afterRep]));
       expect(d.delta).toBe(d.after - d.before);
     }
-    expect(auditIllegalNodes(bundle.tree, resolved.state, proposals[0], applied.nextState!)).toEqual([]);
+    expect(auditIllegalNodes(bundle.tree, resolved.state, integratedProposal, applied.nextState!)).toEqual([]);
   });
 
   it('detects foreign class starts, foreign ascendancies, and orphan nodes in auditIllegalNodes', () => {

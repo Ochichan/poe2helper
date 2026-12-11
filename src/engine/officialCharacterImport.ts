@@ -6,6 +6,7 @@ import { importUniversalBuildCode } from './pob2XmlCodec';
 export const MAX_OFFICIAL_CHARACTER_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_ITEMS = 100;
 const MAX_PASSIVES = 5000;
+const MAX_SPECIALISED_PASSIVES = 5000;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -130,10 +131,14 @@ function parseCharacterResponse(raw: string): { character: JsonRecord; limitatio
     throw new OfficialCharacterImportError('character.passives.specialisations 객체를 확인해 주세요.');
   }
   for (const [setName, nodes] of Object.entries(specialisations)) {
-    const allocated = requireUintList(nodes, `character.passives.specialisations.${setName}`, 24);
-    if (allocated.length && setName !== 'set1' && setName !== 'set2') {
+    const allocated = requireUintList(nodes, `character.passives.specialisations.${setName}`, MAX_SPECIALISED_PASSIVES);
+    if (allocated.length && setName !== 'set1' && setName !== 'set2' && setName !== 'set3') {
       throw new OfficialCharacterImportError(`무기 세트 ${setName}의 전용 패시브를 현재 계산기로 보존할 수 없습니다.`);
     }
+  }
+  const specialisedCount = Object.values(specialisations).reduce<number>((sum, nodes) => sum + (nodes as number[]).length, 0);
+  if (specialisedCount > MAX_SPECIALISED_PASSIVES) {
+    throw new OfficialCharacterImportError(`character.passives.specialisations 전체 항목은 ${MAX_SPECIALISED_PASSIVES}개 이하여야 합니다.`);
   }
   for (const key of ['skill_overrides', 'mastery_effects', 'jewel_data']) {
     if (passives[key] !== undefined && !isRecord(passives[key])) {
@@ -175,7 +180,22 @@ export async function importOfficialCharacterJson(
   bundle: LoadedPob2Bundle,
 ): Promise<OfficialCharacterImportResult> {
   const { character, limitations } = parseCharacterResponse(raw);
-  const bridge = await pob2Call<CharacterBridgeResult>('importCharacter', { character });
+  const passives = character.passives as JsonRecord;
+  const specialisations = passives.specialisations as JsonRecord;
+  // The pinned PoB2 engine knows only sets I/II. Never let set III silently become shared;
+  // retain all ownership below and send only supported sets to the conversion bridge.
+  const thirdSetIds = new Set((specialisations.set3 as number[] | undefined) ?? []);
+  const bridgeCharacter = {
+    ...character,
+    passives: {
+      ...passives,
+      hashes: (passives.hashes as number[]).filter(id => !thirdSetIds.has(id)),
+      specialisations: Object.fromEntries(Object.entries(specialisations)
+        .filter(([set]) => set === 'set1' || set === 'set2')
+        .map(([set, ids]) => [set, (ids as number[]).filter(id => !thirdSetIds.has(id))])),
+    },
+  };
+  const bridge = await pob2Call<CharacterBridgeResult>('importCharacter', { character: bridgeCharacter });
   if (!bridge || typeof bridge.xml !== 'string') {
     throw new OfficialCharacterImportError('내장 PoB2 엔진이 변환된 빌드를 반환하지 않았습니다.');
   }
@@ -186,10 +206,57 @@ export async function importOfficialCharacterJson(
   const name = character.name as string;
   const className = character.class as string;
   const level = character.level as number;
+  const sourceSets = {
+    set1: ((specialisations.set1 as number[] | undefined) ?? []).map(String),
+    set2: ((specialisations.set2 as number[] | undefined) ?? []).map(String),
+    set3: ((specialisations.set3 as number[] | undefined) ?? []).map(String),
+  };
+  const sourceHashes = ((passives.hashes as number[]) ?? []).map(String);
+  const ownerSets = new Map<string, number[]>();
+  for (const [set, ids] of [[1, sourceSets.set1], [2, sourceSets.set2], [3, sourceSets.set3]] as const) {
+    for (const id of ids) ownerSets.set(id, [...(ownerSets.get(id) ?? []), set]);
+  }
+  const duplicateNodeIds = [...ownerSets].filter(([, sets]) => sets.length > 1).map(([id]) => id);
+  const allSpecialised = new Set([...sourceSets.set1, ...sourceSets.set2, ...sourceSets.set3]);
+  const unknownNodeIds = [...new Set([
+    ...sourceHashes,
+    ...allSpecialised,
+  ].filter((id) => !bundle.tree.nodes[id]))];
+  const blocked: string[] = [];
+  if (sourceSets.set3.length > 0) blocked.push('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
+  if (duplicateNodeIds.length > 0) blocked.push(`여러 무기 세트에 중복된 패시브 ID가 ${duplicateNodeIds.length}개 있습니다.`);
+  if (unknownNodeIds.length > 0) blocked.push(`현재 트리에 없는 패시브 ID가 ${unknownNodeIds.length}개 있습니다.`);
+  const importedState: Pob2BuildState = {
+    ...converted.state,
+    buildName: name,
+    allocatedNodeIds: [...new Set([...converted.state.allocatedNodeIds, ...sourceHashes])].filter((id) => !allSpecialised.has(id)),
+    ...((sourceSets.set1.length > 0 || sourceSets.set2.length > 0 || sourceSets.set3.length > 0)
+      ? { weaponSetNodes: {
+          set1: sourceSets.set1,
+          set2: sourceSets.set2,
+          ...(sourceSets.set3.length > 0 ? { set3: sourceSets.set3 } : {}),
+        } }
+      : {}),
+    ...((blocked.length > 0 || duplicateNodeIds.length > 0 || unknownNodeIds.length > 0)
+      ? { formatDiagnostics: {
+          source: 'official_character' as const,
+          ...(duplicateNodeIds.length > 0 ? { duplicateNodeIds } : {}),
+          ...(unknownNodeIds.length > 0 ? { unknownNodeIds } : {}),
+          ...(sourceSets.set3.length > 0 ? { unsupportedWeaponSets: [3] } : {}),
+          ...(blocked.length > 0 ? { verificationBlockedReasons: blocked } : {}),
+        } }
+      : {}),
+  };
   return {
-    state: { ...converted.state, buildName: name },
+    state: importedState,
     source: { name, className, level },
     warnings: unique([...(bridge.warnings ?? []), ...(converted.warnings ?? [])]),
-    limitations: unique([...limitations, ...(bridge.limitations ?? [])]),
+    limitations: unique([
+      ...limitations,
+      ...(sourceSets.set3.length > 0 ? [`무기 세트 III 패시브 ${sourceSets.set3.length}개는 원본 소속으로 보존했지만 내장 PoB2에서 검산할 수 없습니다.`] : []),
+      ...(duplicateNodeIds.length > 0 ? [`여러 무기 세트에 중복된 패시브 ${duplicateNodeIds.length}개는 원본 소속으로 보존했으며 복구 전에는 검산할 수 없습니다.`] : []),
+      ...(unknownNodeIds.length > 0 ? [`현재 트리에 없는 패시브 ${unknownNodeIds.length}개의 원본 ID를 보존했습니다.`] : []),
+      ...(bridge.limitations ?? []),
+    ]),
   };
 }

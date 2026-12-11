@@ -14,7 +14,6 @@ import {
 import {
   computeOptimalSupportLinks,
   computeTopNodePower,
-  findShortestPassivePath,
   resolveEffectiveGear,
 } from '../engine/pob2Engine';
 import {
@@ -47,6 +46,11 @@ import {
 import { calculatePob2Build } from '../engine/pob2Engine';
 import { fetchUniqueMarketSnapshot } from '../services/marketRates';
 import { hasPob2Engine } from '../services/pob2Bridge';
+import { optimizeWeaponSetPassives, type WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
+import { optimizeWeaponSetPassivesAsync } from '../engine/weaponSetPlannerWorker';
+import { verifyWeaponSetTransition } from '../engine/weaponSetVerification';
+import { effectivePassiveNodeIds, passiveNodeOwner, planPassiveAllocation } from '../engine/buildTreeExtras';
+import { weaponSetScenario } from '../engine/weaponSetScenario';
 import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
@@ -54,7 +58,7 @@ import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import type { AppStore } from '../store/useAppStore';
 import { inspectA2uiEnvelopeBatch } from './a2ui/processor';
 import type { A2uiEnvelope } from './a2ui/types';
-import { simulateBuildProposal } from './proposalEngine';
+import { fingerprintBuildState, simulateBuildProposal } from './proposalEngine';
 import type { AiToolDef, BuildProposal, ProposalOp } from '../types/ai';
 import type { GearSlotId } from '../types/pob2';
 
@@ -84,25 +88,54 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
   },
   {
     name: 'rank_passive_nodes',
-    description: '현재 패시브 트리에서 가장 효율이 높은 미할당 노드 순위와 실측 DPS/EHP 상승률을 계산합니다.',
+    description: '공용 또는 지정 무기 세트의 현재 유효 트리에서 가장 효율이 높은 미할당 노드 순위와 실측 DPS/EHP 상승률을 계산합니다.',
     parameters: {
       type: 'object',
       properties: {
         metric: { type: 'string', enum: ['dps', 'ehp', 'life', 'es'] },
         limit: { type: 'number', minimum: 1, maximum: 15 },
+        scope: { type: 'string', enum: ['shared', 'set1', 'set2'] },
+        setupId: { type: 'string', description: '해당 세트에서 평가할 스킬 세팅 ID' },
       },
     },
   },
   {
     name: 'search_passive_nodes',
-    description: '패시브 트리 4,892노드를 이름·스탯으로 검색하고 현재 트리에서의 최단 경로 비용(P)을 반환합니다.',
+    description: '패시브 트리 4,892노드를 이름·스탯으로 검색하고 지정 소속에서의 실제 경로와 비용을 반환합니다.',
     parameters: {
       type: 'object',
       properties: {
         query: { type: 'string' },
         limit: { type: 'number', minimum: 1, maximum: 15 },
+        scope: { type: 'string', enum: ['shared', 'set1', 'set2'] },
+        setupId: { type: 'string', description: '해당 세트에서 평가할 스킬 세팅 ID' },
       },
       required: ['query'],
+    },
+  },
+  {
+    name: 'optimize_weapon_set_passives',
+    description:
+      '기존 공용 줄기와 보호한 반대쪽 가지를 유지하며 무기 I/II 또는 양쪽 패시브를 제한된 추가 일반 지출·환불·평가 수 안에서 탐색합니다. 각 세트의 선택 스킬과 DPS/EHP를 따로 검증하며 둘을 합산하지 않습니다.',
+    parameters: {
+      type: 'object',
+      required: ['scope', 'maxAdditionalPoints'],
+      properties: {
+        scope: { type: 'string', enum: ['set1', 'set2', 'both'] },
+        maxAdditionalPoints: { type: 'number', minimum: 0, maximum: 30 },
+        maxRespecPoints: { type: 'number', minimum: 0, maximum: 150 },
+        maxEvaluations: { type: 'number', minimum: 1, maximum: 4096 },
+        budgetMs: { type: 'number', minimum: 100, maximum: 10000 },
+        objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+        set1Objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+        set2Objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+        set1SetupId: { type: 'string' },
+        set2SetupId: { type: 'string' },
+        set1BossPreset: { type: 'string', enum: ['pinnacle', 'map_boss', 'campaign_boss'] },
+        set2BossPreset: { type: 'string', enum: ['pinnacle', 'map_boss', 'campaign_boss'] },
+        minEleResPct: { type: 'number' },
+        engine: { type: 'string', enum: ['auto', 'fast', 'pob2'] },
+      },
     },
   },
   {
@@ -273,7 +306,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
           type: 'array',
           items: { type: 'object' },
           description:
-            'ProposalOp 배열: allocate_node_path, unallocate_node, respec_tree, set_anoint, socket_jewel, equip_unique, equip_pob_item, craft_base, update_gear_mods, update_skill_supports, toggle_skill, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
+            'ProposalOp 배열. 패시브 allocate_node_path/unallocate_node/respec_tree는 scope(shared/set1/set2, 생략 시 shared), 무기·보조장비 op는 weaponSet(1/2), 스킬 역할은 update_skill_weapon_set을 명시: allocate_node_path, unallocate_node, respec_tree, set_anoint, socket_jewel, equip_unique, equip_pob_item, craft_base, update_gear_mods, update_skill_supports, toggle_skill, update_skill_weapon_set, add_skill_setup, update_config, toggle_flask, toggle_charm, toggle_atlas_node, switch_patch_mode, set_notes',
         },
       },
       required: ['titleKo', 'operations'],
@@ -335,6 +368,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   evaluate_all_skills: '전체 스킬 DPS 평가',
   optimize_support_links: '보조 젬 2L~6L 최적 조합 탐색',
   optimize_build_search: '비편향 외계인 빌드 2단계 탐색',
+  optimize_weapon_set_passives: '무기 세트 패시브 최적화',
   discover_unique_synergies: '고유 × 키스톤 2-Way 시너지 발굴',
   audit_build_why: '빌드 "왜?" 시너지·실전성 감사',
   compute_trade_weights: '거래 가중치 계산',
@@ -348,6 +382,178 @@ const TOOL_LABELS_KO: Record<string, string> = {
 
 export function getAiToolLabelKo(name: string): string {
   return TOOL_LABELS_KO[name] ?? name;
+}
+
+function parseWeaponSetOptimizerArgs(args: Record<string, unknown>): WeaponSetPlanOptions {
+  const scope = args.scope === 'set1' || args.scope === 'set2' || args.scope === 'both' ? args.scope : null;
+  if (!scope) throw new Error('scope는 set1, set2, both 중 하나여야 합니다. 세트 III는 아직 지원하지 않습니다.');
+  if (typeof args.maxAdditionalPoints !== 'number' || !Number.isFinite(args.maxAdditionalPoints)) {
+    throw new Error('maxAdditionalPoints를 숫자로 명시해야 합니다.');
+  }
+  const objective = (value: unknown) =>
+    value === 'dps' || value === 'ehp' || value === 'balanced' ? value : undefined;
+  const setupId = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  const bossPreset = (value: unknown) =>
+    value === 'pinnacle' || value === 'map_boss' || value === 'campaign_boss' ? value : undefined;
+  return {
+    scope,
+    maxAdditionalPoints: Math.max(0, Math.min(30, Math.round(args.maxAdditionalPoints))),
+    ...(typeof args.maxRespecPoints === 'number' && Number.isFinite(args.maxRespecPoints)
+      ? { maxRespecPoints: Math.max(0, Math.min(150, Math.round(args.maxRespecPoints))) }
+      : {}),
+    ...(typeof args.maxEvaluations === 'number' && Number.isFinite(args.maxEvaluations)
+      ? { maxEvaluations: Math.max(1, Math.min(4096, Math.round(args.maxEvaluations))) }
+      : {}),
+    ...(typeof args.budgetMs === 'number' && Number.isFinite(args.budgetMs)
+      ? { budgetMs: Math.max(100, Math.min(10_000, Math.round(args.budgetMs))) }
+      : {}),
+    ...(objective(args.objective) ? { objective: objective(args.objective) } : {}),
+    ...(objective(args.set1Objective) ? { set1Objective: objective(args.set1Objective) } : {}),
+    ...(objective(args.set2Objective) ? { set2Objective: objective(args.set2Objective) } : {}),
+    ...(setupId(args.set1SetupId) ? { set1SetupId: setupId(args.set1SetupId) } : {}),
+    ...(setupId(args.set2SetupId) ? { set2SetupId: setupId(args.set2SetupId) } : {}),
+    ...(bossPreset(args.set1BossPreset) ? { set1BossPreset: bossPreset(args.set1BossPreset) } : {}),
+    ...(bossPreset(args.set2BossPreset) ? { set2BossPreset: bossPreset(args.set2BossPreset) } : {}),
+    ...(typeof args.minEleResPct === 'number' && Number.isFinite(args.minEleResPct)
+      ? { minEleResPct: args.minEleResPct }
+      : {}),
+  } as WeaponSetPlanOptions;
+}
+
+function fastWeaponSetMetric(report: ReturnType<typeof calculatePob2Build>) {
+  const warnings: string[] = [];
+  if (report.freeSpirit < 0) warnings.push(`정신력 ${Math.abs(report.freeSpirit)} 부족`);
+  if (report.str < report.reqStr || report.dex < report.reqDex || report.int < report.reqInt) {
+    warnings.push('장비 또는 스킬 요구 능력치 부족');
+  }
+  return {
+    dps: report.effectiveDps,
+    ehp: report.overallEhp,
+    skill: report.activeSetup?.nameKo ?? report.activeSkill?.nameKo ?? '배정된 스킬 없음',
+    str: report.str,
+    dex: report.dex,
+    int: report.int,
+    eleResPct: report.eleResPct,
+    warnings,
+  };
+}
+
+function formatWeaponSetOptimizationResult(
+  labelKo: string,
+  bundle: NonNullable<AppStore['pob2Bundle']>,
+  base: AppStore['pob2State'],
+  options: WeaponSetPlanOptions,
+  result: ReturnType<typeof optimizeWeaponSetPassives>,
+): AiToolExecutionResult {
+  const best = result.candidates[0];
+  if (!best) {
+    return {
+      ok: true,
+      labelKo,
+      summaryKo: `요청 범위(${options.scope})와 예산 안에서 양 세트 조건을 만족하는 개선 후보를 찾지 못했습니다.`,
+      data: { scope: options.scope, candidates: [], evaluations: result.evaluations, timedOut: result.timedOut },
+    };
+  }
+  const sim = simulateBuildProposal(
+    bundle,
+    base,
+    options.scope === 'set1' ? '무기 I 패시브 최적화' : options.scope === 'set2' ? '무기 II 패시브 최적화' : '무기 I/II 역할별 패시브 최적화',
+    `일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가${result.timedOut ? ' (탐색 제한 도달)' : ''}`,
+    best.operations,
+    options,
+  );
+  if (!sim.ok || !sim.proposal) {
+    return { ok: false, labelKo, summaryKo: sim.errorKo ?? '후보 제안 변환 실패', data: { error: sim.errorKo } };
+  }
+  const before = result.baselineReports;
+  const proposal: BuildProposal = {
+    ...sim.proposal,
+    weaponSetPlanOptions: structuredClone(options),
+    weaponSetComparison: {
+      ...(sim.proposal.weaponSetComparison ?? {}),
+      scope: options.scope,
+      engineVerified: 'ts_fast',
+      paidDelta: best.paidDelta,
+      refundNodeCount: best.refunds,
+      set1: { before: fastWeaponSetMetric(before.set1), after: fastWeaponSetMetric(best.reports.set1) },
+      set2: { before: fastWeaponSetMetric(before.set2), after: fastWeaponSetMetric(best.reports.set2) },
+    },
+  };
+  return {
+    ok: true,
+    labelKo,
+    summaryKo: `후보 ${result.candidates.length}건 · 일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가`,
+    data: {
+      scope: options.scope,
+      evaluations: result.evaluations,
+      timedOut: result.timedOut,
+      proposalId: proposal.id,
+      candidates: result.candidates.map((candidate) => ({
+        engineVerified: 'ts_fast',
+        paidDelta: candidate.paidDelta,
+        refundNodeCount: candidate.refunds,
+        score: candidate.score,
+        operations: candidate.operations,
+        set1: fastWeaponSetMetric(candidate.reports.set1),
+        set2: fastWeaponSetMetric(candidate.reports.set2),
+      })),
+    },
+    createdProposal: proposal,
+  };
+}
+
+function proposalHasWeaponSetIntent(proposal: BuildProposal): boolean {
+  return proposal.operations.some((op) =>
+    (('scope' in op) && (op.scope === 'set1' || op.scope === 'set2')) ||
+    (('weaponSet' in op) && (op.weaponSet === 1 || op.weaponSet === 2)) ||
+    op.kind === 'update_skill_weapon_set',
+  );
+}
+
+function inferWeaponSetScope(proposal: BuildProposal): 'set1' | 'set2' | 'both' {
+  let set1 = false;
+  let set2 = false;
+  for (const op of proposal.operations) {
+    if ('scope' in op && op.scope === 'set1') set1 = true;
+    if ('scope' in op && op.scope === 'set2') set2 = true;
+    if ('weaponSet' in op && (op.weaponSet === 1 || op.weaponSet === 'both')) set1 = true;
+    if ('weaponSet' in op && (op.weaponSet === 2 || op.weaponSet === 'both')) set2 = true;
+  }
+  return set1 && set2 ? 'both' : set1 ? 'set1' : 'set2';
+}
+
+export async function preciselyVerifyWeaponSetProposal(
+  bundle: NonNullable<AppStore['pob2Bundle']>,
+  before: AppStore['pob2State'],
+  proposal: BuildProposal,
+  options: Partial<WeaponSetPlanOptions>,
+  signal?: AbortSignal,
+): Promise<BuildProposal> {
+  if (!proposal.simulatedState) throw new Error('검산할 제안 상태가 없습니다.');
+  const verified = await verifyWeaponSetTransition(bundle, before, proposal.simulatedState, { ...options, signal });
+  const scopes = options.scope === 'both' || options.scope === undefined
+    ? (['set1', 'set2'] as const)
+    : ([options.scope] as const);
+  for (const scope of scopes) {
+    const objective = options[scope === 'set1' ? 'set1Objective' : 'set2Objective'] ?? options.objective;
+    if (!objective) continue;
+    const role = verified[scope];
+    const dpsGain = (role.after.dps - role.before.dps) / Math.max(1, role.before.dps);
+    const ehpGain = (role.after.ehp - role.before.ehp) / Math.max(1, role.before.ehp);
+    const passed = objective === 'dps' ? dpsGain >= 0 : objective === 'ehp' ? ehpGain >= 0 : dpsGain + ehpGain >= 0;
+    if (!passed) throw new Error(`${scope === 'set1' ? '무기 I' : '무기 II'} 정밀 검산에서 ${objective.toUpperCase()} 목표가 악화되어 후보를 폐기했습니다.`);
+  }
+  return {
+    ...proposal,
+    weaponSetComparison: {
+      ...(proposal.weaponSetComparison ?? {}),
+      scope: proposal.weaponSetComparison?.scope ?? options.scope ?? inferWeaponSetScope(proposal),
+      engineVerified: 'pob2',
+      paidDelta: proposal.weaponSetComparison?.paidDelta ?? 0,
+      refundNodeCount: proposal.weaponSetComparison?.refundNodeCount ?? 0,
+      ...verified,
+    },
+  };
 }
 
 export function executeAiTool(
@@ -413,19 +619,13 @@ export function executeAiTool(
           ? String(args.metric)
           : 'dps') as 'dps' | 'ehp' | 'life' | 'es';
         const limit = Math.max(1, Math.min(15, Number(args.limit) || 6));
-        const ranked = computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, pob, limit, metric);
-        const cls = bundle.tree.classes.find((c) => c.id === pob.classId) ?? bundle.tree.classes[0];
-        const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
-        const allocSet = new Set(pob.allocatedNodeIds);
+        const scope = (args.scope === 'set1' || args.scope === 'set2' || args.scope === 'shared' ? args.scope : 'shared') as 'shared' | 'set1' | 'set2';
+        const setupId = typeof args.setupId === 'string' && args.setupId.trim() ? args.setupId.trim() : undefined;
+        const evalState = scope === 'shared' ? pob : weaponSetScenario(pob, scope === 'set1' ? 1 : 2, setupId);
+        const ranked = computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, evalState, limit, metric);
         const enriched = ranked.map((r) => {
           const node = bundle.tree.nodes[r.nodeId];
-          const path = findShortestPassivePath(
-            bundle.tree,
-            allocSet,
-            r.nodeId,
-            cls?.startNodeId ?? '',
-            asc?.startNodeId ?? null,
-          );
+          const plan = planPassiveAllocation(bundle.tree, pob, { scope, targetNodeId: r.nodeId });
           return {
             nodeId: r.nodeId,
             nameKo: node ? localizePoe2NodeNameKo(node) : r.name,
@@ -433,7 +633,13 @@ export function executeAiTool(
             kind: node?.kind ?? r.kind,
             dpsGainPct: r.dpsGainPct,
             ehpGainPct: r.ehpGainPct,
-            pathCost: r.pathLen || path.length || 1,
+            owner: passiveNodeOwner(pob, r.nodeId),
+            scope,
+            path: plan.ok ? plan.path : [],
+            pathCost: plan.ok ? plan.usageAfter.ordinarySpent - plan.usageBefore.ordinarySpent : r.pathLen || 1,
+            setPointCost: plan.ok ? plan.setAdded.length : null,
+            promotions: plan.ok ? plan.promotions : [],
+            blockedReasonKo: plan.ok ? null : plan.errorKo,
             stats: (node?.stats ?? []).slice(0, 4).map(localizePoe2StatKo),
           };
         });
@@ -441,7 +647,7 @@ export function executeAiTool(
           ok: true,
           labelKo,
           summaryKo: `${metric.toUpperCase()} 기준 상위 ${enriched.length}개 노드 산출`,
-          data: { metric, nodes: enriched },
+          data: { metric, scope, setupId: setupId ?? null, engineVerified: 'ts_fast', nodes: enriched },
         };
       }
 
@@ -451,7 +657,12 @@ export function executeAiTool(
         }
         const q = String(args.query ?? '').trim().toLowerCase();
         const limit = Math.max(1, Math.min(15, Number(args.limit) || 8));
-        const allocSet = new Set(pob.allocatedNodeIds);
+        const scope = (args.scope === 'set1' || args.scope === 'set2' || args.scope === 'shared' ? args.scope : 'shared') as 'shared' | 'set1' | 'set2';
+        const setupId = typeof args.setupId === 'string' && args.setupId.trim() ? args.setupId.trim() : undefined;
+        if (scope !== 'shared') weaponSetScenario(pob, scope === 'set1' ? 1 : 2, setupId);
+        const allocSet = scope === 'shared'
+          ? new Set(pob.allocatedNodeIds)
+          : effectivePassiveNodeIds(pob, scope === 'set1' ? 1 : 2);
         const cls = bundle.tree.classes.find((c) => c.id === pob.classId) ?? bundle.tree.classes[0];
         const asc = cls?.ascendancies.find((a) => a.id === pob.ascendancyId);
         const matches = Object.values(bundle.tree.nodes)
@@ -471,28 +682,29 @@ export function executeAiTool(
             return w(b.kind) - w(a.kind);
           })
           .slice(0, limit)
-          .map((n) => ({
-            nodeId: n.id,
-            nameKo: localizePoe2NodeNameKo(n),
-            nameEn: n.name,
-            kind: n.kind,
-            allocated: allocSet.has(n.id),
-            pathCost: allocSet.has(n.id)
-              ? 0
-              : findShortestPassivePath(
-                  bundle.tree,
-                  allocSet,
-                  n.id,
-                  cls?.startNodeId ?? '',
-                  asc?.startNodeId ?? null,
-                ).length,
-            stats: n.stats.slice(0, 4).map(localizePoe2StatKo),
-          }));
+          .map((n) => {
+            const plan = allocSet.has(n.id) ? null : planPassiveAllocation(bundle.tree, pob, { scope, targetNodeId: n.id });
+            return {
+              nodeId: n.id,
+              nameKo: localizePoe2NodeNameKo(n),
+              nameEn: n.name,
+              kind: n.kind,
+              owner: passiveNodeOwner(pob, n.id),
+              scope,
+              allocated: allocSet.has(n.id),
+              path: plan?.ok ? plan.path : [],
+              pathCost: allocSet.has(n.id) ? 0 : plan?.ok ? plan.usageAfter.ordinarySpent - plan.usageBefore.ordinarySpent : null,
+              setPointCost: plan?.ok ? plan.setAdded.length : null,
+              promotions: plan?.ok ? plan.promotions : [],
+              blockedReasonKo: plan && !plan.ok ? plan.errorKo : null,
+              stats: n.stats.slice(0, 4).map(localizePoe2StatKo),
+            };
+          });
         return {
           ok: true,
           labelKo,
           summaryKo: `"${q}" 매칭 노드 ${matches.length}건`,
-          data: { query: q, nodes: matches },
+          data: { query: q, scope, setupId: setupId ?? null, nodes: matches },
         };
       }
 
@@ -603,6 +815,13 @@ export function executeAiTool(
         const req = parseOptimizerRequestArgs(args, store);
         const result = runBuildOptimization(bundle, pob, req);
         return formatOptimizationToolResult(labelKo, bundle, pob, result);
+      }
+
+      case 'optimize_weapon_set_passives': {
+        if (!bundle) return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        const options = parseWeaponSetOptimizerArgs(args);
+        const result = optimizeWeaponSetPassives(bundle, pob, options);
+        return formatWeaponSetOptimizationResult(labelKo, bundle, pob, options, result);
       }
 
       case 'discover_unique_synergies': {
@@ -1215,6 +1434,7 @@ function formatOptimizationToolResult(
       const initialAudit: NonNullable<BuildProposal['audit']> = {
         niche: best.niche,
         engineVerified: bestPob ? 'pob2' : 'ts_fast',
+        ...(bestPob ? { verificationScope: 'active_set' as const } : {}),
         estimatedCostEx: best.estimatedCostEx,
         respecPointsUsed: best.respecPointsUsed,
         certificate: best.certificate,
@@ -1330,6 +1550,7 @@ function formatOptimizationToolResult(
     data: {
       feasibleFound,
       engineVerified: usePobGate ? 'pob2' : 'ts_fast',
+      ...(usePobGate ? { verificationScope: 'active_set' } : {}),
       objective: result.objective,
       bossPreset: result.bossPreset,
       configLock: result.configLock,
@@ -1370,6 +1591,7 @@ export async function executeAiToolAsync(
   store: AppStore,
   opts: ExecuteAiToolAsyncOptions = {},
 ): Promise<AiToolExecutionResult> {
+  const currentPob2State = () => store.getCurrentPob2State?.() ?? store.pob2State;
   const makeAborted = (): AiToolExecutionResult => ({
     ok: false,
     labelKo: getAiToolLabelKo(toolName),
@@ -1397,6 +1619,83 @@ export async function executeAiToolAsync(
     return runListingTool(args, store, canUsePob2, opts);
   }
 
+  if (toolName === 'optimize_weapon_set_passives') {
+    const labelKo = getAiToolLabelKo(toolName);
+    const bundle = store.pob2Bundle;
+    if (!bundle) return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
+    const base = currentPob2State();
+    const baseFingerprint = fingerprintBuildState(base);
+    try {
+      const options = parseWeaponSetOptimizerArgs(args);
+      opts.onProgress?.(`무기 세트 ${options.scope} 패시브 후보를 제한 탐색 중…`);
+      const result = await optimizeWeaponSetPassivesAsync(bundle, base, options, opts.signal);
+      if (opts.signal?.aborted) return makeAborted();
+      if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+        return { ok: false, labelKo, summaryKo: '탐색 중 빌드가 변경되어 결과를 폐기했습니다.', data: { error: 'stale' } };
+      }
+      let formatted = formatWeaponSetOptimizationResult(labelKo, bundle, base, options, result);
+      if (formatted.createdProposal && canUsePob2) {
+        const rejected: string[] = [];
+        let verifiedResult: AiToolExecutionResult | null = null;
+        for (const [index, candidate] of result.candidates.entries()) {
+          opts.onProgress?.(`무기 I/II 후보 ${index + 1}/${result.candidates.length}를 PoB2 정밀 엔진으로 검산 중…`);
+          const candidateFormatted = formatWeaponSetOptimizationResult(labelKo, bundle, base, options, {
+            ...result,
+            candidates: [candidate],
+          });
+          if (!candidateFormatted.createdProposal) continue;
+          try {
+            const verified = await preciselyVerifyWeaponSetProposal(bundle, base, candidateFormatted.createdProposal, options, opts.signal);
+            verifiedResult = {
+              ...candidateFormatted,
+              summaryKo: `${candidateFormatted.summaryKo} · PoB2 정밀 검산`,
+              data: {
+                ...(candidateFormatted.data as Record<string, unknown>),
+                engineVerified: 'pob2',
+                rejectedPreciseCandidates: rejected,
+                candidates: ((candidateFormatted.data as { candidates?: Array<Record<string, unknown>> }).candidates ?? []).map((entry, entryIndex) =>
+                  entryIndex === 0
+                    ? {
+                        ...entry,
+                        engineVerified: 'pob2',
+                        set1: verified.weaponSetComparison!.set1.after,
+                        set2: verified.weaponSetComparison!.set2.after,
+                      }
+                    : entry,
+                ),
+              },
+              createdProposal: verified,
+            };
+            break;
+          } catch (error) {
+            if (opts.signal?.aborted) return makeAborted();
+            rejected.push(error instanceof Error ? error.message : String(error));
+          }
+        }
+        if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+          return { ok: false, labelKo, summaryKo: '검산 중 빌드가 변경되어 결과를 폐기했습니다.', data: { error: 'stale' } };
+        }
+        formatted = verifiedResult ?? {
+          ok: true,
+          labelKo,
+          summaryKo: `TS 후보 ${result.candidates.length}건이 모두 PoB2 정밀 조건에서 탈락했습니다.`,
+          data: {
+            scope: options.scope,
+            candidates: [],
+            evaluations: result.evaluations,
+            timedOut: result.timedOut,
+            engineVerified: 'pob2',
+            rejectedPreciseCandidates: rejected,
+          },
+        };
+      }
+      return formatted;
+    } catch (err) {
+      if (opts.signal?.aborted) return makeAborted();
+      return { ok: false, labelKo, summaryKo: err instanceof Error ? err.message : String(err), data: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
   if (toolName === 'optimize_build_search') {
     const labelKo = getAiToolLabelKo(toolName);
     const bundle = store.pob2Bundle;
@@ -1404,6 +1703,8 @@ export async function executeAiToolAsync(
       return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
     }
     try {
+      const base = currentPob2State();
+      const baseFingerprint = fingerprintBuildState(base);
       const req = parseOptimizerRequestArgs(args, store);
       const market = await fetchUniqueMarketSnapshot(store.selectedLeague || 'Conquerors of Wraeclast', {
         divineExRate: req.divineExRate,
@@ -1423,10 +1724,13 @@ export async function executeAiToolAsync(
         return { ok: false, labelKo, summaryKo: '사용자가 도구 실행을 취소했습니다.', data: { error: 'aborted' } };
       }
 
-      const result = await runBuildOptimizationInWorker(bundle, store.pob2State, req, {
+      const result = await runBuildOptimizationInWorker(bundle, base, req, {
         signal: opts.signal,
         onProgress: opts.onProgress,
       });
+      if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+        return { ok: false, labelKo, summaryKo: '탐색 중 빌드가 변경되어 결과를 폐기했습니다.', data: { error: 'stale' } };
+      }
 
       let pobVerification: Pob2BatchVerificationReport | undefined;
       if (canUsePob2 && result.candidates.length > 0 && !opts.signal?.aborted) {
@@ -1439,12 +1743,39 @@ export async function executeAiToolAsync(
           // Fall back to TS fast verification if PoB2 VM is busy or errors out.
         }
       }
-
-      return formatOptimizationToolResult(labelKo, bundle, store.pob2State, result, {
+      if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+        return { ok: false, labelKo, summaryKo: '검산 중 빌드가 변경되어 결과를 폐기했습니다.', data: { error: 'stale' } };
+      }
+      let formatted = formatOptimizationToolResult(labelKo, bundle, base, result, {
         pobVerification,
         marketSource: market.source,
         isMarketLive: market.isLive,
       });
+      const hasSplitBranches = (base.weaponSetNodes?.set1.length ?? 0) > 0 || (base.weaponSetNodes?.set2.length ?? 0) > 0;
+      if (canUsePob2 && hasSplitBranches && formatted.createdProposal) {
+        opts.onProgress?.('기존 분기까지 포함해 최종 제안의 무기 I/II 전후를 재검산 중…');
+        const verified = await preciselyVerifyWeaponSetProposal(
+          bundle,
+          base,
+          formatted.createdProposal,
+          { scope: 'both' },
+          opts.signal,
+        );
+        if (opts.signal?.aborted) return makeAborted();
+        if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+          return { ok: false, labelKo, summaryKo: '양 세트 검산 중 빌드가 변경되어 결과를 폐기했습니다.', data: { error: 'stale' } };
+        }
+        formatted = {
+          ...formatted,
+          summaryKo: `${formatted.summaryKo} · 무기 I/II 정밀 검산`,
+          data: { ...(formatted.data as Record<string, unknown>), verificationScope: 'both_weapon_sets' },
+          createdProposal: {
+            ...verified,
+            ...(verified.audit ? { audit: { ...verified.audit, verificationScope: 'both_weapon_sets' } } : {}),
+          },
+        };
+      }
+      return formatted;
     } catch (err) {
       return {
         ok: false,
@@ -1590,7 +1921,45 @@ export async function executeAiToolAsync(
     return makeAborted();
   }
 
+  if (baseResult.createdProposal && proposalHasWeaponSetIntent(baseResult.createdProposal) && canUsePob2) {
+    const verificationBase = currentPob2State();
+    const baseFingerprint = fingerprintBuildState(verificationBase);
+    try {
+      opts.onProgress?.('무기 I/II 제안 전후를 PoB2 정밀 엔진으로 원자 검산 중…');
+      const verified = await preciselyVerifyWeaponSetProposal(
+        store.pob2Bundle!,
+        verificationBase,
+        baseResult.createdProposal,
+        {},
+        opts.signal,
+      );
+      if (opts.signal?.aborted) return makeAborted();
+      if (fingerprintBuildState(currentPob2State()) !== baseFingerprint) {
+        return { ok: false, labelKo: baseResult.labelKo, summaryKo: '검산 중 빌드가 변경되어 제안을 폐기했습니다.', data: { error: 'stale' } };
+      }
+      return {
+        ...baseResult,
+        summaryKo: `${baseResult.summaryKo} · PoB2 무기 세트 검산`,
+        data: { ...(baseResult.data as Record<string, unknown>), engineVerified: 'pob2' },
+        createdProposal: verified,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        labelKo: baseResult.labelKo,
+        summaryKo: err instanceof Error ? err.message : String(err),
+        data: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
+  }
+
   if (!baseResult.ok || !canUsePob2) {
+    return baseResult;
+  }
+
+  if (toolName === 'rank_passive_nodes' && (args.scope === 'set1' || args.scope === 'set2')) {
+    // PoB2 nodePower currently evaluates the loaded active scenario only. Keep scoped ranks
+    // sourced to the exact TS set/setup/path instead of attaching a misleading precise label.
     return baseResult;
   }
 

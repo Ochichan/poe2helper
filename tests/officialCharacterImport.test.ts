@@ -73,10 +73,34 @@ describe('official Account Character JSON import', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it('rejects an unsupported third weapon set before it can become a shared passive', async () => {
+  it('retains a third weapon set without sending it to the unsupported PoB2 importer', async () => {
     const fixture = JSON.parse(characterRaw);
-    fixture.character.passives.specialisations.set3 = [44871];
-    await expect(importOfficialCharacterJson(JSON.stringify(fixture), bundle)).rejects.toThrow(/무기 세트 set3/);
+    const nodeIds = Object.keys(bundle.tree.nodes).filter((id) => /^\d+$/.test(id));
+    fixture.character.passives.specialisations.set1 = nodeIds.slice(0, 30).map(Number);
+    fixture.character.passives.specialisations.set3 = [Number(nodeIds[30])];
+    fixture.character.passives.hashes.push(0xffffffff);
+    const call = vi.fn(async (_method: string, argsJson: string) => {
+      const args = JSON.parse(argsJson);
+      expect(args.character.passives.specialisations).not.toHaveProperty('set3');
+      return JSON.stringify({
+        ok: true,
+        result: {
+          xml: convertedXml,
+          summary: { className: 'Sorceress', ascendClassName: 'Stormweaver', level: 42, itemCount: 1, socketGroupCount: 1, allocatedNodes: 2 },
+        },
+      });
+    });
+    setPob2Transport({
+      status: async () => ({ available: true, booted: true, pobCommit: 'test', bootMs: 1, lastError: null }),
+      call,
+    });
+    const result = await importOfficialCharacterJson(JSON.stringify(fixture), bundle);
+    expect(result.state.weaponSetNodes?.set1).toEqual(nodeIds.slice(0, 30));
+    expect(result.state.weaponSetNodes?.set3).toEqual([nodeIds[30]]);
+    expect(result.state.allocatedNodeIds).not.toContain(nodeIds[30]);
+    expect(result.state.allocatedNodeIds).toContain(String(0xffffffff));
+    expect(result.state.formatDiagnostics).toMatchObject({ unsupportedWeaponSets: [3], unknownNodeIds: [String(0xffffffff)] });
+    expect(result.limitations).toContainEqual(expect.stringContaining('무기 세트 III'));
   });
 
   it('leaves caller state untouched when the embedded PoB import fails', async () => {
