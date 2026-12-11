@@ -791,11 +791,17 @@ export function findAllocatedNodesInRadius(
   return { smallCount, notableCount, nodeIds };
 }
 
+function clampedSkillLevel(skill: Pob2ActiveSkill, requestedLevel: number): number {
+  const level = Math.max(1, requestedLevel);
+  const rows = skill.damageMultiplierByLevel;
+  if (rows?.[level] !== undefined) return level;
+  const knownLevels = rows ? Object.keys(rows).map(Number).filter(Number.isFinite) : [];
+  return Math.min(level, knownLevels.length ? Math.max(...knownLevels) : 35);
+}
+
 const SB_OUT = new Float64Array(7);
 function calcSkillBaseInto(out: Float64Array, sk: Pob2ActiveSkill, setup: SkillLinkSetup, lvlB: number, mn: number, mx: number, wpn: EquippedGearSlot, unarmed: boolean, eTakenPct: number): void {
-  const verifiedLevels = sk.damageMultiplierByLevel ? Object.keys(sk.damageMultiplierByLevel).map(Number).filter(Number.isFinite) : [];
-  const maxLevel = verifiedLevels.length ? Math.max(...verifiedLevels) : 35;
-  const lvl = Math.min(maxLevel, Math.max(1, gemLevelWithCorruption(setup) + lvlB)), diff = lvl - 20;
+  const lvl = clampedSkillLevel(sk, gemLevelWithCorruption(setup) + lvlB), diff = lvl - 20;
   let rawAvg = 0, spd = 1 / Math.max(0.2, sk.castTime), crit = sk.baseCrit;
   if (sk.isAttack) {
     const verifiedMultiplier = sk.damageMultiplierByLevel?.[String(lvl)];
@@ -858,7 +864,8 @@ export function calculationRuntimeInfo(
   }
 
   const limitations = [...provenance.limitations];
-  const gemMultiplier = setup && skill?.damageMultiplierByLevel?.[String(gemLevelWithCorruption(setup))];
+  // The verified base hit uses the gem's intrinsic level, including corruption.
+  const gemMultiplier = setup && skill?.damageMultiplierByLevel?.[clampedSkillLevel(skill, gemLevelWithCorruption(setup))];
   const verifiedBaseMultiplier = skill?.calculationAvailable !== false && Boolean(gemMultiplier) && skill?.isAttack === true;
   if (!verifiedBaseMultiplier) limitations.push(`active skill ${setup?.activeSkillId ?? '<none>'} is outside verified 1.0 coverage`);
   const enabledSupportIds = (setup?.supportIds ?? []).slice(0, Math.max(0, (setup?.linkSockets ?? 1) - 1))

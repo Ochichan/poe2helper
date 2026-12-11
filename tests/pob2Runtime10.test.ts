@@ -466,6 +466,35 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     });
   });
 
+  it.each([
+    { gemLevel: 40, gearBonus: 0, coefficient: 149 },
+    { gemLevel: 38, gearBonus: 3, coefficient: 142 },
+  ])('uses the last data row for a level $gemLevel Cyclone with +1 corruption and gear bonus $gearBonus', ({ gemLevel, gearBonus, coefficient }) => {
+    const state = cyclone(gemLevel);
+    state.skills[0].corruptLevel = 1;
+    if (gearBonus) state.gear.weapon.modLines = [`+${gearBonus} to Level of all Skills`];
+
+    const { report, trace } = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state);
+    expect(report.effectiveGemLevel).toBe(40);
+    expect(trace.offense?.rawBaseAvg).toBe(223.5);
+    expect(report.calculation).toMatchObject({
+      verifiedBaseMultiplierPct: coefficient,
+      primaryPhysicalHit: 150 * coefficient / 100,
+      verifiedUnlinkedPrimaryPhysicalRate: true,
+      includesCharacterModifiers: false,
+    });
+  });
+
+  it('uses the last row of the selected skill and leaves missing intermediate rows unverified', () => {
+    const skill = bundle.gems.activeSkills.find(entry => entry.id === 'CyclonePlayer')!;
+    const rows = skill.damageMultiplierByLevel!;
+    const gems = { ...bundle.gems, activeSkills: [{ ...skill, damageMultiplierByLevel: { 1: rows[1], 3: rows[3] } }] };
+    const coverage = (level: number) => calculationRuntimeInfo(bundle.tree, gems, bundle.socketables, cyclone(level));
+
+    expect(coverage(4).verifiedBaseMultiplierPct).toBe(rows[3]);
+    expect(coverage(2).verifiedBaseMultiplierPct).toBeNull();
+  });
+
   it('scopes legacy skill-level nodes to set III without contaminating the verified gem-level rate', () => {
     const base = cyclone(20);
     base.classId = 'Duelist';
