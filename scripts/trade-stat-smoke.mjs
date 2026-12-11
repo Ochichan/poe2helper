@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click();
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click();
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/최신 8,290개 · 레거시 118개/).waitFor();
+  await panel.getByText(/최신 8,314개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -26,6 +26,18 @@ await runOfflineBrowser(async page => {
   await search.fill('마무리 타격 한계치 25% 증가');
   await panel.getByText('explicit.stat_2830644599', { exact: true }).waitFor();
   assert.ok(await panel.getByText('#% increased Culling Strike Threshold', { exact: true }).count() >= 1);
+
+  for (const query of ['Fissures Branch an additional time', '균열이 100%의 초과 확률로 1회 추가 파생']) {
+    await search.fill(query);
+    await panel.getByText('implicit.stat_2439995214', { exact: true }).waitFor();
+    await panel.getByText('균열이 #%의 초과 확률로 1회 추가 파생', { exact: true }).waitFor();
+    await panel.getByText('Fissures Branch an additional time', { exact: true }).waitFor();
+    for (const link of [kakao, global]) {
+      const url = new URL(await link.getAttribute('href'));
+      const filter = JSON.parse(url.searchParams.get('q')).query.stats[0].filters[0];
+      assert.deepEqual(filter, { id: 'implicit.stat_2439995214', value: {}, disabled: false });
+    }
+  }
 
   await search.fill('fractured.stat_316295639');
   await panel.getByText('반경 내 소형 패시브 스킬이 에너지 보호막 최대치의 #%를 상태 이상 한계치에 추가도 부여', { exact: true }).waitFor();
@@ -52,6 +64,8 @@ await runOfflineBrowser(async page => {
     ['explicit.stat_586295982', '주문 피해 #% 증폭'],
     ['crafted.stat_586295982', '주문 피해 #% 증폭'],
     ['explicit.stat_239953100', '모든 덫 스킬 레벨 #'],
+    ['explicit.stat_1538237135', '혼백 없음'],
+    ['skill.trap_lightning_beam', '스킬 부여: #레벨 도관'],
     ['desecrated.stat_239953100', '모든 덫 스킬 레벨 #'],
     ['fractured.stat_239953100', '모든 덫 스킬 레벨 #'],
     ['skill.poison_coating', '스킬 부여: #레벨 DNT Poison Coating'],
@@ -80,7 +94,7 @@ await runOfflineBrowser(async page => {
   assert.equal(await panel.getByRole('link').count(), 0);
 
   console.log(JSON.stringify({
-    currentDictionaryCount: 8290,
+    currentDictionaryCount: 8314,
     historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
