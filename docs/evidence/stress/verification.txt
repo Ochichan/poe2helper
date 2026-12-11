@@ -185,3 +185,14 @@ tos-tests 0
 Test Files  53 passed (53)
 Tests  705 passed (705)
 test result: ok. 71 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.26s
+
+Hideout chime / Chromium, silent audio sink, 16 groups of 4 returns
+Before (f365173): {"beforeGC":{"created":64,"noteStarts":192,"noteEnds":192,"live":64,"running":64,"closedEvents":0},"afterGC":{"created":64,"noteStarts":192,"noteEnds":192,"live":64,"running":64,"closedEvents":0},"sink":"none"}
+After: {"beforeGC":{"created":16,"noteStarts":192,"noteEnds":192,"live":13,"running":0,"closedEvents":16},"afterGC":{"created":16,"noteStarts":192,"noteEnds":192,"live":0,"running":0,"closedEvents":16},"sink":"none"}
+Waveform and alert controls: {"enabledLiveReturns":32,"renderedBuffers":32,"frequenciesHz":[523,659,784],"peakAmplitude":0.08727692812681198,"tailAfter562ms":0,"mutedReturns":16,"unreadyReturns":16,"historyAlerts":0,"unexpectedAlerts":0,"hardwareAudioUsed":false}
+Project gates after chime fix: cli 0, npm-ci 0, tos-guard 0, typecheck 0, semgrep 0, cargo-deny 0, vendor 0, lib 0, fmt 0, clippy 0, vitest 0, vite 0, tos-tests 0
+Test Files  54 passed (54)
+Tests  707 passed (707)
+
+Windows installer check diagnosis (f365173)
+The Windows runner installed the NSIS package; the smoke test stopped before launch at its hash comparison. In the preceding build artifact (8c204f6), NSIS payload poe2helper.exe and the portable PE each have 25732096 bytes. All bytes match except the three-letter Tauri bundle type in .rdata (NSS versus UNK). The revised smoke test launches the executable from the NSIS installation directory and checks its user interface and output.

@@ -855,5 +855,61 @@
       "remainingCallbacks": 0,
       "liveApiRequests": 0
     }
+  },
+  "hideoutChime": {
+    "baseline": {
+      "beforeGC": {
+        "created": 64,
+        "noteStarts": 192,
+        "noteEnds": 192,
+        "live": 64,
+        "running": 64,
+        "closedEvents": 0
+      },
+      "afterGC": {
+        "created": 64,
+        "noteStarts": 192,
+        "noteEnds": 192,
+        "live": 64,
+        "running": 64,
+        "closedEvents": 0
+      },
+      "sink": "none"
+    },
+    "fixed": {
+      "beforeGC": {
+        "created": 16,
+        "noteStarts": 192,
+        "noteEnds": 192,
+        "live": 13,
+        "running": 0,
+        "closedEvents": 16
+      },
+      "afterGC": {
+        "created": 16,
+        "noteStarts": 192,
+        "noteEnds": 192,
+        "live": 0,
+        "running": 0,
+        "closedEvents": 16
+      },
+      "sink": "none"
+    },
+    "waveformAndControls": {
+      "enabledLiveReturns": 32,
+      "renderedBuffers": 32,
+      "frequenciesHz": [
+        523,
+        659,
+        784
+      ],
+      "peakAmplitude": 0.08727692812681198,
+      "tailAfter562ms": 0,
+      "mutedReturns": 16,
+      "unreadyReturns": 16,
+      "historyAlerts": 0,
+      "unexpectedAlerts": 0,
+      "hardwareAudioUsed": false
+    }
   }
 }
