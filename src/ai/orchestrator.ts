@@ -117,24 +117,45 @@ export interface RunAiTurnResult {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 
+class LocalCoachCancelled extends Error {
+  constructor(readonly result: RunAiTurnResult) {
+    super('Local coach turn cancelled');
+  }
+}
+
 async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, userText, signal, onUpdate, onRegisterProposal } = params;
   const q = userText.toLowerCase();
   const traces: AiToolTrace[] = [];
   let surfaces: A2uiSurfaceState[] = [];
   const proposalIds: string[] = [];
+  const ensureActive = () => {
+    if (!signal?.aborted) return;
+    throw new LocalCoachCancelled({
+      content: '',
+      status: 'cancelled',
+      toolTraces: [...traces],
+      surfaces: [...surfaces],
+      proposalIds: [...proposalIds],
+    });
+  };
+  const emitUpdate = (patch: Partial<AiChatMessage>) => {
+    onUpdate(patch);
+    ensureActive();
+  };
 
   const runTool = async (name: string, args: Record<string, unknown>) => {
     const start = performance.now();
     const traceId = `tr-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const running: AiToolTrace = { id: traceId, name, labelKo: getAiToolLabelKo(name), status: 'running' };
     traces.push(running);
-    onUpdate({ toolTraces: [...traces], statusNote: `${running.labelKo} 실행 중…` });
+    emitUpdate({ toolTraces: [...traces], statusNote: `${running.labelKo} 실행 중…` });
 
     const res = await executeAiToolAsync(name, args, store, {
       signal,
-      onProgress: (note) => onUpdate({ statusNote: note }),
+      onProgress: (note) => emitUpdate({ statusNote: note }),
     });
+    ensureActive();
     const done: AiToolTrace = {
       ...running,
       status: res.ok ? 'ok' : 'error',
@@ -143,13 +164,15 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     };
     traces[traces.length - 1] = done;
     if (res.createdProposal) {
+      ensureActive();
       onRegisterProposal(res.createdProposal);
+      ensureActive();
       proposalIds.push(res.createdProposal.id);
     }
     if (res.a2uiEnvelopes && res.a2uiEnvelopes.length > 0) {
       surfaces = applyA2uiEnvelopes(surfaces, res.a2uiEnvelopes);
     }
-    onUpdate({ toolTraces: [...traces], surfaces: [...surfaces], proposalIds: [...proposalIds] });
+    emitUpdate({ toolTraces: [...traces], surfaces: [...surfaces], proposalIds: [...proposalIds] });
     return res;
   };
 
@@ -1361,6 +1384,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     ].join('\n');
   }
 
+  ensureActive();
   onUpdate({
     content: markdown,
     status: 'done',
@@ -1382,8 +1406,19 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, settings, history, userText, signal, onUpdate, onRegisterProposal } = params;
 
+  if (signal?.aborted) {
+    onUpdate({ status: 'cancelled', statusNote: undefined });
+    return { content: '', status: 'cancelled', toolTraces: [], surfaces: [], proposalIds: [] };
+  }
+
   if (settings.provider === 'local_coach') {
-    return runLocalOfflineCoach(params);
+    try {
+      return await runLocalOfflineCoach(params);
+    } catch (error) {
+      if (!(error instanceof LocalCoachCancelled)) throw error;
+      onUpdate({ status: 'cancelled', statusNote: undefined });
+      return error.result;
+    }
   }
 
   const patchMode = store.pob2State.patchMode ?? '0.5';

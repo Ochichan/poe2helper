@@ -10,10 +10,11 @@ export async function runOfflineBrowser(check) {
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-    await page.route('**/*', route =>
+    await context.route('**/*', route =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort()
     );
     const errors = [];

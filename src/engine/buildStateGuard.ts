@@ -4,6 +4,7 @@ import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2
 export const BUILD_NOTES_MAX_CHARS = 20000;
 export const BUILD_ITEM_TEXT_MAX_CHARS = 4000;
 export const BUILD_ITEM_TEXT_TOTAL_MAX_CHARS = 400000;
+export const POB_IMPORTED_XML_MAX_CHARS = 500000;
 const POB_CONFIG_MAX_ENTRIES = 600;
 const JEWEL_ITEMS_MAX_ENTRIES = 50;
 const ATTRIBUTE_CHOICES_MAX_ENTRIES = 600;
@@ -81,6 +82,44 @@ const isPobConfig = (value: unknown): boolean =>
         key.length <= 100 &&
         ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean' || (isText(v) && v.length <= 1000)),
     ));
+
+const isImportedFingerprint = (value: unknown): boolean =>
+  isText(value) && /^\d{1,9}:[0-9a-f]{16}$/.test(value);
+
+const isFingerprintMap = (value: unknown, maxEntries: number): boolean =>
+  isRecord(value) &&
+  Object.keys(value).length <= maxEntries &&
+  Object.entries(value).every(([key, fingerprint]) => key.length <= 120 && isImportedFingerprint(fingerprint));
+
+const isPobImportedXml = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    isText(value.xml) &&
+    value.xml.length <= POB_IMPORTED_XML_MAX_CHARS &&
+    isRecord(value.fingerprints) &&
+    isImportedFingerprint(value.fingerprints.tree) &&
+    isFingerprintMap(value.fingerprints.items, 32) &&
+    isFingerprintMap(value.fingerprints.skills, 100) &&
+    isFingerprintMap(value.fingerprints.config, POB_CONFIG_MAX_ENTRIES) &&
+    isImportedFingerprint(value.fingerprints.configCustom) &&
+    isImportedFingerprint(value.fingerprints.notes) &&
+    isImportedFingerprint(value.fingerprints.calculation) &&
+    isRecord(value.skillDetails) &&
+    Object.keys(value.skillDetails).length <= 100 &&
+    Object.entries(value.skillDetails).every(
+      ([key, detail]) =>
+        key.length <= 120 &&
+        isRecord(detail) &&
+        isText(detail.activeSkillId) &&
+        isTextList(detail.supportIds) &&
+        detail.supportIds.length <= 5,
+    ) &&
+    isRecord(value.build) &&
+    isText(value.build.buildName) &&
+    isText(value.build.classId) &&
+    isText(value.build.ascendancyId) &&
+    inRange(value.build.level, 1, 100) &&
+    isText(value.build.activeSkillSetupId));
 
 const isGearSlotItem = (item: unknown): boolean =>
   isRecord(item) &&
@@ -219,6 +258,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     isAttributeNodeChoices(value.attributeNodeChoices) &&
     isPobConfig(value.pobConfig) &&
     isPobConfig(value.pobMappedAtImport) &&
+    isPobImportedXml(value.pobImportedXml) &&
     isTextList(value.allocatedNodeIds) &&
     isRecord(value.socketedJewels) &&
     Object.values(value.socketedJewels).every(isText) &&
@@ -252,6 +292,14 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
         (setup.count === undefined || isWholeInRange(setup.count, 1, 50)),
     )
   );
+}
+
+/** Imported XML may contain unmodelled item sets and is never part of a WLP2 share. */
+export function withoutPobImportedXml(state: Pob2BuildState): Pob2BuildState {
+  if (!state.pobImportedXml) return state;
+  const copy = { ...state };
+  delete copy.pobImportedXml;
+  return copy;
 }
 
 interface HasItemText {

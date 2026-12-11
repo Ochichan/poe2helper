@@ -2345,9 +2345,17 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.code.export',
     group: 'build',
-    summary: 'Export the whole build as a share code.',
+    summary: 'Export the editable app build as a WLP2 share code. Use build.xml.export for original PoB2 engine data.',
     args: [],
-    run: (_args, ctx) => ({ code: ctx.store().exportPob2ShareCode() }),
+    run: (_args, ctx) => {
+      const store = ctx.store();
+      return {
+        code: store.exportPob2ShareCode(),
+        ...(store.pob2State.pobImportedXml ? {
+          warnings: ['WLP2 carries the editable build. Use build.xml.export to include original PoB2 engine data.'],
+        } : {}),
+      };
+    },
   }),
   command({
     name: 'build.code.import',

@@ -469,10 +469,10 @@ export function createSquadDb(dbPath, options = {}) {
   function listSharedItems(kind, squadId = DEFAULT_SQUAD_ID) {
     const rows = kind
       ? db
-          .prepare('SELECT * FROM shared_items WHERE squad_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 100')
+          .prepare('SELECT * FROM shared_items WHERE squad_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 100')
           .all(squadId, kind)
       : db
-          .prepare('SELECT * FROM shared_items WHERE squad_id = ? ORDER BY created_at DESC LIMIT 100')
+          .prepare('SELECT * FROM shared_items WHERE squad_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 100')
           .all(squadId);
     return rows.map((r) => ({
       id: r.id,
@@ -591,12 +591,12 @@ export function createSquadDb(dbPath, options = {}) {
       kind && PUBLIC_SHARE_KINDS.has(kind)
         ? db
             .prepare(
-              'SELECT id, kind, title, subtitle, author_name, views, created_at FROM public_shares WHERE kind = ? ORDER BY created_at DESC LIMIT ?',
+              'SELECT id, kind, title, subtitle, author_name, views, created_at FROM public_shares WHERE kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?',
             )
             .all(kind, safeLimit)
         : db
             .prepare(
-              'SELECT id, kind, title, subtitle, author_name, views, created_at FROM public_shares ORDER BY created_at DESC LIMIT ?',
+              'SELECT id, kind, title, subtitle, author_name, views, created_at FROM public_shares ORDER BY created_at DESC, rowid DESC LIMIT ?',
             )
             .all(safeLimit);
     return rows.map((r) => ({

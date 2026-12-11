@@ -48,7 +48,11 @@ export function SquadView({ store }: SquadViewProps) {
     maxMembers > 0 ? `여유 슬롯 ${Math.max(0, maxMembers - store.squadMembers.length)}석` : '파티 정원 제한 없음';
 
   const handleCopyInvite = async () => {
-    await writeClipboard(activeInviteCode);
+    if (!(await writeClipboard(activeInviteCode))) {
+      setCopiedInvite(false);
+      store.pushToast('crimson', '클립보드 복사 실패', `브라우저가 복사를 허용하지 않았습니다. 화면의 초대코드 ${activeInviteCode}를 직접 복사해 주세요.`);
+      return;
+    }
     setCopiedInvite(true);
     store.pushToast('jade', '파티 초대코드 복사 완료', `친구에게 초대코드(${activeInviteCode})와 서버 주소를 전달하세요.`);
     window.setTimeout(() => setCopiedInvite(false), 1800);

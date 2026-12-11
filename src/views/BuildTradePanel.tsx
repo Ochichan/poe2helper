@@ -78,6 +78,14 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     return comparePastedItemAgainstSlot(bundle.tree, bundle.gems, bundle.socketables, pob, pasteDraft, override);
   }, [bundle, pob, pasteDraft, compareSlotOverride]);
 
+  const copyWithFeedback = async (text: string, successTitle: string, successDetail: string, fallback: string) => {
+    if (!(await writeClipboard(text))) {
+      store.pushToast('crimson', '클립보드 복사 실패', fallback);
+      return;
+    }
+    store.pushToast('jade', successTitle, successDetail);
+  };
+
   const buildRegex = useMemo(() => {
     if (!report) return null;
     return buildVendorRegexFromBuild(pob, report, regexLang);
@@ -224,10 +232,12 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => {
-                    void writeClipboard(tradeUrl);
-                    store.pushToast('jade', '가중합 거래소 URL 복사 완료', `${weightReport.slotKo} 상위 6개 옵션 가중합 링크를 복사했습니다.`);
-                  }}
+                  onClick={() => void copyWithFeedback(
+                    tradeUrl,
+                    '가중합 거래소 URL 복사 완료',
+                    `${weightReport.slotKo} 상위 6개 옵션 가중합 링크를 복사했습니다.`,
+                    `브라우저가 복사를 허용하지 않았습니다. 이 주소를 직접 복사해 주세요: ${tradeUrl}`,
+                  )}
                 >
                   <Copy size={13} />
                   URL 복사
@@ -293,10 +303,12 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => {
-                        void writeClipboard(buildRegex.regex);
-                        store.pushToast('jade', '빌드 정규식 복사 완료', '인게임 상인·창고 검색창에 Ctrl+V로 붙여넣으세요.');
-                      }}
+                      onClick={() => void copyWithFeedback(
+                        buildRegex.regex,
+                        '빌드 정규식 복사 완료',
+                        '인게임 상인·창고 검색창에 Ctrl+V로 붙여넣으세요.',
+                        '브라우저가 복사를 허용하지 않았습니다. 위 정규식을 직접 선택해 복사해 주세요.',
+                      )}
                     >
                       <Copy size={12} />
                       복사

@@ -1,3 +1,4 @@
+import { appStorage } from './appStorage';
 import type { ImportedGuide } from '../engine/guideImportEngine';
 
 const STORAGE_KEY = 'wraeclast.guide-progress.v1';
@@ -14,7 +15,7 @@ const strings = (value: unknown): value is string[] =>
 
 export function readGuideProgress(): GuideProgress | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as GuideProgress | null;
+    const saved = JSON.parse(appStorage().getItem(STORAGE_KEY) ?? 'null') as GuideProgress | null;
     const g = saved?.guide;
     if (!saved || !g || typeof g.title !== 'string' || typeof g.body !== 'string' ||
         !strings(saved.checked) || !strings(saved.starred) ||
@@ -35,7 +36,7 @@ export function readGuideProgress(): GuideProgress | null {
 }
 
 export function saveGuideProgress(progress: GuideProgress): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  appStorage().setItem(STORAGE_KEY, JSON.stringify(progress));
 }
 
 export function getNextGuideGem(): string | null {

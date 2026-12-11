@@ -1,3 +1,4 @@
+import { isTemporarySession } from '../services/appStorage';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Cloud,
@@ -582,6 +583,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       </header>
 
       <main className="app-main" ref={mainRef}>
+        {isTemporarySession() && (
+          <p role="note">임시 작업 공간입니다. 이 창을 닫거나 새로고침하기 전에 필요한 빌드를 내보내세요.</p>
+        )}
         {children}
       </main>
 

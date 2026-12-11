@@ -2,6 +2,7 @@
 // PLAYWRIGHT_MODULE=/absolute/path/to/playwright node scripts/browser-smoke.mjs
 // Optionally set CHROMIUM_PATH to a system Chrome/Chromium executable.
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import { runOfflineBrowser } from './offline-browser.mjs';
 
 await runOfflineBrowser(async page => {
@@ -23,6 +24,48 @@ await runOfflineBrowser(async page => {
   await tab('.build 가이드');
   await page.getByRole('heading', { name: '공식 .build 한글 가이드 편집기' }).waitFor();
   console.log('PASS build: passive tree loads, node search accepts input, .build editor opens');
+
+  await tab('보관함');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async code => { window.copiedBuildCode = code; } },
+    });
+  });
+  await button('PoB2 / pobb.in 코드 복사').click();
+  const copied = await page.waitForFunction(() => window.copiedBuildCode);
+  const pob2Code = await copied.jsonValue();
+  assert.match(inflateSync(Buffer.from(pob2Code, 'base64url')).toString(), /<PathOfBuilding2>/);
+  console.log('PASS vault: PoB2 clipboard export completes and inflates to build XML');
+
+  await page.evaluate(() => {
+    window.copiedBuildCode = null;
+    navigator.clipboard.writeText = async () => { throw new DOMException('denied', 'NotAllowedError'); };
+  });
+  await button('WLP2 코드 복사').click();
+  await page.getByRole('status').getByText('클립보드 복사 실패', { exact: true }).waitFor();
+  assert.match(await page.getByLabel('통합 빌드 코드 입력').inputValue(), /^WLP2:/);
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async code => { window.copiedBuildCode = code; };
+  });
+  await button('WLP2 코드 복사').click();
+  await page.getByRole('status').getByText('WLP2 코드 복사 완료', { exact: true }).waitFor();
+  const recoveredCopy = await page.waitForFunction(() => window.copiedBuildCode);
+  assert.match(await recoveredCopy.jsonValue(), /^WLP2:/);
+  console.log('PASS vault clipboard: denial shows manual-copy fallback and the next copy recovers');
+
+  await page.getByLabel('통합 빌드 코드 입력').fill(pob2Code);
+  await button('자동 인식 불러오기').click();
+  const importedWarning = '이 빌드는 원본 PoB2 데이터를 포함합니다.';
+  await page.getByText(importedWarning, { exact: false }).waitFor();
+  await page.keyboard.press('Control+K');
+  await page.getByLabel('빠른 검색어 입력').fill('현재 빌드 공유 코드');
+  await page.getByText('주의: WLP2는 앱 편집 데이터만 포함합니다.', { exact: false }).waitFor();
+  await page.keyboard.press('Escape');
+  await tab('전체 트리 · 주얼');
+  await button('코드 공유 · PoB2').click();
+  await page.getByText(importedWarning, { exact: false }).waitFor();
+  console.log('PASS build sharing: imported PoB2 data-loss warning appears in vault, share panel, and command palette');
 
   await open('AI 빌드 코치');
   await button('인스펙터 숨김').click();

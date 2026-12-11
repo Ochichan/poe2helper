@@ -1,5 +1,7 @@
+import { appStorage } from '../services/appStorage';
+import { saveWorkspace, type SavedWorkspace } from './workspaceStorage';
 import type { ExchangeHour } from '../services/gggExchange';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   INITIAL_ALLOCATED_NODES,
   INITIAL_BUILD_CALC,
@@ -37,7 +39,7 @@ import {
 } from '../engine/buildCompareEngine';
 import { mergeBuildConfig, sameBuildConfig, type Pob2BuildConfigPatch } from '../engine/buildConfigEngine';
 import { resolveBuildPreset } from '../engine/buildPresetEngine';
-import { isCompleteBuildState } from '../engine/buildStateGuard';
+import { isCompleteBuildState, withoutPobImportedXml } from '../engine/buildStateGuard';
 import {
   allocateWeaponSetPassive,
   normalizeWeaponSetNodes,
@@ -57,7 +59,7 @@ import {
   isSocketableCompatibleWithSlot,
   removeNodeAndPruneOrphans,
 } from '../engine/pob2Engine';
-import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { checkSharedItemText, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { evaluateReforge } from '../engine/reforgeEngine';
 import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
@@ -154,7 +156,7 @@ import type {
 
 import { CHEAT_NOTE_MAX, type BuildTag, type DeathDamageType, type DeathDefenceSnapshot } from '../types/cheatsheet';
 
-const STORAGE_KEY = 'wraeclast_ledger_state_v2';
+
 const STORAGE_KEY_AI_THREADS = 'wraeclast_ai_threads_v1';
 const STORAGE_KEY_AI_SETTINGS = 'wraeclast_ai_settings_v1';
 const STORAGE_KEY_AI_PROPOSALS = 'wraeclast_ai_proposals_v1';
@@ -395,7 +397,7 @@ function healPersistedSurface(surface: A2uiSurfaceState): A2uiSurfaceState {
 function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
   if (typeof window === 'undefined') return [createEmptyAiThread(fallbackBuildName)];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_THREADS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_THREADS);
     if (!raw) return [createEmptyAiThread(fallbackBuildName)];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -417,7 +419,7 @@ function loadPersistedAiThreads(fallbackBuildName: string): AiChatThread[] {
 function loadPersistedAiSettings(): AiSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_AI_SETTINGS };
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_SETTINGS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_SETTINGS);
     if (!raw) return { ...DEFAULT_AI_SETTINGS };
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
@@ -438,7 +440,7 @@ function loadPersistedAiSettings(): AiSettings {
 function loadPersistedAiProposals(): BuildProposal[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_PROPOSALS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_PROPOSALS);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -480,7 +482,7 @@ function mergeProviderModelCatalog(
 function loadPersistedAiModels(): AiModelDef[] {
   if (typeof window === 'undefined') return [...AI_MODELS];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_AI_MODELS);
+    const raw = appStorage().getItem(STORAGE_KEY_AI_MODELS);
     if (!raw) return [...AI_MODELS];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
@@ -520,20 +522,7 @@ function readSubTabParam(): string | null {
   return new URLSearchParams(window.location.search).get('tab');
 }
 
-function loadPersisted(): Partial<
-  DatasetPayload & { clientLogPath: string; buildPlannerDir: string; hideoutSoundEnabled: boolean }
-> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function useAppStore() {
-  const saved = useMemo(() => loadPersisted(), []);
+export function useAppStore(saved: SavedWorkspace) {
   const initialTab = useMemo(() => readSubTabParam(), []);
 
   const [activeView, setActiveViewState] = useState<ViewId>(() => readInitialView());
@@ -576,7 +565,7 @@ export function useAppStore() {
 
   const [serverUrl, setServerUrlState] = useState<string>(() => getDefaultServerUrl());
   const [squadToken, setSquadToken] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) ?? '' : '',
+    typeof window !== 'undefined' ? appStorage().getItem(TOKEN_KEY) ?? '' : '',
   );
   const [squadUser, setSquadUser] = useState<SquadUser | null>(null);
   const [datasets, setDatasets] = useState<SquadDatasetRecord[]>([]);
@@ -859,18 +848,12 @@ export function useAppStore() {
     }, 300);
   }, []);
 
-  // Local persistence (paused while previewing demo data so saved progress is never overwritten)
-  useEffect(() => {
+  // Start the write before the updated vault is painted, including when the next action is a reload.
+  useLayoutEffect(() => {
     if (isDemoDataActive || isDemoDataActiveRef.current) return;
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ ...snapshotPayload(), clientLogPath, buildPlannerDir, hideoutSoundEnabled }),
-      );
-    } catch {
-      // ignore quota errors
-    }
-  }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled, isDemoDataActive]);
+    void saveWorkspace({ ...snapshotPayload(), clientLogPath, buildPlannerDir, hideoutSoundEnabled })
+      .catch(() => pushToast('crimson', '기기에 저장하지 못했습니다', '저장 공간과 브라우저 설정을 확인하고, 앱을 닫기 전에 중요한 빌드를 내보내 주세요.'));
+  }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled, isDemoDataActive, pushToast]);
 
   useEffect(() => {
     if (
@@ -944,7 +927,7 @@ export function useAppStore() {
       const targetUrl = urlOverride ? setSavedServerUrl(urlOverride) : serverUrl;
       if (urlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.login(targetUrl, { username, password });
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      appStorage().setItem(TOKEN_KEY, res.token);
       setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
@@ -965,7 +948,7 @@ export function useAppStore() {
       const targetUrl = payload.serverUrlOverride ? setSavedServerUrl(payload.serverUrlOverride) : serverUrl;
       if (payload.serverUrlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.register(targetUrl, payload);
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      appStorage().setItem(TOKEN_KEY, res.token);
       setSquadToken(res.token);
       await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
@@ -983,7 +966,7 @@ export function useAppStore() {
     if (squadToken) {
       await squadApi.logout(serverUrl, squadToken).catch(() => {});
     }
-    window.localStorage.removeItem(TOKEN_KEY);
+    appStorage().removeItem(TOKEN_KEY);
     setSquadToken('');
     setSquadUser(null);
     setSquadRoom(null);
@@ -1006,11 +989,13 @@ export function useAppStore() {
         inviteCode: customInviteCode,
       });
       await refreshSquadData(serverUrl, squadToken, { reloadDataset: false });
-      await writeClipboard(res.squad.inviteCode).catch(() => false);
+      const copied = await writeClipboard(res.squad.inviteCode);
       pushToast(
-        'jade',
+        copied ? 'jade' : 'gold',
         `파티 방 생성 완료 · ${res.squad.name}`,
-        `새 초대코드(${res.squad.inviteCode})가 클립보드에 복사되었습니다.`,
+        copied
+          ? `새 초대코드(${res.squad.inviteCode})가 클립보드에 복사되었습니다.`
+          : `방은 생성됐지만 클립보드 복사가 거부되었습니다. 이 초대코드를 직접 전달하세요: ${res.squad.inviteCode}`,
       );
       return res.squad;
     },
@@ -1053,8 +1038,14 @@ export function useAppStore() {
           squadToken || undefined,
         );
         const fullUrl = `${targetBase}${res.path}`;
-        await writeClipboard(fullUrl);
-        pushToast('jade', '단축 공유 링크 복사 완료', `${fullUrl} (비로그인으로도 바로 열람 가능)`);
+        const copied = await writeClipboard(fullUrl);
+        pushToast(
+          copied ? 'jade' : 'gold',
+          copied ? '단축 공유 링크 복사 완료' : '단축 공유 링크 생성 완료 · 복사 실패',
+          copied
+            ? `${fullUrl} (비로그인으로도 바로 열람 가능)`
+            : `브라우저가 클립보드 복사를 허용하지 않았습니다. 이 주소를 직접 선택해 복사해 주세요: ${fullUrl}`,
+        );
         return fullUrl;
       } catch (err) {
         pushToast(
@@ -1106,6 +1097,16 @@ export function useAppStore() {
 
   const publishSharedItem = useCallback(
     async (kind: SquadSharedItem['kind'], title: string, subtitle: string, payload: Record<string, unknown>) => {
+      const snapshot = kind === 'snapshot' ? payload.pob2State : undefined;
+      let posted = payload;
+      let detail: string | undefined;
+      if (snapshot !== undefined) {
+        if (!isCompleteBuildState(snapshot)) throw new Error('공유할 빌드 정보가 불완전합니다.');
+        posted = { ...payload, pob2State: withoutPobImportedXml(snapshot) };
+        if (snapshot.pobImportedXml) {
+          detail = '앱에서 편집할 수 있는 항목을 공유했습니다. 원본 전용 항목은 보관함에서 PoB2 코드로 공유할 수 있습니다.';
+        }
+      }
       if (!squadToken || !squadUser) {
         const localItem: SquadSharedItem = {
           id: `sh-local-${Date.now()}`,
@@ -1114,16 +1115,16 @@ export function useAppStore() {
           kind,
           title,
           subtitle,
-          payload,
+          payload: posted,
           createdAt: new Date().toISOString(),
         };
         setSharedItems((prev) => [localItem, ...prev]);
-        pushToast('gold', '로컬 공유 보드에 등록됨', '파티 서버에 로그인하면 같은 파티 방 멤버 전체와 동기화됩니다.');
+        pushToast('gold', '로컬 공유 보드에 등록됨', detail ?? '파티 서버에 로그인하면 같은 파티 방 멤버 전체와 동기화됩니다.');
         return;
       }
-      const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload });
+      const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload: posted });
       setSharedItems((prev) => [res.item, ...prev]);
-      pushToast('jade', '파티 공유 보드 등록 완료', `${title} 항목을 파티원들과 공유했습니다.`);
+      pushToast('jade', '파티 공유 보드 등록 완료', detail ?? `${title} 항목을 파티원들과 공유했습니다.`);
     },
     [squadToken, squadUser, serverUrl, pushToast],
   );
@@ -1166,14 +1167,18 @@ export function useAppStore() {
           pushToast('jade', '파티 정규식 퀵슬롯 저장', slot.nameKo);
         }
       } else if (item.kind === 'snapshot') {
-        const sharedPob = item.payload.pob2State as Partial<Pob2BuildState> | undefined;
-        if (sharedPob && typeof sharedPob.classId === 'string' && sharedPob.gear && Array.isArray(sharedPob.allocatedNodeIds)) {
-          setPob2State(sharedPob as Pob2BuildState);
+        const sharedPob = item.payload.pob2State;
+        if (isCompleteBuildState(sharedPob)) {
+          const checked = checkSharedItemText(withoutPobImportedXml(sharedPob), socketableNames(pob2Bundle?.socketables));
+          setPob2State(checked.state);
         } else if (Array.isArray(item.payload.allocatedNodes)) {
           setAllocatedNodes(item.payload.allocatedNodes as string[]);
           if (item.payload.buildCalc) {
             setBuildCalc(item.payload.buildCalc as BuildCalculatorState);
           }
+        } else {
+          pushToast('crimson', '스냅샷을 불러오지 못했습니다', '공유된 빌드 정보가 불완전합니다.');
+          return false;
         }
         pushToast('jade', '파티원 빌드 스냅샷 불러오기 완료', item.title);
       } else if (item.kind === 'build' && item.payload.guide) {
@@ -1200,7 +1205,7 @@ export function useAppStore() {
         pushToast('jade', '파티 치트시트 메모 가져오기 완료', `${sheet.nameKo} 메모에 추가했습니다.`);
       }
     },
-    [pushToast, cheatNotes],
+    [pushToast, cheatNotes, pob2Bundle],
   );
 
   const refreshMarketRates = useCallback(
@@ -1600,12 +1605,41 @@ export function useAppStore() {
     [pushToast, selectedBuildId],
   );
 
+  // Historical lines restore display context without adding deaths, recording runs, or playing sounds.
+  const restoreLogContext = useCallback((lines: string[]) => {
+    let zone: string | undefined;
+    let level: number | undefined;
+    for (let i = lines.length - 1; i >= 0 && (!zone || !level); i--) {
+      const event = parseClientLogLine(lines[i], 'history');
+      if (!zone && event?.type === 'zone_enter') zone = event.zone;
+      if (!level && event?.type === 'level_up') level = event.level;
+    }
+    if (level) {
+      characterLevelRef.current = level;
+      setCharacterLevel(level);
+    }
+    if (zone && zone !== currentZoneRef.current) {
+      currentZoneRef.current = zone;
+      isInHideoutRef.current = classifyZone(zone).isHideout;
+      zoneEnteredAtRef.current = Date.now();
+      pendingHideoutSecRef.current = 0;
+      zoneDeathIdsRef.current = [];
+      setCurrentZone(zone);
+      setIsInHideout(isInHideoutRef.current);
+      setZoneEnteredAt(zoneEnteredAtRef.current);
+      setPendingHideoutSec(0);
+    }
+  }, []);
+
   // Desktop startup: auto-detect Client.txt and BuildPlanner folder
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
     let unsub: (() => void) | null = null;
     void (async () => {
+      const off = await subscribeLogEvents(ingestLogLine, restoreLogContext);
+      if (cancelled) { off(); return; }
+      unsub = off;
       // Prefer user-saved log path while the file exists.
       let watching = saved.clientLogPath ? (await startLogWatcher(saved.clientLogPath)).ok : false;
       if (cancelled) return;
@@ -1628,15 +1662,12 @@ export function useAppStore() {
         if (cancelled) return;
         setLocalBuildFiles(files);
       }
-      const off = await subscribeLogEvents(ingestLogLine);
-      if (cancelled) off();
-      else unsub = off;
     })();
     return () => {
       cancelled = true;
       unsub?.();
     };
-  }, [isDesktop, ingestLogLine, saved.clientLogPath, saved.buildPlannerDir]);
+  }, [isDesktop, ingestLogLine, restoreLogContext, saved.clientLogPath, saved.buildPlannerDir]);
 
   const selectedBuild = useMemo(
     () => BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0],
@@ -2985,7 +3016,7 @@ export function useAppStore() {
           status: m.status === 'streaming' ? 'cancelled' : m.status,
         })),
       }));
-      window.localStorage.setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
+      appStorage().setItem(STORAGE_KEY_AI_THREADS, JSON.stringify(compact));
     } catch {
     }
   }, [aiThreads]);
@@ -2993,7 +3024,7 @@ export function useAppStore() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
+      appStorage().setItem(STORAGE_KEY_AI_SETTINGS, JSON.stringify(aiSettings));
     } catch {
     }
   }, [aiSettings]);
@@ -3002,7 +3033,7 @@ export function useAppStore() {
     if (typeof window === 'undefined') return;
     try {
       const compact = aiProposals.slice(0, 25).map(({ simulatedState: _sim, ...rest }) => rest);
-      window.localStorage.setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
+      appStorage().setItem(STORAGE_KEY_AI_PROPOSALS, JSON.stringify(compact));
     } catch {
     }
   }, [aiProposals]);
@@ -3010,7 +3041,7 @@ export function useAppStore() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
+      appStorage().setItem(STORAGE_KEY_AI_MODELS, JSON.stringify(aiModels));
     } catch {
     }
   }, [aiModels]);

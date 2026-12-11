@@ -313,7 +313,12 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     type="button"
                     className="btn btn-primary"
                     onClick={async () => {
-                      await writeClipboard('claude auth login');
+                      if (!(await writeClipboard('claude auth login'))) {
+                        setErrorKo('클립보드 복사가 거부되었습니다. 터미널에 `claude auth login`을 직접 입력해 주세요.');
+                        store.pushToast('crimson', '클립보드 복사 실패', '터미널에 `claude auth login`을 직접 입력해 주세요.');
+                        return;
+                      }
+                      setErrorKo(null);
                       store.pushToast(
                         'gold',
                         '로그인 명령어 복사 완료',

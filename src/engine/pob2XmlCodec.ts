@@ -22,7 +22,14 @@ import {
   sameBuildConfig,
 } from './buildConfigEngine';
 import type { Pob2BuildConfigPatch } from './buildConfigEngine';
-import { BUILD_ITEM_TEXT_MAX_CHARS, BUILD_ITEM_TEXT_TOTAL_MAX_CHARS, capItemTextBudget, isCompleteBuildState } from './buildStateGuard';
+import { pob2GemDisplayEffects } from './pob2GemDisplayEffects';
+import {
+  BUILD_ITEM_TEXT_MAX_CHARS,
+  BUILD_ITEM_TEXT_TOTAL_MAX_CHARS,
+  POB_IMPORTED_XML_MAX_CHARS,
+  capItemTextBudget,
+  isCompleteBuildState,
+} from './buildStateGuard';
 import { decodePob2BuildCode } from './pob2Engine';
 import {
   buildPobCharmText,
@@ -214,6 +221,89 @@ function firstChild(node: XmlNode | undefined, tag: string): XmlNode | undefined
 
 function textOf(node: XmlNode): string {
   return node.children.filter((c): c is string => typeof c === 'string').join('\n');
+}
+
+function cloneXmlNode(node: XmlNode): XmlNode {
+  return {
+    tag: node.tag,
+    attrs: { ...node.attrs },
+    children: node.children.map((child) => (typeof child === 'string' ? child : cloneXmlNode(child))),
+  };
+}
+
+const XML_ATTRIBUTE_ORDER = new Map(Object.entries({
+  Build: ['targetVersion', 'viewMode', 'level', 'className', 'ascendClassName', 'mainSocketGroup', 'characterLevelAutoMode', 'buildName'],
+  Spec: ['title', 'treeVersion', 'classId', 'ascendClassId', 'classInternalId', 'ascendancyInternalId', 'secondaryAscendClassId', 'masteryEffects', 'nodes', 'anointedNode'],
+  Skill: ['enabled', 'includeInFullDPS', 'label', 'groupCount', 'set1', 'set2', 'mainActiveSkill', 'mainActiveSkillCalcs', 'source', 'slot'],
+  Gem: ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'enabled', 'count', 'enableGlobal1', 'enableGlobal2'],
+  Slot: ['name', 'itemId', 'active'],
+}).map(([tag, names]) => [tag, new Map(names.map((name, i) => [name, i]))]));
+
+function serializeXmlNode(root: XmlNode, limit = Number.POSITIVE_INFINITY): string | null {
+  const out: string[] = [];
+  let length = 0;
+  const append = (part: string): boolean => {
+    length += part.length;
+    if (length > limit) return false;
+    out.push(part);
+    return true;
+  };
+  type Frame = { node: XmlNode; childIndex: number; opened: boolean };
+  const stack: Frame[] = [{ node: root, childIndex: 0, opened: false }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    if (stack.length > 128 || nodes > 100_000) return null;
+    const frame = stack[stack.length - 1];
+    if (!frame.opened) {
+      nodes++;
+      const entries = Object.entries(frame.node.attrs);
+      const order = XML_ATTRIBUTE_ORDER.get(frame.node.tag);
+      if (order) entries.sort(([a], [b]) => (order.get(a) ?? order.size) - (order.get(b) ?? order.size));
+      const attrs = entries.map(([name, value]) => ` ${name}="${escapeXml(value)}"`).join('');
+      if (frame.node.children.length === 0) {
+        if (!append(`<${frame.node.tag}${attrs}/>`)) return null;
+        stack.pop();
+        continue;
+      }
+      if (!append(`<${frame.node.tag}${attrs}>`)) return null;
+      frame.opened = true;
+    }
+    if (frame.childIndex >= frame.node.children.length) {
+      if (!append(`</${frame.node.tag}>`)) return null;
+      stack.pop();
+      continue;
+    }
+    const child = frame.node.children[frame.childIndex++];
+    if (typeof child === 'string') {
+      if (!append(escapeXml(child))) return null;
+    } else {
+      stack.push({ node: child, childIndex: 0, opened: false });
+    }
+  }
+  return out.join('');
+}
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .filter((key) => record[key] !== undefined)
+    .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+    .join(',')}}`;
+}
+
+function importedFingerprint(value: unknown): string {
+  const text = stableJson(value);
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    first = Math.imul(first ^ code, 0x01000193) >>> 0;
+    second = Math.imul(second ^ (code + i), 0x85ebca6b) >>> 0;
+  }
+  return `${text.length}:${first.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}`;
 }
 
 /** PoB2 writes the word `nil` for attributes that have no value. */
@@ -502,6 +592,114 @@ export function mapBuildSettingsToPob(state: Pob2BuildState): PobSettings {
   return { inputs, customLines, unmapped };
 }
 
+function exportedPobInputs(state: Pob2BuildState): Record<string, PobInputValue> {
+  const settings = mapBuildSettingsToPob(state);
+  const untouched = state.pobMappedAtImport ?? {};
+  const mapped = Object.fromEntries(
+    Object.entries(settings.inputs).filter(
+      ([name, value]) => !(Object.hasOwn(untouched, name) && untouched[name] === value),
+    ),
+  );
+  return { ...mapped, ...(state.pobConfig ?? {}) };
+}
+
+function configFingerprints(state: Pob2BuildState): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(exportedPobInputs(state)).map(([name, value]) => [name, importedFingerprint(value)]),
+  );
+}
+
+function itemFingerprints(state: Pob2BuildState, importBaseline = false): Record<string, string> {
+  const result: Record<string, string> = {};
+  const fingerprintSlot = (slot: { rawText?: string }, value: unknown) =>
+    importBaseline && !slot.rawText && !isEmptyGearSlot(slot as EquippedGearSlot)
+      ? `0:0000000000000000`
+      : importedFingerprint(value);
+  for (const slotId of GEAR_SLOT_ORDER) {
+    const slot = state.gear[slotId];
+    const value = slotId === 'amulet' ? { slot, anointedNodeId: state.anointedNodeId ?? null } : slot;
+    result[SLOT_TO_POB_NAME[slotId].toLowerCase()] = fingerprintSlot(slot, value);
+  }
+  if (state.weaponSet2) {
+    result['weapon 1 swap'] = fingerprintSlot(state.weaponSet2.weapon, state.weaponSet2.weapon);
+    result['weapon 2 swap'] = fingerprintSlot(state.weaponSet2.offhand, state.weaponSet2.offhand);
+  }
+  (state.flasks ?? []).forEach((flask, idx) => {
+    result[`flask ${idx + 1}`] = importBaseline && !flask.rawText ? '0:0000000000000000' : importedFingerprint(flask);
+  });
+  (state.charms ?? []).forEach((charm, idx) => {
+    result[`charm ${idx + 1}`] = importBaseline && !charm.rawText ? '0:0000000000000000' : importedFingerprint(charm);
+  });
+  result['$active-weapon-set'] = importedFingerprint(state.activeWeaponSet ?? 1);
+  return result;
+}
+
+function skillFingerprints(state: Pob2BuildState): Record<string, string> {
+  return Object.fromEntries(state.skills.map((skill) => [skill.id, importedFingerprint(skill)]));
+}
+
+function treeFingerprint(state: Pob2BuildState): string {
+  return importedFingerprint({
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    allocatedNodeIds: state.allocatedNodeIds,
+    socketedJewels: state.socketedJewels,
+    weaponSetNodes: state.weaponSetNodes,
+    anointedNodeId: state.anointedNodeId,
+    treeSpecs: state.treeSpecs,
+    activeTreeSpecId: state.activeTreeSpecId,
+    attributeNodeChoices: state.attributeNodeChoices,
+    jewelItems: state.jewelItems,
+  });
+}
+
+function calculationFingerprint(state: Pob2BuildState): string {
+  return importedFingerprint({
+    classId: state.classId,
+    ascendancyId: state.ascendancyId,
+    level: state.level,
+    tree: treeFingerprint(state),
+    items: itemFingerprints(state),
+    skills: skillFingerprints(state),
+    activeSkillSetupId: state.activeSkillSetupId,
+    config: configFingerprints(state),
+    configCustom: mapBuildSettingsToPob(state).customLines,
+    enemyResPct: state.enemyResPct,
+    enemyLevel: state.enemyLevel,
+  });
+}
+
+function importedSourceFor(root: XmlNode, state: Pob2BuildState): Pob2BuildState['pobImportedXml'] | undefined {
+  const xml = serializeXmlNode(root, POB_IMPORTED_XML_MAX_CHARS);
+  if (!xml) return undefined;
+  const customLines = mapBuildSettingsToPob(state).customLines;
+  return {
+    xml,
+    fingerprints: {
+      tree: treeFingerprint(state),
+      items: itemFingerprints(state, true),
+      skills: skillFingerprints(state),
+      config: configFingerprints(state),
+      configCustom: importedFingerprint(customLines),
+      notes: importedFingerprint(state.notes ?? ''),
+      calculation: calculationFingerprint(state),
+    },
+    skillDetails: Object.fromEntries(
+      state.skills.map((skill) => [
+        skill.id,
+        { activeSkillId: skill.activeSkillId, supportIds: [...skill.supportIds] },
+      ]),
+    ),
+    build: {
+      buildName: state.buildName,
+      classId: state.classId,
+      ascendancyId: state.ascendancyId,
+      level: state.level,
+      activeSkillSetupId: state.activeSkillSetupId,
+    },
+  };
+}
+
 /** App gems absent from pinned PoB2 0.5 data (verified in tests/pob2XmlCodecEngine.test.ts). */
 export const POB2_ABSENT_GEM_IDS: ReadonlySet<string> = new Set(['ShadowIzaroTrap10', 'VarashtaKelariCommand10']);
 
@@ -514,7 +712,7 @@ function treeNodeName(bundle: LoadedPob2Bundle | null | undefined, nodeId: strin
   return nodeId ? bundle?.tree.nodes[nodeId]?.name : undefined;
 }
 
-export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): Pob2XmlExport {
+function exportGeneratedPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): Pob2XmlExport {
   const warnings: string[] = [];
   const names = socketableNames(bundle?.socketables);
   const gemsById = new Map<string, string>();
@@ -729,9 +927,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
 
   const settings = mapBuildSettingsToPob(state);
   // Omit unchanged import-derived inputs so PoB2 keeps defaults; pobConfig wins.
-  const untouched = state.pobMappedAtImport ?? {};
-  const mapped = Object.fromEntries(Object.entries(settings.inputs).filter(([name, value]) => !(Object.hasOwn(untouched, name) && untouched[name] === value)));
-  const inputs: Record<string, PobInputValue> = { ...mapped, ...(state.pobConfig ?? {}) };
+  const inputs = exportedPobInputs(state);
   w.open('Config', { activeConfigSet: 1 });
   w.open('ConfigSet', { id: 1, title: 'Default' });
   const explicit = state.pobConfig ?? {};
@@ -743,7 +939,11 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     else if (typeof value === 'string') w.leaf('Input', { name, string: value, source });
   }
   if (settings.customLines.length > 0) {
-    w.inlineText('CustomModifierBlock', { title: 'Wraeclast Ledger', enabled: true }, settings.customLines.join('\n'));
+    w.inlineText(
+      'CustomModifierBlock',
+      { title: 'Wraeclast Ledger', enabled: true },
+      settings.customLines.join('\n'),
+    );
   }
   w.close('ConfigSet');
   w.close('Config');
@@ -754,30 +954,491 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   return { xml: `<?xml version="1.0" encoding="UTF-8"?>\n${w.toString()}`, warnings, unmappedSettings: settings.unmapped };
 }
 
+function activeSet(container: XmlNode | undefined, setTag: string, activeAttr: string): XmlNode | undefined {
+  const sets = childNodes(container, setTag);
+  const wanted = attr(container, activeAttr) ?? '1';
+  return sets.find((set) => attr(set, 'id') === wanted) ?? sets[0];
+}
+
+function replaceRootChild(root: XmlNode, tag: string, replacement: XmlNode | undefined): void {
+  const index = root.children.findIndex((child) => typeof child !== 'string' && child.tag === tag);
+  if (index === -1) {
+    if (replacement) root.children.push(replacement);
+  } else if (replacement) {
+    root.children[index] = replacement;
+  } else {
+    root.children.splice(index, 1);
+  }
+}
+
+function referencesItemId(root: XmlNode, itemId: string): boolean {
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.tag !== 'Item' && attr(node, 'itemId') === itemId) return true;
+    for (const child of childNodes(node)) stack.push(child);
+  }
+  return false;
+}
+
+function itemMap(items: XmlNode | undefined): Map<string, XmlNode> {
+  return new Map(childNodes(items, 'Item').flatMap((item) => {
+    const id = attr(item, 'id');
+    return id ? [[id, item] as const] : [];
+  }));
+}
+
+interface PatchedItems {
+  ok: boolean;
+  changedItemIds: Set<string>;
+  changedSlots: Set<string>;
+  unrepresentableSlots: string[];
+}
+
+function nextItemId(items: XmlNode): number {
+  return Math.max(0, ...[...itemMap(items).keys()].map((id) => Number(id)).filter(Number.isFinite)) + 1;
+}
+
+function remapGeneratedTreeJewelItems(generatedTree: XmlNode, generatedItems: XmlNode, sourceItems: XmlNode): XmlNode {
+  const tree = cloneXmlNode(generatedTree);
+  const generatedById = itemMap(generatedItems);
+  const remapped = new Map<string, string>();
+  let nextId = nextItemId(sourceItems);
+  const stack = [tree];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.tag === 'Socket') {
+      const generatedId = attr(node, 'itemId');
+      const generatedItem = generatedId ? generatedById.get(generatedId) : undefined;
+      if (generatedId && generatedItem) {
+        let sourceId = remapped.get(generatedId);
+        if (!sourceId) {
+          sourceId = String(nextId++);
+          remapped.set(generatedId, sourceId);
+          const item = cloneXmlNode(generatedItem);
+          item.attrs.id = sourceId;
+          const firstSetIndex = sourceItems.children.findIndex((child) => typeof child !== 'string' && child.tag === 'ItemSet');
+          sourceItems.children.splice(firstSetIndex === -1 ? sourceItems.children.length : firstSetIndex, 0, item);
+        }
+        node.attrs.itemId = sourceId;
+      }
+    }
+    for (const child of childNodes(node)) stack.push(child);
+  }
+  return tree;
+}
+
+function patchImportedItems(
+  source: XmlNode,
+  generated: XmlNode,
+  baseline: Record<string, string>,
+  current: Record<string, string>,
+): PatchedItems {
+  const sourceSet = activeSet(source, 'ItemSet', 'activeItemSet');
+  const generatedSet = activeSet(generated, 'ItemSet', 'activeItemSet');
+  if (!sourceSet || !generatedSet) {
+    return { ok: false, changedItemIds: new Set(), changedSlots: new Set(), unrepresentableSlots: [] };
+  }
+  const sourceItems = itemMap(source);
+  const generatedItems = itemMap(generated);
+  const sourceSlots = new Map(childNodes(sourceSet, 'Slot').map((slot) => [(attr(slot, 'name') ?? '').toLowerCase(), slot]));
+  const generatedSlots = new Map(childNodes(generatedSet, 'Slot').map((slot) => [(attr(slot, 'name') ?? '').toLowerCase(), slot]));
+  const changedItemIds = new Set<string>();
+  const changedSlots = new Set<string>();
+  const unrepresentableSlots: string[] = [];
+  const keys = new Set([...Object.keys(baseline), ...Object.keys(current)]);
+  let nextId = Math.max(0, ...[...sourceItems.keys()].map((id) => Number(id)).filter(Number.isFinite)) + 1;
+  for (const key of keys) {
+    if (baseline[key] === current[key]) continue;
+    if (key === '$active-weapon-set') {
+      source.attrs.useSecondWeaponSet = generated.attrs.useSecondWeaponSet ?? 'false';
+      sourceSet.attrs.useSecondWeaponSet = generatedSet.attrs.useSecondWeaponSet ?? 'false';
+      continue;
+    }
+    changedSlots.add(key);
+    const oldSlot = sourceSlots.get(key);
+    const oldItemId = attr(oldSlot, 'itemId');
+    if (oldItemId) changedItemIds.add(oldItemId);
+    const nextSlot = generatedSlots.get(key);
+    const nextGeneratedItem = nextSlot ? generatedItems.get(attr(nextSlot, 'itemId') ?? '') : undefined;
+    if (!nextSlot || !nextGeneratedItem) {
+      if (oldSlot) sourceSet.children = sourceSet.children.filter((child) => child !== oldSlot);
+      if (Object.hasOwn(current, key)) unrepresentableSlots.push(key);
+      continue;
+    }
+    const newItemId = String(nextId++);
+    const nextItem = cloneXmlNode(nextGeneratedItem);
+    nextItem.attrs.id = newItemId;
+    const firstSetIndex = source.children.findIndex((child) => typeof child !== 'string' && child.tag === 'ItemSet');
+    source.children.splice(firstSetIndex === -1 ? source.children.length : firstSetIndex, 0, nextItem);
+    const replacementSlot = cloneXmlNode(nextSlot);
+    replacementSlot.attrs.itemId = newItemId;
+    if (oldSlot) {
+      const index = sourceSet.children.indexOf(oldSlot);
+      sourceSet.children[index] = replacementSlot;
+    } else {
+      sourceSet.children.push(replacementSlot);
+    }
+  }
+  return { ok: true, changedItemIds, changedSlots, unrepresentableSlots };
+}
+
+function copySelectedAttrs(target: XmlNode, source: XmlNode, names: readonly string[]): void {
+  for (const name of names) {
+    if (Object.hasOwn(source.attrs, name)) target.attrs[name] = source.attrs[name];
+    else delete target.attrs[name];
+  }
+}
+
+function mergeImportedSkillGroup(
+  source: XmlNode,
+  generated: XmlNode,
+  baseline: { activeSkillId: string; supportIds: string[] },
+  current: SkillLinkSetup,
+  resolveGemId: (gem: XmlNode) => string,
+  warnings: string[],
+): XmlNode {
+  const merged = cloneXmlNode(source);
+  copySelectedAttrs(merged, generated, ['enabled', 'includeInFullDPS', 'label', 'groupCount', 'set1', 'set2']);
+  const sourceGems = childNodes(merged, 'Gem');
+  const generatedGems = childNodes(generated, 'Gem');
+  const generatedActive = generatedGems[0];
+  if (!generatedActive) return merged;
+  const sourceActive = sourceGems.find((gem) => resolveGemId(gem) === baseline.activeSkillId);
+  const usedSupports = new Set<XmlNode>();
+  const sourceSupports = baseline.supportIds.map((supportId) => {
+    const found = sourceGems.find(
+      (gem) => !usedSupports.has(gem) && gem !== sourceActive && resolveGemId(gem) === supportId,
+    );
+    if (found) usedSupports.add(found);
+    return found;
+  });
+  const displayBefore = sourceGems.flatMap((gem) =>
+    pob2GemDisplayEffects(gem.attrs).map((effectPosition) => ({ gem, effectPosition })),
+  );
+  const selectedBefore = new Map(
+    (['mainActiveSkill', 'mainActiveSkillCalcs'] as const).map((name) => {
+      const index = Math.max(1, Math.floor(attrNumber(merged, name) ?? 1));
+      const effectiveIndex = Math.min(index, displayBefore.length);
+      return [name, effectiveIndex > 0 ? displayBefore[effectiveIndex - 1] : undefined] as const;
+    }),
+  );
+  const modeledActiveAttrs = ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'count'] as const;
+  const modeledSupportAttrs = ['nameSpec', 'skillId', 'level', 'quality', 'corruptLevel', 'enabled'] as const;
+  if (current.activeSkillId !== baseline.activeSkillId || !sourceActive) {
+    merged.children = merged.children.filter((child) => typeof child === 'string' || child.tag !== 'Gem');
+    merged.children.push(...generatedGems.map(cloneXmlNode));
+    merged.attrs.mainActiveSkill = '1';
+    merged.attrs.mainActiveSkillCalcs = '1';
+    warnings.push(`가져온 PoB2 스킬 그룹 '${current.nameKo}'의 액티브 젬을 바꿔, 그 그룹의 보조 액티브 젬과 엔진 전용 젬 속성은 앱 모델로 다시 만들었습니다.`);
+    return merged;
+  }
+
+  copySelectedAttrs(sourceActive, generatedActive, modeledActiveAttrs);
+  const generatedSupports = generatedGems.slice(1);
+  const unusedSourceSupports = new Set(sourceSupports.filter((support): support is XmlNode => Boolean(support)));
+  const desiredSupports = generatedSupports.map((generatedSupport) => {
+    const skillId = resolveGemId(generatedSupport);
+    const original = [...unusedSourceSupports].find((support) => resolveGemId(support) === skillId);
+    const desired = original ?? cloneXmlNode(generatedSupport);
+    if (original) unusedSourceSupports.delete(original);
+    copySelectedAttrs(desired, generatedSupport, modeledSupportAttrs);
+    return desired;
+  });
+  const supportSlots = sourceSupports.filter((support): support is XmlNode => Boolean(support));
+  const supportSlotSet = new Set(supportSlots);
+  let nextSupport = 0;
+  merged.children = merged.children.flatMap((child) => {
+    if (typeof child === 'string' || !supportSlotSet.has(child)) return [child];
+    const desired = desiredSupports[nextSupport++];
+    return desired ? [desired] : [];
+  });
+  merged.children.push(...desiredSupports.slice(nextSupport));
+  const displayAfter = childNodes(merged, 'Gem').flatMap((gem) =>
+    pob2GemDisplayEffects(gem.attrs).map((effectPosition) => ({ gem, effectPosition })),
+  );
+  const displayListChanged =
+    displayBefore.length !== displayAfter.length ||
+    displayBefore.some(
+      (effect, index) =>
+        effect.gem !== displayAfter[index]?.gem || effect.effectPosition !== displayAfter[index]?.effectPosition,
+    );
+  if (displayListChanged) {
+    let selectedSkillRemoved = false;
+    for (const name of ['mainActiveSkill', 'mainActiveSkillCalcs'] as const) {
+      const selected = selectedBefore.get(name);
+      const nextIndex = selected
+        ? displayAfter.findIndex(
+            (effect) => effect.gem === selected.gem && effect.effectPosition === selected.effectPosition,
+          )
+        : -1;
+      if (nextIndex === -1) selectedSkillRemoved = true;
+      merged.attrs[name] = String(nextIndex === -1 ? 1 : nextIndex + 1);
+    }
+    if (selectedSkillRemoved) {
+      warnings.push(`가져온 PoB2 스킬 그룹 '${current.nameKo}'에서 선택했던 보조 젬 부여 스킬이 제거되어 주력 액티브 선택을 1번으로 되돌렸습니다.`);
+    }
+  }
+  return merged;
+}
+
+function patchImportedSkills(
+  source: XmlNode,
+  generated: XmlNode,
+  state: Pob2BuildState,
+  baseline: Record<string, string>,
+  skillDetails: NonNullable<Pob2BuildState['pobImportedXml']>['skillDetails'],
+  resolveGemId: (gem: XmlNode) => string,
+  changedItems: PatchedItems,
+  originalMain: number,
+  originalActiveSkillId: string,
+  treeChanged: boolean,
+  warnings: string[],
+): number | null {
+  const sourceSet = activeSet(source, 'SkillSet', 'activeSkillSet');
+  const generatedSet = activeSet(generated, 'SkillSet', 'activeSkillSet');
+  if (!sourceSet || !generatedSet) return null;
+  const generatedGroups = childNodes(generatedSet, 'Skill');
+  const generatedById = new Map(state.skills.map((skill, idx) => [skill.id, generatedGroups[idx]]));
+  const current = skillFingerprints(state);
+  const sourceGroups = childNodes(sourceSet, 'Skill');
+  const originalMainNode = sourceGroups[originalMain - 1];
+  const final: Array<{ node: XmlNode; id?: string; original?: XmlNode }> = [];
+  const seen = new Set<string>();
+  sourceGroups.forEach((group, idx) => {
+    const id = `sk-pob-${idx + 1}`;
+    const sourceRef = attr(group, 'source') ?? '';
+    if (sourceRef) {
+      if (treeChanged && /^Tree:/.test(sourceRef)) return;
+      const itemId = /^Item:([^:]+)/.exec(sourceRef)?.[1];
+      const slot = (attr(group, 'slot') ?? '').toLowerCase();
+      if ((itemId && changedItems.changedItemIds.has(itemId)) || (slot && changedItems.changedSlots.has(slot))) return;
+      final.push({ node: group, id, original: group });
+      return;
+    }
+    if (!Object.hasOwn(baseline, id)) {
+      final.push({ node: group, original: group });
+      return;
+    }
+    seen.add(id);
+    if (!Object.hasOwn(current, id)) return;
+    if (baseline[id] !== current[id]) {
+      const replacement = generatedById.get(id);
+      const currentSkill = state.skills.find((skill) => skill.id === id);
+      const detail = skillDetails[id];
+      if (replacement && currentSkill && detail) {
+        final.push({
+          node: mergeImportedSkillGroup(group, replacement, detail, currentSkill, resolveGemId, warnings),
+          id,
+          original: group,
+        });
+      }
+      return;
+    }
+    final.push({ node: group, id, original: group });
+  });
+  for (const skill of state.skills) {
+    if (seen.has(skill.id) || Object.hasOwn(baseline, skill.id)) continue;
+    const generatedGroup = generatedById.get(skill.id);
+    if (generatedGroup) final.push({ node: cloneXmlNode(generatedGroup), id: skill.id });
+  }
+  sourceSet.children = final.map((entry) => entry.node);
+  if (state.activeSkillSetupId !== originalActiveSkillId) {
+    const index = final.findIndex((entry) => entry.id === state.activeSkillSetupId);
+    return index === -1 ? 1 : index + 1;
+  }
+  const originalIndex = final.findIndex((entry) => entry.original === originalMainNode);
+  if (originalIndex !== -1) return originalIndex + 1;
+  const fallback = final.findIndex((entry) => entry.id === state.activeSkillSetupId);
+  return fallback === -1 ? 1 : fallback + 1;
+}
+
+function patchImportedConfig(
+  source: XmlNode,
+  generated: XmlNode,
+  state: Pob2BuildState,
+  baseline: Record<string, string>,
+  baselineCustom: string,
+): boolean {
+  const sourceSet = activeSet(source, 'ConfigSet', 'activeConfigSet');
+  const generatedSet = activeSet(generated, 'ConfigSet', 'activeConfigSet');
+  if (!sourceSet || !generatedSet) return false;
+  const current = configFingerprints(state);
+  const sourceInputs = new Map(childNodes(sourceSet, 'Input').flatMap((input) => {
+    const name = attr(input, 'name');
+    return name ? [[name, input] as const] : [];
+  }));
+  const generatedInputs = new Map(childNodes(generatedSet, 'Input').flatMap((input) => {
+    const name = attr(input, 'name');
+    return name ? [[name, input] as const] : [];
+  }));
+  const keys = new Set([...Object.keys(baseline), ...Object.keys(current)]);
+  for (const name of keys) {
+    if (baseline[name] === current[name]) continue;
+    const oldInput = sourceInputs.get(name);
+    const nextInput = generatedInputs.get(name);
+    if (oldInput) sourceSet.children = sourceSet.children.filter((child) => child !== oldInput);
+    if (nextInput) sourceSet.children.push(cloneXmlNode(nextInput));
+  }
+  const currentCustom = importedFingerprint(mapBuildSettingsToPob(state).customLines);
+  if (currentCustom !== baselineCustom) {
+    sourceSet.children = sourceSet.children.filter(
+      (child) =>
+        typeof child === 'string' ||
+        child.tag !== 'CustomModifierBlock' ||
+        (attr(child, 'source') !== MAPPED_INPUT_SOURCE && attr(child, 'title') !== 'Wraeclast Ledger'),
+    );
+    for (const block of childNodes(generatedSet, 'CustomModifierBlock')) sourceSet.children.push(cloneXmlNode(block));
+  }
+  return true;
+}
+
+export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): Pob2XmlExport {
+  const generated = exportGeneratedPob2XmlDetailed(state, bundle);
+  const imported = state.pobImportedXml;
+  if (!imported) return generated;
+  const sourceRoot = parseXml(imported.xml);
+  const generatedRoot = parseXml(generated.xml);
+  if (!sourceRoot || sourceRoot.tag !== 'PathOfBuilding2' || !generatedRoot) return generated;
+
+  const sourceBuild = firstChild(sourceRoot, 'Build');
+  const generatedBuild = firstChild(generatedRoot, 'Build');
+  const generatedTree = firstChild(generatedRoot, 'Tree');
+  const sourceItems = firstChild(sourceRoot, 'Items');
+  const generatedItems = firstChild(generatedRoot, 'Items');
+  const sourceSkills = firstChild(sourceRoot, 'Skills');
+  const generatedSkills = firstChild(generatedRoot, 'Skills');
+  const sourceConfig = firstChild(sourceRoot, 'Config');
+  const generatedConfig = firstChild(generatedRoot, 'Config');
+  const sourceMain = Math.max(
+    1,
+    Math.floor(attrNumber(sourceBuild, 'mainSkillIndex') ?? attrNumber(sourceBuild, 'mainSocketGroup') ?? 1),
+  );
+
+  const treeUnchanged = imported.fingerprints.tree === treeFingerprint(state);
+  let patchedItems: PatchedItems = {
+    ok: false,
+    changedItemIds: new Set(),
+    changedSlots: new Set(),
+    unrepresentableSlots: [],
+  };
+  if (sourceItems && generatedItems) {
+    patchedItems = patchImportedItems(
+      sourceItems,
+      generatedItems,
+      imported.fingerprints.items,
+      itemFingerprints(state),
+    );
+  }
+  if (treeUnchanged && generatedTree) {
+    // Keep the source tree, including engine-only URL and mastery fields.
+  } else if (generatedTree && sourceItems && generatedItems && patchedItems.ok) {
+    replaceRootChild(sourceRoot, 'Tree', remapGeneratedTreeJewelItems(generatedTree, generatedItems, sourceItems));
+    generated.warnings.push('가져온 PoB2 트리를 편집해 Tree 섹션의 앱이 표현하지 못하는 필드만 다시 만들었습니다. 원본 장비와 스킬 그룹은 유지했습니다.');
+  } else if (generatedTree) {
+    replaceRootChild(sourceRoot, 'Tree', cloneXmlNode(generatedTree));
+  }
+  if (!patchedItems.ok) {
+    if (generatedItems) replaceRootChild(sourceRoot, 'Items', cloneXmlNode(generatedItems));
+    generated.warnings.push('가져온 PoB2 아이템 원본을 안전하게 병합할 수 없어 Items 섹션을 앱 모델로 다시 만들었습니다.');
+  } else if (patchedItems.unrepresentableSlots.length > 0) {
+    generated.warnings.push(`편집한 PoB2 슬롯 ${patchedItems.unrepresentableSlots.join(', ')}은 앱 내보내기 슬롯 한도 밖이라 원본 Items에서 제외했습니다.`);
+  }
+
+  let mainGroup: number | null = null;
+  if (patchedItems.ok && sourceSkills && generatedSkills) {
+    const gemIdByName = new Map<string, string>();
+    for (const gem of bundle?.gems.supportGems ?? []) {
+      gemIdByName.set(gem.name.toLowerCase(), gem.id);
+      gemIdByName.set(gem.nameKo.toLowerCase(), gem.id);
+    }
+    for (const gem of bundle?.gems.activeSkills ?? []) {
+      if (!gemIdByName.has(gem.name.toLowerCase())) gemIdByName.set(gem.name.toLowerCase(), gem.id);
+      if (!gemIdByName.has(gem.nameKo.toLowerCase())) gemIdByName.set(gem.nameKo.toLowerCase(), gem.id);
+    }
+    const resolveGemId = (gem: XmlNode): string => {
+      const skillId = attr(gem, 'skillId');
+      if (skillId) return skillId;
+      const nameSpec = attr(gem, 'nameSpec') ?? '';
+      return gemIdByName.get(nameSpec.toLowerCase()) ?? nameSpec;
+    };
+    mainGroup = patchImportedSkills(
+      sourceSkills,
+      generatedSkills,
+      state,
+      imported.fingerprints.skills,
+      imported.skillDetails,
+      resolveGemId,
+      patchedItems,
+      sourceMain,
+      imported.build.activeSkillSetupId,
+      !treeUnchanged,
+      generated.warnings,
+    );
+  }
+  if (mainGroup === null && generatedSkills) {
+    replaceRootChild(sourceRoot, 'Skills', cloneXmlNode(generatedSkills));
+    mainGroup = Math.max(1, state.skills.findIndex((skill) => skill.id === state.activeSkillSetupId) + 1);
+    generated.warnings.push('가져온 PoB2 스킬 원본을 안전하게 병합할 수 없어 스킬 섹션을 앱 모델로 다시 만들었습니다.');
+  }
+  if (sourceItems && patchedItems.ok) {
+    sourceItems.children = sourceItems.children.filter(
+      (child) =>
+        typeof child === 'string' ||
+        child.tag !== 'Item' ||
+        !patchedItems.changedItemIds.has(attr(child, 'id') ?? '') ||
+        referencesItemId(sourceRoot, attr(child, 'id') ?? ''),
+    );
+  }
+
+  if (sourceBuild && generatedBuild) {
+    if (state.buildName !== imported.build.buildName) sourceBuild.attrs.buildName = generatedBuild.attrs.buildName;
+    if (state.classId !== imported.build.classId) sourceBuild.attrs.className = generatedBuild.attrs.className;
+    if (state.ascendancyId !== imported.build.ascendancyId) sourceBuild.attrs.ascendClassName = generatedBuild.attrs.ascendClassName;
+    if (state.level !== imported.build.level) {
+      sourceBuild.attrs.level = generatedBuild.attrs.level;
+      sourceBuild.attrs.characterLevelAutoMode = 'false';
+    }
+    if (mainGroup !== null) {
+      sourceBuild.attrs.mainSocketGroup = String(mainGroup);
+      if (Object.hasOwn(sourceBuild.attrs, 'mainSkillIndex')) sourceBuild.attrs.mainSkillIndex = String(mainGroup);
+    }
+    if (imported.fingerprints.calculation !== calculationFingerprint(state)) {
+      const cachedStats = new Set(['PlayerStat', 'MinionStat', 'FullDPSSkill']);
+      sourceBuild.children = sourceBuild.children.filter(
+        (child) => typeof child === 'string' || !cachedStats.has(child.tag),
+      );
+    }
+  } else if (generatedBuild) {
+    replaceRootChild(sourceRoot, 'Build', cloneXmlNode(generatedBuild));
+  }
+
+  if (sourceConfig && generatedConfig) {
+    if (!patchImportedConfig(sourceConfig, generatedConfig, state, imported.fingerprints.config, imported.fingerprints.configCustom)) {
+      replaceRootChild(sourceRoot, 'Config', cloneXmlNode(generatedConfig));
+    }
+  } else if (generatedConfig) {
+    replaceRootChild(sourceRoot, 'Config', cloneXmlNode(generatedConfig));
+  }
+
+  if (imported.fingerprints.notes !== importedFingerprint(state.notes ?? '')) {
+    const generatedNotes = firstChild(generatedRoot, 'Notes');
+    replaceRootChild(sourceRoot, 'Notes', generatedNotes ? cloneXmlNode(generatedNotes) : undefined);
+  }
+  const markedBuild = firstChild(sourceRoot, 'Build');
+  if (markedBuild) markedBuild.attrs.sourceFormat = 'wraeclast-ledger-preserved';
+  const merged = serializeXmlNode(sourceRoot);
+  if (!merged) return generated;
+  return { ...generated, xml: `<?xml version="1.0" encoding="UTF-8"?>\n${merged}` };
+}
+
 export function exportPob2Xml(state: Pob2BuildState, bundle?: LoadedPob2Bundle | null): string {
   return exportPob2XmlDetailed(state, bundle).xml;
 }
 
-async function compressZlib(bytes: Uint8Array): Promise<Uint8Array> {
-  const cs = new CompressionStream('deflate');
-  const writer = cs.writable.getWriter();
-  await writer.write(bytes as BufferSource);
-  await writer.close();
-  const chunks: Uint8Array[] = [];
-  const reader = cs.readable.getReader();
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value) chunks.push(value);
-  }
-  const total = chunks.reduce((sum, c) => sum + c.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
+async function compressZlib(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+  const compressed = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(compressed).arrayBuffer());
 }
 
 async function decompressZlib(bytes: Uint8Array): Promise<Uint8Array> {
@@ -998,6 +1659,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   if (!root || (root.tag !== 'PathOfBuilding2' && root.tag !== 'PathOfBuilding')) return null;
   // Files this app wrote before it exported PoB2 schema XML use the older root element.
   const oldFormat = root.tag === 'PathOfBuilding';
+  const preservedRoundTrip = attr(firstChild(root, 'Build'), 'sourceFormat') === 'wraeclast-ledger-preserved';
 
   const warnings: string[] = [];
   const base = createInitialPob2State();
@@ -1093,7 +1755,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       flaskRefs.push({ index: Number(flask[1]), text, enabled: active });
     } else if (charm) {
       charmRefs.push({ index: Number(charm[1]), text, enabled: active });
-    } else {
+    } else if (!preservedRoundTrip) {
       warnings.push(`PoB2 슬롯 '${slotName}'의 아이템 ${itemNameOf(text)}은 이 앱에 대응하는 슬롯이 없어 가져오지 않았습니다.`);
     }
   }
@@ -1296,6 +1958,13 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     }
   }
   if (clippedInputs.length > 0) warnings.push(`설정 입력 ${clippedInputs.length}개는 앱이 받는 한도를 넘어 줄이거나 가져오지 않았습니다. ${clippedInputs.slice(0, 5).join(', ')}`);
+  const importedAppCustomLines = childNodes(configSet, 'CustomModifierBlock')
+    .filter(
+      (block) =>
+        attr(block, 'enabled') !== 'false' &&
+        (attr(block, 'source') === MAPPED_INPUT_SOURCE || attr(block, 'title') === 'Wraeclast Ledger'),
+    )
+    .flatMap((block) => textOf(block).split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
 
   const notesNode = firstChild(root, 'Notes');
   const notes = notesNode ? textOf(notesNode).trim().slice(0, NOTES_MAX_CHARS) : '';
@@ -1305,12 +1974,15 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const finalLevel = level !== undefined ? Math.max(1, Math.min(100, Math.round(level))) : 84;
 
   const imported = settingsFromPobInputs(fileInputs, finalLevel);
+  const importedConfig = importedAppCustomLines.length > 0
+    ? mergeBuildConfig(imported.config, { customModLines: importedAppCustomLines })
+    : imported.config;
   const settingsState: Pob2BuildState = {
     ...base,
     level: finalLevel,
     ...(imported.enemyLevel !== undefined ? { enemyLevel: imported.enemyLevel } : {}),
     ...(imported.enemyResPct !== undefined ? { enemyResPct: imported.enemyResPct } : {}),
-    ...(imported.config ? { config: imported.config } : {}),
+    ...(importedConfig ? { config: importedConfig } : {}),
   };
   const mappedInputs = mapBuildSettingsToPob(settingsState).inputs;
   const pobConfig: Record<string, PobInputValue> = {};
@@ -1352,7 +2024,14 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     warnings.push(`아이템 텍스트 합계가 ${BUILD_ITEM_TEXT_TOTAL_MAX_CHARS.toLocaleString('en-US')}자를 넘어 ${budgeted.droppedCount}개 항목의 원문을 버렸습니다. 장비는 구조 정보로 내보내고, 원문만 있는 주얼은 제외됩니다.`);
   }
 
-  return isCompleteBuildState(budgeted.state) ? { state: budgeted.state, warnings } : null;
+  let finalState = budgeted.state;
+  if (!oldFormat) {
+    const source = importedSourceFor(root, finalState);
+    if (source) finalState = { ...finalState, pobImportedXml: source };
+    else warnings.push(`원본 PoB2 XML이 보존 한도 ${POB_IMPORTED_XML_MAX_CHARS.toLocaleString('en-US')}자를 넘거나 구조가 너무 깊어, 앱이 표현하지 못하는 엔진 전용 필드는 다시 내보낼 수 없습니다.`);
+  }
+
+  return isCompleteBuildState(finalState) ? { state: finalState, warnings } : null;
 }
 
 export function parsePob2Xml(xml: string, bundle?: LoadedPob2Bundle | null): Pob2BuildState | null {

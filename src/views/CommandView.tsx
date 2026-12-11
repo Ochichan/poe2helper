@@ -107,7 +107,10 @@ export function CommandView({ store }: CommandViewProps) {
   };
 
   const handleCopyTradeUrl = async () => {
-    await writeClipboard(tradeUrl);
+    if (!(await writeClipboard(tradeUrl))) {
+      store.pushToast('crimson', '클립보드 복사 실패', `브라우저가 복사를 허용하지 않았습니다. 이 주소를 직접 복사해 주세요: ${tradeUrl}`);
+      return;
+    }
     store.pushToast('jade', '거래소 검색 링크 복사 완료', '카카오 공식 거래소 주소창에 붙여넣어 즉시 구매하세요.');
   };
 

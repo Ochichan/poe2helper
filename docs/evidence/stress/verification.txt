@@ -1,0 +1,198 @@
+macOS arm64 / Node 24 / required gates (exit status)
+cli 0
+npm-ci 0
+tos-guard 0
+typecheck 0
+semgrep 0
+cargo-deny 0
+vendor 0
+lib 0
+fmt 0
+clippy 0
+vitest 0
+vite 0
+tos-tests 0
+
+Vitest (AI_COACH_EVAL=1)
+Test Files  53 passed (53)
+Tests  692 passed (692)
+Duration  21.43s (transform 3.73s, setup 0ms, collect 14.47s, tests 51.97s, environment 5ms, prepare 2.15s)
+
+Rust application
+test result: ok. 68 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 13.02s
+
+GGG live desktop transport (ignored by default)
+test trade_allowlist_tests::official_exchange_hour_through_desktop_transport ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 68 filtered out; finished in 0.44s
+
+Rust wl CLI
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Embedded PoB2 release self-test
+pob2 selftest: all steps passed
+
+Static and vendor checks
+Ran 9 rules on 153 files: 0 findings.
+bans ok
+ok: 1004 files, 39600149 raw bytes, bundle 5d7e01ae5e98283ea3a0f85a02ad5fcba7e5a21d83d04f3b48d1093003537a6a, container e1694506266308e8a7816094b48670d4be33b577422299f62aadeb2b600048be
+
+Before / 243533e
+page.waitForFunction: Timeout 8000ms exceeded.
+50 builds saved, 내 빌드 보관함 (40개) after reload; input bytes 168633
+same-size replacement: False Mawdun Mine
+→ expected [ '지도 0', '지도 1', '지도 2', …(97) ] to deeply equal [ '지도 104', '지도 103', '지도 102', …(97) ]
+
+After / native macOS QA
+larger replacement with two complete lines: True Mawdun Mine
+same-size replacement: True The Grelwood
+32 native GGG .build writes, 4 concurrent, 32 identical JSON documents
+3001 lines preserved, last zone consumed in 0.5 s
+state sections: 19 responses: 190
+presets: 11 native HUD toggles: 16
+
+After / browser and local workloads
+PASS build: passive tree loads, node search accepts input, .build editor opens
+PASS vault: PoB2 clipboard export completes and inflates to build XML
+PASS vault clipboard: denial shows manual-copy fallback and the next copy recovers
+PASS build sharing: imported PoB2 data-loss warning appears in vault, share panel, and command palette
+PASS AI coach: offline build inspector toggles
+PASS regex: vendor preset produces a quickslot that survives reload
+PASS campaign, atlas, deaths and cheatsheet: Act 2 reward toggles, analytics open, note persists
+PASS appraisal and market: sample item evaluation and offline prices render
+PASS commander and trade: dispatch and asynchronous watchlist open
+PASS squad: local board opens and launch checklist toggles
+PASS HUD: mini window view opens and returns to the app; zero uncaught browser errors
+50 builds saved, 내 빌드 보관함 (50개) after reload; input bytes 168633
+{"name":"-2GFbg4R8R-H.txt","original":"Spark","restored":"Spark","originalDPS":309054.42299117,"restoredDPS":309054.42299117,"playerFields":922,"mismatches":[]}
+{"name":"PxElA0gi5N1Q.txt","original":"Molten Crash","restored":"Molten Crash","originalDPS":4137.7294326613,"restoredDPS":4137.7294326613,"playerFields":718,"mismatches":[]}
+{"name":"Sa6JQka2DReu.txt","original":"Spark","restored":"Spark","originalDPS":1222071.6972926,"restoredDPS":1222071.6972926,"playerFields":916,"mismatches":[]}
+{"rounds":10,"opened":80,"checked":250,"hudRoundTrips":10,"reloads":5,"durationMs":12544}
+{"successfulRequests":690,"accounts":8,"concurrentClients":8,"rounds":32,"datasetWrites":256,"boardPosts":256,"visibleAfterRestart":100,"publicLinks":8,"repeatedPublicReads":128,"sessionAndDatasetRestores":8}
+{"completed":384,"parallelism":12,"uncompressedBytes":51899776,"elapsedMs":3194}
+
+Other browser journeys
+PASS support suggestions: Spark recommendations are visible without adding authored checklist entries
+PASS campaign source: Clearfell shows level, waypoint, exits and the pinned +10% cold resistance reward
+PASS campaign: English/Korean Clearfell entries select Act 1; Beira checklist survives reload
+PASS route selection: manual browsing stays in Act 2, re-enabling follow jumps to Act 1, partial name stays unmatched
+PASS legacy checklist: Blackjaw remains checkable in Act 3 when switching between acts
+PASS preview: both late acts disclose source limits, a user-authored Act 5 route appears in manual browsing
+PASS HUD: current route and next unchecked imported support appear; operations mode and full app return
+PASS catalog: bilingual search and detail open for all seven data categories
+PASS build impact: matching life probe shows both build deltas for the stated +100 sample
+PASS modifiers: ilvl filters tiers; checked target creates both league-specific market searches
+PASS simulator: four manual operations, undo, confirmed 1,000 worker trials of recorded plan
+PASS navigation: returning from Build retains selection, rolls, spend, plan, worker result, and undo history
+PASS comparison and reset: valid rare item text, desktop availability shown, reset clears affixes
+PASS special crafting: Thawing Charm rolls 2 legal affixes; unsupported actions hidden
+PASS special crafting: Lesser Life Flask rolls 2 legal affixes; unsupported actions hidden
+PASS special crafting: Ruby rolls 4 legal affixes; unsupported actions hidden
+PASS special crafting: Waystone (Tier 1) rolls 6 legal affixes; unsupported actions hidden
+PASS exchange apply: user-selected historical UTC hour renders weighted range and becomes the craft source
+PASS exchange failure: a failed later hour keeps and identifies the previously applied source
+PASS exchange restore: existing market provider is restored explicitly
+PASS historical craft cost: the actual manual roll costs 7 Exalted at the chosen GGG hour
+PASS exchange browser smoke: zero uncaught browser errors
+PASS import: URL fallback, two stages, localized gems, support checks persist across reload
+PASS vendor: both saved language variants match the selected life modifier
+PASS export: official v1 .build contains author, ascendancy, skill/support links, ranges and inventory ids
+PASS workstation: imported class, ascendancy and linked support are present in active build
+PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems
+PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots
+PASS Titan edit: change one slot hint, reload and export; every other official field remains identical
+PASS official character: native PoB2 bridge converted file input into a separate validated vault build and a mid-import failure preserved the active vault build
+PASS Atlas graph: root-adjacent allocation, connected allocation, removal and reload persistence
+PASS Atlas legacy: exact mapping renders allocated; unsupported saved ID is preserved with a visible notice
+PASS anoint UI: Self Immolation renders the exact ordered GGG ingredient IDs
+PASS tree data browser smoke: zero uncaught browser errors
+
+Workspace startup recovery / Chromium
+Before (6c8ad29): two reloads, only action "다시 열기".
+50 builds saved, 내 빌드 보관함 (50개) after reload; input bytes 168633
+PASS recovery: corrupt JSON downloaded, corrupt text and invalid field types archived, blocked storage isolated, missing record recreated without replacing another tab’s save
+
+Large equal-size log replacement / native macOS QA
+{"replacedBytes": 174157, "startup": "Clearfell / 86", "afterRotation": "Freythorn / 87", "deathsReplayed": 0, "mapRunsAdded": 0, "completedPartialLine": "Clearfell", "readOnly": true}
+
+Final review regression run / macOS arm64 / Node 24
+cli 0
+npm-ci 0
+tos-guard 0
+typecheck 0
+semgrep 0
+cargo-deny 0
+vendor 0
+lib 0
+fmt 0
+clippy 0
+vitest 0
+vite 0
+tos-tests 0
+Test Files  53 passed (53)
+Tests  704 passed (704)
+test result: ok. 69 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.92s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+GGG public exchange over the desktop transport (explicit live check)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 69 filtered out; finished in 0.44s
+Pinned-engine multi-effect selection matrix / tests/pob2XmlCodecEngine.test.ts
+{"edits":["quality","disable","delete","replace","reorder","truncate-to-first","truncate-all"],"distinctMainAndCalcsPairs":25,"exports":175,"verifiedSelectionAttributes":350,"realEngineCalculations":40,"baselineActiveOrder":["Shattering Palm","Freezing Explosion","Elemental Discharge","Spark","Fireball"],"mismatches":0}
+Public builds / browser import, reload, export and pinned-engine calculations
+{"name":"-2GFbg4R8R-H.txt","original":"Spark","restored":"Spark","originalDPS":309054.42299117,"restoredDPS":309054.42299117,"playerFields":922,"mismatches":[]}
+{"name":"PxElA0gi5N1Q.txt","original":"Molten Crash","restored":"Molten Crash","originalDPS":4137.7294326613,"restoredDPS":4137.7294326613,"playerFields":718,"mismatches":[]}
+{"name":"Sa6JQka2DReu.txt","original":"Spark","restored":"Spark","originalDPS":1222071.6972926,"restoredDPS":1222071.6972926,"playerFields":916,"mismatches":[]}
+Isolated macOS release application / latest packaged frontend
+{"replacedBytes": 174157, "startup": "Clearfell / 86", "afterRotation": "Freythorn / 87", "deathsReplayed": 0, "mapRunsAdded": 0, "completedPartialLine": "Clearfell", "readOnly": true}
+Three public builds matched expected skill, DPS, life and ES. All 48 compressed exports decompressed to the corresponding raw engine XML.
+Browser regression scripts: browser, campaign-guide, craft, exchange, guide, official-character, pob2-roundtrip, tree-data, vault-storage: 9 passed.
+Extended UI and local server workloads:
+{"rounds":10,"opened":80,"checked":250,"hudRoundTrips":10,"reloads":5,"durationMs":12580}
+{"successfulRequests":690,"accounts":8,"concurrentClients":8,"rounds":32,"datasetWrites":256,"boardPosts":256,"visibleAfterRestart":100,"publicLinks":8,"repeatedPublicReads":128,"sessionAndDatasetRestores":8}
+PASS 8 primary screens and every tab in their navigation bars
+PASS two independent users register and see their party on real SQLite server
+PASS public build link from vault opens and imports in an independent unauthenticated profile
+PASS independent guest imports shared Korean vendor regex
+Unhandled browser errors: 0
+
+AI request lifecycle / isolated macOS debug app, actual Tauri commands; empty test vault
+before {'requests': 128, 'concurrency': 8, 'missingKeyErrors': 128, 'staleCancellations': 128, 'unexpected': 0, 'sample': ''}
+after {'requests': 128, 'concurrency': 8, 'missingKeyErrors': 128, 'staleCancellations': 0, 'unexpected': 0, 'sample': ''}
+Silent loopback connection / cancellation measured after proxy accepted the request
+before {'accepted': True, 'result': 'still-waiting', 'elapsedMs': 2002}
+after {'accepted': True, 'result': 'ok', 'elapsedMs': 1}
+Translation / Tauri IPC event mock
+{"concurrent":64,"charactersPerGuide":60000,"glossarySupplied":550,"glossarySent":500,"interleavedKoreanUnicodeDeltas":2048,"partialErrorRejected":true,"emptyReplyRejected":true,"overLimitRejected":true,"cancelledBeforeAndDuring":true,"remainingCallbacks":0,"liveApiRequests":0}
+Rust regressions / unopened response headers, stalled body, terminal SSE before EOF, registry shutdown
+test ai_bridge::tests::cancel_and_shutdown_wake_idle_chats_and_release_every_id ... ok
+test ai_bridge::tests::provider_streams_finish_on_terminal_events_and_cancel_during_network_silence ... ok
+Final required gates after AI fixes / exit status
+cli 0
+npm-ci 0
+tos-guard 0
+typecheck 0
+semgrep 0
+cargo-deny 0
+vendor 0
+lib 0
+fmt 0
+clippy 0
+vitest 0
+vite 0
+tos-tests 0
+Test Files  53 passed (53)
+Tests  705 passed (705)
+test result: ok. 71 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 12.26s
+
+Hideout chime / Chromium, silent audio sink, 16 groups of 4 returns
+Before (f365173): {"beforeGC":{"created":64,"noteStarts":192,"noteEnds":192,"live":64,"running":64,"closedEvents":0},"afterGC":{"created":64,"noteStarts":192,"noteEnds":192,"live":64,"running":64,"closedEvents":0},"sink":"none"}
+After: {"beforeGC":{"created":16,"noteStarts":192,"noteEnds":192,"live":13,"running":0,"closedEvents":16},"afterGC":{"created":16,"noteStarts":192,"noteEnds":192,"live":0,"running":0,"closedEvents":16},"sink":"none"}
+Waveform and alert controls: {"enabledLiveReturns":32,"renderedBuffers":32,"frequenciesHz":[523,659,784],"peakAmplitude":0.08727692812681198,"tailAfter562ms":0,"mutedReturns":16,"unreadyReturns":16,"historyAlerts":0,"unexpectedAlerts":0,"hardwareAudioUsed":false}
+Project gates after chime fix: cli 0, npm-ci 0, tos-guard 0, typecheck 0, semgrep 0, cargo-deny 0, vendor 0, lib 0, fmt 0, clippy 0, vitest 0, vite 0, tos-tests 0
+Test Files  54 passed (54)
+Tests  707 passed (707)
+
+Windows installer check diagnosis (f365173)
+The Windows runner installed the NSIS package; the smoke test stopped before launch at its hash comparison. In the preceding build artifact (8c204f6), NSIS payload poe2helper.exe and the portable PE each have 25732096 bytes. All bytes match except the three-letter Tauri bundle type in .rdata (NSS versus UNK). The revised smoke test launches the executable from the NSIS installation directory and checks its user interface and output.

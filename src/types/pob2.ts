@@ -240,6 +240,29 @@ export interface Pob2TreeSpec {
   jewelItems?: Record<string, string>;
 }
 
+export interface Pob2ImportedXmlSource {
+  /** Sanitized PoB2 XML retained for engine fields the editor cannot represent. */
+  xml: string;
+  /** Import-time fingerprints used to stop retained XML from masking later edits. */
+  fingerprints: {
+    tree: string;
+    items: Record<string, string>;
+    skills: Record<string, string>;
+    config: Record<string, string>;
+    configCustom: string;
+    notes: string;
+    calculation: string;
+  };
+  skillDetails: Record<string, { activeSkillId: string; supportIds: string[] }>;
+  build: {
+    buildName: string;
+    classId: string;
+    ascendancyId: string;
+    level: number;
+    activeSkillSetupId: string;
+  };
+}
+
 export type Pob2PatchMode = '0.5' | '1.0';
 
 export interface SavedBuildEntry {
@@ -315,6 +338,8 @@ export interface Pob2BuildState {
   pobConfig?: Record<string, number | boolean | string>;
   /** Import-time mapped defaults omitted on export while unchanged. */
   pobMappedAtImport?: Record<string, number | boolean | string>;
+  /** Local-only source for exact PoB2 engine round trips. WLP2 sharing removes it. */
+  pobImportedXml?: Pob2ImportedXmlSource;
 }
 
 export interface LinkExpansionStep {

@@ -5,8 +5,6 @@ use super::{AiChatRequest, AiStreamEvent, AiToolCallPayload};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 const OPENAI_RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
@@ -252,7 +250,6 @@ pub async fn stream_openai_responses(
     client: &reqwest::Client,
     bearer_token: &str,
     req: &AiChatRequest,
-    cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let body = build_openai_responses_body(req);
     let mut resp = send_openai_responses_request(client, bearer_token, &body).await?;
@@ -289,51 +286,52 @@ pub async fn stream_openai_responses(
     }
 
     let mut parser = OpenAiSseParser::default();
-    let mut stream = resp.bytes_stream();
-    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
-    let mut saw_terminal = false;
+    read_provider_sse(
+        resp,
+        "OpenAI",
+        |data| parser.process_event(&req.request_id, data),
+        |ev| {
+            let _ = app.emit("ai-stream-event", ev);
+        },
+    )
+    .await
+}
 
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::SeqCst) {
-            let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
-            return Ok(());
-        }
-        let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
-        byte_buf.extend_from_slice(&bytes);
-
-        for line in drain_complete_utf8_lines(&mut byte_buf) {
-            if let Some(data) = line.strip_prefix("data:") {
-                for ev in parser.process_event(&req.request_id, data) {
-                    if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
-                        saw_terminal = true;
-                    }
-                    let _ = app.emit("ai-stream-event", ev);
-                }
-            }
-        }
-    }
-
-    if !byte_buf.is_empty() && !cancel.load(Ordering::SeqCst) {
-        let tail = String::from_utf8_lossy(&byte_buf);
-        let line = tail.trim_end_matches('\r');
+/// A terminal provider event completes the request even when the HTTP connection stays open.
+pub(super) async fn read_provider_sse(
+    response: reqwest::Response,
+    provider: &str,
+    mut parse: impl FnMut(&str) -> Vec<AiStreamEvent>,
+    mut emit: impl FnMut(AiStreamEvent),
+) -> Result<(), String> {
+    let mut dispatch = |line: &str| {
         if let Some(data) = line.strip_prefix("data:") {
-            for ev in parser.process_event(&req.request_id, data) {
-                if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
-                    saw_terminal = true;
+            for event in parse(data) {
+                let terminal = matches!(event.kind.as_str(), "done" | "error" | "cancelled");
+                emit(event);
+                if terminal {
+                    return true;
                 }
-                let _ = app.emit("ai-stream-event", ev);
+            }
+        }
+        false
+    };
+    let mut stream = response.bytes_stream();
+    let mut buffer = Vec::with_capacity(4096);
+    while let Some(chunk) = stream.next().await {
+        buffer.extend_from_slice(&chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?);
+        for line in drain_complete_utf8_lines(&mut buffer) {
+            if dispatch(&line) {
+                return Ok(());
             }
         }
     }
-
-    if cancel.load(Ordering::SeqCst) {
-        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
+    if dispatch(String::from_utf8_lossy(&buffer).trim_end_matches('\r')) {
         return Ok(());
     }
-    if !saw_terminal {
-        return Err("OpenAI 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string());
-    }
-    Ok(())
+    Err(format!(
+        "{provider} 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다."
+    ))
 }
 
 /// Drains `\n`-terminated raw byte lines before UTF-8 decoding so multibyte characters (e.g. Korean)

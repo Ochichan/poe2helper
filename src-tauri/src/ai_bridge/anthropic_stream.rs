@@ -1,12 +1,9 @@
 //! Anthropic Messages API (`POST https://api.anthropic.com/v1/messages`) SSE streaming client.
 
-use super::openai_stream::drain_complete_utf8_lines;
+use super::openai_stream::read_provider_sse;
 use super::{AiChatRequest, AiStreamEvent, AiToolCallPayload};
-use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 
 const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -238,7 +235,6 @@ pub async fn stream_anthropic_messages(
     client: &reqwest::Client,
     api_key: &str,
     req: &AiChatRequest,
-    cancel: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let body = build_anthropic_messages_body(req);
     let resp = client
@@ -262,53 +258,15 @@ pub async fn stream_anthropic_messages(
     }
 
     let mut parser = AnthropicSseParser::default();
-    let mut stream = resp.bytes_stream();
-    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
-    let mut saw_terminal = false;
-
-    while let Some(chunk) = stream.next().await {
-        if cancel.load(Ordering::SeqCst) {
-            let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
-            return Ok(());
-        }
-        let bytes = chunk.map_err(|e| format!("스트림 수신 오류: {e}"))?;
-        byte_buf.extend_from_slice(&bytes);
-
-        for line in drain_complete_utf8_lines(&mut byte_buf) {
-            if let Some(data) = line.strip_prefix("data:") {
-                for ev in parser.process_event(&req.request_id, data) {
-                    if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
-                        saw_terminal = true;
-                    }
-                    let _ = app.emit("ai-stream-event", ev);
-                }
-            }
-        }
-    }
-
-    if !byte_buf.is_empty() && !cancel.load(Ordering::SeqCst) {
-        let tail = String::from_utf8_lossy(&byte_buf);
-        let line = tail.trim_end_matches('\r');
-        if let Some(data) = line.strip_prefix("data:") {
-            for ev in parser.process_event(&req.request_id, data) {
-                if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
-                    saw_terminal = true;
-                }
-                let _ = app.emit("ai-stream-event", ev);
-            }
-        }
-    }
-
-    if cancel.load(Ordering::SeqCst) {
-        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
-        return Ok(());
-    }
-    if !saw_terminal {
-        return Err(
-            "Anthropic 응답 스트림이 완료 신호 전에 예기치 않게 종료되었습니다.".to_string(),
-        );
-    }
-    Ok(())
+    read_provider_sse(
+        resp,
+        "Anthropic",
+        |data| parser.process_event(&req.request_id, data),
+        |ev| {
+            let _ = app.emit("ai-stream-event", ev);
+        },
+    )
+    .await
 }
 
 #[cfg(test)]

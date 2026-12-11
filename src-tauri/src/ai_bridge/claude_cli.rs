@@ -20,8 +20,8 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as StdCommand, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -510,7 +510,7 @@ pub async fn stream_claude_cli(
     app: &AppHandle,
     req: &AiChatRequest,
     pending_mcp_calls: PendingMcpCalls,
-    cancel: Arc<AtomicBool>,
+    cancel: tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), String> {
     let probe = tokio::task::spawn_blocking(probe_claude_cli_cached)
         .await
@@ -530,7 +530,7 @@ pub async fn stream_claude_cli(
         req.request_id.clone(),
         req.tools.clone(),
         pending_mcp_calls,
-        cancel.clone(),
+        cancel,
     )
     .await?;
 
@@ -623,24 +623,14 @@ pub async fn stream_claude_cli(
     let mut saw_terminal = false;
 
     loop {
-        if cancel.load(Ordering::SeqCst) {
-            let _ = child.kill().await;
-            mcp_server.shutdown();
-            let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
-            return Ok(());
-        }
-
-        let read_step =
-            tokio::time::timeout(Duration::from_millis(120), stdout.read(&mut chunk)).await;
-        match read_step {
-            Err(_) => continue, // timeout tick — re-check cancel flag
-            Ok(Ok(0)) => break,
-            Ok(Err(e)) => {
+        match stdout.read(&mut chunk).await {
+            Ok(0) => break,
+            Err(e) => {
                 let _ = child.kill().await;
                 mcp_server.shutdown();
                 return Err(format!("Claude CLI 출력 스트림 오류: {e}"));
             }
-            Ok(Ok(n)) => {
+            Ok(n) => {
                 byte_buf.extend_from_slice(&chunk[..n]);
                 for line in drain_complete_utf8_lines(&mut byte_buf) {
                     for ev in parser.process_line(&req.request_id, &line) {
@@ -654,7 +644,7 @@ pub async fn stream_claude_cli(
         }
     }
 
-    if !byte_buf.is_empty() && !cancel.load(Ordering::SeqCst) {
+    if !byte_buf.is_empty() {
         let tail = String::from_utf8_lossy(&byte_buf);
         for ev in parser.process_line(&req.request_id, tail.trim_end_matches('\r')) {
             if matches!(ev.kind.as_str(), "done" | "error" | "cancelled") {
@@ -671,10 +661,6 @@ pub async fn stream_claude_cli(
     };
     mcp_server.shutdown();
 
-    if cancel.load(Ordering::SeqCst) {
-        let _ = app.emit("ai-stream-event", AiStreamEvent::cancelled(&req.request_id));
-        return Ok(());
-    }
     if !saw_terminal {
         invalidate_claude_cli_probe_cache();
         let detail = stderr_text.trim();

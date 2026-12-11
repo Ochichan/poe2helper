@@ -58,7 +58,11 @@ export function RegexView({ store }: RegexViewProps) {
 
   const copyString = async (text: string, id: string) => {
     if (!text) return;
-    await writeClipboard(text);
+    if (!(await writeClipboard(text))) {
+      setCopiedId(null);
+      store.pushToast('crimson', '클립보드 복사 실패', '브라우저가 복사를 허용하지 않았습니다. 화면의 정규식을 직접 선택해 복사해 주세요.');
+      return;
+    }
     setCopiedId(id);
     store.pushToast('jade', '정규식 복사 완료', '인게임 창고 · 상인 검색창(Ctrl+F)에 바로 붙여넣으세요.');
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);

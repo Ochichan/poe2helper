@@ -228,48 +228,106 @@ fn write_build_file(path: String, content: String) -> Result<String, String> {
     Ok(path)
 }
 
-/// Returns the last `max_lines` non-blank lines within the first `len` bytes,
-/// and the offset just past the last newline-terminated line.
-fn read_tail_lines(path: &Path, len: u64, max_lines: usize) -> (Vec<String>, u64) {
+/// Read complete lines in the trailing window, plus the offset for subsequent live appends.
+fn read_tail_lines(file: &mut File, len: u64) -> std::io::Result<(Vec<String>, u64)> {
     let start = len.saturating_sub(TAIL_READ_BYTES);
-    let mut bytes = Vec::new();
-    let read = File::open(path).and_then(|mut file| {
-        file.seek(SeekFrom::Start(start))?;
-        file.take(len - start).read_to_end(&mut bytes)
-    });
-    if read.is_err() {
-        return (Vec::new(), len);
-    }
-
-    // An unterminated last line is still being written; the watcher emits it once complete.
+    let from = start.saturating_sub(1);
+    file.seek(SeekFrom::Start(from))?;
+    let mut bytes = vec![0; (len - from) as usize];
+    file.read_exact(&mut bytes)?;
+    let split_first = start > 0 && bytes[0] != b'\n';
+    let bytes = &bytes[(start - from) as usize..];
     let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-    let mut lines: Vec<String> = String::from_utf8_lossy(&bytes[..complete])
+    let lines = String::from_utf8_lossy(&bytes[..complete])
         .split_terminator('\n')
-        .skip(usize::from(start > 0))
+        .skip(usize::from(split_first))
         .map(|line| line.trim_end_matches('\r'))
         .filter(|line| !line.trim().is_empty())
         .map(str::to_string)
         .collect();
-    let tail = lines.split_off(lines.len().saturating_sub(max_lines));
-    (tail, start + complete as u64)
-}
-
-fn read_complete_lines(path: &Path, offset: u64) -> Option<(String, u64)> {
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    let complete = bytes.iter().rposition(|&b| b == b'\n')? + 1;
-    let text = String::from_utf8_lossy(&bytes[..complete]).into_owned();
-    Some((text, complete as u64))
-}
-
-/// Resumes from 0 for short truncated logs, or skips existing lines for large rotated logs to avoid replaying old history.
-fn offset_after_shrink(path: &Path, len: u64) -> u64 {
-    if len <= TAIL_READ_BYTES {
-        0
+    // If the whole window is a fragment of an earlier line, skip it until its newline arrives.
+    let offset = if split_first && complete == 0 {
+        len
     } else {
-        read_tail_lines(path, len, 0).1
+        start + complete as u64
+    };
+    Ok((lines, offset))
+}
+
+struct LogCursor {
+    offset: u64,
+    // A copy-truncated log can already be back to its old length between polls.
+    anchor: Vec<u8>,
+    skip_fragment: bool,
+    created: Option<std::time::SystemTime>,
+}
+
+impl LogCursor {
+    fn at(file: &mut File, offset: u64) -> std::io::Result<Self> {
+        let mut anchor = vec![0; offset.min(128) as usize];
+        file.seek(SeekFrom::Start(offset - anchor.len() as u64))?;
+        file.read_exact(&mut anchor)?;
+        Ok(Self {
+            offset,
+            skip_fragment: anchor.last().is_some_and(|b| *b != b'\n'),
+            anchor,
+            created: file.metadata()?.created().ok(),
+        })
+    }
+
+    fn poll(
+        &mut self,
+        path: &Path,
+        restore_context: impl FnOnce(Vec<String>),
+    ) -> std::io::Result<String> {
+        let mut file = File::open(path)?;
+        let meta = file.metadata()?;
+        let len = meta.len();
+        let mut changed = len < self.offset || self.created != meta.created().ok();
+        if !changed && !self.anchor.is_empty() {
+            file.seek(SeekFrom::Start(self.offset - self.anchor.len() as u64))?;
+            let mut previous = [0; 128];
+            file.read_exact(&mut previous[..self.anchor.len()])?;
+            changed = previous[..self.anchor.len()] != self.anchor;
+        }
+        if changed {
+            if len > TAIL_READ_BYTES {
+                let (lines, offset) = read_tail_lines(&mut file, len)?;
+                *self = Self::at(&mut file, offset)?;
+                restore_context(lines);
+                return Ok(String::new());
+            }
+            *self = Self::at(&mut file, 0)?;
+        }
+        if len <= self.offset {
+            return Ok(String::new());
+        }
+        file.seek(SeekFrom::Start(self.offset))?;
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(len - self.offset)
+            .read_to_end(&mut bytes)?;
+        let Some(end) = bytes.iter().rposition(|&b| b == b'\n') else {
+            return Ok(String::new());
+        };
+        let complete = &bytes[..=end];
+        // Use the same bytes we emit as the next anchor, even if the writer is rotating the file now.
+        if complete.len() >= 128 {
+            self.anchor = complete[complete.len() - 128..].to_vec();
+        } else {
+            self.anchor.extend_from_slice(complete);
+            self.anchor.drain(..self.anchor.len().saturating_sub(128));
+        }
+        self.offset += complete.len() as u64;
+        let live = if std::mem::take(&mut self.skip_fragment) {
+            complete
+                .splitn(2, |&b| b == b'\n')
+                .nth(1)
+                .unwrap_or_default()
+        } else {
+            complete
+        };
+        Ok(String::from_utf8_lossy(live).into_owned())
     }
 }
 
@@ -284,44 +342,41 @@ fn start_log_watcher(
         return Err(format!("Client.txt 파일을 찾을 수 없습니다: {path}"));
     }
 
-    if let Ok(mut guard) = state.log_stop.lock() {
-        if let Some(flag) = guard.take() {
-            flag.store(true, Ordering::SeqCst);
-        }
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        *guard = Some(stop_flag.clone());
+    let mut file = File::open(&target).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    let (tail, offset) = read_tail_lines(&mut file, len).map_err(|e| e.to_string())?;
+    let mut cursor = LogCursor::at(&mut file, offset).map_err(|e| e.to_string())?;
+    let mut guard = state.log_stop.lock().map_err(|e| e.to_string())?;
+    if let Some(flag) = guard.take() {
+        flag.store(true, Ordering::SeqCst);
+    }
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *guard = Some(stop_flag.clone());
 
-        let len = fs::metadata(&target).map_err(|e| e.to_string())?.len();
-        let (tail, mut offset) = read_tail_lines(&target, len, 25);
-        for line in tail {
-            let _ = app.emit("client-log-line", line);
-        }
+    let _ = app.emit("client-log-line", tail);
 
-        let watch_path = target.clone();
-        let app_handle = app.clone();
-        thread::spawn(move || {
-            while !stop_flag.load(Ordering::SeqCst) {
-                if let Ok(meta) = fs::metadata(&watch_path) {
-                    let len = meta.len();
-                    if len < offset {
-                        offset = offset_after_shrink(&watch_path, len);
+    let watch_path = target.clone();
+    let app_handle = app.clone();
+    thread::spawn(move || {
+        while !stop_flag.load(Ordering::SeqCst) {
+            if let Ok(text) = cursor.poll(&watch_path, |lines| {
+                if !stop_flag.load(Ordering::SeqCst) {
+                    let _ = app_handle.emit("client-log-line", lines);
+                }
+            }) {
+                for line in text.split_terminator('\n') {
+                    if stop_flag.load(Ordering::SeqCst) {
+                        return;
                     }
-                    if len > offset {
-                        if let Some((text, consumed)) = read_complete_lines(&watch_path, offset) {
-                            offset += consumed;
-                            for line in text.split_terminator('\n') {
-                                let trimmed = line.trim_end_matches('\r');
-                                if !trimmed.is_empty() {
-                                    let _ = app_handle.emit("client-log-line", trimmed);
-                                }
-                            }
-                        }
+                    let trimmed = line.trim_end_matches('\r');
+                    if !trimmed.is_empty() {
+                        let _ = app_handle.emit("client-log-line", trimmed);
                     }
                 }
-                thread::sleep(Duration::from_millis(500));
             }
-        });
-    }
+            thread::sleep(Duration::from_millis(500));
+        }
+    });
 
     Ok(path)
 }
@@ -753,7 +808,8 @@ mod client_txt_is_read_only {
         let original = b"2024/01/01 00:00:00 1 a [INFO Client 1] : You have entered Hideout.\n";
         std::fs::write(&path, original).unwrap();
 
-        let (lines, offset) = read_tail_lines(&path, original.len() as u64, 25);
+        let (lines, offset) =
+            read_tail_lines(&mut File::open(&path).unwrap(), original.len() as u64).unwrap();
         assert!(lines.iter().any(|line| line.contains("Hideout")));
         assert!(offset > 0);
         assert_eq!(std::fs::read(&path).unwrap(), original);
@@ -764,6 +820,87 @@ mod client_txt_is_read_only {
             "Client.txt is opened read-only; a write on that handle must fail"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn reads_current_context_from_a_large_equal_size_replacement() {
+        use super::{LogCursor, TAIL_READ_BYTES};
+        use std::fs;
+        let path =
+            std::env::temp_dir().join(format!("wl-large-rotation-{}.txt", std::process::id()));
+        let mut new_log = "historical chat line\n".repeat(TAIL_READ_BYTES as usize / 16);
+        new_log.push_str("You have entered The Grelwood.\n");
+        new_log.push_str(&"ordinary chat\n".repeat(35));
+        new_log.push_str("You have entered ");
+        fs::write(&path, vec![b'x'; new_log.len()]).unwrap();
+        let mut cursor =
+            LogCursor::at(&mut File::open(&path).unwrap(), new_log.len() as u64).unwrap();
+        fs::write(&path, &new_log).unwrap();
+        let mut tail = Vec::new();
+        assert!(cursor.poll(&path, |lines| tail = lines).unwrap().is_empty());
+        assert!(tail
+            .iter()
+            .any(|line| line == "You have entered The Grelwood."));
+        assert!(!tail.iter().any(|line| line == "You have entered "));
+        let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writer.write_all(b"Clearfell.\n").unwrap();
+        assert_eq!(
+            cursor
+                .poll(&path, |_| panic!("context emitted twice"))
+                .unwrap(),
+            "You have entered Clearfell.\n"
+        );
+        drop(writer);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn resumes_after_equal_size_replacement_and_copy_truncate_without_splitting_utf8() {
+        use super::LogCursor;
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("wl-log-rotation-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Client.txt");
+        fs::write(&path, b"old log\n").unwrap();
+        let mut cursor = LogCursor::at(&mut File::open(&path).unwrap(), 8).unwrap();
+        let replacement = dir.join("next.txt");
+        fs::write(&replacement, b"new log\n").unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        assert_eq!(
+            cursor
+                .poll(&path, |_| panic!("unexpected history"))
+                .unwrap(),
+            "new log\n"
+        );
+        fs::write(&path, b"longer replacement\n").unwrap();
+        assert_eq!(
+            cursor
+                .poll(&path, |_| panic!("unexpected history"))
+                .unwrap(),
+            "longer replacement\n"
+        );
+        let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let line = "클리어펠\r\n".as_bytes();
+        writer.write_all(&line[..1]).unwrap();
+        assert!(cursor
+            .poll(&path, |_| panic!("unexpected history"))
+            .unwrap()
+            .is_empty());
+        writer.write_all(&line[1..]).unwrap();
+        assert_eq!(
+            cursor
+                .poll(&path, |_| panic!("unexpected history"))
+                .unwrap()
+                .as_bytes(),
+            line
+        );
+        assert!(cursor
+            .poll(&path, |_| panic!("unexpected history"))
+            .unwrap()
+            .is_empty());
+        drop(writer);
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 

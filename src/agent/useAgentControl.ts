@@ -1,3 +1,4 @@
+import { appStorage } from '../services/appStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   replyAgentRequest,
@@ -13,7 +14,7 @@ const ENABLED_KEY = 'wraeclast_agent_control';
 
 function readEnabled(): boolean {
   try {
-    return window.localStorage.getItem(ENABLED_KEY) === 'on';
+    return appStorage().getItem(ENABLED_KEY) === 'on';
   } catch {
     return false;
   }
@@ -108,7 +109,7 @@ export function useAgentControl(store: AppStore): AgentControl {
 
   const setEnabled = useCallback((next: boolean) => {
     try {
-      window.localStorage.setItem(ENABLED_KEY, next ? 'on' : 'off');
+      appStorage().setItem(ENABLED_KEY, next ? 'on' : 'off');
     } catch {
     }
     setEnabledState(next);

@@ -1,3 +1,4 @@
+import { appStorage } from './appStorage';
 import type {
   LeagueOption,
   MarketRatesPayload,
@@ -13,7 +14,7 @@ const DEFAULT_SELF_HOST_SERVER_URL = 'http://127.0.0.1:8787';
 
 export function getDefaultServerUrl(): string {
   if (typeof window === 'undefined') return DEFAULT_SELF_HOST_SERVER_URL;
-  const saved = window.localStorage.getItem('wraeclast_server_url');
+  const saved = appStorage().getItem('wraeclast_server_url');
   if (saved) return saved;
   if (!isTauriRuntime() && window.location.protocol.startsWith('http')) {
     // When served directly by the Node server, use same origin automatically
@@ -27,7 +28,7 @@ export function getDefaultServerUrl(): string {
 export function setSavedServerUrl(url: string): string {
   const clean = url.trim().replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
-    window.localStorage.setItem('wraeclast_server_url', clean);
+    appStorage().setItem('wraeclast_server_url', clean);
   }
   return clean;
 }

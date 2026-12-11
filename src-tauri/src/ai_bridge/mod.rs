@@ -20,11 +20,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{watch, Mutex as AsyncMutex};
 use url::Url;
 
 const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
@@ -40,7 +39,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
 ];
 
 pub struct AiBridgeState {
-    active_cancels: StdMutex<HashMap<String, Arc<AtomicBool>>>,
+    active_cancels: StdMutex<HashMap<String, watch::Sender<bool>>>,
     pending_mcp_calls: PendingMcpCalls,
     siwc_refresh_lock: Arc<AsyncMutex<()>>,
 }
@@ -55,11 +54,62 @@ impl Default for AiBridgeState {
     }
 }
 
+struct ActiveChat<'a> {
+    state: &'a AiBridgeState,
+    id: &'a str,
+    cancelled: watch::Receiver<bool>,
+}
+
+impl ActiveChat<'_> {
+    async fn until_cancelled<T>(&self, work: impl std::future::Future<Output = T>) -> Option<T> {
+        let mut cancelled = self.cancelled.clone();
+        tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|stop| *stop) => None,
+            result = work => Some(result),
+        }
+    }
+}
+
+impl Drop for ActiveChat<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.state.active_cancels.lock() {
+            if let Some(sender) = active.remove(self.id) {
+                sender.send_replace(true);
+            }
+        }
+    }
+}
+
 impl AiBridgeState {
+    fn begin_chat<'a>(&'a self, id: &'a str) -> Result<ActiveChat<'a>, String> {
+        let mut active = self.active_cancels.lock().map_err(|e| e.to_string())?;
+        if active.contains_key(id) {
+            return Err("같은 ID의 AI 요청이 이미 실행 중입니다.".to_string());
+        }
+        let (sender, cancelled) = watch::channel(false);
+        active.insert(id.to_owned(), sender);
+        Ok(ActiveChat {
+            state: self,
+            id,
+            cancelled,
+        })
+    }
+
+    fn cancel_chat(&self, id: &str) -> Result<bool, String> {
+        let active = self.active_cancels.lock().map_err(|e| e.to_string())?;
+        if let Some(sender) = active.get(id) {
+            sender.send_replace(true);
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
     pub fn shutdown(&self) {
-        if let Ok(mut map) = self.active_cancels.lock() {
-            for (_, flag) in map.drain() {
-                flag.store(true, Ordering::SeqCst);
+        if let Ok(active) = self.active_cancels.lock() {
+            for sender in active.values() {
+                sender.send_replace(true);
             }
         }
         if let Ok(mut pending) = self.pending_mcp_calls.lock() {
@@ -358,46 +408,51 @@ pub async fn ai_chat_start(
 ) -> Result<(), String> {
     let vault = CredentialVault::default_app_vault();
     let client = ai_http_client()?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut map = state.active_cancels.lock().map_err(|e| e.to_string())?;
-        map.insert(request.request_id.clone(), cancel.clone());
-    }
-
-    let result = match request.provider.as_str() {
-        "openai_siwc" => {
-            match openai_siwc::get_valid_siwc_access_token(&vault, client, &state.siwc_refresh_lock)
+    let chat = state.begin_chat(&request.request_id)?;
+    let provider = async {
+        match request.provider.as_str() {
+            "openai_siwc" => {
+                // Finish persisting a rotated refresh token even if the chat is cancelled.
+                // Only this bounded credential operation can outlive the request.
+                let lock = state.siwc_refresh_lock.clone();
+                let token = tokio::spawn(async move {
+                    openai_siwc::get_valid_siwc_access_token(&vault, client, &lock).await
+                })
                 .await
-            {
-                Ok(token) => {
-                    openai_stream::stream_openai_responses(&app, client, &token, &request, cancel)
-                        .await
-                }
-                Err(e) => Err(e),
+                .map_err(|e| e.to_string())??;
+                openai_stream::stream_openai_responses(&app, client, &token, &request).await
             }
-        }
-        "openai_api" => {
-            let key = vault
-                .get_secret(SLOT_OPENAI_API_KEY)?
-                .ok_or_else(|| "OpenAI API 키가 설정되지 않았습니다.".to_string())?;
-            openai_stream::stream_openai_responses(&app, client, &key, &request, cancel).await
-        }
-        "anthropic_api" => {
-            let key = vault
-                .get_secret(SLOT_ANTHROPIC_API_KEY)?
-                .ok_or_else(|| "Anthropic API 키가 설정되지 않았습니다.".to_string())?;
-            anthropic_stream::stream_anthropic_messages(&app, client, &key, &request, cancel).await
-        }
-        "claude_cli" => {
-            claude_cli::stream_claude_cli(&app, &request, state.pending_mcp_calls.clone(), cancel)
+            "openai_api" => {
+                let key = vault
+                    .get_secret(SLOT_OPENAI_API_KEY)?
+                    .ok_or_else(|| "OpenAI API 키가 설정되지 않았습니다.".to_string())?;
+                openai_stream::stream_openai_responses(&app, client, &key, &request).await
+            }
+            "anthropic_api" => {
+                let key = vault
+                    .get_secret(SLOT_ANTHROPIC_API_KEY)?
+                    .ok_or_else(|| "Anthropic API 키가 설정되지 않았습니다.".to_string())?;
+                anthropic_stream::stream_anthropic_messages(&app, client, &key, &request).await
+            }
+            "claude_cli" => {
+                claude_cli::stream_claude_cli(
+                    &app,
+                    &request,
+                    state.pending_mcp_calls.clone(),
+                    chat.cancelled.clone(),
+                )
                 .await
+            }
+            other => Err(format!("지원하지 않는 AI 프로바이더입니다: {other}")),
         }
-        other => Err(format!("지원하지 않는 AI 프로바이더입니다: {other}")),
     };
-
-    if let Ok(mut map) = state.active_cancels.lock() {
-        map.remove(&request.request_id);
-    }
+    let Some(result) = chat.until_cancelled(provider).await else {
+        let _ = app.emit(
+            "ai-stream-event",
+            AiStreamEvent::cancelled(&request.request_id),
+        );
+        return Ok(());
+    };
 
     if let Err(err_msg) = &result {
         let _ = app.emit(
@@ -410,13 +465,7 @@ pub async fn ai_chat_start(
 
 #[tauri::command]
 pub fn ai_chat_cancel(state: State<'_, AiBridgeState>, request_id: String) -> Result<bool, String> {
-    let map = state.active_cancels.lock().map_err(|e| e.to_string())?;
-    if let Some(flag) = map.get(&request_id) {
-        flag.store(true, Ordering::SeqCst);
-        Ok(true)
-    } else {
-        Ok(false)
-    }
+    state.cancel_chat(&request_id)
 }
 
 #[tauri::command]
@@ -445,6 +494,128 @@ pub fn ai_mcp_tool_reply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancel_and_shutdown_wake_idle_chats_and_release_every_id() {
+        use futures_util::future::join_all;
+        use tokio::time::timeout;
+
+        let state = AiBridgeState::default();
+        let ids: Vec<_> = (0..128).map(|i| format!("cancel-{i}")).collect();
+        let chats: Vec<_> = ids.iter().map(|id| state.begin_chat(id).unwrap()).collect();
+        assert!(state.begin_chat(&ids[0]).is_err());
+        let waits = join_all(
+            chats
+                .iter()
+                .map(|chat| chat.until_cancelled(std::future::pending::<()>())),
+        );
+        let stop = async {
+            tokio::task::yield_now().await;
+            for id in ids.iter().step_by(2) {
+                assert!(state.cancel_chat(id).unwrap());
+            }
+            state.shutdown();
+        };
+        let (results, ()) = timeout(Duration::from_secs(3), async { tokio::join!(waits, stop) })
+            .await
+            .unwrap();
+        assert!(results.into_iter().all(|result| result.is_none()));
+        drop(chats);
+        for id in ids {
+            assert!(!state.cancel_chat(&id).unwrap());
+            let retry = state.begin_chat(&id).unwrap();
+            assert_eq!(
+                retry
+                    .until_cancelled(async { Err::<(), _>("missing key") })
+                    .await,
+                Some(Err("missing key"))
+            );
+            drop(retry);
+            assert!(!state.cancel_chat(&id).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_streams_finish_on_terminal_events_and_cancel_during_network_silence() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio::sync::oneshot;
+        use tokio::time::timeout;
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let state = AiBridgeState::default();
+        for (name, event) in [
+            ("OpenAI", Some(r#"{"type":"response.completed"}"#)),
+            ("Anthropic", Some(r#"{"type":"message_stop"}"#)),
+            ("OpenAI", None),
+            ("Anthropic", None),
+        ] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let (ready, waiting) = oneshot::channel();
+            let (release, keep_open) = oneshot::channel();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 1024];
+                assert!(socket.read(&mut request).await.unwrap() > 0);
+                // Exercise both a stalled request for headers and an unfinished response body.
+                if name == "Anthropic" || event.is_some() {
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+                        .await
+                        .unwrap();
+                }
+                if let Some(body) = event {
+                    socket
+                        .write_all(format!("data: {body}\n\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+                ready.send(()).unwrap();
+                let _ = keep_open.await;
+            });
+            let chat = state.begin_chat(name).unwrap();
+            let mut openai = openai_stream::OpenAiSseParser::default();
+            let mut anthropic = anthropic_stream::AnthropicSseParser::default();
+            let mut seen = Vec::new();
+            let work = async {
+                let response = client.get(url).send().await.unwrap();
+                openai_stream::read_provider_sse(
+                    response,
+                    name,
+                    |data| {
+                        if name == "OpenAI" {
+                            openai.process_event(name, data)
+                        } else {
+                            anthropic.process_event(name, data)
+                        }
+                    },
+                    |ev| seen.push(ev.kind),
+                )
+                .await
+            };
+            let trigger = async {
+                waiting.await.unwrap();
+                if event.is_none() {
+                    assert!(state.cancel_chat(name).unwrap());
+                }
+            };
+            let (result, ()) = timeout(Duration::from_secs(3), async {
+                tokio::join!(chat.until_cancelled(work), trigger)
+            })
+            .await
+            .expect("A silent connection must not keep a completed or cancelled chat open");
+            if event.is_some() {
+                assert_eq!(result, Some(Ok(())));
+                assert_eq!(seen, ["done"]);
+            } else {
+                assert_eq!(result, None);
+                assert!(seen.is_empty());
+            }
+            release.send(()).unwrap();
+            server.await.unwrap();
+        }
+    }
 
     #[test]
     fn external_url_allowlist_blocks_arbitrary_hosts_and_schemes() {
