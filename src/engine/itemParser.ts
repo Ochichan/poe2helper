@@ -185,7 +185,7 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
     if (/^(Item Class|아이템 종류)\s*:/i.test(line)) {
       itemClass = line.split(':').slice(1).join(':').trim();
     } else if (/^(Rarity|아이템 희귀도)\s*:/i.test(line)) {
-      rarity = parseRarity(line);
+      rarity = parseRarity(line.slice(line.indexOf(':') + 1).trim());
     } else {
       nameLines.push(line);
     }

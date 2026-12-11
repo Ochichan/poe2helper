@@ -216,6 +216,15 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: 'optimize_listing_combinations',
+    description: '현재 리그에 사용자가 저장한 매물과 현재 장비를 조합해 총 호가 예산·최저 원소 저항에 맞는 빌드를 로컬로 비교합니다. 가장 유리한 교체안을 미리보기·승인 가능한 제안으로 반환합니다.',
+    parameters: { type: 'object', required: ['budgetEx'], properties: {
+      budgetEx: { type: 'number', minimum: 0 },
+      objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+      minEleResPct: { type: 'number' },
+    } },
+  },
+  {
     name: 'compare_item_text',
     description: '붙여넣은 PoE 2 Ctrl+C 아이템 원문을 현재 장착 장비와 비교해 업그레이드 판정과 수치 변화를 계산합니다.',
     parameters: {
@@ -329,6 +338,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   discover_unique_synergies: '고유 × 키스톤 2-Way 시너지 발굴',
   audit_build_why: '빌드 "왜?" 시너지·실전성 감사',
   compute_trade_weights: '거래 가중치 계산',
+  optimize_listing_combinations: '저장한 매물 조합 비교',
   compare_item_text: '붙여넣기 매물 비교',
   generate_vendor_regex: '맞춤 정규식 생성',
   search_poe2_knowledge: '1.0 지식·사망·시세 조회',
@@ -1381,6 +1391,11 @@ export async function executeAiToolAsync(
     enginePref !== 'fast' &&
     hasPob2Engine() &&
     Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
+
+  if (toolName === 'optimize_listing_combinations') {
+    const { runListingTool } = await import('./listingTool');
+    return runListingTool(args, store, canUsePob2, opts);
+  }
 
   if (toolName === 'optimize_build_search') {
     const labelKo = getAiToolLabelKo(toolName);

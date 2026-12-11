@@ -10,6 +10,7 @@ import {
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
+import { ListingCollectionPanel } from '../components/ListingCollectionPanel';
 
 interface BuildTradePanelProps {
   store: AppStore;
@@ -149,13 +150,13 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                   최대 예산 (엑잘)
                   <input
                     type="number"
-                    min={1}
-                    max={5000}
+                    min={0}
+                    step="0.01"
                     className="input num"
                     style={{ width: '100%' }}
                     aria-label="거래소 최대 예산 엑잘"
                     value={maxExalt}
-                    onChange={(e) => setMaxExalt(Math.max(1, Number(e.target.value) || 50))}
+                    onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
                   />
                 </label>
                 <label className="calc-field" style={{ minWidth: 0 }}>
@@ -495,6 +496,16 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
           </div>
         </section>
       </div>
+
+      <ListingCollectionPanel
+        key={store.selectedLeague}
+        store={store}
+        stagingRawText={pasteDraft}
+        stagingSlotId={comparison?.slotId ?? null}
+        budgetEx={maxExalt}
+        objective={objective}
+        onStaged={() => setPasteDraft('')}
+      />
     </div>
   );
 }

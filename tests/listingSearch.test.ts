@@ -1,0 +1,302 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { createAppStartupPob2State } from '../src/data/pob2Defaults';
+import { applyProposalOperationsToClone } from '../src/ai/proposalEngine';
+import {
+  listingAnointNodeId,
+  listingEquipText,
+  prepareListingQuotes,
+  searchListings,
+  validateListing,
+  type ListingCandidate,
+  type ListingMetrics,
+} from '../src/engine/listingSearch';
+import { calculatePob2Build } from '../src/engine/pob2Engine';
+import * as pob2DataLoader from '../src/services/pob2DataLoader';
+import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
+import type { CraftDb } from '../src/types/craftDb';
+import type { GearSlotId, Pob2BuildState } from '../src/types/pob2';
+
+const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
+const bundle: LoadedPob2Bundle = {
+  tree: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-tree.json'), 'utf8')),
+  gems: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-gems.json'), 'utf8')),
+  socketables: JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-socketables.json'), 'utf8')),
+};
+const craftDb: CraftDb = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-craft-db.json'), 'utf8'));
+
+const base = (): Pob2BuildState => createAppStartupPob2State();
+
+function rawItem(itemClass: string, name: string, baseType: string, mods: string[] = []): string {
+  return [
+    `Item Class: ${itemClass}`,
+    'Rarity: RARE',
+    name,
+    baseType,
+    'Item Level: 82',
+    'Implicits: 0',
+    ...mods,
+  ].join('\n');
+}
+
+function listing(
+  id: string,
+  slotId: GearSlotId,
+  rawText: string,
+  priceEx = 1,
+  league = 'Standard',
+): ListingCandidate {
+  return { id, league, slotId, rawText, priceEx, observedAt: '2026-12-11T00:00:00.000Z' };
+}
+
+function metrics(state: Pob2BuildState): ListingMetrics {
+  const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state);
+  return {
+    dps: report.effectiveDps,
+    ehp: report.overallEhp,
+    eleResPct: Math.min(report.fireResPct, report.coldResPct, report.lightningResPct),
+  };
+}
+
+describe('offline listing combination search', () => {
+  it('matches an independent exhaustive mask search for a small product', async () => {
+    const candidates = [
+      listing('helmet-life', 'helmet', rawItem('Helmets', 'Vigil Crown', 'Imperial Greathelm', ['+120 to maximum Life']), 0.1),
+      listing('gloves-speed', 'gloves', rawItem('Gloves', 'Fleet Grasp', 'Massive Mitts', ['20% increased Attack Speed']), 0.2),
+    ];
+    const state = base();
+    const actual = await searchListings(bundle, state, candidates, { budgetEx: 0.3, objective: 'balanced' });
+
+    const brute: ListingMetrics[] = [];
+    for (let mask = 0; mask < 4; mask++) {
+      const operations = candidates
+        .filter((_, index) => (mask & (1 << index)) !== 0)
+        .map((candidate) => ({
+          kind: 'equip_pob_item' as const,
+          slotId: candidate.slotId,
+          rawText: candidate.rawText,
+        }));
+      brute.push(metrics(applyProposalOperationsToClone(bundle, state, operations).nextState));
+    }
+
+    expect(actual.complete).toBe(true);
+    expect(actual.evaluated).toBe(4);
+    expect(actual.top.map((row) => row.metrics).sort(byMetric)).toEqual(brute.sort(byMetric));
+    expect(actual.top.some((row) => row.picks.length === 2 && row.costEx === 0.3)).toBe(true);
+  });
+
+  it('assigns ring listings to either ring without ever equipping the same listing twice', async () => {
+    const rings = [
+      listing('ring-a', 'ring_1', rawItem('Rings', 'Ember Circle', 'Ruby Ring', ['+40% to Fire Resistance'])),
+      listing('ring-b', 'ring_2', rawItem('Rings', 'Frost Circle', 'Sapphire Ring', ['+40% to Cold Resistance'])),
+    ];
+    const result = await searchListings(bundle, base(), rings, { budgetEx: 2, objective: 'balanced' });
+
+    expect(result.complete).toBe(true);
+    expect(result.evaluated).toBe(7); // 3x3 assignments minus two duplicate-ID self-pairs.
+    expect(result.top.some((row) => row.picks.length === 2)).toBe(true);
+    for (const row of result.top) {
+      expect(new Set(row.picks.map((pick) => pick.listingId)).size).toBe(row.picks.length);
+    }
+  });
+
+  it('keeps the offline floor strict while exposing affordable near-misses for precise verification', async () => {
+    const candidate = listing(
+      'verify-me',
+      'helmet',
+      rawItem('Helmets', 'Verification Crown', 'Imperial Greathelm', ['+120 to maximum Life']),
+    );
+    const result = await searchListings(bundle, base(), [candidate], {
+      budgetEx: 1,
+      objective: 'ehp',
+      minEleResPct: 1_000,
+    });
+
+    expect(result.top).toEqual([]);
+    expect(result.precisionShortlist).toHaveLength(2);
+    expect(result.precisionShortlist.some((row) => row.picks[0]?.listingId === 'verify-me')).toBe(true);
+  });
+
+  it('uses the weakest elemental resistance rather than the displayed average for its floor', async () => {
+    const state = base();
+    state.gear = { ...state.gear, ring_1: { ...state.gear.ring_1, modLines: ['+120% to Fire Resistance'] } };
+    const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state);
+    const weakest = Math.min(report.fireResPct, report.coldResPct, report.lightningResPct);
+    expect(report.eleResPct).toBeGreaterThan(weakest);
+
+    const result = await searchListings(bundle, state, [], {
+      budgetEx: 0,
+      objective: 'balanced',
+      minEleResPct: weakest + 1,
+    });
+    expect(result.baseline.eleResPct).toBe(weakest);
+    expect(result.top).toEqual([]);
+  });
+
+  it('normalizes supported Korean listings and rejects unsupported or mismatched input explicitly', () => {
+    const korean = listing(
+      'ko-ring',
+      'ring_1',
+      `아이템 종류: 반지
+아이템 희귀도: 희귀
+폭풍 고리
+사파이어 반지
+--------
+아이템 레벨: 81
+--------
+냉기 저항 +28% (고정)
+--------
+시전 속도 14% 증가
+최대 마나 +112`,
+    );
+    expect(() => validateListing(korean)).not.toThrow();
+    const normalized = listingEquipText(korean);
+    expect(normalized).toContain('Item Class: Rings');
+    expect(normalized).toContain('Sapphire Ring');
+    expect(normalized).toContain('+28% to Cold Resistance');
+    expect(normalized).not.toMatch(/[가-힣]/);
+
+    expect(() => validateListing({ ...korean, rawText: korean.rawText.replace('희귀', '마법') })).toThrow(/희귀 또는 고유/);
+    expect(() => validateListing({ ...korean, slotId: 'boots' })).toThrow(/호환되지/);
+    expect(() => listingEquipText({ ...korean, rawText: `${korean.rawText}\n해석 불가능한 옵션 777` })).toThrow(
+      /정확히 변환할 수 없습니다/,
+    );
+  });
+
+  it('loads the packaged craft dictionary only when lightweight normalization needs broader coverage', async () => {
+    const loader = vi.spyOn(pob2DataLoader, 'loadCraftDb').mockResolvedValue(craftDb);
+    try {
+      const english = listing('english', 'helmet', rawItem('Helmets', 'Plain Crown', 'Imperial Greathelm'));
+      const alreadyCanonical = await prepareListingQuotes([english]);
+      expect(alreadyCanonical.listings).toEqual([english]);
+      expect(alreadyCanonical.excluded).toEqual([]);
+      expect(loader).not.toHaveBeenCalled();
+
+      const broadRare = listing(
+        'broad-rare',
+        'weapon',
+        `아이템 종류: 마법봉
+아이템 희귀도: 희귀
+징표술사의 지팡이
+조율된 마법봉
+--------
+아이템 레벨: 82
+--------
+징표 스킬의 시전 속도 25% 증가`,
+      );
+      const broadUnique = listing(
+        'broad-unique',
+        'weapon',
+        `아이템 종류: 마법봉
+아이템 희귀도: 고유
+생명의 가지
+조율된 마법봉
+--------
+아이템 레벨: 20
+--------
+최대 마나 +15`,
+      );
+      const unsupported = listing(
+        'unsupported',
+        'weapon',
+        broadRare.rawText.replace('징표 스킬의 시전 속도 25% 증가', '사전에 없는 완전히 새로운 효과 777%'),
+      );
+      const prepared = await prepareListingQuotes([broadRare, unsupported, broadUnique]);
+
+      expect(loader).toHaveBeenCalledTimes(1);
+      expect(prepared.listings.map((item) => item.id)).toEqual(['broad-rare', 'broad-unique']);
+      expect(prepared.listings[0].rawText).toContain('Attuned Wand');
+      expect(prepared.listings[0].rawText).toContain('Mark Skills have 25% increased Use Speed');
+      expect(prepared.listings[1].rawText).toContain('Lifesprig');
+      expect(prepared.listings[1].rawText).toContain('+15 to maximum Mana');
+      expect(prepared.excluded).toEqual([
+        { id: 'unsupported', reason: expect.stringContaining('정확히 변환할 수 없습니다') },
+      ]);
+    } finally {
+      loader.mockRestore();
+    }
+  });
+
+  it('excludes duplicate physical quote IDs instead of allowing the same item in both hands', async () => {
+    const quote = listing('same-quote', 'weapon', rawItem('Wands', 'Only Wand', 'Attuned Wand'));
+    const result = await prepareListingQuotes([quote, { ...quote, slotId: 'offhand' }]);
+    expect(result.listings).toEqual([quote]);
+    expect(result.excluded).toEqual([{ id: 'same-quote', reason: '중복된 매물 ID입니다: same-quote' }]);
+  });
+
+  it('uses actual equipped bases for weapon pairing: default wand+focus works, staff+focus is suppressed', async () => {
+    const wand = listing('wand', 'weapon', rawItem('Wands', 'Bright Wand', 'Attuned Wand', ['80% increased Spell Damage']));
+    const wandResult = await searchListings(bundle, base(), [wand], { budgetEx: 1, objective: 'dps' });
+    expect(wandResult.evaluated).toBe(2);
+    expect(wandResult.top.some((row) => row.picks.some((pick) => pick.listingId === 'wand'))).toBe(true);
+
+    const staff = listing('staff', 'weapon', rawItem('Staves', 'Bright Staff', 'Volcanic Staff', ['80% increased Spell Damage']));
+    const staffResult = await searchListings(bundle, base(), [staff], { budgetEx: 1, objective: 'dps' });
+    expect(staffResult.evaluated).toBe(1);
+    expect(staffResult.top.some((row) => row.picks.some((pick) => pick.listingId === 'staff'))).toBe(false);
+  });
+
+  it('clears a replaced amulet anoint and resolves an explicit Allocates notable', async () => {
+    const notable = Object.values(bundle.tree.nodes).find((node) => node.kind === 'notable' && !node.asc)!;
+    const plain = listing('plain-amulet', 'amulet', rawItem('Amulets', 'Plain Star', 'Solar Amulet', ['+20 to all Attributes']));
+    const allocatedRaw = rawItem('Amulets', 'Oiled Star', 'Solar Amulet', [`Allocates ${notable.name}`]);
+    expect(listingAnointNodeId(allocatedRaw, bundle)).toBe(notable.id);
+    expect(listingAnointNodeId(plain.rawText, bundle)).toBeNull();
+    expect(() => listingAnointNodeId(allocatedRaw.replace(notable.name, 'Definitely Unknown Notable'), bundle)).toThrow(
+      /찾을 수 없습니다/,
+    );
+
+    const state = { ...base(), anointedNodeId: notable.id };
+    const result = await searchListings(bundle, state, [plain], { budgetEx: 1, objective: 'balanced' });
+    const swapped = result.top.find((row) => row.picks.length === 1)!;
+    const proposalState = applyProposalOperationsToClone(bundle, state, [
+      { kind: 'equip_pob_item', slotId: 'amulet', rawText: plain.rawText },
+    ]).nextState;
+    proposalState.anointedNodeId = null;
+    expect(swapped.metrics).toEqual(metrics(proposalState));
+  });
+
+  it('covers every single-slot substitution before a bounded whole-product sample', async () => {
+    const slots: Array<[GearSlotId, string, string]> = [
+      ['helmet', 'Helmets', 'Imperial Greathelm'],
+      ['body_armour', 'Body Armours', 'Ornate Plate'],
+      ['gloves', 'Gloves', 'Massive Mitts'],
+      ['belt', 'Belts', 'Heavy Belt'],
+    ];
+    const candidates: ListingCandidate[] = [];
+    for (const [slotId, itemClass, baseType] of slots) {
+      for (let index = 0; index < 10; index++) {
+        const isLastBelt = slotId === 'belt' && index === 9;
+        candidates.push(
+          listing(
+            `${slotId}-${index}`,
+            slotId,
+            rawItem(itemClass, `${slotId} ${index}`, baseType, [isLastBelt ? '100000% increased Damage' : '+1 to maximum Life']),
+            0,
+            `isolated-${slotId}-${index}`,
+          ),
+        );
+      }
+    }
+
+    const started = performance.now();
+    const result = await searchListings(bundle, base(), candidates, { budgetEx: 0, objective: 'dps' });
+    expect(result.complete).toBe(false); // 11^4 = 14,641 combinations, above the deterministic cap.
+    expect(result.top[0].picks).toContainEqual({ listingId: 'belt-9', slotId: 'belt' });
+    expect(result.evaluated).toBe(41); // baseline plus all 40 legal singles; mixed leagues reject multis.
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('honours cancellation before doing work', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(searchListings(bundle, base(), [], { budgetEx: 0, objective: 'balanced' }, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+});
+
+function byMetric(a: ListingMetrics, b: ListingMetrics): number {
+  return a.dps - b.dps || a.ehp - b.ehp || a.eleResPct - b.eleResPct;
+}

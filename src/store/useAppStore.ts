@@ -117,6 +117,7 @@ import {
 } from '../services/marketRates';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
 import { usePobPrecise } from './usePobPrecise';
+import { useListingCollection } from './useListingCollection';
 import type {
   DisplayPreferences,
   EquippedGearSlot,
@@ -703,6 +704,8 @@ export function useAppStore() {
   const [craftExchange, setCraftExchange] = useState<ExchangeHour | null>(null);
   const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
   const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
+  const { listingCandidates, addListingCandidate, addListingCandidates, removeListingCandidate } =
+    useListingCollection(selectedLeague);
   const [availableLeagues, setAvailableLeagues] = useState(() => [...DEFAULT_LEAGUE_OPTIONS]);
   const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(saved.priceAlerts ?? []);
   const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
@@ -3890,6 +3893,10 @@ export function useAppStore() {
     craftExchange: craftExchange?.league === selectedLeague ? craftExchange : null,
     setCraftExchange,
     selectedLeague,
+    listingCandidates,
+    addListingCandidate,
+    addListingCandidates,
+    removeListingCandidate,
     availableLeagues,
     refreshMarketRates,
     priceAlerts,

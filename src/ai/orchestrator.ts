@@ -155,7 +155,21 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   let markdown = '';
 
-  if (q.includes('[빌드 상담 선택 조건]')) {
+  const wantsListingSearch = /매물/.test(q) && /조합|시뮬|최적|비교|추천/.test(q)
+    && (Boolean(store.listingCandidates?.length) || /저장|수집|후보/.test(q));
+  if (q.startsWith('[저장 매물 조합]') || wantsListingSearch) {
+    const budget = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
+    const floor = q.match(/(?:최소\s*원소\s*저항|(?:원소\s*)?저항)\s*(-?\d+(?:\.\d+)?)\s*%/);
+    const objective = /목표\s*balanced|균형|밸런스/.test(q) ? 'balanced'
+      : /ehp|생존|방어/.test(q) ? 'ehp' : /dps|화력|딜/.test(q) ? 'dps' : 'balanced';
+    const result = await runTool('optimize_listing_combinations', {
+      budgetEx: budget ? Number(budget[1].replaceAll(',', '')) : undefined, objective,
+      ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
+    });
+    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
+    markdown = result.summaryKo;
+    if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
+  } else if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
     const budgetMatch = userText.match(/budgetEx:\s*(\d+)/i);
@@ -1382,7 +1396,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, settings, history, userText, signal, onUpdate, onRegisterProposal } = params;
 
-  if (settings.provider === 'local_coach') {
+  if (settings.provider === 'local_coach' || userText.startsWith('[저장 매물 조합]')) {
     return runLocalOfflineCoach(params);
   }
 
