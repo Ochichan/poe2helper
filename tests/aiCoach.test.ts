@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from '../src/ai/contextBuilder';
+import * as toolRegistry from '../src/ai/toolRegistry';
 import { runAiTurn } from '../src/ai/orchestrator';
 import {
   applyBuildProposal,
@@ -94,8 +95,8 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(slimCtx).not.toContain('[최근 사망 로그');
   });
 
-  it.each(['거래 매물 추천해줘', '예산 1.5 Divine으로 거래 매물 추천해줘'])(
-    'preserves trade advice without a parsed Ex budget: %s', async (userText) => {
+  it.each(['거래 매물 추천해줘', '예산 1.5 Divine으로 거래 매물 추천해줘', '25 Ex 거래 매물 추천해줘'])(
+    'preserves ordinary trade advice with saved listings: %s', async (userText) => {
       const store = makeMinimalStore();
       store.listingCandidates = [{ id: 'wand', slotId: 'weapon', league: store.selectedLeague, priceEx: 18,
         rawText: SAMPLE_CLIPBOARD_ITEMS[0].text, observedAt: '2026-12-11T05:30:00Z' }];
@@ -104,6 +105,22 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
       expect(result.toolTraces.map(trace => trace.name)).toContain('compute_trade_weights');
     },
   );
+
+  it.each([
+    ['저장한 매물 조합 25 Ex, 방어도 고려하되 DPS 우선. 화염 저항 90% 옵션', { objective: 'dps' }],
+    ['저장 매물 비교 25 Ex, 원소 저항 25% 이상 붙은 장갑 옵션', { objective: 'balanced' }],
+    ['후보 매물 비교 25 Ex, 딜도 보되 목표 생존, 원소 저항 65% 이상', { objective: 'ehp', minEleResPct: 65 }],
+    ['[저장 매물 조합] 예산 25 Ex · 목표 balanced · 최소 원소 저항 0%', { objective: 'balanced', minEleResPct: 0 }],
+  ] as const)('passes the requested goal and explicit elemental floor: %s', async (userText, expected) => {
+    const tool = vi.spyOn(toolRegistry, 'executeAiToolAsync');
+    try {
+      await runAiTurn({ store: makeMinimalStore(), userText, history: [], settings: DEFAULT_AI_SETTINGS,
+        onUpdate: () => {}, onRegisterProposal: () => {} });
+      expect(tool.mock.calls[0]?.slice(0, 2)).toEqual(['optimize_listing_combinations', { budgetEx: 25, ...expected }]);
+    } finally {
+      tool.mockRestore();
+    }
+  });
 
   it('compares only saved quotes in the selected league and applies the exact quoted item on approval', async () => {
     const store = makeMinimalStore();

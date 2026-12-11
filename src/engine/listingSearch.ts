@@ -74,6 +74,7 @@ interface PreparedListing {
   item: EquippedGearSlot;
   equipText: string;
   anointNodeId?: string | null;
+  hand?: HandKind;
 }
 
 function fail(message: string): never {
@@ -225,7 +226,8 @@ interface CraftStatTranslation {
 }
 
 interface ListingCraftIndex {
-  baseByKo: ReadonlyMap<string, string>;
+  baseByKo: ReadonlyMap<string, { nameEn: string; slot: string; tags: readonly string[] }>;
+  baseByEn: ReadonlyMap<string, { slot: string; tags: readonly string[] }>;
   uniqueByKo: ReadonlyMap<string, string>;
   stats: readonly CraftStatTranslation[];
 }
@@ -249,9 +251,13 @@ function craftStatPattern(template: string): RegExp {
 }
 
 function createListingCraftIndex(db: CraftDb): ListingCraftIndex {
-  const baseByKo = new Map<string, string>();
+  const baseByKo = new Map<string, { nameEn: string; slot: string; tags: readonly string[] }>();
+  const baseByEn = new Map<string, { slot: string; tags: readonly string[] }>();
   for (const base of db.bases) {
-    if (base.nameKo) baseByKo.set(translationKey(base.nameKo), base.nameEn);
+    baseByEn.set(translationKey(base.nameEn).toLowerCase(), { slot: base.slot, tags: base.tags });
+    if (base.nameKo) {
+      baseByKo.set(translationKey(base.nameKo), { nameEn: base.nameEn, slot: base.slot, tags: base.tags });
+    }
   }
   const uniqueByKo = new Map<string, string>();
   for (const unique of db.uniques) {
@@ -270,7 +276,7 @@ function createListingCraftIndex(db: CraftDb): ListingCraftIndex {
       stats.push({ pattern: craftStatPattern(stat.textKo), textEn: stat.textEn });
     }
   }
-  return { baseByKo, uniqueByKo, stats };
+  return { baseByKo, baseByEn, uniqueByKo, stats };
 }
 
 function translateCraftStat(line: string, index: ListingCraftIndex): string | null {
@@ -282,6 +288,24 @@ function translateCraftStat(line: string, index: ListingCraftIndex): string | nu
     return entry.textEn.replace(/#/g, () => (match[capture++] ?? '').replace(/,/g, '').replace(/\s*~\s*/g, '-'));
   }
   return null;
+}
+
+function canonicalItemClass(
+  category: string,
+  rawText: string,
+  craftBase?: { slot: string; tags: readonly string[] },
+): string | undefined {
+  if (category === 'mace') {
+    const twoHanded = /(?:item class|아이템 종류)\s*:\s*(?:two[ -]?hand(?:ed)? maces?|양손 철퇴)/i.test(rawText)
+      || craftBase?.slot === 'Two Hand Mace'
+      || craftBase?.tags.includes('twohand');
+    if (twoHanded) return 'Two Hand Maces';
+    const oneHanded = /(?:item class|아이템 종류)\s*:\s*(?:one[ -]?hand(?:ed)? maces?|한손 철퇴)/i.test(rawText)
+      || craftBase?.slot === 'One Hand Mace'
+      || craftBase?.tags.includes('onehand');
+    if (oneHanded) return 'One Hand Maces';
+  }
+  return ITEM_CLASS_EN[category];
 }
 
 function koreanBaseStatLines(rawText: string): string[] {
@@ -306,8 +330,9 @@ function normalizeListingEquipText(candidate: ListingCandidate, craft?: ListingC
 
   const parsed = parsePoe2ItemText(rawText);
   if (!parsed) fail(`매물(${candidate.id})의 한국어 아이템 원문을 해석할 수 없습니다.`);
-  const itemClass = ITEM_CLASS_EN[listingCategory(parsed.category, rawText)];
-  const baseType = craft?.baseByKo.get(translationKey(parsed.baseType)) ?? translateBaseTypeToPob(parsed.baseType);
+  const craftBase = craft?.baseByKo.get(translationKey(parsed.baseType));
+  const itemClass = canonicalItemClass(listingCategory(parsed.category, rawText), rawText, craftBase);
+  const baseType = craftBase?.nameEn ?? translateBaseTypeToPob(parsed.baseType);
   if (!itemClass || !baseType) {
     fail(`매물(${candidate.id})의 한국어 베이스(${parsed.baseType})는 PoB2로 정확히 변환할 수 없습니다.`);
   }
@@ -451,7 +476,7 @@ function calculateMetrics(bundle: LoadedPob2Bundle, state: Pob2BuildState): List
   return metricsOf(calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state));
 }
 
-function itemIdentity(item: EquippedGearSlot, rawText?: string): { category: string; text: string } {
+function itemIdentity(item: EquippedGearSlot, rawText?: string): { category: string; text: string; baseType: string } {
   const source = rawText ?? item.rawText;
   if (source) {
     const parsed = parsePoe2ItemText(source);
@@ -459,42 +484,62 @@ function itemIdentity(item: EquippedGearSlot, rawText?: string): { category: str
       return {
         category: listingCategory(parsed.category, source),
         text: `${parsed.itemClass}\n${parsed.baseType}`.toLowerCase(),
+        baseType: parsed.baseType,
       };
     }
   }
-  return { category: 'unknown', text: `${item.nameKo}\n${item.baseType}`.toLowerCase() };
+  // Display names are user-controlled and may contain mixed-language hand words. Only the base is identity evidence.
+  return { category: 'unknown', text: item.baseType.toLowerCase(), baseType: item.baseType };
 }
 
-function weaponKind(item: EquippedGearSlot, rawText?: string): 'bow' | 'blocks-offhand' | 'one-hand' {
-  const { category, text } = itemIdentity(item, rawText);
-  if (category === 'bow') return 'bow';
-  if (
-    category === 'crossbow' ||
-    category === 'staff' ||
-    category === 'quarterstaff' ||
-    /two[ -]?hand(?:ed)?|양손/.test(text)
-  ) {
-    return 'blocks-offhand';
+type HandKind = 'empty' | 'bow' | 'two-hand' | 'one-hand' | 'shield-or-focus' | 'quiver' | 'unknown';
+
+function classifyHand(
+  item: EquippedGearSlot,
+  identity: ReturnType<typeof itemIdentity>,
+  craft?: ListingCraftIndex,
+): HandKind {
+  if (isEmptyGearSlot(item)) return 'empty';
+  const { category, text, baseType } = identity;
+  const pinned = craft?.baseByEn.get(translationKey(baseType).toLowerCase())
+    ?? craft?.baseByKo.get(translationKey(baseType));
+  if (category === 'quiver' || pinned?.slot === 'Quiver' || /\bquivers?\b|화살통/.test(text)) return 'quiver';
+  if (['shield', 'focus'].includes(category) || ['Shield', 'Focus'].includes(pinned?.slot ?? '')
+    || /\b(?:shield|buckler|focus|foci)\b|방패|버클러|집중구/.test(text)) return 'shield-or-focus';
+  if (pinned) {
+    if (pinned.slot === 'Bow' || pinned.tags.includes('bow')) return 'bow';
+    if (pinned.tags.includes('twohand') || pinned.tags.includes('two_hand_weapon') || pinned.slot === 'Two Hand Mace') {
+      return 'two-hand';
+    }
+    if (pinned.tags.includes('onehand') || pinned.tags.includes('one_hand_weapon') || pinned.slot === 'Spear') {
+      return 'one-hand';
+    }
   }
-  return 'one-hand';
+  if (category === 'bow' || (/\bbows?\b|활/.test(text) && !/crossbow|석궁|쇠뇌/.test(text))) {
+    return 'bow';
+  }
+  const explicitTwoHanded = /two[ -]?hand(?:ed)?|양손/.test(text)
+    || item.runeSlotKeys.some((key) => /^(?:two[ -]?hand|twohand)/i.test(key.trim()));
+  if (explicitTwoHanded || category === 'staff' || category === 'quarterstaff' || category === 'crossbow'
+    || /\bsta(?:ff|ves)\b|quartersta(?:ff|ves)|crossbows?|지팡이|육척봉|쿼터스태프|석궁|쇠뇌/.test(text)) {
+    return 'two-hand';
+  }
+  if (/one[ -]?hand(?:ed)?|한손/.test(text)) return 'one-hand';
+  if (category === 'mace' || /\b(?:mace|maul|greatclub|greathammer)\b|철퇴|대형 망치|대곤봉/.test(text)) {
+    return 'unknown';
+  }
+  if (['spear', 'wand', 'sceptre', 'dagger'].includes(category)
+    || /\b(?:spears?|wands?|sceptres?|daggers?)\b|창|마법봉|셉터|단검/.test(text)) {
+    return 'one-hand';
+  }
+  return 'unknown';
 }
 
-function isQuiver(item: EquippedGearSlot, rawText?: string): boolean {
-  const { category, text } = itemIdentity(item, rawText);
-  return category === 'quiver' || /\bquivers?\b|화살통/.test(text);
-}
-
-function impossibleWeaponPair(
-  weapon: EquippedGearSlot,
-  offhand: EquippedGearSlot,
-  weaponRaw?: string,
-  offhandRaw?: string,
-): boolean {
-  if (isEmptyGearSlot(offhand)) return false;
-  const kind = weaponKind(weapon, weaponRaw);
-  if (kind === 'bow') return !isQuiver(offhand, offhandRaw);
-  if (kind === 'blocks-offhand') return true;
-  return isQuiver(offhand, offhandRaw);
+function impossibleWeaponPair(weapon: HandKind, offhand: HandKind): boolean {
+  if (offhand === 'empty') return false;
+  if (weapon === 'bow') return offhand !== 'quiver';
+  if (weapon === 'empty') return offhand !== 'shield-or-focus';
+  return weapon !== 'one-hand' || (offhand !== 'shield-or-focus' && offhand !== 'one-hand');
 }
 
 function stateWithPicks(
@@ -688,6 +733,38 @@ export async function searchListings(
   const top: ListingBuild[] = [];
   const precisionNearMisses: ListingBuild[] = [];
   const effectiveBaseGear = resolveEffectiveGear(base);
+  let currentWeaponHand: HandKind = 'unknown';
+  let currentOffhand: HandKind = 'unknown';
+  if (bySlot.has('weapon') || bySlot.has('offhand')) {
+    const handChoices: Array<{
+      item: EquippedGearSlot;
+      identity: ReturnType<typeof itemIdentity>;
+      prepared?: PreparedListing;
+    }> = [
+      { item: effectiveBaseGear.weapon, identity: itemIdentity(effectiveBaseGear.weapon) },
+      { item: effectiveBaseGear.offhand, identity: itemIdentity(effectiveBaseGear.offhand) },
+      ...[...(bySlot.get('weapon') ?? []), ...(bySlot.get('offhand') ?? [])].map(prepared => ({
+        item: prepared.item,
+        identity: itemIdentity(prepared.item, prepared.equipText),
+        prepared,
+      })),
+    ];
+    let pairCraft: ListingCraftIndex | undefined;
+    if (handChoices.some(({ item, identity }) => classifyHand(item, identity) === 'unknown')) {
+      try {
+        pairCraft = createListingCraftIndex(await loadCraftDb());
+      } catch {
+        // Unknown bases stay conservatively hand-incompatible if the packaged lookup is unavailable.
+      }
+    }
+    assertNotAborted(signal);
+    const classified = handChoices.map(({ item, identity, prepared }) => {
+      const hand = classifyHand(item, identity, pairCraft);
+      if (prepared) prepared.hand = hand;
+      return hand;
+    });
+    [currentWeaponHand, currentOffhand] = classified;
+  }
   let evaluated = 0;
   let lastYield = performance.now();
 
@@ -726,10 +803,8 @@ export async function searchListings(
       if (
         (weaponPick || offhandPick) &&
         impossibleWeaponPair(
-          weaponPick?.item ?? effectiveBaseGear.weapon,
-          offhandPick?.item ?? effectiveBaseGear.offhand,
-          weaponPick?.candidate.rawText,
-          offhandPick?.candidate.rawText,
+          weaponPick?.hand ?? currentWeaponHand,
+          offhandPick?.hand ?? currentOffhand,
         )
       ) {
         invalid = true;

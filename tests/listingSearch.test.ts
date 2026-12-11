@@ -13,6 +13,7 @@ import {
   type ListingMetrics,
 } from '../src/engine/listingSearch';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
+import { emptyGearSlot } from '../src/engine/pobItemText';
 import * as pob2DataLoader from '../src/services/pob2DataLoader';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { CraftDb } from '../src/types/craftDb';
@@ -235,6 +236,116 @@ describe('offline listing combination search', () => {
     const staffResult = await searchListings(bundle, base(), [staff], { budgetEx: 1, objective: 'dps' });
     expect(staffResult.evaluated).toBe(1);
     expect(staffResult.top.some((row) => row.picks.some((pick) => pick.listingId === 'staff'))).toBe(false);
+  });
+
+  it('preserves Korean two-hand mace identity after canonicalization', async () => {
+    const koreanMaul = listing(
+      'korean-maul',
+      'weapon',
+      `아이템 종류: 양손 철퇴
+아이템 희귀도: 희귀
+용암 분쇄기
+양손 철퇴
+--------
+아이템 레벨: 82
+--------
+물리 피해 155% 증가`,
+    );
+    const canonical = listingEquipText(koreanMaul);
+    expect(canonical).toContain('Item Class: Two Hand Maces');
+    expect(canonical).toContain('Ruination Maul');
+
+    const normalized = { ...koreanMaul, rawText: canonical };
+    const result = await searchListings(bundle, base(), [normalized], { budgetEx: 1, objective: 'dps' });
+    expect(result.evaluated).toBe(1);
+    expect(result.top.some((row) => row.picks.some((pick) => pick.listingId === normalized.id))).toBe(false);
+
+    const koreanOneHand = listing(
+      'korean-one-hand',
+      'weapon',
+      `아이템 종류: 한손 철퇴
+아이템 희귀도: 희귀
+작은 분쇄기
+한손 철퇴 (Mace)
+--------
+아이템 레벨: 82
+--------
+물리 피해 100% 증가`,
+    );
+    const oneHandCanonical = listingEquipText(koreanOneHand);
+    expect(oneHandCanonical).toContain('Item Class: One Hand Maces');
+    const oneHandResult = await searchListings(
+      bundle,
+      base(),
+      [{ ...koreanOneHand, rawText: oneHandCanonical }],
+      { budgetEx: 1, objective: 'dps' },
+    );
+    expect(oneHandResult.evaluated).toBe(2);
+  });
+
+  it('uses pinned base handedness for persisted generic maces and ignores mixed-language display titles', async () => {
+    const loader = vi.spyOn(pob2DataLoader, 'loadCraftDb').mockResolvedValue(craftDb);
+    const shield = listing('new-shield', 'offhand', rawItem('Shields', 'Guard Wall', 'Omen Crest Shield'));
+    try {
+      const persisted = (baseType: string): Pob2BuildState => {
+        const state = base();
+        state.gear = {
+          ...state.gear,
+          weapon: {
+            ...state.gear.weapon,
+            nameKo: 'Two Hand 양손처럼 보이는 사용자 제목',
+            baseType,
+            runeSlotKeys: ['martial weapon', 'weapon'],
+            rawText: undefined,
+            rawTextKey: undefined,
+          },
+          offhand: emptyGearSlot('offhand', state.gear.offhand.runeSlotKeys),
+        };
+        return state;
+      };
+
+      const oneHand = await searchListings(bundle, persisted('Slim Mace'), [shield], { budgetEx: 1, objective: 'ehp' });
+      expect(oneHand.evaluated).toBe(2);
+      expect(oneHand.top.some((row) => row.picks.some((pick) => pick.listingId === shield.id))).toBe(true);
+
+      const twoHand = await searchListings(bundle, persisted('대장간 대형 망치'), [shield], { budgetEx: 1, objective: 'ehp' });
+      expect(twoHand.evaluated).toBe(1);
+      expect(twoHand.top.some((row) => row.picks.some((pick) => pick.listingId === shield.id))).toBe(false);
+
+      const genericTwoHandOffhand = listing(
+        'generic-two-hand-offhand',
+        'offhand',
+        rawItem('Mace', 'Mislabelled Offhand', 'Aberrant Sledge'),
+      );
+      const offhandResult = await searchListings(bundle, base(), [genericTwoHandOffhand], { budgetEx: 1, objective: 'dps' });
+      expect(offhandResult.evaluated).toBe(1);
+      expect(offhandResult.top.some((row) => row.picks.some((pick) => pick.listingId === genericTwoHandOffhand.id))).toBe(false);
+
+      const emptyMain = base();
+      emptyMain.gear = {
+        ...emptyMain.gear,
+        weapon: emptyGearSlot('weapon', emptyMain.gear.weapon.runeSlotKeys),
+        offhand: emptyGearSlot('offhand', emptyMain.gear.offhand.runeSlotKeys),
+      };
+      const shieldOnly = await searchListings(bundle, emptyMain, [shield], { budgetEx: 1, objective: 'ehp' });
+      expect(shieldOnly.evaluated).toBe(2);
+      expect(loader).toHaveBeenCalledTimes(3);
+    } finally {
+      loader.mockRestore();
+    }
+  });
+
+  it('keeps spears one-handed according to every pinned Spear base', async () => {
+    const spearBases = craftDb.bases.filter((item) => item.slot === 'Spear');
+    expect(spearBases).toHaveLength(36);
+    expect(spearBases.every((item) => item.tags.includes('one_hand_weapon') && !item.tags.includes('two_hand_weapon'))).toBe(true);
+
+    const spear = listing('spear', 'weapon', rawItem('Spears', 'Hunting Point', 'Hunting Spear'));
+    const shield = listing('spear-shield', 'offhand', rawItem('Shields', 'Guard Wall', 'Omen Crest Shield'));
+    const result = await searchListings(bundle, base(), [spear, shield], { budgetEx: 2, objective: 'balanced' });
+    expect(result.top.some((row) => row.picks.length === 2
+      && row.picks.some((pick) => pick.listingId === spear.id)
+      && row.picks.some((pick) => pick.listingId === shield.id))).toBe(true);
   });
 
   it('clears a replaced amulet anoint and resolves an explicit Allocates notable', async () => {
