@@ -1,10 +1,13 @@
+import { duelistAscendancies } from '../data/duelistAscendancies';
 import verifiedGemNames from '../data/guideGemNames.json';
+import { OFFICIAL_LAUNCH_SKILL_GEMS, OFFICIAL_LAUNCH_SUPPORT_GEMS } from '../data/officialLaunchGemCatalog';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import { NODE_NAME_KO } from '../utils/pob2Ko';
 import { buildPoe2Regex } from './regexEngine';
 
 type Named = { id: string; nameEn: string; nameKo: string };
+type GuidePassive = Named & { officialPassiveId?: string };
 export interface GuideGem extends Named {
   key: string;
   kind: 'active' | 'support';
@@ -18,8 +21,8 @@ export interface GuideOption {
 }
 export interface ImportedGuide {
   title: string; classId: string | null; ascendancyId: string | null;
-  stages: GuideStage[]; passives: Named[]; options: GuideOption[];
-  body: string; glossary: { en: string; ko: string }[];
+  stages: GuideStage[]; passives: GuidePassive[]; options: GuideOption[];
+  originalText?: string; body: string; glossary: { en: string; ko: string }[];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -109,7 +112,7 @@ function readGuide(source: string): string {
   return visibleText(article?.[2] ?? raw);
 }
 
-type Term = Named & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
+type Term = GuidePassive & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };
 function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) {
   const byName = new Map<string, Term>();
   const overrides = sections.map(() => new Map<string, Term>());
@@ -132,15 +135,25 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
     add({ ...cls, nameEn: cls.name, kind: 'class' });
     for (const asc of cls.ascendancies) add({ ...asc, nameEn: asc.name, kind: 'ascendancy', parent: cls.id });
   }
+  add({ id: 'Duelist', nameEn: 'Duelist', nameKo: '듀얼리스트', kind: 'class' });
+  for (const asc of duelistAscendancies) {
+    add({ id: asc.name, nameEn: asc.name, nameKo: asc.nameKo, kind: 'ascendancy', parent: 'Duelist' });
+  }
   const official: Readonly<Record<string, string>> = verifiedGemNames;
   for (const [kind, gems] of [['active', bundle.gems.activeSkills], ['support', bundle.gems.supportGems]] as const) {
     for (const gem of gems) {
       add({ id: gem.id, nameEn: gem.name, nameKo: Object.hasOwn(official, gem.name) ? official[gem.name] : gem.name, kind });
     }
   }
+  for (const gem of OFFICIAL_LAUNCH_SKILL_GEMS) {
+    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'active' });
+  }
+  for (const gem of OFFICIAL_LAUNCH_SUPPORT_GEMS) {
+    add({ id: gem.id, nameEn: gem.name, nameKo: gem.name, kind: 'support' });
+  }
   for (const node of Object.values(bundle.tree.nodes)) {
-    if (['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
-      add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive' });
+    if (node.choiceOption || ['keystone', 'notable', 'ascNotable'].includes(node.kind)) {
+      add({ id: node.id, nameEn: node.name, nameKo: Object.hasOwn(NODE_NAME_KO, node.name) ? NODE_NAME_KO[node.name] : node.name, kind: 'passive', officialPassiveId: node.officialPassiveId });
     }
   }
   for (const item of [...db.bases, ...db.uniques, ...db.essences]) {
@@ -296,7 +309,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
           classRank = Math.max(rank, classRank);
         }
       }
-      if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo });
+      if (t.kind === 'passive') passives.set(t.id, { id: t.id, nameEn: t.nameEn, nameKo: t.nameKo, ...(t.officialPassiveId ? { officialPassiveId: t.officialPassiveId } : {}) });
     });
     const mentioned = hits.filter(t => t.kind === 'active' || t.kind === 'support');
     // A numbered variant row can mention different gems in an aside ("later: Spell Echo").
@@ -336,7 +349,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     return translated;
   });
   if (!stages.length) getStage();
-  return { title: localized[0].slice(0, 120), classId, ascendancyId, stages,
+  return { originalText: lines.join('\n'), title: localized[0].slice(0, 120), classId, ascendancyId, stages,
     passives: [...passives.values()], options: [...options.values()], body: localized.join('\n'),
     glossary: [...glossary].map(([en, ko]) => ({ en, ko })) };
 }

@@ -1,6 +1,7 @@
 import { officialAscendancyId } from './buildCalcEngine';
 import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide } from '../data/buildData';
 import officialGemIds from '../data/officialGemIds.json';
+import { OFFICIAL_LAUNCH_GEM_BY_ID } from '../data/officialLaunchGemCatalog';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { GuideStage, ImportedGuide } from './guideImportEngine';
 import { getOfficialPassiveIdForNode } from './buildTreeExtras';
@@ -16,6 +17,10 @@ const inventoryIds: Record<string, string> = {
   Ring: 'Ring1', Amulet: 'Amulet1', Belt: 'Belt1',
 };
 const gemIds: Readonly<Record<string, string>> = officialGemIds;
+
+function officialGemId(id: string): string | undefined {
+  return gemIds[id] ?? (OFFICIAL_LAUNCH_GEM_BY_ID.has(id) ? id : undefined);
+}
 
 function gemNotes(stage: GuideStage) {
   return stage.gems.map((gem) => {
@@ -62,15 +67,15 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
   };
   const notes = [guide.passives.map((p) => p.nameKo).join(' · '), translation || guide.body].filter(Boolean);
   const skills = exportedIntervals.flatMap((interval) => interval.stages.flatMap((stage) => stage.gems
-    .filter((gem) => gem.kind === 'active' && gemIds[gem.id])
+    .filter((gem) => gem.kind === 'active' && officialGemId(gem.id))
     .map((gem) => ({
-      id: gemIds[gem.id],
+      id: officialGemId(gem.id)!,
       level_interval: [interval.min_level, interval.max_level] as [number, number],
       additional_text: [stage.title, gem.nameKo].filter(Boolean).join(' · '),
       support_skills: stage.gems
-        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && gemIds[support.id])
+        .filter((support) => support.kind === 'support' && support.linkedTo === gem.id && officialGemId(support.id))
         .map((support) => ({
-          id: gemIds[support.id],
+          id: officialGemId(support.id)!,
           level_interval: [interval.min_level, interval.max_level] as [number, number],
           additional_text: support.nameKo,
         })),
@@ -93,7 +98,7 @@ export function officialGuideFromImport(guide: ImportedGuide, classId: string, t
     class: classId,
     ascendancy: guide.classId === classId ? officialAscendancyId(classId, guide.ascendancyId ?? '') : '',
     version: INITIAL_OFFICIAL_BUILD_GUIDE.version,
-    passives: guide.passives.map((passive) => getOfficialPassiveIdForNode(passive.id)).filter((id): id is string => Boolean(id)),
+    passives: guide.passives.map((passive) => classId === 'Duelist' ? passive.officialPassiveId : getOfficialPassiveIdForNode(passive.id)).filter((id): id is string => Boolean(id)),
     skills,
     inventory_slots,
     level_intervals: exportedIntervals.map(({ stages, ...stage }, index) => ({
@@ -109,9 +114,12 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const cls = bundle.tree.classes.find((c) => c.id === classId);
   const stage = guide.stages.find((s) => s.id === stageId);
   if (!cls || !stage) return null;
-  const skills: SkillLinkSetup[] = stage.gems.filter((g) => g.kind === 'active').map((g) => {
+  const calculableActiveIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
+  const calculableSupportIds = new Set(bundle.gems.supportGems.map((gem) => gem.id));
+  const skills: SkillLinkSetup[] = stage.gems
+    .filter((g) => g.kind === 'active' && calculableActiveIds.has(g.id)).map((g) => {
     const supportIds = stage.gems.filter((s) => s.kind === 'support' && s.linkedTo === g.id)
-      .map((s) => s.id).slice(0, 5);
+      .map((s) => s.id).filter((id) => calculableSupportIds.has(id)).slice(0, 5);
     return {
       id: g.key, nameKo: g.nameKo, activeSkillId: g.id, gemLevel: 1, quality: 0, supportIds,
       supportLevels: supportIds.map(() => 1),
@@ -131,4 +139,10 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
     allocatedNodeIds: [cls.startNodeId, ...(asc?.startNodeId ? [asc.startNodeId] : [])],
     notes: [stage.title, guide.passives.map((p) => p.nameKo).join(' · '), guide.body].filter(Boolean).join('\n'),
   };
+}
+
+export function guideStageHasCalculableSkill(stage: GuideStage | undefined, bundle: LoadedPob2Bundle | null): boolean {
+  if (!stage || !bundle) return false;
+  const activeIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
+  return stage.gems.some((gem) => gem.kind === 'active' && activeIds.has(gem.id));
 }

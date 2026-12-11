@@ -16,7 +16,7 @@ const SRC = {
   conquerorsDb: { label: 'poe2db 정복자 리그', url: 'https://poe2db.tw/kr/Conquerors_of_Wraeclast' },
   conquerorsGemsDb: { label: 'poe2db 1.0 신규 젬 (110종)', url: 'https://poe2db.tw/kr/Conquerors_of_Wraeclast_gems' },
   gemReshapingDb: { label: 'poe2db 젬 재가공', url: 'https://poe2db.tw/kr/Gem_Reshaping' },
-  passive10Db: { label: 'poe2db 1.0 패시브 프리뷰', url: 'https://poe2db.tw/passive-1.0/' },
+  passive10: { label: 'GGG 1.0.0 패시브 트리', url: 'https://github.com/grindinggear/poe2-skilltree-export/releases/tag/1.0.0' },
   masterAtArmsMaxroll: {
     label: 'Maxroll 무기의 달인 공개',
     url: 'https://maxroll.gg/poe2/news/path-of-exile-2-the-master-at-arms-ascendancy-reveal',
@@ -167,10 +167,10 @@ const CONQUERORS: CheatSheet = {
       titleKo: '1.0 신규 클래스 · 편의성 (12/10 공개 반영)',
       kind: 'rules',
       entries: [
-        row('duelist-knight', '듀얼리스트 — 기사 (Knight)', '한손·양손 검, 5종 세력 깃발(마라케스·카루이·바알·에조미어·칼구르), 시종 소환(Summon Squire) 및 영광(Glory) 기믹에 특화된 전직입니다.', {
+        row('duelist-knight', '듀얼리스트 — 나이트 (Knight)', '한손·양손 검, 5종 세력 깃발(마라케스·카루이·바알·에조미어·칼구르), 시종 소환(Summon Squire) 및 영광(Glory) 기믹에 특화된 전직입니다.', {
           nameEn: 'Duelist — Knight',
         }),
-        row('duelist-master-at-arms', '듀얼리스트 — 무기의 달인 (Master at Arms)', '12월 10일 공개된 27개 선택지 노드의 최다 분기 전직입니다. 무기를 지면에 꽂아 화염·냉기·번개 원소 장판을 생성하는 Lessons in War와 강타/출혈/강한 기절 특화 경로를 제공합니다.', {
+        row('duelist-master-at-arms', '듀얼리스트 — 마스터 앳 암즈 (Master at Arms)', '12월 10일 공개된 27개 선택지 노드의 최다 분기 전직입니다. 무기를 지면에 꽂아 화염·냉기·번개 원소 장판을 생성하는 Lessons in War와 강타/출혈/강한 기절 특화 경로를 제공합니다.', {
           nameEn: 'Duelist — Master at Arms',
         }),
         row('shadow-assassin', '쉐도우 — 암살자 (Assassin) & 코인 슬롯', '단검·은신(Stealth) 특화 전직입니다. Prospero\'s Blade 선택 시 고유 적이 타락 마법 코인을 드랍하며, 패시브 트리 암살자 초상화 슬롯(최대 2개)에 장착해 타 전직 노터블 하위 효과나 엔드게임 보스 전용 그림자 한도 +1 효과를 얻습니다.', {
@@ -183,7 +183,7 @@ const CONQUERORS: CheatSheet = {
           nameEn: 'Gem Reshaping',
         }),
         row('tree-1-0-preview', '1.0 패시브 트리 개편', '주얼 소켓 60개가 클러스터 내부로 재배치되고 트리 전역의 치명타 확률·최대 충전 노드가 대폭 조정되었습니다.', {
-          note: 'poe2db에 4,201노드 좌표 프리뷰가 먼저 공개됐으며, 상세 노드 스탯은 1.0 출시 후 PoB2 1_0 동기화로 반영됩니다.',
+          note: '빌드의 전체 트리에서 GGG 1.0.0 패시브와 감정 주입 레시피를 확인할 수 있습니다.',
         }),
       ],
     },
@@ -207,7 +207,7 @@ const CONQUERORS: CheatSheet = {
     SRC.conquerorsDb,
     SRC.conquerorsGemsDb,
     SRC.gemReshapingDb,
-    SRC.passive10Db,
+    SRC.passive10,
     SRC.masterAtArmsMaxroll,
     SRC.assassinCoinMaxroll,
   ],

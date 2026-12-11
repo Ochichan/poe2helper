@@ -26,7 +26,7 @@ try {
   const state = await saved();
   assert.ok(state && JSON.parse(state).classId);
   await panel.locator(':scope > summary').click();
-  const picker = panel.locator('select');
+  const picker = panel.getByLabel('살펴볼 트리');
   let count = 0;
   for (const c of ascendancyPreviews) {
     await picker.selectOption(c.name);

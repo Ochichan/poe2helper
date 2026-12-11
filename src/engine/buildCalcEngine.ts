@@ -1,3 +1,4 @@
+import { duelistAscendancies } from '../data/duelistAscendancies';
 import classTable from '../data/pob2CodecClasses.json';
 import {
   PASSIVE_TREE_NODES,
@@ -166,6 +167,7 @@ export function calculateBuildStats(
 }
 
 export function officialAscendancyId(className: string, ascendancy: string): string {
+  if (className === 'Duelist') return duelistAscendancies.find(asc => asc.name === ascendancy)?.id ?? ascendancy;
   const classes: Record<string, { ascendancies: Record<string, { internalId: string }> }> = classTable.classes;
   return classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
 }

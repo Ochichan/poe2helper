@@ -10,6 +10,39 @@ export interface Pob2TreeNode {
   group: number;
   orbit: number;
   orbitIndex: number;
+  /** Present in the separate read-only 1.0 launch tree, never required by the calculator tree. */
+  officialPassiveId?: string;
+  officialAscendancyId?: string;
+  recipe?: [string, string, string];
+  choiceEffects?: Pob2TreeChoiceEffect[];
+  choiceOption?: boolean;
+  choiceParentId?: string;
+}
+
+export interface Pob2TreeChoiceEffect {
+  id: string;
+  grantedSkill?: string;
+  grantedSkillProperties?: string[];
+  grantedSkillStats?: string[];
+  stats: string[];
+}
+
+export interface Pob2TreeProvenance {
+  generatedBy: string;
+  ggg: { source: string; commit: string; gameVersion: string; nodeCount: number; recipeCount: number };
+  pob2: { source: string; repo: string; commit: string; treeVersion: string };
+  displayedNodeCount: number;
+  displayedEdgeCount: number;
+  displayedRecipeCount: number;
+  choiceNodeCount: number;
+}
+
+export interface Pob2LaunchAnoint {
+  nodeId: string;
+  officialPassiveId: string;
+  name: string;
+  recipe: [string, string, string];
+  inGraph: boolean;
 }
 
 export interface Pob2AscendancyDef {
@@ -17,6 +50,8 @@ export interface Pob2AscendancyDef {
   name: string;
   nameKo: string;
   startNodeId: string | null;
+  /** GGG export identifier such as Duelist1; present in the read-only launch tree. */
+  officialId?: string;
 }
 
 export interface Pob2ClassDef {
@@ -40,6 +75,9 @@ export interface Pob2TreeData {
   groupCenters: Record<string, [number, number]>;
   nodes: Record<string, Pob2TreeNode>;
   edges: Array<[string, string] | [string, string, number, number]>;
+  provenance?: Pob2TreeProvenance;
+  /** All official 1.0 recipes, including anoint-only nodes omitted from the visual graph. */
+  launchAnoints?: Record<string, Pob2LaunchAnoint>;
 }
 
 export interface Pob2ActiveSkill {

@@ -618,7 +618,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 </table>
               </div>
               <div className="panel-footer">
-                <span>PoE 2 1.0 베이스 모드 가중치 풀 기준</span>
+                <span>수첩의 추정 가중치로 계산한 확률</span>
                 <span className="num">상위 {Math.min(5, evaluation.candidates.length)}개 후보 표시</span>
               </div>
             </section>

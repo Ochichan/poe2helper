@@ -1,0 +1,3104 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repo": "grindinggear/poe2-skilltree-export",
+    "commit": "73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18",
+    "url": "https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18/data.json"
+  },
+  "counts": {
+    "skillOverrides": 324,
+    "classPairs": 223,
+    "ascendancyPairs": 13
+  },
+  "skills": {
+    "9": {
+      "officialSkillId": "9",
+      "officialPassiveId": "duelist_class_start14_",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "37": {
+      "officialSkillId": "37",
+      "officialPassiveId": "AscendancyDuelist1Style3Choice2Notable1",
+      "name": "Maraketh Artefacts",
+      "stats": [
+        "Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes",
+        "Hits from your Sand Disks inflict 1 Wind Blade",
+        "15% increased Strength"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "50": {
+      "officialSkillId": "50",
+      "officialPassiveId": "marauder_class_start23_",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "176": {
+      "officialSkillId": "176",
+      "officialPassiveId": "AscendancyShadow1Notable7a",
+      "name": "Veil of Night",
+      "stats": [
+        "Deflected Hits do not break Stealth",
+        "Grants Skill: Into The Shadows"
+      ],
+      "officialAscendancyId": "Shadow1"
+    },
+    "183": {
+      "officialSkillId": "183",
+      "officialPassiveId": "minion_offence_witch1",
+      "name": "Minion Damage",
+      "stats": [
+        "Minions deal 10% increased Damage"
+      ]
+    },
+    "260": {
+      "officialSkillId": "260",
+      "officialPassiveId": "warrior_class_start26",
+      "name": "Smash",
+      "stats": [
+        "20% increased Melee Damage",
+        "40% increased Melee Damage against Heavy Stunned enemies"
+      ]
+    },
+    "342": {
+      "officialSkillId": "342",
+      "officialPassiveId": "warrior_class_start13",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "363": {
+      "officialSkillId": "363",
+      "officialPassiveId": "shadow_class_start23",
+      "name": "Careful Planning",
+      "stats": [
+        "5% increased Skill Speed",
+        "15% increased Cooldown Recovery Rate"
+      ]
+    },
+    "390": {
+      "officialSkillId": "390",
+      "officialPassiveId": "AscendancyAltWitch1Notable1",
+      "name": "Rupture the Flesh",
+      "stats": [
+        "Cursed Enemies Killed by you, or by Allies in your Presence, have a 33% chance to Explode, dealing a quarter of their maximum Life as Physical Damage"
+      ],
+      "officialAscendancyId": "Witch3b"
+    },
+    "404": {
+      "officialSkillId": "404",
+      "officialPassiveId": "duelist_class_start15",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "664": {
+      "officialSkillId": "664",
+      "officialPassiveId": "AscendancyMonk3Notable6",
+      "name": "Choice of Power",
+      "stats": [
+        "Remnants you create have 50% increased effect",
+        "Remnants can be collected from 50% further away",
+        "All Flames of Chayula that you manifest are Purple"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "996": {
+      "officialSkillId": "996",
+      "officialPassiveId": "AscendancyDuelist2Notable9b",
+      "name": "Crusade of Faith",
+      "stats": [
+        "Skills which require Glory generate 3 Glory every 2 seconds",
+        "15% more Damage while Surrounded",
+        "15% less Damage taken while a single Rare or Unique enemy is in your Presence"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "1247": {
+      "officialSkillId": "1247",
+      "officialPassiveId": "huntress_class_start10",
+      "name": "Ailment Threshold",
+      "stats": [
+        "15% increased Elemental Ailment Threshold"
+      ]
+    },
+    "1718": {
+      "officialSkillId": "1718",
+      "officialPassiveId": "AscendancyDuelist1Style3Choice1Notable1",
+      "name": "Vaal Artefacts",
+      "stats": [
+        "10% chance to Aggravate Bleeding on targets you Hit with Attacks",
+        "Martial Weapons have 30% reduced Attribute Requirements",
+        "Life Leech recovers based on your Fire damage as well as Physical damage"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "1907": {
+      "officialSkillId": "1907",
+      "officialPassiveId": "shadow_class_start17",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "2327": {
+      "officialSkillId": "2327",
+      "officialPassiveId": "warrior_class_start31",
+      "name": "Brutal",
+      "stats": [
+        "10% increased Stun Buildup",
+        "16% increased Melee Damage",
+        "+10 to Strength"
+      ]
+    },
+    "2393": {
+      "officialSkillId": "2393",
+      "officialPassiveId": "warrior_class_start9_",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "2416": {
+      "officialSkillId": "2416",
+      "officialPassiveId": "monk_class_start15",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "2524": {
+      "officialSkillId": "2524",
+      "officialPassiveId": "monk_class_start4",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "2853": {
+      "officialSkillId": "2853",
+      "officialPassiveId": "shadow_class_start32_",
+      "name": "Evasion",
+      "stats": [
+        "15% increased Evasion Rating"
+      ]
+    },
+    "3387": {
+      "officialSkillId": "3387",
+      "officialPassiveId": "marauder_class_start3",
+      "name": "Armour",
+      "stats": [
+        "+20 to Armour"
+      ]
+    },
+    "3448": {
+      "officialSkillId": "3448",
+      "officialPassiveId": "shadow_class_start14",
+      "name": "Shadewalk",
+      "stats": [
+        "4% increased Movement Speed",
+        "15% increased Mana Regeneration Rate",
+        "+5 to Dexterity and Intelligence"
+      ]
+    },
+    "3549": {
+      "officialSkillId": "3549",
+      "officialPassiveId": "monk_class_start3",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "+8 to Evasion Rating",
+        "+5 to maximum Energy Shield"
+      ]
+    },
+    "3680": {
+      "officialSkillId": "3680",
+      "officialPassiveId": "shadow_class_start31",
+      "name": "From the Shadows",
+      "stats": [
+        "30% increased Damage with Ambushing Skills",
+        "30% increased Evasion Rating if Stealth has broken Recently",
+        "6% increased Movement Speed while in Stealth"
+      ]
+    },
+    "3729": {
+      "officialSkillId": "3729",
+      "officialPassiveId": "warrior_class_start3",
+      "name": "Armour",
+      "stats": [
+        "+20 to Armour"
+      ]
+    },
+    "3834": {
+      "officialSkillId": "3834",
+      "officialPassiveId": "duelist_class_start27",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "4106": {
+      "officialSkillId": "4106",
+      "officialPassiveId": "AscendancyDuelist2Notable6e",
+      "name": "Bannerlord of the Kalguur",
+      "stats": [
+        "Grants Skill: Kalguuran Standard"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "4573": {
+      "officialSkillId": "4573",
+      "officialPassiveId": "marauder_class_start24",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "5083": {
+      "officialSkillId": "5083",
+      "officialPassiveId": "huntress_class_start14",
+      "name": "Stun Threshold during Parry",
+      "stats": [
+        "20% increased Stun Threshold while Parrying"
+      ]
+    },
+    "5375": {
+      "officialSkillId": "5375",
+      "officialPassiveId": "pathfinder_alternate_generic_attribute_cost_efficiency",
+      "name": "Cost Efficiency",
+      "stats": [
+        "5% increased Cost Efficiency"
+      ]
+    },
+    "5463": {
+      "officialSkillId": "5463",
+      "officialPassiveId": "monk_class_start11_",
+      "name": "Life on Kill",
+      "stats": [
+        "Gain 3 Life per enemy killed"
+      ]
+    },
+    "5788": {
+      "officialSkillId": "5788",
+      "officialPassiveId": "witch_notable1",
+      "name": "Raw Destruction",
+      "stats": [
+        "16% increased Spell Damage",
+        "Minions deal 16% increased Damage",
+        "+10 to Intelligence"
+      ]
+    },
+    "5847": {
+      "officialSkillId": "5847",
+      "officialPassiveId": "monk_class_start30",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "5857": {
+      "officialSkillId": "5857",
+      "officialPassiveId": "marauder_class_start31",
+      "name": "Brutal",
+      "stats": [
+        "10% increased Stun Buildup",
+        "16% increased Melee Damage",
+        "+10 to Strength"
+      ]
+    },
+    "6140": {
+      "officialSkillId": "6140",
+      "officialPassiveId": "monk_class_start28_",
+      "name": "Shock Chance",
+      "stats": [
+        "15% increased chance to Shock"
+      ]
+    },
+    "6431": {
+      "officialSkillId": "6431",
+      "officialPassiveId": "monk_class_start26",
+      "name": "Essence of the Mountain",
+      "stats": [
+        "Gain 5% of Damage as Extra Cold Damage",
+        "20% increased Freeze Buildup"
+      ]
+    },
+    "6751": {
+      "officialSkillId": "6751",
+      "officialPassiveId": "duelist_class_start19",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "7130": {
+      "officialSkillId": "7130",
+      "officialPassiveId": "druid_class_start20",
+      "name": "Bastion of the Forest",
+      "stats": [
+        "15% increased Armour",
+        "+15% of Armour also applies to Elemental Damage",
+        "10% faster start of Energy Shield Recharge",
+        "+5 to Strength and Intelligence"
+      ]
+    },
+    "7197": {
+      "officialSkillId": "7197",
+      "officialPassiveId": "druid_class_start7",
+      "name": "Guardian of the Wilds",
+      "stats": [
+        "Gain 5% of Damage as Extra Damage of a random Element",
+        "10% increased Damage",
+        "+5 to Strength and Intelligence"
+      ]
+    },
+    "7897": {
+      "officialSkillId": "7897",
+      "officialPassiveId": "AscendancyShadow1Notable7b",
+      "name": "Elusive Shade",
+      "stats": [
+        "Deflect all Hits while in Stealth",
+        "Grants Skill: Into The Shadows"
+      ],
+      "officialAscendancyId": "Shadow1"
+    },
+    "8550": {
+      "officialSkillId": "8550",
+      "officialPassiveId": "monk_class_start12",
+      "name": "Life on Kill",
+      "stats": [
+        "Gain 3 Life per enemy killed"
+      ]
+    },
+    "8656": {
+      "officialSkillId": "8656",
+      "officialPassiveId": "monk_class_start19",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "9043": {
+      "officialSkillId": "9043",
+      "officialPassiveId": "AscendancyShadow2Notable3c",
+      "name": "Target: Cadigan's Forge",
+      "stats": [
+        "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+        "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "Grants Skill: Conductive Runes"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "9452": {
+      "officialSkillId": "9452",
+      "officialPassiveId": "duelist_class_start26",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "9710": {
+      "officialSkillId": "9710",
+      "officialPassiveId": "AscendancyRanger3Notable7_5",
+      "name": "Bleeding Concoction",
+      "stats": [
+        "Grants Skill: Bleeding Concoction"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "9783": {
+      "officialSkillId": "9783",
+      "officialPassiveId": "warrior_class_start18",
+      "name": "Stun Buildup",
+      "stats": [
+        "15% increased Stun Buildup"
+      ]
+    },
+    "10097": {
+      "officialSkillId": "10097",
+      "officialPassiveId": "monk_class_start25",
+      "name": "Freeze Buildup",
+      "stats": [
+        "15% increased Freeze Buildup"
+      ]
+    },
+    "10155": {
+      "officialSkillId": "10155",
+      "officialPassiveId": "AscendancyWitch1Notable8_3",
+      "name": "Surrender to K'Tash",
+      "stats": [
+        "Grants Skill: Covenant of K'Tash"
+      ],
+      "officialAscendancyId": "Witch1"
+    },
+    "10743": {
+      "officialSkillId": "10743",
+      "officialPassiveId": "marauder_class_start28_",
+      "name": "Area Damage",
+      "stats": [
+        "10% increased Attack Area Damage"
+      ]
+    },
+    "10850": {
+      "officialSkillId": "10850",
+      "officialPassiveId": "duelist_class_start11",
+      "name": "Block and Parry Debuff Magnitude",
+      "stats": [
+        "3% increased Block chance",
+        "5% increased Parried Debuff Magnitude"
+      ]
+    },
+    "10858": {
+      "officialSkillId": "10858",
+      "officialPassiveId": "shadow_class_start10",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "10903": {
+      "officialSkillId": "10903",
+      "officialPassiveId": "witch_start3",
+      "name": "Chaos Damage",
+      "stats": [
+        "10% increased Chaos Damage"
+      ]
+    },
+    "10941": {
+      "officialSkillId": "10941",
+      "officialPassiveId": "chaos_witch4",
+      "name": "Entropy",
+      "stats": [
+        "20% increased Chaos Damage",
+        "18% increased Skill Effect Duration"
+      ]
+    },
+    "10980": {
+      "officialSkillId": "10980",
+      "officialPassiveId": "shadow_class_start24",
+      "name": "Life on Kill",
+      "stats": [
+        "Gain 3 Life per enemy killed"
+      ]
+    },
+    "11489": {
+      "officialSkillId": "11489",
+      "officialPassiveId": "shadow_class_start25",
+      "name": "Reaping",
+      "stats": [
+        "Recover 1% of maximum Life on Kill",
+        "Gain 10 Life on dealing an Opening Blow"
+      ]
+    },
+    "11560": {
+      "officialSkillId": "11560",
+      "officialPassiveId": "warrior_class_start6",
+      "name": "Block",
+      "stats": [
+        "5% increased Block chance"
+      ]
+    },
+    "11705": {
+      "officialSkillId": "11705",
+      "officialPassiveId": "AscendancyAltWitch1Notable4",
+      "name": "Steward of Kulemak",
+      "stats": [
+        "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition",
+        "Grants Skill: Abyssal Apparition"
+      ],
+      "officialAscendancyId": "Witch3b"
+    },
+    "11965": {
+      "officialSkillId": "11965",
+      "officialPassiveId": "AscendancyAltWitch3Small2",
+      "name": "Curse Area",
+      "stats": [
+        "15% increased Area of Effect of Curses"
+      ]
+    },
+    "12021": {
+      "officialSkillId": "12021",
+      "officialPassiveId": "monk_class_start31",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "12474": {
+      "officialSkillId": "12474",
+      "officialPassiveId": "AscendancyAltWitch3Small8",
+      "name": "Energy Shield if Consumed Power Charge",
+      "stats": [
+        "30% increased maximum Energy Shield if you've consumed a Power Charge Recently"
+      ]
+    },
+    "12652": {
+      "officialSkillId": "12652",
+      "officialPassiveId": "marauder_class_start26",
+      "name": "Smash",
+      "stats": [
+        "20% increased Melee Damage",
+        "40% increased Melee Damage against Heavy Stunned enemies"
+      ]
+    },
+    "12795": {
+      "officialSkillId": "12795",
+      "officialPassiveId": "AscendancyRanger3Notable8_1",
+      "name": "Path of the Sorceress",
+      "stats": [
+        "Can Allocate Passive Skills from the Sorceress's starting point",
+        "Grants 4 Passive Skill Points"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "12901": {
+      "officialSkillId": "12901",
+      "officialPassiveId": "warrior_class_start19",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "13064": {
+      "officialSkillId": "13064",
+      "officialPassiveId": "marauder_class_start7_",
+      "name": "Block",
+      "stats": [
+        "5% increased Block chance"
+      ]
+    },
+    "13792": {
+      "officialSkillId": "13792",
+      "officialPassiveId": "marauder_class_start25",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "13829": {
+      "officialSkillId": "13829",
+      "officialPassiveId": "shadow_class_start16",
+      "name": "Weak Points",
+      "stats": [
+        "16% increased Damage if your Hits have Extracted Impale in the past 8 seconds",
+        "16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds",
+        "10% increased Duration of Damaging Ailments on Enemies"
+      ]
+    },
+    "13874": {
+      "officialSkillId": "13874",
+      "officialPassiveId": "mercenary_class_start12",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "14424": {
+      "officialSkillId": "14424",
+      "officialPassiveId": "AscendancyWitch1Notable8_2",
+      "name": "Surrender to Ghorr",
+      "stats": [
+        "Grants Skill: Covenant of Ghorr"
+      ],
+      "officialAscendancyId": "Witch1"
+    },
+    "14514": {
+      "officialSkillId": "14514",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection3Choice2",
+      "name": "Abundance",
+      "stats": [
+        "Life Leech can Overflow maximum Life",
+        "80% less amount of Life Leeched while on Full Life"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "14623": {
+      "officialSkillId": "14623",
+      "officialPassiveId": "huntress_class_start2",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "14927": {
+      "officialSkillId": "14927",
+      "officialPassiveId": "generic_attribute_dexterity",
+      "name": "Dexterity",
+      "stats": [
+        "+5 to Dexterity"
+      ]
+    },
+    "14942": {
+      "officialSkillId": "14942",
+      "officialPassiveId": "druid_class_start16",
+      "name": "Damage",
+      "stats": [
+        "8% increased Damage"
+      ]
+    },
+    "15028": {
+      "officialSkillId": "15028",
+      "officialPassiveId": "AscendancyAltWitch3Small3",
+      "name": "Minion Duration",
+      "stats": [
+        "15% increased Minion Duration"
+      ]
+    },
+    "15108": {
+      "officialSkillId": "15108",
+      "officialPassiveId": "AscendancyShadow2Notable4a",
+      "name": "Maligaro's Perfection",
+      "stats": [
+        "Grants Item: Maligaro's Perfection"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "15373": {
+      "officialSkillId": "15373",
+      "officialPassiveId": "AscendancyAltWitch3Small4",
+      "name": "Minion Reservation Efficiency",
+      "stats": [
+        "6% increased Reservation Efficiency of Minion Skills"
+      ]
+    },
+    "15545": {
+      "officialSkillId": "15545",
+      "officialPassiveId": "witch_start1",
+      "name": "Physical Damage",
+      "stats": [
+        "10% increased Physical Damage"
+      ]
+    },
+    "15728": {
+      "officialSkillId": "15728",
+      "officialPassiveId": "warrior_class_start14",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "15734": {
+      "officialSkillId": "15734",
+      "officialPassiveId": "duelist_class_start18",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "16160": {
+      "officialSkillId": "16160",
+      "officialPassiveId": "druid_class_start14",
+      "name": "Skill Speed while Shapeshifted",
+      "stats": [
+        "3% increased Skill Speed while Shapeshifted"
+      ]
+    },
+    "16477": {
+      "officialSkillId": "16477",
+      "officialPassiveId": "warrior_class_start5",
+      "name": "Sturdy Metal",
+      "stats": [
+        "80% increased Armour from Equipped Body Armour"
+      ]
+    },
+    "16678": {
+      "officialSkillId": "16678",
+      "officialPassiveId": "shadow_class_start11",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "17021": {
+      "officialSkillId": "17021",
+      "officialPassiveId": "duelist_class_start3",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "17133": {
+      "officialSkillId": "17133",
+      "officialPassiveId": "mercenary_class_start8",
+      "name": "Hard to Kill",
+      "stats": [
+        "40% increased Flask Life Recovery rate",
+        "Regenerate 0.75% of maximum Life per second"
+      ]
+    },
+    "17306": {
+      "officialSkillId": "17306",
+      "officialPassiveId": "spell_and_minion_damage1",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "10% increased Spell Damage",
+        "Minions deal 10% increased Damage"
+      ]
+    },
+    "17324": {
+      "officialSkillId": "17324",
+      "officialPassiveId": "minion_offence_witch4",
+      "name": "Power of the Dead",
+      "stats": [
+        "Minions deal 20% increased Damage",
+        "Minions have 4% increased Attack and Cast Speed"
+      ]
+    },
+    "17777": {
+      "officialSkillId": "17777",
+      "officialPassiveId": "mercenary_class_start20",
+      "name": "Projectile Damage",
+      "stats": [
+        "10% increased Projectile Damage"
+      ]
+    },
+    "17849": {
+      "officialSkillId": "17849",
+      "officialPassiveId": "duelist_class_start25",
+      "name": "Hard to Kill",
+      "stats": [
+        "40% increased Flask Life Recovery rate",
+        "Regenerate 0.75% of maximum Life per second"
+      ]
+    },
+    "18040": {
+      "officialSkillId": "18040",
+      "officialPassiveId": "physical_witch1",
+      "name": "Physical Damage",
+      "stats": [
+        "12% increased Physical Damage"
+      ]
+    },
+    "18226": {
+      "officialSkillId": "18226",
+      "officialPassiveId": "duelist_class_start29",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "18313": {
+      "officialSkillId": "18313",
+      "officialPassiveId": "duelist_class_start24_",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "18355": {
+      "officialSkillId": "18355",
+      "officialPassiveId": "mercenary_class_start25",
+      "name": "Cooldown Recovery Rate",
+      "stats": [
+        "5% increased Cooldown Recovery Rate"
+      ]
+    },
+    "18391": {
+      "officialSkillId": "18391",
+      "officialPassiveId": "huntress_class_start11",
+      "name": "Ailment Threshold",
+      "stats": [
+        "15% increased Elemental Ailment Threshold"
+      ]
+    },
+    "18789": {
+      "officialSkillId": "18789",
+      "officialPassiveId": "shadow_class_start35",
+      "name": "Immobilisation Buildup",
+      "stats": [
+        "15% increased Immobilisation Buildup"
+      ]
+    },
+    "18940": {
+      "officialSkillId": "18940",
+      "officialPassiveId": "AscendancyRanger3Notable7_2",
+      "name": "Shattering Concoction",
+      "stats": [
+        "Grants Skill: Shattering Concoction"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "19007": {
+      "officialSkillId": "19007",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection2Choice1",
+      "name": "Redblade",
+      "stats": [
+        "Grants Skill: Forge of the Molten One"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "19496": {
+      "officialSkillId": "19496",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection1Choice1",
+      "name": "Blackguard Training",
+      "stats": [
+        "Grants Skill: Blades of the Blackguard"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "19595": {
+      "officialSkillId": "19595",
+      "officialPassiveId": "monk_class_start23",
+      "name": "Skill Speed",
+      "stats": [
+        "3% increased Skill Speed"
+      ]
+    },
+    "19602": {
+      "officialSkillId": "19602",
+      "officialPassiveId": "spell_and_minion_damage6",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "Minions deal 8% increased Damage"
+      ]
+    },
+    "19666": {
+      "officialSkillId": "19666",
+      "officialPassiveId": "duelist_class_start20",
+      "name": "Armour and Evasion",
+      "stats": [
+        "+10 to Armour",
+        "+8 to Evasion Rating"
+      ]
+    },
+    "19902": {
+      "officialSkillId": "19902",
+      "officialPassiveId": "shadow_class_start1",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "19990": {
+      "officialSkillId": "19990",
+      "officialPassiveId": "minion_defence_witch5",
+      "name": "Minion Life",
+      "stats": [
+        "Minions have 10% increased maximum Life"
+      ]
+    },
+    "19993": {
+      "officialSkillId": "19993",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection2Choice2",
+      "name": "Mutewind",
+      "stats": [
+        "Grants Skill: Tempest of the Snowy Peaks"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "20051": {
+      "officialSkillId": "20051",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection2Choice3",
+      "name": "Brinerot",
+      "stats": [
+        "Grants Skill: Conduit of the Stormy Seas"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "20125": {
+      "officialSkillId": "20125",
+      "officialPassiveId": "monk_class_start35",
+      "name": "Step Like Mist",
+      "stats": [
+        "4% increased Movement Speed",
+        "15% increased Mana Regeneration Rate",
+        "+5 to Dexterity and Intelligence"
+      ]
+    },
+    "20509": {
+      "officialSkillId": "20509",
+      "officialPassiveId": "monk_class_start32",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "20710": {
+      "officialSkillId": "20710",
+      "officialPassiveId": "AscendancyDuelist2Notable6a",
+      "name": "Bannerlord of the Maraketh",
+      "stats": [
+        "Grants Skill: Maraketh Standard"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "20796": {
+      "officialSkillId": "20796",
+      "officialPassiveId": "marauder_class_start32",
+      "name": "Relentless",
+      "stats": [
+        "15% increased Armour",
+        "Regenerate 0.5% of maximum Life per second",
+        "+10 to Strength"
+      ]
+    },
+    "20811": {
+      "officialSkillId": "20811",
+      "officialPassiveId": "warrior_class_start22",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "21429": {
+      "officialSkillId": "21429",
+      "officialPassiveId": "minion_defence_witch1",
+      "name": "Minion Life",
+      "stats": [
+        "Minions have 10% increased maximum Life"
+      ]
+    },
+    "21650": {
+      "officialSkillId": "21650",
+      "officialPassiveId": "AscendancyDuelist2Notable6b",
+      "name": "Bannerlord of the Karui",
+      "stats": [
+        "Grants Skill: Karui Standard"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "22193": {
+      "officialSkillId": "22193",
+      "officialPassiveId": "huntress_class_start3",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "22256": {
+      "officialSkillId": "22256",
+      "officialPassiveId": "monk_class_start13_",
+      "name": "Life from Death",
+      "stats": [
+        "Recover 3% of maximum Life on Kill"
+      ]
+    },
+    "22652": {
+      "officialSkillId": "22652",
+      "officialPassiveId": "druid_class_start13",
+      "name": "Skill Speed while Shapeshifted",
+      "stats": [
+        "3% increased Skill Speed while Shapeshifted"
+      ]
+    },
+    "23164": {
+      "officialSkillId": "23164",
+      "officialPassiveId": "mercenary_class_start29",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "23494": {
+      "officialSkillId": "23494",
+      "officialPassiveId": "marauder_class_start29",
+      "name": "Area Damage",
+      "stats": [
+        "10% increased Attack Area Damage"
+      ]
+    },
+    "23890": {
+      "officialSkillId": "23890",
+      "officialPassiveId": "shadow_class_start8",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "+8 to Evasion Rating",
+        "+5 to maximum Energy Shield"
+      ]
+    },
+    "24309": {
+      "officialSkillId": "24309",
+      "officialPassiveId": "marauder_class_start11",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "24637": {
+      "officialSkillId": "24637",
+      "officialPassiveId": "marauder_class_start20",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "24854": {
+      "officialSkillId": "24854",
+      "officialPassiveId": "huntress_class_start6",
+      "name": "Melee and Projectile Damage",
+      "stats": [
+        "10% increased Melee Damage",
+        "10% increased Projectile Damage"
+      ]
+    },
+    "25062": {
+      "officialSkillId": "25062",
+      "officialPassiveId": "marauder_class_start5",
+      "name": "Sturdy Metal",
+      "stats": [
+        "80% increased Armour from Equipped Body Armour"
+      ]
+    },
+    "25083": {
+      "officialSkillId": "25083",
+      "officialPassiveId": "monk_class_start6_",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "25234": {
+      "officialSkillId": "25234",
+      "officialPassiveId": "marauder_class_start16",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "25284": {
+      "officialSkillId": "25284",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection3Choice3_",
+      "name": "Bait and Switch",
+      "stats": [
+        "Deflect Hits you take if you haven't Deflected Recently",
+        "Deflecting grants a Frenzy Charge if you haven't Deflected Recently"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "25740": {
+      "officialSkillId": "25740",
+      "officialPassiveId": "druid_class_start18",
+      "name": "Damage",
+      "stats": [
+        "8% increased Damage"
+      ]
+    },
+    "26283": {
+      "officialSkillId": "26283",
+      "officialPassiveId": "AscendancyMonk3Notable6_2",
+      "name": "Choice of Mana",
+      "stats": [
+        "Remnants you create have 50% increased effect",
+        "Remnants can be collected from 50% further away",
+        "All Flames of Chayula that you manifest are Blue"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "26297": {
+      "officialSkillId": "26297",
+      "officialPassiveId": "generic_attribute_strength",
+      "name": "Strength",
+      "stats": [
+        "+5 to Strength"
+      ]
+    },
+    "26499": {
+      "officialSkillId": "26499",
+      "officialPassiveId": "warrior_class_start10",
+      "name": "Titan's Determination",
+      "stats": [
+        "25% increased Stun Threshold",
+        "20% increased Life Regeneration Rate while moving"
+      ]
+    },
+    "26652": {
+      "officialSkillId": "26652",
+      "officialPassiveId": "mercenary_class_start1",
+      "name": "Armour and Evasion",
+      "stats": [
+        "+10 to Armour",
+        "+8 to Evasion Rating"
+      ]
+    },
+    "27288": {
+      "officialSkillId": "27288",
+      "officialPassiveId": "warrior_class_start29",
+      "name": "Area Damage",
+      "stats": [
+        "10% increased Attack Area Damage"
+      ]
+    },
+    "27384": {
+      "officialSkillId": "27384",
+      "officialPassiveId": "spell_and_minion_damage2",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "10% increased Spell Damage",
+        "Minions deal 10% increased Damage"
+      ]
+    },
+    "27741": {
+      "officialSkillId": "27741",
+      "officialPassiveId": "shadow_class_start27",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "28255": {
+      "officialSkillId": "28255",
+      "officialPassiveId": "huntress_class_start13",
+      "name": "Melee and Projectile Damage",
+      "stats": [
+        "10% increased Melee Damage",
+        "10% increased Projectile Damage"
+      ]
+    },
+    "28615": {
+      "officialSkillId": "28615",
+      "officialPassiveId": "huntress_class_start18",
+      "name": "Accuracy",
+      "stats": [
+        "8% increased Accuracy Rating"
+      ]
+    },
+    "28740": {
+      "officialSkillId": "28740",
+      "officialPassiveId": "AscendancyAltWitch3Small1",
+      "name": "Curse Area",
+      "stats": [
+        "15% increased Area of Effect of Curses"
+      ]
+    },
+    "28840": {
+      "officialSkillId": "28840",
+      "officialPassiveId": "monk_class_start16",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "28896": {
+      "officialSkillId": "28896",
+      "officialPassiveId": "mercenary_class_start11_",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "29472": {
+      "officialSkillId": "29472",
+      "officialPassiveId": "minion_defence_witch2__",
+      "name": "Minion Life",
+      "stats": [
+        "Minions have 10% increased maximum Life"
+      ]
+    },
+    "29629": {
+      "officialSkillId": "29629",
+      "officialPassiveId": "mercenary_class_start5",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "29747": {
+      "officialSkillId": "29747",
+      "officialPassiveId": "warrior_class_start27",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "29760": {
+      "officialSkillId": "29760",
+      "officialPassiveId": "monk_class_start1",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "+8 to Evasion Rating",
+        "+5 to maximum Energy Shield"
+      ]
+    },
+    "29915": {
+      "officialSkillId": "29915",
+      "officialPassiveId": "huntress_class_start5",
+      "name": "Melee and Projectile Damage",
+      "stats": [
+        "10% increased Melee Damage",
+        "10% increased Projectile Damage"
+      ]
+    },
+    "30276": {
+      "officialSkillId": "30276",
+      "officialPassiveId": "shadow_class_start7",
+      "name": "Nimble Hands",
+      "stats": [
+        "8% increased Skill Speed",
+        "+5 to Dexterity and Intelligence"
+      ]
+    },
+    "30582": {
+      "officialSkillId": "30582",
+      "officialPassiveId": "warrior_class_start23",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "30732": {
+      "officialSkillId": "30732",
+      "officialPassiveId": "AscendancyAltWitch3Small6",
+      "name": "Life",
+      "stats": [
+        "3% increased maximum Life"
+      ]
+    },
+    "31204": {
+      "officialSkillId": "31204",
+      "officialPassiveId": "mana_witch2_",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "31398": {
+      "officialSkillId": "31398",
+      "officialPassiveId": "AscendancyAltWitch3Small5",
+      "name": "Life",
+      "stats": [
+        "3% increased maximum Life"
+      ]
+    },
+    "31705": {
+      "officialSkillId": "31705",
+      "officialPassiveId": "warrior_class_start21_",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "31707": {
+      "officialSkillId": "31707",
+      "officialPassiveId": "spell_and_minion_damage3",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "Minions deal 8% increased Damage"
+      ]
+    },
+    "32062": {
+      "officialSkillId": "32062",
+      "officialPassiveId": "huntress_class_start7",
+      "name": "Primal Instinct",
+      "stats": [
+        "8% increased Attack Speed",
+        "6% increased Area of Effect",
+        "+10 to Dexterity"
+      ]
+    },
+    "32558": {
+      "officialSkillId": "32558",
+      "officialPassiveId": "shadow_class_start2_",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "32952": {
+      "officialSkillId": "32952",
+      "officialPassiveId": "AscendancyMercenary3Notable2_1",
+      "name": "Bolstering Implants",
+      "stats": [
+        "+2 to Level of all Skills with a Strength requirement"
+      ],
+      "officialAscendancyId": "Mercenary3"
+    },
+    "33232": {
+      "officialSkillId": "33232",
+      "officialPassiveId": "duelist_class_start6",
+      "name": "Untouchable",
+      "stats": [
+        "15% increased Armour",
+        "10% increased Block chance",
+        "+5 to Strength and Dexterity"
+      ]
+    },
+    "33241": {
+      "officialSkillId": "33241",
+      "officialPassiveId": "monk_class_start2",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "33358": {
+      "officialSkillId": "33358",
+      "officialPassiveId": "mercenary_class_start22",
+      "name": "Battle-hardened",
+      "stats": [
+        "Hits against you have 20% reduced Critical Damage Bonus",
+        "20% increased Armour and Evasion Rating",
+        "+5 to Strength and Dexterity"
+      ]
+    },
+    "33727": {
+      "officialSkillId": "33727",
+      "officialPassiveId": "warrior_class_start17",
+      "name": "Stun Buildup",
+      "stats": [
+        "15% increased Stun Buildup"
+      ]
+    },
+    "33738": {
+      "officialSkillId": "33738",
+      "officialPassiveId": "shadow_class_start20",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "33858": {
+      "officialSkillId": "33858",
+      "officialPassiveId": "duelist_class_start16",
+      "name": "Armed to the Teeth",
+      "stats": [
+        "15% increased Melee Damage",
+        "15% increased Critical Hit Chance with One Handed Melee Weapons",
+        "15% increased Area of Effect while wielding a Two Handed Melee Weapon"
+      ]
+    },
+    "33916": {
+      "officialSkillId": "33916",
+      "officialPassiveId": "duelist_class_start28",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "34062": {
+      "officialSkillId": "34062",
+      "officialPassiveId": "huntress_class_start15",
+      "name": "Stun Threshold during Parry",
+      "stats": [
+        "20% increased Stun Threshold while Parrying"
+      ]
+    },
+    "34585": {
+      "officialSkillId": "34585",
+      "officialPassiveId": "marauder_class_start19",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "34802": {
+      "officialSkillId": "34802",
+      "officialPassiveId": "mercenary_class_start21",
+      "name": "Ricochet",
+      "stats": [
+        "15% increased Projectile Damage",
+        "Projectiles have 10% chance to Chain an additional time from terrain"
+      ]
+    },
+    "35114": {
+      "officialSkillId": "35114",
+      "officialPassiveId": "shadow_class_start3",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "35307": {
+      "officialSkillId": "35307",
+      "officialPassiveId": "mercenary_class_start7",
+      "name": "Feel no Pain",
+      "stats": [
+        "20% increased Stun Threshold",
+        "20% increased Armour and Evasion Rating"
+      ]
+    },
+    "35941": {
+      "officialSkillId": "35941",
+      "officialPassiveId": "AscendancyAltWitch3Small9",
+      "name": "Energy Shield",
+      "stats": [
+        "20% increased maximum Energy Shield"
+      ]
+    },
+    "36513": {
+      "officialSkillId": "36513",
+      "officialPassiveId": "shadow_class_start28",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "36764": {
+      "officialSkillId": "36764",
+      "officialPassiveId": "druid_class_start3_",
+      "name": "Spell and Attack Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "8% increased Attack Damage"
+      ]
+    },
+    "36777": {
+      "officialSkillId": "36777",
+      "officialPassiveId": "mercenary_class_start2",
+      "name": "Armour and Evasion",
+      "stats": [
+        "+10 to Armour",
+        "+8 to Evasion Rating"
+      ]
+    },
+    "36843": {
+      "officialSkillId": "36843",
+      "officialPassiveId": "mercenary_class_start26",
+      "name": "Volatile Catalyst",
+      "stats": [
+        "8% increased Area of Effect",
+        "10% increased Cooldown Recovery Rate"
+      ]
+    },
+    "36863": {
+      "officialSkillId": "36863",
+      "officialPassiveId": "AscendancyAltWitch1Notable3",
+      "name": "Unwilling Offering",
+      "stats": [
+        "Your Offerings can target Enemies in Culling range",
+        "Your Offerings affect you instead of your Minions",
+        "Offerings created by Culling Enemies have 1% increased Effect per Power of Culled Enemy"
+      ],
+      "officialAscendancyId": "Witch3b"
+    },
+    "36908": {
+      "officialSkillId": "36908",
+      "officialPassiveId": "druid_class_start17",
+      "name": "Damage",
+      "stats": [
+        "8% increased Damage"
+      ]
+    },
+    "37352": {
+      "officialSkillId": "37352",
+      "officialPassiveId": "mercenary_class_start14",
+      "name": "Projectile Damage",
+      "stats": [
+        "10% increased Projectile Damage"
+      ]
+    },
+    "37397": {
+      "officialSkillId": "37397",
+      "officialPassiveId": "AscendancyMercenary3Notable2_3_",
+      "name": "Neurological Implants",
+      "stats": [
+        "+2 to Level of all Skills with an Intelligence requirement"
+      ],
+      "officialAscendancyId": "Mercenary3"
+    },
+    "37437": {
+      "officialSkillId": "37437",
+      "officialPassiveId": "monk_class_start14",
+      "name": "Crashing Wave",
+      "stats": [
+        "35% increased Damage if you've dealt a Critical Hit in the past 8 seconds"
+      ]
+    },
+    "37441": {
+      "officialSkillId": "37441",
+      "officialPassiveId": "shadow_class_start5",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "37463": {
+      "officialSkillId": "37463",
+      "officialPassiveId": "spell_and_minion_damage4",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "Minions deal 8% increased Damage"
+      ]
+    },
+    "37704": {
+      "officialSkillId": "37704",
+      "officialPassiveId": "marauder_class_start9",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "38004": {
+      "officialSkillId": "38004",
+      "officialPassiveId": "AscendancyRanger3Notable7_1",
+      "name": "Explosive Concoction",
+      "stats": [
+        "Grants Skill: Explosive Concoction"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "38083": {
+      "officialSkillId": "38083",
+      "officialPassiveId": "shadow_class_start21",
+      "name": "Skill Speed",
+      "stats": [
+        "3% increased Skill Speed"
+      ]
+    },
+    "38144": {
+      "officialSkillId": "38144",
+      "officialPassiveId": "warrior_class_start12",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "38272": {
+      "officialSkillId": "38272",
+      "officialPassiveId": "warrior_class_start32",
+      "name": "Relentless",
+      "stats": [
+        "15% increased Armour",
+        "Regenerate 0.5% of maximum Life per second",
+        "+10 to Strength"
+      ]
+    },
+    "38496": {
+      "officialSkillId": "38496",
+      "officialPassiveId": "duelist_class_start10",
+      "name": "Block and Parry Debuff Magnitude",
+      "stats": [
+        "3% increased Block chance",
+        "5% increased Parried Debuff Magnitude"
+      ]
+    },
+    "38659": {
+      "officialSkillId": "38659",
+      "officialPassiveId": "mana_witch1",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "38879": {
+      "officialSkillId": "38879",
+      "officialPassiveId": "monk_class_start17",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "39242": {
+      "officialSkillId": "39242",
+      "officialPassiveId": "monk_class_start21_",
+      "name": "Flow State",
+      "stats": [
+        "5% increased Skill Speed",
+        "15% increased Mana Regeneration Rate"
+      ]
+    },
+    "39263": {
+      "officialSkillId": "39263",
+      "officialPassiveId": "huntress_class_start1",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "39350": {
+      "officialSkillId": "39350",
+      "officialPassiveId": "duelist_class_start4",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "39425": {
+      "officialSkillId": "39425",
+      "officialPassiveId": "mercenary_class_start24",
+      "name": "Cooldown Recovery Rate",
+      "stats": [
+        "5% increased Cooldown Recovery Rate"
+      ]
+    },
+    "39628": {
+      "officialSkillId": "39628",
+      "officialPassiveId": "huntress_class_start16",
+      "name": "Reflex Action",
+      "stats": [
+        "30% increased Parry Damage",
+        "30% increased Evasion Rating while Parrying"
+      ]
+    },
+    "39650": {
+      "officialSkillId": "39650",
+      "officialPassiveId": "monk_class_start34_",
+      "name": "Flow Like Water",
+      "stats": [
+        "8% increased Skill Speed",
+        "+5 to Dexterity and Intelligence"
+      ]
+    },
+    "39694": {
+      "officialSkillId": "39694",
+      "officialPassiveId": "monk_class_start20",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "39740": {
+      "officialSkillId": "39740",
+      "officialPassiveId": "shadow_class_start15__",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "39769": {
+      "officialSkillId": "39769",
+      "officialPassiveId": "warrior_class_start4",
+      "name": "Armour",
+      "stats": [
+        "15% increased Armour"
+      ]
+    },
+    "40009": {
+      "officialSkillId": "40009",
+      "officialPassiveId": "monk_class_start8",
+      "name": "Energy Shield Delay",
+      "stats": [
+        "6% faster start of Energy Shield Recharge"
+      ]
+    },
+    "40252": {
+      "officialSkillId": "40252",
+      "officialPassiveId": "shadow_class_start18",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "40364": {
+      "officialSkillId": "40364",
+      "officialPassiveId": "shadow_class_start6",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "40781": {
+      "officialSkillId": "40781",
+      "officialPassiveId": "shadow_class_start33",
+      "name": "Immobilisation Buildup",
+      "stats": [
+        "15% increased Immobilisation Buildup"
+      ]
+    },
+    "40837": {
+      "officialSkillId": "40837",
+      "officialPassiveId": "druid_class_start12",
+      "name": "Skill Speed while Shapeshifted",
+      "stats": [
+        "3% increased Skill Speed while Shapeshifted"
+      ]
+    },
+    "40885": {
+      "officialSkillId": "40885",
+      "officialPassiveId": "chaos_witch1",
+      "name": "Chaos Damage",
+      "stats": [
+        "10% increased Chaos Damage"
+      ]
+    },
+    "41162": {
+      "officialSkillId": "41162",
+      "officialPassiveId": "AscendancyAltWitch1Notable2",
+      "name": "Umbral Well",
+      "stats": [
+        "Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created"
+      ],
+      "officialAscendancyId": "Witch3b"
+    },
+    "41370": {
+      "officialSkillId": "41370",
+      "officialPassiveId": "marauder_class_start1_",
+      "name": "Armour",
+      "stats": [
+        "15% increased Armour"
+      ]
+    },
+    "41377": {
+      "officialSkillId": "41377",
+      "officialPassiveId": "warrior_class_start2",
+      "name": "Armour",
+      "stats": [
+        "+20 to Armour"
+      ]
+    },
+    "41568": {
+      "officialSkillId": "41568",
+      "officialPassiveId": "druid_class_start23",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "41875": {
+      "officialSkillId": "41875",
+      "officialPassiveId": "AscendancyRanger1Notable2_2",
+      "name": "Point Blank",
+      "stats": [
+        "Projectiles deal 20% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres"
+      ],
+      "officialAscendancyId": "Ranger1"
+    },
+    "41976": {
+      "officialSkillId": "41976",
+      "officialPassiveId": "warrior_class_start15",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "42117": {
+      "officialSkillId": "42117",
+      "officialPassiveId": "AscendancyShadow2Notable4b",
+      "name": "Izaro's Prototype",
+      "stats": [
+        "Grants Skill: Izaro's Prototype"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "42427": {
+      "officialSkillId": "42427",
+      "officialPassiveId": "AscendancyMonk3Notable2_4_",
+      "name": "Unravelling",
+      "stats": [
+        "Grants Unravelling"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "42488": {
+      "officialSkillId": "42488",
+      "officialPassiveId": "mercenary_class_start4",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "42653": {
+      "officialSkillId": "42653",
+      "officialPassiveId": "monk_class_start5",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "12% increased Evasion Rating",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "42895": {
+      "officialSkillId": "42895",
+      "officialPassiveId": "huntress_class_start8",
+      "name": "Stalk and Leap",
+      "stats": [
+        "30% increased Melee Damage if you've dealt a Projectile Attack Hit in the past eight seconds",
+        "30% increased Projectile Damage if you've dealt a Melee Hit in the past eight seconds"
+      ]
+    },
+    "42932": {
+      "officialSkillId": "42932",
+      "officialPassiveId": "marauder_class_start13",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "43611": {
+      "officialSkillId": "43611",
+      "officialPassiveId": "warrior_class_start16",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "44073": {
+      "officialSkillId": "44073",
+      "officialPassiveId": "AscendancyDuelist2Notable6c_",
+      "name": "Bannerlord of the Vaal",
+      "stats": [
+        "Grants Skill: Vaal Standard"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "44215": {
+      "officialSkillId": "44215",
+      "officialPassiveId": "mercenary_class_start30",
+      "name": "Exposed Wounds",
+      "stats": [
+        "Hits Break 30% increased Armour on targets with Ailments",
+        "15% increased chance to inflict Ailments"
+      ]
+    },
+    "44242": {
+      "officialSkillId": "44242",
+      "officialPassiveId": "pathfinder_alternate_generic_attribute_defences",
+      "name": "Defences",
+      "stats": [
+        "5% increased Armour, Evasion and Energy Shield"
+      ]
+    },
+    "44281": {
+      "officialSkillId": "44281",
+      "officialPassiveId": "duelist_class_start22",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "44625": {
+      "officialSkillId": "44625",
+      "officialPassiveId": "shadow_class_start9",
+      "name": "Evasion and Energy Shield",
+      "stats": [
+        "+8 to Evasion Rating",
+        "+5 to maximum Energy Shield"
+      ]
+    },
+    "44815": {
+      "officialSkillId": "44815",
+      "officialPassiveId": "warrior_class_start24",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "44961": {
+      "officialSkillId": "44961",
+      "officialPassiveId": "shadow_class_start19",
+      "name": "Assassinate",
+      "stats": [
+        "10% increased Critical Hit Chance against targets that are on Low Life",
+        "20% increased Critical Damage Bonus",
+        "Recover 10 Mana when you Kill an Enemy with a Critical Hit"
+      ]
+    },
+    "45117": {
+      "officialSkillId": "45117",
+      "officialPassiveId": "mercenary_class_start16",
+      "name": "Projectile Damage",
+      "stats": [
+        "10% increased Projectile Damage"
+      ]
+    },
+    "45174": {
+      "officialSkillId": "45174",
+      "officialPassiveId": "duelist_class_start13",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "45285": {
+      "officialSkillId": "45285",
+      "officialPassiveId": "shadow_class_start29",
+      "name": "Mindful Awareness",
+      "stats": [
+        "24% increased Evasion Rating",
+        "24% increased maximum Energy Shield"
+      ]
+    },
+    "45644": {
+      "officialSkillId": "45644",
+      "officialPassiveId": "warrior_class_start30",
+      "name": "Reverberating Impact",
+      "stats": [
+        "Break 25% increased Armour",
+        "12% increased Area of Effect for Attacks"
+      ]
+    },
+    "45654": {
+      "officialSkillId": "45654",
+      "officialPassiveId": "monk_class_start9",
+      "name": "Energy Shield Delay",
+      "stats": [
+        "6% faster start of Energy Shield Recharge"
+      ]
+    },
+    "46793": {
+      "officialSkillId": "46793",
+      "officialPassiveId": "pathfinder_alternate_generic_attribute_damage",
+      "name": "Damage",
+      "stats": [
+        "5% increased Damage"
+      ]
+    },
+    "46888": {
+      "officialSkillId": "46888",
+      "officialPassiveId": "marauder_class_start6",
+      "name": "Block",
+      "stats": [
+        "5% increased Block chance"
+      ]
+    },
+    "47082": {
+      "officialSkillId": "47082",
+      "officialPassiveId": "monk_class_start29",
+      "name": "Shock Chance",
+      "stats": [
+        "15% increased chance to Shock"
+      ]
+    },
+    "48063": {
+      "officialSkillId": "48063",
+      "officialPassiveId": "marauder_class_start18_",
+      "name": "Stun Buildup",
+      "stats": [
+        "15% increased Stun Buildup"
+      ]
+    },
+    "48096": {
+      "officialSkillId": "48096",
+      "officialPassiveId": "AscendancyMonk3Notable2_2",
+      "name": "Weaving Cold",
+      "stats": [
+        "Chaos Damage from Hits also Contributes to Freeze Buildup"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "48235": {
+      "officialSkillId": "48235",
+      "officialPassiveId": "minion_defence_witch4",
+      "name": "Minion Life",
+      "stats": [
+        "Minions have 10% increased maximum Life"
+      ]
+    },
+    "48248": {
+      "officialSkillId": "48248",
+      "officialPassiveId": "druid_class_start8",
+      "name": "Armour and Energy Shield",
+      "stats": [
+        "12% increased Armour",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "48839": {
+      "officialSkillId": "48839",
+      "officialPassiveId": "AscendancyDuelist2Notable9a",
+      "name": "Crusade of Justice",
+      "stats": [
+        "Skills which require Glory generate 3 Glory every 2 seconds",
+        "15% more Damage while a single Rare or Unique enemy is in your Presence",
+        "15% less Damage taken while Surrounded"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "48926": {
+      "officialSkillId": "48926",
+      "officialPassiveId": "minion_defence_witch8",
+      "name": "Living Death",
+      "stats": [
+        "Minions have 15% increased maximum Life",
+        "Minions Revive 15% faster"
+      ]
+    },
+    "49283": {
+      "officialSkillId": "49283",
+      "officialPassiveId": "marauder_class_start22",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "49409": {
+      "officialSkillId": "49409",
+      "officialPassiveId": "warrior_class_start7",
+      "name": "Block",
+      "stats": [
+        "5% increased Block chance"
+      ]
+    },
+    "49438": {
+      "officialSkillId": "49438",
+      "officialPassiveId": "marauder_class_start30",
+      "name": "Reverberating Impact",
+      "stats": [
+        "Break 25% increased Armour",
+        "12% increased Area of Effect for Attacks"
+      ]
+    },
+    "49529": {
+      "officialSkillId": "49529",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection1Choice2",
+      "name": "Pit Fighter",
+      "stats": [
+        "Grants Skill: Blood of the Arena"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "49718": {
+      "officialSkillId": "49718",
+      "officialPassiveId": "monk_class_start22",
+      "name": "Skill Speed",
+      "stats": [
+        "3% increased Skill Speed"
+      ]
+    },
+    "49869": {
+      "officialSkillId": "49869",
+      "officialPassiveId": "duelist_class_start9",
+      "name": "Effortless Grace",
+      "stats": [
+        "20% increased Stun Threshold",
+        "10% increased Cost Efficiency of Attacks",
+        "20% increased Evasion Rating if you have Hit an Enemy Recently"
+      ]
+    },
+    "49874": {
+      "officialSkillId": "49874",
+      "officialPassiveId": "AscendancyDuelist1Style3Choice3Notable1",
+      "name": "Karui Artefacts",
+      "stats": [
+        "+200 to maximum Life",
+        "Attacks gain added Physical damage equal to 15% of their Life Cost",
+        "Using a Mana Flask grants Guard equal to 100% of Flask's recovery amount for 4 seconds"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "50065": {
+      "officialSkillId": "50065",
+      "officialPassiveId": "druid_class_start21",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "50301": {
+      "officialSkillId": "50301",
+      "officialPassiveId": "mercenary_class_start10",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "50345": {
+      "officialSkillId": "50345",
+      "officialPassiveId": "marauder_class_start12",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "50612": {
+      "officialSkillId": "50612",
+      "officialPassiveId": "druid_class_start2",
+      "name": "Spell and Attack Damage",
+      "stats": [
+        "10% increased Spell Damage",
+        "10% increased Attack Damage"
+      ]
+    },
+    "50624": {
+      "officialSkillId": "50624",
+      "officialPassiveId": "shadow_class_start4",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "50709": {
+      "officialSkillId": "50709",
+      "officialPassiveId": "mercenary_class_start19",
+      "name": "Projectile Damage",
+      "stats": [
+        "8% increased Projectile Damage"
+      ]
+    },
+    "50744": {
+      "officialSkillId": "50744",
+      "officialPassiveId": "shadow_class_start30",
+      "name": "Evasion",
+      "stats": [
+        "15% increased Evasion Rating"
+      ]
+    },
+    "50815": {
+      "officialSkillId": "50815",
+      "officialPassiveId": "shadow_class_start26",
+      "name": "Life on Kill",
+      "stats": [
+        "Gain 3 Life per enemy killed"
+      ]
+    },
+    "50882": {
+      "officialSkillId": "50882",
+      "officialPassiveId": "druid_class_start15",
+      "name": "Primal Spirit",
+      "stats": [
+        "15% increased Physical Damage while Shapeshifted",
+        "8% increased Skill Speed while Shapeshifted"
+      ]
+    },
+    "51605": {
+      "officialSkillId": "51605",
+      "officialPassiveId": "AscendancyShadow2Notable3b",
+      "name": "Target: Cadigan's Forge",
+      "stats": [
+        "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+        "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "Grants Skill: Remnants of Kalguur"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "51988": {
+      "officialSkillId": "51988",
+      "officialPassiveId": "monk_class_start10",
+      "name": "Mystic Stance",
+      "stats": [
+        "12% faster start of Energy Shield Recharge",
+        "30% increased Stun Threshold while on Full Life"
+      ]
+    },
+    "52075": {
+      "officialSkillId": "52075",
+      "officialPassiveId": "mercenary_class_start27",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "52303": {
+      "officialSkillId": "52303",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection1Choice3",
+      "name": "Slumborn Cunning",
+      "stats": [
+        "Grants Skill: Sand of the Dunes"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "52427": {
+      "officialSkillId": "52427",
+      "officialPassiveId": "duelist_class_start7",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "52495": {
+      "officialSkillId": "52495",
+      "officialPassiveId": "marauder_class_start21",
+      "name": "Melee Damage",
+      "stats": [
+        "8% increased Melee Damage"
+      ]
+    },
+    "53055": {
+      "officialSkillId": "53055",
+      "officialPassiveId": "monk_class_start33",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "53129": {
+      "officialSkillId": "53129",
+      "officialPassiveId": "marauder_class_start8",
+      "name": "Defender's Resolve",
+      "stats": [
+        "12% increased Block chance",
+        "Your Heavy Stun buildup empties 50% faster"
+      ]
+    },
+    "53140": {
+      "officialSkillId": "53140",
+      "officialPassiveId": "spell_and_minion_damage5",
+      "name": "Spell and Minion Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "Minions deal 8% increased Damage"
+      ]
+    },
+    "53147": {
+      "officialSkillId": "53147",
+      "officialPassiveId": "AscendancyShadow2Notable3a",
+      "name": "Target: Cadigan's Forge",
+      "stats": [
+        "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+        "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "Grants Skill: Leylines"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "53191": {
+      "officialSkillId": "53191",
+      "officialPassiveId": "huntress_class_start17",
+      "name": "Accuracy",
+      "stats": [
+        "8% increased Accuracy Rating"
+      ]
+    },
+    "53204": {
+      "officialSkillId": "53204",
+      "officialPassiveId": "shadow_class_start34_",
+      "name": "Paralysed in Fear",
+      "stats": [
+        "20% increased Blind Duration",
+        "Enemies are Intimidated for 4 seconds when you Immobilise them",
+        "20% increased Immobilisation Buildup"
+      ]
+    },
+    "53514": {
+      "officialSkillId": "53514",
+      "officialPassiveId": "mercenary_class_start17",
+      "name": "Projectile Damage",
+      "stats": [
+        "10% increased Projectile Damage"
+      ]
+    },
+    "53526": {
+      "officialSkillId": "53526",
+      "officialPassiveId": "druid_class_start1",
+      "name": "Spell and Attack Damage",
+      "stats": [
+        "8% increased Spell Damage",
+        "8% increased Attack Damage"
+      ]
+    },
+    "53574": {
+      "officialSkillId": "53574",
+      "officialPassiveId": "monk_class_start27",
+      "name": "Essence of the Storm",
+      "stats": [
+        "Gain 5% of Damage as Extra Lightning Damage",
+        "30% increased chance to Shock"
+      ]
+    },
+    "53592": {
+      "officialSkillId": "53592",
+      "officialPassiveId": "AscendancyMonk3Notable2_3",
+      "name": "Weaving Lightning",
+      "stats": [
+        "Chaos Damage from Hits also Contributes to Shock Chance"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "53816": {
+      "officialSkillId": "53816",
+      "officialPassiveId": "shadow_class_start22",
+      "name": "Skill Speed",
+      "stats": [
+        "3% increased Skill Speed"
+      ]
+    },
+    "53849": {
+      "officialSkillId": "53849",
+      "officialPassiveId": "huntress_class_start9",
+      "name": "Eagle Eye",
+      "stats": [
+        "+30 to Accuracy Rating",
+        "10% increased Accuracy Rating"
+      ]
+    },
+    "53928": {
+      "officialSkillId": "53928",
+      "officialPassiveId": "AscendancyShadow2Notable3d",
+      "name": "Target: Cadigan's Forge",
+      "stats": [
+        "• +1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+        "• +2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+        "• Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+        "Grants Skill: Fragments Of The Past"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "54456": {
+      "officialSkillId": "54456",
+      "officialPassiveId": "mercenary_class_start18",
+      "name": "Projectile Damage",
+      "stats": [
+        "8% increased Projectile Damage"
+      ]
+    },
+    "54594": {
+      "officialSkillId": "54594",
+      "officialPassiveId": "druid_class_start11",
+      "name": "Natural Essence",
+      "stats": [
+        "16% increased Armour",
+        "16% increased maximum Energy Shield",
+        "20% increased Elemental Ailment Threshold"
+      ]
+    },
+    "54955": {
+      "officialSkillId": "54955",
+      "officialPassiveId": "AscendancyShadow2Notable4c",
+      "name": "Cadigan's Masterwork",
+      "stats": [
+        "Grants Skill: Cadigan's Masterwork"
+      ],
+      "officialAscendancyId": "Shadow2"
+    },
+    "55212": {
+      "officialSkillId": "55212",
+      "officialPassiveId": "AscendancyDuelist2Notable6d",
+      "name": "Bannerlord of the Ezomyte",
+      "stats": [
+        "Grants Skill: Ezomyte Standard"
+      ],
+      "officialAscendancyId": "Duelist2"
+    },
+    "55535": {
+      "officialSkillId": "55535",
+      "officialPassiveId": "huntress_class_start12_",
+      "name": "Attuned with Nature",
+      "stats": [
+        "25% increased Stun Threshold while on Full Life",
+        "25% increased Elemental Ailment Threshold"
+      ]
+    },
+    "55544": {
+      "officialSkillId": "55544",
+      "officialPassiveId": "mercenary_class_start23_",
+      "name": "Remorseless",
+      "stats": [
+        "15% increased Projectile Damage",
+        "30% increased Stun Buildup against enemies within 2 metres",
+        "+5 to Strength and Dexterity"
+      ]
+    },
+    "55798": {
+      "officialSkillId": "55798",
+      "officialPassiveId": "warrior_class_start11_",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "55896": {
+      "officialSkillId": "55896",
+      "officialPassiveId": "huntress_class_start4",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "56040": {
+      "officialSkillId": "56040",
+      "officialPassiveId": "monk_class_start18",
+      "name": "Critical Damage",
+      "stats": [
+        "15% increased Critical Damage Bonus"
+      ]
+    },
+    "56331": {
+      "officialSkillId": "56331",
+      "officialPassiveId": "AscendancyMonk3Notable6_3",
+      "name": "Choice of Life",
+      "stats": [
+        "Remnants you create have 50% increased effect",
+        "Remnants can be collected from 50% further away",
+        "All Flames of Chayula that you manifest are Red"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "56618": {
+      "officialSkillId": "56618",
+      "officialPassiveId": "AscendancyRanger3Notable7_3",
+      "name": "Fulminating Concoction",
+      "stats": [
+        "Grants Skill: Fulminating Concoction"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "56845": {
+      "officialSkillId": "56845",
+      "officialPassiveId": "druid_class_start19",
+      "name": "Harbinger of Disaster",
+      "stats": [
+        "10% increased Damage",
+        "10% increased Area Damage"
+      ]
+    },
+    "57022": {
+      "officialSkillId": "57022",
+      "officialPassiveId": "generic_attribute_intelligence_",
+      "name": "Intelligence",
+      "stats": [
+        "+5 to Intelligence"
+      ]
+    },
+    "57116": {
+      "officialSkillId": "57116",
+      "officialPassiveId": "warrior_class_start25",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "57198": {
+      "officialSkillId": "57198",
+      "officialPassiveId": "warrior_class_start8_",
+      "name": "Defender's Resolve",
+      "stats": [
+        "12% increased Block chance",
+        "Your Heavy Stun buildup empties 50% faster"
+      ]
+    },
+    "57253": {
+      "officialSkillId": "57253",
+      "officialPassiveId": "AscendancyRanger3Notable8_3",
+      "name": "Path of the Warrior",
+      "stats": [
+        "Can Allocate Passive Skills from the Warrior's starting point",
+        "Grants 4 Passive Skill Points"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "57331": {
+      "officialSkillId": "57331",
+      "officialPassiveId": "mercenary_class_start9",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "57336": {
+      "officialSkillId": "57336",
+      "officialPassiveId": "mercenary_class_start6_",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "57443": {
+      "officialSkillId": "57443",
+      "officialPassiveId": "marauder_class_start10",
+      "name": "Titan's Determination",
+      "stats": [
+        "25% increased Stun Threshold",
+        "20% increased Life Regeneration Rate while moving"
+      ]
+    },
+    "57470": {
+      "officialSkillId": "57470",
+      "officialPassiveId": "duelist_class_start23_",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "57601": {
+      "officialSkillId": "57601",
+      "officialPassiveId": "druid_class_start10",
+      "name": "Armour and Energy Shield",
+      "stats": [
+        "12% increased Armour",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "57676": {
+      "officialSkillId": "57676",
+      "officialPassiveId": "duelist_class_start21_",
+      "name": "Armour and Evasion",
+      "stats": [
+        "+10 to Armour",
+        "+8 to Evasion Rating"
+      ]
+    },
+    "57726": {
+      "officialSkillId": "57726",
+      "officialPassiveId": "druid_class_start22",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "58379": {
+      "officialSkillId": "58379",
+      "officialPassiveId": "AscendancyRanger3Notable7_4",
+      "name": "Acidic Concoction",
+      "stats": [
+        "Grants Skill: Acidic Concoction"
+      ],
+      "officialAscendancyId": "Ranger3"
+    },
+    "58391": {
+      "officialSkillId": "58391",
+      "officialPassiveId": "warrior_class_start20",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "58562": {
+      "officialSkillId": "58562",
+      "officialPassiveId": "marauder_class_start15",
+      "name": "Life Regeneration",
+      "stats": [
+        "Regenerate 0.2% of maximum Life per second"
+      ]
+    },
+    "58921": {
+      "officialSkillId": "58921",
+      "officialPassiveId": "marauder_class_start14_",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "59542": {
+      "officialSkillId": "59542",
+      "officialPassiveId": "AscendancyRanger1Notable2_1",
+      "name": "Far Shot",
+      "stats": [
+        "Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres"
+      ],
+      "officialAscendancyId": "Ranger1"
+    },
+    "59576": {
+      "officialSkillId": "59576",
+      "officialPassiveId": "duelist_class_start17",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "59609": {
+      "officialSkillId": "59609",
+      "officialPassiveId": "AscendancyAltWitch3Small7_",
+      "name": "Energy Shield",
+      "stats": [
+        "20% increased maximum Energy Shield"
+      ]
+    },
+    "59659": {
+      "officialSkillId": "59659",
+      "officialPassiveId": "marauder_class_start2",
+      "name": "Armour",
+      "stats": [
+        "+20 to Armour"
+      ]
+    },
+    "59960": {
+      "officialSkillId": "59960",
+      "officialPassiveId": "mercenary_class_start3",
+      "name": "Armour and Evasion",
+      "stats": [
+        "12% increased Armour and Evasion Rating"
+      ]
+    },
+    "59974": {
+      "officialSkillId": "59974",
+      "officialPassiveId": "duelist_class_start2",
+      "name": "Attack Damage",
+      "stats": [
+        "8% increased Attack Damage"
+      ]
+    },
+    "60217": {
+      "officialSkillId": "60217",
+      "officialPassiveId": "marauder_class_start27",
+      "name": "Melee Damage",
+      "stats": [
+        "10% increased Melee Damage"
+      ]
+    },
+    "60556": {
+      "officialSkillId": "60556",
+      "officialPassiveId": "AscendancyWitch1Notable8_1",
+      "name": "Surrender to Beidat",
+      "stats": [
+        "Grants Skill: Covenant of Beidat"
+      ],
+      "officialAscendancyId": "Witch1"
+    },
+    "60883": {
+      "officialSkillId": "60883",
+      "officialPassiveId": "mercenary_class_start13",
+      "name": "Attack Speed",
+      "stats": [
+        "3% increased Attack Speed"
+      ]
+    },
+    "60964": {
+      "officialSkillId": "60964",
+      "officialPassiveId": "AscendancyDuelist1StyleSelection3Choice1",
+      "name": "Restraint",
+      "stats": [
+        "Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose that much Life over 4 seconds",
+        "30% less effects of Rage"
+      ],
+      "officialAscendancyId": "Duelist1"
+    },
+    "61011": {
+      "officialSkillId": "61011",
+      "officialPassiveId": "mercenary_class_start28",
+      "name": "Ailment Chance",
+      "stats": [
+        "10% increased chance to inflict Ailments"
+      ]
+    },
+    "61342": {
+      "officialSkillId": "61342",
+      "officialPassiveId": "warrior_class_start28",
+      "name": "Area Damage",
+      "stats": [
+        "10% increased Attack Area Damage"
+      ]
+    },
+    "61436": {
+      "officialSkillId": "61436",
+      "officialPassiveId": "witch_start2",
+      "name": "Minion Damage",
+      "stats": [
+        "Minions deal 10% increased Damage"
+      ]
+    },
+    "61700": {
+      "officialSkillId": "61700",
+      "officialPassiveId": "duelist_class_start30_",
+      "name": "Exposed Wounds",
+      "stats": [
+        "Hits Break 30% increased Armour on targets with Ailments",
+        "15% increased chance to inflict Ailments"
+      ]
+    },
+    "62211": {
+      "officialSkillId": "62211",
+      "officialPassiveId": "monk_class_start24_",
+      "name": "Freeze Buildup",
+      "stats": [
+        "15% increased Freeze Buildup"
+      ]
+    },
+    "62665": {
+      "officialSkillId": "62665",
+      "officialPassiveId": "mercenary_class_start15",
+      "name": "Projectile Damage",
+      "stats": [
+        "10% increased Projectile Damage"
+      ]
+    },
+    "62676": {
+      "officialSkillId": "62676",
+      "officialPassiveId": "warrior_class_start1",
+      "name": "Armour",
+      "stats": [
+        "15% increased Armour"
+      ]
+    },
+    "63118": {
+      "officialSkillId": "63118",
+      "officialPassiveId": "marauder_class_start17",
+      "name": "Stun Buildup",
+      "stats": [
+        "15% increased Stun Buildup"
+      ]
+    },
+    "63259": {
+      "officialSkillId": "63259",
+      "officialPassiveId": "AscendancyMercenary3Notable2_2_",
+      "name": "Motoric Implants",
+      "stats": [
+        "+2 to Level of all Skills with a Dexterity requirement"
+      ],
+      "officialAscendancyId": "Mercenary3"
+    },
+    "63318": {
+      "officialSkillId": "63318",
+      "officialPassiveId": "marauder_class_start4",
+      "name": "Armour",
+      "stats": [
+        "15% increased Armour"
+      ]
+    },
+    "63530": {
+      "officialSkillId": "63530",
+      "officialPassiveId": "AscendancyMonk3Notable2_1_",
+      "name": "Weaving Fire",
+      "stats": [
+        "Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes"
+      ],
+      "officialAscendancyId": "Monk3"
+    },
+    "63630": {
+      "officialSkillId": "63630",
+      "officialPassiveId": "duelist_class_start5",
+      "name": "Guts and Glory",
+      "stats": [
+        "15% increased Attack Damage",
+        "10% increased Damage if you've Killed Recently",
+        "+5 to Strength and Dexterity"
+      ]
+    },
+    "63913": {
+      "officialSkillId": "63913",
+      "officialPassiveId": "druid_class_start9",
+      "name": "Armour and Energy Shield",
+      "stats": [
+        "12% increased Armour",
+        "12% increased maximum Energy Shield"
+      ]
+    },
+    "64307": {
+      "officialSkillId": "64307",
+      "officialPassiveId": "duelist_class_start8",
+      "name": "Stun Threshold",
+      "stats": [
+        "12% increased Stun Threshold"
+      ]
+    },
+    "64346": {
+      "officialSkillId": "64346",
+      "officialPassiveId": "duelist_class_start12",
+      "name": "Combatant",
+      "stats": [
+        "Attack Skills deal 20% increased Damage while holding a Shield",
+        "15% increased Parried Debuff Magnitude",
+        "15% increased Parried Debuff Duration"
+      ]
+    },
+    "64393": {
+      "officialSkillId": "64393",
+      "officialPassiveId": "shadow_class_start13",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "64678": {
+      "officialSkillId": "64678",
+      "officialPassiveId": "duelist_class_start1",
+      "name": "Attack Damage",
+      "stats": [
+        "10% increased Attack Damage"
+      ]
+    },
+    "64801": {
+      "officialSkillId": "64801",
+      "officialPassiveId": "physical_witch4_",
+      "name": "Jagged Shards",
+      "stats": [
+        "Gain 5% of Damage as Extra Physical Damage",
+        "20% increased Physical Damage"
+      ]
+    },
+    "65297": {
+      "officialSkillId": "65297",
+      "officialPassiveId": "shadow_class_start12_",
+      "name": "Mana Regeneration",
+      "stats": [
+        "10% increased Mana Regeneration Rate"
+      ]
+    },
+    "65384": {
+      "officialSkillId": "65384",
+      "officialPassiveId": "monk_class_start7",
+      "name": "Mindful Awareness",
+      "stats": [
+        "24% increased Evasion Rating",
+        "24% increased maximum Energy Shield"
+      ]
+    }
+  },
+  "classes": {
+    "Marauder": {},
+    "Witch": {
+      "1755": "31707",
+      "3823": "17324",
+      "4739": "17306",
+      "4748": "48235",
+      "6686": "29472",
+      "10192": "61436",
+      "17973": "48926",
+      "18845": "27384",
+      "22314": "53140",
+      "22691": "19990",
+      "22821": "183",
+      "29695": "31204",
+      "41965": "37463",
+      "43736": "38659",
+      "45522": "40885",
+      "51184": "5788",
+      "51335": "64801",
+      "51968": "18040",
+      "55807": "21429",
+      "55909": "10903",
+      "58362": "15545",
+      "60230": "19602",
+      "64046": "10941"
+    },
+    "Ranger": {},
+    "Duelist": {
+      "97": "15734",
+      "2455": "59974",
+      "8092": "404",
+      "11037": "64346",
+      "11311": "19666",
+      "11916": "9452",
+      "13081": "39350",
+      "14254": "6751",
+      "14572": "10850",
+      "14926": "18313",
+      "29328": "3834",
+      "34061": "44281",
+      "37450": "18226",
+      "38057": "57470",
+      "38779": "64307",
+      "41210": "33858",
+      "43201": "33916",
+      "43383": "61700",
+      "43578": "45174",
+      "44605": "63630",
+      "44836": "49869",
+      "47150": "52427",
+      "48588": "17021",
+      "50609": "17849",
+      "52442": "59576",
+      "56910": "33232",
+      "57039": "38496",
+      "59028": "9",
+      "59779": "57676",
+      "59915": "64678"
+    },
+    "Shadow": {
+      "4157": "40252",
+      "7344": "11489",
+      "7576": "35114",
+      "10364": "19902",
+      "11938": "65297",
+      "12925": "1907",
+      "14725": "38083",
+      "15975": "36513",
+      "17366": "10858",
+      "18970": "44625",
+      "20024": "37441",
+      "21336": "27741",
+      "26931": "50815",
+      "29361": "16678",
+      "30634": "2853",
+      "32545": "53816",
+      "32683": "53204",
+      "33866": "50624",
+      "34168": "44961",
+      "34233": "363",
+      "36479": "13829",
+      "36778": "39740",
+      "39964": "64393",
+      "40068": "40781",
+      "42857": "32558",
+      "44223": "40364",
+      "48198": "3448",
+      "49220": "30276",
+      "52980": "23890",
+      "53149": "18789",
+      "55088": "33738",
+      "58182": "10980",
+      "62984": "45285",
+      "63064": "3680",
+      "65437": "50744"
+    },
+    "Templar": {},
+    "Warrior": {
+      "1913": "3729",
+      "3936": "12901",
+      "4665": "41976",
+      "5710": "2327",
+      "6529": "62676",
+      "6839": "9783",
+      "7721": "38272",
+      "18629": "11560",
+      "18742": "2393",
+      "19011": "29747",
+      "20645": "27288",
+      "27726": "39769",
+      "32416": "16477",
+      "33556": "20811",
+      "36709": "55798",
+      "38646": "41377",
+      "39517": "49409",
+      "39581": "33727",
+      "43164": "44815",
+      "45363": "260",
+      "46325": "58391",
+      "53373": "342",
+      "53443": "61342",
+      "55473": "30582",
+      "58528": "57116",
+      "59767": "45644",
+      "61534": "43611",
+      "62732": "26499",
+      "63393": "38144",
+      "64192": "15728",
+      "64284": "31705",
+      "64327": "57198"
+    },
+    "Sorceress": {},
+    "Huntress": {
+      "4313": "55896",
+      "6789": "22193",
+      "13783": "53191",
+      "19104": "39628",
+      "19808": "28615",
+      "22049": "28255",
+      "22795": "29915",
+      "28992": "32062",
+      "29582": "5083",
+      "30695": "53849",
+      "35234": "14623",
+      "40630": "18391",
+      "42781": "42895",
+      "43923": "34062",
+      "44527": "55535",
+      "55397": "1247",
+      "55429": "24854",
+      "56651": "39263"
+    },
+    "Mercenary": {
+      "97": "13874",
+      "2455": "54456",
+      "8092": "45117",
+      "11037": "36843",
+      "11311": "26652",
+      "11916": "50301",
+      "13081": "17777",
+      "14254": "60883",
+      "14572": "18355",
+      "14926": "57331",
+      "29328": "52075",
+      "34061": "59960",
+      "37450": "23164",
+      "38057": "42488",
+      "38779": "57336",
+      "41210": "34802",
+      "43201": "61011",
+      "43383": "44215",
+      "43578": "37352",
+      "44605": "55544",
+      "44836": "35307",
+      "47150": "29629",
+      "48588": "50709",
+      "50609": "17133",
+      "52442": "28896",
+      "56910": "33358",
+      "57039": "39425",
+      "59028": "62665",
+      "59779": "36777",
+      "59915": "53514"
+    },
+    "Monk": {
+      "4157": "2416",
+      "7344": "22256",
+      "7576": "20509",
+      "10364": "8656",
+      "11938": "5847",
+      "12925": "47082",
+      "14725": "49718",
+      "15975": "25083",
+      "17366": "33241",
+      "18970": "3549",
+      "20024": "38879",
+      "21336": "42653",
+      "26931": "8550",
+      "29361": "2524",
+      "30634": "45654",
+      "32545": "19595",
+      "32683": "6431",
+      "33866": "53055",
+      "34168": "37437",
+      "34233": "39242",
+      "36479": "53574",
+      "36778": "6140",
+      "39964": "12021",
+      "40068": "62211",
+      "42857": "39694",
+      "44223": "56040",
+      "48198": "20125",
+      "49220": "39650",
+      "52980": "29760",
+      "53149": "10097",
+      "55088": "28840",
+      "58182": "5463",
+      "62984": "65384",
+      "63064": "51988",
+      "65437": "40009"
+    },
+    "Druid": {
+      "1143": "57726",
+      "5777": "54594",
+      "6898": "7197",
+      "12430": "36764",
+      "12462": "25740",
+      "17584": "53526",
+      "17655": "14942",
+      "18465": "50882",
+      "19680": "40837",
+      "28446": "50612",
+      "28950": "7130",
+      "36602": "16160",
+      "39540": "22652",
+      "44951": "48248",
+      "50558": "36908",
+      "55194": "57601",
+      "58170": "41568",
+      "58651": "63913",
+      "61067": "50065",
+      "64299": "56845"
+    }
+  },
+  "ascendancies": {
+    "Witch1": {},
+    "Witch2": {},
+    "Witch3": {},
+    "Witch3b": {
+      "2516": "11705",
+      "2877": "36863",
+      "2995": "12474",
+      "8611": "28740",
+      "20772": "15028",
+      "23352": "390",
+      "26085": "41162",
+      "33141": "30732",
+      "36696": "31398",
+      "39241": "59609",
+      "51142": "15373",
+      "58751": "35941",
+      "62797": "11965"
+    },
+    "Ranger1": {},
+    "Ranger2": {},
+    "Ranger3": {},
+    "Duelist1": {},
+    "Duelist2": {},
+    "Duelist3": {},
+    "Shadow1": {},
+    "Shadow2": {},
+    "Shadow3": {},
+    "Warrior1": {},
+    "Warrior2": {},
+    "Warrior3": {},
+    "Sorceress1": {},
+    "Sorceress2": {},
+    "Sorceress3": {},
+    "Huntress1": {},
+    "Huntress2": {},
+    "Huntress3": {},
+    "Mercenary1": {},
+    "Mercenary2": {},
+    "Mercenary3": {},
+    "Monk1": {},
+    "Monk2": {},
+    "Monk3": {},
+    "Druid1": {},
+    "Druid2": {},
+    "Druid3": {}
+  }
+}

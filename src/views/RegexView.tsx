@@ -4,6 +4,7 @@ import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
 import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
 
 interface RegexViewProps {
   store: AppStore;
@@ -382,6 +383,20 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </section>
       </div>
+
+      <OfficialLaunchFilterPanel
+        onCopy={async (condition, label) => {
+          const copied = await writeClipboard(condition);
+          store.pushToast(
+            copied ? 'jade' : 'crimson',
+            copied ? '필터 조건 복사 완료' : '필터 조건 복사 실패',
+            copied
+              ? `${label} · Show/Hide 블록 안에 붙여넣으세요.`
+              : '클립보드 권한을 확인한 뒤 다시 시도하세요.',
+          );
+          return copied;
+        }}
+      />
 
       <section className="panel" aria-label="저장된 개인 정규식 퀵슬롯">
         <div className="panel-header" style={{ padding: '9px 16px' }}>

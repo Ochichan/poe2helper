@@ -2,6 +2,7 @@ import type { CraftDb } from '../types/craftDb';
 import type { Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../types/pob2';
 
 let treePromise: Promise<Pob2TreeData> | null = null;
+let launchTreePromise: Promise<Pob2TreeData> | null = null;
 let gemsPromise: Promise<Pob2GemsData> | null = null;
 let socketablesPromise: Promise<Pob2SocketablesData> | null = null;
 
@@ -18,6 +19,17 @@ export function loadPob2TreeData(): Promise<Pob2TreeData> {
     treePromise = fetchJson<Pob2TreeData>('/data/poe2-tree.json');
   }
   return treePromise;
+}
+
+/** Read-only official 1.0 graph. Kept separate from the calculator/input tree and its vendor pin. */
+export function loadPob2LaunchTreeData(): Promise<Pob2TreeData> {
+  if (!launchTreePromise) {
+    launchTreePromise = fetchJson<Pob2TreeData>('/data/poe2-tree-1-0.json').catch((error) => {
+      launchTreePromise = null;
+      throw error;
+    });
+  }
+  return launchTreePromise;
 }
 
 export function loadPob2GemsData(): Promise<Pob2GemsData> {

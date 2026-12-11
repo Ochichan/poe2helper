@@ -1,6 +1,8 @@
+import { DuelistGuideFields } from './DuelistGuideFields';
 import { useEffect, useState } from 'react';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { parseOfficialBuildJson } from '../engine/buildCalcEngine';
+import { OfficialBuildGemPicker } from './OfficialBuildGemPicker';
 
 type CollectionKey = 'passives' | 'skills' | 'inventory_slots';
 
@@ -81,7 +83,9 @@ export function OfficialBuildV1Editor({ guide, onChange }: {
       <label className="calc-field">설명
         <textarea className="textarea" rows={2} value={guide.description ?? ''} onChange={(event) => setText('description', event.target.value)} />
       </label>
+      <DuelistGuideFields guide={guide} onChange={onChange} />
       <CollectionEditor field="passives" guide={guide} onChange={onChange} />
+      <OfficialBuildGemPicker guide={guide} onChange={onChange} />
       <CollectionEditor field="skills" guide={guide} onChange={onChange} />
       <CollectionEditor field="inventory_slots" guide={guide} onChange={onChange} />
     </div>

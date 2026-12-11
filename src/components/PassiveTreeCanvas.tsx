@@ -37,6 +37,7 @@ interface PassiveTreeCanvasProps {
   onAllocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
   onUnallocateWeaponSetNode?: (setNum: 1 | 2, nodeId: string) => void;
   onResetFocusMain?: () => void;
+  readOnly?: boolean;
 }
 
 /** Runs `draw` on the next animation frame after `deps` change, so bursts of updates paint once. */
@@ -74,6 +75,7 @@ export function PassiveTreeCanvas({
   onAllocateWeaponSetNode,
   onUnallocateWeaponSetNode,
   onResetFocusMain,
+  readOnly = false,
 }: PassiveTreeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -136,14 +138,14 @@ export function PassiveTreeCanvas({
   // Hover shortest-path preview: O(pathLen) via heatmap BFS parent tree when no weapon-set passives could bridge the path
   const hasWeaponSetPassives = ws1Set.size > 0 || ws2Set.size > 0;
   const hoverPathSet = useMemo(() => {
-    if (!hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
+    if (readOnly || !hoveredId || effectiveAllocForHover.has(hoveredId) || !cls) return new Set<string>();
     if (treeEditMode === 'main' && !hasWeaponSetPassives && heatmap) {
       const fastPath = heatmap.getShortestPath(hoveredId);
       if (fastPath.length > 0) return new Set(fastPath);
     }
     const path = findShortestPassivePath(tree, effectiveAllocForHover, hoveredId, cls.startNodeId, asc?.startNodeId ?? null);
     return new Set(path);
-  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap]);
+  }, [tree, effectiveAllocForHover, hoveredId, cls, asc, treeEditMode, hasWeaponSetPassives, heatmap, readOnly]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -330,6 +332,7 @@ export function PassiveTreeCanvas({
     const hit = hitTestNode(e.clientX, e.clientY);
     if (!hit || !cls) return;
     onSelectNode(hit.id);
+    if (readOnly) return;
 
     if (treeEditMode === 'ws1' || treeEditMode === 'ws2') {
       const setNum: 1 | 2 = treeEditMode === 'ws1' ? 1 : 2;
@@ -353,6 +356,7 @@ export function PassiveTreeCanvas({
 
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (readOnly) return;
     const hit = hitTestNode(e.clientX, e.clientY);
     if (!hit) return;
     if ((treeEditMode === 'ws1' && ws1Set.has(hit.id)) || (treeEditMode === 'ws2' && ws2Set.has(hit.id))) {
