@@ -3,6 +3,7 @@ import { loadCraftDb, type LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import { parsePoe2ItemText } from './itemParser';
+import { weaponDamageLabel } from './weaponDamageProperties';
 import { hasHangul, resolveUniqueForPob, translateBaseTypeToPob, translateModLineToPob } from './pobKoToEn';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
 import { gearSlotFromPobItemText, isEmptyGearSlot, parsePobItemText, socketableNames } from './pobItemText';
@@ -168,7 +169,7 @@ export function validateListing(candidate: ListingCandidate): void {
   if (!/^(?:Rarity|아이템 희귀도)\s*:\s*(?:Rare|Unique|희귀|고유)\s*$/im.test(candidate.rawText)) {
     fail(`매물(${candidate.id})은 희귀 또는 고유 아이템 원문이어야 합니다.`);
   }
-  if (!/^(?:Item Class|아이템 종류)\s*:\s*\S.+$/im.test(candidate.rawText)) {
+  if (!/^(?:Item Class|아이템 종류)[ \t]*:[ \t]*\S.*$/im.test(candidate.rawText)) {
     fail(`매물(${candidate.id})의 아이템 종류를 확인할 수 없습니다.`);
   }
 
@@ -223,8 +224,6 @@ const KO_STAT_LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^아이템 레벨\s*:\s*(.+)$/i, 'Item Level'],
   [/^퀄리티\s*:\s*(.+)$/i, 'Quality'],
   [/^홈\s*:\s*(.+)$/i, 'Sockets'],
-  [/^물리 피해\s*:\s*(.+)$/i, 'Physical Damage'],
-  [/^원소 피해\s*:\s*(.+)$/i, 'Elemental Damage'],
   [/^카오스 피해\s*:\s*(.+)$/i, 'Chaos Damage'],
   [/^초당 공격 횟수\s*:\s*(.+)$/i, 'Attacks per Second'],
   [/^치명타 명중 확률\s*:\s*(.+)$/i, 'Critical Hit Chance'],
@@ -330,6 +329,12 @@ function koreanBaseStatLines(rawText: string): string[] {
   const result: string[] = [];
   for (const original of rawText.replace(/\r\n/g, '\n').split('\n')) {
     const line = original.trim();
+    const damageLabel = weaponDamageLabel(line);
+    if (damageLabel) {
+      const value = line.slice(line.indexOf(':') + 1).trim().replace(/[~–]/g, '-');
+      if (value) result.push(`${damageLabel}: ${value}`);
+      continue;
+    }
     for (const [pattern, label] of KO_STAT_LABELS) {
       const match = line.match(pattern);
       if (!match) continue;

@@ -5,6 +5,7 @@ import {
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
 import { gearTextSignature } from '../engine/pobItemText';
+import { readWeaponDamageProperties } from '../engine/weaponDamageProperties';
 import { DEFAULT_PATCH_05_ESTIMATE_RULES } from './pob2Defaults';
 import type {
   EquippedGearSlot,
@@ -927,20 +928,16 @@ export function equipUniqueToSlot(unique: Poe2UniqueItemDef, targetSlot: GearSlo
 export function extractPoe2ItemNumbers(rawText: string): Partial<EquippedGearSlot> {
   const patch: Partial<EquippedGearSlot> = {};
   const lines = rawText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
+  const { physical, elemental } = readWeaponDamageProperties(lines);
+  if (physical) {
+    patch.physMin = physical.min;
+    patch.physMax = physical.max;
+  }
+  if (elemental) {
+    patch.eleMin = elemental.min;
+    patch.eleMax = elemental.max;
+  }
   for (const line of lines) {
-    const physM = line.match(/^(?:Physical Damage|물리 피해)\s*:\s*(\d+)\s*[-~]\s*(\d+)/i);
-    if (physM) {
-      patch.physMin = Number(physM[1]);
-      patch.physMax = Number(physM[2]);
-    }
-    const eleM = line.match(/^(?:Elemental Damage|원소 피해)\s*:\s*(.+)/i);
-    if (eleM) {
-      const ranges = [...eleM[1].matchAll(/(\d+)\s*[-~]\s*(\d+)/g)];
-      if (ranges.length > 0) {
-        patch.eleMin = ranges.reduce((sum, m) => sum + Number(m[1]), 0);
-        patch.eleMax = ranges.reduce((sum, m) => sum + Number(m[2]), 0);
-      }
-    }
     const apsM = line.match(/^(?:Attacks per Second|초당 공격 횟수)\s*:\s*(\d+(?:\.\d+)?)/i);
     if (apsM) patch.attacksPerSec = Number(apsM[1]);
     const critM = line.match(/^(?:Critical Hit Chance|치명타 명중 확률)\s*:\s*(\d+(?:\.\d+)?)%/i);
@@ -990,6 +987,7 @@ function inferItemClassFromText(
     [/(?:item class:\s*crossbows?|아이템 종류:\s*석궁)/i, 'Crossbow'],
     [/(?:item class:\s*bows?|아이템 종류:\s*활)/i, 'Bow'],
     [/(?:item class:\s*spears?|아이템 종류:\s*창)/i, 'Spear'],
+    [/(?:item class:\s*(?:traps?|trap\s*tools?)|아이템 종류:\s*덫(?: 도구)?)\s*$/im, 'TrapTool'],
     [/(?:item class:\s*daggers?|아이템 종류:\s*단검)/i, 'Dagger'],
     [/(?:item class:\s*(?:focus|foci)|아이템 종류:\s*집중구)/i, 'Focus'],
     [/(?:item class:\s*bucklers?|아이템 종류:\s*버클러)/i, 'Buckler'],

@@ -13,7 +13,7 @@ import {
   type ListingMetrics,
 } from '../src/engine/listingSearch';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
-import { emptyGearSlot } from '../src/engine/pobItemText';
+import { emptyGearSlot, gearSlotFromPobItemText } from '../src/engine/pobItemText';
 import * as pob2DataLoader from '../src/services/pob2DataLoader';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { CraftDb } from '../src/types/craftDb';
@@ -214,6 +214,24 @@ describe('offline listing combination search', () => {
       expect(prepared.excluded).toEqual([
         { id: 'unsupported', reason: expect.stringContaining('정확히 변환할 수 없습니다') },
       ]);
+    } finally {
+      loader.mockRestore();
+    }
+  });
+
+  it('preserves fractional per-element ranges when a Korean trap listing becomes English item text', async () => {
+    const release = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'poe2-release-craft-db.json'), 'utf8'));
+    const loader = vi.spyOn(pob2DataLoader, 'loadCraftDb').mockResolvedValue(pob2DataLoader.mergeReleaseCraftDb(craftDb, release));
+    try {
+      const raw = '아이템 종류: 덫\n아이템 희귀도: 희귀\n시험용 덫\n화로 덫\n--------\n물리 피해: 14.3~24.05\n화염 피해: 7.7~12.95\n초당 공격 횟수: 1.65';
+      const result = await prepareListingQuotes([listing('brazier', 'weapon', raw)]);
+      expect(result.excluded).toEqual([]);
+      const text = result.listings[0].rawText;
+      expect(text).toContain('Brazier Trap');
+      expect(text).toContain('Fire Damage: 7.7-12.95');
+      expect(gearSlotFromPobItemText('weapon', text)).toMatchObject({
+        itemClass: 'TrapTool', physMin: 14.3, physMax: 24.05, eleMin: 7.7, eleMax: 12.95,
+      });
     } finally {
       loader.mockRestore();
     }

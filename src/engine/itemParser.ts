@@ -1,4 +1,5 @@
 import { MOD_POOL } from '../data/reforgeData';
+import { readWeaponDamageProperties, weaponDamageLabel } from './weaponDamageProperties';
 import type { BuildReforgePreset, ItemCategory, ParsedItem, ParsedModLine } from '../types/poe2';
 
 const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
@@ -9,7 +10,7 @@ const CLASS_MAP: Array<{ pattern: RegExp; category: ItemCategory }> = [
   { pattern: /\bswords?\b|검/i, category: 'sword' },
   { pattern: /\bflails?\b|도리깨/i, category: 'flail' },
   { pattern: /\btalismans?\b|부적/i, category: 'talisman' },
-  { pattern: /\btrap\s*tools?\b|덫 도구/i, category: 'trap' },
+  { pattern: /\btrap\s*tools?\b|덫 도구|^traps?$|^덫$/i, category: 'trap' },
   { pattern: /\bquivers?\b|화살통/i, category: 'quiver' },
   { pattern: /\bbows?\b|활/i, category: 'bow' },
   { pattern: /\bspears?\b|창/i, category: 'spear' },
@@ -160,12 +161,6 @@ function parseRarity(line: string): ParsedItem['rarity'] {
   return 'Unknown';
 }
 
-function parseDamageRange(text: string): number {
-  const matches = [...text.matchAll(/(\d+)\s*[-~]\s*(\d+)/g)];
-  if (matches.length === 0) return 0;
-  return matches.reduce((sum, m) => sum + (Number(m[1]) + Number(m[2])) / 2, 0);
-}
-
 export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset): ParsedItem | null {
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
   if (!normalized) return null;
@@ -206,9 +201,8 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   let quality = 0;
   let sockets = 0;
   let corrupted = false;
-  let physAvg = 0;
-  let eleAvg = 0;
   let aps = 0;
+  const damageLines: string[] = [];
 
   let modStartIndex = 1;
   for (let i = 1; i < sections.length; i++) {
@@ -237,11 +231,8 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
         const after = line.split(':')[1] ?? '';
         sockets = (after.match(/[SRGBW]/gi) ?? []).length;
         isMetaSection = true;
-      } else if (/^(Physical Damage|물리 피해)\s*:/i.test(line)) {
-        physAvg = parseDamageRange(line);
-        isMetaSection = true;
-      } else if (/^(Elemental Damage|원소 피해)\s*:/i.test(line)) {
-        eleAvg = parseDamageRange(line);
+      } else if (weaponDamageLabel(line)) {
+        damageLines.push(line);
         isMetaSection = true;
       } else if (/^(Attacks per Second|초당 공격 횟수)\s*:/i.test(line)) {
         aps = Number(line.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
@@ -269,6 +260,9 @@ export function parsePoe2ItemText(rawText: string, preset?: BuildReforgePreset):
   const suffixCount = explicitMods.filter((m) => m.slot === 'suffix').length;
   const hasFractured = mods.some((m) => m.kind === 'fractured');
 
+  const { physical, elemental } = readWeaponDamageProperties(damageLines);
+  const physAvg = physical ? (physical.min + physical.max) / 2 : 0;
+  const eleAvg = elemental ? (elemental.min + elemental.max) / 2 : 0;
   const physDps = aps > 0 && physAvg > 0 ? Math.round(physAvg * aps) : undefined;
   const eleDps = aps > 0 && eleAvg > 0 ? Math.round(eleAvg * aps) : undefined;
   const totalDps =
