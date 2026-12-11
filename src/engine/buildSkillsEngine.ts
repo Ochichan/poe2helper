@@ -6,6 +6,7 @@ import type {
   Pob2SocketablesData,
   Pob2TreeData,
 } from '../types/pob2';
+import { skillAvailableInSet } from './weaponSetScenario';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
 
 export interface DetectedGrantedSkill {
@@ -27,6 +28,7 @@ export interface EvaluatedSkillRow {
   count: number;
   weaponSet: 'both' | 1 | 2;
   activeInCurrentWeaponSet: boolean;
+  castSet: 1 | 2 | null;
   grantedBySlot: GearSlotId | null;
   linkSockets: number;
   activeSupportCount: number;
@@ -137,7 +139,9 @@ export function evaluateAllSkillSetups(
   for (const setup of state.skills) {
     const skill = skillMap.get(setup.activeSkillId) ?? null;
     const weaponSet: 'both' | 1 | 2 = setup.weaponSet ?? 'both';
-    const activeInCurrentWeaponSet = weaponSet === 'both' || weaponSet === activeWeaponSet;
+    const activeInCurrentWeaponSet = skillAvailableInSet(setup, activeWeaponSet, state);
+    const alternate = activeWeaponSet === 1 ? 2 : 1;
+    const castSet = activeInCurrentWeaponSet ? activeWeaponSet : skillAvailableInSet(setup, alternate, state) ? alternate : null;
     const maxSlots = Math.max(0, setup.linkSockets - 1);
     const disabledSet = new Set(setup.disabledSupportIndices ?? []);
 
@@ -164,10 +168,11 @@ export function evaluateAllSkillSetups(
     let estimatedDotDps = 0;
     let dotKindKo: string | null = null;
 
-    if (!isPureBuff && skill) {
+    if (!isPureBuff && skill && castSet) {
       const subReport = calculatePob2Build(tree, gemsData, socketablesData, {
         ...state,
         activeSkillSetupId: setup.id,
+        activeWeaponSet: castSet,
       });
       effectiveDps = subReport.effectiveDps;
       manaCostPerCast = subReport.manaCostPerCast;
@@ -214,6 +219,7 @@ export function evaluateAllSkillSetups(
       count,
       weaponSet,
       activeInCurrentWeaponSet,
+      castSet,
       grantedBySlot: setup.grantedBySlot ?? null,
       linkSockets: setup.linkSockets,
       activeSupportCount,

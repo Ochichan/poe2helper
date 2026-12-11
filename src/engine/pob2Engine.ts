@@ -32,6 +32,7 @@ import {
   resolveBuildConfig,
   type CompiledConditionMask,
 } from './buildConfigEngine';
+import { skillAvailableInSet, skillWeaponCompatible } from './weaponSetScenario';
 import { isCompleteBuildState } from './buildStateGuard';
 
 const MAX_SAFE = 1_000_000;
@@ -48,9 +49,12 @@ export type CalcSourceCategory =
   | 'gearBase' | 'gearMod' | 'rune' | 'flask' | 'charm' | 'support' | 'custom' | 'derived';
 
 export function resolveEffectiveGear(state: Pob2BuildState): Record<GearSlotId, EquippedGearSlot> {
-  return state.activeWeaponSet === 2 && state.weaponSet2
-    ? { ...state.gear, weapon: state.weaponSet2.weapon, offhand: state.weaponSet2.offhand }
-    : state.gear;
+  if (state.activeWeaponSet !== 2 || !state.weaponSet2) return state.gear;
+  return {
+    ...state.gear,
+    weapon: state.weaponSet2Shared?.weapon ? state.gear.weapon : state.weaponSet2.weapon,
+    offhand: state.weaponSet2Shared?.offhand ? state.gear.offhand : state.weaponSet2.offhand,
+  };
 }
 
 export function resolveEffectiveAllocatedNodeIds(state: Pob2BuildState): string[] {
@@ -632,18 +636,16 @@ function nodeLines(ti: TreeIdx, u: number): CompiledLine[] {
 
 interface CSup { g: Pob2SupportGem; idx: number; mDmg: number; mSpd: number; cMore: number; mana: number; fl: number; }
 interface CAct { sk: Pob2ActiveSkill; min: boolean; tot: boolean; totTag: boolean; wcTag: boolean; }
-interface GemsIdx { actMap: Map<string, CAct>; firstAct: CAct | null; supMap: Map<string, CSup>; topNext: CSup[]; anyPos: CSup[]; topBySk: Map<string, CSup[]>; }
+interface GemsIdx { actMap: Map<string, CAct>; supMap: Map<string, CSup>; topNext: CSup[]; anyPos: CSup[]; topBySk: Map<string, CSup[]>; }
 const gemsIdxCache = new WeakMap<Pob2GemsData, GemsIdx>();
 function getGemsIdx(data: Pob2GemsData): GemsIdx {
   const hit = gemsIdxCache.get(data);
   if (hit) return hit;
   const actMap = new Map<string, CAct>();
-  let firstAct: CAct | null = null;
   for (let i = 0; i < data.activeSkills.length; i++) {
     const sk = data.activeSkills[i], low = sk.tags.map((t) => t.toLowerCase());
     const ca: CAct = { sk, min: sk.tags.includes('minion'), tot: sk.tags.includes('totem'), totTag: low.includes('totem'), wcTag: low.includes('warcry') };
     actMap.set(sk.id, ca);
-    if (i === 0) firstAct = ca;
   }
   const supMap = new Map<string, CSup>(), topNext: CSup[] = [], anyPos: CSup[] = [];
   for (let i = 0; i < data.supportGems.length; i++) {
@@ -663,7 +665,7 @@ function getGemsIdx(data: Pob2GemsData): GemsIdx {
     if (hasTop) topNext.push(cs);
     if (hasPos) anyPos.push(cs);
   }
-  const gi: GemsIdx = { actMap, firstAct, supMap, topNext, anyPos, topBySk: new Map() };
+  const gi: GemsIdx = { actMap, supMap, topNext, anyPos, topBySk: new Map() };
   gemsIdxCache.set(data, gi);
   return gi;
 }
@@ -1019,6 +1021,7 @@ function estimateAttrRequirements(
   skills: readonly SkillLinkSetup[],
   gi: GemsIdx,
   actWs: 1 | 2,
+  state: Pob2BuildState,
 ): [number, number, number] {
   let reqStr = 0;
   let reqDex = 0;
@@ -1037,7 +1040,7 @@ function estimateAttrRequirements(
   }
   for (let i = 0; i < skills.length; i++) {
     const s = skills[i];
-    if (!s.enabled || (s.weaponSet && s.weaponSet !== 'both' && s.weaponSet !== actWs)) continue;
+    if (!skillAvailableInSet(s, actWs, state)) continue;
     const act = gi.actMap.get(s.activeSkillId)?.sk;
     if (act) {
       const gReq = Math.max(0, Math.round(8 + Math.max(0, s.gemLevel - 1) * 7.5));
@@ -1067,7 +1070,14 @@ function executePob2Build(
   let setup: SkillLinkSetup | null = null;
   for (let i = 0; i < state.skills.length; i++) if (state.skills[i].id === state.activeSkillSetupId) { setup = state.skills[i]; break; }
   if (!setup && state.skills.length > 0) setup = state.skills[0];
-  const cAct = (setup ? gi.actMap.get(setup.activeSkillId) : undefined) ?? gi.firstAct;
+  const actWs = state.activeWeaponSet ?? 1;
+  if (setup && !skillAvailableInSet(setup, actWs, state)) setup = null;
+  let cAct = setup ? (gi.actMap.get(setup.activeSkillId) ?? null) : null;
+  if (setup && (state.activeWeaponSet || state.weaponSet2 || setup.weaponSet) &&
+      !skillWeaponCompatible(state, actWs, cAct?.sk.weaponTypes, gemsData.weaponTypesByBase)) {
+    setup = null;
+    cAct = null;
+  }
   const sk = cAct?.sk ?? null, isAtk = sk ? sk.isAttack : false, isMin = cAct ? cAct.min : false, isTot = cAct ? cAct.tot : false;
 
   const cfg = state.config === undefined ? (collectTrace ? resolveBuildConfig(undefined) : DEFAULT_BUILD_CONFIG) : resolveBuildConfig(state.config);
@@ -1090,9 +1100,10 @@ function executePob2Build(
   buf[47] = penPct;
   if (trace) emitInitTrace(trace, cls, state, cfg, bStr, bDex, bInt, lvlLife, penPct);
 
-  const gear = resolveEffectiveGear(state), actWs: 1 | 2 = state.activeWeaponSet === 2 ? 2 : 1;
+  const gear = resolveEffectiveGear(state);
+  const scopedNodes = actWs === 2 ? state.weaponSetNodes?.set2 : state.weaponSetNodes?.set1;
   const aEp = ++ti.aEp, aSeen = ti.aSeen;
-  const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (state.weaponSetNodes ? 48 : 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
+  const nArr = capture ? new Int32Array(state.allocatedNodeIds.length + (scopedNodes?.length ?? 0) + (extraPath?.length ?? 0)) : ti.tmpNodes;
   let nLen = 0;
   for (let i = 0; i < state.allocatedNodeIds.length; i++) {
     const u = ti.id2i.get(state.allocatedNodeIds[i]);
@@ -1140,8 +1151,11 @@ function executePob2Build(
   let allocPas = 0, allocAsc = 0;
   for (let i = 0; i < nLen; i++) {
     const u = nArr[i], kc = ti.kind[u], isA = ti.asc[u];
+    // Counts describe allocated nodes in the report. Paid points are calculated by the allocation planner.
     if (kc !== 0 && kc !== 5) { if (isA) allocAsc++; else allocPas++; }
-    const lines = nodeLines(ti, u);
+    const choice = state.attributeNodeChoices?.[ti.nodes[u].id];
+    const attr = choice && ti.nodes[u].stats.includes('+5 to any Attribute') ? choice : undefined;
+    const lines = attr ? [compileStatLine('+5 to ' + ({ str: 'Strength', dex: 'Dexterity', int: 'Intelligence' }[attr]))] : nodeLines(ti, u);
     if (lines.length === 0) continue;
     if (kc === 1 && isA === 0 && smMult !== 1) {
       condSkipped += applyScaledNodeLines(lines, buf, 0, smMult, skipC, isAtk, isMin, isTot, cMask);
@@ -1355,7 +1369,7 @@ function executePob2Build(
   if (!skipExtras) {
     for (let i = 0; i < state.skills.length; i++) {
       const s = state.skills[i];
-      if (!s.enabled || (s.weaponSet && s.weaponSet !== 'both' && s.weaponSet !== actWs)) continue;
+      if (!skillAvailableInSet(s, actWs, state)) continue;
       const act = gi.actMap.get(s.activeSkillId)?.sk;
       if (!act || act.spiritCost <= 0) continue;
       const bSp = Math.max(0, act.isBuff ? Math.round(act.spiritCost * D[17]) : act.spiritCost);
@@ -1385,7 +1399,7 @@ function executePob2Build(
   const manaPerSecVal = Math.round(manaCast * aps);
   const netManaPerSec = Math.round((estManaRegenPerSec - manaPerSecVal) * 10) / 10;
   const effectiveMoveSpeedMod = Math.round(Math.max(0.3, Math.min(3.0, 1 + safeFinite(buf[44]) / 100)) * 100) / 100;
-  const [reqStr, reqDex, reqInt] = skipExtras ? [0, 0, 0] : estimateAttrRequirements(gear, state.skills, gi, actWs);
+  const [reqStr, reqDex, reqInt] = skipExtras ? [0, 0, 0] : estimateAttrRequirements(gear, state.skills, gi, actWs, state);
   if (trace) finalizeTrace(trace, buf, shield);
 
   const fireResShare = D[11] > 0 ? buf[18] * (D[11] / 100) : 0;

@@ -403,6 +403,14 @@ local function full_dps(output)
 	}
 end
 
+local function passive_ownership(spec)
+	local modes = setmetatable({}, OBJECT)
+	for id, node in pairs(spec.allocNodes) do
+		modes[tostring(id)] = node.allocMode or 0
+	end
+	return modes
+end
+
 function M.outputs()
 	if not has_build() then
 		error("no build is loaded", 0)
@@ -412,11 +420,14 @@ function M.outputs()
 	local env = b.calcsTab.mainEnv
 	return {
 		player = scalar_fields(output),
+		weaponSet = env.weaponSet,
+		passiveOwnership = passive_ownership(b.spec),
 		minion = output.Minion and scalar_fields(output.Minion) or null,
 		mainSkill = {
 			socketGroup = b.mainSocketGroup,
 			name = main_skill_name(b),
 			isMinion = env.player.mainSkill ~= nil and env.player.mainSkill.minion ~= nil,
+			skillId = env.player.mainSkill and env.player.mainSkill.activeEffect and env.player.mainSkill.activeEffect.grantedEffect.id or null,
 		},
 		socketGroups = socket_groups(),
 		fullDps = full_dps(output),

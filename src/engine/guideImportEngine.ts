@@ -7,7 +7,13 @@ import { NODE_NAME_KO } from '../utils/pob2Ko';
 import { buildPoe2Regex } from './regexEngine';
 
 type Named = { id: string; nameEn: string; nameKo: string };
-type GuidePassive = Named & { officialPassiveId?: string };
+export interface GuidePassive extends Named {
+  officialPassiveId?: string;
+  /** GGG BuildPassive ownership: 0 shared, 1–3 weapon sets. */
+  weaponSet?: 0 | 1 | 2 | 3;
+  levelInterval?: number | [number, number];
+  additionalText?: string;
+}
 export interface GuideGem extends Named {
   key: string;
   kind: 'active' | 'support';
@@ -18,6 +24,11 @@ export interface GuideStage {
 }
 export interface GuideOption {
   id: string; slot: string; stageId?: string; textEn: string; textKo: string | null; templateEn?: string; templateKo?: string;
+  /** Explicit weapon-set inventory linkage when a structured guide provides it. */
+  weaponSet?: 1 | 2 | 3;
+  slotX?: number;
+  slotY?: number;
+  uniqueName?: string;
 }
 export interface ImportedGuide {
   title: string; classId: string | null; ascendancyId: string | null;

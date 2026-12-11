@@ -7,6 +7,8 @@ export const BUILD_ITEM_TEXT_TOTAL_MAX_CHARS = 400000;
 const POB_CONFIG_MAX_ENTRIES = 600;
 const JEWEL_ITEMS_MAX_ENTRIES = 50;
 const ATTRIBUTE_CHOICES_MAX_ENTRIES = 600;
+export const BUILD_NODE_IDS_MAX_ENTRIES = 10000;
+export const BUILD_WEAPON_SET_NODE_IDS_MAX_ENTRIES = 5000;
 
 const GEAR_SLOTS: readonly GearSlotId[] = [
   'weapon',
@@ -28,6 +30,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const isText = (value: unknown): value is string => typeof value === 'string';
 
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
+
+const isBoundedTextList = (value: unknown, max: number): value is string[] =>
+  isTextList(value) && value.length <= max;
+
+const isNodeIdList = (value: unknown, max: number): value is string[] =>
+  isBoundedTextList(value, max) && value.every((id) => id.length > 0 && id.length <= 64);
 
 // Existing snapshots may carry up to 200 retired IDs alongside the current graph.
 function validAtlasIds(value: unknown): boolean {
@@ -143,10 +151,31 @@ const isCharmList = (value: unknown): boolean =>
 const isWeaponSetNodes = (value: unknown): boolean =>
   value === undefined ||
   (isRecord(value) &&
-    isTextList(value.set1) &&
-    value.set1.length <= 24 &&
-    isTextList(value.set2) &&
-    value.set2.length <= 24);
+    isNodeIdList(value.set1, BUILD_WEAPON_SET_NODE_IDS_MAX_ENTRIES) &&
+    isNodeIdList(value.set2, BUILD_WEAPON_SET_NODE_IDS_MAX_ENTRIES) &&
+    (value.set3 === undefined || isNodeIdList(value.set3, BUILD_WEAPON_SET_NODE_IDS_MAX_ENTRIES)) &&
+    value.set1.length + value.set2.length + (Array.isArray(value.set3) ? value.set3.length : 0) <= BUILD_NODE_IDS_MAX_ENTRIES);
+
+const isWeaponSetShared = (value: unknown): boolean =>
+  value === undefined || (isRecord(value) && typeof value.weapon === 'boolean' && typeof value.offhand === 'boolean');
+
+const isFormatDiagnostics = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    (value.source === 'official_character' || value.source === 'pob2_xml' || value.source === 'ggg_build') &&
+    (value.duplicateNodeIds === undefined || isNodeIdList(value.duplicateNodeIds, BUILD_NODE_IDS_MAX_ENTRIES)) &&
+    (value.unknownNodeIds === undefined || isNodeIdList(value.unknownNodeIds, BUILD_NODE_IDS_MAX_ENTRIES)) &&
+    (value.unsupportedWeaponSets === undefined ||
+      (Array.isArray(value.unsupportedWeaponSets) && value.unsupportedWeaponSets.length <= 100 &&
+        value.unsupportedWeaponSets.every((set) => isWholeInRange(set, 1, 100)))) &&
+    (value.verificationBlockedReasons === undefined || isBoundedTextList(value.verificationBlockedReasons, 100)));
+
+const isPassivePointBudget = (value: unknown): boolean =>
+  value === undefined ||
+  (isRecord(value) &&
+    isWholeInRange(value.questPassivePoints, 0, 24) &&
+    (value.ordinaryPoints === undefined || isWholeInRange(value.ordinaryPoints, 0, 300)) &&
+    (value.source === 'character' || value.source === 'manual' || value.source === 'assumed_endgame'));
 
 export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
   if (!isRecord(value)) return false;
@@ -168,9 +197,11 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     (value.notes === undefined || (isText(value.notes) && value.notes.length <= BUILD_NOTES_MAX_CHARS)) &&
     (value.config === undefined || isRecord(value.config)) &&
     (value.patchMode === undefined || value.patchMode === '0.5' || value.patchMode === '1.0') &&
+    (value.treeVersion === undefined || (isText(value.treeVersion) && value.treeVersion.length <= 32)) &&
     (value.activeWeaponSet === undefined || value.activeWeaponSet === 1 || value.activeWeaponSet === 2) &&
     (value.weaponSet2 === undefined ||
       (isRecord(value.weaponSet2) && isGearSlotItem(value.weaponSet2.weapon) && isGearSlotItem(value.weaponSet2.offhand))) &&
+    isWeaponSetShared(value.weaponSet2Shared) &&
     isFlaskList(value.flasks) &&
     isCharmList(value.charms) &&
     (value.itemStash === undefined ||
@@ -192,7 +223,10 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isText(gs.id) &&
             isText(gs.nameKo) &&
             isRecord(gs.gear) &&
-            GEAR_SLOTS.every((slot) => isGearSlotItem((gs.gear as Record<string, unknown>)[slot])),
+            GEAR_SLOTS.every((slot) => isGearSlotItem((gs.gear as Record<string, unknown>)[slot])) &&
+            (gs.weaponSet2 === undefined ||
+              (isRecord(gs.weaponSet2) && isGearSlotItem(gs.weaponSet2.weapon) && isGearSlotItem(gs.weaponSet2.offhand))) &&
+            isWeaponSetShared(gs.weaponSet2Shared),
         ))) &&
     (value.activeGearSetId === undefined || isText(value.activeGearSetId)) &&
     isWeaponSetNodes(value.weaponSetNodes) &&
@@ -205,7 +239,8 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             isRecord(spec) &&
             isText(spec.id) &&
             isText(spec.nameKo) &&
-            isTextList(spec.allocatedNodeIds) &&
+            isNodeIdList(spec.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
+            (spec.treeVersion === undefined || (isText(spec.treeVersion) && spec.treeVersion.length <= 32)) &&
             isRecord(spec.socketedJewels) &&
             Object.values(spec.socketedJewels).every(isText) &&
             isWeaponSetNodes(spec.weaponSetNodes) &&
@@ -219,7 +254,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
     isAttributeNodeChoices(value.attributeNodeChoices) &&
     isPobConfig(value.pobConfig) &&
     isPobConfig(value.pobMappedAtImport) &&
-    isTextList(value.allocatedNodeIds) &&
+    isNodeIdList(value.allocatedNodeIds, BUILD_NODE_IDS_MAX_ENTRIES) &&
     isRecord(value.socketedJewels) &&
     Object.values(value.socketedJewels).every(isText) &&
     isRecord(gear) &&
@@ -245,12 +280,17 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
         (setup.groupName === undefined || isText(setup.groupName)) &&
         (setup.includeInFullDps === undefined || typeof setup.includeInFullDps === 'boolean') &&
         (setup.weaponSet === undefined || setup.weaponSet === 'both' || setup.weaponSet === 1 || setup.weaponSet === 2) &&
+        (setup.weaponSetExcluded === undefined || typeof setup.weaponSetExcluded === 'boolean') &&
         (setup.disabledSupportIndices === undefined ||
           (Array.isArray(setup.disabledSupportIndices) &&
             setup.disabledSupportIndices.every((idx) => isWholeInRange(idx, 0, 4)))) &&
         (setup.grantedBySlot === undefined || GEAR_SLOTS.includes(setup.grantedBySlot as GearSlotId)) &&
+        (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2) &&
         (setup.count === undefined || isWholeInRange(setup.count, 1, 50)),
-    )
+    ) &&
+    isFormatDiagnostics(value.formatDiagnostics) &&
+    isPassivePointBudget(value.passivePointBudget) &&
+    (value.ascendancyPointBudget === undefined || isWholeInRange(value.ascendancyPointBudget, 0, 8))
   );
 }
 

@@ -175,8 +175,8 @@ export function BuildComparePanel({ store }: PanelProps) {
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    onClick={() => {
-                      const res = store.rebaseAiProposal(comparedProposal.id);
+                    onClick={async () => {
+                      const res = await store.rebaseAiProposal(comparedProposal.id);
                       if (res.ok) store.setPob2CompareFromProposal(comparedProposal.id);
                     }}
                   >

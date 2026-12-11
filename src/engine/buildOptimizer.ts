@@ -33,6 +33,9 @@ import {
   type FloorEvaluationResult,
   type HardFloorSpec,
 } from './buildFloors';
+import { weaponSetScenario } from './weaponSetScenario';
+import { pob2VerificationBlockers } from './pob2XmlCodec';
+import { validatePassiveAllocations } from './buildTreeExtras';
 import { calculatePob2Build, computeOptimalSupportLinks } from './pob2Engine';
 
 export type OptimizerObjective = 'dps' | 'ehp' | 'balanced' | 'max_hit';
@@ -548,6 +551,8 @@ export function runBuildOptimization(
   req: BuildOptimizerRequest = {},
   hooks: BuildOptimizerHooks = {},
 ): BuildOptimizationResult {
+  const blockers = pob2VerificationBlockers(baseState);
+  if (blockers.length) throw new Error(blockers.join(' · '));
   const startedAt = performance.now();
   const seed = req.seed ?? 20261210;
   const rng = mulberry32(seed);
@@ -566,12 +571,8 @@ export function runBuildOptimization(
     allowSelfAppliedDebuffs: req.allowSelfAppliedDebuffs ?? false,
     gemsData: bundle.gems,
   });
-  // Clear weapon-set split passives during main-tree optimization so disconnected weapon-set
-  // nodes cannot silently bypass pointCap, respecLimit, or tree connectivity checks.
-  const evalBaseState: Pob2BuildState = {
-    ...rawEvalBaseState,
-    weaponSetNodes: { set1: [], set2: [] },
-  };
+  const evalBaseState = rawEvalBaseState;
+  const hasWeaponBranches = Boolean(baseState.weaponSetNodes?.set1.length || baseState.weaponSetNodes?.set2.length);
   const sockNames = socketableNames(bundle.socketables);
 
   const cls = bundle.tree.classes.find((c) => c.id === evalBaseState.classId) ?? bundle.tree.classes[0];
@@ -661,7 +662,7 @@ export function runBuildOptimization(
         equippedSlot = gearSlotFromPobItemText(slotId, uniq.rawText, sockNames);
       }
       if (equippedSlot) {
-        if (isWs2 && (slotId === 'weapon' || slotId === 'offhand')) {
+        if (isWs2 && (slotId === 'weapon' || slotId === 'offhand') && !baseState.weaponSet2Shared?.[slotId]) {
           nextWeaponSet2 = nextWeaponSet2 ?? createWeaponSet2FromGear(nextGear);
           nextWeaponSet2[slotId] = equippedSlot;
         } else {
@@ -691,6 +692,20 @@ export function runBuildOptimization(
 
     let extraViolation = 0;
     const extraBottlenecksKo: string[] = [];
+    if (hasWeaponBranches) {
+      if (validatePassiveAllocations(bundle.tree, nextState).length) {
+        extraViolation += 10;
+        extraBottlenecksKo.push('기존 무기 세트 가지의 연결 또는 포인트 조건을 유지할 수 없습니다.');
+      } else {
+        const alternate = weaponSetScenario(nextState, nextState.activeWeaponSet === 2 ? 1 : 2, undefined, bundle.gems);
+        const otherReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, alternate);
+        const otherFloors = evaluateHardFloors(floorInputFromTsReport(otherReport, alternate), floorSpec);
+        if (!otherFloors.feasible) {
+          extraViolation += otherFloors.violationScore;
+          extraBottlenecksKo.push(`무기 세트 ${alternate.activeWeaponSet}의 생존·사용 조건 미달`);
+        }
+      }
+    }
     if (!steiner.connected) {
       extraViolation += 10;
       extraBottlenecksKo.push('패시브 트리 연결성 불일치');

@@ -54,10 +54,12 @@ export interface PobFullDps {
 }
 
 export interface PobOutputs {
+  weaponSet?: 1 | 2;
+  passiveOwnership?: Record<string, number>;
   calcMode?: string;
   player: PobOutputMap;
   minion: PobOutputMap | null;
-  mainSkill: { socketGroup: number; name: string | null; isMinion: boolean };
+  mainSkill: { socketGroup: number; name: string | null; skillId?: string | null; isMinion: boolean };
   socketGroups: PobSocketGroupInfo[];
   fullDps: PobFullDps | null;
   warnings: string[];

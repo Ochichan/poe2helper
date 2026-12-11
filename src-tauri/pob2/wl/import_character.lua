@@ -61,11 +61,16 @@ local function validate_character(input)
 			error("character.passives." .. field .. " must be an object", 0)
 		end
 	end
+	local specialisedCount = 0
 	for setName, nodes in pairs(input.passives.specialisations) do
-		array(nodes, "character.passives.specialisations." .. tostring(setName), 24)
-		if next(nodes) and setName ~= "set1" and setName ~= "set2" then
+		array(nodes, "character.passives.specialisations." .. tostring(setName), 5000)
+		for _ in ipairs(nodes) do specialisedCount = specialisedCount + 1 end
+		if next(nodes) and setName ~= "set1" and setName ~= "set2" and setName ~= "set3" then
 			error("unsupported passive weapon set: " .. tostring(setName), 0)
 		end
+	end
+	if specialisedCount > 5000 then
+		error("character.passives.specialisations has more than 5000 entries", 0)
 	end
 	return input
 end
@@ -89,6 +94,25 @@ end
 
 function M.importCharacter(args)
 	local character = validate_character(copyTable(args.character or args))
+	local set3 = character.passives.specialisations.set3
+	-- The pinned PoB2 importer supports only sets I/II. Do not let a third-set node
+	-- fall back to shared ownership inside PoB; the TypeScript caller retains set3.
+	character.passives.specialisations.set3 = nil
+	if set3 and next(set3) then
+		local excluded = {}
+		for _, id in ipairs(set3) do excluded[id] = true end
+		local function supported(nodes)
+			local kept = {}
+			for _, id in ipairs(nodes) do
+				if not excluded[id] then kept[#kept + 1] = id end
+			end
+			return kept
+		end
+		character.passives.hashes = supported(character.passives.hashes)
+		for key, nodes in pairs(character.passives.specialisations) do
+			character.passives.specialisations[key] = supported(nodes)
+		end
+	end
 	local previous
 	if wl.hasBuild() then
 		local current = wl.build()
@@ -113,6 +137,12 @@ function M.importCharacter(args)
 		wl.recalc()
 		local importedSummary = wl.summary()
 		local limitations = {}
+		if set3 and next(set3) then
+			limitations[#limitations + 1] = string.format(
+				"preserved %d set3 passive hashes outside pinned PoB2 verification",
+				#set3
+			)
+		end
 		local importedCharacterGroups = 0
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
 			if not group.source then importedCharacterGroups = importedCharacterGroups + 1 end

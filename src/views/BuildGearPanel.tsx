@@ -295,6 +295,17 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
             </div>
           </div>
 
+          {activeWeaponSet === 2 && (['weapon', 'offhand'] as const).map(slot => (
+            <label key={slot}>
+              <input type="checkbox" checked={pob.weaponSet2Shared?.[slot] ?? false}
+                onChange={event => {
+                  const shared = event.currentTarget.checked;
+                  store.setPob2State(prev => ({
+                    ...prev, weaponSet2Shared: { weapon: false, offhand: false, ...prev.weaponSet2Shared, [slot]: shared },
+                  }));
+                }} /> {slot === 'weapon' ? '주 무기' : '보조 장비'}를 I와 공유
+            </label>
+          ))}
           <span className="telemetry-divider" />
 
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

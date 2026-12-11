@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseBuildGuide } from '../src/engine/guideImportEngine';
-import { officialGuideFromImport, workstationFromGuide } from '../src/engine/guideExport';
+import { officialGuideFromImport, officialPassivesFromBuildState, workstationFromGuide } from '../src/engine/guideExport';
+import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { serializeOfficialBuildJson } from '../src/engine/buildCalcEngine';
 import { isEmptyGearSlot } from '../src/engine/pobItemText';
 import { getNextGuideGem, readGuideProgress, saveGuideProgress } from '../src/services/guideProgress';
@@ -49,6 +50,48 @@ it('exports actual level ranges, translated notes and armour options to .build f
     expect.objectContaining({ id: 'Metadata/Items/Gems/SkillGemArc', level_interval: [61, 100] }),
   ]));
   expect(output.inventory_slots).toContainEqual(expect.objectContaining({ inventory_id: 'Helm1', level_interval: [1, 60] }));
+});
+
+it.each([2, 3] as const)('exports structured passive ownership and inventory linkage for set %i', (weaponSet) => {
+  const passive = guide.passives[0];
+  const result = officialGuideFromImport({
+    ...guide,
+    passives: [{ ...passive, weaponSet, levelInterval: [20, 100], additionalText: 'boss branch' }],
+    options: [{
+      id: 'scoped-weapon', slot: 'Weapon', weaponSet, textEn: 'boss weapon', textKo: null,
+      slotX: 1, slotY: 0, uniqueName: 'Test Unique',
+    }],
+  }, 'Sorceress', '');
+  expect(result.passives).toContainEqual(expect.objectContaining({
+    weapon_set: weaponSet,
+    level_interval: [20, 100],
+    additional_text: 'boss branch',
+  }));
+  expect(result.inventory_slots).toContainEqual(expect.objectContaining({
+    inventory_id: `Weapon${weaponSet}`,
+    slot_x: 1,
+    slot_y: 0,
+    unique_name: 'Test Unique',
+  }));
+});
+
+it('exports active workstation passives with ownership only when the official ID mapping is complete', () => {
+  const state = createInitialPob2State();
+  const passiveId = guide.passives[0].id;
+  const result = officialPassivesFromBuildState({
+    ...state,
+    allocatedNodeIds: [],
+    weaponSetNodes: { set1: [passiveId], set2: [] },
+  });
+  expect(result).toMatchObject({ blocked: false, warnings: [] });
+  expect(result.passives).toContainEqual(expect.objectContaining({ weapon_set: 1 }));
+
+  const third = officialPassivesFromBuildState({
+    ...state,
+    allocatedNodeIds: [],
+    weaponSetNodes: { set1: [], set2: [], set3: [passiveId] },
+  });
+  expect(third).toMatchObject({ blocked: false, warnings: [], passives: [{ weapon_set: 3, id: 'passive_keystone_mind_over_matter' }] });
 });
 
 it('closes open level ranges at the next starting level and clears a superseded ascendancy', () => {

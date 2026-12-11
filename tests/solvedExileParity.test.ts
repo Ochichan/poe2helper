@@ -154,6 +154,12 @@ Item Level: 83
         ...valid,
         weaponSetNodes: { set1: Array.from({ length: 25 }, (_, i) => String(i)), set2: [] },
       }),
+    ).toBe(true);
+    expect(
+      isCompleteBuildState({
+        ...valid,
+        weaponSetNodes: { set1: Array.from({ length: 5001 }, (_, i) => String(i)), set2: [] },
+      }),
     ).toBe(false);
     expect(isCompleteBuildState({ ...valid, charms: Array.from({ length: 7 }, () => createDefaultCharms(1)[0]) })).toBe(false);
   });

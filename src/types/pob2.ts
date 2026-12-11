@@ -10,6 +10,11 @@ export interface Pob2TreeNode {
   group: number;
   orbit: number;
   orbitIndex: number;
+  containJewelSocket?: boolean;
+  isFreeAllocate?: boolean;
+  isMultipleChoiceOption?: boolean;
+  isMultipleChoice?: boolean;
+  isOnlyImage?: boolean;
   /** Present in the separate read-only 1.0 launch tree, never required by the calculator tree. */
   officialPassiveId?: string;
   officialAscendancyId?: string;
@@ -81,6 +86,7 @@ export interface Pob2TreeData {
 }
 
 export interface Pob2ActiveSkill {
+  weaponTypes?: string[];
   id: string;
   name: string;
   nameKo: string;
@@ -122,6 +128,7 @@ export interface Pob2SupportGem {
 }
 
 export interface Pob2GemsData {
+  weaponTypesByBase?: Record<string, string>;
   version: string;
   activeSkills: Pob2ActiveSkill[];
   supportGems: Pob2SupportGem[];
@@ -213,8 +220,12 @@ export interface SkillLinkSetup {
   groupName?: string;
   includeInFullDps?: boolean;
   weaponSet?: 'both' | 1 | 2;
+  /** PoB2 group has both set1 and set2 disabled. Distinct from disabling the whole group. */
+  weaponSetExcluded?: boolean;
   disabledSupportIndices?: number[];
   grantedBySlot?: GearSlotId;
+  /** Weapon set containing the item which granted this group, when source metadata identifies it. */
+  grantedWeaponSet?: 1 | 2;
   count?: number;
 }
 
@@ -258,6 +269,8 @@ export interface Pob2GearSet {
     weapon: EquippedGearSlot;
     offhand: EquippedGearSlot;
   };
+  /** A true slot in weapon set II refers to the corresponding set I item. */
+  weaponSet2Shared?: Pob2WeaponSetSharedSlots;
   flasks?: Pob2FlaskSlot[];
   charms?: Pob2CharmSlot[];
 }
@@ -265,6 +278,30 @@ export interface Pob2GearSet {
 export interface Pob2WeaponSetNodes {
   set1: string[];
   set2: string[];
+  /** Preserved 1.0 input. The embedded 0.5 PoB2 engine cannot calculate this set. */
+  set3?: string[];
+}
+
+export interface Pob2WeaponSetSharedSlots {
+  weapon: boolean;
+  offhand: boolean;
+}
+
+export interface Pob2FormatDiagnostics {
+  source: 'official_character' | 'pob2_xml' | 'ggg_build';
+  duplicateNodeIds?: string[];
+  unknownNodeIds?: string[];
+  unsupportedWeaponSets?: number[];
+  verificationBlockedReasons?: string[];
+}
+
+export interface Pob2PassivePointBudget {
+  /** Weapon-set quest points actually earned (0-24 in the currently verified campaign). */
+  questPassivePoints: number;
+  /** Optional authoritative/manual total; otherwise level - 1 + questPassivePoints is used. */
+  ordinaryPoints?: number;
+  /** Assumed endgame progress is displayed as an assumption, never as observed character data. */
+  source: 'character' | 'manual' | 'assumed_endgame';
 }
 
 export interface Pob2TreeSpec {
@@ -273,6 +310,7 @@ export interface Pob2TreeSpec {
   allocatedNodeIds: string[];
   socketedJewels: Record<string, string>;
   weaponSetNodes?: Pob2WeaponSetNodes;
+  treeVersion?: string;
   anointedNodeId?: string | null;
   attributeNodeChoices?: Record<string, 'str' | 'dex' | 'int'>;
   jewelItems?: Record<string, string>;
@@ -331,6 +369,8 @@ export interface Pob2BuildState {
   notes?: string;
   config?: Pob2BuildConfig;
   patchMode?: Pob2PatchMode;
+  /** Passive tree version attached to imported ownership data. */
+  treeVersion?: string;
   /** Saved while previewing 1.0 so returning to 0.5 restores the build's estimate settings. */
   patch05EstimateRules?: Pick<Pob2BuildState, 'rule10ZeroTreeCrit' | 'rule10AllowDupSupports'>;
   activeWeaponSet?: 1 | 2;
@@ -338,6 +378,8 @@ export interface Pob2BuildState {
     weapon: EquippedGearSlot;
     offhand: EquippedGearSlot;
   };
+  /** A true slot in weapon set II refers to the corresponding set I item. */
+  weaponSet2Shared?: Pob2WeaponSetSharedSlots;
   flasks?: Pob2FlaskSlot[];
   charms?: Pob2CharmSlot[];
   itemStash?: Pob2StashedItem[];
@@ -353,6 +395,12 @@ export interface Pob2BuildState {
   pobConfig?: Record<string, number | boolean | string>;
   /** Import-time mapped defaults omitted on export while unchanged. */
   pobMappedAtImport?: Record<string, number | boolean | string>;
+  /** Persistent loss/compatibility facts used to prevent unsupported precise verification. */
+  formatDiagnostics?: Pob2FormatDiagnostics;
+  /** Progress-aware passive limits. Missing means only structural/default set limits are enforced. */
+  passivePointBudget?: Pob2PassivePointBudget;
+  /** Earned primary ascendancy points, independent of campaign weapon-set rewards. */
+  ascendancyPointBudget?: number;
 }
 
 export interface LinkExpansionStep {

@@ -18,6 +18,7 @@ pub const ALLOWED_MCP_TOOLS: &[&str] = &[
     "get_calcs_breakdown",
     "rank_passive_nodes",
     "search_passive_nodes",
+    "optimize_weapon_set_passives",
     "search_gems_and_gear",
     "evaluate_all_skills",
     "optimize_support_links",

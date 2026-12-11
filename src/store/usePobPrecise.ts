@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { exportPob2XmlDetailed } from '../engine/pob2XmlCodec';
+import { exportPob2XmlDetailed, pob2VerificationBlockers } from '../engine/pob2XmlCodec';
 import { hasPob2Engine, pob2Exclusive, pob2Status } from '../services/pob2Bridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { Pob2BuildState } from '../types/pob2';
@@ -73,11 +73,14 @@ async function runWithBuild<T>(
 }
 
 /** Run against the build captured when a search started, including outside the build tab. */
-export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>): Promise<T> {
+export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>, acceptLoadWarning?: (message: string) => boolean): Promise<T> {
+  const blockers = pob2VerificationBlockers(state);
+  if (blockers.length) throw new Error(blockers.join(' · '));
   const { xml, warnings } = exportPob2XmlDetailed(state, bundle);
   if (warnings.length) throw new Error(warnings.join(' · '));
   return pob2Exclusive(call => runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
-    if (loaded?.warnings.length) throw new Error(loaded.warnings.join(' · '));
+    const errors = loaded?.warnings.filter(message => !acceptLoadWarning?.(message));
+    if (errors?.length) throw new Error(errors.join(' · '));
     return job(run);
   }));
 }
@@ -110,10 +113,12 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   const exported = useMemo(() => {
     if (!available || !(enabled || forced) || !bundle) return null;
     try {
+      const blockers = pob2VerificationBlockers(state);
+      if (blockers.length) throw new Error(blockers.join(' · '));
       const res = exportPob2XmlDetailed(state, bundle);
       return { xml: res.xml, fingerprint: fingerprintOf(res.xml), warnings: res.warnings };
     } catch (err) {
-      return { xml: '', fingerprint: `error:${String(err)}`, warnings: [] as string[] };
+      return { xml: '', fingerprint: `error:${String(err)}`, warnings: [err instanceof Error ? err.message : String(err)] };
     }
   }, [available, enabled, forced, bundle, state]);
 
@@ -148,7 +153,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   useEffect(() => {
     if (!exported) return;
     if (!exported.xml) {
-      setView((v) => ({ ...v, state: 'error', error: 'PoB2 XML을 만들지 못했습니다.', stale: true }));
+      setView((v) => ({ ...v, state: 'error', error: exported.warnings.join(' · ') || 'PoB2 XML을 만들지 못했습니다.', outputs: null, summary: null, stale: true }));
       return;
     }
     if (resultFingerprint.current === exported.fingerprint) {

@@ -249,7 +249,7 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
 ];
 
 function withAddedModOnSlot(state: Pob2BuildState, slotId: GearSlotId, modLine: string): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand')) {
+  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand') && !state.weaponSet2Shared?.[slotId]) {
     return {
       ...state,
       weaponSet2: {
@@ -274,7 +274,7 @@ function withAddedModOnSlot(state: Pob2BuildState, slotId: GearSlotId, modLine: 
 }
 
 function withReplacedSlot(state: Pob2BuildState, slotId: GearSlotId, candidate: EquippedGearSlot): Pob2BuildState {
-  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand')) {
+  if (state.activeWeaponSet === 2 && state.weaponSet2 && (slotId === 'weapon' || slotId === 'offhand') && !state.weaponSet2Shared?.[slotId]) {
     return {
       ...state,
       weaponSet2: {

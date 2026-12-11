@@ -11,6 +11,7 @@ import type {
   Pob2FlaskSlot,
   Pob2JewelItem,
   Pob2TreeSpec,
+  Pob2WeaponSetNodes,
   SkillLinkSetup,
 } from '../types/pob2';
 import {
@@ -76,7 +77,6 @@ const NOTES_MAX_CHARS = 20000;
 const MAX_IMPORT_FLASKS = 5;
 const MAX_IMPORT_CHARMS = 6;
 const MAX_IMPORT_SPECS = 20;
-const MAX_WEAPON_SET_NODES = 24;
 const MAX_JEWEL_ITEMS = 50;
 const MAX_ATTRIBUTE_CHOICES = 600;
 const MAX_CONFIG_ENTRIES = 600;
@@ -287,10 +287,11 @@ export interface Pob2XmlExport {
 
 interface SpecSnapshot {
   title: string;
+  treeVersion?: string;
   allocatedNodeIds: string[];
   socketedJewels: Record<string, string>;
   jewelItems: Record<string, string>;
-  weaponSetNodes?: { set1: string[]; set2: string[] };
+  weaponSetNodes?: Pob2WeaponSetNodes;
   anointedNodeId?: string | null;
   attributeNodeChoices: Record<string, 'str' | 'dex' | 'int'>;
 }
@@ -298,6 +299,7 @@ interface SpecSnapshot {
 function snapshotOfActive(state: Pob2BuildState, title: string): SpecSnapshot {
   return {
     title,
+    treeVersion: state.treeVersion,
     allocatedNodeIds: state.allocatedNodeIds,
     socketedJewels: state.socketedJewels,
     jewelItems: state.jewelItems ?? {},
@@ -310,6 +312,7 @@ function snapshotOfActive(state: Pob2BuildState, title: string): SpecSnapshot {
 function snapshotOfSpec(spec: Pob2TreeSpec): SpecSnapshot {
   return {
     title: spec.nameKo,
+    treeVersion: spec.treeVersion,
     allocatedNodeIds: spec.allocatedNodeIds,
     socketedJewels: spec.socketedJewels,
     jewelItems: spec.jewelItems ?? {},
@@ -540,6 +543,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   };
 
   const slotRefs: Array<{ name: string; itemId: number; active?: boolean }> = [];
+  const primaryWeaponItemIds: Partial<Record<'weapon' | 'offhand', number>> = {};
   const anointName = treeNodeName(bundle, state.anointedNodeId) ?? null;
   for (const slotId of GEAR_SLOT_ORDER) {
     const slot = state.gear[slotId];
@@ -547,14 +551,21 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     const text = withReport(slot.nameKo, (onUntranslated) =>
       buildPobItemText(slot, { names, anointName: slotId === 'amulet' ? anointName : undefined, onUntranslated }),
     );
-    slotRefs.push({ name: SLOT_TO_POB_NAME[slotId], itemId: addItem(text) });
+    const itemId = addItem(text);
+    slotRefs.push({ name: SLOT_TO_POB_NAME[slotId], itemId });
+    if (slotId === 'weapon' || slotId === 'offhand') primaryWeaponItemIds[slotId] = itemId;
   }
-  if (state.weaponSet2) {
-    const swaps: Array<[string, EquippedGearSlot]> = [
-      ['Weapon 1 Swap', state.weaponSet2.weapon],
-      ['Weapon 2 Swap', state.weaponSet2.offhand],
+  if (state.weaponSet2 || state.weaponSet2Shared) {
+    const swaps: Array<[string, 'weapon' | 'offhand', EquippedGearSlot | undefined]> = [
+      ['Weapon 1 Swap', 'weapon', state.weaponSet2?.weapon],
+      ['Weapon 2 Swap', 'offhand', state.weaponSet2?.offhand],
     ];
-    for (const [name, slot] of swaps) {
+    for (const [name, slotId, slot] of swaps) {
+      if (state.weaponSet2Shared?.[slotId]) {
+        const itemId = primaryWeaponItemIds[slotId];
+        if (itemId) slotRefs.push({ name, itemId });
+        continue;
+      }
       if (slot && !isEmptyGearSlot(slot)) {
         const text = withReport(slot.nameKo, (onUntranslated) => buildPobItemText(slot, { names, onUntranslated }));
         slotRefs.push({ name, itemId: addItem(text) });
@@ -599,7 +610,7 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const ascDef = requestedClass ? ownValue(classDef.ascendancies, state.ascendancyId) : undefined;
   if (requestedClass && state.ascendancyId && !ascDef) warnings.push(`전직 '${state.ascendancyId}'은 PoB2 ${ACTIVE_TREE_LABEL} 트리에 없어 전직 없음으로 내보냈습니다.`);
 
-  const treeVersion = POB2_TREE_VERSIONS.includes(bundle?.tree.version ?? '') ? bundle!.tree.version : POB2_TREE_VERSION;
+  const defaultTreeVersion = state.treeVersion ?? (POB2_TREE_VERSIONS.includes(bundle?.tree.version ?? '') ? bundle!.tree.version : POB2_TREE_VERSION);
   const mainIndex = Math.max(1, state.skills.findIndex((s) => s.id === state.activeSkillSetupId) + 1);
   const secondSet = state.activeWeaponSet === 2;
 
@@ -620,10 +631,11 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   specs.forEach((spec, specIdx) => {
     const ws1 = (spec.weaponSetNodes?.set1 ?? []).filter((id) => /^\d+$/.test(id));
     const ws2 = (spec.weaponSetNodes?.set2 ?? []).filter((id) => /^\d+$/.test(id));
-    const allNodes = [...new Set([...spec.allocatedNodeIds.filter((id) => /^\d+$/.test(id)), ...ws1, ...ws2])];
+    const ws3 = (spec.weaponSetNodes?.set3 ?? []).filter((id) => /^\d+$/.test(id));
+    const allNodes = [...new Set([...spec.allocatedNodeIds.filter((id) => /^\d+$/.test(id)), ...ws1, ...ws2, ...ws3])];
     w.open('Spec', {
       title: spec.title,
-      treeVersion,
+      treeVersion: spec.treeVersion ?? defaultTreeVersion,
       classId: classDef.id,
       ascendClassId: ascDef?.index ?? 0,
       classInternalId: classDef.id,
@@ -635,6 +647,10 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     });
     if (ws1.length > 0) w.leaf('WeaponSet1', { nodes: ws1.join(',') });
     if (ws2.length > 0) w.leaf('WeaponSet2', { nodes: ws2.join(',') });
+    if (ws3.length > 0) {
+      w.leaf('WeaponSet3', { nodes: ws3.join(',') });
+      warnings.push(`트리 '${spec.title}'의 무기 세트 III ${ws3.length}개는 원본 보존용으로 내보냈지만 내장 PoB2 ${ACTIVE_TREE_LABEL}에서는 계산할 수 없습니다.`);
+    }
     w.open('Sockets');
     for (const [nodeId, itemId] of specJewelIds[specIdx]) w.leaf('Socket', { nodeId, itemId });
     w.close('Sockets');
@@ -682,8 +698,13 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
       includeInFullDPS: setup.includeInFullDps === true,
       label: setup.nameKo,
       groupCount: count,
-      set1: setup.weaponSet !== 2,
-      set2: setup.weaponSet !== 1,
+      set1: setup.weaponSetExcluded ? false : setup.weaponSet !== 2,
+      set2: setup.weaponSetExcluded ? false : setup.weaponSet !== 1,
+      slot: setup.grantedBySlot
+        ? setup.grantedWeaponSet === 2 && (setup.grantedBySlot === 'weapon' || setup.grantedBySlot === 'offhand')
+          ? `${SLOT_TO_POB_NAME[setup.grantedBySlot]} Swap`
+          : SLOT_TO_POB_NAME[setup.grantedBySlot]
+        : undefined,
       mainActiveSkill: 1,
       mainActiveSkillCalcs: 1,
     });
@@ -848,6 +869,16 @@ export interface Pob2XmlImport {
   warnings: string[];
 }
 
+/** Reasons the pinned two-set PoB2 engine must not be presented as an exact verification. */
+export function pob2VerificationBlockers(state: Pob2BuildState): string[] {
+  const reasons = new Set(state.formatDiagnostics?.verificationBlockedReasons ?? []);
+  const sets = [state.weaponSetNodes, ...(state.treeSpecs ?? []).map((spec) => spec.weaponSetNodes)];
+  if (sets.some((nodes) => (nodes?.set3?.length ?? 0) > 0)) {
+    reasons.add('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
+  }
+  return [...reasons];
+}
+
 interface ParsedSpec {
   title: string;
   treeVersion: string;
@@ -856,6 +887,7 @@ interface ParsedSpec {
   nodes: string[];
   weaponSet1: string[];
   weaponSet2: string[];
+  weaponSet3: string[];
   jewelItemIds: Record<string, string>;
   attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
   anointedNode?: string;
@@ -882,10 +914,10 @@ function readSpec(node: XmlNode): ParsedSpec {
   }
 
   const nodes = idList(attr(node, 'nodes'));
-  const weaponSets: [string[], string[]] = [[], []];
+  const weaponSets: [string[], string[], string[]] = [[], [], []];
   for (const child of childNodes(node)) {
     const m = /^WeaponSet(\d)$/.exec(child.tag);
-    if (m && (m[1] === '1' || m[1] === '2')) weaponSets[Number(m[1]) - 1] = idList(attr(child, 'nodes'));
+    if (m && (m[1] === '1' || m[1] === '2' || m[1] === '3')) weaponSets[Number(m[1]) - 1] = idList(attr(child, 'nodes'));
   }
   // Older exports of this app wrote the weapon sets as attributes.
   if (weaponSets[0].length === 0) weaponSets[0] = idList(attr(node, 'weaponSet1Nodes'));
@@ -913,6 +945,7 @@ function readSpec(node: XmlNode): ParsedSpec {
     nodes,
     weaponSet1: weaponSets[0],
     weaponSet2: weaponSets[1],
+    weaponSet3: weaponSets[2],
     jewelItemIds,
     attributeChoices,
     anointedNode: attr(node, 'anointedNode'),
@@ -1000,6 +1033,10 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const oldFormat = root.tag === 'PathOfBuilding';
 
   const warnings: string[] = [];
+  const duplicateNodeIds = new Set<string>();
+  const unknownNodeIds = new Set<string>();
+  const unsupportedWeaponSets = new Set<number>();
+  const verificationBlockedReasons = new Set<string>();
   const base = createInitialPob2State();
   const names = socketableNames(bundle?.socketables);
   const build = firstChild(root, 'Build');
@@ -1011,7 +1048,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     warnings.push(`트리 스펙 ${specs.length}개 중 앞의 ${MAX_IMPORT_SPECS}개만 가져왔습니다.`);
     specs = specs.slice(0, MAX_IMPORT_SPECS);
   }
-  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: POB2_TREE_VERSION, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], jewelItemIds: {}, attributeChoices: {} });
+  if (specs.length === 0) specs.push({ title: 'Default', treeVersion: POB2_TREE_VERSION, className: null, ascendancyName: null, nodes: [], weaponSet1: [], weaponSet2: [], weaponSet3: [], jewelItemIds: {}, attributeChoices: {} });
   const activeSpecIndex = Math.min(specs.length, Math.max(1, Math.floor(attrNumber(treeNode, 'activeSpec') ?? 1))) - 1;
   const activeSpec = specs[activeSpecIndex];
 
@@ -1062,6 +1099,9 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     return slot;
   };
   let weaponSet2: Pob2BuildState['weaponSet2'];
+  let weaponSet2Shared: Pob2BuildState['weaponSet2Shared'];
+  const primaryWeaponRefs: Partial<Record<'weapon' | 'offhand', string>> = {};
+  const swapWeaponRefs: Partial<Record<'weapon' | 'offhand', string>> = {};
   let amuletAnointName: string | null = null;
   const flaskRefs: Array<{ index: number; text: string; enabled: boolean }> = [];
   const charmRefs: Array<{ index: number; text: string; enabled: boolean }> = [];
@@ -1078,6 +1118,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     const flask = /^flask (\d+)$/.exec(lower);
     const charm = /^charm (\d+)$/.exec(lower);
     if (mapped) {
+      if (mapped === 'weapon' || mapped === 'offhand') primaryWeaponRefs[mapped] = itemId;
       if (mapped === 'amulet') {
         amuletAnointName = findAllocatesName(text);
         const resolved = amuletAnointName ? anointNodeFor(bundle, amuletAnointName) : null;
@@ -1087,6 +1128,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       }
     } else if (swap) {
       const slotId: GearSlotId = swap[1] === '1' ? 'weapon' : 'offhand';
+      swapWeaponRefs[slotId] = itemId;
       weaponSet2 ??= { weapon: emptyGearSlot('weapon', emptyRuneKeys('weapon')), offhand: emptyGearSlot('offhand', emptyRuneKeys('offhand')) };
       weaponSet2[slotId] = readGear(slotId, text);
     } else if (flask) {
@@ -1095,6 +1137,16 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       charmRefs.push({ index: Number(charm[1]), text, enabled: active });
     } else {
       warnings.push(`PoB2 슬롯 '${slotName}'의 아이템 ${itemNameOf(text)}은 이 앱에 대응하는 슬롯이 없어 가져오지 않았습니다.`);
+    }
+  }
+  const sharedWeapon = primaryWeaponRefs.weapon !== undefined && primaryWeaponRefs.weapon === swapWeaponRefs.weapon;
+  const sharedOffhand = primaryWeaponRefs.offhand !== undefined && primaryWeaponRefs.offhand === swapWeaponRefs.offhand;
+  if (sharedWeapon || sharedOffhand) weaponSet2Shared = { weapon: sharedWeapon, offhand: sharedOffhand };
+  for (const slotId of ['weapon', 'offhand'] as const) {
+    const primaryId = primaryWeaponRefs[slotId];
+    const swapId = swapWeaponRefs[slotId];
+    if (primaryId && swapId && primaryId !== swapId && itemTextById.get(primaryId) === itemTextById.get(swapId)) {
+      warnings.push(`무기 세트 I/II의 ${slotId === 'weapon' ? '주 무기' : '보조 장비'}가 같은 내용이지만 별도 항목이라 공유 장비인지 복제 장비인지 구분할 수 없습니다. 별도 장비로 보존했습니다.`);
     }
   }
   if (flaskRefs.length > MAX_IMPORT_FLASKS) warnings.push(`플라스크 ${flaskRefs.length}개 중 앞의 ${MAX_IMPORT_FLASKS}개만 가져왔습니다.`);
@@ -1121,24 +1173,45 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     allocated: string[];
     ws1: string[];
     ws2: string[];
+    ws3: string[];
     socketedJewels: Record<string, string>;
     jewelItems: Record<string, string>;
     attributeChoices: Record<string, 'str' | 'dex' | 'int'>;
   }> = specs.map((spec, specIdx) => {
     const specLabel = spec.title || String(specIdx + 1);
     const valid = (id: string) => !bundle || Boolean(bundle.tree.nodes[id]);
-    const kept = spec.nodes.filter(valid);
-    if (kept.length < spec.nodes.length) warnings.push(`트리 '${specLabel}'의 패시브 ${spec.nodes.length - kept.length}개는 트리 데이터에 없어 가져오지 않았습니다.`);
-    if (!POB2_TREE_VERSIONS.includes(spec.treeVersion)) warnings.push(`트리 '${specLabel}'은 PoB2에 없는 트리 버전 ${spec.treeVersion}이라 노드가 ${ACTIVE_TREE_LABEL} 트리와 다를 수 있습니다.`);
-    const ws2All = [...new Set(spec.weaponSet2.filter(valid))];
-    const ws1All = [...new Set(spec.weaponSet1.filter(valid))].filter((id) => !ws2All.includes(id));
-    const ws1 = ws1All.slice(0, MAX_WEAPON_SET_NODES);
-    const ws2 = ws2All.slice(0, MAX_WEAPON_SET_NODES);
-    if (ws1.length < ws1All.length || ws2.length < ws2All.length) {
-      warnings.push(`트리 '${specLabel}'의 무기 세트 패시브는 세트당 ${MAX_WEAPON_SET_NODES}개까지만 가져왔습니다.`);
+    const missing = [...new Set([...spec.nodes, ...spec.weaponSet1, ...spec.weaponSet2, ...spec.weaponSet3].filter((id) => !valid(id)))];
+    for (const id of missing) unknownNodeIds.add(id);
+    if (missing.length > 0) {
+      warnings.push(`트리 '${specLabel}'의 패시브 ${missing.length}개는 현재 트리 데이터에 없지만 원본 ID와 소속을 보존했습니다.`);
+      verificationBlockedReasons.add(`현재 트리에 없는 패시브 ID가 ${missing.length}개 있습니다.`);
     }
-    const weaponSetIds = new Set([...ws1All, ...ws2All]);
-    const allocated = kept.filter((id) => !weaponSetIds.has(id));
+    if (!POB2_TREE_VERSIONS.includes(spec.treeVersion)) {
+      warnings.push(`트리 '${specLabel}'은 PoB2에 없는 트리 버전 ${spec.treeVersion}이라 노드가 ${ACTIVE_TREE_LABEL} 트리와 다를 수 있습니다.`);
+      verificationBlockedReasons.add(`내장 PoB2가 지원하지 않는 트리 버전 ${spec.treeVersion}입니다.`);
+    } else if (bundle?.tree.version && spec.treeVersion !== bundle.tree.version) {
+      verificationBlockedReasons.add(`가져온 트리 버전 ${spec.treeVersion}과 앱 트리 버전 ${bundle.tree.version}이 다릅니다.`);
+    }
+    const ws1 = [...spec.weaponSet1];
+    const ws2 = [...spec.weaponSet2];
+    const ws3 = [...spec.weaponSet3];
+    const owners = new Map<string, number[]>();
+    for (const [set, ids] of [[1, ws1], [2, ws2], [3, ws3]] as const) {
+      for (const id of ids) owners.set(id, [...(owners.get(id) ?? []), set]);
+    }
+    const duplicates = [...owners].filter(([, sets]) => sets.length > 1);
+    if (duplicates.length > 0) {
+      for (const [id] of duplicates) duplicateNodeIds.add(id);
+      warnings.push(`트리 '${specLabel}'의 패시브 ${duplicates.length}개가 여러 무기 세트에 중복되어 원본 소속을 보존했습니다. 복구 전에는 정밀 검증할 수 없습니다.`);
+      verificationBlockedReasons.add(`여러 무기 세트에 중복된 패시브 ID가 ${duplicates.length}개 있습니다.`);
+    }
+    if (ws3.length > 0) {
+      unsupportedWeaponSets.add(3);
+      verificationBlockedReasons.add('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
+      warnings.push(`트리 '${specLabel}'의 무기 세트 III 패시브 ${ws3.length}개를 보존했지만 내장 PoB2 ${ACTIVE_TREE_LABEL}에서는 계산할 수 없습니다.`);
+    }
+    const weaponSetIds = new Set([...ws1, ...ws2, ...ws3]);
+    const allocated = [...new Set(spec.nodes)].filter((id) => !weaponSetIds.has(id));
     const socketedJewels: Record<string, string> = {};
     const jewelItems: Record<string, string> = {};
     for (const [nodeId, itemId] of Object.entries(spec.jewelItemIds)) {
@@ -1155,7 +1228,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       warnings.push(`트리 '${specLabel}'의 능력치 선택 ${choiceEntries.length}개 중 앞의 ${MAX_ATTRIBUTE_CHOICES}개만 가져왔습니다.`);
     }
     const attributeChoices = Object.fromEntries(choiceEntries.slice(0, MAX_ATTRIBUTE_CHOICES)) as Record<string, 'str' | 'dex' | 'int'>;
-    return { allocated, ws1, ws2, socketedJewels, jewelItems, attributeChoices };
+    return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, attributeChoices };
   });
 
   const toSpec = (idx: number): Pob2TreeSpec => {
@@ -1164,9 +1237,12 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     return {
       id: `tspec-pob-${idx + 1}`,
       nameKo: spec.title || `트리 스펙 ${idx + 1}`,
+      treeVersion: spec.treeVersion,
       allocatedNodeIds: st.allocated,
       socketedJewels: st.socketedJewels,
-      ...(st.ws1.length > 0 || st.ws2.length > 0 ? { weaponSetNodes: { set1: st.ws1, set2: st.ws2 } } : {}),
+      ...(st.ws1.length > 0 || st.ws2.length > 0 || st.ws3.length > 0
+        ? { weaponSetNodes: { set1: st.ws1, set2: st.ws2, ...(st.ws3.length > 0 ? { set3: st.ws3 } : {}) } }
+        : {}),
       anointedNodeId: spec.anointedNode ?? null,
       ...(Object.keys(st.attributeChoices).length > 0 ? { attributeNodeChoices: st.attributeChoices } : {}),
       ...(Object.keys(st.jewelItems).length > 0 ? { jewelItems: st.jewelItems } : {}),
@@ -1239,6 +1315,10 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     const count = Math.max(active.count, groupCount !== undefined ? Math.min(50, Math.max(1, Math.round(groupCount))) : 1);
     const set1 = attr(group, 'set1') !== 'false';
     const set2 = attr(group, 'set2') !== 'false';
+    const grantedSlotName = (attr(group, 'slot') ?? '').toLowerCase();
+    const grantedSwap = grantedSlotName.endsWith(' swap');
+    const grantedBaseName = grantedSwap ? grantedSlotName.slice(0, -5) : grantedSlotName;
+    const grantedBySlot = ownValue(POB_NAME_TO_SLOT, grantedBaseName);
     const disabledSupportIndices = supports.flatMap((s, idx) => (s.enabled ? [] : [idx]));
     const levels = supports.map((s) => s.level);
     const qualities = supports.map((s) => s.quality);
@@ -1260,6 +1340,8 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       ...(disabledSupportIndices.length > 0 ? { disabledSupportIndices } : {}),
       ...(count > 1 ? { count } : {}),
       ...(set1 && !set2 ? { weaponSet: 1 as const } : !set1 && set2 ? { weaponSet: 2 as const } : {}),
+      ...(!set1 && !set2 ? { weaponSetExcluded: true } : {}),
+      ...(grantedBySlot ? { grantedBySlot, grantedWeaponSet: grantedSwap ? 2 as const : 1 as const } : {}),
     };
     parsedSkills.push(setup);
     setupIndexByGroup.set(groupIdx + 1, setup.id);
@@ -1324,6 +1406,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
   const state: Pob2BuildState = {
     ...settingsState,
     buildName: attr(build, 'buildName')?.trim() || `PoB2 가져온 빌드 (${ascendancyId || classId})`,
+    treeVersion: activeSpec.treeVersion,
     classId,
     ascendancyId,
     allocatedNodeIds: active.allocated,
@@ -1332,17 +1415,29 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     skills: finalSkills,
     activeSkillSetupId,
     ...(notes ? { notes } : {}),
-    ...(active.ws1.length > 0 || active.ws2.length > 0 ? { weaponSetNodes: { set1: active.ws1, set2: active.ws2 } } : {}),
+    ...(active.ws1.length > 0 || active.ws2.length > 0 || active.ws3.length > 0
+      ? { weaponSetNodes: { set1: active.ws1, set2: active.ws2, ...(active.ws3.length > 0 ? { set3: active.ws3 } : {}) } }
+      : {}),
     ...(anointedNodeId ? { anointedNodeId } : {}),
     ...(Object.keys(activeSpecAttrs.attributeChoices).length > 0 ? { attributeNodeChoices: activeSpecAttrs.attributeChoices } : {}),
     ...(Object.keys(active.jewelItems).length > 0 ? { jewelItems: active.jewelItems } : {}),
     ...(Object.keys(pobConfig).length > 0 ? { pobConfig } : {}),
     ...(Object.keys(pobMappedAtImport).length > 0 ? { pobMappedAtImport } : {}),
     ...(weaponSet2 ? { weaponSet2 } : {}),
+    ...(weaponSet2Shared ? { weaponSet2Shared } : {}),
     ...(secondWeaponSet && weaponSet2 ? { activeWeaponSet: 2 as const } : {}),
     ...(flasks.length > 0 ? { flasks } : {}),
     ...(charms.length > 0 ? { charms } : {}),
     ...(keepSpecList ? { treeSpecs: specs.map((_, idx) => toSpec(idx)), activeTreeSpecId: `tspec-pob-${activeSpecIndex + 1}` } : {}),
+    ...((duplicateNodeIds.size > 0 || unknownNodeIds.size > 0 || unsupportedWeaponSets.size > 0 || verificationBlockedReasons.size > 0)
+      ? { formatDiagnostics: {
+          source: 'pob2_xml' as const,
+          ...(duplicateNodeIds.size > 0 ? { duplicateNodeIds: [...duplicateNodeIds] } : {}),
+          ...(unknownNodeIds.size > 0 ? { unknownNodeIds: [...unknownNodeIds] } : {}),
+          ...(unsupportedWeaponSets.size > 0 ? { unsupportedWeaponSets: [...unsupportedWeaponSets] } : {}),
+          ...(verificationBlockedReasons.size > 0 ? { verificationBlockedReasons: [...verificationBlockedReasons] } : {}),
+        } }
+      : {}),
   };
   if (secondWeaponSet && !weaponSet2) warnings.push('PoB2 빌드는 무기 세트 II가 활성이지만 세트 II 무기가 없어 세트 I로 가져왔습니다.');
 
