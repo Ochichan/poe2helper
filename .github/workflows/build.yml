@@ -115,6 +115,12 @@ jobs:
           Copy-Item $cli "$out/wl.exe"
           Get-ChildItem $out | Format-Table Name, Length
 
+      - name: Test the installed Windows app and official .build round-trip
+        if: github.event_name == 'pull_request'
+        shell: powershell
+        timeout-minutes: 5
+        run: ./scripts/windows-installed-smoke.ps1
+
       - name: Check Windows SignPath code signing configuration
         id: win_sign
         if: startsWith(github.ref, 'refs/tags/v')
