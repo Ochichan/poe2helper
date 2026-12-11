@@ -1,0 +1,72 @@
+import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
+import {
+  createCraftItem, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
+} from '../engine/craftSimEngine';
+import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
+import { loadCraftDb } from '../services/pob2DataLoader';
+import { getCraftPrices } from '../services/craftPrices';
+import type { AppStore } from '../store/useAppStore';
+import { actions, tiers, omens, vials } from './craftToolDefs';
+import type { AiToolExecutionResult } from './toolRegistry';
+
+function bounded(value: unknown, fallback: number, min: number, max: number): number {
+  const n = value ?? fallback;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) throw new Error(`${min}–${max} 범위의 정수를 입력하세요.`);
+  return n;
+}
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
+  if (!allowed.includes(value as T)) throw new Error('지원하는 값: ' + allowed.join(', '));
+  return value as T;
+}
+
+function readStep(value: unknown): CraftStep {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('공정 형식을 확인하세요.');
+  const row = value as Record<string, unknown>;
+  return {
+    action: oneOf(row.action, actions),
+    tier: row.tier == null ? undefined : oneOf(row.tier, tiers),
+    omen: row.omen == null ? undefined : oneOf(row.omen, omens),
+    vial: row.vial == null ? undefined : oneOf(row.vial, vials),
+    essenceId: typeof row.essenceId === 'string' ? row.essenceId : undefined,
+    markedModId: typeof row.markedModId === 'string' ? row.markedModId : undefined,
+  };
+}
+
+export async function runCraftTool(name: string, args: Record<string, unknown>, store: AppStore, signal?: AbortSignal): Promise<AiToolExecutionResult> {
+  const labelKo = name === 'query_craft_db' ? '제작 DB 검색' : '제작 계획 시뮬레이션';
+  try {
+    const db = await loadCraftDb();
+    const ilvl = bounded(args.ilvl, 82, 1, 100);
+    const base = db.bases.find(b => b.id === args.baseId);
+    if (args.baseId !== undefined && (!base || !isCraftBase(base))) throw new Error('제작할 수 있는 베이스 ID를 선택하세요.');
+    if (name === 'query_craft_db') {
+      const offset = bounded(args.offset, 0, 0, 100000);
+      const kind = args.kind === undefined ? undefined : oneOf(args.kind, Object.keys(CRAFT_KINDS) as CraftKind[]);
+      const eligible = base ? new Set(eligibleCraftMods(db, base.id, ilvl).map(m => m.id)) : null;
+      const rows = searchCraftCatalog(craftCatalog(db, store.pob2Bundle), String(args.query ?? '').slice(0, 200), base ? (specialCraftBase(base) ? 'special' : 'mod') : kind)
+        .filter(hit => !eligible || eligible.has(hit.id));
+      return { ok: true, labelKo, summaryKo: `${rows.length}건`, data: { total: rows.length, offset,
+        entries: rows.slice(offset, offset + 25).map(({ id, kind, nameEn, nameKo, detail }) =>
+          ({ id, kind, nameEn, nameKo, detail: detail.slice(0, 300) })) } };
+    }
+    if (!base || !Array.isArray(args.steps) || !args.steps.length || args.steps.length > 32) throw new Error('베이스와 공정 1–32개가 필요합니다.');
+    const ids = args.targetModIds;
+    const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
+    if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
+      throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
+    }
+    const seed = bounded(args.seed, 1, 0, 0xffffffff);
+    const exchange = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
+    const data = await runCraftSimulationInWorker(db, {
+      item: createCraftItem(base.id, ilvl), steps: args.steps.map(readStep), targetModIds: ids,
+      trials: bounded(args.trials, 1000, 1000, 5000), seed, prices: getCraftPrices(store.marketRates, store.selectedLeague, exchange),
+    }, signal);
+    return { ok: true, labelKo, summaryKo: `추정 적중 ${data.hits}/${data.trials}회`,
+      data: { ...data, seed, league: store.selectedLeague, priceSource: exchange ? 'GGG Currency Exchange' : store.marketRates.source,
+        priceAsOf: exchange ? new Date(exchange.hour * 1000).toISOString() : store.marketRates.updatedAt, estimated: true } };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, labelKo, summaryKo: message, data: { error: message } };
+  }
+}

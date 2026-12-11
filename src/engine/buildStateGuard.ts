@@ -1,3 +1,4 @@
+import { POE2_ATLAS_NODES, resolveAtlasNodeId } from '../data/poe2AtlasTree';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 
 export const BUILD_NOTES_MAX_CHARS = 20000;
@@ -27,6 +28,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const isText = (value: unknown): value is string => typeof value === 'string';
 
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText);
+
+// Existing snapshots may carry up to 200 retired IDs alongside the current graph.
+function validAtlasIds(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > POE2_ATLAS_NODES.length + 200 || !isTextList(value)) return false;
+  return value.length <= 200 || value.filter(id => !resolveAtlasNodeId(id)).length <= 200;
+}
 
 const inRange = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
@@ -206,7 +214,7 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             (spec.anointedNodeId === undefined || spec.anointedNodeId === null || isText(spec.anointedNodeId)),
         ))) &&
     (value.activeTreeSpecId === undefined || isText(value.activeTreeSpecId)) &&
-    (value.atlasNodeIds === undefined || (isTextList(value.atlasNodeIds) && value.atlasNodeIds.length <= 200)) &&
+    validAtlasIds(value.atlasNodeIds) &&
     isJewelItems(value.jewelItems) &&
     isAttributeNodeChoices(value.attributeNodeChoices) &&
     isPobConfig(value.pobConfig) &&

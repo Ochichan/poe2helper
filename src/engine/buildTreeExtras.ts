@@ -1,31 +1,54 @@
 import type { Pob2BuildState, Pob2TreeData, Pob2TreeNode, Pob2WeaponSetNodes } from '../types/pob2';
+import anointSource from '../data/poe2AnointSource.json';
 import { findShortestPassivePath } from './pob2Engine';
 
 export const WEAPON_SET_PASSIVE_CAP = 24;
 
-export const DISTILLED_EMOTIONS_KO = [
-  '증류된 분노 (Ire)',
-  '증류된 죄책감 (Guilt)',
-  '증류된 탐욕 (Greed)',
-  '증류된 편집증 (Paranoia)',
-  '증류된 질투 (Envy)',
-  '증류된 혐오 (Disgust)',
-  '증류된 절망 (Despair)',
-  '증류된 공포 (Fear)',
-  '증류된 고통 (Suffering)',
-  '증류된 고립 (Isolation)',
-] as const;
+type VerifiedAnointNode = { passiveId: string; recipe?: [string, string, string] };
 
-/** Deterministic placeholder 3-emotion anoint recipe hash. */
-export function getAnointRecipeForNode(node: Pob2TreeNode): [string, string, string] {
-  let hash = 0;
-  for (let i = 0; i < node.id.length; i++) hash = (hash * 31 + node.id.charCodeAt(i)) >>> 0;
-  for (let i = 0; i < node.name.length; i++) hash = (hash * 37 + node.name.charCodeAt(i)) >>> 0;
-  const len = DISTILLED_EMOTIONS_KO.length;
-  const e1 = DISTILLED_EMOTIONS_KO[hash % len];
-  const e2 = DISTILLED_EMOTIONS_KO[((hash >>> 5) + 2) % len];
-  const e3 = DISTILLED_EMOTIONS_KO[((hash >>> 10) + 5) % len];
-  return [e1, e2, e3];
+const VERIFIED_ANOINT_NODES = anointSource.nodes as unknown as Record<string, VerifiedAnointNode>;
+
+export const ANOINT_SOURCE = {
+  url: anointSource.source,
+  commit: anointSource.commit,
+  gameVersion: anointSource.gameVersion,
+  recipeCount: anointSource.recipeCount,
+} as const;
+
+const EMOTION_NAMES_KO: Record<string, string> = {
+  Ire: '분노',
+  Guilt: '죄책감',
+  Greed: '탐욕',
+  Paranoia: '편집증',
+  Envy: '질투',
+  Disgust: '혐오',
+  Despair: '절망',
+  Fear: '공포',
+  Suffering: '고통',
+  Isolation: '고립',
+  Contempt: '경멸',
+  Ferocity: '흉포함',
+  Melancholy: '우울',
+};
+
+/** Returns the exact ordered GGG ingredient IDs, or null when this pinned source has no recipe. */
+export function getAnointRecipeForNode(node: Pob2TreeNode | string | number): [string, string, string] | null {
+  const numericId = typeof node === 'object' ? node.id : String(node);
+  const recipe = VERIFIED_ANOINT_NODES[numericId]?.recipe;
+  return recipe ? [...recipe] : null;
+}
+
+/** Maps the numeric tree key used by this app to GGG's stable PassiveSkills string ID. */
+export function getOfficialPassiveIdForNode(node: Pob2TreeNode | string | number): string | null {
+  const numericId = typeof node === 'object' ? node.id : String(node);
+  return VERIFIED_ANOINT_NODES[numericId]?.passiveId ?? null;
+}
+
+export function formatAnointIngredientKo(ingredientId: string): string {
+  const match = /^(Diluted|Potent|Concentrated)?Liquid(.+)$/.exec(ingredientId);
+  if (!match) return ingredientId;
+  const grade = match[1] === 'Diluted' ? '희석된' : match[1] === 'Potent' ? '강력한' : match[1] === 'Concentrated' ? '농축된' : '증류된';
+  return `${grade} ${EMOTION_NAMES_KO[match[2]] ?? match[2]} (${ingredientId})`;
 }
 
 export function normalizeWeaponSetNodes(ws?: Pob2WeaponSetNodes): Pob2WeaponSetNodes {

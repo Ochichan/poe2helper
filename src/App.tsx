@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
+import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
 import { AiCoachView } from './views/AiCoachView';
@@ -13,6 +14,10 @@ import { RegexView } from './views/RegexView';
 import { SquadView } from './views/SquadView';
 
 export function App() {
+  return <CraftWorkbenchProvider><Workspace /></CraftWorkbenchProvider>;
+}
+
+function Workspace() {
   const store = useAppStore();
   // Lives here and not in the shell, so the CLI keeps working while the mini overlay is shown.
   const agent = useAgentControl(store);

@@ -25,6 +25,7 @@ pub const POB2_METHODS: &[&str] = &[
     "equippedItems",
     "exportXml",
     "gemSwapPower",
+    "importCharacter",
     "itemAffixes",
     "itemBases",
     "itemSwapPower",

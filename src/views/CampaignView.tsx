@@ -1,8 +1,14 @@
-import { useMemo, useState } from 'react';
+import { campaignFactsForZone, localizedExit } from '../data/campaignFacts';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, MapPin, Pencil, Plus, Share2, Sparkles } from 'lucide-react';
 import { ZoneElapsed } from '../components/LiveClock';
 import { computeCampaignSummary, computeMappingTelemetry, formatDuration } from '../engine/telemetryEngine';
 import type { AppStore } from '../store/useAppStore';
+import {
+  CAMPAIGN_PREVIEW_NOTES, CAMPAIGN_ZONE_GUIDES, campaignZonesForAct, findCampaignZone, type CampaignZoneGuide,
+} from '../data/campaignZoneGuide';
+import type { CampaignRewardStep } from '../types/poe2';
+import './campaignGuide.css';
 import { DeathAnalysisPanel } from './DeathAnalysisPanel';
 
 interface CampaignViewProps {
@@ -16,28 +22,104 @@ function rewardTagClass(type: string) {
   return 'tag-quiet';
 }
 
+const rewardZones = new Map(CAMPAIGN_ZONE_GUIDES.flatMap((zone) => zone.rewardIds.map((id) => [id, zone] as const)));
+
+const FOLLOW_KEY = 'wraeclast.campaign.autoFollow';
+
+function initialFollowPreference() {
+  try {
+    return localStorage.getItem(FOLLOW_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: AppStore }) {
+  const rewards = store.campaignSteps.filter((step) => guide.rewardIds.includes(step.id));
+  const facts = campaignFactsForZone(guide);
+  const fields = [
+    ['퀘스트', guide.quest], ['거점', guide.waypoint], ['보스', guide.boss], ['권장 저항', guide.resistance],
+  ].filter(([, value]) => value);
+  return (
+    <div className="campaign-guide-details">
+      {guide.kind === 'custom' && <span className="panel-hint">내 메모</span>}
+      <p className="campaign-guide-route">{guide.route}</p>
+      {fields.length > 0 && <dl>{fields.map(([label, value]) =>
+        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>,
+      )}</dl>}
+      {facts && <details className="campaign-area-facts">
+        <summary>구역 데이터 · 레벨 {facts.level} · {facts.waypoint ? '거점 있음' : '거점 없음'}</summary>
+        {facts.exits.length > 0 && <p>연결 구역 · {facts.exits.map(name => localizedExit(name, facts.act)).join(' · ')}</p>}
+        {facts.rewards.map(reward => <p key={reward.name}>{reward.name} · {reward.choices.join(' 또는 ')}</p>)}
+        {facts.bosses.length > 0 && <details><summary>보스 데이터 ID</summary>
+          <ul>{facts.bosses.map(id => <li key={id}>{id}</li>)}</ul>
+        </details>}
+        <small>RePoE 0.5.5.10 · PoB2 보상 자료</small>
+      </details>}
+      {guide.skippable !== null && <span className="panel-hint">{guide.skippable ? '선택 동선' : '캠페인 진행 동선'}</span>}
+      {rewards.length > 0 && <div className="campaign-zone-rewards">{rewards.map((step) =>
+        <button key={step.id} type="button" className="btn btn-sm"
+          aria-label={`${step.titleKo} 보상 체크`} aria-pressed={step.completed}
+          onClick={() => store.toggleCampaignStep(step.id)}>
+          {step.completed && <Check size={13} />} {step.rewardBadge} · {step.titleKo}
+        </button>,
+      )}</div>}
+      {guide.sourceUrl && <a className="campaign-guide-source" href={guide.sourceUrl} target="_blank" rel="noreferrer">구역 자료 ↗</a>}
+    </div>
+  );
+}
+
 export function CampaignView({ store }: CampaignViewProps) {
-  const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(5);
+  const [manualAct, setManualAct] = useState<CampaignRewardStep['act']>(1);
+  const [manualId, setManualId] = useState('');
+  const [autoFollow, setAutoFollow] = useState(initialFollowPreference);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [newPoiZone, setNewPoiZone] = useState<string>('');
   const [newPoiTitle, setNewPoiTitle] = useState<string>('');
   const [newPoiNote, setNewPoiNote] = useState<string>('');
-  const [newPoiOpen, setNewPoiOpen] = useState<boolean>(false);
+  const [draftAct, setDraftAct] = useState<5 | 6 | null>(null);
 
-  const summary = useMemo(() => computeCampaignSummary(store.campaignSteps), [store.campaignSteps]);
+  // Older saves keep three Act 3 rewards under Act 4. Resolve their display act
+  // by stable reward ID while leaving notes, completion and saved data intact.
+  const checklist = useMemo(() => store.campaignSteps.map((step) => {
+    const zone = rewardZones.get(step.id);
+    return zone && zone.act !== step.act ? { ...step, act: zone.act } : step;
+  }), [store.campaignSteps]);
+  const summary = useMemo(() => computeCampaignSummary(checklist), [checklist]);
   const atlas = useMemo(() => computeMappingTelemetry(store.mapRuns), [store.mapRuns]);
 
-  const currentZoneMatch = useMemo(() => {
-    const z = store.currentZone.toLowerCase();
-    return store.campaignSteps.find(
-      (s) => z.includes(s.zoneKo.toLowerCase()) || z.includes(s.zoneEn.toLowerCase()),
-    );
-  }, [store.campaignSteps, store.currentZone]);
+  const currentGuide = useMemo(() => findCampaignZone(store.currentZone, store.campaignSteps),
+    [store.campaignSteps, store.currentZone]);
+  // Keep the last matched act selected while crossing an unlisted zone.
+  useEffect(() => {
+    if (!autoFollow || !currentGuide) return;
+    setManualAct(currentGuide.act);
+    setManualId(currentGuide.id);
+  }, [autoFollow, currentGuide]);
+  const selectedAct = autoFollow && currentGuide ? currentGuide.act : manualAct;
+  const zones = useMemo(() => campaignZonesForAct(selectedAct, store.campaignSteps), [selectedAct, store.campaignSteps]);
+  const browseGuide = autoFollow && currentGuide ? currentGuide : zones.find((zone) => zone.id === manualId) ?? zones[0];
+  const preview = selectedAct === 5 || selectedAct === 6 ? CAMPAIGN_PREVIEW_NOTES[selectedAct] : null;
+
+  function setFollow(next: boolean) {
+    setAutoFollow(next);
+    try {
+      localStorage.setItem(FOLLOW_KEY, String(next));
+    } catch {
+      store.pushToast('gold', '자동 따라가기 설정', '현재 창에만 적용했습니다. 기기 저장 공간을 확인하세요.');
+    }
+  }
+
+  function browseAct(act: CampaignRewardStep['act']) {
+    setManualAct(act);
+    setManualId('');
+    if (autoFollow) setFollow(false);
+  }
 
   const visibleSteps = useMemo(
-    () => store.campaignSteps.filter((s) => s.act === selectedAct),
-    [store.campaignSteps, selectedAct],
+    () => checklist.filter((s) => s.act === selectedAct),
+    [checklist, selectedAct],
   );
 
   const exportActiveData = () => {
@@ -55,13 +137,12 @@ export function CampaignView({ store }: CampaignViewProps) {
   };
 
   const handleAddPoi = () => {
-    if (!newPoiZone.trim() || !newPoiTitle.trim()) return;
-    const actTarget: 5 | 6 = selectedAct === 6 ? 6 : 5;
-    store.addCustomPoiStep(actTarget, newPoiZone.trim(), newPoiTitle.trim(), newPoiNote.trim());
+    if (!draftAct || !newPoiZone.trim() || !newPoiTitle.trim()) return;
+    store.addCustomPoiStep(draftAct, newPoiZone.trim(), newPoiTitle.trim(), newPoiNote.trim());
     setNewPoiZone('');
     setNewPoiTitle('');
     setNewPoiNote('');
-    setNewPoiOpen(false);
+    setDraftAct(null);
   };
 
   const chartRuns = useMemo(() => store.mapRuns.slice(0, 8).reverse(), [store.mapRuns]);
@@ -186,28 +267,31 @@ export function CampaignView({ store }: CampaignViewProps) {
 
       {store.campaignSubTab === 'campaign' && (
         <>
-          <section className="zone-spotlight" aria-label="현재 구역 자동 안내">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <MapPin size={18} style={{ color: 'var(--gold)', flexShrink: 0 }} />
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: 15 }}>{store.currentZone}</strong>
-                  {currentZoneMatch && (
-                    <span className={`tag ${rewardTagClass(currentZoneMatch.rewardType)}`}>
-                      {currentZoneMatch.rewardBadge}
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
-                  {currentZoneMatch
-                    ? `${currentZoneMatch.titleKo} — ${currentZoneMatch.detailKo}`
-                    : '구역 이동 로그에 맞춰 현재 구역의 필수 보상을 자동으로 표시합니다.'}
+          <section className="panel campaign-now" aria-label="현재 구역 자동 안내">
+            <header className="panel-header">
+              <div className="campaign-guide-location">
+                <MapPin size={17} aria-hidden="true" />
+                <div><span className="panel-hint">현재 구역</span>
+                  <h2 className="panel-title">{currentGuide?.zoneKo ?? store.currentZone}</h2>
+                  {currentGuide && currentGuide.zoneEn !== currentGuide.zoneKo && <small lang="en">{currentGuide.zoneEn}</small>}
                 </div>
               </div>
+              <div className="campaign-guide-controls">
+                <span className="num"><ZoneElapsed enteredAt={store.zoneEnteredAt} /></span>
+                <button type="button" className="btn btn-sm" aria-label="현재 구역 자동 따라가기" aria-pressed={autoFollow}
+                  onClick={() => {
+                    setManualAct(selectedAct);
+                    setManualId(browseGuide?.id ?? '');
+                    setFollow(!autoFollow);
+                  }}>자동 따라가기 {autoFollow ? '켜짐' : '꺼짐'}</button>
+              </div>
+            </header>
+            <div className="panel-body">
+              {currentGuide ? <ZoneGuideDetails guide={currentGuide} store={store} /> :
+                <span className="panel-hint">{store.currentZone === '로그 감시 대기 중'
+                  ? '구역 진입 로그를 기다리는 중입니다. 아래에서 막과 구역을 선택할 수 있습니다.'
+                  : '등록된 구역 가이드가 없습니다.'}</span>}
             </div>
-            <span className="num" style={{ fontSize: 16, fontWeight: 600, flexShrink: 0 }}>
-              <ZoneElapsed enteredAt={store.zoneEnteredAt} />
-            </span>
           </section>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -219,7 +303,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                   role="tab"
                   aria-selected={selectedAct === item.act}
                   className={`act-pill ${selectedAct === item.act ? 'active' : ''}`}
-                  onClick={() => setSelectedAct(item.act)}
+                  onClick={() => browseAct(item.act)}
                 >
                   <span>{item.act}막</span>
                   <span className="num" style={{ fontSize: 12, color: item.done === item.total ? 'var(--jade)' : undefined }}>
@@ -229,18 +313,42 @@ export function CampaignView({ store }: CampaignViewProps) {
               ))}
             </div>
 
-            <button
+            {(selectedAct === 5 || selectedAct === 6) && !draftAct && <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => setNewPoiOpen((v) => !v)}
+              onClick={() => setDraftAct(selectedAct)}
             >
               <Plus size={14} />
               오리아스 메모 추가
-            </button>
+            </button>}
           </div>
 
-          {newPoiOpen && (
+          {preview && <aside className="panel panel-body campaign-preview" aria-label={`${selectedAct}막 미리보기`}>
+            <h2 className="panel-title">{selectedAct}막 동선 공개 현황</h2>
+            <p>{preview.text}</p><a className="campaign-guide-source" href={preview.sourceUrl} target="_blank" rel="noreferrer">발표 자료 ↗</a>
+          </aside>}
+          {zones.length > 0 && <section className="panel panel-body campaign-browser" aria-label="선택한 구역 안내">
+            <label>{selectedAct}막 구역
+              <select className="select" aria-label="살펴볼 구역" value={browseGuide?.id ?? ''}
+                onChange={(e) => {
+                  setManualAct(selectedAct);
+                  setManualId(e.target.value);
+                  if (autoFollow) setFollow(false);
+                }}>
+                {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.zoneKo}{zone.kind === 'custom' ? ' · 내 메모' : ''}</option>)}
+              </select>
+            </label>
+            {browseGuide && (browseGuide.id !== currentGuide?.id
+              ? <ZoneGuideDetails guide={browseGuide} store={store} />
+              : <span className="panel-hint">현재 머무는 구역입니다. 위에서 동선과 보상을 확인하세요.</span>)}
+          </section>}
+
+          {draftAct && (
             <div className="panel panel-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1.5fr auto', gap: 10 }}>
+              <div className="campaign-draft-heading">
+                <strong>{draftAct}막 메모</strong>
+                <button type="button" className="btn btn-sm" onClick={() => setDraftAct(null)}>닫기</button>
+              </div>
               <input
                 className="input"
                 placeholder="구역명 (예: 오리아스 광장)"
@@ -265,13 +373,17 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
           )}
 
-          <section className="panel">
+          <section className="panel" aria-label="막별 보상 체크리스트">
+            <div className="panel-header"><h2 className="panel-title">
+              {selectedAct}막 {preview ? '미리보기 체크리스트 · 개인 메모' : '보상 체크리스트'}
+            </h2></div>
             {visibleSteps.map((step) => (
               <div key={step.id} className={`step-row ${step.completed ? 'done' : ''}`}>
                 <button
                   type="button"
                   className={`step-checkbox ${step.completed ? 'checked' : ''}`}
                   aria-label={`${step.titleKo} 완료 토글`}
+                  aria-pressed={step.completed}
                   onClick={() => store.toggleCampaignStep(step.id)}
                 >
                   {step.completed && <Check size={13} strokeWidth={2.5} />}

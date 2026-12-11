@@ -27,8 +27,13 @@ import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposa
 import { PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
-import { parseOfficialBuildJson, parsePoe2RichText } from '../engine/buildCalcEngine';
-import { getAnointRecipeForNode, normalizeWeaponSetNodes, WEAPON_SET_PASSIVE_CAP } from '../engine/buildTreeExtras';
+import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
+import {
+  formatAnointIngredientKo,
+  getAnointRecipeForNode,
+  normalizeWeaponSetNodes,
+  WEAPON_SET_PASSIVE_CAP,
+} from '../engine/buildTreeExtras';
 import {
   computeFullTreeNodeHeatmap,
   findAllocatedNodesInRadius,
@@ -43,6 +48,8 @@ import { BuildAtlasPanel } from './BuildAtlasPanel';
 import { BuildCalcsPanel } from './BuildCalcsPanel';
 import { BuildComparePanel, BuildHistoryPanel } from './BuildComparePanels';
 import { BuildConfigPanel } from './BuildConfigPanel';
+import { BuildGuideImportPanel } from './BuildGuideImportPanel';
+import { OfficialBuildV1Editor } from './OfficialBuildV1Editor';
 import { BuildGearPanel } from './BuildGearPanel';
 import { BuildSkillsPanel } from './BuildSkillsPanel';
 import { BuildTradePanel } from './BuildTradePanel';
@@ -493,6 +500,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     activeNode && activeNodeJewel && activeNodeJewel.radius > 0 && bundle
       ? findAllocatedNodesInRadius(bundle.tree, allocatedSet, activeNode.id, activeNodeJewel.radius)
       : null;
+  const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode) : null;
 
   const pageTitle =
     store.buildSubTab === 'vault'
@@ -1678,7 +1686,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
                             {activeNode.kind === 'notable' && !activeNode.asc && (
                               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                                성유 조합(참고): {getAnointRecipeForNode(activeNode).join(' + ')}
+                                {activeAnointRecipe
+                                  ? `GGG 0.5.5 성유 조합: ${activeAnointRecipe.map(formatAnointIngredientKo).join(' + ')}`
+                                  : 'GGG 0.5.5 원본에서 성유 조합 미확인'}
                               </div>
                             )}
 
@@ -1851,11 +1861,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </>
       )}
 
+      {store.buildSubTab === 'guide' && (
+        <BuildGuideImportPanel store={store} onEdit={(next) => {
+          store.setOfficialBuildGuide(next);
+          setSelectedIntervalIdx(0);
+          setBuildFileName(`guide-${crypto.randomUUID()}.build`);
+          document.getElementById('official-guide-editor')?.scrollIntoView({ block: 'start' });
+        }} />
+      )}
+
       {store.buildSubTab === 'guide' && activeInterval && (
         <div className="equal-split">
           <section className="panel stretch-panel">
             <div className="panel-header">
-              <h2 className="panel-title">공식 .build 한글 가이드 편집기</h2>
+              <h2 className="panel-title" id="official-guide-editor">공식 .build 한글 가이드 편집기</h2>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn btn-sm" onClick={() => setImportTextOpen((v) => !v)}>
                   <Upload size={13} />
@@ -1865,7 +1884,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   type="button"
                   className="btn btn-sm"
                   onClick={() =>
-                    void store.publishSharedItem('build', guide.name, `${guide.class} · ${guide.ascendancy} · ${guide.level_intervals.length}구간`, {
+                    void store.publishSharedItem('build', guide.name, `${guide.author ?? guide.class} · ${guide.ascendancy} · ${guide.level_intervals.length}구간`, {
                       guide,
                     })
                   }
@@ -1965,6 +1984,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 </label>
               </div>
 
+              {isStructuredGuide(guide)
+                ? <OfficialBuildV1Editor guide={guide} onChange={next => {
+                  const parsed = parseOfficialBuildJson(serializeOfficialBuildJson(next));
+                  if (parsed) store.setOfficialBuildGuide(parsed);
+                }} />
+                : <button className="btn btn-sm" type="button" onClick={() => {
+                  const parsed = parseOfficialBuildJson(serializeOfficialBuildJson(guide));
+                  if (parsed) store.setOfficialBuildGuide(parsed);
+                }}>공식 v1 필드로 편집</button>}
+
               <div className="act-pills">
                 {guide.level_intervals.map((iv, idx) => (
                   <button
@@ -1979,6 +2008,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 ))}
               </div>
 
+              {!isStructuredGuide(guide) && <>
               <label className="calc-field">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>스킬 · 스왑 노트 (공식 마크업 지원)</span>
@@ -2010,6 +2040,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 반지 · 목걸이 슬롯 메모
                 <input className="input" value={activeInterval.ring_amulet_note} onChange={(e) => updateIntervalField('ring_amulet_note', e.target.value)} />
               </label>
+              </>}
             </div>
           </section>
 

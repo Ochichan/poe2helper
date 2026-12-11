@@ -251,6 +251,7 @@ function createStatefulMockStore() {
     setSelectedBuildId: (id: string) => { store.selectedBuildId = id; },
     setSelectedBloodvial: (v: string) => { store.selectedBloodvial = v; },
     setMarkedModId: (id: string | null) => { store.markedModId = id; },
+    setCraftExchange: (value: any) => { store.craftExchange = value; },
     refreshMarketRates: async (league?: string) => {
       store.marketRates = { ...store.marketRates, league: league ?? store.marketRates.league, items: [...store.marketRates.items] };
     },
@@ -740,6 +741,7 @@ describe('wl CLI command registry coverage', () => {
     await call('reforge.mod.mark', { mod: 'none' });
     await call('market.refresh', { league: 'Conquerors of Wraeclast' });
     await call('market.rates', { query: '신성', limit: 5 });
+    expect(await call('market.craft-prices', { source: 'current' })).toMatchObject({ source: 'current', hour: null });
     const al = await call('market.alert.add', { item: 'divine', direction: 'below', target: 100 });
     await call('market.alert.delete', { alert: al.alerts[0].id });
 
@@ -802,11 +804,10 @@ describe('wl CLI command registry coverage', () => {
 
     await call('build.atlas.list');
     await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[0].id });
-    await call('build.atlas.toggle', { node: 'at-boss-pinnacle' });
-    await call('build.atlas.toggle', { node: 'at-boss-tablet' });
-    const atlasOverflow = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
-    expect(atlasOverflow.ok).toBe(false);
-    if (!atlasOverflow.ok) expect(atlasOverflow.error.code).toBe('bad_state');
+    await call('build.atlas.toggle', { node: POE2_ATLAS_NODES[1].id });
+    const unsupportedAtlas = await runtime.handle({ command: 'build.atlas.toggle', args: { node: 'at-boss-arbiter' } });
+    expect(unsupportedAtlas.ok).toBe(false);
+    if (!unsupportedAtlas.ok) expect(unsupportedAtlas.error.code).toBe('not_found');
     await call('build.atlas.reset');
 
     await call('build.node.power', { limit: 4, metric: 'ehp' });

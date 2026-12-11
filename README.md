@@ -20,6 +20,7 @@
 - **캠페인 1~6막 · 맵핑 효율 · 사망 분석**: 액트 1~6 영구 보상 체크리스트, `Client.txt` 기반 맵 사냥/은신처 체류율 측정, 사망 시점 방어 스냅샷 기록 및 취약 지도 속성 제외 정규식 생성을 지원합니다.
 - **수동 1클릭 아이템 감정 · 1.0 재련 기댓값 & 지휘관 타이머**: 게임에서 `Ctrl+C`한 아이템을 수동 버튼 클릭으로 감정·장착하고, 1.0 재련 추정 가중치 기댓값 계산기와 수동 지휘관 파견 타이머(은신처 복귀 시 완료 알림음)를 제공합니다.
 - **인게임 공식 `.build` 한글 가이드 양방향 편집기**: 오버레이 없이 PoE 2 내장 빌드 플래너(`BuildPlanner/*.build`) 폴더의 파일을 직접 열어 편집하고 바로 저장합니다.
+- **로컬 캐릭터 가져오기** — 빌드 → 보관함 → GGG 캐릭터 JSON 파일에서 이미 내보낸 공식 캐릭터 상세 응답을 선택하면 PoB2 계산기로 변환해 별도 빌드에 보관합니다. 처리 결과에서 옮기지 못한 항목을 확인할 수 있습니다.
 
 ---
 
@@ -100,6 +101,7 @@
 
 ### 6. 아이템 감정 · 1.0 재련 기댓값 · 실시간 이코노미 시세 · 지휘관 타이머
 - **이코노미 시세**: 데스크톱 앱에서 `poe.ninja` · `poe2scout` 공개 시세를 10분 캐시로 직접 조회하며, 다중 화폐 환산기와 목표가 알림을 제공합니다(외부 API 미응답 시 오프라인 참고 스냅샷으로 표기).
+- **GGG 시간별 거래 이력** — 시세 탭에서 리그와 완료된 UTC 시간대를 선택하면 엑잘 기준 거래량·교환비 범위를 볼 수 있습니다. 제작 원가에 적용하면 같은 리그·시간의 거래만 환산하고, 체결이 없었던 화폐는 미확인으로 표시합니다.
 - **1.0 재련 기댓값**: 수동 `Ctrl+C` 아이템 감정과 피의 약병 3종 비교를 제공합니다(공식 데이터마이닝 확정 전 추정 가중치 모델 기준 참고치).
 - **지휘관 파견 타이머**: 수동 시작 3슬롯 타이머와 수익 장부, `Client.txt` 은신처 복귀 시 완료 알림음을 제공합니다.
 
@@ -198,6 +200,12 @@ SQUAD_INVITE_CODE= PORT=8787 node server/index.mjs
 
 # 공식 한·영 옵션 사전 갱신 후 고정된 PoB2 번들에서 제작 DB 재생성
 npm run sync:kakao-trade -- --stats
+python3 scripts/sync-guide-gem-names.py
+python3 scripts/sync-craft-item-names.py
+node scripts/sync-craft-base-levels.mjs
+node scripts/sync-verified-tree-data.mjs --verify
+node scripts/sync-external-indices.mjs
+node scripts/sync-external-indices.mjs --verify
 node scripts/extract-pob2-craft-db.mjs
 node scripts/extract-pob2-craft-db.mjs --verify
 

@@ -450,6 +450,18 @@ pub(crate) fn is_allowed_pobb_in_raw_url(url: &str) -> bool {
     }
 }
 
+const EXCHANGE_PREFIX: &str = "https://web.poecdn.com/api/currency-exchange/poe2/";
+
+fn is_exchange_hour_url(url: &str) -> bool {
+    let Some(hour) = url.strip_prefix(EXCHANGE_PREFIX) else {
+        return false;
+    };
+    !hour.is_empty()
+        && hour.len() <= 11
+        && hour.bytes().all(|byte| byte.is_ascii_digit())
+        && hour.parse::<u64>().is_ok_and(|value| value % 3600 == 0)
+}
+
 pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
     if url.contains("..") || url.contains('\\') || url.chars().any(char::is_whitespace) {
         return false;
@@ -485,7 +497,7 @@ pub(crate) fn is_allowed_trade_or_market_url(url: &str, method: &str) -> bool {
             && host == "poe.ninja"
             && (path.starts_with("/poe2/api/economy/")
                 || (path == "/poe2/api/data/index-state" && no_query_or_frag)))
-        || (is_get && is_allowed_pobb_in_raw_url(url))
+        || (is_get && (is_exchange_hour_url(url) || is_allowed_pobb_in_raw_url(url)))
 }
 
 #[tauri::command]
@@ -502,7 +514,8 @@ async fn fetch_trade_api(
     }
 
     let is_pobb = is_allowed_pobb_in_raw_url(&url);
-    let client = if is_pobb {
+    let is_exchange = is_exchange_hour_url(&url);
+    let client = if is_pobb || is_exchange {
         no_redirect_client()?
     } else {
         trade_client()?
@@ -512,6 +525,19 @@ async fn fetch_trade_api(
         "POST" => client.post(&url),
         _ => client.get(&url),
     };
+    if is_exchange {
+        if body.is_some() {
+            return Err("Public currency history requests do not accept a body.".to_owned());
+        }
+        req = req.header(
+            "User-Agent",
+            concat!(
+                "WraeclastLedger/",
+                env!("CARGO_PKG_VERSION"),
+                " (contact: https://github.com/Ochichan/poe2helper/issues)"
+            ),
+        );
+    }
     req = req.header(
         "Accept",
         if is_pobb {
@@ -524,7 +550,7 @@ async fn fetch_trade_api(
         req = req.header("Content-Type", "application/json").body(payload);
     }
 
-    let mut resp = req.send().await.map_err(|e| e.to_string())?;
+    let resp = req.send().await.map_err(|e| e.to_string())?;
     let status = resp.status().as_u16();
     let mut headers = HashMap::new();
     for key in [
@@ -537,6 +563,15 @@ async fn fetch_trade_api(
             headers.insert(key.to_string(), val.to_string());
         }
     }
+    let body_text = bounded_response_text(resp).await?;
+    Ok(TradeApiResponse {
+        status,
+        body: body_text,
+        headers,
+    })
+}
+
+async fn bounded_response_text(mut resp: reqwest::Response) -> Result<String, String> {
     if let Some(declared) = resp.content_length() {
         if declared > MAX_TRADE_API_RESPONSE_BYTES as u64 {
             return Err("Response exceeded 2 MiB safety limit.".to_string());
@@ -549,12 +584,49 @@ async fn fetch_trade_api(
         }
         bytes.extend_from_slice(&chunk);
     }
-    let body_text = String::from_utf8_lossy(&bytes).into_owned();
-    Ok(TradeApiResponse {
-        status,
-        body: body_text,
-        headers,
-    })
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Accept only literal HTTPS guide paths. Validate the spelling before URL normalization.
+fn guide_url(input: &str) -> Option<url::Url> {
+    if input.len() > 2048 || input.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let path_url = input.split(['?', '#']).next()?;
+    let path = path_url
+        .strip_prefix("https://mobalytics.gg/poe-2/")
+        .or_else(|| path_url.strip_prefix("https://maxroll.gg/poe2/"))?;
+    if path.is_empty()
+        || !path.trim_end_matches('/').split('/').all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    {
+        return None;
+    }
+    // Fragments and tracking parameters are not part of the guide path.
+    url::Url::parse(path_url).ok()
+}
+
+#[tauri::command]
+async fn fetch_guide_page(url: String) -> Result<String, String> {
+    let target = guide_url(&url)
+        .ok_or("지원하는 Mobalytics 또는 Maxroll PoE 2 가이드 주소를 입력하세요.")?;
+    let response = no_redirect_client()?
+        .get(target)
+        .header("Accept", "text/html,application/json")
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "사이트 응답 {}. 본문을 복사해 붙여넣으세요.",
+            response.status()
+        ));
+    }
+    bounded_response_text(response).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -576,6 +648,7 @@ pub fn run() {
             write_clipboard_text,
             set_compact_hud,
             fetch_trade_api,
+            fetch_guide_page,
             agent_control::agent_control_start,
             agent_control::agent_control_stop,
             agent_control::agent_control_reply,
@@ -731,6 +804,49 @@ mod trade_allowlist_tests {
     }
 
     #[test]
+    fn currency_history_accepts_only_public_poe2_hourly_gets() {
+        let sample = "https://web.poecdn.com/api/currency-exchange/poe2/1796860800";
+        assert!(is_allowed_trade_or_market_url(sample, "GET"));
+        assert!(!is_allowed_trade_or_market_url(sample, "POST"));
+        for bad in [
+            "https://web.poecdn.com/api/currency-exchange/poe1/1796860800",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860801",
+            "https://web.poecdn.com/api/currency-exchange/poe2/",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860800?league=Standard",
+            "https://web.poecdn.com/api/currency-exchange/poe2/1796860800#fragment",
+            "https://web.poecdn.com.other.invalid/api/currency-exchange/poe2/1796860800",
+        ] {
+            assert!(!is_allowed_trade_or_market_url(bad, "GET"), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "explicit live GGG CDN verification"]
+    async fn official_exchange_hour_through_desktop_transport() {
+        let sample = "https://web.poecdn.com/api/currency-exchange/poe2/1796860800";
+        let reply = super::fetch_trade_api(sample.into(), "GET".into(), None)
+            .await
+            .expect("public GGG exchange response");
+        assert_eq!(reply.status, 200);
+        let data: serde_json::Value = serde_json::from_str(&reply.body).expect("GGG JSON");
+        assert_eq!(data["next_change_id"], 1796864400);
+        let markets = data["markets"].as_array().expect("markets");
+        let ex = "Metadata/Items/Currency/CurrencyAddModToRare";
+        let div = "Metadata/Items/Currency/CurrencyModValues";
+        let pair = markets
+            .iter()
+            .find(|row| {
+                row["league"] == "Standard"
+                    && row["volume_traded"].get(ex).is_some()
+                    && row["volume_traded"].get(div).is_some()
+            })
+            .expect("Standard Exalted / Divine pair");
+        assert_eq!(pair["volume_traded"][ex], 160485);
+        assert_eq!(pair["volume_traded"][div], 89);
+        println!("{} markets, 160485 Exalted / 89 Divine", markets.len());
+    }
+
+    #[test]
     fn allows_migrated_kakao_and_updated_market_api_endpoints() {
         assert!(is_allowed_trade_or_market_url(
             "https://poe.kakaogames.com/api/trade2/data/leagues",
@@ -792,5 +908,57 @@ mod trade_allowlist_tests {
             "https://poe.ninja/poe2/api/data/index-state#frag",
             "GET"
         ));
+    }
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::{bounded_response_text, guide_url, MAX_TRADE_API_RESPONSE_BYTES};
+
+    #[tokio::test]
+    async fn accepts_exact_size_and_rejects_oversized_guide_content() {
+        for size in [
+            MAX_TRADE_API_RESPONSE_BYTES,
+            MAX_TRADE_API_RESPONSE_BYTES + 1,
+        ] {
+            let response = tauri::http::Response::builder()
+                .body(vec![b'g'; size])
+                .unwrap();
+            let body = bounded_response_text(reqwest::Response::from(response)).await;
+            if size == MAX_TRADE_API_RESPONSE_BYTES {
+                assert_eq!(body.unwrap().len(), size);
+            } else {
+                assert!(body.unwrap_err().contains("2 MiB"));
+            }
+        }
+    }
+
+    #[test]
+    fn requests_only_guide_paths_without_tracking_or_redirect_targets() {
+        for source in [
+            "https://mobalytics.gg/poe-2/builds/spark",
+            "https://maxroll.gg/poe2/build-guides/arc/",
+        ] {
+            assert_eq!(
+                guide_url(&format!("{source}?utm=test#level"))
+                    .unwrap()
+                    .as_str(),
+                source
+            );
+        }
+        for invalid in [
+            "http://maxroll.gg/poe2/test",
+            "https://maxroll.gg/poe/test",
+            "https://maxroll.gg:8443/poe2/test",
+            "https://maxroll.gg@example.org/poe2/test",
+            "https://mobalytics.gg.evil.example/poe-2/test",
+            "https://maxroll.gg/poe2/../other",
+            "https://maxroll.gg/poe2/%2e%2e/other",
+            "https://maxroll.gg/poe2/",
+            "https://maxroll.gg/poe2/x%2fy",
+            "https://maxroll.gg/poe2/foo\\bar",
+        ] {
+            assert!(guide_url(invalid).is_none(), "{invalid}");
+        }
     }
 }

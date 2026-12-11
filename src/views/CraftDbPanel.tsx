@@ -1,0 +1,195 @@
+import { getCraftPrices } from '../services/craftPrices';
+import { useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { CRAFT_KINDS, craftCatalog, craftTradeUrl, searchCraftCatalog, type CatalogEntry, type CraftKind } from '../engine/craftCatalog';
+import { computeSlotStatWeights, type StatWeightResult } from '../engine/buildTradeEngine';
+import { craftGearSlot, eligibleCraftMods, isCraftBase, affixesPerSide, specialCraftBase } from '../engine/craftSimEngine';
+import type { AppStore } from '../store/useAppStore';
+import type { CraftDb, CraftMod } from '../types/craftDb';
+import type { CraftSelection } from '../types/craftSelection';
+import { pobItemTypeKo } from './build/pobSlots';
+import './craftDb.css';
+
+interface Props {
+  store: AppStore;
+  db: CraftDb;
+  selection: CraftSelection;
+  onChange: (next: CraftSelection) => void;
+  onSimulate: () => void;
+}
+
+const PAGE = 24;
+const label = (entry: CatalogEntry) => entry.nameKo || entry.nameEn;
+const sign = (value: number) => (value > 0 ? '+' : '') + value + '%';
+// Some legacy probes carry a broader sample than the official stat identified by their hash.
+const statShape = (line: string) => line.toLowerCase().replace(/[+-]?(?:\d+(?:\.\d+)?|#)/g, '#').trim();
+const orderMods = (a: CraftMod, b: CraftMod) => b.level - a.level || a.id.localeCompare(b.id);
+
+export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Props) {
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<CraftKind | ''>('');
+  const [offset, setOffset] = useState(0);
+  const [detail, setDetail] = useState<CatalogEntry | null>(null);
+  const [poolQuery, setPoolQuery] = useState('');
+  const catalog = useMemo(() => craftCatalog(db, store.pob2Bundle), [db, store.pob2Bundle]);
+  const results = useMemo(() => searchCraftCatalog(catalog, query, kind || undefined), [catalog, kind, query]);
+  const quotes = useMemo(() => getCraftPrices(store.marketRates, store.selectedLeague), [store.marketRates, store.selectedLeague]);
+  const quote = detail && quotes[detail.nameEn.toLowerCase()];
+  const base = db.bases.find(b => b.id === selection.baseId);
+  const pool = useMemo(() => base && isCraftBase(base) ? eligibleCraftMods(db, base.id, selection.ilvl) : [],
+    [db, base, selection.ilvl]);
+  const targets = pool.filter(m => selection.targetModIds.includes(m.id));
+  const slot = base && isCraftBase(base) && !specialCraftBase(base) ? craftGearSlot(base) : null;
+  const weights = useMemo(() => {
+    const bundle = store.pob2Bundle;
+    if (!bundle || !slot) return new Map<string, StatWeightResult>();
+    const report = computeSlotStatWeights(bundle.tree, bundle.gems, bundle.socketables, store.pob2State, slot);
+    return new Map(report.weights.map(w => [w.statId, w]));
+  }, [slot, store.pob2State, store.pob2Bundle]);
+
+  const groups = useMemo(() => {
+    const q = poolQuery.trim().toLowerCase();
+    const groups = new Map<string, CraftMod[]>();
+    for (const mod of pool) {
+      if (q && ![mod.group, mod.affix, ...mod.modTags, ...mod.lines, ...mod.stats.map(s => s.textKo)]
+        .join(' ').toLowerCase().includes(q)) continue;
+      const key = mod.type + '/' + mod.group;
+      const group = groups.get(key) ?? [];
+      group.push(mod);
+      groups.set(key, group);
+    }
+    return [...groups.values()].map(g => g.sort(orderMods));
+  }, [pool, poolQuery]);
+
+  function inspect(entry: CatalogEntry) {
+    setDetail(entry);
+    const selected = entry.kind === 'base' ? db.bases.find(b => b.id === entry.id) : null;
+    if (selected && isCraftBase(selected) && selected.id !== base?.id) {
+      setPoolQuery('');
+      onChange({ ...selection, baseId: selected.id, targetModIds: [] });
+    }
+  }
+  function changeLevel(ilvl: number) {
+    if (!base) return;
+    const valid = new Set(eligibleCraftMods(db, base.id, ilvl).map(m => m.id));
+    onChange({ ...selection, ilvl, targetModIds: selection.targetModIds.filter(id => valid.has(id)) });
+  }
+  function toggleTarget(mod: CraftMod) {
+    const withoutGroup = targets.filter(other => other.group !== mod.group);
+    const next = targets.includes(mod) ? withoutGroup : [...withoutGroup, mod];
+    onChange({ ...selection, targetModIds: next.map(m => m.id) });
+  }
+
+  return <section className="craft-db" aria-label="통합 제작 데이터베이스">
+    <section className="panel">
+      <header className="panel-header"><h2 className="panel-title">통합 DB</h2>
+        <span className="panel-hint">PoB2 {db.pob2Commit.slice(0, 7)}</span></header>
+      <div className="panel-body">
+        <div className="craft-db-search">
+          <label className="craft-search-box"><Search size={16} aria-hidden="true" />
+            <input className="input" aria-label="통합 DB 검색" placeholder="한글·영문 이름 또는 옵션 검색"
+              value={query} onChange={e => { setQuery(e.target.value); setOffset(0); setDetail(null); }} /></label>
+          <select className="select" aria-label="데이터 종류" value={kind} onChange={e => {
+            setKind(e.target.value as CraftKind | ''); setOffset(0); setDetail(null);
+          }}>
+            <option value="">모든 종류</option>
+            {Object.entries(CRAFT_KINDS).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+          </select>
+        </div>
+        {results.length ? <>
+          <div className="craft-db-results" aria-label="통합 DB 검색 결과">
+            {results.slice(offset, offset + PAGE).map(e => <button type="button" key={e.kind + e.id}
+              aria-pressed={e.kind === 'base' ? e.id === selection.baseId : detail?.id === e.id && detail?.kind === e.kind}
+              className="craft-hit" onClick={() => inspect(e)}>
+              <span className="craft-hit-type">{CRAFT_KINDS[e.kind]}</span>
+              <span>{label(e)}{e.nameKo && e.nameKo !== e.nameEn && <small lang="en">{e.nameEn}</small>}</span>
+            </button>)}
+          </div>
+          <div className="craft-db-pages"><span className="num">{offset + 1}–{Math.min(offset + PAGE, results.length)} / {results.length.toLocaleString()}</span>
+            <button className="btn btn-sm" type="button" disabled={!offset} onClick={() => setOffset(offset - PAGE)}>이전</button>
+            <button className="btn btn-sm" type="button" disabled={offset + PAGE >= results.length} onClick={() => setOffset(offset + PAGE)}>다음</button>
+          </div>
+        </> : <p role="status">검색 결과가 없습니다.</p>}
+        {detail && <article className="craft-hit-detail" aria-label="선택한 검색 결과">
+          <strong>{label(detail)}</strong><small>{detail.nameEn}</small>
+          {quote && <p className="craft-quote">
+            {store.marketRates.isLive ? '최근 시세' : '참고 스냅샷'} · {quote.toLocaleString()} 엑잘
+            <small>{store.selectedLeague} · {store.marketRates.source}</small>
+          </p>}
+          <pre>{detail.detail}</pre>
+          {detail.kind === 'base' && selection.baseId !== detail.id && <p>이 베이스의 전용 옵션 풀은 지원하지 않습니다.</p>}
+        </article>}
+      </div>
+    </section>
+    {base && <section className="panel">
+      <header className="panel-header"><div><div className="craft-hit-type">{pobItemTypeKo(base.slot)}</div>
+        <h2 className="panel-title">{base.nameKo ?? base.nameEn}</h2></div>
+        <button type="button" className="btn btn-primary" onClick={onSimulate}>제작 시뮬레이터로 열기</button>
+      </header>
+      <div className="panel-body">
+        <div className="craft-db-controls">
+          <label>아이템 레벨 <output className="num">{selection.ilvl}</output>
+            <input type="range" aria-label="아이템 레벨" min={1} max={100} value={selection.ilvl}
+              onChange={e => changeLevel(e.target.valueAsNumber)} /></label>
+          <input className="input" aria-label="베이스 옵션 필터" placeholder="이 베이스의 옵션 필터" value={poolQuery}
+            onChange={e => setPoolQuery(e.target.value)} />
+        </div>
+        <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.</p>
+        <div className="craft-db-targets" aria-label="목표 옵션">
+          <strong>목표 {targets.length}개</strong>
+          {targets.map(m => <button type="button" className="btn btn-sm" key={m.id} onClick={() => toggleTarget(m)}>
+            {m.stats.find(s => s.textKo)?.textKo ?? m.lines[0]} · {m.tier ? 'T' + m.tier : m.affix} ×
+          </button>)}
+        </div>
+        <p className="panel-hint">거래 검색은 {store.selectedLeague}의 매물을 가격순으로 엽니다. {base.nameKo ? '베이스와 선택한 옵션으로 검색합니다.' : '카카오 거래소는 한글 베이스명이 없어 장비 종류와 옵션으로 검색합니다.'} 상위 티어 매물 표시는 거래 필터가 있는 T1·T2 그룹에 붙습니다. 수치와 실거래 가격은 매물에서 확인하세요.</p>
+        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) && <div className="craft-db-links">{[true, false].map(ko => <a key={String(ko)} className="btn btn-sm"
+          href={craftTradeUrl(store.selectedLeague, base, targets, ko)}
+          target="_blank" rel="noreferrer">{ko ? '카카오' : '글로벌'} 거래소</a>)}</div>}
+        <div className="craft-pools">
+          {(['Prefix', 'Suffix'] as const).map(type => {
+            const included = groups.filter(group => group[0].type === type);
+            return <section key={type}><h3>{type === 'Prefix' ? '접두' : '접미'} <small className="num">{included.reduce((n,g) => n + g.length, 0)}개</small></h3>
+              {included.length === 0 && <p className="panel-hint">조건에 맞는 옵션이 없습니다.</p>}
+              {included.map(group => {
+                const first = group[0];
+                const matches = group.flatMap(m => m.stats).flatMap(stat => {
+                  const probe = weights.get('explicit.stat_' + stat.tradeHash);
+                  return probe && stat.textEn && statShape(probe.sampleLine) === statShape(stat.textEn) ? [probe] : [];
+                });
+                const probes = [...new Set(matches)];
+                const searchable = first.stats.some(s => s.textEn);
+                const highTier = group.some(m => m.tier !== null && m.tier <= 2);
+                const market = !searchable ? '시세 근거 부족' : highTier ? '상위 티어 매물 비교' : '일반 매물 비교';
+                return <details key={first.group} className="craft-mod-group">
+                  <summary>
+                    <span>{first.stats.find(s => s.textKo)?.textKo ?? first.lines[0]}</span>
+                    <small>{first.group} · {group.length}종 · {market}</small>
+                  </summary>
+                  <div className="craft-mod-details">
+                    <p className="craft-impact">{probes.length
+                      ? probes.map(p => p.sampleLine + ' 간이 계산 · DPS ' + sign(p.dpsGainPct) + ' · EHP ' + sign(p.ehpGainPct)).join(' / ')
+                      : '이 그룹에 해당하는 빌드 측정 항목 없음'}</p>
+                    <p className="panel-hint">{first.modTags.join(' · ')}</p>
+                    {searchable && <div className="craft-db-links">{[true, false].map(ko =>
+                      <a key={String(ko)} href={craftTradeUrl(store.selectedLeague, base, [first], ko)}
+                        target="_blank" rel="noreferrer">{ko ? '카카오 매물' : '글로벌 매물'}</a>)}</div>}
+                    {group.map(m => {
+                      const selected = targets.includes(m);
+                      const full = !targets.some(t => t.group === m.group) && targets.filter(t => t.type === m.type).length >= affixesPerSide(base);
+                      return <label key={m.id} className="craft-mod-tier">
+                        <input type="checkbox" checked={selected} disabled={full}
+                          aria-label={m.id + ' 목표 옵션'} onChange={() => toggleTarget(m)} />
+                        <span><b>{m.tier ? 'T' + m.tier : '티어 미확정'}</b> · iLv {m.level}
+                          <small lang="en">{m.lines.join(' / ')}</small></span>
+                      </label>;
+                    })}
+                  </div>
+                </details>;
+              })}
+            </section>;
+          })}
+        </div>
+      </div>
+    </section>}
+  </section>;
+}

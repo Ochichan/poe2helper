@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -23,7 +23,18 @@ import { KR_EN_MOD_BRIDGE } from '../data/squadData';
 import { DEFAULT_LEAGUE_OPTIONS } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { loadCraftDb } from '../services/pob2DataLoader';
+import type { CraftDb } from '../types/craftDb';
+import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { MarketCategory } from '../types/poe2';
+import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
+
+const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
+const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
+const TITLES = {
+  appraise: '감정 · 1.0 재련 기댓값', market: '이코노미 시세 · 환산 · 목표가 알림',
+  bridge: '한-영 옵션 브릿지 · 3:1 도감', db: '통합 DB', craft: '제작 시뮬레이터',
+};
 
 interface ReforgeViewProps {
   store: AppStore;
@@ -68,6 +79,27 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
   const subTab = store.reforgeSubTab;
   const setSubTab = store.setReforgeSubTab;
+
+  const craftOpen = subTab === 'db' || subTab === 'craft';
+  const [db, setDb] = useState<CraftDb | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [simOpened, setSimOpened] = useState(subTab === 'craft');
+  const { session: { selection }, select } = useCraftWorkbench();
+  useEffect(() => {
+    if (!craftOpen || db) return;
+    let active = true;
+    setLoadError('');
+    loadCraftDb().then(value => {
+      if (active) setDb(value);
+    }).catch(error => {
+      if (active) setLoadError(String(error));
+    });
+    return () => { active = false; };
+  }, [craftOpen, db, retry]);
+  useEffect(() => {
+    if (subTab === 'craft') setSimOpened(true);
+  }, [subTab]);
 
   // GGG 3.30.0 Compliant: Manual 1-click single-shot clipboard read
   const handlePasteFromClipboard = async () => {
@@ -167,14 +199,10 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
-            {subTab === 'appraise'
-              ? '감정 · 1.0 재련 기댓값'
-              : subTab === 'market'
-                ? '이코노미 시세 · 환산 · 목표가 알림'
-                : '한-영 옵션 브릿지 · 3:1 도감'}
+            {TITLES[subTab]}
           </h1>
           <div className="inline-summary">
-            {subTab === 'market' ? (
+            {craftOpen ? <span>{store.pob2State.buildName} · {currentLeagueLabel}</span> : subTab === 'market' ? (
               <>
                 <span>
                   리그 <strong className="gold">{currentLeagueLabel}</strong>
@@ -207,7 +235,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>
 
         <div className="page-actions">
-          {subTab !== 'market' && store.parsedItem && (
+          {!craftOpen && subTab !== 'market' && store.parsedItem && (
             <button
               type="button"
               className="btn"
@@ -225,7 +253,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               AI에게 이 아이템 질문
             </button>
           )}
-          {subTab === 'market' ? (
+          {subTab === 'market' || craftOpen ? (
             <button type="button" className="btn btn-primary" onClick={() => void store.refreshMarketRates()}>
               <RefreshCw size={14} />
               실시간 시세 갱신
@@ -241,6 +269,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
       <nav className="page-tabbar" aria-label="감정 및 이코노미 전환">
         <div className="underline-tabs" role="tablist">
+          {(['db', 'craft'] as const).map(id =>
+            <button type="button" role="tab" aria-selected={subTab === id} key={id}
+              className={`underline-tab ${subTab === id ? 'active' : ''}`} onClick={() => setSubTab(id)}>
+              {TITLES[id]}
+            </button>)}
           <button
             type="button"
             role="tab"
@@ -270,6 +303,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           </button>
         </div>
       </nav>
+
+      {craftOpen && !db && (loadError
+        ? <div role="alert">{loadError} <button type="button" className="btn" onClick={() => setRetry(n => n + 1)}>다시 읽기</button></div>
+        : <p role="status">제작 DB를 읽는 중입니다.</p>)}
+      {db && <Suspense fallback={<p role="status">작업대를 여는 중입니다.</p>}>
+        {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}
+          onChange={select} onSimulate={() => setSubTab('craft')} />}
+        {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'}>
+          <CraftSimPanel store={store} db={db} selection={selection} />
+        </div>}
+      </Suspense>}
 
       {subTab === 'appraise' && (!item || !evaluation) && (
         <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '24px 20px' }}>
@@ -682,6 +726,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <option value="change_asc">24시간 하락순</option>
             </select>
           </div>
+
+          <ExchangeHistoryPanel store={store} leagueLabel={currentLeagueLabel} />
 
           <div className="economy-split">
             <section className="panel" aria-label="이코노미 실시간 시세표">

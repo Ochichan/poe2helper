@@ -11,7 +11,16 @@
    node scripts/vendor-pob2.mjs
    node scripts/vendor-pob2.mjs --verify --check-source
    npm run sync:kakao-trade -- --stats
+   python3 scripts/sync-guide-gem-names.py
+   python3 scripts/sync-craft-item-names.py
+   node scripts/sync-craft-base-levels.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
+   # 새 버전에서 확인한 GGG·RePoE 커밋과 체크섬으로 생성기의 고정값을 먼저 갱신한다.
+   node scripts/sync-verified-tree-data.mjs
+   node scripts/sync-verified-tree-data.mjs --verify
+   node scripts/sync-external-indices.mjs
+   node scripts/sync-external-indices.mjs --verify
+   node scripts/extract-pob2-craft-db.mjs
    POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs --verify
    ```
 4. 동기화가 만든 XML 직업·전직 ID 표와 XML 코덱의 현재·지원 버전, 이전 빌드의 가져오기·내보내기, 지원되지 않던 젬, 동기화 기본 버전을 점검한다. 게임 노드 ID가 없는 공개 도판의 임시 배정을 내보내지 않는다. 기준 빌드로 Lua 계산을 재검증하고 미리보기 표시를 갱신한다.

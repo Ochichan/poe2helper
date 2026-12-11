@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_COMMANDS } from '../src/agent/commands';
 import { AI_TOOL_DEFS } from '../src/ai/toolRegistry';
@@ -16,6 +16,17 @@ describe('ToS agent command registry', () => {
     expect(SOURCE).not.toMatch(TRADE_FETCH);
     for (const cmd of AGENT_COMMANDS) {
       expect(cmd.name, cmd.name).not.toMatch(/clipboard\.read|readClipboard|fetchTrade|trade\.fetch/);
+    }
+  });
+
+  it('keeps guide downloads out of agent and AI code', () => {
+    for (const directory of ['agent', 'ai']) {
+      const root = new URL('../src/' + directory + '/', import.meta.url);
+      for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+        if (/\.tsx?$/.test(file)) {
+          expect(readFileSync(new URL(file, root), 'utf8'), file).not.toMatch(/fetchGuidePage|fetch_guide_page/);
+        }
+      }
     }
   });
 
