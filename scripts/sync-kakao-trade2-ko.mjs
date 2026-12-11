@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { parseArgs } from 'node:util';
 import { publishFileSet, withPublishLock } from './pob2-publish.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,9 +31,21 @@ const HEADERS = {
   Accept: 'application/json',
 };
 
-function argumentValue(name) {
-  const prefix = `${name}=`;
-  return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length) ?? null;
+export function parseTrade2SyncOptions(args) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      stats: { type: 'boolean' },
+      'stats-current': { type: 'boolean' },
+      'stats-en': { type: 'string' },
+      'stats-ko': { type: 'string' },
+      'verified-at': { type: 'string' },
+    },
+  });
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === 'string' && !value.trim()) throw new Error(`--${name} requires a value.`);
+  }
+  return values;
 }
 
 function sha256(bytes) {
@@ -128,10 +141,11 @@ export function joinTrade2StatTemplates(enPayload, krPayload) {
 }
 
 async function main() {
-  const writeCurrentStats = process.argv.includes('--stats-current');
-  const includeStats = process.argv.includes('--stats') || writeCurrentStats;
-  const enStatsInput = argumentValue('--stats-en');
-  const koStatsInput = argumentValue('--stats-ko');
+  const options = parseTrade2SyncOptions(process.argv.slice(2));
+  const writeCurrentStats = options['stats-current'];
+  const includeStats = options.stats || writeCurrentStats;
+  const enStatsInput = options['stats-en'];
+  const koStatsInput = options['stats-ko'];
   if (Boolean(enStatsInput) !== Boolean(koStatsInput)) {
     throw new Error('--stats-en and --stats-ko must be passed together.');
   }
@@ -176,7 +190,7 @@ async function main() {
     };
     const stats = writeCurrentStats ? {
       source: canonical.source,
-      verifiedAt: argumentValue('--verified-at') ?? new Date().toISOString(),
+      verifiedAt: options['verified-at'] ?? new Date().toISOString(),
       globalSha256: enStats.sha256,
       kakaoSha256: krStats.sha256,
       canonicalSha256: sha256(`${JSON.stringify(canonical)}\n`),

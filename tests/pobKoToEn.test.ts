@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { joinTrade2StatTemplates, joinTrade2StaticDictionaries } from '../scripts/sync-kakao-trade2-ko.mjs';
+import { joinTrade2StatTemplates, joinTrade2StaticDictionaries, parseTrade2SyncOptions } from '../scripts/sync-kakao-trade2-ko.mjs';
 import { BUILD_PRESETS } from '../src/data/buildPresets';
 import {
   POE2_AFFIX_TEMPLATES,
@@ -365,13 +365,24 @@ describe('settings sent to PoB2', () => {
     ]);
   });
 
+  it('reads archived Trade2 paths and timestamps in both CLI forms', () => {
+    const at = '2026-12-11T20:00:48Z';
+    const separate = ['--stats-current', '--stats-en', 'raw/en.json', '--stats-ko', 'raw/ko.json', '--verified-at', at];
+    const inline = ['--stats-current', '--stats-en=raw/en.json', '--stats-ko=raw/ko.json', `--verified-at=${at}`];
+    const expected = { 'stats-current': true, 'stats-en': 'raw/en.json', 'stats-ko': 'raw/ko.json', 'verified-at': at };
+    expect(parseTrade2SyncOptions(separate)).toEqual(expected);
+    expect(parseTrade2SyncOptions(inline)).toEqual(expected);
+    expect(() => parseTrade2SyncOptions(['--stats-en'])).toThrow();
+    expect(() => parseTrade2SyncOptions(['--stats-en=', '--stats-ko='])).toThrow();
+  });
+
   it('skips stat IDs with ambiguous variants in either locale and deduplicates identical entries', () => {
     const manifest = (entries: string[][]) => ({
       result: [{ id: 'explicit', entries: entries.map(([id, text]) => ({ id, text })) }],
     });
     const en = manifest([['z', 'Life'], ['a', 'Mana'], ['x', 'Area'], ['x', 'Map'], ['y', 'Damage']]);
     const ko = manifest([['z', '생명력'], ['z', '생명력'], ['x', '지역'], ['y', '피해'], ['y', '지도 피해'], ['a', '마나']]);
-    ko.result[0].entries.push({ id: 'explicit.forgemarked|16', text: '제련의 징표 업그레이드' });
+    ko.result[0].entries.push({ id: 'only-ko', text: '한국어 원본에만 있는 문구' });
     expect(joinTrade2StatTemplates(en, ko).map(({ id, textEn, textKo }) => [id, textEn, textKo]))
       .toEqual([['a', 'Mana', '마나'], ['z', 'Life', '생명력']]);
 
