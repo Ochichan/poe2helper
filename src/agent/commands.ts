@@ -2906,9 +2906,20 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     summary: 'Set the game build planner folder used by build.guide.save.',
     args: [{ name: 'path', type: 'string', required: true }],
     mutates: true,
-    run: ({ path }, ctx) => {
-      ctx.store().setBuildPlannerDir(path);
-      return { buildPlannerDir: path };
+    run: async ({ path }, ctx) => {
+      await ctx.store().setBuildPlannerDir(path);
+      return { buildPlannerDir: (await settled(ctx)).buildPlannerDir };
+    },
+  }),
+  command({
+    name: 'build.file.list',
+    group: 'build',
+    summary: 'Scan the selected BuildPlanner folder for official .build files.',
+    args: [],
+    run: async (_args, ctx) => {
+      await ctx.store().refreshLocalBuildFiles();
+      const store = await settled(ctx);
+      return { folder: store.buildPlannerDir, files: store.localBuildFiles };
     },
   }),
   command({
@@ -3658,6 +3669,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   importSharedItem: 'squad.import',
   setClientLogPath: 'log.path.set',
   setBuildPlannerDir: 'build.guide.dir.set',
+  refreshLocalBuildFiles: 'build.file.list',
   toggleLogWatcher: 'log.watch',
   setHideoutSoundEnabled: 'sound.set',
   dismissToast: 'toast.dismiss',

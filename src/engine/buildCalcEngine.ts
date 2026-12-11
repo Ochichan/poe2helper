@@ -338,7 +338,7 @@ function compatibilityIntervals(
 
 export function parseOfficialBuildJson(raw: string): OfficialBuildGuide | null {
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')) as unknown;
     if (!isRecord(parsed) || typeof parsed.name !== 'string' || !parsed.name) return null;
     const rawIntervals = Array.isArray(parsed.level_intervals) ? parsed.level_intervals : [];
     const intervals = rawIntervals.map((item, idx) => {

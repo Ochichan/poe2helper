@@ -225,6 +225,7 @@ function createStatefulMockStore() {
     importSharedItem: () => true,
     setClientLogPath: (p: string) => { store.clientLogPath = p; },
     setBuildPlannerDir: (p: string) => { store.buildPlannerDir = p; },
+    refreshLocalBuildFiles: async () => {},
     toggleLogWatcher: async () => { store.logWatchActive = !store.logWatchActive; },
     setHideoutSoundEnabled: (e: boolean) => { store.hideoutSoundEnabled = e; },
     dismissToast: () => { store.toastMessage = null; },
@@ -962,6 +963,7 @@ describe('wl CLI command registry coverage', () => {
     downloads.mockRestore();
     await call('build.guide.dir.set', { path: '/tmp/BuildPlanner' });
     const savedGuide = await call('build.guide.save', { file: 'parity-test.build' });
+    expect((await call('build.file.list')).files).toContain(savedGuide.file);
     await call('build.file.read', { path: savedGuide.file });
 
     // 14. Regex & Squad & Checklist

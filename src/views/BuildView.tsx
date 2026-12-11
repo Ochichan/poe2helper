@@ -48,7 +48,7 @@ import {
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { normalizePassiveVariantChoices } from '../engine/passiveVariantChoices';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { downloadBuildFiles, isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
+import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { BuildAtlasPanel } from './BuildAtlasPanel';
@@ -106,7 +106,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [buildFileName, setBuildFileName] = useState<string>('arc-stormweaver-kr.build');
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
-  const [folderBuildFiles, setFolderBuildFiles] = useState<string[]>([]);
+  const { localBuildFiles: folderBuildFiles, refreshLocalBuildFiles } = store;
   const [scanningBuildFiles, setScanningBuildFiles] = useState<boolean>(false);
 
   const [presetPanelOpen, setPresetPanelOpen] = useState<boolean>(false);
@@ -443,28 +443,22 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const refreshBuildPlannerFiles = async () => {
-    if (!isTauriRuntime() || !store.buildPlannerDir) {
-      setFolderBuildFiles([]);
-      return;
-    }
     setScanningBuildFiles(true);
     try {
-      const files = await listBuildFiles(store.buildPlannerDir);
-      setFolderBuildFiles(files);
+      await refreshLocalBuildFiles();
     } finally {
       setScanningBuildFiles(false);
     }
   };
 
   useEffect(() => {
-    if (store.buildSubTab === 'guide' && isTauriRuntime() && store.buildPlannerDir) {
-      void refreshBuildPlannerFiles();
+    if (store.buildSubTab === 'guide' && isTauriRuntime()) {
+      void refreshLocalBuildFiles();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.buildSubTab, store.buildPlannerDir]);
+  }, [store.buildSubTab, refreshLocalBuildFiles]);
 
   const handleLoadBuildFileFromPath = async (fullPath: string) => {
-    const content = await readBuildFile(fullPath);
+    const content = await store.loadLocalBuildFile(fullPath);
     if (!content) {
       store.pushToast('crimson', '.build 파일 읽기 실패', fullPath);
       return;

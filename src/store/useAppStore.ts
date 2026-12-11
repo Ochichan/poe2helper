@@ -628,11 +628,27 @@ export function useAppStore() {
     saved.clientLogPath ??
       (isMacPlatform() ? '' : 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt'),
   );
-  const [buildPlannerDir, setBuildPlannerDir] = useState<string>(
+  const [buildPlannerDir, setRawBuildPlannerDir] = useState<string>(
     saved.buildPlannerDir ??
       (isMacPlatform() ? '' : 'C:\\Users\\사용자\\Documents\\My Games\\Path of Exile 2\\BuildPlanner'),
   );
   const [localBuildFiles, setLocalBuildFiles] = useState<string[]>([]);
+  const buildPlannerDirRef = useRef(buildPlannerDir);
+  const buildPlannerScan = useRef(0);
+  const refreshLocalBuildFiles = useCallback(async () => {
+    const request = ++buildPlannerScan.current;
+    const dir = buildPlannerDirRef.current;
+    const files = isDesktop && dir.trim() ? await listBuildFiles(dir) : [];
+    if (request === buildPlannerScan.current) setLocalBuildFiles(files);
+  }, [isDesktop]);
+  const setBuildPlannerDir = useCallback(async (dir: string) => {
+    if (dir !== buildPlannerDirRef.current) {
+      buildPlannerDirRef.current = dir;
+      setRawBuildPlannerDir(dir);
+      setLocalBuildFiles([]);
+    }
+    await refreshLocalBuildFiles();
+  }, [refreshLocalBuildFiles]);
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
 
@@ -1636,7 +1652,18 @@ export function useAppStore() {
     [pushToast, selectedBuildId],
   );
 
-  // Desktop startup: auto-detect Client.txt and BuildPlanner folder
+  // Keep a folder the user selects while desktop startup detection is still pending.
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    const initialDir = buildPlannerDirRef.current;
+    void detectBuildPlannerDir(saved.buildPlannerDir).then(dir => {
+      if (active && buildPlannerDirRef.current === initialDir) void setBuildPlannerDir(dir ?? '');
+    });
+    return () => { active = false; };
+  }, [isDesktop, saved.buildPlannerDir, setBuildPlannerDir]);
+
+  // Desktop startup: auto-detect Client.txt and subscribe to its read-only events.
   useEffect(() => {
     if (!isDesktop) return;
     let cancelled = false;
@@ -1655,15 +1682,6 @@ export function useAppStore() {
         }
       }
       if (watching) setLogWatchActive(true);
-      const bpDir = await detectBuildPlannerDir(saved.buildPlannerDir);
-      if (cancelled) return;
-      // Clear missing dir so save prompts instead of creating an unwatched folder.
-      setBuildPlannerDir(bpDir ?? '');
-      if (bpDir) {
-        const files = await listBuildFiles(bpDir);
-        if (cancelled) return;
-        setLocalBuildFiles(files);
-      }
       const off = await subscribeLogEvents(ingestLogLine);
       if (cancelled) off();
       else unsub = off;
@@ -1672,7 +1690,7 @@ export function useAppStore() {
       cancelled = true;
       unsub?.();
     };
-  }, [isDesktop, ingestLogLine, saved.clientLogPath, saved.buildPlannerDir]);
+  }, [isDesktop, ingestLogLine, saved.clientLogPath]);
 
   const selectedBuild = useMemo(
     () => BUILD_REFORGE_PRESETS.find((b) => b.id === selectedBuildId) ?? BUILD_REFORGE_PRESETS[0],
@@ -2939,8 +2957,7 @@ export function useAppStore() {
         const res = await writeBuildFile(fullPath, json);
         if (res.ok) {
           pushToast('jade', '.build 인게임 가이드 저장 완료', `${safeName} · 게임 내 빌드 플래너에 즉시 반영됩니다.`);
-          const files = await listBuildFiles(buildPlannerDir);
-          setLocalBuildFiles(files);
+          await refreshLocalBuildFiles();
           return;
         }
         pushToast('crimson', '저장 실패', res.error ?? '경로를 확인해 주세요.');
@@ -2955,7 +2972,7 @@ export function useAppStore() {
       URL.revokeObjectURL(url);
       pushToast('jade', `${safeName} 다운로드 완료`, 'BuildPlanner 폴더에 넣으면 인게임에 자동 표시됩니다.');
     },
-    [officialBuildGuide, isDesktop, buildPlannerDir, pushToast],
+    [officialBuildGuide, isDesktop, buildPlannerDir, pushToast, refreshLocalBuildFiles],
   );
 
   const loadLocalBuildFile = useCallback(
@@ -4021,6 +4038,7 @@ export function useAppStore() {
     setClientLogPath,
     buildPlannerDir,
     setBuildPlannerDir,
+    refreshLocalBuildFiles,
     localBuildFiles,
     logWatchActive,
     toggleLogWatcher,
