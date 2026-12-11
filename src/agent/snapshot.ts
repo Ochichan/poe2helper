@@ -102,6 +102,8 @@ function reforge(store: AppStore) {
 function market(store: AppStore) {
   return {
     league: store.marketRates.league,
+    isLive: Boolean(store.marketRates.isLive),
+    awaitingQuotes: Boolean(store.marketRates.awaitingQuotes),
     source: store.marketRates.source,
     updatedAt: store.marketRates.updatedAt,
     itemCount: store.marketRates.items.length,

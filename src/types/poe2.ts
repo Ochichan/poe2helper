@@ -86,6 +86,7 @@ export interface MarketRatesPayload {
   source: string;
   updatedAt: string;
   isLive?: boolean;
+  awaitingQuotes?: boolean;
   items: MarketRateEntry[];
 }
 

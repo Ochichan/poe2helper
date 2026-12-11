@@ -70,7 +70,7 @@ export const POE2SCOUT_UNIQUE_CATEGORIES = [
 
 export const DEFAULT_LEAGUE_OPTIONS: readonly LeagueOption[] = [
   { slug: 'Conquerors of Wraeclast', labelKo: '정복자 리그 1.0', hardcore: false },
-  { slug: 'Hardcore Conquerors', labelKo: '하드코어 정복자', hardcore: true },
+  { slug: 'HC Conquerors of Wraeclast', labelKo: '하드코어 정복자', hardcore: true },
   { slug: 'Standard', labelKo: '스탠다드', hardcore: false },
   { slug: 'Hardcore', labelKo: '하드코어', hardcore: true },
 ];
@@ -572,7 +572,7 @@ export function parsePoeNinjaLeagues(json: unknown): LeagueOption[] {
   for (const raw of obj.economyLeagues) {
     if (!raw || typeof raw !== 'object') continue;
     const row = raw as Record<string, unknown>;
-    if (row.isPrivate === true) continue;
+    if (row.isPrivate === true || row.indexed === false) continue;
     const slug = String(row.name ?? row.displayName ?? '').trim();
     if (!slug) continue;
     const hardcore = Boolean(row.hardcore);
@@ -677,7 +677,7 @@ export function mergeDiscoveredLeagues(
     if (lg.isLive && !isPerm && !lg.hardcore) return 0;
     if (lg.isLive && !isPerm && lg.hardcore) return 1;
     if (lower === 'conquerors of wraeclast') return 2;
-    if (lower === 'hardcore conquerors') return 3;
+    if (lower === 'hc conquerors of wraeclast') return 3;
     if (lower === 'standard') return 4;
     if (lower === 'hardcore') return 5;
     return 6;
@@ -696,7 +696,7 @@ async function tryDesktopJsonGet(url: string): Promise<unknown | null> {
   }
 }
 
-async function fetchAllDesktopScoutPages(baseUrlWithQuery: string, maxPages = 10): Promise<unknown | null> {
+async function fetchAllDesktopScoutPages(baseUrlWithQuery: string, maxPages = 10): Promise<Record<string, unknown> | null> {
   const sep = baseUrlWithQuery.includes('?') ? '&' : '?';
   const first = await tryDesktopJsonGet(`${baseUrlWithQuery}${sep}page=1`);
   if (!first || typeof first !== 'object') return null;
@@ -706,7 +706,7 @@ async function fetchAllDesktopScoutPages(baseUrlWithQuery: string, maxPages = 10
 
   const declaredPages = Number(firstObj.Pages ?? firstObj.pages ?? 1);
   const totalPages = Math.min(maxPages, Math.max(1, Number.isFinite(declaredPages) ? Math.floor(declaredPages) : 1));
-  if (totalPages <= 1) return first;
+  if (totalPages <= 1) return firstObj;
 
   const allItems: unknown[] = [...firstItems];
   const restPages = await Promise.all(
@@ -768,7 +768,7 @@ export async function fetchStandaloneDesktopMarketRates(
   const now = Date.now();
   const cached = desktopMarketCache.get(cleanLeague);
   if (!options?.force && cached && now - cached.fetchedAt < cached.ttlMs) {
-    return cached.data.isLive ? cached.data : null;
+    return cached.data.isLive || cached.data.awaitingQuotes ? cached.data : null;
   }
 
   const encodedLeague = encodeURIComponent(cleanLeague);
@@ -812,6 +812,16 @@ export async function fetchStandaloneDesktopMarketRates(
     const scoutCurrencyUrl = `https://api.poe2scout.com/poe2/Leagues/${encodedLeague}/Currencies/ByCategory?category=currency&perPage=100`;
     const scoutCurrencyJson = await fetchAllDesktopScoutPages(scoutCurrencyUrl);
     if (scoutCurrencyJson) {
+      const ninjaLines = (ninjaCurrencyJson as { lines?: unknown } | null)?.lines;
+      const scoutItems = scoutCurrencyJson.Items ?? scoutCurrencyJson.items;
+      if (Array.isArray(ninjaLines) && !ninjaLines.length && Array.isArray(scoutItems) && !scoutItems.length) {
+        const data: MarketRatesPayload = {
+          league: cleanLeague, source: 'poe.ninja · PoE2Scout 화폐 시세 미집계',
+          isLive: false, awaitingQuotes: true, updatedAt: new Date().toISOString(), items: [],
+        };
+        desktopMarketCache.set(cleanLeague, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data });
+        return data;
+      }
       const parsedCurrency = parsePoe2ScoutEconomyDetails(scoutCurrencyJson);
       if (parsedCurrency.size > 0) {
         mergeDetailsMaps(priceByName, detailsByName, parsedCurrency);
