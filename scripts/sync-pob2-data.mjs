@@ -6,7 +6,7 @@
  *   POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  *   POB2_REPO=owner/fork POB2_COMMIT=<full-sha> POB2_TREE_VERSION=1_0 node scripts/sync-pob2-data.mjs
  */
-import { buildCraftDb } from './extract-pob2-craft-db.mjs';
+import { buildCraftDb, readReturnedTable } from './extract-pob2-craft-db.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -343,10 +343,30 @@ const SUPPORT_NAME_KO = {
   'Culmination II': '절정 II',
 };
 
-async function buildTree(outputDir) {
-  const raw = await fetchOrRead(`TreeData/${TREE_VERSION}/tree.json`);
-  const t = JSON.parse(raw);
+// The 1.0 export is a literal Lua table. Convert only sequence fields to
+// zero-based arrays; group and passive IDs must keep their original keys.
+export function readPobTreeLua(raw) {
+  const tree = readReturnedTable(raw);
+  const sequence = table => {
+    const keys = Object.keys(table);
+    if (!keys.every((key, i) => key === String(i + 1))) throw new Error('Sparse PoB2 tree sequence');
+    return Object.values(table);
+  };
+  tree.classes = sequence(tree.classes);
+  for (const cls of tree.classes) cls.ascendancies = sequence(cls.ascendancies);
+  for (const node of Object.values(tree.nodes)) {
+    for (const field of ['connections', 'stats', 'classesStart']) {
+      if (node[field]) node[field] = sequence(node[field]);
+    }
+  }
+  const c = tree.constants;
+  c.orbitRadii = sequence(c.orbitRadii);
+  c.skillsPerOrbit = sequence(c.skillsPerOrbit);
+  c.orbitAnglesByOrbit = sequence(c.orbitAnglesByOrbit).map(sequence);
+  return tree;
+}
 
+export function compactTree(t, treeVersion) {
   const orbitRadii = t.constants.orbitRadii;
   const skillsPerOrbit = t.constants.skillsPerOrbit;
   const orbitAnglesByOrbit = t.constants.orbitAnglesByOrbit;
@@ -452,7 +472,7 @@ async function buildTree(outputDir) {
     groupCenters[gid] = [Math.round(g.x), Math.round(g.y)];
   }
 
-  const classes = buildClassRecords(t, nodes, TREE_VERSION);
+  const classes = buildClassRecords(t, nodes, treeVersion);
 
   // Prune disconnected proxy/hidden nodes (e.g., Sinister Jewel Socket / anoint-only placeholders with 0 edges)
   for (const [id, nd] of Object.entries(nodes)) {
@@ -467,12 +487,12 @@ async function buildTree(outputDir) {
 
   for (const cls of classes) {
     if (!nodes[cls.startNodeId] || ![cls.baseStr, cls.baseDex, cls.baseInt].every((v) => Number.isFinite(v) && v > 0)) {
-      throw new Error(`Missing class start or base attributes for ${cls.name} in ${TREE_VERSION}`);
+      throw new Error(`Missing class start or base attributes for ${cls.name} in ${treeVersion}`);
     }
   }
   if (!classes.length || !edges.length) throw new Error('Parsed tree has no classes or edges');
-  const output = {
-    version: TREE_VERSION,
+  return {
+    version: treeVersion,
     bounds: { minX, maxX, minY, maxY },
     orbitRadii,
     classes,
@@ -481,13 +501,18 @@ async function buildTree(outputDir) {
     nodes,
     edges,
   };
+}
 
+async function buildTree(outputDir) {
+  const treeDir = `TreeData/${TREE_VERSION}`;
+  const tree = TREE_VERSION === '1_0'
+    ? readPobTreeLua(await fetchOrRead(`${treeDir}/tree.lua`))
+    : JSON.parse(await fetchOrRead(`${treeDir}/tree.json`));
+  const output = compactTree(tree, TREE_VERSION);
   const outPath = path.join(outputDir, 'poe2-tree.json');
   fs.writeFileSync(outPath, JSON.stringify(output), 'utf8');
-  fs.writeFileSync(path.join(outputDir, 'pob2CodecClasses.json'), JSON.stringify(buildCodecClasses(t, TREE_VERSION)), 'utf8');
-  console.log(
-    `[tree] version=${TREE_VERSION} nodes=${Object.keys(nodes).length} edges=${edges.length} classes=${classes.length} sockets=${jewelSocketIds.length} size=${(fs.statSync(outPath).size / 1024).toFixed(1)}KB`,
-  );
+  fs.writeFileSync(path.join(outputDir, 'pob2CodecClasses.json'), JSON.stringify(buildCodecClasses(tree, TREE_VERSION)), 'utf8');
+  console.log(`[tree] version=${TREE_VERSION} nodes=${Object.keys(output.nodes).length} edges=${output.edges.length} classes=${output.classes.length} sockets=${output.jewelSocketIds.length}`);
 }
 
 export function buildCodecClasses(tree, treeVersion) {
@@ -1064,6 +1089,9 @@ async function buildSocketables(outputDir) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (TREE_VERSION === '1_0' && DEFAULT_TREE_VERSION === '0_5' && !process.argv.includes('--verify')) {
+    throw new Error('Tree-only preview: run scripts/check-pob2-1-0-tree.mjs. Select the 1_0 default in the release checkout after verifying the game data dump.');
+  }
   await withPublishLock(PUBLISH_LOCK_PATH, async () => {
     activeSource = resolvePob2Source(JSON.parse(fs.readFileSync(PIN_PATH, 'utf8')));
     baseRaw = `https://raw.githubusercontent.com/${activeSource.repo}/${activeSource.commit}/src`;
