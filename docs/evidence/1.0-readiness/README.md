@@ -16,7 +16,7 @@
 
 ## 아카이브와 한글 이름 재현
 
-ExileData의 게임 버전 URL은 같은 날 두 번 다른 내용을 반환했다. 아래 명령은 09:58:11 UTC 생성본을 사용한다. ZIP의 SHA-256은 `ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec`, 매니페스트의 SHA-256은 `612865107b852d234889072c6e42c760f16acfb19c3757f26ef64577462d5fd0`이다. [ExileData 매니페스트](https://data.exiledata.dev/poe2/1.0.0.1/manifest.json)
+ExileData의 게임 버전 URL은 같은 날 두 번 다른 내용을 반환했다. 아래 명령은 09:58:11 UTC 생성본을 사용한다. ZIP 내부의 988개 파일을 각각 풀어 매니페스트의 SHA-256과 대조했으며 전부 일치했다. ZIP의 SHA-256은 `ef5198bd8d498a252b43c4a930b9817a95fe3944f6f10a3582e3805e94855bec`, 매니페스트의 SHA-256은 `612865107b852d234889072c6e42c760f16acfb19c3757f26ef64577462d5fd0`이다. [ExileData 매니페스트](https://data.exiledata.dev/poe2/1.0.0.1/manifest.json)
 
 ```sh
 node scripts/sync-release-readiness.mjs --archive "$EXILEDATA_ARCHIVE" --manifest "$EXILEDATA_MANIFEST" --verify
