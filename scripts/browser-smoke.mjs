@@ -198,7 +198,18 @@ await runOfflineBrowser(async page => {
   await open(/시세$/);
   await tab('감정 · 재련');
   await button('샘플 아이템으로 체험').click();
-  await page.getByLabel('재련 후보 검토').waitFor();
+  const appraisal = page.getByLabel('재련 후보 검토');
+  await appraisal.waitFor();
+  await button('원문 편집').click();
+  const pastedItem = page.getByRole('textbox', { name: '아이템 텍스트 원문' });
+  const sceptre = ['Item Class: Sceptres', 'Rarity: Rare', 'QA Rare', 'Rattling Sceptre',
+    '--------', 'Item Level: 65', '--------', '+35% to Fire Resistance'].join('\n');
+  await pastedItem.fill(sceptre);
+  await appraisal.getByRole('button', { name: '코마키의 피 약병', exact: true }).click();
+  await appraisal.getByText('판정 보류', { exact: true }).waitFor();
+  await appraisal.getByText(/약병의 장비 종류·레벨 조건을 충족/).waitFor();
+  await pastedItem.fill(sceptre.replace('Item Level: 65', 'Item Level: 64'));
+  await appraisal.getByText('적용 불가', { exact: true }).waitFor();
   await tab('이코노미 시세');
   await page.getByRole('heading', { name: '참고 시세 현황 (오프라인 스냅샷)' }).waitFor();
   console.log('PASS appraisal and market: sample item evaluation and offline prices render');

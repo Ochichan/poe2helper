@@ -78,6 +78,7 @@ def verify_currency(directory, bases, exported_bases):
     for material in ("WeaponLow", "ArmourLow", "JewelleryLow"):
         same(limits["ConquerorsReforge" + material], 64, material + " maximum item level")
     same(allowed["ConquerorsReforgeKarui"], allowed["ConquerorsReforgeWeaponLow"] - {"Quiver"}, "Komaki targets")
+    same("Sceptre" in allowed["ConquerorsReforgeKarui"], True, "Komaki accepts the Sceptre item class")
     same(allowed["ConquerorsReforgeEzomyte"], allowed["ConquerorsReforgeArmourLow"] - {"Belt"}, "Eldra targets")
     same(allowed["ConquerorsReforgeMaraketh"], {"Amulet", "Ring"}, "Rithva targets")
     same(allowed["ConquerorsReforgeVampireJewellery"], {"Amulet", "Belt"}, "Sevira jewellery targets")
@@ -135,6 +136,16 @@ def verify(directory, archive):
             same((r["level"], r["groups"], r["factionTags"], r["spawnWeights"], r.get("text")),
                  (level, group_names, factions, ordered, definition.get("text")), key + " shipped bloodforged mod")
     same(blood_ids, set(special), "complete bloodforged set")
+    # The 1.0.0.2 item class and the two suffixes reference different native tag IDs.
+    same((tags.names.index("sceptre"), tags.names.index("scepter")), (37, 115), "distinct sceptre tag IDs")
+    for key in ("ConquerorsSceptreAlliesGainRage1", "ConquerorsSceptrePuppetMasterEffect1"):
+        same(special[key]["spawnWeights"], [{"tag": "scepter", "weight": 1}, {"tag": "default", "weight": 0}],
+             key + " ordered weights")
+    sceptres = [base for base in shipped["bases"] if base["itemClass"] == "Sceptre"]
+    same(len(sceptres), 16, "released Sceptre bases")
+    for sceptre in sceptres:
+        same(set(sceptre["tags"]) & {"sceptre", "scepter"}, {"sceptre"}, sceptre["id"] + " native tag")
+
     base_index = {key: i for i, key in enumerate(bases.names)}
     template_hashes = {}
     expected_pools = defaultdict(set)

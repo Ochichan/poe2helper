@@ -256,6 +256,8 @@ export interface ReforgeEvaluation {
   materialNameKo: string;
   materialNameEn: string;
   eligible: boolean;
+  /** False when the available item data cannot establish eligibility either way. */
+  eligibilityKnown: boolean;
   ineligibleReasonKo?: string;
   ineligibleReasonEn?: string;
   targetSlot: 'prefix' | 'suffix' | 'any';

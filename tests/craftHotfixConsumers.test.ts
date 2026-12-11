@@ -155,7 +155,7 @@ describe('1.0.0.2 craft and reforge consumers', () => {
 
     const quiver = rareItem('Quivers', 'Advanced Serrated Quiver', 64);
     const belt = rareItem('Belts', 'Advanced Utility Belt', 64);
-    const sceptre = rareItem('Sceptres', 'Ashen Sceptre', 64);
+    const sceptre = rareItem('Sceptres', 'Rattling Sceptre', 64);
     const quiverSuffix = quiver.mods.find(mod => mod.kind === 'explicit' && mod.slot === 'suffix')!;
     const beltSuffix = belt.mods.find(mod => mod.kind === 'explicit' && mod.slot === 'suffix')!;
     expect(evaluateReforge(quiver, quiverSuffix.id, preset, 'none')).toMatchObject({
@@ -177,10 +177,13 @@ describe('1.0.0.2 craft and reforge consumers', () => {
       candidates: [],
     });
     expect(evaluateReforge(sceptre, null, preset, 'none')).toMatchObject({ eligible: true });
-    expect(evaluateReforge({ ...sceptre, itemLevel: 65 }, null, preset, 'komaki')).toMatchObject({
-      eligible: false,
-      ineligibleReasonEn: expect.stringContaining('No Bloodvial candidate'),
-      candidates: [],
+    for (const item of [rareItem('Sceptres', 'Rattling Sceptre', 65), rareItem('셉터', '덜컹대는 셉터', 65)]) {
+      expect(evaluateReforge(item, null, preset, 'komaki')).toMatchObject({
+        eligible: false, eligibilityKnown: false, probabilityKnown: false, candidates: [],
+      });
+    }
+    expect(evaluateReforge(sceptre, null, preset, 'komaki')).toMatchObject({
+      eligible: false, eligibilityKnown: true,
     });
     expect(evaluateReforge(rareItem('Jewels', 'Emerald', 64), null, preset, 'none')).toMatchObject({
       eligible: false,

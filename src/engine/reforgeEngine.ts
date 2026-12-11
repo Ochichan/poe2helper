@@ -112,7 +112,7 @@ export function evaluateReforge(
   const materialNameKo = vialInfo?.nameKo ?? matInfo.nameKo;
   const materialNameEn = vialInfo?.nameEn ?? matInfo.nameEn;
   const appraisal = {
-    material, materialNameKo, materialNameEn,
+    material, materialNameKo, materialNameEn, eligibilityKnown: true,
     probabilityKnown: false, hitProbability: null, highValueProbability: null,
     expectedAttempts: null, totalWeight: null, verdict: 'SKIP',
   } as const;
@@ -154,6 +154,7 @@ export function evaluateReforge(
     return {
       ...appraisal,
       eligible: false,
+      eligibilityKnown: false,
       ineligibleReasonKo: '지원하지 않는 장비 종류라 각인 재료와 후보를 확인할 수 없습니다.',
       ineligibleReasonEn: 'This item category is not supported for Forgemark appraisal.',
       targetSlot: 'any',
@@ -180,6 +181,7 @@ export function evaluateReforge(
     return {
       ...appraisal,
       eligible: false,
+      eligibilityKnown: false,
       ineligibleReasonKo: '아이템 레벨을 확인할 수 없어 각인 자격을 판정할 수 없습니다.',
       ineligibleReasonEn: 'The item level is missing or invalid, so Forgemark eligibility cannot be verified.',
       targetSlot: bloodvial === 'none' ? 'any' : 'suffix',
@@ -255,8 +257,9 @@ export function evaluateReforge(
       return {
         ...appraisal,
         eligible: false,
-        ineligibleReasonKo: '이 장비 종류와 아이템 레벨에서 확인된 피 약병 후보가 없습니다.',
-        ineligibleReasonEn: 'No Bloodvial candidate is verified for this item category and item level.',
+        eligibilityKnown: false,
+        ineligibleReasonKo: `약병의 장비 종류·레벨 조건을 충족합니다. ${BLOODFORGED_SOURCE_VERSION} 원본에서 이 장비에 붙는 접미어를 확인하지 못했습니다.`,
+        ineligibleReasonEn: `The item meets the Bloodvial category and level requirements. No matching suffix was verified in the ${BLOODFORGED_SOURCE_VERSION} data.`,
         targetSlot: 'suffix',
         candidates: [],
       };

@@ -100,6 +100,9 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
   const item = store.parsedItem;
   const evaluation = store.reforgeEval;
+  const confirmedIneligible = evaluation?.eligibilityKnown && !evaluation.eligible;
+  const appraisalLabel = evaluation?.eligibilityKnown === false ? '판정 보류'
+    : evaluation?.eligible ? '확률 미확인' : '적용 불가';
 
   const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx;
   const chaosRate = store.marketRates.items.find((i) => i.id === 'chaos')?.priceEx;
@@ -489,12 +492,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             </section>
 
             <section className="panel stretch-panel" aria-label="재련 후보 검토">
-              <div className={`verdict-banner ${evaluation.eligible ? 'RISKY' : 'SKIP'}`}>
+              <div className={`verdict-banner ${confirmedIneligible ? 'SKIP' : 'RISKY'}`}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className={`tag ${evaluation.eligible ? 'tag-gold' : 'tag-crimson'}`}>
+                    <span className={`tag ${confirmedIneligible ? 'tag-crimson' : 'tag-gold'}`}>
                       <AlertTriangle size={12} />
-                      {evaluation.eligible ? '확률 미확인' : '적용 불가'}
+                      {appraisalLabel}
                     </span>
                     <span className="meta-chip">{evaluation.materialNameKo}</span>
                   </div>
