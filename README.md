@@ -148,7 +148,9 @@ wl regex.build waystone --ids "ws-pen,ws-burn" --copy
 wl cheat.get sekhemas                         # 치트시트 한 장 전체 조회
 ```
 
-**MCP 클라이언트 등록 (`wl mcp-bridge`)** — 허용된 11종 읽기·계산·시뮬레이션·A2UI 도구만 노출됩니다.
+[앱에서 내보낸 레인저 데드아이 1.0 .build 샘플](docs/build-guides-1.0/ranger-deadeye-lightning-arrow-sample.build)에는 번개 화살, 관통 I, 레벨 1~40 구간과 활·갑옷 지침이 들어 있습니다. 데스크톱 내보내기는 운영체제의 다운로드 폴더를 사용하며 같은 이름의 기존 파일이 있으면 번호를 붙입니다. 웹에서는 브라우저가 다운로드 위치를 정합니다.
+
+**MCP 클라이언트 등록 (`wl mcp-bridge`)** — 기본 연결은 조회·계산·제안용입니다. 외부 AI가 스킬, 장비, 전투 설정을 직접 편집하고 공식 가이드를 다운로드 폴더에 저장하려면 아래 `args`를 `["mcp-bridge", "--edit-build"]`로 지정하세요. 앱 내장 AI에서는 “현재 스킬의 젬 레벨을 20으로 바꿔 줘” 또는 “레인저 데드아이 1~6막과 최종본 예시를 .build 파일로 내보내 줘”처럼 요청할 수 있습니다.
 
 ```json
 {

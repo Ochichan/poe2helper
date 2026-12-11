@@ -29,7 +29,10 @@ it.skipIf(!source)('checks every released weapon record at 40 gem levels, with a
   const rates = catalogue.activeSkills.filter(skill => skill.weaponPhysicalRateModel);
   const weapons = Object.entries(items).filter(([id, item]) => id.startsWith('Metadata/Items/Weapons/') &&
     item.release_state === 'released' && item.name && item.item_class !== 'HiddenItem');
-  const offhand = emptyGearSlot('offhand', []);
+  const quiverBase = Object.values(items).find(item => item.release_state === 'released' && item.item_class === 'Quiver');
+  expect(quiverBase?.name).toBeTruthy();
+  const emptyOffhand = emptyGearSlot('offhand', []);
+  const quiver = { ...emptyGearSlot('offhand', ['quiver']), baseType: quiverBase!.name, nameKo: quiverBase!.name, itemClass: 'Quiver' };
   const totals = { weapons: weapons.length, skills: rates.length, levels: 40, configurations: 2, checks: 0, calculated: 0, rejected: 0 };
   const familyChecks: Record<string, number> = {};
   const round = (n: number) => Math.round(n * 10000) / 10000;
@@ -48,7 +51,7 @@ it.skipIf(!source)('checks every released weapon record at 40 gem levels, with a
           quality: 0, gemLevel: 1, linkSockets: 2, supportIds: supported ? ['SupportBrutalityPlayer'] : [] };
         for (let level = 1; level <= 40; level++) {
           setup.gemLevel = level;
-          const result = calculateVerifiedWeaponPhysicalRate(skill, setup, weapon, offhand,
+          const result = calculateVerifiedWeaponPhysicalRate(skill, setup, weapon, base.item_class === 'Bow' ? quiver : emptyOffhand,
             catalogue.supportGems, skill.damageMultiplierByLevel![level], catalogue.releaseWeaponClasses);
           const allowed = raw.active_skill.weapon_restrictions.includes(base.item_class) && weapon.physMax > 0 &&
             weapon.attacksPerSec > 0 && !(supported && converted > 0);
@@ -58,15 +61,19 @@ it.skipIf(!source)('checks every released weapon record at 40 gem levels, with a
           if (!allowed) { totals.rejected++; continue; }
           const aps = weapon.attacksPerSec * (1 + (raw.static.attack_speed_multiplier ?? 0) / 100);
           const hit = (weapon.physMin + weapon.physMax) / 2 * primary.per_level[level].damage_multiplier / 100 * (1 - converted / 100);
+          const weaponOriginDps = round(aps * (weapon.physMin + weapon.physMax) / 2 * primary.per_level[level].damage_multiplier / 100);
           const expected = round(aps * hit * (supported ? 1.25 : 1));
           if (Math.abs(result.physicalDpsWithSupports! - expected) > 0.000101) throw new Error(
             [baseId, skill.id, level, supported, result.physicalDpsWithSupports, expected].join(' '));
+          if (Math.abs(result.weaponOriginDpsWithSupports! - weaponOriginDps * (supported ? 1.25 : 1)) > 0.000101 ||
+              Math.abs(result.convertedDps! - (weaponOriginDps - round(aps * hit))) > 0.000101) throw new Error(
+            [baseId, skill.id, level, supported, result.weaponOriginDpsWithSupports, result.convertedDps, weaponOriginDps].join(' '));
           totals.calculated++;
         }
       }
     }
   }
-  expect(totals).toMatchObject({ weapons: 508, skills: 25, checks: 1_016_000 });
+  expect(totals).toMatchObject({ weapons: 508, skills: 26, checks: 1_056_640 });
   expect(totals.calculated + totals.rejected).toBe(totals.checks);
   expect(totals.calculated).toBeGreaterThan(0);
   if (process.env.POE2_WEAPON_MATRIX_OUT) writeFileSync(process.env.POE2_WEAPON_MATRIX_OUT, JSON.stringify({ ...totals, familyChecks }, null, 2) + '\n');

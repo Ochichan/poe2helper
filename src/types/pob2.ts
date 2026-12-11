@@ -122,6 +122,7 @@ export interface Pob2ActiveSkill {
   weaponTypes?: string[];
   rateWeaponClasses?: string[];
   convertedPhysicalPct?: number;
+  convertedPhysicalDamageType?: 'fire' | 'cold' | 'lightning' | 'chaos' | 'generic';
   id: string;
   name: string;
   nameKo: string;
@@ -144,7 +145,7 @@ export interface Pob2ActiveSkill {
   /** Verified client field; applied only by an independently matched primary weapon-rate model. */
   attackSpeedModifierPct?: number;
   /** Independently matched primary stat-set model. It is not whole-skill DPS. */
-  weaponPhysicalRateModel?: 'ordinary_primary' | 'cyclone_primary';
+  weaponPhysicalRateModel?: 'ordinary_primary' | 'cyclone_primary' | 'projectile_primary';
   baseMinLv20: number;
   baseMaxLv20: number;
   desc: string;
@@ -178,6 +179,8 @@ export interface Pob2SupportGem {
 }
 
 export interface Pob2GemsData {
+  /** Unambiguous released inventory gem for each granted effect, for official guides. */
+  guideGemIds?: Record<string, string>;
   releaseWeaponClasses?: Record<string, string>;
   weaponTypesByBase?: Record<string, string>;
   version: string;
@@ -239,12 +242,30 @@ export interface Pob2SocketablesData {
 
 export type Pob2CalculationConfidence = 'verified_rate' | 'verified_base' | 'partial' | 'estimate';
 
+export type Pob2ScopedDpsScope =
+  | 'whole_character_estimate'
+  | 'verified_linked_primary_physical_rate'
+  | 'verified_unlinked_primary_physical_rate'
+  | 'verified_linked_primary_weapon_origin_rate'
+  | 'verified_unlinked_primary_weapon_origin_rate'
+  | 'raw_weapon_physical_dps'
+  | 'unavailable';
+
+export interface Pob2ScopedDpsMetric {
+  value: number | null;
+  scope: Pob2ScopedDpsScope;
+  includesSupports: boolean;
+  wholeCharacter: boolean;
+  /** Why a narrower scope was selected, or null when this is the requested/current supported scope. */
+  reason: string | null;
+}
+
 export interface Pob2CalculationRuntimeInfo {
   dataVersion: string;
   gameVersion: string | null;
   engine: 'ts_fast';
   confidence: Pob2CalculationConfidence;
-  scope: 'whole_character_estimate' | 'verified_base_hit' | 'verified_primary_weapon_physical_rate';
+  scope: 'whole_character_estimate' | 'verified_base_hit' | 'verified_primary_weapon_physical_rate' | 'verified_primary_weapon_origin_rate';
   context: {
     classId: string;
     ascendancyId: string;
@@ -260,13 +281,26 @@ export interface Pob2CalculationRuntimeInfo {
   verifiedAttackSpeedModifierPct: number | null;
   /** Exact primary physical hit rate using displayed main-hand physical damage and weapon APS. */
   verifiedWeaponPhysicalRate: boolean;
-  weaponPhysicalRateModel: 'ordinary_primary' | 'cyclone_primary' | null;
+  weaponPhysicalRateModel: 'ordinary_primary' | 'cyclone_primary' | 'projectile_primary' | null;
   weaponPhysicalAverage: number | null;
   weaponAttacksPerSecond: number | null;
+  /** Displayed main-hand physical average multiplied only by displayed weapon APS. */
+  rawWeaponPhysicalDps: number | null;
+  /** True when the skill's support-free primary physical rate is independently modelled. */
+  verifiedUnlinkedPrimaryPhysicalRate: boolean;
+  /** Primary weapon-derived hit/rate before the skill's pinned innate conversion split. */
+  primaryWeaponOriginHit: number | null;
+  primaryWeaponOriginDps: number | null;
+  primaryWeaponOriginDpsWithSupports: number | null;
   primaryPhysicalHit: number | null;
   primaryPhysicalDps: number | null;
   primaryPhysicalDpsWithSupports: number | null;
+  primaryConvertedHit: number | null;
+  primaryConvertedDps: number | null;
+  primaryConvertedDamageType: 'fire' | 'cold' | 'lightning' | 'chaos' | 'generic' | null;
   appliedVerifiedSupportIds: string[];
+  /** Best safe number available to consumers, with an explicit non-whole-character scope. */
+  scopedDps: Pob2ScopedDpsMetric;
   completeDpsAvailable: boolean;
   limitations: string[];
 }

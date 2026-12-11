@@ -17,7 +17,7 @@ import {
 import { findCustomLinesWithoutEffect } from '../engine/buildConfigInsight';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2QuestRewards } from '../types/pob2';
-import { completeDpsText } from './build/CalculationCoverageNotice';
+import { completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 
 interface PanelProps {
   store: AppStore;
@@ -144,7 +144,9 @@ export function BuildConfigPanel({ store }: PanelProps) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {(report.calculation.completeDpsAvailable
               ? [
-                  { labelKo: '유효 DPS', value: completeDpsText(report) },
+                  report && !report.calculation.completeDpsAvailable
+                    ? { labelKo: scopedDpsLabel(report.calculation.scopedDps.scope, report.calculation.weaponPhysicalRateModel), value: report.calculation.scopedDps.value?.toLocaleString() ?? '—' }
+                    : { labelKo: '유효 DPS', value: completeDpsText(report) },
                   { labelKo: '원소 저항', value: `${report.eleResPct}% / 상한 ${report.maxEleResPct}%` },
                   { labelKo: '생명력', value: report.totalLife.toLocaleString('ko-KR') },
                   { labelKo: '정신력', value: `${report.freeSpirit} 남음 / ${report.totalSpirit}` },

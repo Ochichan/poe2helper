@@ -454,8 +454,11 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     const match = mcpRs.match(/pub const ALLOWED_MCP_TOOLS:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/);
     expect(match).not.toBeNull();
     const rustTools = [...match![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    const tsTools = AI_TOOL_DEFS.map((t) => t.name);
-    expect(rustTools).toEqual(tsTools);
+    const authoring = mcpRs.match(/pub const BUILD_AUTHORING_TOOLS:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/);
+    expect(authoring).not.toBeNull();
+    const editTools = [...authoring![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(editTools).toEqual(['list_build_actions', 'run_build_action', 'export_build_guides']);
+    expect([...editTools, ...rustTools]).toEqual(AI_TOOL_DEFS.map((t) => t.name));
   });
 
   it('includes GPT-6 fallback models and validates reasoning support and model IDs', () => {

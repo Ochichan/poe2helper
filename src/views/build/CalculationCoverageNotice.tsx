@@ -5,6 +5,23 @@ export function completeDpsText(report: Pob2CalcReport | null | undefined): stri
   return report.calculation.completeDpsAvailable ? report.effectiveDps.toLocaleString() : '검증 불가';
 }
 
+export function scopedDpsLabel(scope: string, model?: string | null): string {
+  if (scope === 'verified_linked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '현재 링크 범위 주 투사체 무기 기원 기본률' : '현재 링크 범위 주무기 기원 기본률';
+  if (scope === 'verified_unlinked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '무보조 주 투사체 무기 기원 기본률' : '무보조 주무기 기원 기본률';
+  if (scope === 'verified_linked_primary_physical_rate') return model === 'projectile_primary' ? '현재 링크 범위 주 투사체 잔여 물리 기본률' : '현재 링크 범위 주무기 물리 기본률';
+  if (scope === 'verified_unlinked_primary_physical_rate') return model === 'projectile_primary' ? '무보조 주 투사체 잔여 물리 기본률' : '무보조 주무기 물리 기본률';
+  if (scope === 'raw_weapon_physical_dps') return '무기 자체 물리 DPS';
+  return '범위 제한 DPS';
+}
+
+export function buildDpsSummary(report: Pob2CalcReport): string {
+  const calc = report.calculation;
+  if (calc.completeDpsAvailable) return `전체 DPS ${completeDpsText(report)}`;
+  const metric = calc.scopedDps;
+  if (metric.value === null) return '피해율 계산에 필요한 주무기 물리 피해와 공격 속도를 확인하세요.';
+  return `${scopedDpsLabel(metric.scope, calc.weaponPhysicalRateModel)} · ${metric.value.toLocaleString()} DPS`;
+}
+
 export function CalculationCoverageNotice({ report, compact = false }: { report: Pob2CalcReport; compact?: boolean }) {
   const calc = report.calculation;
   if (calc.completeDpsAvailable) return null;
@@ -20,7 +37,8 @@ export function CalculationCoverageNotice({ report, compact = false }: { report:
         <strong style={{ fontSize: compact ? 12 : 13 }}>
           {calc.gameVersion ?? calc.dataVersion} 부분 검증
         </strong>
-        <span className="tag tag-gold">전체 캐릭터 DPS 검증 불가</span>
+        {calc.scopedDps.value !== null && <strong className="num gold">{buildDpsSummary(report)}</strong>}
+        <span className="tag tag-quiet">전체 캐릭터 DPS 검증 불가</span>
         {calc.verifiedBaseMultiplierPct !== null && (
           <span className="meta-chip num">기본 적중 계수 {calc.verifiedBaseMultiplierPct}%</span>
         )}

@@ -1,0 +1,38 @@
+{
+  "name": "Wraeclast Ledger 1.0 Ranger Deadeye Lightning Arrow QA",
+  "author": "Wraeclast Ledger QA",
+  "description": "Synthetic shareable QA sample · Ranger / Deadeye (Ranger1) · levels 1–40 · Lightning Arrow + Pierce I · physical bow progression.",
+  "ascendancy": "Ranger1",
+  "passives": [],
+  "skills": [
+    {
+      "id": "Metadata/Items/Gems/SkillGemLightningArrow",
+      "level_interval": [
+        1,
+        40
+      ],
+      "additional_text": "Lightning Arrow + Pierce I · synthetic 1.0 Ranger QA",
+      "support_skills": [
+        "Metadata/Items/Gems/SupportGemPierce"
+      ]
+    }
+  ],
+  "inventory_slots": [
+    {
+      "inventory_id": "Weapon1",
+      "level_interval": [
+        1,
+        40
+      ],
+      "additional_text": "Synthetic physical bow progression: Adherent Bow, 100–200 physical damage, 1.20 attacks per second."
+    },
+    {
+      "inventory_id": "BodyArmour1",
+      "level_interval": [
+        1,
+        40
+      ],
+      "additional_text": "Armour/evasion body armour with life and elemental resistances."
+    }
+  ]
+}

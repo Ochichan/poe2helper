@@ -174,6 +174,17 @@ export function officialAscendancyId(className: string, ascendancy: string): str
   return release[className]?.ascendancies?.[ascendancy]?.internalId ?? classes[className]?.ascendancies?.[ascendancy]?.internalId ?? ascendancy;
 }
 
+/** The native guide identifies a class through its ascendancy (e.g. Ranger1). */
+export function classForGuideAscendancy(ascendancy: string): string | undefined {
+  if (!ascendancy) return undefined;
+  for (const classes of [releaseClasses.classes, classTable.classes]) {
+    for (const [name, cls] of Object.entries(classes)) {
+      if (Object.entries(cls.ascendancies).some(([label, asc]) => label === ascendancy || asc.internalId === ascendancy)) return name;
+    }
+  }
+  return undefined;
+}
+
 export function isStructuredGuide(guide: OfficialBuildGuide): boolean {
   return guide.sourceFormat === 'ggg-v1' || guide.passives !== undefined || guide.skills !== undefined || guide.inventory_slots !== undefined;
 }
@@ -373,7 +384,7 @@ export function parseOfficialBuildJson(raw: string): OfficialBuildGuide | null {
       ...(!isLegacy && parsed.passives !== undefined ? { passives: officialPassives } : {}),
       ...(!isLegacy && parsed.skills !== undefined ? { skills: officialSkills } : {}),
       ...(!isLegacy && parsed.inventory_slots !== undefined ? { inventory_slots: officialInventorySlots } : {}),
-      class: typeof parsed.class === 'string' ? parsed.class : '',
+      class: typeof parsed.class === 'string' && parsed.class ? parsed.class : classForGuideAscendancy(ascendancy ?? '') ?? '',
       ascendancy: ascendancy ?? '',
       version: typeof parsed.version === 'string' ? parsed.version : '1',
       level_intervals: intervals.length > 0

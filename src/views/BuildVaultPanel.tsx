@@ -29,7 +29,7 @@ import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences, Pob2PatchMode } from '../types/pob2';
-import { CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
+import { buildDpsSummary, CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildVaultPanelProps {
   store: AppStore;
@@ -158,7 +158,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (nextMode === patchMode) return;
     store.setPob2State((prev) => applyPob2PatchModeTransition(prev, nextMode));
     if (nextMode === '1.0') {
-      store.pushToast('gold', '1.0 부분 검증 모드 활성', '저장 데이터는 유지됩니다. 전체 DPS 대신 클라이언트 검증 주 스탯셋 계수만 표시합니다.');
+      store.pushToast('gold', '1.0 부분 검증 모드 활성', '무기와 젬에서 계산 가능한 기본 DPS를 표시합니다.');
     } else {
       store.pushToast('gold', '0.5 번들 기준 모드 전환', '0.5 저항 페널티·퀘스트 보상·호신부 3칸 기준으로 복원했습니다.');
     }
@@ -301,7 +301,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                           {entryReport
                             ? entryReport.calculation.completeDpsAvailable
                               ? `DPS ${completeDpsText(entryReport)} · EHP ${entryReport.overallEhp.toLocaleString()} · 생존 ${entryReport.survivalGrade}`
-                              : `전체 DPS 검증 불가 · ${entryReport.calculation.verifiedWeaponPhysicalRate && entryReport.calculation.primaryPhysicalDpsWithSupports !== null ? `주무기 물리 기본률 ${entryReport.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : '주무기 물리 기본률 검증 범위 외'} · 전체 방어 검증 범위 외`
+                              : buildDpsSummary(entryReport)
                             : '계산 대기 중'}
                         </span>
                         <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
@@ -425,7 +425,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
-                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 주 스탯셋의 레벨별 기본 적중 계수와 공격 속도 필드만 클라이언트에서 검증됐으며, 보조 젬 효과와 전체 DPS는 검증 불가로 표시합니다. 전환해도 저장된 스킬·장비·패시브를 자동 교체하지 않습니다.'
+                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 전환해도 저장된 스킬·장비·패시브를 자동 교체하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>
@@ -507,7 +507,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
           </h2>
           {report && (
             <span className="panel-hint num">
-              현재: {pob.buildName} · DPS {completeDpsText(report)}
+              현재: {pob.buildName} · {report ? buildDpsSummary(report) : '—'}
             </span>
           )}
         </div>

@@ -3,9 +3,9 @@ import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import { skillRequiresBothSets } from '../engine/weaponSetScenario';
-import { computeOptimalSupportLinks } from '../engine/pob2Engine';
+import { calculatePob2Build, computeOptimalSupportLinks } from '../engine/pob2Engine';
 import type { AppStore } from '../store/useAppStore';
-import type { SkillLinkSetup } from '../types/pob2';
+import type { Pob2CalcReport, SkillLinkSetup } from '../types/pob2';
 import { fmtInt, pobNum } from './build/pobFormat';
 
 function syncSupportMeta(
@@ -41,6 +41,15 @@ const LINK_TIERS: Array<{ links: 2 | 3 | 4 | 5 | 6; shortKo: string; orbKo: stri
   { links: 6, shortKo: '6링크', orbKo: '완벽한 쥬얼러' },
 ];
 
+function scopedDpsShortLabel(scope: string, model?: string | null): string {
+  if (scope === 'verified_linked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '주 투사체 무기 기원' : '현재 링크 무기 기원';
+  if (scope === 'verified_unlinked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '무보조 주 투사체 무기 기원' : '무보조 무기 기원';
+  if (scope === 'verified_linked_primary_physical_rate') return model === 'projectile_primary' ? '주 투사체 잔여 물리' : '현재 링크 기본률';
+  if (scope === 'verified_unlinked_primary_physical_rate') return model === 'projectile_primary' ? '무보조 주 투사체 잔여 물리' : '무보조 기본률';
+  if (scope === 'raw_weapon_physical_dps') return '무기 pDPS';
+  return '범위 제한';
+}
+
 export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const [activeSkillQuery, setActiveSkillQuery] = useState<string>('');
   const [includeSpiritSkillsInPicker, setIncludeSpiritSkillsInPicker] = useState<boolean>(false);
@@ -61,6 +70,24 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     () => (bundle && completeDpsAvailable ? computeOptimalSupportLinks(bundle.tree, bundle.gems, bundle.socketables, pob) : null),
     [bundle, completeDpsAvailable, pob],
   );
+  const scopedDpsBySetup = useMemo(() => {
+    const out = new Map<string, Pick<Pob2CalcReport['calculation'], 'scopedDps' | 'weaponPhysicalRateModel'>>();
+    if (!bundle || !skillsSummary || completeDpsAvailable) return out;
+    for (const row of skillsSummary.rows) {
+      const setup = pob.skills.find((entry) => entry.id === row.setupId);
+      if (!setup || row.castSet === null) continue;
+      const sub = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, {
+        ...pob,
+        activeSkillSetupId: setup.id,
+        activeWeaponSet: row.castSet,
+      });
+      out.set(setup.id, {
+        scopedDps: sub.calculation.scopedDps,
+        weaponPhysicalRateModel: sub.calculation.weaponPhysicalRateModel,
+      });
+    }
+    return out;
+  }, [bundle, completeDpsAvailable, pob, skillsSummary]);
 
   const dpsSupportTotalCount = useMemo(() => {
     if (!bundle) return 0;
@@ -193,7 +220,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <th>무기 세트</th>
                 <th>Full DPS</th>
                 <th className="right">링크/보조</th>
-                <th className="right">간이 추정 DPS</th>
+                <th className="right">{completeDpsAvailable ? '간이 추정 DPS' : '범위 제한 DPS'}</th>
                 <th className="right">정렬/삭제</th>
               </tr>
             </thead>
@@ -202,6 +229,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 const setup = pob.skills[index];
                 if (!setup) return null;
                 const isSelected = setup.id === activeSetup.id;
+                const scopedCalculation = scopedDpsBySetup.get(setup.id);
+                const scopedMetric = scopedCalculation?.scopedDps;
                 return (
                   <tr
                     key={setup.id}
@@ -280,7 +309,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       {row.linkSockets}L ({row.activeSupportCount}활성{row.disabledSupportCount > 0 ? `/${row.disabledSupportCount}끔` : ''})
                     </td>
                     <td className="right num cell-strong nowrap">
-                      {completeDpsAvailable ? (row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프') : '검증 불가'}
+                      {completeDpsAvailable ? (row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프') : scopedMetric?.value !== null && scopedMetric?.value !== undefined ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+                          <span>{scopedMetric.value.toLocaleString()} DPS</span>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>{scopedDpsShortLabel(scopedMetric.scope, scopedCalculation?.weaponPhysicalRateModel)}</span>
+                        </div>
+                      ) : '범위 제한 값 없음'}
                     </td>
                     <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'inline-flex', gap: 3 }}>
@@ -642,7 +676,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <span className="num">마나 {report.manaCostPerCast}/회</span>
               </>
             ) : (
-              <span>1.0 보조 젬 효과·자원 소모·전체 DPS는 선택과 저장만 보존하고 수치를 제시하지 않습니다.</span>
+              <span>1.0 전체 DPS·자원 소모는 제시하지 않습니다. 표의 값은 현재 링크 검증률, 무보조 기본률 또는 무기 pDPS 중 가능한 범위만 표시합니다.</span>
             )}
           </div>
         </section>

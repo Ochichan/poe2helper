@@ -836,10 +836,19 @@ export function calculationRuntimeInfo(
       weaponPhysicalRateModel: null,
       weaponPhysicalAverage: null,
       weaponAttacksPerSecond: null,
+      rawWeaponPhysicalDps: null,
+      verifiedUnlinkedPrimaryPhysicalRate: false,
+      primaryWeaponOriginHit: null,
+      primaryWeaponOriginDps: null,
+      primaryWeaponOriginDpsWithSupports: null,
       primaryPhysicalHit: null,
       primaryPhysicalDps: null,
       primaryPhysicalDpsWithSupports: null,
+      primaryConvertedHit: null,
+      primaryConvertedDps: null,
+      primaryConvertedDamageType: null,
       appliedVerifiedSupportIds: [],
+      scopedDps: { value: null, scope: 'whole_character_estimate', includesSupports: true, wholeCharacter: true, reason: null },
       completeDpsAvailable: true,
       limitations: ['compact PoB2 data estimate; use the embedded PoB2 engine for precise 0.5 verification'],
     };
@@ -877,10 +886,19 @@ export function calculationRuntimeInfo(
     weaponPhysicalRateModel: skill?.weaponPhysicalRateModel ?? null,
     weaponPhysicalAverage: null,
     weaponAttacksPerSecond: null,
+    rawWeaponPhysicalDps: null,
+    verifiedUnlinkedPrimaryPhysicalRate: false,
+    primaryWeaponOriginHit: null,
+    primaryWeaponOriginDps: null,
+    primaryWeaponOriginDpsWithSupports: null,
     primaryPhysicalHit: null,
     primaryPhysicalDps: null,
     primaryPhysicalDpsWithSupports: null,
+    primaryConvertedHit: null,
+    primaryConvertedDps: null,
+    primaryConvertedDamageType: null,
     appliedVerifiedSupportIds: [],
+    scopedDps: { value: null, scope: 'unavailable', includesSupports: false, wholeCharacter: false, reason: 'no safe DPS scope is available' },
     completeDpsAvailable: false,
     limitations: [...new Set(limitations)],
   };
@@ -889,12 +907,18 @@ export function calculationRuntimeInfo(
 export interface VerifiedWeaponPhysicalRateResult {
   available: boolean;
   reason: string | null;
-  model: 'ordinary_primary' | 'cyclone_primary' | null;
+  model: 'ordinary_primary' | 'cyclone_primary' | 'projectile_primary' | null;
   weaponPhysicalAverage: number | null;
   attacksPerSecond: number | null;
   physicalHit: number | null;
   physicalDps: number | null;
   physicalDpsWithSupports: number | null;
+  weaponOriginHit: number | null;
+  weaponOriginDps: number | null;
+  weaponOriginDpsWithSupports: number | null;
+  convertedHit: number | null;
+  convertedDps: number | null;
+  convertedDamageType: 'fire' | 'cold' | 'lightning' | 'chaos' | 'generic' | null;
   appliedSupportIds: string[];
 }
 
@@ -912,13 +936,20 @@ export function calculateVerifiedWeaponPhysicalRate(
   const unavailable = (reason: string): VerifiedWeaponPhysicalRateResult => ({
     available: false, reason, model: skill?.weaponPhysicalRateModel ?? null,
     weaponPhysicalAverage: null, attacksPerSecond: null, physicalHit: null, physicalDps: null,
-    physicalDpsWithSupports: null, appliedSupportIds: [],
+    physicalDpsWithSupports: null, weaponOriginHit: null, weaponOriginDps: null,
+    weaponOriginDpsWithSupports: null, convertedHit: null, convertedDps: null,
+    convertedDamageType: null, appliedSupportIds: [],
   });
   if (!skill?.weaponPhysicalRateModel || coefficientPct === null) return unavailable('active skill has no independently verified primary weapon-rate model');
   if (!setup) return unavailable('active skill setup is missing');
-  const physicalAverage = ((weapon.physMin ?? 0) + (weapon.physMax ?? 0)) / 2;
-  const weaponAps = weapon.attacksPerSec ?? 0;
-  if (!(physicalAverage > 0) || !(weaponAps > 0)) return unavailable('main-hand physical damage and attacks per second are required');
+  if (!Number.isFinite(weapon.physMin) || !Number.isFinite(weapon.physMax) || !Number.isFinite(weapon.attacksPerSec)) {
+    return unavailable('complete displayed main-hand physical damage and attacks per second are required');
+  }
+  const physicalAverage = (weapon.physMin! + weapon.physMax!) / 2;
+  const weaponAps = weapon.attacksPerSec!;
+  if (weapon.physMin! < 0 || weapon.physMax! < weapon.physMin! || !(physicalAverage > 0) || !(weaponAps > 0)) {
+    return unavailable('valid displayed main-hand physical damage and attacks per second are required');
+  }
   const classOf = (item: EquippedGearSlot) => {
     const key = item.baseType.trim().toLowerCase();
     return Object.hasOwn(releaseClasses, key) ? releaseClasses[key] : null;
@@ -934,7 +965,13 @@ export function calculateVerifiedWeaponPhysicalRate(
     if (!['TowerShield', 'CrestShield', 'Targe', 'Buckler', 'Shield', 'Focus', 'Quiver'].includes(offhandClass)) {
       return unavailable('dual-wield hit ordering is outside the verified primary weapon-rate model');
     }
-    if (weaponClass.startsWith('Two Hand ') || ['Warstaff', 'Talisman'].includes(weaponClass) || offhandClass === 'Quiver') {
+    if (weaponClass === 'Bow' && offhandClass !== 'Quiver') {
+      return unavailable('a bow may only be paired with a quiver in the verified primary weapon-rate model');
+    }
+    if (weaponClass !== 'Bow' && offhandClass === 'Quiver') {
+      return unavailable('a quiver requires a bow in the verified primary weapon-rate model');
+    }
+    if (weaponClass.startsWith('Two Hand ') || ['Warstaff', 'Talisman'].includes(weaponClass)) {
       return unavailable('this offhand combination is outside the verified primary weapon-rate model');
     }
   }
@@ -962,12 +999,20 @@ export function calculateVerifiedWeaponPhysicalRate(
     return unavailable('skill conversion has no verified release value');
   }
   if (brutality && convertedPct > 0) return unavailable('Brutality I with intrinsic skill conversion requires a verified damage-order model');
-  const physicalHit = physicalAverage * coefficientPct / 100 * (1 - convertedPct / 100);
+  const weaponOriginHit = physicalAverage * coefficientPct / 100;
+  const physicalHit = weaponOriginHit * (1 - convertedPct / 100);
+  const convertedHit = weaponOriginHit - physicalHit;
   const physicalDps = physicalHit * attacksPerSecond;
+  const weaponOriginDps = weaponOriginHit * attacksPerSecond;
+  const convertedDps = convertedHit * attacksPerSecond;
   const gainPct = brutality?.verifiedEffects?.gainAllAsPhysicalPct ?? 0;
   if (brutality && (gainPct !== 25 || brutality.verifiedEffects?.elementalDamageFinalPct !== -50)) {
     return unavailable('Brutality I source constants do not match the pinned verified effect');
   }
+  const convertedDamageType = skill.convertedPhysicalDamageType;
+  const verifiedConvertedDamageType = convertedDamageType === 'fire' || convertedDamageType === 'cold' ||
+    convertedDamageType === 'lightning' || convertedDamageType === 'chaos' || convertedDamageType === 'generic'
+    ? convertedDamageType : 'generic';
   return {
     available: true,
     reason: null,
@@ -977,6 +1022,12 @@ export function calculateVerifiedWeaponPhysicalRate(
     physicalHit: rateRound(physicalHit),
     physicalDps: rateRound(physicalDps),
     physicalDpsWithSupports: rateRound(physicalDps * (1 + gainPct / 100)),
+    weaponOriginHit: rateRound(weaponOriginHit),
+    weaponOriginDps: rateRound(weaponOriginDps),
+    weaponOriginDpsWithSupports: rateRound(weaponOriginDps * (1 + gainPct / 100)),
+    convertedHit: rateRound(convertedHit),
+    convertedDps: rateRound(convertedDps),
+    convertedDamageType: convertedPct > 0 ? verifiedConvertedDamageType : null,
     appliedSupportIds: brutality ? [brutality.id] : [],
   };
 }
@@ -1596,25 +1647,99 @@ function executePob2Build(
   const lightningResPct = Math.round(Math.min(d[9], Math.max(-200, buf[47] + buf[46] + fireResShare)));
 
   const calculation = calculationRuntimeInfo(tree, gemsData, socketablesData, state);
+  const hasCompleteDisplayedPhysicalWeapon = Number.isFinite(wpn.physMin)
+    && Number.isFinite(wpn.physMax)
+    && Number.isFinite(wpn.attacksPerSec)
+    && wpn.physMin! >= 0
+    && wpn.physMax! >= wpn.physMin!;
+  const displayedPhysicalAverage = hasCompleteDisplayedPhysicalWeapon ? (wpn.physMin! + wpn.physMax!) / 2 : 0;
+  const displayedWeaponAps = hasCompleteDisplayedPhysicalWeapon ? wpn.attacksPerSec! : 0;
+  if (displayedPhysicalAverage > 0 && displayedWeaponAps > 0) {
+    calculation.rawWeaponPhysicalDps = rateRound(displayedPhysicalAverage * displayedWeaponAps);
+  }
+  if (calculation.completeDpsAvailable) {
+    calculation.scopedDps = {
+      value: effDps,
+      scope: 'whole_character_estimate',
+      includesSupports: true,
+      wholeCharacter: true,
+      reason: null,
+    };
+  } else if (calculation.rawWeaponPhysicalDps !== null) {
+    calculation.scopedDps = {
+      value: calculation.rawWeaponPhysicalDps,
+      scope: 'raw_weapon_physical_dps',
+      includesSupports: false,
+      wholeCharacter: false,
+      reason: 'no verified skill-rate result is available; this is weapon-only physical DPS',
+    };
+  }
   if (calculation.verifiedBaseMultiplierPct !== null) {
-    const primaryPhysicalAverage = ((wpn.physMin ?? 0) + (wpn.physMax ?? 0)) / 2;
-    calculation.primaryWeaponBaseHit = Math.round(primaryPhysicalAverage * calculation.verifiedBaseMultiplierPct) / 100;
-    const rate = calculateVerifiedWeaponPhysicalRate(
+    calculation.primaryWeaponBaseHit = Math.round(displayedPhysicalAverage * calculation.verifiedBaseMultiplierPct) / 100;
+    const unlinkedSetup = setup ? {
+      ...setup,
+      supportIds: [],
+      disabledSupportIndices: [],
+    } : setup;
+    const unlinkedRate = calculateVerifiedWeaponPhysicalRate(
+      sk, unlinkedSetup, wpn, offh, gemsData.supportGems, calculation.verifiedBaseMultiplierPct, gemsData.releaseWeaponClasses,
+    );
+    if (unlinkedRate.available) {
+      calculation.verifiedUnlinkedPrimaryPhysicalRate = true;
+      calculation.weaponPhysicalRateModel = unlinkedRate.model;
+      calculation.weaponPhysicalAverage = unlinkedRate.weaponPhysicalAverage;
+      calculation.weaponAttacksPerSecond = unlinkedRate.attacksPerSecond;
+      calculation.primaryWeaponOriginHit = unlinkedRate.weaponOriginHit;
+      calculation.primaryWeaponOriginDps = unlinkedRate.weaponOriginDps;
+      calculation.primaryPhysicalHit = unlinkedRate.physicalHit;
+      calculation.primaryPhysicalDps = unlinkedRate.physicalDps;
+      calculation.primaryConvertedHit = unlinkedRate.convertedHit;
+      calculation.primaryConvertedDps = unlinkedRate.convertedDps;
+      calculation.primaryConvertedDamageType = unlinkedRate.convertedDamageType;
+      calculation.scopedDps = {
+        value: unlinkedRate.weaponOriginDps,
+        scope: unlinkedRate.convertedDps ? 'verified_unlinked_primary_weapon_origin_rate' : 'verified_unlinked_primary_physical_rate',
+        includesSupports: false,
+        wholeCharacter: false,
+        reason: null,
+      };
+    } else if (unlinkedRate.reason) {
+      calculation.limitations = [...new Set([...calculation.limitations, unlinkedRate.reason])];
+      if (calculation.scopedDps.scope === 'raw_weapon_physical_dps') calculation.scopedDps.reason = unlinkedRate.reason;
+    }
+    const linkedRate = calculateVerifiedWeaponPhysicalRate(
       sk, setup, wpn, offh, gemsData.supportGems, calculation.verifiedBaseMultiplierPct, gemsData.releaseWeaponClasses,
     );
-    if (rate.available) {
+    if (linkedRate.available) {
       calculation.confidence = 'verified_rate';
-      calculation.scope = 'verified_primary_weapon_physical_rate';
+      calculation.scope = linkedRate.convertedDps ? 'verified_primary_weapon_origin_rate' : 'verified_primary_weapon_physical_rate';
       calculation.verifiedWeaponPhysicalRate = true;
-      calculation.weaponPhysicalRateModel = rate.model;
-      calculation.weaponPhysicalAverage = rate.weaponPhysicalAverage;
-      calculation.weaponAttacksPerSecond = rate.attacksPerSecond;
-      calculation.primaryPhysicalHit = rate.physicalHit;
-      calculation.primaryPhysicalDps = rate.physicalDps;
-      calculation.primaryPhysicalDpsWithSupports = rate.physicalDpsWithSupports;
-      calculation.appliedVerifiedSupportIds = rate.appliedSupportIds;
-    } else if (calculation.weaponPhysicalRateModel && rate.reason) {
-      calculation.limitations = [...new Set([...calculation.limitations, rate.reason])];
+      calculation.weaponPhysicalRateModel = linkedRate.model;
+      calculation.weaponPhysicalAverage = linkedRate.weaponPhysicalAverage;
+      calculation.weaponAttacksPerSecond = linkedRate.attacksPerSecond;
+      calculation.primaryWeaponOriginHit = linkedRate.weaponOriginHit;
+      calculation.primaryWeaponOriginDps = linkedRate.weaponOriginDps;
+      calculation.primaryWeaponOriginDpsWithSupports = linkedRate.weaponOriginDpsWithSupports;
+      calculation.primaryPhysicalHit = linkedRate.physicalHit;
+      calculation.primaryPhysicalDps = linkedRate.physicalDps;
+      calculation.primaryPhysicalDpsWithSupports = linkedRate.physicalDpsWithSupports;
+      calculation.primaryConvertedHit = linkedRate.convertedHit;
+      calculation.primaryConvertedDps = linkedRate.convertedDps;
+      calculation.primaryConvertedDamageType = linkedRate.convertedDamageType;
+      calculation.appliedVerifiedSupportIds = linkedRate.appliedSupportIds;
+      calculation.scopedDps = {
+        value: linkedRate.weaponOriginDpsWithSupports,
+        scope: linkedRate.convertedDps ? 'verified_linked_primary_weapon_origin_rate' : 'verified_linked_primary_physical_rate',
+        includesSupports: linkedRate.appliedSupportIds.length > 0,
+        wholeCharacter: false,
+        reason: null,
+      };
+    } else if (calculation.weaponPhysicalRateModel && linkedRate.reason) {
+      calculation.limitations = [...new Set([...calculation.limitations, linkedRate.reason])];
+      if (calculation.scopedDps.scope === 'verified_unlinked_primary_physical_rate' ||
+          calculation.scopedDps.scope === 'verified_unlinked_primary_weapon_origin_rate') {
+        calculation.scopedDps.reason = linkedRate.reason;
+      }
     }
   }
   return {

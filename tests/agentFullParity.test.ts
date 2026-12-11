@@ -1,3 +1,4 @@
+import * as authoringBridge from '../src/services/nativeBridge';
 import { gearSlotFromPobItemText, socketableNames } from '../src/engine/pobItemText';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -844,6 +845,10 @@ describe('wl CLI command registry coverage', () => {
       setup: addedSkill.setup.id,
       patch: { includeInFullDps: true, count: 2, weaponSet: 1, disabledSupportIndices: [0] },
     });
+    const linked = { linkSockets: 3, supportIds: ['SupportPiercePlayer', 'SupportBrutalityPlayer'], supportLevels: [9, 13], supportQualities: [0, 7], disabledSupportIndices: [0] };
+    await call('build.skill.update', { setup: addedSkill.setup.id, patch: linked });
+    await call('build.skill.update', { setup: addedSkill.setup.id, patch: { supportIds: [...linked.supportIds].reverse() } });
+    expect(store.pob2State.skills.find((s: SkillLinkSetup) => s.id === addedSkill.setup.id)).toMatchObject({ supportLevels: [13, 9], supportQualities: [7, 0], disabledSupportIndices: [1] });
     const dup = await call('build.skill.duplicate', { setup: addedSkill.setup.id });
     await call('build.skill.reorder', { setup: dup.activeSkillSetupId, direction: 'up' });
     const skillSum = await call('build.skill.summary');
@@ -944,6 +949,11 @@ describe('wl CLI command registry coverage', () => {
     await call('build.tree.reset');
     const guide = await call('build.guide.get');
     await call('build.guide.set', { guide });
+    expect((await call('build.workspace.get')).classId).toBe(store.pob2State.classId);
+    const downloads = vi.spyOn(authoringBridge, 'downloadBuildFiles').mockResolvedValue({ destination: 'downloads', files: ['guide.build'] });
+    expect((await call('build.guide.export', { file: 'guide' })).files).toEqual(['guide.build']);
+    expect(JSON.parse(downloads.mock.calls[0][0][0].content).name).toBe(guide.name);
+    downloads.mockRestore();
     await call('build.guide.dir.set', { path: '/tmp/BuildPlanner' });
     const savedGuide = await call('build.guide.save', { file: 'parity-test.build' });
     await call('build.file.read', { path: savedGuide.file });

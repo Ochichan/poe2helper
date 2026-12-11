@@ -27,7 +27,7 @@ import {
   type AiWebSearchMode,
 } from '../types/ai';
 import { AiMarkdown } from './AiMarkdown';
-import { completeDpsText } from '../views/build/CalculationCoverageNotice';
+import { buildDpsSummary, completeDpsText } from '../views/build/CalculationCoverageNotice';
 
 interface AiChatPaneProps {
   store: AppStore;
@@ -344,7 +344,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                   {store.pob2Report
                     ? store.pob2Report.calculation.completeDpsAvailable
                       ? ` (DPS ${completeDpsText(store.pob2Report)} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
-                      : ` (전체 DPS·방어 검증 범위 외${store.pob2Report.calculation.verifiedWeaponPhysicalRate && store.pob2Report.calculation.primaryPhysicalDpsWithSupports !== null ? ` · 주무기 물리 기본률 ${store.pob2Report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : ''})`
+                      : ` (${buildDpsSummary(store.pob2Report)})`
                     : ''}
                   를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
                 </p>

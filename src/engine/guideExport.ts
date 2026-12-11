@@ -1,14 +1,15 @@
 import releaseGemIds from '../data/pob2CodecGemIds10.json';
 import { officialAscendancyId } from './buildCalcEngine';
-import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive } from '../data/buildData';
+import { INITIAL_OFFICIAL_BUILD_GUIDE, type OfficialBuildGuide, type OfficialBuildPassive, type OfficialBuildSkill, type OfficialBuildInventorySlot } from '../data/buildData';
 import officialGemIds from '../data/officialGemIds.json';
 import { OFFICIAL_LAUNCH_GEM_BY_ID } from '../data/officialLaunchGemCatalog';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
 import type { GuidePassive, GuideStage, ImportedGuide } from './guideImportEngine';
 import { getOfficialPassiveIdForNode } from './buildTreeExtras';
-import { emptyGearSlot } from './pobItemText';
+import { gearInWeaponSet, hasThirdWeaponSet } from './activeGear';
+import { buildPobItemText, emptyGearSlot, isEmptyGearSlot } from './pobItemText';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
-import type { Pob2BuildState, SkillLinkSetup } from '../types/pob2';
+import type { EquippedGearSlot, GearSlotId, Pob2BuildState, SkillLinkSetup } from '../types/pob2';
 
 const weaponSlots = ['Weapon', 'Offhand', 'Quiver', 'Shield'];
 const jewellerySlots = ['Ring', 'Amulet', 'Belt'];
@@ -19,8 +20,16 @@ const inventoryIds: Record<string, string> = {
 };
 const gemIds: Readonly<Record<string, string>> = officialGemIds;
 
-function officialGemId(id: string): string | undefined {
+export function officialGemId(id: string, released?: Readonly<Record<string, string>>): string | undefined {
   if (OFFICIAL_LAUNCH_GEM_BY_ID.has(id)) return id;
+  if (released) {
+    if (!Object.hasOwn(released, id)) return undefined;
+    const item = released[id];
+    for (const candidate of [item, item.replace('/Gem/', '/Gems/'), item.replace('/Gems/', '/Gem/')]) {
+      if (OFFICIAL_LAUNCH_GEM_BY_ID.has(candidate)) return candidate;
+    }
+    return item;
+  }
   const native = (releaseGemIds as Readonly<Record<string, string>>)[id];
   if (typeof native === 'string') {
     // GGG's published guide catalogue uses both spellings. Emit its exact ID.
@@ -241,4 +250,51 @@ export function guideStageHasCalculableSkill(stage: GuideStage | undefined, bund
   if (!stage || !bundle) return false;
   const activeIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
   return stage.gems.some((gem) => gem.kind === 'active' && activeIds.has(gem.id));
+}
+
+const workstationSlots: Record<GearSlotId, string> = {
+  weapon: 'Weapon1', offhand: 'Offhand1', helmet: 'Helm1', body_armour: 'BodyArmour1',
+  gloves: 'Gloves1', boots: 'Boots1', amulet: 'Amulet1', ring_1: 'Ring1', ring_2: 'Ring2', belt: 'Belt1',
+};
+
+/** GGG's format stores gear as slot hints and has no machine-readable combat configuration. */
+export function officialGuideFromWorkstation(state: Pob2BuildState, bundle: LoadedPob2Bundle) {
+  const warnings: string[] = [];
+  const tree = officialPassivesFromBuildState(state, bundle);
+  if (tree.blocked) throw new Error(tree.warnings.join(' '));
+  const skills: OfficialBuildSkill[] = [];
+  for (const setup of state.skills.filter(s => s.enabled)) {
+    const id = officialGemId(setup.activeSkillId, bundle.gems.guideGemIds);
+    if (!id) { warnings.push(`공식 가이드 젬 ID 없음: ${setup.activeSkillId}`); continue; }
+    const support_skills: string[] = [];
+    for (const [index, support] of setup.supportIds.slice(0, setup.linkSockets - 1).entries()) {
+      if (setup.disabledSupportIndices?.includes(index)) continue;
+      const gem = officialGemId(support, bundle.gems.guideGemIds);
+      if (gem) support_skills.push(gem);
+      else warnings.push(`공식 가이드 보조 젬 ID 없음: ${support}`);
+    }
+    skills.push({ id, support_skills, additional_text: `${setup.nameKo} · 젬 레벨 ${setup.gemLevel} · 퀄리티 ${setup.quality}%` });
+  }
+  const inventory_slots: OfficialBuildInventorySlot[] = [];
+  function addGear(gear: EquippedGearSlot, inventory_id: string) {
+    if (isEmptyGearSlot(gear)) return;
+    inventory_slots.push({ inventory_id, additional_text: buildPobItemText(gear) });
+  }
+  for (const [key, slot] of Object.entries(workstationSlots)) addGear(state.gear[key as GearSlotId], slot);
+  for (const set of [2, 3] as const) {
+    if (set === 2 ? !state.weaponSet2 : !hasThirdWeaponSet(state)) continue;
+    const gear = gearInWeaponSet(state, set);
+    addGear(gear.weapon, `Weapon${set}`);
+    addGear(gear.offhand, `Offhand${set}`);
+  }
+  const guide: OfficialBuildGuide = {
+    sourceFormat: 'ggg-v1', name: state.buildName || `${state.classId} 가이드`, class: state.classId,
+    ascendancy: state.ascendancyId, author: 'Wraeclast Ledger', version: '1', level_intervals: [],
+    description: [`${state.classId} · 레벨 ${state.level}`, state.notes,
+      `계산 조건: 적 레벨 ${state.enemyLevel}, 저항 ${state.enemyResPct}%`,
+      state.config && JSON.stringify(state.config), state.pobConfig && JSON.stringify(state.pobConfig),
+    ].filter(Boolean).join('\n'),
+    passives: tree.passives, skills, inventory_slots,
+  };
+  return { guide, warnings };
 }

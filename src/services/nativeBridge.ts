@@ -182,3 +182,28 @@ export async function subscribeAgentRequests(onRequest: (event: AgentRequestEven
   const { listen } = await import('@tauri-apps/api/event');
   return listen<AgentRequestEvent>('agent-request', (event) => onRequest(event.payload));
 }
+
+export interface BuildDownload {
+  name: string;
+  content: string;
+}
+
+/** The desktop shell resolves the OS Downloads location, including redirected known folders. */
+export async function downloadBuildFiles(files: BuildDownload[]) {
+  if (isTauriRuntime()) {
+    const paths = await tauriInvoke<string[]>('write_build_file', { downloads: files });
+    return { destination: 'downloads' as const, files: paths };
+  }
+  for (const file of files) {
+    const url = URL.createObjectURL(new Blob([file.content], { type: 'application/json' }));
+    try {
+      const link = document.createElement('a');
+      link.download = file.name;
+      link.href = url;
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+  return { destination: 'browser' as const, files: files.map(file => file.name) };
+}

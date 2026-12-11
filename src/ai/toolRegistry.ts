@@ -1,3 +1,4 @@
+import { buildAuthoringTools, executeBuildAuthoringTool } from './buildAuthoringTools';
 import { craftToolDefs } from './craftToolDefs';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
@@ -72,6 +73,7 @@ export interface AiToolExecutionResult {
 }
 
 export const AI_TOOL_DEFS: AiToolDef[] = [
+  ...buildAuthoringTools,
   ...craftToolDefs,
   {
     name: 'get_calcs_breakdown',
@@ -359,6 +361,9 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
 ];
 
 const TOOL_LABELS_KO: Record<string, string> = {
+  list_build_actions: '빌드 편집 명령 조회',
+  run_build_action: '빌드 편집',
+  export_build_guides: '.build 내보내기',
   get_calcs_breakdown: '상세 계산 내역 분석',
   query_craft_db: '제작 DB 검색',
   simulate_craft_plan: '제작 계획 시뮬레이션',
@@ -566,7 +571,7 @@ export function executeAiTool(
   const pob = store.pob2State;
   const calculation = store.pob2Report?.calculation;
   const needsCompleteDps = new Set([
-    'evaluate_all_skills', 'optimize_support_links', 'optimize_build_search', 'optimize_weapon_set_passives',
+    'optimize_support_links', 'optimize_build_search', 'optimize_weapon_set_passives',
     'discover_unique_synergies', 'audit_build_why', 'compute_trade_weights', 'optimize_listing_combinations',
     'compare_item_text', 'propose_build_changes',
   ]);
@@ -588,11 +593,26 @@ export function executeAiTool(
         }
         const bd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
         if (calculation?.completeDpsAvailable === false) {
+          const metric = calculation.scopedDps;
+          const projectilePrimary = calculation.weaponPhysicalRateModel === 'projectile_primary';
+          const scopeKo = metric.scope === 'verified_linked_primary_weapon_origin_rate'
+            ? projectilePrimary ? '현재 링크 범위 주 투사체 무기 기원 기본률' : '현재 링크 범위 주무기 기원 기본률'
+            : metric.scope === 'verified_unlinked_primary_weapon_origin_rate'
+              ? projectilePrimary ? '무보조 주 투사체 무기 기원 기본률' : '무보조 주무기 기원 기본률'
+              : metric.scope === 'verified_linked_primary_physical_rate'
+                ? projectilePrimary ? '현재 링크 범위 주 투사체 잔여 물리 기본률' : '현재 링크 범위 주무기 물리 기본률'
+                : metric.scope === 'verified_unlinked_primary_physical_rate'
+                  ? projectilePrimary ? '무보조 주 투사체 잔여 물리 기본률' : '무보조 주무기 물리 기본률'
+                  : metric.scope === 'raw_weapon_physical_dps'
+                    ? '무기 자체 물리 DPS'
+                    : '범위 제한 DPS';
           return {
             ok: true,
             labelKo,
-            summaryKo: `전체 DPS·방어 검증 불가${calculation.verifiedWeaponPhysicalRate && calculation.primaryPhysicalDpsWithSupports !== null ? ` · 주무기 물리 기본률 ${calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : ''}`,
-            data: { calculation, fullCharacterMetricsAvailable: false },
+            summaryKo: metric.value !== null
+              ? `${scopeKo} ${metric.value.toLocaleString()} DPS`
+              : '주무기의 물리 피해 범위와 초당 공격 횟수를 확인해 주세요.',
+            data: { calculation, scopedDps: metric, fullCharacterMetricsAvailable: false },
           };
         }
         const section = typeof args.section === 'string' ? args.section : 'all';
@@ -799,6 +819,40 @@ export function executeAiTool(
 
       case 'evaluate_all_skills': {
         if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
+        if (calculation?.completeDpsAvailable === false) {
+          const summary = evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob);
+          const rows = summary.rows.map((row) => {
+            const setup = pob.skills.find((entry) => entry.id === row.setupId);
+            if (!setup || row.castSet === null) return {
+              setupId: row.setupId,
+              nameKo: row.nameKo,
+              activeSkillId: row.activeSkillId,
+              enabled: row.enabled,
+              scopedDps: { value: null, scope: 'unavailable', includesSupports: false, wholeCharacter: false, reason: 'skill is unavailable in every equipped weapon set' },
+              limitations: ['skill is unavailable in every equipped weapon set'],
+            };
+            const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, {
+              ...pob,
+              activeSkillSetupId: setup.id,
+              activeWeaponSet: row.castSet,
+            });
+            return {
+              setupId: row.setupId,
+              nameKo: row.nameKo,
+              activeSkillId: row.activeSkillId,
+              enabled: row.enabled,
+              scopedDps: report.calculation.scopedDps,
+              limitations: report.calculation.limitations,
+            };
+          });
+          const available = rows.filter((row) => row.scopedDps.value !== null).length;
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `스킬 ${rows.length}개 · 범위 제한 DPS ${available}개 계산`,
+            data: { rows, fullDps: null, fullDpsAvailable: false },
+          };
+        }
         const summary = evaluateAllSkillSetups(bundle.tree, bundle.gems, bundle.socketables, pob);
         return {
           ok: true,
@@ -1270,6 +1324,7 @@ export function executeAiTool(
 }
 
 export interface ExecuteAiToolAsyncOptions {
+  getStore?: () => AppStore;
   signal?: AbortSignal;
   onProgress?: (note: string) => void;
 }
@@ -1643,6 +1698,10 @@ export async function executeAiToolAsync(
 
   if (opts.signal?.aborted) {
     return makeAborted();
+  }
+
+  if (buildAuthoringTools.some(tool => tool.name === toolName)) {
+    return executeBuildAuthoringTool(toolName, args, opts.getStore ?? (() => store));
   }
 
   if (toolName === 'query_craft_db' || toolName === 'simulate_craft_plan') {

@@ -1,8 +1,8 @@
 //! Standalone stdio MCP JSON-RPC 2.0 server (`wl mcp-bridge`).
 //!
-//! Proxies ONLY curated read-only, calculation, proposal-simulation, and A2UI PoE 2 tools
-//! (`ai.tool.list` and `ai.tool.exec`) to the running Wraeclast Ledger app via its local
-//! authenticated `AgentControl` endpoint. Destructive commands are strictly blocked.
+//! Proxies curated PoE 2 tools, adding build edits and Downloads export in --edit-build mode.
+//! It forwards ai.tool.list and ai.tool.exec to the running Wraeclast Ledger app via its local
+//! authenticated AgentControl endpoint.
 
 use crate::{http_request, is_wraeclast_ledger, parse_endpoint, Endpoint};
 use serde_json::{json, Value};
@@ -36,6 +36,16 @@ pub const ALLOWED_MCP_TOOLS: &[&str] = &[
 
 pub fn is_allowed_mcp_tool(name: &str) -> bool {
     ALLOWED_MCP_TOOLS.contains(&name)
+}
+
+pub const BUILD_AUTHORING_TOOLS: &[&str] = &[
+    "list_build_actions",
+    "run_build_action",
+    "export_build_guides",
+];
+
+pub fn is_allowed_chat_tool(name: &str) -> bool {
+    is_allowed_mcp_tool(name) || BUILD_AUTHORING_TOOLS.contains(&name)
 }
 
 fn read_control_endpoint() -> Result<Endpoint, String> {
@@ -89,10 +99,22 @@ fn call_agent_command(command: &str, args: Value) -> Result<Value, String> {
 }
 
 /// Processes a single JSON-RPC 2.0 MCP line using an injectable command executor for testing.
-pub fn handle_mcp_line_with<F>(line: &str, mut exec_cmd: F) -> Option<Value>
+pub fn handle_mcp_line_with<F>(line: &str, exec_cmd: F) -> Option<Value>
 where
     F: FnMut(&str, Value) -> Result<Value, String>,
 {
+    handle_mcp_line(line, false, exec_cmd)
+}
+
+fn handle_mcp_line<F>(line: &str, edit_build: bool, mut exec_cmd: F) -> Option<Value>
+where
+    F: FnMut(&str, Value) -> Result<Value, String>,
+{
+    let allowed = if edit_build {
+        is_allowed_chat_tool
+    } else {
+        is_allowed_mcp_tool
+    };
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return None;
@@ -145,7 +167,7 @@ where
                     .filter(|t| {
                         t.get("name")
                             .and_then(Value::as_str)
-                            .is_some_and(is_allowed_mcp_tool)
+                            .is_some_and(allowed)
                     })
                     .map(|t| {
                         json!({
@@ -174,7 +196,7 @@ where
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            if !is_allowed_mcp_tool(tool_name) {
+            if !allowed(tool_name) {
                 json!({
                     "jsonrpc": "2.0",
                     "id": id_val,
@@ -220,12 +242,12 @@ where
 }
 
 /// Runs the newline-delimited JSON-RPC 2.0 MCP server over stdin/stdout until EOF.
-pub fn run_stdio_bridge() -> io::Result<()> {
+pub fn run_stdio_bridge(edit_build: bool) -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     for line_res in stdin.lock().lines() {
         let line = line_res?;
-        if let Some(reply) = handle_mcp_line_with(&line, call_agent_command) {
+        if let Some(reply) = handle_mcp_line(&line, edit_build, call_agent_command) {
             writeln!(stdout, "{reply}")?;
             stdout.flush()?;
         }
@@ -236,6 +258,30 @@ pub fn run_stdio_bridge() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authoring_requires_explicit_stdio_mode_even_when_advertised() {
+        for tool in BUILD_AUTHORING_TOOLS {
+            let args =
+                json!({"id":1, "method":"tools/call", "params":{"name":tool,"arguments":{}}})
+                    .to_string();
+            assert!(
+                handle_mcp_line(&args, false, |_, _| panic!("read-only call forwarded"))
+                    .unwrap()
+                    .get("error")
+                    .is_some()
+            );
+            let reply = handle_mcp_line(&args, true, |command, data| {
+                assert_eq!(command, "ai.tool.exec");
+                assert_eq!(data["name"], *tool);
+                Ok(json!({"ok":true,"data":{}}))
+            })
+            .unwrap();
+            assert!(reply.get("result").is_some());
+        }
+        assert!(!is_allowed_chat_tool("ai.auth.probe"));
+        assert!(!is_allowed_chat_tool("build.guide.dir.set"));
+    }
 
     #[test]
     fn mcp_stdio_handles_initialize_tools_list_filtering_and_allowlist_guard() {
