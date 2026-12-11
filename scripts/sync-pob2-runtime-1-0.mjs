@@ -28,7 +28,7 @@ const VERIFIED_RATE_SKILL_IDS = new Set([
   'ArmourBreakerPlayer', 'BloodHuntPlayer', 'CullTheWeakPlayer', 'CyclonePlayer', 'DisengagePlayer',
   'EarthquakePlayer', 'EngagePlayer', 'FlickerStrikePlayer', 'GlacialCascadePlayer', 'HaemorrhagePlayer',
   'HandOfChayulaPlayer', 'IceStrikePlayer', 'KillingPalmPlayer', 'LeapSlamPlayer', 'LunarAssaultPlayer',
-  'PrimalStrikesPlayer', 'RakePlayer', 'ShatteringSpitePlayer', 'SiphoningStrikePlayer', 'SkewerPlayer',
+  'LightningArrowPlayer', 'PrimalStrikesPlayer', 'RakePlayer', 'ShatteringSpitePlayer', 'SiphoningStrikePlayer', 'SkewerPlayer',
   'StormWavePlayer', 'ThunderousLeapPlayer', 'WaveOfFrostPlayer', 'GaleStrikePlayer', 'WingBlastPlayer',
 ]);
 const INDEPENDENT_FILES = {
@@ -144,10 +144,15 @@ function independentLines(variants, bonded) {
 }
 
 const convertedPhysicalStat = /^active_skill_base_physical_damage_%_to_convert_to_(fire|cold|lightning|chaos)$/;
-function convertedPhysicalPct(entries) {
-  const total = entries.reduce((sum, [id, value]) => convertedPhysicalStat.test(id) ? sum + value : sum, 0);
+function convertedPhysicalProfile(entries) {
+  const conversions = entries.flatMap(([id, value]) => {
+    const match = id.match(convertedPhysicalStat);
+    return match && value !== 0 ? [{ type: match[1], value }] : [];
+  });
+  const total = conversions.reduce((sum, entry) => sum + entry.value, 0);
   if (!Number.isFinite(total) || total < 0 || total > 100) throw new Error('Invalid primary physical conversion total');
-  return total;
+  const types = [...new Set(conversions.map((entry) => entry.type))];
+  return { pct: total, damageType: total === 0 ? undefined : types.length === 1 ? types[0] : 'generic' };
 }
 
 function verifyIndependentExport(directory, verifiedSkills, brutality, socketables) {
@@ -165,7 +170,9 @@ function verifyIndependentExport(directory, verifiedSkills, brutality, socketabl
     const source = loaded[id];
     const generated = byId.get(id);
     if (!source || !generated) throw new Error(`independent GGPK export is missing verified rate skill ${id}`);
-    if (convertedPhysicalPct(source.statSets[0].constantStats ?? []) !== generated.convertedPhysicalPct) {
+    const independentConversion = convertedPhysicalProfile(source.statSets[0].constantStats ?? []);
+    if (independentConversion.pct !== generated.convertedPhysicalPct ||
+        independentConversion.damageType !== generated.convertedPhysicalDamageType) {
       throw new Error(`independent GGPK physical conversion mismatch for ${id}`);
     }
     for (let level = 1; level <= 40; level++) {
@@ -175,6 +182,18 @@ function verifyIndependentExport(directory, verifiedSkills, brutality, socketabl
     }
     if (Number(source.levels[0]?.attackSpeedMultiplier ?? 0) !== generated.attackSpeedModifierPct) {
       throw new Error(`independent GGPK attack speed mismatch for ${id}`);
+    }
+    if (id === 'LightningArrowPlayer') {
+      const independentRestrictions = Object.keys(source.weaponTypes ?? {}).sort();
+      if (JSON.stringify(independentRestrictions) !== JSON.stringify([...(generated.rateWeaponClasses ?? [])].sort())) {
+        throw new Error(`independent GGPK weapon restriction mismatch for ${id}`);
+      }
+      const projectile = source.statSets?.find((set) => set.label === 'Projectile');
+      const beam = source.statSets?.find((set) => set.label === 'Beam');
+      if (!projectile || convertedPhysicalProfile(projectile.constantStats ?? []).pct !== 80 ||
+          !beam || convertedPhysicalProfile(beam.constantStats ?? []).pct !== 100) {
+        throw new Error('independent GGPK Lightning Arrow projectile/beam conversion constants changed');
+      }
     }
   }
   const support = loaded.SupportBrutalityPlayer;
@@ -243,6 +262,9 @@ export function generateRuntimeFiles(archive, independentDirectory) {
       .filter(([level, value]) => Number(level) >= 1 && Number(level) <= 40 && Number.isFinite(value)));
     if (Object.keys(damageMultiplierByLevel).length !== 40) throw new Error(`${wanted.id} does not have all 40 verified damage multipliers`);
     const tags = gem.tags.filter((tag) => !['strength', 'dexterity', 'intelligence', 'grants_active_skill'].includes(tag));
+    const conversion = VERIFIED_RATE_SKILL_IDS.has(wanted.id)
+      ? convertedPhysicalProfile((statSet.static.stats ?? []).map(stat => [stat.id, stat.value]))
+      : null;
     return {
       id: wanted.id,
       name: gem.base_item.display_name,
@@ -252,7 +274,8 @@ export function generateRuntimeFiles(archive, independentDirectory) {
       tagString: tags.join(', '),
       ...(VERIFIED_RATE_SKILL_IDS.has(wanted.id) ? {
         rateWeaponClasses: skill.active_skill.weapon_restrictions,
-        convertedPhysicalPct: convertedPhysicalPct((statSet.static.stats ?? []).map(stat => [stat.id, stat.value])),
+        convertedPhysicalPct: conversion.pct,
+        ...(conversion.damageType ? { convertedPhysicalDamageType: conversion.damageType } : {}),
       } : {}),
       weaponTypes: [...new Set((skill.active_skill.weapon_restrictions ?? []).map((type) => type.replace(/^One Hand |^Two Hand /, '')))],
       tags,
@@ -267,7 +290,9 @@ export function generateRuntimeFiles(archive, independentDirectory) {
       damageMultiplierByLevel,
       attackSpeedModifierPct: Number(skill.static?.attack_speed_multiplier ?? 0),
       ...(VERIFIED_RATE_SKILL_IDS.has(wanted.id)
-        ? { weaponPhysicalRateModel: wanted.id === 'CyclonePlayer' ? 'cyclone_primary' : 'ordinary_primary' }
+        ? { weaponPhysicalRateModel: wanted.id === 'CyclonePlayer'
+          ? 'cyclone_primary'
+          : wanted.id === 'LightningArrowPlayer' ? 'projectile_primary' : 'ordinary_primary' }
         : {}),
       baseMinLv20: 0,
       baseMaxLv20: 0,
@@ -286,12 +311,18 @@ export function generateRuntimeFiles(archive, independentDirectory) {
   }
   if (!independentDirectory) throw new Error('--pob-data is required to verify the 1.0 socketable catalogue against the GGPK export');
   verifyIndependentExport(independentDirectory, verifiedSkills, brutality, socketableItems);
+  // Build guides take BaseItemTypes metadata, which can differ from PoB's gem XML gameId.
+  const guideItems = new Map();
   const activeById = new Map();
   const supportById = new Map();
   for (const [, gem] of Object.entries(skillGems).sort(([a], [b]) => a.localeCompare(b))) {
     if (gem.base_item?.release_state !== 'released') continue;
     const tags = (gem.tags ?? []).filter((tag) => !['strength', 'dexterity', 'intelligence', 'grants_active_skill'].includes(tag));
     for (const skillId of gem.grants_skills ?? []) {
+      const itemId = gem.base_item.id;
+      if (/^Metadata\/Items\/Gems?\//.test(itemId)) {
+        guideItems.set(skillId, !guideItems.has(skillId) || guideItems.get(skillId) === itemId ? itemId : null);
+      }
       const label = gem.base_item.display_name;
       const nameKo = clientNames.names[gem.base_item.id] ?? (!label.startsWith('[DNT')
         ? clientNames.activeSkills[skills[skillId]?.active_skill?.id] : undefined) ?? label;
@@ -352,13 +383,14 @@ export function generateRuntimeFiles(archive, independentDirectory) {
       'only Brutality I has a verified support effect',
       'socketable catalogue and compatibility are verified, but socketable numerical effects are not applied',
       'passive stat parsing is partial',
-      'weapon physical rate excludes secondary hits, ailments, conversions, criticals, enemy mitigation, and other skill mechanics',
+      'weapon-origin rate excludes secondary hits, ailments, conversion effects beyond pinned innate conversion, criticals, enemy mitigation, and other skill mechanics',
       'resource costs and skill-specific sustained/channel behaviour are unavailable',
     ],
   };
   const launchTree = JSON.parse(readFileSync(path.join(ROOT, 'public', 'data', 'poe2-tree-1-0.json'), 'utf8'));
   const tree = { ...launchTree, version: '1_0', calculation };
-  const gems = { version: '1_0', calculation, releaseWeaponClasses, activeSkills, supportGems };
+  const guideGemIds = Object.fromEntries([...guideItems].filter(([, id]) => id));
+  const gems = { version: '1_0', calculation, releaseWeaponClasses, guideGemIds, activeSkills, supportGems };
   const socketables = { version: '1_0', calculation, socketables: socketableItems, jewels: [] };
   const files = {
     'poe2-tree.json': stableJson(tree), 'poe2-gems.json': stableJson(gems),

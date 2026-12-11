@@ -20,7 +20,7 @@ const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const TOOL_EXEC_TIMEOUT: Duration = Duration::from_secs(25);
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
 
-use wraeclast_ctl::mcp::is_allowed_mcp_tool;
+use wraeclast_ctl::mcp::is_allowed_chat_tool;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,7 +72,7 @@ impl EphemeralMcpServer {
         let filtered_tools: Arc<Vec<AiToolDef>> = Arc::new(
             tools
                 .into_iter()
-                .filter(|t| is_allowed_mcp_tool(&t.name))
+                .filter(|t| is_allowed_chat_tool(&t.name))
                 .collect(),
         );
         let token = generate_bearer_token()?;
@@ -166,7 +166,7 @@ async fn dispatch_webview_tool(
     tool_name: String,
     arguments: Value,
 ) -> McpToolReplyPayload {
-    if !is_allowed_mcp_tool(&tool_name) {
+    if !is_allowed_chat_tool(&tool_name) {
         return McpToolReplyPayload {
             result_json: json!({
                 "ok": false,
@@ -589,7 +589,7 @@ where
         "tools/list" => {
             let mcp_tools: Vec<Value> = tools
                 .iter()
-                .filter(|t| is_allowed_mcp_tool(&t.name))
+                .filter(|t| is_allowed_chat_tool(&t.name))
                 .map(|t| {
                     json!({
                         "name": t.name,
@@ -620,7 +620,7 @@ where
                 .unwrap_or_else(|| json!({}));
 
             let advertised = tools.iter().any(|t| t.name == tool_name);
-            if !is_allowed_mcp_tool(&tool_name) || !advertised {
+            if !is_allowed_chat_tool(&tool_name) || !advertised {
                 return (
                     200,
                     Some(json!({

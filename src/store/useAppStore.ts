@@ -3050,6 +3050,10 @@ export function useAppStore() {
   const deletedAiProposalIdsRef = useRef<Set<string>>(new Set());
   const aiAbortRef = useRef<AbortController | null>(null);
   const storeSelfRef = useRef<AppStore | null>(null);
+  const getLiveAiStore = useCallback((): AppStore => {
+    if (!storeSelfRef.current) throw new Error('스토어 초기화 중');
+    return storeSelfRef.current;
+  }, []);
 
   const registerAiProposal = useCallback((proposal: BuildProposal) => {
     if (deletedAiProposalIdsRef.current.has(proposal.id)) return;
@@ -3417,7 +3421,7 @@ export function useAppStore() {
           a2uiSurfaceCount: 0,
         };
       }
-      const res = await executeAiToolAsync(name, args, liveStore);
+      const res = await executeAiToolAsync(name, args, liveStore, { getStore: getLiveAiStore });
       if (res.createdProposal) {
         registerAiProposal(res.createdProposal);
       }
@@ -3705,7 +3709,7 @@ export function useAppStore() {
 
       try {
         const res = await runAiTurn({
-          store: liveStore,
+          store: liveStore, getStore: getLiveAiStore,
           settings: settingsSnap,
           history: priorMessages,
           userText: prompt,

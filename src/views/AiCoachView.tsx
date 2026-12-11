@@ -13,7 +13,7 @@ import { AiChatPane } from '../components/AiChatPane';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import { completeDpsText } from './build/CalculationCoverageNotice';
+import { completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 
 interface AiCoachViewProps {
   store: AppStore;
@@ -57,6 +57,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   };
 
   const rep = store.pob2Report;
+  const scopedDps = rep?.calculation.completeDpsAvailable === false ? rep.calculation.scopedDps : null;
   const pendingCount = store.aiProposals.filter((p) => p.status === 'pending').length;
 
   return (
@@ -68,7 +69,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             AI 빌드 코치 · A2UI 워크스테이션
           </h1>
           <div className="inline-summary">
-            <span>1.0 빌드 가이드를 상담하고 장비·스킬 변경을 비교합니다. 정밀 계산은 앱에 동봉된 0.5 PoB2 데이터를 사용합니다.</span>
+            <span>1.0 빌드 가이드를 상담하고 장비·스킬 변경을 비교합니다. 0.5는 정밀 계산, 1.0은 검증된 범위 제한 수치만 사용합니다.</span>
           </div>
         </div>
         <div className="page-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -221,16 +222,16 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
               <div className="ai-live-kpi-grid">
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '전체 DPS' : '유효 DPS'}</span>
-                  <span className="kpi-value gold num">{completeDpsText(rep)}</span>
+                  <span className="kpi-label">{scopedDps ? scopedDpsLabel(scopedDps.scope, rep?.calculation.weaponPhysicalRateModel) : '유효 DPS'}</span>
+                  <span className="kpi-value gold num">
+                    {scopedDps ? (scopedDps.value !== null ? `${scopedDps.value.toLocaleString()} DPS` : '범위 제한 값 없음') : completeDpsText(rep)}
+                  </span>
                 </div>
                 <div className="ai-live-kpi">
-                  <span className="kpi-label">{rep?.calculation.completeDpsAvailable === false ? '주무기 물리 기본률' : '유효 체력'}</span>
+                  <span className="kpi-label">{scopedDps ? 'DPS 계산 범위' : '유효 체력'}</span>
                   <span className="kpi-value jade num">
-                    {rep?.calculation.completeDpsAvailable === false
-                      ? rep.calculation.verifiedWeaponPhysicalRate && rep.calculation.primaryPhysicalDpsWithSupports !== null
-                        ? `${rep.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS`
-                        : '검증 범위 외'
+                    {scopedDps
+                      ? `전체 캐릭터 제외${scopedDps.includesSupports ? ' · 검증 보조 포함' : ' · 보조 제외'}`
                       : rep ? rep.overallEhp.toLocaleString() : '-'}
                   </span>
                 </div>

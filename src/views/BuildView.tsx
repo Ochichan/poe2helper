@@ -29,6 +29,7 @@ import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposa
 import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
+import { prepareBuildDownloads } from '../engine/buildGuideDownloads';
 import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
 import {
   calculatePassivePointUsage,
@@ -46,7 +47,7 @@ import {
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { normalizePassiveVariantChoices } from '../engine/passiveVariantChoices';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
+import { downloadBuildFiles, isTauriRuntime, listBuildFiles, readBuildFile, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { BuildAtlasPanel } from './BuildAtlasPanel';
@@ -63,7 +64,7 @@ import { PobBreakdownDrawer, type PobBreakdownTarget } from './build/PobBreakdow
 import { PobCalcsSheet } from './build/PobCalcsSheet';
 import { PobConfigPanel } from './build/PobConfigPanel';
 import { PobStatBar } from './build/PobStatBar';
-import { CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
+import { buildDpsSummary, CalculationCoverageNotice, completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './build/pobFormat';
 import { usePobNodePower } from './build/usePobNodePower';
 
@@ -118,7 +119,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const report = store.pob2Report;
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
-  const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
+  const preciseOutputs = completeDpsAvailable && SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
   const precisePlayer = preciseOutputs?.player ?? null;
   const headline = useMemo(() => {
     if (precisePlayer) {
@@ -130,10 +131,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         ehp: fmtCompact(pobNum(precisePlayer, 'TotalEHP')),
       };
     }
+    const scoped = !completeDpsAvailable && report ? report.calculation.scopedDps : null;
     return {
-      dpsLabel: completeDpsAvailable ? '유효 DPS' : '전체 DPS',
+      dpsLabel: scoped ? scopedDpsLabel(scoped.scope, report?.calculation.weaponPhysicalRateModel) : '유효 DPS',
       ehpLabel: completeDpsAvailable ? '유효 체력' : '전체 방어',
-      dps: completeDpsText(report),
+      dps: scoped ? scoped.value?.toLocaleString() ?? '—' : completeDpsText(report),
       ehp: report ? (completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외') : '—',
     };
   }, [precisePlayer, preciseOutputs, report, completeDpsAvailable]);
@@ -673,6 +675,17 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               });
             }}><Download size={14} />패시브 .build 저장</button>
           )}
+          {store.buildSubTab === 'guide' && isTauriRuntime() && (
+            <button type="button" className="btn btn-ghost" onClick={async () => {
+              try {
+                const batch = prepareBuildDownloads({ file: buildFileName }, guide, pob, bundle);
+                const result = await downloadBuildFiles(batch.files);
+                store.pushToast('jade', '다운로드 폴더에 저장했습니다.', result.files[0]);
+              } catch (err) {
+                store.pushToast('crimson', '.build 저장 실패', String(err));
+              }
+            }}><Download size={14} />다운로드 폴더에 저장</button>
+          )}
           {store.buildSubTab === 'guide' ? (
             <button
               type="button"
@@ -691,7 +704,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 void store.publishSharedItem(
                   'snapshot',
                   `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `전체 DPS ${completeDpsText(report)} · ${report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null ? `주무기 물리 기본률 ${report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS` : '주무기 물리 기본률 검증 범위 외'} · 전체 방어 ${report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
+                  `${buildDpsSummary(report)} · 전체 방어 ${report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
                   { pob2State: pob },
                 )
               }
@@ -786,12 +799,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
                 )}
                 <span>
-                  전체 DPS <strong className="gold">{completeDpsText(report)}</strong> · {completeDpsAvailable ? 'EHP' : '전체 방어'}{' '}
-                  <strong className="jade">{completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'}</strong>
-                  {!completeDpsAvailable && report.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null && (
-                    <> · 주무기 물리 기본률 <strong className="gold">{report.calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS</strong></>
-                  )}
-                  {completeDpsAvailable && <> · 생명력 <strong>{report.totalLife.toLocaleString()}</strong> · ES <strong>{report.totalEs.toLocaleString()}</strong></>}
+                  <strong className="gold">{buildDpsSummary(report)}</strong>
+                  {completeDpsAvailable && <> · EHP <strong className="jade">{report.overallEhp.toLocaleString()}</strong></>}
                 </span>
               </span>
               <span className="num">

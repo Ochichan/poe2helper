@@ -66,7 +66,8 @@ import {
 import { encodePob2XmlCode, exportPob2Xml, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
-import { writeClipboard } from '../services/nativeBridge';
+import { parseAuthoredBuildGuide, prepareBuildDownloads } from '../engine/buildGuideDownloads';
+import { downloadBuildFiles, writeClipboard } from '../services/nativeBridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import { BUILD_TAG_LABEL, DAMAGE_KINDS, GENERIC_DEATH_CONTENTS, type BuildTag, type DamageKind, type DeathDamageType } from '../types/cheatsheet';
@@ -223,13 +224,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
-function requireGuide(value: unknown): OfficialBuildGuide {
+function requireGuide(value: unknown, bundle: AppStore['pob2Bundle'] = null): OfficialBuildGuide {
   const fail = () =>
     new AgentError(
       'bad_argument',
-      'A guide must match the full object returned by build.guide.get, including its legacy level_intervals and any official v1 author, passives, skills, or inventory_slots fields.',
+      'Supply an official .build guide object (name, ascendancy, skills, inventory_slots, passives) or the editor object from build.guide.get.',
     );
-  if (!isRecord(value) || !Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
+  if (!isRecord(value)) throw fail();
+  if (value.level_intervals === undefined) {
+    try { return parseAuthoredBuildGuide(value, bundle); }
+    catch (error) { throw new AgentError('bad_argument', error instanceof Error ? error.message : String(error)); }
+  }
+  if (!Array.isArray(value.level_intervals) || value.level_intervals.length === 0) throw fail();
   const { name, class: className, ascendancy, version } = value;
   if (!isText(name) || !isText(className) || !isText(ascendancy) || !isText(version)) throw fail();
   const intervals = value.level_intervals.map((item: unknown) => {
@@ -1650,7 +1656,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.skill.update',
     group: 'build',
-    summary: 'Change a skill setup: gem level, quality, link count, support gems, enabled, group, Full DPS, weaponSet, disabled supports.',
+    summary: 'Change a skill setup: activeSkillId, gemLevel, quality, corruptLevel, linkSockets, supportIds, supportLevels, supportQualities, supportCorruptLevels, disabledSupportIndices, enabled, groupName, includeInFullDps, count, weaponSet or allowedWeaponSets.',
     args: [
       { name: 'setup', type: 'string', required: true, help: 'setup id from `state build`' },
       { name: 'patch', type: 'json', required: true, help: 'for example {"linkSockets":5,"includeInFullDps":true,"disabledSupportIndices":[1]}' },
@@ -1669,6 +1675,12 @@ export const AGENT_COMMANDS: AgentCommand[] = [
           quality: 'number',
           linkSockets: 'number',
           supportIds: 'string[]',
+          supportLevels: 'json',
+          supportQualities: 'json',
+          supportCorruptLevels: 'json',
+          corruptLevel: 'number',
+          allowedWeaponSets: 'json',
+          weaponSetExcluded: 'boolean',
           enabled: 'boolean',
           groupName: 'string',
           includeInFullDps: 'boolean',
@@ -1692,6 +1704,21 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       if (changes.weaponSet !== undefined && changes.weaponSet !== 'both' && changes.weaponSet !== 1 && changes.weaponSet !== 2 && !(changes.weaponSet === 3 && hasThirdWeaponSet(store.pob2State))) {
         throw new AgentError('bad_argument', '--patch.weaponSet must be "both" or an unlocked weapon set.');
       }
+      if (changes.allowedWeaponSets !== undefined) {
+        const sets = changes.allowedWeaponSets;
+        if (!Array.isArray(sets) || !sets.length || new Set(sets).size !== sets.length ||
+            !sets.every(set => set === 1 || set === 2 || (set === 3 && hasThirdWeaponSet(store.pob2State)))) {
+          throw new AgentError('bad_argument', '--patch.allowedWeaponSets must list distinct unlocked weapon sets.');
+        }
+        changes.weaponSet = sets.length === 1 ? sets[0] : 'both';
+        changes.weaponSetExcluded ??= false;
+      } else if (changes.weaponSet !== undefined) {
+        changes.allowedWeaponSets = undefined;
+        changes.weaponSetExcluded ??= false;
+      }
+      if (changes.corruptLevel !== undefined && !Number.isInteger(changes.corruptLevel)) {
+        throw new AgentError('bad_argument', '--patch.corruptLevel must be an integer.');
+      }
       if (changes.disabledSupportIndices !== undefined) {
         const list = changes.disabledSupportIndices;
         if (!Array.isArray(list) || !list.every((n) => Number.isInteger(n) && n >= 0 && n <= 4)) {
@@ -1706,6 +1733,26 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       const supports = changes.supportIds ?? current.supportIds;
       for (const id of changes.supportIds ?? []) findById(gems.supportGems, id, 'support gem');
+      const usedSockets = new Set<number>();
+      const previousSockets = changes.supportIds?.map(id => {
+        const index = current.supportIds.findIndex((old, i) => old === id && !usedSockets.has(i));
+        usedSockets.add(index);
+        return index;
+      });
+      for (const key of ['supportLevels', 'supportQualities', 'supportCorruptLevels'] as const) {
+        const values = changes[key];
+        if (values !== undefined && (!Array.isArray(values) || values.length !== supports.length ||
+            !values.every(n => Number.isInteger(n) && (key === 'supportCorruptLevels' || (n >= (key === 'supportLevels' ? 1 : 0) && n <= 40))))) {
+          throw new AgentError('bad_argument', `--patch.${key} must provide one valid integer per support gem.`);
+        }
+        // A positional value belongs to the gem, even if it moves to another socket.
+        if (previousSockets && values === undefined && current[key]) {
+          changes[key] = previousSockets.map(index => current[key]?.[index] ?? (key === 'supportLevels' ? 20 : 0));
+        }
+      }
+      if (previousSockets && changes.disabledSupportIndices === undefined && current.disabledSupportIndices) {
+        changes.disabledSupportIndices = previousSockets.flatMap((previous, i) => current.disabledSupportIndices!.includes(previous) ? [i] : []);
+      }
       const links = changes.linkSockets ?? current.linkSockets;
       if (supports.length > links - 1) {
         throw new AgentError('bad_argument', `${links} links hold ${links - 1} support gem(s), but ${supports.length} are set.`);
@@ -2771,6 +2818,30 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     },
   }),
   command({
+    name: 'build.workspace.get',
+    group: 'build',
+    summary: 'Read the active build, skill setup IDs and equipped items before editing.',
+    args: [],
+    run: (_args, ctx) => readSection(ctx.store(), 'build', Date.now()),
+  }),
+  command({
+    name: 'build.guide.export',
+    group: 'build',
+    summary: 'Export official .build files to the OS Downloads folder. Existing files keep their names and contents. Returns saved paths and any unmapped skills.',
+    args: [
+      { name: 'source', type: 'string', choices: ['editor', 'workstation'], help: 'Choose the guide editor (default) or convert the current build, including skills and equipment.' },
+      { name: 'file', type: 'string', help: 'Optional single file name; defaults to the guide title.' },
+      { name: 'guides', type: 'json', help: 'Instead of source/file, send [{file,guide}] for one or several new official guides (for example Acts 1–6 and final).' },
+    ],
+    mutates: true,
+    run: async (args, ctx) => {
+      const store = ctx.store();
+      const batch = prepareBuildDownloads(args, store.officialBuildGuide, store.pob2State, store.pob2Bundle);
+      const result = await downloadBuildFiles(batch.files);
+      return { ...result, warnings: batch.warnings };
+    },
+  }),
+  command({
     name: 'build.guide.get',
     group: 'build',
     summary: 'Read the leveling guide that is written to the in-game build planner.',
@@ -2780,11 +2851,11 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'build.guide.set',
     group: 'build',
-    summary: 'Replace the leveling guide. Send the full guide object in the format build.guide.get returns.',
+    summary: 'Replace the leveling guide with an official .build JSON object or the complete guide from build.guide.get.',
     args: [{ name: 'guide', type: 'json', required: true }],
     mutates: true,
     run: ({ guide }, ctx) => {
-      const checked = requireGuide(guide);
+      const checked = requireGuide(guide, ctx.store().pob2Bundle);
       ctx.store().setOfficialBuildGuide(checked);
       return { name: checked.name, intervals: checked.level_intervals.length };
     },

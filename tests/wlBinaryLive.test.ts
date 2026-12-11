@@ -593,8 +593,8 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'render_a2ui_surface', arguments: { envelopes: [a2uiEnvelope] } } }),
     ].join('\n') + '\n';
 
-    const mcpBridgeRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(WL_BIN, ['mcp-bridge'], {
+    const callBridge = (flags: string[], input: string) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+      const child = spawn(WL_BIN, ['mcp-bridge', ...flags], {
         env: { ...process.env, WL_CONTROL_FILE: controlFile },
       });
       let stdout = '';
@@ -603,9 +603,10 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
       child.on('error', reject);
       child.on('close', (status) => resolve({ status, stdout, stderr }));
-      child.stdin.write(mcpLines);
+      child.stdin.write(input);
       child.stdin.end();
     });
+    const mcpBridgeRes = await callBridge([], mcpLines);
     expect(mcpBridgeRes.status).toBe(0);
     const mcpReplies = mcpBridgeRes.stdout
       .trim()
@@ -613,7 +614,12 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       .map((l) => JSON.parse(l));
     expect(mcpReplies).toHaveLength(5); // notification produces no reply
     expect(mcpReplies[0].result.serverInfo.name).toBe('wraeclast-poe2');
-    expect(mcpReplies[1].result.tools.length).toBe(AI_TOOL_DEFS.length);
+    const editTools = ['list_build_actions', 'run_build_action', 'export_build_guides'];
+    const names = (tools: Array<{ name: string }>) => tools.map(tool => tool.name).sort();
+    expect(names(mcpReplies[1].result.tools)).toEqual(names(AI_TOOL_DEFS.filter(t => !editTools.includes(t.name))));
+    const author = await callBridge(['--edit-build'], JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'tools/list' }) + '\n');
+    expect(author.status).toBe(0);
+    expect(names(JSON.parse(author.stdout).result.tools)).toEqual(names(AI_TOOL_DEFS));
     expect(mcpReplies[2].error.code).toBe(-32601); // Disallowed tool returns -32601
     expect(mcpReplies[3].result.isError).toBe(false);
     expect(JSON.parse(mcpReplies[3].result.content[0].text).ok).toBe(true);

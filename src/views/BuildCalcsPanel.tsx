@@ -1,3 +1,4 @@
+import { scopedDpsLabel } from './build/CalculationCoverageNotice';
 import { Fragment, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import {
@@ -358,6 +359,8 @@ export function BuildCalcsPanel({ store }: PanelProps) {
   const pob = store.pob2State;
   const report = store.pob2Report;
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
+  const scopedDps = report?.calculation.scopedDps;
+  const scopedDpsAvailable = !completeDpsAvailable && scopedDps?.value != null;
 
   const [section, setSection] = useState<CalcsSectionFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -412,19 +415,22 @@ export function BuildCalcsPanel({ store }: PanelProps) {
       <section className="panel panel-body" aria-label="계산 전제와 섹션 선택" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="segmented" role="group" aria-label="계산 섹션 필터" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
-            {SECTION_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className={`segmented-btn ${section === f.id ? 'active' : ''}`}
-                style={{ padding: '4px 10px', fontSize: 12.5 }}
-                onClick={() => setSection(f.id)}
-                disabled={!completeDpsAvailable}
-                title={!completeDpsAvailable ? '1.0 전체 캐릭터 계산은 검증 범위 밖입니다.' : undefined}
-              >
-                {f.labelKo}{!completeDpsAvailable ? ' (검증 불가)' : ''}
-              </button>
-            ))}
+            {SECTION_FILTERS.map((f) => {
+              const available = completeDpsAvailable || (scopedDpsAvailable && (f.id === 'all' || f.id === 'offense'));
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`segmented-btn ${section === f.id ? 'active' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 12.5 }}
+                  onClick={() => setSection(f.id)}
+                  disabled={!available}
+                  title={!available ? '1.0 전체 캐릭터 계산은 검증 범위 밖입니다.' : undefined}
+                >
+                  {f.labelKo}{!completeDpsAvailable ? (available ? ' (범위 제한)' : ' (검증 불가)') : ''}
+                </button>
+              );
+            })}
           </div>
           <button type="button" className="btn btn-sm" onClick={() => store.setBuildSubTab('config')}>
             <SlidersHorizontal size={13} />
@@ -472,9 +478,51 @@ export function BuildCalcsPanel({ store }: PanelProps) {
         </div>
       </section>
 
+      {!completeDpsAvailable && scopedDps && scopedDps.value !== null && (section === 'all' || section === 'offense') && (
+        <section className="panel" aria-label="1.0 범위 제한 DPS">
+          <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
+            <h2 className="panel-title">{scopedDpsLabel(scopedDps.scope, report?.calculation.weaponPhysicalRateModel)}</h2>
+            <strong className="num gold">{fmtNum(scopedDps.value, 4)} DPS</strong>
+          </div>
+          <div className="panel-body" style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+              <span>무기 자체 물리 DPS</span>
+              <span className="num">{report && report.calculation.rawWeaponPhysicalDps !== null ? fmtNum(report.calculation.rawWeaponPhysicalDps, 4) : '-'}</span>
+            </div>
+            {report?.calculation.verifiedUnlinkedPrimaryPhysicalRate && report.calculation.primaryWeaponOriginDps !== null && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <span>{report.calculation.weaponPhysicalRateModel === 'projectile_primary' ? '무보조 주 투사체 무기 기원 기본률' : '무보조 주무기 기원 기본률'}</span>
+                <span className="num">{fmtNum(report.calculation.primaryWeaponOriginDps, 4)} DPS</span>
+              </div>
+            )}
+            {report?.calculation.verifiedUnlinkedPrimaryPhysicalRate && report.calculation.primaryPhysicalDps !== null && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <span>{report.calculation.weaponPhysicalRateModel === 'projectile_primary' ? '무보조 주 투사체 잔여 물리 기본률' : '무보조 주무기 물리 기본률'}</span>
+                <span className="num">{fmtNum(report.calculation.primaryPhysicalDps, 4)} DPS</span>
+              </div>
+            )}
+            {report?.calculation.verifiedWeaponPhysicalRate && report.calculation.primaryPhysicalDpsWithSupports !== null && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <span>{report.calculation.weaponPhysicalRateModel === 'projectile_primary' ? '현재 링크 범위 주 투사체 잔여 물리 기본률' : '현재 링크 범위 주무기 물리 기본률'}</span>
+                <span className="num">{fmtNum(report.calculation.primaryPhysicalDpsWithSupports, 4)} DPS</span>
+              </div>
+            )}
+            {report?.calculation.primaryConvertedDps !== null && report.calculation.primaryConvertedDps > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <span>전환 {report.calculation.primaryConvertedDamageType === 'lightning' ? '번개' : report.calculation.primaryConvertedDamageType === 'cold' ? '냉기' : report.calculation.primaryConvertedDamageType === 'fire' ? '화염' : report.calculation.primaryConvertedDamageType === 'chaos' ? '카오스' : '기타 유형'}</span>
+                <span className="num">{fmtNum(report.calculation.primaryConvertedDps, 4)} DPS</span>
+              </div>
+            )}
+            <p style={HINT_STYLE}>
+              표시 무기의 물리 피해와 공격 속도, 검증된 주력 스킬 계수와 고정 전환만 사용합니다. 추가 원소 피해·패시브·치명타·적 방어·2차 타격을 포함한 전체 캐릭터 DPS가 아닙니다.
+            </p>
+          </div>
+        </section>
+      )}
+
       {!completeDpsAvailable && (
         <section className="panel panel-body" role="status" aria-label="1.0 전체 캐릭터 계산 비활성">
-          전체 DPS, 방어, 저항, 자원과 최대 피격은 1.0 전체 의미론 검증 범위 밖입니다. 상단의 주무기 물리 기본률만 제한된 검증값입니다.
+          전체 DPS, 방어, 저항, 자원과 최대 피격은 1.0 전체 의미론 검증 범위 밖입니다. 위 수치는 표시된 범위만 계산한 값입니다.
         </section>
       )}
 

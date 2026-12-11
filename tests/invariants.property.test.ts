@@ -1,3 +1,4 @@
+import * as downloadBridge from '../src/services/nativeBridge';
 import * as craftWorker from '../src/engine/craftSimWorker';
 import { runCraftSimulation } from '../src/engine/craftSimEngine';
 import fs from 'node:fs';
@@ -1265,6 +1266,9 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
     } as unknown as AppStore;
 
     const toolArgs: Record<string, Record<string, unknown>> = {
+      list_build_actions: { prefix: 'build.skill' },
+      run_build_action: { action: 'build.class.list' },
+      export_build_guides: { guides: [{ guide: { name: '검증 레인저', ascendancy: 'Ranger1' } }] },
       query_craft_db: { query: 'life' },
       simulate_craft_plan: { baseId: 'Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand3', ilvl: 82,
         steps: [{ action: 'transmute' }], targetModIds: ['Intelligence1'] },
@@ -1301,6 +1305,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
         ],
       },
     };
+    vi.spyOn(downloadBridge, 'downloadBuildFiles').mockResolvedValue({ destination: 'downloads', files: ['검증 레인저.build'] });
     for (const def of AI_TOOL_DEFS) {
       const res = await executeAiToolAsync(def.name, toolArgs[def.name] ?? {}, mockStore);
       expect(res.ok, `tool ${def.name} failed`).toBe(true);

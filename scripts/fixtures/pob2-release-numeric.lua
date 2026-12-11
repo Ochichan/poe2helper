@@ -52,7 +52,7 @@ function wl.methods.devSetGemLevel(args)
 	return group.gemList[1].level
 end
 
--- Exact 1.0.0.1 ActiveSkills.dat restrictions for the 25 skills whose
+-- Exact 1.0.0.1 ActiveSkills.dat restrictions for the 26 skills whose
 -- primary weapon-physical rate is exposed by the bounded browser model.
 -- Generated PoB data collapses Warstaff to Staff, so the proof retains the
 -- source restriction and checks the item base's subType explicitly.
@@ -71,6 +71,7 @@ local rateRestrictions = {
 	IceStrikePlayer = { "Warstaff" },
 	KillingPalmPlayer = { "Warstaff" },
 	LeapSlamPlayer = { "One Hand Mace", "Two Hand Mace" },
+	LightningArrowPlayer = { "Bow" },
 	LunarAssaultPlayer = { "Talisman" },
 	PrimalStrikesPlayer = { "Spear" },
 	RakePlayer = { "Spear" },
@@ -209,6 +210,6 @@ function wl.methods.devVerifyReleaseRateCases()
 
 	local restrictionCount = 0
 	for _ in pairs(rateRestrictions) do restrictionCount = restrictionCount + 1 end
-	assert(restrictionCount == 25, "rate restriction census must contain 25 skills")
+	assert(restrictionCount == 26, "rate restriction census must contain 26 skills")
 	return { verified = true, restrictionCount = restrictionCount, cases = cases }
 end

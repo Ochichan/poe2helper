@@ -1,3 +1,4 @@
+import * as nativeBridge from '../src/services/nativeBridge';
 import * as craftLoader from '../src/services/pob2DataLoader';
 import * as craftWorker from '../src/engine/craftSimWorker';
 import { runCraftSimulation } from '../src/engine/craftSimEngine';
@@ -65,6 +66,8 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       },
     ]);
 
+    store.commanders = [];
+    vi.spyOn(nativeBridge, 'downloadBuildFiles').mockResolvedValue({ destination: 'downloads', files: ['test.build'] });
     store.listingCandidates = [{ id: 'quoted-helmet', slotId: 'helmet', league: store.selectedLeague,
       rawText: 'Item Class: Helmets\nRarity: Unique\nGoldrim\nFelt Cap\n--------\n+30% to all Elemental Resistances',
       priceEx: 25, observedAt: '2026-12-11T00:00:00Z' }];
@@ -101,6 +104,9 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }],
           ['generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' }],
           ['search_poe2_knowledge', { topic: 'deaths' }],
+          ['list_build_actions', { prefix: 'build.skill' }],
+          ['run_build_action', { action: 'build.class.list' }],
+          ['export_build_guides', { guides: [{ guide: { name: '테스트 레인저', ascendancy: 'Ranger1' } }] }],
         ];
         batch.forEach(([name, args], idx) => {
           emit({

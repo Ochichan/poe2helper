@@ -21,6 +21,7 @@ import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { applyA2uiEnvelopes, extractA2uiFromMarkdown, isSurfaceRenderable } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
+import { runLocalBuildAuthoring } from './localBuildAuthoring';
 import { AI_TOOL_DEFS, executeAiToolAsync, getAiToolLabelKo } from './toolRegistry';
 
 const MAX_TOOL_ROUNDS = 10;
@@ -111,6 +112,7 @@ function ensureProposalDiffSurfaces(
 }
 
 export interface RunAiTurnParams {
+  getStore?: () => AppStore;
   store: AppStore;
   settings: AiSettings;
   history: readonly AiChatMessage[];
@@ -143,8 +145,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     traces.push(running);
     onUpdate({ toolTraces: [...traces], statusNote: `${running.labelKo} 실행 중…` });
 
-    const res = await executeAiToolAsync(name, args, store, {
-      signal,
+    const res = await executeAiToolAsync(name, args, params.getStore?.() ?? store, {
+      getStore: params.getStore, signal,
       onProgress: (note) => onUpdate({ statusNote: note }),
     });
     const done: AiToolTrace = {
@@ -164,6 +166,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     onUpdate({ toolTraces: [...traces], surfaces: [...surfaces], proposalIds: [...proposalIds] });
     return res;
   };
+
+  const authoring = await runLocalBuildAuthoring({ userText, history: params.history, runTool });
+  if (authoring) {
+    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces, proposalIds };
+    return { content: authoring.content, status: 'done', toolTraces: traces, surfaces, proposalIds };
+  }
 
   let markdown = '';
 
@@ -284,11 +292,25 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       const result = await runTool('get_calcs_breakdown', {});
       const calculation = store.pob2Report.calculation;
       const base = calculation.verifiedBaseMultiplierPct;
-      const rate = calculation.verifiedWeaponPhysicalRate && calculation.primaryPhysicalDpsWithSupports !== null
-        ? `표시된 주무기 기준 검증 물리 기본률은 ${calculation.primaryPhysicalDpsWithSupports.toLocaleString()} DPS입니다${calculation.appliedVerifiedSupportIds.includes('SupportBrutalityPlayer') ? ' (Brutality I 적용)' : ''}. 이 값은 전체 캐릭터 DPS가 아닙니다.`
+      const metric = calculation.scopedDps;
+      const convertedTypeKo = calculation.primaryConvertedDamageType === 'lightning' ? '번개'
+        : calculation.primaryConvertedDamageType === 'cold' ? '냉기'
+          : calculation.primaryConvertedDamageType === 'fire' ? '화염'
+            : calculation.primaryConvertedDamageType === 'chaos' ? '카오스' : '기타 유형';
+      const split = calculation.primaryConvertedDps !== null && calculation.primaryConvertedDps > 0 && calculation.primaryPhysicalDps !== null
+        ? `잔여 물리 ${calculation.primaryPhysicalDps.toLocaleString()} + 전환 ${convertedTypeKo} ${calculation.primaryConvertedDps.toLocaleString()} DPS입니다.`
         : '';
-      markdown = [result.summaryKo, base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '', rate,
-        '1.0 전체 DPS와 변경 전후의 차이를 검증할 수 없어 장비·패시브 교체 추천을 보류합니다.'].filter(Boolean).join('\n\n');
+      const unlinked = metric.scope === 'verified_unlinked_primary_physical_rate' ||
+        metric.scope === 'verified_unlinked_primary_weapon_origin_rate';
+      const usedBrutality = metric.includesSupports && calculation.appliedVerifiedSupportIds.includes('SupportBrutalityPlayer');
+      const scope = unlinked ? '연결된 보조 젬 효과를 제외했습니다.'
+        : metric.scope === 'raw_weapon_physical_dps' ? '스킬 계수와 보조 젬 효과를 제외했습니다.' : '';
+      markdown = [
+        result.summaryKo + (usedBrutality ? ' (Brutality I 적용)' : ''),
+        split,
+        base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '',
+        metric.value !== null ? [scope, '이 값은 전체 캐릭터 DPS가 아닙니다.'].filter(Boolean).join(' ') : '',
+      ].filter(Boolean).join('\n\n');
     }
   } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
     const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
@@ -1567,8 +1589,8 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
           mcpReq.arguments && typeof mcpReq.arguments === 'object' && !Array.isArray(mcpReq.arguments)
             ? mcpReq.arguments
             : {};
-        const res = await executeAiToolAsync(mcpReq.name, parsedArgs, store, {
-          signal,
+        const res = await executeAiToolAsync(mcpReq.name, parsedArgs, params.getStore?.() ?? store, {
+          getStore: params.getStore, signal,
           onProgress: (note) => onUpdate({ statusNote: note }),
         });
         const idx = traces.findIndex((t) => t.id === traceId);
@@ -1736,8 +1758,8 @@ export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResul
         parsedArgs = {};
       }
 
-      const res = await executeAiToolAsync(tc.name, parsedArgs, store, {
-        signal,
+      const res = await executeAiToolAsync(tc.name, parsedArgs, params.getStore?.() ?? store, {
+        getStore: params.getStore, signal,
         onProgress: (note) => onUpdate({ statusNote: note }),
       });
       traces[traces.length - 1] = {

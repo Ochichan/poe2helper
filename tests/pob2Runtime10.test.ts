@@ -3,12 +3,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { executeAiTool } from '../src/ai/toolRegistry';
+import { runAiTurn } from '../src/ai/orchestrator';
 import { buildAiContextBlock } from '../src/ai/contextBuilder';
 import { calculationRuntimeInfo, executePob2BuildWithTrace } from '../src/engine/pob2Engine';
 import { pob2VerificationBlockers } from '../src/engine/pob2XmlCodec';
 import { calculationVersionForPatchMode, type LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 import type { Pob2BuildState } from '../src/types/pob2';
 import type { AppStore } from '../src/store/useAppStore';
+import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 
 const DATA = path.resolve(process.cwd(), 'public', 'data', 'pob2', '1_0');
 const bundle: LoadedPob2Bundle = {
@@ -50,7 +52,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(bundle.tree.version).toBe('1_0');
     expect(bundle.gems.calculation).toMatchObject({
       gameVersion: '1.0.0.1', coverage: 'verified_attack_base_multiplier_and_weapon_rate',
-      independentVerification: { source: 'GGPK export-pob', matchedRateSkills: 25 },
+      independentVerification: { source: 'GGPK export-pob', matchedRateSkills: 26 },
     });
     expect(bundle.gems.activeSkills.length).toBe(913);
     expect(bundle.gems.supportGems.length).toBe(832);
@@ -116,6 +118,138 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(info.confidence).toBe('partial');
     expect(info.limitations).toContain('one or more enabled supports are outside verified 1.0 coverage');
     expect(pob2VerificationBlockers(unsupported)).toContainEqual(expect.stringContaining('0.5 기준'));
+  });
+
+  it('keeps a verified unlinked primary baseline when linked supports are outside coverage', () => {
+    const state = cyclone(20);
+    state.skills = [{ ...state.skills[0], supportIds: ['SupportBrutalityPlayerTwo'] }];
+    const calculation = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report.calculation;
+    expect(calculation).toMatchObject({
+      rawWeaponPhysicalDps: 150,
+      verifiedUnlinkedPrimaryPhysicalRate: true,
+      primaryPhysicalHit: 84,
+      primaryPhysicalDps: 277.2,
+      verifiedWeaponPhysicalRate: false,
+      primaryPhysicalDpsWithSupports: null,
+      scopedDps: {
+        value: 277.2,
+        scope: 'verified_unlinked_primary_physical_rate',
+        includesSupports: false,
+        wholeCharacter: false,
+      },
+    });
+  });
+
+  it('calculates only Lightning Arrow projectile retained physical rate with a valid bow and quiver', () => {
+    const state = cyclone(20);
+    state.classId = 'Ranger';
+    state.ascendancyId = 'Deadeye';
+    state.skills = [{ ...state.skills[0], activeSkillId: 'LightningArrowPlayer', nameKo: '번개 화살' }];
+    Object.assign(state.gear.weapon, {
+      baseType: 'Crude Bow', itemClass: 'Bow', runeSlotKeys: ['bow', 'weapon'],
+      physMin: 100, physMax: 200, attacksPerSec: 1.2,
+    });
+    Object.assign(state.gear.offhand, {
+      baseType: 'Broadhead Quiver', itemClass: 'Quiver', runeSlotKeys: ['quiver'],
+      physMin: 900, physMax: 1_100, attacksPerSec: 9,
+    });
+    const calculation = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report.calculation;
+    expect(calculation).toMatchObject({
+      verifiedBaseMultiplierPct: 250,
+      verifiedAttackSpeedModifierPct: 0,
+      scope: 'verified_primary_weapon_origin_rate',
+      weaponPhysicalRateModel: 'projectile_primary',
+      rawWeaponPhysicalDps: 180,
+      verifiedUnlinkedPrimaryPhysicalRate: true,
+      primaryWeaponOriginHit: 375,
+      primaryWeaponOriginDps: 450,
+      primaryPhysicalHit: 75,
+      primaryPhysicalDps: 90,
+      primaryConvertedHit: 300,
+      primaryConvertedDps: 360,
+      primaryConvertedDamageType: 'lightning',
+      primaryPhysicalDpsWithSupports: 90,
+      primaryWeaponOriginDpsWithSupports: 450,
+      scopedDps: {
+        value: 450,
+        scope: 'verified_linked_primary_weapon_origin_rate',
+        includesSupports: false,
+        wholeCharacter: false,
+      },
+    });
+    const store = { pob2Bundle: bundle, pob2State: state, pob2Report: { calculation } } as unknown as AppStore;
+    expect(executeAiTool('get_calcs_breakdown', {}, store)).toMatchObject({
+      ok: true,
+      summaryKo: '현재 링크 범위 주 투사체 무기 기원 기본률 450 DPS',
+      data: {
+        fullCharacterMetricsAvailable: false,
+        scopedDps: { value: 450, scope: 'verified_linked_primary_weapon_origin_rate', wholeCharacter: false },
+      },
+    });
+
+    const unsupportedLink = structuredClone(state);
+    unsupportedLink.skills = [{ ...unsupportedLink.skills[0], supportIds: ['SupportBrutalityPlayerTwo'] }];
+    const unlinked = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, unsupportedLink).report.calculation;
+    expect(unlinked).toMatchObject({
+      primaryWeaponOriginDps: 450,
+      primaryWeaponOriginDpsWithSupports: null,
+      scopedDps: {
+        value: 450,
+        scope: 'verified_unlinked_primary_weapon_origin_rate',
+        includesSupports: false,
+      },
+    });
+  });
+
+  it('rejects illegal Lightning Arrow offhands and keeps an unmodeled bow skill at raw weapon pDPS', () => {
+    const lightningArrow = cyclone(20);
+    lightningArrow.skills = [{ ...lightningArrow.skills[0], activeSkillId: 'LightningArrowPlayer', nameKo: '번개 화살' }];
+    Object.assign(lightningArrow.gear.weapon, {
+      baseType: 'Crude Bow', itemClass: 'Bow', physMin: 100, physMax: 200, attacksPerSec: 1.2,
+    });
+    Object.assign(lightningArrow.gear.offhand, {
+      baseType: 'Twig Focus', itemClass: 'Focus', runeSlotKeys: ['focus'],
+    });
+    const illegal = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, lightningArrow).report.calculation;
+    expect(illegal).toMatchObject({
+      verifiedWeaponPhysicalRate: false,
+      scopedDps: { value: 180, scope: 'raw_weapon_physical_dps', wholeCharacter: false },
+    });
+    expect(illegal.limitations).toContain('a bow may only be paired with a quiver in the verified primary weapon-rate model');
+
+    const swordWithQuiver = cyclone(20);
+    Object.assign(swordWithQuiver.gear.offhand, {
+      baseType: 'Broadhead Quiver', itemClass: 'Quiver', runeSlotKeys: ['quiver'],
+    });
+    const illegalQuiver = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, swordWithQuiver).report.calculation;
+    expect(illegalQuiver).toMatchObject({
+      verifiedWeaponPhysicalRate: false,
+      scopedDps: { value: 150, scope: 'raw_weapon_physical_dps', wholeCharacter: false },
+    });
+    expect(illegalQuiver.limitations).toContain('a quiver requires a bow in the verified primary weapon-rate model');
+
+    const unmodeled = structuredClone(lightningArrow);
+    unmodeled.skills = [{ ...unmodeled.skills[0], activeSkillId: 'PoisonBurstArrowPlayer', nameKo: '맹독성 폭발 화살' }];
+    unmodeled.gear.offhand = { ...unmodeled.gear.offhand, baseType: 'Broadhead Quiver', itemClass: 'Quiver', runeSlotKeys: ['quiver'] };
+    const fallback = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, unmodeled).report.calculation;
+    expect(fallback).toMatchObject({
+      rawWeaponPhysicalDps: 180,
+      verifiedUnlinkedPrimaryPhysicalRate: false,
+      scopedDps: { value: 180, scope: 'raw_weapon_physical_dps', wholeCharacter: false },
+    });
+  });
+
+  it('does not fabricate raw weapon pDPS from an incomplete displayed damage range', () => {
+    const state = cyclone(20);
+    state.gear.weapon.physMax = undefined;
+    const calculation = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report.calculation;
+    expect(calculation).toMatchObject({
+      rawWeaponPhysicalDps: null,
+      verifiedUnlinkedPrimaryPhysicalRate: false,
+      verifiedWeaponPhysicalRate: false,
+      scopedDps: { value: null, scope: 'unavailable', wholeCharacter: false },
+    });
+    expect(calculation.limitations).toContain('complete displayed main-hand physical damage and attacks per second are required');
   });
 
   it('computes an ordinary primary physical weapon rate without claiming whole-skill DPS', () => {
@@ -363,8 +497,21 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     expect(executeAiTool('propose_build_changes', { operations: [{ kind: 'update_skill_supports', supportGemIds: ['SupportBrutalityPlayer'] }] }, store))
       .toMatchObject({ ok: false, data: { error: 'calculation_coverage' } });
     expect(executeAiTool('get_calcs_breakdown', {}, store)).toMatchObject({
-      summaryKo: '전체 DPS·방어 검증 불가 · 주무기 물리 기본률 277.2 DPS',
-      data: { fullCharacterMetricsAvailable: false },
+      summaryKo: '현재 링크 범위 주무기 물리 기본률 277.2 DPS',
+      data: {
+        fullCharacterMetricsAvailable: false,
+        scopedDps: { value: 277.2, scope: 'verified_linked_primary_physical_rate' },
+      },
+    });
+    expect(executeAiTool('evaluate_all_skills', {}, store)).toMatchObject({
+      ok: true,
+      data: {
+        fullDpsAvailable: false,
+        rows: [expect.objectContaining({
+          setupId: 'cyclone',
+          scopedDps: expect.objectContaining({ value: 277.2, scope: 'verified_linked_primary_physical_rate' }),
+        })],
+      },
     });
     const optimize = executeAiTool('optimize_support_links', {}, store);
     expect(optimize).toMatchObject({
@@ -389,6 +536,49 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
       ok: true,
       data: { mode: 'waystone' },
     });
+  });
+
+  it('answers offline DPS questions with the safe scoped baseline instead of a blanket refusal', async () => {
+    const state = cyclone(20);
+    state.skills = [{ ...state.skills[0], supportIds: ['SupportBrutalityPlayerTwo'] }];
+    const report = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report;
+    const result = await runAiTurn({
+      store: { pob2Bundle: bundle, pob2State: state, pob2Report: report } as unknown as AppStore,
+      userText: '지금 DPS가 얼마야?',
+      history: [],
+      settings: DEFAULT_AI_SETTINGS,
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(result.content.split('\n')[0]).toBe('무보조 주무기 물리 기본률 277.2 DPS');
+    expect(result.content).not.toContain('추천을 보류');
+    expect(result.content).toContain('전체 캐릭터 DPS가 아닙니다');
+    expect(result.content).not.toContain('계산을 제공하지 않습니다');
+  });
+
+  it('reads back Lightning Arrow weapon-origin and conversion split without claiming beam or full DPS', async () => {
+    const state = cyclone(20);
+    state.classId = 'Ranger';
+    state.ascendancyId = 'Deadeye';
+    state.skills = [{ ...state.skills[0], activeSkillId: 'LightningArrowPlayer', nameKo: '번개 화살' }];
+    Object.assign(state.gear.weapon, {
+      baseType: 'Crude Bow', itemClass: 'Bow', runeSlotKeys: ['bow', 'weapon'],
+      physMin: 100, physMax: 200, attacksPerSec: 1.2,
+    });
+    Object.assign(state.gear.offhand, {
+      baseType: 'Broadhead Quiver', itemClass: 'Quiver', runeSlotKeys: ['quiver'],
+    });
+    const report = executePob2BuildWithTrace(bundle.tree, bundle.gems, bundle.socketables, state).report;
+    const result = await runAiTurn({
+      store: { pob2Bundle: bundle, pob2State: state, pob2Report: report } as unknown as AppStore,
+      userText: '번개 화살 DPS와 피해 분할을 알려줘',
+      history: [], settings: DEFAULT_AI_SETTINGS, onUpdate: () => {}, onRegisterProposal: () => {},
+    });
+    expect(result.content.split('\n')[0]).toContain('주 투사체 무기 기원 기본률 450 DPS');
+    expect(result.content).toContain('물리 90');
+    expect(result.content).toContain('번개 360');
+    expect(result.content).toContain('전체 캐릭터 DPS가 아닙니다');
+    expect(result.content).not.toContain('광선');
   });
 
   it('selects calculation data by patch mode while keeping old builds on 0.5', () => {

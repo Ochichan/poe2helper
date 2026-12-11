@@ -11,17 +11,21 @@ This runtime exposes a deliberately bounded `verified_primary_weapon_physical_ra
   - `Skills/act_int.min.json`: `deba7e3dc1cdd34e9f1168b6f7c2aac369fe0516f2a6f7804fea5a022eb0741a`
   - `Skills/sup_str.min.json`: `38b6e89346f683cca07dc4e760067d6fbaf99b794f5e633de911305d2f74e7d8`
 
-The generator compares all 40 primary-stat-set coefficients and the attack-speed field for 25 rate-enabled skills across both source families. It also compares Brutality I's two constants. Generation fails on a hash or value mismatch.
+The generator compares all 40 primary-stat-set coefficients and the attack-speed field for 26 rate-enabled skills across both source families. It also compares Brutality I's two constants. Generation fails on a hash or value mismatch.
+
+Lightning Arrow receives an additional stat-set guard: the independently exported GGPK record must identify the `Projectile` set as Bow-only with 80% physical-to-lightning conversion, while the separate `Beam` set must total 100% conversion. Public PoB2 v0.25.0 (`9a094f8`) is not used as 1.0 corroboration because its older data still records a -10% Lightning Arrow speed modifier; both pinned 1.0.0.1 sources record zero.
 
 ## Formula and reference oracle
 
-For a compatible single main-hand weapon:
+For a compatible main-hand weapon (and, for bows, an optional compatible quiver):
 
 ```text
 physical average = (displayed physical minimum + displayed physical maximum) / 2
-primary physical hit = physical average × level coefficient
+primary weapon-origin hit = physical average × level coefficient
+retained physical hit = primary weapon-origin hit × (1 - pinned conversion)
+converted hit = primary weapon-origin hit - retained physical hit
 primary actions/s = displayed weapon APS × (1 + attack-speed field / 100)
-primary physical DPS = primary physical hit × primary actions/s
+each scoped rate = its hit component × primary actions/s
 ```
 
 Cyclone level 1 with a `100–200` physical weapon at `1.0` APS:
@@ -34,6 +38,18 @@ Cyclone level 1 with a `100–200` physical weapon at `1.0` APS:
 
 At level 40, the same input produces `223.5` physical hit and `737.55` primary physical DPS from the pinned `149%` coefficient.
 
+Lightning Arrow's level-20 `Projectile` set with a `100–200` physical bow at `1.2` APS:
+
+```text
+150 × 2.50 = 375 projectile hit before conversion
+375 × (1 - 0.80) = 75 retained physical projectile hit
+375 × 1.2 = 450 primary weapon-origin DPS
+75 × 1.2 = 90 retained physical DPS
+300 × 1.2 = 360 converted lightning DPS
+```
+
+The scoped headline is the primary projectile's `450` weapon-origin rate, with the `90` retained physical and `360` converted lightning split exposed separately. It does not include chaining Beam hits, added elemental damage, a target count, or whole-character modifiers. A paired quiver is validated as an offhand class but its own damage fields are not added to this weapon-only rate.
+
 Brutality I is not treated as the old “more physical damage” support. Current 1.0.0.1 data says:
 
 - gain 25% of all damage as extra physical damage;
@@ -43,15 +59,15 @@ For the verified physical-only stream, Brutality I multiplies the primary physic
 
 ## Supported scope
 
-The 25 independently matched primary models are Armour Breaker, Blood Hunt, Cull The Weak, Cyclone, Disengage, Earthquake, Engage, Flicker Strike, Glacial Cascade, Haemorrhage, Hand of Chayula, Ice Strike, Killing Palm, Leap Slam, Lunar Assault, Primal Strikes, Rake, Shattering Spite, Siphoning Strike, Skewer, Storm Wave, Thunderous Leap, Wave of Frost, Wind Blast, and Wing Blast.
+The 26 independently matched primary models are Armour Breaker, Blood Hunt, Cull The Weak, Cyclone, Disengage, Earthquake, Engage, Flicker Strike, Glacial Cascade, Haemorrhage, Hand of Chayula, Ice Strike, Killing Palm, Leap Slam, Lightning Arrow (Projectile only), Lunar Assault, Primal Strikes, Rake, Shattering Spite, Siphoning Strike, Skewer, Storm Wave, Thunderous Leap, Wave of Frost, Wind Blast, and Wing Blast.
 
 The rate uses the actual active weapon set, including an unlocked Master at Arms set III. Hidden set III data falls back to set I and is never presented as active. The calculation output records the exact class, ascendancy, active weapon set, and passive choice overrides used to produce the report.
 
 ## Explicit exclusions
 
-The measured rate does not apply passive, ascendancy, selected-style, or item-modifier semantics beyond the weapon's displayed physical damage and APS. It also excludes secondary hits, aftershocks, projectiles, ailments, conversions, criticals, enemy mitigation, dual-wield ordering, resource sustain, and other skill-specific mechanics. All full-character DPS, defense, resistance, resource, EHP, and maximum-hit values remain unavailable in 1.0 mode.
+The measured rate does not apply passive, ascendancy, selected-style, or item-modifier semantics beyond the weapon's displayed physical damage and APS. It also excludes secondary hits, aftershocks, secondary projectiles or beams, ailments, conversion effects beyond the pinned innate retained-physical calculation, criticals, enemy mitigation, dual-wield ordering, resource sustain, and other skill-specific mechanics. All full-character DPS, defense, resistance, resource, EHP, and maximum-hit values remain unavailable in 1.0 mode.
 
-Unsupported enabled supports, an incompatible weapon type, dual wielding, absent physical weapon values, and mixed-element Brutality inputs fail closed. Legacy 0.5 numbers are never substituted.
+Unsupported enabled supports, an incompatible weapon type, an illegal bow/offhand pairing, dual wielding, absent physical weapon values, and mixed-element Brutality inputs fail closed. Legacy 0.5 numbers are never substituted.
 
 ## Reproduction
 
@@ -69,4 +85,4 @@ node scripts/check-pob2-sync-ready.mjs
 
 The release item-class table resolves both `Aegis Quarterstaff` and `비호 육척봉` to Warstaff. Mystery names and caster staves cannot satisfy a martial quarterstaff restriction. Source-backed fixed innate conversion reduces the remaining physical portion, including the 80% conversion on Ice Strike. Brutality I with intrinsic conversion has no published physical rate in this model. The level coefficient uses the selected gem level. Unverified character modifiers cannot override it.
 
-The raw matrix covers 508 released weapon records, 25 modeled skills, all 40 gem levels and two link configurations. It compares numeric outputs to an independently computed formula and checks that inapplicable combinations return an unavailable result. [Counts by weapon class](weapon-matrix.json) · [Executable test](../../../tests/pob2ReleaseWeaponMatrix.test.ts)
+The current raw matrix covers 508 released weapon records, 26 modeled skills, all 40 gem levels and two link configurations: 1,056,640 checks, of which 81,840 calculate and 974,800 reject. Bow rows use a released quiver; non-bow rows use an empty offhand. It independently checks the total weapon-origin rate, retained physical rate, converted rate, and inapplicable-combination rejection. Earlier date-stamped readiness/probe JSON files retain the preceding 25-skill census and are historical, not the current coverage result. [Counts by weapon class](weapon-matrix.json) · [Executable test](../../../tests/pob2ReleaseWeaponMatrix.test.ts)

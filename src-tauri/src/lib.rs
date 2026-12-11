@@ -1,5 +1,6 @@
 mod agent_control;
 mod ai_bridge;
+mod build_downloads;
 pub mod pob2_bridge;
 
 use serde::Serialize;
@@ -213,8 +214,33 @@ fn read_build_file(path: String) -> Result<String, String> {
     fs::read_to_string(&target).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WrittenBuildFiles {
+    Planner(String),
+    Downloads(Vec<PathBuf>),
+}
+
 #[tauri::command(async)]
-fn write_build_file(path: String, content: String) -> Result<String, String> {
+fn write_build_file(
+    app: AppHandle,
+    path: Option<String>,
+    content: Option<String>,
+    downloads: Option<Vec<build_downloads::GuideDownload>>,
+) -> Result<WrittenBuildFiles, String> {
+    if let Some(files) = downloads {
+        if path.is_some() || content.is_some() {
+            return Err("다운로드 내보내기에는 개별 파일 경로를 지정할 수 없습니다.".into());
+        }
+        let directory = app
+            .path()
+            .download_dir()
+            .map_err(|e| format!("다운로드 폴더를 찾지 못했습니다: {e}"))?;
+        return build_downloads::write_downloads(&directory, &files)
+            .map(WrittenBuildFiles::Downloads);
+    }
+    let path = path.ok_or("Missing .build file path.")?;
+    let content = content.ok_or("Missing .build file content.")?;
     let target = PathBuf::from(&path);
     if target.extension().and_then(|e| e.to_str()) != Some("build") {
         return Err("Only official PoE 2 .build files may be written.".to_string());
@@ -225,7 +251,7 @@ fn write_build_file(path: String, content: String) -> Result<String, String> {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     fs::write(&target, content).map_err(|e| e.to_string())?;
-    Ok(path)
+    Ok(WrittenBuildFiles::Planner(path))
 }
 
 /// Returns the last `max_lines` non-blank lines within the first `len` bytes,

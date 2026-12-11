@@ -59,9 +59,11 @@ await runOfflineBrowser(async page => {
   await tab('장비 · 룬 · 호신부');
   await page.getByText('PoB2 아이템 편집기 · 1.0 미지원', { exact: true }).waitFor();
   await tab('계산');
-  const unverifiedOffense = button('공격 · 자원 (검증 불가)');
-  await unverifiedOffense.waitFor();
-  assert.equal(await unverifiedOffense.isDisabled(), true, '1.0 offense breakdown must be disabled');
+  await button('공격 · 자원 (범위 제한)').click();
+  const scopedOffense = page.getByLabel('1.0 범위 제한 DPS');
+  await scopedOffense.waitFor();
+  assert.match(await scopedOffense.innerText(), /[\d,.]+ DPS/);
+  assert.equal(await button('생명력 · 방어 (검증 불가)').isDisabled(), true);
   await tab('거래 · 매물');
   await page.getByLabel('1.0 거래 계산 비활성').waitFor();
   await tab('보관함');
@@ -121,7 +123,7 @@ await runOfflineBrowser(async page => {
   assert.ok((await measuredRateChip.innerText()).includes('277.2'), 'Cyclone measured rate must match the analytical weapon oracle');
   await open('AI 빌드 코치');
   const coachInspector = page.getByLabel('실시간 빌드 및 AI 제안 인스펙터');
-  await coachInspector.getByText('주무기 물리 기본률', { exact: true }).waitFor();
+  await coachInspector.getByText('현재 링크 범위 주무기 물리 기본률', { exact: true }).waitFor();
   await coachInspector.getByText('277.2 DPS', { exact: true }).waitFor();
   assert.ok((await coachInspector.innerText()).includes('검증 범위 외'), 'AI coach must not expose unverified full-character defense values');
   await open(/^빌드/);
