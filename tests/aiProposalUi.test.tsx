@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyA2uiEnvelopes } from '../src/ai/a2ui/processor';
 import { A2uiSurfaceRenderer } from '../src/ai/a2ui/SurfaceRenderer';
-import { fingerprintBuildState, simulateBuildProposal } from '../src/ai/proposalEngine';
+import { applyBuildProposal, fingerprintBuildState, simulateBuildProposal } from '../src/ai/proposalEngine';
+import * as treeCanvas from '../src/components/PassiveTreeCanvas';
+import type { BuildProposal } from '../src/types/ai';
 import { AiProposalCard, AiProposalCompareMatrix } from '../src/components/AiProposalDeck';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { buildInitialAllocatedNodesForClass, calculatePob2Build } from '../src/engine/pob2Engine';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
-import type { AppStore } from '../src/store/useAppStore';
+import { useAppStore, type AppStore } from '../src/store/useAppStore';
+import { BuildView } from '../src/views/BuildView';
 import { BuildComparePanel } from '../src/views/BuildComparePanels';
 
 const DATA_DIR = path.resolve(process.cwd(), 'public', 'data');
@@ -69,7 +72,67 @@ function makeFixture() {
   return { store, p1, p2 };
 }
 
+function renderTree(store: AppStore, state: AppStore['pob2State'], proposal: BuildProposal) {
+  function Tree() {
+    const defaults = useAppStore();
+    return <BuildView store={{
+      ...defaults, ...store, buildSubTab: 'tree', pob2State: state,
+      pob2Report: calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, state),
+      aiProposals: [{ ...proposal, simulatedState: undefined }],
+      previewAiProposalId: proposal.id,
+    }} />;
+  }
+  return renderToStaticMarkup(<Tree />);
+}
+
 describe('A2UI consultation form and AI Proposal readability / comparison UI', () => {
+  it('shows the proposed anoint and distinguishes it from a passive path before and after applying', () => {
+    const { store } = makeFixture();
+    const base = { ...store.pob2State, anointedNodeId: null };
+    const proposal = simulateBuildProposal(bundle, base, '목표 세팅', '', [
+      { kind: 'set_anoint', nodeId: '16790' },
+    ]).proposal!;
+    const applied = applyBuildProposal(bundle, base, proposal).nextState!;
+    expect(applied.allocatedNodeIds).toEqual(base.allocatedNodeIds);
+    const canvas = vi.spyOn(treeCanvas, 'PassiveTreeCanvas');
+    try {
+      for (const status of ['pending', 'applied'] as const) {
+        const state = status === 'applied' ? applied : base;
+        const html = renderTree(store, state, { ...proposal, status });
+        expect(html).toContain('패시브 경로 제안 없음');
+        expect(html).toContain('성유: 효율적 시전');
+        expect(canvas.mock.lastCall?.[0].anointedNodeId).toBe('16790');
+        if (status === 'applied') expect(html).toContain('적용한 제안');
+      }
+
+      const removal = simulateBuildProposal(bundle, applied, '성유 해제', '', [
+        { kind: 'set_anoint', nodeId: null },
+      ]).proposal!;
+      renderTree(store, applied, removal);
+      expect(canvas.mock.lastCall?.[0].anointedNodeId).toBeNull();
+    } finally {
+      canvas.mockRestore();
+    }
+  });
+
+  it('counts the previewed path and renders the same nodes as allocated after applying', () => {
+    const { store, p1 } = makeFixture();
+    const applied = applyBuildProposal(bundle, store.pob2State, p1).nextState!;
+    const added = applied.allocatedNodeIds.filter(id => !store.pob2State.allocatedNodeIds.includes(id));
+    expect(added.length).toBeGreaterThan(0);
+    const report = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, applied);
+    const canvas = vi.spyOn(treeCanvas, 'PassiveTreeCanvas');
+    try {
+      const html = renderTree(store, store.pob2State, p1);
+      expect(html).toContain(`제안 기준 · 일반 ${report.allocatedPassiveCount}P`);
+      expect(canvas.mock.lastCall?.[0].proposalAddedIds).toEqual(new Set(added));
+      renderTree(store, applied, { ...p1, status: 'applied' });
+      expect(canvas.mock.lastCall?.[0].allocatedNodeIds).toEqual(applied.allocatedNodeIds);
+    } finally {
+      canvas.mockRestore();
+    }
+  });
+
   it('renders a 3-envelope A2UI consultation form with ChoiceChips, Slider, and submit Button', () => {
     const surfaces = applyA2uiEnvelopes([], [
       { createSurface: { surfaceId: 'consult-form', rootId: 'root' } },

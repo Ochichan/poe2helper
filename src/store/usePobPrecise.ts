@@ -72,6 +72,16 @@ async function runWithBuild<T>(
   }
 }
 
+/** Run against the build captured when a search started, including outside the build tab. */
+export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>): Promise<T> {
+  const { xml, warnings } = exportPob2XmlDetailed(state, bundle);
+  if (warnings.length) throw new Error(warnings.join(' · '));
+  return pob2Exclusive(call => runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
+    if (loaded?.warnings.length) throw new Error(loaded.warnings.join(' · '));
+    return job(run);
+  }));
+}
+
 const INITIAL_VIEW: PobPreciseView = {
   engine: 'pob2',
   state: 'unavailable',

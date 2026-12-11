@@ -65,6 +65,9 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
       },
     ]);
 
+    store.listingCandidates = [{ id: 'quoted-helmet', slotId: 'helmet', league: store.selectedLeague,
+      rawText: 'Item Class: Helmets\nRarity: Unique\nGoldrim\nFelt Cap\n--------\n+30% to all Elemental Resistances',
+      priceEx: 25, observedAt: '2026-12-11T00:00:00Z' }];
     vi.spyOn(craftLoader, 'loadCraftDb').mockResolvedValue(JSON.parse(fs.readFileSync('public/data/poe2-craft-db.json', 'utf8')));
     vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) => runCraftSimulation(db, plan));
     const proposals: BuildProposal[] = [];
@@ -93,6 +96,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['discover_unique_synergies', { objective: 'balanced', slots: ['helmet'] }],
           ['audit_build_why', { bossPreset: 'campaign_boss' }],
           ['compute_trade_weights', { slotId: 'weapon', objective: 'balanced', maxExalt: 80 }],
+          ['optimize_listing_combinations', { budgetEx: 10 }],
           ['compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }],
           ['generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' }],
           ['search_poe2_knowledge', { topic: 'deaths' }],

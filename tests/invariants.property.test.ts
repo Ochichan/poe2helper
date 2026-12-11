@@ -1237,6 +1237,9 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       pob2State,
       pob2Report,
       commanders: [],
+      listingCandidates: [{ id: 'helmet', slotId: 'helmet', league: 'Conquerors of Wraeclast',
+        rawText: 'Item Class: Helmets\nRarity: Rare\nBalanced Crown\nFelt Cap\n--------\n+50 to maximum Life',
+        priceEx: 10, observedAt: '2026-12-11T00:00:00Z' }],
       tradePresets: [
         {
           id: 'tp-1',
@@ -1274,6 +1277,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       discover_unique_synergies: { objective: 'balanced', slots: ['helmet', 'body_armour'] },
       audit_build_why: { bossPreset: 'campaign_boss' },
       compute_trade_weights: { slotId: 'weapon', objective: 'balanced', maxExalt: 80 },
+      optimize_listing_combinations: { budgetEx: 10 },
       compare_item_text: { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text },
       generate_vendor_regex: { lang: 'ko' },
       search_poe2_knowledge: { topic: 'cheatsheets', query: '' },

@@ -25,6 +25,7 @@ pub const ALLOWED_MCP_TOOLS: &[&str] = &[
     "discover_unique_synergies",
     "audit_build_why",
     "compute_trade_weights",
+    "optimize_listing_combinations",
     "compare_item_text",
     "generate_vendor_regex",
     "search_poe2_knowledge",

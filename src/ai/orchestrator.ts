@@ -25,6 +25,18 @@ import { AI_TOOL_DEFS, executeAiToolAsync, getAiToolLabelKo } from './toolRegist
 
 const MAX_TOOL_ROUNDS = 10;
 
+function listingObjective(text: string): 'dps' | 'ehp' | 'balanced' {
+  // Give an explicit goal precedence over metrics mentioned as context.
+  const metric = 'dps|화력|딜|ehp|생존|방어|balanced|균형|밸런스';
+  const named = text.match(new RegExp(`(?:목표|우선순위)(?:는|로)?\\s*[:=]?\\s*(${metric})`))?.[1];
+  const prioritized = text.match(new RegExp(`(${metric})(?:을|를|이|가)?\\s*(?:최?우선|위주|중심|최적화|최대화|극대화|높이|올리|높여|올려)`))?.[1];
+  const goal = named ?? prioritized ?? text;
+  const damage = /dps|화력|딜/.test(goal);
+  const defense = /ehp|생존|방어/.test(goal);
+  if (damage === defense || /balanced|균형|밸런스/.test(goal)) return 'balanced';
+  return damage ? 'dps' : 'ehp';
+}
+
 function ensureProposalDiffSurfaces(
   surfaces: readonly A2uiSurfaceState[],
   createdProposals: readonly BuildProposal[],
@@ -155,7 +167,22 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   let markdown = '';
 
-  if (q.includes('[빌드 상담 선택 조건]')) {
+  const wantsListingSearch = /매물/.test(q) && /조합|시뮬|최적|비교|추천/.test(q)
+    && /저장|수집|후보|비교함|모아\s*둔|모은|담아\s*둔|담은/.test(q);
+  const quotedEx = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
+  const budgetEx = quotedEx ? Number(quotedEx[1].replaceAll(',', '')) : undefined;
+  if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
+    const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
+      ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
+    const objective = listingObjective(q);
+    const result = await runTool('optimize_listing_combinations', {
+      budgetEx, objective,
+      ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
+    });
+    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
+    markdown = result.summaryKo;
+    if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
+  } else if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
     const budgetMatch = userText.match(/budgetEx:\s*(\d+)/i);
@@ -1203,7 +1230,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       `- **보강 내역:** ${repairNotesKo.join(' · ') || '핵심 생존 노드 보강'}`,
       '- 아래 **Before/After 비교 카드**에서 원소 저항·물리 최대 피격·EHP 상승치를 확인한 뒤 적용하세요.',
     ].join('\n');
-  } else if (/거래|업그레이드|trade|가중치|장비\s*추천/.test(q)) {
+  } else if (/거래|매물|업그레이드|trade|가중치|장비\s*추천/.test(q)) {
     const slotId = /무기|weapon|지팡이|마법봉|활/.test(q)
       ? 'weapon'
       : /갑옷|body|갑주/.test(q)
@@ -1213,7 +1240,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           : /반지|ring/.test(q)
             ? 'ring_1'
             : 'weapon';
-    const wRes = await runTool('compute_trade_weights', { slotId, objective: 'balanced', maxExalt: 80 });
+    const wRes = await runTool('compute_trade_weights', { slotId, objective: 'balanced', maxExalt: budgetEx ?? 80 });
     const wData = wRes.data as {
       slotKo: string;
       tradeUrlKr: string;
@@ -1382,7 +1409,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, settings, history, userText, signal, onUpdate, onRegisterProposal } = params;
 
-  if (settings.provider === 'local_coach') {
+  if (settings.provider === 'local_coach' || userText.startsWith('[저장 매물 조합]')) {
     return runLocalOfflineCoach(params);
   }
 

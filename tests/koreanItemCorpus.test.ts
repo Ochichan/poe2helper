@@ -387,6 +387,12 @@ const KOREAN_ITEM_CORPUS: KoreanItemCase[] = [
   },
 ];
 
+it('reads the rarity value after the Korean rarity header', () => {
+  for (const [value, expected] of [['희귀', 'Rare'], ['고유', 'Unique'], ['마법', 'Magic'], ['일반', 'Normal']]) {
+    expect(parsePoe2ItemText(`아이템 종류: 반지\n아이템 희귀도: ${value}\n꿈의 조각\n사파이어 반지`)?.rarity).toBe(expected);
+  }
+});
+
 describe('Kakao Korean PoE 2 item corpus (20 slots/classes)', () => {
   it('parses all 20 realistic Korean items, detects category & gear slot, and translates every mod line to PoB2 English', () => {
     expect(KOREAN_ITEM_CORPUS).toHaveLength(20);

@@ -279,6 +279,24 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     () => new Set(proposalTreePreview?.removedNodeIds ?? []),
     [proposalTreePreview],
   );
+  const previewTree = proposalTreePreview?.simulatedState ?? pob;
+  const treeReport = proposalTreePreview?.afterReport ?? report;
+  const treeAnoint = previewTree.anointedNodeId ? bundle?.tree.nodes[previewTree.anointedNodeId] : null;
+  const hasPassivePathOp = activePreviewProposal?.operations.some(
+    (op) => op.kind === 'allocate_node_path' || op.kind === 'unallocate_node' || op.kind === 'respec_tree',
+  );
+  const pathChanges = [];
+  if (proposalAddedNodeSet.size) pathChanges.push(`+${proposalAddedNodeSet.size}P`);
+  if (proposalRemovedNodeSet.size) pathChanges.push(`-${proposalRemovedNodeSet.size}P`);
+  let previewNodeStatus = '';
+  if (activeNode && proposalTreePreview) {
+    if (proposalAddedNodeSet.has(activeNode.id)) previewNodeStatus = '제안에서 배정';
+    else if (proposalRemovedNodeSet.has(activeNode.id)) previewNodeStatus = '제안에서 해제';
+    else if (previewTree.anointedNodeId !== pob.anointedNodeId) {
+      if (activeNode.id === previewTree.anointedNodeId) previewNodeStatus = '제안에서 성유 부여';
+      if (activeNode.id === pob.anointedNodeId) previewNodeStatus = '제안에서 성유 해제';
+    }
+  }
   const proposalRentTempNodeSet = useMemo(() => {
     const out = new Set<string>(activePreviewProposal?.audit?.temporalPlan?.rentNodeIds ?? []);
     if (activePreviewProposal) {
@@ -1024,7 +1042,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {store.buildSubTab === 'skills' && bundle && <BuildSkillsPanel store={store} />}
       {store.buildSubTab === 'gear' && bundle && <BuildGearPanel store={store} />}
 
-      {store.buildSubTab === 'tree' && bundle && report && (
+      {store.buildSubTab === 'tree' && bundle && report && treeReport && (
         <>
           <PatchTreePreview />
           <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -1325,14 +1343,13 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                         <span className="tag tag-sky">
                           <GitBranch size={11} />
-                          AI 제안 트리 미리보기
+                          {activePreviewProposal.status === 'applied' ? '적용한 제안 · 트리 미리보기' : 'AI 제안 트리 미리보기'}
                         </span>
                         <strong style={{ fontSize: 13.5 }}>{activePreviewProposal.titleKo}</strong>
                         <span className="tag tag-quiet num">
-                          +{proposalTreePreview.addedNodeIds.length}P
-                          {proposalTreePreview.removedNodeIds.length > 0
-                            ? ` / -${proposalTreePreview.removedNodeIds.length}P`
-                            : ''}
+                          {pathChanges.length > 0
+                            ? pathChanges.join(' / ')
+                            : hasPassivePathOp ? '현재 패시브 배정과 동일' : '패시브 경로 제안 없음'}
                         </span>
                         {proposalRentTempNodeSet.size > 0 && (
                           <span className="tag tag-gold num">
@@ -1450,10 +1467,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <div className="panel-header" style={{ padding: '10px 16px' }}>
                   <h2 className="panel-title">전체 패시브 트리</h2>
                   <span className="panel-hint num">
-                    {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · 일반 {report.allocatedPassiveCount}P · 전직 {report.allocatedAscendancyCount}P · 주얼 {report.socketedJewelCount}장
-                    {pob.anointedNodeId && bundle.tree.nodes[pob.anointedNodeId]
-                      ? ` · 성유: ${localizePoe2NodeNameKo(bundle.tree.nodes[pob.anointedNodeId])}`
-                      : ''}
+                    {Object.keys(bundle.tree.nodes).length.toLocaleString()}노드 · {proposalTreePreview && '제안 기준 · '}일반 {treeReport.allocatedPassiveCount}P · 전직 {treeReport.allocatedAscendancyCount}P · 주얼 {treeReport.socketedJewelCount}장
+                    {treeAnoint && ` · 성유: ${localizePoe2NodeNameKo(treeAnoint)}`}
                   </span>
                 </div>
 
@@ -1463,7 +1478,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   classId={pob.classId}
                   ascendancyId={pob.ascendancyId}
                   allocatedNodeIds={pob.allocatedNodeIds}
-                  socketedJewels={pob.socketedJewels}
+                  socketedJewels={previewTree.socketedJewels}
                   searchQuery={treeSearch}
                   focusMode={treeFocus}
                   selectedNodeId={activeNode?.id ?? null}
@@ -1471,7 +1486,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   focusNonce={focusNode?.nonce ?? 0}
                   weaponSetNodes={wsNodes}
                   treeEditMode={treeEditMode}
-                  anointedNodeId={pob.anointedNodeId ?? null}
+                  anointedNodeId={previewTree.anointedNodeId ?? null}
                   powerHighlightIds={powerHighlightIds}
                   proposalAddedIds={proposalAddedNodeSet}
                   proposalRemovedIds={proposalRemovedNodeSet}
@@ -1601,14 +1616,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           </strong>
                           <span
                             className={`tag ${
-                              pob.anointedNodeId === activeNode.id
+                              previewNodeStatus ? 'tag-sky' : pob.anointedNodeId === activeNode.id
                                 ? 'tag-gold'
                                 : allocatedSet.has(activeNode.id) || wsNodes.set1.includes(activeNode.id) || wsNodes.set2.includes(activeNode.id)
                                   ? 'tag-jade'
                                   : 'tag-quiet'
                             }`}
                           >
-                            {pob.anointedNodeId === activeNode.id
+                            {previewNodeStatus || (pob.anointedNodeId === activeNode.id
                               ? '성유 부여'
                               : wsNodes.set1.includes(activeNode.id)
                                 ? '무기 세트 I'
@@ -1616,7 +1631,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                   ? '무기 세트 II'
                                   : allocatedSet.has(activeNode.id)
                                     ? '배정됨'
-                                    : '미배정'}
+                                    : '미배정')}
                           </span>
                         </div>
 

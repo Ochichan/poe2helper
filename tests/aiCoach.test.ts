@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from '../src/ai/contextBuilder';
+import * as toolRegistry from '../src/ai/toolRegistry';
 import { runAiTurn } from '../src/ai/orchestrator';
 import {
   applyBuildProposal,
@@ -13,7 +14,7 @@ import {
 } from '../src/ai/proposalEngine';
 import { AI_TOOL_DEFS, executeAiTool, executeAiToolAsync } from '../src/ai/toolRegistry';
 import { setPob2Transport } from '../src/services/pob2Bridge';
-import { createInitialPob2State } from '../src/data/pob2Defaults';
+import { createAppStartupPob2State, createInitialPob2State } from '../src/data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS } from '../src/data/poe2ItemCatalog';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../src/data/reforgeData';
 import { buildInitialAllocatedNodesForClass, calculatePob2Build } from '../src/engine/pob2Engine';
@@ -92,6 +93,60 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     });
     expect(slimCtx).not.toContain('[현재 빌드 요약]');
     expect(slimCtx).not.toContain('[최근 사망 로그');
+  });
+
+  it.each(['거래 매물 추천해줘', '예산 1.5 Divine으로 거래 매물 추천해줘', '25 Ex 거래 매물 추천해줘'])(
+    'preserves ordinary trade advice with saved listings: %s', async (userText) => {
+      const store = makeMinimalStore();
+      store.listingCandidates = [{ id: 'wand', slotId: 'weapon', league: store.selectedLeague, priceEx: 18,
+        rawText: SAMPLE_CLIPBOARD_ITEMS[0].text, observedAt: '2026-12-11T05:30:00Z' }];
+      const result = await runAiTurn({ store, userText, history: [], settings: DEFAULT_AI_SETTINGS,
+        onUpdate: () => {}, onRegisterProposal: () => {} });
+      expect(result.toolTraces.map(trace => trace.name)).toContain('compute_trade_weights');
+    },
+  );
+
+  it.each([
+    ['저장한 매물 조합 25 Ex, 방어도 고려하되 DPS 우선. 화염 저항 90% 옵션', { objective: 'dps' }],
+    ['저장 매물 비교 25 Ex, 원소 저항 25% 이상 붙은 장갑 옵션', { objective: 'balanced' }],
+    ['후보 매물 비교 25 Ex, 딜도 보되 목표 생존, 원소 저항 65% 이상', { objective: 'ehp', minEleResPct: 65 }],
+    ['[저장 매물 조합] 예산 25 Ex · 목표 balanced · 최소 원소 저항 0%', { objective: 'balanced', minEleResPct: 0 }],
+  ] as const)('passes the requested goal and explicit elemental floor: %s', async (userText, expected) => {
+    const tool = vi.spyOn(toolRegistry, 'executeAiToolAsync');
+    try {
+      await runAiTurn({ store: makeMinimalStore(), userText, history: [], settings: DEFAULT_AI_SETTINGS,
+        onUpdate: () => {}, onRegisterProposal: () => {} });
+      expect(tool.mock.calls[0]?.slice(0, 2)).toEqual(['optimize_listing_combinations', { budgetEx: 25, ...expected }]);
+    } finally {
+      tool.mockRestore();
+    }
+  });
+
+  it('compares only saved quotes in the selected league and applies the exact quoted item on approval', async () => {
+    const store = makeMinimalStore();
+    store.pob2State = createAppStartupPob2State();
+    const rawText = 'Item Class: Wands\nRarity: Rare\nStorm Sovereign\nAttuned Wand\n--------\n+5 to Level of all Spell Skills\n118% increased Spell Damage\n26% increased Cast Speed\n52% increased Critical Hit Chance\n+44% to Critical Damage Bonus\nGain 24% of Damage as Extra Elemental Damage';
+    const quote = { id: 'wand', league: store.selectedLeague, slotId: 'weapon' as const, priceEx: 18, rawText,
+      observedAt: '2026-12-11T05:30:00Z' };
+    store.listingCandidates = [quote, { ...quote, league: 'Standard', priceEx: 1, id: 'other-league' }];
+    const params = { store, history: [], settings: DEFAULT_AI_SETTINGS, onUpdate: () => {} };
+    const proposals: BuildProposal[] = [];
+    const result = await runAiTurn({ ...params, userText: '[저장 매물 조합] 예산 18 Ex · 목표 dps',
+      onRegisterProposal: p => proposals.push(p) });
+    expect(result.content).toContain('후보 매물 1개');
+    expect(result.content).toContain('전체 탐색 2조합');
+    expect(result.content).toContain(quote.observedAt);
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0].operations).toEqual([expect.objectContaining({ rawText, priceEx: 18 })]);
+    const applied = applyBuildProposal(bundle, store.pob2State, proposals[0]);
+    expect(applied.nextState?.gear.weapon.rawText).toBe(rawText);
+    expect(store.pob2State.gear.weapon.rawText).not.toBe(rawText);
+    const cheaperOnly = await executeAiToolAsync('optimize_listing_combinations', { budgetEx: 5 }, store);
+    expect(cheaperOnly.summaryKo).toContain('현재 장비 유지');
+    expect(cheaperOnly.createdProposal).toBeUndefined();
+    const noSolution = await executeAiToolAsync('optimize_listing_combinations', { budgetEx: 18, minEleResPct: 150 }, store);
+    expect(noSolution.createdProposal).toBeUndefined();
+    expect(noSolution.summaryKo).toContain('조건을 충족한 결과가 없습니다');
   });
 
   it('simulates declarative build proposals with verified Before/After deltas and rejects invalid ops safely', () => {
