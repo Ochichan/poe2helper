@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessGearSlotFromItemText } from '../src/data/poe2ItemCatalog';
+import { createGearSlotFromPastedItem, guessGearSlotFromItemText } from '../src/data/poe2ItemCatalog';
 import { parsePoe2ItemText } from '../src/engine/itemParser';
 import { translateModLineToPob } from '../src/engine/pobKoToEn';
 import { normalizePobbInRawUrl, parsePublicShareUrl } from '../src/services/buildUrlImport';
@@ -391,6 +391,28 @@ it('reads the rarity value after the Korean rarity header', () => {
   for (const [value, expected] of [['희귀', 'Rare'], ['고유', 'Unique'], ['마법', 'Magic'], ['일반', 'Normal']]) {
     expect(parsePoe2ItemText(`아이템 종류: 반지\n아이템 희귀도: ${value}\n꿈의 조각\n사파이어 반지`)?.rarity).toBe(expected);
   }
+});
+
+it.each([
+  ['Item Class: Traps\nRarity: Normal\nBrazier Trap', 'Physical Damage: 14.3-24.05\nFire Damage: 7.7-12.95\nAttacks per Second: 1.65'],
+  ['아이템 종류: 덫\n아이템 희귀도: 일반\n화로 덫', '물리 피해: 14.3~24.05\n화염 피해: 7.7~12.95\n초당 공격 횟수: 1.65'],
+])('imports the displayed Brazier Trap damage from %s', (header, properties) => {
+  const text = [header, properties].join('\n--------\n');
+  const parsed = parsePoe2ItemText(text)!;
+  expect(parsed).toMatchObject({ category: 'trap', physDps: 32, eleDps: 17, totalDps: 49, mods: [] });
+  expect(createGearSlotFromPastedItem('weapon', text, parsed)).toMatchObject({
+    itemClass: 'TrapTool', physMin: 14.3, physMax: 24.05, eleMin: 7.7, eleMax: 12.95, attacksPerSec: 1.65,
+  });
+});
+
+it.each([
+  ['Cold Damage: 1.5–3.5\nLightning Damage: 2.25–5.25', 3.75, 8.75],
+  ['Fire Damage: 1-2\nElemental Damage: 1-2, 3.5-4.5\nCold Damage: 3.5-4.5', 4.5, 6.5],
+])('reads elemental properties once, keeping chaos separate', (properties, eleMin, eleMax) => {
+  const text = `Item Class: Bows\nRarity: Normal\nCrude Bow\n--------\n${properties}\nChaos Damage: 3-6\nAttacks per Second: 2`;
+  const parsed = parsePoe2ItemText(text)!;
+  expect(createGearSlotFromPastedItem('weapon', text, parsed)).toMatchObject({ eleMin, eleMax });
+  expect(parsed.eleDps).toBe(Math.round(eleMin + eleMax));
 });
 
 describe('Kakao Korean PoE 2 item corpus (20 slots/classes)', () => {

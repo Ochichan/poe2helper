@@ -44,23 +44,43 @@ const latestCheckpoints = [
   ['rune.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌', 'Deal #% of Overkill damage to enemies within 2 metres of the enemy killed'],
   ['implicit.stat_1964837119', '이 무기로 매복 명중 시 방어구 # 파괴', 'Ambushing Hits with this weapon Break # Armour'],
   ['rune.stat_2881298780', '#~# 물리 가시 피해', '# to # Physical Thorns damage'],
+  ['explicit.stat_2886964002', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_3217704906', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_586295982', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['skill.radiance', '스킬 부여: #레벨 광휘', 'Grants Skill: Level # Radiance'],
+  ['skill.blessing_of_lunaris', '스킬 부여: #레벨 루나리스의 축복', 'Grants Skill: Level # Blessing of Lunaris'],
+  ['explicit.stat_3686924792', '5초마다 번갈아 적용:\n방어도 #% 증가\n회피 #% 증가', 'Alternating every 5 seconds:\n#% increased Armour\n#% increased Evasion Rating'],
+  ['implicit.stat_2041668411', '물리 피해가 고정 유발', 'Physical Damage is Pinning'],
+  ['skill.shadowstep', '스킬 부여: #레벨 그림자걸음', 'Grants Skill: Level # Shadowstep'],
+  ['explicit.forgemarked|16', '제련의 징표 업그레이드', 'Upgrading Forgemark'],
+  ['implicit.stat_2427429583', '흘려보내기의 추가 지속시간 #초', 'Parried lasts for an additional # second'],
+  ['skill.fangs_of_agnar', '스킬 부여: #레벨 아그나의 송곳니', 'Grants Skill: Level # Fangs of Agnar'],
+  ['explicit.stat_177874018', '주 무기의 힘 요구사항 무시', 'Ignore Strength Requirements of main hand Weapon'],
+  ['fractured.stat_2886964002', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['skill.fungal_terrain', '스킬 부여: #레벨 곰팡이 지형', 'Grants Skill: Level # Fungal Terrain'],
+  ['explicit.stat_3725547027', '음영 생명력 최대치 #% 증가', 'Shades have #% increased maximum Life'],
+  ['implicit.stat_2177210146', '고유 적에게 마무리 타격 가능', 'Culling Strike against Unique Enemies'],
+  ['implicit.stat_3314057862', '플레이어가 유발한 점화가 0.5초 동안 1.5미터 내에 머무르는\n다른 적들에게 확산', 'Ignites you inflict spread to other Enemies that\nstay within 1.5 metres for 0.5 seconds'],
+  ['skill.shadow_illusion', '스킬 부여: #레벨 그림자 환상', 'Grants Skill: Level # Shadow Illusion'],
+  ['explicit.forgemarked|17', '제련의 징표 업그레이드 (무기)', 'Upgrading Forgemark (Weapons)'],
+  ['explicit.forgemarked|18', '제련의 징표 업그레이드 (방어구)', 'Upgrading Forgemark (Armour)'],
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8105-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8251-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T17:28:39Z',
-      globalSha256: '37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc',
-      kakaoSha256: '7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376',
-      canonicalSha256: '2d936c9fc6fcc88d6be05c19554962a9d015e45e1e136008979db1b386f3870a',
-      snapshotSha256: '85aff00f882197336068abd8f8de1affe15be42d0978980e14192f522e5b502c',
-      globalSourceFile: 'www.pathofexile.com-stats-37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376.json',
-      count: 8105,
+      verifiedAt: '2026-12-11T21:09:58Z',
+      globalSha256: '7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d',
+      kakaoSha256: '426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1',
+      canonicalSha256: 'ee8fe4301371f2688a28de0feaad568eded1a61b910728e6a7a72417d9403882',
+      snapshotSha256: '6da65700c49c1b317f286bfa2a02c45d17850c0b228a0d14d3beebec3326031c',
+      globalSourceFile: 'www.pathofexile.com-stats-7ff9eef41feb4a3e8f3c6f84cf0fa73b82eb899b414f1def88d173dd5f7d868d.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-426bf756079a48ebabfce938446974197ed42041759b2671db6938e5df5cd3c1.json',
+      count: 8251,
     });
-    expect(dictionary).toHaveLength(8105);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8105);
+    expect(dictionary).toHaveLength(8251);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8251);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -72,8 +92,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8105, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8223);
+    expect(dictionary).toMatchObject({ currentCount: 8251, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8369);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',

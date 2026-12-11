@@ -12,6 +12,14 @@ export interface KakaoStatTemplatePair {
   textEn: string;
 }
 
+export function parseTrade2SyncOptions(args: string[]): {
+  stats?: boolean;
+  'stats-current'?: boolean;
+  'stats-en'?: string;
+  'stats-ko'?: string;
+  'verified-at'?: string;
+};
+
 export function joinTrade2StaticDictionaries(
   enPayload: unknown,
   krPayload: unknown,
