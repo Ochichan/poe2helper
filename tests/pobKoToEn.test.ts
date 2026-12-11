@@ -371,6 +371,7 @@ describe('settings sent to PoB2', () => {
     });
     const en = manifest([['z', 'Life'], ['a', 'Mana'], ['x', 'Area'], ['x', 'Map'], ['y', 'Damage']]);
     const ko = manifest([['z', '생명력'], ['z', '생명력'], ['x', '지역'], ['y', '피해'], ['y', '지도 피해'], ['a', '마나']]);
+    ko.result[0].entries.push({ id: 'explicit.forgemarked|16', text: '제련의 징표 업그레이드' });
     expect(joinTrade2StatTemplates(en, ko).map(({ id, textEn, textKo }) => [id, textEn, textKo]))
       .toEqual([['a', 'Mana', '마나'], ['z', 'Life', '생명력']]);
 
