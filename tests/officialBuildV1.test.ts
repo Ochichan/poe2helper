@@ -35,6 +35,22 @@ describe('official GGG .build v1', () => {
     expect(JSON.parse(serializeOfficialBuildJson(parsed!))).toEqual(source);
   });
 
+  it('preserves all three weapon sets and shows the third pair of slot notes', () => {
+    const source = {
+      name: 'Three weapon sets',
+      passives: [0, 1, 2, 3].map(weapon_set => ({
+        id: 'strength89', level_interval: [35, 50], weapon_set, additional_text: 'Set ' + weapon_set,
+      })),
+      inventory_slots: [
+        { inventory_id: 'Weapon3', level_interval: [35, 50], additional_text: 'Quarterstaff' },
+        { inventory_id: 'Offhand3', level_interval: [35, 50], additional_text: 'Offhand note' },
+      ],
+    };
+    const guide = parseOfficialBuildJson(JSON.stringify(source));
+    expect(guide?.level_intervals[0].weapon_note).toBe('Quarterstaff\nOffhand note');
+    expect(JSON.parse(serializeOfficialBuildJson(guide!))).toEqual(source);
+  });
+
   it('round-trips a name-only v1 file without writing a generated preview back into the file', () => {
     const parsed = parseOfficialBuildJson('{"name":"Minimal"}')!;
     expect(JSON.parse(serializeOfficialBuildJson(parsed))).toEqual({ name: 'Minimal' });
@@ -73,7 +89,7 @@ describe('official GGG .build v1', () => {
   it.each([
     '{}',
     '{"name":"bad","skills":{}}',
-    '{"name":"bad","passives":[{"id":"x","weapon_set":3}]}',
+    '{"name":"bad","passives":[{"id":"x","weapon_set":4}]}',
     '{"name":"bad","skills":[{"id":"x","level_interval":[20,10]}]}',
     '{"name":"bad","inventory_slots":[{"inventory_id":"Ring1","slot_x":-1}]}',
   ])('rejects malformed v1 input: %s', (raw) => {

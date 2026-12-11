@@ -9,9 +9,11 @@
 | 나이트 · Knight | `Duelist2` | `AscendancyDuelist2Notable7` (Honourbound) |
 | 마스터 앳 암즈 · Master at Arms | `Duelist1` | `AscendancyDuelist1StyleSelection2` (Lessons in War) |
 
-각 전직으로 빈 가이드 파일을 열어 패시브와 Null Trap을 추가하고 보조 젬을 연결했다. 다운로드한 JSON에서 `Metadata/Items/Gems/SkillGemNullTrap`과 `Metadata/Items/Gem/SupportGemDeatheater`의 철자를 확인했다. 다른 파일로 편집기를 비운 뒤 다운로드본을 다시 열고 새로고침했다. 두 번째 다운로드의 모든 필드가 첫 번째와 같았고 계산기의 활성 빌드도 처음과 같았다. 직업이 없는 가이드에 듀얼리스트를 직접 지정한 경우에도 Resolute Technique의 공식 ID가 저장됐다. [브라우저 재현 스크립트](../../../scripts/launch-data-smoke.mjs)
+각 전직으로 무기 세트 III 패시브와 주무기·보조 장비 메모가 있는 가이드 파일을 열어 패시브와 Null Trap을 추가하고 보조 젬을 연결했다. 다운로드한 JSON에서 `Metadata/Items/Gems/SkillGemNullTrap`과 `Metadata/Items/Gem/SupportGemDeatheater`의 철자를 확인했다. 다른 파일로 편집기를 비운 뒤 다운로드본을 다시 열고 새로고침했다. 두 번째 다운로드의 모든 필드가 첫 번째와 같았고 계산기의 활성 빌드도 처음과 같았다. 직업이 없는 가이드에 듀얼리스트를 직접 지정한 경우에도 Resolute Technique의 공식 ID가 저장됐다. [브라우저 재현 스크립트](../../../scripts/launch-data-smoke.mjs)
 
 [듀얼리스트 편집 화면](duelist-guide.png) · [마스터 앳 암즈 트리 화면](duelist-tree.png)
+
+PoB2 개발판이 내보내는 `weapon_set: 3`, `Weapon3`, `Offhand3`도 보존된다. 세트 III의 슬롯 메모는 해당 레벨 구간의 무기 메모에 표시된다. 공식 젬 경로 149개와 세트 III 패시브·장비 메모를 한 파일에 넣어 브라우저에서 열고 다시 내려받았으며, 입력과 출력의 JSON 필드가 모두 일치했다. 이 검사는 가이드 파일의 호환성을 확인한다. [상위 PoB2의 세트 III 내보내기 테스트](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/45fa34211c8f920adbe704b239be1159bfb96861/spec/System/TestBuildExportPoE2_spec.lua)
 
 ## 패시브와 감정 주입
 
@@ -60,6 +62,6 @@ cmp /tmp/poe2-passive-choice.json docs/evidence/1.0-launch-data/passive-choice-r
 
 ## 로컬 게이트 결과
 
-- Node 26.13.1에서 설치, TypeScript, Vite 빌드를 실행했다. PoB2 소스 경로와 로컬·모의 AI 평가를 켠 Vitest는 65개 파일의 752개 테스트가 모두 통과했다. Vite는 메인 번들의 크기 경고를 출력했다.
+- Node 26.13.1에서 설치, TypeScript, Vite 빌드를 실행했다. PoB2 소스 경로와 로컬·모의 AI 평가를 켠 Vitest는 65개 파일의 753개 테스트가 모두 통과했다. Vite는 메인 번들의 크기 경고를 출력했다.
 - Rust CLI 5개와 앱 라이브러리 67개 테스트가 통과했다. 기본 제외된 GGG CDN 실호출 테스트 1개도 별도로 실행해 통과했다. rustfmt, Clippy, ToS 가드, Semgrep, cargo-deny 및 PoB2 1,004개 번들 파일 원본 대조가 통과했다.
 - 출시 자료·가이드·아틀라스 브라우저 검증이 통과했다. 필터·젬 공지는 공식 응답을 저장한 자료로 다시 생성했다. 출시판 Windows 게임 클라이언트에서의 가이드 로드와 인게임 수치는 별도 QA 대상이다.

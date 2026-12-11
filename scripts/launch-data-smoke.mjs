@@ -65,7 +65,14 @@ await runOfflineBrowser(async page => {
 
   await page.getByRole('tab', { name: '.build 가이드', exact: true }).click();
   const filePicker = page.getByText('PC 파일 열기', { exact: true }).locator('input[type=file]');
-  const original = { name: 'Duelist guide', author: 'Launch QA', passives: [], skills: [] };
+  const original = {
+    name: 'Duelist guide', author: 'Launch QA', skills: [],
+    passives: [{ id: 'strength89', weapon_set: 3, level_interval: [35, 50], additional_text: '세트 III' }],
+    inventory_slots: [
+      { inventory_id: 'Weapon3', additional_text: '세 번째 주무기' },
+      { inventory_id: 'Offhand3', additional_text: '세 번째 보조 장비' },
+    ],
+  };
   await filePicker.setInputFiles({ name: 'duelist.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
   const guideSave = async () => {
     const next = page.waitForEvent('download');
@@ -89,7 +96,8 @@ await runOfflineBrowser(async page => {
     if (id === 'Duelist1') await capture(page.getByRole('group', { name: '듀얼리스트 전직 가이드' }), 'duelist-guide');
     const exported = await guideSave();
     assert.equal(exported.ascendancy, id);
-    assert.deepEqual(exported.passives, [passive]);
+    assert.deepEqual(exported.passives, [...original.passives, passive]);
+    assert.deepEqual(exported.inventory_slots, original.inventory_slots);
     assert.deepEqual(exported.skills, [{ id: active, support_skills: [support] }]);
     assert.equal(exported.author, original.author);
     await filePicker.setInputFiles({ name: 'empty.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
