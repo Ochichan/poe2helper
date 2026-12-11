@@ -44,23 +44,28 @@ const latestCheckpoints = [
   ['rune.stat_1993713050', '처치한 적의 2미터 내에 있는 적들에게 과잉살상 피해의 #%를 줌', 'Deal #% of Overkill damage to enemies within 2 metres of the enemy killed'],
   ['implicit.stat_1964837119', '이 무기로 매복 명중 시 방어구 # 파괴', 'Ambushing Hits with this weapon Break # Armour'],
   ['rune.stat_2881298780', '#~# 물리 가시 피해', '# to # Physical Thorns damage'],
+  ['explicit.stat_2886964002', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_3217704906', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['explicit.stat_586295982', '주문 피해 #% 증폭', '#% more Spell Damage'],
+  ['skill.radiance', '스킬 부여: #레벨 광휘', 'Grants Skill: Level # Radiance'],
+  ['skill.blessing_of_lunaris', '스킬 부여: #레벨 루나리스의 축복', 'Grants Skill: Level # Blessing of Lunaris'],
 ] as const;
 
 describe('versioned Trade2 bilingual stat dictionary', () => {
-  it('pins the byte-audited 8105-row current join and its verified checkpoints', () => {
+  it('pins the byte-audited 8121-row current join and its verified checkpoints', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     expect(currentPayload).toMatchObject({
-      verifiedAt: '2026-12-11T17:28:39Z',
-      globalSha256: '37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc',
-      kakaoSha256: '7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376',
-      canonicalSha256: '2d936c9fc6fcc88d6be05c19554962a9d015e45e1e136008979db1b386f3870a',
-      snapshotSha256: '85aff00f882197336068abd8f8de1affe15be42d0978980e14192f522e5b502c',
-      globalSourceFile: 'www.pathofexile.com-stats-37ab2c760d1e823f2874cc94761df1827625e5b8d1602449544adf676397affc.json',
-      kakaoSourceFile: 'poe.kakaogames.com-stats-7f4b4e5785de9365f9ad6d1fe0772bdc2abc579e1dffe7311a80ab417167e376.json',
-      count: 8105,
+      verifiedAt: '2026-12-11T19:21:41Z',
+      globalSha256: 'd829b65b7dd690d9a31ab9f2faab4d37d65a7beab79b2c689d4237d7267a1b1e',
+      kakaoSha256: '8413ef93825f780bab19f4c15b14488027468633d8cb4dcc7f8a348fd952b43b',
+      canonicalSha256: '63a31e79ef92580d421c6e202f681c80d6fa73c3483269ce3793f92d1d3732c9',
+      snapshotSha256: '1302b4312f4d8dbe8d59413cfadb97c2547e2ffc2d2f69ba0e0f719244616d63',
+      globalSourceFile: 'www.pathofexile.com-stats-d829b65b7dd690d9a31ab9f2faab4d37d65a7beab79b2c689d4237d7267a1b1e.json',
+      kakaoSourceFile: 'poe.kakaogames.com-stats-8413ef93825f780bab19f4c15b14488027468633d8cb4dcc7f8a348fd952b43b.json',
+      count: 8121,
     });
-    expect(dictionary).toHaveLength(8105);
-    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8105);
+    expect(dictionary).toHaveLength(8121);
+    expect(new Set(dictionary.map((entry) => entry.id))).toHaveLength(8121);
     for (const [id, textKo, textEn] of [...priorVerified, ...latestCheckpoints]) {
       expect(dictionary.find((entry) => entry.id === id)).toMatchObject({ id, textKo, textEn });
     }
@@ -72,8 +77,8 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
 
   it('uses current translations by ID while retaining 118 historical-only lookups', () => {
     const dictionary = mergeTradeStatDictionaries(currentPayload, historicalPayload);
-    expect(dictionary).toMatchObject({ currentCount: 8105, legacyOnlyCount: 118 });
-    expect(dictionary.entries).toHaveLength(8223);
+    expect(dictionary).toMatchObject({ currentCount: 8121, legacyOnlyCount: 118 });
+    expect(dictionary.entries).toHaveLength(8239);
     const currentRow = dictionary.entries.find((entry) => entry.id === 'skill.life_remnants');
     expect(currentRow).toMatchObject({
       textKo: '스킬 부여: #레벨 생명력 잔류물',

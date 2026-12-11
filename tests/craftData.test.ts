@@ -86,9 +86,15 @@ describe('pinned craft catalog', () => {
         lines: ['Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile'],
       }],
     });
+    expect(mergeReleaseCraftDb(legacy, releaseCraft).mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')?.stats).toEqual([]);
     expect(db.mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')).toMatchObject({
       lines: ['+1 to Level of all Trap Skills'],
-      stats: [],
+      stats: [{
+        tradeHash: '239953100',
+        textEn: '# to Level of all Trap Skills',
+        textKo: '모든 덫 스킬 레벨 #',
+        lines: ['+1 to Level of all Trap Skills'],
+      }],
     });
     expect(db.mods.find(mod => mod.id === 'AddedColdDamage1')?.stats).toContainEqual({
       tradeHash: '4067062424',
