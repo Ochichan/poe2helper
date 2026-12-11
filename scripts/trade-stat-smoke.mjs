@@ -7,7 +7,7 @@ await runOfflineBrowser(async page => {
   if (await buildNav.getAttribute('aria-current') !== 'page') await buildNav.click();
   await page.getByRole('tab', { name: '거래 · 매물', exact: true }).click();
   const panel = page.getByRole('region', { name: '공식 Trade2 옵션 사전 검색' });
-  await panel.getByText(/최신 8,251개 · 레거시 118개/).waitFor();
+  await panel.getByText(/최신 8,266개 · 레거시 118개/).waitFor();
   const search = panel.getByRole('textbox', { name: '거래 옵션 검색', exact: true });
 
   await search.fill('4029077262');
@@ -51,6 +51,7 @@ await runOfflineBrowser(async page => {
     ['explicit.stat_3217704906', '주문 피해 #% 증폭'],
     ['explicit.stat_586295982', '주문 피해 #% 증폭'],
     ['crafted.stat_586295982', '주문 피해 #% 증폭'],
+    ['desecrated.stat_586295982', '주문 피해 #% 증폭'],
     ['skill.radiance', '스킬 부여: #레벨 광휘'],
     ['skill.shadowstep', '스킬 부여: #레벨 그림자걸음'],
     ['explicit.forgemarked|16', '제련의 징표 업그레이드'],
@@ -75,7 +76,7 @@ await runOfflineBrowser(async page => {
   assert.equal(await panel.getByRole('link').count(), 0);
 
   console.log(JSON.stringify({
-    currentDictionaryCount: 8251,
+    currentDictionaryCount: 8266,
     historicalOnlyCount: 118,
     exactId: 'explicit.stat_4029077262',
     exactKorean: '최초 일격 시 대상 동결',
