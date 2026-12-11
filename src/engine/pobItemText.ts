@@ -1,4 +1,5 @@
 import { GEAR_SLOT_LABELS_KO, POE2_ITEM_BASES, createGearSlotFromPastedItem } from '../data/poe2ItemCatalog';
+import { itemCopyForParsing } from './itemCopyText';
 import { hasHangul, pobUniqueBase, resolveUniqueForPob, translateBaseTypeToPob, translateModLineToPob } from './pobKoToEn';
 import type {
   EquippedGearSlot,
@@ -256,8 +257,7 @@ function splitTags(line: string): LineTags {
 }
 
 export function parsePobItemText(rawText: string, options: ParseOptions = {}): ParsedPobItem {
-  const lines = rawText
-    .replace(/\r\n/g, '\n')
+  const lines = itemCopyForParsing(rawText)
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.length > 0);

@@ -1261,39 +1261,38 @@ export function useAppStore() {
       }
       const requestSeq = ++marketRequestSeqRef.current;
 
-      if (isTauriRuntime()) {
-        const direct = await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: true });
-        if (requestSeq !== marketRequestSeqRef.current) return;
-        if (direct && direct.isLive) {
-          setMarketRates(direct);
-          pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
-          return;
-        }
+      const direct = isTauriRuntime()
+        ? await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: true })
+        : null;
+      if (requestSeq !== marketRequestSeqRef.current) return;
+      if (direct?.isLive) {
+        setMarketRates(direct);
+        pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
+        return;
       }
 
+      let data: MarketRatesPayload;
       try {
-        const data = await squadApi.marketRates(serverUrl, targetLeague);
-        if (requestSeq !== marketRequestSeqRef.current) return;
-        setMarketRates(data);
-        pushToast(
-          data.isLive ? 'jade' : 'gold',
-          data.isLive ? `이코노미 시세 갱신 완료 (${data.league})` : `참고 스냅샷 표시 중 (${data.league})`,
-          data.source,
-        );
+        const serverRates = await squadApi.marketRates(serverUrl, targetLeague);
+        data = !serverRates.isLive && direct?.awaitingQuotes ? direct : serverRates;
       } catch {
         if (requestSeq !== marketRequestSeqRef.current) return;
-        setMarketRates((prev) => ({
-          ...(prev.league === targetLeague ? prev : FALLBACK_MARKET),
-          league: targetLeague,
-          isLive: false,
-          source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
-        }));
-        pushToast(
-          'gold',
-          '오프라인 참고 스냅샷 유지',
-          `${targetLeague} · 현재 외부 시세 API 응답이 없어 참고값을 표시합니다.`,
-        );
+        if (!direct?.awaitingQuotes) {
+          setMarketRates((prev) => ({
+            ...(prev.league === targetLeague && !prev.awaitingQuotes ? prev : FALLBACK_MARKET),
+            league: targetLeague,
+            isLive: false,
+            source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
+          }));
+          pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
+          return;
+        }
+        data = direct;
       }
+      if (requestSeq !== marketRequestSeqRef.current) return;
+      setMarketRates(data);
+      const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
+      pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
     },
     [serverUrl, selectedLeague, pushToast],
   );
@@ -1324,21 +1323,23 @@ export function useAppStore() {
     };
   }, [isDesktop, serverUrl]);
 
-  // Silently fetch live economy rates once on desktop startup without racing manual refreshes.
+  // A later manual refresh or league switch owns the visible result.
   useEffect(() => {
-    if (!isDesktop) return;
     let cancelled = false;
     const requestSeq = marketRequestSeqRef.current;
     if (requestSeq !== 0) return;
-    void fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET).then((direct) => {
-      if (!cancelled && requestSeq === marketRequestSeqRef.current && direct && direct.isLive) {
-        setMarketRates(direct);
+    const initialRates = isDesktop
+      ? fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET)
+      : squadApi.marketRates(serverUrl, selectedLeague);
+    void initialRates.then((data) => {
+      if (!cancelled && requestSeq === marketRequestSeqRef.current && (data?.isLive || data?.awaitingQuotes)) {
+        setMarketRates(data);
       }
-    });
+    }).catch(() => { /* The offline snapshot is already visible. */ });
     return () => {
       cancelled = true;
     };
-  }, [isDesktop, selectedLeague]);
+  }, [isDesktop, selectedLeague, serverUrl]);
 
   const addPriceAlert = useCallback(
     (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {
@@ -2174,9 +2175,9 @@ export function useAppStore() {
       setPob2State((prev) => {
         return equipActiveSlot(prev, slotId, nextSlot);
       });
-      pushToast('jade', `${parsed.name} 장착 완료`, `${parsed.mods.length}개 옵션이 시뮬레이터에 즉시 반영되었습니다.`);
+      pushToast('jade', `${parsed.name} 장착 완료`, `장비에서 읽은 문구 ${nextSlot.modLines.length}줄을 저장했습니다.`);
     },
-    [selectedBuild, pushToast],
+    [selectedBuild, pob2Bundle, pushToast],
   );
 
   const updatePob2Flask = useCallback((flaskId: string, patch: Partial<Pob2FlaskSlot>) => {

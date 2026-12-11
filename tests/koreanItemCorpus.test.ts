@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createGearSlotFromPastedItem, guessGearSlotFromItemText } from '../src/data/poe2ItemCatalog';
 import { parsePoe2ItemText } from '../src/engine/itemParser';
+import { buildPobItemText, gearSlotFromPobItemText, parsePobItemText } from '../src/engine/pobItemText';
 import { translateModLineToPob } from '../src/engine/pobKoToEn';
 import { normalizePobbInRawUrl, parsePublicShareUrl } from '../src/services/buildUrlImport';
 import type { GearSlotId } from '../src/types/pob2';
@@ -391,6 +393,64 @@ it('reads the rarity value after the Korean rarity header', () => {
   for (const [value, expected] of [['희귀', 'Rare'], ['고유', 'Unique'], ['마법', 'Magic'], ['일반', 'Normal']]) {
     expect(parsePoe2ItemText(`아이템 종류: 반지\n아이템 희귀도: ${value}\n꿈의 조각\n사파이어 반지`)?.rarity).toBe(expected);
   }
+});
+
+it('uses the rolled values in an advanced game copy and exports its original English text', () => {
+  const raw = [
+    'Item Class: Sceptres', 'Rarity: Rare', 'Test Sceptre', 'Stoic Sceptre',
+    '--------', 'Item Level: 84', '--------', 'Grants Skill: Level 19 Discipline', '--------',
+    '{ Prefix Modifier — Spirit }', '72(50-75)% increased Spirit',
+    '{ Suffix Modifier }', '+9(6-12) to all Attributes',
+    'Allies in your Presence Regenerate 95.7(50-100) Life per second',
+    'You can have any number of Companions of different types — Unscalable Value',
+  ].join('\r\n');
+  const expected = [
+    '72% increased Spirit', '+9 to all Attributes', 'Allies in your Presence Regenerate 95.7 Life per second',
+    'You can have any number of Companions of different types',
+  ];
+  const parsed = parsePoe2ItemText(raw)!;
+  expect(parsed.mods.map(m => m.text).slice(1)).toEqual(expected);
+  expect(parsed.mods.slice(1).map(m => m.numericValues)).toEqual([[72], [9], [95.7], []]);
+  const gear = gearSlotFromPobItemText('weapon', raw);
+  expect(gear.modLines.slice(1)).toEqual(expected);
+  expect(buildPobItemText(gear)).toBe(raw);
+});
+
+it('imports the two implicits from an advanced Darkness Enthroned copy', () => {
+  // PoB2 dcfa74d, spec/System/TestItemParse_spec.lua, helmet-augment clipboard fixture.
+  const raw = readFileSync('tests/fixtures/pob2/darkness-enthroned-advanced.txt', 'utf8').trimEnd();
+  const expected = ['Flasks gain 0.17 charges per Second', 'Has 1 Charm Slot'];
+  const appraisal = parsePoe2ItemText(raw)!;
+  const pob = parsePobItemText(raw);
+  expect(appraisal.mods.filter(m => m.kind === 'implicit').map(m => m.text)).toEqual(expected);
+  expect(pob.implicitLines).toEqual(expected);
+  expect(appraisal.mods.map(m => m.text)).not.toContainEqual(expect.stringMatching(/^\{/));
+  expect(pob.modLines).not.toContainEqual(expect.stringMatching(/^\{/));
+  expect(pob.explicitLines).toContain('61% increased effect of Socketed Augment Items');
+  expect(buildPobItemText(gearSlotFromPobItemText('belt', raw))).toBe(raw);
+});
+
+it('keeps modifier origins across multiple lines and clears them at the next header or divider', () => {
+  const raw = [
+    'Item Class: Rings', 'Rarity: Rare', 'Test Ring', 'Gold Ring', '--------',
+    '{ Fractured Suffix Modifier "of the Fox" }', '+7(5-9) to Dexterity', '+3 to Dexterity (fractured)',
+    '{ Desecrated Prefix Modifier "Frigid" (Tier: 6) - Damage }', 'Adds 8(7-8) to 13(12-14) Cold damage to Attacks',
+    '{ 고정 속성 }', '+4 to maximum Life', '--------', '+5 to Intelligence',
+  ].join('\n');
+  const appraisal = parsePoe2ItemText(raw)!;
+  expect(appraisal.mods.map(m => [m.kind, m.text])).toEqual([
+    ['fractured', '+7 to Dexterity'], ['fractured', '+3 to Dexterity'],
+    ['explicit', 'Adds 8 to 13 Cold damage to Attacks'], ['implicit', '+4 to maximum Life'],
+    ['explicit', '+5 to Intelligence'],
+  ]);
+  expect(parsePobItemText(raw).implicitLines).toEqual(['+4 to maximum Life']);
+});
+
+it('reads signed and decimal rolls in Korean copies and preserves editable PoB ranges', () => {
+  const raw = '아이템 종류: 반지\n아이템 희귀도: 희귀\n시험용 반지\n황금 반지\n--------\n아이템 레벨: 84\n--------\n냉기 저항 -12(-15~-10)%\n초당 생명력 19.5(10.5~20.5) 재생';
+  expect(parsePoe2ItemText(raw)?.mods.map(m => m.text)).toEqual(['냉기 저항 -12%', '초당 생명력 19.5 재생']);
+  const buildText = 'Rarity: RARE\nTest Ring\nGold Ring\nImplicits: 0\n{range:0.75}+(4-12) to Intelligence';
+  expect(parsePobItemText(buildText).modLines).toEqual(['+10 to Intelligence']);
 });
 
 it.each([

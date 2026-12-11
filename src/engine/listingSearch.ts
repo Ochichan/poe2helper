@@ -3,6 +3,7 @@ import { loadCraftDb, type LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import { parsePoe2ItemText } from './itemParser';
+import { itemCopyForParsing } from './itemCopyText';
 import { weaponDamageLabel } from './weaponDamageProperties';
 import { hasHangul, resolveUniqueForPob, translateBaseTypeToPob, translateModLineToPob } from './pobKoToEn';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
@@ -327,7 +328,7 @@ function canonicalItemClass(
 
 function koreanBaseStatLines(rawText: string): string[] {
   const result: string[] = [];
-  for (const original of rawText.replace(/\r\n/g, '\n').split('\n')) {
+  for (const original of itemCopyForParsing(rawText).split('\n')) {
     const line = original.trim();
     const damageLabel = weaponDamageLabel(line);
     if (damageLabel) {

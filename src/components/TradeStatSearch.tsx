@@ -8,12 +8,15 @@ import {
 import { officialTradeSearchUrl } from '../engine/tradeEngine';
 
 const GROUP_KO: Readonly<Record<string, string>> = {
+  pseudo: '유사',
   explicit: '비고정',
   implicit: '고정',
-  crafted: '제작',
-  fractured: '분열',
+  crafted: '제작된',
+  fractured: '분열된',
   enchant: '인챈트',
-  rune: '룬',
+  rune: '증강물',
+  desecrated: '훼손된',
+  sanctum: '성역',
   skill: '스킬',
 };
 
