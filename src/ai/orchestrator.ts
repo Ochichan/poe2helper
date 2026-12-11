@@ -157,8 +157,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   const wantsListingSearch = /매물/.test(q) && /조합|시뮬|최적|비교|추천/.test(q)
     && (Boolean(store.listingCandidates?.length) || /저장|수집|후보/.test(q));
-  if (q.startsWith('[저장 매물 조합]') || wantsListingSearch) {
-    const budget = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
+  const budget = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
+  if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budget)) {
     const floor = q.match(/(?:최소\s*원소\s*저항|(?:원소\s*)?저항)\s*(-?\d+(?:\.\d+)?)\s*%/);
     const objective = /목표\s*balanced|균형|밸런스/.test(q) ? 'balanced'
       : /ehp|생존|방어/.test(q) ? 'ehp' : /dps|화력|딜/.test(q) ? 'dps' : 'balanced';

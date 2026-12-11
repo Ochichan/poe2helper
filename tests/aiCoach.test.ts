@@ -94,6 +94,17 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(slimCtx).not.toContain('[최근 사망 로그');
   });
 
+  it.each(['거래 매물 추천해줘', '예산 1.5 Divine으로 거래 매물 추천해줘'])(
+    'preserves trade advice without a parsed Ex budget: %s', async (userText) => {
+      const store = makeMinimalStore();
+      store.listingCandidates = [{ id: 'wand', slotId: 'weapon', league: store.selectedLeague, priceEx: 18,
+        rawText: SAMPLE_CLIPBOARD_ITEMS[0].text, observedAt: '2026-12-11T05:30:00Z' }];
+      const result = await runAiTurn({ store, userText, history: [], settings: DEFAULT_AI_SETTINGS,
+        onUpdate: () => {}, onRegisterProposal: () => {} });
+      expect(result.toolTraces.map(trace => trace.name)).toContain('compute_trade_weights');
+    },
+  );
+
   it('compares only saved quotes in the selected league and applies the exact quoted item on approval', async () => {
     const store = makeMinimalStore();
     store.pob2State = createAppStartupPob2State();
