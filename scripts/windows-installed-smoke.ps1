@@ -52,7 +52,8 @@ $installed = Get-Item -LiteralPath (Join-Path $installDir 'poe2helper.exe')
 $app = Start-Process $installed.FullName -PassThru
 try {
     $setup = Find-AppControl $app '연동' ([System.Windows.Automation.ControlType]::Button)
-    $setup.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # WebView2 exposes this aria-expanded button through the expand/collapse pattern.
+    $setup.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     $checkbox = Find-AppControl $app 'AI 에이전트 CLI 제어 (wl · 개발자용)' ([System.Windows.Automation.ControlType]::CheckBox)
     $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::Off) {
