@@ -134,6 +134,8 @@ try {
       { name: '[Quality|퀄리티]', values: [['+7%', 1]] },
     ],
   });
+  releaseGem.socketedItems.unshift({ typeLine: 'Brutality I', support: true });
+  release.character.skills.push({ typeLine: 'Arc', properties: [] });
   const releaseWeapon = release.character.equipment[0];
   delete releaseWeapon.frameType;
   Object.assign(releaseWeapon, { rarity: 'Magic', frameTypeId: 'Magic', typeLine: 'Heavy Ashen Staff' });
@@ -157,11 +159,14 @@ try {
   assert.deepEqual(afterRelease.pob2State.allocatedNodeIds, []);
   assert.equal(afterRelease.pob2State.weaponSetNodes, undefined);
   assert.match(afterRelease.pob2State.formatDiagnostics.verificationBlockedReasons.join(' '), /passives/u);
+  assert.match(afterRelease.pob2State.formatDiagnostics.verificationBlockedReasons.join(' '), /레벨이 없는 젬 2개/u);
+  assert.equal(afterRelease.pob2State.skills.length, 1);
   assert.equal(afterRelease.pob2State.gear.weapon.rarity, 'magic');
   const cyclone = afterRelease.pob2State.skills.find(skill => skill.activeSkillId === 'CyclonePlayer');
   assert.ok(cyclone);
   assert.deepEqual([cyclone.gemLevel, cyclone.corruptLevel, cyclone.quality, cyclone.linkSockets], [20, 1, 7, 5]);
   assert.deepEqual(cyclone.supportIds, ['SupportRapidCastingPlayer']);
+  assert.deepEqual(cyclone.supportLevels, [1]);
   assert.ok(afterRelease.savedBuilds.length >= beforeRelease.savedBuilds.length + 1);
   releaseGem.properties[0].values = [['1 + 2', 0]];
   await picker.setInputFiles({ name: 'invalid-release.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(release)) });
@@ -175,7 +180,7 @@ try {
   assert.deepEqual((await snapshot()).pob2State, afterRelease.pob2State);
   assert.equal(rejectedLegacyCalls, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS official character: 0.5 native conversion, Korean 1.0 gem and gear properties, missing passives, and vault rollback/reload');
+  console.log('PASS official character: 0.5 native conversion, Korean 1.0 gems and gear, missing levels and passives, vault rollback/reload');
 } finally {
   await browser?.close();
   await vite?.close();
