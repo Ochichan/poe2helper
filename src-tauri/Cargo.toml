@@ -1,6 +1,6 @@
 [package]
 name = "poe2helper"
-version = "1.0.0"
+version = "1.0.1"
 description = "Wraeclast Ledger — Lightweight ToS-safe Path of Exile 2 (1.0 Conquerors of Wraeclast) companion"
 authors = ["Ochichan"]
 edition = "2021"
