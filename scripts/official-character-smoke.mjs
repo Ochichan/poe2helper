@@ -119,15 +119,26 @@ try {
   release.character.name = 'LocalJsonRelease';
   release.character.class = 'Master at Arms';
   release.character.level = 77;
-  release.character.passives.hashes = [];
-  release.character.passives.specialisations = { set1: [], set2: [], set3: [] };
-  release.character.passives.skill_overrides = {};
-  release.character.passives.mastery_effects = {};
-  release.character.passives.jewel_data = {};
-  release.character.skills[0].typeLine = 'Cyclone';
-  release.character.skills[0].baseType = 'Cyclone';
-  release.character.skills[0].baseTypeId = 'Metadata/Items/Gem/SkillGemCyclone';
-  release.character.skills[0].socketedItems = [];
+  delete release.character.passives;
+  const releaseGem = release.character.skills[0];
+  Object.assign(releaseGem, {
+    typeLine: '회오리바람',
+    baseType: '회오리바람',
+    corrupted: true,
+    gemSockets: ['W', 'W', 'W', 'W'],
+    properties: [
+      { name: '레벨', values: [['22', 1]] },
+      { name: '', values: [['20 레벨 (젬, 최대)', 0]] },
+      { name: '', values: [['타락으로 인한 레벨 +1', 1]] },
+      { name: '', values: [['+1 레벨 (아이템)', 1]] },
+      { name: '[Quality|퀄리티]', values: [['+7%', 1]] },
+    ],
+  });
+  releaseGem.socketedItems.unshift({ typeLine: 'Brutality I', support: true });
+  release.character.skills.push({ typeLine: 'Arc', properties: [] });
+  const releaseWeapon = release.character.equipment[0];
+  delete releaseWeapon.frameType;
+  Object.assign(releaseWeapon, { rarity: 'Magic', frameTypeId: 'Magic', typeLine: 'Heavy Ashen Staff' });
   rejectLegacyCalls = true;
   const beforeRelease = await snapshot();
   await picker.setInputFiles({
@@ -147,14 +158,29 @@ try {
   assert.equal(afterRelease.pob2State.level, 77);
   assert.deepEqual(afterRelease.pob2State.allocatedNodeIds, []);
   assert.equal(afterRelease.pob2State.weaponSetNodes, undefined);
-  assert.ok(afterRelease.pob2State.skills.some(skill => skill.activeSkillId === 'CyclonePlayer'));
+  assert.match(afterRelease.pob2State.formatDiagnostics.verificationBlockedReasons.join(' '), /passives/u);
+  assert.match(afterRelease.pob2State.formatDiagnostics.verificationBlockedReasons.join(' '), /레벨이 없는 젬 2개/u);
+  assert.equal(afterRelease.pob2State.skills.length, 1);
+  assert.equal(afterRelease.pob2State.gear.weapon.rarity, 'magic');
+  const cyclone = afterRelease.pob2State.skills.find(skill => skill.activeSkillId === 'CyclonePlayer');
+  assert.ok(cyclone);
+  assert.deepEqual([cyclone.gemLevel, cyclone.corruptLevel, cyclone.quality, cyclone.linkSockets], [20, 1, 7, 5]);
+  assert.deepEqual(cyclone.supportIds, ['SupportRapidCastingPlayer']);
+  assert.deepEqual(cyclone.supportLevels, [1]);
   assert.ok(afterRelease.savedBuilds.length >= beforeRelease.savedBuilds.length + 1);
+  releaseGem.properties[0].values = [['1 + 2', 0]];
+  await picker.setInputFiles({ name: 'invalid-release.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(release)) });
+  await page.getByText('캐릭터 JSON 가져오기 실패', { exact: true }).waitFor();
+  const failedRelease = await snapshot();
+  assert.deepEqual(failedRelease.pob2State, afterRelease.pob2State);
+  assert.deepEqual(failedRelease.savedBuilds, afterRelease.savedBuilds);
+  assert.equal(failedRelease.activeSavedBuildId, afterRelease.activeSavedBuildId);
   await page.reload();
   await page.getByRole('navigation', { name: '주요 기능 메뉴' }).waitFor();
   assert.deepEqual((await snapshot()).pob2State, afterRelease.pob2State);
   assert.equal(rejectedLegacyCalls, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS official character: 0.5 native conversion, failure rollback, and 1.0 browser vault import without any legacy bridge call');
+  console.log('PASS official character: 0.5 native conversion, Korean 1.0 gems and gear, missing levels and passives, vault rollback/reload');
 } finally {
   await browser?.close();
   await vite?.close();

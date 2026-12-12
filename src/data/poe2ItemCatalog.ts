@@ -5,6 +5,7 @@ import {
   sameBuildConfig,
 } from '../engine/buildConfigEngine';
 import { gearTextSignature } from '../engine/pobItemText';
+import { itemCopyForParsing } from '../engine/itemCopyText';
 import { readWeaponDamageProperties } from '../engine/weaponDamageProperties';
 import { DEFAULT_PATCH_05_ESTIMATE_RULES } from './pob2Defaults';
 import type {
@@ -927,7 +928,7 @@ export function equipUniqueToSlot(unique: Poe2UniqueItemDef, targetSlot: GearSlo
 
 export function extractPoe2ItemNumbers(rawText: string): Partial<EquippedGearSlot> {
   const patch: Partial<EquippedGearSlot> = {};
-  const lines = rawText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim());
+  const lines = itemCopyForParsing(rawText).split('\n').map((l) => l.trim());
   const { physical, elemental } = readWeaponDamageProperties(lines);
   if (physical) {
     patch.physMin = physical.min;

@@ -502,6 +502,7 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
       economyLeagues: [
         { name: 'Conquerors of Wraeclast', hardcore: false, isPrivate: false },
         { name: 'Private Test', hardcore: false, isPrivate: true },
+        { name: 'Early Access', hardcore: false, indexed: false },
       ],
     });
     const scoutLeagues = parsePoe2ScoutLeagues([
@@ -516,6 +517,9 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(mergedLeagues[0].slug).toBe('Conquerors of Wraeclast');
     expect(mergedLeagues[0].isLive).toBe(true);
     expect(mergedLeagues[0].divineExRate).toBe(128.5);
+    expect(mergedLeagues.some((l) => l.slug === 'Early Access')).toBe(false);
+    expect(mergedLeagues.filter((l) => l.labelKo === '하드코어 정복자').map((l) => l.slug))
+      .toEqual(['HC Conquerors of Wraeclast']);
     expect(mergedLeagues.some((l) => l.slug === 'Private Test')).toBe(false);
     expect(mergedLeagues.some((l) => l.slug === 'Old Archived League')).toBe(false);
     expect(mergedLeagues.some((l) => l.slug === 'Standard')).toBe(true);

@@ -115,3 +115,16 @@ The planner routed a 1.0-tree build imported from Live to PTR. For the following
 | Cyclone 20, Bastard Sword selected | The creator displayed 12–22 at 1.25 APS. Equipping it produced Iron Greatsword, 13–23 at 1.35 APS. The resulting 62.37 DPS belongs to that substituted weapon. |
 
 The earlier Lightning Arrow smoke case reproduced on PTR with a level-1 Shadow, level-20 gem, and a quality-20 Crude Bow displaying 7–11 at 1.20 APS. The sidebar showed skill DPS 2, 20% hit chance, 40 mana cost and 48 EHP. The import results establish the listed fixtures only. The Cyclone weapon substitution and solo-sword result leave full 1.0.0.2 calculations unverified.
+
+### Solved Exile Live after the 1.0 PTR closed
+
+At 22:18:39 UTC on December 11 the PTR pointer reported `graduated` for tree `1_0`. The PTR URL opened Live. Its engine manifest identified PoB commit `7d150589c` and manifest `c7feaad5e0ce260c`. We imported level-90, unallocated builds with normal weapons, guaranteed hits and zero crit, then read **Calcs → Unbuffed → Skill DPS**. [PTR pointer](https://e4-poe2-ptr-pointer.solvedexile.com/) · [Live planner](https://app.solvedexile.com/poe2) · [Engine manifest](https://app.solvedexile.com/data/poe2/engine-manifest.json?v=cc40dcb6ee53)
+
+| Skill and equipped weapon | Live primary attack | Control |
+|---|---|---|
+| Cyclone 20, Bastard Sword, 12–22 physical at 1.25 APS | 39.19 DPS with or without Brutality I | The unrounded primary hit is 9.52 at 4.125 attacks/s, or 39.27 DPS. Live's displayed 7–12 hit gives a mean of 9.5 and rounds to 39.19 DPS at the same rate. |
+| Cyclone 20, Gothic Sword, empty off hand | 120 DPS | The gem requires dual-wielded swords or a two-handed sword. [Cyclone requirements](https://poe2db.tw/us/Cyclone) |
+| Siphoning Strike 31, Wrapped Quarterstaff, 7–12 physical at displayed 1.40 APS | 38 average hit, 53.2 DPS | The archive's 714 ms attack time gives 53.2213 DPS. |
+| Siphoning Strike 20, same staff | 30.8 DPS both alone and with Brutality I. Mana cost rose from 47 to 56. | With the same inputs the earlier PTR returned 38.5 DPS with Brutality I. |
+
+The ExileData `1.0.0.2.3` data and passive-tree archives matched all 1,110 manifest entries. Compared with `1.0.0.2`, 5,500 normalized base rows changed only their source and version metadata. Four stat-description files added 22 trade references across 19 existing translation rules. The skill, weapon, mod and rune data used for these attacks were byte-identical. In PoB2 dev `dcfa74d`, 7,880 of the 8,440 primary attack level rows matched the client coefficients and speed modifiers. The remaining 560 rows had no matching level entry. Its native runtime still returned 0 DPS for the valid two-handed Cyclone build. These measurements cover primary attacks only. [ExileData manifest](https://data.exiledata.dev/poe2/1.0.0.2.3/manifest.json) · [PoB2 dev revision](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/commit/dcfa74d121b8c4763270b2524bf000428176a774)

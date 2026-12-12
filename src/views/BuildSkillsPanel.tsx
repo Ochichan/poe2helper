@@ -1,4 +1,5 @@
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
+import { gemLevelWithCorruption } from '../engine/gemLevel';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
@@ -145,7 +146,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const activeRow = skillsSummary.rows.find((r) => r.setupId === activeSetup.id);
   const disabledSet = new Set(activeSetup.disabledSupportIndices ?? []);
   const releaseData = report.calculation.gameVersion === spellIntrinsicsSource.gameVersion;
-  const spellIntrinsic = releaseData ? getSpellIntrinsic(activeSetup.activeSkillId, activeSetup.gemLevel) : null;
+  const spellIntrinsic = releaseData ? getSpellIntrinsic(activeSetup.activeSkillId, gemLevelWithCorruption(activeSetup)) : null;
   const spellIntrinsicExclusion = releaseData ? getSpellIntrinsicExclusion(activeSetup.activeSkillId) : null;
   const maxGemLevel = bundle.tree.version === '1_0' ? 40 : 30;
 
@@ -489,7 +490,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
               <label className="calc-field">
-                {completeDpsAvailable ? `기본 젬 레벨 (장비 +${report.effectiveGemLevel - activeSetup.gemLevel})` : '계산할 젬 레벨'}
+                {completeDpsAvailable ? `기본 젬 레벨 (유효 ${report.effectiveGemLevel})` : '기본 젬 레벨'}
+                {activeSetup.corruptLevel ? ` · 타락 ${activeSetup.corruptLevel > 0 ? '+' : ''}${activeSetup.corruptLevel}` : ''}
                 <input
                   type="number"
                   min={1}

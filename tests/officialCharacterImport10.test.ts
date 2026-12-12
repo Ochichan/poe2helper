@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { importOfficialCharacterJson } from '../src/engine/officialCharacterImport';
 import { isCompleteBuildState } from '../src/engine/buildStateGuard';
+import { calculatePob2Build } from '../src/engine/pob2Engine';
+import { selectedSpellIntrinsic, spellIntrinsicForReport } from '../src/engine/spellIntrinsics';
 import { setPob2Transport } from '../src/services/pob2Bridge';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
@@ -219,5 +221,177 @@ describe('official character import with the selected 1.0 release bundle', () =>
     fixture.character.skills[0].socketedItems = ['not-an-item'];
 
     await expect(importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle)).rejects.toThrow('socketedItems');
+  });
+
+  it('reads Korean gem properties and linked quality labels for both active and support gems', async () => {
+    const fixture = releaseFixture();
+    const gem = fixture.character.skills[0];
+    gem.properties = [
+      { name: '레벨', values: [['18', 0]] },
+      { name: '[Quality|퀄리티]', values: [['+7%', 1]] },
+    ];
+    gem.socketedItems[0].properties = [
+      { name: '레벨', values: [['2', 0]] },
+      { name: '[Quality]', values: [['+4%', 1]] },
+    ];
+    const { state } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.skills[0]).toMatchObject({ gemLevel: 18, quality: 7, supportLevels: [2], supportQualities: [4] });
+  });
+
+  it('keeps base and corruption levels separate from equipment bonuses for both gems', async () => {
+    const fixture = releaseFixture();
+    const gem = fixture.character.skills[0];
+    gem.corrupted = true;
+    gem.properties = [
+      { name: 'Level', values: [['22', 1]] },
+      { name: '', values: [['20 Levels from Gem (Max)', 0]] },
+      { name: '', values: [['+1 Level from Corruption', 1]] },
+      { name: '', values: [['+1 Level from Item', 1]] },
+    ];
+    const support = gem.socketedItems[0];
+    support.corrupted = true;
+    support.properties = [
+      { name: '레벨', values: [['1', 0]] },
+      { name: '', values: [['2 레벨 (젬)', 0]] },
+      { name: '', values: [['타락으로 인한 레벨 -1', 1]] },
+    ];
+    const { state, warnings } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.skills[0]).toMatchObject({ gemLevel: 20, corruptLevel: 1, supportLevels: [2], supportCorruptLevels: [-1] });
+    expect(warnings.join(' ')).not.toContain('타락 레벨');
+    support.properties.pop();
+    const unknown = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(unknown.warnings.join(' ')).toContain('타락');
+    expect(unknown.state.skills[0].supportCorruptLevels).toBeUndefined();
+    gem.properties.splice(1, 1);
+    const displayed = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(displayed.state.skills[0].gemLevel).toBe(22);
+    expect(displayed.state.skills[0].corruptLevel).toBeUndefined();
+  });
+
+  it.each([['Level', '1 + 2'], ['Level', '12%'], ['Quality', 'unknown']])('rejects malformed %s value %s', async (name, value) => {
+    const fixture = releaseFixture();
+    fixture.character.skills[0].properties.find((row: { name: string }) => row.name === name).values = [[value, 0]];
+    await expect(importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle)).rejects.toThrow(name);
+  });
+
+  it('retains valid groups, equipment, socket capacity and aligned support metadata when levels are absent', async () => {
+    const fixture = releaseFixture();
+    fixture.character.passives = { hashes: [] };
+    const gem = fixture.character.skills[0];
+    const support = gem.socketedItems[0];
+    gem.socketedItems.unshift({ typeLine: 'Rapid Casting I', properties: [] });
+    support.properties.push({ name: 'Quality', values: [['+31%', 0]] });
+    fixture.character.skills.unshift({ typeLine: 'Arc' });
+    const { state, limitations } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.skills).toHaveLength(1);
+    expect(state.skills[0]).toMatchObject({
+      id: state.activeSkillSetupId, activeSkillId: 'CyclonePlayer', linkSockets: 3,
+      supportIds: ['SupportBrutalityPlayer'], supportLevels: [2], supportQualities: [31],
+    });
+    expect(state.gear.weapon.baseType).toBe('Gothic Sword');
+    expect(limitations.join(' ')).toMatch(/Arc.*레벨/);
+    expect(limitations.join(' ')).toMatch(/Rapid Casting I.*레벨/);
+    expect(state.formatDiagnostics?.verificationBlockedReasons?.join(' ')).toContain('레벨');
+    expect(isCompleteBuildState(state)).toBe(true);
+  });
+
+  it('recovers base level and corruption from detailed rows without the displayed level', async () => {
+    const fixture = releaseFixture();
+    const gem = fixture.character.skills[0];
+    gem.properties = [
+      { name: '', values: [['20 레벨 (젬, 최대)', 0]] },
+      { name: '', values: [['타락으로 인한 레벨 +1', 1]] },
+      { name: 'Quality', values: [['40%', 0]] },
+    ];
+    gem.socketedItems[0].properties = [{ name: '', values: [['2 Levels from Gem', 0]] }];
+    const { state } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.skills[0]).toMatchObject({ gemLevel: 20, corruptLevel: 1, quality: 40, supportLevels: [2] });
+  });
+
+  it('rejects a character with no usable level and rejects corrupted property rows', async () => {
+    const fixture = releaseFixture();
+    const gem = fixture.character.skills[0];
+    delete gem.properties;
+    await expect(importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle)).rejects.toThrow('레벨');
+    gem.properties = [{ name: 'Level', values: [['20', 0]] }];
+    const support = gem.socketedItems[0];
+    for (const properties of ['bad', [null], [{ name: 'Level', values: [] }], [{ name: 'Quality', values: [['41%', 0]] }]]) {
+      support.properties = properties;
+      await expect(importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle)).rejects.toThrow(/properties|Level|Quality/);
+    }
+  });
+
+  it('imports skills and gear when the optional passive payload is absent and records the gap', async () => {
+    const fixture = releaseFixture();
+    delete fixture.character.passives;
+    const result = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(result.state.skills[0].activeSkillId).toBe('CyclonePlayer');
+    expect(result.state.gear.weapon.baseType).toBe('Gothic Sword');
+    expect(result.state.allocatedNodeIds).toEqual([]);
+    expect(result.limitations.join(' ')).toContain('passives');
+    expect(result.state.formatDiagnostics?.verificationBlockedReasons?.join(' ')).toContain('passives');
+    fixture.character.passives = { hashes: [] };
+    const empty = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(empty.state.formatDiagnostics).toBeUndefined();
+    fixture.character.passives = {};
+    await expect(importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle)).rejects.toThrow('passives.hashes');
+  });
+
+  it('preserves available support sockets even when only one is occupied', async () => {
+    const fixture = releaseFixture();
+    fixture.character.skills[0].gemSockets = ['W', 'W', 'W', 'W'];
+    const { state } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.skills[0]).toMatchObject({ linkSockets: 5, supportIds: ['SupportBrutalityPlayer'] });
+    delete fixture.character.skills[0].gemSockets;
+    fixture.character.skills[0].sockets = [{ type: 'gem' }, { type: 'gem' }, { type: 'gem' }, { type: 'rune' }];
+    const typed = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(typed.state.skills[0].linkSockets).toBe(4);
+  });
+
+  it.each([[1, 21, 59], [-1, 19, 53]])('applies the imported corruption modifier %i once to the local report', async (delta, expectedLevel, coefficient) => {
+    const fixture = releaseFixture();
+    fixture.character.passives = { hashes: [] };
+    fixture.character.equipment = [];
+    const gem = fixture.character.skills[0];
+    gem.socketedItems = [];
+    gem.properties = [
+      { name: 'Level', values: [[String(expectedLevel), 1]] },
+      { name: '', values: [['20 Levels from Gem (Max)', 0]] },
+      { name: '', values: [[String(delta) + ' Level from Corruption', 1]] },
+    ];
+    const readReport = async () => {
+      const { state } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+      return { state, report: calculatePob2Build(releaseBundle.tree, releaseBundle.gems, releaseBundle.socketables, state) };
+    };
+    const attack = await readReport();
+    expect(attack.state.skills[0].gemLevel).toBe(20);
+    expect(attack.report.effectiveGemLevel).toBe(expectedLevel);
+    expect(attack.report.calculation.verifiedBaseMultiplierPct).toBe(coefficient);
+    gem.baseTypeId = releaseBundle.gems.guideGemIds?.ArcPlayer;
+    const spell = await readReport();
+    expect(selectedSpellIntrinsic(spell.state, spell.report.calculation.gameVersion)?.level).toBe(expectedLevel);
+    expect(spellIntrinsicForReport(spell.report)?.level).toBe(expectedLevel);
+  });
+
+  it.each(['Normal', 'Magic', 'Rare', 'Unique'])('reads %s equipment rarity without a legacy frame number', async rarity => {
+    const fixture = releaseFixture();
+    const weapon = fixture.character.equipment[0];
+    delete weapon.frameType;
+    weapon.rarity = rarity;
+    weapon.frameTypeId = rarity;
+    const result = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(result.state.gear.weapon.rarity).toBe(rarity.toLowerCase());
+    expect(buildPobItemText(result.state.gear.weapon)).toContain('Rarity: ' + rarity.toUpperCase());
+  });
+
+  it('uses frameTypeId when rarity is omitted and preserves linked equipment quality', async () => {
+    const fixture = releaseFixture();
+    const weapon = fixture.character.equipment[0];
+    delete weapon.frameType;
+    weapon.frameTypeId = 'Unique';
+    weapon.properties.push({ name: '[Quality|퀄리티]', values: [['+13%', 1]] });
+    const { state } = await importOfficialCharacterJson(JSON.stringify(fixture), releaseBundle);
+    expect(state.gear.weapon.rarity).toBe('unique');
+    expect(buildPobItemText(state.gear.weapon)).toMatch(/Quality: \+?13/u);
   });
 });

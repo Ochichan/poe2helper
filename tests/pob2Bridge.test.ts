@@ -9,7 +9,7 @@ import {
   setPob2Transport,
   type Pob2Transport,
 } from '../src/services/pob2Bridge';
-import { fingerprintOf } from '../src/store/usePobPrecise';
+import { fingerprintOf, requestPreciseOutputs, resetPobPreciseForTests } from '../src/store/usePobPrecise';
 import { fmtCompact, fmtInt, fmtSigned, headlineDps } from '../src/views/build/pobFormat';
 import { POB_SLOT_OF_GEAR, pobItemTypeKo, pobSlotKo } from '../src/views/build/pobSlots';
 
@@ -112,6 +112,27 @@ describe('pob2Bridge', () => {
 });
 
 describe('precise engine helpers', () => {
+  it('drops a late 0.5 load result on a mode switch and reloads when the build becomes active again', async () => {
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const xml = '<PathOfBuilding2/>';
+    const build = { xml, fingerprint: fingerprintOf(xml) };
+    resetPobPreciseForTests();
+    setPob2Transport(fakeTransport(method => {
+      calls.push(method);
+      if (method === 'loadBuild' && calls.length === 1) controller.abort();
+      return method === 'loadBuild' ? { warnings: [] } : { player: { Life: 100 } };
+    }));
+
+    await expect(requestPreciseOutputs(build, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(requestPreciseOutputs(build, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toEqual(['loadBuild']);
+    const resumed = await requestPreciseOutputs(build, new AbortController().signal);
+    expect(resumed.outputs.player.Life).toBe(100);
+    expect(calls).toEqual(['loadBuild', 'loadBuild', 'outputs']);
+    resetPobPreciseForTests();
+  });
+
   it('fingerprints two exports differently and the same export identically', () => {
     const a = fingerprintOf('<PathOfBuilding2 level="90"/>');
     expect(fingerprintOf('<PathOfBuilding2 level="90"/>')).toBe(a);

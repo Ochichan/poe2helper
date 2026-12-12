@@ -37,7 +37,7 @@ function unique(lines: string[]): string[] {
   return [...new Set(lines.map((line) => line.trim()).filter(Boolean))];
 }
 
-function recordArray(value: unknown, path: string, max: number): JsonRecord[] {
+function recordArray(value: unknown, path: string, max = Infinity): JsonRecord[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max || !value.every(isRecord)) {
     throw new OfficialCharacter10Error(`${path} 배열 형식을 확인해 주세요.`);
@@ -59,14 +59,59 @@ function resolveClass(raw: string, bundle: LoadedPob2Bundle): { classId: string;
   return null;
 }
 
-function propertyNumber(item: JsonRecord, propertyName: string, required: boolean): number | null {
-  const properties = Array.isArray(item.properties) ? item.properties : [];
-  const property = properties.find((candidate) => isRecord(candidate) && text(candidate.name).toLowerCase() === propertyName.toLowerCase());
-  if (!isRecord(property) || !Array.isArray(property.values) || !Array.isArray(property.values[0])) {
-    return required ? null : 0;
+function displayText(value: unknown): string {
+  return text(value)
+    .replace(/<[\w-]+>\{([^{}]+)\}/gu, '$1')
+    .replace(/\[([^\[\]|]+)(?:\|([^\[\]]+))?\]/gu, (_, key: string, label?: string) => label ?? key);
+}
+
+function propertyLabel(value: unknown): string {
+  const label = displayText(value);
+  if (label === '레벨') return 'Level';
+  if (label === '퀄리티') return 'Quality';
+  return label;
+}
+
+function firstPropertyValue(row: JsonRecord | undefined): string {
+  const value = Array.isArray(row?.values) && Array.isArray(row.values[0]) ? row.values[0][0] : undefined;
+  return typeof value === 'number' ? String(value) : displayText(value);
+}
+
+function readGemProperties(item: JsonRecord, label: string, warnings: string[]) {
+  const rows = recordArray(item.properties, label + '.properties');
+  function numberProperty(name: string, min: number, max: number): number | undefined {
+    const row = rows.find(entry => propertyLabel(entry.name).toLowerCase() === name.toLowerCase());
+    if (!row) return undefined;
+    const match = firstPropertyValue(row).match(/^([+-]?\d+)(%?)(?:\s+\([^()]*\))*$/u);
+    const value = match && (name === 'Quality' || !match[2]) ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      throw new OfficialCharacter10Error(label + '의 ' + name + ' 속성을 확인해 주세요.');
+    }
+    return value;
   }
-  const parsed = Number(String(property.values[0][0] ?? '').replace(/[^\d.-]/gu, ''));
-  return Number.isFinite(parsed) ? parsed : required ? null : 0;
+
+  // The displayed level can already include item, support and corruption bonuses.
+  let baseLevel: number | undefined;
+  let corruption: number | undefined;
+  for (const row of rows) {
+    const value = firstPropertyValue(row);
+    const base = value.match(/^(\d+) (?:Levels? from Gem(?: \(Max\))?|레벨 \(젬(?:, 최대)?\))$/u);
+    if (base) baseLevel = Number(base[1]);
+    const delta = value.match(/^([+-]?\d+) Levels? from Corruption$/u) ?? value.match(/^타락으로 인한 레벨 ([+-]?\d+)$/u);
+    if (delta) corruption = Number(delta[1]);
+  }
+  const displayed = numberProperty('Level', 1, baseLevel === undefined ? 40 : Number.MAX_SAFE_INTEGER);
+  const quality = numberProperty('Quality', 0, 40) ?? 0;
+  const level = baseLevel ?? displayed;
+  if ((level !== undefined && (level < 1 || level > 40)) || (corruption !== undefined && Math.abs(corruption) > 10)) {
+    throw new OfficialCharacter10Error(label + '의 Level 상세 수치를 확인해 주세요.');
+  }
+  if (level === undefined) return null;
+  if ((item.corrupted === true || item.doubleCorrupted === true || corruption !== undefined) &&
+      (baseLevel === undefined || corruption === undefined)) {
+    warnings.push(label + '의 타락 레벨을 구분할 내역이 부족해 별도 증감을 적용하지 않았습니다.');
+  }
+  return { level, quality, corruption: baseLevel === undefined ? 0 : corruption ?? 0 };
 }
 
 function metadataId(item: JsonRecord): string {
@@ -96,12 +141,13 @@ function preferredNamedGem<T extends { id: string; name: string; nameKo: string 
   return null;
 }
 
-function readSkills(character: JsonRecord, bundle: LoadedPob2Bundle, warnings: string[], limitations: string[]): SkillLinkSetup[] {
+function readSkills(character: JsonRecord, bundle: LoadedPob2Bundle, warnings: string[], limitations: string[]) {
   const released = bundle.gems.guideGemIds ?? {};
   const guideByItem = guideEffectsByItem(released);
   const primaryEffects = new Set(guideByItem.values());
   const sourceSkills = character.skills as JsonRecord[];
   const skills: SkillLinkSetup[] = [];
+  let missingLevels = 0;
   for (let index = 0; index < sourceSkills.length; index += 1) {
     const source = sourceSkills[index];
     const active = preferredNamedGem(source, bundle.gems.activeSkills, guideByItem, primaryEffects);
@@ -109,65 +155,65 @@ function readSkills(character: JsonRecord, bundle: LoadedPob2Bundle, warnings: s
       limitations.push(`스킬 '${gemName(source) || `#${index + 1}`}'은 1.0 젬 카탈로그에 하나로 매핑되지 않아 제외했습니다.`);
       continue;
     }
-    const gemLevel = propertyNumber(source, 'Level', true);
-    if (gemLevel === null || !Number.isInteger(gemLevel) || gemLevel < 1 || gemLevel > 40) {
-      throw new OfficialCharacter10Error(`스킬 '${active.name}'의 Level 속성을 확인해 주세요.`);
-    }
-    const quality = propertyNumber(source, 'Quality', false) ?? 0;
-    if (!Number.isInteger(quality) || quality < 0 || quality > 30) {
-      throw new OfficialCharacter10Error(`스킬 '${active.name}'의 Quality 속성을 확인해 주세요.`);
-    }
+    const gem = readGemProperties(source, `스킬 '${active.name}'`, warnings);
     const sourceSupports = recordArray(source.socketedItems, `character.skills[${index}].socketedItems`, 20);
+    const sockets = source.gemSockets;
+    if (sockets != null && (!Array.isArray(sockets) || !sockets.every(socket => socket === 'W'))) {
+      throw new OfficialCharacter10Error(active.name + '의 gemSockets 배열을 확인해 주세요.');
+    }
+    if (!gem) {
+      limitations.push(`스킬 '${active.name}'의 레벨이 없어 해당 스킬과 연결된 보조 젬을 제외했습니다.`);
+      missingLevels++;
+      continue;
+    }
     const supportIds: string[] = [];
     const supportLevels: number[] = [];
     const supportQualities: number[] = [];
+    const supportCorruptLevels: number[] = [];
     for (const supportSource of sourceSupports.slice(0, 5)) {
       const support = preferredNamedGem(supportSource, bundle.gems.supportGems, guideByItem, primaryEffects);
       if (!support) {
         limitations.push(`'${active.name}'의 보조 젬 '${gemName(supportSource) || '이름 없음'}'을 매핑하지 못해 제외했습니다.`);
         continue;
       }
-      const supportLevel = propertyNumber(supportSource, 'Level', true);
-      if (supportLevel === null || !Number.isInteger(supportLevel) || supportLevel < 1 || supportLevel > 40) {
-        throw new OfficialCharacter10Error(`보조 젬 '${support.name}'의 Level 속성을 확인해 주세요.`);
-      }
-      const supportQuality = propertyNumber(supportSource, 'Quality', false) ?? 0;
-      if (!Number.isInteger(supportQuality) || supportQuality < 0 || supportQuality > 30) {
-        throw new OfficialCharacter10Error(`보조 젬 '${support.name}'의 Quality 속성을 확인해 주세요.`);
+      const supportGem = readGemProperties(supportSource, `보조 젬 '${support.name}'`, warnings);
+      if (!supportGem) {
+        limitations.push(`'${active.name}'에 연결된 보조 젬 '${support.name}'의 레벨이 없어 이 젬을 제외했습니다.`);
+        missingLevels++;
+        continue;
       }
       supportIds.push(support.id);
-      supportLevels.push(supportLevel);
-      supportQualities.push(supportQuality);
+      supportLevels.push(supportGem.level);
+      supportQualities.push(supportGem.quality);
+      supportCorruptLevels.push(supportGem.corruption);
     }
-    if (sourceSupports.length > 5) limitations.push(`'${active.name}'의 여섯 번째 이후 보조 젬은 앱의 6링크 한도를 넘어 제외했습니다.`);
-    if (source.corrupted === true || sourceSupportCorrupted(sourceSupports)) {
-      warnings.push(`'${active.name}' 링크에 타락 표시가 있지만 타락 레벨 증감은 응답에 없어 적용하지 않았습니다.`);
-    }
+    const typedSockets = Array.isArray(source.sockets) ? source.sockets.filter(slot => isRecord(slot) && slot.type === 'gem').length : 0;
+    const supportSlots = Math.max(sourceSupports.length, sockets?.length ?? typedSockets);
+    if (supportSlots > 5) limitations.push(active.name + '의 여섯 번째 이후 보조 소켓은 앱의 6링크 한도를 넘어 제외했습니다.');
     const weaponSet = Number(source.weaponSet ?? source.weapon_set);
     const ownedSet = weaponSet === 1 || weaponSet === 2 || weaponSet === 3 ? weaponSet : undefined;
     skills.push({
       id: `official-release-skill-${index + 1}`,
       nameKo: active.nameKo,
       activeSkillId: active.id,
-      gemLevel,
-      quality,
-      linkSockets: Math.max(2, Math.min(6, supportIds.length + 1)) as SkillLinkSetup['linkSockets'],
+      gemLevel: gem.level,
+      quality: gem.quality,
+      ...(gem.corruption ? { corruptLevel: gem.corruption } : {}),
+      linkSockets: Math.max(2, Math.min(6, supportSlots + 1)) as SkillLinkSetup['linkSockets'],
       supportIds,
       ...(supportLevels.length > 0 ? { supportLevels } : {}),
       ...(supportQualities.some((value) => value !== 0) ? { supportQualities } : {}),
+      ...(supportCorruptLevels.some((value) => value !== 0) ? { supportCorruptLevels } : {}),
       enabled: true,
       groupName: '공식 캐릭터',
       ...(ownedSet ? { weaponSet: ownedSet } : {}),
     });
   }
   if (skills.length === 0) {
+    if (missingLevels) throw new OfficialCharacter10Error('레벨을 확인할 수 있는 활성 스킬이 없습니다.');
     throw new OfficialCharacter10Error('1.0 젬 카탈로그에 매핑할 수 있는 활성 스킬이 없습니다. 원본 skills 항목을 확인해 주세요.');
   }
-  return skills;
-}
-
-function sourceSupportCorrupted(supports: JsonRecord[]): boolean {
-  return supports.some((support) => support.corrupted === true);
+  return { skills, missingLevels };
 }
 
 function itemClass(baseType: string, item: JsonRecord, bundle: LoadedPob2Bundle): string {
@@ -181,7 +227,7 @@ function modDescription(value: unknown): string {
 
 function propertyLine(value: unknown): string {
   if (!isRecord(value)) return '';
-  const name = text(value.name);
+  const name = propertyLabel(value.name);
   if (!name || !Array.isArray(value.values)) return '';
   const parts = value.values
     .filter(Array.isArray)
@@ -190,7 +236,12 @@ function propertyLine(value: unknown): string {
   return parts.length > 0 ? `${name}: ${parts.join(', ')}` : '';
 }
 
-function rarity(frameType: unknown): string {
+function rarity(item: JsonRecord): string {
+  for (const field of [item.rarity, item.frameTypeId]) {
+    const value = text(field).toUpperCase();
+    if (['NORMAL', 'MAGIC', 'RARE', 'UNIQUE'].includes(value)) return value;
+  }
+  const frameType = item.frameType;
   if (frameType === 0) return 'NORMAL';
   if (frameType === 1) return 'MAGIC';
   if (frameType === 3) return 'UNIQUE';
@@ -236,7 +287,7 @@ function importedGearSlot(slotId: GearSlotId, item: JsonRecord, bundle: LoadedPo
   if (item.corrupted === true) {
     limitations.push(`장비 '${name}'의 일반 타락 여부는 현재 장비 상태 모델에 저장하지 않습니다.`);
   }
-  const itemRarity = rarity(item.frameType);
+  const itemRarity = rarity(item);
   const equipmentClass = itemClass(baseType, item, bundle);
   const lines = [
     ...(equipmentClass ? [`Item Class: ${equipmentClass}`] : []),
@@ -377,6 +428,7 @@ export function importOfficialCharacter10(
   character: JsonRecord,
   bundle: LoadedPob2Bundle,
   inheritedLimitations: string[],
+  missingPassives: boolean,
 ): OfficialCharacter10Result {
   const name = character.name as string;
   const className = character.class as string;
@@ -385,7 +437,7 @@ export function importOfficialCharacter10(
   if (!resolvedClass) throw new OfficialCharacter10Error(`1.0 트리에서 클래스 또는 전직 '${className}'을 찾지 못했습니다.`);
   const warnings: string[] = [];
   const limitations = [...inheritedLimitations];
-  const skills = readSkills(character, bundle, warnings, limitations);
+  const { skills, missingLevels } = readSkills(character, bundle, warnings, limitations);
   const { gear, weaponSet2, weaponSet3 } = readGear(character, bundle, limitations);
 
   const passives = character.passives as JsonRecord;
@@ -412,16 +464,20 @@ export function importOfficialCharacter10(
   limitations.push('공식 응답에 계산 추정 토글이 없어 두 실험 옵션을 비활성 상태로 초기화했습니다.');
   limitations.push('1.0 직접 가져오기는 원본 필드 보존 범위만 검증하며 전체 DPS를 검증한 것으로 표시하지 않습니다.');
 
+  const missingPassiveReason = '원본에 passives가 없어 패시브 배분과 퀘스트 보상을 확인할 수 없습니다.';
+  if (missingPassives) limitations.push(missingPassiveReason);
   const verificationBlockedReasons = unique([
+    ...(missingPassives ? [missingPassiveReason] : []),
+    ...(missingLevels ? [`원본에 레벨이 없는 젬 ${missingLevels}개를 제외해 전체 빌드를 검산할 수 없습니다.`] : []),
     ...(unknownNodeIds.length > 0 ? [`현재 트리에 없는 패시브 ID가 ${unknownNodeIds.length}개 있습니다.`] : []),
     ...(duplicateNodeIds.length > 0 ? [`여러 무기 세트에 중복된 패시브 ID가 ${duplicateNodeIds.length}개 있습니다.`] : []),
   ]);
-  const diagnostics: Pob2FormatDiagnostics | undefined = unknownNodeIds.length > 0 || duplicateNodeIds.length > 0
+  const diagnostics: Pob2FormatDiagnostics | undefined = verificationBlockedReasons.length > 0
     ? {
         source: 'official_character',
         ...(unknownNodeIds.length > 0 ? { unknownNodeIds } : {}),
         ...(duplicateNodeIds.length > 0 ? { duplicateNodeIds } : {}),
-        ...(verificationBlockedReasons.length > 0 ? { verificationBlockedReasons } : {}),
+        verificationBlockedReasons,
       }
     : undefined;
   const hasWeaponSets = sets.set1.length > 0 || sets.set2.length > 0 || sets.set3.length > 0;

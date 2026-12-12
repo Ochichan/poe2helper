@@ -4,6 +4,7 @@ import {
   SPELL_INTRINSICS_SOURCE,
 } from '../data/spellIntrinsics.generated';
 import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
+import { gemLevelWithCorruption } from './gemLevel';
 
 export type SpellIntrinsicDamageType = 'physical' | 'fire' | 'cold' | 'lightning' | 'chaos';
 
@@ -76,13 +77,13 @@ export function getSpellIntrinsicExclusion(skillId: string): string | null {
 export function selectedSpellIntrinsic(state: Pob2BuildState, gameVersion: string | null | undefined): SpellIntrinsicView | null {
   if (gameVersion !== SPELL_INTRINSICS_SOURCE.gameVersion) return null;
   const setup = state.skills.find(entry => entry.id === state.activeSkillSetupId) ?? state.skills[0];
-  return setup ? getSpellIntrinsic(setup.activeSkillId, setup.gemLevel) : null;
+  return setup ? getSpellIntrinsic(setup.activeSkillId, gemLevelWithCorruption(setup)) : null;
 }
 
 export function spellIntrinsicForReport(report: Pob2CalcReport | null | undefined): SpellIntrinsicView | null {
   const setup = report?.activeSetup;
   if (!setup || report?.calculation.gameVersion !== SPELL_INTRINSICS_SOURCE.gameVersion) return null;
-  return getSpellIntrinsic(setup.activeSkillId, setup.gemLevel);
+  return getSpellIntrinsic(setup.activeSkillId, gemLevelWithCorruption(setup));
 }
 
 function formatSeconds(value: number): string {

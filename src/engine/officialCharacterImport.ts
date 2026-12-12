@@ -90,7 +90,7 @@ function unsupportedFieldLimitations(character: JsonRecord, passives: JsonRecord
   return limitations;
 }
 
-function parseCharacterResponse(raw: string): { character: JsonRecord; limitations: string[] } {
+function parseCharacterResponse(raw: string, release: boolean): { character: JsonRecord; limitations: string[]; missingPassives: boolean } {
   if (!raw.trim()) throw new OfficialCharacterImportError('캐릭터 JSON 파일이 비어 있습니다.');
   if (raw.length > MAX_OFFICIAL_CHARACTER_JSON_BYTES || new TextEncoder().encode(raw).byteLength > MAX_OFFICIAL_CHARACTER_JSON_BYTES) {
     throw new OfficialCharacterImportError('캐릭터 JSON 파일은 4MB 이하여야 합니다.');
@@ -123,10 +123,11 @@ function parseCharacterResponse(raw: string): { character: JsonRecord; limitatio
   if (![...equipment, ...skills, ...jewels].every(isRecord)) {
     throw new OfficialCharacterImportError('equipment, skills, jewels의 각 항목은 객체여야 합니다.');
   }
-  if (!isRecord(character.passives)) {
+  const missingPassives = release && character.passives == null;
+  const passives = missingPassives ? { hashes: [] } : character.passives;
+  if (!isRecord(passives)) {
     throw new OfficialCharacterImportError('character.passives 객체가 없습니다.');
   }
-  const passives = character.passives;
   const hashes = requireUintList(passives.hashes, 'character.passives.hashes', MAX_PASSIVES);
   const specialisations = passives.specialisations === undefined ? {} : passives.specialisations;
   if (!isRecord(specialisations)) {
@@ -170,6 +171,7 @@ function parseCharacterResponse(raw: string): { character: JsonRecord; limitatio
       },
     },
     limitations: unsupportedFieldLimitations(character, passives),
+    missingPassives,
   };
 }
 
@@ -181,10 +183,11 @@ export async function importOfficialCharacterJson(
   raw: string,
   bundle: LoadedPob2Bundle,
 ): Promise<OfficialCharacterImportResult> {
-  const { character, limitations } = parseCharacterResponse(raw);
-  if (bundle.gems.version === '1_0' || bundle.tree.version === '1_0') {
+  const release = bundle.gems.version === '1_0' || bundle.tree.version === '1_0';
+  const { character, limitations, missingPassives } = parseCharacterResponse(raw, release);
+  if (release) {
     try {
-      const imported = importOfficialCharacter10(character, bundle, limitations);
+      const imported = importOfficialCharacter10(character, bundle, limitations, missingPassives);
       if (!isCompleteBuildState(imported.state)) {
         throw new OfficialCharacterImportError('이 캐릭터의 입력값이 보관함 저장 범위를 벗어납니다.');
       }

@@ -202,7 +202,7 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
   const exchangePrices = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
   const priceSourceLabel = exchangePrices
     ? `GGG 시간별 거래 이력 · ${exchangeHourLabel(exchangePrices.hour)}`
-    : store.marketRates.league !== store.selectedLeague
+    : store.marketRates.league !== store.selectedLeague || store.marketRates.awaitingQuotes
       ? '선택한 리그의 시세 대기 중'
       : store.marketRates.isLive ? '실시간 시세' : '참고 스냅샷';
   const startItem = start === 'current' ? item : initial;
