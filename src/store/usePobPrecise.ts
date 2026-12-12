@@ -78,6 +78,23 @@ async function runWithBuild<T>(
   }
 }
 
+/** Read the automatic preview only while the build that requested it is still active. */
+export function requestPreciseOutputs(build: { xml: string; fingerprint: string }, signal: AbortSignal) {
+  return pob2Exclusive(call => {
+    signal.throwIfAborted();
+    const callWhileActive: EngineCall = async <R>(method: string, args?: unknown) => {
+      signal.throwIfAborted();
+      const result = await call<R>(method, args);
+      signal.throwIfAborted();
+      return result;
+    };
+    return runWithBuild(callWhileActive, build.xml, build.fingerprint, async (run, loaded) => ({
+      loaded,
+      outputs: await run<PobOutputs>('outputs'),
+    }));
+  });
+}
+
 /** Run against the build captured when a search started, including outside the build tab. */
 export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>, acceptLoadWarning?: (message: string) => boolean): Promise<T> {
   const blockers = pob2VerificationBlockers(state);
@@ -186,17 +203,12 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       return;
     }
     setView((v) => ({ ...v, stale: resultFingerprint.current !== exported.fingerprint, state: 'calculating' }));
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       const started = performance.now();
-      pob2Exclusive((call) =>
-        runWithBuild(call, exported.xml, exported.fingerprint, async (run, loaded) => ({
-          loaded,
-          outputs: await run<PobOutputs>('outputs'),
-        })),
-      )
+      requestPreciseOutputs(exported, controller.signal)
         .then(({ loaded, outputs }) => {
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           resultFingerprint.current = exported.fingerprint;
           setView((v) => ({
             ...v,
@@ -212,7 +224,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
           if (!enabledRef.current) setForced(false);
         })
         .catch((err: unknown) => {
-          if (cancelled) return;
+          if (controller.signal.aborted) return;
           loadedFingerprint = null;
           loadedMeta = null;
           setView((v) => ({ ...v, state: 'error', stale: true, error: err instanceof Error ? err.message : String(err) }));
@@ -220,7 +232,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
         });
     }, DEBOUNCE_MS);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [exported, nonce]);
