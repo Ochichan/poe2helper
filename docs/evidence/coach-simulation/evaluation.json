@@ -1,0 +1,137 @@
+{
+  "generatedAt": "2026-12-13T14:12:27.590Z",
+  "local_coach": {
+    "transport": "local_coach",
+    "totalScenarios": 40,
+    "coveredPresetIds": [
+      "shaman-empty-charm-reactor",
+      "smith-white-armour-scarred-forge",
+      "lich-frozen-lowlife-blackflame",
+      "amazon-zero-evasion-accuracy-crit",
+      "chayula-hollow-doppelganger",
+      "pathfinder-rank1-poison-racer",
+      "tactician-supporting-fire-statstack",
+      "titan-shield-wall-supercharged-slam",
+      "varashta-no-djinn-staff-focus",
+      "chayula-twin-dreamer",
+      "lich-plants-entangle-vines"
+    ],
+    "coveredTools": [
+      "evaluate_all_skills",
+      "generate_vendor_regex",
+      "get_calcs_breakdown",
+      "propose_build_changes",
+      "rank_passive_nodes",
+      "render_a2ui_surface",
+      "search_gems_and_gear",
+      "search_poe2_knowledge"
+    ],
+    "illegalNodeProposalCount": 0,
+    "illegalNodeProposalRatePct": 0,
+    "goalAttainmentCount": 40,
+    "goalAttainmentRatePct": 100,
+    "dpsEhpGoalAttainmentPct": 100,
+    "proposalDeltaExactMatchPct": 100,
+    "staleRejectionRatePct": 100,
+    "koreanTermAccuracyPct": 100,
+    "byCategory": {
+      "defense_repair": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "link_upgrade_4l_to_6l": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "death_to_exclude_regex": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "spirit_overflow": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "timelost_jewel_opt": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      }
+    }
+  },
+  "mock_tool_calling": {
+    "transport": "mock_tool_calling",
+    "totalScenarios": 40,
+    "coveredPresetIds": [
+      "shaman-empty-charm-reactor",
+      "smith-white-armour-scarred-forge",
+      "lich-frozen-lowlife-blackflame",
+      "amazon-zero-evasion-accuracy-crit",
+      "chayula-hollow-doppelganger",
+      "pathfinder-rank1-poison-racer",
+      "tactician-supporting-fire-statstack",
+      "titan-shield-wall-supercharged-slam",
+      "varashta-no-djinn-staff-focus",
+      "chayula-twin-dreamer",
+      "lich-plants-entangle-vines"
+    ],
+    "coveredTools": [
+      "evaluate_all_skills",
+      "generate_vendor_regex",
+      "get_calcs_breakdown",
+      "propose_build_changes",
+      "rank_passive_nodes",
+      "render_a2ui_surface",
+      "search_gems_and_gear",
+      "search_poe2_knowledge"
+    ],
+    "illegalNodeProposalCount": 0,
+    "illegalNodeProposalRatePct": 0,
+    "goalAttainmentCount": 40,
+    "goalAttainmentRatePct": 100,
+    "dpsEhpGoalAttainmentPct": 100,
+    "proposalDeltaExactMatchPct": 100,
+    "staleRejectionRatePct": 100,
+    "koreanTermAccuracyPct": 100,
+    "byCategory": {
+      "defense_repair": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "link_upgrade_4l_to_6l": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "death_to_exclude_regex": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "spirit_overflow": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      },
+      "timelost_jewel_opt": {
+        "total": 8,
+        "goalPassed": 8,
+        "illegalNodes": 0,
+        "koreanPassed": 8
+      }
+    }
+  }
+}
