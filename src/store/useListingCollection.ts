@@ -19,6 +19,7 @@ export interface NewListingCandidate {
   slotId: GearSlotId;
   rawText: string;
   priceEx: number;
+  priceDivine?: number;
 }
 
 function browserStorage(): ListingCollectionStorage | null {
@@ -183,6 +184,7 @@ export function useListingCollection(selectedLeague: string) {
           slotId: draft.slotId,
           rawText: normalizedRawText(draft.rawText),
           priceEx: Math.round(draft.priceEx * 100) / 100,
+          ...(draft.priceDivine !== undefined ? { priceDivine: draft.priceDivine } : {}),
           observedAt,
         };
       });

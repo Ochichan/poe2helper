@@ -174,7 +174,7 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
     expect(html).toContain('Freezes targets with Opening Blows');
     expect(html).toContain('explicit.stat_4029077262');
     expect(html).toContain('비고정');
-    expect(html).toContain('poe.kakaogames.com/trade2/search/poe2/Standard');
+    expect(html).toContain('poe2.kakaogames.com/trade/search/poe2/Standard');
   });
 
   it('shows the Korean Trade2 group on actual pseudo, sanctum, desecrated and augment rows', () => {

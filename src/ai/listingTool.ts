@@ -1,4 +1,5 @@
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
+import { liveDivineRate, priceListings } from '../engine/shopPlan';
 import { prepareListingQuotes, searchListings, type ListingMetrics, type ListingSearchOptions } from '../engine/listingSearch';
 import { verifyListingShortlist } from '../engine/listingVerification';
 import { parsePoe2ItemText } from '../engine/itemParser';
@@ -31,7 +32,14 @@ export async function runListingTool(
     const bundle = store.pob2Bundle;
     if (!bundle) throw new Error('빌드 데이터를 불러온 후 다시 비교해 주세요.');
     const league = store.selectedLeague;
-    const saved = (store.listingCandidates ?? []).filter(item => item.league === league);
+    const observed = (store.listingCandidates ?? []).filter(item => item.league === league);
+    const { divineRate } = args;
+    if (divineRate !== undefined && (typeof divineRate !== 'number' || !Number.isFinite(divineRate) || divineRate <= 0)) {
+      throw new Error('1 Divine당 Ex 환율은 0보다 큰 숫자로 입력하세요.');
+    }
+    const rate = divineRate ?? liveDivineRate(store.marketRates, league);
+    const saved = priceListings(observed, rate);
+    if (observed.length && !saved.length) throw new Error('Div 매물의 환율을 AI 상점에 입력한 뒤 다시 비교하세요.');
     if (!saved.length) throw new Error(`${league} 리그의 매물 후보가 없습니다. 빌드 → 거래·매물에서 아이템 원문과 호가를 저장해 주세요.`);
     const { budgetEx, minEleResPct, objective = 'balanced' } = args;
     if (typeof budgetEx !== 'number' || !Number.isFinite(budgetEx) || budgetEx < 0) {
@@ -75,7 +83,9 @@ export async function runListingTool(
     opts.signal?.throwIfAborted();
 
     const engine = verify ? 'PoB2 정밀' : '간이 추정';
-    const evidence = `${league} · 후보 매물 ${listings.length}개 · ${fast.complete ? '전체 탐색' : '부분 탐색'} ${fast.evaluated.toLocaleString()}조합 · PoB2 검증 ${verified}/${attempted}조합`;
+    const rateNote = observed.length > saved.length ? ` · 환율 미확인 ${observed.length - saved.length}개 제외`
+      : saved.some(item => item.priceDivine) ? ` · 1 Div = ${rate} Ex` : '';
+    const evidence = `${league}${rateNote} · 후보 매물 ${listings.length}개 · ${fast.complete ? '전체 탐색' : '부분 탐색'} ${fast.evaluated.toLocaleString()}조합 · PoB2 검증 ${verified}/${attempted}조합`;
     const alternatives = ranked.map(row => ({
       costEx: row.costEx, metrics: row.metrics,
       items: row.picks.map(({ listingId, slotId }) => {

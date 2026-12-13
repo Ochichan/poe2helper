@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Shield,
+  ShoppingBag,
   SlidersHorizontal,
   Sparkles,
   Swords,
@@ -44,6 +45,7 @@ interface AppShellProps {
 const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
   { id: 'build', label: '빌드 · 트리 · 계산', icon: GitBranch },
   { id: 'ai', label: 'AI 빌드 코치', icon: Sparkles },
+  { id: 'shop', label: 'AI 상점', icon: ShoppingBag },
   { id: 'regex', label: '정규식 퀵슬롯', icon: Filter },
   { id: 'cheatsheet', label: '리그 콘텐츠 치트시트', icon: NotebookText },
   { id: 'reforge', label: '제작 · DB · 시세', icon: Hammer },

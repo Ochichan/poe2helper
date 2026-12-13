@@ -154,7 +154,6 @@ function createStatefulMockStore() {
     tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
     selectedTradePresetId: 'all',
     watchlist: INITIAL_TRADE_WATCHLIST,
-    rateLimit: { ruleLabel: '12회/6초', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: '12:00:00' },
     selectedBuildId: BUILD_REFORGE_PRESETS[0].id,
     selectedBuild: BUILD_REFORGE_PRESETS[0],
     selectedBloodvial: 'none',
@@ -753,7 +752,7 @@ describe('wl CLI command registry coverage', () => {
     await call('trade.select', { preset: INITIAL_TRADE_PRESETS[0].id });
     await call('trade.preset.update', { preset: INITIAL_TRADE_PRESETS[0].id, patch: { maxExaltPrice: 55 } });
     const tUrl = await call('trade.url', { preset: INITIAL_TRADE_PRESETS[0].id, site: 'kr' });
-    expect(tUrl.url).toContain('poe.kakaogames.com');
+    expect(tUrl.url).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
     // 6. Reforge & Market
     await call('item.appraise', { text: SAMPLE_CLIPBOARD_ITEMS[0].text });
@@ -888,7 +887,7 @@ describe('wl CLI command registry coverage', () => {
 
     // 12. Build Trade
     const weights = await call('build.trade.weights', { slot: 'amulet', objective: 'balanced', maxExalt: 60 });
-    expect(weights.tradeUrlKr).toContain('poe.kakaogames.com');
+    expect(weights.tradeUrlKr).toContain('poe2.kakaogames.com/trade/search/poe2/');
     const cmpItem = await call('build.trade.compare', { text: SAMPLE_CLIPBOARD_ITEMS[0].text, slot: 'weapon' });
     expect(cmpItem.rows.length).toBeGreaterThan(5);
     const bRegex = await call('build.trade.regex', { lang: 'ko', save: true });

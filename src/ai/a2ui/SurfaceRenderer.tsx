@@ -1239,8 +1239,8 @@ export function A2uiSurfaceRenderer({
         return (
           <div key={node.id} className="a2ui-card">
             <div className="a2ui-card-head">
-              <div className="a2ui-card-title">{slotKo} · 가중합 거래 검색</div>
-              <span className="tag tag-gold">GGG ToS 안전 클릭</span>
+              <div className="a2ui-card-title">{slotKo} · {props.shop === true ? '최소 조건 검색' : '가중합 거래 검색'}</div>
+              <span className="tag tag-gold">공식 거래소</span>
             </div>
             <div className="a2ui-card-body">
               {weights.length > 0 && (

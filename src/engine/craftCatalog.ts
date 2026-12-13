@@ -116,7 +116,7 @@ export function searchCraftCatalog(entries: CatalogEntry[], query: string, kind?
 }
 
 // /api/trade2/data/filters provides language-independent category keys.
-const tradeCategories: Record<string, string> = {
+export const tradeCategories: Record<string, string> = {
   Wand: 'weapon.wand', Staff: 'weapon.staff', Sceptre: 'weapon.sceptre', Claw: 'weapon.claw',
   Dagger: 'weapon.dagger', Spear: 'weapon.spear', Flail: 'weapon.flail', Talisman: 'weapon.talisman',
   Bow: 'weapon.bow', Crossbow: 'weapon.crossbow', 'One Hand Sword': 'weapon.onesword',

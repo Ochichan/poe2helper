@@ -1,0 +1,252 @@
+import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ShopCart } from '../components/ShopCart';
+import { ShopGuide } from '../components/ShopGuide';
+import { ShopWeapon } from '../components/ShopWeapon';
+import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
+import { activeGearSet } from '../engine/activeGear';
+import type { TradeWeightObjective } from '../engine/buildTradeEngine';
+import {
+  convertedBudget, createShopPlan, liveDivineRate, shopStats, shopTradeUrl, splitShopBudget,
+  type ShopBudget, type ShopCurrency, type ShopMinimums, type ShopPlanRow, type ShopStat,
+} from '../engine/shopPlan';
+import { openAllowedExternalUrl } from '../services/aiBridge';
+import { writeClipboard } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import type { GearSlotId } from '../types/pob2';
+import '../styles/shop.css';
+
+const goals = { balanced: '균형', dps: '공격', ehp: '생존' };
+const tabs = { plan: '교체 순서', cart: '장바구니', guide: '가이드 쇼핑 목록' };
+const quickBudgets: ShopBudget[] = [
+  { amount: 50, currency: 'Ex' }, { amount: 1, currency: 'Div' },
+  { amount: 5, currency: 'Div' }, { amount: 10, currency: 'Div' },
+];
+
+function readPreferences(league: string) {
+  const defaults = { amount: '50', currency: 'Ex' as ShopCurrency, objective: 'balanced' as TradeWeightObjective, korean: true };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const saved = JSON.parse(localStorage.getItem(`wl_shop_v1:${league}`) ?? 'null');
+    if (saved && typeof saved.amount === 'string' && Number(saved.amount) > 0 && Number(saved.amount) <= 1e9
+      && ['Div', 'Ex'].includes(saved.currency) && Object.hasOwn(goals, saved.objective) && typeof saved.korean === 'boolean') {
+      return saved as typeof defaults;
+    }
+  } catch { /* Optional storage may be disabled. */ }
+  return defaults;
+}
+
+function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare }: {
+  useShare: boolean; setUseShare: (value: boolean) => void;
+  store: AppStore; row: ShopPlanRow; budget: ShopBudget | null; korean: boolean; share?: ShopBudget;
+}) {
+  const [edits, setEdits] = useState<ShopMinimums>({});
+  const [instant, setInstant] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const minimums = { ...row.minimums, ...edits };
+  const price = useShare && share ? share : budget;
+  const url = price ? shopTradeUrl(store.selectedLeague, { ...row, minimums }, price, korean, instant) : null;
+  const stats = Object.keys(shopStats) as ShopStat[];
+  const open = async () => {
+    if (!url) return;
+    const result = await openAllowedExternalUrl(url);
+    if (!result.ok) store.pushToast('crimson', '거래소를 열지 못했습니다.', result.error ?? '링크를 복사해 브라우저에서 여세요.');
+  };
+  const copy = async () => {
+    if (!url) return;
+    const copied = await writeClipboard(url);
+    store.pushToast(copied ? 'jade' : 'crimson', copied ? '검색 링크 복사 완료' : '검색 링크 복사 실패', GEAR_SLOT_LABELS_KO[row.slot]);
+  };
+  return (
+    <section className="panel shop-editor" aria-label="부위별 검색 조건">
+      <div className="panel-header">
+        <h2 className="panel-title">{GEAR_SLOT_LABELS_KO[row.slot]} 검색 조건</h2>
+        <button className="btn btn-sm btn-ghost" onClick={() => setEdits({})}><RotateCcw size={13} /> 추천값 복원</button>
+      </div>
+      <div className="panel-body shop-stack">
+        <div className="shop-summary">
+          <strong>{row.current}</strong>
+          <span>{row.reason}</span>
+          {row.unique && <span className="gold">교체 전 이 고유 장비의 전용 효과가 빌드에 필요한지 확인하세요.</span>}
+        </div>
+        <div className="shop-inline">
+          <strong>옵션별 최소 수치</strong>
+          <button className="btn btn-sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? '추천 옵션만 보기' : '옵션 추가'}
+          </button>
+        </div>
+        <div className="shop-stat-grid">
+          {stats.filter(key => expanded || key in minimums).map(key =>
+            <label className="calc-field" key={key}>
+              {shopStats[key][0]}
+              <input type="number" className="input num" min="0" step="1" placeholder="제한 없음"
+                value={minimums[key] || ''} onChange={event => setEdits({ ...edits, [key]: Math.max(0, Number(event.target.value)) })} />
+            </label>)}
+        </div>
+        <small>빈칸은 검색에서 제외합니다. 결과가 적으면 조건을 하나씩 지워 보세요.</small>
+        <div className="shop-inline">
+          <label><input type="checkbox" checked={instant} onChange={e => setInstant(e.target.checked)} /> 즉시 구매만</label>
+          {share && <label><input type="checkbox" checked={useShare} onChange={e => setUseShare(e.target.checked)} /> 상위 세 부위에 50 / 30 / 20% 배분</label>}
+        </div>
+        <div className="shop-inline">
+          <button className="btn btn-primary" disabled={!url} onClick={() => void open()}>
+            <ExternalLink size={15} /> {korean ? '카카오' : '글로벌'} 거래소 열기{price && ` · 최대 ${price.amount} ${price.currency}`}
+          </button>
+          <button className="btn" disabled={!url} onClick={() => void copy()}><Copy size={14} /> 링크 복사</button>
+        </div>
+        <small>공홈에서 실시간 검색을 켜고 매물을 복사하세요. 이 화면에서 Ctrl / ⌘ + V로 장바구니에 붙여넣을 수 있습니다.</small>
+      </div>
+    </section>
+  );
+}
+
+export function ShopView({ store }: { store: AppStore }) {
+  const { selectedLeague, marketRates, pob2State, pob2Bundle, pob2Report } = store;
+  const [prefs, setPrefs] = useState(() => readPreferences(selectedLeague));
+  const { amount, currency, objective, korean } = prefs;
+  const [useShare, setUseShare] = useState(false);
+  const [floor, setFloor] = useState('');
+  const [tab, setTab] = useState<keyof typeof tabs>('plan');
+  const [selected, setSelected] = useState<GearSlotId | null>(null);
+  const [manualRate, setManualRate] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [pastedItem, setPastedItem] = useState<{ text: string }>();
+  const [now, setNow] = useState(Date.now);
+  const complete = pob2Report?.calculation.completeDpsAvailable;
+  const validFloor = !complete || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
+  const minEleResPct = complete && floor && validFloor ? Number(floor) : undefined;
+  const plan = useMemo(() => pob2Bundle && pob2Report
+    ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct) : [],
+  [pob2Bundle, pob2State, pob2Report, objective, minEleResPct]);
+  const row = plan.find(item => item.slot === selected) ?? plan[0];
+  const budget = Number(amount) > 0 && Number(amount) <= 1e9 && validFloor ? { amount: Number(amount), currency } : null;
+  const liveRate = liveDivineRate(marketRates, selectedLeague, Math.max(now, Date.now()));
+  const divineRate = manualRate ? (Number(manualRate) > 0 && Number.isFinite(Number(manualRate)) ? Number(manualRate) : null) : liveRate;
+  const budgetEx = budget && convertedBudget(budget, divineRate);
+  const shares = budget ? splitShopBudget(budget) : [];
+  const share = shares.length === 3 ? shares[plan.indexOf(row)] : undefined;
+  const cartFloor = minEleResPct ?? (complete && pob2Report
+    ? Math.min(pob2Report.fireResPct, pob2Report.coldResPct, pob2Report.lightningResPct) : undefined);
+
+  useEffect(() => {
+    try { localStorage.setItem(`wl_shop_v1:${selectedLeague}`, JSON.stringify(prefs)); } catch { /* session only */ }
+  }, [prefs, selectedLeague]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setNow(Date.now());
+        if (Date.now() - Date.parse(marketRates.updatedAt) >= 3_600_000 && marketRates.isLive) {
+          void store.refreshMarketRates(undefined, { silent: true });
+        }
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [marketRates, store.refreshMarketRates]);
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || !(event.target instanceof Element)
+        || event.target.closest('input,textarea,select,[contenteditable],[role="dialog"]')) return;
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (!/^(?:아이템 종류|Item Class)\s*:/im.test(text)) return;
+      event.preventDefault();
+      setTab('cart');
+      setPastedItem({ text });
+    };
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  }, []);
+
+  return (
+    <div className="view-container shop-view">
+      <div className="page-header">
+        <div className="page-title-block">
+          <h1 className="page-title">AI 상점</h1>
+          <div className="inline-summary">{pob2State.buildName} · 무기 세트 {activeGearSet(pob2State)}</div>
+        </div>
+        <div className="shop-inline">
+          <select className="select" aria-label="상점 리그" value={selectedLeague} onChange={e => void store.refreshMarketRates(e.target.value)}>
+            {!store.availableLeagues.some(league => league.slug === selectedLeague) && <option>{selectedLeague}</option>}
+            {store.availableLeagues.map(league => <option key={league.slug} value={league.slug}>{league.labelKo}</option>)}
+          </select>
+          <select className="select" aria-label="공식 거래소" value={korean ? 'ko' : 'en'} onChange={e => setPrefs({ ...prefs, korean: e.target.value === 'ko' })}>
+            <option value="ko">카카오</option><option value="en">글로벌</option>
+          </select>
+        </div>
+      </div>
+      <section className="panel shop-budget" aria-label="구매 계획 설정">
+        <div className="panel-body shop-stack">
+          <div className="shop-inline">
+            <strong>총예산</strong>
+            <input aria-label="상점 총예산" type="number" min="0.01" step="0.01" className="input num shop-amount"
+              value={amount} onChange={e => setPrefs({ ...prefs, amount: e.target.value })} />
+            <select className="select" aria-label="예산 화폐" value={currency}
+              onChange={e => setPrefs({ ...prefs, currency: e.target.value as ShopCurrency })}><option>Ex</option><option>Div</option></select>
+            {quickBudgets.map(q => <button className="btn btn-sm" key={q.amount}
+              onClick={() => setPrefs({ ...prefs, amount: String(q.amount), currency: q.currency })}>{q.amount} {q.currency}</button>)}
+            <div className="act-pills shop-goals" aria-label="교체 목표">
+              {(Object.keys(goals) as TradeWeightObjective[]).map(key => <button key={key}
+                className={`act-pill ${key === objective ? 'active' : ''}`} aria-pressed={key === objective}
+                onClick={() => { setPrefs({ ...prefs, objective: key }); setSelected(null); }}>{goals[key]}</button>)}
+            </div>
+          </div>
+          <div className="shop-inline shop-rates">
+            <span>{liveRate ? `1 Div ≈ ${liveRate} Ex · ${new Date(marketRates.updatedAt).toLocaleString('ko-KR')} 조회` : '현재 리그 환율 없음'}</span>
+            <button className="btn btn-sm btn-ghost" disabled={refreshing} onClick={async () => {
+              setRefreshing(true);
+              try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
+            }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
+            <label>수동 환율 <input className="input num" type="number" placeholder="Ex / Div" min="0" value={manualRate} onChange={e => setManualRate(e.target.value)} /></label>
+            {complete && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
+              value={floor} onChange={e => setFloor(e.target.value)} /></label>}
+            {currency === 'Div' && budgetEx && <strong className="gold">총 {budgetEx.toLocaleString()} Ex</strong>}
+          </div>
+          {!budget && <span role="alert">{!validFloor ? '최소 원소 저항은 0~90%입니다.' : '총예산을 0보다 크게 입력하세요. 최대 10억까지 가능합니다.'}</span>}
+          {currency === 'Div' && !divineRate && <span role="status">Div 검색은 가능합니다. 장바구니와 가이드 견적에는 환율이 필요합니다.</span>}
+        </div>
+      </section>
+      <nav className="page-tabbar" aria-label="상점 메뉴">
+        <div className="underline-tabs">
+          {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} aria-pressed={key === tab}
+            className={`underline-tab ${key === tab ? 'active' : ''}`} onClick={() => setTab(key)}>
+            {tabs[key]}{key === 'cart' && ` (${store.listingCandidates.length})`}
+          </button>)}
+        </div>
+        <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>옵션 사전 · 상세 비교</button>
+      </nav>
+      {!row ? <p role="status">빌드 데이터를 불러오고 있습니다.</p> : <>
+        {tab === 'plan' && <>
+          <div className="shop-plan">
+            <section className="panel">
+              <div className="panel-header"><h2 className="panel-title"><ShoppingBag size={16} /> 교체 우선순위</h2>
+                <span className="panel-hint">{complete ? '부위별 간이 추정' : '1.0 표시 옵션 기준'}</span>
+              </div>
+              <div className="shop-slots">
+                {plan.map((item, index) => <button key={item.slot} className="shop-slot" aria-pressed={row.slot === item.slot}
+                  onClick={() => setSelected(item.slot)}>
+                  <span className="num">{String(index + 1).padStart(2, '0')}</span>
+                  <strong>{GEAR_SLOT_LABELS_KO[item.slot]}</strong>
+                  <span>{useShare && shares.length === 3 && shares[index]
+                    ? <strong className="gold">{shares[index].amount} {currency} · </strong> : null}{item.reason}</span>
+                </button>)}
+              </div>
+            </section>
+            <SearchEditor key={`${row.slot}:${objective}:${floor}`} store={store} row={row}
+              budget={budget} korean={korean} useShare={useShare} setUseShare={setUseShare} share={share} />
+          </div>
+          <small>{complete
+            ? '장비를 한 부위씩 뺀 상태에서 저항과 기존 능력치 유지에 필요한 수치를 추정합니다. 이미 부족한 능력치는 별도로 확인하세요. 여러 부위를 바꿀 때는 장바구니에서 다시 계산하세요.'
+            : '1.0은 현재 장비에서 읽은 저항과 능력치를 검색에 반영합니다. 룬·조건부 효과와 최종 캐릭터 저항은 직접 확인하세요.'}
+            {' '}순서는 빈 부위와 목표에 따른 추천입니다. 실제 가격·재고는 공홈에서 확인하세요.</small>
+        </>}
+        <div hidden={tab !== 'cart'}>
+          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} />
+          {tab === 'cart' && <ShopWeapon store={store} budgetEx={budgetEx} divineRate={divineRate} />}
+        </div>
+        <div hidden={tab === 'cart'}>
+          <ShopGuide store={store} budgetEx={tab === 'plan' && useShare && share ? convertedBudget(share, divineRate) : budgetEx}
+            korean={korean} browse={tab === 'plan' ? row : undefined} active={tab !== 'cart'} />
+        </div>
+      </>}
+    </div>
+  );
+}

@@ -35,10 +35,12 @@ export function buildListingComparisonPrompt(
   budgetEx: number,
   objective: TradeWeightObjective,
   minEleResPct: string,
+  divineRate?: number | null,
 ): string {
   const floor = Number(minEleResPct);
   const hasFloor = minEleResPct.trim() !== '' && Number.isFinite(floor);
-  return `[저장 매물 조합] 예산 ${budgetEx} Ex · 목표 ${objective}${hasFloor ? ` · 최소 원소 저항 ${floor}%` : ''}`;
+  const rate = divineRate && Number.isFinite(divineRate) && divineRate > 0 ? ` · 환율 1 Div = ${divineRate} Ex` : '';
+  return `[저장 매물 조합] 예산 ${budgetEx} Ex · 목표 ${objective}${hasFloor ? ` · 최소 원소 저항 ${floor}%` : ''}${rate}`;
 }
 
 export function parseBulkListingDraft(
@@ -99,7 +101,7 @@ export function parseBulkListingDraft(
       const message = error instanceof Error ? error.message : '아이템 원문을 해석할 수 없습니다.';
       throw new Error(`${blockNumber}번 블록: ${message}`);
     }
-    return { slotId, rawText, priceEx };
+    return { slotId, rawText, priceEx, ...(block.currency === 'divine' ? { priceDivine: block.amount } : {}) };
   });
 }
 
@@ -151,7 +153,7 @@ export function ListingCollectionPanel({
     : null;
   const divineRate = explicitManualRate ?? quotedDivineRate;
   const bulkNeedsDivineRate = /@(?:\d+(?:\.\d+)?|\.\d+)\s*(?:div|divine)\s*$/im.test(bulkDraft);
-  const showDivineRate = priceCurrency === 'divine' || bulkNeedsDivineRate;
+  const showDivineRate = priceCurrency === 'divine' || bulkNeedsDivineRate || store.listingCandidates.some(item => item.priceDivine);
   const numericPrice = Number(priceAmount);
   const convertedPriceEx =
     Number.isFinite(numericPrice) && numericPrice > 0
@@ -172,7 +174,8 @@ export function ListingCollectionPanel({
       return;
     }
     try {
-      store.addListingCandidate({ slotId: stagingSlotId, rawText: stagingRawText, priceEx: convertedPriceEx });
+      store.addListingCandidate({ slotId: stagingSlotId, rawText: stagingRawText, priceEx: convertedPriceEx,
+        ...(priceCurrency === 'divine' ? { priceDivine: numericPrice } : {}) });
       store.pushToast(
         'jade',
         '비교함에 매물 저장',
@@ -188,7 +191,7 @@ export function ListingCollectionPanel({
 
   const handleOptimize = () => {
     if (store.listingCandidates.length === 0) return;
-    void store.sendAiMessage(buildListingComparisonPrompt(budgetEx, objective, minEleResPct), { openDrawer: true });
+    void store.sendAiMessage(buildListingComparisonPrompt(budgetEx, objective, minEleResPct, divineRate), { openDrawer: true });
   };
 
   const handleBulkPreview = () => {
@@ -368,7 +371,7 @@ export function ListingCollectionPanel({
                   <tr key={candidate.id}>
                     <td className="cell-strong">{listingName(candidate.rawText)}</td>
                     <td>{GEAR_SLOT_LABELS_KO[candidate.slotId]}</td>
-                    <td className="right num nowrap">{candidate.priceEx.toLocaleString()} Ex</td>
+                    <td className="right num nowrap">{candidate.priceDivine ? `${candidate.priceDivine} Div` : `${candidate.priceEx.toLocaleString()} Ex`}</td>
                     <td className="nowrap" style={{ color: 'var(--text-muted)', fontSize: 12 }}>{observedLabel(candidate.observedAt)}</td>
                     <td className="right">
                       <button

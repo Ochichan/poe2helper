@@ -18,7 +18,6 @@ import {
   buildOfficialTradePayload,
   buildOfficialTradeUrl,
   evaluateGoldImpact,
-  parseRateLimitHeaders,
 } from '../src/engine/tradeEngine';
 import {
   mergeDiscoveredLeagues,
@@ -255,19 +254,13 @@ describe('비동기 거래 & 골드 안전 판단 + 맵핑 텔레메트리', () 
     expect(payload.query.filters.misc_filters?.filters.fractured_item?.option).toBe('true');
 
     const url = buildOfficialTradeUrl(preset, true);
-    expect(url).toContain('poe.kakaogames.com/trade2/search/poe2/');
+    expect(url).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
     const safe = evaluateGoldImpact(5000, 70000, 14000);
     expect(safe.level).toBe('safe');
 
     const danger = evaluateGoldImpact(50000, 70000, 14000);
     expect(danger.level).toBe('danger');
-
-    const rl = parseRateLimitHeaders(
-      { 'x-rate-limit-ip': '12:6:60', 'x-rate-limit-ip-state': '4:6:0' },
-      { ruleLabel: '12회 / 6초', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: null },
-    );
-    expect(rl.remaining).toBe(8);
   });
 
   it('캠페인 진행률 및 아틀라스 맵핑 통계를 정확히 집계한다', () => {

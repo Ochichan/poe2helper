@@ -1,3 +1,4 @@
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -153,8 +154,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       : convSourceItem ? Math.max(0, convQty) * convSourceItem.priceEx : null;
 
   const openKoreanTradeForItem = () => {
-    const url = `https://poe.kakaogames.com/trade2/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const url = `https://poe2.kakaogames.com/trade/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
+    void openAllowedExternalUrl(url);
   };
 
   const renderSparkline = (values: number[], positive: boolean) => {

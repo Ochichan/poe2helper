@@ -155,7 +155,6 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
       tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
       selectedTradePresetId: 'all',
       watchlist: INITIAL_TRADE_WATCHLIST,
-      rateLimit: { ruleLabel: '12/6', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: '12:00:00' },
       selectedBuildId: BUILD_REFORGE_PRESETS[0].id,
       selectedBuild: BUILD_REFORGE_PRESETS[0],
       selectedBloodvial: 'none',
@@ -514,7 +513,7 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
 
     const tradeW = await runWl(['build.trade.weights', '--slot', 'weapon', '--objective', 'dps', '--compact']);
     expect(tradeW.status).toBe(0);
-    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe.kakaogames.com');
+    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
     const itemFile = path.join(tempDir, 'listing.txt');
     fs.writeFileSync(itemFile, SAMPLE_CLIPBOARD_ITEMS[0].text, 'utf8');

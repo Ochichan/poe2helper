@@ -1282,6 +1282,7 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       optimize_build_search: { objective: 'balanced', budgetMs: 350, minPhysMaxHit: 1000, minEleMaxHit: 2000, minChaosMaxHit: 500 },
       discover_unique_synergies: { objective: 'balanced', slots: ['helmet', 'body_armour'] },
       audit_build_why: { bossPreset: 'campaign_boss' },
+      plan_equipment_shopping: { amount: 20, currency: 'Ex' },
       compute_trade_weights: { slotId: 'weapon', objective: 'balanced', maxExalt: 80 },
       optimize_listing_combinations: { budgetEx: 10 },
       compare_item_text: { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text },

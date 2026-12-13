@@ -99,6 +99,7 @@ import { AgentError, checkPatch, command, type AgentCommand, type AgentContext }
 import { describeCommander, readAllSections, readSection, STATE_SECTIONS, type StateSection } from './snapshot';
 
 const VIEW_TABS: Record<Exclude<ViewId, 'hud'>, readonly string[]> = {
+  shop: [],
   command: ['dispatch', 'trade'],
   campaign: ['campaign', 'atlas', 'deaths'],
   cheatsheet: [],
@@ -3683,9 +3684,6 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   completeCommanderNow: 'commander.complete',
   setSelectedTradePresetId: 'trade.select',
   updateTradePreset: 'trade.preset.update',
-  syncTradePresetNow: {
-    notExposed: 'The official trade site is queried only when the player clicks, which is what the README promises for GGG policy 3.30.0.',
-  },
   setSelectedBuildId: 'reforge.build.set',
   setSelectedBloodvial: 'reforge.bloodvial.set',
   setActiveItemText: 'item.appraise',

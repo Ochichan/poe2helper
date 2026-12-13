@@ -15,6 +15,8 @@ export interface ListingCandidate {
   slotId: GearSlotId;
   rawText: string;
   priceEx: number;
+  /** Original asking price when quoted in Divine Orbs. Older snapshots only recorded Ex. */
+  priceDivine?: number;
   observedAt: string;
 }
 
@@ -155,6 +157,9 @@ export function validateListing(candidate: ListingCandidate): void {
     fail(`매물(${candidate.id})의 리그가 비어 있습니다.`);
   }
   if (!VALID_SLOTS.has(candidate.slotId)) fail(`매물(${candidate.id})의 장비 슬롯이 올바르지 않습니다.`);
+  if (candidate.priceDivine !== undefined && (!Number.isFinite(candidate.priceDivine) || candidate.priceDivine <= 0)) {
+    fail('Divine 호가는 0보다 큰 유한한 값이어야 합니다.');
+  }
   if (!Number.isFinite(candidate.priceEx) || candidate.priceEx < 0) {
     fail(`매물(${candidate.id})의 가격은 0 이상의 유한한 Ex 값이어야 합니다.`);
   }

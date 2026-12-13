@@ -267,6 +267,14 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         },
       },
       {
+        id: 'nav-shop',
+        groupKo: '앱 화면',
+        titleKo: 'AI 상점',
+        subtitleKo: '장비별 검색 조건, 가이드 쇼핑 목록, 저장 매물 조합',
+        keywords: 'trade shop budget 매물 거래소 장바구니 장비 쇼핑 예산',
+        run: () => store.setActiveView('shop'),
+      },
+      {
         id: 'nav-command',
         groupKo: '앱 화면',
         titleKo: '지휘관 파견 · 거래 프리셋',

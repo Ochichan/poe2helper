@@ -65,7 +65,7 @@ function commanders(store: AppStore, nowMs: number) {
 function trade(store: AppStore) {
   return {
     selectedPresetId: store.selectedTradePresetId,
-    rateLimit: store.rateLimit,
+    savedListings: store.listingCandidates?.filter(item => item.league === store.selectedLeague).length ?? 0,
     presets: store.tradePresets,
     watchlist: store.watchlist,
   };

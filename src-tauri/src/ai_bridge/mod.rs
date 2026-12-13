@@ -231,7 +231,12 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         "https://pathofexile2.com/community/post/683"
             | "https://poe2.kakaogames.com/community/post/1278"
     );
-    if !patch_notes && !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
+    let trade_search = matches!(host, "pathofexile2.com" | "poe2.kakaogames.com")
+        && parsed.port().is_none()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed.path().starts_with("/trade/search/poe2/");
+    if !patch_notes && !trade_search && !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
     }
     Ok(parsed)
@@ -454,6 +459,20 @@ mod tests {
         assert!(
             validate_external_url("https://poe.game.daum.net/trade2/search/poe2/Standard").is_err()
         );
+        for host in ["poe2.kakaogames.com", "pathofexile2.com"] {
+            assert!(validate_external_url(&format!(
+                "https://{host}/trade/search/poe2/Standard?q=x"
+            ))
+            .is_ok());
+            assert!(validate_external_url(&format!(
+                "https://{host}/api/trade/search/poe2/Standard"
+            ))
+            .is_err());
+            assert!(validate_external_url(&format!(
+                "https://{host}:8080/trade/search/poe2/Standard"
+            ))
+            .is_err());
+        }
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());
         assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278").is_ok());

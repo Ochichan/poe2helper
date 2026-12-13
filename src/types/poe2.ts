@@ -1,6 +1,6 @@
 export type Locale = 'ko' | 'en';
 
-export type ViewId = 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'ai' | 'regex' | 'squad' | 'hud';
+export type ViewId = 'shop' | 'command' | 'reforge' | 'campaign' | 'cheatsheet' | 'build' | 'ai' | 'regex' | 'squad' | 'hud';
 
 export interface SquadUser {
   id: string;
@@ -353,15 +353,6 @@ export interface TradeWatchItem {
   sellerAccount: string;
   highlights: string[];
   tradeUrl: string;
-}
-
-export interface RateLimitBudget {
-  ruleLabel: string;
-  remaining: number;
-  limit: number;
-  windowSec: number;
-  retryAfterSec: number;
-  lastCheckedAt: string | null;
 }
 
 export interface RegexPreset {

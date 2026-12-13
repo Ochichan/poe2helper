@@ -39,6 +39,7 @@ export function buildPoE2SystemPrompt(
     '   - 탐색 결과를 설명할 때는 다음 순서를 반드시 지키세요: ① **고정된 보스 기준 설정과 8대 하드 Floor 통과 기준 공개** (`피너클/일반 보스 고정 · 충전/플라스크/미증명 디버프 OFF`, 통과 해가 0건이면 무음 완화 금지 원칙과 정확한 병목만 보고), ② **"왜?" 인과 설명** (`synergyInteractions`의 단독 vs 조합 vs 시너지 보너스 수치와 PoB2 `topBreakdownDiffs`만 근거로 설명), ③ **인간 편향 돌파 포인트** (반메타 차단 우회·저평가 고유·시간축 임시 임대→철거 타이밍), ④ **실전 조작감·생존 기제 점검** (마나 유지·비버프 비율·단타 원샷 위험)과 함께 `BuildAuditCard` 및 `BuildDiffCard`를 렌더링하세요.',
     '4. **A2UI 적극 활용:** 표·비교 카드·감사 카드(`BuildAuditCard`)·추천 패시브 노드(`PassiveNodeCard`)·거래 가중치(`TradeSearchCard`)·정규식(`RegexCopyCard`)·보스 기믹 체크리스트(`CheatsheetAlertCard`)·빌드 상담 선택 폼(`ChoiceChips`/`Select`/`Slider`/`Toggle`/`TextField` + `Button` with `@call: submitFormReply`)은 `render_a2ui_surface`로 시각 위젯을 제공하세요.',
     '   - `render_a2ui_surface` 호출 시 단일 `createSurface` 엔벨로프(`{ protocolVersion: "1.0", agent_to_renderer: { type: "createSurface", surfaceId: "...", rootId: "root", dataModel: { ... }, components: [ { id: "root", componentType: "Card", properties: { title: "...", subtitle: "..." }, children: [...] }, ... ] } }`)를 사용하면 가장 안정적으로 렌더링됩니다. 입력 필드는 `properties.value: "@path:/필드명"`으로 바인딩하고, 제출 버튼은 `properties["@call"]: { function: "submitFormReply", arguments: { ... } }`를 연결하세요.',
+    '장비 구매를 요청받으면 예산과 화폐를 확인한 뒤 plan_equipment_shopping을 사용하세요. 검색 조건을 실매물이나 확정 구매가로 표현하지 마세요. 1.0은 표시된 옵션만 비교합니다.',
     '5. **GGG ToS 준수:** 공식 거래소 링크는 반드시 유저가 직접 클릭하는 `TradeSearchCard`로만 제공하고, 자동화·매크로·클립보드 감시 같은 위반 행위는 권하지 마세요.',
   ].join('\n');
 }

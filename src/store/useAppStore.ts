@@ -62,7 +62,6 @@ import {
 import { calculatePob2BuildForRuntime, runtimeBundleForState, type Pob2RuntimeBundles } from '../engine/pob2RuntimeBundle';
 import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { evaluateReforge } from '../engine/reforgeEngine';
-import { buildOfficialTradePayload, parseRateLimitHeaders } from '../engine/tradeEngine';
 import { runAiTurn } from '../ai/orchestrator';
 import {
   proposalRefreshCanCommit,
@@ -94,7 +93,6 @@ import { calculationVersionForPatchMode, loadFullPob2Bundle } from '../services/
 import {
   detectBuildPlannerDir,
   detectClientLogPath,
-  fetchOfficialTradeApi,
   isMacPlatform,
   isTauriRuntime,
   listBuildFiles,
@@ -154,7 +152,6 @@ import type {
   MarketPriceAlert,
   MarketRatesPayload,
   PublicShareRecord,
-  RateLimitBudget,
   SavedRegexSlot,
   SquadDatasetRecord,
   SquadRoomInfo,
@@ -379,7 +376,7 @@ function readInitialView(): ViewId {
   if (typeof window === 'undefined') return 'build';
   const param = new URLSearchParams(window.location.search).get('view');
   if (param === 'trade') return 'command';
-  const valid: ViewId[] = ['command', 'reforge', 'campaign', 'cheatsheet', 'build', 'ai', 'regex', 'squad', 'hud'];
+  const valid: ViewId[] = ['shop', 'command', 'reforge', 'campaign', 'cheatsheet', 'build', 'ai', 'regex', 'squad', 'hud'];
   return valid.includes(param as ViewId) ? (param as ViewId) : 'build';
 }
 
@@ -696,15 +693,6 @@ export function useAppStore() {
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
   const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
   const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
-  const [rateLimit, setRateLimit] = useState<RateLimitBudget>({
-    ruleLabel: '12회 / 6초',
-    remaining: 12,
-    limit: 12,
-    windowSec: 6,
-    retryAfterSec: 0,
-    lastCheckedAt: null,
-  });
-
   const [allocatedNodes, setAllocatedNodes] = useState<string[]>(saved.allocatedNodes ?? INITIAL_ALLOCATED_NODES);
   const [buildCalc, setBuildCalc] = useState<BuildCalculatorState>(saved.buildCalc ?? INITIAL_BUILD_CALC);
   const [officialBuildGuide, setOfficialBuildGuide] = useState<OfficialBuildGuide>(
@@ -1253,7 +1241,7 @@ export function useAppStore() {
   );
 
   const refreshMarketRates = useCallback(
-    async (leagueOverride?: string) => {
+    async (leagueOverride?: string, { silent = false } = {}) => {
       const targetLeague = leagueOverride ?? selectedLeague;
       if (targetLeague !== selectedLeague) {
         setSelectedLeague(targetLeague);
@@ -1267,7 +1255,7 @@ export function useAppStore() {
       if (requestSeq !== marketRequestSeqRef.current) return;
       if (direct?.isLive) {
         setMarketRates(direct);
-        pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
+        if (!silent) pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
         return;
       }
 
@@ -1284,7 +1272,7 @@ export function useAppStore() {
             isLive: false,
             source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
           }));
-          pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
+          if (!silent) pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
           return;
         }
         data = direct;
@@ -1292,7 +1280,7 @@ export function useAppStore() {
       if (requestSeq !== marketRequestSeqRef.current) return;
       setMarketRates(data);
       const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
-      pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
+      if (!silent) pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
     },
     [serverUrl, selectedLeague, pushToast],
   );
@@ -3005,29 +2993,6 @@ export function useAppStore() {
     setTradePresets((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
   }, []);
 
-  const syncTradePresetNow = useCallback(
-    async (preset: TradePreset) => {
-      if (!isDesktop) {
-        setRateLimit((prev) => ({
-          ...prev,
-          remaining: Math.max(1, prev.remaining - 1),
-          lastCheckedAt: new Date().toTimeString().slice(0, 8),
-        }));
-        pushToast('gold', '비동기 거래 시세 점검 완료', `${preset.nameKo} · 호출 한도 안전 구간 내에서 스캔했습니다.`);
-        return;
-      }
-      const url = `https://www.pathofexile.com/api/trade2/search/poe2/${encodeURIComponent(preset.league)}`;
-      try {
-        const resp = await fetchOfficialTradeApi(url, 'POST', JSON.stringify(buildOfficialTradePayload(preset)));
-        setRateLimit((prev) => parseRateLimitHeaders(resp.headers, prev));
-        pushToast(resp.status === 200 ? 'jade' : 'crimson', `공식 거래소 응답 ${resp.status}`, '호출 한도 헤더를 확인했습니다.');
-      } catch (err) {
-        pushToast('crimson', '거래소 연결 오류', String(err));
-      }
-    },
-    [isDesktop, pushToast],
-  );
-
   const toggleLogWatcher = useCallback(async () => {
     if (logWatchActive) {
       await stopLogWatcher();
@@ -4071,8 +4036,6 @@ export function useAppStore() {
     setSelectedTradePresetId,
     updateTradePreset,
     watchlist,
-    rateLimit,
-    syncTradePresetNow,
     selectedBuildId,
     setSelectedBuildId,
     selectedBuild,

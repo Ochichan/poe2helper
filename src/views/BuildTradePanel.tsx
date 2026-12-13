@@ -1,3 +1,4 @@
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { useMemo, useState } from 'react';
 import { Archive, Check, ClipboardPaste, Copy, ExternalLink, Filter, Scale } from 'lucide-react';
 import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
@@ -87,10 +88,19 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   if (!bundle || !report) return null;
 
+  const shopLinks = (
+    <>
+      <div className="page-actions">
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => store.setActiveView('shop')}>AI 상점에서 구매 계획 세우기</button>
+      </div>
+      <TradeStatSearch league={store.selectedLeague} />
+    </>
+  );
+
   if (!report.calculation.completeDpsAvailable) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <TradeStatSearch league={store.selectedLeague} />
+        {shopLinks}
         <section className="panel panel-body" role="status" aria-label="1.0 거래 계산 비활성">
           <strong>장비 가중치·매물 비교 비활성</strong>
           <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
@@ -120,7 +130,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <TradeStatSearch league={store.selectedLeague} />
+      {shopLinks}
       <div className="equal-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">
@@ -236,7 +246,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => window.open(tradeUrl, '_blank', 'noopener,noreferrer')}
+                  onClick={() => void openAllowedExternalUrl(tradeUrl)}
                 >
                   <ExternalLink size={13} />
                   {weightReport.slotKo} 가중합 거래소 열기

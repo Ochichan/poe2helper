@@ -11,6 +11,7 @@ import { CommandView } from './views/CommandView';
 import { CompactHudView } from './views/CompactHudView';
 import { ReforgeView } from './views/ReforgeView';
 import { RegexView } from './views/RegexView';
+import { ShopView } from './views/ShopView';
 import { SquadView } from './views/SquadView';
 
 export function App() {
@@ -42,6 +43,7 @@ function Workspace() {
       agent={agent}
       onJumpToTreeNode={handleJumpToTreeNode}
     >
+      {store.activeView === 'shop' && <ShopView key={store.selectedLeague} store={store} />}
       {store.activeView === 'command' && <CommandView store={store} />}
       {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
       {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
