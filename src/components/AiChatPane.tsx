@@ -10,7 +10,15 @@ import {
   Loader2,
   RefreshCw,
   Send,
-  Sparkles,
+  ArrowDown,
+  ArrowUpRight,
+  ShieldCheck,
+  Waypoints,
+  Gem,
+  Activity,
+  Scale,
+  ClipboardList,
+  type LucideIcon,
   Square,
   Wrench,
 } from 'lucide-react';
@@ -35,41 +43,47 @@ interface AiChatPaneProps {
   onJumpToTreeNode?: (nodeId: string) => void;
 }
 
-const QUICK_PROMPTS: Array<{ id: string; titleKo: string; descKo: string; prompt: string }> = [
+const QUICK_PROMPTS: Array<{ id: string; icon: LucideIcon; titleKo: string; descKo: string; prompt: string }> = [
   {
     id: 'qp-survive',
-    titleKo: '현재 빌드 취약점 & 생존 진단',
-    descKo: '저항·EHP·최대 피격을 분석하고 최적 생존 패시브 제안',
+    icon: ShieldCheck,
+    titleKo: '생존력 진단',
+    descKo: '저항과 유효 체력에서 취약한 부분 찾기',
     prompt: '현재 빌드의 생존 취약점과 EHP를 올릴 최적 패시브 경로를 분석하고 제안해 줘.',
   },
   {
     id: 'qp-dps',
-    titleKo: '다음 패시브 포인트 DPS 최적화',
-    descKo: '실측 Node Power 1순위 노드 경로 + Before/After 비교',
+    icon: Waypoints,
+    titleKo: '다음 패시브 선택',
+    descKo: '포인트당 피해 증가량과 투자 경로 비교',
     prompt: '현재 빌드에서 DPS 효율이 가장 높은 다음 패시브 노드를 찾아 경로를 제안해 줘.',
   },
   {
     id: 'qp-skills',
-    titleKo: '서포트 젬 · 스킬 링크 최적화',
-    descKo: 'Full DPS 평가 및 고배율 서포트 조합 제안',
+    icon: Gem,
+    titleKo: '스킬 링크 최적화',
+    descKo: '주력 스킬에 맞는 보조 젬 조합 찾기',
     prompt: '현재 주력 스킬의 서포트 젬 링크를 평가하고 최적화 제안을 만들어 줘.',
   },
   {
     id: 'qp-deaths',
-    titleKo: '사망 로그 분석 & 보강 정규식',
-    descKo: '최근 사망 패턴 교차 분석 + 250자 이하 상점 정규식',
+    icon: Activity,
+    titleKo: '사망 기록 분석',
+    descKo: '반복되는 위험 요소와 보완 방법 확인',
     prompt: '최근 사망 로그 원인을 분석하고 취약점 보강용 상점 정규식을 만들어 줘.',
   },
   {
     id: 'qp-trade',
-    titleKo: '부위별 업그레이드 거래 가중치',
-    descKo: '무기/방어구 옵션 기여도 순위 + 공식 거래소 링크',
+    icon: Scale,
+    titleKo: '장비 업그레이드',
+    descKo: '장비 옵션의 기여도와 거래 검색 조건 비교',
     prompt: '현재 빌드에서 무기 업그레이드 거래 가중치와 공식 거래소 검색 링크를 계산해 줘.',
   },
   {
     id: 'qp-consult',
-    titleKo: 'PoE 2 1.0 맞춤 빌드 상담 폼',
-    descKo: 'A2UI 인터랙티브 폼으로 목표·방어·예산 선택 후 맞춤 설계',
+    icon: ClipboardList,
+    titleKo: '1.0 맞춤 빌드 상담',
+    descKo: '목표와 예산에 맞춰 새 빌드 설계',
     prompt: '새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.',
   },
 ];
@@ -95,12 +109,51 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
   );
   const messages = activeThread?.messages ?? [];
 
+  const [readingHistory, setReadingHistory] = useState(false);
+  // null means the reader has left the live edge.
+  const followedTop = useRef<number | null>(0);
+  const lastMessageId = messages.at(-1)?.id;
+
+  function scrollToLatest() {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = messages.length ? el.scrollHeight : 0;
+    followedTop.current = el.scrollTop;
+    setReadingHistory(false);
+  }
+
+  function shouldFollow(el: HTMLDivElement) {
+    if (!el.clientHeight) return false;
+    const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    // A scroll can precede its event in the same frame. Compare with our last
+    // write so that growth below the reader isn't mistaken for an upward scroll.
+    if (!atBottom && (followedTop.current === null || el.scrollTop < followedTop.current - 1)) {
+      followedTop.current = null;
+      setReadingHistory(true);
+      return false;
+    }
+    if (atBottom) {
+      followedTop.current = el.scrollTop;
+      setReadingHistory(false);
+    }
+    return true;
+  }
+
+  useEffect(() => {
+    scrollToLatest();
+  }, [activeThread?.id, lastMessageId]);
+
+  // Follow streaming text, tool cards and panel resizes until the reader scrolls up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages.length, store.aiStreaming, activeThread?.id]);
+    if (!lastMessageId || !el?.firstElementChild) return;
+    const observer = new ResizeObserver(() => {
+      if (shouldFollow(el)) scrollToLatest();
+    });
+    observer.observe(el);
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [lastMessageId]);
 
   const handleSubmit = async () => {
     const trimmed = draft.trim();
@@ -235,7 +288,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
           </button>
 
-          <button
+          {compact && <button
             type="button"
             className="btn btn-sm"
             aria-label="AI 구독 및 API 연결 설정"
@@ -243,7 +296,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           >
             <KeyRound size={12} />
             연결 설정
-          </button>
+          </button>}
         </div>
 
         <div className="ai-toolbar-right">
@@ -303,7 +356,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
       )}
 
       <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
-        <span className="ai-context-label">컨텍스트:</span>
+        <span className="ai-context-label">상담에 포함</span>
         {(
           [
             { key: 'buildSummary', label: '현재 빌드' },
@@ -332,35 +385,35 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         })}
       </div>
 
-      <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용">
+      <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용"
+        onScroll={event => shouldFollow(event.currentTarget)}
+      >
         {messages.length === 0 ? (
           <div className="ai-welcome">
             <div className="ai-welcome-head">
-              <Sparkles size={18} style={{ color: 'var(--gold)' }} />
-              <div>
-                <h3 className="ai-welcome-title">PoE 2 1.0 AI 빌드 코치 · A2UI 코파일럿</h3>
-                <p className="ai-welcome-sub">
-                  현재 빌드 <strong>{store.pob2State.buildName}</strong>
-                  {store.pob2Report
-                    ? store.pob2Report.calculation.completeDpsAvailable
-                      ? ` (DPS ${completeDpsText(store.pob2Report)} · EHP ${store.pob2Report.overallEhp.toLocaleString()})`
-                      : ` (${buildDpsSummary(store.pob2Report)})`
-                    : ''}
-                  를 실시간 계산기로 검증하고 Before/After A2UI 카드로 제안합니다.
-                </p>
-              </div>
+              <h2 className="ai-welcome-title">무엇을 개선해 볼까요?</h2>
+              <p className="ai-welcome-sub">
+                <strong>{store.pob2State.buildName}</strong>
+                {store.pob2Report && <span>{store.pob2Report.calculation.completeDpsAvailable
+                  ? `DPS ${completeDpsText(store.pob2Report)} · 유효 체력 ${store.pob2Report.overallEhp.toLocaleString()}`
+                  : buildDpsSummary(store.pob2Report)}</span>}
+              </p>
             </div>
-
             <div className={`ai-quick-grid ${compact ? 'compact' : ''}`}>
               {QUICK_PROMPTS.map((qp) => (
                 <button
                   key={qp.id}
                   type="button"
                   className="ai-quick-card"
+                  disabled={store.aiStreaming}
                   onClick={() => void store.sendAiMessage(qp.prompt)}
                 >
-                  <span className="ai-quick-title">{qp.titleKo}</span>
-                  <span className="ai-quick-desc">{qp.descKo}</span>
+                  <qp.icon size={19} aria-hidden="true" />
+                  <span>
+                    <span className="ai-quick-title">{qp.titleKo}</span>
+                    <span className="ai-quick-desc">{qp.descKo}</span>
+                  </span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -484,11 +537,16 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
       </div>
 
       <div className="ai-composer">
+        {messages.length > 0 && readingHistory && (
+          <button type="button" className="btn btn-sm ai-latest" onClick={scrollToLatest}>
+            <ArrowDown size={13} />최신 대화
+          </button>
+        )}
         <textarea
           className="ai-composer-input"
-          rows={compact ? 2 : 3}
+          rows={2}
           aria-label="AI 빌드 코치에게 질문 입력"
-          placeholder="PoE 2 1.0 빌드, 다음 패시브 노드, 장비 업그레이드, 보스 기믹을 물어보세요… (Enter 전송 · Shift+Enter 줄바꿈)"
+          placeholder="빌드, 장비, 스킬에 대해 물어보세요…"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -509,7 +567,8 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             복사 아이템 질문
           </button>
 
-          <div style={{ display: 'inline-flex', gap: 6 }}>
+          <div className="ai-send-actions">
+            <span className="ai-key-hint">Enter 전송 · Shift + Enter 줄바꿈</span>
             {store.aiStreaming ? (
               <button
                 type="button"

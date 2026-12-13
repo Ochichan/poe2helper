@@ -13,3 +13,8 @@
 .campaign-guide-source { justify-self: start; font-size: 12px; }
 .campaign-browser select { max-width: 100%; }
 .campaign-draft-heading { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+
+.campaign-draft { display: grid; grid-template-columns: 1fr 1.2fr 1.5fr auto; gap: 10px; }
+@media (max-width: 900px) {
+  .campaign-draft { grid-template-columns: minmax(0, 1fr); }
+}
