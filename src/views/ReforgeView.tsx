@@ -47,6 +47,9 @@ const MARKET_CATEGORIES: Array<{ id: 'all' | MarketCategory; label: string }> = 
   { id: 'essence_rune', label: '에센스 · 영혼 핵' },
   { id: 'omen_frag', label: '징조 · 초대장' },
   { id: 'unique', label: '핵심 고유' },
+  { id: 'verisium', label: '베리시움 · 합금' },
+  { id: 'tablets', label: '서판' },
+  { id: 'relics', label: '고유 성역 유물' },
 ];
 
 export function ReforgeView({ store }: ReforgeViewProps) {
@@ -55,6 +58,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const [marketCategory, setMarketCategory] = useState<'all' | MarketCategory>('all');
   const [marketQuery, setMarketQuery] = useState<string>('');
   const [marketSort, setMarketSort] = useState<'price_desc' | 'change_desc' | 'change_asc'>('price_desc');
+  const [loadingExpandedMarket, setLoadingExpandedMarket] = useState(false);
   const [marketPage, setMarketPage] = useState<number>(1);
   const [convItemId, setConvItemId] = useState<string>('divine');
   const [convQty, setConvQty] = useState<number>(1);
@@ -112,6 +116,9 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   const vermilionRate = store.marketRates.items.find((i) => i.id === 'vermilion-gold')?.priceEx;
   const komakiRate = store.marketRates.items.find((i) => i.id === 'vial-komaki')?.priceEx;
   const eldraRate = store.marketRates.items.find((i) => i.id === 'vial-eldra')?.priceEx;
+  const seviraRate = store.marketRates.isLive
+    ? store.marketRates.items.find((i) => i.id === 'vial-sevira')?.priceEx
+    : undefined;
   const rithvaRate = store.marketRates.items.find((i) => i.id === 'vial-rithva')?.priceEx;
 
   const leagueOptions =
@@ -612,7 +619,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <div className="metric-cell" style={{ padding: '10px 16px' }}>
                 <span className="kpi-label">피 약병 4종 (코마키 · 엘드라 · 리트바 · 세비라)</span>
                 <span className="kpi-value" style={{ fontSize: 18 }}>
-                  {komakiRate ?? '—'} / {eldraRate ?? '—'} / {rithvaRate ?? '—'} 엑잘 · 세비라 시세 미수집
+                  {komakiRate ?? '—'} / {eldraRate ?? '—'} / {rithvaRate ?? '—'} / {seviraRate?.toLocaleString() ?? '—'} 엑잘
                 </span>
                 <span className="kpi-meta">네 약병의 세력 태그와 혈흔 후보 {BLOODFORGED_CANDIDATE_COUNT}개 확인 · 실제 확률은 미확인</span>
               </div>
@@ -623,6 +630,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
       {subTab === 'market' && (
         <>
+          {store.marketRates.missingMarkets?.length ? (
+            <p className="panel-hint" role="status">
+              일부 시세를 받지 못했습니다. 추가 시세 조회로 다시 시도하세요. ({store.marketRates.missingMarkets.join(', ')})
+            </p>
+          ) : null}
           <div className="quiet-toolbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select
@@ -637,6 +649,18 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   </option>
                 ))}
               </select>
+
+              <button type="button" className="btn" disabled={loadingExpandedMarket}
+                onClick={async () => {
+                  setLoadingExpandedMarket(true);
+                  try {
+                    await store.refreshMarketRates(undefined, { expanded: true });
+                  } finally {
+                    setLoadingExpandedMarket(false);
+                  }
+                }}>
+                {loadingExpandedMarket ? '추가 시세 조회 중' : '베리시움 · 서판 · 성역 유물 시세 조회'}
+              </button>
 
               <div style={{ position: 'relative', width: 205 }}>
                 <Search
@@ -740,7 +764,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                           >
                             {row.nameKo}
                           </div>
-                          {row.nameEn && (
+                          {(row.nameEn || row.source) && (
                             <div
                               style={{
                                 fontSize: 12,
@@ -750,7 +774,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                                 textOverflow: 'ellipsis',
                               }}
                             >
-                              {row.nameEn}
+                              {[row.nameEn, row.source].filter(Boolean).join(' · ')}
                             </div>
                           )}
                         </td>

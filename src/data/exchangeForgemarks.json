@@ -1,0 +1,87 @@
+{
+  "Metadata/Items/Currency/ConquerorsReforgeArmour": {
+    "nameEn": "Incurable Hide",
+    "nameKo": "보존 불가능한 가죽",
+    "ninjaId": "incurable-hide"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeArmourHigh": {
+    "nameEn": "Undying Hide",
+    "nameKo": "죽지 않는 가죽",
+    "ninjaId": "undying-hide"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeArmourLow": {
+    "nameEn": "Scarlet Hide",
+    "nameKo": "다홍색 가죽",
+    "ninjaId": "scarlet-hide"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeArmourModTier": {
+    "nameEn": "Crimson Leather",
+    "nameKo": "진홍 가죽",
+    "ninjaId": "crimson-leather"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeEzomyte": {
+    "nameEn": "Bloodvial of Eldra",
+    "nameKo": "엘드라의 피 약병",
+    "ninjaId": "bloodvial-of-eldra"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeJewel": {
+    "nameEn": "Raw Bloodstone",
+    "nameKo": "미가공 혈석",
+    "ninjaId": "raw-bloodstone"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeJewellery": {
+    "nameEn": "Auric Gold",
+    "nameKo": "금빛 골드",
+    "ninjaId": "auric-gold"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeJewelleryHigh": {
+    "nameEn": "Eternal Gold",
+    "nameKo": "영원의 골드",
+    "ninjaId": "eternal-gold"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeJewelleryLow": {
+    "nameEn": "Vermilion Gold",
+    "nameKo": "주홍빛 골드",
+    "ninjaId": "vermilion-gold"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeJewelleryModTier": {
+    "nameEn": "Crimson Silver",
+    "nameKo": "진홍 은",
+    "ninjaId": "crimson-silver"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeKarui": {
+    "nameEn": "Bloodvial of Komaki",
+    "nameKo": "코마키의 피 약병",
+    "ninjaId": "bloodvial-of-komaki"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeMaraketh": {
+    "nameEn": "Bloodvial of Rithva",
+    "nameKo": "리트바의 피 약병",
+    "ninjaId": "bloodvial-of-rithva"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeVampireJewellery": {
+    "nameEn": "Bloodvial of Sevira",
+    "nameKo": "세비라의 피 약병",
+    "ninjaId": "bloodvial-of-sevira"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeWeapon": {
+    "nameEn": "Sanguine Iron",
+    "nameKo": "핏빛철",
+    "ninjaId": "sanguine-iron"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeWeaponHigh": {
+    "nameEn": "Sovereign Iron",
+    "nameKo": "군왕철",
+    "ninjaId": "sovereign-iron"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeWeaponLow": {
+    "nameEn": "Crimson Iron",
+    "nameKo": "진홍철",
+    "ninjaId": "crimson-iron"
+  },
+  "Metadata/Items/Currency/ConquerorsReforgeWeaponModTier": {
+    "nameEn": "Crimson Copper",
+    "nameKo": "진홍 구리",
+    "ninjaId": "crimson-copper"
+  }
+}

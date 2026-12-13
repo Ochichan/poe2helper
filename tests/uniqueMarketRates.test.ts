@@ -538,4 +538,50 @@ describe('유니크 아이템 시세 파서 및 스냅샷 (uniqueMarketRates)', 
     expect(scoutUniq.priceExByName['temporalis']).toBe(2100);
     expect(scoutUniq.priceExByName['morior invictus']).toBe(640); // from page=2!
   });
+
+  it('retries failed expansions on desktop and server but caches valid empty categories', async () => {
+    const league = 'Conquerors of Wraeclast';
+    let fail = true;
+    let calls = 0;
+    const provider = async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url.includes('/api/trade2/data/leagues')) return Response.json({ result: [{ id: league, realm: 'poe2' }] });
+      const core = { primary: 'exalted' };
+      const type = new URL(url).searchParams.get('type');
+      if (type === 'Currency') return Response.json({ core, lines: [{ id: 'divine', primaryValue: 10 }] });
+      if (type === 'PrecursorTablets') {
+        calls++;
+        if (fail) return new Response(null, { status: 503 });
+        return Response.json({ core, lines: [{ id: 42, name: 'Delirium Tablet', variant: 'Rare', primaryValue: 2 }] });
+      }
+      return Response.json({ core, lines: [] });
+    };
+    clearDesktopMarketCache();
+    const base = await startSquadTestServer({ skipExternalFetch: false, fetchFn: provider });
+    const offline = { league, source: 'offline', updatedAt: '', items: [
+      { id: 'divine', nameKo: '신성한 오브', nameEn: 'Divine Orb', priceEx: 1, trend: [], category: 'currency' as const },
+    ] };
+    vi.spyOn(nativeBridge, 'isTauriRuntime').mockReturnValue(true);
+    vi.spyOn(nativeBridge, 'fetchOfficialTradeApi').mockImplementation(async url => {
+      const response = await provider(url);
+      return { status: response.status, body: await response.text(), headers: {} };
+    });
+    const both = async (): Promise<(MarketRatesPayload | null)[]> => [
+      await fetchStandaloneDesktopMarketRates(league, offline, { expanded: true }),
+      await (await fetch(`${base}/api/market/rates?league=${encodeURIComponent(league)}&expanded=1`)).json(),
+    ];
+    try {
+      for (const rates of await both()) expect(rates?.missingMarkets).toEqual(['PrecursorTablets']);
+      fail = false;
+      for (const rates of await both()) {
+        expect(rates?.missingMarkets).toBeUndefined();
+        expect(rates?.items.some(row => row.category === 'tablets')).toBe(true);
+      }
+      await both();
+      expect(calls).toBe(4);
+    } finally {
+      clearDesktopMarketCache();
+      vi.restoreAllMocks();
+    }
+  });
 });

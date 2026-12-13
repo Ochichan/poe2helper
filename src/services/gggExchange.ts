@@ -1,3 +1,4 @@
+import forgemarks from '../data/exchangeForgemarks.json';
 import currencyIds from '../data/exchangeCurrencyIds.json';
 import exchangeItems from '../data/exchangeItems10.json';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
@@ -21,7 +22,7 @@ export interface ExchangeHour {
 const HOUR = 3600;
 const EXALTED = 'Metadata/Items/Currency/CurrencyAddModToRare';
 const names: Readonly<Record<string, string>> = currencyIds;
-const items: Readonly<Record<string, { nameEn: string; nameKo: string }>> = exchangeItems;
+const items: Readonly<Record<string, { nameEn: string; nameKo: string }>> = { ...exchangeItems, ...forgemarks };
 const baseUrl = 'https://web.poecdn.com/api/currency-exchange/poe2/';
 const digests = new Map<number, Map<string, ExchangeHour>>();
 const pending = new Map<number, Promise<Map<string, ExchangeHour>>>();

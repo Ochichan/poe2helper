@@ -59,7 +59,10 @@ export type MarketCategory =
   | 'conquest'
   | 'essence_rune'
   | 'omen_frag'
-  | 'unique';
+  | 'unique'
+  | 'verisium'
+  | 'tablets'
+  | 'relics';
 
 export interface MarketRateEntry {
   id: string;
@@ -70,6 +73,7 @@ export interface MarketRateEntry {
   volumeLevel?: '높음' | '보통' | '낮음';
   trend: number[];
   category: MarketCategory;
+  source?: string;
 }
 
 export interface MarketPriceAlert {
@@ -82,6 +86,7 @@ export interface MarketPriceAlert {
 
 export interface MarketRatesPayload {
   craftPrices?: Record<string, number>;
+  missingMarkets?: string[];
   league: string;
   source: string;
   updatedAt: string;

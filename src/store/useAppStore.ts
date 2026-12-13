@@ -618,6 +618,7 @@ export function useAppStore() {
     sessionDeaths: number;
   } | null>(null);
   const marketRequestSeqRef = useRef<number>(0);
+  const expandedMarketLeague = useRef<string | null>(null);
 
   const isDesktop = isTauriRuntime();
   // Leave macOS paths empty so startup detection fills them.
@@ -1241,16 +1242,19 @@ export function useAppStore() {
   );
 
   const refreshMarketRates = useCallback(
-    async (leagueOverride?: string, { silent = false } = {}) => {
+    async (leagueOverride?: string, { silent = false, expanded = false } = {}) => {
       const targetLeague = leagueOverride ?? selectedLeague;
       if (targetLeague !== selectedLeague) {
         setSelectedLeague(targetLeague);
         setMarketRates({ ...FALLBACK_MARKET, league: targetLeague });
       }
       const requestSeq = ++marketRequestSeqRef.current;
+      if (expanded) expandedMarketLeague.current = targetLeague;
+      else if (targetLeague !== selectedLeague) expandedMarketLeague.current = null;
+      const includeExtras = expandedMarketLeague.current === targetLeague;
 
       const direct = isTauriRuntime()
-        ? await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: true })
+        ? await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: !expanded, expanded: includeExtras })
         : null;
       if (requestSeq !== marketRequestSeqRef.current) return;
       if (direct?.isLive) {
@@ -1261,7 +1265,7 @@ export function useAppStore() {
 
       let data: MarketRatesPayload;
       try {
-        const serverRates = await squadApi.marketRates(serverUrl, targetLeague);
+        const serverRates = await squadApi.marketRates(serverUrl, targetLeague, includeExtras);
         data = !serverRates.isLive && direct?.awaitingQuotes ? direct : serverRates;
       } catch {
         if (requestSeq !== marketRequestSeqRef.current) return;
