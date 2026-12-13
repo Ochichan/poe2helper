@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
-import { exportPob2Xml, parsePob2Xml } from '../src/engine/pob2XmlCodec';
+import { parsePob2Xml } from '../src/engine/pob2XmlCodec';
 import { calculatePassivePointUsage, validatePassiveAllocations } from '../src/engine/buildTreeExtras';
 import { weaponSetScenario } from '../src/engine/weaponSetScenario';
 import { optimizeWeaponSetPassives } from '../src/engine/weaponSetPlanner';
@@ -108,6 +108,7 @@ describe.skipIf(spawnSync('luajit', ['-v']).status !== 0)('pinned Lua engine', (
     const after = { ...state, weaponSetNodes: { set1, set2 } };
     // Run the four independent XML loads in a single pinned VM. Match
     // each real transport request to its XML before using the response.
+    const { exportPob2Xml } = await import('../src/engine/pob2XmlCodec');
     const xmls = ([1, 2] as const).flatMap(set => [before, after].map(build => {
       const scenario = weaponSetScenario(build, set, undefined, bundle.gems);
       if (set === 2 && !scenario.weaponSet2) {
