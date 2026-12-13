@@ -1,3 +1,4 @@
+import exchangeItems from '../data/exchangeItems10.json' with { type: 'json' };
 import forgemarks from '../data/exchangeForgemarks.json' with { type: 'json' };
 
 export const NINJA_EXTRA_MARKETS = {
@@ -8,6 +9,7 @@ export const NINJA_EXTRA_MARKETS = {
   UniqueSanctumRelics: { category: 'relics', endpoint: 'stash/current/item/overview' },
 };
 
+const exchangeNames = new Map(Object.values(exchangeItems).map(item => [item.nameEn, item.nameKo]));
 const forgemarkByNinjaId = new Map(Object.values(forgemarks).map(item => [item.ninjaId, item]));
 const existingIds = {
   'bloodvial-of-komaki': 'vial-komaki',
@@ -36,7 +38,8 @@ export function parseNinjaMarketRows(payload, type) {
     const variant = isStash && typeof line.variant === 'string' ? line.variant : '';
     const suffix = variant ? ` (${variant})` : '';
     const localizedSuffix = variant ? ` (${rarityKo[variant] ?? variant})` : '';
-    const nameKo = type === 'Forgemarks' ? forgemarkByNinjaId.get(rawId)?.nameKo ?? rawName : rawName;
+    const nameKo = type === 'Forgemarks' ? forgemarkByNinjaId.get(rawId)?.nameKo ?? rawName
+      : type === 'Verisium' ? exchangeNames.get(rawName) ?? rawName : rawName;
     const existingId = type === 'Forgemarks' && Object.hasOwn(existingIds, rawId) ? existingIds[rawId] : null;
     const id = existingId ?? `ninja:${type}:${rawId}:${variant}:${line.corrupted ? 'corrupted' : ''}`;
     rows.set(id, {

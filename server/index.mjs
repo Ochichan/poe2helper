@@ -810,7 +810,7 @@ export function createSquadServer(options = {}) {
 
   async function getMarketRates(league = 'Conquerors of Wraeclast', expanded = false) {
     const cleanLeague = (String(league || 'Conquerors of Wraeclast').trim() || 'Conquerors of Wraeclast').slice(0, 48);
-    const cacheKey = cleanLeague.toLowerCase() + (expanded ? ':expanded' : '');
+    const cacheKey = JSON.stringify([cleanLeague.toLowerCase(), expanded]);
     const now = Date.now();
     const cached = marketCacheByLeague.get(cacheKey);
     if (cached && now - cached.fetchedAt < cached.ttlMs) {
@@ -1017,7 +1017,7 @@ export function createSquadServer(options = {}) {
         const encodedLeague = encodeURIComponent(cleanLeague);
         const priceExByName = {};
         const listingCountByName = {};
-        const cachedMarket = marketCacheByLeague.get(cacheKey);
+        const cachedMarket = marketCacheByLeague.get(JSON.stringify([cacheKey, false]));
         const leagueDivineFromCache = toPositiveFinite(
           leaguesCache?.data?.leagues?.find((l) => l.slug.toLowerCase() === cacheKey)?.divineExRate,
         );

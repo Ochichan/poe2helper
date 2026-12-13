@@ -16,6 +16,13 @@ describe('additional poe.ninja market rows', () => {
     }]);
   });
 
+  it('uses verified Korean names for Verisium and keeps unknown names intact', () => {
+    const items = [{ id: 'adaptive-alloy', name: 'Adaptive Alloy' }, { id: 'new', name: 'New Alloy' }];
+    const lines = items.map(({ id }) => ({ id, primaryValue: 1 }));
+    expect(parseNinjaMarketRows({ items, lines, core }, 'Verisium').map(row => row.nameKo))
+      .toEqual(['적응형 합금', 'New Alloy']);
+  });
+
   it('keeps same-name stash variants and corruption distinct', () => {
     const lines = ['Normal', 'Magic', 'Rare'].map((variant, i) => ({
       detailsId: 'delirium-tablet', name: 'Delirium Tablet', variant, primaryValue: (i + 1) / 80,

@@ -767,7 +767,7 @@ export async function fetchStandaloneDesktopMarketRates(
 
   const cleanLeague = String(league || 'Conquerors of Wraeclast').trim().slice(0, 48);
   const expanded = options?.expanded ?? false;
-  const cacheKey = cleanLeague + (expanded ? ':expanded' : '');
+  const cacheKey = JSON.stringify([cleanLeague, expanded]);
   const now = Date.now();
   const cached = desktopMarketCache.get(cacheKey);
   if (!options?.force && cached && now - cached.fetchedAt < cached.ttlMs) {
