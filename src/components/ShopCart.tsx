@@ -1,3 +1,4 @@
+import type { CartReply, CartRequest } from '../engine/partialCartWorker';
 import type { ShopBases } from '../engine/shopNames';
 import { loadCraftDb } from '../services/pob2DataLoader';
 import { ClipboardPaste, ShoppingCart, Sparkles, Trash2 } from 'lucide-react';
@@ -37,9 +38,18 @@ export interface ShopCartProps {
 const OBJECTIVE_KO = { balanced: '균형', dps: '공격', ehp: '생존' } as const;
 
 function itemName(rawText: string): string {
-  const lines = rawText.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^-{4,}$/.test(line));
-  const rarity = lines.findIndex((line) => /^(?:Rarity|아이템 희귀도)\s*:/i.test(line));
-  return lines[rarity + 1] ?? '붙여넣은 매물';
+  // The table only needs the header. Avoid tokenizing all 50 item bodies on
+  // the UI thread while the worker is parsing them.
+  let first = '';
+  let afterRarity = false;
+  for (const [raw] of rawText.matchAll(/[^\r\n]+/g)) {
+    const line = raw.trim();
+    if (!line || /^-{4,}$/.test(line)) continue;
+    if (afterRarity) return line;
+    first ||= line;
+    afterRarity = /^(?:Rarity|아이템 희귀도)\s*:/i.test(line);
+  }
+  return afterRarity || !first ? '붙여넣은 매물' : first;
 }
 
 function formatValues(values: number[] | null): string {
@@ -49,6 +59,46 @@ function formatValues(values: number[] | null): string {
 
 function formatDelta(values: number[]): string {
   return values.map((value) => `${value > 0 ? '+' : ''}${Number.isInteger(value) ? value.toLocaleString() : value.toFixed(2)}`).join(' ~ ');
+}
+
+// Reuse the bundled worker across budget changes. Never show a previous
+// league, build or budget's results while a new request is in flight.
+function usePartialCart(args: CartRequest['args'] | null) {
+  const worker = useRef<Worker | null>(null);
+  const generation = useRef(0);
+  const [reply, setReply] = useState<{ args: CartRequest['args']; results: CartReply['results'] }>();
+  const [fallback, setFallback] = useState(typeof Worker === 'undefined');
+
+  useEffect(() => () => {
+    worker.current?.terminate();
+    worker.current = null;
+  }, []);
+  useEffect(() => {
+    if (!args || fallback) return;
+    const id = ++generation.current;
+    const unavailable = () => {
+      worker.current?.terminate();
+      worker.current = null;
+      setFallback(true);
+    };
+    try {
+      worker.current ??= new Worker(new URL('../engine/partialCartWorker.ts', import.meta.url), { type: 'module' });
+      worker.current.onmessage = ({ data }: MessageEvent<CartReply>) => {
+        if (data.id === id) setReply({ args, results: data.results });
+      };
+      worker.current.onerror = unavailable;
+      worker.current.onmessageerror = unavailable;
+      worker.current.postMessage({ id, args } satisfies CartRequest);
+    } catch {
+      unavailable();
+    }
+  }, [args, fallback]);
+
+  return useMemo(() => {
+    if (!args) return [];
+    if (fallback) return findPartialBudgetCombinations(...args);
+    return reply?.args === args ? reply.results : null;
+  }, [args, fallback, reply]);
 }
 
 export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true, active = true }: ShopCartProps) {
@@ -112,10 +162,12 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
     () => selected && effectiveGear ? compareVerifiableItemStats(effectiveGear[selected.slotId], selected.rawText) : [],
     [effectiveGear, selected],
   );
-  const partialCombinations = useMemo(() => {
-    if (completeBuild || !isCompleteBuildState(store.pob2State) || budgetEx === null || budgetEx < 0) return [];
-    return findPartialBudgetCombinations(store.pob2State, priced, { budgetEx, objective, minEleResPct });
-  }, [budgetEx, completeBuild, minEleResPct, objective, priced, store.pob2State]);
+  const partialRequest = useMemo<CartRequest['args'] | null>(() => {
+    if (!active || completeBuild || !isCompleteBuildState(store.pob2State) ||
+      !priced.length || budgetEx === null || budgetEx <= 0) return null;
+    return [store.pob2State, priced, { budgetEx, objective }];
+  }, [active, budgetEx, completeBuild, objective, priced, store.pob2State]);
+  const partialCombinations = usePartialCart(partialRequest);
 
   const acceptPaste = (text: string) => {
     try {
@@ -310,7 +362,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
             <div>
               <div className="cell-strong">예산 조합 · {budgetEx === null ? '예산 미지정' : `${budgetEx.toLocaleString()} Ex`} · {OBJECTIVE_KO[objective]}</div>
               <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11.5 }}>
-                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '표시 옵션 증감을 기준으로 후보를 추립니다. 장착 가능 여부는 직접 확인하세요. DPS/EHP로 환산하지 않습니다.'}
+                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '표시 옵션 점수는 현재 장비와 비교해 각 옵션의 증감 폭을 로그로 환산한 뒤 합한 값입니다. DPS/EHP로 환산하지 않습니다. 장착 가능 여부와 저항 충족은 직접 확인하세요.'}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -339,14 +391,16 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
               })}
             </tbody>
           </table></div>}
-          {!completeBuild && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
-            <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">증가한 수치</th></tr></thead>
+          {partialCombinations === null && <div role="status">표시 옵션 점수 계산 중…</div>}
+          {!completeBuild && partialCombinations && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
+            <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">표시 옵션 점수</th><th className="right">증가한 수치</th></tr></thead>
             <tbody>{partialCombinations.map((combo, index) => <tr key={combo.picks.map((pick) => pick.listingId).join('|')}>
               <td className="cell-strong">#{index + 1}</td><td>{combo.picks.map((pick) => itemName(leagueListings.find((row) => row.id === pick.listingId)?.rawText ?? '')).join(' + ')}</td>
-              <td className="right num nowrap">{combo.costEx.toLocaleString()} Ex</td><td className="right num">{combo.positiveRawDeltas}개</td>
+              <td className="right num nowrap">{combo.costEx.toLocaleString()} Ex</td>
+              <td className="right num">{combo.rawDeltaScore.toFixed(3)}</td><td className="right num">{combo.positiveRawDeltas}개</td>
             </tr>)}</tbody>
           </table></div>}
-          {!completeBuild && partialCombinations.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+          {!completeBuild && partialCombinations?.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
             현재 장비와 같은 원문 항목을 비교할 수 있는 예산 내 매물이 없습니다. 저장한 매물 자체는 그대로 비교할 수 있습니다.
           </div>}
         </div>
