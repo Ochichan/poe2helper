@@ -384,6 +384,7 @@ export interface BuildProposal {
 }
 
 export interface AiChatMessage {
+  starterSimulation?: import('../ai/starterSimulation').StarterSimulation;
   id: string;
   role: 'user' | 'assistant';
   content: string;

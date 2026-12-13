@@ -3777,8 +3777,8 @@ export function useAppStore() {
       } finally {
         if (aiAbortRef.current === controller) {
           aiAbortRef.current = null;
+          setAiStreaming(false);
         }
-        setAiStreaming(false);
       }
     },
     [createAiThread, pushToast, registerAiProposal, setActiveView],
