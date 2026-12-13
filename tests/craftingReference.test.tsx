@@ -23,6 +23,7 @@ describe('pinned 1.0 crafting reference', () => {
 
   it('finds Korean and English effects and ingredients by applicable slot', () => {
     const matches = searchCraftingReference('alloy', 'Ring', '반지 룬 보호막');
+    expect(searchCraftingReference('alloy', 'Ring', '반지 룬 수호')).toEqual(matches);
     expect(matches.some(({ nameKo }) => nameKo === '룬 합금')).toBe(true);
     expect(searchCraftingReference('alloy', 'Ring', 'RUNIC ALLOY maximum')).toEqual(
       matches.filter(({ nameKo }) => nameKo === '룬 합금'),
@@ -34,6 +35,7 @@ describe('pinned 1.0 crafting reference', () => {
 
   it('renders an accessible lookup with a bounded first page', () => {
     const html = renderToStaticMarkup(<CraftingReference />);
+    expect(renderToStaticMarkup(<CraftingReference initialMode="emotion" />)).toContain('검색 결과 84개');
     expect(html).toContain('1.0 제작 검색');
     expect(html).toContain('aria-label="제작 재료 또는 효과"');
     expect(html).toContain('aria-label="적용 부위"');

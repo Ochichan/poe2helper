@@ -288,7 +288,9 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
           </div>
 
           <div className="cheat-sections">
-            {sheet.id === 'conquerors' && !pinsOnly && <CraftingReference />}
+            {!pinsOnly && ['conquerors', 'expedition', 'delirium'].includes(sheet.id) && (
+              <CraftingReference key={sheet.id} initialMode={sheet.id === 'delirium' ? 'emotion' : 'alloy'} />
+            )}
             {sheet.sections.map((section, index) => {
               // A short section caught between two full-width ones would sit alone beside an empty column.
               const neighbourWide = (offset: number) => {

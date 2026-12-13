@@ -15,7 +15,7 @@ const slotLabels: Record<string, string> = {
 };
 
 const effectTerms = [
-  ['룬 보호막', 'runic ward'], ['생명력', 'life'], ['마나', 'mana'],
+  ['룬 수호', 'runic ward'], ['룬 보호막', 'runic ward'], ['생명력', 'life'], ['마나', 'mana'],
   ['저항', 'resistance'], ['공격 속도', 'attack speed'], ['시전 속도', 'cast speed'],
   ['치명타', 'critical'], ['피해', 'damage'], ['냉기', 'cold'], ['화염', 'fire'],
   ['번개', 'lightning'], ['카오스', 'chaos'], ['방어도', 'armour'],
@@ -74,8 +74,8 @@ export function searchCraftingReference(mode: Mode, slot: string, query: string)
 
 const PAGE_SIZE = 8;
 
-export function CraftingReference() {
-  const [mode, setMode] = useState<Mode>('alloy');
+export function CraftingReference({ initialMode = 'alloy' }: { initialMode?: Mode }) {
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [slot, setSlot] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -101,7 +101,7 @@ export function CraftingReference() {
           <option value="">모든 적용 부위</option>
           {slotsByMode[mode].map((key) => <option key={key} value={key}>{slotLabels[key]}</option>)}
         </select>
-        <input type="search" aria-label="제작 재료 또는 효과" value={query} placeholder="예: 반지 룬 보호막"
+        <input type="search" aria-label="제작 재료 또는 효과" value={query} placeholder={mode === 'alloy' ? '예: 반지 룬 수호' : '예: 루비 방어도'}
           onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
       </div>
       <p className="panel-hint" role="status">{matches.length ? `검색 결과 ${matches.length}개` : '일치하는 제작 옵션이 없습니다.'}</p>
@@ -129,7 +129,7 @@ export function CraftingReference() {
             onClick={() => setPage(page + 1)}>다음</button>
         </div>
       )}
-      <a href={`https://data.exiledata.dev/poe2/${reference.version}/poe2-${reference.version}.zip`}>ExileData {reference.version}</a>
+      <p className="panel-hint">자료 출처 · ExileData {reference.version}</p>
     </details>
   );
 }
