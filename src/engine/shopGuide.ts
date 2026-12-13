@@ -1,13 +1,12 @@
 import releaseCatalog from '../data/poe2ReleaseCatalog.json';
-import uniqueNameKo from '../data/launchUniqueNames.json';
+import { canonicalMarketUniqueName, localizedBaseName, localizedUniqueName, normalizedName } from './shopNames';
 import { tradeCategories } from './craftCatalog';
 import type { OfficialBuildGuide, OfficialBuildInventorySlot, OfficialBuildLevelInterval } from '../data/buildData';
-import { GEAR_SLOT_LABELS_KO, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
+import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import type { UniqueMarketSnapshot } from '../services/marketRates';
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState } from '../types/pob2';
 import { gearInWeaponSet, hasThirdWeaponSet } from './activeGear';
 import { parsePoe2ItemText } from './itemParser';
-import { resolveUniqueForPob } from './pobKoToEn';
 import { hasCurrentRawText, isEmptyGearSlot } from './pobItemText';
 import { officialTradeSearchUrl } from './tradeEngine';
 
@@ -121,27 +120,7 @@ function activeGuideSlots(guide: OfficialBuildGuide, level: number): OfficialBui
   ].filter(Boolean) as OfficialBuildInventorySlot[];
 }
 
-function normalizedName(value: string | undefined): string {
-  return (value ?? '').trim().toLocaleLowerCase('en-US');
-}
-
-function catalogUniqueName(value: string): string | null {
-  const key = normalizedName(value);
-  const catalog = POE2_UNIQUE_ITEMS.find((item) => [
-    item.nameKo,
-    item.nameEn,
-    `${item.nameKo} (${item.nameEn})`,
-  ].some((name) => normalizedName(name) === key));
-  return catalog?.nameEn ?? null;
-}
-
-const koreanNames = new Map(Object.entries(uniqueNameKo));
-const englishNames = new Map([...koreanNames].map(([en, ko]) => [ko, en]));
 const uniqueClasses = new Map(releaseCatalog.uniques.map(item => [item.nameEn, item.itemClass]));
-
-function canonicalMarketUniqueName(value: string): string {
-  return englishNames.get(value) ?? catalogUniqueName(value) ?? resolveUniqueForPob(value) ?? value;
-}
 
 function currentGear(state: Pob2BuildState, resolved: ResolvedSlot): EquippedGearSlot | null {
   if (!resolved.slotId) return null;
@@ -154,11 +133,10 @@ function currentGear(state: Pob2BuildState, resolved: ResolvedSlot): EquippedGea
 function currentNames(item: EquippedGearSlot | null): Set<string> {
   if (!item) return new Set();
   const names = [item.nameKo, item.baseType];
-  const resolvedUnique = catalogUniqueName(item.nameKo) ?? resolveUniqueForPob(item.nameKo);
-  if (resolvedUnique) names.push(resolvedUnique);
+  names.push(canonicalMarketUniqueName(item.nameKo));
   if (hasCurrentRawText(item) && item.rawText) {
     const parsed = parsePoe2ItemText(item.rawText);
-    if (parsed) names.push(parsed.name, parsed.baseType);
+    if (parsed) names.push(parsed.name, parsed.baseType, canonicalMarketUniqueName(parsed.name));
   }
   return new Set(names.map(normalizedName).filter(Boolean));
 }
@@ -244,9 +222,12 @@ export function buildShopGuide(input: ShopGuideInput): ShopGuideResult {
     const category = resolved.slotId === 'offhand'
       ? targetClass ? tradeCategories[targetClass === 'Focii' ? 'Focus' : targetClass] : undefined
       : resolved.slotId ? SLOT_CATEGORY[resolved.slotId] : undefined;
-    const exactPayloadKr = targetPayload(marketUniqueName ? koreanNames.get(marketUniqueName) ?? uniqueName : null, fullItem?.baseType ?? null, category);
-    const exactPayloadGlobal = targetPayload(marketUniqueName, fullItem?.baseType ?? null, category);
-    const hasSupportedSearch = Boolean(uniqueName || fullItem?.baseType || category);
+    const exactPayload = (korean: boolean) => {
+      const name = uniqueName ? localizedUniqueName(uniqueName, korean) : undefined;
+      const base = fullItem ? localizedBaseName(fullItem.baseType, korean) : undefined;
+      if (!name && !base && !category) return null;
+      return officialTradeSearchUrl(input.league, targetPayload(name ?? null, base ?? null, category), korean);
+    };
     const currentName = !current || isEmptyGearSlot(current) ? '비어 있음' : current.nameKo || current.baseType;
     return {
       id: `${slot.inventory_id}:${guideOrder}`,
@@ -261,8 +242,8 @@ export function buildShopGuide(input: ShopGuideInput): ShopGuideResult {
       comparison,
       priceEx,
       category,
-      tradeUrlKr: hasSupportedSearch ? officialTradeSearchUrl(input.league, exactPayloadKr, true) : null,
-      tradeUrlGlobal: hasSupportedSearch ? officialTradeSearchUrl(input.league, exactPayloadGlobal, false) : null,
+      tradeUrlKr: exactPayload(true),
+      tradeUrlGlobal: exactPayload(false),
     };
   });
 

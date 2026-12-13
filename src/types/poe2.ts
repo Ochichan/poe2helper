@@ -355,15 +355,6 @@ export interface TradeWatchItem {
   tradeUrl: string;
 }
 
-export interface RateLimitBudget {
-  ruleLabel: string;
-  remaining: number;
-  limit: number;
-  windowSec: number;
-  retryAfterSec: number;
-  lastCheckedAt: string | null;
-}
-
 export interface RegexPreset {
   id: string;
   mode: 'waystone' | 'vendor' | 'tablet';

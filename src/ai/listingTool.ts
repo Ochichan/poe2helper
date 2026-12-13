@@ -33,8 +33,11 @@ export async function runListingTool(
     if (!bundle) throw new Error('빌드 데이터를 불러온 후 다시 비교해 주세요.');
     const league = store.selectedLeague;
     const observed = (store.listingCandidates ?? []).filter(item => item.league === league);
-    const rate = typeof args.divineRate === 'number' && args.divineRate > 0 && Number.isFinite(args.divineRate)
-      ? args.divineRate : liveDivineRate(store.marketRates, league);
+    const { divineRate } = args;
+    if (divineRate !== undefined && (typeof divineRate !== 'number' || !Number.isFinite(divineRate) || divineRate <= 0)) {
+      throw new Error('1 Divine당 Ex 환율은 0보다 큰 숫자로 입력하세요.');
+    }
+    const rate = divineRate ?? liveDivineRate(store.marketRates, league);
     const saved = priceListings(observed, rate);
     if (observed.length && !saved.length) throw new Error('Div 매물의 환율을 AI 상점에 입력한 뒤 다시 비교하세요.');
     if (!saved.length) throw new Error(`${league} 리그의 매물 후보가 없습니다. 빌드 → 거래·매물에서 아이템 원문과 호가를 저장해 주세요.`);

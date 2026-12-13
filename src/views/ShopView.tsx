@@ -136,7 +136,7 @@ export function ShopView({ store }: { store: AppStore }) {
       if (document.visibilityState === 'visible') {
         setNow(Date.now());
         if (Date.now() - Date.parse(marketRates.updatedAt) >= 3_600_000 && marketRates.isLive) {
-          void store.refreshMarketRates();
+          void store.refreshMarketRates(undefined, { silent: true });
         }
       }
     }, 60_000);
@@ -239,7 +239,7 @@ export function ShopView({ store }: { store: AppStore }) {
             {' '}순서는 빈 부위와 목표에 따른 추천입니다. 실제 가격·재고는 공홈에서 확인하세요.</small>
         </>}
         <div hidden={tab !== 'cart'}>
-          <ShopCart store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} />
+          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} />
           {tab === 'cart' && <ShopWeapon store={store} budgetEx={budgetEx} divineRate={divineRate} />}
         </div>
         <div hidden={tab === 'cart'}>

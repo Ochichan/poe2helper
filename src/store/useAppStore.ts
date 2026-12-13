@@ -1241,7 +1241,7 @@ export function useAppStore() {
   );
 
   const refreshMarketRates = useCallback(
-    async (leagueOverride?: string) => {
+    async (leagueOverride?: string, { silent = false } = {}) => {
       const targetLeague = leagueOverride ?? selectedLeague;
       if (targetLeague !== selectedLeague) {
         setSelectedLeague(targetLeague);
@@ -1255,7 +1255,7 @@ export function useAppStore() {
       if (requestSeq !== marketRequestSeqRef.current) return;
       if (direct?.isLive) {
         setMarketRates(direct);
-        pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
+        if (!silent) pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
         return;
       }
 
@@ -1272,7 +1272,7 @@ export function useAppStore() {
             isLive: false,
             source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
           }));
-          pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
+          if (!silent) pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
           return;
         }
         data = direct;
@@ -1280,7 +1280,7 @@ export function useAppStore() {
       if (requestSeq !== marketRequestSeqRef.current) return;
       setMarketRates(data);
       const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
-      pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
+      if (!silent) pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
     },
     [serverUrl, selectedLeague, pushToast],
   );

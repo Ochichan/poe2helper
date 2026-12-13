@@ -269,6 +269,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     description: '현재 리그에 사용자가 저장한 매물과 현재 장비를 조합해 총 호가 예산·최저 원소 저항에 맞는 빌드를 로컬로 비교합니다. 가장 유리한 교체안을 미리보기·승인 가능한 제안으로 반환합니다.',
     parameters: { type: 'object', required: ['budgetEx'], properties: {
       budgetEx: { type: 'number', minimum: 0 },
+      divineRate: { type: 'number', exclusiveMinimum: 0, description: '사용자가 직접 지정한 1 Divine당 Ex 수치. 지정하지 않으면 현재 리그의 최신 공개 환율을 사용합니다.' },
       objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
       minEleResPct: { type: 'number' },
     } },

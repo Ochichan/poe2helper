@@ -1,3 +1,5 @@
+import type { ShopBases } from '../engine/shopNames';
+import { loadCraftDb } from '../services/pob2DataLoader';
 import { ClipboardPaste, ShoppingCart, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { buildListingComparisonPrompt } from './ListingCollectionPanel';
@@ -28,6 +30,7 @@ export interface ShopCartProps {
   divineRate?: number | null;
   /** A parent-routed, user-initiated paste event. Each new object is consumed once. */
   korean?: boolean;
+  active?: boolean;
   pastedItem?: { text: string };
 }
 
@@ -48,7 +51,7 @@ function formatDelta(values: number[]): string {
   return values.map((value) => `${value > 0 ? '+' : ''}${Number.isInteger(value) ? value.toLocaleString() : value.toFixed(2)}`).join(' ~ ');
 }
 
-export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true }: ShopCartProps) {
+export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true, active = true }: ShopCartProps) {
   const [draft, setDraft] = useState('');
   const [slotId, setSlotId] = useState<GearSlotId>('weapon');
   const [priceAmount, setPriceAmount] = useState('');
@@ -84,6 +87,16 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
   const amountNumber = Number(priceAmount);
   const convertedPrice = quotePriceEx(amountNumber, currency, effectiveRate);
   const selected = leagueListings.find((listing) => listing.id === selectedId) ?? leagueListings[0] ?? null;
+  const [bases, setBases] = useState<ShopBases>([]);
+  const hasQuotes = leagueListings.length > 0;
+  useEffect(() => {
+    if (!active || !hasQuotes || bases.length) return;
+    let cancelled = false;
+    void loadCraftDb().then(db => { if (!cancelled) setBases(db.bases); }).catch(() => {
+      // Keep the bundled names and category fallback if the extended catalogue is unavailable.
+    });
+    return () => { cancelled = true; };
+  }, [active, hasQuotes, bases.length]);
   const completeBuild = Boolean(
     store.pob2Bundle &&
     store.pob2Report?.calculation.completeDpsAvailable &&
@@ -279,7 +292,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
             <strong>{GEAR_SLOT_LABELS_KO[selected.slotId]} · {itemName(selected.rawText)}</strong>
             <small>{new Date(selected.observedAt).toLocaleString('ko-KR')} 저장</small>
             <button type="button" className="btn btn-sm" onClick={async () => {
-              const result = await openAllowedExternalUrl(similarListingUrl(selected, korean));
+              const result = await openAllowedExternalUrl(similarListingUrl(selected, korean, bases));
               if (!result.ok) setErrorKo(result.error ?? '거래소를 열 수 없습니다.');
             }}>공홈에서 비슷한 매물 찾기</button>
           </div>

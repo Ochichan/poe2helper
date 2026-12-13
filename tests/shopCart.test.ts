@@ -113,3 +113,40 @@ it('combines additive implicit and explicit resistances before ranking', () => {
   expect(findPartialBudgetCombinations(state, [{ rawText, slotId: 'helmet', id: 'weaker', priceEx: 1,
     league: 'Test', observedAt: '' }], { budgetEx: 10, objective: 'ehp' })).toEqual([]);
 });
+
+it('pairs modified properties, origin tags and advanced rolls without losing negative deltas', () => {
+  const before = { ...currentHelmet, physMin: 175, physMax: 300, modLines: ['+35% to Fire Resistance', '+80 to maximum Life'] };
+  const raw = `Item Class: Helmets
+Rarity: Rare
+Storm Crown
+Greathelm
+--------
+Armour: 130 (augmented)
+Physical Damage: 162-284 (augmented)
+--------
++28(25-30)% to Fire Resistance (fractured)
+최대 생명력 +72 (인챈트)`;
+  const rows = compareVerifiableItemStats(before, raw);
+  expect(rows).toHaveLength(4);
+  expect(rows.map(row => row.delta)).toEqual([[30], [-13, -16], [-7], [-8]]);
+  for (const origin of ['분열', 'enchant', '증강됨', 'desecrated', '제작']) {
+    expect(extractVerifiableItemStats(`+80 to maximum Life (${origin})`)[0].key).toBe('# to maximum life');
+  }
+});
+
+it('localizes exact searches and falls back to the slot for untranslated or missing names', () => {
+  const search = (names: string, korean: boolean, rarity = 'Rare') => {
+    const rawText = `Item Class: Rings\nRarity: ${rarity}\n${names}\n--------\n+12 to maximum Life`;
+    const url = similarListingUrl({ league: 'Standard', id: 'test', slotId: 'ring_1', priceEx: 5, observedAt: '', rawText }, korean);
+    return JSON.parse(new URL(url).searchParams.get('q')!).query;
+  };
+  expect(search('Ruby Ring Test\nSapphire Ring', true).type).toBe('사파이어 반지');
+  expect(search('반지\n사파이어 반지', false).type).toBe('Sapphire Ring');
+  expect(search('Ab Aeterno\nBoots', true, 'Unique').name).toBe('아브 아이테르노');
+  expect(search('아브 아이테르노\n장화', false, 'Unique').name).toBe('Ab Aeterno');
+  for (const query of [search('Unknown\nUnknown Base', true), search('', false), search('알 수 없는 이름\n반지', false, 'Unique')]) {
+    expect(query.name).toBeUndefined();
+    expect(query.type).toBeUndefined();
+    expect(query.filters.type_filters.filters.category.option).toBe('accessory.ring');
+  }
+});

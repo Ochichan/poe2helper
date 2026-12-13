@@ -154,7 +154,6 @@ function createStatefulMockStore() {
     tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
     selectedTradePresetId: 'all',
     watchlist: INITIAL_TRADE_WATCHLIST,
-    rateLimit: { ruleLabel: '12회/6초', remaining: 12, limit: 12, windowSec: 6, retryAfterSec: 0, lastCheckedAt: '12:00:00' },
     selectedBuildId: BUILD_REFORGE_PRESETS[0].id,
     selectedBuild: BUILD_REFORGE_PRESETS[0],
     selectedBloodvial: 'none',

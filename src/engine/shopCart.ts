@@ -1,3 +1,6 @@
+import { SLOT_TO_TRADE_CATEGORY } from './buildTradeEngine';
+import { itemCopyForParsing } from './itemCopyText';
+import { localizedBaseName, localizedUniqueName, type ShopBases } from './shopNames';
 import { hasCurrentRawText } from './pobItemText';
 import { translateModLineToPob } from './pobKoToEn';
 import { parsePoe2ItemText } from './itemParser';
@@ -112,7 +115,6 @@ function statKey(line: string): string {
   return line
     .toLowerCase()
     .replace(NUMBER, '#')
-    .replace(/\((?:implicit|고정|rune|룬|crafted|제작)\)/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -128,8 +130,8 @@ function statLabel(line: string): string {
 export function extractVerifiableItemStats(rawText: string): VerifiableItemStat[] {
   const byKey = new Map<string, VerifiableItemStat>();
   const occurrences = new Map<string, number>();
-  for (const rawLine of rawText.replace(/\r\n?/g, '\n').split('\n')) {
-    const clean = rawLine.trim().replace(/\s*\((?:implicit|고정|rune|룬|crafted|제작)\)$/i, '');
+  for (const rawLine of itemCopyForParsing(rawText.replace(/\r\n?/g, '\n')).split('\n')) {
+    const clean = rawLine.trim().replace(/\((?:implicit|고정|rune|룬|crafted|제작|augmented|증강됨|증강|fractured|분열|enchant|인챈트|desecrated|훼손)\)$/i, '').trimEnd();
     const line = translateModLineToPob(clean).text
       .replace(/^방어도\s*:/, 'Armour:').replace(/^회피(?: 등급)?\s*:/, 'Evasion Rating:')
       .replace(/^에너지 보호막\s*:/, 'Energy Shield:').replace(/^물리 피해\s*:/, 'Physical Damage:');
@@ -261,9 +263,15 @@ export function findPartialBudgetCombinations(
 }
 
 /** A fresh public search for similar items. Copied text contains no dependable listing ID. */
-export function similarListingUrl(listing: ListingCandidate, korean: boolean): string {
+export function similarListingUrl(listing: ListingCandidate, korean: boolean, bases?: ShopBases): string {
   const item = parsePoe2ItemText(listing.rawText);
   const unique = item?.rarity === 'Unique';
+  const name = unique ? localizedUniqueName(item.name, korean) : undefined;
+  const type = !unique && item && item.baseType !== item.name ? localizedBaseName(item.baseType, korean, bases) : undefined;
+  const category = listing.slotId === 'offhand'
+    ? item?.category === 'focus' ? 'armour.focus' : item?.category === 'quiver' ? 'armour.quiver'
+      : item?.category === 'shield' ? 'armour.shield' : 'weapon'
+    : SLOT_TO_TRADE_CATEGORY[listing.slotId];
   const mods = displayedShopMods(item?.mods.map(mod => mod.text) ?? []);
   const filters = unique ? [] : (Object.entries(mods) as [ShopStat, number][])
     .filter(([, value]) => value > 0)
@@ -271,7 +279,9 @@ export function similarListingUrl(listing: ListingCandidate, korean: boolean): s
   return officialTradeSearchUrl(listing.league, {
     query: {
       status: { option: 'securable' },
-      ...(unique ? { name: item.name } : { type: item?.baseType }),
+      ...(name ? { name } : type ? { type } : {
+        filters: { type_filters: { filters: { category: { option: category } } } },
+      }),
       stats: [{ type: 'and', filters }],
     },
     sort: { price: 'asc' },

@@ -227,3 +227,15 @@ it('uses the target offhand class and does not constrain an unknown offhand to a
     expect(payload.query.filters?.type_filters?.filters?.category?.option).toBe(expected);
   }
 });
+
+it('recognizes an equipped launch unique by the same Korean name used for market lookup', () => {
+  const state = input().state;
+  state.gear.boots = { ...state.gear.boots, rarity: 'unique', nameKo: '아브 아이테르노' };
+  const market = { league: 'Standard', source: 'test', updatedAt: new Date(now).toISOString(), isLive: true,
+    divineExRate: null, priceExByName: { 'ab aeterno': 15 }, popularUniqueNames: [] };
+  const result = buildShopGuide(input({ state, market, guide: {
+    ...guide(), inventory_slots: [{ inventory_id: 'Boots1', unique_name: 'Ab Aeterno' }],
+  } }));
+  expect(result.items[0].comparison).toBe('equipped');
+  expect(result.allocatedBudgetEx).toBe(0);
+});

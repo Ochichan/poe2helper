@@ -149,3 +149,16 @@ it('uses the cart exchange rate in the local AI turn as well as the cart', async
   expect(result.content).toContain('1 Div = 200 Ex');
   expect(result.content).toContain('현재 장비 유지');
 });
+
+it('advertises and honors a positive manual exchange rate for external listing calls', async () => {
+  const { AI_TOOL_DEFS, executeAiToolAsync } = await import('../src/ai/toolRegistry');
+  const tool = AI_TOOL_DEFS.find(def => def.name === 'optimize_listing_combinations');
+  expect(tool?.parameters).toMatchObject({ properties: { divineRate: { type: 'number', exclusiveMinimum: 0 } } });
+  const store = shopStore();
+  store.marketRates = { ...market, isLive: false };
+  store.listingCandidates = [{ id: 'boots', priceDivine: 1, priceEx: 50, observedAt: market.updatedAt, league,
+    slotId: 'boots', rawText: 'Item Class: Boots\nRarity: Rare\nStorm Boots\nGoldcast Greaves\n--------\n+80 to maximum Life' }];
+  const call = (divineRate: number) => executeAiToolAsync('optimize_listing_combinations', { budgetEx: 80, divineRate }, store);
+  expect((await call(120)).summaryKo).toContain('1 Div = 120 Ex');
+  expect((await call(0)).ok).toBe(false);
+});

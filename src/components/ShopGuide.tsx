@@ -55,10 +55,11 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
     return () => window.clearTimeout(timer);
   }, [market, store.selectedLeague]);
 
-  const busy = useRef(false);
+  const pending = useRef<symbol | null>(null);
   const refreshPrices = useCallback(async (force: boolean) => {
-    if (busy.current) return;
-    busy.current = true;
+    if (pending.current) return;
+    const request = Symbol();
+    pending.current = request;
     setRefreshing(true);
     setMarketNotice('');
     const requestedLeague = store.selectedLeague;
@@ -67,7 +68,8 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
         force,
         serverBaseUrl: store.serverUrl,
       });
-      if (requestedLeague !== store.selectedLeague || !isUsableUniqueMarketSnapshot(next, requestedLeague)) {
+      if (pending.current !== request) return;
+      if (!isUsableUniqueMarketSnapshot(next, requestedLeague)) {
         setMarket(null);
         setMarketNotice('현재 리그의 고유 장비 참고가를 확인하지 못했습니다. 거래소 매물에서 직접 확인해 주세요.');
         return;
@@ -76,11 +78,14 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
       setMarket(next);
       setMarketNotice('');
     } catch {
+      if (pending.current !== request) return;
       setMarket(null);
       setMarketNotice('고유 시세를 불러오지 못했습니다. 거래소 매물에서 직접 확인해 주세요.');
     } finally {
-      busy.current = false;
-      setRefreshing(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setRefreshing(false);
+      }
     }
   }, [store.selectedLeague, store.serverUrl]);
 
@@ -90,7 +95,11 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refreshPrices(false);
     }, SHOP_GUIDE_PRICE_MAX_AGE_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      // A late response must not overwrite or unlock the next league's request.
+      pending.current = null;
+    };
   }, [active, refreshPrices]);
 
   const openTrade = async (url: string) => {
@@ -98,12 +107,12 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
     if (!opened.ok) store.pushToast('crimson', '공식 거래소를 열지 못했습니다.', opened.error ?? '외부 브라우저 열기 실패');
   };
 
-  const tradeButtons = (krUrl: string, globalUrl: string, suffix = '거래소') => {
+  const tradeButtons = (krUrl: string | null, globalUrl: string | null, suffix = '거래소') => {
     const buttons = [
-      <button key="kr" type="button" className={`btn btn-sm ${korean ? 'btn-gold-outline' : ''}`} onClick={() => void openTrade(krUrl)}>
+      krUrl && <button key="kr" type="button" className={`btn btn-sm ${korean ? 'btn-gold-outline' : ''}`} onClick={() => void openTrade(krUrl)}>
         카카오 {suffix}
       </button>,
-      <button key="global" type="button" className={`btn btn-sm ${!korean ? 'btn-gold-outline' : ''}`} onClick={() => void openTrade(globalUrl)}>
+      globalUrl && <button key="global" type="button" className={`btn btn-sm ${!korean ? 'btn-gold-outline' : ''}`} onClick={() => void openTrade(globalUrl)}>
         글로벌 {suffix}
       </button>,
     ];
@@ -202,7 +211,7 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0 }}>
-                  {item.tradeUrlKr && item.tradeUrlGlobal
+                  {item.tradeUrlKr || item.tradeUrlGlobal
                     ? <div style={{ display: 'flex', gap: 5 }}>{tradeButtons(item.tradeUrlKr, item.tradeUrlGlobal)}</div>
                     : <span className="panel-hint">슬롯 미확정 · 검색 생략</span>}
                   {item.cheaperTradeUrlKr && item.cheaperTradeUrlGlobal && (
