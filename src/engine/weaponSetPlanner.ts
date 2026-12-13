@@ -32,6 +32,12 @@ export interface WeaponSetCandidate {
   score: number;
 }
 
+const orderedWeaponSetNodes = (state: Pob2BuildState) => ({
+  set1: [...(state.weaponSetNodes?.set1 ?? [])].sort(),
+  set2: [...(state.weaponSetNodes?.set2 ?? [])].sort(),
+  set3: [...(state.weaponSetNodes?.set3 ?? [])].sort(),
+});
+
 const setKey = (set: WeaponSet) => set === 1 ? 'set1' : 'set2';
 function gain(a: number, b: number) {
   return (b - a) / Math.max(1, a);
@@ -49,7 +55,7 @@ function meetsConstraints(base: Pob2CalcReport, next: Pob2CalcReport, minResista
     && next.int - next.reqInt >= Math.min(0, base.int - base.reqInt);
 }
 
-/** Bounded beam search. Every candidate retains the base gear, shared trunk and protected branch. */
+/** Explore reachable ownership states until the frontier is exhausted or a budget stops the search. */
 export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2BuildState, options: WeaponSetPlanOptions) {
   if (!['set1', 'set2', 'both'].includes(options.scope)) throw new Error('지원하지 않는 무기 세트입니다.');
   if (!Number.isSafeInteger(options.maxAdditionalPoints) || options.maxAdditionalPoints < 0) {
@@ -73,73 +79,114 @@ export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2Bu
   };
   const scenarios = { set1: scenarioFor(1), set2: scenarioFor(2) };
   const reportsFor = (state: Pob2BuildState) => {
+    const allocatedNodeIds = [...state.allocatedNodeIds].sort();
+    const weaponSetNodes = orderedWeaponSetNodes(state);
     const calc = (set: WeaponSet) => calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, {
-      ...scenarios[setKey(set)], allocatedNodeIds: state.allocatedNodeIds,
-      weaponSetNodes: state.weaponSetNodes, attributeNodeChoices: state.attributeNodeChoices,
+      ...scenarios[setKey(set)], allocatedNodeIds, weaponSetNodes,
+      attributeNodeChoices: state.attributeNodeChoices, socketedJewels: state.socketedJewels, variantOverrides: state.variantOverrides,
     });
     return { set1: calc(1), set2: calc(2) };
   };
   const roles = { set1: options.set1Objective ?? options.objective ?? 'balanced', set2: options.set2Objective ?? options.objective ?? 'balanced' };
   const baseline = reportsFor(base);
-  const anchors = new Map<WeaponSet, string[]>();
-  for (const set of sets) {
-    const scope = setKey(set);
-    const scenario = scenarios[scope];
-    const metrics = roles[scope] === 'balanced' ? ['ehp', 'dps'] as const : [roles[scope] === 'dps' ? 'dps' : 'ehp'] as const;
-    const ranked = metrics.flatMap(metric => computeTopNodePower(bundle.tree, bundle.gems, bundle.socketables, scenario, 32, metric));
-    const spare = Math.max(initialUsage.set1, initialUsage.set2) - initialUsage[scope];
-    const affordable = ranked.filter(n => n.pathLen <= options.maxAdditionalPoints + spare + maxRefunds);
-    anchors.set(set, [...new Set(affordable.map(n => n.nodeId))]);
-  }
+  const cls = bundle.tree.classes.find(candidate => candidate.id === base.classId) ?? bundle.tree.classes[0];
+  const root = cls?.startNodeId;
   const initial: WeaponSetCandidate = {
     state: base, reports: baseline, operations: [], refunds: 0, paidDelta: 0, score: 0,
   };
-  let beam = [initial];
-  const best: WeaponSetCandidate[] = [];
-  const seen = new Set<string>();
+  let layer = [initial];
+  const best = new Map<string, WeaponSetCandidate>();
+  const seen = new Map<string, number>();
   let evaluations = 0;
-  const stopped = () => evaluations >= limit || performance.now() >= deadline;
+  let timedOut = false;
+  let evaluationLimitReached = false;
+  const expired = () => timedOut ||= performance.now() >= deadline;
+  const stopped = () => evaluationLimitReached || expired();
+  // Allocations never edit a choice, jewel or variant. A refund can only
+  // remove a base entry, so its surviving keys identify its values here.
   const keyFor = (state: Pob2BuildState) => JSON.stringify([
-    [...state.allocatedNodeIds].sort(), [...(state.weaponSetNodes?.set1 ?? [])].sort(), [...(state.weaponSetNodes?.set2 ?? [])].sort(),
+    [...state.allocatedNodeIds].sort(), orderedWeaponSetNodes(state),
+    Object.keys(state.attributeNodeChoices ?? {}).sort(),
+    Object.keys(state.socketedJewels ?? {}).sort(),
+    Object.keys(state.variantOverrides ?? {}).sort(),
   ]);
-  seen.add(keyFor(base));
+  seen.set(keyFor(base), 0);
+  // Seed the first layer with high-value paths so capped runs can still sample
+  // promising endpoints. Connectivity expansion supplies the remaining states.
+  const anchors = new Map<WeaponSet, string[]>();
+  const sweepTree = {
+    ...bundle.tree,
+    nodes: Object.fromEntries(Object.keys(bundle.tree.nodes).sort().map(id => {
+      const node = bundle.tree.nodes[id];
+      return [id, { ...node, adj: [...node.adj].sort() }];
+    })),
+  };
+  for (const set of sets) {
+    const scope = setKey(set);
+    const metrics = roles[scope] === 'balanced' ? ['ehp', 'dps'] as const : [roles[scope]];
+    const spare = Math.max(initialUsage.set1, initialUsage.set2) - initialUsage[scope];
+    const targets = new Set<string>();
+    for (const metric of metrics) {
+      if (expired()) break;
+      for (const node of computeTopNodePower(sweepTree, bundle.gems, bundle.socketables, {
+        ...scenarios[scope], allocatedNodeIds: [...base.allocatedNodeIds].sort(), weaponSetNodes: orderedWeaponSetNodes(base),
+      }, 32, metric)) {
+        if (node.pathLen <= options.maxAdditionalPoints + spare + maxRefunds) targets.add(node.nodeId);
+      }
+    }
+    // The ordered sweep already resolves ties. Preserve its score order
+    // when a very small evaluation budget cuts through the anchors.
+    anchors.set(set, [...targets]);
+  }
 
-  while (beam.length && !stopped()) {
+  const compare = (a: WeaponSetCandidate, b: WeaponSetCandidate) =>
+    b.score - a.score || a.refunds - b.refunds || a.paidDelta - b.paidDelta;
+
+  while (layer.length && !stopped()) {
     const frontier: WeaponSetCandidate[] = [];
     const consider = (parent: WeaponSetCandidate, state: Pob2BuildState, paidDelta: number, op: ProposalOp, refunds: number) => {
+      if (paidDelta > options.maxAdditionalPoints || refunds > maxRefunds || stopped()) return;
       const key = keyFor(state);
-      if (paidDelta > options.maxAdditionalPoints || refunds > maxRefunds || seen.has(key) || stopped()) return;
-      seen.add(key);
+      if ((seen.get(key) ?? Infinity) <= refunds) return;
+      if (evaluations >= limit) {
+        evaluationLimitReached = true;
+        return;
+      }
+      seen.set(key, refunds);
       evaluations++;
       const reports = reportsFor(state);
-      const scores = sets.map(set => {
-        const scope = setKey(set);
-        return roleScore(baseline[scope], reports[scope], roles[scope]);
-      });
-      const score = scores.reduce((sum, n) => sum + n, 0) / scores.length;
+      const scores = {
+        set1: roleScore(baseline.set1, reports.set1, roles.set1),
+        set2: roleScore(baseline.set2, reports.set2, roles.set2),
+      };
+      const score = sets.reduce((sum, set) => sum + scores[setKey(set)], 0) / sets.length;
       const candidate = { state, reports, paidDelta, refunds, score, operations: [...parent.operations, op] };
       frontier.push(candidate);
-      if (score > 0 && scores.every(n => n >= 0) && (['set1', 'set2'] as const).every(key => meetsConstraints(baseline[key], reports[key], options.minEleResPct ?? -Infinity))) {
-        best.push(candidate);
+      if (score > 0 && scores.set1 >= 0 && scores.set2 >= 0 && (['set1', 'set2'] as const).every(key => meetsConstraints(baseline[key], reports[key], options.minEleResPct ?? -Infinity))) {
+        best.set(key, candidate);
       }
     };
-    for (const parent of beam) {
+    for (const parent of layer) {
+      if (stopped()) break;
+      if (seen.get(keyFor(parent.state)) !== parent.refunds) continue;
       for (const set of sets) {
         if (stopped()) break;
         const scope = setKey(set);
         const branch = parent.state.weaponSetNodes?.[scope] ?? [];
-        const own = new Set([...branch, ...parent.state.allocatedNodeIds]);
+        const shared = new Set(parent.state.allocatedNodeIds);
+        const own = new Set([...branch, ...shared]);
         const other = new Set(parent.state.weaponSetNodes?.[set === 1 ? 'set2' : 'set1'] ?? []);
-        const targets = new Set(anchors.get(set));
+        const targets = new Set(options.scope === 'both' ? branch : []);
+        if (root) own.add(root);
         for (const id of own) {
           for (const next of bundle.tree.nodes[id]?.adj ?? []) targets.add(next);
         }
-        for (const nodeId of targets) {
+        for (const nodeId of new Set([...(parent === initial ? anchors.get(set) ?? [] : []), ...[...targets].sort()])) {
           if (stopped()) break;
           const node = bundle.tree.nodes[nodeId];
-          if (!node || node.asc || own.has(nodeId)) continue;
+          if (!node || node.asc || node.kind === 'start' || shared.has(nodeId)) continue;
           const scopes: Array<'set1' | 'set2' | 'shared'> = [];
-          if (!other.has(nodeId)) scopes.push(scope);
+          if (!own.has(nodeId) && !other.has(nodeId)) scopes.push(scope);
           // A joint plan can buy common travel, or promote an existing branch and share its benefit.
           if (options.scope === 'both') scopes.push('shared');
           for (const targetScope of scopes) {
@@ -150,7 +197,7 @@ export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2Bu
               { kind: 'allocate_node_path', scope: targetScope, nodeId }, parent.refunds);
           }
         }
-        if (parent.refunds < maxRefunds) for (const nodeId of branch) {
+        if (parent.refunds < maxRefunds) for (const nodeId of [...branch].sort()) {
           if (stopped()) break;
           const result = planPassiveUnallocation(bundle.tree, parent.state, { scope, targetNodeId: nodeId });
           if (result.ok) consider(parent, result.nextState, result.usageAfter.ordinarySpent - initialPaid,
@@ -158,8 +205,10 @@ export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2Bu
         }
       }
     }
-    beam = frontier.sort((a, b) => b.score - a.score || a.refunds - b.refunds || a.paidDelta - b.paidDelta).slice(0, 4);
+    // Order work within the layer without dropping weak travel or refund states.
+    layer = frontier.sort(compare);
   }
-  best.sort((a, b) => b.score - a.score || a.refunds - b.refunds || a.paidDelta - b.paidDelta);
-  return { candidates: best.slice(0, 4), baselineReports: baseline, evaluations, timedOut: performance.now() >= deadline, evaluationLimitReached: evaluations >= limit };
+  return { candidates: [...best.entries()].sort(([aKey, a], [bKey, b]) => compare(a, b) || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
+      .slice(0, 4).map(([, candidate]) => candidate), baselineReports: baseline,
+    evaluations, timedOut, evaluationLimitReached, partial: timedOut || evaluationLimitReached };
 }

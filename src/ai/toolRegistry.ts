@@ -467,19 +467,20 @@ function formatWeaponSetOptimizationResult(
   result: ReturnType<typeof optimizeWeaponSetPassives>,
 ): AiToolExecutionResult {
   const best = result.candidates[0];
+  const searchStatus = result.partial ? ' · 탐색 제한 도달 (부분 결과)' : '';
   if (!best) {
     return {
       ok: true,
       labelKo,
-      summaryKo: `요청 범위(${options.scope})와 예산 안에서 양 세트 조건을 만족하는 개선 후보를 찾지 못했습니다.`,
-      data: { scope: options.scope, candidates: [], evaluations: result.evaluations, timedOut: result.timedOut },
+      summaryKo: `요청 범위(${options.scope})와 예산 안에서 양 세트 조건을 만족하는 개선 후보를 찾지 못했습니다.${searchStatus}`,
+      data: { scope: options.scope, candidates: [], evaluations: result.evaluations, partial: result.partial, evaluationLimitReached: result.evaluationLimitReached, timedOut: result.timedOut },
     };
   }
   const sim = simulateBuildProposal(
     bundle,
     base,
     options.scope === 'set1' ? '무기 I 패시브 최적화' : options.scope === 'set2' ? '무기 II 패시브 최적화' : '무기 I/II 역할별 패시브 최적화',
-    `일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가${result.timedOut ? ' (탐색 제한 도달)' : ''}`,
+    `일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가${searchStatus}`,
     best.operations,
     options,
   );
@@ -503,11 +504,11 @@ function formatWeaponSetOptimizationResult(
   return {
     ok: true,
     labelKo,
-    summaryKo: `후보 ${result.candidates.length}건 · 일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가`,
+    summaryKo: `후보 ${result.candidates.length}건 · 일반 추가 지출 ${best.paidDelta}P · 환불 ${best.refunds}P · ${result.evaluations}회 평가${searchStatus}`,
     data: {
       scope: options.scope,
       evaluations: result.evaluations,
-      timedOut: result.timedOut,
+      partial: result.partial, evaluationLimitReached: result.evaluationLimitReached, timedOut: result.timedOut,
       proposalId: proposal.id,
       candidates: result.candidates.map((candidate) => ({
         engineVerified: 'ts_fast',

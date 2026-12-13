@@ -369,17 +369,21 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       candidates?: Array<{ set1?: { dps: number; ehp: number; skill: string }; set2?: { dps: number; ehp: number; skill: string } }>;
       evaluations?: number;
       timedOut?: boolean;
+      partial?: boolean;
     };
+    const partial = data.partial || data.timedOut;
     const best = data.candidates?.[0];
     markdown = best
       ? [
           `무기 ${scope === 'set1' ? 'I' : scope === 'set2' ? 'II' : 'I/II'} 범위를 일반 추가 지출 **${maxAdditionalPoints}P 이내**에서 역할별로 탐색했습니다.`,
           `- **무기 I:** ${best.set1?.skill ?? '현재 스킬'} · DPS ${(best.set1?.dps ?? 0).toLocaleString()} · EHP ${(best.set1?.ehp ?? 0).toLocaleString()}`,
           `- **무기 II:** ${best.set2?.skill ?? '현재 스킬'} · DPS ${(best.set2?.dps ?? 0).toLocaleString()} · EHP ${(best.set2?.ehp ?? 0).toLocaleString()}`,
-          `- **탐색 범위:** ${data.evaluations ?? 0}회 평가${data.timedOut ? ' · 제한 도달(부분 탐색)' : ''}. 두 세트 DPS는 합산하지 않았습니다.`,
+          `- **탐색 범위:** ${data.evaluations ?? 0}회 평가${partial ? ' · 제한 도달(부분 탐색)' : ''}. 두 세트 DPS는 합산하지 않았습니다.`,
           '- 아래 Before/After 카드에서 공용/I/II 소속, 일반 추가 지출, 환불, 양쪽 수치를 확인한 뒤 한 번에 적용하세요.',
         ].join('\n')
-      : `${result.summaryKo}\n\n요청한 세트 범위와 포인트·환불 한도는 낮추지 않았습니다. 반대쪽 보호 조건을 유지한 대안이 없습니다.`;
+      : partial
+        ? `${result.summaryKo}\n\n부분 탐색에서 확인한 후보만 비교했습니다. 아직 평가하지 않은 경로에 개선안이 있을 수 있습니다.`
+        : result.summaryKo;
   } else if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
