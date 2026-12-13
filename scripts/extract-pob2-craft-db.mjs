@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncShopBaseNames } from './generate-shop-base-names.mjs';
 import { unpackBundle } from './pob2-run.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -254,5 +255,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     writeFileSync(output, bytes);
   }
+  syncShopBaseNames({ legacy: db });
   console.log(`craft-db: ${db.bases.length} bases, ${db.mods.length} mods, ${db.essences.length} essences, ${db.uniques.length} uniques`);
 }

@@ -1,6 +1,6 @@
 import type { CartReply, CartRequest } from '../engine/partialCartWorker';
 import type { ShopBases } from '../engine/shopNames';
-import { loadCraftDb } from '../services/pob2DataLoader';
+import { loadShopBaseNames } from '../services/shopBaseNamesLoader';
 import { ClipboardPaste, ShoppingCart, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { buildListingComparisonPrompt } from './ListingCollectionPanel';
@@ -142,7 +142,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
   useEffect(() => {
     if (!active || !hasQuotes || bases.length) return;
     let cancelled = false;
-    void loadCraftDb().then(db => { if (!cancelled) setBases(db.bases); }).catch(() => {
+    void loadShopBaseNames().then(names => { if (!cancelled) setBases(names); }).catch(() => {
       // Keep the bundled names and category fallback if the extended catalogue is unavailable.
     });
     return () => { cancelled = true; };
