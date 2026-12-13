@@ -630,6 +630,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
 
       {subTab === 'market' && (
         <>
+          {store.marketRates.missingMarkets?.length ? (
+            <p className="panel-hint" role="status">
+              일부 시세를 받지 못했습니다. 추가 시세 조회로 다시 시도하세요. ({store.marketRates.missingMarkets.join(', ')})
+            </p>
+          ) : null}
           <div className="quiet-toolbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select

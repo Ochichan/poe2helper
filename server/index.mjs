@@ -1,4 +1,4 @@
-import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows } from '../src/services/ninjaMarketRows.mjs';
+import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows, marketReadFailed } from '../src/services/ninjaMarketRows.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -840,6 +840,7 @@ export function createSquadServer(options = {}) {
       const detailsByName = new Map();
       let liveSource = null;
       const extraRows = [];
+      const missingMarkets = [];
 
       const encodedLeague = encodeURIComponent(cleanLeague);
       let usedCategories = 0;
@@ -875,6 +876,7 @@ export function createSquadServer(options = {}) {
             `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodedLeague}&type=${type}`,
           );
           const rows = parseNinjaMarketRows(json, type);
+          if (marketReadFailed(json, rows)) missingMarkets.push(type);
           if (rows.length) usedCategories += 1;
           extraRows.push(...rows);
         }
@@ -960,9 +962,10 @@ export function createSquadServer(options = {}) {
         isLive,
         craftPrices: Object.fromEntries(Array.from(detailsByName, ([name, quote]) => [name, quote.priceEx])),
         items: isLive ? items : FALLBACK_MARKET_RATES.items,
+        ...(missingMarkets.length ? { missingMarkets } : {}),
       };
 
-      setBoundedCache(
+      if (!expanded || !missingMarkets.length) setBoundedCache(
         marketCacheByLeague,
         cacheKey,
         merged,

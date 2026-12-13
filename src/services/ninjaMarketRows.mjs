@@ -22,6 +22,12 @@ const existingIds = {
 };
 const rarityKo = { Normal: '일반', Magic: '마법', Rare: '희귀' };
 
+// A valid empty market is cacheable. A transport failure or unusable
+// nonempty feed must allow the next user-initiated lookup to recover.
+export function marketReadFailed(payload, rows) {
+  return !Array.isArray(payload?.lines) || (payload.lines.length > 0 && rows.length === 0);
+}
+
 export function parseNinjaMarketRows(payload, type) {
   const { category, endpoint } = NINJA_EXTRA_MARKETS[type];
   const isStash = endpoint.startsWith('stash/');

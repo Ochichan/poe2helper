@@ -1,4 +1,4 @@
-import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows } from './ninjaMarketRows.mjs';
+import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows, marketReadFailed } from './ninjaMarketRows.mjs';
 import type { LeagueOption, MarketRateEntry, MarketRatesPayload } from '../types/poe2';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
@@ -779,6 +779,7 @@ export async function fetchStandaloneDesktopMarketRates(
   const detailsByName = new Map<string, MarketPriceDetail>();
   let liveSource = '';
   const extraRows: MarketRateEntry[] = [];
+  const missingMarkets: string[] = [];
   let usedCategories = 0;
 
   // Stage 1: probe poe.ninja exchange Currency first so unindexed leagues only make 1 request.
@@ -814,6 +815,7 @@ export async function fetchStandaloneDesktopMarketRates(
           `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodedLeague}&type=${type}`,
         );
         const rows = parseNinjaMarketRows(json, type);
+        if (marketReadFailed(json, rows)) missingMarkets.push(type);
         if (rows.length) usedCategories += 1;
         extraRows.push(...rows);
       }
@@ -894,7 +896,12 @@ export async function fetchStandaloneDesktopMarketRates(
     desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data: merged });
     return null;
   }
-  desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: CACHE_TTL_MS, data: merged });
+  if (missingMarkets.length) merged.missingMarkets = missingMarkets;
+  if (expanded && missingMarkets.length) {
+    desktopMarketCache.delete(cacheKey);
+  } else {
+    desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: CACHE_TTL_MS, data: merged });
+  }
   return merged;
 }
 
