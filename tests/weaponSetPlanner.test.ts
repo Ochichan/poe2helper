@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
 import { parsePob2Xml } from '../src/engine/pob2XmlCodec';
-import { calculatePassivePointUsage, validatePassiveAllocations } from '../src/engine/buildTreeExtras';
+import { calculatePassivePointUsage, planPassiveAllocation, planPassiveUnallocation, validatePassiveAllocations } from '../src/engine/buildTreeExtras';
 import { weaponSetScenario } from '../src/engine/weaponSetScenario';
 import { optimizeWeaponSetPassives } from '../src/engine/weaponSetPlanner';
 import { verifyWeaponSetTransition } from '../src/engine/weaponSetVerification';
@@ -153,4 +153,77 @@ describe.skipIf(spawnSync('luajit', ['-v']).status !== 0)('pinned Lua engine', (
     expect(load.result.summary.ascendClassName).toBe('Witchhunter');
     expect(set2.every(id => output.result.passiveOwnership[id] === 2)).toBe(true);
   }, 60_000);
+});
+
+it('matches an exhaustive connected-subset oracle at one to three points', () => {
+  const base = createInitialPob2State();
+  const cls = bundle.tree.classes.find(c => c.id === base.classId)!;
+  const root = cls.startNodeId;
+  const state = { ...base, allocatedNodeIds: [root], weaponSetNodes: { set1: [], set2: [] } };
+  const options = { scope: 'set2', objective: 'ehp', maxEvaluations: 4096, budgetMs: 10000 } as const;
+  for (const seed of [0, 1, 2]) {
+    const ids = Array.from({ length: 13 }, (_, i) => String(80000 + i));
+    const parents = [root, ids[0], ids[0], ...Array.from({ length: 5 }, (_, i) => [root, ids[3 + i * 2]]).flat()];
+    const life = [0, 20 + seed, 20, 0, 30, 0, 31, 0, 32, 0, 33, 0, 34];
+    const nodes = Object.fromEntries([root, ...ids].map((id, i) => [id, {
+      ...bundle.tree.nodes[root], id, kind: i === 0 ? 'start' as const : 'small' as const,
+      adj: [...(i ? [parents[i - 1]] : []), ...ids.filter((_, j) => parents[j] === id)],
+      stats: i && life[i - 1] ? [`+${life[i - 1]} to maximum Life`] : [],
+    }]));
+    const small = { ...bundle, tree: { ...bundle.tree, classes: [{ ...cls, ascendancies: [] }], nodes } };
+    const reversed = { ...small, tree: { ...small.tree, nodes: Object.fromEntries(
+      Object.entries(nodes).reverse().map(([id, node]) => [id, { ...node, adj: [...node.adj].reverse() }]),
+    ) } };
+    const ehp = (set2: string[]) => calculatePob2Build(small.tree, small.gems, small.socketables,
+      weaponSetScenario({ ...state, weaponSetNodes: { set1: [], set2 } }, 2)).overallEhp;
+    const baseline = ehp([]);
+    const legal = Array.from({ length: 1 << ids.length }, (_, mask) => ids.filter((_, i) => mask & (1 << i)))
+      .filter(subset => subset.length <= 3 && subset.every(id => {
+        const parent = parents[ids.indexOf(id)];
+        return parent === root || subset.includes(parent);
+      })).map(subset => ({ points: subset.length, ehp: ehp(subset) }));
+    for (const points of [1, 2, 3]) {
+      const opts = { ...options, maxAdditionalPoints: points };
+      const result = optimizeWeaponSetPassives(small, state, opts);
+      const reversedResult = optimizeWeaponSetPassives(reversed, state, opts);
+      expect(result.partial).toBe(false);
+      expect(reversedResult.candidates.map(c => c.operations)).toEqual(result.candidates.map(c => c.operations));
+      const expected = Math.max(...legal.filter(entry => entry.points <= points).map(entry => entry.ehp));
+      expect(result.candidates[0]?.reports.set2.overallEhp ?? baseline).toBeCloseTo(expected, 8);
+    }
+    expect(optimizeWeaponSetPassives(small, state, { ...options, maxAdditionalPoints: 3, maxEvaluations: 1 }))
+      .toMatchObject({ partial: true, evaluationLimitReached: true, evaluations: 1 });
+    if (seed === 0) {
+      const joint = optimizeWeaponSetPassives(small, state, { ...options, scope: 'both', maxAdditionalPoints: 2 });
+      expect(joint.partial).toBe(false);
+      for (const candidate of joint.candidates) {
+        expect(validatePassiveAllocations(small.tree, candidate.state)).toEqual([]);
+        expect(candidate.reports.set1.overallEhp).toBeGreaterThanOrEqual(joint.baselineReports.set1.overallEhp);
+        expect(candidate.reports.set2.overallEhp).toBeGreaterThanOrEqual(joint.baselineReports.set2.overallEhp);
+      }
+      expect(joint.candidates.length).toBeGreaterThan(0);
+    }
+
+    const allocated = { ...state, weaponSetNodes: { set1: [], set2: [ids[1], ids[0]] } };
+    const refundOptions = { ...options, maxAdditionalPoints: 0, maxRespecPoints: 2 };
+    const refund = optimizeWeaponSetPassives(small, allocated, refundOptions);
+    const reversedRefund = optimizeWeaponSetPassives(reversed, {
+      ...allocated, weaponSetNodes: { set1: [], set2: [ids[0], ids[1]] },
+    }, refundOptions);
+    const best = refund.candidates[0];
+    expect(refund.partial).toBe(false);
+    expect(best).toMatchObject({ refunds: 2, paidDelta: 0 });
+    expect(best.reports.set2.overallEhp).toBeCloseTo(ehp([ids[11], ids[12]]), 8);
+    expect(reversedRefund.candidates.map(c => c.operations)).toEqual(refund.candidates.map(c => c.operations));
+    const replay = best.operations.reduce<ReturnType<typeof createInitialPob2State>>((current, op) => {
+      const result = op.kind === 'allocate_node_path'
+        ? planPassiveAllocation(small.tree, current, { ...op, scope: 'set2', targetNodeId: op.nodeId })
+        : op.kind === 'unallocate_node'
+          ? planPassiveUnallocation(small.tree, current, { ...op, scope: 'set2', targetNodeId: op.nodeId })
+          : undefined;
+      expect(result?.ok).toBe(true);
+      return result!.nextState;
+    }, allocated);
+    expect(replay).toEqual(best.state);
+  }
 });
