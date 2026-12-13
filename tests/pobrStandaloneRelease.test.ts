@@ -60,6 +60,11 @@ it.skipIf(!directory)('replays 1,080 primary hits and 1,000 comparable attack ra
   ];
   // PoBR action timing diverges from the scoped primary-hit model for these skills.
   const hitOnly = new Set(['Disengage', 'FlickerStrike']);
+  expect(new Set(cases.map(([, skill]) => skill)).size).toBe(22);
+  expect(new Set(cases.map(([weapon]) => weapon)).size).toBe(10);
+  expect(new Set(cases.map(([weapon, skill]) => weapon + '/' + skill)).size).toBe(27);
+  let hits = 0;
+  let rates = 0;
   for (const [weaponKey, effect] of cases) {
     const [className, base, min, max, ms] = weapons[weaponKey];
     const skillId = effect + 'Player';
@@ -103,10 +108,14 @@ it.skipIf(!directory)('replays 1,080 primary hits and 1,000 comparable attack ra
       // damage is weapon damage converted by the active skill.
       const converted = damage.filter(row => row.damage_type !== 'Physical').reduce((sum, row) => sum + row.avg, 0);
       compare('converted hit', rate.convertedHit, converted);
+      hits++;
       if (!hitOnly.has(effect)) {
+        if (converted === 0) compare('physical DPS', rate.physicalDps, result.main_skill.hit_dps);
         compare('action rate', rate.attacksPerSecond, stats.ActionRate);
         compare('weapon-origin hit DPS', rate.weaponOriginDps, result.main_skill.hit_dps);
+        rates++;
       }
     }
   }
+  expect({ hits, rates }).toEqual({ hits: 1080, rates: 1000 });
 }, 60_000);
