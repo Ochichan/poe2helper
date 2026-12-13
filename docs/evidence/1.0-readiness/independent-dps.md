@@ -95,7 +95,8 @@ Node 24+ and installed project dependencies are required. The first command down
 curl -fL https://github.com/ackness/pobr/releases/download/v0.1.0/pobr-wasm-v0.1.0-web.tar.gz -o pobr-wasm-v0.1.0-web.tar.gz
 echo 'd7dec8c23ae95547857f633cd462cf90ff7f36232827d66ee0098c204417753a  pobr-wasm-v0.1.0-web.tar.gz' | shasum -a 256 -c -
 tar -xzf pobr-wasm-v0.1.0-web.tar.gz
-POBR_STANDALONE_DIR="$PWD/pobr-wasm-v0.1.0-web" npx vitest run tests/pobrStandaloneRelease.test.ts
+# To also check all ten weapon inputs, download the pinned base table linked above.
+WL_BASE_ITEM_REFERENCE=/path/to/base_items.min.json POBR_STANDALONE_DIR="$PWD/pobr-wasm-v0.1.0-web" npx vitest run tests/pobrStandaloneRelease.test.ts
 npm run typecheck
 ```
 

@@ -16,6 +16,35 @@ function pinnedFile(filename: string, sha256: string) {
   return bytes;
 }
 
+const weapons = {
+  staff: ['Monk', 'Wrapped Quarterstaff', 7, 12, 714],
+  gothicStaff: ['Monk', 'Gothic Quarterstaff', 16, 26, 769],
+  sword: ['Duelist', 'Bastard Sword', 12, 22, 800],
+  longsword: ['Duelist', 'Corroded Longsword', 9, 14, 769],
+  club: ['Warrior', 'Wooden Club', 6, 10, 690],
+  greatclub: ['Warrior', 'Felled Greatclub', 11, 15, 833],
+  spear: ['Huntress', 'Hardwood Spear', 5, 9, 625],
+  wingedSpear: ['Huntress', 'Winged Spear', 12, 23, 625],
+  talisman: ['Druid', 'Changeling Talisman', 8, 13, 800],
+  bow: ['Ranger', 'Crude Bow', 6, 9, 833],
+} as const;
+
+const baseTable = process.env.WL_BASE_ITEM_REFERENCE;
+it.skipIf(!baseTable)('checks the ten physical ranges and attack times against pinned ExileData', () => {
+  const file = readFileSync(baseTable!);
+  expect(createHash('sha256').update(file).digest('hex')).toBe(
+    'e3472c921881e9b78f6ecaf7475fbb79d654afc1adc4480afb788247a90ab637',
+  );
+  const rows: Array<{ name: string; properties: Record<string, number> }> = Object.values(JSON.parse(file.toString('utf8')));
+  for (const [, name, min, max, ms] of Object.values(weapons)) {
+    const matches = rows.filter(row => row.name === name);
+    expect(matches, name).toHaveLength(1);
+    expect(matches[0].properties, name).toMatchObject({
+      physical_damage_min: min, physical_damage_max: max, attack_time: ms,
+    });
+  }
+});
+
 it.skipIf(!directory)('replays 1,080 primary hits and 1,000 comparable attack rates against the released PoBR 1.0.0.1 engine', () => {
   const bindings = 'pobr_wasm.js';
   pinnedFile(bindings, '46bdc3e8f6eeb08381d6adcbc65514442cf7307a316394a2e1c0a5674db56ad3');
@@ -32,18 +61,6 @@ it.skipIf(!directory)('replays 1,080 primary hits and 1,000 comparable attack ra
   expect(engine.isDataReady()).toBe(true);
 
   const catalogue: Pob2GemsData = JSON.parse(readFileSync('public/data/pob2/1_0/poe2-gems.json', 'utf8'));
-  const weapons = {
-    staff: ['Monk', 'Wrapped Quarterstaff', 7, 12, 714],
-    gothicStaff: ['Monk', 'Gothic Quarterstaff', 16, 26, 769],
-    sword: ['Duelist', 'Bastard Sword', 12, 22, 800],
-    longsword: ['Duelist', 'Corroded Longsword', 9, 14, 769],
-    club: ['Warrior', 'Wooden Club', 6, 10, 690],
-    greatclub: ['Warrior', 'Felled Greatclub', 11, 15, 833],
-    spear: ['Huntress', 'Hardwood Spear', 5, 9, 625],
-    wingedSpear: ['Huntress', 'Winged Spear', 12, 23, 625],
-    talisman: ['Druid', 'Changeling Talisman', 8, 13, 800],
-    bow: ['Ranger', 'Crude Bow', 6, 9, 833],
-  } as const;
   const cases: Array<[keyof typeof weapons, string]> = [
     ['staff', 'SiphoningStrike'], ['gothicStaff', 'SiphoningStrike'],
     ['sword', 'Cyclone'], ['longsword', 'Cyclone'],

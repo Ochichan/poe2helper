@@ -12,7 +12,7 @@ it('links every release area to the same verified Korean and English guide', () 
     const guide = findCampaignZone(area.name);
     expect(guide?.act, area.name).toBe(area.act);
     expect(guide?.kind).toBe('verified');
-    expect(findCampaignZone(guide!.zoneKo)?.id).toBe(guide!.id);
+    expect(findCampaignZone(guide!.zoneKo)).toEqual(guide);
     expect(campaignFactsForZone(guide!)?.id).toBe(area.id);
   }
 });
