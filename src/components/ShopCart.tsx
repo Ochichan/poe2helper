@@ -1,0 +1,343 @@
+import { ClipboardPaste, ShoppingCart, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import { buildListingComparisonPrompt } from './ListingCollectionPanel';
+import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
+import { isCompleteBuildState } from '../engine/buildStateGuard';
+import { liveDivineRate, priceListings } from '../engine/shopPlan';
+import {
+  compareVerifiableItemStats,
+  findPartialBudgetCombinations,
+  parseShopCartPaste,
+  quotePriceEx,
+  searchShopCart,
+  similarListingUrl,
+  type ShopCartCurrency,
+} from '../engine/shopCart';
+import { resolveEffectiveGear } from '../engine/pob2Engine';
+import { openAllowedExternalUrl } from '../services/aiBridge';
+import { readClipboard } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import type { GearSlotId } from '../types/pob2';
+
+export interface ShopCartProps {
+  store: AppStore;
+  budgetEx: number | null;
+  objective: 'balanced' | 'dps' | 'ehp';
+  minEleResPct?: number;
+  /** Explicit caller quote wins over the live market quote, including in offline views. */
+  divineRate?: number | null;
+  /** A parent-routed, user-initiated paste event. Each new object is consumed once. */
+  korean?: boolean;
+  pastedItem?: { text: string };
+}
+
+const OBJECTIVE_KO = { balanced: '균형', dps: '공격', ehp: '생존' } as const;
+
+function itemName(rawText: string): string {
+  const lines = rawText.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !/^-{4,}$/.test(line));
+  const rarity = lines.findIndex((line) => /^(?:Rarity|아이템 희귀도)\s*:/i.test(line));
+  return lines[rarity + 1] ?? '붙여넣은 매물';
+}
+
+function formatValues(values: number[] | null): string {
+  if (!values) return '없음';
+  return values.map((value) => Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 3 })).join(' ~ ');
+}
+
+function formatDelta(values: number[]): string {
+  return values.map((value) => `${value > 0 ? '+' : ''}${Number.isInteger(value) ? value.toLocaleString() : value.toFixed(2)}`).join(' ~ ');
+}
+
+export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true }: ShopCartProps) {
+  const [draft, setDraft] = useState('');
+  const [slotId, setSlotId] = useState<GearSlotId>('weapon');
+  const [priceAmount, setPriceAmount] = useState('');
+  const [currency, setCurrency] = useState<ShopCartCurrency>('ex');
+  const fallbackRate = liveDivineRate(store.marketRates, store.selectedLeague);
+  const effectiveRate = divineRate !== undefined ? divineRate : fallbackRate;
+  const [selectedId, setSelectedId] = useState<string | null>(store.listingCandidates[0]?.id ?? null);
+  const [errorKo, setErrorKo] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchSummary, setSearchSummary] = useState('');
+  const [completeResult, setCompleteResult] = useState<{
+    names: string[];
+    costEx: number;
+    before: { dps: number; ehp: number; eleResPct: number };
+    after: { dps: number; ehp: number; eleResPct: number };
+  } | null>(null);
+  const searchGeneration = useRef(0);
+  const consumedPaste = useRef<{ text: string } | null>(null);
+
+  const leagueListings = useMemo(
+    () => store.listingCandidates.filter((listing) => listing.league === store.selectedLeague),
+    [store.listingCandidates, store.selectedLeague],
+  );
+
+  const priced = useMemo(() => priceListings(leagueListings, effectiveRate), [leagueListings, effectiveRate]);
+  useEffect(() => {
+    searchGeneration.current += 1;
+    setSearchSummary('');
+    setCompleteResult(null);
+    setSearching(false);
+  }, [budgetEx, objective, minEleResPct, store.pob2State, priced]);
+
+  const amountNumber = Number(priceAmount);
+  const convertedPrice = quotePriceEx(amountNumber, currency, effectiveRate);
+  const selected = leagueListings.find((listing) => listing.id === selectedId) ?? leagueListings[0] ?? null;
+  const completeBuild = Boolean(
+    store.pob2Bundle &&
+    store.pob2Report?.calculation.completeDpsAvailable &&
+    store.pob2State?.patchMode !== '1.0' &&
+    store.pob2Bundle.tree.version !== '1_0' &&
+    isCompleteBuildState(store.pob2State),
+  );
+  const effectiveGear = useMemo(
+    () => isCompleteBuildState(store.pob2State) ? resolveEffectiveGear(store.pob2State) : null,
+    [store.pob2State],
+  );
+  const comparison = useMemo(
+    () => selected && effectiveGear ? compareVerifiableItemStats(effectiveGear[selected.slotId], selected.rawText) : [],
+    [effectiveGear, selected],
+  );
+  const partialCombinations = useMemo(() => {
+    if (completeBuild || !isCompleteBuildState(store.pob2State) || budgetEx === null || budgetEx < 0) return [];
+    return findPartialBudgetCombinations(store.pob2State, priced, { budgetEx, objective, minEleResPct });
+  }, [budgetEx, completeBuild, minEleResPct, objective, priced, store.pob2State]);
+
+  const acceptPaste = (text: string) => {
+    try {
+      const parsed = parseShopCartPaste(text);
+      setDraft(parsed.itemText);
+      if (parsed.itemText) setSlotId(guessGearSlotFromItemText(parsed.itemText));
+      setPriceAmount('');
+      if (parsed.price) {
+        setPriceAmount(String(parsed.price.amount));
+        setCurrency(parsed.price.currency);
+      }
+      setErrorKo(parsed.itemText ? '' : '아이템 원문을 찾지 못했습니다.');
+    } catch (error) {
+      setErrorKo(error instanceof Error ? error.message : '붙여넣은 매물을 해석하지 못했습니다.');
+    }
+  };
+
+  useEffect(() => {
+    if (!pastedItem || consumedPaste.current === pastedItem) return;
+    consumedPaste.current = pastedItem;
+    acceptPaste(pastedItem.text);
+  }, [pastedItem]);
+
+  const handleTextareaPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const text = event.clipboardData.getData('text/plain');
+    if (!text) return;
+    event.preventDefault();
+    acceptPaste(text);
+  };
+
+  const handleClipboardButton = async () => {
+    const text = await readClipboard();
+    if (!text) {
+      setErrorKo('클립보드를 읽지 못했습니다. 입력칸에 Ctrl/Cmd+V로 직접 붙여넣어 주세요.');
+      return;
+    }
+    acceptPaste(text);
+  };
+
+  const handleSave = () => {
+    if (!draft.trim()) {
+      setErrorKo('실제 매물의 아이템 원문을 붙여넣어 주세요.');
+      return;
+    }
+    if (convertedPrice === null) {
+      setErrorKo(currency === 'divine' && effectiveRate === null ? 'Divine 가격을 Ex로 바꿀 실제 환율을 입력해 주세요.' : '0보다 큰 가격을 입력해 주세요.');
+      return;
+    }
+    try {
+      const { itemText } = parseShopCartPaste(draft);
+      const saved = store.addListingCandidate({ slotId, rawText: itemText, priceEx: convertedPrice,
+        ...(currency === 'divine' ? { priceDivine: amountNumber } : {}) });
+      setSelectedId(saved.id);
+      setDraft('');
+      setPriceAmount('');
+      setErrorKo('');
+      store.pushToast('jade', 'AI 상점 장바구니에 저장', `${GEAR_SLOT_LABELS_KO[slotId]} · 실제 호가 ${convertedPrice.toLocaleString()} Ex`);
+    } catch (error) {
+      setErrorKo(error instanceof Error ? error.message : '매물을 저장하지 못했습니다.');
+    }
+  };
+
+  const handleBudgetSearch = async () => {
+    if (budgetEx === null || budgetEx < 0 || !store.pob2Bundle || !isCompleteBuildState(store.pob2State)) return;
+    const generation = ++searchGeneration.current;
+    setSearching(true);
+    setErrorKo('');
+    try {
+      const { result, excluded } = await searchShopCart(
+        store.pob2Bundle,
+        store.pob2State,
+        priced,
+        { budgetEx, objective, minEleResPct },
+      );
+      if (generation !== searchGeneration.current) return;
+      const best = result.top[0];
+      setCompleteResult(best ? {
+        names: best.picks.map((pick) => itemName(leagueListings.find((listing) => listing.id === pick.listingId)?.rawText ?? '')),
+        costEx: best.costEx,
+        before: result.baseline,
+        after: best.metrics,
+      } : null);
+      setSearchSummary(best
+        ? `${result.complete ? '전체' : '부분'} 탐색 · ${result.evaluated.toLocaleString()}개 조합 비교 · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} Ex` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
+        : `예산과 조건을 만족하는 조합이 없습니다. ${result.evaluated.toLocaleString()}개 조합 확인.`);
+    } catch (error) {
+      if (generation !== searchGeneration.current) return;
+      setErrorKo(error instanceof Error ? error.message : '예산 조합을 계산하지 못했습니다.');
+    } finally {
+      if (generation === searchGeneration.current) setSearching(false);
+    }
+  };
+
+  return (
+    <section className="panel" aria-label="AI 상점 장바구니">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 className="panel-title"><ShoppingCart size={15} style={{ marginRight: 6, verticalAlign: -3 }} />AI 상점 장바구니</h2>
+          <div style={{ marginTop: 3, fontSize: 11.5, color: 'var(--text-muted)' }}>
+            {store.selectedLeague} 실제 호가 · {store.pob2State?.patchMode === '1.0' ? '1.0' : store.pob2State?.patchMode ?? '현재'} 장비 슬롯 기준
+          </div>
+        </div>
+        <span className="meta-chip">{leagueListings.length}개</span>
+      </div>
+
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            거래소의 아이템 복사 원문과 판매자 호가를 붙여넣으세요. 가격 줄도 함께 붙이면 자동 입력됩니다.
+          </div>
+          <button type="button" className="btn btn-sm" onClick={() => void handleClipboardButton()}>
+            <ClipboardPaste size={13} /> 수동 클립보드 읽기
+          </button>
+        </div>
+        <textarea
+          id="shop-item-paste"
+          className="textarea mono"
+          rows={7}
+          aria-label="상점 매물 아이템 원문"
+          placeholder={'Ctrl/Cmd+V로 아이템 원문 붙여넣기\n가격 예: @12 Ex 또는 Note: ~price 1.5 divine'}
+          value={draft}
+          onPaste={handleTextareaPaste}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, alignItems: 'end' }}>
+          <label className="calc-field">장비 부위
+            <select className="select" value={slotId} aria-label="장바구니 장비 부위" onChange={(event) => setSlotId(event.target.value as GearSlotId)}>
+              {(Object.keys(GEAR_SLOT_LABELS_KO) as GearSlotId[]).map((id) => <option key={id} value={id}>{GEAR_SLOT_LABELS_KO[id]}</option>)}
+            </select>
+          </label>
+          <label className="calc-field">실제 판매자 호가
+            <input className="input num" type="number" min="0.01" step="0.01" value={priceAmount} aria-label="장바구니 매물 가격" onChange={(event) => setPriceAmount(event.target.value)} />
+          </label>
+          <label className="calc-field">가격 단위
+            <select className="select" value={currency} aria-label="장바구니 가격 단위" onChange={(event) => setCurrency(event.target.value as ShopCartCurrency)}>
+              <option value="ex">Exalted</option><option value="divine">Divine</option>
+            </select>
+          </label>
+          <button type="button" className="btn btn-primary" onClick={handleSave}>실제 매물 저장</button>
+        </div>
+        {currency === 'divine' && convertedPrice !== null && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          호가 환산 · {priceAmount || 0} Divine × {effectiveRate?.toLocaleString()} = {convertedPrice.toLocaleString()} Ex
+        </div>}
+        {errorKo && <div role="alert" style={{ color: '#f39595', fontSize: 12 }}>{errorKo}</div>}
+
+        {priced.length !== leagueListings.length && <p role="status">환산할 수 없는 Div 매물은 조합에서 제외됩니다. 위에서 환율을 입력하세요.</p>}
+        {leagueListings.length > 0 && <div className="table-x-scroll">
+          <table className="data-table compact">
+            <thead><tr><th>실제 매물</th><th>부위</th><th className="right">호가</th><th aria-label="삭제" /></tr></thead>
+            <tbody>{leagueListings.map((listing) => <tr key={listing.id} onClick={() => setSelectedId(listing.id)} style={{ cursor: 'pointer' }}>
+              <td className="cell-strong"><button className="btn btn-sm btn-ghost" type="button" onClick={() => setSelectedId(listing.id)}>{itemName(listing.rawText)}</button>{selected?.id === listing.id && <span className="tag tag-jade" style={{ marginLeft: 6 }}>비교 중</span>}</td>
+              <td>{GEAR_SLOT_LABELS_KO[listing.slotId]}</td>
+              <td className="right num nowrap">
+                {listing.priceDivine && <small>{listing.priceDivine} Div · </small>}
+                {priced.find(item => item.id === listing.id)?.priceEx.toLocaleString() ?? '—'} Ex
+              </td>
+              <td className="right"><button type="button" className="btn btn-sm" aria-label={`${itemName(listing.rawText)} 삭제`} onClick={(event) => {
+                event.stopPropagation();
+                try {
+                  store.removeListingCandidate(listing.id);
+                  if (selectedId === listing.id) setSelectedId(null);
+                  setErrorKo('');
+                } catch (error) {
+                  setErrorKo(error instanceof Error ? error.message : '매물을 삭제하지 못했습니다.');
+                }
+              }}><Trash2 size={12} /></button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+
+        {selected && <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+          <div className="shop-inline">
+            <strong>{GEAR_SLOT_LABELS_KO[selected.slotId]} · {itemName(selected.rawText)}</strong>
+            <small>{new Date(selected.observedAt).toLocaleString('ko-KR')} 저장</small>
+            <button type="button" className="btn btn-sm" onClick={async () => {
+              const result = await openAllowedExternalUrl(similarListingUrl(selected, korean));
+              if (!result.ok) setErrorKo(result.error ?? '거래소를 열 수 없습니다.');
+            }}>공홈에서 비슷한 매물 찾기</button>
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+            복사 원문에서 확인되는 같은 옵션과 장비 기본 수치만 표시합니다. 전체 DPS/EHP, 구매 후 성능, 저항 충족을 보장하지 않습니다.
+          </div>
+          {comparison.length > 0 ? <div className="table-x-scroll"><table className="data-table compact">
+            <thead><tr><th>확인 가능한 원문 항목</th><th className="right">현재</th><th className="right">매물</th><th className="right">산술 차이</th></tr></thead>
+            <tbody>{comparison.map((row) => <tr key={row.key}><td>{row.label}</td><td className="right num">{formatValues(row.before)}</td><td className="right num">{formatValues(row.after)}</td><td className="right num">{formatDelta(row.delta)}</td></tr>)}</tbody>
+          </table></div> : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>서로 비교할 수 있는 수치 항목이 없습니다.</div>}
+        </div>}
+
+        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div>
+              <div className="cell-strong">예산 조합 · {budgetEx === null ? '예산 미지정' : `${budgetEx.toLocaleString()} Ex`} · {OBJECTIVE_KO[objective]}</div>
+              <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11.5 }}>
+                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '표시 옵션 증감을 기준으로 후보를 추립니다. 장착 가능 여부는 직접 확인하세요. DPS/EHP로 환산하지 않습니다.'}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {completeBuild && <button type="button" className="btn btn-sm" disabled={searching || budgetEx === null || priced.length === 0} onClick={() => void handleBudgetSearch()}>
+                {searching ? '조합 계산 중…' : '예산 조합 찾기'}
+              </button>}
+              {completeBuild && <button type="button" className="btn btn-jade-outline btn-sm" disabled={budgetEx === null || priced.length === 0} onClick={() => {
+                if (budgetEx !== null) void store.sendAiMessage(buildListingComparisonPrompt(budgetEx, objective, minEleResPct === undefined ? '' : String(minEleResPct), effectiveRate), { openDrawer: true });
+              }}><Sparkles size={13} /> AI에 비교 요청</button>}
+            </div>
+          </div>
+          {searchSummary && <div role="status" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{searchSummary}</div>}
+          {completeBuild && completeResult && <div className="table-x-scroll"><table className="data-table compact">
+            <thead><tr><th>간이 추정 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
+            <tbody>
+              <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} Ex</td><td /><td /><td /></tr>
+              {([
+                ['dps', 'DPS', ''],
+                ['ehp', 'EHP', ''],
+                ['eleResPct', '최저 원소 저항', '%'],
+              ] as const).map(([key, label, unit]) => {
+                const before = completeResult.before[key];
+                const after = completeResult.after[key];
+                const delta = after - before;
+                return <tr key={key}><td>{label}</td><td className="right num">{before.toLocaleString()}{unit}</td><td className="right num">{after.toLocaleString()}{unit}</td><td className="right num">{delta > 0 ? '+' : ''}{delta.toLocaleString()}{unit}</td></tr>;
+              })}
+            </tbody>
+          </table></div>}
+          {!completeBuild && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
+            <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">증가한 수치</th></tr></thead>
+            <tbody>{partialCombinations.map((combo, index) => <tr key={combo.picks.map((pick) => pick.listingId).join('|')}>
+              <td className="cell-strong">#{index + 1}</td><td>{combo.picks.map((pick) => itemName(leagueListings.find((row) => row.id === pick.listingId)?.rawText ?? '')).join(' + ')}</td>
+              <td className="right num nowrap">{combo.costEx.toLocaleString()} Ex</td><td className="right num">{combo.positiveRawDeltas}개</td>
+            </tr>)}</tbody>
+          </table></div>}
+          {!completeBuild && partialCombinations.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+            현재 장비와 같은 원문 항목을 비교할 수 있는 예산 내 매물이 없습니다. 저장한 매물 자체는 그대로 비교할 수 있습니다.
+          </div>}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -99,6 +99,7 @@ describe('AI Build Coach 40-Scenario Headless Eval Suite', () => {
           ['optimize_weapon_set_passives', { scope: 'set2', maxAdditionalPoints: 1, maxEvaluations: 4, budgetMs: 100 }],
           ['discover_unique_synergies', { objective: 'balanced', slots: ['helmet'] }],
           ['audit_build_why', { bossPreset: 'campaign_boss' }],
+          ['plan_equipment_shopping', { amount: 5, currency: 'Div', objective: 'dps' }],
           ['compute_trade_weights', { slotId: 'weapon', objective: 'balanced', maxExalt: 80 }],
           ['optimize_listing_combinations', { budgetEx: 10 }],
           ['compare_item_text', { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text }],

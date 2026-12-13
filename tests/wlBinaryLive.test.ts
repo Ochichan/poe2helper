@@ -514,7 +514,7 @@ describe.runIf(HAS_WL_BIN)('Real compiled Rust wl CLI binary E2E over authentica
 
     const tradeW = await runWl(['build.trade.weights', '--slot', 'weapon', '--objective', 'dps', '--compact']);
     expect(tradeW.status).toBe(0);
-    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe.kakaogames.com');
+    expect(JSON.parse(tradeW.stdout).tradeUrlKr).toContain('poe2.kakaogames.com/trade/search/poe2/');
 
     const itemFile = path.join(tempDir, 'listing.txt');
     fs.writeFileSync(itemFile, SAMPLE_CLIPBOARD_ITEMS[0].text, 'utf8');

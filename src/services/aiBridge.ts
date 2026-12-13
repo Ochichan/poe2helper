@@ -71,6 +71,8 @@ const ALLOWED_WEB_HOSTS = new Set([
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
+    if ((parsed.origin === 'https://pathofexile2.com' || parsed.origin === 'https://poe2.kakaogames.com')
+      && !parsed.username && !parsed.password && parsed.pathname.startsWith('/trade/search/poe2/')) return true;
     return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname));
   } catch {
     return false;

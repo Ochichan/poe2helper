@@ -1,3 +1,4 @@
+import { runShopTool } from './shopTool';
 import { buildAuthoringTools, executeBuildAuthoringTool } from './buildAuthoringTools';
 import { craftToolDefs } from './craftToolDefs';
 import { BUILD_PRESETS } from '../data/buildPresets';
@@ -237,6 +238,17 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: 'plan_equipment_shopping',
+    description: '현재 장비와 예산으로 부위별 최소 검색 조건과 공식 거래소 버튼을 만듭니다. 개별 매물이나 시세를 수집하지 않습니다. 1.0은 표시 옵션만 비교합니다.',
+    parameters: { type: 'object', required: ['amount', 'currency'], properties: {
+      amount: { type: 'number', exclusiveMinimum: 0 },
+      currency: { type: 'string', enum: ['Ex', 'Div'] },
+      objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
+      minEleResPct: { type: 'number', minimum: 0, maximum: 90 },
+      slot: { type: 'string', enum: ['weapon', 'offhand', 'helmet', 'body_armour', 'gloves', 'boots', 'amulet', 'ring_1', 'ring_2', 'belt'] },
+    } },
+  },
+  {
     name: 'compute_trade_weights',
     description: '특정 장비 부위의 스탯별 DPS/EHP 기여도 가중치와 공식 PoE 2 거래소 검색 URL을 계산합니다.',
     parameters: {
@@ -378,6 +390,7 @@ const TOOL_LABELS_KO: Record<string, string> = {
   optimize_weapon_set_passives: '무기 세트 패시브 최적화',
   discover_unique_synergies: '고유 × 키스톤 2-Way 시너지 발굴',
   audit_build_why: '빌드 "왜?" 시너지·실전성 감사',
+  plan_equipment_shopping: 'AI 상점 구매 계획',
   compute_trade_weights: '거래 가중치 계산',
   optimize_listing_combinations: '저장한 매물 조합 비교',
   compare_item_text: '붙여넣기 매물 비교',
@@ -1047,6 +1060,7 @@ export function executeAiTool(
         };
       }
 
+      case 'plan_equipment_shopping': return runShopTool(args, store);
       case 'compute_trade_weights': {
         if (!bundle) return { ok: false, labelKo, summaryKo: '데이터 로딩 중', data: { error: 'bundle not loaded' } };
         const slotId = String(args.slotId ?? 'weapon') as GearSlotId;

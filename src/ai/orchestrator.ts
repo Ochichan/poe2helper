@@ -22,6 +22,7 @@ import { applyA2uiEnvelopes, extractA2uiFromMarkdown, isSurfaceRenderable } from
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
 import { runCoachSimulation, simulationIntent } from './coachSimulation';
+import { shopIntent } from './shopTool';
 import { runLocalBuildAuthoring } from './localBuildAuthoring';
 import { AI_TOOL_DEFS, executeAiToolAsync, getAiToolLabelKo } from './toolRegistry';
 
@@ -168,6 +169,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     onUpdate({ toolTraces: [...traces], surfaces: [...surfaces], proposalIds: [...proposalIds] });
     return res;
   };
+
+  const shopping = shopIntent(userText);
+  if (shopping) {
+    const result = await runTool('plan_equipment_shopping', shopping);
+    return { content: result.summaryKo, status: 'done', toolTraces: traces, surfaces, proposalIds };
+  }
 
   const authoring = await runLocalBuildAuthoring({ userText, history: params.history, runTool });
   if (authoring) {
@@ -325,7 +332,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
       ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
     const objective = listingObjective(q);
+    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex$/) : null;
     const result = await runTool('optimize_listing_combinations', {
+      ...(rate ? { divineRate: Number(rate[1]) } : {}),
       budgetEx, objective,
       ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
     });

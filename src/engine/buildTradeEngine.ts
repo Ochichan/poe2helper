@@ -80,7 +80,7 @@ export interface PastedItemComparisonResult {
   rows: ItemComparisonDelta[];
 }
 
-const SLOT_TO_TRADE_CATEGORY: Record<GearSlotId, string> = {
+export const SLOT_TO_TRADE_CATEGORY: Record<GearSlotId, string> = {
   weapon: 'weapon',
   offhand: 'armour.shield',
   helmet: 'armour.helmet',

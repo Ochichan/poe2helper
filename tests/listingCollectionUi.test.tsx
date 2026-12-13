@@ -90,7 +90,7 @@ Attuned Wand
 
     expect(parseBulkListingDraft(bulk, 'Conquerors of Wraeclast', 100)).toEqual([
       expect.objectContaining({ slotId: 'weapon', priceEx: 12.5 }),
-      expect.objectContaining({ slotId: 'helmet', priceEx: 150 }),
+      expect.objectContaining({ slotId: 'helmet', priceEx: 150, priceDivine: 1.5 }),
     ]);
     expect(() => parseBulkListingDraft(bulk.replace('@1.5 Divine\n', ''), 'Conquerors of Wraeclast', 100)).toThrow(
       '2번 블록',

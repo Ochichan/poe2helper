@@ -81,10 +81,10 @@ export function buildOfficialTradeUrl(preset: TradePreset, useKoreanSite = true)
 }
 
 export function officialTradeSearchUrl(league: string, payload: object, useKoreanSite: boolean): string {
-  const host = useKoreanSite ? 'https://poe.kakaogames.com' : 'https://www.pathofexile.com';
+  const host = useKoreanSite ? 'https://poe2.kakaogames.com' : 'https://pathofexile2.com';
   const leagueEncoded = encodeURIComponent(league);
   const queryJson = JSON.stringify(payload);
-  return `${host}/trade2/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;
+  return `${host}/trade/search/poe2/${leagueEncoded}?q=${encodeURIComponent(queryJson)}`;
 }
 
 export function evaluateGoldImpact(

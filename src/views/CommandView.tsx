@@ -1,3 +1,4 @@
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -9,7 +10,7 @@ import {
   ExternalLink,
   FastForward,
   Play,
-  RefreshCw,
+  ShoppingBag,
   SlidersHorizontal,
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
@@ -92,7 +93,7 @@ export function CommandView({ store }: CommandViewProps) {
     return store.watchlist.filter((w) => w.presetId === store.selectedTradePresetId);
   }, [store.watchlist, store.selectedTradePresetId]);
 
-  const tradeUrl = useMemo(() => buildOfficialTradeUrl(activeTradePreset, true), [activeTradePreset]);
+  const tradeUrl = useMemo(() => buildOfficialTradeUrl({ ...activeTradePreset, league: store.selectedLeague }, true), [activeTradePreset, store.selectedLeague]);
 
   const openClaimForm = (id: string, defaultEx: number, defaultCost: number) => {
     setClaimingId(id);
@@ -107,8 +108,8 @@ export function CommandView({ store }: CommandViewProps) {
   };
 
   const handleCopyTradeUrl = async () => {
-    await writeClipboard(tradeUrl);
-    store.pushToast('jade', '거래소 검색 링크 복사 완료', '카카오 공식 거래소 주소창에 붙여넣어 즉시 구매하세요.');
+    const ok = await writeClipboard(tradeUrl);
+    store.pushToast(ok ? 'jade' : 'crimson', ok ? '거래소 검색 링크 복사 완료' : '링크를 복사하지 못했습니다.', store.selectedLeague);
   };
 
   const updateTermWeight = (termId: string, weight: number) => {
@@ -149,7 +150,7 @@ export function CommandView({ store }: CommandViewProps) {
             ) : (
               <>
                 <span>
-                  호출 여유 <strong className="num jade">{store.rateLimit.remaining}/{store.rateLimit.limit}</strong>
+                  <strong className="jade">{store.selectedLeague}</strong>
                 </span>
                 <span className="inline-dot" />
                 <span>액트 4 앙쥬 상인 보관함 즉시 구매</span>
@@ -191,7 +192,7 @@ export function CommandView({ store }: CommandViewProps) {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => window.open(tradeUrl, '_blank', 'noopener,noreferrer')}
+              onClick={() => void openAllowedExternalUrl(tradeUrl)}
             >
               <ExternalLink size={14} />
               공식 거래소 열기
@@ -493,10 +494,10 @@ export function CommandView({ store }: CommandViewProps) {
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={() => void store.syncTradePresetNow(activeTradePreset)}
+                onClick={() => store.setActiveView('shop')}
               >
-                <RefreshCw size={13} />
-                안전 스캔
+                <ShoppingBag size={13} />
+                AI 상점
               </button>
               <button type="button" className="btn btn-sm" onClick={() => void handleCopyTradeUrl()}>
                 <Copy size={13} />
@@ -575,9 +576,9 @@ export function CommandView({ store }: CommandViewProps) {
             </section>
           )}
 
-          <section className="panel" aria-label="포착된 저평가 비동기 매물">
+          <section className="panel" aria-label="비동기 거래 예시">
             <div className="panel-header">
-              <h2 className="panel-title">포착된 저평가 매물 ({visibleWatchlist.length}건)</h2>
+              <h2 className="panel-title">거래 예시 ({visibleWatchlist.length}건)</h2>
               <span className="panel-hint">판매 등록 직후 회수 쿨타임 주의 · 구매자 골드 수수료 부담</span>
             </div>
 
@@ -652,9 +653,9 @@ export function CommandView({ store }: CommandViewProps) {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => window.open(item.tradeUrl, '_blank', 'noopener,noreferrer')}
+                          onClick={() => void openAllowedExternalUrl(item.tradeUrl)}
                         >
-                          즉시 구매
+                          공홈 검색
                         </button>
                       </td>
                       </tr>
@@ -664,8 +665,8 @@ export function CommandView({ store }: CommandViewProps) {
               </tbody>
             </table>
             <div className="panel-footer">
-              <span>상인 보관함(앙쥬) 즉시 구매 기준 · 호출 규칙 {store.rateLimit.ruleLabel}</span>
-              <span className="num">마지막 점검 {store.rateLimit.lastCheckedAt ?? '-'}</span>
+              <span>개별 매물과 판매 상태는 공식 거래소에서 확인하세요.</span>
+              <span>체험 매물은 예시입니다.</span>
             </div>
           </section>
         </>

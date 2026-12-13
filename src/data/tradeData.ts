@@ -74,7 +74,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '카엘렌_상단',
     highlights: ['분열 물리피해 162%', '투사체 스킬 +3', '빈 접미 1'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
   {
     id: 'tw-2',
@@ -92,7 +92,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '오리아스상인',
     highlights: ['총 원소저항 108%', '최대 생명력 +92', '빈 접미 1'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
   {
     id: 'tw-3',
@@ -110,7 +110,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '루멘공방',
     highlights: ['이동 속도 30%', '에너지 보호막 194', '원소저항 78%'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
   {
     id: 'tw-4',
@@ -128,7 +128,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '레이클라스트무기고',
     highlights: ['분열 공속 18%', '물리 피해 318', '2홈 완료'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
   {
     id: 'tw-5',
@@ -146,7 +146,7 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '카루이보석상',
     highlights: ['카오스 저항 29%', '원소저항 88%', '최대 생명력 +84'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
   {
     id: 'tw-6',
@@ -164,6 +164,6 @@ export const INITIAL_TRADE_WATCHLIST: TradeWatchItem[] = [
     asyncInstant: true,
     sellerAccount: '오리아스공방',
     highlights: ['이동 속도 30%', '에너지 보호막 218', '냉기·번개 저항 72%'],
-    tradeUrl: 'https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast',
+    tradeUrl: 'https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast',
   },
 ];
