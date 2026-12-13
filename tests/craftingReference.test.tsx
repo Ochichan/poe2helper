@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import data from '../src/data/craftingReference10.json';
-import { CraftingReference, searchCraftingReference } from '../src/views/CraftingReference';
+import { CraftingReference, craftingSearchHits, searchCraftingReference } from '../src/views/CraftingReference';
 
 describe('pinned 1.0 crafting reference', () => {
   it('retains the released materials and all supported outcomes', () => {
@@ -31,6 +31,18 @@ describe('pinned 1.0 crafting reference', () => {
     expect(searchCraftingReference('emotion', 'ruby', '희석된 액체 진노 방어도').some(({ nameKo }) => nameKo === '희석된 액체 진노')).toBe(true);
     expect(searchCraftingReference('emotion', 'diamond', '희석된 액체 진노')).toHaveLength(0);
     expect(searchCraftingReference('emotion', 'ruby', 'ancient potent liquid contempt')[0].effects).toHaveLength(2);
+  });
+
+  it('surfaces crafting-only matches from the main search', () => {
+    const query = 'Ancient Potent Liquid Contempt';
+    const hits = craftingSearchHits(query);
+    expect(hits.map(hit => hit.mode)).toEqual(['emotion']);
+    const html = renderToStaticMarkup(<CraftingReference initialMode={hits[0].mode} initialQuery={query} />);
+    expect(html).toContain('<details open=""');
+    expect(html).toContain(`검색 결과 ${hits[0].count}개`);
+    expect(html).toContain(`>${query}<`);
+    expect(craftingSearchHits('   ')).toEqual([]);
+    expect(craftingSearchHits('피해').map(hit => hit.mode)).toEqual(['alloy', 'emotion']);
   });
 
   it('renders an accessible lookup with a bounded first page', () => {
