@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialPob2State } from '../src/data/pob2Defaults';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
-import { parsePob2Xml } from '../src/engine/pob2XmlCodec';
+import { exportPob2Xml, parsePob2Xml } from '../src/engine/pob2XmlCodec';
 import { calculatePassivePointUsage, validatePassiveAllocations } from '../src/engine/buildTreeExtras';
 import { weaponSetScenario } from '../src/engine/weaponSetScenario';
 import { optimizeWeaponSetPassives } from '../src/engine/weaponSetPlanner';
@@ -106,19 +106,32 @@ describe.skipIf(spawnSync('luajit', ['-v']).status !== 0)('pinned Lua engine', (
     const set2 = ['34058','59376','15969','41129','24338','48581'];
     const before = { ...state, weaponSetNodes: { set1, set2: [] } };
     const after = { ...state, weaponSetNodes: { set1, set2 } };
-    let outputs: string;
+    // Run the four independent XML loads in a single pinned VM. Match
+    // each real transport request to its XML before using the response.
+    const xmls = ([1, 2] as const).flatMap(set => [before, after].map(build => {
+      const scenario = weaponSetScenario(build, set, undefined, bundle.gems);
+      if (set === 2 && !scenario.weaponSet2) {
+        scenario.weaponSet2 = { weapon: scenario.gear.weapon, offhand: scenario.gear.offhand };
+      }
+      return exportPob2Xml(scenario, bundle);
+    }));
+    const calls = [...xmls, xmls[0]].flatMap(xml => [
+      { method: 'loadBuild', args: { xml } }, { method: 'outputs', args: {} },
+    ]);
+    const replies = runPinned(calls);
+    expect(replies).toHaveLength(calls.length);
+    expect(replies[9].result.player).toEqual(replies[1].result.player);
+    expect(replies[9].result.passiveOwnership).toEqual(replies[1].result.passiveOwnership);
+    let index = 0;
     setPob2Transport({
       status: async () => { throw new Error('unused'); },
       call: async (method, args) => {
-        if (method === 'outputs') return outputs;
-        expect(method).toBe('loadBuild');
-        const seq = [{ method, args: JSON.parse(args) }, { method: 'outputs', args: {} }];
-        const [loaded, result] = runPinned(seq);
-        outputs = JSON.stringify(result);
-        return JSON.stringify(loaded);
+        expect({ method, args: JSON.parse(args) }).toEqual(calls[index]);
+        return JSON.stringify(replies[index++]);
       },
     });
     const {set1: first, set2: second} = await verifyWeaponSetTransition(bundle, before, after);
+    expect(index).toBe(xmls.length * 2);
     expect(first.before.skill).toBe('Leap Slam');
     expect(first.after.dps).toBeCloseTo(first.before.dps, 8);
     expect(first.after.ehp).toBeCloseTo(first.before.ehp, 8);

@@ -75,7 +75,9 @@ function differences(a: Outputs, b: Outputs): string[] {
   return out;
 }
 
-describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
+// Independent sequences have their own temp directories and LuaJIT VMs.
+// The three app-build assertions share the same in-flight batch.
+describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }, () => {
   const fixtureFiles = [
     ...fs.readdirSync(path.join(ROOT, 'tests/fixtures/pob2')).filter((f) => f.endsWith('.xml')).map((f) => `tests/fixtures/pob2/${f}`),
     ...fs.readdirSync(path.join(ROOT, 'tests/fixtures/pob2-codec')).filter((f) => f.endsWith('.xml')).map((f) => `tests/fixtures/pob2-codec/${f}`),
