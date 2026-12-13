@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Generate historical 1.0.0.1 campaign/Atlas/catalog data and current craft data from pinned archives.
 // Historical only: --archive poe2-1.0.0.1.zip --manifest manifest-1.0.0.1.json
-// Craft only: --craft-only --craft-archive poe2-1.0.0.2.zip --craft-manifest manifest-1.0.0.2.json
+// Craft only: --craft-only --craft-archive poe2-1.0.0.3.3.zip --craft-manifest manifest-1.0.0.3.3.json
+// Add --coin-data ModAssassinCoin.lua to also refresh guide, exchange, map and coin indices.
+// https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9/src/Data/ModAssassinCoin.lua
+import { launchSupplements } from './launch-supplements.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,11 +21,11 @@ const PIN = {
   manifestSha256: '612865107b852d234889072c6e42c760f16acfb19c3757f26ef64577462d5fd0',
 };
 const CRAFT_PIN = {
-  gameVersion: '1.0.0.2',
-  archiveUrl: 'https://data.exiledata.dev/poe2/1.0.0.2/poe2-1.0.0.2.zip',
-  manifestUrl: 'https://data.exiledata.dev/poe2/1.0.0.2/manifest.json',
-  archiveSha256: '3a163c75f968ead37f3b233c2fb21d7fc1e2202277127e5d0543e8d38ee4f3ee',
-  manifestSha256: '0ac7e2e2ac2fac6013d4cff729eaae769cfb21ef5d34499513c1c0887808a51c',
+  gameVersion: '1.0.0.3.3',
+  archiveUrl: 'https://data.exiledata.dev/poe2/1.0.0.3.3/poe2-1.0.0.3.3.zip',
+  manifestUrl: 'https://data.exiledata.dev/poe2/1.0.0.3.3/manifest.json',
+  archiveSha256: '97077cd5037ab1e3c96ed29e5b99525c4381fe57fd93fc37e5b46a094256ab88',
+  manifestSha256: '3333cc9da57426283abb4d54a7a66898922e7474305d26716339cfd39f54bfc8',
 };
 
 const args = new Map();
@@ -71,6 +74,7 @@ function loadSource(pin, archivePath, sourceManifestPath, label) {
 if (Boolean(craftArchiveArg) !== Boolean(craftManifestArg)) {
   throw new Error('--craft-archive and --craft-manifest must be provided together.');
 }
+if (args.has('--coin-data') && !craftArchiveArg) throw new Error('--coin-data requires a pinned craft archive');
 if (craftOnly && !craftArchiveArg) {
   throw new Error('--craft-only requires --craft-archive and --craft-manifest.');
 }
@@ -341,6 +345,13 @@ if (craftSource) {
   const baseItemsFile = craftSource.archiveJson('base_items.json');
   const modsFile = craftSource.archiveJson('mods.json');
   const modsByBaseFile = craftSource.archiveJson('mods_by_base.json');
+  if (args.has('--coin-data')) {
+    const coinLua = readPinned(args.get('--coin-data'),
+      '7f6217141697305e65efbbfcee9d56e77e3b7cfe395fb91ac8795b17e3733f1d', 'PoB2 coin data');
+    const readJson = file => JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
+    Object.assign(generated, launchSupplements(craftSource, baseItemsFile.data, modsFile.data,
+      coinLua.toString('utf8'), readJson, cleanModText));
+  }
   const craftDb = buildReleaseCraftDb(
     baseItemsFile.data, modsFile.data, modsByBaseFile.data,
     { baseItems: baseItemsFile.entry, mods: modsFile.entry, modsByBase: modsByBaseFile.entry },

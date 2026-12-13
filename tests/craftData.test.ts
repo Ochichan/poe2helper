@@ -42,8 +42,8 @@ describe('pinned craft catalog', () => {
     expect(release.uniques).toHaveLength(517);
     expect(releaseCraft).toMatchObject({
       source: {
-        gameVersion: '1.0.0.2',
-        artifactSha256: '3a163c75f968ead37f3b233c2fb21d7fc1e2202277127e5d0543e8d38ee4f3ee',
+        gameVersion: '1.0.0.3.3',
+        artifactSha256: '97077cd5037ab1e3c96ed29e5b99525c4381fe57fd93fc37e5b46a094256ab88',
         modsByBaseSha256: '2e2f9ee7b77f74198638e6fbf9e9a90d32432d0442a7e63f3345e2facca38a9f',
       },
       bases: expect.any(Array), mods: expect.any(Array), pools: expect.any(Object),
@@ -54,19 +54,19 @@ describe('pinned craft catalog', () => {
     expect(legacy.bases.some(base => base.id === bladeId)).toBe(true);
     expect(catalog.find(entry => entry.id === bladeId)?.detail).toContain('카탈로그 전용');
     expect(db.bases.some(base => base.id === bladeId)).toBe(false);
-    expect(db.bases.every(base => base.dataVersion === '1.0.0.2')).toBe(true);
+    expect(db.bases.every(base => base.dataVersion === '1.0.0.3.3')).toBe(true);
     expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
     expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
-      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.2[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
+      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.3\.3[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
     });
     expect(db.bases.find(base => base.nameEn === 'Gothic Sword')).toMatchObject({
-      dataVersion: '1.0.0.2', probabilityModel: 'unavailable', calculatorSupported: false,
+      dataVersion: '1.0.0.3.3', probabilityModel: 'unavailable', calculatorSupported: false,
       poolModIds: expect.arrayContaining(['LocalIncreasedPhysicalDamagePercent1']),
     });
     expect(db.bases.find(base => base.nameEn === 'Attuned Wand')).toMatchObject({
-      dataVersion: '1.0.0.2', calculatorSupported: false, nameKo: '조율된 마법봉',
+      dataVersion: '1.0.0.3.3', calculatorSupported: false, nameKo: '조율된 마법봉',
     });
-    expect(bloodforged).toMatchObject({ gameVersion: '1.0.0.2', probabilityAvailable: false, rows: expect.any(Array) });
+    expect(bloodforged).toMatchObject({ gameVersion: '1.0.0.3.3', probabilityAvailable: false, rows: expect.any(Array) });
     expect(bloodforged.rows).toHaveLength(70);
     expect(catalog.filter(entry => entry.kind === 'special' && entry.id.startsWith('Conquerors'))).toHaveLength(70);
   });

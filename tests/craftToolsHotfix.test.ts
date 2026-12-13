@@ -37,10 +37,10 @@ describe('current release AI craft plan', () => {
     expect(result).toMatchObject({
       ok: true,
       labelKo: '제작 목표 검증',
-      summaryKo: '1.0.0.2 목표 1개만 검증 · 확률 미공개',
+      summaryKo: '1.0.0.3.3 목표 1개만 검증 · 확률 미공개',
       data: {
         mode: 'deterministic-plan',
-        gameVersion: '1.0.0.2',
+        gameVersion: '1.0.0.3.3',
         probabilityAvailable: false,
         stepsValidated: 1,
         stepsExecuted: false,

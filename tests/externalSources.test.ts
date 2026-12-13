@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { campaignFactsForZone, localizedExit } from '../src/data/campaignFacts';
 import metadata from '../src/data/officialGemIds.json';
 import recommendations from '../src/data/recommendedSupports.json';
+import releaseRecommendations from '../src/data/guideSupports10.json';
 import { craftCatalog, craftTradeUrl, searchCraftCatalog } from '../src/engine/craftCatalog';
 import { applyCraftStep, createCraftItem, eligibleCraftMods, type CraftAction } from '../src/engine/craftSimEngine';
 import { recommendedGuideSupports } from '../src/engine/guideRecommendations';
@@ -34,6 +35,38 @@ describe('pinned campaign and gem data in the player guide', () => {
     expect(recommendedGuideSupports('SparkPlayer', recommendations.SparkPlayer.slice(0, 5), gems)).toEqual([]);
     expect(recommendedGuideSupports('unmapped', [], gems)).toEqual([]);
     expect(links).toHaveLength(1);
+  });
+
+  it('resolves 1.0 hints by the guide item, isolating linked gems, ambiguous triggers and older versions', () => {
+    const release: Pob2GemsData = JSON.parse(readFileSync('public/data/pob2/1_0/poe2-gems.json', 'utf8'));
+    const supportIds = new Set(release.supportGems.map(gem => gem.id));
+    expect(Object.keys(releaseRecommendations)).toHaveLength(569);
+    expect(recommendedGuideSupports('WindBladeAttackPlayer', [], release)).toEqual([]);
+    expect(Object.values(releaseRecommendations).flat()).not.toContain('SupportSurpriseAttackPlayer');
+    expect(Object.values(releaseRecommendations).flat().every(id => supportIds.has(id))).toBe(true);
+    const hints = recommendedGuideSupports('CyclonePlayer', [], release);
+    expect(hints).toHaveLength(13);
+    expect(hints.slice(0, 3)).toEqual(['포악함 I', '범위 확대 I', '기세']);
+    expect(recommendedGuideSupports('CyclonePlayer', ['SupportBrutalityPlayer'], release)).toEqual(hints.slice(1));
+    expect(recommendedGuideSupports('CyclonePlayer', [], gems)).toEqual([]);
+    expect(recommendedGuideSupports('BladeVortexPlayer', [], release)).toHaveLength(13);
+    expect(recommendedGuideSupports('SparkPlayer', [], { ...release, guideGemIds: {} })).toEqual([]);
+    expect(releaseRecommendations['Metadata/Items/Gem/SkillGemCyclone']).not.toContain('TriggeredBladePillarOnHitPlayer');
+  });
+});
+
+describe('read-only launch references', () => {
+  it('searches coin ranges and area objectives without adding craftable mods or unused bosses', () => {
+    const catalog = craftCatalog(db, null);
+    expect(searchCraftCatalog(catalog, '', 'coin')).toHaveLength(319);
+    const coin = searchCraftCatalog(catalog, '일반 방어도 접두', 'coin')[0];
+    expect(coin.nameEn).toContain('(10-16)% increased Global Armour');
+    expect(db.mods.some(mod => mod.id === coin.id)).toBe(false);
+    expect(searchCraftCatalog(catalog, '', 'area')).toHaveLength(217);
+    expect(searchCraftCatalog(catalog, 'Chetza 신호기', 'area')).toContainEqual(expect.objectContaining({
+      id: 'MapLostTowers', nameEn: 'Lost Towers', detail: expect.stringContaining('선대의 신호기 활성화'),
+    }));
+    expect(searchCraftCatalog(catalog, 'DNT', 'area')).toEqual([]);
   });
 });
 

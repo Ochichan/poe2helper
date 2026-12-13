@@ -1,4 +1,4 @@
-"""Compare the shipped PoE 2 1.0.0.2 crafting catalogue to GGG DAT and ExileData."""
+"""Verify 1.0.0.3.3 against ExileData and the 1.0.0.2 GGG DAT baseline."""
 import argparse
 from collections import Counter, defaultdict
 import hashlib
@@ -10,8 +10,12 @@ import struct
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.0.2"
-ARCHIVE_SHA = "3a163c75f968ead37f3b233c2fb21d7fc1e2202277127e5d0543e8d38ee4f3ee"
+VERSION = "1.0.0.3.3"
+OFFHAND_EXCLUSIONS = {
+    "ConquerorsBodyArmourAvoidArmourBreak1", "ConquerorsBodyArmourDexAppliesToEle1",
+    "ConquerorsBodyArmourManaRecoupFromEle1",
+}
+ARCHIVE_SHA = "97077cd5037ab1e3c96ed29e5b99525c4381fe57fd93fc37e5b46a094256ab88"
 # Byte widths are specific to these exact GGG data/balance/*.datc64 files.
 TABLES = {
     "Mods": (693, "dcc1ba5dd7e31273935ce27d11a7100b6b951a35b7bb0d7f2f4cf265fc7621d8"),
@@ -115,6 +119,9 @@ def verify(directory, archive):
         weight_tags = [tags.names[i] for i in mods.array(row, 158, 16)]
         weights = mods.array(row, 677, 4)
         ordered = [{"tag": tag, "weight": weight} for tag, weight in zip(weight_tags, weights, strict=True)]
+        # Only these three ordered weight lists differ from the pinned 1.0.0.2 DAT.
+        if key in OFFHAND_EXCLUSIONS:
+            ordered = [{"tag": "shield", "weight": 0}, {"tag": "focus", "weight": 0}] + ordered
         for field, observed in (("required_level", level), ("generation_type", side), ("groups", group_names),
                                 ("implicit_tags", implicit), ("spawn_weights", ordered)):
             same(observed, definition[field], f"{key} {field}")
@@ -208,7 +215,7 @@ def verify(directory, archive):
     same({tuple(group["tags"]): set(group["names"]) for group in blood["baseTagGroups"]}, dict(projected_names),
          "appraisal base name and tag groups")
     same(dict(faction_pairs), {"conquerors_karui_mod": 1681, "conquerors_maraketh_mod": 296,
-                              "conquerors_vampire_mod": 290, "conquerors_ezomyte_mod": 4577},
+                              "conquerors_vampire_mod": 290, "conquerors_ezomyte_mod": 4235},
          "eligible base/mod pairs per Bloodvial faction")
     print(f"{VERSION}: {len(normal)} equipment mods, {len(special)} bloodforged suffixes, {stat_count} stat ranges, "
           f"{len(base_index)} raw bases, {len(shipped['bases'])} shipped bases, {checked_pairs} eligible base/mod pairs; "

@@ -2,12 +2,14 @@ import verifiedGemNames from '../data/guideGemNames.json';
 import launchUniqueNames from '../data/launchUniqueNames.json';
 import releaseCatalog from '../data/poe2ReleaseCatalog.json';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
+import references from '../data/launchReferences.json';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import { officialTradeSearchUrl } from './tradeEngine';
 
 export const CRAFT_KINDS = {
   base: '베이스', mod: '옵션', essence: '에센스', unique: '고유 장비', gem: '스킬·보조 젬', rune: '룬·소켓 장착물', special: '전용 옵션',
+  coin: '암살자 코인', area: '엔드게임 구역',
 };
 export type CraftKind = keyof typeof CRAFT_KINDS;
 
@@ -65,6 +67,20 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
       mod.factionTags.join(' · '), mod.spawnWeights.map(weight => `${weight.tag}=${weight.weight}`).join(' · '),
       '후보 태그이며 실제 등장 확률은 공개 데이터로 산정할 수 없음',
     ].join('\n'));
+  }
+  for (const coin of references.coins) {
+    const side = coin.side === 'Prefix' ? '접두' : '접미';
+    add('coin', coin.id, coin.text, coin.ko, [
+      `암살자 코인 · ${side} · 요구 레벨 ${coin.level}`,
+      `${references.gameVersion} · 옵션 조회 전용`, coin.id,
+    ].join('\n'));
+  }
+  for (const area of references.areas) {
+    add('area', area.id, area.name, null, [
+      area.goalKo && `목표 · ${area.goalKo}`,
+      area.bosses.length && `보스 · ${area.bosses.join(' / ')}`,
+      `${references.gameVersion} 엔드게임 구역 · ${area.id}`,
+    ].filter(Boolean).join('\n'), area.goal);
   }
   const modText = new Map([...db.mods, ...db.essenceOnlyMods].map(mod => [mod.id, mod.lines.join(' / ')]));
   for (const e of db.essences) {

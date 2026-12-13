@@ -1,4 +1,5 @@
 import currencyIds from '../data/exchangeCurrencyIds.json';
+import exchangeItems from '../data/exchangeItems10.json';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
 export interface ExchangeQuote {
@@ -11,12 +12,16 @@ export interface ExchangeQuote {
 export interface ExchangeHour {
   league: string;
   hour: number;
+  /** Only the crafting allowlist, keyed by the names expected by getCraftPrices. */
   quotes: Record<string, ExchangeQuote>;
+  /** All recognizable markets, keyed by their GGG item ID. */
+  markets: Record<string, ExchangeQuote & { nameEn: string; nameKo?: string }>;
 }
 
 const HOUR = 3600;
 const EXALTED = 'Metadata/Items/Currency/CurrencyAddModToRare';
 const names: Readonly<Record<string, string>> = currencyIds;
+const items: Readonly<Record<string, { nameEn: string; nameKo: string }>> = exchangeItems;
 const baseUrl = 'https://web.poecdn.com/api/currency-exchange/poe2/';
 const digests = new Map<number, Map<string, ExchangeHour>>();
 const pending = new Map<number, Promise<Map<string, ExchangeHour>>>();
@@ -52,16 +57,21 @@ export function readExchangeDigest(raw: unknown, hour: number): Map<string, Exch
     const pair = row.market_id.split('|');
     if (pair.length !== 2 || !pair.includes(EXALTED)) continue;
     const id = pair[0] === EXALTED ? pair[1] : pair[0];
-    if (id === EXALTED || !Object.hasOwn(names, id)) continue;
+    const craftName = Object.hasOwn(names, id) ? names[id] : undefined;
+    const item = Object.hasOwn(items, id) ? items[id] : undefined;
+    const nameEn = item?.nameEn ?? craftName;
+    if (id === EXALTED || !nameEn) continue;
     const volume = positivePair(row.volume_traded, id);
     const priceEx = ratio(volume);
     if (!volume || priceEx === null) continue;
     const a = ratio(positivePair(row.lowest_ratio, id));
     const b = ratio(positivePair(row.highest_ratio, id));
-    const digest = leagues.get(row.league) ?? { league: row.league, hour, quotes: Object.create(null) };
-    digest.quotes[names[id]] = { priceEx, volume: volume[1], exVolume: volume[0],
+    const digest = leagues.get(row.league) ?? { league: row.league, hour, quotes: Object.create(null), markets: Object.create(null) };
+    const quote = { priceEx, volume: volume[1], exVolume: volume[0],
       minEx: a !== null && b !== null ? Math.min(a, b) : null,
       maxEx: a !== null && b !== null ? Math.max(a, b) : null };
+    if (craftName) digest.quotes[craftName] = quote;
+    digest.markets[id] = { ...quote, nameEn, nameKo: item?.nameKo };
     leagues.set(row.league, digest);
   }
   return leagues;
@@ -99,5 +109,5 @@ export async function fetchExchangeHour(league: string, hour: number): Promise<E
     }
     digest = await task;
   }
-  return digest.get(league) ?? { league, hour, quotes: {} };
+  return digest.get(league) ?? { league, hour, quotes: {}, markets: {} };
 }

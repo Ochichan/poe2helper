@@ -84,7 +84,7 @@ function candidates(item: ParsedItem, vial: BloodvialId): string[] {
   return evaluateReforge(item, suffix.id, preset, vial).candidates.map(candidate => candidate.mod.id);
 }
 
-describe('1.0.0.2 craft and reforge consumers', () => {
+describe('1.0.0.3.3 craft and reforge consumers', () => {
   it('makes every launch unique searchable by its client Korean name and retains previous search names', () => {
     const entries = craftCatalog(releaseDb, null).filter(entry => entry.kind === 'unique');
     const byEnglish = new Map(entries.map(entry => [entry.nameEn, entry]));
@@ -103,11 +103,11 @@ describe('1.0.0.2 craft and reforge consumers', () => {
 
   it('labels current equipment and Bloodforged sources without relabelling the pinned 1.0.0.1 catalog', () => {
     const catalog = craftCatalog(releaseDb, null);
-    expect(releaseDb.releaseSource?.gameVersion).toBe('1.0.0.2');
-    expect(releaseDb.bases.every(base => base.dataVersion === '1.0.0.2')).toBe(true);
-    expect(BLOODFORGED_SOURCE_VERSION).toBe('1.0.0.2');
+    expect(releaseDb.releaseSource?.gameVersion).toBe('1.0.0.3.3');
+    expect(releaseDb.bases.every(base => base.dataVersion === '1.0.0.3.3')).toBe(true);
+    expect(BLOODFORGED_SOURCE_VERSION).toBe('1.0.0.3.3');
     expect(BLOODFORGED_CANDIDATE_COUNT).toBe(70);
-    expect(catalog.find(entry => entry.id === 'ConquerorsBowAttacksRepeat1')?.detail).toContain('1.0.0.2');
+    expect(catalog.find(entry => entry.id === 'ConquerorsBowAttacksRepeat1')?.detail).toContain('1.0.0.3.3');
     expect(catalog.find(entry => entry.id === 'Metadata/Items/Weapons/OneHandWeapons/Daggers/EtherealBlade1')?.detail)
       .toContain('1.0.0.1 출시 카탈로그 전용');
 
@@ -118,7 +118,7 @@ describe('1.0.0.2 craft and reforge consumers', () => {
       targetModIds: [eligibleCraftMods(releaseDb, base.id, 82)[0].id],
       trials: 1000,
       seed: 1,
-    })).toThrow('버전 1.0.0.2 데이터는 후보 자격만');
+    })).toThrow('버전 1.0.0.3.3 데이터는 후보 자격만');
   });
 
   it('exposes each new level-65 candidate only on the verified weapon tags', () => {
@@ -239,10 +239,10 @@ describe('1.0.0.2 craft and reforge consumers', () => {
     expect(candidates(rareItem('Two Hand Swords', 'Gothic Sword'), 'komaki')).not.toContain(vampiricSandDisks);
     expect(candidates(rareItem('Bows', 'Bastard Sword'), 'komaki')).not.toContain(vampiricSandDisks);
 
-    expect(candidates(rareItem('Targes', 'Aureate Targe'), 'eldra')).toContain(
+    expect(candidates(rareItem('Targes', 'Aureate Targe'), 'eldra')).not.toContain(
       'ConquerorsBodyArmourDexAppliesToEle1',
     );
-    expect(candidates(rareItem('Foci', 'Antler Focus'), 'eldra')).toContain(
+    expect(candidates(rareItem('Foci', 'Antler Focus'), 'eldra')).not.toContain(
       'ConquerorsBodyArmourManaRecoupFromEle1',
     );
     expect(candidates(rareItem('Body Armours', 'Grand Regalia'), 'eldra')).toEqual(expect.arrayContaining([
@@ -285,6 +285,6 @@ describe('1.0.0.2 craft and reforge consumers', () => {
     }
 
     expect(koreanMatches).toBe(1852);
-    expect(totals).toEqual({ komaki: 1681, eldra: 4577, rithva: 296, sevira: 290 });
+    expect(totals).toEqual({ komaki: 1681, eldra: 4235, rithva: 296, sevira: 290 });
   });
 });

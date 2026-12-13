@@ -1,5 +1,7 @@
 # 로컬 덤프로 검산한 1.0 계산과 저장 기능
 
+아래 1.0.0.2 제작 검산을 재현할 때는 [당시 검증 스크립트](https://github.com/Ochichan/poe2helper/blob/044bba342c1a373860a00caa9f67a882a54da704/scripts/verify-release-craft-hotfix.py)와 같은 커밋의 데이터를 사용한다. 현재 제작 데이터와 방패·집중구 제외 조건은 [1.0.0.3.3 갱신 기록](launch-supplements.md)에 정리했다.
+
 2026년 12월 12일에 macOS arm64와 Node 24에서 실행했다. 빌드의 1.0 계산 데이터는 로컬 클라이언트 **1.0.0.1**, 제작 후보는 **1.0.0.2**로 고정했다. 공개된 **1.0.0.2**의 GGG DAT 네 개와 ExileData 아카이브로 공격 수치를 다시 확인했다. 주문은 .2 아카이브와 .1 GGPK의 별도 추출물을 대조했다. [GGG .2 인덱스](https://patch-poe2.poecdn.com/1.0.0.2/Bundles2/_.index.bin) · [ExileData .2 명세](https://data.exiledata.dev/poe2/1.0.0.2/manifest.json) · [로컬 추출 재현 방법](local-export.md)
 
 | 검증 대상 | 입력과 관측값 |
