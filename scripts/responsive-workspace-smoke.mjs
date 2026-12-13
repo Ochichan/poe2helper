@@ -52,6 +52,36 @@ await runOfflineBrowser(async page => {
   assert.equal(await input.inputValue(), draft);
   console.log('PASS coach: wide chat, pinned composer, side panels and draft across nine window sizes');
 
+  await button('전송').click();
+  await chat.locator('.ai-msg-assistant .ai-msg-body').waitFor();
+  await button('생성 중단').waitFor({ state: 'hidden' });
+  const messages = chat.locator('.ai-messages-scroll');
+  const result = await messages.evaluate(async el => {
+    const chunk = document.createElement('div');
+    chunk.dataset.streamTest = '';
+    el.querySelector('.ai-msg-assistant .ai-msg-body').append(chunk);
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    // Grow the reply after the frame's scroll events, before ResizeObserver runs.
+    chunk.style.height = '1200px';
+    await frame();
+    await frame();
+    const bottomGap = el.scrollHeight - el.clientHeight - el.scrollTop;
+    el.scrollTop -= 120;
+    const readingAt = el.scrollTop;
+    for (let i = 1; i <= 6; i++) {
+      chunk.style.height = (1200 + 24 * i) + 'px';
+      await frame();
+    }
+    return { bottomGap, readingAt, afterGrowth: el.scrollTop };
+  });
+  assert.ok(result.bottomGap <= 1, 'chat should follow growth while pinned');
+  assert.equal(result.afterGrowth, result.readingAt, 'new content stole the reading position');
+  await button('최신 대화').click();
+  await messages.evaluate(el => { el.querySelector('[data-stream-test]').style.height = '1600px'; });
+  await page.waitForFunction(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1, await messages.elementHandle());
+  await messages.evaluate(el => { el.querySelector('[data-stream-test]').remove(); });
+  console.log('PASS coach: same-frame scrolling pauses auto-follow until the reader returns to the latest reply');
+
   for (const width of [360, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     let screens = 0;

@@ -110,12 +110,33 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
   const messages = activeThread?.messages ?? [];
 
   const [readingHistory, setReadingHistory] = useState(false);
+  // null means the reader has left the live edge.
+  const followedTop = useRef<number | null>(0);
   const lastMessageId = messages.at(-1)?.id;
 
   function scrollToLatest() {
     const el = scrollRef.current;
-    if (el) el.scrollTop = messages.length ? el.scrollHeight : 0;
+    if (!el) return;
+    el.scrollTop = messages.length ? el.scrollHeight : 0;
+    followedTop.current = el.scrollTop;
     setReadingHistory(false);
+  }
+
+  function shouldFollow(el: HTMLDivElement) {
+    if (!el.clientHeight) return false;
+    const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+    // A scroll can precede its event in the same frame. Compare with our last
+    // write so that growth below the reader isn't mistaken for an upward scroll.
+    if (!atBottom && (followedTop.current === null || el.scrollTop < followedTop.current - 1)) {
+      followedTop.current = null;
+      setReadingHistory(true);
+      return false;
+    }
+    if (atBottom) {
+      followedTop.current = el.scrollTop;
+      setReadingHistory(false);
+    }
+    return true;
   }
 
   useEffect(() => {
@@ -125,14 +146,14 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
   // Follow streaming text, tool cards and panel resizes until the reader scrolls up.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!lastMessageId || readingHistory || !el?.firstElementChild) return;
+    if (!lastMessageId || !el?.firstElementChild) return;
     const observer = new ResizeObserver(() => {
-      el.scrollTop = el.scrollHeight;
+      if (shouldFollow(el)) scrollToLatest();
     });
     observer.observe(el);
     observer.observe(el.firstElementChild);
     return () => observer.disconnect();
-  }, [lastMessageId, readingHistory]);
+  }, [lastMessageId]);
 
   const handleSubmit = async () => {
     const trimmed = draft.trim();
@@ -365,10 +386,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
       </div>
 
       <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용"
-        onScroll={event => {
-          const el = event.currentTarget;
-          setReadingHistory(el.scrollHeight - el.clientHeight - el.scrollTop > 56);
-        }}
+        onScroll={event => shouldFollow(event.currentTarget)}
       >
         {messages.length === 0 ? (
           <div className="ai-welcome">
