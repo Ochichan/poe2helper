@@ -85,7 +85,19 @@ Both calculators received normal weapons with zero quality, no passives and a pr
 
 For both valid weapons, all 40 gem levels without support gems matched to the four-decimal precision of Ledger's primary-hit output when comparing at the same attack rate. A copied Wrapped Quarterstaff displays 1.40 APS. Giving Ledger that displayed rate produces 53.2 DPS at level 31. PoBR uses 1,000 / 714 = 1.400560224 APS. Its separate Pure Brutality control increased Cyclone to 51.051 DPS, and its exported build retained the enabled Brutality I gem. The latter's extra physical damage was absent from the result at all 80 tested levels. GGG's 1.0 data gives Brutality I 25% extra physical damage on this isolated physical weapon stream. These comparisons cover the primary hit. Full character DPS, EHP, dual-wield timing and the 1.0.0.2 engine remain outside this verification. [Cyclone weapon requirements](https://poe2db.tw/us/Cyclone) · [Brutality I change](https://poe2db.tw/us/Brutality_I)
 
-Download the v0.1.0 standalone archive and verify its SHA-256 is `d7dec8c23ae95547857f633cd462cf90ff7f36232827d66ee0098c204417753a`. Set `POBR_STANDALONE_DIR` to the unpacked directory, then run `npx vitest run tests/pobrStandaloneRelease.test.ts` for the 80 comparable levels. The test also verifies the bindings, WASM and data archive hashes before execution.
+The automated PoBR replay extends the original two controls to 27 skill–weapon pairs across 22 skills and 10 normal bases. At each of gem levels 1–40 it checks the average weapon-origin hit, remaining physical hit and total converted hit against PoBR's damage breakdown. All 1,080 rows match within 0.00005001. Of these, 1,000 also match PoBR's action rate and primary weapon-origin hit DPS at the same tolerance. The weapon inputs use exact attack times and physical ranges from the pinned ExileData 1.0.0.2 base table (SHA-256 `e3472c921881e9b78f6ecaf7475fbb79d654afc1adc4480afb788247a90ab637`). The reference engine uses its packaged 1.0.0.1 data. [Base table](https://data.exiledata.dev/poe2/1.0.0.2/base_items.min.json) · [Replay test and fixture inputs](../../../tests/pobrStandaloneRelease.test.ts)
+
+Disengage and Flicker Strike matched hit damage but differed in action rate and hit DPS at every tested level during corpus selection. The replay checks their hit damage only. Leap Slam requires travel distance. Hand of Chayula, Thunderous Leap and Wave of Frost are outside the selected corpus. The fixtures exclude supports, dual wielding, secondary hits, repeat sequences, ailments, enemy mitigation and full-character DPS/EHP. Converted-hit comparisons sum all nonphysical damage from the pure-physical weapon input.
+
+Node 24+ and installed project dependencies are required. The first command downloads the published archive. The replay itself uses local files and is skipped by default. The test verifies SHA-256 pins for the JavaScript bindings, WASM and compressed data before loading the engine, and checks result data provenance on every row.
+
+```sh
+curl -fL https://github.com/ackness/pobr/releases/download/v0.1.0/pobr-wasm-v0.1.0-web.tar.gz -o pobr-wasm-v0.1.0-web.tar.gz
+echo 'd7dec8c23ae95547857f633cd462cf90ff7f36232827d66ee0098c204417753a  pobr-wasm-v0.1.0-web.tar.gz' | shasum -a 256 -c -
+tar -xzf pobr-wasm-v0.1.0-web.tar.gz
+POBR_STANDALONE_DIR="$PWD/pobr-wasm-v0.1.0-web" npx vitest run tests/pobrStandaloneRelease.test.ts
+npm run typecheck
+```
 
 ### Flicker Strike repeat speed in PoB2 dev
 
