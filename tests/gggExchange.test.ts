@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import forgemarks from '../src/data/exchangeForgemarks.json';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchOfficialTradeApi, isTauriRuntime } from '../src/services/nativeBridge';
 import { cachedExchangeHour, fetchExchangeHour, readExchangeDigest } from '../src/services/gggExchange';
@@ -33,6 +35,28 @@ describe('official hourly currency exchange', () => {
     expect(Object.keys(result.quotes)).toEqual(['Divine Orb']);
     expect(getCraftPrices(rates, 'Standard', result)).toEqual({ 'divine orb': 160485 / 89, 'exalted orb': 1 });
     expect(readExchangeDigest(payload(hour, [item]), hour).get('Standard')?.quotes).toEqual({});
+  });
+
+  it('recognizes all 17 traded Forgemark IDs without expanding the craft allowlist', () => {
+    const prefix = 'Metadata/Items/Currency/';
+    const traded = Object.keys(forgemarks);
+    expect(traded).toHaveLength(17);
+    const questIds = [prefix + 'ConquerorsReforgeWeaponLowQuest', 'Metadata/Items/QuestItems/Gallows/Conquerors/CrimsonIron'];
+    const result = readExchangeDigest(payload(hour, [...traded, ...questIds].map(id => ({
+      league: 'Standard', market_id: ex + '|' + id, volume_traded: { [ex]: 10, [id]: 2 },
+    }))), hour).get('Standard')!;
+    expect(Object.keys(result.markets)).toEqual(traded);
+    expect(result.markets[prefix + 'ConquerorsReforgeWeaponModTier'].nameEn).toBe('Crimson Copper');
+    expect(result.markets[prefix + 'ConquerorsReforgeVampireJewellery'].nameKo).toBe('세비라의 피 약병');
+    expect(Object.keys(result.quotes)).toHaveLength(0);
+  });
+
+  it.skipIf(!process.env.WL_EXCHANGE_SAMPLE)('reproduces the December 14 GGG digest', () => {
+    const raw = JSON.parse(fs.readFileSync(process.env.WL_EXCHANGE_SAMPLE!, 'utf8'));
+    const result = readExchangeDigest(raw, 1797192000).get('Conquerors of Wraeclast')!;
+    expect(Object.keys(result.markets)).toHaveLength(556);
+    expect(Object.keys(result.quotes)).toHaveLength(123);
+    expect(Object.keys(forgemarks).every(id => result.markets[id]?.volume > 0)).toBe(true);
   });
 
   it('uses the exact two IDs and league, normalizes both bounds, and excludes absent or zero volumes', () => {

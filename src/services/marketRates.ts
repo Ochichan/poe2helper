@@ -1,3 +1,4 @@
+import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows } from './ninjaMarketRows.mjs';
 import type { LeagueOption, MarketRateEntry, MarketRatesPayload } from '../types/poe2';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
@@ -760,13 +761,15 @@ function mergeDetailsMaps(
 export async function fetchStandaloneDesktopMarketRates(
   league: string,
   base: MarketRatesPayload,
-  options?: { force?: boolean },
+  options?: { force?: boolean; expanded?: boolean },
 ): Promise<MarketRatesPayload | null> {
   if (!isTauriRuntime()) return null;
 
   const cleanLeague = String(league || 'Conquerors of Wraeclast').trim().slice(0, 48);
+  const expanded = options?.expanded ?? false;
+  const cacheKey = cleanLeague + (expanded ? ':expanded' : '');
   const now = Date.now();
-  const cached = desktopMarketCache.get(cleanLeague);
+  const cached = desktopMarketCache.get(cacheKey);
   if (!options?.force && cached && now - cached.fetchedAt < cached.ttlMs) {
     return cached.data.isLive || cached.data.awaitingQuotes ? cached.data : null;
   }
@@ -775,6 +778,7 @@ export async function fetchStandaloneDesktopMarketRates(
   const priceByName = new Map<string, number>();
   const detailsByName = new Map<string, MarketPriceDetail>();
   let liveSource = '';
+  const extraRows: MarketRateEntry[] = [];
   let usedCategories = 0;
 
   // Stage 1: probe poe.ninja exchange Currency first so unindexed leagues only make 1 request.
@@ -803,7 +807,17 @@ export async function fetchStandaloneDesktopMarketRates(
           mergeDetailsMaps(priceByName, detailsByName, parsed);
         }
       }
-      liveSource = `poe.ninja 공개 Exchange API (${cleanLeague} · ${usedCategories}개 카테고리 · 데스크톱 직접 조회)`;
+      const extraTypes = expanded ? Object.keys(NINJA_EXTRA_MARKETS) : ['Forgemarks'];
+      for (const type of extraTypes) {
+        const { endpoint } = NINJA_EXTRA_MARKETS[type];
+        const json = await tryDesktopJsonGet(
+          `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodedLeague}&type=${type}`,
+        );
+        const rows = parseNinjaMarketRows(json, type);
+        if (rows.length) usedCategories += 1;
+        extraRows.push(...rows);
+      }
+      liveSource = `poe.ninja 공개 이코노미 API (${cleanLeague} · ${usedCategories}개 카테고리 · 데스크톱 직접 조회)`;
     }
   }
 
@@ -819,7 +833,7 @@ export async function fetchStandaloneDesktopMarketRates(
           league: cleanLeague, source: 'poe.ninja · PoE2Scout 화폐 시세 미집계',
           isLive: false, awaitingQuotes: true, updatedAt: new Date().toISOString(), items: [],
         };
-        desktopMarketCache.set(cleanLeague, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data });
+        desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data });
         return data;
       }
       const parsedCurrency = parsePoe2ScoutEconomyDetails(scoutCurrencyJson);
@@ -849,7 +863,7 @@ export async function fetchStandaloneDesktopMarketRates(
   }
 
   if (priceByName.size === 0) {
-    desktopMarketCache.set(cleanLeague, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data: { ...base, league: cleanLeague, isLive: false } });
+    desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data: { ...base, league: cleanLeague, isLive: false } });
     return null;
   }
 
@@ -868,11 +882,19 @@ export async function fetchStandaloneDesktopMarketRates(
   }
 
   const merged = mergeMarketPrices(base, cleanLeague, priceByName, liveSource, detailsByName);
+  if (extraRows.length) {
+    const items = new Map((merged.isLive ? merged.items : []).map(item => [item.id, item]));
+    for (const row of extraRows) items.set(row.id, row);
+    merged.items = [...items.values()];
+    merged.isLive = true;
+    merged.source = liveSource;
+    merged.updatedAt = new Date().toISOString();
+  }
   if (!merged.isLive) {
-    desktopMarketCache.set(cleanLeague, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data: merged });
+    desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: OFFLINE_CACHE_TTL_MS, data: merged });
     return null;
   }
-  desktopMarketCache.set(cleanLeague, { fetchedAt: now, ttlMs: CACHE_TTL_MS, data: merged });
+  desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: CACHE_TTL_MS, data: merged });
   return merged;
 }
 

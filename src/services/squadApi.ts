@@ -196,8 +196,11 @@ export const squadApi = {
   getPublicShare(serverUrl: string, id: string) {
     return apiRequest<{ share: PublicShareRecord }>(serverUrl, `/api/share/${encodeURIComponent(id)}`);
   },
-  marketRates(serverUrl: string, league?: string) {
-    const q = league ? `?league=${encodeURIComponent(league)}` : '';
+  marketRates(serverUrl: string, league?: string, expanded = false) {
+    const params = new URLSearchParams();
+    if (league) params.set('league', league);
+    if (expanded) params.set('expanded', '1');
+    const q = params.size ? `?${params}` : '';
     return apiRequest<MarketRatesPayload>(serverUrl, `/api/market/rates${q}`);
   },
   marketLeagues(serverUrl: string) {

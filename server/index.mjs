@@ -1,3 +1,4 @@
+import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows } from '../src/services/ninjaMarketRows.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -807,9 +808,9 @@ export function createSquadServer(options = {}) {
     return null;
   }
 
-  async function getMarketRates(league = 'Conquerors of Wraeclast') {
+  async function getMarketRates(league = 'Conquerors of Wraeclast', expanded = false) {
     const cleanLeague = (String(league || 'Conquerors of Wraeclast').trim() || 'Conquerors of Wraeclast').slice(0, 48);
-    const cacheKey = cleanLeague.toLowerCase();
+    const cacheKey = cleanLeague.toLowerCase() + (expanded ? ':expanded' : '');
     const now = Date.now();
     const cached = marketCacheByLeague.get(cacheKey);
     if (cached && now - cached.fetchedAt < cached.ttlMs) {
@@ -838,6 +839,7 @@ export function createSquadServer(options = {}) {
     const run = async () => {
       const detailsByName = new Map();
       let liveSource = null;
+      const extraRows = [];
 
       const encodedLeague = encodeURIComponent(cleanLeague);
       let usedCategories = 0;
@@ -866,7 +868,17 @@ export function createSquadServer(options = {}) {
             mergeDetailsMaps(detailsByName, parsed);
           }
         }
-        liveSource = `poe.ninja 공개 Exchange API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
+        const extraTypes = expanded ? Object.keys(NINJA_EXTRA_MARKETS) : ['Forgemarks'];
+        for (const type of extraTypes) {
+          const { endpoint } = NINJA_EXTRA_MARKETS[type];
+          const json = await tryFetchJson(
+            `https://poe.ninja/poe2/api/economy/${endpoint}?league=${encodedLeague}&type=${type}`,
+          );
+          const rows = parseNinjaMarketRows(json, type);
+          if (rows.length) usedCategories += 1;
+          extraRows.push(...rows);
+        }
+        liveSource = `poe.ninja 공개 이코노미 API (${cleanLeague} · ${usedCategories}개 카테고리 · 10분 캐시)`;
       } else {
         // Fallback to new realm-scoped poe2scout API with full pagination (probe currency first).
         const scoutCurrencyJson = await fetchAllScoutPages(
@@ -932,6 +944,12 @@ export function createSquadServer(options = {}) {
           trend: detail.trend ?? [],
           volumeLevel: detail.volumeLevel,
         });
+      }
+
+      for (const row of extraRows) {
+        const index = items.findIndex(item => item.id === row.id);
+        if (index < 0) items.push(row);
+        else items[index] = row;
       }
 
       const isLive = Boolean(liveSource) && items.length > 0;
@@ -1157,7 +1175,7 @@ export function createSquadServer(options = {}) {
 
       if (pathname === '/api/market/rates' && method === 'GET') {
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
-        const rates = await getMarketRates(league);
+        const rates = await getMarketRates(league, url.searchParams.get('expanded') === '1');
         sendJson(res, 200, rates);
         return;
       }
