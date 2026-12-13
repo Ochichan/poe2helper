@@ -1,3 +1,4 @@
+import { bestPartialCarts, type ScoredQuote } from './partialCartSearch';
 import { SLOT_TO_TRADE_CATEGORY } from './buildTradeEngine';
 import { itemCopyForParsing } from './itemCopyText';
 import { localizedBaseName, localizedUniqueName, type ShopBases } from './shopNames';
@@ -178,7 +179,11 @@ export function compareVerifiableItemStats(
   beforeItem: EquippedGearSlot | undefined,
   afterRawText: string,
 ): VerifiableItemStatDiff[] {
-  const before = new Map(extractVerifiableItemStats(visibleGearText(beforeItem)).map((stat) => [stat.key, stat]));
+  return compareStats(extractVerifiableItemStats(visibleGearText(beforeItem)), afterRawText);
+}
+
+function compareStats(beforeStats: VerifiableItemStat[], afterRawText: string): VerifiableItemStatDiff[] {
+  const before = new Map(beforeStats.map((stat) => [stat.key, stat]));
   const after = new Map(extractVerifiableItemStats(afterRawText).map((stat) => [stat.key, stat]));
   const keys = [...new Set([...before.keys(), ...after.keys()])];
   return keys.map((key) => {
@@ -204,10 +209,10 @@ function objectiveAccepts(label: string, objective: ListingSearchOptions['object
 
 function rawGainForListing(
   candidate: ListingCandidate,
-  gear: Record<GearSlotId, EquippedGearSlot>,
+  before: VerifiableItemStat[],
   objective: ListingSearchOptions['objective'],
 ): { score: number; count: number } {
-  const diffs = compareVerifiableItemStats(gear[candidate.slotId], candidate.rawText);
+  const diffs = compareStats(before, candidate.rawText);
   let score = 0;
   let count = 0;
   for (const diff of diffs) {
@@ -221,7 +226,7 @@ function rawGainForListing(
 }
 
 /**
- * Offers a bounded partial-build shortlist using signed, comparable copied-item deltas.
+ * Ranks partial-build combinations using signed, comparable copied-item deltas.
  * The score intentionally has no DPS/EHP unit and must not be presented as a build guarantee.
  */
 export function findPartialBudgetCombinations(
@@ -230,36 +235,19 @@ export function findPartialBudgetCombinations(
   options: ListingSearchOptions,
   limit = 5,
 ): PartialCartCombination[] {
+  limit = Math.floor(limit);
+  if (!(limit > 0) || !(options.budgetEx > 0)) return [];
   const gear = resolveEffectiveGear(state);
-  const affordable = listings
-    .filter((listing) => listing.priceEx > 0 && listing.priceEx <= options.budgetEx)
-    .map((listing) => ({ listing, gain: rawGainForListing(listing, gear, options.objective) }))
-    .filter(({ gain }) => gain.count > 0 && gain.score > 0);
-  const bySlot = new Map<GearSlotId, typeof affordable>();
-  for (const row of affordable) bySlot.set(row.listing.slotId, [...(bySlot.get(row.listing.slotId) ?? []), row]);
-  // Keep a bounded frontier after each slot. Always retain the empty choice
-  // so even the final slot can compete against the more expensive combinations.
-  const empty: PartialCartCombination = { picks: [], costEx: 0, rawDeltaScore: 0, positiveRawDeltas: 0 };
-  let results: PartialCartCombination[] = [];
-  for (const rows of bySlot.values()) {
-    const next = [...results];
-    for (const previous of [empty, ...results]) {
-      for (const { listing, gain } of rows) {
-        const costEx = Number((previous.costEx + listing.priceEx).toFixed(9));
-        if (costEx > options.budgetEx) continue;
-        // Item lines alone cannot establish dual-wield or two-hand compatibility.
-        if ((listing.slotId === 'weapon' || listing.slotId === 'offhand') &&
-          previous.picks.some(pick => pick.slotId === 'weapon' || pick.slotId === 'offhand')) continue;
-        next.push({
-          picks: [...previous.picks, { listingId: listing.id, slotId: listing.slotId }],
-          costEx, rawDeltaScore: previous.rawDeltaScore + gain.score,
-          positiveRawDeltas: previous.positiveRawDeltas + gain.count,
-        });
-      }
-    }
-    results = next.sort((a, b) => b.rawDeltaScore - a.rawDeltaScore || a.costEx - b.costEx).slice(0, 256);
+  const current = new Map<GearSlotId, VerifiableItemStat[]>();
+  const quotes: ScoredQuote[] = [];
+  for (const listing of listings) {
+    if (!Number.isFinite(listing.priceEx) || listing.priceEx <= 0 || listing.priceEx > options.budgetEx) continue;
+    const slot = listing.slotId;
+    if (!current.has(slot)) current.set(slot, extractVerifiableItemStats(visibleGearText(gear[slot])));
+    const gain = rawGainForListing(listing, current.get(slot)!, options.objective);
+    if (gain.count > 0 && gain.score > 0) quotes.push({ listing, ...gain });
   }
-  return results.slice(0, Math.max(0, limit));
+  return bestPartialCarts(quotes, options.budgetEx, limit);
 }
 
 /** A fresh public search for similar items. Copied text contains no dependable listing ID. */
