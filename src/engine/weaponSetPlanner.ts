@@ -102,6 +102,8 @@ export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2Bu
   let evaluationLimitReached = false;
   const expired = () => timedOut ||= performance.now() >= deadline;
   const stopped = () => evaluationLimitReached || expired();
+  // Allocations never edit a choice, jewel or variant. A refund can only
+  // remove a base entry, so its surviving keys identify its values here.
   const keyFor = (state: Pob2BuildState) => JSON.stringify([
     [...state.allocatedNodeIds].sort(), orderedWeaponSetNodes(state),
     Object.keys(state.attributeNodeChoices ?? {}).sort(),
@@ -132,7 +134,9 @@ export function optimizeWeaponSetPassives(bundle: LoadedPob2Bundle, base: Pob2Bu
         if (node.pathLen <= options.maxAdditionalPoints + spare + maxRefunds) targets.add(node.nodeId);
       }
     }
-    anchors.set(set, [...targets].sort());
+    // The ordered sweep already resolves ties. Preserve its score order
+    // when a very small evaluation budget cuts through the anchors.
+    anchors.set(set, [...targets]);
   }
 
   const compare = (a: WeaponSetCandidate, b: WeaponSetCandidate) =>
