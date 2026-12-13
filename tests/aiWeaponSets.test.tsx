@@ -218,6 +218,26 @@ describe('AI weapon-set contracts', () => {
     }
   });
 
+  it.each([true, false])('reports an evaluation limit in local chat with candidate=%s', async (found) => {
+    const store = makeStore();
+    const execute = vi.spyOn(toolRegistry, 'executeAiToolAsync').mockResolvedValue({
+      ok: true, labelKo: '무기 세트', summaryKo: '384회 평가',
+      data: { candidates: found ? [{ set2: { dps: 40, ehp: 1800, skill: '도약 강타' } }] : [],
+        evaluations: 384, timedOut: false, evaluationLimitReached: true, partial: true },
+    });
+    try {
+      const result = await runAiTurn({
+        store, settings: DEFAULT_AI_SETTINGS, history: [], userText: '무기 II만 보스용으로 2포인트',
+        onUpdate: () => {}, onRegisterProposal: () => {},
+      });
+      expect(result.content).toContain('부분 탐색');
+      expect(result.content).toContain(found ? '도약 강타' : '아직 평가하지 않은 경로');
+      expect(result.content).not.toContain('대안이 없습니다');
+    } finally {
+      execute.mockRestore();
+    }
+  });
+
   it('routes explicit two-set planning intent through the scoped optimizer in the local coach', async () => {
     const store = makeStore();
     const execute = vi.spyOn(toolRegistry, 'executeAiToolAsync').mockResolvedValue({
