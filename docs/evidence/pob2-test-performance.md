@@ -50,7 +50,8 @@ before returning its corresponding engine reply. The separate Witchhunter
 fixture still starts its own VM.
 
 The baseline was `941c005`. The measured code was `87d6761`, before moving
-one import into its test to avoid an adjacent import conflict. Both archives
+one import into its test and adding a per-socket check that PoB returned
+the expected support name. Both archives
 used Node 24.22.3, LuaJIT 2.1.1795877850, the same dependencies and Vitest's
 default worker count. We timed the npm process with a monotonic clock.
 Each pair ran sequentially, alternating which revision went first. Other

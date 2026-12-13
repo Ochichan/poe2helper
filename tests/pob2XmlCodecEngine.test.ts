@@ -132,6 +132,7 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
   it('resolves every gem of the app data except the ones the codec names as absent', async () => {
     const base = createInitialPob2State();
     const groups = bundle.gems.activeSkills.map(({ id }) => ({ active: id, supports: [] as string[] }));
+    const supportNames = new Map(bundle.gems.supportGems.map(({ id, name }) => [id, name]));
     const supportIds = bundle.gems.supportGems.map(({ id }) => id);
     const presentSupports = supportIds.filter((id) => !POB2_ABSENT_GEM_IDS.has(id));
     // PoB resolves each socket separately. Share Spark links for known supports,
@@ -184,6 +185,7 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
           const gem = group.gems[socket + 1];
           expect(gem, id).toBeDefined();
           expect(gem.isSupport, id).toBe(true);
+          expect(gem.nameSpec, id).toBe(supportNames.get(id));
         });
       });
     });
