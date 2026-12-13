@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, MapPin, Pin, Search, Share2 } from 'lucide-react';
 import { entryMatchesProfile, searchCheatSheets } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
+import { CraftingReference, craftingSearchHits } from './CraftingReference';
 import {
   BUILD_TAG_LABEL,
   CHEAT_CATEGORY_LABEL,
@@ -52,6 +53,7 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
 
   const results = useMemo(() => searchCheatSheets(store.cheatSheets, query), [store.cheatSheets, query]);
   const searching = query.trim().length > 0;
+  const craftingHits = useMemo(() => craftingSearchHits(query), [query]);
 
   // A sheet opened from outside the list (zone entry, the agent CLI, the zone banner) must show
   // even when the current search filters it out, so the search gives way.
@@ -204,7 +206,13 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
 
       <div className="cheat-layout">
         <nav className="panel cheat-index" aria-label="치트시트 목록">
-          {grouped.length === 0 && <div className="cheat-empty">검색 결과가 없습니다.</div>}
+          {craftingHits.map(hit => (
+            <a key={hit.mode} className="cheat-index-item" href={`#craft-${hit.mode}`}>
+              <span className="cheat-index-name">{hit.label}</span>
+              <span className="cheat-index-count hit num">{hit.count}건</span>
+            </a>
+          ))}
+          {grouped.length === 0 && craftingHits.length === 0 && <div className="cheat-empty">검색 결과가 없습니다.</div>}
           {grouped.map((group) => (
             <div key={group.category} className="cheat-index-group">
               <div className="cheat-index-heading">{CHEAT_CATEGORY_LABEL[group.category]}</div>
@@ -243,6 +251,11 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
         </nav>
 
         <div className="cheat-detail">
+          {craftingHits.map(hit => (
+            <div id={`craft-${hit.mode}`} key={`${hit.mode}:${query}`}>
+              <CraftingReference initialMode={hit.mode} initialQuery={query} />
+            </div>
+          ))}
           <section className="panel">
             <div className="cheat-hero">
               <div className="cheat-hero-title">
@@ -287,6 +300,9 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
           </div>
 
           <div className="cheat-sections">
+            {!pinsOnly && !craftingHits.length && ['conquerors', 'expedition', 'delirium'].includes(sheet.id) && (
+              <CraftingReference key={sheet.id} initialMode={sheet.id === 'delirium' ? 'emotion' : 'alloy'} />
+            )}
             {sheet.sections.map((section, index) => {
               // A short section caught between two full-width ones would sit alone beside an empty column.
               const neighbourWide = (offset: number) => {
