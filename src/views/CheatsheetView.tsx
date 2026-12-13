@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, MapPin, Pin, Search, Share2 } from 'lucide-react';
 import { entryMatchesProfile, searchCheatSheets } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
+import { CraftingReference } from './CraftingReference';
 import {
   BUILD_TAG_LABEL,
   CHEAT_CATEGORY_LABEL,
@@ -287,6 +288,7 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
           </div>
 
           <div className="cheat-sections">
+            {sheet.id === 'conquerors' && !pinsOnly && <CraftingReference />}
             {sheet.sections.map((section, index) => {
               // A short section caught between two full-width ones would sit alone beside an empty column.
               const neighbourWide = (offset: number) => {
