@@ -1139,7 +1139,7 @@ export function A2uiSurfaceRenderer({
         const ehpGainPct = typeof props.ehpGainPct === 'number' ? props.ehpGainPct : null;
         const pathCost = typeof props.pathCost === 'number' ? props.pathCost : null;
         return (
-          <div key={node.id} className="a2ui-card">
+          <div key={node.id} className="a2ui-card a2ui-passive">
             <div className="a2ui-card-head">
               <div style={{ minWidth: 0 }}>
                 <div className="a2ui-card-title">{nameKo}</div>

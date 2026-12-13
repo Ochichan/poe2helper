@@ -344,7 +344,7 @@ export function CampaignView({ store }: CampaignViewProps) {
           </section>}
 
           {draftAct && (
-            <div className="panel panel-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr 1.5fr auto', gap: 10 }}>
+            <div className="panel panel-body campaign-draft">
               <div className="campaign-draft-heading">
                 <strong>{draftAct}막 메모</strong>
                 <button type="button" className="btn btn-sm" onClick={() => setDraftAct(null)}>닫기</button>

@@ -1,9 +1,12 @@
 import { spellIntrinsicForReport } from '../engine/spellIntrinsics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Copy,
   GitCompareArrows,
   KeyRound,
+  PanelLeft,
+  PanelRight,
+  ArrowUpRight,
   MessageSquarePlus,
   Search,
   Sparkles,
@@ -16,6 +19,12 @@ import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 
+// Keep room for the conversation before adding a second or third column.
+function coachLayout() {
+  if (typeof window === 'undefined' || window.innerWidth >= 1320) return 'wide';
+  return window.innerWidth >= 1110 ? 'split' : 'single';
+}
+
 interface AiCoachViewProps {
   store: AppStore;
   onJumpToTreeNode?: (nodeId: string) => void;
@@ -23,8 +32,31 @@ interface AiCoachViewProps {
 
 export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   const [threadSearch, setThreadSearch] = useState('');
-  const [showInspector, setShowInspector] = useState(true);
+  const [layout, setLayout] = useState(coachLayout);
+  const [threadsOpen, setThreadsOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [side, setSide] = useState<'threads' | 'inspector' | null>(null);
+  useEffect(() => {
+    const resize = () => setLayout(coachLayout());
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  useEffect(() => setSide(null), [layout]);
+
+  const showThreads = layout === 'wide' ? threadsOpen : side === 'threads';
+  const showInspector = layout === 'single' ? side === 'inspector' : inspectorOpen && (layout === 'wide' || !showThreads);
+  const chatVisible = layout !== 'single' || !side;
+  const toggleInspector = () => {
+    if (layout === 'single') setSide(showInspector ? null : 'inspector');
+    else {
+      setSide(null);
+      setInspectorOpen(!showInspector);
+    }
+  };
   const [showCompareMatrix, setShowCompareMatrix] = useState(false);
+  useEffect(() => {
+    if (!store.aiProposals.length) setShowCompareMatrix(false);
+  }, [store.aiProposals.length]);
 
   const filteredThreads = useMemo(() => {
     const q = threadSearch.trim().toLowerCase();
@@ -58,66 +90,93 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   };
 
   const rep = store.pob2Report;
+  const build = store.pob2State;
+  const activeSetup = build.skills.find(setup => setup.id === build.activeSkillSetupId);
+  const skill = store.pob2Bundle?.gems.activeSkills.find(gem => gem.id === activeSetup?.activeSkillId);
+  const supportNames = activeSetup?.supportIds.flatMap((id, index) => {
+    if (!id || activeSetup.disabledSupportIndices?.includes(index)) return [];
+    const gem = store.pob2Bundle?.gems.supportGems.find(candidate => candidate.id === id);
+    return gem ? [gem.nameKo || gem.name] : [];
+  }) ?? [];
+  const comparing = showCompareMatrix && store.aiProposals.length > 0;
   const spell = spellIntrinsicForReport(rep);
   const scopedDps = rep?.calculation.completeDpsAvailable === false ? rep.calculation.scopedDps : null;
   const pendingCount = store.aiProposals.filter((p) => p.status === 'pending').length;
 
   return (
-    <div className="view-container ai-view-wrap">
-      <div className="page-header" style={{ marginBottom: 10 }}>
-        <div className="page-title-block">
-          <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Sparkles size={18} style={{ color: 'var(--gold)' }} />
-            AI 빌드 코치 · A2UI 워크스테이션
-          </h1>
-          <div className="inline-summary">
-            <span>1.0 빌드 가이드를 상담하고 장비·스킬 변경을 비교합니다. 0.5는 정밀 계산, 1.0은 검증된 범위 제한 수치만 사용합니다.</span>
-          </div>
+    <div className="view-container ai-view-wrap" onKeyDown={event => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+        if (comparing) setShowCompareMatrix(false);
+        else setSide(null);
+      }
+    }}>
+      <div className="page-header">
+        <div className="ai-page-heading">
+          <h1 className="page-title"><Sparkles size={21} />AI 빌드 코치</h1>
+          <span className="ai-current-thread" title={activeThread?.titleKo}>{activeThread?.titleKo}</span>
         </div>
-        <div className="page-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <div className="page-actions">
           <button
             type="button"
             className="btn btn-sm"
+            aria-expanded={showThreads}
+            aria-label={showThreads ? '대화 목록 숨기기' : '대화 목록 열기'}
+            title="대화 목록"
+            onClick={() => {
+              if (layout === 'wide') setThreadsOpen(!threadsOpen);
+              else setSide(showThreads ? null : 'threads');
+            }}
+          >
+            <PanelLeft size={15} /><span>대화 목록</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="대화 내보내기"
+            title="대화 내보내기"
             onClick={() => void handleExportThreadMd()}
             disabled={!activeThread || activeThread.messages.length === 0}
           >
-            <Copy size={12} />
-            대화 내보내기
+            <Copy size={14} /><span>대화 내보내기</span>
           </button>
           {store.aiProposals.length > 0 && (
             <button
               type="button"
               className={`btn btn-sm ${showCompareMatrix ? 'btn-primary' : ''}`}
+              aria-label={`제안 한눈에 비교 (${store.aiProposals.length})`}
+              title="제안 한눈에 비교"
               aria-expanded={showCompareMatrix}
               onClick={() => setShowCompareMatrix((v) => !v)}
             >
-              <GitCompareArrows size={12} />
-              제안 한눈에 비교 ({store.aiProposals.length})
+              <GitCompareArrows size={14} /><span>제안 비교 ({store.aiProposals.length})</span>
             </button>
           )}
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setShowInspector((v) => !v)}
+            aria-expanded={showInspector}
+            aria-label={showInspector ? '인스펙터 숨김' : '빌드 인스펙터'}
+            title="빌드 인스펙터"
+            onClick={toggleInspector}
           >
-            {showInspector ? '인스펙터 숨김' : '빌드 인스펙터'}
+            <PanelRight size={15} /><span>빌드 정보</span>
           </button>
           <button
             type="button"
             className="btn btn-sm btn-primary"
+            aria-label="구독 · API 연결"
+            title="구독 · API 연결"
             onClick={() => store.setAiConnectionModalOpen(true)}
           >
-            <KeyRound size={12} />
-            구독 · API 연결
+            <KeyRound size={14} /><span>구독 · API 연결</span>
           </button>
         </div>
       </div>
 
-      {showCompareMatrix && store.aiProposals.length > 0 && (
+      {comparing && (
         <section
           className="panel panel-body build-proposal-tray"
           aria-label="AI 제안 나란히 비교"
-          style={{ marginBottom: 10 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -149,15 +208,15 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
         </section>
       )}
 
-      <div className={`ai-workspace ${showInspector ? 'with-inspector' : ''}`}>
-        <aside className="panel ai-threads-panel" aria-label="AI 대화 스레드 목록">
+      <div className="ai-workspace" data-layout={layout}>
+        {showThreads && <aside className="panel ai-threads-panel" aria-label="AI 대화 스레드 목록">
           <div className="panel-header" style={{ padding: '10px 12px', gap: 6 }}>
             <span className="panel-title">대화 목록 ({store.aiThreads.length})</span>
             <button
               type="button"
               className="btn btn-sm btn-primary"
               aria-label="새 AI 대화 시작"
-              onClick={() => store.createAiThread()}
+              onClick={() => { store.createAiThread(); setSide(null); }}
             >
               <MessageSquarePlus size={12} />
               새 대화
@@ -172,6 +231,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
               <input
                 className="input"
                 style={{ width: '100%', paddingLeft: 26, fontSize: 12 }}
+                aria-label="대화·빌드 검색"
                 placeholder="대화·빌드 검색…"
                 value={threadSearch}
                 onChange={(e) => setThreadSearch(e.target.value)}
@@ -179,6 +239,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             </div>
           </div>
           <div className="ai-thread-list">
+            {!filteredThreads.length && <p className="ai-no-threads">
+              {threadSearch.trim() ? '검색 결과가 없습니다.' : '새 대화를 시작해 보세요.'}
+            </p>}
             {filteredThreads.map((th) => {
               const active = th.id === store.activeAiThreadId;
               return (
@@ -189,7 +252,8 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                   <button
                     type="button"
                     className="ai-thread-select"
-                    onClick={() => store.selectAiThread(th.id)}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => { store.selectAiThread(th.id); setSide(null); }}
                   >
                     <div className="ai-thread-title">{th.titleKo}</div>
                     <div className="ai-thread-sub">
@@ -209,9 +273,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
               );
             })}
           </div>
-        </aside>
+        </aside>}
 
-        <section className="panel ai-main-panel" aria-label="AI 채팅 및 A2UI 캔버스">
+        <section hidden={!chatVisible} className="panel ai-main-panel" aria-label="AI 채팅 및 A2UI 캔버스">
           <AiChatPane store={store} onJumpToTreeNode={onJumpToTreeNode} />
         </section>
 
@@ -222,6 +286,19 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
               <span className="tag tag-quiet">{store.pob2State.patchMode ?? '0.5'}</span>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
+              <div className="ai-build-summary">
+                <div className="ai-build-name"><span className="num">Lv. {build.level}</span>{build.buildName}</div>
+                <div>{skill?.nameKo || skill?.name || activeSetup?.nameKo || '선택한 스킬 없음'}
+                  {activeSetup && ` · 젬 Lv. ${activeSetup.gemLevel}`}
+                </div>
+                {supportNames.length > 0 && (
+                  <div className="ai-linked-gems" aria-label="연결된 보조 젬">{supportNames.join(' · ')}</div>
+                )}
+                <button type="button" className="ai-build-link" onClick={() => {
+                  store.setBuildSubTab('skills');
+                  store.setActiveView('build');
+                }}>스킬과 링크 보기 <ArrowUpRight size={13} /></button>
+              </div>
               <div className="ai-live-kpi-grid">
                 <div className="ai-live-kpi">
                   <span className="kpi-label">{spell ? `주문 기본 적중 · 젬 Lv.${spell.level}` : scopedDps ? scopedDpsLabel(scopedDps.scope, rep?.calculation.weaponPhysicalRateModel) : '유효 DPS'}</span>
@@ -268,7 +345,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                 </div>
                 {store.aiProposals.length === 0 ? (
                   <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '6px 0 0' }}>
-                    AI가 패시브·스킬·장비 변경안을 시뮬레이션하면 이곳과 채팅 A2UI 카드에 표시됩니다.
+                    상담 중 제안된 패시브·스킬·장비 변경안을 여기에서 비교할 수 있습니다.
                   </p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

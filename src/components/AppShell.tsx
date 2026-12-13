@@ -97,6 +97,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   return (
     <div
       className="app-shell"
+      data-view={store.activeView}
       data-font-scale={store.displayPrefs.fontScale}
       data-density={store.displayPrefs.density}
     >
