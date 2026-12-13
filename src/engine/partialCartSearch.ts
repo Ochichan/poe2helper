@@ -1,3 +1,4 @@
+import { budgetUnits, priceFromUnits, priceUnits } from './shopPrice';
 import type { ListingCandidate } from './listingSearch';
 import type { PartialCartCombination } from './shopCart';
 import type { GearSlotId } from '../types/pob2';
@@ -17,17 +18,6 @@ interface Choice {
 const slots: GearSlotId[] = [
   'amulet', 'belt', 'body_armour', 'boots', 'gloves', 'helmet', 'ring_1', 'ring_2', 'weapon', 'offhand',
 ];
-
-// The cart and Divine conversions use nine decimal places. Keep sums exact
-// even when the scaled price would exceed Number.MAX_SAFE_INTEGER.
-function units(ex: number): bigint {
-  return Number.isInteger(ex) ? BigInt(ex) * 1_000_000_000n : BigInt(ex.toFixed(9).replace('.', ''));
-}
-
-function toEx(cost: bigint): number {
-  const digits = cost.toString().padStart(10, '0');
-  return Number(digits.slice(0, -9) + '.' + digits.slice(-9));
-}
 
 function compareText(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -77,9 +67,8 @@ function combinedScore(prefix: Choice, suffix: ScoredQuote[]) {
 export function bestPartialCarts(quotes: ScoredQuote[], budgetEx: number, limit: number): PartialCartCombination[] {
   if (!quotes.length) return [];
   const groups = groupQuotes(quotes);
-  const prices = groups.map(rows => rows.map(row => units(row.listing.priceEx)));
-  const rounded = units(Math.min(budgetEx, Number.MAX_VALUE));
-  const budget = toEx(rounded) > budgetEx ? rounded - 1n : rounded;
+  const prices = groups.map(rows => rows.map(row => priceUnits(row.listing.priceEx)));
+  const budget = budgetUnits(budgetEx);
   let prefixes: Choice[] = [{ cost: 0n, score: 0, order: 0 }];
   let split = 0;
   let remaining = groups.reduce((size, rows) => size * (rows.length + 1), 1);
@@ -173,7 +162,7 @@ export function bestPartialCarts(quotes: ScoredQuote[], budgetEx: number, limit:
   for (const winner of winners) {
     const suffix = winner.order % remaining;
     const picks = decode(suffix, split);
-    const suffixCost = picks.reduce((sum, row) => sum + units(row.listing.priceEx), 0n);
+    const suffixCost = picks.reduce((sum, row) => sum + priceUnits(row.listing.priceEx), 0n);
     for (const prefix of prefixes) {
       const cost = prefix.cost + suffixCost;
       if (cost > budget) break;
@@ -185,7 +174,7 @@ export function bestPartialCarts(quotes: ScoredQuote[], budgetEx: number, limit:
     const rows = decode(order, 0);
     return {
       picks: rows.map(({ listing }) => ({ listingId: listing.id, slotId: listing.slotId })),
-      costEx: toEx(cost),
+      costEx: priceFromUnits(cost),
       rawDeltaScore: score,
       positiveRawDeltas: rows.reduce((sum, row) => sum + row.count, 0),
     };

@@ -402,7 +402,7 @@ describe('offline listing combination search', () => {
     expect(swapped.metrics).toEqual(metrics(proposalState));
   });
 
-  it('covers every single-slot substitution before a bounded whole-product sample', async () => {
+  it('counts legal substitutions rather than the cross-league Cartesian product', async () => {
     const slots: Array<[GearSlotId, string, string]> = [
       ['helmet', 'Helmets', 'Imperial Greathelm'],
       ['body_armour', 'Body Armours', 'Ornate Plate'],
@@ -427,7 +427,7 @@ describe('offline listing combination search', () => {
 
     const started = performance.now();
     const result = await searchListings(bundle, base(), candidates, { budgetEx: 0, objective: 'dps' });
-    expect(result.complete).toBe(false); // 11^4 = 14,641 combinations, above the deterministic cap.
+    expect(result.complete).toBe(true); // Only 41 of the 14,641 combinations can actually be worn.
     expect(result.top[0].picks).toContainEqual({ listingId: 'belt-9', slotId: 'belt' });
     expect(result.evaluated).toBe(41); // baseline plus all 40 legal singles; mixed leagues reject multis.
     expect(performance.now() - started).toBeLessThan(2_000);
