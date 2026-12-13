@@ -152,6 +152,12 @@ await runOfflineBrowser(async page => {
   await page.getByLabel('가이드 본문', { exact: true }).fill('Duelist / Knight\nSkills\n회오리바람 - Brutality I');
   await button('붙여넣은 가이드 분석').click();
   await page.getByRole('checkbox', { name: /회오리바람 장착/ }).waitFor();
+  const suggestions = page.locator('details.guide-recommended').filter({ hasText: '회오리바람' });
+  await suggestions.locator('summary').click();
+  const labels = (await suggestions.locator('p').innerText()).split(' · ');
+  assert.equal(labels.length, 12);
+  assert.equal(labels[0], '범위 확대 I');
+  assert.ok(!labels.includes('포악함 I'));
   await button('새 PoB2 빌드로 열기').click();
   await page.getByLabel('1.0 계산 검증 범위').first().waitFor();
   await page.reload();

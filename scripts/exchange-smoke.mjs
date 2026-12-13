@@ -35,6 +35,7 @@ await runOfflineBrowser(async page => {
         return { status: 200, headers: {}, body: JSON.stringify({
           next_change_id: hour + 3600,
           markets: [pair(divine, 840, 6, 130, 150), pair(chaos, 290, 20, 13, 16),
+            pair('Metadata/Items/Currency/CurrencyAddSkillGemSocket4', 12, 3, 3, 5),
             pair('Metadata/Items/Currency/CurrencyUpgradeToMagic', 35, 5, 6, 8)],
         }) };
       }
@@ -56,6 +57,14 @@ await runOfflineBrowser(async page => {
   assert.match(await divineRow.innerText(), /130–150 엑잘/);
   assert.match(await divineRow.innerText(), /6/);
   assert.match(await divineRow.innerText(), /840 엑잘/);
+  const search = page.getByLabel('거래 이력 품목 검색');
+  await search.fill('상위 쥬얼러');
+  await table.getByText("Greater Jeweller's Orb", { exact: true }).waitFor();
+  assert.equal(await table.getByText('제작 원가', { exact: true }).count(), 0);
+  assert.equal(await divineRow.count(), 0);
+  await search.fill('divine');
+  await divineRow.getByText('제작 원가', { exact: true }).waitFor();
+  await search.fill('');
 
   await page.getByRole('button', { name: '이 시간대를 제작 원가에 적용' }).click();
   await page.getByText(/UTC 제작 원가 적용 중/).waitFor();

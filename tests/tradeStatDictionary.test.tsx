@@ -135,6 +135,13 @@ describe('versioned Trade2 bilingual stat dictionary', () => {
     expect(searchTradeStats(dictionary, '마무리 타격 한계치 25% 증가')[0]?.id).toBe('explicit.stat_2830644599');
   });
 
+  it('keeps mixed-language templates, bare values and flexible spacing searchable', () => {
+    expect(tradeStatTemplateMatches('방어도 # Armour', '방어도   42 armour')).toBe(true);
+    expect(tradeStatTemplateMatches('#', '12–15')).toBe(true);
+    expect(tradeStatTemplateMatches('방어도 # Armour', '방어도 42')).toBe(false);
+    expect(tradeStatTemplateMatches('방어도 #', '42')).toBe(false);
+  });
+
   it('matches the projectile damage roll while keeping both distance thresholds and the starting bonus fixed', () => {
     const dictionary = normalizeTradeStatDictionary(currentPayload);
     const id = 'explicit.stat_4097623660';

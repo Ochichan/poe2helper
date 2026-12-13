@@ -34,7 +34,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const catalog = useMemo(() => craftCatalog(db, store.pob2Bundle), [db, store.pob2Bundle]);
   const results = useMemo(() => searchCraftCatalog(catalog, query, kind || undefined), [catalog, kind, query]);
   const quotes = useMemo(() => getCraftPrices(store.marketRates, store.selectedLeague), [store.marketRates, store.selectedLeague]);
-  const quote = detail && quotes[detail.nameEn.toLowerCase()];
+  const quote = detail && detail.kind !== 'area' && detail.kind !== 'coin' && quotes[detail.nameEn.toLowerCase()];
   const base = db.bases.find(b => b.id === selection.baseId);
   const sourceVersion = db.releaseSource?.gameVersion ?? db.gameVersion ?? base?.dataVersion ?? '1.0';
   const pool = useMemo(() => base && isCraftBase(base) ? eligibleCraftMods(db, base.id, selection.ilvl) : [],
@@ -88,7 +88,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
       <div className="panel-body">
         <div className="craft-db-search">
           <label className="craft-search-box"><Search size={16} aria-hidden="true" />
-            <input className="input" aria-label="통합 DB 검색" placeholder="한글·영문 이름 또는 옵션 검색"
+            <input className="input" aria-label="통합 DB 검색" placeholder={kind === 'area' ? '구역·보스 영문명 또는 한글 목표' : '한글·영문 이름 또는 옵션 검색'}
               value={query} onChange={e => { setQuery(e.target.value); setOffset(0); setDetail(null); }} /></label>
           <select className="select" aria-label="데이터 종류" value={kind} onChange={e => {
             setKind(e.target.value as CraftKind | ''); setOffset(0); setDetail(null);
@@ -103,7 +103,9 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
               aria-pressed={e.kind === 'base' ? e.id === selection.baseId : detail?.id === e.id && detail?.kind === e.kind}
               className="craft-hit" onClick={() => inspect(e)}>
               <span className="craft-hit-type">{CRAFT_KINDS[e.kind]}</span>
-              <span>{label(e)}{e.nameKo && e.nameKo !== e.nameEn && <small lang="en">{e.nameEn}</small>}</span>
+              <span>{label(e)}{e.nameKo && e.nameKo !== e.nameEn && <small lang="en">{e.nameEn}</small>}
+                {e.kind === 'area' && <small>{e.detail.split('\n')[0]}</small>}
+              </span>
             </button>)}
           </div>
           <div className="craft-db-pages"><span className="num">{offset + 1}–{Math.min(offset + PAGE, results.length)} / {results.length.toLocaleString()}</span>

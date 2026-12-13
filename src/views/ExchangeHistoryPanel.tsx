@@ -38,6 +38,7 @@ function browserUtcOffset() {
 export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPanelProps) {
   const [hour, setHour] = useState(previousUtcHour);
   const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState<ExchangeHour | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -78,14 +79,19 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   const quotes = useMemo(() => {
     if (!loaded) return [];
-    return Object.entries(loaded.quotes)
-      .filter(([, quote]) => quote.priceEx > 0 && quote.volume > 0)
+    const terms = query.trim().toLowerCase().split(/\s+/);
+    return Object.entries(loaded.markets)
+      .filter(([, quote]) => {
+        const label = `${quote.nameKo ?? ''} ${quote.nameEn}`.toLowerCase();
+        return terms.every(term => label.includes(term));
+      })
       .sort(([, left], [, right]) => right.exVolume - left.exVolume || right.volume - left.volume);
-  }, [loaded]);
+  }, [loaded, query]);
 
   const applied = store.craftExchange;
   const loadedIsApplied = Boolean(loaded && applied && loaded.league === applied.league && loaded.hour === applied.hour);
-  const canApply = Boolean(loaded && loaded.league === league && loaded.hour === hour && quotes.length > 0 && !loading);
+  const craftCount = loaded ? Object.keys(loaded.quotes).length : 0;
+  const canApply = Boolean(loaded && loaded.league === league && loaded.hour === hour && craftCount > 0 && !loading);
 
   return (
     <section className="panel" aria-label="GGG 화폐 거래 시간별 이력">
@@ -130,7 +136,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
               className="btn btn-primary"
               disabled={!desktop || !canApply || loadedIsApplied}
               onClick={() => {
-                if (loaded && loaded.league === league && loaded.hour === hour && quotes.length > 0) store.setCraftExchange(loaded);
+                if (loaded && canApply) store.setCraftExchange(loaded);
               }}
             >
               {loadedIsApplied ? '제작 원가에 적용됨' : '이 시간대를 제작 원가에 적용'}
@@ -162,14 +168,16 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
               <span className="inline-dot" />
               <span><strong className="num">{formatUtcHour(loaded.hour)} UTC</strong></span>
               <span className="inline-dot" />
-              <span>직접 거래량이 있는 환산 <strong className="num">{quotes.length}종</strong></span>
+              <span>직접 거래 <strong className="num">{Object.keys(loaded.markets).length}종</strong> · 제작 원가 대상 {craftCount}종</span>
             </div>
+            <input type="search" className="input" aria-label="거래 이력 품목 검색"
+              placeholder="품목명 검색 · 한글 또는 영문" value={query} onChange={event => setQuery(event.target.value)} />
             {quotes.length > 0 ? (
-              <div style={{ overflowX: 'auto' }}>
+              <div style={{ overflow: 'auto', maxHeight: '28rem' }}>
                 <table className="data-table compact" aria-label="GGG 시간별 화폐 직접 환산">
                   <thead>
                     <tr>
-                      <th>화폐</th>
+                      <th>품목</th>
                       <th className="right">가중 평균</th>
                       <th className="right">최저–최고</th>
                       <th className="right">거래량</th>
@@ -177,9 +185,13 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
                     </tr>
                   </thead>
                   <tbody>
-                    {quotes.map(([name, quote]) => (
-                      <tr key={name}>
-                        <td className="cell-strong">{name}</td>
+                    {quotes.map(([id, quote]) => (
+                      <tr key={id}>
+                        <td className="cell-strong">
+                          {quote.nameKo && <div>{quote.nameKo}</div>}
+                          <span lang="en">{quote.nameEn}</span>{' '}
+                          {Object.hasOwn(loaded.quotes, quote.nameEn) && <span className="tag">제작 원가</span>}
+                        </td>
                         <td className="right num nowrap">{number(quote.priceEx)} 엑잘 / 1개</td>
                         <td className="right num nowrap">
                           {quote.minEx === null || quote.maxEx === null ? '범위 미확인' : `${number(quote.minEx)}–${number(quote.maxEx)} 엑잘`}
@@ -192,7 +204,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
                 </table>
               </div>
             ) : (
-              <div className="panel-hint">이 시간대에는 엑잘티드 오브와 직접 체결된 거래량이 없습니다.</div>
+              <div className="panel-hint" role="status">{query.trim() ? '검색과 일치하는 거래 품목이 없습니다.' : '이 시간대에 확인된 엑잘티드 오브 직접 거래가 없습니다.'}</div>
             )}
           </>
         )}

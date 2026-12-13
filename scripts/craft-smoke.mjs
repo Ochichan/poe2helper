@@ -15,6 +15,7 @@ await runOfflineBrowser(async page => {
   const kind = page.getByLabel('데이터 종류');
   const hits = page.getByLabel('통합 DB 검색 결과');
   for (const [category, query, expected] of [
+    ['coin', '일반 방어도 접두', /10-16/], ['area', 'Chetza 신호기', /Lost Towers/],
     ['mod', '생명력 최대치', /생명력/], ['unique', 'Headhunter', /헤드헌터/],
     ['unique', '세스케의 숟가락', /Seske's Spoon/], ['unique', '영원한 시선', /영원한 응시/],
     ['essence', 'Essence of the Body', /육신의 에센스/], ['gem', 'Spark', /전기불꽃/],
@@ -29,7 +30,7 @@ await runOfflineBrowser(async page => {
     await page.getByLabel('선택한 검색 결과').waitFor();
   }
   await page.getByLabel('선택한 검색 결과').getByText(/드롭 레벨 · 2(?:\n|$)/).waitFor();
-  console.log('PASS catalog: bilingual search and detail open for all seven data categories');
+  console.log('PASS catalog: bilingual search and detail open for all nine data categories');
 
   await kind.selectOption('base');
   await search.fill('Gothic Sword');

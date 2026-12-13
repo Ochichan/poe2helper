@@ -8,9 +8,9 @@ const itemLevel = { type: 'integer', minimum: 1, maximum: 100 };
 export const craftToolDefs: AiToolDef[] = [
   {
     name: 'query_craft_db',
-    description: '내장 제작 DB에서 한·영 이름과 ID를 찾습니다. baseId를 지정하면 해당 베이스와 아이템 레벨에서 생성 가능한 옵션만 반환합니다.',
+    description: '통합 DB에서 장비, 암살자 코인 옵션(coin), 엔드게임 구역의 목표와 보스(area)를 찾습니다. baseId를 지정하면 해당 베이스와 아이템 레벨에서 생성 가능한 옵션만 반환합니다.',
     parameters: { type: 'object', properties: {
-      query: { type: 'string' }, kind: { type: 'string', enum: ['base', 'mod', 'essence', 'unique', 'gem', 'rune', 'special'] },
+      query: { type: 'string' }, kind: { type: 'string', enum: ['base', 'mod', 'essence', 'unique', 'gem', 'rune', 'special', 'coin', 'area'] },
       baseId: { type: 'string' }, ilvl: itemLevel, offset: { type: 'integer', minimum: 0 },
     } },
   },

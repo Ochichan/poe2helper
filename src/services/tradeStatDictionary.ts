@@ -88,6 +88,11 @@ const VALUE_RANGE = '[+-]?\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:-|~|–)\\s*[+-]?\\d[\
 
 export function tradeStatTemplateMatches(template: string, concreteText: string): boolean {
   if (!template.includes('#')) return template.trim().toLocaleLowerCase().includes(concreteText.trim().toLocaleLowerCase());
+  // A numeric roll cannot add or remove letters. Skip compiling thousands of
+  // impossible templates for a numeric ID or a pasted line in the other language.
+  const koreanWord = template.match(/[가-힣]+/)?.[0];
+  if (koreanWord ? !concreteText.includes(koreanWord) : /[가-힣]/.test(concreteText)) return false;
+  if (/[a-z]/iu.test(template) !== /[a-z]/iu.test(concreteText)) return false;
   const source = template.split('#').map((part) => escapeRegExp(part).replace(/\s+/g, '\\s+')).join(`(?:${VALUE_RANGE})`);
   return new RegExp(`^\\s*${source}\\s*$`, 'iu').test(concreteText.trim());
 }

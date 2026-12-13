@@ -905,6 +905,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       const store = ctx.store();
       const digest = source === 'history' && hour !== undefined ? cachedExchangeHour(store.selectedLeague, hour) : null;
       if (source === 'history' && !digest) throw new AgentError('bad_argument', 'Open that hourly digest in the market tab first.');
+      if (digest && !Object.keys(digest.quotes).length) throw new AgentError('bad_argument', 'That hour has no crafting currency trades.');
       store.setCraftExchange(digest);
       return { source, league: store.selectedLeague, hour: digest?.hour ?? null };
     },

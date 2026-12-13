@@ -23,6 +23,18 @@ beforeEach(() => {
 });
 
 describe('official hourly currency exchange', () => {
+  it('lists bilingual non-craft markets by item ID and never applies them to crafting', () => {
+    const jeweller = 'Metadata/Items/Currency/CurrencyAddSkillGemSocket4';
+    const item = { league: 'Standard', market_id: ex + '|' + jeweller, volume_traded: { [ex]: 12, [jeweller]: 3 } };
+    const result = readExchangeDigest(payload(hour, [item, pair]), hour).get('Standard')!;
+    expect(result.markets[jeweller]).toMatchObject({
+      nameKo: '상위 쥬얼러 오브', nameEn: "Greater Jeweller's Orb", priceEx: 4, volume: 3,
+    });
+    expect(Object.keys(result.quotes)).toEqual(['Divine Orb']);
+    expect(getCraftPrices(rates, 'Standard', result)).toEqual({ 'divine orb': 160485 / 89, 'exalted orb': 1 });
+    expect(readExchangeDigest(payload(hour, [item]), hour).get('Standard')?.quotes).toEqual({});
+  });
+
   it('uses the exact two IDs and league, normalizes both bounds, and excludes absent or zero volumes', () => {
     const rejected = { ...pair, market_id: chaos + '|' + ex, volume_traded: { [chaos]: 42, [ex]: 0 } };
     const digests = readExchangeDigest(payload(hour, [pair, rejected,
