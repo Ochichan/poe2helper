@@ -21,6 +21,7 @@ import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import { applyA2uiEnvelopes, extractA2uiFromMarkdown, isSurfaceRenderable } from './a2ui/processor';
 import type { A2uiEnvelope, A2uiSurfaceState } from './a2ui/types';
 import { buildAiContextBlock, buildPoE2SystemPrompt } from './contextBuilder';
+import { runCoachSimulation, simulationIntent } from './coachSimulation';
 import { runLocalBuildAuthoring } from './localBuildAuthoring';
 import { AI_TOOL_DEFS, executeAiToolAsync, getAiToolLabelKo } from './toolRegistry';
 
@@ -123,6 +124,7 @@ export interface RunAiTurnParams {
 }
 
 export interface RunAiTurnResult {
+  starterSimulation?: AiChatMessage['starterSimulation'];
   content: string;
   status: AiChatMessage['status'];
   toolTraces: AiToolTrace[];
@@ -1499,6 +1501,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
 export async function runAiTurn(params: RunAiTurnParams): Promise<RunAiTurnResult> {
   const { store, settings, history, userText, signal, onUpdate, onRegisterProposal } = params;
+
+  const simulation = simulationIntent(userText, settings.provider === 'local_coach');
+  if (simulation) return runCoachSimulation(params, simulation);
 
   if (settings.provider === 'local_coach' || userText.startsWith('[저장 매물 조합]')) {
     return runLocalOfflineCoach(params);

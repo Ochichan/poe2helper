@@ -30,8 +30,12 @@ export function createBlankWorkstationBuild(tree: Pob2TreeData, classId: string)
   };
 }
 
-/** Resolves preset targets by English name, connecting nearest first. */
-export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): ResolvedBuildPreset {
+export type PresetRoute = 'nearest' | 'listed' | 'reverse';
+
+/** The coach can try different target orders without changing normal preset imports. */
+export function resolveBuildPreset(
+  tree: Pob2TreeData, preset: BuildPreset, route: PresetRoute = 'nearest',
+): ResolvedBuildPreset {
   const cls = tree.classes.find((c) => c.id === preset.classId);
   const asc = cls?.ascendancies.find((a) => a.id === preset.ascendancyId);
   const allocated = new Set<string>();
@@ -57,6 +61,8 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
       else missingPassives.push(name);
     }
 
+    if (route === 'reverse') remaining.reverse();
+
     const shortestTo = (targetIds: string[]): string[] | null => {
       let best: string[] | null = null;
       for (const id of targetIds) {
@@ -74,6 +80,7 @@ export function resolveBuildPreset(tree: Pob2TreeData, preset: BuildPreset): Res
         if (path && (!bestPath || path.length < bestPath.length)) {
           bestName = name;
           bestPath = path;
+          if (route !== 'nearest') break;
         }
       }
       if (!bestName || !bestPath) {

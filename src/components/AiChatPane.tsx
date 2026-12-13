@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Brain,
   Check,
@@ -34,6 +34,8 @@ import {
   type AiReasoningEffort,
   type AiWebSearchMode,
 } from '../types/ai';
+import { CoachSimulationStart, CurrentBuildSimulation, StarterResults } from './CoachSimulation';
+import { simulationModel, starterPrompt } from '../ai/coachSimulation';
 import { AiMarkdown } from './AiMarkdown';
 import { buildDpsSummary, completeDpsText } from '../views/build/CalculationCoverageNotice';
 
@@ -129,7 +131,8 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     // write so that growth below the reader isn't mistaken for an upward scroll.
     if (!atBottom && (followedTop.current === null || el.scrollTop < followedTop.current - 1)) {
       followedTop.current = null;
-      setReadingHistory(true);
+      const comparison = el.querySelector('.ai-msg-assistant:last-child .ai-simulation-start');
+      setReadingHistory(!comparison || comparison.getBoundingClientRect().top > el.getBoundingClientRect().bottom);
       return false;
     }
     if (atBottom) {
@@ -139,7 +142,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     return true;
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     scrollToLatest();
   }, [activeThread?.id, lastMessageId]);
 
@@ -154,6 +157,21 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
     observer.observe(el.firstElementChild);
     return () => observer.disconnect();
   }, [lastMessageId]);
+
+  // Long comparisons should open at the first recommendation, even on a small screen.
+  const last = messages.at(-1);
+  const comparisonReady = last?.status === 'done' && last.model === simulationModel && (last.starterSimulation || last.proposalIds.length > 0);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!comparisonReady || !el || followedTop.current === null) return;
+    const reply = el.querySelector('.ai-msg-assistant:last-child');
+    if (!reply) return;
+    el.scrollTop += reply.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+    if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+      followedTop.current = null;
+      setReadingHistory(false);
+    }
+  }, [comparisonReady, lastMessageId]);
 
   const handleSubmit = async () => {
     const trimmed = draft.trim();
@@ -399,6 +417,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                   : buildDpsSummary(store.pob2Report)}</span>}
               </p>
             </div>
+            <CoachSimulationStart store={store} />
             <div className={`ai-quick-grid ${compact ? 'compact' : ''}`}>
               {QUICK_PROMPTS.map((qp) => (
                 <button
@@ -429,13 +448,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                   className={`ai-msg ${isUser ? 'ai-msg-user' : 'ai-msg-assistant'}`}
                   data-role={msg.role}
                 >
-                  <div className="ai-msg-meta">
+                  <div className={msg.model === simulationModel ? 'ai-msg-meta ai-simulation-start' : 'ai-msg-meta'}>
                     <span className="ai-msg-author">
                       {isUser ? '나' : `AI 코치 · ${PROVIDER_BADGE_KO[msg.provider ?? store.aiSettings.provider]}`}
                     </span>
                     {!isUser && msg.model && <span className="tag tag-quiet mono">{msg.model}</span>}
                     {msg.status === 'streaming' && (
-                      <span className="ai-status-pill">
+                      <span className="ai-status-pill" role="status">
                         <Loader2 size={11} className="spin" />
                         {msg.statusNote ?? '생성 중…'}
                       </span>
@@ -481,6 +500,8 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                       {isUser ? <div className="ai-user-text">{msg.content}</div> : <AiMarkdown content={msg.content} />}
                     </div>
                   )}
+
+                  {!isUser && msg.starterSimulation && <StarterResults result={msg.starterSimulation} store={store} />}
 
                   {!isUser && (() => {
                     const renderableSurfaces = msg.surfaces.filter(isSurfaceRenderable);
@@ -560,13 +581,19 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           <button
             type="button"
             className="btn btn-sm btn-ghost"
+            aria-label="복사 아이템 질문"
             title="인게임 Ctrl+C 아이템을 붙여넣어 비교 질문 작성"
             onClick={() => void handlePasteItemQuestion()}
           >
             <ClipboardPaste size={12} />
-            복사 아이템 질문
+            <span className="ai-paste-label">복사 아이템 질문</span>
           </button>
 
+          {messages.length > 0 && <button type="button" className="btn btn-sm btn-ghost" aria-label="스타터 자동 비교"
+            disabled={store.aiStreaming} onClick={() => void store.sendAiMessage(starterPrompt('easy'))}>
+            <span className="ai-long-label">스타터 자동 비교</span><span className="ai-short-label">스타터</span>
+          </button>}
+          <CurrentBuildSimulation store={store} />
           <div className="ai-send-actions">
             <span className="ai-key-hint">Enter 전송 · Shift + Enter 줄바꿈</span>
             {store.aiStreaming ? (

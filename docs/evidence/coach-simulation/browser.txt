@@ -1,0 +1,141 @@
+$ node scripts/ai-proposal-delete-smoke.mjs
+PASS AI proposal delete: pending/rejected/applied records removed, references cleaned, applied build and saved builds preserved across reload
+
+$ node scripts/browser-smoke.mjs
+PASS build runtime: version-routes saved/compare reports, preserves inputs, shows verified Cyclone weapon rate in AI, and hides unverified full-character metrics
+PASS build: passive tree loads, node search accepts input, .build editor opens
+PASS AI coach: offline build inspector toggles
+PASS regex: vendor preset produces a quickslot that survives reload
+PASS campaign, atlas, deaths and cheatsheet: Act 2 reward toggles, analytics open, note persists
+PASS appraisal and market: sample item evaluation and offline prices render
+PASS commander and trade: dispatch and asynchronous watchlist open
+PASS squad: local board opens and launch checklist toggles
+PASS HUD: mini window view opens and returns to the app; zero uncaught browser errors
+
+$ node scripts/campaign-guide-smoke.mjs
+PASS support suggestions: Spark recommendations are visible without adding authored checklist entries
+PASS campaign source: Clearfell shows level, waypoint, exits and the pinned +10% cold resistance reward
+PASS campaign: English/Korean Clearfell entries select Act 1; Beira checklist survives reload
+PASS route selection: manual browsing stays in Act 2, re-enabling follow jumps to Act 1, partial name stays unmatched
+PASS legacy checklist: Blackjaw remains checkable in Act 3 when switching between acts
+PASS release campaign: 17+7 playable areas plus two towns, and the Blighted reward are browsable
+PASS preview: both late acts disclose source limits, a user-authored Act 5 route appears in manual browsing
+PASS HUD: current route and next unchecked imported support appear; operations mode and full app return
+PASS Client.txt batch across midnight: one map return, 321s active, 45s hideout, one death, no inferred tier
+
+$ node scripts/coach-simulation-smoke.mjs
+PASS goal, path costs, missing nodes, level guide, small screen and unchanged draft/build
+PASS current build auto-simulation, explicit apply and undo
+PASS restored comparison opens a 1.0 example separately and preserves both original build and guide
+
+$ node scripts/craft-smoke.mjs
+PASS catalog: bilingual search and detail open for all nine data categories
+PASS 1.0 planning: new sword and dagger select exact pools, target T1 and export deterministic item text without trials
+PASS current catalog: new bow Bloodforged candidate exposes verified tags and no invented odds
+PASS build impact: matching life probe shows both build deltas for the stated +100 sample
+PASS modifiers: 1.0 ilvl filters tiers; checked target creates both league-specific market searches
+PASS previous base: Attuned Wand uses the 1.0 pool, blocks legacy calculator comparisons, and never exposes seed/trial odds
+PASS special crafting: Thawing Charm rolls 2 legal affixes; unsupported actions hidden
+PASS special crafting: Lesser Life Flask rolls 2 legal affixes; unsupported actions hidden
+PASS special crafting: Waystone (Tier 1) rolls 6 legal affixes; unsupported actions hidden
+
+$ node scripts/exchange-smoke.mjs
+PASS exchange apply: user-selected historical UTC hour renders weighted range and becomes the craft source
+PASS exchange failure: a failed later hour keeps and identifies the previously applied source
+PASS exchange restore: existing market provider is restored explicitly
+PASS historical craft cost: the actual manual roll costs 7 Exalted at the chosen GGG hour
+PASS exchange browser smoke: zero uncaught browser errors
+
+$ node scripts/external-guide-corpus-smoke.mjs
+CHECK ggg-titan-poe2builder
+CHECK animeprincess-coc-character
+CHECK animeprincess-coc-basic
+CHECK animeprincess-coc-double
+CHECK animeprincess-coc-extreme
+CHECK animeprincess-coc-mageblood
+CHECK animeprincess-coc-endgame
+CHECK fubgun-ice-shot-campaign
+CHECK ggg-titan-poe2-tools
+CHECK neodafosta-monk-act-1
+CHECK neodafosta-monk-act-2
+CHECK neodafosta-monk-act-3
+CHECK neodafosta-monk-act-4
+CHECK fubgun-flameblast-1-14
+CHECK fubgun-flameblast-15-32
+CHECK fubgun-flameblast-33-51
+CHECK fubgun-flameblast-52-swap
+CHECK fubgun-flameblast-53-68
+CHECK fubgun-flameblast-85
+CHECK fubgun-flameblast-endgame
+CHECK fubgun-ice-shot-early
+CHECK fubgun-ice-shot-noncrit-midgame
+CHECK fubgun-ice-shot-noncrit-hybrid
+CHECK fubgun-ice-shot-crit-hybrid
+CHECK fubgun-ice-shot-uber-endgame
+CHECK fubgun-ice-shot-live-gear
+CHECK fubgun-ice-shot-level-1-14
+CHECK fubgun-ice-shot-level-15-23
+CHECK fubgun-ice-shot-level-24-30
+CHECK fubgun-ice-shot-level-31-41
+CHECK fubgun-ice-shot-level-42-59
+CHECK fubgun-ice-shot-level-60-plus
+CHECK aer0-ice-shot-amazon
+CHECK ferox-shield-wall-warbringer
+CHECK guythatdies-djinn-1-19
+CHECK guythatdies-djinn-19-swap
+CHECK guythatdies-djinn-20-58
+CHECK guythatdies-djinn-58-100
+PASS external .build UI corpus: 38 files round-trip losslessly; user settings preserved
+
+$ node scripts/guide-smoke.mjs
+PASS import: URL fallback, two stages, localized gems, support checks persist across reload
+PASS vendor: both saved language variants match the selected life modifier
+PASS export: official v1 .build contains author, ascendancy, skill/support links, ranges and inventory ids
+PASS workstation: imported class, ascendancy and linked support are present in active build
+PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems
+PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots
+PASS Titan edit: change one slot hint, reload and export; every other official field remains identical
+PASS release guide: Korean launch skill, linked support, reload and blank vault build use the release data
+PASS full vault: save, duplicate and new preserve all 50 builds and the current workstation
+PASS native guide import: late previous folder scan is ignored; BOM guide opens from the selected folder
+
+$ node scripts/launch-data-smoke.mjs
+PASS offline tree: both Duelist starts, Lessons in War, and a recipe outside the displayed graph
+PASS Brew Concoction 57141: switch from Explosive to Shattering 18940 and reload with only Shattering selected
+PASS .build file import, editing, download, re-import and reload: Duelist2 AscendancyDuelist2Notable7 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater
+PASS .build file import, editing, download, re-import and reload: Duelist1 AscendancyDuelist1StyleSelection2 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater
+PASS manual Duelist selection resolves an unclassified guide against 1.0 and preserves the active calculator build
+PASS filter clipboard: shield class, individual base, renamed target; retired base has no copy action
+
+$ node scripts/listing-search-smoke.mjs
+PASS offline: two quoted listings survived reload. Baseline and wand fit 18 Ex; 28 Ex helmet excluded.
+PASS proposal: applying equipped the quoted wand. Undo restored the original weapon.
+
+$ node scripts/master-at-arms-set3-smoke.mjs
+{"rootOnly":["50986","62386"],"manifoldAllocated":true,"set3PassivePersistedAcrossReload":true,"knightSet3Disabled":true,"incompatibleSet3Cleared":true,"set3GearPreserved":"Set III persistence proof","returnToMasterRequiresExplicitManifold":true}
+PASS Master at Arms browser smoke: explicit unlock, Set III persistence, Knight invalidation, gear preservation
+
+$ node scripts/official-character-smoke.mjs
+PASS official character: 0.5 native conversion, Korean 1.0 gems and gear, missing levels and passives, vault rollback/reload
+
+$ node scripts/responsive-workspace-smoke.mjs
+PASS coach: wide chat, pinned composer, side panels and draft across nine window sizes
+PASS coach: same-frame scrolling pauses auto-follow until the reader returns to the latest reply
+PASS main navigation and tabs: 27 screens at 360 px
+PASS main navigation and tabs: 27 screens at 1440 px
+
+$ node scripts/trade-stat-smoke.mjs
+{"currentDictionaryCount":8359,"historicalOnlyCount":118,"exactId":"explicit.stat_4029077262","exactKorean":"최초 일격 시 대상 동결","exactEnglish":"Freezes targets with Opening Blows","concreteRangeResolvedId":"explicit.stat_2830644599","bilingualExactIdLinks":true,"legacyLinksSuppressed":true}
+PASS Trade2 stat UI smoke: current-first text, bilingual exact-ID links, numeric template, and legacy link suppression
+
+$ node scripts/tree-data-smoke.mjs
+PASS Atlas graph: root-adjacent allocation, connected allocation, removal and reload persistence
+PASS Atlas legacy: exact mapping renders allocated; unsupported saved ID is preserved with a visible notice
+PASS anoint UI: Self Immolation renders the exact ordered GGG ingredient IDs
+PASS tree data browser smoke: zero uncaught browser errors
+
+$ node scripts/weapon-set-coach-smoke.mjs
+PASS weapon-set coach: 2 scoped operations; shared 29 unchanged; Set I 0 unchanged; Set II 0 -> 23; approval survived reload.
+
+$ node scripts/weapon-set-tree-smoke.mjs
+PASS red I / green II canvas pixels, both view filters, independent equipment selection, .build 3+6 ownership, keyboard refund and reload

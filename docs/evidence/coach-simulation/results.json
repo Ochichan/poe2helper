@@ -1,0 +1,363 @@
+{
+  "chromium": "160.0.8195.19",
+  "goals": [
+    {
+      "goal": "쉽게 시작하기",
+      "first": "lich-plants-entangle-vines",
+      "ranking": [
+        "lich-plants-entangle-vines",
+        "smith-white-armour-scarred-forge",
+        "amazon-zero-evasion-accuracy-crit",
+        "varashta-no-djinn-staff-focus",
+        "lich-frozen-lowlife-blackflame",
+        "pathfinder-rank1-poison-racer",
+        "shaman-empty-charm-reactor",
+        "tactician-supporting-fire-statstack",
+        "titan-shield-wall-supercharged-slam",
+        "chayula-hollow-doppelganger",
+        "chayula-twin-dreamer"
+      ]
+    },
+    {
+      "goal": "덜 죽기",
+      "first": "smith-white-armour-scarred-forge",
+      "ranking": [
+        "smith-white-armour-scarred-forge",
+        "lich-plants-entangle-vines",
+        "varashta-no-djinn-staff-focus",
+        "lich-frozen-lowlife-blackflame",
+        "amazon-zero-evasion-accuracy-crit",
+        "titan-shield-wall-supercharged-slam",
+        "pathfinder-rank1-poison-racer",
+        "chayula-hollow-doppelganger",
+        "shaman-empty-charm-reactor",
+        "tactician-supporting-fire-statstack",
+        "chayula-twin-dreamer"
+      ]
+    },
+    {
+      "goal": "보스 잡기",
+      "first": "varashta-no-djinn-staff-focus",
+      "ranking": [
+        "varashta-no-djinn-staff-focus",
+        "lich-frozen-lowlife-blackflame",
+        "amazon-zero-evasion-accuracy-crit",
+        "lich-plants-entangle-vines",
+        "smith-white-armour-scarred-forge",
+        "titan-shield-wall-supercharged-slam",
+        "chayula-hollow-doppelganger",
+        "shaman-empty-charm-reactor",
+        "pathfinder-rank1-poison-racer",
+        "tactician-supporting-fire-statstack",
+        "chayula-twin-dreamer"
+      ]
+    },
+    {
+      "goal": "빠른 사냥",
+      "first": "amazon-zero-evasion-accuracy-crit",
+      "ranking": [
+        "amazon-zero-evasion-accuracy-crit",
+        "varashta-no-djinn-staff-focus",
+        "lich-frozen-lowlife-blackflame",
+        "lich-plants-entangle-vines",
+        "smith-white-armour-scarred-forge",
+        "pathfinder-rank1-poison-racer",
+        "tactician-supporting-fire-statstack",
+        "chayula-hollow-doppelganger",
+        "shaman-empty-charm-reactor",
+        "titan-shield-wall-supercharged-slam",
+        "chayula-twin-dreamer"
+      ]
+    }
+  ],
+  "proposals": [
+    {
+      "title": "더 오래 버티기 · 일반 1포인트",
+      "added": [
+        "2254"
+      ],
+      "deltas": [
+        {
+          "key": "effectiveDps",
+          "labelKo": "유효 DPS",
+          "before": 7881,
+          "after": 7881,
+          "delta": 0,
+          "deltaPct": 0,
+          "unit": ""
+        },
+        {
+          "key": "overallEhp",
+          "labelKo": "유효 체력 (EHP)",
+          "before": 20969,
+          "after": 23080,
+          "delta": 2111,
+          "deltaPct": 10.1,
+          "unit": ""
+        }
+      ],
+      "undoRestoredOriginal": true
+    },
+    {
+      "title": "빠르게 처치 · 일반 3포인트",
+      "added": [
+        "1151",
+        "4113",
+        "4627"
+      ],
+      "deltas": [
+        {
+          "key": "effectiveDps",
+          "labelKo": "유효 DPS",
+          "before": 7881,
+          "after": 9904,
+          "delta": 2023,
+          "deltaPct": 25.7,
+          "unit": ""
+        },
+        {
+          "key": "overallEhp",
+          "labelKo": "유효 체력 (EHP)",
+          "before": 20969,
+          "after": 21531,
+          "delta": 562,
+          "deltaPct": 2.7,
+          "unit": ""
+        }
+      ],
+      "undoRestoredOriginal": true
+    }
+  ],
+  "build": {
+    "name": "소서리스 아크 번개 주문 스타터",
+    "level": 84,
+    "nodes": 29
+  },
+  "routes": [
+    {
+      "id": "lich-plants-entangle-vines",
+      "classKo": "위치",
+      "ascendancyKo": "리치",
+      "route": "nearest",
+      "costs": {
+        "nearest": 89,
+        "listed": 89,
+        "reverse": 93
+      },
+      "points": 89,
+      "ascendancyPoints": 8,
+      "missing": [],
+      "firstTargets": [
+        "순수한 에너지",
+        "완화 방패",
+        "신속한 재충전"
+      ]
+    },
+    {
+      "id": "smith-white-armour-scarred-forge",
+      "classKo": "워리어",
+      "ascendancyKo": "키타바의 대장장이",
+      "route": "nearest",
+      "costs": {
+        "nearest": 77,
+        "listed": 80,
+        "reverse": 81
+      },
+      "points": 77,
+      "ascendancyPoints": 7,
+      "missing": [],
+      "firstTargets": [
+        "잔인",
+        "튼튼한 금속",
+        "집요"
+      ]
+    },
+    {
+      "id": "amazon-zero-evasion-accuracy-crit",
+      "classKo": "헌트리스",
+      "ascendancyKo": "아마존",
+      "route": "listed",
+      "costs": {
+        "nearest": 102,
+        "listed": 100,
+        "reverse": 106
+      },
+      "points": 100,
+      "ascendancyPoints": 8,
+      "missing": [],
+      "firstTargets": [
+        "흐릿함",
+        "독수리의 눈",
+        "연마한 본능"
+      ]
+    },
+    {
+      "id": "varashta-no-djinn-staff-focus",
+      "classKo": "소서리스",
+      "ascendancyKo": "바라쉬타의 제자",
+      "route": "nearest",
+      "costs": {
+        "nearest": 87,
+        "listed": 87,
+        "reverse": 87
+      },
+      "points": 87,
+      "ascendancyPoints": 8,
+      "missing": [],
+      "firstTargets": [
+        "순수한 에너지",
+        "완화 방패",
+        "신속한 재충전"
+      ]
+    },
+    {
+      "id": "lich-frozen-lowlife-blackflame",
+      "classKo": "위치",
+      "ascendancyKo": "리치",
+      "route": "listed",
+      "costs": {
+        "nearest": 106,
+        "listed": 102,
+        "reverse": 108
+      },
+      "points": 102,
+      "ascendancyPoints": 8,
+      "missing": [],
+      "firstTargets": [
+        "검은화염 계약",
+        "고통의 조율",
+        "묵직한 완충"
+      ]
+    },
+    {
+      "id": "pathfinder-rank1-poison-racer",
+      "classKo": "레인저",
+      "ascendancyKo": "패스파인더",
+      "route": "nearest",
+      "costs": {
+        "nearest": 90,
+        "listed": 91,
+        "reverse": 94
+      },
+      "points": 90,
+      "ascendancyPoints": 8,
+      "missing": [
+        "The Ancient Serpent"
+      ],
+      "firstTargets": [
+        "흐릿함",
+        "고양이 같은 날렵함",
+        "전투 연금술"
+      ]
+    },
+    {
+      "id": "shaman-empty-charm-reactor",
+      "classKo": "드루이드",
+      "ascendancyKo": "샤먼",
+      "route": "listed",
+      "costs": {
+        "nearest": 89,
+        "listed": 88,
+        "reverse": 92
+      },
+      "points": 88,
+      "ascendancyPoints": 8,
+      "missing": [
+        "Ancestral Reach",
+        "Supportive Ancestors"
+      ],
+      "firstTargets": [
+        "선대의 유대",
+        "분노 관리",
+        "헌신적인 보호자"
+      ]
+    },
+    {
+      "id": "tactician-supporting-fire-statstack",
+      "classKo": "머서너리",
+      "ascendancyKo": "전술가",
+      "route": "reverse",
+      "costs": {
+        "nearest": 103,
+        "listed": 103,
+        "reverse": 100
+      },
+      "points": 100,
+      "ascendancyPoints": 8,
+      "missing": [
+        "Distracting Presence",
+        "Unbreaking"
+      ],
+      "firstTargets": [
+        "칼날 포획자",
+        "광택 나는 철",
+        "이자로의 기사"
+      ]
+    },
+    {
+      "id": "titan-shield-wall-supercharged-slam",
+      "classKo": "워리어",
+      "ascendancyKo": "타이탄",
+      "route": "nearest",
+      "costs": {
+        "nearest": 78,
+        "listed": 81,
+        "reverse": 81
+      },
+      "points": 78,
+      "ascendancyPoints": 8,
+      "missing": [
+        "Unbreaking"
+      ],
+      "firstTargets": [
+        "파괴",
+        "튼튼한 금속",
+        "거신의 결의"
+      ]
+    },
+    {
+      "id": "chayula-hollow-doppelganger",
+      "classKo": "몽크",
+      "ascendancyKo": "차율라의 수행사제",
+      "route": "nearest",
+      "costs": {
+        "nearest": 101,
+        "listed": 101,
+        "reverse": 106
+      },
+      "points": 101,
+      "ascendancyPoints": 8,
+      "missing": [
+        "For the Jugular"
+      ],
+      "firstTargets": [
+        "열린 사고의 마음가짐",
+        "순수한 에너지",
+        "완화 방패"
+      ]
+    },
+    {
+      "id": "chayula-twin-dreamer",
+      "classKo": "몽크",
+      "ascendancyKo": "차율라의 수행사제",
+      "route": "reverse",
+      "costs": {
+        "nearest": 110,
+        "listed": 110,
+        "reverse": 107
+      },
+      "points": 107,
+      "ascendancyPoints": 6,
+      "missing": [
+        "Sharp Sight",
+        "Unravelling"
+      ],
+      "firstTargets": [
+        "고양이의 유대",
+        "갈마드는 전류",
+        "전기 장군"
+      ]
+    }
+  ],
+  "comparison": "소서리스 아크 번개 주문 스타터의 공용 패시브 경로 23개를 0.5 간편 계산기로 비교했어요. 포인트당 증가율이 가장 큰 경로를 골랐어요. 남은 포인트가 확인되지 않아 적용 전에 확인이 필요해요.\n\n생존 등급이 주의라서 먼저 버티는 힘을 키우는 쪽을 추천해요.\n\n더 오래 버티기 · 일반 1포인트 — 초당 피해 유지 · 유효 체력 +10.1%\n\n빠르게 처치 · 일반 3포인트 — 초당 피해 +25.7% · 유효 체력 +2.7%\n\n유효 체력은 피해를 얼마나 견딜 수 있는지 나타내는 추정치예요. 아래에서 원하는 제안 하나를 적용하면 돼요. 장비는 바뀌지 않아요."
+}
