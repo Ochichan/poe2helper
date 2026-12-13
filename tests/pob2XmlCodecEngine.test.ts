@@ -25,7 +25,7 @@ interface Outputs {
   minion: Record<string, unknown> | null;
   warnings: string[];
   notCounted: unknown[];
-  socketGroups: Array<{ gems: Array<{ nameSpec: string; isSupport: boolean }> }>;
+  socketGroups: Array<{ label: string; gems: Array<{ nameSpec: string; isSupport: boolean }> }>;
 }
 
 const run = promisify(execFile);
@@ -81,6 +81,22 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
     ...fs.readdirSync(path.join(ROOT, 'tests/fixtures/pob2-codec')).filter((f) => f.endsWith('.xml')).map((f) => `tests/fixtures/pob2-codec/${f}`),
   ];
 
+  // Each case still loads its own XML. Keep the VM and its bundle alive only
+  // for this batch, and reload the first build to check for state leakage.
+  let appBuilds: ReturnType<typeof loadAppBuilds> | undefined;
+  async function loadAppBuilds() {
+    const initial = exportPob2Xml(createInitialPob2State(), bundle);
+    const startup = exportPob2XmlDetailed(createAppStartupPob2State(), bundle);
+    const old = fs.readFileSync(path.join(ROOT, 'tests/fixtures/pob2-codec/baseline-format/default.xml'), 'utf8');
+    const legacy = exportPob2Xml(parsePob2Xml(old, bundle)!, bundle);
+    const [fresh, direct, imported, reloaded] = await runEngine([startup.xml, initial, legacy, startup.xml]);
+    expect(reloaded.itemCount).toBe(fresh.itemCount);
+    expect(differences(fresh.outputs, reloaded.outputs)).toEqual([]);
+    expect(reloaded.outputs.socketGroups).toEqual(fresh.outputs.socketGroups);
+    expect(reloaded.outputs.warnings).toEqual(fresh.outputs.warnings);
+    return { direct, fresh, imported, old, warnings: startup.warnings };
+  }
+
   it('keeps every numeric stat of a PoB2 build through import and export', async () => {
     expect(fixtureFiles).toHaveLength(11);
     const originals = fixtureFiles.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
@@ -93,52 +109,56 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
   }, 120_000);
 
   it('exports an app build to a file that PoB2 loads with every item', async () => {
-    const state = createInitialPob2State();
-    const [direct] = await runEngine([exportPob2Xml(state, bundle)]);
+    const { direct } = await (appBuilds ??= loadAppBuilds());
     expect(direct.itemCount).toBe(10);
   }, 60_000);
 
   it('calculates real non-trivial PoB2 DPS on the fresh app startup build with zero warnings', async () => {
-    const startup = createAppStartupPob2State();
-    const detailed = exportPob2XmlDetailed(startup, bundle);
-    expect(detailed.warnings).toEqual([]);
-    const [direct] = await runEngine([detailed.xml]);
-    expect(direct.itemCount).toBe(10);
-    expect(Number(direct.outputs.player.TotalDPS ?? 0)).toBeGreaterThan(500);
-    expect(Number(direct.outputs.player.Life ?? 0)).toBeGreaterThan(1000);
+    const { fresh, warnings } = await (appBuilds ??= loadAppBuilds());
+    expect(warnings).toEqual([]);
+    expect(fresh.itemCount).toBe(10);
+    expect(Number(fresh.outputs.player.TotalDPS ?? 0)).toBeGreaterThan(500);
+    expect(Number(fresh.outputs.player.Life ?? 0)).toBeGreaterThan(1000);
   }, 60_000);
 
   it('keeps the 10 items of the default build when old XML with Korean item text is imported and exported', async () => {
-    const old = fs.readFileSync(path.join(ROOT, 'tests/fixtures/pob2-codec/baseline-format/default.xml'), 'utf8');
+    const { imported, old } = await (appBuilds ??= loadAppBuilds());
     expect(/[가-힣]/.test(old)).toBe(true);
-    const again = exportPob2Xml(parsePob2Xml(old, bundle)!, bundle);
-    const [result] = await runEngine([again]);
-    expect(result.itemCount).toBe(10);
+    expect(imported.itemCount).toBe(10);
   }, 60_000);
 
   it('resolves every gem of the app data except the ones the codec names as absent', async () => {
     const base = createInitialPob2State();
-    const entries = [
-      ...bundle.gems.activeSkills.map((g) => ({ kind: 'active' as const, id: g.id })),
-      ...bundle.gems.supportGems.map((g) => ({ kind: 'support' as const, id: g.id })),
-    ];
+    const groups = bundle.gems.activeSkills.map(({ id }) => ({ active: id, supports: [] as string[] }));
+    const supportIds = bundle.gems.supportGems.map(({ id }) => id);
+    const presentSupports = supportIds.filter((id) => !POB2_ABSENT_GEM_IDS.has(id));
+    // PoB resolves each socket separately. Share Spark links for known supports,
+    // while keeping expected misses in their own groups for warning attribution.
+    for (let i = 0; i < presentSupports.length; i += 5) {
+      groups.push({ active: 'SparkPlayer', supports: presentSupports.slice(i, i + 5) });
+    }
+    for (const id of supportIds.filter((id) => POB2_ABSENT_GEM_IDS.has(id))) {
+      groups.push({ active: 'SparkPlayer', supports: [id] });
+    }
     const setup = (id: string, active: string, supports: string[]): SkillLinkSetup => ({
       ...base.skills[0],
       id,
       nameKo: id,
       activeSkillId: active,
       supportIds: supports,
-      linkSockets: Math.max(2, supports.length + 1) as 2,
+      linkSockets: Math.max(2, supports.length + 1) as SkillLinkSetup['linkSockets'],
       supportLevels: undefined,
       supportQualities: undefined,
       disabledSupportIndices: undefined,
       includeInFullDps: false,
     });
     // PoB2 gets slower with every socket group of one build, so the gems go in as batches of 40 groups.
-    const batches: Array<typeof entries> = [];
-    for (let i = 0; i < entries.length; i += 40) batches.push(entries.slice(i, i + 40));
-    const files = batches.map((batch) => {
-      const skills = batch.map((e, i) => (e.kind === 'active' ? setup(`g${i}`, e.id, []) : setup(`g${i}`, 'SparkPlayer', [e.id])));
+    const batchSize = 40;
+    const batches: Array<typeof groups> = [];
+    for (let i = 0; i < groups.length; i += batchSize) batches.push(groups.slice(i, i + batchSize));
+    const label = (batch: number, index: number) => `g${batch * batchSize + index}`;
+    const files = batches.map((batch, bi) => {
+      const skills = batch.map(({ active, supports }, i) => setup(label(bi, i), active, supports));
       return exportPob2XmlDetailed({ ...base, skills, activeSkillSetupId: skills[0].id }, bundle);
     });
     const results = await runEngine(files.map((f) => f.xml));
@@ -147,13 +167,22 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', () => {
       const { outputs } = results[bi];
       for (const w of outputs.warnings) {
         const m = /^Socket group (\d+): (Unrecognised|Ambiguous) gem name/.exec(w);
-        if (m) unknown.add(batch[Number(m[1]) - 1].id);
+        if (m) {
+          const { active, supports } = batch[Number(m[1]) - 1];
+          for (const id of supports.length ? supports : [active]) unknown.add(id);
+        }
       }
-      batch.forEach((e, i) => {
-        if (POB2_ABSENT_GEM_IDS.has(e.id)) return;
-        const gem = outputs.socketGroups[i].gems[e.kind === 'active' ? 0 : 1];
-        expect(gem, e.id).toBeDefined();
-        if (e.kind === 'support') expect(gem.isSupport, e.id).toBe(true);
+      // PoB may append item-granted groups after the groups from this XML.
+      batch.forEach(({ active, supports }, i) => {
+        const group = outputs.socketGroups[i];
+        expect(group.label).toBe(label(bi, i));
+        if (!POB2_ABSENT_GEM_IDS.has(active)) expect(group.gems[0], active).toBeDefined();
+        supports.forEach((id, socket) => {
+          if (POB2_ABSENT_GEM_IDS.has(id)) return;
+          const gem = group.gems[socket + 1];
+          expect(gem, id).toBeDefined();
+          expect(gem.isSupport, id).toBe(true);
+        });
       });
     });
     expect([...unknown].sort()).toEqual([...POB2_ABSENT_GEM_IDS].sort());
