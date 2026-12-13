@@ -4,6 +4,7 @@
 // Craft only: --craft-only --craft-archive poe2-1.0.0.3.3.zip --craft-manifest manifest-1.0.0.3.3.json
 // Add --coin-data ModAssassinCoin.lua to also refresh guide, exchange, map and coin indices.
 // https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9/src/Data/ModAssassinCoin.lua
+import { shopBaseNames, shopNamesFile } from './generate-shop-base-names.mjs';
 import { launchSupplements } from './launch-supplements.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -360,6 +361,7 @@ if (craftSource) {
   Object.assign(generated, {
     'src/data/bloodforgedSuffixes.json': buildBloodforgedSuffixes(modsFile.data, craftSource, craftDb.bases),
     'public/data/poe2-release-craft-db.json': craftDb,
+    [`public/data/${shopNamesFile}`]: shopBaseNames({ release: craftDb }),
   });
 } else if (!craftOnly) {
   console.log('skipped current craft data (provide --craft-archive and --craft-manifest to generate it)');
