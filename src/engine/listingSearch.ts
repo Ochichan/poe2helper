@@ -1,3 +1,4 @@
+import { budgetUnits, priceFromUnits, priceUnits } from './shopPrice';
 import { equipActiveSlot } from './activeGear';
 import { loadCraftDb, type LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftDb } from '../types/craftDb';
@@ -605,11 +606,23 @@ function score(build: ListingBuild, objective: ListingSearchOptions['objective']
   return build.metrics.dps / dpsBase + build.metrics.ehp / ehpBase;
 }
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Storage timestamps and generated IDs must not choose among different items.
+function compareQuotes(a: ListingCandidate, b: ListingCandidate): number {
+  return a.priceEx - b.priceEx || compareText(a.league, b.league) ||
+    compareText(a.rawText, b.rawText) || compareText(a.slotId, b.slotId) ||
+    (a.priceDivine ?? 0) - (b.priceDivine ?? 0) || compareText(a.id, b.id);
+}
+
 function compareBuilds(
   a: ListingBuild,
   b: ListingBuild,
   objective: ListingSearchOptions['objective'],
   baseline: ListingMetrics,
+  ranks: ReadonlyMap<string, number>,
 ): number {
   const scoreDiff = score(b, objective, baseline) - score(a, objective, baseline);
   if (scoreDiff !== 0) return scoreDiff;
@@ -619,9 +632,12 @@ function compareBuilds(
   if (resDiff !== 0) return resDiff;
   const priceDiff = a.costEx - b.costEx;
   if (priceDiff !== 0) return priceDiff;
-  const aKey = a.picks.map((pick) => `${pick.slotId}:${pick.listingId}`).join('|');
-  const bKey = b.picks.map((pick) => `${pick.slotId}:${pick.listingId}`).join('|');
-  return aKey.localeCompare(bKey);
+  for (let i = 0; i < Math.min(a.picks.length, b.picks.length); i++) {
+    const left = a.picks[i], right = b.picks[i];
+    const diff = compareText(left.slotId, right.slotId) || ranks.get(left.listingId)! - ranks.get(right.listingId)!;
+    if (diff) return diff;
+  }
+  return a.picks.length - b.picks.length;
 }
 
 function compareNearMisses(
@@ -629,13 +645,14 @@ function compareNearMisses(
   b: ListingBuild,
   options: ListingSearchOptions,
   baseline: ListingMetrics,
+  ranks: ReadonlyMap<string, number>,
 ): number {
   const floor = options.minEleResPct;
   if (floor !== undefined) {
     const shortfallDiff = Math.max(0, floor - a.metrics.eleResPct) - Math.max(0, floor - b.metrics.eleResPct);
     if (shortfallDiff !== 0) return shortfallDiff;
   }
-  return compareBuilds(a, b, options.objective, baseline);
+  return compareBuilds(a, b, options.objective, baseline, ranks);
 }
 
 function validateOptions(options: ListingSearchOptions): void {
@@ -645,11 +662,6 @@ function validateOptions(options: ListingSearchOptions): void {
   if (options.minEleResPct !== undefined && !Number.isFinite(options.minEleResPct)) {
     fail('최소 원소 저항은 유한한 값이어야 합니다.');
   }
-}
-
-function addPrice(a: number, b: number): number {
-  // Trade prices are decimals; normalize the IEEE-754 tail so 0.1 + 0.2 fits a 0.3 budget.
-  return Math.round((a + b) * 1_000_000_000) / 1_000_000_000;
 }
 
 function productOfChoices(choices: ReadonlyArray<ReadonlyArray<unknown>>): bigint {
@@ -662,13 +674,8 @@ function singleChoiceIndex(choices: ReadonlyArray<ReadonlyArray<unknown>>, group
   return BigInt(choiceIndex) * multiplier;
 }
 
-function plannedCombinationIndexes(choices: ReadonlyArray<ReadonlyArray<unknown>>): { indexes: bigint[]; complete: boolean } {
+function sampleIndexes(choices: ReadonlyArray<ReadonlyArray<unknown>>): bigint[] {
   const total = productOfChoices(choices);
-  const cap = BigInt(MAX_COMBINATIONS);
-  if (total <= cap) {
-    return { indexes: Array.from({ length: Number(total) }, (_, index) => BigInt(index)), complete: true };
-  }
-
   // Baseline and every single-slot substitution are always represented before broad product sampling.
   const indexes: bigint[] = [0n];
   const seen = new Set<bigint>(indexes);
@@ -693,7 +700,91 @@ function plannedCombinationIndexes(choices: ReadonlyArray<ReadonlyArray<unknown>
       indexes.push(index);
     }
   }
-  return { indexes, complete: false };
+  return indexes;
+}
+
+interface EligibleBuild {
+  selected: PreparedListing[];
+  costEx: number;
+}
+
+/**
+ * Stop counting at the first legal build beyond the evaluation budget.
+ * The same traversal can follow one mixed-radix index for broad sampling.
+ * Null checkpoints let even a long run of rejected pairs yield to the UI.
+ */
+async function planEligibleBuilds(
+  choices: Array<Array<PreparedListing | null>>, budgetEx: number,
+  currentWeapon: HandKind, currentOffhand: HandKind, signal?: AbortSignal,
+) {
+  const factors: bigint[] = [];
+  let factor = 1n;
+  for (const group of choices) {
+    factors.push(factor);
+    factor *= BigInt(group.length);
+  }
+  const handSlots = choices.filter(group => ['weapon', 'offhand'].includes(group[1]!.targetSlot)).length;
+  const budget = budgetUnits(budgetEx);
+  const prices = choices.map(group => group.map(row => row ? priceUnits(row.candidate.priceEx) : 0n));
+  let steps = 0;
+  let lastYield = performance.now();
+  function* visit(
+    selected: PreparedListing[], depth: number, cost: bigint, index: bigint, target?: bigint,
+  ): Generator<[bigint, EligibleBuild] | null> {
+    if (depth === handSlots && selected.length) {
+      const weapon = selected.find(row => row.targetSlot === 'weapon');
+      const offhand = selected.find(row => row.targetSlot === 'offhand');
+      if (impossibleWeaponPair(weapon?.hand ?? currentWeapon, offhand?.hand ?? currentOffhand)) return;
+    }
+    if (depth === choices.length) {
+      yield [index, { selected: selected.slice(), costEx: priceFromUnits(cost) }];
+      return;
+    }
+    const group = choices[depth];
+    const start = target === undefined ? 0 : Number(target / factors[depth] % BigInt(group.length));
+    const end = target === undefined ? group.length : start + 1;
+    for (let i = start; i < end; i++) {
+      if (++steps % 512 === 0 && performance.now() - lastYield >= YIELD_AFTER_MS) yield null;
+      const next = cost + prices[depth][i];
+      if (next > budget) break; // Prices increase within each slot.
+      const row = group[i];
+      if (row) {
+        if (selected.length && row.candidate.league !== selected[0].candidate.league) continue;
+        if (row.targetSlot === 'ring_2' && selected.some(p => p.candidate.id === row.candidate.id)) continue;
+        selected.push(row);
+      }
+      yield* visit(selected, depth + 1, next, index + factors[depth] * BigInt(i), target);
+      if (row) selected.pop();
+    }
+  }
+
+  const feasible = new Map<bigint, EligibleBuild>();
+  async function checkpoint() {
+    await yieldToHost();
+    assertNotAborted(signal);
+    lastYield = performance.now();
+  }
+  for (const entry of visit([], 0, 0n, 0n)) {
+    if (!entry) await checkpoint();
+    else if (feasible.size < MAX_COMBINATIONS) feasible.set(...entry);
+    else {
+      // Retain the baseline and all legal singles, then stratify over the
+      // canonical product. Refill rejected samples from known feasible builds.
+      const sample = new Map<bigint, EligibleBuild>();
+      for (const target of sampleIndexes(choices)) {
+        for (const sampled of visit([], 0, 0n, 0n, target)) {
+          if (sampled === null) await checkpoint();
+          else sample.set(...sampled);
+        }
+      }
+      for (const [key, value] of feasible) {
+        if (sample.size === MAX_COMBINATIONS) break;
+        sample.set(key, value);
+      }
+      return { builds: sample.values(), complete: false };
+    }
+  }
+  return { builds: feasible.values(), complete: true };
 }
 
 /**
@@ -736,7 +827,9 @@ export async function searchListings(
     bySlot.set(targetSlot, group);
   };
 
-  for (const candidate of listings) {
+  const ordered = [...listings].sort(compareQuotes);
+  const ranks = new Map(ordered.map((row, i) => [row.id, i]));
+  for (const candidate of ordered) {
     const equipText = listingEquipText(candidate);
     if (isRing(candidate.slotId)) {
       addPrepared(candidate, 'ring_1', equipText);
@@ -748,7 +841,7 @@ export async function searchListings(
 
   const slots = GEAR_SLOTS.filter((slotId) => bySlot.has(slotId));
   const choices = slots.map((slotId) => [null, ...(bySlot.get(slotId) ?? [])] as Array<PreparedListing | null>);
-  const plan = plannedCombinationIndexes(choices);
+
   const top: ListingBuild[] = [];
   const precisionNearMisses: ListingBuild[] = [];
   const effectiveBaseGear = resolveEffectiveGear(base);
@@ -787,66 +880,24 @@ export async function searchListings(
   let evaluated = 0;
   let lastYield = performance.now();
 
-  for (const combination of plan.indexes) {
+  const plan = await planEligibleBuilds(choices, options.budgetEx, currentWeaponHand, currentOffhand, signal);
+  for (const { selected, costEx } of plan.builds) {
     assertNotAborted(signal);
-    let cursor = combination;
-    let costEx = 0;
-    let league: string | null = null;
-    let invalid = false;
-    const usedIds = new Set<string>();
-    const selected: PreparedListing[] = [];
-
-    for (const group of choices) {
-      const radix = BigInt(group.length);
-      const choice = group[Number(cursor % radix)];
-      cursor /= radix;
-      if (!choice) continue;
-      const listing = choice.candidate;
-      if (usedIds.has(listing.id) || (league !== null && league !== listing.league)) {
-        invalid = true;
-        break;
-      }
-      usedIds.add(listing.id);
-      league ??= listing.league;
-      costEx = addPrice(costEx, listing.priceEx);
-      if (costEx - options.budgetEx > 1e-9) {
-        invalid = true;
-        break;
-      }
-      selected.push(choice);
-    }
-
-    if (!invalid) {
-      const weaponPick = selected.find((pick) => pick.targetSlot === 'weapon');
-      const offhandPick = selected.find((pick) => pick.targetSlot === 'offhand');
-      if (
-        (weaponPick || offhandPick) &&
-        impossibleWeaponPair(
-          weaponPick?.hand ?? currentWeaponHand,
-          offhandPick?.hand ?? currentOffhand,
-        )
-      ) {
-        invalid = true;
-      }
-    }
-
-    if (!invalid) {
-      const metrics = selected.length === 0 ? baseline : calculateMetrics(bundle, stateWithPicks(base, selected));
-      evaluated++;
-      const build: ListingBuild = {
-        picks: selected.map((pick) => ({ listingId: pick.candidate.id, slotId: pick.targetSlot })),
-        costEx,
-        metrics,
-      };
-      if (options.minEleResPct === undefined || metrics.eleResPct >= options.minEleResPct) {
-        top.push(build);
-        top.sort((a, b) => compareBuilds(a, b, options.objective, baseline));
-        if (top.length > TOP_LIMIT) top.length = TOP_LIMIT;
-      } else {
-        precisionNearMisses.push(build);
-        precisionNearMisses.sort((a, b) => compareNearMisses(a, b, options, baseline));
-        if (precisionNearMisses.length > PRECISION_LIMIT) precisionNearMisses.length = PRECISION_LIMIT;
-      }
+    const metrics = selected.length === 0 ? baseline : calculateMetrics(bundle, stateWithPicks(base, selected));
+    evaluated++;
+    const build: ListingBuild = {
+      picks: selected.map((pick) => ({ listingId: pick.candidate.id, slotId: pick.targetSlot })),
+      costEx,
+      metrics,
+    };
+    if (options.minEleResPct === undefined || metrics.eleResPct >= options.minEleResPct) {
+      top.push(build);
+      top.sort((a, b) => compareBuilds(a, b, options.objective, baseline, ranks));
+      if (top.length > TOP_LIMIT) top.length = TOP_LIMIT;
+    } else {
+      precisionNearMisses.push(build);
+      precisionNearMisses.sort((a, b) => compareNearMisses(a, b, options, baseline, ranks));
+      if (precisionNearMisses.length > PRECISION_LIMIT) precisionNearMisses.length = PRECISION_LIMIT;
     }
 
     if (performance.now() - lastYield >= YIELD_AFTER_MS) {
