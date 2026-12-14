@@ -236,7 +236,21 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         && parsed.username().is_empty()
         && parsed.password().is_none()
         && parsed.path().starts_with("/trade/search/poe2/");
-    if !patch_notes && !trade_search && !ALLOWED_EXTERNAL_HOSTS.contains(&host) {
+    let raw_lower = raw.to_ascii_lowercase();
+    let clean_github_path = !raw.contains("..")
+        && !raw.contains('\\')
+        && !raw_lower.contains("%2e")
+        && !raw_lower.contains("%2f")
+        && !raw_lower.contains("%5c");
+    let github_releases = clean_github_path
+        && host == "github.com"
+        && parsed.port().is_none()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && (parsed.path() == "/Ochichan/poe2helper/releases"
+            || parsed.path().starts_with("/Ochichan/poe2helper/releases/"));
+    if !patch_notes && !trade_search && !github_releases && !ALLOWED_EXTERNAL_HOSTS.contains(&host)
+    {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
     }
     Ok(parsed)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  ArrowUpCircle,
   Cloud,
   CloudOff,
   Compass,
@@ -27,12 +28,14 @@ import type { AgentControl } from '../agent/useAgentControl';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import type { AppStore } from '../store/useAppStore';
 import type { ViewId } from '../types/poe2';
+import { useAppUpdater } from '../services/appUpdater';
 import { AgentStatusRow } from './AgentStatus';
 import { AiCoachDrawer } from './AiCoachDrawer';
 import { AiConnectionModal } from './AiConnectionModal';
 import { AuthModal } from './AuthModal';
 import { CommandPalette } from './CommandPalette';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
+import { UpdateModal } from './UpdateModal';
 import { useDismiss } from './useDismiss';
 
 interface AppShellProps {
@@ -59,6 +62,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
+  const updater = useAppUpdater();
   const togglePopover = (id: 'dataset' | 'setup' | 'sim') => setOpenPopover((prev) => (prev === id ? null : id));
   const closePopover = () => setOpenPopover(null);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
@@ -217,6 +221,27 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             </span>
           </div>
           {agent.supported && agent.enabled && <AgentStatusRow agent={agent} />}
+          <button
+            type="button"
+            className={`version-pill-row ${updater.hasVisibleUpdate ? 'has-update' : ''}`}
+            aria-label={
+              updater.hasVisibleUpdate && updater.checkResult
+                ? `새 버전 v${updater.checkResult.latestVersion} 업데이트`
+                : `현재 버전 v${updater.currentVersion} · 업데이트 확인`
+            }
+            title="클릭해 앱 업데이트 확인"
+            onClick={() => updater.openModal(true)}
+          >
+            <span className="version-pill-left">
+              <span className={`status-dot ${updater.hasVisibleUpdate ? 'gold' : 'online'}`} />
+              <span className="num">v{updater.currentVersion}</span>
+            </span>
+            <span className="version-pill-tag">
+              {updater.hasVisibleUpdate && updater.checkResult
+                ? `v${updater.checkResult.latestVersion} 업데이트`
+                : '업데이트 확인'}
+            </span>
+          </button>
           <div className="tos-note">약관 3.30.0 준수 · GGG 비제휴</div>
         </div>
       </aside>
@@ -270,6 +295,19 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         </div>
 
         <div className="topbar-actions">
+          {updater.hasVisibleUpdate && updater.checkResult && (
+            <button
+              type="button"
+              className="topbar-btn update-pill-btn"
+              aria-label={`새 버전 v${updater.checkResult.latestVersion} 업데이트 열기`}
+              title="새 버전 업데이트 확인 및 설치"
+              onClick={() => updater.openModal(false)}
+            >
+              <span className="status-dot gold" style={{ marginRight: 0 }} />
+              <ArrowUpCircle size={13} style={{ color: 'var(--gold)' }} />
+              <span className="num">v{updater.checkResult.latestVersion} 업데이트</span>
+            </button>
+          )}
           <button
             type="button"
             className={`topbar-btn-quiet ${store.aiDrawerOpen ? 'active' : ''}`}
@@ -468,6 +506,21 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   서버 설정
                 </button>
               </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  closePopover();
+                  updater.openModal(false);
+                  void updater.runManualCheck();
+                }}
+              >
+                <ArrowUpCircle size={13} style={{ color: updater.hasVisibleUpdate ? 'var(--gold)' : undefined }} />
+                {updater.hasVisibleUpdate && updater.checkResult
+                  ? `업데이트 확인 · v${updater.checkResult.latestVersion} 사용 가능`
+                  : `업데이트 확인 (현재 v${updater.currentVersion})`}
+              </button>
               <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 클립보드 상시 감시는 GGG 3.30.0 정책에 따라 비활성화되어 있으며, 수동 버튼 클릭 1회당 1회만 읽습니다.
                 This product isn&apos;t affiliated with or endorsed by Grinding Gear Games in any way.
@@ -591,6 +644,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       <AuthModal store={store} />
 
       <AiConnectionModal store={store} />
+
+      <UpdateModal updater={updater} />
 
       <AiCoachDrawer store={store} onJumpToTreeNode={onJumpToTreeNode} />
 

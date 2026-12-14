@@ -73,6 +73,10 @@ export function isAllowedExternalUrl(raw: string): boolean {
     const parsed = new URL(raw);
     if ((parsed.origin === 'https://pathofexile2.com' || parsed.origin === 'https://poe2.kakaogames.com')
       && !parsed.username && !parsed.password && parsed.pathname.startsWith('/trade/search/poe2/')) return true;
+    if (parsed.origin === 'https://github.com'
+      && !parsed.username && !parsed.password && !parsed.port
+      && !raw.includes('..') && !raw.includes('\\') && !/%2e|%2f|%5c/i.test(raw)
+      && (parsed.pathname === '/Ochichan/poe2helper/releases' || parsed.pathname.startsWith('/Ochichan/poe2helper/releases/'))) return true;
     return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname));
   } catch {
     return false;
