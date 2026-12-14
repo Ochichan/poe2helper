@@ -1,4 +1,5 @@
 import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport, Pob2TreeData, Pob2TreeNode } from '../types/pob2';
+import type { PobOutputs } from '../types/pobPrecise';
 import { resolveBuildConfig, sameBuildConfig } from './buildConfigEngine';
 import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
 
@@ -276,24 +277,94 @@ const STAT_SPECS: StatSpec[] = [
   { key: 'int', labelKo: '지능', group: '자원' },
 ];
 
+function makeStatRow(
+  key: string,
+  labelKo: string,
+  group: BuildStatRow['group'],
+  cur: number,
+  ref: number,
+  unit: BuildStatRow['unit'] = '',
+  higherIsBetter = true,
+): BuildStatRow {
+  const delta = cur - ref;
+  return {
+    key,
+    labelKo,
+    group,
+    current: cur,
+    reference: ref,
+    delta,
+    deltaPct: ref === 0 ? null : (delta / Math.abs(ref)) * 100,
+    higherIsBetter,
+    unit,
+  };
+}
+
 export function compareBuildReports(current: Pob2CalcReport, reference: Pob2CalcReport): BuildStatRow[] {
   const includeOffense = current.calculation.completeDpsAvailable && reference.calculation.completeDpsAvailable;
-  return STAT_SPECS.filter(spec => includeOffense || spec.group !== '공격').map((spec) => {
-    const cur = Number(current[spec.key]);
-    const ref = Number(reference[spec.key]);
-    const delta = cur - ref;
-    return {
-      key: spec.key,
-      labelKo: spec.labelKo,
-      group: spec.group,
-      current: cur,
-      reference: ref,
-      delta,
-      deltaPct: ref === 0 ? null : (delta / Math.abs(ref)) * 100,
-      higherIsBetter: spec.higherIsBetter ?? true,
-      unit: spec.unit ?? '',
-    };
-  });
+  return STAT_SPECS.filter(spec => includeOffense || spec.group !== '공격').map((spec) =>
+    makeStatRow(
+      spec.key,
+      spec.labelKo,
+      spec.group,
+      Number(current[spec.key]),
+      Number(reference[spec.key]),
+      spec.unit ?? '',
+      spec.higherIsBetter ?? true,
+    ),
+  );
+}
+
+interface PobStatSpec {
+  stat: string;
+  labelKo: string;
+  group: BuildStatRow['group'];
+  unit?: BuildStatRow['unit'];
+  scale?: number;
+}
+
+const POB_COMPARE_SPECS: PobStatSpec[] = [
+  { stat: 'CombinedDPS', labelKo: '주력 유효 DPS', group: '공격' },
+  { stat: 'FullDPS', labelKo: '합산 Full DPS', group: '공격' },
+  { stat: 'TotalEHP', labelKo: '유효 생명력 (EHP)', group: '방어' },
+  { stat: 'Armour', labelKo: '방어도', group: '방어' },
+  { stat: 'Evasion', labelKo: '회피', group: '방어' },
+  { stat: 'FireResist', labelKo: '화염 저항', group: '방어', unit: '%' },
+  { stat: 'ColdResist', labelKo: '냉기 저항', group: '방어', unit: '%' },
+  { stat: 'LightningResist', labelKo: '번개 저항', group: '방어', unit: '%' },
+  { stat: 'ChaosResist', labelKo: '카오스 저항', group: '방어', unit: '%' },
+  { stat: 'PhysicalMaximumHitTaken', labelKo: '물리 최대 피격', group: '방어' },
+  { stat: 'FireMaximumHitTaken', labelKo: '화염 최대 피격', group: '방어' },
+  { stat: 'ColdMaximumHitTaken', labelKo: '냉기 최대 피격', group: '방어' },
+  { stat: 'LightningMaximumHitTaken', labelKo: '번개 최대 피격', group: '방어' },
+  { stat: 'ChaosMaximumHitTaken', labelKo: '카오스 최대 피격', group: '방어' },
+  { stat: 'Life', labelKo: '생명력', group: '자원' },
+  { stat: 'EnergyShield', labelKo: '에너지 보호막', group: '자원' },
+  { stat: 'Spirit', labelKo: '총 정신력', group: '자원' },
+  { stat: 'SpiritUnreserved', labelKo: '남은 정신력', group: '자원' },
+  { stat: 'Mana', labelKo: '마나', group: '자원' },
+  { stat: 'EffectiveMovementSpeedMod', labelKo: '이동 속도', group: '자원', unit: '%', scale: 100 },
+];
+
+function readPobStat(outputs: PobOutputs, stat: string, scale = 1): number {
+  const raw = outputs.player[stat];
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return raw * scale;
+}
+
+/** Builds a 20-metric PoB2-native precise comparison table between two evaluated PobOutputs. */
+export function comparePobPreciseOutputs(current: PobOutputs, reference: PobOutputs): BuildStatRow[] {
+  return POB_COMPARE_SPECS.map((spec) =>
+    makeStatRow(
+      spec.stat,
+      spec.labelKo,
+      spec.group,
+      readPobStat(current, spec.stat, spec.scale),
+      readPobStat(reference, spec.stat, spec.scale),
+      spec.unit ?? '',
+      true,
+    ),
+  );
 }
 
 const isNotable = (node: Pob2TreeNode | undefined): node is Pob2TreeNode =>

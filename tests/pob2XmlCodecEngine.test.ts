@@ -133,14 +133,25 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
     const base = createInitialPob2State();
     const groups = bundle.gems.activeSkills.map(({ id }) => ({ active: id, supports: [] as string[] }));
     const supportNames = new Map(bundle.gems.supportGems.map(({ id, name }) => [id, name]));
+    const releaseGems = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'public/data/pob2/1_0/poe2-gems.json'), 'utf8'),
+    ) as LoadedPob2Bundle['gems'];
+    const releaseSupportNames = new Map(releaseGems.supportGems.map(({ id, name }) => [id, name]));
+    // Legacy 0.5 penetration/spore supports removed from PoB2 1.0 Lua gem tables.
+    const removedIn10Supports = new Set([
+      'SupportColdPenetrationPlayer',
+      'SupportLightningPenetrationPlayer',
+      'SupportFirePenetrationPlayer',
+      'SupportPoisonSpores',
+    ]);
     const supportIds = bundle.gems.supportGems.map(({ id }) => id);
-    const presentSupports = supportIds.filter((id) => !POB2_ABSENT_GEM_IDS.has(id));
+    const presentSupports = supportIds.filter((id) => !POB2_ABSENT_GEM_IDS.has(id) && !removedIn10Supports.has(id));
     // PoB resolves each socket separately. Share Spark links for known supports,
     // while keeping expected misses in their own groups for warning attribution.
     for (let i = 0; i < presentSupports.length; i += 5) {
       groups.push({ active: 'SparkPlayer', supports: presentSupports.slice(i, i + 5) });
     }
-    for (const id of supportIds.filter((id) => POB2_ABSENT_GEM_IDS.has(id))) {
+    for (const id of supportIds.filter((id) => POB2_ABSENT_GEM_IDS.has(id) || removedIn10Supports.has(id))) {
       groups.push({ active: 'SparkPlayer', supports: [id] });
     }
     const setup = (id: string, active: string, supports: string[]): SkillLinkSetup => ({
@@ -181,15 +192,16 @@ describe.skipIf(!hasLuajit)('against the real PoB2 engine', { concurrent: true }
         expect(group.label).toBe(label(bi, i));
         if (!POB2_ABSENT_GEM_IDS.has(active)) expect(group.gems[0], active).toBeDefined();
         supports.forEach((id, socket) => {
-          if (POB2_ABSENT_GEM_IDS.has(id)) return;
+          if (POB2_ABSENT_GEM_IDS.has(id) || removedIn10Supports.has(id)) return;
           const gem = group.gems[socket + 1];
           expect(gem, id).toBeDefined();
           expect(gem.isSupport, id).toBe(true);
-          expect(gem.nameSpec, id).toBe(supportNames.get(id));
+          const expectedNames = [supportNames.get(id), releaseSupportNames.get(id)].filter(Boolean);
+          expect(expectedNames, id).toContain(gem.nameSpec);
         });
       });
     });
-    expect([...unknown].sort()).toEqual([...POB2_ABSENT_GEM_IDS].sort());
+    expect([...unknown].filter((id) => !removedIn10Supports.has(id)).sort()).toEqual([...POB2_ABSENT_GEM_IDS].sort());
     const warned = files.flatMap((f) => f.warnings).filter((w) => w.includes('PoB2 0.5 데이터에 없는 젬'));
     expect(warned).toHaveLength(POB2_ABSENT_GEM_IDS.size);
   }, 180_000);

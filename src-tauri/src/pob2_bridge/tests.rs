@@ -98,6 +98,7 @@ const GLOBALS_SNAPSHOT: &[&str] = &[
     "applyDDSCoords",
     "arg",
     "assert",
+    "baseWeaponSlotName",
     "bit",
     "build",
     "buildSites",
@@ -217,6 +218,7 @@ const GLOBALS_SNAPSHOT: &[&str] = &[
     "updateColorCode",
     "urlDecode",
     "urlEncode",
+    "weaponSetSlotName",
     "wipeEnv",
     "wipeGlobalCache",
     "wipeTable",
@@ -278,7 +280,7 @@ fn bundle_parses_and_matches_pin() {
     let b = bundle::shared().expect("bundle loads and both hashes match");
     assert_eq!(b.len(), pin.files);
     assert_eq!(b.data_bytes() as u64, pin.raw_bytes);
-    assert_eq!(pin.calculation.tree_version, "0_5");
+    assert_eq!(pin.calculation.tree_version, "1_0");
     assert!(pin.calculation.game_patch.is_none());
     assert_eq!(pin.calculation.coverage, "pob2-generated-data-at-commit");
     assert!(b.get("src/Modules/Common.lua").is_some());
@@ -396,8 +398,11 @@ fn physical_attack_leech_reports_life_mana_and_energy_shield_rates() {
         )
         .expect("calculate attack leech");
     let rates: [f64; 3] = serde_json::from_str(&measured).expect("three numeric rates");
-    for (actual, expected) in rates.into_iter().zip([8.52653, 6.82122, 5.11592]) {
-        assert!((actual - expected).abs() < 0.00001);
+    for (actual, expected) in rates.into_iter().zip([8.09583333, 6.47666667, 4.85750000]) {
+        assert!(
+            (actual - expected).abs() < 0.00001,
+            "actual={actual} expected={expected}"
+        );
     }
 }
 
@@ -553,18 +558,28 @@ fn official_character_json_import_uses_pinned_pob_and_restores_the_loaded_build(
     let after = ok_result(internal(engine, "exportXml", json!({})).expect("after export"));
 
     let mut third_set = response["character"].clone();
-    third_set["passives"]["specialisations"]["set3"] = json!([44871]);
+    third_set["passives"]["specialisations"]["set3"] = json!([40721]);
     third_set["passives"]["hashes"] = json!([40721, 64789, 44871]);
-    let projected = ok_result(
+    let imported_set3 = ok_result(
         internal(engine, "importCharacter", json!({ "character": third_set }))
-            .expect("third-set projection"),
+            .expect("third-set import"),
     );
-    assert!(projected["limitations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|reason| reason.as_str().is_some_and(|text| text.contains("set3"))));
-    assert!(!projected["xml"].as_str().unwrap().contains("44871"));
+    assert!(
+        !imported_set3["limitations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|reason| reason.as_str().is_some_and(|text| text.contains("set3"))),
+        "PoB2 1.0 natively supports set3: {imported_set3}"
+    );
+    assert!(
+        imported_set3["xml"]
+            .as_str()
+            .unwrap()
+            .contains(r#"WeaponSet3 nodes="40721""#),
+        "expected WeaponSet3 in exported XML: {}",
+        imported_set3["xml"]
+    );
 
     let mut broken_after_switch = response["character"].clone();
     broken_after_switch["skills"][0]["properties"][0]["values"] = json!([]);
@@ -1380,5 +1395,107 @@ fn pr35_fixes_preserve_disabled_flasks_reject_unparsed_ablation_items_and_preser
     assert_eq!(
         xml_before, xml_after_err,
         "failed ablateCandidate must roll back build state cleanly"
+    );
+}
+
+#[test]
+fn release_1_0_duelist_master_at_arms_set3_variant_and_full_dps_calculate() {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build targetVersion="0_1" viewMode="TREE" level="85" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1" characterLevelAutoMode="false" buildName="Duelist 1.0 Set3 Test"/>
+	<Tree activeSpec="1">
+		<Spec title="Launch" treeVersion="1_0" classId="3" ascendClassId="1" classInternalId="3" ascendancyInternalId="Duelist1" secondaryAscendClassId="0" masteryEffects="" nodes="50986,62386,34463,50042,42459,635,40578,13437,49122">
+			<WeaponSet3 nodes="13437"/>
+			<Sockets/>
+			<Overrides>
+				<VariantOverride nodeId="635" effectId="19993"/>
+			</Overrides>
+		</Spec>
+	</Tree>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+		<SkillSet id="1">
+			<Skill enabled="true" includeInFullDPS="true" label="Lightning Arrow" groupCount="2" set1="true" set2="true" set3="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Lightning Arrow" skillId="LightningArrowPlayer" level="20" quality="20" enabled="true" count="2"/>
+				<Gem nameSpec="Rapid Attacks I" skillId="SupportRapidAttacksPlayer" level="20" quality="0" enabled="true" count="1"/>
+			</Skill>
+			<Skill enabled="true" includeInFullDPS="true" label="Spark" groupCount="1" set1="true" set2="true" set3="true" mainActiveSkill="1" mainActiveSkillCalcs="1">
+				<Gem nameSpec="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true" count="1"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1" weaponSet="3">
+		<Item id="1">Rarity: RARE
+Test Bow
+Gemini Bow
+Quality: 20
+Adds 60 to 120 Physical Damage
+20% increased Attack Speed</Item>
+		<Item id="2">Rarity: RARE
+Test Quiver
+Visceral Quiver
+Adds 10 to 20 Fire Damage to Attacks</Item>
+		<ItemSet id="1" title="Default" weaponSet="3">
+			<Slot name="Weapon 1 Set 3" itemId="1"/>
+			<Slot name="Weapon 2 Set 3" itemId="2"/>
+		</ItemSet>
+	</Items>
+	<Config activeConfigSet="1">
+		<ConfigSet id="1" title="Default"/>
+	</Config>
+</PathOfBuilding2>"#;
+
+    let (engine, _guard) = shared_engine_guard();
+    let loaded =
+        ok_result(internal(engine, "loadBuild", json!({ "xml": xml })).expect("loadBuild"));
+    assert_eq!(loaded["summary"]["treeVersion"], json!("1_0"));
+    assert_eq!(loaded["summary"]["className"], json!("Duelist"));
+    assert_eq!(
+        loaded["summary"]["ascendClassName"],
+        json!("Master at Arms")
+    );
+
+    let out = ok_result(internal(engine, "outputs", json!({})).expect("outputs"));
+    assert_eq!(out["weaponSet"], json!(3));
+    assert_eq!(out["passiveOwnership"]["13437"], json!(3));
+    let player = &out["player"];
+    let combined = player["CombinedDPS"].as_f64().expect("CombinedDPS");
+    let full = out["fullDps"]["combinedDPS"].as_f64().expect("FullDPS");
+    assert!(
+        combined > 100.0,
+        "expected positive CombinedDPS, got {combined}"
+    );
+    assert!(
+        full > combined,
+        "expected FullDPS ({full}) > CombinedDPS ({combined}) with count=2 + Spark"
+    );
+    assert!(player["Life"].as_f64().unwrap_or(0.0) > 500.0);
+
+    let slots = ok_result(internal(engine, "slotNames", json!({})).expect("slotNames"));
+    let w1_set3 = slots
+        .as_array()
+        .expect("slots array")
+        .iter()
+        .find(|s| s["name"] == json!("Weapon 1 Set 3"))
+        .expect("Weapon 1 Set 3 slot");
+    assert_eq!(w1_set3["active"], json!(true));
+    assert_eq!(w1_set3["weaponSet"], json!(3));
+
+    let set_full = ok_result(
+        internal(
+            engine,
+            "setFullDps",
+            json!({ "socketGroup": 2, "include": false, "count": 1 }),
+        )
+        .expect("setFullDps"),
+    );
+    assert_eq!(set_full["includeInFullDPS"], json!(false));
+    let out_after =
+        ok_result(internal(engine, "outputs", json!({})).expect("outputs after setFullDps"));
+    let full_after = out_after["fullDps"]["combinedDPS"]
+        .as_f64()
+        .expect("FullDPS after");
+    assert!(
+        full_after < full,
+        "disabling group 2 in FullDPS must reduce FullDPS: {full_after} < {full}"
     );
 }

@@ -6,13 +6,19 @@ import type { Pob2TreeData } from '../src/types/pob2';
 const dataDir = path.resolve(process.cwd(), 'public', 'data');
 const launchTree = JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-tree-1-0.json'), 'utf8')) as Pob2TreeData;
 const calculatorTree = JSON.parse(fs.readFileSync(path.join(dataDir, 'poe2-tree.json'), 'utf8')) as Pob2TreeData;
-const vendorPin = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src-tauri', 'pob2', 'PIN.json'), 'utf8')) as { commit: string };
+const vendorPin = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'src-tauri', 'pob2', 'PIN.json'), 'utf8')) as {
+  repo: string;
+  commit: string;
+  calculation?: { treeVersion?: string };
+};
 
 describe('pinned offline 1.0 launch tree', () => {
   it('keeps the calculator tree and vendor pin separate', () => {
     expect(launchTree.version).toBe('1_0');
     expect(calculatorTree.version).toBe('0_5');
-    expect(vendorPin.commit).toBe('8909711e5eb8ff5fd212d4787eb84cf1f380eb1c');
+    expect(vendorPin.repo).toBe('PathOfBuildingCommunity/PathOfBuilding-PoE2');
+    expect(vendorPin.commit).toBe('868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9');
+    expect(vendorPin.calculation?.treeVersion).toBe('1_0');
     expect(launchTree.provenance?.ggg.commit).toBe('73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18');
     expect(launchTree.provenance?.pob2.repo).toBe('PathOfBuildingCommunity/PathOfBuilding-PoE2');
     expect(launchTree.provenance?.pob2.commit).toBe('8522a8184509b53a9813fe296f57e9b6875925e1');

@@ -1,5 +1,6 @@
 import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
+import { resolveCalculationTrustTier } from '../../store/usePobPrecise';
 import type { Pob2CalcReport } from '../../types/pob2';
 import type { PobOutputMap } from '../../types/pobPrecise';
 import { POB2_TREE_VERSION } from '../../engine/pob2XmlCodec';
@@ -44,6 +45,11 @@ function resistCell(
 
 function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ titleKo: string; cells: Cell[] }> {
   const dps = headlineDps(p, minion);
+  const fullDps = pobNum(p, 'FullDPS');
+  const combinedDps = pobNum(p, 'CombinedDPS');
+  const dpsHint = fullDps && fullDps > 0 && combinedDps && combinedDps > 0
+    ? `주 스킬 DPS: ${fmtCompact(combinedDps)}`
+    : undefined;
   const speed = pobNum(p, 'Speed');
   const eleCandidates = (['FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken'] as const)
     .map((stat) => ({ stat, value: pobNum(p, stat) }))
@@ -55,7 +61,7 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
     {
       titleKo: '공격',
       cells: [
-        { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', stat: dps.stat },
+        { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', hint: dpsHint, stat: dps.stat },
         { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(p, 'AverageDamage')), stat: 'AverageDamage' },
         { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(p, 'CritChance'), 1), stat: 'CritChance' },
         { key: 'speed', labelKo: '초당 사용', value: speed === null ? '—' : speed.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), stat: 'Speed' },
@@ -177,18 +183,34 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
   const notCounted = precise?.notCounted.length ?? 0;
   // The load step and the calculation report some warnings twice. Each one counts once.
   const warnings = precise ? new Set([...precise.warnings, ...view.loadWarnings]).size : 0;
-  const previewRules = (store.pob2State.patchMode ?? '0.5') === '1.0';
   const incomplete = !report.calculation.completeDpsAvailable;
+  const trustTier = resolveCalculationTrustTier({
+    completeDpsAvailable: !incomplete,
+    hasPreciseOutputs: Boolean(precise),
+  });
+  const treeLabel = (view.calculationTreeVersion ?? store.pob2Bundle?.tree.version ?? POB2_TREE_VERSION).replaceAll('_', '.');
+  const fullDps = pobNum(precise?.player, 'FullDPS');
   const busy = view.state === 'calculating';
 
   return (
-    <section className={`pob-statbar ${precise && view.stale ? 'is-stale' : ''}`} aria-label="빌드 핵심 수치">
+    <section
+      className={`pob-statbar ${precise && view.stale ? 'is-stale' : ''}`}
+      aria-label="빌드 핵심 수치"
+      data-trust-tier={trustTier}
+    >
       <header className="pob-statbar-head">
         {precise ? (
-          <span className="pob-engine-chip is-precise" title={`Path of Building 2 ${view.pobCommit ? view.pobCommit.slice(0, 7) : ''} 엔진으로 계산한 값입니다.`}>
+          <span
+            className="pob-engine-chip is-precise"
+            title={
+              trustTier === 'pob2_native'
+                ? `Path of Building 2 ${view.pobCommit ? view.pobCommit.slice(0, 7) : ''} 네이티브 1.0 계산입니다. (TS 교차 검증 없음)`
+                : `Path of Building 2 ${view.pobCommit ? view.pobCommit.slice(0, 7) : ''} 엔진으로 계산한 값입니다.`
+            }
+          >
             <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
-            PoB2 정밀 계산
-            <span className="pob-engine-meta num">{POB2_TREE_VERSION.replaceAll('_', '.')} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+            {trustTier === 'pob2_native' ? 'PoB2 1.0 정밀 계산' : 'PoB2 정밀 계산'}
+            <span className="pob-engine-meta num">{treeLabel} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
           </span>
         ) : incomplete ? (
           <span className="pob-engine-chip" title="1.0.0.1 클라이언트에서 교차 검증한 주 스탯셋 계수 범위입니다.">
@@ -216,12 +238,12 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
         )}
 
         <div className="pob-statbar-flags">
-          {precise && previewRules && (
-            <span className="meta-chip" title="PoB2에는 1.0 트리와 규칙이 아직 없습니다. 1.0 프리뷰 규칙은 간이 추정에만 들어갑니다.">
-              1.0 프리뷰 규칙 미반영
+          {precise && fullDps !== null && fullDps > 0 && (
+            <span className="meta-chip gold num" title="Full DPS 포함 체크된 스킬 그룹의 합산 초당 피해량">
+              합산 Full DPS {fmtCompact(fullDps)}
             </span>
           )}
-          {incomplete && (
+          {trustTier === 'scoped_only' && (
             <span className="meta-chip" title={report.calculation.limitations.join(' · ')}>
               제한 {report.calculation.limitations.length}건
             </span>

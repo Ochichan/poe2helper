@@ -154,6 +154,11 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
     store.pob2Bundle.tree.version !== '1_0' &&
     isCompleteBuildState(store.pob2State),
   );
+  const pobNativeAvailable = Boolean(
+    store.pob2Bundle &&
+    store.pobPrecise?.view.available &&
+    isCompleteBuildState(store.pob2State),
+  );
   const effectiveGear = useMemo(
     () => isCompleteBuildState(store.pob2State) ? resolveEffectiveGear(store.pob2State) : null,
     [store.pob2State],
@@ -369,7 +374,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
               {completeBuild && <button type="button" className="btn btn-sm" disabled={searching || budgetEx === null || priced.length === 0} onClick={() => void handleBudgetSearch()}>
                 {searching ? '조합 계산 중…' : '예산 조합 찾기'}
               </button>}
-              {completeBuild && <button type="button" className="btn btn-jade-outline btn-sm" disabled={budgetEx === null || priced.length === 0} onClick={() => {
+              {(completeBuild || pobNativeAvailable) && <button type="button" className="btn btn-jade-outline btn-sm" disabled={budgetEx === null || priced.length === 0} onClick={() => {
                 if (budgetEx !== null) void store.sendAiMessage(buildListingComparisonPrompt(budgetEx, objective, minEleResPct === undefined ? '' : String(minEleResPct), effectiveRate), { openDrawer: true });
               }}><Sparkles size={13} /> AI에 비교 요청</button>}
             </div>

@@ -2,17 +2,21 @@ import { openAllowedExternalUrl } from '../services/aiBridge';
 import { useMemo, useState } from 'react';
 import { Archive, Check, ClipboardPaste, Copy, ExternalLink, Filter, Scale } from 'lucide-react';
 import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
+import { activeGearSet } from '../engine/activeGear';
 import {
   buildVendorRegexFromBuild,
   comparePastedItemAgainstSlot,
   computeSlotStatWeights,
   type TradeWeightObjective,
 } from '../engine/buildTradeEngine';
+import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
+import type { PobItemSwapPower } from '../types/pobPrecise';
 import { ListingCollectionPanel } from '../components/ListingCollectionPanel';
 import { TradeStatSearch } from '../components/TradeStatSearch';
+import { fmtCompact, fmtSigned, pobNum } from './build/pobFormat';
 
 interface BuildTradePanelProps {
   store: AppStore;
@@ -56,6 +60,9 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   const [pasteDraft, setPasteDraft] = useState<string>('');
   const [compareSlotOverride, setCompareSlotOverride] = useState<'auto' | GearSlotId>('auto');
+  const [pobSwapLoading, setPobSwapLoading] = useState(false);
+  const [pobSwapError, setPobSwapError] = useState<string | null>(null);
+  const [pobSwapResult, setPobSwapResult] = useState<PobItemSwapPower | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -97,25 +104,6 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     </>
   );
 
-  if (!report.calculation.completeDpsAvailable) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {shopLinks}
-        <section className="panel panel-body" role="status" aria-label="1.0 거래 계산 비활성">
-          <strong>장비 가중치·매물 비교 비활성</strong>
-          <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-            전체 DPS와 1.0 장비·보조 효과가 검증되기 전에는 거래 가중치, 업그레이드 판정, 최적화 URL을 만들지 않습니다.
-            붙여넣은 매물과 현재 장비는 변경되지 않습니다.
-          </p>
-        </section>
-      </div>
-    );
-  }
-
-  if (!weightReport) return null;
-
-  const tradeUrl = siteLang === 'kr' ? weightReport.tradeUrlKr : weightReport.tradeUrlGlobal;
-
   const handlePasteFromClipboard = async () => {
     const text = await readClipboard();
     if (text && text.trim().length > 10) {
@@ -127,6 +115,127 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       store.pushToast('gold', '직접 붙여넣기', '거래소나 인게임에서 Ctrl+C한 아이템 원문을 입력창에 붙여넣으세요.');
     }
   };
+
+  if (!report.calculation.completeDpsAvailable) {
+    const pobAvailable = Boolean(store.pobPrecise?.view.available);
+    const effectiveSlot = compareSlotOverride === 'auto'
+      ? (pasteDraft.trim() ? guessGearSlotFromItemText(pasteDraft) : slotId)
+      : compareSlotOverride;
+    const pobSlotName = (effectiveSlot === 'weapon' || effectiveSlot === 'offhand')
+      ? GEAR_SLOT_TO_POB_SLOT[effectiveSlot] + ['', ' Swap', ' Set 3'][activeGearSet(pob) - 1]
+      : GEAR_SLOT_TO_POB_SLOT[effectiveSlot];
+    const runPobSwapCompare = async () => {
+      if (!pasteDraft.trim() || !pobAvailable) return;
+      setPobSwapLoading(true);
+      setPobSwapError(null);
+      try {
+        const res = await store.pobPrecise.withBuild((call) =>
+          call<PobItemSwapPower>('itemSwapPower', { raw: pasteDraft, slot: pobSlotName }),
+        );
+        setPobSwapResult(res);
+      } catch (err) {
+        setPobSwapResult(null);
+        setPobSwapError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setPobSwapLoading(false);
+      }
+    };
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {shopLinks}
+        {pobAvailable ? (
+          <section className="panel panel-body" aria-label="PoB2 1.0 매물 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <strong>PoB2 1.0 매물 정밀 비교 (네이티브 엔진)</strong>
+                <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  거래소에서 복사한 아이템 원문을 붙여넣으면 내장 PoB2 1.0 엔진으로 장착 전후 DPS · EHP 변화를 바로 계산합니다.
+                </p>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => void handlePasteFromClipboard()}>
+                <ClipboardPaste size={13} /> 수동 클립보드 읽기
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <label className="calc-field" style={{ flex: '0 0 180px' }}>
+                비교 부위
+                <select
+                  className="select"
+                  value={compareSlotOverride}
+                  aria-label="PoB2 1.0 비교 부위"
+                  onChange={(e) => setCompareSlotOverride(e.target.value as 'auto' | GearSlotId)}
+                >
+                  <option value="auto">자동 판별</option>
+                  {GEAR_SLOTS.map((sid) => (
+                    <option key={sid} value={sid}>{GEAR_SLOT_LABELS_KO[sid]}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={pobSwapLoading || !pasteDraft.trim()}
+                onClick={() => void runPobSwapCompare()}
+              >
+                <Scale size={13} /> {pobSwapLoading ? 'PoB2 계산 중…' : 'PoB2로 비교 계산'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setPasteDraft(SAMPLE_LISTING_TEXT)}
+              >
+                예시 마법봉 넣기
+              </button>
+            </div>
+            <textarea
+              className="textarea mono"
+              rows={6}
+              aria-label="PoB2 1.0 비교할 아이템 원문"
+              placeholder="인게임/거래소에서 Ctrl+C한 아이템 원문을 붙여넣으세요…"
+              value={pasteDraft}
+              onChange={(e) => setPasteDraft(e.target.value)}
+            />
+            {pobSwapError && <div role="alert" style={{ color: 'var(--crimson)', fontSize: 12.5 }}>{pobSwapError}</div>}
+            {pobSwapResult && (
+              <div className="metric-strip">
+                <div className="metric-cell">
+                  <span className="kpi-label">대상 · {pobSwapResult.parsed.name || pobSlotName}</span>
+                  <span className="kpi-value gold num">
+                    DPS {fmtSigned(pobNum(pobSwapResult.pct, 'CombinedDPS') ?? 0)}%
+                  </span>
+                  <span className="kpi-meta">
+                    변화 {fmtCompact(pobNum(pobSwapResult.deltas, 'CombinedDPS'))} ({fmtCompact(pobNum(pobSwapResult.base, 'CombinedDPS'))} → {fmtCompact(pobNum(pobSwapResult.with, 'CombinedDPS'))})
+                  </span>
+                </div>
+                <div className="metric-cell">
+                  <span className="kpi-label">유효 생명력 (EHP)</span>
+                  <span className="kpi-value jade num">
+                    EHP {fmtSigned(pobNum(pobSwapResult.pct, 'TotalEHP') ?? 0)}%
+                  </span>
+                  <span className="kpi-meta">
+                    변화 {fmtCompact(pobNum(pobSwapResult.deltas, 'TotalEHP'))} ({fmtCompact(pobNum(pobSwapResult.base, 'TotalEHP'))} → {fmtCompact(pobNum(pobSwapResult.with, 'TotalEHP'))})
+                  </span>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section className="panel panel-body" role="status" aria-label="1.0 거래 계산 비활성">
+            <strong>장비 가중치·매물 비교 비활성</strong>
+            <p style={{ margin: '6px 0 0', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              전체 DPS와 1.0 장비·보조 효과가 검증되기 전에는 거래 가중치, 업그레이드 판정, 최적화 URL을 만들지 않습니다.
+              붙여넣은 매물과 현재 장비는 변경되지 않습니다.
+            </p>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  if (!weightReport) return null;
+
+  const tradeUrl = siteLang === 'kr' ? weightReport.tradeUrlKr : weightReport.tradeUrlGlobal;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

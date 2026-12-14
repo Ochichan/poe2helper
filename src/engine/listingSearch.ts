@@ -37,6 +37,7 @@ export interface ListingBuild {
   picks: Array<{ listingId: string; slotId: GearSlotId }>;
   costEx: number;
   metrics: ListingMetrics;
+  warnings?: string[];
 }
 
 export interface ListingSearchResult {

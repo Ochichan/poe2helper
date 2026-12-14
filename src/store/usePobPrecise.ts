@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { exportPob2XmlDetailed, pob2VerificationBlockers } from '../engine/pob2XmlCodec';
 import { hasPob2Engine, pob2Exclusive, pob2Status } from '../services/pob2Bridge';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
-import type { Pob2BuildState } from '../types/pob2';
+import type { CalculationTrustTier, Pob2BuildState } from '../types/pob2';
 import type { PobLoadResult, PobOutputs, PobPreciseView } from '../types/pobPrecise';
 
 export type PobEngineJob<T> = (call: <R>(method: string, args?: unknown) => Promise<R>) => Promise<T>;
@@ -95,14 +95,51 @@ export function requestPreciseOutputs(build: { xml: string; fingerprint: string 
   });
 }
 
+const NON_FATAL_EXPORT_WARNING = /PoB2가 읽지 못하는 줄|내보내지 않았습니다/;
+const FATAL_LOAD_WARNING = /malformed|could not load|unknown tree|invalid/i;
+
+export function isPobEngineCompatible(
+  engineTreeVersion: string | null | undefined,
+  buildTreeVersion: string | null | undefined,
+  patchMode: Pob2BuildState['patchMode'],
+): boolean {
+  const target = patchMode === '1.0' || buildTreeVersion === '1_0' ? '1_0' : '0_5';
+  if (!engineTreeVersion) return true;
+  if (engineTreeVersion === '1_0') return target === '0_5' || target === '1_0';
+  return target === engineTreeVersion;
+}
+
+export function resolveCalculationTrustTier(opts: {
+  completeDpsAvailable: boolean;
+  hasPreciseOutputs: boolean;
+}): CalculationTrustTier {
+  if (opts.completeDpsAvailable) return 'cross_verified';
+  if (opts.hasPreciseOutputs) return 'pob2_native';
+  return 'scoped_only';
+}
+
+export function isNonFatalPobExportWarning(message: string): boolean {
+  return NON_FATAL_EXPORT_WARNING.test(message);
+}
+
+export function isFatalPobLoadWarning(message: string): boolean {
+  return FATAL_LOAD_WARNING.test(message);
+}
+
 /** Run against the build captured when a search started, including outside the build tab. */
 export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>, acceptLoadWarning?: (message: string) => boolean): Promise<T> {
   const blockers = pob2VerificationBlockers(state);
   if (blockers.length) throw new Error(blockers.join(' · '));
   const { xml, warnings } = exportPob2XmlDetailed(state, bundle);
-  if (warnings.length) throw new Error(warnings.join(' · '));
+  const fatalExportWarnings = warnings.filter(message => !isNonFatalPobExportWarning(message));
+  if (fatalExportWarnings.length) throw new Error(fatalExportWarnings.join(' · '));
   return pob2Exclusive(call => runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
-    const errors = loaded?.warnings.filter(message => !acceptLoadWarning?.(message));
+    const errors = loaded?.warnings.filter(message => {
+      if (acceptLoadWarning?.(message)) return false;
+      // When no custom filter is given, tolerate minor non-fatal PoB2 warnings (unrecognized mod line, unused passives, etc.)
+      if (!acceptLoadWarning) return isFatalPobLoadWarning(message);
+      return true;
+    });
     if (errors?.length) throw new Error(errors.join(' · '));
     return job(run);
   }));
@@ -119,23 +156,44 @@ const INITIAL_VIEW: PobPreciseView = {
   error: null,
   calcMs: null,
   pobCommit: null,
+  calculationTreeVersion: null,
   epoch: 0,
 };
 
 export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | null, enabled = true): PobPreciseApi {
   const installed = useMemo(() => hasPob2Engine(), []);
-  const compatible = bundle?.tree.version === '0_5' && (state.patchMode ?? '0.5') === '0.5';
+  const [engineTreeVersion, setEngineTreeVersion] = useState<string | null>(null);
+  const compatible = Boolean(bundle) && isPobEngineCompatible(engineTreeVersion, bundle?.tree.version, state.patchMode);
   const available = installed && compatible;
   const [view, setView] = useState<PobPreciseView>(() => ({
     ...INITIAL_VIEW,
     available,
     state: available ? 'idle' : 'unavailable',
-    error: installed && !compatible ? '내장 PoB2 정밀 엔진은 0.5 계산 데이터와만 호환됩니다.' : null,
+    error: installed && bundle && !compatible ? `내장 PoB2 엔진(${engineTreeVersion ?? '?'})이 빌드 버전과 호환되지 않습니다.` : null,
   }));
   const [nonce, setNonce] = useState(0);
   // Allows refresh() (e.g. CLI) to compute once while enabled is false.
   const [forced, setForced] = useState(false);
   const resultFingerprint = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!installed) return;
+    let cancelled = false;
+    void pob2Status().then((status) => {
+      if (cancelled) return;
+      const version = status.calculationTreeVersion ?? '1_0';
+      setEngineTreeVersion(version);
+      setView((v) => ({
+        ...v,
+        pobCommit: status.pobCommit,
+        calculationTreeVersion: status.calculationTreeVersion ?? null,
+        error: v.error ?? status.lastError,
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [installed]);
 
   useEffect(() => {
     if (!available) invalidatePobPreciseResultCache(resultFingerprint);
@@ -145,12 +203,13 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
           ...INITIAL_VIEW,
           available: false,
           state: 'unavailable',
-          error: installed && !compatible ? '내장 PoB2 정밀 엔진은 0.5 계산 데이터와만 호환됩니다.' : null,
+          calculationTreeVersion: engineTreeVersion,
+          error: installed && bundle && !compatible ? `내장 PoB2 엔진(${engineTreeVersion ?? '?'})이 빌드 버전과 호환되지 않습니다.` : null,
         };
       }
       return current.available ? current : { ...current, available: true, state: 'idle', error: null };
     });
-  }, [available, compatible, installed]);
+  }, [available, bundle, compatible, engineTreeVersion, installed]);
 
   const exported = useMemo(() => {
     if (!available || !(enabled || forced) || !bundle) return null;
@@ -181,17 +240,6 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   }, [state]);
 
   useEffect(() => {
-    if (!available) return;
-    let cancelled = false;
-    void pob2Status().then((status) => {
-      if (!cancelled) setView((v) => ({ ...v, pobCommit: status.pobCommit, error: v.error ?? status.lastError }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [available]);
-
-  useEffect(() => {
     if (!exported) return;
     if (!exported.xml) {
       setView((v) => ({ ...v, state: 'error', error: exported.warnings.join(' · ') || 'PoB2 XML을 만들지 못했습니다.', outputs: null, summary: null, stale: true }));
@@ -216,7 +264,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
             stale: false,
             outputs,
             summary: loaded?.summary ?? v.summary,
-            loadWarnings: [...new Set([...exported.warnings, ...(loaded?.warnings ?? v.loadWarnings)])],
+            loadWarnings: [...new Set([...exported.warnings, ...(loaded?.warnings ?? [])])],
             error: null,
             calcMs: Math.round(performance.now() - started),
             epoch: v.epoch + 1,

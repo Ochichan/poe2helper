@@ -1,14 +1,14 @@
 {
-  "repo": "Ochichan/PathOfBuilding-PoE2",
+  "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
   "branch": "dev",
-  "commit": "8909711e5eb8ff5fd212d4787eb84cf1f380eb1c",
-  "files": 1004,
-  "rawBytes": 39600149,
+  "commit": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "files": 1278,
+  "rawBytes": 47487975,
   "calculation": {
-    "treeVersion": "0_5",
+    "treeVersion": "1_0",
     "gamePatch": null,
     "coverage": "pob2-generated-data-at-commit"
   },
-  "bundleSha256": "5d7e01ae5e98283ea3a0f85a02ad5fcba7e5a21d83d04f3b48d1093003537a6a",
-  "containerSha256": "e1694506266308e8a7816094b48670d4be33b577422299f62aadeb2b600048be"
+  "bundleSha256": "1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5",
+  "containerSha256": "6633e5f325d2fdf1832901edcc19c2d9531a4b5289cdcd8d85ef5f64e84551a1"
 }

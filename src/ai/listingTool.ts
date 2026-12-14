@@ -4,7 +4,7 @@ import { prepareListingQuotes, searchListings, type ListingMetrics, type Listing
 import { verifyListingShortlist } from '../engine/listingVerification';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { exportPob2XmlDetailed } from '../engine/pob2XmlCodec';
-import { withPobBuildState } from '../store/usePobPrecise';
+import { isNonFatalPobExportWarning, withPobBuildState } from '../store/usePobPrecise';
 import type { AppStore } from '../store/useAppStore';
 import type { BuildProposalDelta } from '../types/ai';
 import { listingOperations } from './listingOperations';
@@ -67,7 +67,9 @@ export async function runListingTool(
     let attempted = 0;
     let verified = 0;
     let rejected: Array<{ index: number; reason: string }> = [];
-    const exportWarnings = usePrecise ? exportPob2XmlDetailed(base, bundle).warnings : [];
+    const exportWarnings = usePrecise
+      ? exportPob2XmlDetailed(base, bundle).warnings.filter((w) => !isNonFatalPobExportWarning(w))
+      : [];
     const verify = usePrecise && !exportWarnings.length;
     if (verify) {
       opts.onProgress?.('상위 조합을 PoB2로 다시 계산하는 중…');

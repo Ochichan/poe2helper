@@ -169,12 +169,12 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     });
   });
 
-  it('downgrades unsupported inputs and never sends a 1.0 state to the 0.5 PoB2 VM', () => {
+  it('downgrades unsupported inputs for TS estimator while allowing 1.0 states in native PoB2', () => {
     const unsupported = { ...cyclone(20), skills: [{ ...cyclone(20).skills[0], supportIds: ['SupportBrutalityPlayerTwo'] }] };
     const info = calculationRuntimeInfo(bundle.tree, bundle.gems, bundle.socketables, unsupported);
     expect(info.confidence).toBe('partial');
     expect(info.limitations).toContain('one or more enabled supports are outside verified 1.0 coverage');
-    expect(pob2VerificationBlockers(unsupported)).toContainEqual(expect.stringContaining('0.5 기준'));
+    expect(pob2VerificationBlockers(unsupported)).toEqual([]);
   });
 
   it('keeps a verified unlinked primary baseline when linked supports are outside coverage', () => {

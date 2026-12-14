@@ -81,7 +81,7 @@ describe('special crafting bases', () => {
   it('keeps source IDs unique and searches the verified modifier family', () => {
     const ids = [...db.mods, ...special].map(m => m.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const [slot, n] of Object.entries({ Jewel: 377, Flask: 78, Charm: 51, Waystone: 108 })) {
+    for (const [slot, n] of Object.entries({ Jewel: 398, Flask: 78, Charm: 51, Waystone: 108 })) {
       expect(special.filter(m => m.slot === slot)).toHaveLength(n);
     }
     const hits = searchCraftCatalog(craftCatalog(db, null), '경로석', 'special');

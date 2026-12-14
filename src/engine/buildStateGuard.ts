@@ -349,7 +349,10 @@ export function isCompleteBuildState(value: unknown): value is Pob2BuildState {
             setup.disabledSupportIndices.every((idx) => isWholeInRange(idx, 0, 4)))) &&
         (setup.grantedBySlot === undefined || GEAR_SLOTS.includes(setup.grantedBySlot as GearSlotId)) &&
         (setup.grantedWeaponSet === undefined || setup.grantedWeaponSet === 1 || setup.grantedWeaponSet === 2 || setup.grantedWeaponSet === 3) &&
-        (setup.count === undefined || isWholeInRange(setup.count, 1, 50)),
+        (setup.count === undefined || isWholeInRange(setup.count, 1, 100)) &&
+        (setup.dpsCount === undefined || isWholeInRange(setup.dpsCount, 1, 100)) &&
+        (setup.skillPart === undefined || isWholeInRange(setup.skillPart, 1, 100)) &&
+        (setup.statSet === undefined || isWholeInRange(setup.statSet, 1, 100)),
     ) &&
     isFormatDiagnostics(value.formatDiagnostics) &&
     isPassivePointBudget(value.passivePointBudget) &&

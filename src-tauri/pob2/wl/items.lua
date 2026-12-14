@@ -1397,7 +1397,9 @@ end
 function wl.methods.slotNames(args)
 	local tab = itemsTab()
 	local spec = wl.build().spec
-	local secondSet = tab.activeItemSet and tab.activeItemSet.useSecondWeaponSet
+	local activeSet = (tab.activeItemSet and tab.activeItemSet.weaponSet)
+		or (tab.activeItemSet and tab.activeItemSet.useSecondWeaponSet and 2)
+		or 1
 	local out = { }
 	for _, slot in ipairs(tab.orderedSlots) do
 		local kind = slotKind(slot)
@@ -1409,7 +1411,7 @@ function wl.methods.slotNames(args)
 		end
 		if include then
 			local item = slot.selItemId and slot.selItemId ~= 0 and tab.items[slot.selItemId] or nil
-			local setActive = slot.weaponSet == nil or slot.weaponSet == (secondSet and 2 or 1)
+			local setActive = slot.weaponSet == nil or slot.weaponSet == activeSet
 			local active = setActive
 			if kind == "flask" or kind == "charm" then
 				active = setActive and (slot.active and true or false) and item ~= nil

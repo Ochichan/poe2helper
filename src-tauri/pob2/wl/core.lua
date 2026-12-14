@@ -305,11 +305,12 @@ local function not_counted()
 	local b = wl.build()
 	local out = {}
 	local tab = b.itemsTab
-	local second = tab.activeItemSet and tab.activeItemSet.useSecondWeaponSet
+	local activeSet = (tab.activeItemSet and tab.activeItemSet.weaponSet)
+		or (tab.activeItemSet and tab.activeItemSet.useSecondWeaponSet and 2)
+		or 1
 	for _, slot in ipairs(tab.orderedSlots) do
 		local skip = slot.inactive
-			or (slot.weaponSet == 1 and second)
-			or (slot.weaponSet == 2 and not second)
+			or (slot.weaponSet ~= nil and slot.weaponSet ~= activeSet)
 		local item = not skip and slot.selItemId and slot.selItemId ~= 0 and tab.items[slot.selItemId]
 		if item then
 			for _, field in ipairs(MOD_LINE_FIELDS) do
@@ -366,12 +367,31 @@ local function socket_groups()
 				isSupport = gem_support_flag(g),
 			}
 		end
-		local display = null
 		local list = group.displaySkillList
-		if list and list[group.mainActiveSkill or 1] and list[group.mainActiveSkill or 1].activeEffect then
-			display = plain(b.calcsTab.calcs.getActiveSkillDisplayName(list[group.mainActiveSkill or 1]))
+		local activeSkill = list and list[group.mainActiveSkill or 1]
+		local effect = activeSkill and activeSkill.activeEffect
+		local ge = effect and effect.grantedEffect
+		local src = effect and effect.srcInstance
+		if effect then
+			display = plain(b.calcsTab.calcs.getActiveSkillDisplayName(activeSkill))
 		elseif group.displayLabel then
 			display = plain(group.displayLabel)
+		end
+		local parts = {}
+		local part = null
+		if ge and ge.parts and #ge.parts > 1 then
+			for pi, p in ipairs(ge.parts) do
+				parts[#parts + 1] = { index = pi, name = plain(p.name or "") }
+			end
+			part = (src and src.skillPart) or 1
+		end
+		local statSets = {}
+		local statSet = null
+		if ge and ge.statSets and #ge.statSets > 1 then
+			for si, s in ipairs(ge.statSets) do
+				statSets[#statSets + 1] = { index = si, label = plain(s.label or "") }
+			end
+			statSet = (src and src.statSet and src.statSet[ge.id]) or 1
 		end
 		out[#out + 1] = {
 			index = i,
@@ -379,7 +399,15 @@ local function socket_groups()
 			slot = group.slot or null,
 			enabled = group.enabled == true,
 			includeInFullDPS = group.includeInFullDPS == true,
+			count = group.groupCount or 1,
+			set1 = group.set1 ~= false,
+			set2 = group.set2 ~= false,
+			set3 = group.set3 == true,
 			mainActiveSkill = group.mainActiveSkill or 1,
+			part = part,
+			parts = parts,
+			statSet = statSet,
+			statSets = statSets,
 			gems = gems,
 			displaySkillName = display,
 		}
@@ -481,21 +509,37 @@ function M.setMainSkill(args)
 		rollback()
 		error("activeSkill " .. tostring(args.activeSkill) .. " does not exist in socket group " .. args.socketGroup, 0)
 	end
-	if args.statSet ~= nil then
+	if args.statSet ~= nil or args.part ~= nil then
 		local active = list[group.mainActiveSkill or 1]
 		local effect = active and active.activeEffect
 		local ge = effect and effect.grantedEffect
 		local statSets = ge and ge.statSets
+		local parts = ge and ge.parts
 		local src = effect and effect.srcInstance
-		if not effect or not ge or not statSets or not src or type(args.statSet) ~= "number" or args.statSet ~= math.floor(args.statSet) or not statSets[args.statSet] then
-			rollback()
-			error("statSet " .. tostring(args.statSet) .. " does not exist for the main skill", 0)
+		if args.statSet ~= nil then
+			if not effect or not ge or not statSets or not src or type(args.statSet) ~= "number" or args.statSet ~= math.floor(args.statSet) or not statSets[args.statSet] then
+				rollback()
+				error("statSet " .. tostring(args.statSet) .. " does not exist for the main skill", 0)
+			end
 		end
-		-- Same write the sidebar statSet dropdown performs.
+		if args.part ~= nil then
+			local count = parts and #parts or 0
+			if not effect or not ge or not src or type(args.part) ~= "number" or args.part ~= math.floor(args.part) or args.part < 1 or args.part > count or count < 2 then
+				rollback()
+				error("part " .. tostring(args.part) .. " does not exist for the main skill", 0)
+			end
+		end
 		local prevStatSet = src.statSet
 		local prevVal = prevStatSet and prevStatSet[ge.id]
-		src.statSet = src.statSet or {}
-		src.statSet[ge.id] = args.statSet
+		local prevPart = src.skillPart
+		if args.statSet ~= nil then
+			-- Same write the sidebar statSet dropdown performs.
+			src.statSet = src.statSet or {}
+			src.statSet[ge.id] = args.statSet
+		end
+		if args.part ~= nil then
+			src.skillPart = args.part
+		end
 		b.modFlag = true
 		local ok2, err2 = pcall(wl.recalc)
 		if not ok2 then
@@ -504,6 +548,7 @@ function M.setMainSkill(args)
 			else
 				prevStatSet[ge.id] = prevVal
 			end
+			src.skillPart = prevPart
 			rollback()
 			error(err2, 0)
 		end
