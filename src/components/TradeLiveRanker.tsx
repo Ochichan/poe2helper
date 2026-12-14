@@ -1,0 +1,548 @@
+import {
+  Clock,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Search,
+  ShoppingCart,
+  Sparkles,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
+import type { TradeWeightObjective } from '../engine/buildTradeEngine';
+import {
+  computePob2SlotStatWeights,
+  rankLiveListingsWithPob2,
+  type Pob2ItemSwapRunner,
+  type Pob2SlotWeightsReport,
+  type RankedTrade2Candidate,
+} from '../engine/pob2TradeWeights';
+import { convertTrade2EntriesToPobListings, toPob2EnglishItemText } from '../engine/trade2ItemToPob';
+import { buildWeightedSumTrade2Query, ensureTradeQueryStatDictionary } from '../engine/tradeQueryBuilder';
+import { openAllowedExternalUrl } from '../services/aiBridge';
+import { writeClipboard } from '../services/nativeBridge';
+import {
+  buildTrade2BrowserUrl,
+  getTrade2RateLimitStatus,
+  searchAndFetchTrade2Listings,
+  subscribeTrade2RateLimit,
+  type Trade2RateLimitStatus,
+  type Trade2Realm,
+} from '../services/trade2Client';
+import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
+import type { AppStore } from '../store/useAppStore';
+import { fingerprintOf } from '../store/usePobPrecise';
+import type { GearSlotId } from '../types/pob2';
+import type { PobItemSwapPower } from '../types/pobPrecise';
+import { fmtSigned } from '../views/build/pobFormat';
+
+export interface TradeLiveRankerProps {
+  store: AppStore;
+  slotId?: GearSlotId;
+  objective?: TradeWeightObjective;
+  maxExaltPrice?: number;
+  realm?: Trade2Realm;
+}
+
+const SLOTS: readonly GearSlotId[] = [
+  'weapon',
+  'offhand',
+  'helmet',
+  'body_armour',
+  'gloves',
+  'boots',
+  'amulet',
+  'ring_1',
+  'ring_2',
+  'belt',
+];
+
+export function TradeLiveRanker({
+  store,
+  slotId: controlledSlotId,
+  objective: controlledObjective,
+  maxExaltPrice: controlledMaxExalt,
+  realm: controlledRealm,
+}: TradeLiveRankerProps) {
+  const [slotId, setSlotId] = useState<GearSlotId>(controlledSlotId ?? 'weapon');
+  const [objective, setObjective] = useState<TradeWeightObjective>(controlledObjective ?? 'balanced');
+  const [maxExalt, setMaxExalt] = useState<number>(controlledMaxExalt ?? 100);
+  const [realm, setRealm] = useState<Trade2Realm>(controlledRealm ?? 'kakao');
+  const [securableOnly, setSecurableOnly] = useState<boolean>(true);
+  const [customWeights, setCustomWeights] = useState<Record<string, { enabled: boolean; weight: number }>>({});
+  const [weightsReport, setWeightsReport] = useState<Pob2SlotWeightsReport | null>(null);
+  const [computingWeights, setComputingWeights] = useState(false);
+
+  const [searching, setSearching] = useState(false);
+  const [progressText, setProgressText] = useState<string>('');
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
+  const [ranked, setRanked] = useState<RankedTrade2Candidate[]>([]);
+  const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[] | undefined>(undefined);
+  const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
+
+  useEffect(() => {
+    if (controlledSlotId) setSlotId(controlledSlotId);
+  }, [controlledSlotId]);
+  useEffect(() => {
+    if (controlledObjective) setObjective(controlledObjective);
+  }, [controlledObjective]);
+  useEffect(() => {
+    if (controlledMaxExalt !== undefined) setMaxExalt(controlledMaxExalt);
+  }, [controlledMaxExalt]);
+  useEffect(() => {
+    if (controlledRealm) setRealm(controlledRealm);
+  }, [controlledRealm]);
+
+  useEffect(() => {
+    let active = true;
+    void ensureTradeQueryStatDictionary().then((entries) => {
+      if (active) setDictionary(entries);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setRateLimit(getTrade2RateLimitStatus(realm));
+    return subscribeTrade2RateLimit((next) => {
+      if (next.realm === realm) setRateLimit(next);
+    });
+  }, [realm]);
+
+  useEffect(() => {
+    if (!rateLimit.inCooldown) return;
+    const timer = window.setInterval(() => {
+      setRateLimit(getTrade2RateLimitStatus(realm));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [rateLimit.inCooldown, realm]);
+
+  const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
+  const buildRevision = useMemo(
+    () => fingerprintOf(JSON.stringify({ gear: store.pob2State.gear, nodes: store.pob2State.allocatedNodeIds, patch: store.pob2State.patchMode })),
+    [store.pob2State.gear, store.pob2State.allocatedNodeIds, store.pob2State.patchMode],
+  );
+
+  const runSwapPower: Pob2ItemSwapRunner | null = useMemo(() => {
+    if (!pobAvailable || !store.pobPrecise?.withBuild) return null;
+    return (raw, pobSlot) =>
+      store.pobPrecise.withBuild((call) => call<PobItemSwapPower>('itemSwapPower', { raw, slot: pobSlot }));
+  }, [pobAvailable, store.pobPrecise]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setComputingWeights(true);
+    void computePob2SlotStatWeights({
+      state: store.pob2State,
+      slotId,
+      objective,
+      buildRevision,
+      bundle: store.pob2Bundle,
+      report: store.pob2Report,
+      runItemSwapPower: runSwapPower,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setWeightsReport(res);
+        setCustomWeights({});
+      })
+      .finally(() => {
+        if (!cancelled) setComputingWeights(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [store.pob2State, slotId, objective, buildRevision, store.pob2Bundle, store.pob2Report, runSwapPower]);
+
+  const effectiveWeights = useMemo(() => {
+    if (!weightsReport) return [];
+    return weightsReport.weights.map((row) => {
+      const custom = customWeights[row.id];
+      const enabled = custom ? custom.enabled : row.tradeWeight > 0;
+      const weight = custom ? custom.weight : row.tradeWeight;
+      return { ...row, enabled, weight };
+    });
+  }, [weightsReport, customWeights]);
+
+  const weightedQuery = useMemo(() => {
+    const activeTerms = effectiveWeights
+      .filter((w) => w.enabled && w.weight > 0)
+      .slice(0, 8)
+      .map((w) => ({ statId: w.statId, weight: w.weight }));
+    return buildWeightedSumTrade2Query(slotId, activeTerms, {
+      securableOnly,
+      maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
+      minWeightedSum: weightsReport?.minWeightedSum ?? 30,
+    });
+  }, [effectiveWeights, slotId, securableOnly, maxExalt, weightsReport?.minWeightedSum]);
+
+  const browserUrl = useMemo(
+    () => buildTrade2BrowserUrl(store.selectedLeague, weightedQuery, realm),
+    [store.selectedLeague, weightedQuery, realm],
+  );
+
+  const divineRate = useMemo(
+    () => store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null,
+    [store.marketRates.items],
+  );
+
+  const handleSearchAndRank = async () => {
+    setSearching(true);
+    setSearchError(null);
+    setDesktopNoticeUrl(null);
+    setProgressText('공식 거래소 매물 검색 중…');
+    try {
+      const res = await searchAndFetchTrade2Listings(store.selectedLeague, weightedQuery, {
+        realm,
+        maxResults: 12,
+      });
+      setRateLimit(res.rateLimit);
+      if (!res.ok) {
+        setSearchError(res.error);
+        if (res.desktopRequired) setDesktopNoticeUrl(res.browserUrl);
+        setRanked([]);
+        return;
+      }
+
+      const listings = convertTrade2EntriesToPobListings(res.data.entries, {
+        divineExRate: divineRate,
+        marketRates: store.marketRates,
+      });
+      if (listings.length === 0) {
+        setRanked([]);
+        setSearchError('조건에 맞는 라이브 매물이 없습니다. 예산이나 최소 가중 합계를 조정해 보세요.');
+        return;
+      }
+
+      setProgressText(`PoB2 실측 순위 계산 중 (0/${listings.length})…`);
+      const scored = await rankLiveListingsWithPob2({
+        listings,
+        state: store.pob2State,
+        slotId,
+        objective,
+        bundle: store.pob2Bundle,
+        report: store.pob2Report,
+        dictionary,
+        runItemSwapPower: runSwapPower,
+        onProgress: (done, total) => setProgressText(`PoB2 실측 순위 계산 중 (${done}/${total})…`),
+      });
+      setRanked(scored);
+    } finally {
+      setSearching(false);
+      setProgressText('');
+    }
+  };
+
+  const handleCopyWhisper = async (candidate: RankedTrade2Candidate) => {
+    const whisper =
+      candidate.listing.whisper ??
+      `@${candidate.listing.accountName} Hi, I would like to buy your ${candidate.listing.name} listed for ${candidate.listing.priceAmount} ${candidate.listing.priceCurrency} in ${store.selectedLeague}`;
+    const ok = await writeClipboard(whisper);
+    store.pushToast(
+      ok ? 'jade' : 'crimson',
+      ok ? '거래 귓속말 복사 완료' : '귓속말 복사 실패',
+      candidate.listing.name,
+    );
+  };
+
+  const handleAddCandidateToCart = (candidate: RankedTrade2Candidate) => {
+    const priceEx = Math.max(1, candidate.listing.priceEx ?? candidate.listing.priceAmount ?? 1);
+    try {
+      store.addListingCandidate({
+        slotId,
+        rawText: toPob2EnglishItemText(candidate.listing.pobRawText, dictionary),
+        priceEx,
+      });
+      store.pushToast(
+        'jade',
+        '장바구니 후보 추가',
+        `${GEAR_SLOT_LABELS_KO[slotId]} · ${candidate.listing.name} (${priceEx.toLocaleString()} Ex)`,
+      );
+    } catch (err) {
+      store.pushToast('crimson', '장바구니 추가 실패', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <section className="panel" aria-label="PoB2 실측 가중치 및 라이브 매물 랭커">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 className="panel-title">
+            <Sparkles size={15} style={{ marginRight: 6, verticalAlign: -3, color: 'var(--gold)' }} />
+            PoB2 네이티브 스탯 가중치 · 라이브 매물 실측 순위
+          </h2>
+          <span className="panel-hint">
+            {weightsReport?.source === 'pob2'
+              ? 'PoB2 itemSwapPower 실측 기반 (1.0 / 0.5 모두 지원)'
+              : weightsReport?.source === 'ts_calc'
+                ? 'TS 계산기 기반 스탯 가중치'
+                : '부위별 기본 휴리스틱 가중치 (데스크톱 앱 연결 시 PoB2 실측 전환)'}
+          </span>
+        </div>
+
+        <div className="segmented" role="group" aria-label="라이브 랭커 목표">
+          {(
+            [
+              { id: 'balanced', label: '종합' },
+              { id: 'dps', label: 'DPS 우선' },
+              { id: 'ehp', label: 'EHP 우선' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`segmented-btn ${objective === opt.id ? 'active' : ''}`}
+              style={{ padding: '3px 9px', fontSize: 12 }}
+              onClick={() => setObjective(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, alignItems: 'end' }}>
+          <label className="calc-field">
+            대상 부위
+            <select
+              className="select"
+              aria-label="라이브 랭커 대상 부위"
+              value={slotId}
+              onChange={(e) => setSlotId(e.target.value as GearSlotId)}
+            >
+              {SLOTS.map((sid) => (
+                <option key={sid} value={sid}>
+                  {GEAR_SLOT_LABELS_KO[sid]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="calc-field">
+            최대 예산 (Ex)
+            <input
+              type="number"
+              min={0}
+              className="input num"
+              aria-label="라이브 랭커 최대 예산"
+              value={maxExalt || ''}
+              onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
+            />
+          </label>
+          <label className="calc-field">
+            거래소 서버
+            <select
+              className="select"
+              aria-label="라이브 랭커 거래소 서버"
+              value={realm}
+              onChange={(e) => setRealm(e.target.value as Trade2Realm)}
+            >
+              <option value="kakao">카카오 (한글)</option>
+              <option value="global">글로벌 (영문)</option>
+            </select>
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, paddingBottom: 7 }}>
+            <input
+              type="checkbox"
+              checked={securableOnly}
+              onChange={(e) => setSecurableOnly(e.target.checked)}
+            />
+            즉시 구매만
+          </label>
+        </div>
+
+        {/* Stat Weights Table with user-editable toggle & weight */}
+        {computingWeights && !weightsReport ? (
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>PoB2 부위별 한계 효율 계산 중…</div>
+        ) : (
+          <div className="table-x-scroll">
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>포함</th>
+                  <th>옵션</th>
+                  <th className="right">DPS 가중치</th>
+                  <th className="right">EHP 가중치</th>
+                  <th className="right">거래소 가중값</th>
+                </tr>
+              </thead>
+              <tbody>
+                {effectiveWeights.slice(0, 8).map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={row.enabled}
+                        aria-label={`${row.labelKo} 검색 포함`}
+                        onChange={(e) =>
+                          setCustomWeights((prev) => ({
+                            ...prev,
+                            [row.id]: { enabled: e.target.checked, weight: row.weight },
+                          }))
+                        }
+                      />
+                    </td>
+                    <td className="cell-strong">{row.labelKo}</td>
+                    <td className="right num" style={{ color: row.dpsGainPct > 0 ? 'var(--gold-bright)' : 'var(--text-muted)' }}>
+                      {fmtSigned(row.dpsGainPct)}%
+                    </td>
+                    <td className="right num" style={{ color: row.ehpGainPct > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+                      {fmtSigned(row.ehpGainPct)}%
+                    </td>
+                    <td className="right">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        className="input num"
+                        style={{ width: 68, padding: '2px 6px', fontSize: 12, textAlign: 'right' }}
+                        aria-label={`${row.labelKo} 가중값`}
+                        value={row.weight}
+                        onChange={(e) =>
+                          setCustomWeights((prev) => ({
+                            ...prev,
+                            [row.id]: { enabled: row.enabled, weight: Math.max(0, Number(e.target.value) || 0) },
+                          }))
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={searching || rateLimit.inCooldown}
+            onClick={() => void handleSearchAndRank()}
+          >
+            {searching ? (
+              <>
+                <RefreshCw size={13} /> {progressText || '검색 중…'}
+              </>
+            ) : rateLimit.inCooldown ? (
+              <>
+                <Clock size={13} /> 요청 대기 ({rateLimit.cooldownRemainingSec}초)
+              </>
+            ) : (
+              <>
+                <Search size={13} /> 실제 매물 검색 &amp; PoB2 실측 순위
+              </>
+            )}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(browserUrl)}>
+            <ExternalLink size={13} /> 공홈 가중합 검색 열기
+          </button>
+        </div>
+
+        {desktopNoticeUrl && (
+          <div className="panel-body" role="status" style={{ background: 'var(--bg-input)', borderRadius: 6 }}>
+            <p style={{ margin: '0 0 8px', fontSize: 12.5 }}>{searchError}</p>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void openAllowedExternalUrl(desktopNoticeUrl)}
+            >
+              <ExternalLink size={13} /> 공홈 거래소에서 열기
+            </button>
+          </div>
+        )}
+        {searchError && !desktopNoticeUrl && (
+          <div role="alert" style={{ color: 'var(--crimson)', fontSize: 12.5 }}>
+            {searchError}
+          </div>
+        )}
+
+        {ranked.length > 0 && (
+          <div className="table-x-scroll">
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>순위 · 매물</th>
+                  <th className="right">가격</th>
+                  <th className="right">+DPS%</th>
+                  <th className="right">+EHP%</th>
+                  <th className="right">효율(DPS%/Ex)</th>
+                  <th>요구/저항</th>
+                  <th className="right">작업</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ranked.map((cand, index) => (
+                  <tr key={cand.listing.id}>
+                    <td>
+                      <div className="cell-strong">
+                        #{index + 1} {cand.listing.name}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {cand.listing.baseType} · iLvl {cand.listing.ilvl} ·{' '}
+                        {cand.listing.securable ? '즉시구매' : '귓속말'}
+                      </div>
+                    </td>
+                    <td className="right num nowrap">
+                      {cand.listing.priceEx !== null
+                        ? `${cand.listing.priceEx.toLocaleString()} Ex`
+                        : `${cand.listing.priceAmount} ${cand.listing.priceCurrency}`}
+                    </td>
+                    <td className="right num nowrap" style={{ color: cand.dpsDeltaPct >= 0 ? 'var(--gold-bright)' : 'var(--crimson)' }}>
+                      {fmtSigned(cand.dpsDeltaPct)}%
+                    </td>
+                    <td className="right num nowrap" style={{ color: cand.ehpDeltaPct >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
+                      {fmtSigned(cand.ehpDeltaPct)}%
+                    </td>
+                    <td className="right num nowrap">
+                      {cand.dpsPerEx !== null ? cand.dpsPerEx.toFixed(2) : '—'}
+                    </td>
+                    <td className="nowrap">
+                      {cand.requirementsOk ? (
+                        <span className="tag tag-jade">
+                          충족 (원소 {fmtSigned(cand.eleResDeltaPct)}%)
+                        </span>
+                      ) : (
+                        <span className="tag tag-crimson">{cand.requirementNote ?? '요구치 부족'}</span>
+                      )}
+                    </td>
+                    <td className="right nowrap">
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title="공홈 열기"
+                          onClick={() => void openAllowedExternalUrl(browserUrl)}
+                        >
+                          <ExternalLink size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title="귓속말 복사"
+                          onClick={() => void handleCopyWhisper(cand)}
+                        >
+                          <Copy size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          title="장바구니 후보 추가"
+                          onClick={() => handleAddCandidateToCart(cand)}
+                        >
+                          <ShoppingCart size={12} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

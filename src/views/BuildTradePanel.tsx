@@ -15,6 +15,7 @@ import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
 import { ListingCollectionPanel } from '../components/ListingCollectionPanel';
+import { TradeLiveRanker } from '../components/TradeLiveRanker';
 import { TradeStatSearch } from '../components/TradeStatSearch';
 import { fmtCompact, fmtSigned, pobNum } from './build/pobFormat';
 
@@ -144,6 +145,13 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {shopLinks}
+        <TradeLiveRanker
+          store={store}
+          slotId={slotId}
+          objective={objective}
+          maxExaltPrice={maxExalt}
+          realm={siteLang === 'kr' ? 'kakao' : 'global'}
+        />
         {pobAvailable ? (
           <section className="panel panel-body" aria-label="PoB2 1.0 매물 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -240,6 +248,13 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {shopLinks}
+      <TradeLiveRanker
+        store={store}
+        slotId={slotId}
+        objective={objective}
+        maxExaltPrice={maxExalt}
+        realm={siteLang === 'kr' ? 'kakao' : 'global'}
+      />
       <div className="equal-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">
