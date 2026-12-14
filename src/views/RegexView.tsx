@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
-import { BookmarkPlus, Check, Copy, RotateCcw, Share2, Trash2 } from 'lucide-react';
-import { REGEX_OPTIONS, STARTER_REGEX_PRESETS } from '../data/regexData';
+import { ArrowLeftRight, BookmarkPlus, Check, Copy, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { REGEX_CATALOG_META, REGEX_OPTIONS, STARTER_REGEX_PRESETS, type RegexMode } from '../data/regexData';
 import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
+import { importExternalRegex } from '../engine/regexCompressor';
+import { adviseRegexForBuild, type BuildRegexAdvice } from '../engine/buildRegexAdvisor';
+import { currentResults } from '../engine/calculationEvidence';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
@@ -10,9 +13,21 @@ interface RegexViewProps {
   store: AppStore;
 }
 
+const MODE_LABELS: Record<RegexMode, string> = {
+  waystone: '경로석',
+  vendor: '상인',
+  tablet: '석판',
+  relic: '유물',
+  stash: '보관함',
+};
+
+const MODE_ORDER: RegexMode[] = ['waystone', 'vendor', 'tablet', 'relic', 'stash'];
+
 export function RegexView({ store }: RegexViewProps) {
-  const [mode, setMode] = useState<'waystone' | 'vendor' | 'tablet' | 'relic'>('waystone');
+  const [mode, setMode] = useState<RegexMode>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
+  const [compact, setCompact] = useState<boolean>(true);
+  const [optionFilter, setOptionFilter] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<string[]>(STARTER_REGEX_PRESETS[0].selectedIds);
   const [minPackSize, setMinPackSize] = useState<number>(25);
   const [minRarity, setMinRarity] = useState<number>(80);
@@ -21,6 +36,9 @@ export function RegexView({ store }: RegexViewProps) {
   const [customExclude, setCustomExclude] = useState<string>('');
   const [slotNameDraft, setSlotNameDraft] = useState<string>('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [externalDraft, setExternalDraft] = useState<string>('');
+  const [importNote, setImportNote] = useState<string>('');
+  const [buildAdvice, setBuildAdvice] = useState<BuildRegexAdvice | null>(null);
 
   const result = useMemo(
     () =>
@@ -33,12 +51,25 @@ export function RegexView({ store }: RegexViewProps) {
         minWaystoneDrop,
         customInclude,
         customExclude,
+        compact,
       }),
-    [mode, clientLang, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude],
+    [mode, clientLang, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude, compact],
   );
 
-  const modeOptions = useMemo(() => REGEX_OPTIONS.filter((o) => o.mode === mode), [mode]);
-  const excludeOptions = modeOptions.filter((o) => o.kind === 'exclude').slice(0, 8);
+  const modeOptions = useMemo(() => {
+    const q = optionFilter.trim().toLowerCase();
+    return REGEX_OPTIONS.filter(
+      (o) =>
+        o.mode === mode &&
+        (!q ||
+          o.labelKo.toLowerCase().includes(q) ||
+          o.labelEn.toLowerCase().includes(q) ||
+          (o.tokenKo ?? '').toLowerCase().includes(q) ||
+          o.token.toLowerCase().includes(q)),
+    );
+  }, [mode, optionFilter]);
+
+  const excludeOptions = modeOptions.filter((o) => o.kind === 'exclude');
   const includeOptions = modeOptions.filter((o) => o.kind === 'include');
 
   const toggleId = (id: string) => {
@@ -55,6 +86,35 @@ export function RegexView({ store }: RegexViewProps) {
     setMinWaystoneDrop(preset.minWaystoneDrop);
     setCustomInclude(preset.customInclude);
     setCustomExclude(preset.customExclude);
+    setBuildAdvice(null);
+  };
+
+  const handleApplyBuildAdvice = () => {
+    if (!store.pob2State) return;
+    const advice = adviseRegexForBuild({
+      mode,
+      state: store.pob2State,
+      report: store.pob2Report,
+      preciseOutputs: currentResults(store.pobPrecise?.view),
+    });
+    setSelectedIds(advice.recommendedIds);
+    setBuildAdvice(advice);
+  };
+
+  const handleImportExternal = () => {
+    if (!externalDraft.trim()) return;
+    const parsed = importExternalRegex(externalDraft, mode);
+    setSelectedIds(parsed.matchedOptionIds);
+    if (parsed.minPackSize > 0) setMinPackSize(parsed.minPackSize);
+    if (parsed.minRarity > 0) setMinRarity(parsed.minRarity);
+    if (parsed.minWaystoneDrop > 0) setMinWaystoneDrop(parsed.minWaystoneDrop);
+    setCustomInclude(parsed.unmatchedIncludes.join(', '));
+    setCustomExclude(parsed.unmatchedExcludes.join(', '));
+    const targetLang = parsed.detectedLang === 'en' ? 'ko' : 'en';
+    setClientLang(targetLang);
+    setImportNote(
+      `${parsed.detectedLang === 'en' ? '영문 → 한글' : '한글 → 영문'} 변환 완료 · 공식 옵션 ${parsed.matchedOptionIds.length}개 인식${parsed.unmatchedIncludes.length + parsed.unmatchedExcludes.length > 0 ? ` · 사용자 원문 ${parsed.unmatchedIncludes.length + parsed.unmatchedExcludes.length}개 유지` : ''}`,
+    );
   };
 
   const copyString = async (text: string, id: string) => {
@@ -67,7 +127,7 @@ export function RegexView({ store }: RegexViewProps) {
 
   const handleSaveSlot = () => {
     if (!result.regex) return;
-    const title = slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : mode === 'tablet' ? '석판' : '유물'} 커스텀 (${result.charCount}자)`;
+    const title = slotNameDraft.trim() || `${MODE_LABELS[mode]} 커스텀 (${result.charCount}자)`;
     store.saveRegexQuickslot({
       nameKo: title, mode, clientLang, regex: result.regex, selectedIds,
       minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
@@ -81,9 +141,9 @@ export function RegexView({ store }: RegexViewProps) {
         <div className="page-title-block">
           <h1 className="page-title">한글 · 영문 정규식 퀵슬롯 빌더</h1>
           <div className="inline-summary">
-            <span>무제한 개인 슬롯 저장</span>
+            <span>PoE2 1.0 공식 옵션 <strong className="num">{REGEX_CATALOG_META.totalCount}종</strong></span>
             <span className="inline-dot" />
-            <span>50자 안전권고 · 250자 상한선 자동 검증</span>
+            <span>최소 고유 부분문자열 250자 압축 · 한↔영 역변환</span>
           </div>
         </div>
 
@@ -95,7 +155,7 @@ export function RegexView({ store }: RegexViewProps) {
             onClick={() =>
               void store.createPublicShortLink(
                 'regex',
-                slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : mode === 'tablet' ? '석판' : '유물'} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
+                slotNameDraft.trim() || `${MODE_LABELS[mode]} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
                 `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
                 { mode, clientLang, regex: result.regex, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude },
               )
@@ -118,48 +178,24 @@ export function RegexView({ store }: RegexViewProps) {
 
       <nav className="page-tabbar" aria-label="정규식 대상 선택">
         <div className="underline-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'waystone'}
-            className={`underline-tab ${mode === 'waystone' ? 'active' : ''}`}
-            onClick={() => setMode('waystone')}
-          >
-            경로석
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'vendor'}
-            className={`underline-tab ${mode === 'vendor' ? 'active' : ''}`}
-            onClick={() => setMode('vendor')}
-          >
-            상인
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'tablet'}
-            className={`underline-tab ${mode === 'tablet' ? 'active' : ''}`}
-            onClick={() => setMode('tablet')}
-          >
-            석판
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'relic'}
-            className={`underline-tab ${mode === 'relic' ? 'active' : ''}`}
-            onClick={() => setMode('relic')}
-          >
-            유물
-          </button>
+          {MODE_ORDER.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              className={`underline-tab ${mode === m ? 'active' : ''}`}
+              onClick={() => { setMode(m); setBuildAdvice(null); }}
+            >
+              {MODE_LABELS[m]} <span className="panel-hint num" style={{ marginLeft: 4 }}>({REGEX_CATALOG_META.countsByMode[m]})</span>
+            </button>
+          ))}
         </div>
       </nav>
 
       <section className="panel panel-body" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 14 }}>생성된 검색 문자열</strong>
             <span
               className={`tag num ${
@@ -172,12 +208,16 @@ export function RegexView({ store }: RegexViewProps) {
             >
               {result.charCount} / {POE2_REGEX_MAX_CHARS}자
             </span>
-            {result.charCount > 50 && !result.overLimit && (
-              <span className="panel-hint">50자 초과 · 일부 구형 필터창에선 축약 권장</span>
+            {compact && (result.savedChars ?? 0) > 0 && (
+              <span className="tag tag-jade">압축 -{result.savedChars}자</span>
             )}
+            <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+              <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} />
+              250자 최소 압축
+            </label>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <div className="segmented" role="group" aria-label="게임 클라이언트 언어">
               <button
                 type="button"
@@ -196,7 +236,9 @@ export function RegexView({ store }: RegexViewProps) {
                 영문 클라
               </button>
             </div>
-            <span className="telemetry-divider" />
+            <button type="button" className="btn btn-sm" onClick={handleApplyBuildAdvice}>
+              <Sparkles size={13} /> 내 빌드 맞춤 선택
+            </button>
             <button
               type="button"
               className="btn btn-sm"
@@ -207,6 +249,7 @@ export function RegexView({ store }: RegexViewProps) {
                 setMinWaystoneDrop(0);
                 setCustomInclude('');
                 setCustomExclude('');
+                setBuildAdvice(null);
               }}
             >
               <RotateCcw size={13} />
@@ -237,6 +280,18 @@ export function RegexView({ store }: RegexViewProps) {
         <div className="regex-output-box" style={{ minHeight: 36, padding: '7px 12px' }} aria-live="polite">
           {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
         </div>
+
+        {buildAdvice && (
+          <div className="sub-card" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+            <strong>{buildAdvice.summaryKo}</strong>
+            <ul style={{ margin: '5px 0 0', paddingLeft: 18 }}>
+              {buildAdvice.reasons.slice(0, 6).map((r) => (
+                <li key={r.optionId} className="panel-hint">{r.reasonKo}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {result.overLimit && (
           <div className="sub-card" style={{ padding: 10 }} role="alert">
             <strong>{result.charCount}자라서 {result.splitProposal.length}개 검색으로 나눠야 합니다.</strong>
@@ -250,6 +305,24 @@ export function RegexView({ store }: RegexViewProps) {
             </div>
           </div>
         )}
+
+        <details className="sub-card">
+          <summary style={{ cursor: 'pointer', padding: '7px 12px', fontSize: 12.5 }}>
+            <ArrowLeftRight size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            외부 정규식(poe2.re 등) 붙여넣기 · 한↔영 자동 변환
+          </summary>
+          <div style={{ padding: '0 12px 10px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              className="input mono"
+              style={{ flex: '1 1 320px', fontSize: 12 }}
+              value={externalDraft}
+              onChange={(e) => setExternalDraft(e.target.value)}
+              placeholder='예: "!pene|less rec|burnin" "rare m"'
+            />
+            <button type="button" className="btn btn-sm" onClick={handleImportExternal}>옵션 인식 및 언어 전환</button>
+            {importNote && <span role="status" className="panel-hint">{importNote}</span>}
+          </div>
+        </details>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -281,15 +354,30 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </section>
 
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <label style={{ position: 'relative', flex: '1 1 280px', maxWidth: 420 }}>
+          <span className="sr-only">옵션 검색</span>
+          <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 9, color: 'var(--text-muted)' }} />
+          <input
+            className="input"
+            style={{ width: '100%', paddingLeft: 31 }}
+            value={optionFilter}
+            onChange={(e) => setOptionFilter(e.target.value)}
+            placeholder={`${MODE_LABELS[mode]} 옵션 검색 (한글 · 영문)`}
+          />
+        </label>
+        <span className="panel-hint">표시 중 {modeOptions.length}개 · 선택 {selectedIds.filter((id) => REGEX_OPTIONS.some((o) => o.id === id && o.mode === mode)).length}개</span>
+      </div>
+
       <div className="equal-split">
         <section className="panel stretch-panel">
           <div className="panel-header" style={{ padding: '9px 16px' }}>
-            <h2 className="panel-title">제외할 위험 옵션</h2>
+            <h2 className="panel-title">제외할 위험 옵션 ({excludeOptions.length})</h2>
             <span className="tag tag-crimson">창고에서 숨김</span>
           </div>
           <div className="panel-body panel-grow" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 9 }}>
             {excludeOptions.length > 0 ? (
-              <div className="chip-grid" style={{ gap: 6 }}>
+              <div className="chip-grid" style={{ gap: 6, maxHeight: 340, overflowY: 'auto' }}>
                 {excludeOptions.map((opt) => {
                   const active = selectedIds.includes(opt.id);
                   return (
@@ -333,11 +421,11 @@ export function RegexView({ store }: RegexViewProps) {
 
         <section className="panel stretch-panel">
           <div className="panel-header" style={{ padding: '9px 16px' }}>
-            <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치</h2>
+            <h2 className="panel-title">포함할 핵심 옵션 · 최소 수치 ({includeOptions.length})</h2>
             <span className="tag tag-jade">하이라이트</span>
           </div>
           <div className="panel-body panel-grow" style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 9 }}>
-            <div className="chip-grid" style={{ gap: 6 }}>
+            <div className="chip-grid" style={{ gap: 6, maxHeight: 340, overflowY: 'auto' }}>
               {includeOptions.map((opt) => {
                 const active = selectedIds.includes(opt.id);
                 return (
@@ -414,6 +502,7 @@ export function RegexView({ store }: RegexViewProps) {
       </div>
 
       <OfficialLaunchFilterPanel
+        store={store}
         onCopy={async (condition, label) => {
           const copied = await writeClipboard(condition);
           store.pushToast(

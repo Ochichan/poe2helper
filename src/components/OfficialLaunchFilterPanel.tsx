@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, FileUp, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
 import officialLaunchData from '../data/officialLaunchBaseTypes.json';
 import { downloadFilterFile } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
 import {
   buildOfficialLaunchFilterCondition,
   createOfficialFilterPreset,
@@ -16,6 +17,21 @@ import {
   type OfficialLaunchFilterEntry,
   type OfficialLaunchFilterGroup,
 } from '../engine/officialLaunchFilter';
+import {
+  validateFilterAst,
+  type FilterDocumentAst,
+  type FilterEvaluationItem,
+  type FilterStrictnessId,
+} from '../engine/filterAst';
+import { diffFilterDocuments, parsePoe2Filter, serializePoe2Filter } from '../engine/filterParser';
+import {
+  createFilterTestCorpus200,
+  createPoe2FilterPreset,
+  FILTER_STRICTNESS_META,
+} from '../engine/filterPresets10';
+import { applyMarketTiering, type MarketTieringResult } from '../engine/filterMarketTiering';
+import { injectBuildAwareFilterRules } from '../engine/filterBuildRules';
+import { FilterDropPreview } from './FilterDropPreview';
 
 interface CatalogEntry extends OfficialLaunchFilterEntry {
   id: string;
@@ -31,10 +47,11 @@ interface CatalogGroup extends OfficialLaunchFilterGroup {
 
 interface OfficialLaunchFilterPanelProps {
   onCopy: (condition: string, label: string) => Promise<boolean>;
+  store?: AppStore;
 }
 
 const launchCatalog = officialLaunchData as {
-  source: { url: string; title: string; publishedAt: string };
+  source: { url: string; title: string; publishedAt: string; postId?: number };
   categories: CatalogGroup[];
 };
 
@@ -54,6 +71,8 @@ const FILTER_SAMPLES: OfficialFilterItem[] = [
   { className: 'Boots', baseType: 'Rawhide Boots', rarity: 'Normal', itemLevel: 12, identified: true },
   { className: 'Unknown', baseType: 'Future Base', rarity: 'Normal', itemLevel: 1, identified: false },
 ];
+
+const STRICTNESS_ORDER: FilterStrictnessId[] = ['soft', 'regular', 'semi-strict', 'strict', 'uber-strict'];
 
 function loadFilterDraft(): OfficialFilterDocument {
   if (typeof window === 'undefined') return createOfficialFilterPreset('regular');
@@ -79,6 +98,25 @@ function parsePreviewItem(raw: string): OfficialFilterItem | null {
   return className || baseType ? { className: className || 'Unknown', baseType, rarity, itemLevel: level, identified: !/unidentified|미확인/i.test(raw) } : null;
 }
 
+function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
+  const base = parsePreviewItem(raw);
+  if (!base) return null;
+  const wsTier = Number(raw.match(/^(?:Waystone Tier|경로석 티어):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
+  const quality = Number(raw.match(/^(?:Quality|퀄리티):\s*\+?(\d+)%/mi)?.[1] ?? 0) || undefined;
+  const stack = Number(raw.match(/^(?:Stack Size|스택 크기):\s*(\d+)/mi)?.[1] ?? 1) || 1;
+  const socketsMatch = raw.match(/^(?:Sockets|홈):\s*(.+)$/mi)?.[1];
+  const sockets = socketsMatch ? socketsMatch.trim().split(/\s+/).filter(Boolean).length : undefined;
+  return {
+    ...base,
+    waystoneTier: wsTier,
+    quality,
+    stackSize: stack,
+    sockets,
+    corrupted: /corrupted|타락/i.test(raw),
+    fracturedItem: /fractured|분열됨/i.test(raw),
+  };
+}
+
 function hexToRgb(value: string): [number, number, number] {
   const normalized = value.replace('#', '').padEnd(6, '0').slice(0, 6);
   return [0, 2, 4].map(offset => Number.parseInt(normalized.slice(offset, offset + 2), 16)) as [number, number, number];
@@ -102,7 +140,7 @@ function statusLabel(entry: CatalogEntry): string {
   return '신규';
 }
 
-export function OfficialLaunchFilterPanel({ onCopy }: OfficialLaunchFilterPanelProps) {
+export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilterPanelProps) {
   const [activeSection, setActiveSection] = useState<(typeof FILTER_SECTIONS)[number]>('Item Class Changes');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -111,10 +149,31 @@ export function OfficialLaunchFilterPanel({ onCopy }: OfficialLaunchFilterPanelP
   const [filename, setFilename] = useState('wraeclast-ledger-regular.filter');
   const [previewText, setPreviewText] = useState('');
   const [exportStatus, setExportStatus] = useState('');
+
+  // Phase 1 AST v2 Filter Studio state (5 strictness tiers, market auto-tiering, build rules, external .filter import)
+  const [astDoc, setAstDoc] = useState<FilterDocumentAst>(() => createPoe2FilterPreset('semi-strict'));
+  const [astFilename, setAstFilename] = useState('wraeclast-1.0-semi-strict.filter');
+  const [astExportStatus, setAstExportStatus] = useState('');
+  const [importFilterDraft, setImportFilterDraft] = useState('');
+  const [importStatus, setImportStatus] = useState('');
+  const [marketTierPreview, setMarketTierPreview] = useState<MarketTieringResult | null>(null);
+  const [show20Drops, setShow20Drops] = useState(false);
+
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
   const validation = useMemo(() => validateOfficialFilter(filterDocument), [filterDocument]);
+  const astValidation = useMemo(() => validateFilterAst(astDoc), [astDoc]);
   const pastedPreview = useMemo(() => parsePreviewItem(previewText), [previewText]);
+  const pastedAstPreview = useMemo(() => parseAstPreviewItem(previewText), [previewText]);
   const previewItems = pastedPreview ? [pastedPreview, ...FILTER_SAMPLES] : FILTER_SAMPLES;
+
+  const dropShowcase20 = useMemo(() => {
+    const corpus = createFilterTestCorpus200();
+    // Pick 20 representative items spanning Currency S/A/B/C, Waystones T15/T8/T2, Omen, Relic, Tablet, Uniques, Fractured, Salvage, Low Normal
+    const picks = [0, 1, 5, 12, 22, 32, 37, 42, 47, 48, 52, 57, 58, 60, 65, 80, 120, 130, 160, 190]
+      .map((i) => corpus[i])
+      .filter((x): x is FilterEvaluationItem => Boolean(x));
+    return pastedAstPreview ? [pastedAstPreview, ...picks] : picks;
+  }, [pastedAstPreview]);
 
   useEffect(() => {
     try {
@@ -128,6 +187,70 @@ export function OfficialLaunchFilterPanel({ onCopy }: OfficialLaunchFilterPanelP
     const next = createOfficialFilterPreset(presetId, coreDraft.split(',').map(value => value.trim()).filter(Boolean));
     setFilterDocument(next);
     setFilename(`wraeclast-ledger-${presetId}.filter`);
+  };
+
+  const applyAstStrictness = (strictness: FilterStrictnessId) => {
+    const cores = coreDraft.split(',').map((v) => v.trim()).filter(Boolean);
+    const next = createPoe2FilterPreset(strictness, cores);
+    setAstDoc(next);
+    setAstFilename(`wraeclast-1.0-${strictness}.filter`);
+    setMarketTierPreview(null);
+    setImportStatus('');
+  };
+
+  const handleInjectBuildRules = () => {
+    if (!store?.pob2State) return;
+    const next = injectBuildAwareFilterRules(astDoc, { state: store.pob2State });
+    setAstDoc(next);
+    setCoreDraft(next.coreBaseTypes.join(', '));
+    setImportStatus(`내 빌드(${store.pob2State.buildName || store.pob2State.classId}) 핵심 베이스 ${next.coreBaseTypes.length}개·주력 무기 규칙을 반영했습니다.`);
+  };
+
+  const handlePreviewMarketTiering = () => {
+    if (!store?.marketRates) {
+      setImportStatus('현재 로드된 리그 시세가 없습니다. 시세를 갱신한 뒤 다시 시도하세요.');
+      return;
+    }
+    const res = applyMarketTiering(astDoc, store.marketRates);
+    setMarketTierPreview(res);
+  };
+
+  const handleApplyMarketTiering = () => {
+    if (!marketTierPreview) return;
+    setAstDoc(marketTierPreview.document);
+    setImportStatus(`시세 티어링 적용 완료 (${marketTierPreview.league} · 변경 ${marketTierPreview.changes.length}건)`);
+    setMarketTierPreview(null);
+  };
+
+  const handleImportExternalFilter = () => {
+    if (!importFilterDraft.trim()) return;
+    try {
+      const parsed = parsePoe2Filter(importFilterDraft, '외부 가져오기');
+      const diffs = diffFilterDocuments(astDoc, parsed, dropShowcase20);
+      setAstDoc(parsed);
+      setImportStatus(`외부 .filter 파싱 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변화 ${diffs.length}건`);
+    } catch (error) {
+      setImportStatus(`필터 파싱 오류: ${String(error)}`);
+    }
+  };
+
+  const downloadAstFilter = async () => {
+    if (!astValidation.valid) return;
+    if (!astFilename.trim()) {
+      setAstExportStatus('저장 취소: 파일 이름을 입력하지 않았습니다.');
+      return;
+    }
+    try {
+      const text = serializePoe2Filter(astDoc);
+      const result = await downloadFilterFile(safeOfficialFilterFilename(astFilename), text);
+      setAstExportStatus(
+        result.destination === 'downloads'
+          ? `다운로드 폴더에 새 1.0 고도화 필터 저장: ${result.path}`
+          : `브라우저 다운로드 요청: ${result.path}`,
+      );
+    } catch (error) {
+      setAstExportStatus(`저장 실패: ${String(error)}`);
+    }
   };
 
   const updateRule = (ruleId: string, patch: Partial<OfficialFilterRule>) => {
@@ -204,6 +327,109 @@ export function OfficialLaunchFilterPanel({ onCopy }: OfficialLaunchFilterPanelP
 
   return (
     <>
+    <section className="panel" aria-label="PoE 2 1.0 5단계 고도화 필터 스튜디오">
+      <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h2 className="panel-title">PoE 2 1.0 5단계 필터 스튜디오 (AST v2 · 시세 티어링 · 외부 .filter 가져오기)</h2>
+          <p className="panel-hint" style={{ margin: '4px 0 0' }}>
+            WaystoneTier · Sockets · Quality · StackSize · Fractured · PlayEffect · MinimapIcon · Continue 전수 문법 지원
+          </p>
+        </div>
+        <span className={`tag ${astValidation.valid ? 'tag-jade' : 'tag-crimson'}`}>
+          {astValidation.valid ? `AST 검증 통과 · 규칙 ${astDoc.rules.filter(r => r.enabled).length}개` : `오류 ${astValidation.errors.length}건`}
+        </span>
+      </div>
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {STRICTNESS_ORDER.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`btn btn-sm ${astDoc.strictness === id ? 'btn-primary' : ''}`}
+              title={FILTER_STRICTNESS_META[id].summaryKo}
+              onClick={() => applyAstStrictness(id)}
+            >
+              {FILTER_STRICTNESS_META[id].labelKo}
+            </button>
+          ))}
+        </div>
+        <p className="panel-hint" style={{ margin: 0 }}>{FILTER_STRICTNESS_META[astDoc.strictness].summaryKo}</p>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {store?.pob2State && (
+            <button type="button" className="btn btn-sm" onClick={handleInjectBuildRules}>
+              <Sparkles size={13} /> 내 빌드 핵심 베이스·무기 자동 주입
+            </button>
+          )}
+          {store?.marketRates && (
+            <button type="button" className="btn btn-sm" onClick={handlePreviewMarketTiering}>
+              <TrendingUp size={13} /> 실시간 시세 자동 티어링 미리보기
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => setShow20Drops((v) => !v)}>
+            {show20Drops ? '드롭 시뮬 접기' : '맵 드롭 20종 시각·알림음 시뮬 보기'}
+          </button>
+        </div>
+
+        {importStatus && <p role="status" className="panel-hint" style={{ margin: 0 }}>{importStatus}</p>}
+
+        {marketTierPreview && (
+          <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong>시세 자동 티어링 변경 미리보기 ({marketTierPreview.league} · S ≥ {marketTierPreview.thresholds.tierSEx}Ex / A ≥ {marketTierPreview.thresholds.tierAEx}Ex / B ≥ {marketTierPreview.thresholds.tierBEx}Ex)</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={handleApplyMarketTiering}>변경 {marketTierPreview.changes.length}건 적용</button>
+                <button type="button" className="btn btn-sm" onClick={() => setMarketTierPreview(null)}>취소</button>
+              </div>
+            </div>
+            {marketTierPreview.changes.length === 0 ? (
+              <span className="panel-hint">현재 프리셋과 시세 티어가 이미 일치합니다.</span>
+            ) : (
+              <div style={{ display: 'grid', gap: 4, maxHeight: 140, overflowY: 'auto', fontSize: 12 }}>
+                {marketTierPreview.changes.slice(0, 20).map((row) => (
+                  <div key={`${row.kind}-${row.nameEn}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span>{row.nameKo || row.nameEn} <span className="panel-hint">({row.priceEx} Ex)</span></span>
+                    <span className="mono">{row.beforeTier} → <strong>{row.afterTier}</strong></span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {show20Drops && (
+          <div className="sub-card" style={{ padding: 12 }}>
+            <FilterDropPreview document={astDoc} items={dropShowcase20} />
+          </div>
+        )}
+
+        <details className="sub-card">
+          <summary style={{ cursor: 'pointer', padding: '9px 12px', fontSize: 13 }}>
+            <FileUp size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            기존 .filter 파일 불러오기 (NeverSink · 외부 필터 편집/검증)
+          </summary>
+          <div style={{ padding: '0 12px 12px', display: 'grid', gap: 8 }}>
+            <textarea
+              className="input mono"
+              style={{ width: '100%', minHeight: 96, fontSize: 11.5 }}
+              value={importFilterDraft}
+              onChange={(e) => setImportFilterDraft(e.target.value)}
+              placeholder={'Show\n  Class == "Stackable Currency"\n  BaseType == "Divine Orb"\n  SetFontSize 45\n  PlayEffect Red'}
+            />
+            <button type="button" className="btn btn-sm" onClick={handleImportExternalFilter}>AST로 불러오기 및 20종 Diff 확인</button>
+          </div>
+        </details>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input className="input" style={{ flex: '1 1 240px' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="고도화 필터 파일명" />
+          <button type="button" className="btn btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
+            <Download size={14} /> 5단계 고도화 .filter 다운로드
+          </button>
+          {astExportStatus && <span role="status" className="panel-hint">{astExportStatus}</span>}
+        </div>
+      </div>
+    </section>
+
     <section className="panel" aria-label="완성 아이템 필터 편집기">
       <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>

@@ -192,7 +192,7 @@ export interface LeagueOption {
 export interface SavedRegexSlot {
   id: string;
   nameKo: string;
-  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash';
   clientLang: 'ko' | 'en';
   regex: string;
   selectedIds?: string[];
@@ -541,7 +541,7 @@ export interface TradeWatchItem {
 
 export interface RegexPreset {
   id: string;
-  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash';
   nameKo: string;
   nameEn: string;
   selectedIds: string[];
