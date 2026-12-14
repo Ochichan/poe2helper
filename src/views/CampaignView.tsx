@@ -13,6 +13,7 @@ import { DeathAnalysisPanel } from './DeathAnalysisPanel';
 import { CampaignSessionPanel } from '../components/CampaignSessionPanel';
 import { MapRunLedgerPanel } from '../components/MapRunLedgerPanel';
 import { MapProfitDashboard } from './MapProfitDashboard';
+import { CampaignPaceAndLayoutPanel } from '../components/CampaignPaceAndLayoutPanel';
 
 interface CampaignViewProps {
   store: AppStore;
@@ -460,6 +461,8 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             ))}
           </section>
+
+          <CampaignPaceAndLayoutPanel store={store} />
         </>
       )}
 

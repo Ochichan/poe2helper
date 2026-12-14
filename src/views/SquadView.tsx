@@ -11,6 +11,7 @@ import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { CommunityHubPanel } from './CommunityHubPanel';
 import { MetaDemandPanel } from './MetaDemandPanel';
+import { PartySynergySimPanel } from '../components/PartySynergySimPanel';
 
 export type SquadSubTab = 'squad' | 'hub' | 'meta' | 'launch';
 
@@ -578,6 +579,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
               </div>
             </div>
           </section>
+
+          <PartySynergySimPanel store={store} />
         </>
       ) : (
         <div className="two-col-split">

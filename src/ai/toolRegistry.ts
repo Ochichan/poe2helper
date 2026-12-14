@@ -61,6 +61,12 @@ import { weaponSetScenario } from '../engine/weaponSetScenario';
 import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
+import { adviseRegexForBuild } from '../engine/buildRegexAdvisor';
+import { evaluateFilterAst, validateFilterAst, type FilterStrictnessId } from '../engine/filterAst';
+import { createFilterTestCorpus200, createPoe2FilterPreset } from '../engine/filterPresets10';
+import { injectBuildAwareFilterRules } from '../engine/filterBuildRules';
+import { calibrateAffixWeightFromTrials, evaluateCraftVsBuyDecision } from '../engine/craftWeightCalibration';
+import { PARTY_BUFF_CATALOG_10, simulatePartySynergy, type PartyMemberSetup } from '../engine/partyPobSim';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 import type { AppStore } from '../store/useAppStore';
 import { inspectA2uiEnvelopeBatch } from './a2ui/processor';
@@ -303,6 +309,70 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
     },
   },
   {
+    name: 'generate_build_filter_preview',
+    description: '현재 PoB2 빌드의 핵심 베이스·주력 무기·제작 목표를 주입한 5단계 PoE 2 1.0 AST 필터를 생성하고 200종 드롭 미리보기 통계를 반환합니다 (읽기 전용).',
+    parameters: {
+      type: 'object',
+      properties: {
+        strictness: { type: 'string', enum: ['soft', 'regular', 'semi-strict', 'strict', 'uber-strict'] },
+        craftTargetBase: { type: 'string' },
+        craftMinIlvl: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'advise_waystone_regex',
+    description: '현재 빌드의 방어 구조(ES/방어/회피)·저항·스킬 기반으로 경로석/석판/유물/상점/보관함 150종 카탈로그 추천 및 250자 압축 정규식을 생성합니다 (읽기 전용).',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['waystone', 'vendor', 'tablet', 'relic', 'stash'] },
+        lang: { type: 'string', enum: ['ko', 'en'] },
+        compact: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'evaluate_craft_program',
+    description: '제작 기대/P50/P90 비용과 거래소 매물가 손익 판정 및 선택적 베이지안 시행 로그 가중치 보정을 계산합니다 (읽기 전용).',
+    parameters: {
+      type: 'object',
+      properties: {
+        craftExpectedEx: { type: 'number' },
+        craftP50Ex: { type: 'number' },
+        craftP90Ex: { type: 'number' },
+        buyMarketEx: { type: 'number' },
+        pobDpsGainPct: { type: 'number' },
+        priorWeight: { type: 'number' },
+        totalPoolWeight: { type: 'number' },
+        observedHits: { type: 'number' },
+        observedTrials: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'simulate_party_synergy',
+    description: '파티원 오라·저주·징표·깃발 구성으로 솔로 대비 파티 DPS/EHP/최대피격 상승과 중복·저주 상한 충돌을 시뮬레이션합니다 (읽기 전용).',
+    parameters: {
+      type: 'object',
+      properties: {
+        members: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              role: { type: 'string', enum: ['carry', 'aurabot', 'cursebot', 'tank_banner', 'culler', 'boss_killer'] },
+              buffIds: { type: 'array', items: { type: 'string' } },
+              curseLimit: { type: 'number' },
+              auraEffectPct: { type: 'number' },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
     name: 'search_poe2_knowledge',
     description: 'PoE 2 1.0 리그 치트시트(11종), 아틀라스 패시브 요약, 사망 로그 분석, 시세 정보를 조회합니다.',
     parameters: {
@@ -400,6 +470,10 @@ const TOOL_LABELS_KO: Record<string, string> = {
   optimize_listing_combinations: '저장한 매물 조합 비교',
   compare_item_text: '붙여넣기 매물 비교',
   generate_vendor_regex: '맞춤 정규식 생성',
+  generate_build_filter_preview: '빌드 연동 1.0 필터 미리보기',
+  advise_waystone_regex: '빌드 맞춤 경로석·150종 정규식 추천',
+  evaluate_craft_program: '제작 vs 구매 · 베이지안 보정 평가',
+  simulate_party_synergy: '파티 오라·저주 시너지 시뮬레이션',
   search_poe2_knowledge: '1.0 지식·사망·시세 조회',
   propose_build_changes: '빌드 변경 시뮬레이션 제안',
   render_a2ui_surface: 'A2UI 위젯 렌더링',
@@ -1209,6 +1283,152 @@ export function executeAiTool(
           labelKo,
           summaryKo: `${res.charCount}/250자 정규식 생성 완료`,
           data: res,
+        };
+      }
+
+      case 'generate_build_filter_preview': {
+        const strictnessRaw = String(args.strictness ?? 'regular');
+        const strictness: FilterStrictnessId = (['soft', 'regular', 'semi-strict', 'strict', 'uber-strict'] as const).includes(
+          strictnessRaw as FilterStrictnessId,
+        )
+          ? (strictnessRaw as FilterStrictnessId)
+          : 'regular';
+        const baseDoc = createPoe2FilterPreset(strictness, []);
+        const injected = injectBuildAwareFilterRules(baseDoc, {
+          state: pob,
+          craftTargetBase: typeof args.craftTargetBase === 'string' ? args.craftTargetBase : null,
+          craftMinIlvl: typeof args.craftMinIlvl === 'number' ? args.craftMinIlvl : null,
+        });
+        const validation = validateFilterAst(injected);
+        const corpus = createFilterTestCorpus200();
+        const shownCount = corpus.filter((item) => evaluateFilterAst(injected, item).action === 'Show').length;
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${strictness} 필터 생성 (200종 중 ${shownCount}종 표시 · 핵심 베이스 ${injected.coreBaseTypes.length}종)`,
+          data: {
+            strictness,
+            valid: validation.valid,
+            ruleCount: injected.rules.length,
+            coreBaseTypes: injected.coreBaseTypes,
+            corpusTotal: corpus.length,
+            corpusShown: shownCount,
+            corpusHidden: corpus.length - shownCount,
+            warnings: validation.warnings,
+          },
+        };
+      }
+
+      case 'advise_waystone_regex': {
+        const modeRaw = String(args.mode ?? 'waystone');
+        const mode = (['waystone', 'vendor', 'tablet', 'relic', 'stash'] as const).includes(
+          modeRaw as 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash',
+        )
+          ? (modeRaw as 'waystone' | 'vendor' | 'tablet' | 'relic' | 'stash')
+          : 'waystone';
+        const lang = args.lang === 'en' ? 'en' : 'ko';
+        const compact = args.compact !== false;
+        const advice = adviseRegexForBuild({
+          mode,
+          state: pob,
+          report: store.pob2Report,
+          preciseOutputs: store.pobPrecise?.view?.outputs ?? null,
+        });
+        const built = buildPoe2Regex({
+          mode,
+          clientLang: lang,
+          selectedIds: advice.recommendedIds,
+          minPackSize: 0,
+          minRarity: 0,
+          minWaystoneDrop: 0,
+          customInclude: '',
+          customExclude: '',
+          compact,
+        });
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `${advice.summaryKo} (${built.charCount}/250자${built.savedChars ? `, ${built.savedChars}자 압축` : ''})`,
+          data: {
+            mode,
+            lang,
+            compact,
+            regex: built.regex,
+            charCount: built.charCount,
+            savedChars: built.savedChars ?? 0,
+            summaryKo: advice.summaryKo,
+            reasons: advice.reasons,
+          },
+        };
+      }
+
+      case 'evaluate_craft_program': {
+        const decision = evaluateCraftVsBuyDecision({
+          craftExpectedEx: typeof args.craftExpectedEx === 'number' ? args.craftExpectedEx : null,
+          craftP50Ex: typeof args.craftP50Ex === 'number' ? args.craftP50Ex : null,
+          craftP90Ex: typeof args.craftP90Ex === 'number' ? args.craftP90Ex : null,
+          buyMarketEx: typeof args.buyMarketEx === 'number' ? args.buyMarketEx : null,
+          pobDpsGainPct: typeof args.pobDpsGainPct === 'number' ? args.pobDpsGainPct : null,
+        });
+        const calibration =
+          typeof args.priorWeight === 'number' && typeof args.totalPoolWeight === 'number'
+            ? calibrateAffixWeightFromTrials({
+                modId: 'ai-eval-mod',
+                priorWeight: args.priorWeight,
+                totalPoolWeight: args.totalPoolWeight,
+                observedHits: typeof args.observedHits === 'number' ? args.observedHits : 0,
+                observedTrials: typeof args.observedTrials === 'number' ? args.observedTrials : 0,
+              })
+            : null;
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: decision.headlineKo,
+          data: { decision, calibration },
+        };
+      }
+
+      case 'simulate_party_synergy': {
+        const pOut = store.pobPrecise?.view?.outputs?.player;
+        const rep = store.pob2Report;
+        const soloDps =
+          (typeof pOut?.CombinedDPS === 'number' && pOut.CombinedDPS > 0 ? pOut.CombinedDPS : null) ??
+          (rep?.effectiveDps && rep.effectiveDps > 0 ? rep.effectiveDps : 100_000);
+        const soloEhp =
+          (typeof pOut?.TotalEHP === 'number' && pOut.TotalEHP > 0 ? pOut.TotalEHP : null) ??
+          (rep?.overallEhp && rep.overallEhp > 0 ? rep.overallEhp : 25_000);
+        const soloMaxHit =
+          (typeof pOut?.PhysicalMaximumHitTaken === 'number' && pOut.PhysicalMaximumHitTaken > 0 ? pOut.PhysicalMaximumHitTaken : null) ??
+          (rep?.physMaxHit && rep.physMaxHit > 0 ? rep.physMaxHit : 10_000);
+        const rawMembers = Array.isArray(args.members) ? args.members : [];
+        const members: PartyMemberSetup[] =
+          rawMembers.length > 0
+            ? rawMembers.map((m, idx) => {
+                const row = (m && typeof m === 'object' ? m : {}) as Record<string, unknown>;
+                return {
+                  id: `m-${idx + 1}`,
+                  name: typeof row.name === 'string' ? row.name : `파티원 ${idx + 1}`,
+                  role: (['carry', 'aurabot', 'cursebot', 'tank_banner', 'culler', 'boss_killer'].includes(String(row.role))
+                    ? row.role
+                    : 'aurabot') as PartyMemberSetup['role'],
+                  buffIds: Array.isArray(row.buffIds) ? row.buffIds.filter((x): x is string => typeof x === 'string') : [],
+                  curseLimit: typeof row.curseLimit === 'number' ? row.curseLimit : undefined,
+                  auraEffectPct: typeof row.auraEffectPct === 'number' ? row.auraEffectPct : undefined,
+                };
+              })
+            : [
+                { id: 'm-1', name: '오라 서포터', role: 'aurabot', buffIds: ['sceptre-malice', 'sceptre-discipline', 'ally-damage-presence'], auraEffectPct: 25 },
+                { id: 'm-2', name: '저주 서포터', role: 'cursebot', buffIds: ['curse-conductivity', 'debuff-shock-exposure'], curseLimit: 2 },
+              ];
+        const sim = simulatePartySynergy({ soloDps, soloEhp, soloMaxHit, members });
+        return {
+          ok: true,
+          labelKo,
+          summaryKo: `파티 시너지 DPS +${sim.dpsGainPct}% · EHP +${sim.ehpGainPct}% · 충돌 ${sim.conflicts.length}건`,
+          data: {
+            ...sim,
+            availableBuffCatalogCount: PARTY_BUFF_CATALOG_10.length,
+          },
         };
       }
 

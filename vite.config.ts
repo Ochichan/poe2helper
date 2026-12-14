@@ -47,7 +47,7 @@ export default defineConfig({
             return 'data-launch-guides';
           }
           if (/\/src\/data\/(poe2AnointSource|pob2CodecGemIds10)\.json$/.test(id)) return 'data-anoint-gems';
-          if (/\/src\/data\/(bloodforgedSuffixes|poe2AtlasSource|exchangeItems10|launchTreeClassOverrides|regexCatalog10|bossCombatCatalog10)\.json$/.test(id)) {
+          if (/\/src\/data\/(bloodforgedSuffixes|poe2AtlasSource|exchangeItems10|launchTreeClassOverrides|regexCatalog10|bossCombatCatalog10|curatedBenchmarks10)\.json$/.test(id)) {
             return 'data-world-tables';
           }
           if (/\/src\/data\/(pobLabelsKo|cheatsheetData|campaignZoneGuide|poe2ItemCatalog|campaignData|conquestData|reforgeData|squadData|tradeData)\.ts$/.test(id)) {

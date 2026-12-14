@@ -1287,6 +1287,10 @@ describe('Invariant 6: GGG ToS 3.30.0 Boundary (Static + Runtime + 500 URL Fuzz)
       optimize_listing_combinations: { budgetEx: 10 },
       compare_item_text: { rawText: SAMPLE_CLIPBOARD_ITEMS[0].text },
       generate_vendor_regex: { lang: 'ko' },
+      generate_build_filter_preview: { strictness: 'semi-strict' },
+      advise_waystone_regex: { mode: 'waystone', lang: 'ko', compact: true },
+      evaluate_craft_program: { craftExpectedEx: 40, craftP50Ex: 30, craftP90Ex: 70, buyMarketEx: 60 },
+      simulate_party_synergy: { members: [{ name: '오라봇', role: 'aurabot', buffIds: ['sceptre-malice'] }] },
       search_poe2_knowledge: { topic: 'cheatsheets', query: '' },
       propose_build_changes: {
         titleKo: '테스트',
