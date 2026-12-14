@@ -35,6 +35,7 @@ import { AiConnectionModal } from './AiConnectionModal';
 import { AuthModal } from './AuthModal';
 import { CommandPalette } from './CommandPalette';
 import { CommanderCountdown, ZoneElapsed } from './LiveClock';
+import { QuickCheatsheetModal } from './QuickCheatsheetModal';
 import { UpdateModal } from './UpdateModal';
 import { useDismiss } from './useDismiss';
 
@@ -60,6 +61,7 @@ const NAV_ITEMS: Array<{ id: ViewId; label: string; icon: typeof Swords }> = [
 export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellProps) {
   const [openPopover, setOpenPopover] = useState<'dataset' | 'setup' | 'sim' | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickCheatOpen, setQuickCheatOpen] = useState(false);
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
   const updater = useAppUpdater();
@@ -69,7 +71,19 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat || e.shiftKey || document.querySelector('dialog[open]')) return;
+      if (e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('dialog[open]')) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable;
+        if (!isEditable) {
+          e.preventDefault();
+          setOpenPopover(null);
+          setPaletteOpen(false);
+          setQuickCheatOpen((v) => !v);
+        }
+        return;
+      }
+      if (e.shiftKey) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpenPopover(null);
@@ -659,6 +673,12 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onJumpToTreeNode={onJumpToTreeNode}
+      />
+
+      <QuickCheatsheetModal
+        store={store}
+        open={quickCheatOpen}
+        onClose={() => setQuickCheatOpen(false)}
       />
 
       {store.toastMessage && (

@@ -3,6 +3,7 @@ import { ExternalLink, MapPin, Pin, Search, Share2 } from 'lucide-react';
 import { entryMatchesProfile, searchCheatSheets } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
 import { CraftingReference, craftingSearchHits } from './CraftingReference';
+import { BossSurvivalCheatsheetPanel } from '../components/BossSurvivalCheatsheetPanel';
 import {
   BUILD_TAG_LABEL,
   CHEAT_CATEGORY_LABEL,
@@ -351,6 +352,8 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
               );
             })}
           </div>
+
+          <BossSurvivalCheatsheetPanel store={store} />
 
           <section className="panel">
             <div className="panel-header">

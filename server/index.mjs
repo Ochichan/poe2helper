@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createSquadDb, DEFAULT_SQUAD_ID } from './db.mjs';
+import { createMarketArchive } from './marketArchive.mjs';
 import { createServerPob2Compute } from './pob2Compute.mjs';
 import { renderSharePreviewHtml } from './sharePreview.mjs';
 
@@ -620,6 +621,10 @@ export function createSquadServer(options = {}) {
   });
 
   const checkRateLimit = createRateLimiter(disableRateLimit);
+  const marketArchivePath =
+    options.marketArchivePath ??
+    (options.dbPath && options.dbPath !== ':memory:' ? `${options.dbPath}.market.sqlite` : ':memory:');
+  const marketArchive = createMarketArchive(marketArchivePath);
   const pob2Compute = createServerPob2Compute({
     enabled: options.enableServerPob2 ?? process.env.ENABLE_SERVER_POB2 === '1',
     bundleDir: options.pob2BundleDir,
@@ -1207,7 +1212,26 @@ export function createSquadServer(options = {}) {
       if (pathname === '/api/market/rates' && method === 'GET') {
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         const rates = await getMarketRates(league, url.searchParams.get('expanded') === '1');
+        if (rates?.isLive) {
+          try {
+            marketArchive.recordRatesPayload(rates);
+          } catch {
+            // Never block live rate responses on archive write failure.
+          }
+        }
         sendJson(res, 200, rates);
+        return;
+      }
+
+      if (pathname === '/api/market/history' && method === 'GET') {
+        const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
+        const itemId = url.searchParams.get('item') || '';
+        const days = Number(url.searchParams.get('days') || 30);
+        if (!itemId) {
+          sendJson(res, 200, { league, items: marketArchive.listArchivedItems(league) });
+          return;
+        }
+        sendJson(res, 200, marketArchive.queryHistory({ league, itemId, days }));
         return;
       }
 
@@ -1650,9 +1674,10 @@ export function createSquadServer(options = {}) {
 
   server.on('close', () => {
     pob2Compute.close();
+    marketArchive.close();
   });
 
-  return { server, store, pob2Compute };
+  return { server, store, pob2Compute, marketArchive };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

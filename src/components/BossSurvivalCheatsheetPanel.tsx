@@ -1,0 +1,94 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react';
+import type { AppStore } from '../store/useAppStore';
+import { evaluateBossSurvival, type BossCombatProfile } from '../engine/bossSurvivalCheck';
+
+interface BossSurvivalCheatsheetPanelProps {
+  store: AppStore;
+  compact?: boolean;
+}
+
+const TIER_TABS: Array<{ id: BossCombatProfile['tier'] | 'all'; labelKo: string }> = [
+  { id: 'all', labelKo: '전체 (13)' },
+  { id: 'pinnacle', labelKo: '피너클 (5)' },
+  { id: 'conqueror', labelKo: '1.0 정복자 (1)' },
+  { id: 'trial', labelKo: '전직 시련 (2)' },
+  { id: 'campaign', labelKo: '캠페인 1~6막 (5)' },
+];
+
+export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurvivalCheatsheetPanelProps) {
+  const [tier, setTier] = useState<BossCombatProfile['tier'] | 'all'>('pinnacle');
+
+  const evaluations = useMemo(
+    () =>
+      evaluateBossSurvival({
+        report: store.pob2Report,
+        preciseOutputs: store.pobPrecise.view.outputs,
+        tierFilter: tier,
+      }),
+    [store.pob2Report, store.pobPrecise.view.outputs, tier],
+  );
+
+  const sourceLabel = store.pobPrecise.view.outputs ? 'PoB2 정밀 MaxHit' : '내장 추정 MaxHit';
+
+  return (
+    <section className="panel" aria-label="내 빌드 보스 MaxHit 생존 교차 진단">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h3 className="panel-title">
+            <ShieldCheck size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            내 빌드 보스 MaxHit · 저항 교차 진단 ({store.pob2State.buildName || store.pob2State.classId})
+          </h3>
+          <p className="panel-hint" style={{ margin: '3px 0 0' }}>
+            현재 활성 빌드의 {sourceLabel}과 4대 저항을 보스별 피해 속성·관통·권장 컷과 실시간 대조합니다.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {TIER_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`btn btn-sm ${tier === t.id ? 'btn-primary' : ''}`}
+              onClick={() => setTier(t.id)}
+            >
+              {t.labelKo}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-body" style={{ display: 'grid', gap: 8, maxHeight: compact ? 360 : undefined, overflowY: compact ? 'auto' : undefined }}>
+        {evaluations.map((ev) => {
+          const tagClass = ev.grade === '안전' ? 'tag-jade' : ev.grade === '주의' ? 'tag-gold' : 'tag-crimson';
+          return (
+            <div key={ev.boss.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className={`tag ${tagClass}`}>
+                    {ev.grade === '안전' ? <ShieldCheck size={12} /> : ev.grade === '주의' ? <AlertTriangle size={12} /> : <ShieldAlert size={12} />}
+                    {ev.grade} · 준비도 {ev.readinessPct}%
+                  </span>
+                  <strong>{ev.boss.nameKo}</strong>
+                  <span className="panel-hint">Lv.{ev.boss.areaLevel} · {ev.boss.damageTypes.join('/')}</span>
+                </div>
+                <span className="panel-hint mono">
+                  권장 화/냉/번/카 {ev.boss.recommendedRes.fire}/{ev.boss.recommendedRes.cold}/{ev.boss.recommendedRes.lightning}/{ev.boss.recommendedRes.chaos}%
+                </span>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ev.boss.keyMechanicKo}</div>
+              {ev.gaps.length > 0 && (
+                <div style={{ display: 'grid', gap: 3, fontSize: 11.5 }}>
+                  {ev.gaps.map((g, idx) => (
+                    <div key={`${ev.boss.id}-${idx}`} style={{ color: g.severity === 'danger' ? 'var(--crimson)' : 'var(--gold)' }}>
+                      • {g.adviceKo}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
