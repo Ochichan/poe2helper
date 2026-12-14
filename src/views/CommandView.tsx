@@ -10,15 +10,23 @@ import {
   ExternalLink,
   FastForward,
   Play,
+  Plus,
   ShoppingBag,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
 import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
+import {
+  exportTradeLedgerCsv,
+  formatTradeLedgerSummaryText,
+  summarizeTradeLedger,
+  whisperCurrencyLabelKo,
+} from '../engine/tradeLedgerEngine';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import type { CommanderSlot } from '../types/poe2';
+import type { CommanderSlot, TradeWhisperCurrency } from '../types/poe2';
 
 interface CommandViewProps {
   store: AppStore;
@@ -81,6 +89,20 @@ export function CommandView({ store }: CommandViewProps) {
   const [claimEx, setClaimEx] = useState<string>('36');
   const [claimNote, setClaimNote] = useState<string>('실제 수령 전리품을 기록하세요');
   const [tradeEditorOpen, setTradeEditorOpen] = useState<boolean>(false);
+  const [manualDirection, setManualDirection] = useState<'incoming' | 'outgoing'>('incoming');
+  const [manualItemName, setManualItemName] = useState<string>('');
+  const [manualPriceAmount, setManualPriceAmount] = useState<string>('');
+  const [manualPriceCurrency, setManualPriceCurrency] = useState<TradeWhisperCurrency>('exalted');
+
+  const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
+  const tradeLedgerSummary = useMemo(
+    () =>
+      summarizeTradeLedger(store.tradeLedger, {
+        sessionStartedAtMs: store.tradeSessionStartedAt,
+        divineExRate: divineRate,
+      }),
+    [store.tradeLedger, store.tradeSessionStartedAt, divineRate],
+  );
 
   const activeTradePreset = useMemo(
     () =>
@@ -667,6 +689,205 @@ export function CommandView({ store }: CommandViewProps) {
             <div className="panel-footer">
               <span>개별 매물과 판매 상태는 공식 거래소에서 확인하세요.</span>
               <span>체험 매물은 예시입니다.</span>
+            </div>
+          </section>
+
+          <section className="panel" aria-label="Client.txt 귓속말 거래 수익 장부">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h2 className="panel-title">읽기 전용 Client.txt 거래 귓속말 수익 장부</h2>
+                <span className="panel-hint">
+                  @From/@To/@수신/@발신 귓속말 자동 집계 · 매크로·게임 입력 전송 없음
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void writeClipboard(formatTradeLedgerSummaryText(tradeLedgerSummary));
+                    store.pushToast('jade', '거래 장부 요약 복사 완료', `${tradeLedgerSummary.netProfitEx} Ex`);
+                  }}
+                >
+                  <Copy size={12} /> 요약 복사
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void writeClipboard(exportTradeLedgerCsv(store.tradeLedger));
+                    store.pushToast('jade', 'CSV 복사 완료', `${store.tradeLedger.length}건`);
+                  }}
+                >
+                  <Copy size={12} /> CSV 복사
+                </button>
+                {store.tradeLedger.length > 0 && (
+                  <button type="button" className="btn btn-sm" onClick={() => store.clearTradeLedger()}>
+                    초기화
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="metric-strip" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none' }}>
+              <div className="metric-cell">
+                <span className="kpi-label">세션 순수익</span>
+                <span className={`kpi-value num ${tradeLedgerSummary.netProfitEx >= 0 ? 'jade' : 'crimson'}`}>
+                  {tradeLedgerSummary.netProfitEx >= 0 ? '+' : ''}
+                  {tradeLedgerSummary.netProfitEx.toLocaleString()} Ex
+                </span>
+                <span className="kpi-meta">
+                  {tradeLedgerSummary.netProfitDiv !== null ? `${tradeLedgerSummary.netProfitDiv} Div` : '디바인 환율 미연동'}
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">시간당 순수익</span>
+                <span className="kpi-value gold num">{tradeLedgerSummary.exPerHour.toLocaleString()} Ex/h</span>
+                <span className="kpi-meta">
+                  {tradeLedgerSummary.divPerHour !== null ? `${tradeLedgerSummary.divPerHour} Div/h` : `${tradeLedgerSummary.sessionDurationHours}시간`}
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">판매 (수신)</span>
+                <span className="kpi-value jade num">
+                  {tradeLedgerSummary.salesCount}건 · +{tradeLedgerSummary.grossSalesEx.toLocaleString()} Ex
+                </span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">구매 (발신)</span>
+                <span className="kpi-value crimson num">
+                  {tradeLedgerSummary.purchaseCount}건 · -{tradeLedgerSummary.grossPurchasesEx.toLocaleString()} Ex
+                </span>
+              </div>
+            </div>
+
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select
+                  className="select"
+                  aria-label="수동 거래 구분"
+                  value={manualDirection}
+                  onChange={(e) => setManualDirection(e.target.value as 'incoming' | 'outgoing')}
+                >
+                  <option value="incoming">판매 (+)</option>
+                  <option value="outgoing">구매 (-)</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: '1 1 180px' }}
+                  aria-label="수동 거래 아이템명"
+                  placeholder="아이템명 (예: 신성한 오브 / 헤드헌터)"
+                  value={manualItemName}
+                  onChange={(e) => setManualItemName(e.target.value)}
+                />
+                <input
+                  type="number"
+                  min={0.1}
+                  step="0.5"
+                  className="input num"
+                  style={{ width: 92 }}
+                  aria-label="수동 거래 수량"
+                  placeholder="가격"
+                  value={manualPriceAmount}
+                  onChange={(e) => setManualPriceAmount(e.target.value)}
+                />
+                <select
+                  className="select"
+                  aria-label="수동 거래 화폐"
+                  value={manualPriceCurrency}
+                  onChange={(e) => setManualPriceCurrency(e.target.value as TradeWhisperCurrency)}
+                >
+                  <option value="exalted">엑잘</option>
+                  <option value="divine">디바인</option>
+                  <option value="chaos">카오스</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    const amount = Number(manualPriceAmount);
+                    if (!Number.isFinite(amount) || amount <= 0) return;
+                    store.addManualTradeLedgerEntry({
+                      direction: manualDirection,
+                      counterparty: '직접 입력',
+                      itemName: manualItemName || '수동 거래',
+                      priceAmount: amount,
+                      priceCurrency: manualPriceCurrency,
+                    });
+                    setManualItemName('');
+                    setManualPriceAmount('');
+                  }}
+                >
+                  <Plus size={12} /> 기록 추가
+                </button>
+              </div>
+
+              <div className="table-x-scroll">
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>시각</th>
+                      <th>구분</th>
+                      <th>상대</th>
+                      <th>아이템</th>
+                      <th className="right">원가</th>
+                      <th className="right">Ex 환산</th>
+                      <th className="right">상태 / 작업</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {store.tradeLedger.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '18px 12px', color: 'var(--text-muted)' }}>
+                          감지된 거래 귓속말이 없습니다. Client.txt 감시를 켜거나 위 입력란으로 수동 기록할 수 있습니다.
+                        </td>
+                      </tr>
+                    ) : (
+                      store.tradeLedger.map((entry) => (
+                        <tr key={entry.id} style={{ opacity: entry.status === 'excluded' ? 0.52 : 1 }}>
+                          <td className="num nowrap">{entry.timestamp}</td>
+                          <td className="nowrap">
+                            <span className={`tag ${entry.direction === 'incoming' ? 'tag-jade' : 'tag-crimson'}`}>
+                              {entry.direction === 'incoming' ? '판매' : '구매'}
+                            </span>
+                          </td>
+                          <td className="nowrap">{entry.counterparty}</td>
+                          <td className="cell-strong">{entry.itemName}</td>
+                          <td className="right num nowrap">
+                            {entry.priceAmount} {whisperCurrencyLabelKo(entry.priceCurrency)}
+                          </td>
+                          <td
+                            className="right num nowrap"
+                            style={{ color: entry.direction === 'incoming' ? 'var(--jade)' : 'var(--crimson)', fontWeight: 600 }}
+                          >
+                            {entry.direction === 'incoming' ? '+' : '-'}
+                            {entry.priceEx.toLocaleString()} Ex
+                          </td>
+                          <td className="right nowrap">
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${entry.status === 'confirmed' ? 'btn-jade-outline' : ''}`}
+                                onClick={() => store.toggleTradeLedgerEntry(entry.id)}
+                              >
+                                {entry.status === 'confirmed' ? '확정' : '제외됨'}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                aria-label={`${entry.itemName} 기록 삭제`}
+                                onClick={() => store.removeTradeLedgerEntry(entry.id)}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
         </>

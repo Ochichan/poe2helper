@@ -33,6 +33,7 @@ export interface ShopCartProps {
   korean?: boolean;
   active?: boolean;
   pastedItem?: { text: string };
+  autoOptimizeKey?: number;
 }
 
 const OBJECTIVE_KO = { balanced: '균형', dps: '공격', ehp: '생존' } as const;
@@ -101,7 +102,7 @@ function usePartialCart(args: CartRequest['args'] | null) {
   }, [args, fallback, reply]);
 }
 
-export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true, active = true }: ShopCartProps) {
+export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true, active = true, autoOptimizeKey }: ShopCartProps) {
   const [draft, setDraft] = useState('');
   const [slotId, setSlotId] = useState<GearSlotId>('weapon');
   const [priceAmount, setPriceAmount] = useState('');
@@ -120,6 +121,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
   } | null>(null);
   const searchGeneration = useRef(0);
   const consumedPaste = useRef<{ text: string } | null>(null);
+  const lastAutoOptimizeKey = useRef<number | undefined>(undefined);
 
   const leagueListings = useMemo(
     () => store.listingCandidates.filter((listing) => listing.league === store.selectedLeague),
@@ -265,6 +267,14 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
       if (generation === searchGeneration.current) setSearching(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
+    lastAutoOptimizeKey.current = autoOptimizeKey;
+    if (completeBuild && budgetEx !== null && priced.length > 0) {
+      void handleBudgetSearch();
+    }
+  }, [autoOptimizeKey, completeBuild, budgetEx, priced.length]);
 
   return (
     <section className="panel" aria-label="AI 상점 장바구니">

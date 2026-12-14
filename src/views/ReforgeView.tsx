@@ -28,6 +28,7 @@ import type { CraftDb } from '../types/craftDb';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { MarketCategory } from '../types/poe2';
 import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
+import { TradeAppraisalWorkbench } from '../components/TradeAppraisalWorkbench';
 
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
@@ -320,40 +321,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         </div>}
       </Suspense>}
 
+      {subTab === 'appraise' && (
+        <TradeAppraisalWorkbench store={store} />
+      )}
+
       {subTab === 'appraise' && (!item || !evaluation) && (
-        <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '24px 20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <h2 className="panel-title" style={{ marginBottom: 4 }}>감정할 아이템을 붙여넣어 주세요</h2>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                게임에서 아이템 위에 마우스를 올리고 <kbd>Ctrl+C</kbd>를 누른 뒤 우상단 <strong>[클립보드 감정]</strong>을 클릭하거나 아래 입력창에 붙여넣으면 옵션과 재련 후보를 검토합니다.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void handlePasteFromClipboard()}>
-                <ClipboardPaste size={13} />
-                클립보드에서 바로 감정
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[0].text)}
-              >
-                샘플 아이템으로 체험
-              </button>
-            </div>
-          </div>
-          <textarea
-            className="textarea mono"
-            rows={6}
-            placeholder="게임에서 Ctrl+C로 복사한 한글/영문 아이템 텍스트를 여기에 붙여넣으세요..."
-            value={store.activeItemText}
-            onChange={(e) => store.ingestClipboardItem(e.target.value)}
-          />
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            ※ {BLOODFORGED_SOURCE_VERSION} 클라이언트는 후보 태그를 제공하지만 실제 결과 빈도는 제공하지 않습니다. 이 화면은 성공률이나 기대 비용을 계산하지 않습니다.
-          </div>
-        </section>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '0 4px' }}>
+          ※ {BLOODFORGED_SOURCE_VERSION} 클라이언트는 후보 태그를 제공하지만 실제 결과 빈도는 제공하지 않습니다. 이 화면은 성공률이나 기대 비용을 계산하지 않습니다.
+        </div>
       )}
 
       {subTab === 'appraise' && item && evaluation && (

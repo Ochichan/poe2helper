@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag } from 'lucide-react';
+import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ShopCart } from '../components/ShopCart';
 import { ShopGuide } from '../components/ShopGuide';
@@ -6,14 +6,21 @@ import { ShopWeapon } from '../components/ShopWeapon';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import { activeGearSet } from '../engine/activeGear';
 import type { TradeWeightObjective } from '../engine/buildTradeEngine';
+import { validateListing } from '../engine/listingSearch';
+import { computePob2SlotStatWeights, type Pob2ItemSwapRunner } from '../engine/pob2TradeWeights';
 import {
   convertedBudget, createShopPlan, liveDivineRate, shopStats, shopTradeUrl, splitShopBudget,
   type ShopBudget, type ShopCurrency, type ShopMinimums, type ShopPlanRow, type ShopStat,
 } from '../engine/shopPlan';
+import { convertTrade2EntriesToPobListings, toPob2EnglishItemText } from '../engine/trade2ItemToPob';
+import { buildWeightedSumTrade2Query, ensureTradeQueryStatDictionary } from '../engine/tradeQueryBuilder';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { writeClipboard } from '../services/nativeBridge';
+import { searchAndFetchTrade2Listings } from '../services/trade2Client';
 import type { AppStore } from '../store/useAppStore';
+import type { NewListingCandidate } from '../store/useListingCollection';
 import type { GearSlotId } from '../types/pob2';
+import type { PobItemSwapPower } from '../types/pobPrecise';
 import '../styles/shop.css';
 
 const goals = { balanced: '균형', dps: '공격', ehp: '생존' };
@@ -112,6 +119,10 @@ export function ShopView({ store }: { store: AppStore }) {
   const [refreshing, setRefreshing] = useState(false);
   const [pastedItem, setPastedItem] = useState<{ text: string }>();
   const [now, setNow] = useState(Date.now);
+  const [autoCollecting, setAutoCollecting] = useState(false);
+  const [autoCollectStatus, setAutoCollectStatus] = useState('');
+  const [autoCollectUrl, setAutoCollectUrl] = useState<string | null>(null);
+  const [autoOptimizeKey, setAutoOptimizeKey] = useState(0);
   const complete = pob2Report?.calculation.completeDpsAvailable;
   const validFloor = !complete || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
   const minEleResPct = complete && floor && validFloor ? Number(floor) : undefined;
@@ -155,6 +166,122 @@ export function ShopView({ store }: { store: AppStore }) {
     window.addEventListener('paste', paste);
     return () => window.removeEventListener('paste', paste);
   }, []);
+
+  const handleAutoCollectTopThree = async () => {
+    if (!plan.length || autoCollecting) return;
+    setAutoCollecting(true);
+    setAutoCollectUrl(null);
+    setAutoCollectStatus('공식 옵션 사전 준비 중…');
+
+    try {
+      const dictionary = await ensureTradeQueryStatDictionary();
+      const nonUnique = plan.filter((item) => !item.unique);
+      const targets = (nonUnique.length >= 3 ? nonUnique : plan).slice(0, 3);
+      const realm = korean ? 'kakao' : 'global';
+      const runSwap: Pob2ItemSwapRunner | null =
+        store.pobPrecise?.view.available && store.pobPrecise?.withBuild
+          ? (raw, pobSlot) =>
+              store.pobPrecise.withBuild((call) => call<PobItemSwapPower>('itemSwapPower', { raw, slot: pobSlot }))
+          : null;
+
+      const collected: NewListingCandidate[] = [];
+      let blockedByDesktop = false;
+
+      for (let i = 0; i < targets.length; i += 1) {
+        const target = targets[i];
+        const shareBudget = shares[i] ?? budget;
+        const slotBudgetEx = shareBudget ? convertedBudget(shareBudget, divineRate) : budgetEx;
+        setAutoCollectStatus(`${i + 1}/${targets.length} ${GEAR_SLOT_LABELS_KO[target.slot]} 가중치·라이브 매물 수집 중…`);
+
+        const weightsReport = await computePob2SlotStatWeights({
+          state: pob2State,
+          slotId: target.slot,
+          objective,
+          bundle: pob2Bundle,
+          report: pob2Report,
+          runItemSwapPower: runSwap,
+        });
+        const activeTerms = weightsReport.weights
+          .filter((w) => w.tradeWeight > 0)
+          .slice(0, 6)
+          .map((w) => ({ statId: w.statId, weight: w.tradeWeight }));
+
+        const query = buildWeightedSumTrade2Query(target.slot, activeTerms, {
+          category: target.category,
+          securableOnly: true,
+          maxExaltPrice: slotBudgetEx && slotBudgetEx > 0 ? slotBudgetEx : undefined,
+          minWeightedSum: weightsReport.minWeightedSum,
+          anonymousSafe: true,
+        });
+
+        const res = await searchAndFetchTrade2Listings(selectedLeague, query, {
+          realm,
+          maxResults: 5,
+          waitForCooldown: true,
+          maxWaitMs: 12_000,
+        });
+
+        if (!res.ok) {
+          setAutoCollectStatus(res.error);
+          if (res.desktopRequired) {
+            setAutoCollectUrl(res.browserUrl);
+            blockedByDesktop = true;
+            break;
+          }
+          continue;
+        }
+
+        const fetched = convertTrade2EntriesToPobListings(res.data.entries, {
+          divineExRate: divineRate,
+          marketRates,
+        });
+        for (const item of fetched) {
+          const priceEx = item.priceEx ?? (item.priceAmount > 0 ? item.priceAmount : null);
+          if (!priceEx || priceEx <= 0) continue;
+          const englishRaw = toPob2EnglishItemText(item.pobRawText, dictionary);
+          try {
+            validateListing({
+              id: `auto-${target.slot}-${item.id}`,
+              league: selectedLeague,
+              slotId: target.slot,
+              rawText: englishRaw,
+              priceEx,
+              observedAt: new Date().toISOString(),
+            });
+            collected.push({
+              slotId: target.slot,
+              rawText: englishRaw,
+              priceEx,
+            });
+          } catch {
+            // Skip listings whose translated text cannot be validated for the slot.
+          }
+        }
+      }
+
+      if (collected.length > 0) {
+        try {
+          store.addListingCandidates(collected);
+        } catch {
+          for (const candidate of collected) {
+            try {
+              store.addListingCandidate(candidate);
+            } catch {
+              // Ignore per-league cap overflow.
+            }
+          }
+        }
+        setAutoCollectStatus(`상위 ${targets.length}개 부위에서 ${collected.length}개 라이브 후보를 수집했습니다.`);
+        setTab('cart');
+        setAutoOptimizeKey((k) => k + 1);
+        store.pushToast('jade', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담아 전역 최적화를 실행합니다.`);
+      } else if (!blockedByDesktop) {
+        setAutoCollectStatus('예산 내 수집 가능한 라이브 매물을 찾지 못했습니다.');
+      }
+    } finally {
+      setAutoCollecting(false);
+    }
+  };
 
   return (
     <div className="view-container shop-view">
@@ -211,8 +338,29 @@ export function ShopView({ store }: { store: AppStore }) {
             {tabs[key]}{key === 'cart' && ` (${store.listingCandidates.length})`}
           </button>)}
         </div>
-        <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>옵션 사전 · 상세 비교</button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={!row || autoCollecting}
+            onClick={() => void handleAutoCollectTopThree()}
+          >
+            <Sparkles size={13} />
+            {autoCollecting ? '상위 3부위 수집 중…' : '상위 3부위 라이브 후보 자동 수집 → 장바구니 전역 최적화'}
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>옵션 사전 · 상세 비교</button>
+        </div>
       </nav>
+      {(autoCollectStatus || autoCollectUrl) && (
+        <div className="panel panel-body" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span style={{ fontSize: 12.5 }}>{autoCollectStatus}</span>
+          {autoCollectUrl && (
+            <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(autoCollectUrl)}>
+              <ExternalLink size={13} /> 공홈 거래소에서 열기
+            </button>
+          )}
+        </div>
+      )}
       {!row ? <p role="status">빌드 데이터를 불러오고 있습니다.</p> : <>
         {tab === 'plan' && <>
           <div className="shop-plan">
@@ -239,7 +387,7 @@ export function ShopView({ store }: { store: AppStore }) {
             {' '}순서는 빈 부위와 목표에 따른 추천입니다. 실제 가격·재고는 공홈에서 확인하세요.</small>
         </>}
         <div hidden={tab !== 'cart'}>
-          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} />
+          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} autoOptimizeKey={autoOptimizeKey} />
           {tab === 'cart' && <ShopWeapon store={store} budgetEx={budgetEx} divineRate={divineRate} />}
         </div>
         <div hidden={tab === 'cart'}>

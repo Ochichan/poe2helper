@@ -47,6 +47,7 @@ import {
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../engine/passiveVariantChoices';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
 import { parseClientLogLine } from '../engine/clientLogParser';
+import { createTradeLedgerEntry, toggleTradeLedgerEntryStatus } from '../engine/tradeLedgerEngine';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { buildPoe2Regex } from '../engine/regexEngine';
@@ -158,7 +159,9 @@ import type {
   SquadSharedItem,
   SquadUser,
   TradePreset,
+  TradeLedgerEntry,
   TradeWatchItem,
+  TradeWhisperCurrency,
   ViewId,
 } from '../types/poe2';
 
@@ -694,6 +697,8 @@ export function useAppStore() {
   const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
   const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
   const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
+  const [tradeLedger, setTradeLedger] = useState<TradeLedgerEntry[]>([]);
+  const [tradeSessionStartedAt, setTradeSessionStartedAt] = useState<number>(() => Date.now());
   const [allocatedNodes, setAllocatedNodes] = useState<string[]>(saved.allocatedNodes ?? INITIAL_ALLOCATED_NODES);
   const [buildCalc, setBuildCalc] = useState<BuildCalculatorState>(saved.buildCalc ?? INITIAL_BUILD_CALC);
   const [officialBuildGuide, setOfficialBuildGuide] = useState<OfficialBuildGuide>(
@@ -758,6 +763,8 @@ export function useAppStore() {
   characterLevelRef.current = characterLevel;
   const buildProfileRef = useRef(buildProfile);
   buildProfileRef.current = buildProfile;
+  const marketRatesRef = useRef(marketRates);
+  marketRatesRef.current = marketRates;
   const defenceRef = useRef<DeathDefenceSnapshot | null>(null);
   // Cleared on zone exit; hideout entry stamps onto run.
   const zoneDeathIdsRef = useRef<string[]>([]);
@@ -1556,6 +1563,21 @@ export function useAppStore() {
       const evt = parseClientLogLine(rawLine);
       if (!evt) return;
       setRecentEvents((prev) => [evt, ...prev].slice(0, 20));
+
+      if (evt.type === 'whisper' && evt.whisper) {
+        const entry = createTradeLedgerEntry(
+          {
+            id: evt.id,
+            timestamp: evt.timestamp,
+            loggedAt: evt.loggedAt,
+            whisper: evt.whisper,
+            rawLine,
+          },
+          marketRatesRef.current,
+        );
+        setTradeLedger((prev) => [entry, ...prev].slice(0, 200));
+        return;
+      }
 
       if (evt.type === 'level_up' && evt.level) {
         setCharacterLevel(evt.level);
@@ -3998,6 +4020,47 @@ export function useAppStore() {
     ],
   );
 
+  const toggleTradeLedgerEntry = useCallback((id: string) => {
+    setTradeLedger((prev) => toggleTradeLedgerEntryStatus(prev, id));
+  }, []);
+
+  const removeTradeLedgerEntry = useCallback((id: string) => {
+    setTradeLedger((prev) => prev.filter((e) => e.id !== id));
+  }, []);
+
+  const clearTradeLedger = useCallback(() => {
+    setTradeLedger([]);
+    setTradeSessionStartedAt(Date.now());
+  }, []);
+
+  const addManualTradeLedgerEntry = useCallback(
+    (input: {
+      direction: 'incoming' | 'outgoing';
+      counterparty: string;
+      itemName: string;
+      priceAmount: number;
+      priceCurrency: TradeWhisperCurrency;
+    }) => {
+      const entry = createTradeLedgerEntry(
+        {
+          timestamp: new Date().toTimeString().slice(0, 8),
+          loggedAt: Date.now(),
+          whisper: {
+            direction: input.direction,
+            counterparty: input.counterparty.trim() || '직접 입력',
+            itemName: input.itemName.trim() || '거래 아이템',
+            priceAmount: input.priceAmount,
+            priceCurrency: input.priceCurrency,
+            body: '수동 기록',
+          },
+        },
+        marketRatesRef.current,
+      );
+      setTradeLedger((prev) => [entry, ...prev].slice(0, 200));
+    },
+    [],
+  );
+
   const storeApi = {
     activeView,
     setActiveView,
@@ -4078,6 +4141,12 @@ export function useAppStore() {
     setSelectedTradePresetId,
     updateTradePreset,
     watchlist,
+    tradeLedger,
+    tradeSessionStartedAt,
+    toggleTradeLedgerEntry,
+    removeTradeLedgerEntry,
+    clearTradeLedger,
+    addManualTradeLedgerEntry,
     selectedBuildId,
     setSelectedBuildId,
     selectedBuild,

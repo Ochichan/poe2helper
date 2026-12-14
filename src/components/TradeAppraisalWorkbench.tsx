@@ -1,0 +1,1056 @@
+import {
+  ClipboardPaste,
+  Clock,
+  ExternalLink,
+  Layers,
+  Plus,
+  RefreshCw,
+  Scale,
+  Search,
+  ShoppingCart,
+  Trash2,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
+import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
+import { activeGearSet } from '../engine/activeGear';
+import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
+import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
+import {
+  convertTrade2EntriesToPobListings,
+  summarizeTrade2PriceBand,
+  toPob2EnglishItemText,
+  type Trade2FetchedListing,
+  type Trade2PriceBandSummary,
+} from '../engine/trade2ItemToPob';
+import {
+  buildTrade2BrowserUrl,
+  getTrade2RateLimitStatus,
+  searchAndFetchTrade2Listings,
+  subscribeTrade2RateLimit,
+  type Trade2RateLimitStatus,
+  type Trade2Realm,
+} from '../services/trade2Client';
+import {
+  ensureTradeQueryStatDictionary,
+  parseItemForTradeQuery,
+  serializeTrade2QueryPayload,
+  updateDraftRollMargin,
+  type CorruptedFilterOption,
+  type RollMarginPreset,
+  type TradeItemQueryDraft,
+} from '../engine/tradeQueryBuilder';
+import { openAllowedExternalUrl } from '../services/aiBridge';
+import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
+import { readClipboard } from '../services/nativeBridge';
+import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
+import type { AppStore } from '../store/useAppStore';
+import type { GearSlotId } from '../types/pob2';
+import type { PobItemSwapPower } from '../types/pobPrecise';
+import { fmtSigned, pobNum } from '../views/build/pobFormat';
+
+export type AppraisalVerdictId = 'equip_upgrade' | 'sell_recommended' | 'reforge_candidate';
+export type DumpLootTierId = 'divine' | 'high' | 'mid' | 'vendor';
+
+export interface AppraisalBuildDelta {
+  source: 'pob2' | 'ts_fallback';
+  slotId: GearSlotId;
+  dpsDeltaPct: number;
+  ehpDeltaPct: number;
+  eleResDeltaPct: number;
+  chaosResDeltaPct: number;
+  attrDelta: number;
+  spiritDelta: number;
+  error?: string;
+}
+
+export interface AppraisalVerdict {
+  verdict: AppraisalVerdictId;
+  badgeLabelKo: string;
+  tagClass: 'tag-jade' | 'tag-gold' | 'tag-quiet';
+  recommendedSaleEx: number | null;
+  summaryKo: string;
+}
+
+export interface DumpTabQueueItem {
+  id: string;
+  name: string;
+  baseType: string;
+  slotId: GearSlotId;
+  rawText: string;
+  estimatedEx: number | null;
+  tier: DumpLootTierId;
+  verdict: AppraisalVerdictId;
+  dpsDeltaPct: number | null;
+  ehpDeltaPct: number | null;
+  appraisedAt: string;
+}
+
+export const DUMP_TIER_LABELS: Record<DumpLootTierId, { labelKo: string; tagClass: string }> = {
+  divine: { labelKo: '신성급', tagClass: 'tag-gold' },
+  high: { labelKo: '고가', tagClass: 'tag-jade' },
+  mid: { labelKo: '중가', tagClass: 'tag-quiet' },
+  vendor: { labelKo: '상점행', tagClass: 'tag-crimson' },
+};
+
+const ROLL_PRESETS: readonly RollMarginPreset[] = [80, 85, 90, 100];
+
+const MOD_KIND_LABELS: Record<string, string> = {
+  implicit: '고정',
+  fractured: '분열',
+  desecrated: '훼손',
+  enchant: '인챈트',
+  rune: '룬',
+  explicit: '비고정',
+};
+
+export function classifyDumpTier(estimatedEx: number | null, divineExRate?: number | null): DumpLootTierId {
+  if (estimatedEx === null || !Number.isFinite(estimatedEx) || estimatedEx < 5) return 'vendor';
+  const divineThreshold = divineExRate && divineExRate > 20 ? Math.max(60, Math.round(divineExRate * 0.8)) : 80;
+  if (estimatedEx >= divineThreshold) return 'divine';
+  if (estimatedEx >= 20) return 'high';
+  return 'mid';
+}
+
+export function classifyAppraisalVerdict(input: {
+  dpsDeltaPct: number | null;
+  ehpDeltaPct: number | null;
+  priceBand: Trade2PriceBandSummary | null;
+  uniqueRefEx?: number | null;
+  reforgeEligible?: boolean;
+}): AppraisalVerdict {
+  const dps = input.dpsDeltaPct ?? 0;
+  const ehp = input.ehpDeltaPct ?? 0;
+  const isUpgrade =
+    input.dpsDeltaPct !== null &&
+    input.ehpDeltaPct !== null &&
+    ((dps >= 2 && ehp >= -5) || (ehp >= 3 && dps >= -3) || dps + ehp >= 4);
+
+  const marketRef = input.priceBand?.p25Ex ?? input.priceBand?.medianEx ?? input.uniqueRefEx ?? null;
+  const recommendedSaleEx =
+    input.priceBand?.p25Ex ??
+    (input.priceBand?.medianEx ? Math.round(input.priceBand.medianEx * 0.9 * 10) / 10 : input.uniqueRefEx ?? null);
+
+  if (isUpgrade) {
+    return {
+      verdict: 'equip_upgrade',
+      badgeLabelKo: '자가 장착 업그레이드',
+      tagClass: 'tag-jade',
+      recommendedSaleEx,
+      summaryKo: `현재 장착 대비 DPS ${fmtSigned(dps)}% · EHP ${fmtSigned(ehp)}% 향상`,
+    };
+  }
+
+  if (marketRef !== null && marketRef >= 5) {
+    return {
+      verdict: 'sell_recommended',
+      badgeLabelKo: '판매 추천가',
+      tagClass: 'tag-gold',
+      recommendedSaleEx,
+      summaryKo: `유사 매물 기준 ${recommendedSaleEx?.toLocaleString() ?? marketRef.toLocaleString()} Ex대 판매 권장`,
+    };
+  }
+
+  return {
+    verdict: 'reforge_candidate',
+    badgeLabelKo: '재련 후보',
+    tagClass: 'tag-quiet',
+    recommendedSaleEx,
+    summaryKo: input.reforgeEligible
+      ? '장착 업그레이드 폭이 작아 재련(3:1 / 각인) 후보로 적합합니다.'
+      : '거래 가치가 낮거나 시세 미확인 상태로 재련·분해 후보입니다.',
+  };
+}
+
+export function sortDumpTabQueue(items: readonly DumpTabQueueItem[]): DumpTabQueueItem[] {
+  return [...items].sort((a, b) => {
+    const valDiff = (b.estimatedEx ?? -1) - (a.estimatedEx ?? -1);
+    if (valDiff !== 0) return valDiff;
+    return b.appraisedAt.localeCompare(a.appraisedAt);
+  });
+}
+
+export function summarizeDumpTabQueue(
+  items: readonly DumpTabQueueItem[],
+  divineExRate?: number | null,
+): {
+  count: number;
+  totalEx: number;
+  totalDiv: number | null;
+  byTier: Record<DumpLootTierId, number>;
+} {
+  let totalEx = 0;
+  const byTier: Record<DumpLootTierId, number> = { divine: 0, high: 0, mid: 0, vendor: 0 };
+  for (const item of items) {
+    if (item.estimatedEx !== null && Number.isFinite(item.estimatedEx) && item.estimatedEx > 0) {
+      totalEx += item.estimatedEx;
+    }
+    byTier[item.tier] += 1;
+  }
+  totalEx = Math.round(totalEx * 10) / 10;
+  const totalDiv =
+    divineExRate && Number.isFinite(divineExRate) && divineExRate > 0
+      ? Math.round((totalEx / divineExRate) * 100) / 100
+      : null;
+  return { count: items.length, totalEx, totalDiv, byTier };
+}
+
+function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower): AppraisalBuildDelta {
+  const dpsDeltaPct = Math.round((pobNum(power.pct, 'CombinedDPS') ?? 0) * 10) / 10;
+  const ehpDeltaPct = Math.round((pobNum(power.pct, 'TotalEHP') ?? 0) * 10) / 10;
+  const fire = pobNum(power.deltas, 'FireResist') ?? 0;
+  const cold = pobNum(power.deltas, 'ColdResist') ?? 0;
+  const light = pobNum(power.deltas, 'LightningResist') ?? 0;
+  const chaos = pobNum(power.deltas, 'ChaosResist') ?? 0;
+  const str = pobNum(power.deltas, 'Str') ?? 0;
+  const dex = pobNum(power.deltas, 'Dex') ?? 0;
+  const int = pobNum(power.deltas, 'Int') ?? 0;
+  const spirit = pobNum(power.deltas, 'Spirit') ?? 0;
+
+  return {
+    source: 'pob2',
+    slotId,
+    dpsDeltaPct,
+    ehpDeltaPct,
+    eleResDeltaPct: Math.round((fire + cold + light) * 10) / 10,
+    chaosResDeltaPct: Math.round(chaos * 10) / 10,
+    attrDelta: Math.round((str + dex + int) * 10) / 10,
+    spiritDelta: Math.round(spirit * 10) / 10,
+  };
+}
+
+export interface TradeAppraisalWorkbenchProps {
+  store: AppStore;
+  initialRawText?: string;
+}
+
+export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisalWorkbenchProps) {
+  const [rawText, setRawText] = useState<string>(() => initialRawText ?? store.activeItemText ?? '');
+  const [realm, setRealm] = useState<Trade2Realm>('kakao');
+  const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[] | undefined>(undefined);
+  const [draft, setDraft] = useState<TradeItemQueryDraft | null>(() =>
+    rawText.trim() ? parseItemForTradeQuery(rawText) : null,
+  );
+  const [slotOverride, setSlotOverride] = useState<'auto' | GearSlotId>('auto');
+
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
+  const [liveListings, setLiveListings] = useState<Trade2FetchedListing[]>([]);
+  const [priceBand, setPriceBand] = useState<Trade2PriceBandSummary | null>(null);
+  const [uniqueSnapshot, setUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
+
+  const [buildDelta, setBuildDelta] = useState<AppraisalBuildDelta | null>(null);
+  const [buildEvaluating, setBuildEvaluating] = useState(false);
+
+  const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
+  const [dumpQueue, setDumpQueue] = useState<DumpTabQueueItem[]>([]);
+  const [autoQueueOnAppraise, setAutoQueueOnAppraise] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void ensureTradeQueryStatDictionary().then((entries) => {
+      if (active) setDictionary(entries);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setRateLimit(getTrade2RateLimitStatus(realm));
+    return subscribeTrade2RateLimit((next) => {
+      if (next.realm === realm) setRateLimit(next);
+    });
+  }, [realm]);
+
+  useEffect(() => {
+    if (!rateLimit.inCooldown) return;
+    const timer = window.setInterval(() => {
+      setRateLimit(getTrade2RateLimitStatus(realm));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [rateLimit.inCooldown, realm]);
+
+  // Keep synced when store.activeItemText changes from ReforgeView header button / sample dropdown
+  useEffect(() => {
+    if (store.activeItemText && store.activeItemText !== rawText && initialRawText === undefined) {
+      setRawText(store.activeItemText);
+    }
+  }, [store.activeItemText]);
+
+  const divineRate = useMemo(
+    () => store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null,
+    [store.marketRates.items],
+  );
+
+  const effectiveSlotId = useMemo<GearSlotId>(() => {
+    if (slotOverride !== 'auto') return slotOverride;
+    return rawText.trim() ? guessGearSlotFromItemText(rawText) : 'weapon';
+  }, [slotOverride, rawText]);
+
+  const applyItemText = useCallback(
+    (nextText: string, addToDump = false) => {
+      setRawText(nextText);
+      const parsedDraft = parseItemForTradeQuery(nextText, { dictionary });
+      setDraft(parsedDraft);
+      setLiveListings([]);
+      setPriceBand(null);
+      setSearchError(null);
+      setDesktopNoticeUrl(null);
+      if (nextText.trim()) {
+        store.ingestClipboardItem(nextText);
+      }
+      if (addToDump && parsedDraft) {
+        setDumpQueue((prev) =>
+          sortDumpTabQueue([
+            {
+              id: `dump-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: parsedDraft.itemName || parsedDraft.baseType,
+              baseType: parsedDraft.baseType,
+              slotId: slotOverride === 'auto' ? guessGearSlotFromItemText(nextText) : slotOverride,
+              rawText: nextText,
+              estimatedEx: null,
+              tier: 'vendor',
+              verdict: 'reforge_candidate',
+              dpsDeltaPct: null,
+              ehpDeltaPct: null,
+              appraisedAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]),
+        );
+      }
+    },
+    [dictionary, slotOverride, store],
+  );
+
+  // Re-parse mods once full dictionary finishes loading
+  useEffect(() => {
+    if (dictionary && rawText.trim()) {
+      setDraft((prev) => parseItemForTradeQuery(rawText, {
+        dictionary,
+        rollMarginPct: prev?.rollMarginPct ?? 85,
+        securableOnly: prev?.securableOnly ?? true,
+      }));
+    }
+  }, [dictionary, rawText]);
+
+  // Evaluate PoB2 build delta whenever rawText or slot changes
+  useEffect(() => {
+    if (!rawText.trim()) {
+      setBuildDelta(null);
+      return;
+    }
+    let cancelled = false;
+    const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
+
+    if (pobAvailable) {
+      setBuildEvaluating(true);
+      const pobSlotName =
+        effectiveSlotId === 'weapon' || effectiveSlotId === 'offhand'
+          ? GEAR_SLOT_TO_POB_SLOT[effectiveSlotId] + ['', ' Swap', ' Set 3'][activeGearSet(store.pob2State) - 1]
+          : GEAR_SLOT_TO_POB_SLOT[effectiveSlotId];
+      const englishRaw = toPob2EnglishItemText(rawText, dictionary);
+      void store.pobPrecise
+        .withBuild((call) => call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }))
+        .then((res) => {
+          if (!cancelled) setBuildDelta(deltaFromSwapPower(effectiveSlotId, res));
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setBuildDelta({
+            source: 'pob2',
+            slotId: effectiveSlotId,
+            dpsDeltaPct: 0,
+            ehpDeltaPct: 0,
+            eleResDeltaPct: 0,
+            chaosResDeltaPct: 0,
+            attrDelta: 0,
+            spiritDelta: 0,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        })
+        .finally(() => {
+          if (!cancelled) setBuildEvaluating(false);
+        });
+    } else if (store.pob2Bundle && store.pob2Report?.calculation.completeDpsAvailable) {
+      const cmp = comparePastedItemAgainstSlot(
+        store.pob2Bundle.tree,
+        store.pob2Bundle.gems,
+        store.pob2Bundle.socketables,
+        store.pob2State,
+        rawText,
+        effectiveSlotId,
+      );
+      if (cmp) {
+        const findRow = (key: string) => cmp.rows.find((r) => r.key === key)?.delta ?? 0;
+        setBuildDelta({
+          source: 'ts_fallback',
+          slotId: effectiveSlotId,
+          dpsDeltaPct: cmp.dpsDeltaPct,
+          ehpDeltaPct: cmp.ehpDeltaPct,
+          eleResDeltaPct: findRow('eleResPct'),
+          chaosResDeltaPct: findRow('chaosResPct'),
+          attrDelta: 0,
+          spiritDelta: findRow('freeSpirit'),
+        });
+      } else {
+        setBuildDelta(null);
+      }
+    } else {
+      setBuildDelta(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [rawText, effectiveSlotId, dictionary, store.pobPrecise, store.pob2State, store.pob2Bundle, store.pob2Report]);
+
+  // Fetch unique reference snapshot when appraising a Unique item
+  useEffect(() => {
+    if (!draft || draft.rarity !== 'Unique') return;
+    let active = true;
+    void fetchUniqueMarketSnapshot(store.selectedLeague, { serverBaseUrl: store.serverUrl })
+      .then((snap) => {
+        if (active && snap.isLive) setUniqueSnapshot(snap);
+      })
+      .catch(() => {
+        // Optional unique market snapshot.
+      });
+    return () => {
+      active = false;
+    };
+  }, [draft?.rarity, store.selectedLeague, store.serverUrl]);
+
+  const uniqueRefEx = useMemo(() => {
+    if (!draft || draft.rarity !== 'Unique') return null;
+    const key = draft.itemName.trim().toLowerCase();
+    const fromSnap = uniqueSnapshot?.priceExByName[key];
+    if (fromSnap && fromSnap > 0) return fromSnap;
+    const fromRates = store.marketRates.items.find(
+      (i) => (i.nameEn ?? '').trim().toLowerCase() === key || i.nameKo.trim().toLowerCase() === key,
+    )?.priceEx;
+    return fromRates && fromRates > 0 ? fromRates : null;
+  }, [draft, uniqueSnapshot, store.marketRates.items]);
+
+  const verdict = useMemo(
+    () =>
+      classifyAppraisalVerdict({
+        dpsDeltaPct: buildDelta && !buildDelta.error ? buildDelta.dpsDeltaPct : null,
+        ehpDeltaPct: buildDelta && !buildDelta.error ? buildDelta.ehpDeltaPct : null,
+        priceBand,
+        uniqueRefEx,
+        reforgeEligible: store.reforgeEval?.eligible,
+      }),
+    [buildDelta, priceBand, uniqueRefEx, store.reforgeEval?.eligible],
+  );
+
+  const currentQuery = useMemo(() => (draft ? serializeTrade2QueryPayload(draft) : null), [draft]);
+  const browserUrl = useMemo(
+    () =>
+      currentQuery
+        ? buildTrade2BrowserUrl(store.selectedLeague, currentQuery, realm)
+        : buildTrade2BrowserUrl(store.selectedLeague, {}, realm),
+    [store.selectedLeague, currentQuery, realm],
+  );
+
+  // GGG 3.30.0 Compliant: Manual 1-click single-shot clipboard read ONLY inside click handler
+  const handleClipboardAppraise = async () => {
+    const text = await readClipboard();
+    if (text && text.trim().length > 10) {
+      applyItemText(text, autoQueueOnAppraise);
+    } else {
+      store.pushToast('gold', '수동 붙여넣기 필요', '인게임에서 Ctrl+C한 아이템을 아래 입력창에 붙여넣어 주세요.');
+    }
+  };
+
+  const handleLivePriceSearch = async () => {
+    if (!draft || !currentQuery) return;
+    setSearching(true);
+    setSearchError(null);
+    setDesktopNoticeUrl(null);
+    try {
+      const res = await searchAndFetchTrade2Listings(store.selectedLeague, currentQuery, {
+        realm,
+        maxResults: 15,
+      });
+      setRateLimit(res.rateLimit);
+      if (!res.ok) {
+        setSearchError(res.error);
+        if (res.desktopRequired) {
+          setDesktopNoticeUrl(res.browserUrl);
+        }
+        return;
+      }
+      const converted = convertTrade2EntriesToPobListings(res.data.entries, {
+        divineExRate: divineRate,
+        marketRates: store.marketRates,
+      });
+      setLiveListings(converted);
+      setPriceBand(summarizeTrade2PriceBand(converted));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleAddToShopCart = () => {
+    if (!draft || !rawText.trim()) return;
+    const priceEx = Math.max(1, verdict.recommendedSaleEx ?? priceBand?.minEx ?? uniqueRefEx ?? 1);
+    try {
+      store.addListingCandidate({
+        slotId: effectiveSlotId,
+        rawText: toPob2EnglishItemText(rawText, dictionary),
+        priceEx,
+      });
+      store.pushToast(
+        'jade',
+        '상점 장바구니 담기 완료',
+        `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 기준가 ${priceEx.toLocaleString()} Ex`,
+      );
+    } catch (err) {
+      store.pushToast('crimson', '장바구니 담기 실패', err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleAddToDumpQueue = () => {
+    if (!draft || !rawText.trim()) return;
+    const estEx = verdict.recommendedSaleEx ?? priceBand?.medianEx ?? priceBand?.minEx ?? uniqueRefEx ?? null;
+    const tier = classifyDumpTier(estEx, divineRate);
+    const entry: DumpTabQueueItem = {
+      id: `dump-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: draft.itemName || draft.baseType,
+      baseType: draft.baseType,
+      slotId: effectiveSlotId,
+      rawText,
+      estimatedEx: estEx,
+      tier,
+      verdict: verdict.verdict,
+      dpsDeltaPct: buildDelta && !buildDelta.error ? buildDelta.dpsDeltaPct : null,
+      ehpDeltaPct: buildDelta && !buildDelta.error ? buildDelta.ehpDeltaPct : null,
+      appraisedAt: new Date().toISOString(),
+    };
+    setDumpQueue((prev) => sortDumpTabQueue([entry, ...prev]));
+  };
+
+  const dumpSummary = useMemo(() => summarizeDumpTabQueue(dumpQueue, divineRate), [dumpQueue, divineRate]);
+
+  return (
+    <section className="panel" aria-label="비오버레이 원클릭 거래 감정 작업대" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 className="panel-title">
+            <Scale size={15} style={{ marginRight: 6, verticalAlign: -3 }} />
+            실시간 시세 · PoB2 실측 감정 작업대
+          </h2>
+          <span className="panel-hint">
+            오버레이/백그라운드 감시 없음 · 수동 붙여넣기 또는 버튼 1회 클릭으로 시세·빌드 업그레이드·재련 3분류 판정
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <select
+            className="select"
+            aria-label="감정 거래소 서버"
+            value={realm}
+            onChange={(e) => setRealm(e.target.value as Trade2Realm)}
+          >
+            <option value="kakao">카카오 거래소</option>
+            <option value="global">글로벌 거래소</option>
+          </select>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              checked={autoQueueOnAppraise}
+              onChange={(e) => setAutoQueueOnAppraise(e.target.checked)}
+            />
+            덤프 큐 자동 추가
+          </label>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleClipboardAppraise()}>
+            <ClipboardPaste size={13} />
+            클립보드 감정
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => applyItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, autoQueueOnAppraise)}
+          >
+            샘플 넣기
+          </button>
+        </div>
+      </div>
+
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <textarea
+          className="textarea mono"
+          rows={4}
+          aria-label="감정할 아이템 원문 입력"
+          placeholder="인게임에서 Ctrl+C로 복사한 아이템 텍스트를 여기에 붙여넣거나 우상단 [클립보드 감정] 버튼을 클릭하세요..."
+          value={rawText}
+          onChange={(e) => applyItemText(e.target.value)}
+        />
+
+        {draft && (
+          <div className="equal-split" style={{ alignItems: 'start' }}>
+            {/* Left: Interactive Mod Filter & Query Builder */}
+            <section className="panel" aria-label="거래소 옵션 필터 빌더">
+              <div className="panel-header" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <div>
+                  <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                    {draft.itemName}{' '}
+                    <span className="meta-chip">{draft.baseType}</span>
+                  </h3>
+                  <span className="panel-hint">
+                    iLvl {draft.ilvl || '—'} · 허용 오차 {draft.rollMarginPct}%
+                  </span>
+                </div>
+                <select
+                  className="select"
+                  aria-label="감정 비교 부위"
+                  value={slotOverride}
+                  onChange={(e) => setSlotOverride(e.target.value as 'auto' | GearSlotId)}
+                >
+                  <option value="auto">자동 ({GEAR_SLOT_LABELS_KO[effectiveSlotId]})</option>
+                  {(Object.keys(GEAR_SLOT_LABELS_KO) as GearSlotId[]).map((sid) => (
+                    <option key={sid} value={sid}>
+                      {GEAR_SLOT_LABELS_KO[sid]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>수치 마진:</span>
+                  {ROLL_PRESETS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className={`filter-chip ${draft.rollMarginPct === pct ? 'active' : ''}`}
+                      onClick={() => setDraft((prev) => (prev ? updateDraftRollMargin(prev, pct) : prev))}
+                    >
+                      {pct === 100 ? '100% 정확' : `${pct}%`}
+                    </button>
+                  ))}
+                  <input
+                    type="range"
+                    min={70}
+                    max={100}
+                    step={5}
+                    aria-label="옵션 수치 마진 슬라이더"
+                    value={draft.rollMarginPct}
+                    onChange={(e) =>
+                      setDraft((prev) => (prev ? updateDraftRollMargin(prev, Number(e.target.value)) : prev))
+                    }
+                    style={{ width: 90 }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+                  <label className="calc-field">
+                    최소 iLvl
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      className="input num"
+                      value={draft.ilvlMin || ''}
+                      placeholder="제한 없음"
+                      onChange={(e) =>
+                        setDraft((prev) => (prev ? { ...prev, ilvlMin: Math.max(0, Number(e.target.value) || 0) } : prev))
+                      }
+                    />
+                  </label>
+                  <label className="calc-field">
+                    타락 여부
+                    <select
+                      className="select"
+                      value={draft.corrupted}
+                      onChange={(e) =>
+                        setDraft((prev) =>
+                          prev ? { ...prev, corrupted: e.target.value as CorruptedFilterOption } : prev,
+                        )
+                      }
+                    >
+                      <option value="any">전체</option>
+                      <option value="no">미타락만</option>
+                      <option value="yes">타락만</option>
+                    </select>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, paddingTop: 18 }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.securableOnly}
+                      onChange={(e) =>
+                        setDraft((prev) => (prev ? { ...prev, securableOnly: e.target.checked } : prev))
+                      }
+                    />
+                    즉시 구매만
+                  </label>
+                </div>
+
+                {draft.pseudoTotals.length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {draft.pseudoTotals.map((pseudo) => (
+                      <label key={pseudo.id} className={`filter-chip ${pseudo.enabled ? 'active' : ''}`}>
+                        <input
+                          type="checkbox"
+                          checked={pseudo.enabled}
+                          onChange={(e) =>
+                            setDraft((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    pseudoTotals: prev.pseudoTotals.map((p) =>
+                                      p.id === pseudo.id ? { ...p, enabled: e.target.checked } : p,
+                                    ),
+                                  }
+                                : prev,
+                            )
+                          }
+                          style={{ marginRight: 5 }}
+                        />
+                        {pseudo.labelKo} ≥ {pseudo.minValue}
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  {draft.mods.map((mod) => (
+                    <div
+                      key={mod.id}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'auto 1fr 76px',
+                        gap: 8,
+                        alignItems: 'center',
+                        padding: '5px 8px',
+                        borderRadius: 5,
+                        background: mod.enabled ? 'rgba(212, 168, 83, 0.08)' : 'var(--bg-input)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={mod.enabled}
+                        disabled={!mod.matched}
+                        aria-label={`${mod.text} 필터 포함`}
+                        onChange={(e) =>
+                          setDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  mods: prev.mods.map((m) =>
+                                    m.id === mod.id ? { ...m, enabled: e.target.checked } : m,
+                                  ),
+                                }
+                              : prev,
+                          )
+                        }
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, color: mod.matched ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                          <span className="meta-chip" style={{ marginRight: 6 }}>
+                            {MOD_KIND_LABELS[mod.modKind] ?? mod.modKind}
+                          </span>
+                          {mod.text}
+                        </div>
+                        {!mod.matched && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>공식 Trade2 사전 미매칭</div>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        className="input num"
+                        style={{ padding: '3px 6px', fontSize: 12 }}
+                        disabled={!mod.enabled || mod.rawValue === null}
+                        value={mod.minValue ?? ''}
+                        aria-label={`${mod.text} 최소값`}
+                        onChange={(e) => {
+                          const v = e.target.value === '' ? null : Number(e.target.value);
+                          setDraft((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  mods: prev.mods.map((m) => (m.id === mod.id ? { ...m, minValue: v } : m)),
+                                }
+                              : prev,
+                          );
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={searching || rateLimit.inCooldown}
+                    onClick={() => void handleLivePriceSearch()}
+                  >
+                    {searching ? (
+                      <>
+                        <RefreshCw size={13} /> 실시간 시세 조회 중…
+                      </>
+                    ) : rateLimit.inCooldown ? (
+                      <>
+                        <Clock size={13} /> 요청 대기 ({rateLimit.cooldownRemainingSec}초)
+                      </>
+                    ) : (
+                      <>
+                        <Search size={13} /> 실시간 시세 검색
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void openAllowedExternalUrl(browserUrl)}
+                  >
+                    <ExternalLink size={13} /> 공홈 검색 열기
+                  </button>
+                  {rateLimit.nearLimit && !rateLimit.inCooldown && (
+                    <span className="tag tag-gold">요청 여유 {rateLimit.minRemaining}회</span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Right: Side-by-Side Results (Verdict + Live Market + PoB2 Delta + Actions) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <section className="panel" aria-label="3분류 감정 판정 및 시세 분포">
+                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className={`tag ${verdict.tagClass}`}>{verdict.badgeLabelKo}</span>
+                    {verdict.recommendedSaleEx !== null && (
+                      <span className="num gold" style={{ fontWeight: 700 }}>
+                        추천 {verdict.recommendedSaleEx.toLocaleString()} Ex
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-sm" onClick={handleAddToShopCart}>
+                      <ShoppingCart size={13} /> 상점 장바구니 담기
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={handleAddToDumpQueue}>
+                      <Plus size={13} /> 덤프 큐 담기
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>{verdict.summaryKo}</p>
+
+                  {/* 1. Live Trade2 Market Price Band */}
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
+                      실시간 거래소 시세 분포
+                    </div>
+                    {desktopNoticeUrl && (
+                      <div className="panel-body" role="status" style={{ background: 'var(--bg-input)', borderRadius: 6, marginBottom: 8 }}>
+                        <p style={{ margin: '0 0 8px', fontSize: 12.5 }}>
+                          {searchError}
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => void openAllowedExternalUrl(desktopNoticeUrl)}
+                        >
+                          <ExternalLink size={13} /> 공홈 거래소에서 열기
+                        </button>
+                      </div>
+                    )}
+                    {searchError && !desktopNoticeUrl && (
+                      <div role="alert" style={{ color: 'var(--crimson)', fontSize: 12.5, marginBottom: 8 }}>
+                        {searchError}
+                      </div>
+                    )}
+                    {priceBand ? (
+                      <div className="metric-strip">
+                        <div className="metric-cell">
+                          <span className="kpi-label">최저가</span>
+                          <span className="kpi-value gold num">{priceBand.minEx?.toLocaleString() ?? '—'} Ex</span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="kpi-label">P25 / 중앙값</span>
+                          <span className="kpi-value num">
+                            {priceBand.p25Ex?.toLocaleString() ?? '—'} / {priceBand.medianEx?.toLocaleString() ?? '—'} Ex
+                          </span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="kpi-label">매물 / 즉시구매</span>
+                          <span className="kpi-value jade num">
+                            {priceBand.count}건 · {Math.round(priceBand.securableRatio * 100)}%
+                          </span>
+                          <span className="kpi-meta">
+                            경과 중앙값 {priceBand.medianAgeMinutes !== null ? `${priceBand.medianAgeMinutes}분` : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {uniqueRefEx !== null
+                          ? `고유 아이템 참고가(poe.ninja/poe2scout): 약 ${uniqueRefEx.toLocaleString()} Ex · 정확한 롤 시세는 [실시간 시세 검색]을 눌러 확인하세요.`
+                          : '[실시간 시세 검색]을 누르면 공식 거래소 최저가·P25·중앙값·즉시구매 비율을 조회합니다.'}
+                      </div>
+                    )}
+
+                    {liveListings.length > 0 && (
+                      <div className="table-x-scroll" style={{ marginTop: 8 }}>
+                        <table className="data-table compact">
+                          <thead>
+                            <tr>
+                              <th>매물</th>
+                              <th className="right">가격</th>
+                              <th className="right">방식</th>
+                              <th className="right">경과</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {liveListings.slice(0, 5).map((l) => (
+                              <tr key={l.id}>
+                                <td>
+                                  <span className="cell-strong">{l.name}</span>{' '}
+                                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>iLvl {l.ilvl}</span>
+                                </td>
+                                <td className="right num">
+                                  {l.priceEx !== null ? `${l.priceEx.toLocaleString()} Ex` : `${l.priceAmount} ${l.priceCurrency}`}
+                                </td>
+                                <td className="right">
+                                  <span className={`tag ${l.securable ? 'tag-jade' : 'tag-quiet'}`}>
+                                    {l.securable ? '즉시구매' : '귓속말'}
+                                  </span>
+                                </td>
+                                <td className="right num">{l.ageMinutes !== null ? `${l.ageMinutes}분` : '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. PoB2 Native Item Swap Delta */}
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
+                      내 빌드 PoB2 실측 변화 ({GEAR_SLOT_LABELS_KO[effectiveSlotId]})
+                    </div>
+                    {buildEvaluating ? (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>PoB2 엔진 계산 중…</div>
+                    ) : buildDelta && !buildDelta.error ? (
+                      <div className="metric-strip">
+                        <div className="metric-cell">
+                          <span className="kpi-label">DPS 변화</span>
+                          <span className={`kpi-value num ${buildDelta.dpsDeltaPct >= 0 ? 'gold' : 'crimson'}`}>
+                            {fmtSigned(buildDelta.dpsDeltaPct)}%
+                          </span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="kpi-label">EHP 변화</span>
+                          <span className={`kpi-value num ${buildDelta.ehpDeltaPct >= 0 ? 'jade' : 'crimson'}`}>
+                            {fmtSigned(buildDelta.ehpDeltaPct)}%
+                          </span>
+                        </div>
+                        <div className="metric-cell">
+                          <span className="kpi-label">원소저항 / 카오스 / 정신력</span>
+                          <span className="kpi-value num" style={{ fontSize: 14 }}>
+                            {fmtSigned(buildDelta.eleResDeltaPct)}% / {fmtSigned(buildDelta.chaosResDeltaPct)}% /{' '}
+                            {fmtSigned(buildDelta.spiritDelta)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {buildDelta?.error ?? '데스크톱 PoB2 엔진 연결 시 장착 전후 DPS·EHP·저항 변화를 자동 실측합니다.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* 3. Dump-Tab Appraisal Queue */}
+              <section className="panel" aria-label="덤프 탭 연속 감정 큐">
+                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                      <Layers size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
+                      덤프 탭 연속 감정 큐 ({dumpSummary.count}건)
+                    </h3>
+                    <span className="panel-hint num">
+                      추정 총액 {dumpSummary.totalEx.toLocaleString()} Ex
+                      {dumpSummary.totalDiv !== null ? ` (약 ${dumpSummary.totalDiv} Div)` : ''}
+                    </span>
+                  </div>
+                  {dumpQueue.length > 0 && (
+                    <button type="button" className="btn btn-sm" onClick={() => setDumpQueue([])}>
+                      큐 비우기
+                    </button>
+                  )}
+                </div>
+
+                {dumpQueue.length === 0 ? (
+                  <div className="panel-body" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    감정한 아이템을 [덤프 큐 담기]로 누적하면 추정 가치 등급(신성급/고가/중가/상점행)별로 자동 정렬합니다.
+                  </div>
+                ) : (
+                  <div className="table-x-scroll">
+                    <table className="data-table compact">
+                      <thead>
+                        <tr>
+                          <th>등급</th>
+                          <th>아이템</th>
+                          <th className="right">DPS / EHP</th>
+                          <th className="right">추정가</th>
+                          <th aria-label="삭제" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {dumpQueue.map((entry) => {
+                          const tierMeta = DUMP_TIER_LABELS[entry.tier];
+                          return (
+                            <tr key={entry.id}>
+                              <td>
+                                <span className={`tag ${tierMeta.tagClass}`}>{tierMeta.labelKo}</span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  onClick={() => applyItemText(entry.rawText)}
+                                >
+                                  {entry.name}
+                                </button>
+                              </td>
+                              <td className="right num">
+                                {entry.dpsDeltaPct !== null ? `${fmtSigned(entry.dpsDeltaPct)}%` : '—'} /{' '}
+                                {entry.ehpDeltaPct !== null ? `${fmtSigned(entry.ehpDeltaPct)}%` : '—'}
+                              </td>
+                              <td className="right num">
+                                {entry.estimatedEx !== null ? `${entry.estimatedEx.toLocaleString()} Ex` : '—'}
+                              </td>
+                              <td className="right">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  aria-label={`${entry.name} 큐에서 제거`}
+                                  onClick={() => setDumpQueue((prev) => prev.filter((item) => item.id !== entry.id))}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

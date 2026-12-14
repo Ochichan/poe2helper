@@ -388,6 +388,34 @@ export interface MapRunRecord {
   completed: boolean;
 }
 
+export type TradeWhisperCurrency = 'exalted' | 'divine' | 'chaos' | 'mirror' | 'regal' | 'alchemy';
+
+export interface TradeWhisperMeta {
+  direction: 'incoming' | 'outgoing';
+  counterparty: string;
+  itemName: string;
+  priceAmount: number;
+  priceCurrency: TradeWhisperCurrency;
+  league?: string;
+  body: string;
+}
+
+export interface TradeLedgerEntry {
+  id: string;
+  timestamp: string;
+  loggedAt: number;
+  direction: 'incoming' | 'outgoing';
+  counterparty: string;
+  itemName: string;
+  priceAmount: number;
+  priceCurrency: TradeWhisperCurrency;
+  priceEx: number;
+  priceDiv: number | null;
+  status: 'confirmed' | 'excluded';
+  league?: string;
+  rawLine?: string;
+}
+
 export interface ClientLogEvent {
   id: string;
   timestamp: string;
@@ -400,6 +428,7 @@ export interface ClientLogEvent {
   isMap?: boolean;
   level?: number;
   character?: string;
+  whisper?: TradeWhisperMeta;
   raw: string;
 }
 

@@ -1,5 +1,6 @@
 import type { ClientLogEvent } from '../types/poe2';
 import { findCampaignZone } from '../data/campaignZoneGuide';
+import { parseTradeWhisperMessage } from './tradeLedgerEngine';
 
 const TOWN_KEYWORDS = [
   'clearfell encampment',
@@ -86,6 +87,22 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   // Extract message payload after PoE 2 log prefix: "... [INFO Client PID] : <message>" or "[DEBUG Client PID] Generating level ..."
   const msgMatch = trimmed.match(/\]\s*:?\s*(.+)$/);
   const message = msgMatch ? msgMatch[1].trim() : trimmed;
+
+  // Read-only trade whisper detection (@From / @To / @수신 / @발신)
+  if (message.startsWith('@')) {
+    const whisper = parseTradeWhisperMessage(message);
+    if (whisper) {
+      return {
+        id,
+        timestamp,
+        ...time,
+        type: 'whisper',
+        character: whisper.counterparty,
+        whisper,
+        raw: trimmed,
+      };
+    }
+  }
 
   // PoE 2 Area Generation log: Generating level 68 area "G2_Act5_TempleDistrict" with seed ...
   const genMatch = message.match(/^Generating level (\d+) area "([^"]+)"/i);
