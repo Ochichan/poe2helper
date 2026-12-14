@@ -14,6 +14,7 @@ import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { buildCreatorPublishPackage } from '../src/engine/guidePublishPackage';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
 import { analyzeSquadSynergy } from '../src/engine/squadSynergy';
+import { parsePublicShareUrl, resolveBuildImportInput } from '../src/services/buildUrlImport';
 import { analyzeEconomyMetaDemand } from '../src/services/metaDemand';
 import type { MarketRatesPayload, SquadSharedItem, SquadUser } from '../src/types/poe2';
 import type { Pob2CalcReport, Pob2GemsData, Pob2SocketablesData, Pob2TreeData } from '../src/types/pob2';
@@ -273,6 +274,18 @@ describe('커뮤니티 허브 백엔드 · 웹 프리뷰(/b/:id)', () => {
       expect(apiRes.status).toBe(200);
       const apiJson = (await apiRes.json()) as { share: { id: string } };
       expect(apiJson.share.id).toBe(created.id);
+
+      // Verify pasting both /b/<id> and wraeclast://open?share=<id> resolves pob2Code cleanly
+      expect(parsePublicShareUrl(`wraeclast://open?share=${created.id}`, base)).toEqual({
+        origin: base,
+        shareId: created.id,
+      });
+      const resolvedDeepLink = await resolveBuildImportInput(`wraeclast://open?share=${created.id}`, base);
+      expect(resolvedDeepLink).toEqual({
+        ok: true,
+        codeText: 'eJzTestPoB2Code',
+        sourceLabel: '단축 공유 링크',
+      });
     } finally {
       fs.rmSync(tmpDist, { recursive: true, force: true });
     }
