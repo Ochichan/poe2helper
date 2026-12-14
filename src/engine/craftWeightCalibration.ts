@@ -35,8 +35,8 @@ export interface AffixCalibrationResult {
  */
 export function calibrateAffixWeightFromTrials(input: AffixCalibrationInput): AffixCalibrationResult {
   const k = Math.max(1, input.priorStrength ?? 20);
-  const priorWeight = Math.max(1, input.priorWeight);
-  const poolWeight = Math.max(priorWeight + 1, input.totalPoolWeight);
+  const priorWeight = Math.max(1e-4, Number.isFinite(input.priorWeight) ? input.priorWeight : 1);
+  const poolWeight = Math.max(priorWeight + 1e-4, Number.isFinite(input.totalPoolWeight) ? input.totalPoolWeight : priorWeight + 1);
   const otherWeight = poolWeight - priorWeight;
   const priorProb = priorWeight / poolWeight;
 
@@ -46,7 +46,12 @@ export function calibrateAffixWeightFromTrials(input: AffixCalibrationInput): Af
   const posteriorProb = Math.min(0.999, Math.max(0.0001, (alpha0 + hits) / (k + trials)));
 
   // Convert posterior probability back to equivalent weight: w / (w + otherWeight) = p => w = otherWeight * p / (1 - p)
-  const calibratedWeight = Math.max(1, Math.round((otherWeight * posteriorProb) / (1 - posteriorProb)));
+  // Preserve sub-unit precision for [0.09, 1.0] heuristic decay weights while keeping integer rounding for >=10 scale weights.
+  const rawCalibrated = (otherWeight * posteriorProb) / (1 - posteriorProb);
+  const calibratedWeight =
+    priorWeight >= 10
+      ? Math.max(1, Math.round(rawCalibrated))
+      : Math.max(0.0001, Number(rawCalibrated.toFixed(4)));
   const deltaPct = Number((((calibratedWeight - priorWeight) / priorWeight) * 100).toFixed(1));
 
   return {

@@ -29,7 +29,13 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
     [store.pob2Report, store.pobPrecise.view.outputs, tier],
   );
 
-  const sourceLabel = store.pobPrecise.view.outputs ? 'PoB2 정밀 MaxHit' : '내장 추정 MaxHit';
+  const hasPrecise = Boolean(store.pobPrecise.view.outputs);
+  const missing10Precision = !hasPrecise && store.pob2Report?.calculation.completeDpsAvailable === false;
+  const sourceLabel = hasPrecise
+    ? 'PoB2 정밀 MaxHit'
+    : missing10Precision
+      ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
+      : '내장 추정 MaxHit';
 
   return (
     <section className="panel" aria-label="내 빌드 보스 MaxHit 생존 교차 진단">
@@ -58,7 +64,13 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
       </div>
 
       <div className="panel-body" style={{ display: 'grid', gap: 8, maxHeight: compact ? 360 : undefined, overflowY: compact ? 'auto' : undefined }}>
-        {evaluations.map((ev) => {
+        {missing10Precision && (
+          <div className="sub-card" role="status" style={{ padding: 10, borderColor: 'var(--gold)', fontSize: 12 }}>
+            <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: 5, color: 'var(--gold)' }} />
+            1.0 모드에서 내장 PoB2 정밀 출력이 아직 준비되지 않아 MaxHit·저항 자동 판정을 보류합니다. 빌드 탭에서 PoB2 정밀 계산이 완료되면 즉시 반영됩니다.
+          </div>
+        )}
+        {!missing10Precision && evaluations.map((ev) => {
           const tagClass = ev.grade === '안전' ? 'tag-jade' : ev.grade === '주의' ? 'tag-gold' : 'tag-crimson';
           return (
             <div key={ev.boss.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>

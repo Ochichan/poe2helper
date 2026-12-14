@@ -628,7 +628,22 @@ export function createSquadServer(options = {}) {
   const pob2Compute = createServerPob2Compute({
     enabled: options.enableServerPob2 ?? process.env.ENABLE_SERVER_POB2 === '1',
     bundleDir: options.pob2BundleDir,
+    timeoutMs: options.pob2TimeoutMs,
   });
+  const marketArchiveLeagues =
+    Array.isArray(options.marketArchiveLeagues) && options.marketArchiveLeagues.length > 0
+      ? options.marketArchiveLeagues.map((l) => String(l).trim()).filter(Boolean)
+      : ['Conquerors of Wraeclast'];
+  const envPollMs = Number(process.env.MARKET_ARCHIVE_POLL_MS);
+  const marketArchivePollMs =
+    options.marketArchivePollMs !== undefined
+      ? Math.max(0, Number(options.marketArchivePollMs) || 0)
+      : skipExternalFetch
+        ? 0
+        : Number.isFinite(envPollMs) && envPollMs >= 0
+          ? envPollMs
+          : 3_600_000;
+  let marketArchiveTimer = null;
   const fetchImpl = options.fetchFn ?? fetch;
   const marketCacheByLeague = new Map();
   const uniqueMarketCacheByLeague = new Map();
@@ -1196,7 +1211,11 @@ export function createSquadServer(options = {}) {
         }
         const body = await readJsonBody(req);
         try {
-          const reply = await pob2Compute.call(body.method, body.args ?? '{}');
+          const reply = Array.isArray(body.calls)
+            ? await pob2Compute.callTransaction(body.xml ?? null, body.calls)
+            : typeof body.xml === 'string' && body.xml.trim().length > 0 && body.method !== 'loadBuild'
+              ? await pob2Compute.callAtomic(body.xml, body.method, body.args ?? '{}')
+              : await pob2Compute.call(body.method, body.args ?? '{}');
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
             'Access-Control-Allow-Origin': '*',
@@ -1672,12 +1691,47 @@ export function createSquadServer(options = {}) {
     }
   });
 
+  async function pollMarketArchiveOnce() {
+    let archived = 0;
+    const polledLeagues = [];
+    for (const lg of marketArchiveLeagues) {
+      try {
+        const rates = await getMarketRates(lg, true);
+        if (rates?.isLive) {
+          archived += marketArchive.recordRatesPayload(rates);
+          polledLeagues.push(lg);
+        }
+      } catch {
+        // Non-fatal: archive poller retries on the next cycle.
+      }
+    }
+    return { archived, leagues: polledLeagues };
+  }
+
+  if (marketArchivePollMs > 0 && !skipExternalFetch) {
+    marketArchiveTimer = setInterval(() => {
+      void pollMarketArchiveOnce();
+    }, marketArchivePollMs);
+    if (typeof marketArchiveTimer.unref === 'function') {
+      marketArchiveTimer.unref();
+    }
+  }
+
   server.on('close', () => {
+    if (marketArchiveTimer) {
+      clearInterval(marketArchiveTimer);
+      marketArchiveTimer = null;
+    }
     pob2Compute.close();
     marketArchive.close();
   });
 
-  return { server, store, pob2Compute, marketArchive };
+  return {
+    server,
+    store,
+    pob2Compute,
+    marketArchive: { ...marketArchive, pollNow: pollMarketArchiveOnce },
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

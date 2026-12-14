@@ -144,6 +144,7 @@ const KNOWN_UNIQUE_BASE_TYPES: Readonly<Record<string, string>> = {
   'the adorned': 'Diamond',
   "olroth's resolve": 'Ultimate Life Flask',
   'melting maelstrom': 'Ultimate Mana Flask',
+  'hand of wisdom and action': 'Furtive Wraps',
   'hands of wisdom and action': 'Furtive Wraps',
   'pillar of the caged god': 'Long Quarterstaff',
   'morior invictus': 'Grand Regalia',

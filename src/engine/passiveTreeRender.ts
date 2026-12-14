@@ -166,8 +166,25 @@ export interface TreeRenderFrameArgs {
   selectedNodeId: string | null;
   hoveredId: string | null;
   socketedJewels: Record<string, string>;
+  jewelItems?: Record<string, string>;
   jewelMap: Map<string, Pob2JewelItem>;
   cls?: Pob2ClassDef;
+}
+
+/** Infers passive-tree radius (in PoE2 tree coordinate units) for raw pasted/imported jewel text. */
+export function inferRawJewelRadius(rawText: string): { radius: number; isTimelost: boolean } | null {
+  if (!rawText || !rawText.trim()) return null;
+  const isTimelost = /time-lost|시간\s*상실/i.test(rawText);
+  const explicit = rawText.match(/Radius:\s*(Very Large|Large|Medium|Small)/i)?.[1]?.toLowerCase();
+  if (explicit === 'very large') return { radius: 2100, isTimelost };
+  if (explicit === 'large') return { radius: 1750, isTimelost };
+  if (explicit === 'medium') return { radius: 1300, isTimelost };
+  if (explicit === 'small') return { radius: 900, isTimelost };
+  if (/against the darkness|controlled metamorphosis|from nothing|어둠에 맞서|제어된 변태/i.test(rawText)) {
+    return { radius: 1750, isTimelost };
+  }
+  if (isTimelost) return { radius: 1300, isTimelost: true };
+  return null;
 }
 
 const HM_RGB = { dps: '242,138,58', ehp: '64,218,156', life: '240,84,102', es: '92,188,250' } as const;
@@ -190,7 +207,7 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     powerHighlightIds: pw, proposalAddedIds: pAdd = EMPTY_ID_SET, proposalRemovedIds: pRem = EMPTY_ID_SET,
     proposalMovedIds: pMove = EMPTY_ID_SET,
     proposalRentTempIds: pRent = EMPTY_ID_SET,
-    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelMap, cls,
+    heatmap, selectedNodeId: selId, hoveredId: hovId, socketedJewels: sj, jewelItems: ji, jewelMap, cls,
   } = a;
 
   const w = size.width, h = size.height, hw = w * 0.5, hh = h * 0.5, cx = camera.x, cy = camera.y, z = camera.zoom;
@@ -236,16 +253,28 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
     if (any) { ctx.fillStyle = 'rgba(20,26,37,0.62)'; ctx.fill(); ctx.lineWidth = 0.85; ctx.strokeStyle = 'rgba(84,98,124,0.16)'; ctx.stroke(); }
   }
 
-  for (const sockId in sj) {
-    const jId = sj[sockId];
-    if (!jId || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) continue;
-    const jw = jewelMap.get(jId), sock = tree.nodes[sockId];
-    if (!jw || !sock || jw.radius <= 0) continue;
-    const tl = jw.rarity === 'timelost';
-    ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), jw.radius * z, 0, PI2);
+  const drawnRadiusSockets = new Set<string>();
+  const drawJewelRadius = (sockId: string, radius: number, tl: boolean) => {
+    if (drawnRadiusSockets.has(sockId) || radius <= 0 || !al.has(sockId) || !cache.visibleNodeSet.has(sockId)) return;
+    const sock = tree.nodes[sockId];
+    if (!sock) return;
+    drawnRadiusSockets.add(sockId);
+    ctx.save(); ctx.beginPath(); ctx.arc(sxOf(sock.x), syOf(sock.y), radius * z, 0, PI2);
     ctx.fillStyle = tl ? 'rgba(71,201,148,0.085)' : 'rgba(212,168,83,0.085)'; ctx.fill();
     ctx.lineWidth = 1.5; ctx.setLineDash([7, 5]);
     ctx.strokeStyle = tl ? 'rgba(71,201,148,0.68)' : 'rgba(224,180,92,0.7)'; ctx.stroke(); ctx.restore();
+  };
+  for (const sockId in sj) {
+    const jId = sj[sockId];
+    if (!jId) continue;
+    const jw = jewelMap.get(jId);
+    if (jw && jw.radius > 0) drawJewelRadius(sockId, jw.radius, jw.rarity === 'timelost');
+  }
+  if (ji) {
+    for (const sockId in ji) {
+      const inferred = inferRawJewelRadius(ji[sockId]);
+      if (inferred) drawJewelRadius(sockId, inferred.radius, inferred.isTimelost);
+    }
   }
 
   const { eGeo, eBnd, eType, eAId, eBId } = cache;

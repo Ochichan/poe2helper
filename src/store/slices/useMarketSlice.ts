@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ExchangeHour } from '../../services/gggExchange';
+import {
+  DEFAULT_LEAGUE_OPTIONS,
+  fetchStandaloneDesktopLeagues,
+  fetchStandaloneDesktopMarketRates,
+  fetchUniqueMarketSnapshot,
+  mergeDiscoveredLeagues,
+  type UniqueMarketSnapshot,
+} from '../../services/marketRates';
+import { isTauriRuntime } from '../../services/nativeBridge';
+import { squadApi } from '../../services/squadApi';
+import type { MarketPriceAlert, MarketRatesPayload } from '../../types/poe2';
+import { useListingCollection } from '../useListingCollection';
+import { FALLBACK_MARKET, type PushToastFn } from './storePersistence';
+
+export interface UseMarketSliceParams {
+  savedPriceAlerts: MarketPriceAlert[] | undefined;
+  isDesktop: boolean;
+  serverUrl: string;
+  pushToast: PushToastFn;
+}
+
+export function useMarketSlice({
+  savedPriceAlerts,
+  isDesktop,
+  serverUrl,
+  pushToast,
+}: UseMarketSliceParams) {
+  const [craftExchange, setCraftExchange] = useState<ExchangeHour | null>(null);
+  const [marketRates, setMarketRates] = useState<MarketRatesPayload>(FALLBACK_MARKET);
+  const [uniqueMarketSnapshot, setUniqueMarketSnapshot] = useState<UniqueMarketSnapshot | null>(null);
+  const [selectedLeague, setSelectedLeague] = useState<string>('Conquerors of Wraeclast');
+  const { listingCandidates, addListingCandidate, addListingCandidates, removeListingCandidate } =
+    useListingCollection(selectedLeague);
+  const [availableLeagues, setAvailableLeagues] = useState(() => [...DEFAULT_LEAGUE_OPTIONS]);
+  const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(savedPriceAlerts ?? []);
+
+  const marketRequestSeqRef = useRef<number>(0);
+  const expandedMarketLeague = useRef<string | null>(null);
+  const marketRatesRef = useRef(marketRates);
+  marketRatesRef.current = marketRates;
+  const selectedLeagueRef = useRef(selectedLeague);
+  selectedLeagueRef.current = selectedLeague;
+
+  const refreshMarketRates = useCallback(
+    async (leagueOverride?: string, { silent = false, expanded = false } = {}) => {
+      const targetLeague = leagueOverride ?? selectedLeague;
+      if (targetLeague !== selectedLeague) {
+        setSelectedLeague(targetLeague);
+        setMarketRates({ ...FALLBACK_MARKET, league: targetLeague });
+      }
+      const requestSeq = ++marketRequestSeqRef.current;
+      if (expanded) expandedMarketLeague.current = targetLeague;
+      else if (targetLeague !== selectedLeague) expandedMarketLeague.current = null;
+      const includeExtras = expandedMarketLeague.current === targetLeague;
+
+      const direct = isTauriRuntime()
+        ? await fetchStandaloneDesktopMarketRates(targetLeague, FALLBACK_MARKET, { force: !expanded, expanded: includeExtras })
+        : null;
+      if (requestSeq !== marketRequestSeqRef.current) return;
+      if (direct?.isLive) {
+        setMarketRates(direct);
+        if (!silent) pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
+        return;
+      }
+
+      let data: MarketRatesPayload;
+      try {
+        const serverRates = await squadApi.marketRates(serverUrl, targetLeague, includeExtras);
+        data = !serverRates.isLive && direct?.awaitingQuotes ? direct : serverRates;
+      } catch {
+        if (requestSeq !== marketRequestSeqRef.current) return;
+        if (!direct?.awaitingQuotes) {
+          setMarketRates((prev) => ({
+            ...(prev.league === targetLeague && !prev.awaitingQuotes ? prev : FALLBACK_MARKET),
+            league: targetLeague,
+            isLive: false,
+            source: `오프라인 참고 스냅샷 (${targetLeague} · 외부 시세 API 미응답)`,
+          }));
+          if (!silent) pushToast('gold', '오프라인 참고 스냅샷 유지', `${targetLeague} · 외부 시세 API 미응답`);
+          return;
+        }
+        data = direct;
+      }
+      if (requestSeq !== marketRequestSeqRef.current) return;
+      setMarketRates(data);
+      const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
+      if (!silent) pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
+    },
+    [serverUrl, selectedLeague, pushToast],
+  );
+
+  // Load cached/live unique price snapshot for the active league (used by filter tiering, dump loot & stash diff).
+  useEffect(() => {
+    let cancelled = false;
+    void fetchUniqueMarketSnapshot(selectedLeague, { serverBaseUrl: serverUrl })
+      .then((snap) => {
+        if (!cancelled && snap.league.toLowerCase() === selectedLeague.toLowerCase()) {
+          setUniqueMarketSnapshot(snap);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedLeague, serverUrl]);
+
+  // Silently discover active PoE 2 leagues on startup (desktop direct or self-hosted server).
+  useEffect(() => {
+    let cancelled = false;
+    const loadLeagues = async () => {
+      if (isDesktop) {
+        const leagues = await fetchStandaloneDesktopLeagues();
+        if (!cancelled && leagues.length > 0) {
+          setAvailableLeagues(leagues);
+        }
+        return;
+      }
+      try {
+        const res = await squadApi.marketLeagues(serverUrl);
+        if (!cancelled && Array.isArray(res.leagues) && res.leagues.length > 0) {
+          setAvailableLeagues(mergeDiscoveredLeagues(res.leagues, DEFAULT_LEAGUE_OPTIONS));
+        }
+      } catch {
+        // Keep built-in defaults when server is offline.
+      }
+    };
+    void loadLeagues();
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, serverUrl]);
+
+  // A later manual refresh or league switch owns the visible result.
+  useEffect(() => {
+    let cancelled = false;
+    const requestSeq = marketRequestSeqRef.current;
+    if (requestSeq !== 0) return;
+    const initialRates = isDesktop
+      ? fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET)
+      : squadApi.marketRates(serverUrl, selectedLeague);
+    void initialRates
+      .then((data) => {
+        if (!cancelled && requestSeq === marketRequestSeqRef.current && (data?.isLive || data?.awaitingQuotes)) {
+          setMarketRates(data);
+        }
+      })
+      .catch(() => {
+        /* The offline snapshot is already visible. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, selectedLeague, serverUrl]);
+
+  const addPriceAlert = useCallback(
+    (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {
+      if (targetEx <= 0) return;
+      setPriceAlerts((prev) => [
+        { id: `al-${Date.now()}`, itemId, itemNameKo, direction, targetEx },
+        ...prev,
+      ]);
+      pushToast(
+        'jade',
+        `목표가 알림 등록 · ${itemNameKo}`,
+        `${targetEx} 엑잘 ${direction === 'below' ? '이하 하락 시' : '이상 상승 시'} 강조 표시됩니다.`,
+      );
+    },
+    [pushToast],
+  );
+
+  const deletePriceAlert = useCallback((id: string) => {
+    setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  return {
+    craftExchange,
+    setCraftExchange,
+    marketRates,
+    marketRatesRef,
+    uniqueMarketSnapshot,
+    selectedLeague,
+    selectedLeagueRef,
+    listingCandidates,
+    addListingCandidate,
+    addListingCandidates,
+    removeListingCandidate,
+    availableLeagues,
+    refreshMarketRates,
+    priceAlerts,
+    setPriceAlerts,
+    addPriceAlert,
+    deletePriceAlert,
+  };
+}

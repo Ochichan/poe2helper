@@ -322,7 +322,16 @@ describe('2-Stage Pareto Gear Optimizer & PoB2 Weighted Trade2 Query (WP-16)', (
     });
 
     expect(query.globalUrl).toContain('https://www.pathofexile.com/trade2/search/poe2/');
-    expect(query.kakaoUrl).toContain('https://poe.game.daum.net/trade2/search/poe2/');
+    expect(query.kakaoUrl).toContain('https://poe.kakaogames.com/trade2/search/poe2/');
+
+    const bowQuery = buildPob2WeightedTradeQuery({
+      slotId: 'weapon',
+      league: 'Conquerors of Wraeclast',
+      state: makeBuild({
+        skills: [{ id: 'la', nameKo: '번개 화살', activeSkillId: 'Lightning Arrow', gemLevel: 20, quality: 20, linkSockets: 6, supportIds: [], enabled: true }],
+      }),
+    });
+    expect(bowQuery.weights.some((w) => w.statId === 'explicit.stat_1202301673')).toBe(true);
     expect(query.weights.some((w) => w.labelKo.includes('이동 속도'))).toBe(true);
     expect(query.weights.some((w) => w.labelKo.includes('에너지 보호막'))).toBe(true);
     expect(query.weights.some((w) => w.labelKo.includes('화염 저항 (부족 보완)') && w.weight >= 2.5)).toBe(true);

@@ -1,26 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, FileUp, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Download, FileUp, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
 import officialLaunchData from '../data/officialLaunchBaseTypes.json';
 import { downloadFilterFile } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import {
   buildOfficialLaunchFilterCondition,
-  createOfficialFilterPreset,
-  evaluateOfficialFilter,
   safeOfficialFilterFilename,
-  serializeOfficialFilter,
-  validateOfficialFilter,
-  type OfficialFilterDocument,
-  type OfficialFilterItem,
-  type OfficialFilterPresetId,
-  type OfficialFilterRule,
   type OfficialLaunchFilterEntry,
   type OfficialLaunchFilterGroup,
 } from '../engine/officialLaunchFilter';
 import {
+  evaluateFilterAst,
+  FILTER_COLOR_NAMES,
+  FILTER_ICON_SHAPES,
   validateFilterAst,
+  type FilterAction,
+  type FilterColorName,
   type FilterDocumentAst,
   type FilterEvaluationItem,
+  type FilterIconShape,
+  type FilterRarity,
+  type FilterRuleNode,
   type FilterStrictnessId,
 } from '../engine/filterAst';
 import { diffFilterDocuments, parsePoe2Filter, serializePoe2Filter } from '../engine/filterParser';
@@ -64,51 +64,65 @@ const SECTION_LABELS: Record<(typeof FILTER_SECTIONS)[number], string> = {
   'Removed Items': '삭제됨',
 };
 
-const FILTER_STORAGE_KEY = 'wraeclast.official-filter-draft.v1';
-const FILTER_SAMPLES: OfficialFilterItem[] = [
-  { className: 'Currency', baseType: 'Exalted Orb', rarity: 'Normal', itemLevel: 1, identified: true },
-  { className: 'Body Armours', baseType: 'Solar Plate', rarity: 'Rare', itemLevel: 82, identified: true },
+const FILTER_AST_STORAGE_KEY = 'wraeclast.filter-ast-draft.v2';
+const FILTER_SAMPLES: FilterEvaluationItem[] = [
+  { className: 'Stackable Currency', baseType: 'Exalted Orb', rarity: 'Normal', itemLevel: 1, identified: true },
+  { className: 'Body Armours', baseType: 'Austere Garb', rarity: 'Rare', itemLevel: 82, identified: true },
   { className: 'Boots', baseType: 'Rawhide Boots', rarity: 'Normal', itemLevel: 12, identified: true },
   { className: 'Unknown', baseType: 'Future Base', rarity: 'Normal', itemLevel: 1, identified: false },
 ];
 
 const STRICTNESS_ORDER: FilterStrictnessId[] = ['soft', 'regular', 'semi-strict', 'strict', 'uber-strict'];
 
-function loadFilterDraft(): OfficialFilterDocument {
-  if (typeof window === 'undefined') return createOfficialFilterPreset('regular');
+const STRICTNESS_BUTTON_LABELS: Record<FilterStrictnessId, string> = {
+  soft: '입문 프리셋 (Soft)',
+  regular: '일반 프리셋 (Regular)',
+  'semi-strict': '준엄격 프리셋 (Semi-Strict)',
+  strict: '엄격 프리셋 (Strict)',
+  'uber-strict': '초엄격 프리셋 (Uber-Strict)',
+};
+
+function loadAstDraft(): FilterDocumentAst {
+  if (typeof window === 'undefined') return createPoe2FilterPreset('semi-strict');
   try {
-    const raw = window.localStorage.getItem(FILTER_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as OfficialFilterDocument;
+    const raw = window.localStorage.getItem(FILTER_AST_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as FilterDocumentAst;
+      if (parsed && parsed.version === 2 && Array.isArray(parsed.rules)) {
+        return parsed;
+      }
+    }
   } catch {
-    // Browser privacy mode: use an in-memory draft.
+    // Browser privacy mode: fall back to preset.
   }
-  return createOfficialFilterPreset('regular');
+  return createPoe2FilterPreset('semi-strict');
 }
 
-function parsePreviewItem(raw: string): OfficialFilterItem | null {
+function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
   const value = (label: RegExp) => raw.match(label)?.[1]?.trim() ?? '';
   const className = value(/^(?:Item Class|아이템 종류):\s*(.+)$/mi);
   const rarityRaw = value(/^(?:Rarity|아이템 희귀도):\s*(.+)$/mi).toLowerCase();
-  const rarity = rarityRaw.includes('unique') || rarityRaw.includes('고유') ? 'Unique'
+  const rarity: FilterRarity = rarityRaw.includes('unique') || rarityRaw.includes('고유') ? 'Unique'
     : rarityRaw.includes('rare') || rarityRaw.includes('희귀') ? 'Rare'
       : rarityRaw.includes('magic') || rarityRaw.includes('마법') ? 'Magic' : 'Normal';
   const level = Number(value(/^(?:Item Level|아이템 레벨):\s*(\d+)$/mi)) || 1;
   const baseType = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
     .find(line => !/^(?:Item Class|아이템 종류|Rarity|아이템 희귀도|Item Level|아이템 레벨|[-]+):/i.test(line) && line !== '--------') ?? '';
-  return className || baseType ? { className: className || 'Unknown', baseType, rarity, itemLevel: level, identified: !/unidentified|미확인/i.test(raw) } : null;
-}
-
-function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
-  const base = parsePreviewItem(raw);
-  if (!base) return null;
+  if (!className && !baseType) return null;
   const wsTier = Number(raw.match(/^(?:Waystone Tier|경로석 티어):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
+  const unidTier = Number(raw.match(/^(?:Unidentified Item Tier|미확인 등급):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
   const quality = Number(raw.match(/^(?:Quality|퀄리티):\s*\+?(\d+)%/mi)?.[1] ?? 0) || undefined;
   const stack = Number(raw.match(/^(?:Stack Size|스택 크기):\s*(\d+)/mi)?.[1] ?? 1) || 1;
   const socketsMatch = raw.match(/^(?:Sockets|홈):\s*(.+)$/mi)?.[1];
   const sockets = socketsMatch ? socketsMatch.trim().split(/\s+/).filter(Boolean).length : undefined;
   return {
-    ...base,
+    className: className || 'Unknown',
+    baseType,
+    rarity,
+    itemLevel: level,
+    identified: !/unidentified|미확인/i.test(raw),
     waystoneTier: wsTier,
+    unidentifiedItemTier: unidTier,
     quality,
     stackSize: stack,
     sockets,
@@ -117,9 +131,14 @@ function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
   };
 }
 
-function hexToRgb(value: string): [number, number, number] {
+function hexToRgba(value: string, alpha = 255): [number, number, number, number] {
   const normalized = value.replace('#', '').padEnd(6, '0').slice(0, 6);
-  return [0, 2, 4].map(offset => Number.parseInt(normalized.slice(offset, offset + 2), 16)) as [number, number, number];
+  return [
+    Number.parseInt(normalized.slice(0, 2), 16),
+    Number.parseInt(normalized.slice(2, 4), 16),
+    Number.parseInt(normalized.slice(4, 6), 16),
+    alpha,
+  ];
 }
 
 function rgbToHex(value: [number, number, number, number?] | undefined): string {
@@ -140,35 +159,36 @@ function statusLabel(entry: CatalogEntry): string {
   return '신규';
 }
 
+function numericMinValue(list?: Array<{ op: string; value: number }>): string {
+  const hit = list?.find((c) => c.op === '>=' || c.op === '=' || c.op === '==');
+  return hit ? String(hit.value) : '';
+}
+
 export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilterPanelProps) {
   const [activeSection, setActiveSection] = useState<(typeof FILTER_SECTIONS)[number]>('Item Class Changes');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [filterDocument, setFilterDocument] = useState<OfficialFilterDocument>(loadFilterDraft);
-  const [coreDraft, setCoreDraft] = useState(filterDocument.coreBaseTypes.join(', '));
-  const [filename, setFilename] = useState('wraeclast-ledger-regular.filter');
-  const [previewText, setPreviewText] = useState('');
-  const [exportStatus, setExportStatus] = useState('');
 
-  // Phase 1 AST v2 Filter Studio state (5 strictness tiers, market auto-tiering, build rules, external .filter import)
-  const [astDoc, setAstDoc] = useState<FilterDocumentAst>(() => createPoe2FilterPreset('semi-strict'));
-  const [astFilename, setAstFilename] = useState('wraeclast-1.0-semi-strict.filter');
+  // Unified AST v2 Filter Studio state (single source of truth for presets, per-rule editor, market tiering, import & export)
+  const [astDoc, setAstDoc] = useState<FilterDocumentAst>(loadAstDraft);
+  const [coreDraft, setCoreDraft] = useState(() => astDoc.coreBaseTypes.join(', '));
+  const [astFilename, setAstFilename] = useState(() => `wraeclast-1.0-${astDoc.strictness}.filter`);
   const [astExportStatus, setAstExportStatus] = useState('');
   const [importFilterDraft, setImportFilterDraft] = useState('');
   const [importStatus, setImportStatus] = useState('');
   const [marketTierPreview, setMarketTierPreview] = useState<MarketTieringResult | null>(null);
   const [show20Drops, setShow20Drops] = useState(false);
+  const [previewText, setPreviewText] = useState('');
+  const [ruleSearch, setRuleSearch] = useState('');
+  const [ruleSectionFilter, setRuleSectionFilter] = useState('all');
 
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
-  const validation = useMemo(() => validateOfficialFilter(filterDocument), [filterDocument]);
   const astValidation = useMemo(() => validateFilterAst(astDoc), [astDoc]);
-  const pastedPreview = useMemo(() => parsePreviewItem(previewText), [previewText]);
   const pastedAstPreview = useMemo(() => parseAstPreviewItem(previewText), [previewText]);
-  const previewItems = pastedPreview ? [pastedPreview, ...FILTER_SAMPLES] : FILTER_SAMPLES;
+  const previewItems = pastedAstPreview ? [pastedAstPreview, ...FILTER_SAMPLES] : FILTER_SAMPLES;
 
   const dropShowcase20 = useMemo(() => {
     const corpus = createFilterTestCorpus200();
-    // Pick 20 representative items spanning Currency S/A/B/C, Waystones T15/T8/T2, Omen, Relic, Tablet, Uniques, Fractured, Salvage, Low Normal
     const picks = [0, 1, 5, 12, 22, 32, 37, 42, 47, 48, 52, 57, 58, 60, 65, 80, 120, 130, 160, 190]
       .map((i) => corpus[i])
       .filter((x): x is FilterEvaluationItem => Boolean(x));
@@ -177,17 +197,37 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filterDocument));
+      window.localStorage.setItem(FILTER_AST_STORAGE_KEY, JSON.stringify(astDoc));
     } catch {
-      // Keep the current in-memory draft when storage is unavailable.
+      // Private browsing: keep in-memory state.
     }
-  }, [filterDocument]);
+  }, [astDoc]);
 
-  const applyFilterPreset = (presetId: OfficialFilterPresetId) => {
-    const next = createOfficialFilterPreset(presetId, coreDraft.split(',').map(value => value.trim()).filter(Boolean));
-    setFilterDocument(next);
-    setFilename(`wraeclast-ledger-${presetId}.filter`);
-  };
+  const ruleSections = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of astDoc.rules) set.add(r.section || '일반');
+    return [...set];
+  }, [astDoc.rules]);
+
+  const sortedRules = useMemo(
+    () => [...astDoc.rules].sort((a, b) => a.priority - b.priority),
+    [astDoc.rules],
+  );
+
+  const visibleRules = useMemo(() => {
+    const q = ruleSearch.trim().toLowerCase();
+    return sortedRules.filter((r) => {
+      if (ruleSectionFilter !== 'all' && (r.section || '일반') !== ruleSectionFilter) return false;
+      if (!q) return true;
+      const hay = [
+        r.labelKo,
+        r.section ?? '',
+        ...(r.conditions.classes?.values ?? []),
+        ...(r.conditions.baseTypes?.values ?? []),
+      ].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }, [sortedRules, ruleSearch, ruleSectionFilter]);
 
   const applyAstStrictness = (strictness: FilterStrictnessId) => {
     const cores = coreDraft.split(',').map((v) => v.trim()).filter(Boolean);
@@ -196,6 +236,88 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     setAstFilename(`wraeclast-1.0-${strictness}.filter`);
     setMarketTierPreview(null);
     setImportStatus('');
+  };
+
+  const applyCoreBases = () => {
+    const bases = [...new Set(coreDraft.split(',').map((v) => v.trim()).filter(Boolean))];
+    setAstDoc((prev) => ({
+      ...prev,
+      coreBaseTypes: bases,
+      updatedAt: new Date().toISOString(),
+      rules: prev.rules.map((r) =>
+        r.id === 'build-core-bases'
+          ? {
+              ...r,
+              enabled: bases.length > 0,
+              conditions: { ...r.conditions, baseTypes: { exact: true, values: bases } },
+            }
+          : r,
+      ),
+    }));
+    setImportStatus(`빌드 핵심 베이스 ${bases.length}개를 최우선 보호 규칙에 반영했습니다.`);
+  };
+
+  const updateAstRule = (ruleId: string, updater: (rule: FilterRuleNode) => FilterRuleNode) => {
+    setAstDoc((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      rules: prev.rules.map((r) => (r.id === ruleId ? updater(r) : r)),
+    }));
+  };
+
+  const moveAstRule = (ruleId: string, delta: -1 | 1) => {
+    setAstDoc((prev) => {
+      const ordered = [...prev.rules].sort((a, b) => a.priority - b.priority);
+      const idx = ordered.findIndex((r) => r.id === ruleId);
+      const swapIdx = idx + delta;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= ordered.length) return prev;
+      const a = ordered[idx];
+      const b = ordered[swapIdx];
+      const pA = a.priority;
+      const pB = b.priority === pA ? pA + delta : b.priority;
+      return {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        rules: prev.rules.map((r) =>
+          r.id === a.id ? { ...r, priority: pB } : r.id === b.id ? { ...r, priority: pA } : r,
+        ),
+      };
+    });
+  };
+
+  const addAstRule = () => {
+    const id = `custom-${Date.now()}`;
+    const minPrio = Math.max(5, (sortedRules[0]?.priority ?? 20) - 5);
+    const nextRule: FilterRuleNode = {
+      id,
+      section: '사용자 규칙',
+      labelKo: '새 표시 규칙',
+      enabled: true,
+      action: 'Show',
+      priority: minPrio,
+      tierTag: 'custom',
+      conditions: { baseTypes: { exact: true, values: ['Gemini Bow'] } },
+      style: {
+        textColor: [255, 235, 170, 255],
+        borderColor: [220, 168, 83, 255],
+        backgroundColor: [26, 22, 14, 240],
+        fontSize: 40,
+      },
+    };
+    setAstDoc((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      rules: [nextRule, ...prev.rules],
+    }));
+    setRuleSectionFilter('all');
+  };
+
+  const deleteAstRule = (ruleId: string) => {
+    setAstDoc((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      rules: prev.rules.filter((r) => r.id !== ruleId),
+    }));
   };
 
   const handleInjectBuildRules = () => {
@@ -211,7 +333,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       setImportStatus('현재 로드된 리그 시세가 없습니다. 시세를 갱신한 뒤 다시 시도하세요.');
       return;
     }
-    const res = applyMarketTiering(astDoc, store.marketRates);
+    const res = applyMarketTiering(astDoc, store.marketRates, store.uniqueMarketSnapshot ?? undefined);
     setMarketTierPreview(res);
   };
 
@@ -228,7 +350,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       const parsed = parsePoe2Filter(importFilterDraft, '외부 가져오기');
       const diffs = diffFilterDocuments(astDoc, parsed, dropShowcase20);
       setAstDoc(parsed);
-      setImportStatus(`외부 .filter 파싱 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변화 ${diffs.length}건`);
+      setCoreDraft(parsed.coreBaseTypes.join(', '));
+      setImportStatus(`외부 .filter 무손실 파싱 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변화 ${diffs.length}건`);
     } catch (error) {
       setImportStatus(`필터 파싱 오류: ${String(error)}`);
     }
@@ -245,58 +368,11 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       const result = await downloadFilterFile(safeOfficialFilterFilename(astFilename), text);
       setAstExportStatus(
         result.destination === 'downloads'
-          ? `다운로드 폴더에 새 1.0 고도화 필터 저장: ${result.path}`
+          ? `다운로드 폴더에 새 1.0 필터 저장: ${result.path}`
           : `브라우저 다운로드 요청: ${result.path}`,
       );
     } catch (error) {
       setAstExportStatus(`저장 실패: ${String(error)}`);
-    }
-  };
-
-  const updateRule = (ruleId: string, patch: Partial<OfficialFilterRule>) => {
-    setFilterDocument(previous => ({
-      ...previous,
-      updatedAt: new Date().toISOString(),
-      rules: previous.rules.map(rule => rule.id === ruleId ? { ...rule, ...patch } : rule),
-    }));
-  };
-
-  const addRule = () => {
-    const id = `custom-${Date.now()}`;
-    setFilterDocument(previous => ({
-      ...previous,
-      updatedAt: new Date().toISOString(),
-      rules: [...previous.rules, {
-        id, enabled: true, action: 'Show', labelKo: '새 표시 규칙', priority: 60,
-        conditions: { baseTypes: ['베이스 이름'] }, style: { textColor: [255, 255, 255], fontSize: 36 },
-      }],
-    }));
-  };
-
-  const applyCoreBases = () => {
-    const bases = [...new Set(coreDraft.split(',').map(value => value.trim()).filter(Boolean))];
-    setFilterDocument(previous => ({
-      ...previous,
-      coreBaseTypes: bases,
-      updatedAt: new Date().toISOString(),
-      rules: previous.rules.map(rule => rule.id === 'protect-core'
-        ? { ...rule, enabled: bases.length > 0, conditions: { ...rule.conditions, baseTypes: bases } }
-        : rule),
-    }));
-  };
-
-  const downloadFilter = async () => {
-    if (!validation.valid) return;
-    if (!filename.trim()) {
-      setExportStatus('저장 취소: 파일 이름을 입력하지 않았습니다.');
-      return;
-    }
-    const text = serializeOfficialFilter(filterDocument);
-    try {
-      const result = await downloadFilterFile(safeOfficialFilterFilename(filename), text);
-      setExportStatus(result.destination === 'downloads' ? `다운로드 폴더에 새 파일 저장: ${result.path}` : `브라우저 다운로드 요청: ${result.path}`);
-    } catch (error) {
-      setExportStatus(`저장 실패: ${String(error)}`);
     }
   };
 
@@ -327,18 +403,24 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   return (
     <>
-    <section className="panel" aria-label="PoE 2 1.0 5단계 고도화 필터 스튜디오">
+    <section className="panel" aria-label="통합 1.0 아이템 필터 스튜디오">
       <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h2 className="panel-title">PoE 2 1.0 5단계 필터 스튜디오 (AST v2 · 시세 티어링 · 외부 .filter 가져오기)</h2>
+          <h2 className="panel-title">1.0 아이템 필터 편집·미리보기 (통합 AST v2 스튜디오)</h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-            WaystoneTier · Sockets · Quality · StackSize · Fractured · PlayEffect · MinimapIcon · Continue 전수 문법 지원
+            5단계 프리셋 · 개별 규칙 편집 · 시세 자동 티어링 · NeverSink/외부 .filter 무손실 가져오기(주석·HasExplicitMod·UnidentifiedItemTier 지원)
           </p>
         </div>
-        <span className={`tag ${astValidation.valid ? 'tag-jade' : 'tag-crimson'}`}>
-          {astValidation.valid ? `AST 검증 통과 · 규칙 ${astDoc.rules.filter(r => r.enabled).length}개` : `오류 ${astValidation.errors.length}건`}
-        </span>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className={`tag ${astValidation.valid ? 'tag-jade' : 'tag-crimson'}`}>
+            {astValidation.valid ? `AST 검증 통과 · 활성 규칙 ${astDoc.rules.filter(r => r.enabled).length}/${astDoc.rules.length}개` : `내보내기 차단 · 오류 ${astValidation.errors.length}건`}
+          </span>
+          <button type="button" className="btn btn-sm btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
+            <Download size={13} /> 5단계 고도화 .filter 다운로드
+          </button>
+        </div>
       </div>
+
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           {STRICTNESS_ORDER.map((id) => (
@@ -349,13 +431,23 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               title={FILTER_STRICTNESS_META[id].summaryKo}
               onClick={() => applyAstStrictness(id)}
             >
-              {FILTER_STRICTNESS_META[id].labelKo}
+              {STRICTNESS_BUTTON_LABELS[id]}
             </button>
           ))}
+          <span className="panel-hint">버전 {astDoc.presetVersion}</span>
         </div>
         <p className="panel-hint" style={{ margin: 0 }}>{FILTER_STRICTNESS_META[astDoc.strictness].summaryKo}</p>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            className="input"
+            style={{ flex: '1 1 280px' }}
+            value={coreDraft}
+            onChange={(e) => setCoreDraft(e.target.value)}
+            placeholder="빌드 핵심 베이스 (쉼표 구분 · 예: Gemini Bow, Austere Garb)"
+          />
+          <button type="button" className="btn btn-sm" onClick={applyCoreBases}>핵심 장비 보호 적용</button>
+          <button type="button" className="btn btn-sm" onClick={addAstRule}><Plus size={13} /> 규칙 추가</button>
           {store?.pob2State && (
             <button type="button" className="btn btn-sm" onClick={handleInjectBuildRules}>
               <Sparkles size={13} /> 내 빌드 핵심 베이스·무기 자동 주입
@@ -397,6 +489,273 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           </div>
         )}
 
+        {(astValidation.errors.length > 0 || astValidation.warnings.length > 0) && (
+          <div className="sub-card" style={{ padding: 10 }} role="alert">
+            {astValidation.errors.map((error) => <p key={error} style={{ color: '#f39595', margin: 3 }}>오류 · {error}</p>)}
+            {astValidation.warnings.map((warning) => <p key={warning} className="panel-hint" style={{ margin: 3 }}>주의 · {warning}</p>)}
+          </div>
+        )}
+
+        <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 13 }}>AST v2 개별 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시)</strong>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <select className="select" aria-label="필터 섹션 필터" value={ruleSectionFilter} onChange={(e) => setRuleSectionFilter(e.target.value)}>
+                <option value="all">모든 섹션</option>
+                {ruleSections.map((sec) => <option key={sec} value={sec}>{sec}</option>)}
+              </select>
+              <input
+                className="input"
+                style={{ width: 190 }}
+                aria-label="필터 규칙 검색"
+                placeholder="규칙명·베이스 검색"
+                value={ruleSearch}
+                onChange={(e) => setRuleSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gap: 6, maxHeight: 420, overflowY: 'auto' }}>
+            {visibleRules.map((rule) => (
+              <details key={rule.id} className="sub-card" open={rule.id.startsWith('custom-')}>
+                <summary style={{ cursor: 'pointer', padding: '8px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span>
+                    <strong style={{ color: rule.enabled ? undefined : 'var(--text-muted)' }}>
+                      {rule.action === 'Show' ? '표시' : rule.action === 'Hide' ? '숨김' : '최소'} · {rule.labelKo}
+                    </strong>
+                    <span className="panel-hint" style={{ marginLeft: 8 }}>
+                      [{rule.section || '일반'}] 우선순위 {rule.priority}
+                      {rule.continue ? ' · Continue' : ''}
+                      {!rule.enabled ? ' · 비활성' : ''}
+                    </span>
+                  </span>
+                </summary>
+                <div style={{ display: 'grid', gap: 8, padding: '0 10px 10px' }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select
+                      className="select"
+                      value={rule.action}
+                      aria-label={`${rule.labelKo} 동작`}
+                      onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, action: e.target.value as FilterAction }))}
+                    >
+                      <option value="Show">Show (표시)</option>
+                      <option value="Hide">Hide (숨김)</option>
+                      <option value="Minimal">Minimal (최소)</option>
+                    </select>
+                    <input
+                      className="input"
+                      style={{ flex: '1 1 180px' }}
+                      value={rule.labelKo}
+                      aria-label="규칙 이름"
+                      onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, labelKo: e.target.value }))}
+                    />
+                    <input
+                      className="input num"
+                      style={{ width: 72 }}
+                      type="number"
+                      aria-label="우선순위"
+                      value={rule.priority}
+                      onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, priority: Number(e.target.value) || 0 }))}
+                    />
+                    <button type="button" className="btn btn-sm" title="위로" onClick={() => moveAstRule(rule.id, -1)}><ArrowUp size={12} /></button>
+                    <button type="button" className="btn btn-sm" title="아래로" onClick={() => moveAstRule(rule.id, 1)}><ArrowDown size={12} /></button>
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={rule.enabled} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, enabled: e.target.checked }))} /> 사용
+                    </label>
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={Boolean(rule.continue)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, continue: e.target.checked }))} /> Continue
+                    </label>
+                    {!rule.protected && (
+                      <button type="button" className="btn btn-sm btn-ghost" aria-label={`${rule.labelKo} 삭제`} onClick={() => deleteAstRule(rule.id)}>
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                    <input
+                      className="input"
+                      value={(rule.conditions.classes?.values ?? []).join(', ')}
+                      placeholder="Class 조건 (쉼표 구분)"
+                      onChange={(e) => {
+                        const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
+                        updateAstRule(rule.id, (r) => ({
+                          ...r,
+                          conditions: { ...r.conditions, classes: vals.length ? { exact: r.conditions.classes?.exact ?? true, values: vals } : undefined },
+                        }));
+                      }}
+                    />
+                    <input
+                      className="input"
+                      value={(rule.conditions.baseTypes?.values ?? []).join(', ')}
+                      placeholder="BaseType 조건 (쉼표 구분)"
+                      onChange={(e) => {
+                        const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
+                        updateAstRule(rule.id, (r) => ({
+                          ...r,
+                          conditions: { ...r.conditions, baseTypes: vals.length ? { exact: r.conditions.baseTypes?.exact ?? true, values: vals } : undefined },
+                        }));
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
+                    <label className="panel-hint">
+                      희귀도{' '}
+                      <select
+                        className="select"
+                        value={rule.conditions.rarity?.values[0] ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value as FilterRarity | '';
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: { ...r.conditions, rarity: v ? { op: '>=', values: [v] } : undefined },
+                          }));
+                        }}
+                      >
+                        <option value="">전체</option>
+                        <option value="Normal">Normal</option>
+                        <option value="Magic">Magic</option>
+                        <option value="Rare">Rare</option>
+                        <option value="Unique">Unique</option>
+                      </select>
+                    </label>
+                    <label className="panel-hint">
+                      iLvl ≥{' '}
+                      <input
+                        className="input num"
+                        style={{ width: 56 }}
+                        type="number"
+                        value={numericMinValue(rule.conditions.itemLevel)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: { ...r.conditions, itemLevel: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="panel-hint">
+                      경로석 ≥{' '}
+                      <input
+                        className="input num"
+                        style={{ width: 52 }}
+                        type="number"
+                        value={numericMinValue(rule.conditions.waystoneTier)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: { ...r.conditions, waystoneTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="panel-hint">
+                      미확인티어 ≥{' '}
+                      <input
+                        className="input num"
+                        style={{ width: 52 }}
+                        type="number"
+                        value={numericMinValue(rule.conditions.unidentifiedItemTier)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: { ...r.conditions, unidentifiedItemTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="panel-hint">
+                      글자 <input type="color" value={rgbToHex(rule.style.textColor)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, textColor: hexToRgba(e.target.value) } }))} />
+                    </label>
+                    <label className="panel-hint">
+                      테두리 <input type="color" value={rgbToHex(rule.style.borderColor)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, borderColor: hexToRgba(e.target.value) } }))} />
+                    </label>
+                    <label className="panel-hint">
+                      배경 <input type="color" value={rgbToHex(rule.style.backgroundColor)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, backgroundColor: hexToRgba(e.target.value, 240) } }))} />
+                    </label>
+                    <label className="panel-hint">
+                      크기{' '}
+                      <input
+                        className="input num"
+                        style={{ width: 56 }}
+                        type="number"
+                        min={18}
+                        max={45}
+                        value={rule.style.fontSize ?? 36}
+                        onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, fontSize: Number(e.target.value) || 36 } }))}
+                      />
+                    </label>
+                    <label className="panel-hint">
+                      알림음{' '}
+                      <input
+                        className="input num"
+                        style={{ width: 52 }}
+                        type="number"
+                        min={1}
+                        max={16}
+                        value={rule.style.alertSound?.id ?? ''}
+                        onChange={(e) => {
+                          const id = Number(e.target.value);
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            style: {
+                              ...r.style,
+                              alertSound: e.target.value && id >= 1 && id <= 16 ? { id, volume: r.style.alertSound?.volume ?? 200 } : undefined,
+                            },
+                          }));
+                        }}
+                      />
+                    </label>
+                    <label className="panel-hint">
+                      빛기둥{' '}
+                      <select
+                        className="select"
+                        value={rule.style.playEffect?.color ?? ''}
+                        onChange={(e) => {
+                          const color = e.target.value as FilterColorName | '';
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            style: { ...r.style, playEffect: color ? { color, temp: r.style.playEffect?.temp } : undefined },
+                          }));
+                        }}
+                      >
+                        <option value="">없음</option>
+                        {FILTER_COLOR_NAMES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                    <label className="panel-hint">
+                      아이콘{' '}
+                      <select
+                        className="select"
+                        value={rule.style.minimapIcon?.shape ?? ''}
+                        onChange={(e) => {
+                          const shape = e.target.value as FilterIconShape | '';
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            style: {
+                              ...r.style,
+                              minimapIcon: shape
+                                ? { size: r.style.minimapIcon?.size ?? 1, color: r.style.minimapIcon?.color ?? 'Yellow', shape }
+                                : undefined,
+                            },
+                          }));
+                        }}
+                      >
+                        <option value="">없음</option>
+                        {FILTER_ICON_SHAPES.map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+
         {show20Drops && (
           <div className="sub-card" style={{ padding: 12 }}>
             <FilterDropPreview document={astDoc} items={dropShowcase20} />
@@ -420,100 +779,36 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           </div>
         </details>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input className="input" style={{ flex: '1 1 240px' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="고도화 필터 파일명" />
-          <button type="button" className="btn btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
-            <Download size={14} /> 5단계 고도화 .filter 다운로드
-          </button>
-          {astExportStatus && <span role="status" className="panel-hint">{astExportStatus}</span>}
-        </div>
-      </div>
-    </section>
-
-    <section className="panel" aria-label="완성 아이템 필터 편집기">
-      <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h2 className="panel-title">1.0 아이템 필터 편집·미리보기</h2>
-          <p className="panel-hint" style={{ margin: '4px 0 0' }}>표시·숨김 우선순위와 스타일을 검증한 뒤 새 .filter 파일로 다운로드합니다.</p>
-        </div>
-        <span className={`tag ${validation.valid ? 'tag-jade' : 'tag-crimson'}`}>
-          {validation.valid ? '생성기 검증 통과' : `내보내기 차단 · ${validation.errors.length}건`}
-        </span>
-      </div>
-      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          {(['starter', 'regular', 'strict'] as OfficialFilterPresetId[]).map(presetId => (
-            <button key={presetId} type="button" className={`btn btn-sm ${filterDocument.presetId === presetId ? 'btn-primary' : ''}`} onClick={() => applyFilterPreset(presetId)}>
-              {presetId === 'starter' ? '입문' : presetId === 'regular' ? '일반' : '엄격'} 프리셋
-            </button>
-          ))}
-          <span className="panel-hint">프리셋 버전 {filterDocument.presetVersion}</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input className="input" style={{ flex: '1 1 320px' }} value={coreDraft} onChange={event => setCoreDraft(event.target.value)} placeholder="빌드 핵심 베이스 (쉼표 구분)" />
-          <button type="button" className="btn btn-sm" onClick={applyCoreBases}>핵심 장비 보호 적용</button>
-          <button type="button" className="btn btn-sm" onClick={addRule}><Plus size={13} /> 규칙 추가</button>
-        </div>
-
-        <div style={{ display: 'grid', gap: 8 }}>
-          {[...filterDocument.rules].sort((a, b) => a.priority - b.priority).map(rule => (
-            <details key={rule.id} className="sub-card" open={rule.id.startsWith('custom-')}>
-              <summary style={{ cursor: 'pointer', padding: '10px 12px' }}>
-                <strong>{rule.action === 'Show' ? '표시' : '숨김'} · {rule.labelKo}</strong>
-                <span className="panel-hint" style={{ marginLeft: 8 }}>우선순위 {rule.priority}{rule.protected ? ' · 보호' : ''}</span>
-              </summary>
-              <div style={{ display: 'grid', gap: 9, padding: '0 12px 12px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '90px minmax(140px, 1fr) 90px 86px auto', gap: 8 }}>
-                  <select className="select" value={rule.action} onChange={event => updateRule(rule.id, { action: event.target.value as 'Show' | 'Hide' })} aria-label={`${rule.labelKo} 동작`}>
-                    <option value="Show">표시</option><option value="Hide">숨김</option>
-                  </select>
-                  <input className="input" value={rule.labelKo} onChange={event => updateRule(rule.id, { labelKo: event.target.value })} aria-label="규칙 이름" />
-                  <input className="input num" type="number" value={rule.priority} onChange={event => updateRule(rule.id, { priority: Number(event.target.value) || 0 })} aria-label="우선순위" />
-                  <label className="panel-hint"><input type="checkbox" checked={rule.enabled} onChange={event => updateRule(rule.id, { enabled: event.target.checked })} /> 사용</label>
-                  {!rule.protected && <button type="button" className="btn btn-sm btn-ghost" aria-label={`${rule.labelKo} 삭제`} onClick={() => setFilterDocument(previous => ({ ...previous, rules: previous.rules.filter(item => item.id !== rule.id) }))}><Trash2 size={13} /></button>}
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                  <input className="input" value={(rule.conditions.classes ?? []).join(', ')} onChange={event => updateRule(rule.id, { conditions: { ...rule.conditions, classes: event.target.value.split(',').map(value => value.trim()).filter(Boolean) } })} placeholder="Class 조건 (쉼표 구분)" />
-                  <input className="input" value={(rule.conditions.baseTypes ?? []).join(', ')} onChange={event => updateRule(rule.id, { conditions: { ...rule.conditions, baseTypes: event.target.value.split(',').map(value => value.trim()).filter(Boolean) } })} placeholder="BaseType 조건 (쉼표 구분)" />
-                </div>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <label className="panel-hint">희귀도 <select className="select" value={rule.conditions.rarities?.[0] ?? ''} onChange={event => updateRule(rule.id, { conditions: { ...rule.conditions, rarities: event.target.value ? [event.target.value as OfficialFilterItem['rarity']] : undefined } })}><option value="">전체</option><option>Normal</option><option>Magic</option><option>Rare</option><option>Unique</option></select></label>
-                  <label className="panel-hint">글자색 <input type="color" value={rgbToHex(rule.style.textColor)} onChange={event => updateRule(rule.id, { style: { ...rule.style, textColor: hexToRgb(event.target.value) } })} /></label>
-                  <label className="panel-hint">테두리 <input type="color" value={rgbToHex(rule.style.borderColor)} onChange={event => updateRule(rule.id, { style: { ...rule.style, borderColor: hexToRgb(event.target.value) } })} /></label>
-                  <label className="panel-hint">글자 크기 <input className="input num" style={{ width: 70 }} type="number" min={18} max={45} value={rule.style.fontSize ?? 36} onChange={event => updateRule(rule.id, { style: { ...rule.style, fontSize: Number(event.target.value) } })} /></label>
-                  <label className="panel-hint">알림음 <input className="input num" style={{ width: 65 }} type="number" min={1} max={16} value={rule.style.alertSound ?? ''} onChange={event => updateRule(rule.id, { style: { ...rule.style, alertSound: event.target.value ? Number(event.target.value) : undefined } })} /></label>
-                </div>
-                <textarea className="input" value={(rule.rawDirectives ?? []).join('\n')} onChange={event => updateRule(rule.id, { rawDirectives: event.target.value.split(/\r?\n/) })} placeholder="미지원 지시문 원문 보관 (있으면 내보내기 차단)" />
-              </div>
-            </details>
-          ))}
-        </div>
-
-        {(validation.errors.length > 0 || validation.warnings.length > 0) && <div className="sub-card" style={{ padding: 10 }} role="alert">
-          {validation.errors.map(error => <p key={error} style={{ color: '#f39595', margin: 3 }}>오류 · {error}</p>)}
-          {validation.warnings.map(warning => <p key={warning} className="panel-hint" style={{ margin: 3 }}>주의 · {warning}</p>)}
-        </div>}
-
         <div className="equal-split">
           <div className="sub-card" style={{ padding: 12 }}>
             <strong>드롭 미리보기</strong>
-            <textarea className="input" style={{ width: '100%', minHeight: 86, marginTop: 8 }} value={previewText} onChange={event => setPreviewText(event.target.value)} placeholder="아이템 정보를 직접 붙여넣으세요." />
+            <textarea
+              className="input"
+              style={{ width: '100%', minHeight: 82, marginTop: 8 }}
+              value={previewText}
+              onChange={(event) => setPreviewText(event.target.value)}
+              placeholder="아이템 정보를 직접 붙여넣으세요."
+            />
             <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
               {previewItems.map((item, index) => {
-                const decision = evaluateOfficialFilter(filterDocument, item);
-                return <div key={`${item.baseType}-${index}`} style={{ borderLeft: `4px solid ${decision.action === 'Show' ? 'var(--jade)' : '#d86c6c'}`, paddingLeft: 9 }}>
-                  <strong>{decision.action === 'Show' ? '표시' : '숨김'} · {item.baseType || '베이스 미상'}</strong>
-                  <div className="panel-hint">적용 규칙: {decision.ruleLabelKo}{decision.protected ? ' · 보호됨' : ''}</div>
-                </div>;
+                const decision = evaluateFilterAst(astDoc, item);
+                return (
+                  <div key={`${item.baseType}-${index}`} style={{ borderLeft: `4px solid ${decision.action === 'Show' ? 'var(--jade)' : '#d86c6c'}`, paddingLeft: 9 }}>
+                    <strong>{decision.action === 'Show' ? '표시' : decision.action === 'Hide' ? '숨김' : '최소'} · {item.baseType || '베이스 미상'}</strong>
+                    <div className="panel-hint">적용 규칙: {decision.ruleLabelKo}{decision.protected ? ' · 보호됨' : ''}</div>
+                  </div>
+                );
               })}
             </div>
           </div>
           <div className="sub-card" style={{ padding: 12 }}>
             <strong>.filter 파일 내보내기</strong>
-            <p className="panel-hint">브라우저 다운로드로 새 파일을 만듭니다. 기존 파일은 덮어쓰지 않습니다.</p>
-            <input className="input" style={{ width: '100%' }} value={filename} onChange={event => setFilename(event.target.value)} aria-label="필터 파일명" />
-            <button type="button" className="btn btn-primary" style={{ marginTop: 8 }} disabled={!validation.valid} onClick={() => void downloadFilter()}><Download size={14} /> 검증된 .filter 다운로드</button>
-            {exportStatus && <p role="status" className="panel-hint">{exportStatus}</p>}
+            <p className="panel-hint">브라우저 또는 다운로드 폴더에 새 파일을 만듭니다. 기존 파일은 덮어쓰지 않습니다.</p>
+            <input className="input" style={{ width: '100%' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="필터 파일명" />
+            <button type="button" className="btn btn-primary" style={{ marginTop: 8 }} disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
+              <Download size={14} /> 검증된 .filter 다운로드
+            </button>
+            {astExportStatus && <p role="status" className="panel-hint">{astExportStatus}</p>}
             <p className="panel-hint">실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 파일 메타데이터에도 그 상태를 남깁니다.</p>
           </div>
         </div>

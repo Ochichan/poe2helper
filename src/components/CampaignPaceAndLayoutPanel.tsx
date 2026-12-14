@@ -1,8 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Compass, Timer } from 'lucide-react';
+import { Compass, Save, Timer } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { CAMPAIGN_LAYOUT_HINTS } from '../data/campaignLayoutHints';
-import { computeCampaignSplitPace, formatSignedSplitDelta } from '../engine/campaignSplitPace';
+import {
+  computeCampaignSplitPace,
+  deriveBestPbFromSessions,
+  formatSignedSplitDelta,
+  loadCampaignPbSplits,
+  saveCampaignPbSplits,
+  type CampaignPbByAct,
+} from '../engine/campaignSplitPace';
 import { formatDuration } from '../engine/telemetryEngine';
 
 interface CampaignPaceAndLayoutPanelProps {
@@ -18,16 +25,39 @@ const NODE_COLORS = {
 
 export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanelProps) {
   const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
+  const [savedPb, setSavedPb] = useState<CampaignPbByAct>(() => loadCampaignPbSplits());
+  const [pbNotice, setPbNotice] = useState<string | null>(null);
 
   const hints = useMemo(
     () => CAMPAIGN_LAYOUT_HINTS.filter((h) => h.act === selectedAct),
     [selectedAct],
   );
 
+  const effectivePb = useMemo(
+    () => deriveBestPbFromSessions(store.campaignSessions.slice(1), savedPb),
+    [store.campaignSessions, savedPb],
+  );
+
   const pace = useMemo(() => {
     const activeSplits = store.campaignSessions[0]?.splits ?? [];
-    return computeCampaignSplitPace({ splits: activeSplits });
-  }, [store.campaignSessions]);
+    return computeCampaignSplitPace({ splits: activeSplits, pbByAct: effectivePb });
+  }, [store.campaignSessions, effectivePb]);
+
+  const handleSaveCurrentAsPb = () => {
+    const next: CampaignPbByAct = { ...savedPb };
+    let updated = 0;
+    for (const row of pace.rows) {
+      if (row.currentSec !== null && row.currentSec > 0) {
+        if (next[row.act] === undefined || row.currentSec < next[row.act]!) {
+          next[row.act] = row.currentSec;
+          updated += 1;
+        }
+      }
+    }
+    saveCampaignPbSplits(next);
+    setSavedPb(next);
+    setPbNotice(updated > 0 ? `막별 PB 기록 ${updated}개 구간을 저장했습니다.` : '갱신할 완료 구간이 아직 없습니다.');
+  };
 
   return (
     <section className="panel" aria-label="1~6막 추상 SVG 구역 동선 힌트 및 스피드런 페이스">
@@ -104,16 +134,23 @@ export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanel
               <Timer size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
               스피드런 1~6막 분할 페이스 (현재 누적 {formatDuration(pace.currentElapsedSec)})
             </strong>
-            <span className="panel-hint mono">
-              목표 완주 {formatDuration(pace.targetTotalSec)}
-              {pace.projectedTotalSec !== null ? ` · 현재 페이스 예상 ${formatDuration(pace.projectedTotalSec)}` : ''}
-            </span>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="panel-hint mono">
+                목표 완주 {formatDuration(pace.targetTotalSec)}
+                {pace.projectedTotalSec !== null ? ` · 현재 페이스 예상 ${formatDuration(pace.projectedTotalSec)}` : ''}
+              </span>
+              <button type="button" className="btn btn-sm" onClick={handleSaveCurrentAsPb}>
+                <Save size={12} /> 현재 기록 PB 저장
+              </button>
+            </div>
           </div>
+          {pbNotice && <div role="status" className="panel-hint" style={{ marginBottom: 6, color: 'var(--jade)' }}>{pbNotice}</div>}
           <table className="data-table compact" style={{ width: '100%' }}>
             <thead>
               <tr>
                 <th>구간</th>
                 <th className="right">목표 누적</th>
+                <th className="right">개인 PB</th>
                 <th className="right">현재 누적</th>
                 <th className="right">목표 대비</th>
                 <th>상태</th>
@@ -124,6 +161,7 @@ export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanel
                 <tr key={r.act}>
                   <td style={{ fontWeight: 600 }}>{r.labelKo}</td>
                   <td className="right mono">{formatDuration(r.targetSec)}</td>
+                  <td className="right mono">{r.pbSec !== null ? formatDuration(r.pbSec) : '—'}</td>
                   <td className="right mono">{r.currentSec !== null ? formatDuration(r.currentSec) : '—'}</td>
                   <td
                     className="right mono"

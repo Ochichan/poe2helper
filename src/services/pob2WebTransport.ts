@@ -140,6 +140,7 @@ export function createWebWasmPob2Transport(options?: {
 
 export function createServerPob2Transport(baseUrl = ''): Pob2Transport {
   const prefix = baseUrl.replace(/\/$/, '');
+  let lastLoadedXml: string | null = null;
   return {
     status: async () => {
       const res = await fetch(`${prefix}/api/pob2/status`);
@@ -157,10 +158,24 @@ export function createServerPob2Transport(baseUrl = ''): Pob2Transport {
       return { ...data, runtime: 'server_pob2' };
     },
     call: async (method, argsJson) => {
+      if (method === 'loadBuild') {
+        try {
+          const parsed = JSON.parse(argsJson) as { xml?: unknown };
+          lastLoadedXml = typeof parsed?.xml === 'string' ? parsed.xml : null;
+        } catch {
+          lastLoadedXml = null;
+        }
+      } else if (method === 'newBuild') {
+        lastLoadedXml = null;
+      }
+      const payload: Record<string, unknown> = { method, args: argsJson };
+      if (lastLoadedXml && method !== 'loadBuild' && method !== 'newBuild' && method !== 'status') {
+        payload.xml = lastLoadedXml;
+      }
       const res = await fetch(`${prefix}/api/pob2/calc`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ method, args: argsJson }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');

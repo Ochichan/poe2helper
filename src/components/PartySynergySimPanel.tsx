@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Copy, Shield, Sparkles, Users } from 'lucide-react';
+import { AlertTriangle, Copy, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
+import { writeClipboard } from '../services/nativeBridge';
 import {
   PARTY_BUFF_CATALOG_10,
   PARTY_ROLE_LABELS_KO,
@@ -14,13 +15,15 @@ interface PartySynergySimPanelProps {
 }
 
 const DEFAULT_PARTY: PartyMemberSetup[] = [
-  { id: 'm1', name: '내 캐릭터 (Carry)', role: 'carry', buffIds: ['mark-snipers'], curseLimit: 1 },
+  { id: 'm1', name: '내 캐릭터 (Carry)', role: 'carry', buffIds: ['mark-snipers'], curseLimit: 1, auraEffectPct: 0, spiritBudget: 160 },
   {
     id: 'm2',
     name: '오라 서포터',
     role: 'aurabot',
     buffIds: ['sceptre-malice', 'sceptre-discipline', 'sceptre-purity-fire', 'ally-damage-presence'],
+    curseLimit: 1,
     auraEffectPct: 30,
+    spiritBudget: 260,
   },
   {
     id: 'm3',
@@ -28,6 +31,8 @@ const DEFAULT_PARTY: PartyMemberSetup[] = [
     role: 'cursebot',
     buffIds: ['curse-conductivity', 'curse-enfeeble', 'debuff-shock-exposure'],
     curseLimit: 2,
+    auraEffectPct: 0,
+    spiritBudget: 180,
   },
 ];
 
@@ -56,6 +61,11 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
     [soloStats, members],
   );
 
+  const spiritByMember = useMemo(
+    () => new Map(sim.memberSpiritSummaries.map((s) => [s.memberId, s])),
+    [sim.memberSpiritSummaries],
+  );
+
   const toggleBuff = (memberId: string, buffId: string) => {
     setMembers((prev) =>
       prev.map((m) =>
@@ -71,16 +81,40 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
     );
   };
 
-  const changeRole = (memberId: string, role: PartyRoleId) => {
-    setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, role } : m)));
+  const updateMember = (memberId: string, patch: Partial<PartyMemberSetup>) => {
+    setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, ...patch } : m)));
   };
 
-  const copyPobCustomMods = () => {
+  const addMember = () => {
+    if (members.length >= 6) return;
+    const nextIdx = members.length + 1;
+    setMembers((prev) => [
+      ...prev,
+      {
+        id: `m-${Date.now()}-${nextIdx}`,
+        name: `파티원 ${nextIdx}`,
+        role: 'tank_banner',
+        buffIds: ['banner-defiance'],
+        curseLimit: 1,
+        auraEffectPct: 0,
+        spiritBudget: 160,
+      },
+    ]);
+  };
+
+  const removeMember = (memberId: string) => {
+    if (members.length <= 1) return;
+    setMembers((prev) => prev.filter((m) => m.id !== memberId));
+  };
+
+  const copyPobCustomMods = async () => {
     const block = sim.pob2CustomModLines.join('\n');
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(block).catch(() => {});
-    }
-    setCopiedMsg(`PoB2 커스텀 모드 ${sim.pob2CustomModLines.length}줄을 준비했습니다.`);
+    const ok = await writeClipboard(block);
+    setCopiedMsg(
+      ok
+        ? `PoB2 커스텀 모드 ${sim.pob2CustomModLines.length}줄을 클립보드에 복사했습니다. PoB2 계산 조건(Custom Modifiers)에 붙여넣어 정밀 검증하세요.`
+        : `PoB2 커스텀 모드 ${sim.pob2CustomModLines.length}줄 복사 실패(브라우저 권한 확인).`,
+    );
   };
 
   return (
@@ -89,39 +123,46 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
         <div>
           <h3 className="panel-title">
             <Users size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            파티 시너지 · PoB2 버프 주입 시뮬레이터 (6역할 · 18종 오라/저주/징표/깃발)
+            파티 시너지 · PoB2 버프 주입 시뮬레이터 (최대 6인 · 전체 {PARTY_BUFF_CATALOG_10.length}종 오라/저주/징표/깃발)
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
-            솔로 기준 대비 파티 버프 적용 시 DPS·EHP·최대피격 상승과 중복 오라·저주 상한 충돌을 자동 진단합니다.
+            솔로 기준 대비 파티 배수 근사치와 중복 오라·저주 상한·정신력 초과를 진단하고, PoB2 정밀 검증용 커스텀 모드 블록을 추출합니다.
           </p>
         </div>
-        <button type="button" className="btn btn-sm btn-primary" onClick={copyPobCustomMods}>
-          <Copy size={13} /> PoB2 커스텀 모드 복사 ({sim.pob2CustomModLines.length}줄)
-        </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-sm" disabled={members.length >= 6} onClick={addMember}>
+            <Plus size={13} /> 파티원 추가 ({members.length}/6)
+          </button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => void copyPobCustomMods()}>
+            <Copy size={13} /> PoB2 커스텀 모드 복사 ({sim.pob2CustomModLines.length}줄)
+          </button>
+        </div>
       </div>
 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">솔로 → 파티 DPS</div>
+            <div className="panel-hint">솔로 → 파티 DPS (배수 근사)</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--gold)' }}>
               {sim.soloDps.toLocaleString()} → {sim.partyDps.toLocaleString()}
             </div>
             <div className="panel-hint" style={{ color: 'var(--jade)' }}>+{sim.dpsGainPct}%</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">솔로 → 파티 EHP</div>
+            <div className="panel-hint">솔로 → 파티 EHP (배수 근사)</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--jade)' }}>
               {sim.soloEhp.toLocaleString()} → {sim.partyEhp.toLocaleString()}
             </div>
             <div className="panel-hint">+{sim.ehpGainPct}%</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">최대 피격 (MaxHit)</div>
+            <div className="panel-hint">최대 피격 · 저항 · 정신력</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>
               {sim.soloMaxHit.toLocaleString()} → {sim.partyMaxHit.toLocaleString()}
             </div>
-            <div className="panel-hint">+{sim.maxHitGainPct}% · 원소저항 +{sim.allyEleResBonusPct}% (최대 +{sim.allyMaxResBonusPct}%)</div>
+            <div className="panel-hint">
+              +{sim.maxHitGainPct}% · 원소저항 +{sim.allyEleResBonusPct}% (최대 +{sim.allyMaxResBonusPct}%) · 총 정신력 {sim.totalSpiritReserved}
+            </div>
           </div>
         </div>
 
@@ -136,29 +177,90 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
-          {members.map((m) => (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+          {members.map((m) => {
+            const spiritInfo = spiritByMember.get(m.id);
+            return (
             <div key={m.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <strong style={{ fontSize: 13 }}>
                   <Shield size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
                   {m.name}
                 </strong>
-                <select
-                  className="select"
-                  style={{ fontSize: 11.5 }}
-                  value={m.role}
-                  onChange={(e) => changeRole(m.id, e.target.value as PartyRoleId)}
-                >
-                  {(Object.keys(PARTY_ROLE_LABELS_KO) as PartyRoleId[]).map((r) => (
-                    <option key={r} value={r}>
-                      {PARTY_ROLE_LABELS_KO[r]}
-                    </option>
-                  ))}
-                </select>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <select
+                    className="select"
+                    style={{ fontSize: 11.5 }}
+                    aria-label={`${m.name} 역할`}
+                    value={m.role}
+                    onChange={(e) => updateMember(m.id, { role: e.target.value as PartyRoleId })}
+                  >
+                    {(Object.keys(PARTY_ROLE_LABELS_KO) as PartyRoleId[]).map((r) => (
+                      <option key={r} value={r}>
+                        {PARTY_ROLE_LABELS_KO[r]}
+                      </option>
+                    ))}
+                  </select>
+                  {members.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`${m.name} 제거`}
+                      onClick={() => removeMember(m.id)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  오라 효과(%)
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={0}
+                    max={200}
+                    style={{ width: 58 }}
+                    aria-label={`${m.name} 오라 효과`}
+                    value={m.auraEffectPct ?? 0}
+                    onChange={(e) => updateMember(m.id, { auraEffectPct: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  저주 상한
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={1}
+                    max={5}
+                    style={{ width: 48 }}
+                    aria-label={`${m.name} 저주 상한`}
+                    value={m.curseLimit ?? 1}
+                    onChange={(e) => updateMember(m.id, { curseLimit: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
+                  />
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  정신력
+                  <input
+                    className="input mono"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    style={{ width: 60 }}
+                    aria-label={`${m.name} 가용 정신력`}
+                    value={m.spiritBudget ?? 160}
+                    onChange={(e) => updateMember(m.id, { spiritBudget: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                </label>
+                {spiritInfo && (
+                  <span className={`tag ${spiritInfo.overflow ? 'tag-crimson' : 'tag-quiet'} mono`}>
+                    예약 {spiritInfo.spiritReserved}{spiritInfo.spiritBudget !== null ? `/${spiritInfo.spiritBudget}` : ''}
+                  </span>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                {PARTY_BUFF_CATALOG_10.slice(0, 12).map((b) => {
+                {PARTY_BUFF_CATALOG_10.map((b) => {
                   const active = m.buffIds.includes(b.id);
                   return (
                     <button
@@ -169,12 +271,14 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
                       onClick={() => toggleBuff(m.id, b.id)}
                     >
                       {active && <Sparkles size={10} />} {b.nameKo}
+                      {b.spiritCost > 0 ? ` (${b.spiritCost})` : ''}
                     </button>
                   );
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {copiedMsg && <div role="status" className="panel-hint" style={{ color: 'var(--jade)' }}>{copiedMsg}</div>}

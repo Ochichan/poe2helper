@@ -4,6 +4,7 @@
  * Runs the identical pinned `public/data/pob2/pob2-web-bundle.bin` inside a sandboxed
  * `wasmoon` Lua 5.4 VM with strict method allowlist, payload cap, and serialized queue.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -14,6 +15,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BUNDLE_DIR = path.resolve(__dirname, '..', 'public', 'data', 'pob2');
 const CHUNK_CHARS = 16384;
 const MAX_ARGS_BYTES = 256 * 1024;
+const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+const MAX_TRANSACTION_CALLS = 16;
+
+const MUTATING_METHODS = new Set([
+  'importCharacter',
+  'loadBuild',
+  'newBuild',
+  'setCalcMode',
+  'setCalcsSkill',
+  'setConfig',
+  'setFullDps',
+  'setItemRolls',
+  'setMainSkill',
+]);
 
 // Same strict allowlist as desktop `src-tauri/src/pob2_bridge/mod.rs` (zero fs/clipboard/net methods).
 export const SERVER_POB2_METHODS = new Set([
@@ -85,6 +100,7 @@ function unpackWLPK1(gzBuf) {
 export function createServerPob2Compute(options = {}) {
   const enabled = Boolean(options.enabled ?? process.env.ENABLE_SERVER_POB2 === '1');
   const bundleDir = options.bundleDir ?? DEFAULT_BUNDLE_DIR;
+  const timeoutMs = Math.max(1_000, Number(options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS) || DEFAULT_CALL_TIMEOUT_MS);
   let manifest = null;
   let lua = null;
   let dispatchChunked = null;
@@ -92,7 +108,49 @@ export function createServerPob2Compute(options = {}) {
   let lastError = null;
   let pendingArgs = '';
   let lastReply = '';
+  let lastLoadedXmlHash = null;
+  let vmStateDirty = false;
   let queueTail = Promise.resolve();
+
+  function hashXml(xml) {
+    return crypto.createHash('sha256').update(xml, 'utf8').digest('hex');
+  }
+
+  function validateMethodAndArgs(method, argsJson) {
+    if (typeof method !== 'string' || !SERVER_POB2_METHODS.has(method)) {
+      throw Object.assign(new Error(`허용되지 않은 PoB2 메서드입니다: ${String(method)}`), { statusCode: 400 });
+    }
+    const rawArgs = typeof argsJson === 'string' ? argsJson : JSON.stringify(argsJson ?? {});
+    if (Buffer.byteLength(rawArgs, 'utf8') > MAX_ARGS_BYTES) {
+      throw Object.assign(new Error(`요청 크기가 최대 한도(${MAX_ARGS_BYTES}B)를 초과했습니다.`), { statusCode: 413 });
+    }
+    return rawArgs;
+  }
+
+  function runSingleUnlocked(method, rawArgs) {
+    pendingArgs = rawArgs;
+    lastReply = '';
+    dispatchChunked(method);
+    return lastReply;
+  }
+
+  async function withTimeout(fn) {
+    let timer = null;
+    try {
+      return await Promise.race([
+        fn(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            close();
+            reject(Object.assign(new Error(`서버 PoB2 계산 시간 초과 (${Math.round(timeoutMs / 1000)}초)`), { statusCode: 504 }));
+          }, timeoutMs);
+          if (typeof timer.unref === 'function') timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
 
   const bundleReady = () =>
     fs.existsSync(path.join(bundleDir, 'web-manifest.json')) &&
@@ -192,33 +250,158 @@ end
     };
   }
 
+  function enqueue(job) {
+    const next = queueTail.then(job, job);
+    queueTail = next.catch(() => undefined);
+    return next;
+  }
+
+  function ensureXmlLoadedUnlocked(xml) {
+    if (typeof xml !== 'string' || !xml.trim()) return;
+    if (Buffer.byteLength(xml, 'utf8') > MAX_ARGS_BYTES) {
+      throw Object.assign(new Error(`XML 크기가 최대 한도(${MAX_ARGS_BYTES}B)를 초과했습니다.`), { statusCode: 413 });
+    }
+    const h = hashXml(xml);
+    if (!vmStateDirty && lastLoadedXmlHash === h) return;
+    const loadReply = runSingleUnlocked('loadBuild', JSON.stringify({ xml }));
+    let parsed = null;
+    try {
+      parsed = JSON.parse(loadReply);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || parsed.ok !== true) {
+      lastLoadedXmlHash = null;
+      vmStateDirty = true;
+      throw Object.assign(new Error(parsed?.error || '서버 PoB2 XML 로드에 실패했습니다.'), { statusCode: 400 });
+    }
+    lastLoadedXmlHash = h;
+    vmStateDirty = false;
+  }
+
   function call(method, argsJson = '{}') {
     if (!enabled) {
       return Promise.reject(Object.assign(new Error('서버 PoB2 계산 기능이 비활성화되어 있습니다 (ENABLE_SERVER_POB2=1).'), { statusCode: 503 }));
     }
-    if (typeof method !== 'string' || !SERVER_POB2_METHODS.has(method)) {
-      return Promise.reject(Object.assign(new Error(`허용되지 않은 PoB2 메서드입니다: ${String(method)}`), { statusCode: 400 }));
-    }
-    const rawArgs = typeof argsJson === 'string' ? argsJson : JSON.stringify(argsJson ?? {});
-    if (Buffer.byteLength(rawArgs, 'utf8') > MAX_ARGS_BYTES) {
-      return Promise.reject(Object.assign(new Error(`요청 크기가 최대 한도(${MAX_ARGS_BYTES}B)를 초과했습니다.`), { statusCode: 413 }));
+    let rawArgs;
+    try {
+      rawArgs = validateMethodAndArgs(method, argsJson);
+    } catch (err) {
+      return Promise.reject(err);
     }
 
-    const job = async () => {
-      try {
-        await ensureBooted();
-        pendingArgs = rawArgs;
-        lastReply = '';
-        dispatchChunked(method);
-        return lastReply;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        throw err;
+    return enqueue(() =>
+      withTimeout(async () => {
+        try {
+          await ensureBooted();
+          const reply = runSingleUnlocked(method, rawArgs);
+          if (method === 'loadBuild') {
+            try {
+              const parsedArgs = JSON.parse(rawArgs);
+              const parsedReply = JSON.parse(reply);
+              if (parsedReply?.ok && typeof parsedArgs?.xml === 'string') {
+                lastLoadedXmlHash = hashXml(parsedArgs.xml);
+                vmStateDirty = false;
+              } else {
+                lastLoadedXmlHash = null;
+                vmStateDirty = true;
+              }
+            } catch {
+              lastLoadedXmlHash = null;
+              vmStateDirty = true;
+            }
+          } else if (MUTATING_METHODS.has(method)) {
+            vmStateDirty = true;
+          }
+          return reply;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          vmStateDirty = true;
+          throw err;
+        }
+      }),
+    );
+  }
+
+  function callAtomic(xml, method, argsJson = '{}') {
+    if (!enabled) {
+      return Promise.reject(Object.assign(new Error('서버 PoB2 계산 기능이 비활성화되어 있습니다 (ENABLE_SERVER_POB2=1).'), { statusCode: 503 }));
+    }
+    let rawArgs;
+    try {
+      rawArgs = validateMethodAndArgs(method, argsJson);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+    if (typeof xml !== 'string' || !xml.trim()) {
+      return call(method, rawArgs);
+    }
+
+    return enqueue(() =>
+      withTimeout(async () => {
+        try {
+          await ensureBooted();
+          ensureXmlLoadedUnlocked(xml);
+          const reply = runSingleUnlocked(method, rawArgs);
+          if (MUTATING_METHODS.has(method)) {
+            vmStateDirty = true;
+          }
+          return reply;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          vmStateDirty = true;
+          throw err;
+        }
+      }),
+    );
+  }
+
+  function callTransaction(xml, calls) {
+    if (!enabled) {
+      return Promise.reject(Object.assign(new Error('서버 PoB2 계산 기능이 비활성화되어 있습니다 (ENABLE_SERVER_POB2=1).'), { statusCode: 503 }));
+    }
+    if (!Array.isArray(calls) || calls.length === 0 || calls.length > MAX_TRANSACTION_CALLS) {
+      return Promise.reject(Object.assign(new Error(`트랜잭션 호출 목록은 1~${MAX_TRANSACTION_CALLS}개여야 합니다.`), { statusCode: 400 }));
+    }
+    const prepared = [];
+    try {
+      for (const item of calls) {
+        prepared.push({
+          method: item?.method,
+          rawArgs: validateMethodAndArgs(item?.method, item?.args ?? '{}'),
+        });
       }
-    };
-    const next = queueTail.then(job, job);
-    queueTail = next.catch(() => undefined);
-    return next;
+    } catch (err) {
+      return Promise.reject(err);
+    }
+
+    return enqueue(() =>
+      withTimeout(async () => {
+        try {
+          await ensureBooted();
+          if (typeof xml === 'string' && xml.trim()) {
+            ensureXmlLoadedUnlocked(xml);
+          }
+          const results = [];
+          for (const step of prepared) {
+            const replyStr = runSingleUnlocked(step.method, step.rawArgs);
+            if (MUTATING_METHODS.has(step.method)) {
+              vmStateDirty = true;
+            }
+            try {
+              results.push(JSON.parse(replyStr));
+            } catch {
+              results.push({ ok: false, raw: replyStr });
+            }
+          }
+          return JSON.stringify({ ok: true, results });
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          vmStateDirty = true;
+          throw err;
+        }
+      }),
+    );
   }
 
   function close() {
@@ -231,7 +414,9 @@ end
       lua = null;
       dispatchChunked = null;
     }
+    lastLoadedXmlHash = null;
+    vmStateDirty = false;
   }
 
-  return { enabled, status, call, close };
+  return { enabled, status, call, callAtomic, callTransaction, close };
 }

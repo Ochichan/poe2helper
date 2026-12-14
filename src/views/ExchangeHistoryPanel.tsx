@@ -3,7 +3,10 @@ import { RefreshCw } from 'lucide-react';
 import { fetchExchangeHour, type ExchangeHour } from '../services/gggExchange';
 import {
   exchangeHourHistoryPoints,
+  fetchServerArchivedItems,
+  fetchServerMarketHistory,
   marketPayloadHistoryPoints,
+  mergeMarketHistory,
   persistMarketHistory,
   persistMarketHistoryAsync,
   readMarketHistory,
@@ -11,6 +14,7 @@ import {
   selectMarketHistory,
   type MarketHistoryPoint,
   type MarketHistoryWindow,
+  type ServerArchivedItemEntry,
 } from '../services/marketHistory';
 import { isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -57,9 +61,13 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const [history, setHistory] = useState<MarketHistoryPoint[]>(() => readMarketHistory());
   const [historyItemId, setHistoryItemId] = useState('');
   const [historyWindow, setHistoryWindow] = useState<MarketHistoryWindow>('7d');
+  const [serverArchivedItems, setServerArchivedItems] = useState<ServerArchivedItemEntry[]>([]);
+  const [serverArchiveCount, setServerArchiveCount] = useState(0);
+  const [serverSyncSeq, setServerSyncSeq] = useState(0);
   const requestEpoch = useRef(0);
   const league = store.selectedLeague;
   const desktop = isTauriRuntime();
+  const archiveServerUrl = store.serverUrl;
 
   useEffect(() => {
     let active = true;
@@ -68,6 +76,20 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
     }).catch(() => {});
     return () => { active = false; };
   }, []);
+
+  // Load server-archived item index from GET /api/market/history when a squad/self-host server is available.
+  useEffect(() => {
+    if (!archiveServerUrl) return;
+    let active = true;
+    void fetchServerArchivedItems(archiveServerUrl, league)
+      .then((items) => {
+        if (active) setServerArchivedItems(items);
+      })
+      .catch(() => {
+        if (active) setServerArchivedItems([]);
+      });
+    return () => { active = false; };
+  }, [archiveServerUrl, league, serverSyncSeq]);
 
   useEffect(() => {
     if (store.marketRates.league !== league) return;
@@ -129,11 +151,47 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const historyItems = useMemo(() => {
     const byId = new Map<string, MarketHistoryPoint>();
     for (const point of history) if (point.league === league) byId.set(point.itemId, point);
+    for (const entry of serverArchivedItems) {
+      if (!byId.has(entry.itemId)) {
+        byId.set(entry.itemId, {
+          itemId: entry.itemId,
+          nameEn: entry.itemName,
+          nameKo: /[가-힣]/.test(entry.itemName) ? entry.itemName : undefined,
+          league,
+          quoteCurrency: 'exalted',
+          provider: '서버 SQLite 아카이브',
+          observedAt: new Date(0).toISOString(),
+          priceEx: 1,
+          volume: null,
+          kind: 'provider-current',
+          usableForCraftCost: true,
+        });
+      }
+    }
     return [...byId.values()].sort((a, b) => (a.nameKo ?? a.nameEn).localeCompare(b.nameKo ?? b.nameEn, 'ko'));
-  }, [history, league]);
+  }, [history, league, serverArchivedItems]);
   const activeHistoryItemId = historyItems.some((item) => item.itemId === historyItemId)
     ? historyItemId
     : (historyItems[0]?.itemId ?? '');
+
+  // Merge long-term hourly history from GET /api/market/history for the selected item & window.
+  useEffect(() => {
+    if (!archiveServerUrl || !activeHistoryItemId) return;
+    let active = true;
+    const days = historyWindow === '24h' ? 2 : historyWindow === '7d' ? 7 : historyWindow === '30d' ? 30 : 180;
+    void fetchServerMarketHistory(archiveServerUrl, league, activeHistoryItemId, days)
+      .then((points) => {
+        if (!active) return;
+        setServerArchiveCount(points.length);
+        if (points.length > 0) {
+          setHistory((prev) => mergeMarketHistory(prev, points));
+        }
+      })
+      .catch(() => {
+        if (active) setServerArchiveCount(0);
+      });
+    return () => { active = false; };
+  }, [archiveServerUrl, league, activeHistoryItemId, historyWindow, serverSyncSeq]);
   const historySeries = useMemo(() => selectMarketHistory(history, {
     league,
     itemId: activeHistoryItemId,
@@ -264,10 +322,24 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         <section aria-label="로컬 가격 이력" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="panel-header" style={{ padding: 0 }}>
             <div>
-              <h3 className="panel-title">내 기기에 누적한 가격 이력</h3>
-              <span className="panel-hint">웹·데스크톱 각각 로컬 저장 · 리그와 제공자·UTC 시각을 분리 · 서버 업로드 없음</span>
+              <h3 className="panel-title">가격 이력 · 로컬 &amp; 서버 SQLite 아카이브</h3>
+              <span className="panel-hint">
+                기기에 누적한 관측 + 연결된 서버의 <code>/api/market/history</code> 장기 이력을 자동 병합 (미관측 구간 보간 없음)
+              </span>
             </div>
-            <span className="tag tag-quiet">{history.filter((point) => point.league === league).length.toLocaleString()}개 관측</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              {serverArchiveCount > 0 && (
+                <span className="tag tag-jade">서버 아카이브 {serverArchiveCount}건 병합</span>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setServerSyncSeq((v) => v + 1)}
+              >
+                <RefreshCw size={12} /> 서버 이력 동기화
+              </button>
+              <span className="tag tag-quiet">{history.filter((point) => point.league === league).length.toLocaleString()}개 관측</span>
+            </div>
           </div>
           <div className="quiet-toolbar" style={{ padding: 0 }}>
             <select className="select" aria-label="가격 이력 품목" value={activeHistoryItemId}

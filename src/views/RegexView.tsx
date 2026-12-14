@@ -292,10 +292,14 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         )}
 
-        {result.overLimit && (
+        {(result.overLimit || result.truncated) && (
           <div className="sub-card" style={{ padding: 10 }} role="alert">
-            <strong>{result.charCount}자라서 {result.splitProposal.length}개 검색으로 나눠야 합니다.</strong>
-            <p className="panel-hint">조건을 버리지 않았습니다. 각 조각을 사용자가 직접 복사하세요.</p>
+            <strong>
+              {result.overLimit
+                ? `${result.charCount}자라서 ${result.splitProposal.length}개 검색으로 나눠야 합니다.`
+                : `250자 제한으로 일부 조건이 축약되었습니다. 누락 없이 쓰려면 아래 ${result.splitProposal.length}개 조각으로 나눠 복사하세요.`}
+            </strong>
+            <p className="panel-hint">조건을 버리지 않은 분할안입니다. 각 조각을 사용자가 직접 복사하세요.</p>
             <div style={{ display: 'grid', gap: 6 }}>
               {result.splitProposal.map((chunk, index) => (
                 <button key={`${index}-${chunk}`} type="button" className="btn btn-sm" onClick={() => void copyString(chunk, `split-${index}`)}>

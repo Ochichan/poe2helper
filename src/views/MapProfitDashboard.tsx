@@ -34,8 +34,8 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
   }, [store.mapRuns]);
 
   const dumpPreview = useMemo(
-    () => (dumpText.trim() ? parseDumpLootText(dumpText, store.marketRates) : null),
-    [dumpText, store.marketRates],
+    () => (dumpText.trim() ? parseDumpLootText(dumpText, store.marketRates, store.uniqueMarketSnapshot ?? undefined) : null),
+    [dumpText, store.marketRates, store.uniqueMarketSnapshot],
   );
 
   const waystonePreview = useMemo(

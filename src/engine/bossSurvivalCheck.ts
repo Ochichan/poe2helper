@@ -78,32 +78,57 @@ export function evaluateBossSurvival(input: {
 
     const checkRes = (labelKo: string, cur: number, target: number, pen = 0) => {
       if (target <= 0) return;
-      const effectiveTarget = target;
-      const ratio = Math.max(0, Math.min(1, (cur + 60) / (effectiveTarget + 60)));
+      // Subtract boss penetration from both current and baseline cap so effective post-pen resistance is evaluated directly.
+      const effectiveCur = cur - pen;
+      const effectiveTarget = target - pen;
+      const ratio = Math.max(0, Math.min(1, (effectiveCur + 60) / Math.max(1, effectiveTarget + 60)));
       checks.push(ratio);
-      if (cur < effectiveTarget) {
-        const deficit = Math.ceil(effectiveTarget - cur);
+      if (effectiveCur < effectiveTarget) {
+        const deficit = Math.ceil(effectiveTarget - effectiveCur);
         gaps.push({
           metricKo: labelKo,
-          current: Math.round(cur),
+          current: Math.round(effectiveCur),
           target: effectiveTarget,
           severity: deficit >= 15 ? 'danger' : 'caution',
-          adviceKo: `${labelKo} ${deficit}%p 부족${pen > 0 ? ` (보스 관통 ${pen}% 주의)` : ''} — 반지·룬·주얼로 보강 권장`,
+          adviceKo:
+            pen > 0
+              ? `${labelKo} ${deficit}%p 부족 (보스 관통 -${pen}% 적용 실효 ${Math.round(effectiveCur)}% / 목표 실효 ${effectiveTarget}%) — 반지·룬·최대저항 보강 권장`
+              : `${labelKo} ${deficit}%p 부족 — 반지·룬·주얼로 보강 권장`,
         });
       }
     };
 
-    const checkMaxHit = (labelKo: string, cur: number, target: number, damageKindKo: string) => {
+    const checkMaxHit = (
+      labelKo: string,
+      cur: number,
+      target: number,
+      damageKindKo: string,
+      curRes = 0,
+      targetRes = 0,
+      pen = 0,
+    ) => {
       if (!boss.damageTypes.includes(damageKindKo)) return;
-      const ratio = target > 0 ? Math.max(0, Math.min(1, cur / target)) : 1;
+      // Adjust raw 0%-penetration MaxHit to post-penetration effective MaxHit when the boss penetrates this element.
+      const applyPenToMaxHit = (rawHit: number, resPct: number) => {
+        if (pen <= 0 || rawHit <= 0 || resPct >= 100) return rawHit;
+        const baseTaken = Math.max(0.05, 1 - resPct / 100);
+        const penTaken = Math.max(0.05, 1 - (resPct - pen) / 100);
+        return (rawHit * baseTaken) / penTaken;
+      };
+      const effectiveCur = applyPenToMaxHit(cur, curRes);
+      const effectiveTarget = applyPenToMaxHit(target, targetRes);
+      const ratio = effectiveTarget > 0 ? Math.max(0, Math.min(1, effectiveCur / effectiveTarget)) : 1;
       checks.push(ratio);
-      if (cur < target * 0.95) {
+      if (effectiveCur < effectiveTarget * 0.95) {
         gaps.push({
           metricKo: `${labelKo} 최대 피격`,
-          current: Math.round(cur),
-          target,
-          severity: cur < target * 0.65 ? 'danger' : 'caution',
-          adviceKo: `${labelKo} 최대 피격 ${Math.round(cur).toLocaleString()} < 권장 ${target.toLocaleString()} (생명력/ES·방어/최대저항 보강)`,
+          current: Math.round(effectiveCur),
+          target: Math.round(effectiveTarget),
+          severity: effectiveCur < effectiveTarget * 0.65 ? 'danger' : 'caution',
+          adviceKo:
+            pen > 0
+              ? `${labelKo} 관통(-${pen}%) 적용 최대 피격 ${Math.round(effectiveCur).toLocaleString()} < 권장 ${Math.round(effectiveTarget).toLocaleString()} (생명력/ES·최대저항 보강)`
+              : `${labelKo} 최대 피격 ${Math.round(effectiveCur).toLocaleString()} < 권장 ${Math.round(effectiveTarget).toLocaleString()} (생명력/ES·방어/최대저항 보강)`,
         });
       }
     };
@@ -114,10 +139,10 @@ export function evaluateBossSurvival(input: {
     checkRes('카오스 저항', stats.chaosRes, boss.recommendedRes.chaos, boss.penetrationPct.chaos ?? 0);
 
     checkMaxHit('물리', stats.physHit, boss.recommendedMaxHit.phys, '물리');
-    checkMaxHit('화염', stats.fireHit, boss.recommendedMaxHit.fire, '화염');
-    checkMaxHit('냉기', stats.coldHit, boss.recommendedMaxHit.cold, '냉기');
-    checkMaxHit('번개', stats.lightHit, boss.recommendedMaxHit.lightning, '번개');
-    checkMaxHit('카오스', stats.chaosHit, boss.recommendedMaxHit.chaos, '카오스');
+    checkMaxHit('화염', stats.fireHit, boss.recommendedMaxHit.fire, '화염', stats.fireRes, boss.recommendedRes.fire, boss.penetrationPct.fire ?? 0);
+    checkMaxHit('냉기', stats.coldHit, boss.recommendedMaxHit.cold, '냉기', stats.coldRes, boss.recommendedRes.cold, boss.penetrationPct.cold ?? 0);
+    checkMaxHit('번개', stats.lightHit, boss.recommendedMaxHit.lightning, '번개', stats.lightRes, boss.recommendedRes.lightning, boss.penetrationPct.lightning ?? 0);
+    checkMaxHit('카오스', stats.chaosHit, boss.recommendedMaxHit.chaos, '카오스', stats.chaosRes, boss.recommendedRes.chaos, boss.penetrationPct.chaos ?? 0);
 
     const readinessPct =
       checks.length > 0 ? Math.round((checks.reduce((s, v) => s + v, 0) / checks.length) * 100) : 100;

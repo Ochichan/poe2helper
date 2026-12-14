@@ -123,18 +123,34 @@ export function injectBuildAwareFilterRules(
     });
   }
 
+  const coreLower = new Set(coreBases.map((b) => b.toLowerCase()));
   const injectedIds = new Set(injected.map((r) => r.id));
   const updatedRules = doc.rules
     .filter((r) => !injectedIds.has(r.id))
-    .map((r) =>
-      r.id === 'build-core-bases'
-        ? {
+    .map((r) => {
+      if (r.id === 'build-core-bases') {
+        return {
+          ...r,
+          enabled: coreBases.length > 0,
+          conditions: { ...r.conditions, baseTypes: { exact: true, values: coreBases } },
+        };
+      }
+      // Never let a Hide rule explicitly target one of the build's core base types.
+      if (r.action === 'Hide' && r.conditions.baseTypes?.values.length) {
+        const filtered = r.conditions.baseTypes.values.filter((b) => !coreLower.has(b.toLowerCase()));
+        if (filtered.length !== r.conditions.baseTypes.values.length) {
+          return {
             ...r,
-            enabled: coreBases.length > 0,
-            conditions: { ...r.conditions, baseTypes: { exact: true, values: coreBases } },
-          }
-        : r,
-    );
+            enabled: filtered.length > 0 ? r.enabled : false,
+            conditions: {
+              ...r.conditions,
+              baseTypes: { ...r.conditions.baseTypes, values: filtered },
+            },
+          };
+        }
+      }
+      return r;
+    });
 
   return {
     ...doc,

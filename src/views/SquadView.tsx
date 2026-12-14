@@ -283,7 +283,10 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         </td>
                       </tr>
                     ) : (
-                      squadMembers.map((m, idx) => (
+                      squadMembers.map((m) => {
+                        const lastSeenMs = Date.parse(m.lastSeenAt || '');
+                        const isRecentlyActive = Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs <= 10 * 60 * 1000;
+                        return (
                         <tr key={m.id}>
                           <td className="cell-strong nowrap">{m.displayName}</td>
                           <td>{m.starterBuild}</td>
@@ -294,11 +297,11 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   fontSize: 13,
-                                  color: idx < 2 ? 'var(--jade)' : 'var(--text-secondary)',
+                                  color: isRecentlyActive ? 'var(--jade)' : 'var(--text-secondary)',
                                 }}
                               >
-                                <span className={`status-dot ${idx < 2 ? 'online' : 'standby'}`} />
-                                {idx < 2 ? '접속 중' : '최근 접속'}
+                                <span className={`status-dot ${isRecentlyActive ? 'online' : 'standby'}`} />
+                                {isRecentlyActive ? '최근 활동' : '대기'}
                               </span>
                             </td>
                           )}
@@ -306,7 +309,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                             <span className="meta-chip meta-chip-gold">{m.currentAct}막 · {m.currentLevel}Lv</span>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

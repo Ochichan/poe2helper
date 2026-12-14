@@ -93,6 +93,15 @@ function buildPriceLookup(
   }
   if (!divineExRate || divineExRate <= 0) divineExRate = 80;
 
+  const uniqueByKey = new Map<string, number>();
+  if (uniqueSnapshot?.priceExByName) {
+    for (const [rawKey, priceEx] of Object.entries(uniqueSnapshot.priceExByName)) {
+      if (typeof priceEx === 'number' && Number.isFinite(priceEx) && priceEx > 0) {
+        uniqueByKey.set(normKey(rawKey), priceEx);
+      }
+    }
+  }
+
   return {
     divineExRate,
     lookup: (rawName: string) => {
@@ -104,11 +113,9 @@ function buildPriceLookup(
         const hit = byKey.get(alias);
         if (hit) return { ...hit, source: 'market_rates' };
       }
-      if (uniqueSnapshot?.priceExByName) {
-        const uPrice = uniqueSnapshot.priceExByName[k];
-        if (typeof uPrice === 'number' && Number.isFinite(uPrice) && uPrice > 0) {
-          return { priceEx: uPrice, source: 'unique_snapshot', nameEn: rawName };
-        }
+      const uPrice = uniqueByKey.get(k);
+      if (typeof uPrice === 'number' && Number.isFinite(uPrice) && uPrice > 0) {
+        return { priceEx: uPrice, source: 'unique_snapshot', nameEn: rawName };
       }
       return null;
     },
