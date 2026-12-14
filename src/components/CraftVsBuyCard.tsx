@@ -1,5 +1,5 @@
 import { Copy, ExternalLink, Scale, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { tradeCategories } from '../engine/craftCatalog';
 import {
   convertTrade2EntriesToPobListings,
@@ -187,6 +187,29 @@ export function CraftVsBuyCard({
     () => buildCraftVsBuyQuery(base, ilvl, targetMods, { securableOnly, realm }),
     [base, ilvl, targetMods, securableOnly, realm],
   );
+  const queryKey = useMemo(
+    () => JSON.stringify([store.selectedLeague, realm, query]),
+    [store.selectedLeague, realm, query],
+  );
+  const unmappedTargets = useMemo(
+    () => targetMods.filter((mod) => !mod.stats.some((s) => Boolean(s.tradeHash))),
+    [targetMods],
+  );
+  const mappedStatFilterCount = useMemo(() => {
+    const stats = query.query.stats as Array<{ filters?: unknown[] }> | undefined;
+    return stats?.[0]?.filters?.length ?? 0;
+  }, [query]);
+  const allTargetsUnmapped = targetMods.length > 0 && mappedStatFilterCount === 0;
+
+  useEffect(() => {
+    setLiveBrowserUrl(null);
+    setListings([]);
+    setTotalFound(null);
+    setPriceBand(null);
+    setError(null);
+    setDesktopNotice(null);
+  }, [queryKey]);
+
   const fallbackBrowserUrl = useMemo(
     () => buildTrade2BrowserUrl(store.selectedLeague, query, realm),
     [store.selectedLeague, query, realm],
@@ -281,7 +304,7 @@ export function CraftVsBuyCard({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={loading}
+          disabled={loading || allTargetsUnmapped}
           onClick={() => void handleCompareLive()}
         >
           <Search size={14} />
@@ -296,6 +319,17 @@ export function CraftVsBuyCard({
           공홈 거래소에서 매물 보기
         </button>
       </div>
+
+      {allTargetsUnmapped && (
+        <div className="panel-hint" role="status">
+          선택한 목표 옵션의 공식 거래소 스탯 ID가 매핑되지 않아 정확한 매물 비교를 실행할 수 없습니다. 다른 목표 옵션을 선택하거나 공홈 거래소에서 직접 확인하세요.
+        </div>
+      )}
+      {!allTargetsUnmapped && unmappedTargets.length > 0 && (
+        <div className="panel-hint" role="status">
+          목표 옵션 {unmappedTargets.length}개는 거래소 스탯 ID 미매핑으로 필터에서 제외되었습니다({unmappedTargets.map((m) => m.lines[0]).join(', ')}). 실제 완성품 시세는 표시가보다 높을 수 있습니다.
+        </div>
+      )}
 
       {desktopNotice && (
         <div className="panel-hint" role="status">

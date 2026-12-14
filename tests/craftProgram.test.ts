@@ -213,4 +213,19 @@ describe('fracture, omen of whittling, conditional loop DSL, and 4-strategy comp
     // Verify getCraftDbMod resolves 1.0 essence-exclusive mods too
     expect(getCraftDbMod(releaseDb, 'EssenceSpellSkillLevel1HPrefix1')).toBeDefined();
   });
+
+  it('skips fracture_roll for 1-target crafts instead of inflating a 100% zero-roll hit rate', () => {
+    const rows = compareCraftStrategies(releaseDb, {
+      baseId: wand.id,
+      ilvl: 60,
+      targetModIds: ['IncreasedCastSpeed5'],
+      prices: PRICES,
+      trials: 200,
+      seed: 77,
+    });
+    const frac = rows.find((r) => r.strategyId === 'fracture_roll')!;
+    expect(frac.applicable).toBe(false);
+    expect(frac.isRecommended).toBe(false);
+    expect(frac.skipReason).toContain('2개 이상');
+  });
 });

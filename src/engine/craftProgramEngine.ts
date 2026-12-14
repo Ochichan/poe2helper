@@ -593,7 +593,7 @@ export function compareCraftStrategies(
   }
 
   // 3. 분열 잠금 + 반복 재련 (Fractured Lock + Roll)
-  if (special || !supportedCraftAction(base, 'fracture')) {
+  if (special || !supportedCraftAction(base, 'fracture') || targetMods.length < 2) {
     rows.push({
       strategyId: 'fracture_roll',
       nameKo: '분열 잠금 + 반복 재련 (Fractured Lock + Roll)',
@@ -607,7 +607,10 @@ export function compareCraftStrategies(
       missingPrices: [],
       isRecommended: false,
       applicable: false,
-      skipReason: '이 베이스는 분열의 오브를 사용할 수 없습니다.',
+      skipReason:
+        special || !supportedCraftAction(base, 'fracture')
+          ? '이 베이스는 분열의 오브를 사용할 수 없습니다.'
+          : '분열 잠금 전략은 목표 옵션이 2개 이상일 때(최난도 1개 잠금 후 나머지 재련) 적용됩니다.',
     });
   } else {
     // Pick the rarest target mod (lowest single-roll probability) to fracture

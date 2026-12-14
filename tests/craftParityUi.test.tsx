@@ -247,5 +247,19 @@ describe('CraftSimPanel 1.0 parity UI, Imprint branching, 4-strategy UI, and Cra
     );
     expect(cardHtml).toContain('실시간 거래소 구매가 비교');
     expect(cardHtml).toContain('공홈 거래소에서 매물 보기');
+
+    const unmappedMod = { ...targetMod, id: 'UnmappedCustomMod', stats: [] };
+    const unmappedHtml = renderToStaticMarkup(
+      <CraftVsBuyCard
+        store={store}
+        base={wand}
+        ilvl={82}
+        targetMods={[unmappedMod]}
+        bestStrategyNameKo="카오스 스팸 (Chaos Spam)"
+        expectedCostEx={80}
+        p90CostEx={170}
+      />,
+    );
+    expect(unmappedHtml).toContain('스탯 ID가 매핑되지 않아');
   });
 });

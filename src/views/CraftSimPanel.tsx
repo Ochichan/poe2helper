@@ -228,8 +228,9 @@ function ReleaseCraftPlan({ db, selection, base }: Props & { base: CraftBase }) 
 
 function buildDslPreset(
   preset: 'chaos_loop' | 'essence_slam' | 'omen_loop',
-  essenceId: string | undefined,
+  essence: CraftDb['essences'][number] | undefined,
   limit: number,
+  targetMods: readonly CraftMod[],
 ): CraftProgramNode[] {
   if (preset === 'chaos_loop') {
     return [
@@ -258,14 +259,41 @@ function buildDslPreset(
         },
       ],
     };
+    const isRareEssence = Boolean(
+      essence &&
+        (essence.nameEn.startsWith('Perfect ') || essence.id.includes('CorruptedEssence')),
+    );
+    if (!essence) {
+      return [
+        { kind: 'step', step: { action: 'transmute' } },
+        { kind: 'step', step: { action: 'augment' } },
+        { kind: 'step', step: { action: 'regal' } },
+        exaltIfNeeded,
+        exaltIfNeeded,
+        exaltIfNeeded,
+      ];
+    }
+    if (isRareEssence) {
+      return [
+        { kind: 'step', step: { action: 'transmute' } },
+        { kind: 'step', step: { action: 'augment' } },
+        { kind: 'step', step: { action: 'regal' } },
+        { kind: 'step', step: { action: 'essence', essenceId: essence.id } },
+        exaltIfNeeded,
+        exaltIfNeeded,
+        exaltIfNeeded,
+      ];
+    }
     return [
       { kind: 'step', step: { action: 'transmute' } },
-      ...(essenceId ? [{ kind: 'step' as const, step: { action: 'essence' as const, essenceId } }] : [{ kind: 'step' as const, step: { action: 'augment' as const } }, { kind: 'step' as const, step: { action: 'regal' as const } }]),
+      { kind: 'step', step: { action: 'essence', essenceId: essence.id } },
       exaltIfNeeded,
       exaltIfNeeded,
       exaltIfNeeded,
     ];
   }
+  const suffixOnly =
+    targetMods.length > 0 && targetMods.every((m) => m.type === 'Suffix');
   return [
     { kind: 'step', step: { action: 'transmute' } },
     { kind: 'step', step: { action: 'augment' } },
@@ -277,8 +305,12 @@ function buildDslPreset(
       body: [
         {
           kind: 'if_else',
-          condition: { type: 'prefix_count_lt', count: limit },
-          thenBody: [{ kind: 'step', step: { action: 'exalt', omen: 'prefix' } }],
+          condition: suffixOnly
+            ? { type: 'suffix_count_lt', count: limit }
+            : { type: 'prefix_count_lt', count: limit },
+          thenBody: [
+            { kind: 'step', step: { action: 'exalt', omen: suffixOnly ? 'suffix' : 'prefix' } },
+          ],
           elseBody: [{ kind: 'step', step: { action: 'chaos', omen: 'whittling' } }],
         },
       ],
@@ -441,13 +473,18 @@ function CraftSession({
     selection.targetModIds,
   ]);
 
+  const activeOddsEssence = useMemo(
+    () => essences.find((e) => e.id === activeOddsEssenceId),
+    [essences, activeOddsEssenceId],
+  );
+  const effectiveDslPreset = specialCraftBase(base) ? 'chaos_loop' : dslPreset;
   const dslProgram = useMemo(() => {
     const limit = specialCraftBase(base) ? 2 : 3;
-    const nodes = buildDslPreset(dslPreset, activeOddsEssenceId, limit);
+    const nodes = buildDslPreset(effectiveDslPreset, activeOddsEssence, limit, targetMods);
     return nodes.map((n) =>
       n.kind === 'repeat_until' ? { ...n, maxIterations: dslMaxIterations } : n,
     );
-  }, [activeOddsEssenceId, base, dslMaxIterations, dslPreset]);
+  }, [activeOddsEssence, base, dslMaxIterations, effectiveDslPreset, targetMods]);
 
   const startItem = start === 'current' ? item : initial;
   const inputKey = useMemo(
@@ -979,12 +1016,16 @@ function CraftSession({
                 <select
                   className="select"
                   aria-label="조건부 루프 프리셋"
-                  value={dslPreset}
+                  value={effectiveDslPreset}
                   onChange={(e) => setDslPreset(e.target.value as typeof dslPreset)}
                 >
                   <option value="chaos_loop">카오스 스팸 루프 (목표 달성까지 반복)</option>
-                  <option value="essence_slam">에센스 + 조건부 엑잘 슬램</option>
-                  <option value="omen_loop">징조 가이드 (접두/접미 + 깎아내기 카오스)</option>
+                  {!special && (
+                    <option value="essence_slam">에센스 + 조건부 엑잘 슬램</option>
+                  )}
+                  {!special && (
+                    <option value="omen_loop">징조 가이드 (접두/접미 + 깎아내기 카오스)</option>
+                  )}
                 </select>
               </label>
               <label>
