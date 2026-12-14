@@ -306,6 +306,25 @@ fn has_suspicious_url_chars(raw: &str) -> bool {
     lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00")
 }
 
+fn has_suspicious_redirect_chars(raw: &str) -> bool {
+    if raw.is_empty()
+        || raw.len() > 4096
+        || raw.contains('\\')
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return true;
+    }
+    raw.to_ascii_lowercase().contains("%00")
+}
+
+fn has_suspicious_path_chars(path: &str) -> bool {
+    if path.contains("..") || path.contains('\\') {
+        return true;
+    }
+    let lower = path.to_ascii_lowercase();
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00")
+}
+
 fn parse_clean_https_url(raw: &str) -> Result<Url, String> {
     if has_suspicious_url_chars(raw) {
         return Err("허용되지 않은 문자가 포함된 URL입니다.".to_string());
@@ -376,8 +395,12 @@ pub fn validate_asset_download_url(raw: &str) -> Result<(Url, String, String), S
 }
 
 pub fn validate_redirect_url(current: &Url, location: &str) -> Result<Url, String> {
-    if has_suspicious_url_chars(location) {
+    if has_suspicious_redirect_chars(location) {
         return Err("리다이렉트 URL에 허용되지 않은 문자가 있습니다.".to_string());
+    }
+    let location_before_query = location.split(['?', '#']).next().unwrap_or(location);
+    if has_suspicious_path_chars(location_before_query) {
+        return Err("리다이렉트 경로에 허용되지 않은 문자가 있습니다.".to_string());
     }
     let resolved = current
         .join(location)
@@ -392,6 +415,9 @@ pub fn validate_redirect_url(current: &Url, location: &str) -> Result<Url, Strin
     }
     let host = resolved.host_str().unwrap_or("");
     let path = resolved.path();
+    if has_suspicious_path_chars(path) {
+        return Err("리다이렉트 대상 경로가 안전하지 않습니다.".to_string());
+    }
     let allowed = match host {
         "github.com" => path.starts_with("/Ochichan/poe2helper/releases/"),
         "objects.githubusercontent.com" | "release-assets.githubusercontent.com" => path.len() > 1,
@@ -1522,11 +1548,35 @@ mod tests {
             "https://release-assets.githubusercontent.com/github-production-release-asset/12345?sig=abc"
         )
         .is_ok());
+        // Real GitHub Releases 302 redirect shape includes URL-encoded `%2F` in query params
+        // (e.g. `rsct=application%2Foctet-stream` and base64 SAS `sig=...%2F...`).
+        assert!(validate_redirect_url(
+            &origin,
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1486849989/847f9d2e-3fc5-43aa-b7a3-a5e448e09ffe?sp=r&sv=2018-11-09&rsct=application%2Foctet-stream&sig=y1F26J4bxi1751ym3RuHpYA7h07o17k%2F6Bre%2Fj0x0l4%3D&response-content-disposition=attachment%3B%20filename%3DWraeclast-Ledger-macos-arm64.dmg&response-content-type=application%2Foctet-stream"
+        )
+        .is_ok());
         assert!(validate_redirect_url(
             &origin,
             "https://github.com/Ochichan/poe2helper/releases/download/v1.0.4/Wraeclast-Ledger-macos-arm64.dmg"
         )
         .is_ok());
+
+        // Path traversal / encoded slashes in path and null bytes in query remain rejected.
+        assert!(validate_redirect_url(
+            &origin,
+            "https://github.com/Ochichan/poe2helper/releases/../evil"
+        )
+        .is_err());
+        assert!(validate_redirect_url(
+            &origin,
+            "https://release-assets.githubusercontent.com/github-production-release-asset/..%2fsecret"
+        )
+        .is_err());
+        assert!(validate_redirect_url(
+            &origin,
+            "https://release-assets.githubusercontent.com/asset/1?x=%00"
+        )
+        .is_err());
 
         assert!(
             validate_redirect_url(&origin, "http://objects.githubusercontent.com/file").is_err()
@@ -1604,5 +1654,23 @@ mod tests {
         assert!(verify_file_sha256(&tmp, "not-a-sha").is_err());
 
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[tokio::test]
+    #[ignore = "live network verification against GitHub Releases"]
+    async fn live_github_release_check_fetches_sha256() {
+        let res = check_app_update(None)
+            .await
+            .expect("live check_app_update failed");
+        println!("live check_app_update result: {res:#?}");
+        assert!(!res.latest_version.is_empty());
+        assert!(res.asset_name.is_some());
+        assert!(res.asset_url.is_some());
+        assert!(
+            res.expected_sha256
+                .as_deref()
+                .is_some_and(is_valid_sha256_hex),
+            "expected_sha256 must be fetched through real GitHub 302 redirect: {res:#?}"
+        );
     }
 }

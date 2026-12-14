@@ -10,7 +10,9 @@ import {
   type UpdateInstallMode,
 } from './nativeBridge';
 
-export const APP_VERSION = '1.0.3';
+declare const __APP_VERSION__: string | undefined;
+
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim() ? __APP_VERSION__.trim() : '1.0.3';
 export const UPDATER_AUTO_CHECK_KEY = 'wl.updater.autoCheck';
 export const UPDATER_SKIPPED_VERSION_KEY = 'wl.updater.skippedVersion';
 export const UPDATER_CACHE_KEY = 'wl.updater.lastCheckCache';
