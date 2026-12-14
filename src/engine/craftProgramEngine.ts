@@ -17,6 +17,7 @@ import {
   type CraftItem,
   type CraftStep,
 } from './craftSimEngine';
+import { binomialWilsonInterval, type ProbabilityInterval } from './craftStatistics';
 
 export type CraftCondition =
   | { type: 'has_all_targets' }
@@ -57,6 +58,9 @@ export interface CraftProgramResult {
   avgOperationsPerTrial: number;
   missingPrices: string[];
   invalidTrials: number;
+  operationCappedTrials: number;
+  confidence95: ProbabilityInterval;
+  stoppingReason: 'trials-completed' | 'operation-cap-reached';
 }
 
 export type CraftStrategyId = 'chaos_spam' | 'essence_exalt' | 'fracture_roll' | 'omen_guided';
@@ -85,6 +89,114 @@ export interface CraftStrategyComparisonRow {
   isRecommended: boolean;
   applicable: boolean;
   skipReason?: string;
+}
+
+export interface CraftRecipeGraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  costEx: number | null;
+  successProbability: number;
+  recoveryValueEx?: number;
+}
+
+export interface CheapestCraftRoute {
+  edgeIds: string[];
+  expectedCostEx: number | null;
+  stopReason: 'target-reached' | 'missing-price' | 'unreachable' | 'step-cap';
+  missingPriceEdgeIds: string[];
+  budgetEx: number | null;
+  overBudgetEx: number | null;
+}
+
+export interface ParsedCraftRecipeGraph {
+  edges: CraftRecipeGraphEdge[];
+  errors: string[];
+}
+
+/** Parse at most 40 user-authored `id | from | to | cost | probability | recovery` rows. */
+export function parseCraftRecipeGraph(text: string): ParsedCraftRecipeGraph {
+  const edges: CraftRecipeGraphEdge[] = [];
+  const errors: string[] = [];
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  if (lines.length > 40) errors.push('경로는 최대 40개까지 입력할 수 있습니다.');
+  for (const [index, line] of lines.slice(0, 40).entries()) {
+    const cells = line.split('|').map((cell) => cell.trim());
+    if (cells.length < 5 || !cells[0] || !cells[1] || !cells[2]) {
+      errors.push(`${index + 1}행: id | 시작 | 도착 | 비용 | 성공률 형식이 아닙니다.`);
+      continue;
+    }
+    const costEx = cells[3] === '' || cells[3] === '?' ? null : Number(cells[3]);
+    const successProbability = Number(cells[4]);
+    const recoveryValueEx = cells[5] === undefined || cells[5] === '' ? undefined : Number(cells[5]);
+    if ((costEx !== null && (!Number.isFinite(costEx) || costEx < 0)) ||
+        !Number.isFinite(successProbability) || successProbability <= 0 || successProbability > 1 ||
+        (recoveryValueEx !== undefined && (!Number.isFinite(recoveryValueEx) || recoveryValueEx < 0))) {
+      errors.push(`${index + 1}행: 비용·성공률·회수 가치를 확인하세요.`);
+      continue;
+    }
+    edges.push({ id: cells[0], from: cells[1], to: cells[2], costEx, successProbability,
+      ...(recoveryValueEx !== undefined ? { recoveryValueEx } : {}) });
+  }
+  return { edges, errors };
+}
+
+/**
+ * Bounded minimum expected-cost route for recipe graphs. A failed edge is modeled as a retry of
+ * that edge; only failed attempts yield recovery value. Cycles are safe because Dijkstra only
+ * accepts strict cost improvements and the explicit step cap remains visible in the result.
+ */
+export function findCheapestCraftRoute(input: {
+  start: string;
+  target: string;
+  edges: readonly CraftRecipeGraphEdge[];
+  maxSteps?: number;
+  budgetEx?: number | null;
+}): CheapestCraftRoute {
+  const maxSteps = Math.max(1, Math.min(1_000, Math.trunc(input.maxSteps ?? 100)));
+  const missingPriceEdgeIds = input.edges.filter((edge) => edge.costEx === null).map((edge) => edge.id);
+  const adjacency = new Map<string, CraftRecipeGraphEdge[]>();
+  for (const edge of input.edges) {
+    if (!edge.id || !edge.from || !edge.to || !Number.isFinite(edge.successProbability) ||
+        edge.successProbability <= 0 || edge.successProbability > 1) continue;
+    adjacency.set(edge.from, [...(adjacency.get(edge.from) ?? []), edge]);
+  }
+  const queue: Array<{ node: string; cost: number; path: string[] }> = [{ node: input.start, cost: 0, path: [] }];
+  const stateKey = (node: string, steps: number) => `${node}\u0000${steps}`;
+  const best = new Map<string, number>([[stateKey(input.start, 0), 0]]);
+  let hitStepCap = false;
+  while (queue.length) {
+    queue.sort((a, b) => a.cost - b.cost || a.path.length - b.path.length);
+    const current = queue.shift()!;
+    if (current.cost !== best.get(stateKey(current.node, current.path.length))) continue;
+    if (current.node === input.target) {
+      const budgetEx = Number.isFinite(input.budgetEx) && (input.budgetEx ?? -1) >= 0 ? input.budgetEx! : null;
+      return { edgeIds: current.path, expectedCostEx: current.cost, stopReason: 'target-reached', missingPriceEdgeIds,
+        budgetEx, overBudgetEx: budgetEx === null ? null : Math.max(0, current.cost - budgetEx) };
+    }
+    if (current.path.length >= maxSteps) {
+      hitStepCap = true;
+      continue;
+    }
+    for (const edge of adjacency.get(current.node) ?? []) {
+      if (edge.costEx === null || !Number.isFinite(edge.costEx) || edge.costEx < 0) continue;
+      const recover = Number.isFinite(edge.recoveryValueEx) ? Math.max(0, edge.recoveryValueEx ?? 0) : 0;
+      const expectedEdgeCost = Math.max(0, edge.costEx - (1 - edge.successProbability) * recover) / edge.successProbability;
+      const nextCost = current.cost + expectedEdgeCost;
+      const nextKey = stateKey(edge.to, current.path.length + 1);
+      if (nextCost + 1e-12 >= (best.get(nextKey) ?? Infinity)) continue;
+      best.set(nextKey, nextCost);
+      queue.push({ node: edge.to, cost: nextCost, path: [...current.path, edge.id] });
+    }
+  }
+  return {
+    edgeIds: [],
+    expectedCostEx: null,
+    stopReason: hitStepCap ? 'step-cap' : missingPriceEdgeIds.length ? 'missing-price' : 'unreachable',
+    missingPriceEdgeIds,
+    budgetEx: Number.isFinite(input.budgetEx) && (input.budgetEx ?? -1) >= 0 ? input.budgetEx! : null,
+    overBudgetEx: null,
+  };
 }
 
 const HARD_MAX_OPS_PER_TRIAL = 250;
@@ -166,8 +278,8 @@ export function runCraftProgramSimulation(
       `버전 ${base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0'} 데이터는 후보 자격만 제공하고 결과 가중치는 제공하지 않아 반복 확률 실험을 지원하지 않습니다.`,
     );
   }
-  if (!Number.isInteger(plan.trials) || plan.trials < 100 || plan.trials > 5000 || !plan.program.length) {
-    throw new Error('1개 이상의 프로그램 노드와 100~5,000회의 시뮬레이션을 선택하세요.');
+  if (!Number.isInteger(plan.trials) || plan.trials < 100 || plan.trials > 100_000 || !plan.program.length) {
+    throw new Error('1개 이상의 프로그램 노드와 100~100,000회의 시뮬레이션을 선택하세요.');
   }
 
   const allSteps = collectSteps(plan.program);
@@ -187,6 +299,7 @@ export function runCraftProgramSimulation(
 
   let hits = 0;
   let invalidTrials = 0;
+  let operationCappedTrials = 0;
   let totalOps = 0;
   const averageSpent: Record<string, number> = {};
   const trialOutcomes: Array<{ hit: boolean; spent: Record<string, number> }> = [];
@@ -232,6 +345,9 @@ export function runCraftProgramSimulation(
     runNodes(plan.program);
     totalOps += ops;
     if (!valid) invalidTrials++;
+    if (valid && ops >= maxOps && !evaluateCraftCondition(db, item, { type: 'has_all_targets' }, plan.targetModIds)) {
+      operationCappedTrials++;
+    }
 
     const hit =
       valid && plan.targetModIds.every((id) => item.mods.some((m) => m.modId === id));
@@ -310,6 +426,9 @@ export function runCraftProgramSimulation(
     avgOperationsPerTrial: totalOps / plan.trials,
     missingPrices,
     invalidTrials,
+    operationCappedTrials,
+    confidence95: binomialWilsonInterval(hits, plan.trials),
+    stoppingReason: operationCappedTrials > 0 ? 'operation-cap-reached' : 'trials-completed',
   };
 }
 

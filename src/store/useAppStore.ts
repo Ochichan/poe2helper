@@ -46,7 +46,7 @@ import {
 } from '../engine/buildTreeExtras';
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../engine/passiveVariantChoices';
 import { guessDeathContent, matchCheatSheetForZone, topDangers } from '../engine/cheatsheetEngine';
-import { parseClientLogLine } from '../engine/clientLogParser';
+import { appendCampaignSessionEvent, correctCampaignSplit, isCampaignSessionEventDuplicate, parseClientLogLine } from '../engine/clientLogParser';
 import { createTradeLedgerEntry, toggleTradeLedgerEntryStatus } from '../engine/tradeLedgerEngine';
 import { analyzeDeaths, migrateDeathLogs, type DeathDefenceNow } from '../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
@@ -127,6 +127,7 @@ import {
   mergeDiscoveredLeagues,
 } from '../services/marketRates';
 import { getDefaultServerUrl, setSavedServerUrl, squadApi } from '../services/squadApi';
+import { verifyPath } from '../ai/verifiedPath';
 import { usePobPrecise } from './usePobPrecise';
 import { useListingCollection } from './useListingCollection';
 import type {
@@ -145,11 +146,13 @@ import type {
 } from '../types/pob2';
 import type {
   BloodvialId,
+  CampaignSessionRecord,
   CampaignRewardStep,
   ClientLogEvent,
   CommanderSlot,
   DispatchLedgerEntry,
   MapRunRecord,
+  MapRunPlan,
   MarketPriceAlert,
   MarketRatesPayload,
   PublicShareRecord,
@@ -333,7 +336,10 @@ export interface DatasetPayload {
   ledger: DispatchLedgerEntry[];
   fortressGoldReserve: number;
   campaignSteps: CampaignRewardStep[];
+  campaignSessions: CampaignSessionRecord[];
   mapRuns: MapRunRecord[];
+  mapRunPlan: MapRunPlan;
+  mapRunPlanPresets: MapRunPlan[];
   deathLogs: DeathLogEntry[];
   tradePresets: TradePreset[];
   selectedBuildId: string;
@@ -610,6 +616,9 @@ export function useAppStore() {
     activeItemText: string;
     markedModId: string | null;
     campaignSteps: CampaignRewardStep[];
+    campaignSessions: CampaignSessionRecord[];
+    mapRunPlan: MapRunPlan;
+    mapRunPlanPresets: MapRunPlan[];
     mapRuns: MapRunRecord[];
     deathLogs: DeathLogEntry[];
     watchlist: TradeWatchItem[];
@@ -682,7 +691,12 @@ export function useAppStore() {
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
     mergeCampaignProgress(saved.campaignSteps),
   );
+  const [campaignSessions, setCampaignSessions] = useState<CampaignSessionRecord[]>(saved.campaignSessions ?? []);
   const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? []);
+  const [mapRunPlan, setMapRunPlan] = useState<MapRunPlan>(saved.mapRunPlan ?? {
+    id: 'next-run', name: '다음 회차', costs: [], strategyTags: [], note: '', updatedAt: '',
+  });
+  const [mapRunPlanPresets, setMapRunPlanPresets] = useState<MapRunPlan[]>(saved.mapRunPlanPresets ?? []);
   // Track post-load runs whose deaths are already counted in sessionDeaths.
   const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
   const [deathLogs, setDeathLogs] = useState<DeathLogEntry[]>(() => migrateDeathLogs(saved.deathLogs ?? []));
@@ -761,10 +775,18 @@ export function useAppStore() {
   pendingHideoutSecRef.current = pendingHideoutSec;
   const characterLevelRef = useRef(characterLevel);
   characterLevelRef.current = characterLevel;
+  const logCharacterRef = useRef(pob2State.buildName || '캐릭터 미지정');
   const buildProfileRef = useRef(buildProfile);
   buildProfileRef.current = buildProfile;
   const marketRatesRef = useRef(marketRates);
   marketRatesRef.current = marketRates;
+  const selectedLeagueRef = useRef(selectedLeague);
+  selectedLeagueRef.current = selectedLeague;
+  const campaignSessionsRef = useRef(campaignSessions);
+  campaignSessionsRef.current = campaignSessions;
+  const mapRunPlanRef = useRef(mapRunPlan);
+  mapRunPlanRef.current = mapRunPlan;
+  const pendingMapPlanRef = useRef<MapRunPlan | null>(null);
   const defenceRef = useRef<DeathDefenceSnapshot | null>(null);
   // Cleared on zone exit; hideout entry stamps onto run.
   const zoneDeathIdsRef = useRef<string[]>([]);
@@ -815,7 +837,10 @@ export function useAppStore() {
       ledger,
       fortressGoldReserve,
       campaignSteps,
+      campaignSessions,
       mapRuns,
+      mapRunPlan,
+      mapRunPlanPresets,
       deathLogs,
       tradePresets,
       selectedBuildId,
@@ -841,7 +866,10 @@ export function useAppStore() {
       ledger,
       fortressGoldReserve,
       campaignSteps,
+      campaignSessions,
       mapRuns,
+      mapRunPlan,
+      mapRunPlanPresets,
       deathLogs,
       tradePresets,
       selectedBuildId,
@@ -873,7 +901,10 @@ export function useAppStore() {
     if (Array.isArray(p.ledger)) setLedger(p.ledger);
     if (typeof p.fortressGoldReserve === 'number') setFortressGoldReserve(p.fortressGoldReserve);
     if (Array.isArray(p.campaignSteps)) setCampaignSteps(p.campaignSteps);
+    if (Array.isArray(p.campaignSessions)) setCampaignSessions(p.campaignSessions);
     if (Array.isArray(p.mapRuns)) setMapRuns(p.mapRuns);
+    if (p.mapRunPlan && typeof p.mapRunPlan === 'object') setMapRunPlan(p.mapRunPlan);
+    if (Array.isArray(p.mapRunPlanPresets)) setMapRunPlanPresets(p.mapRunPlanPresets);
     if (Array.isArray(p.deathLogs)) setDeathLogs(migrateDeathLogs(p.deathLogs));
     if (Array.isArray(p.tradePresets)) setTradePresets(p.tradePresets);
     if (typeof p.selectedBuildId === 'string') setSelectedBuildId(p.selectedBuildId);
@@ -904,6 +935,7 @@ export function useAppStore() {
     }, 300);
   }, []);
 
+  const [saveFailed, setSaveFailed] = useState(false);
   // Local persistence (paused while previewing demo data so saved progress is never overwritten)
   useEffect(() => {
     if (isDemoDataActive || isDemoDataActiveRef.current) return;
@@ -912,8 +944,9 @@ export function useAppStore() {
         STORAGE_KEY,
         JSON.stringify({ ...snapshotPayload(), clientLogPath, buildPlannerDir, hideoutSoundEnabled }),
       );
+      setSaveFailed(false);
     } catch {
-      // ignore quota errors
+      setSaveFailed(true);
     }
   }, [snapshotPayload, clientLogPath, buildPlannerDir, hideoutSoundEnabled, isDemoDataActive]);
 
@@ -1247,14 +1280,17 @@ export function useAppStore() {
           pushToast('jade', '파티 정규식 퀵슬롯 저장', slot.nameKo);
         }
       } else if (item.kind === 'snapshot') {
-        const sharedPob = item.payload.pob2State as Partial<Pob2BuildState> | undefined;
-        if (sharedPob && typeof sharedPob.classId === 'string' && sharedPob.gear && Array.isArray(sharedPob.allocatedNodeIds)) {
-          setPob2State(sharedPob as Pob2BuildState);
+        const sharedPob = item.payload.pob2State;
+        if (isCompleteBuildState(sharedPob)) {
+          if (!storeSelfRef.current?.createBlankBuildInVault(sharedPob.buildName, sharedPob)) return false;
         } else if (Array.isArray(item.payload.allocatedNodes)) {
           setAllocatedNodes(item.payload.allocatedNodes as string[]);
           if (item.payload.buildCalc) {
             setBuildCalc(item.payload.buildCalc as BuildCalculatorState);
           }
+        } else {
+          pushToast('gold', '불러올 수 없는 스냅샷', '완전한 빌드 데이터가 필요합니다.');
+          return false;
         }
         pushToast('jade', '파티원 빌드 스냅샷 불러오기 완료', item.title);
       } else if (item.kind === 'build' && item.payload.guide) {
@@ -1423,7 +1459,7 @@ export function useAppStore() {
         fortressGoldReserve,
         activeItemText,
         markedModId,
-        campaignSteps,
+        campaignSteps, campaignSessions, mapRunPlan, mapRunPlanPresets,
         mapRuns,
         deathLogs,
         watchlist,
@@ -1443,6 +1479,9 @@ export function useAppStore() {
     setActiveItemText(SAMPLE_CLIPBOARD_ITEMS[0].text);
     setMarkedModId('mod-5');
     setCampaignSteps(INITIAL_CAMPAIGN_STEPS);
+    setCampaignSessions([]);
+    setMapRunPlanPresets([]);
+    setMapRunPlan({id:'next-run',name:'다음 회차',costs:[],strategyTags:[],note:'',updatedAt:''});
     setMapRuns(INITIAL_MAP_RUNS);
     setDeathLogs(migrateDeathLogs(INITIAL_DEATH_LOGS));
     setWatchlist(INITIAL_TRADE_WATCHLIST);
@@ -1464,7 +1503,7 @@ export function useAppStore() {
     fortressGoldReserve,
     activeItemText,
     markedModId,
-    campaignSteps,
+    campaignSteps, campaignSessions, mapRunPlan, mapRunPlanPresets,
     mapRuns,
     deathLogs,
     watchlist,
@@ -1491,6 +1530,9 @@ export function useAppStore() {
       setActiveItemText(backup.activeItemText);
       setMarkedModId(backup.markedModId);
       setCampaignSteps(backup.campaignSteps);
+      setCampaignSessions(backup.campaignSessions);
+      setMapRunPlan(backup.mapRunPlan);
+      setMapRunPlanPresets(backup.mapRunPlanPresets);
       setMapRuns(backup.mapRuns);
       setDeathLogs(backup.deathLogs);
       setWatchlist(backup.watchlist);
@@ -1580,12 +1622,14 @@ export function useAppStore() {
       }
 
       if (evt.type === 'level_up' && evt.level) {
+        if (evt.character) logCharacterRef.current = evt.character;
         setCharacterLevel(evt.level);
         pushToast('gold', `레벨 업 · ${evt.level}레벨`, `${evt.character ?? '캐릭터'} 성장이 반영되었습니다.`);
         return;
       }
 
       if (evt.type === 'death') {
+        if (evt.character) logCharacterRef.current = evt.character;
         const deathZone = currentZoneRef.current;
         const now = Date.now();
         const id = `death-${now}-${deathSeqRef.current++}`;
@@ -1611,12 +1655,21 @@ export function useAppStore() {
       }
 
       if (evt.type === 'zone_enter' && evt.zone && !evt.generatedArea) {
+        const owner = { character: logCharacterRef.current, league: selectedLeagueRef.current };
+        if (isCampaignSessionEventDuplicate(campaignSessionsRef.current, evt, owner)) return;
+        if (evt.loggedAt != null && observedZoneEntry.current && evt.loggedAt < observedZoneEntry.current.at) return;
+        const nextSessions = appendCampaignSessionEvent(campaignSessionsRef.current, evt, owner);
+        campaignSessionsRef.current = nextSessions;
+        setCampaignSessions(nextSessions);
         const arrival = evt.loggedAt ?? Date.now();
         const previousEntry = observedZoneEntry.current;
         observedZoneEntry.current = { at: arrival, timestamp: evt.timestamp.slice(0, 5) };
         const elapsed = previousEntry && arrival >= previousEntry.at ? Math.floor((arrival - previousEntry.at) / 1000) : null;
         const prevZone = currentZoneRef.current;
         const wasHideout = isInHideoutRef.current;
+        if (evt.isMap && pendingMapPlanRef.current === null) {
+          pendingMapPlanRef.current = structuredClone(mapRunPlanRef.current);
+        }
 
         if (wasHideout) {
           pendingHideoutSecRef.current = elapsed ?? 0;
@@ -1635,13 +1688,26 @@ export function useAppStore() {
             isTrial: matchCheatSheetForZone(CHEAT_SHEETS, prevZone)?.category === 'trial',
           });
           if (run) {
+            const enteredPlan = pendingMapPlanRef.current ?? mapRunPlanRef.current;
             for (const deathId of zoneDeathIds) deathRunIdsRef.current.set(deathId, runId);
             if (zoneDeathIds.length > 0) {
               const stamped = new Set(zoneDeathIds);
               setDeathLogs((prev) => prev.map((log) => (stamped.has(log.id) && !log.runId ? { ...log, runId } : log)));
             }
             setSessionRunIds((prev) => [...prev, runId]);
-            setMapRuns((prev) => [run, ...prev].slice(0, 30));
+            const activeSession = campaignSessionsRef.current.at(-1);
+            setMapRuns((prev) => [{
+              ...run,
+              sessionId: activeSession?.id,
+              character: logCharacterRef.current,
+              league: selectedLeagueRef.current,
+              endedAt: new Date(arrival).toISOString(),
+              costs: structuredClone(enteredPlan.costs),
+              loot: [],
+              strategyTags: [...enteredPlan.strategyTags],
+              note: enteredPlan.note,
+            }, ...prev]);
+            pendingMapPlanRef.current = null;
           }
         }
 
@@ -1846,7 +1912,9 @@ export function useAppStore() {
           }
         } else if (share.kind === 'regex' && typeof share.payload?.regex === 'string') {
           const regexStr = share.payload.regex;
-          const modeVal = share.payload.mode === 'vendor' || share.payload.mode === 'tablet' ? share.payload.mode : 'waystone';
+          const modeVal = share.payload.mode === 'vendor' || share.payload.mode === 'tablet' || share.payload.mode === 'relic'
+            ? share.payload.mode
+            : 'waystone';
           const langVal = share.payload.clientLang === 'en' ? 'en' : 'ko';
           setSavedRegexSlots((prev) => {
             if (prev.some((s) => s.regex === regexStr)) return prev;
@@ -2438,7 +2506,8 @@ export function useAppStore() {
   );
 
   // Boot the engine only for views that use native build calculations.
-  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, activeView === 'build' || (activeView === 'reforge' && reforgeSubTab === 'craft'));
+  const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+  const pobPrecise = usePobPrecise(pob2State, pob2Bundle, aiDrawerOpen || ['build', 'ai', 'shop', 'reforge', 'squad'].includes(activeView));
 
   const savePob2TreeSpec = useCallback(
     (nameKo: string) => {
@@ -2889,6 +2958,43 @@ export function useAppStore() {
     [pushToast],
   );
 
+  const correctCampaignSessionSplit = useCallback((sessionId: string, splitId: string, elapsedSec: number) => {
+    setCampaignSessions((previous) => previous.map(session =>
+      session.id === sessionId ? correctCampaignSplit(session, splitId, elapsedSec) : session));
+  }, []);
+
+  const updateMapRun = useCallback((runId: string, patch: Partial<MapRunRecord>) => {
+    setMapRuns((previous) => previous.map(run => run.id === runId ? { ...run, ...patch, id: run.id } : run));
+  }, []);
+
+  const addManualMapRun = useCallback((zone: string) => {
+    const now = new Date();
+    const run: MapRunRecord = {
+      id: crypto.randomUUID(),
+      zone: zone.trim() || '수동 지도 회차',
+      tier: 1,
+      startedAt: now.toISOString(),
+      endedAt: now.toISOString(),
+      durationSec: 0,
+      hideoutBeforeSec: 0,
+      deaths: 0,
+      completed: false,
+      sessionId: campaignSessionsRef.current.at(-1)?.id,
+      character: logCharacterRef.current,
+      league: selectedLeagueRef.current,
+      costs: structuredClone(mapRunPlanRef.current.costs),
+      loot: [],
+      strategyTags: [...mapRunPlanRef.current.strategyTags],
+      note: mapRunPlanRef.current.note,
+    };
+    setMapRuns(previous => [run, ...previous]);
+    return run.id;
+  }, []);
+
+  const deleteMapRun = useCallback((runId: string) => {
+    setMapRuns(previous => previous.filter(run => run.id !== runId));
+  }, []);
+
   const addDeathLog = useCallback(
     (damageType: DeathDamageType, mapModNote: string, extra?: { contentId?: string; modIds?: string[] }) => {
       const zone = currentZoneRef.current;
@@ -3074,7 +3180,7 @@ export function useAppStore() {
     loadPersistedAiThreads(pob2StateRef.current?.buildName ?? 'PoE 2 빌드'),
   );
   const [activeAiThreadId, setActiveAiThreadId] = useState<string>(() => aiThreads[0]?.id ?? '');
-  const [aiDrawerOpen, setAiDrawerOpen] = useState<boolean>(false);
+
   const [aiConnectionModalOpen, setAiConnectionModalOpen] = useState<boolean>(false);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadPersistedAiSettings());
   const [aiAuthStatus, setAiAuthStatus] = useState<AiAuthStatus>(() => ({
@@ -3621,7 +3727,20 @@ export function useAppStore() {
         return { ok: false, errorKo: 'PoB2 트리 데이터가 아직 로딩 중입니다.' };
       }
       const base = pob2StateRef.current;
-      const res = rebaseBuildProposal(pob2Bundle, base, proposal);
+      const refresh = async () => {
+        if (!proposal.verification) return rebaseBuildProposal(pob2Bundle, base, proposal);
+        const op = proposal.operations[0];
+        if (proposal.operations.length !== 1 || op?.kind !== 'allocate_node_path') {
+          return { ok: false, errorKo: '가격과 장착 조건을 갱신하려면 저장한 매물 조합을 다시 비교하세요.' };
+        }
+        try {
+          const result = await verifyPath(pob2Bundle, base, op.nodeId, pobPrecise.view.pobCommit);
+          return { ok: true, proposal: { ...result.proposal, id: proposal.id } };
+        } catch (error) {
+          return { ok: false, errorKo: error instanceof Error ? error.message : '재검산 실패' };
+        }
+      };
+      const res = await refresh();
       if (!res.ok || !res.proposal) {
         const errMsg = res.errorKo ?? '현재 빌드 기준으로 제안을 재계산할 수 없습니다.';
         pushToast('gold', '제안 재계산 불가', errMsg);
@@ -3651,7 +3770,7 @@ export function useAppStore() {
       );
       return { ok: true };
     },
-    [pob2Bundle, pushToast],
+    [pob2Bundle, pobPrecise.view.pobCommit, pushToast],
   );
 
   const updateA2uiSurfaceDataModel = useCallback(
@@ -3957,7 +4076,7 @@ export function useAppStore() {
         case 'saveRegexQuickslot': {
           const regex = String(resolvedArgs.regex ?? '');
           const nameKo = String(resolvedArgs.nameKo ?? 'AI 추천 정규식');
-          const mode = (['waystone', 'vendor', 'tablet'].includes(String(resolvedArgs.mode))
+          const mode = (['waystone', 'vendor', 'tablet', 'relic'].includes(String(resolvedArgs.mode))
             ? String(resolvedArgs.mode)
             : 'vendor') as SavedRegexSlot['mode'];
           const clientLang = resolvedArgs.clientLang === 'en' ? 'en' : 'ko';
@@ -4172,10 +4291,19 @@ export function useAppStore() {
     addPriceAlert,
     deletePriceAlert,
     campaignSteps,
+    campaignSessions,
     toggleCampaignStep,
     updateCampaignNote,
     addCustomPoiStep,
+    correctCampaignSessionSplit,
     mapRuns,
+    mapRunPlan,
+    setMapRunPlan,
+    mapRunPlanPresets,
+    setMapRunPlanPresets,
+    updateMapRun,
+    addManualMapRun,
+    deleteMapRun,
     deathLogs,
     addDeathLog,
     updateDeathLog,
@@ -4281,6 +4409,7 @@ export function useAppStore() {
     toggleLaunchCheck,
     aiThreads,
     activeAiThreadId,
+    saveFailed,
     aiDrawerOpen,
     setAiDrawerOpen,
     aiConnectionModalOpen,

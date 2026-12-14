@@ -192,9 +192,15 @@ export interface LeagueOption {
 export interface SavedRegexSlot {
   id: string;
   nameKo: string;
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
   clientLang: 'ko' | 'en';
   regex: string;
+  selectedIds?: string[];
+  minPackSize?: number;
+  minRarity?: number;
+  minWaystoneDrop?: number;
+  customInclude?: string;
+  customExclude?: string;
 }
 
 export type FactionId = 'karui' | 'ezomyte' | 'maraketh';
@@ -386,6 +392,64 @@ export interface MapRunRecord {
   hideoutBeforeSec: number;
   deaths: number;
   completed: boolean;
+  sessionId?: string;
+  character?: string;
+  league?: string;
+  endedAt?: string;
+  strategyTags?: string[];
+  note?: string;
+  costs?: MapRunCost[];
+  loot?: MapRunLoot[];
+}
+
+export interface MapRunCost {
+  id: string;
+  name: string;
+  kind: 'waystone' | 'tablet' | 'material' | 'special' | 'other';
+  quantity: number;
+  unitPriceEx: number;
+  priceSource: 'manual' | 'market';
+  marketUpdatedAt?: string;
+  marketItemId?: string;
+}
+
+export interface MapRunLoot {
+  id: string;
+  name: string;
+  quantity: number;
+  snapshotUnitPriceEx: number | null;
+  currentUnitPriceEx: number | null;
+  soldTotalEx: number | null;
+  priceUpdatedAt?: string;
+  marketItemId?: string;
+}
+
+export interface MapRunPlan {
+  id: string;
+  name: string;
+  costs: MapRunCost[];
+  strategyTags: string[];
+  note: string;
+  updatedAt: string;
+}
+
+export interface CampaignSessionSplit {
+  id: string;
+  zone: string;
+  enteredAt: number;
+  elapsedSec: number;
+  correctedElapsedSec?: number;
+  kind: 'campaign' | 'town' | 'hideout' | 'map' | 'other';
+  sourceKey?: string;
+}
+
+export interface CampaignSessionRecord {
+  id: string;
+  character: string;
+  league: string;
+  startedAt: number;
+  endedAt: number | null;
+  splits: CampaignSessionSplit[];
 }
 
 export type TradeWhisperCurrency = 'exalted' | 'divine' | 'chaos' | 'mirror' | 'regal' | 'alchemy';
@@ -477,7 +541,7 @@ export interface TradeWatchItem {
 
 export interface RegexPreset {
   id: string;
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
   nameKo: string;
   nameEn: string;
   selectedIds: string[];

@@ -1,6 +1,7 @@
 mod agent_control;
 mod ai_bridge;
 mod build_downloads;
+mod filter_downloads;
 pub mod pob2_bridge;
 pub mod updater;
 
@@ -253,6 +254,19 @@ fn write_build_file(
     }
     fs::write(&target, content).map_err(|e| e.to_string())?;
     Ok(WrittenBuildFiles::Planner(path))
+}
+
+#[tauri::command(async)]
+fn write_filter_download(
+    app: AppHandle,
+    request: filter_downloads::FilterDownload,
+) -> Result<String, String> {
+    let directory = app
+        .path()
+        .download_dir()
+        .map_err(|error| format!("다운로드 폴더를 찾지 못했습니다: {error}"))?;
+    filter_downloads::write_download(&directory, &request)
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
 /// Returns the last `max_lines` non-blank lines within the first `len` bytes,
@@ -669,6 +683,7 @@ pub fn run() {
             list_build_files,
             read_build_file,
             write_build_file,
+            write_filter_download,
             start_log_watcher,
             stop_log_watcher,
             read_clipboard_text,

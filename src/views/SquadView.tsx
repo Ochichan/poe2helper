@@ -1,3 +1,8 @@
+import { PartyBudgetPanel } from './PartyBudgetPanel';
+import { fromCharacter } from '../engine/partyBudget';
+import { fingerprintOf } from '../store/usePobPrecise';
+import { useImportReview, reviewBuild } from './build/ImportReview';
+import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { useMemo, useState } from 'react';
 import { Activity, Check, Copy, Download, Plus, RefreshCw, Server, Share2, Users } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
@@ -62,7 +67,9 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
     ? store.serverUrl.replace(/^https?:\/\//, '')
     : '로컬 단독 모드 (로그인 시 동기화)';
 
+  const { requestReview, reviewDialog } = useImportReview();
   const activeRoom = store.squadRoom;
+  const storageId = 'wl.spirit.v1.' + fingerprintOf(JSON.stringify([store.serverUrl,store.squadUser?.id,activeRoom?.id,store.selectedLeague]));
   const activeInviteCode = activeRoom?.inviteCode || null;
   const maxMembers = activeRoom?.maxMembers ?? 0;
   const memberCapLabel =
@@ -131,6 +138,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
       `${pob.classId} · ${pob.ascendancyId} Lv.${pob.level} · ${activeSkill?.nameKo ?? ''}`,
       {
         pob2State: pob,
+        spiritPlan: fromCharacter('내 빌드', pob, store.pobPrecise?.view),
         mainSkill: activeSkill?.nameKo ?? '',
         classId: pob.classId,
         ascendancyId: pob.ascendancyId,
@@ -140,6 +148,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
 
   return (
     <div className="view-container">
+      {reviewDialog}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">{PAGE_TITLES[subTab]}</h1>
@@ -448,14 +457,20 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         </div>
                       </div>
 
-                      <button
+                      {item.kind === 'snapshot' && item.payload?.spiritPlan && !item.payload.pob2State ? <span>정신력 편성에서 불러오기</span> : <button
                         type="button"
                         className="btn btn-sm"
-                        onClick={() => store.importSharedItem(item)}
+                        onClick={async () => {
+                          if (item.kind !== 'snapshot' || !isCompleteBuildState(item.payload.pob2State)) return store.importSharedItem(item);
+                          try {
+                            const draft = await reviewBuild('파티 공유', item.payload.pob2State, [], store.pob2Bundle);
+                            requestReview(draft.review, () => store.createBlankBuildInVault(draft.state.buildName, draft.state));
+                          } catch { store.pushToast('gold','스냅샷 확인 실패','트리 버전과 데이터 형식을 확인하세요.'); }
+                        }}
                       >
                         <Download size={13} />
                         내 데이터셋에 담기
-                      </button>
+                      </button>}
                     </div>
                   ))
                 )}
@@ -466,6 +481,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
             </section>
           </div>
 
+          <PartyBudgetPanel key={storageId} storageId={storageId} store={store}/>
           <section className="panel" aria-label="파티 시너지 및 중복 진단">
             <div className="panel-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

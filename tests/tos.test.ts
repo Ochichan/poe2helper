@@ -30,6 +30,21 @@ describe('ToS agent command registry', () => {
     }
   });
 
+  it('confines .filter downloads to the editor and a create-new Downloads target', () => {
+    const root = new URL('../src/', import.meta.url);
+    const users = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file =>
+      /\.tsx?$/.test(file) && /downloadFilterFile|write_filter_download/.test(readFileSync(new URL(file, root), 'utf8')),
+    );
+    expect(users.sort()).toEqual(['components/OfficialLaunchFilterPanel.tsx', 'services/nativeBridge.ts']);
+    const shell = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+    const handler = shell.slice(shell.indexOf('fn write_filter_download(')).split('\n}')[0];
+    expect(handler).toContain('.download_dir()');
+    expect(handler).not.toContain('build_planner');
+    const target = readFileSync(new URL('../src-tauri/src/filter_downloads.rs', import.meta.url), 'utf8');
+    expect(target).toContain('.create_new(true)');
+    expect(target).not.toContain('.truncate(true)');
+  });
+
   it('clipboard.copy is write-only', () => {
     const cmd = AGENT_COMMANDS.find((entry) => entry.name === 'clipboard.copy');
     expect(cmd).toBeDefined();

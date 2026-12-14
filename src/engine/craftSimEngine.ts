@@ -4,6 +4,7 @@ import type { GearSlotId } from '../types/pob2';
 import type { BloodvialId } from '../types/poe2';
 import { detectItemCategory } from './itemParser';
 import { resolveForgemarkMaterial } from './reforgeEngine';
+import { binomialWilsonInterval, type ProbabilityInterval } from './craftStatistics';
 
 export const CRAFT_PROVENANCE_BADGE_KO =
   '1.0 mods_by_base 확정 풀 · PoB2 레벨 감쇠 가중치 모델 (서버 실가중치 미공개 — 전략 비교용)';
@@ -52,6 +53,8 @@ export interface CraftPlan {
 export interface CraftResult {
   trials: number; hits: number; hitProbability: number; expectedAttempts: number | null;
   averageSpent: Record<string, number>; expectedCostEx: number | null; missingPrices: string[]; invalidTrials: number;
+  confidence95: ProbabilityInterval;
+  stoppingReason: 'trials-completed';
 }
 export type CraftStepResult = { ok: true; item: CraftItem } | { ok: false; error: string };
 
@@ -546,8 +549,8 @@ export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
   if (base?.probabilityModel === 'unavailable') {
     throw new Error(`버전 ${base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0'} 데이터는 후보 자격만 제공하고 결과 가중치는 제공하지 않아 반복 확률 실험을 지원하지 않습니다.`);
   }
-  if (!Number.isInteger(plan.trials) || plan.trials < 1000 || plan.trials > 5000 || !plan.steps.length || plan.steps.length > 32) {
-    throw new Error('1~32단계 계획과 1,000~5,000회의 시뮬레이션을 선택하세요.');
+  if (!Number.isInteger(plan.trials) || plan.trials < 1000 || plan.trials > 100_000 || !plan.steps.length || plan.steps.length > 32) {
+    throw new Error('1~32단계 계획과 1,000~100,000회의 시뮬레이션을 선택하세요.');
   }
   validateCraftTargets(db, plan);
   const random = rng(plan.seed);
@@ -575,5 +578,6 @@ export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
     else cost += price * averageSpent[currency];
   }
   return { hits, trials: plan.trials, hitProbability, invalidTrials, averageSpent, expectedAttempts: hits ? 1 / hitProbability : null,
-    expectedCostEx: hits && !missingPrices.length ? cost / hitProbability : null, missingPrices };
+    expectedCostEx: hits && !missingPrices.length ? cost / hitProbability : null, missingPrices,
+    confidence95: binomialWilsonInterval(hits, plan.trials), stoppingReason: 'trials-completed' };
 }

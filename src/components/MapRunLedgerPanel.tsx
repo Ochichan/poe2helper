@@ -1,0 +1,605 @@
+import { useMemo, useState } from 'react';
+import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  calculateMapRunProfit,
+  exportMapRunsCsv,
+  exportMapRunsJson,
+  parseLootBulkText,
+} from '../engine/mapRunLedger';
+import type { AppStore } from '../store/useAppStore';
+import type { MapRunCost, MapRunLoot } from '../types/poe2';
+
+function downloadText(filename: string, body: string, type: string) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export function MapRunLedgerPanel({ store }: { store: AppStore }) {
+  const [selectedId, setSelectedId] = useState(store.mapRuns[0]?.id ?? '');
+  const [zoneDraft, setZoneDraft] = useState('');
+  const [costName, setCostName] = useState('');
+  const [costQty, setCostQty] = useState(1);
+  const [costPrice, setCostPrice] = useState(0);
+  const [costKind, setCostKind] = useState<MapRunCost['kind']>('waystone');
+  const [costMarketId, setCostMarketId] = useState('');
+  const [lootName, setLootName] = useState('');
+  const [lootQty, setLootQty] = useState(1);
+  const [lootPrice, setLootPrice] = useState<number | null>(null);
+  const [lootSale, setLootSale] = useState<number | null>(null);
+  const [lootMarketId, setLootMarketId] = useState('');
+  const [bulkLoot, setBulkLoot] = useState('');
+  const [bulkErrors, setBulkErrors] = useState<string[]>([]);
+  const [planName, setPlanName] = useState('');
+  const selected = store.mapRuns.find((run) => run.id === selectedId) ?? store.mapRuns[0] ?? null;
+  const summary = useMemo(() => (selected ? calculateMapRunProfit(selected) : null), [selected]);
+  const strategySummary = useMemo(() => {
+    const grouped = new Map<string, { samples: number; totalNet: number; totalSec: number }>();
+    for (const run of store.mapRuns) {
+      const key = `${run.zone} · ${(run.strategyTags ?? []).join('+') || '태그 없음'}`;
+      const value = grouped.get(key) ?? { samples: 0, totalNet: 0, totalSec: 0 };
+      const profit = calculateMapRunProfit(run);
+      value.samples += 1;
+      value.totalNet += profit.estimatedNetEx;
+      value.totalSec += Math.max(0, run.durationSec) + Math.max(0, run.hideoutBeforeSec);
+      grouped.set(key, value);
+    }
+    return [...grouped.entries()]
+      .map(([label, value]) => ({
+        label,
+        samples: value.samples,
+        perHour: value.totalSec > 0 ? Math.round((value.totalNet * 360_000) / value.totalSec) / 100 : null,
+      }))
+      .sort((a, b) => (b.perHour ?? Number.NEGATIVE_INFINITY) - (a.perHour ?? Number.NEGATIVE_INFINITY))
+      .slice(0, 5);
+  }, [store.mapRuns]);
+
+  const chooseMarket = (id: string, target: 'cost' | 'loot') => {
+    const item = store.marketRates.items.find((entry) => entry.id === id);
+    if (target === 'cost') {
+      setCostMarketId(id);
+      if (item) {
+        setCostName(item.nameKo);
+        setCostPrice(item.priceEx);
+      }
+    } else {
+      setLootMarketId(id);
+      if (item) {
+        setLootName(item.nameKo);
+        setLootPrice(item.priceEx);
+      }
+    }
+  };
+
+  const addCost = () => {
+    if (!selected || !costName.trim() || costQty <= 0 || costPrice < 0) return;
+    const cost: MapRunCost = {
+      id: crypto.randomUUID(),
+      name: costName.trim(),
+      kind: costKind,
+      quantity: costQty,
+      unitPriceEx: costPrice,
+      priceSource: costMarketId ? 'market' : 'manual',
+      marketItemId: costMarketId || undefined,
+      marketUpdatedAt: costMarketId ? store.marketRates.updatedAt : undefined,
+    };
+    store.updateMapRun(selected.id, { costs: [...(selected.costs ?? []), cost] });
+    setCostName('');
+    setCostQty(1);
+    setCostPrice(0);
+    setCostMarketId('');
+    setCostKind('waystone');
+  };
+
+  const addLoot = () => {
+    if (!selected || !lootName.trim() || lootQty <= 0) return;
+    const loot: MapRunLoot = {
+      id: crypto.randomUUID(),
+      name: lootName.trim(),
+      quantity: lootQty,
+      snapshotUnitPriceEx: lootPrice,
+      currentUnitPriceEx: lootPrice,
+      soldTotalEx: lootSale,
+      marketItemId: lootMarketId || undefined,
+      priceUpdatedAt: lootMarketId ? store.marketRates.updatedAt : undefined,
+    };
+    store.updateMapRun(selected.id, { loot: [...(selected.loot ?? []), loot] });
+    setLootName('');
+    setLootQty(1);
+    setLootPrice(null);
+    setLootSale(null);
+    setLootMarketId('');
+  };
+
+  const refreshCurrentPrices = () => {
+    if (!selected) return;
+    store.updateMapRun(selected.id, {
+      loot: (selected.loot ?? []).map((item) => {
+        const rate = store.marketRates.items.find((entry) => entry.id === item.marketItemId);
+        return rate
+          ? { ...item, currentUnitPriceEx: rate.priceEx, priceUpdatedAt: store.marketRates.updatedAt }
+          : item;
+      }),
+    });
+  };
+
+  const addBulkLoot = () => {
+    if (!selected) return;
+    const parsed = parseLootBulkText(bulkLoot);
+    setBulkErrors(parsed.errors);
+    if (parsed.items.length > 0) {
+      store.updateMapRun(selected.id, { loot: [...(selected.loot ?? []), ...parsed.items] });
+      if (parsed.errors.length === 0) setBulkLoot('');
+    }
+  };
+
+  const savePlanPreset = () => {
+    if (!planName.trim()) return;
+    const preset = {
+      ...structuredClone(store.mapRunPlan),
+      id: crypto.randomUUID(),
+      name: planName.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    store.setMapRunPlanPresets((previous) => [...previous, preset]);
+    setPlanName('');
+  };
+
+  return (
+    <section className="panel" aria-label="회차별 투자비와 전리품 장부">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h2 className="panel-title">회차별 투자·전리품·순이익</h2>
+          <span className="panel-hint">
+            현재 시세 {store.marketRates.league} · {store.marketRates.updatedAt} · {store.marketRates.source}
+          </span>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              downloadText('poe2-map-runs.csv', exportMapRunsCsv(store.mapRuns), 'text/csv;charset=utf-8')
+            }
+          >
+            <Download size={12} /> CSV
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() =>
+              downloadText('poe2-map-runs.json', exportMapRunsJson(store.mapRuns), 'application/json')
+            }
+          >
+            <Download size={12} /> JSON
+          </button>
+        </div>
+      </div>
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <select
+            className="select"
+            value={selected?.id ?? ''}
+            onChange={(event) => setSelectedId(event.target.value)}
+            aria-label="편집할 지도 회차"
+          >
+            {store.mapRuns.map((run) => (
+              <option key={run.id} value={run.id}>
+                {run.zone} · {run.startedAt.slice(0, 16)}
+              </option>
+            ))}
+          </select>
+          <input
+            className="input"
+            value={zoneDraft}
+            onChange={(event) => setZoneDraft(event.target.value)}
+            placeholder="수동 회차 지도명"
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              const id = store.addManualMapRun(zoneDraft);
+              setSelectedId(id);
+              setZoneDraft('');
+            }}
+          >
+            <Plus size={12} /> 수동 회차
+          </button>
+        </div>
+        <div
+          className="sub-card"
+          style={{ padding: 10, display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}
+        >
+          <span>
+            <strong>다음 회차 계획</strong> · 비용 {store.mapRunPlan.costs.length}건 ·{' '}
+            {store.mapRunPlan.strategyTags.join(', ') || '태그 없음'}
+            <br />
+            <small className="panel-hint">
+              맵 진입 시 이 값을 실제 회차에 복사하며, 과거 회차 원가는 바꾸지 않습니다.
+            </small>
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!selected}
+            onClick={() =>
+              selected &&
+              store.setMapRunPlan({
+                id: 'next-run',
+                name: '다음 회차',
+                costs: structuredClone(selected.costs ?? []),
+                strategyTags: [...(selected.strategyTags ?? [])],
+                note: selected.note ?? '',
+                updatedAt: new Date().toISOString(),
+              })
+            }
+          >
+            현재 회차를 다음 계획으로
+          </button>
+        </div>
+        <div
+          style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}
+          aria-label="저장된 투자 계획 프리셋"
+        >
+          <input
+            className="input"
+            value={planName}
+            onChange={(event) => setPlanName(event.target.value)}
+            placeholder="계획 프리셋 이름"
+          />
+          <button type="button" className="btn btn-sm" onClick={savePlanPreset} disabled={!planName.trim()}>
+            계획 저장
+          </button>
+          {store.mapRunPlanPresets.map((preset) => (
+            <span key={preset.id} style={{ display: 'inline-flex', gap: 3 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  store.setMapRunPlan({ ...structuredClone(preset), id: 'next-run', name: '다음 회차' })
+                }
+              >
+                {preset.name}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-label={`${preset.name} 계획 삭제`}
+                onClick={() =>
+                  store.setMapRunPlanPresets((previous) => previous.filter((item) => item.id !== preset.id))
+                }
+              >
+                <Trash2 size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+        {store.deathAnalysis.findings.length > 0 && (
+          <div className="sub-card" style={{ padding: 10 }} role="note" aria-label="현재 빌드와 맵 위험 예고">
+            <strong>입장 전 위험 예고</strong>
+            {store.deathAnalysis.findings.slice(0, 2).map((finding) => (
+              <p key={finding.id} className="panel-hint" style={{ margin: '5px 0 0' }}>
+                {finding.titleKo} · {finding.detailKo}
+              </p>
+            ))}
+          </div>
+        )}
+        {selected && summary && (
+          <>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '2fr repeat(4, minmax(90px, 1fr)) auto',
+                gap: 8,
+                alignItems: 'end',
+              }}
+            >
+              <label className="calc-field">
+                지도명
+                <input
+                  className="input"
+                  value={selected.zone}
+                  onChange={(event) => store.updateMapRun(selected.id, { zone: event.target.value })}
+                />
+              </label>
+              <label className="calc-field">
+                티어
+                <input
+                  className="input num"
+                  type="number"
+                  min={1}
+                  max={18}
+                  value={selected.tier}
+                  onChange={(event) => store.updateMapRun(selected.id, { tier: Number(event.target.value) })}
+                />
+              </label>
+              <label className="calc-field">
+                사냥 초
+                <input
+                  className="input num"
+                  type="number"
+                  min={0}
+                  value={selected.durationSec}
+                  onChange={(event) =>
+                    store.updateMapRun(selected.id, { durationSec: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label className="calc-field">
+                준비 초
+                <input
+                  className="input num"
+                  type="number"
+                  min={0}
+                  value={selected.hideoutBeforeSec}
+                  onChange={(event) =>
+                    store.updateMapRun(selected.id, { hideoutBeforeSec: Number(event.target.value) })
+                  }
+                />
+              </label>
+              <label className="calc-field">
+                사망
+                <input
+                  className="input num"
+                  type="number"
+                  min={0}
+                  value={selected.deaths}
+                  onChange={(event) => store.updateMapRun(selected.id, { deaths: Number(event.target.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  store.deleteMapRun(selected.id);
+                  setSelectedId('');
+                }}
+              >
+                <Trash2 size={12} /> 회차 삭제
+              </button>
+            </div>
+            <input
+              className="input"
+              value={selected.note ?? ''}
+              onChange={(event) => store.updateMapRun(selected.id, { note: event.target.value })}
+              placeholder="전략·사원 배치·중단 사유 메모"
+            />
+            <input
+              className="input"
+              value={(selected.strategyTags ?? []).join(', ')}
+              onChange={(event) =>
+                store.updateMapRun(selected.id, {
+                  strategyTags: event.target.value
+                    .split(',')
+                    .map((value) => value.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder="전략 태그 (쉼표 구분)"
+            />
+            <div className="metric-strip" style={{ border: 0 }}>
+              <div className="metric-cell">
+                <span className="kpi-label">투자비</span>
+                <span className="kpi-value">{summary.costEx} Ex</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">평가 순이익</span>
+                <span className="kpi-value jade">{summary.estimatedNetEx} Ex</span>
+                <span className="kpi-meta">준비 포함 시간당 {summary.estimatedPerHourEx ?? '집계 전'} Ex</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">실현 순이익</span>
+                <span className="kpi-value gold">{summary.realizedNetEx} Ex</span>
+                <span className="kpi-meta">판매 확정액만 합산</span>
+              </div>
+              <div className="metric-cell">
+                <span className="kpi-label">미평가</span>
+                <span className="kpi-value">{summary.unpricedCount}건</span>
+              </div>
+            </div>
+            <div className="equal-split">
+              <div className="sub-card" style={{ padding: 12 }}>
+                <strong>회차 투자비</strong>
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                  <select
+                    className="select"
+                    value={costMarketId}
+                    onChange={(event) => chooseMarket(event.target.value, 'cost')}
+                  >
+                    <option value="">수동 단가</option>
+                    {store.marketRates.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nameKo} · {item.priceEx} Ex
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    value={costKind}
+                    onChange={(event) => setCostKind(event.target.value as MapRunCost['kind'])}
+                  >
+                    <option value="waystone">경로석</option>
+                    <option value="tablet">석판</option>
+                    <option value="material">재료</option>
+                    <option value="special">특수 콘텐츠</option>
+                    <option value="other">기타</option>
+                  </select>
+                  <input
+                    className="input"
+                    value={costName}
+                    onChange={(event) => setCostName(event.target.value)}
+                    placeholder="경로석·석판·재료"
+                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="input num"
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      value={costQty}
+                      onChange={(event) => setCostQty(Number(event.target.value))}
+                      aria-label="투자 수량"
+                    />
+                    <input
+                      className="input num"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={costPrice}
+                      onChange={(event) => setCostPrice(Number(event.target.value))}
+                      aria-label="투자 개당 Ex"
+                    />
+                    <button type="button" className="btn btn-sm" onClick={addCost}>
+                      <Plus size={12} />
+                    </button>
+                  </div>
+                  {(selected.costs ?? []).map((item) => (
+                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <span>
+                        {item.name} · {item.quantity} × {item.unitPriceEx} Ex{' '}
+                        <small>{item.priceSource === 'market' ? '시세 스냅샷' : '직접 입력'}</small>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        aria-label={`${item.name} 투자비 삭제`}
+                        onClick={() =>
+                          store.updateMapRun(selected.id, {
+                            costs: (selected.costs ?? []).filter((entry) => entry.id !== item.id),
+                          })
+                        }
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="sub-card" style={{ padding: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <strong>수동 전리품</strong>
+                  <button type="button" className="btn btn-sm" onClick={refreshCurrentPrices}>
+                    <RefreshCw size={12} /> 현재가
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                  <select
+                    className="select"
+                    value={lootMarketId}
+                    onChange={(event) => chooseMarket(event.target.value, 'loot')}
+                  >
+                    <option value="">평가가 없음/수동</option>
+                    {store.marketRates.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nameKo} · {item.priceEx} Ex
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className="input"
+                    value={lootName}
+                    onChange={(event) => setLootName(event.target.value)}
+                    placeholder="전리품 이름"
+                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr) auto', gap: 6 }}>
+                    <input
+                      className="input num"
+                      type="number"
+                      min={0.01}
+                      step="any"
+                      value={lootQty}
+                      onChange={(event) => setLootQty(Number(event.target.value))}
+                      aria-label="전리품 수량"
+                    />
+                    <input
+                      className="input num"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={lootPrice ?? ''}
+                      onChange={(event) =>
+                        setLootPrice(event.target.value === '' ? null : Number(event.target.value))
+                      }
+                      placeholder="당시 개당 Ex"
+                    />
+                    <input
+                      className="input num"
+                      type="number"
+                      min={0}
+                      step="any"
+                      value={lootSale ?? ''}
+                      onChange={(event) =>
+                        setLootSale(event.target.value === '' ? null : Number(event.target.value))
+                      }
+                      placeholder="판매 총액"
+                    />
+                    <button type="button" className="btn btn-sm" onClick={addLoot}>
+                      <Plus size={12} />
+                    </button>
+                  </div>
+                  <textarea
+                    className="input"
+                    value={bulkLoot}
+                    onChange={(event) => setBulkLoot(event.target.value)}
+                    placeholder={
+                      '일괄 붙여넣기: 이름, 수량, 당시 개당 Ex, 판매 총액(선택)\n예: 신성한 오브, 1, 112'
+                    }
+                  />
+                  <button type="button" className="btn btn-sm" onClick={addBulkLoot} disabled={!bulkLoot.trim()}>
+                    전리품 일괄 추가
+                  </button>
+                  {bulkErrors.map((error) => (
+                    <p key={error} style={{ color: '#f39595', margin: 0 }}>
+                      {error}
+                    </p>
+                  ))}
+                  {(selected.loot ?? []).map((item) => (
+                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <span>
+                        {item.name} · {item.quantity}개 ·{' '}
+                        {item.soldTotalEx !== null
+                          ? `판매 ${item.soldTotalEx} Ex`
+                          : `당시 ${item.snapshotUnitPriceEx ?? '미상'} / 현재 ${item.currentUnitPriceEx ?? '미상'} Ex`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        aria-label={`${item.name} 전리품 삭제`}
+                        onClick={() =>
+                          store.updateMapRun(selected.id, {
+                            loot: (selected.loot ?? []).filter((entry) => entry.id !== item.id),
+                          })
+                        }
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+        {strategySummary.length > 0 && (
+          <div className="sub-card" style={{ padding: 12 }}>
+            <strong>지도·전략별 표본 비교</strong>
+            <div style={{ display: 'grid', gap: 5, marginTop: 8 }}>
+              {strategySummary.map((row) => (
+                <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span>{row.label}</span>
+                  <span className="num">
+                    표본 {row.samples}회 · 시간당 {row.perHour ?? '집계 전'} Ex
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

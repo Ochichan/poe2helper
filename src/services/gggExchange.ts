@@ -2,6 +2,7 @@ import forgemarks from '../data/exchangeForgemarks.json';
 import currencyIds from '../data/exchangeCurrencyIds.json';
 import exchangeItems from '../data/exchangeItems10.json';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
+import { exchangeHourHistoryPoints, persistMarketHistory } from './marketHistory';
 
 export interface ExchangeQuote {
   priceEx: number;
@@ -110,5 +111,7 @@ export async function fetchExchangeHour(league: string, hour: number): Promise<E
     }
     digest = await task;
   }
-  return digest.get(league) ?? { league, hour, quotes: {}, markets: {} };
+  const snapshot = digest.get(league) ?? { league, hour, quotes: {}, markets: {} };
+  persistMarketHistory(exchangeHourHistoryPoints(snapshot));
+  return snapshot;
 }

@@ -46,7 +46,7 @@ import {
   findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { normalizePassiveVariantChoices } from '../engine/passiveVariantChoices';
+import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -85,6 +85,8 @@ const ATTRIBUTE_CHOICES = [
 const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trade']);
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
+  const { requestReview, reviewDialog } = useImportReview();
+  const [previousGuide,setPreviousGuide] = useState<typeof store.officialBuildGuide | null>(null);
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
   const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2' | 'ws3'>('main');
   const [treeViewFilter, setTreeViewFilter] = useState<'all' | 'set1' | 'set2' | 'set3'>('all');
@@ -417,14 +419,6 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         return;
       }
       const codeText = resolved.codeText;
-      if (codeText.startsWith('WLP2:')) {
-        if (store.importPob2ShareCode(codeText)) {
-          setShareCodeDraft('');
-          setShareModalOpen(false);
-          setImportWarnings([]);
-        }
-        return;
-      }
       let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
       try {
         res = await importUniversalBuildCode(codeText, bundle);
@@ -439,16 +433,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         );
         return;
       }
-      importedNowRef.current = true;
-      store.setPob2State(normalizePassiveVariantChoices(importTree, res.state));
-      setShareCodeDraft('');
-      setShareModalOpen(false);
-      setImportWarnings(res.warnings ?? []);
-      store.pushToast(
-        'jade',
-        `${resolved.sourceLabel} 불러오기 완료 · ${res.state.buildName}`,
-        '트리, 장비, 스킬, 메모를 복원했습니다.',
-      );
+      const draft = await reviewBuild(resolved.sourceLabel + ' · ' + res.format, res.state, res.warnings ?? [], bundle);
+      requestReview(draft.review, () => {
+        if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) return;
+        importedNowRef.current = true;
+        setShareCodeDraft('');
+        setShareModalOpen(false);
+        setImportWarnings(draft.review.warnings);
+      });
+    } catch {
+      store.pushToast('crimson', '가져오기 실패', '빌드 버전과 데이터 연결을 확인하세요.');
     } finally {
       setImportingCode(false);
     }
@@ -480,11 +474,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       store.pushToast('crimson', '.build JSON 형식 오류', '공식 PoE 2 .build 파일 내용을 확인해 주세요.');
       return;
     }
-    store.setOfficialBuildGuide(parsed);
-    setSelectedIntervalIdx(0);
-    const baseName = fullPath.split(/[\\/]/).pop();
-    if (baseName) setBuildFileName(baseName);
-    store.pushToast('jade', '인게임 .build 파일 불러오기 완료', parsed.name);
+    requestReview(reviewGuide(parsed), () => {
+      setPreviousGuide(guide);
+      store.setOfficialBuildGuide(parsed);
+      setSelectedIntervalIdx(0);
+      const baseName = fullPath.split(/[\\/]/).pop();
+      if (baseName) setBuildFileName(baseName);
+      store.pushToast('jade', '인게임 .build 파일 불러오기 완료', parsed.name);
+    });
   };
 
   const handleUploadLocalBuildFile = async (file: File | null) => {
@@ -495,10 +492,13 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       store.pushToast('crimson', '.build JSON 형식 오류', '올바른 공식 PoE 2 .build 파일이 아닙니다.');
       return;
     }
-    store.setOfficialBuildGuide(parsed);
-    setSelectedIntervalIdx(0);
-    setBuildFileName(file.name.endsWith('.build') ? file.name : `${file.name}.build`);
-    store.pushToast('jade', '로컬 .build 파일 불러오기 완료', parsed.name);
+    requestReview(reviewGuide(parsed), () => {
+      setPreviousGuide(guide);
+      store.setOfficialBuildGuide(parsed);
+      setSelectedIntervalIdx(0);
+      setBuildFileName(file.name.endsWith('.build') ? file.name : `${file.name}.build`);
+      store.pushToast('jade', '로컬 .build 파일 불러오기 완료', parsed.name);
+    });
   };
 
   const updateIntervalField = (
@@ -527,11 +527,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       store.pushToast('crimson', '.build JSON 형식 오류', '공식 PoE 2 .build 파일 내용을 확인해 주세요.');
       return;
     }
-    store.setOfficialBuildGuide(parsed);
-    setSelectedIntervalIdx(0);
-    setImportTextOpen(false);
-    setImportDraft('');
-    store.pushToast('jade', '공식 .build 가이드 불러오기 완료', parsed.name);
+    requestReview(reviewGuide(parsed), () => {
+      setPreviousGuide(guide);
+      store.setOfficialBuildGuide(parsed);
+      setSelectedIntervalIdx(0);
+      setImportTextOpen(false);
+      setImportDraft('');
+      store.pushToast('jade', '공식 .build 가이드 불러오기 완료', parsed.name);
+    });
   };
 
   const renderRichPreview = (text: string) => {
@@ -553,7 +556,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     activeNode && activeNodeJewel && activeNodeJewel.radius > 0 && bundle
       ? findAllocatedNodesInRadius(bundle.tree, allocatedSet, activeNode.id, activeNodeJewel.radius)
       : null;
-  const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode) : null;
+  const activeAnointRecipe = activeNode ? getAnointRecipeForNode(activeNode, bundle?.tree) : null;
 
   const pageTitle =
     store.buildSubTab === 'vault'
@@ -580,6 +583,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   return (
     <div className="view-container">
+      {reviewDialog}
+      {previousGuide && store.buildSubTab === 'guide' && <div>
+        <button className="btn btn-sm" onClick={()=>{
+          store.setOfficialBuildGuide(previousGuide);
+          setBuildFileName(previousGuide.name + '.build');
+          setSelectedIntervalIdx(0);
+          setPreviousGuide(null);
+        }}>이전 가이드 복원 · {previousGuide.name}</button>
+      </div>}
       {store.activePublicShare?.kind === 'build' && (
         <section
           className="panel panel-body"
@@ -1047,7 +1059,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           </div>
 
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            점수는 1.0.0 패치 노트를 읽고 매긴 추정이며 실측이 아닙니다. 적용하면 패시브, 주얼, 장비 10부위, 스킬 링크, 레벨링 가이드가 모두 바뀝니다. 트리와 젬 데이터는 아직 0.5 기준입니다.
+            점수는 1.0.0 패치 노트를 읽고 매긴 추정이며 실측이 아닙니다. 적용하면 패시브, 주얼, 장비 10부위, 스킬 링크, 레벨링 가이드가 모두 바뀝니다. 적용 후 트리 버전과 젬 연결 경고를 확인하세요.
           </p>
         </section>
       )}
@@ -1919,8 +1931,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                             {activeNode.kind === 'notable' && !activeNode.asc && (
                               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                                 {activeAnointRecipe
-                                  ? `GGG 0.5.5 성유 조합: ${activeAnointRecipe.map(formatAnointIngredientKo).join(' + ')}`
-                                  : 'GGG 0.5.5 원본에서 성유 조합 미확인'}
+                                  ? `GGG ${bundle.tree.version === '1_0' ? '1.0' : '0.5.5'} 성유 조합: ${activeAnointRecipe.map(formatAnointIngredientKo).join(' + ')}`
+                                  : '현재 트리 원본에서 성유 조합 미확인'}
                               </div>
                             )}
 

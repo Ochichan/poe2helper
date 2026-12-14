@@ -10,18 +10,21 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { activeGearSet } from '../engine/activeGear';
 import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
 import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
+import { evaluateEquipmentEligibilityRecords, type EquipmentEligibilityStatus } from '../engine/listingVerification';
 import {
   convertTrade2EntriesToPobListings,
+  summarizeTrade2OptionPremium,
   summarizeTrade2PriceBand,
   toPob2EnglishItemText,
   type Trade2FetchedListing,
   type Trade2PriceBandSummary,
+  type Trade2OptionPremiumSummary,
 } from '../engine/trade2ItemToPob';
 import {
   buildTrade2BrowserUrl,
@@ -61,6 +64,8 @@ export interface AppraisalBuildDelta {
   chaosResDeltaPct: number;
   attrDelta: number;
   spiritDelta: number;
+  eligibilityStatus: EquipmentEligibilityStatus;
+  eligibilityReasonKo: string;
   error?: string;
 }
 
@@ -118,18 +123,20 @@ export function classifyAppraisalVerdict(input: {
   priceBand: Trade2PriceBandSummary | null;
   uniqueRefEx?: number | null;
   reforgeEligible?: boolean;
+  eligibilityStatus?: EquipmentEligibilityStatus;
 }): AppraisalVerdict {
   const dps = input.dpsDeltaPct ?? 0;
   const ehp = input.ehpDeltaPct ?? 0;
-  const isUpgrade =
+  const isUpgrade = input.eligibilityStatus !== 'violated' && input.eligibilityStatus !== 'unknown' &&
     input.dpsDeltaPct !== null &&
     input.ehpDeltaPct !== null &&
     ((dps >= 2 && ehp >= -5) || (ehp >= 3 && dps >= -3) || dps + ehp >= 4);
 
-  const marketRef = input.priceBand?.p25Ex ?? input.priceBand?.medianEx ?? input.uniqueRefEx ?? null;
+  const reliableBand = input.priceBand?.confidence === 'withheld' ? null : input.priceBand;
+  const marketRef = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? input.uniqueRefEx ?? null;
   const recommendedSaleEx =
-    input.priceBand?.p25Ex ??
-    (input.priceBand?.medianEx ? Math.round(input.priceBand.medianEx * 0.9 * 10) / 10 : input.uniqueRefEx ?? null);
+    reliableBand?.p25Ex ??
+    (reliableBand?.medianEx ? Math.round(reliableBand.medianEx * 0.9 * 10) / 10 : input.uniqueRefEx ?? null);
 
   if (isUpgrade) {
     return {
@@ -195,7 +202,7 @@ export function summarizeDumpTabQueue(
   return { count: items.length, totalEx, totalDiv, byTier };
 }
 
-function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower): AppraisalBuildDelta {
+function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower, level: number): AppraisalBuildDelta {
   const dpsDeltaPct = Math.round((pobNum(power.pct, 'CombinedDPS') ?? 0) * 10) / 10;
   const ehpDeltaPct = Math.round((pobNum(power.pct, 'TotalEHP') ?? 0) * 10) / 10;
   const fire = pobNum(power.deltas, 'FireResist') ?? 0;
@@ -206,6 +213,21 @@ function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower): Apprai
   const dex = pobNum(power.deltas, 'Dex') ?? 0;
   const int = pobNum(power.deltas, 'Int') ?? 0;
   const spirit = pobNum(power.deltas, 'Spirit') ?? 0;
+  const fireFloor = pobNum(power.base, 'FireResist');
+  const coldFloor = pobNum(power.base, 'ColdResist');
+  const lightningFloor = pobNum(power.base, 'LightningResist');
+  const minEleResPct = fireFloor !== null && coldFloor !== null && lightningFloor !== null
+    ? Math.min(fireFloor, coldFloor, lightningFloor)
+    : undefined;
+  const eligibility = evaluateEquipmentEligibilityRecords(power.base, power.with, {
+    level,
+    minEleResPct,
+    requireSpiritNonNegative: true,
+  });
+  const eligibilityReasonKo = eligibility.checks
+    .filter((row) => row.status !== 'satisfied')
+    .map((row) => row.reasonKo)
+    .join(' · ');
 
   return {
     source: 'pob2',
@@ -216,6 +238,8 @@ function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower): Apprai
     chaosResDeltaPct: Math.round(chaos * 10) / 10,
     attrDelta: Math.round((str + dex + int) * 10) / 10,
     spiritDelta: Math.round(spirit * 10) / 10,
+    eligibilityStatus: eligibility.status,
+    eligibilityReasonKo: eligibilityReasonKo || '장착 조건 충족',
   };
 }
 
@@ -234,10 +258,12 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   const [slotOverride, setSlotOverride] = useState<'auto' | GearSlotId>('auto');
 
   const [searching, setSearching] = useState(false);
+  const searchGeneration = useRef(0);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
   const [liveListings, setLiveListings] = useState<Trade2FetchedListing[]>([]);
   const [priceBand, setPriceBand] = useState<Trade2PriceBandSummary | null>(null);
+  const [optionPremium, setOptionPremium] = useState<Trade2OptionPremiumSummary | null>(null);
   const [uniqueSnapshot, setUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
 
   const [buildDelta, setBuildDelta] = useState<AppraisalBuildDelta | null>(null);
@@ -291,11 +317,14 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const applyItemText = useCallback(
     (nextText: string, addToDump = false) => {
+      searchGeneration.current += 1;
+      setSearching(false);
       setRawText(nextText);
       const parsedDraft = parseItemForTradeQuery(nextText, { dictionary });
       setDraft(parsedDraft);
       setLiveListings([]);
       setPriceBand(null);
+      setOptionPremium(null);
       setSearchError(null);
       setDesktopNoticeUrl(null);
       if (nextText.trim()) {
@@ -355,7 +384,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       void store.pobPrecise
         .withBuild((call) => call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }))
         .then((res) => {
-          if (!cancelled) setBuildDelta(deltaFromSwapPower(effectiveSlotId, res));
+          if (!cancelled) setBuildDelta(deltaFromSwapPower(effectiveSlotId, res, store.pob2State.level));
         })
         .catch((err: unknown) => {
           if (cancelled) return;
@@ -368,6 +397,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
             chaosResDeltaPct: 0,
             attrDelta: 0,
             spiritDelta: 0,
+            eligibilityStatus: 'unknown',
+            eligibilityReasonKo: '정밀 장착 판정 실패',
             error: err instanceof Error ? err.message : String(err),
           });
         })
@@ -394,6 +425,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
           chaosResDeltaPct: findRow('chaosResPct'),
           attrDelta: 0,
           spiritDelta: findRow('freeSpirit'),
+          eligibilityStatus: 'unknown',
+          eligibilityReasonKo: 'TS 추정은 예약 후 정신력·요구치를 확정하지 않음',
         });
       } else {
         setBuildDelta(null);
@@ -442,6 +475,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         priceBand,
         uniqueRefEx,
         reforgeEligible: store.reforgeEval?.eligible,
+        eligibilityStatus: buildDelta?.eligibilityStatus,
       }),
     [buildDelta, priceBand, uniqueRefEx, store.reforgeEval?.eligible],
   );
@@ -467,6 +501,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const handleLivePriceSearch = async () => {
     if (!draft || !currentQuery) return;
+    const generation = ++searchGeneration.current;
     setSearching(true);
     setSearchError(null);
     setDesktopNoticeUrl(null);
@@ -475,6 +510,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         realm,
         maxResults: 15,
       });
+      if (generation !== searchGeneration.current) return;
       setRateLimit(res.rateLimit);
       if (!res.ok) {
         setSearchError(res.error);
@@ -486,11 +522,58 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       const converted = convertTrade2EntriesToPobListings(res.data.entries, {
         divineExRate: divineRate,
         marketRates: store.marketRates,
+        league: store.selectedLeague,
       });
       setLiveListings(converted);
-      setPriceBand(summarizeTrade2PriceBand(converted));
+      setPriceBand(summarizeTrade2PriceBand(converted, {
+        expectedLeague: store.selectedLeague,
+        maxAgeMinutes: 7 * 24 * 60,
+      }));
+      setOptionPremium(null);
     } finally {
-      setSearching(false);
+      if (generation === searchGeneration.current) setSearching(false);
+    }
+  };
+
+  const handleOptionPremiumSearch = async () => {
+    if (!draft || liveListings.length === 0) return;
+    const target = draft.mods.find((mod) => mod.enabled && mod.matched);
+    if (!target) {
+      store.pushToast('gold', '비교할 옵션 없음', '검색에 포함된 일반 옵션을 하나 이상 선택하세요.');
+      return;
+    }
+    const generation = ++searchGeneration.current;
+    setSearching(true);
+    setSearchError(null);
+    setOptionPremium(null);
+    try {
+      const withoutTarget: TradeItemQueryDraft = {
+        ...draft,
+        mods: draft.mods.map((mod) => mod.id === target.id ? { ...mod, enabled: false } : mod),
+      };
+      const res = await searchAndFetchTrade2Listings(
+        store.selectedLeague,
+        serializeTrade2QueryPayload(withoutTarget),
+        { realm, maxResults: 15 },
+      );
+      if (generation !== searchGeneration.current) return;
+      setRateLimit(res.rateLimit);
+      if (!res.ok) {
+        setSearchError(res.error);
+        if (res.desktopRequired) setDesktopNoticeUrl(res.browserUrl);
+        return;
+      }
+      const withoutListings = convertTrade2EntriesToPobListings(res.data.entries, {
+        divineExRate: divineRate,
+        marketRates: store.marketRates,
+        league: store.selectedLeague,
+      });
+      setOptionPremium(summarizeTrade2OptionPremium(liveListings, withoutListings, {
+        expectedLeague: store.selectedLeague,
+        maxAgeMinutes: 7 * 24 * 60,
+      }));
+    } finally {
+      if (generation === searchGeneration.current) setSearching(false);
     }
   };
 
@@ -810,6 +893,14 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                   >
                     <ExternalLink size={13} /> 공홈 검색 열기
                   </button>
+                  {priceBand && <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={searching || rateLimit.inCooldown}
+                    onClick={() => void handleOptionPremiumSearch()}
+                  >
+                    <Layers size={13} /> 선택 옵션 있음/없음 중앙값 비교
+                  </button>}
                   {rateLimit.nearLimit && !rateLimit.inCooldown && (
                     <span className="tag tag-gold">요청 여유 {rateLimit.minRemaining}회</span>
                   )}
@@ -867,6 +958,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                       </div>
                     )}
                     {priceBand ? (
+                      <>
                       <div className="metric-strip">
                         <div className="metric-cell">
                           <span className="kpi-label">최저가</span>
@@ -888,6 +980,16 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                           </span>
                         </div>
                       </div>
+                      <div role="status" style={{ marginTop: 7, fontSize: 11.5, color: priceBand.confidence === 'withheld' ? 'var(--crimson)' : 'var(--text-muted)' }}>
+                        신뢰도 {priceBand.confidence === 'usable' ? '사용 가능' : priceBand.confidence === 'caution' ? '주의' : '보류'}
+                        {priceBand.unpricedCount ? ` · 가격 미확인 ${priceBand.unpricedCount}건` : ''}
+                        {priceBand.confidenceReasonsKo?.length ? ` · ${priceBand.confidenceReasonsKo.join(' · ')}` : ''}
+                      </div>
+                      {optionPremium && <div role="status" style={{ marginTop: 5, fontSize: 11.5, color: optionPremium.status === 'withheld' ? 'var(--crimson)' : 'var(--jade)' }}>
+                        {optionPremium.reasonKo}
+                        {' · '}있음 {optionPremium.withOption.pricedCount}건 / 없음 {optionPremium.withoutOption.pricedCount}건
+                      </div>}
+                      </>
                     ) : (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {uniqueRefEx !== null
@@ -938,7 +1040,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     </div>
                     {buildEvaluating ? (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>PoB2 엔진 계산 중…</div>
-                    ) : buildDelta && !buildDelta.error ? (
+                    ) : buildDelta && !buildDelta.error ? (<>
                       <div className="metric-strip">
                         <div className="metric-cell">
                           <span className="kpi-label">DPS 변화</span>
@@ -960,6 +1062,13 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                           </span>
                         </div>
                       </div>
+                      <div style={{ marginTop: 6, fontSize: 11.5 }}>
+                        <span className={`tag ${buildDelta.eligibilityStatus === 'satisfied' ? 'tag-jade' : buildDelta.eligibilityStatus === 'violated' ? 'tag-crimson' : 'tag-gold'}`}>
+                          {buildDelta.eligibilityStatus === 'satisfied' ? '장착 가능' : buildDelta.eligibilityStatus === 'violated' ? '장착 조건 위반' : '장착 확인 불가'}
+                        </span>
+                        <span style={{ marginLeft: 6, color: 'var(--text-muted)' }}>{buildDelta.eligibilityReasonKo}</span>
+                      </div>
+                    </>
                     ) : (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {buildDelta?.error ?? '데스크톱 PoB2 엔진 연결 시 장착 전후 DPS·EHP·저항 변화를 자동 실측합니다.'}

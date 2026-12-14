@@ -81,6 +81,7 @@ try {
   const picker = pickerLabel.locator('input[type="file"]');
   await picker.waitFor({ state: 'attached' });
   await assert.doesNotReject(() => picker.setInputFiles(fixture));
+  await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).click();
   await page.getByText(/GGG 캐릭터 JSON 가져오기 완료/).waitFor();
   await page.getByText('LocalJsonStormweaver', { exact: true }).first().waitFor();
   const after = await snapshot();
@@ -113,7 +114,7 @@ try {
   assert.equal(afterFailure.activeSavedBuildId, beforeFailure.activeSavedBuildId);
   assert.equal(afterFailure.savedBuilds.length, beforeFailure.savedBuilds.length);
 
-  await page.getByRole('button', { name: '1.0 부분 검증', exact: true }).click();
+  await page.getByRole('button', { name: /1\.0 (부분 검증|정밀 계산 지원)/ }).click();
   await page.getByText(/1.0은 내장 0.5 엔진 없이 현재 로컬 데이터로 가져옵니다/).waitFor();
   const release = JSON.parse(await readFile(fixture, 'utf8'));
   release.character.name = 'LocalJsonRelease';
@@ -146,6 +147,7 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(release)),
   });
+  await page.getByRole('button', { name: '새 슬롯에서 열기', exact: true }).click();
   await page.waitForFunction(() => {
     const state = JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'));
     return state?.pob2State?.buildName === 'LocalJsonRelease';

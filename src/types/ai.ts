@@ -379,6 +379,7 @@ export interface BuildProposal {
   weaponSetComparison?: WeaponSetProposalComparison;
   /** Exact role/setup/boss/budget contract used to create and rebase a scoped planner proposal. */
   weaponSetPlanOptions?: WeaponSetPlanOptions;
+  verification?: { engine: 'pob2'; commit: string | null; checkedAt: number };
   simulatedState?: Pob2BuildState;
   audit?: BuildProposalAudit;
 }

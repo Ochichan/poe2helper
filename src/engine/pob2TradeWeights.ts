@@ -4,6 +4,7 @@ import { GEAR_SLOT_TO_POB_SLOT } from './pob2SynergyBridge';
 import { isEmptyGearSlot } from './pobItemText';
 import { hasHangul, translateBaseTypeToPob, translateModLineToPob } from './pobKoToEn';
 import { toPob2EnglishItemText, type Trade2FetchedListing } from './trade2ItemToPob';
+import { evaluateEquipmentEligibilityRecords } from './listingVerification';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
@@ -49,6 +50,7 @@ export interface RankedTrade2Candidate {
   chaosResDeltaPct: number;
   spiritDelta: number;
   requirementsOk: boolean;
+  eligibilityStatus: 'satisfied' | 'violated' | 'unknown';
   requirementNote: string | null;
   score: number;
   dpsPerEx: number | null;
@@ -513,21 +515,16 @@ export async function rankLiveListingsWithPob2(options: {
         const chaos = pobNum(res.deltas, 'ChaosResist') ?? 0;
         const spiritDelta = Math.round((pobNum(res.deltas, 'Spirit') ?? 0) * 10) / 10;
 
-        let requirementsOk = true;
-        let requirementNote: string | null = null;
-        for (const [stat, reqStat, label] of [
-          ['Str', 'ReqStr', '힘'],
-          ['Dex', 'ReqDex', '민첩'],
-          ['Int', 'ReqInt', '지능'],
-        ] as const) {
-          const have = pobNum(res.with, stat);
-          const need = pobNum(res.with, reqStat);
-          if (have !== null && need !== null && need > have) {
-            requirementsOk = false;
-            requirementNote = `${label} 부족 (${Math.ceil(need - have)})`;
-            break;
-          }
-        }
+        const eligibility = evaluateEquipmentEligibilityRecords(res.base, res.with, {
+          level: options.state.level,
+          requireSpiritNonNegative: true,
+        });
+        const eligibilityStatus = eligibility.status;
+        const eligibilityNotes = eligibility.checks
+          .filter((row) => row.status !== 'satisfied')
+          .map((row) => row.reasonKo);
+        const requirementsOk = eligibilityStatus === 'satisfied';
+        const requirementNote = eligibilityNotes.length ? eligibilityNotes.join(' · ') : null;
 
         const score = Math.round(objectiveScore(dpsDeltaPct, ehpDeltaPct, objective) * 100) / 100;
         const dpsPerEx =
@@ -544,6 +541,7 @@ export async function rankLiveListingsWithPob2(options: {
           chaosResDeltaPct: Math.round(chaos * 10) / 10,
           spiritDelta,
           requirementsOk,
+          eligibilityStatus,
           requirementNote,
           score,
           dpsPerEx,
@@ -558,8 +556,9 @@ export async function rankLiveListingsWithPob2(options: {
           eleResDeltaPct: 0,
           chaosResDeltaPct: 0,
           spiritDelta: 0,
-          requirementsOk: true,
-          requirementNote: null,
+          requirementsOk: false,
+          eligibilityStatus: 'unknown',
+          requirementNote: '정밀 장착 판정 실패',
           score: -999,
           dpsPerEx: null,
           evalSource: 'unverified',
@@ -590,8 +589,9 @@ export async function rankLiveListingsWithPob2(options: {
           eleResDeltaPct: findDelta('eleResPct'),
           chaosResDeltaPct: findDelta('chaosResPct'),
           spiritDelta: findDelta('freeSpirit'),
-          requirementsOk: true,
-          requirementNote: null,
+          requirementsOk: false,
+          eligibilityStatus: 'unknown',
+          requirementNote: 'TS 추정은 요구치·예약 후 정신력을 확정하지 않음',
           score,
           dpsPerEx,
           evalSource: 'ts_fallback',
@@ -605,8 +605,9 @@ export async function rankLiveListingsWithPob2(options: {
           eleResDeltaPct: 0,
           chaosResDeltaPct: 0,
           spiritDelta: 0,
-          requirementsOk: true,
-          requirementNote: null,
+          requirementsOk: false,
+          eligibilityStatus: 'unknown',
+          requirementNote: '장착 판정 엔진 없음',
           score: 0,
           dpsPerEx: null,
           evalSource: 'unverified',
@@ -621,8 +622,9 @@ export async function rankLiveListingsWithPob2(options: {
         eleResDeltaPct: 0,
         chaosResDeltaPct: 0,
         spiritDelta: 0,
-        requirementsOk: true,
-        requirementNote: null,
+        requirementsOk: false,
+        eligibilityStatus: 'unknown',
+        requirementNote: '장착 판정 엔진 없음',
         score: 0,
         dpsPerEx: null,
         evalSource: 'unverified',
@@ -633,7 +635,10 @@ export async function rankLiveListingsWithPob2(options: {
   }
 
   return ranked.sort((a, b) => {
-    if (a.requirementsOk !== b.requirementsOk) return a.requirementsOk ? -1 : 1;
+    const eligibilityRank = { satisfied: 0, unknown: 1, violated: 2 } as const;
+    if (a.eligibilityStatus !== b.eligibilityStatus) {
+      return eligibilityRank[a.eligibilityStatus] - eligibilityRank[b.eligibilityStatus];
+    }
     if (b.score !== a.score) return b.score - a.score;
     return (b.dpsPerEx ?? -Infinity) - (a.dpsPerEx ?? -Infinity);
   });

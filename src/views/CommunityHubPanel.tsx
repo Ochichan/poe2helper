@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { GuideNotebook } from './GuideNotebook';
+import { guideInfo } from '../engine/guideRank';
+import { starterGoals, type StarterGoal } from '../ai/starterSimulation';
+import { isCompleteBuildState } from '../engine/buildStateGuard';
+import { resolveBuildPreset } from '../engine/buildPresetEngine';
+import { loadFullPob2Bundle } from '../services/pob2DataLoader';
+import { reviewBuild, useImportReview } from './build/ImportReview';
+import { fingerprintOf } from '../store/usePobPrecise';
+import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -12,7 +21,6 @@ import {
   Share2,
   ThumbsUp,
 } from 'lucide-react';
-import { BUILD_PRESETS } from '../data/buildPresets';
 import {
   CLASS_NAME_KO,
   CURATED_COMMUNITY_ENTRIES,
@@ -55,6 +63,12 @@ function fmtNum(val: number | null | undefined): string {
 }
 
 export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
+  const {requestReview,reviewDialog}=useImportReview();
+  const generation=useRef(0);
+  const [author,setAuthor]=useState('');
+  const [patch,setPatch]=useState('');
+  const [difficulty,setDifficulty]=useState('');
+  const [goal,setGoal]=useState<StarterGoal|''>('');
   const [kindFilter, setKindFilter] = useState<CommunityEntryKind | 'all'>('all');
   const [leagueFilter, setLeagueFilter] = useState<string>('all');
   const [classFilter, setClassFilter] = useState<string>('all');
@@ -88,7 +102,9 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
   const [copiedPkg, setCopiedPkg] = useState<boolean>(false);
 
   const loadServerEntries = useCallback(async () => {
-    if (!store.serverUrl) return;
+    const request=++generation.current;
+    setServerEntries([]);
+    if (!store.serverUrl) { setServerConnected(false); setLoadingServer(false); return; }
     setLoadingServer(true);
     try {
       const res = await squadApi.listCommunityEntries(store.serverUrl, {
@@ -100,12 +116,13 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
         sort: sortBy,
         limit: 60,
       });
-      setServerEntries(res.entries);
+      if(request!==generation.current) return;
+      setServerEntries(res.entries.map(entry=>({...entry,isCurated:false})));
       setServerConnected(true);
     } catch {
-      setServerConnected(false);
+      if(request===generation.current) setServerConnected(false);
     } finally {
-      setLoadingServer(false);
+      if(request===generation.current) setLoadingServer(false);
     }
   }, [store.serverUrl, kindFilter, leagueFilter, classFilter, budgetFilter, searchQuery, sortBy]);
 
@@ -148,8 +165,15 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
     for (const entry of filteredCurated) {
       if (!map.has(entry.id)) map.set(entry.id, entry);
     }
-    const list = [...map.values()];
+    const list = [...map.values()].filter(e =>
+      e.authorName.toLowerCase().includes(author.trim().toLowerCase()) && (e.patch??'').startsWith(patch.trim()) &&
+      (!goal || e.kind==='build') && (!difficulty || guideInfo(e,goal||'easy').difficulty===difficulty));
+
     list.sort((a, b) => {
+      if(goal) {
+        const rank=guideInfo(b,goal).score-guideInfo(a,goal).score;
+        if(rank) return rank;
+      }
       const aVotes = a.votesCount + (localVotes[a.id] ? 1 : 0);
       const bVotes = b.votesCount + (localVotes[b.id] ? 1 : 0);
       if (sortBy === 'newest') return b.createdAt.localeCompare(a.createdAt);
@@ -158,7 +182,7 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
       return bVotes - aVotes || b.views - a.views;
     });
     return list;
-  }, [serverEntries, filteredCurated, localVotes, sortBy]);
+  }, [serverEntries, filteredCurated, localVotes, sortBy, author, patch, difficulty, goal]);
 
   const selectedEntry = useMemo(
     () => mergedEntries.find((e) => e.id === selectedEntryId) ?? null,
@@ -221,21 +245,25 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
   const handleApplyEntry = async (entry: CommunityEntryRecord) => {
     const p = entry.payload ?? {};
     if (entry.kind === 'build') {
-      const presetId = typeof p.presetId === 'string' ? p.presetId : '';
-      const preset = presetId ? BUILD_PRESETS.find((pr) => pr.id === presetId) : undefined;
-      if (preset && store.applyBuildPreset) {
-        store.applyBuildPreset(preset.id);
-        return;
-      }
-      if (p.pob2State && typeof p.pob2State === 'object' && store.setPob2State) {
-        store.setPob2State(p.pob2State as typeof store.pob2State);
-        store.pushToast('jade', '커뮤니티 빌드 불러오기 완료', entry.title);
-        return;
-      }
-      const code = String(p.code ?? p.pob2Code ?? '').trim();
-      if (code && store.importPob2ShareCode?.(code)) {
-        return;
-      }
+      try {
+        const preset=guideInfo(entry,'easy').preset;
+        const warnings:string[]=[];
+        let state=isCompleteBuildState(p.pob2State) ? p.pob2State : undefined;
+        if(preset) {
+          const bundle=store.pob2Bundle?.tree.version==='1_0' ? store.pob2Bundle : await loadFullPob2Bundle('1_0');
+          const resolved=resolveBuildPreset(bundle.tree,preset);
+          state=resolved.state;
+          warnings.push(...resolved.missingPassives,...resolved.missingAscendancy);
+        } else if (!state && (p.code || p.pob2Code)) {
+          const decoded=await importUniversalBuildCode(String(p.code??p.pob2Code),store.pob2Bundle);
+          if(decoded) {state=decoded.state;warnings.push(...(decoded.warnings??[]));}
+        }
+        if(state){
+          const draft=await reviewBuild('커뮤니티',state,warnings,store.pob2Bundle);
+          requestReview(draft.review,()=>store.createBlankBuildInVault(draft.state.buildName,draft.state));
+          return;
+        }
+      } catch {store.pushToast('gold','빌드 확인 실패','원본과 패치를 확인하세요.'); return;}
       store.pushToast('gold', '빌드 요약 확인', `${entry.title} — 상세 패널에서 스펙과 가이드를 확인하세요.`);
       setSelectedEntryId(entry.id);
       return;
@@ -310,7 +338,7 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
           mainSkill: activeSetup?.nameKo ?? '',
           tags,
           budgetTier: publishBudget,
-          metrics: {
+          metrics: store.pob2Report.calculation.completeDpsAvailable ? {
             dps: store.pob2Report.effectiveDps,
             ehp: store.pob2Report.overallEhp,
             life: store.pob2Report.totalLife,
@@ -321,7 +349,7 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
             eleMaxHit: store.pob2Report.eleMaxHit,
             spirit: store.pob2Report.totalSpirit,
             completeDpsAvailable: store.pob2Report.calculation.completeDpsAvailable,
-          },
+          } : { completeDpsAvailable: false },
           payload: {
             code: wlp2Code,
             pob2Code: pob2Code || wlp2Code,
@@ -443,13 +471,14 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {reviewDialog}
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h2 className="panel-title">1.0 커뮤니티 빌드 · 크래프팅 · 정규식 허브</h2>
             <span className="panel-hint">
               {serverConnected
-                ? `서버 허브 + 공식 1.0 큐레이션 ${mergedEntries.length}건`
+                ? `서버 허브 + 내장 1.0 큐레이션 ${mergedEntries.length}건`
                 : `오프라인 1.0 큐레이션 카탈로그 ${mergedEntries.length}건 (서버 연결 시 실시간 등록·투표 동기화)`}
             </span>
           </div>
@@ -466,6 +495,18 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="road-actions">
+            <input className="input" aria-label="가이드 작성자" placeholder="작성자" value={author} onChange={e=>setAuthor(e.target.value)}/>
+            <input className="input" aria-label="가이드 패치" placeholder="패치 예) 1.0" value={patch} onChange={e=>setPatch(e.target.value)}/>
+            <select className="select" aria-label="가이드 난이도" value={difficulty} onChange={e=>setDifficulty(e.target.value)}>
+              <option value="">모든 난이도</option>{['입문','보통','숙련','미평가'].map(d=><option key={d}>{d}</option>)}
+            </select>
+            <select className="select" aria-label="목표별 티어" value={goal} onChange={e=>setGoal(e.target.value as StarterGoal|'')}>
+              <option value="">목표별 티어 보기</option>{Object.entries(starterGoals).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+            </select>
+          </div>
+          <small>내장 예시의 추천·조회·성능 수치는 편집용 예시입니다. 서버 등록 자료와 구분해 보세요.</small>
+          {goal && <p>현행 스타터 편집 점수의 첫 항목 5~1점은 S~D입니다. 동점은 표시된 다음 항목 순으로 정렬합니다. 편의 4점 이상은 입문, 3점은 보통입니다. 실제 승률이나 래더 순위와 무관합니다.</p>}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="커뮤니티 카테고리 필터">
             {(['all', 'build', 'craft_recipe', 'regex', 'cheat_note'] as const).map((k) => (
               <button
@@ -738,6 +779,7 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
                       </div>
 
                       <div className="step-title">{entry.title}</div>
+                      {goal && <small>{guideInfo(entry,goal).tier} · {guideInfo(entry,goal).reason} · {guideInfo(entry,goal).difficulty}</small>}
                       {entry.subtitle && (
                         <div className="step-detail" style={{ marginTop: 0 }}>
                           {entry.subtitle}
@@ -748,7 +790,7 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
                         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-secondary)' }}>
                           {entry.metrics.dps != null && (
                             <span>
-                              표시 DPS <strong className="num gold">{fmtNum(entry.metrics.dps)}</strong>
+                              {entry.isCurated ? '예시 DPS' : '등록 DPS'} <strong className="num gold">{fmtNum(entry.metrics.dps)}</strong>
                             </span>
                           )}
                           {entry.metrics.ehp != null && (
@@ -829,6 +871,8 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{selectedEntry.subtitle}</div>
 
+              {selectedEntry.kind==='build' && <GuideNotebook entry={selectedEntry} level={store.characterLevel||store.pob2State?.level||1}
+                key={selectedEntry.id} storageKey={'wl.guide.notes.'+fingerprintOf(JSON.stringify([selectedEntry.isCurated?'local':store.serverUrl,selectedEntry.id]))}/>}
               {selectedEntry.mainSkill && (
                 <div style={{ fontSize: 13 }}>
                   주력 스킬: <strong className="gold">{selectedEntry.mainSkill}</strong>

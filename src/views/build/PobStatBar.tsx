@@ -1,3 +1,4 @@
+import { calculationEvidence, currentResults } from '../../engine/calculationEvidence';
 import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
 import { resolveCalculationTrustTier } from '../../store/usePobPrecise';
@@ -175,8 +176,9 @@ function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell
 
 export function PobStatBar({ store, report, forceEstimate = false, onInspect, onShowNotCounted }: Props) {
   const { view, refresh } = store.pobPrecise;
-  const precise = !forceEstimate && view.available && view.outputs ? view.outputs : null;
-  const groups = precise ? preciseGroups(precise.player, precise.minion) : report ? estimateGroups(report) : [];
+  const precise = forceEstimate ? null : currentResults(view);
+  const facts = precise ? calculationEvidence(store.pob2State, store.pob2Bundle?.tree, view) : null;
+  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report) : [];
   if (groups.length === 0) return null;
   if (!report) return null;
 
@@ -216,7 +218,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
           <span className="pob-engine-chip" title="1.0.0.1 클라이언트에서 교차 검증한 주 스탯셋 계수 범위입니다.">
             <Cpu size={12} />
             1.0 부분 검증
-            <span className="pob-engine-meta">전체 DPS 검증 불가</span>
+            <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 실패' : busy || view.stale ? '정밀 계산 갱신 중' : '전체 DPS 검증 불가'}</span>
           </span>
         ) : forceEstimate ? (
           <span className="pob-engine-chip" title="간이 추정 모드가 선택되어 앱 내장 계산기 값을 보여 줍니다.">
@@ -268,6 +270,14 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
         </div>
       </header>
 
+      {facts && <details className="panel-hint" style={{padding:'4px 12px'}}>
+        <summary>계산 조건 · 유효 DPS · 세트 {facts.weaponSet} · {facts.skill ?? '스킬 미선택'}</summary>
+        게임 {facts.gameVersion} · PoB2 {facts.engineCommit?.slice(0, 8) ?? '버전 확인 중'} · 빌드 {facts.revision}
+        <br />스킬 단계 {facts.part ?? '기본'} · 스탯 세트 {facts.statSet ?? '기본'} · 적 레벨 {facts.enemyLevel} · 보스 {String(facts.boss ?? '기본')}
+        <br />활성 조건 {facts.conditions.join(', ') || '기본'} · 경고 {facts.warningCount}건 · 미반영 {facts.ignoredLines}줄
+        <br />합산 그룹 {facts.includedGroups.map(g => (g.skill ?? g.index) + ' × ' + g.count).join(', ') || '없음'}
+        <br />요약 수치는 적 방어를 반영합니다. 계산표에서 선택한 버프 모드는 해당 표에만 적용됩니다.
+      </details>}
       <div className="pob-statbar-grid">
         {groups.map((group) => (
           <div key={group.titleKo} className="pob-stat-group">

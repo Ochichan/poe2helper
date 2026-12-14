@@ -761,6 +761,37 @@ function canVerifyProposal(bundle: LoadedPob2Bundle, state: Pob2BuildState): boo
 
 const proposalCoverageError = '선택한 버전에서는 제안 전후의 전체 DPS를 검증할 수 없습니다.';
 
+// Persisted proposals are historical evidence only. A live measurement belongs to the exact
+// state and operations that ran, even if a caller adds presentation metadata to the proposal.
+const measurements = new WeakMap<Pob2BuildState, string>();
+function measurementKey(base: Pob2BuildState, proposal: BuildProposal) {
+  return JSON.stringify([base, proposal.operations, proposal.simulatedState, proposal.deltas]);
+}
+
+export function createVerifiedProposal(
+  bundle: LoadedPob2Bundle, base: Pob2BuildState, titleKo: string, summaryKo: string,
+  operations: readonly ProposalOp[], deltas: BuildProposalDelta[], engineCommit?: string | null,
+): BuildProposal {
+  const error = validateProposalOperations(operations);
+  if (error || !operations.length || !deltas.length || deltas.some(d =>
+    !Number.isFinite(d.before) || !Number.isFinite(d.after) || !Number.isFinite(d.delta))) {
+    throw new Error(error || '검산 결과 또는 변경 내용이 없습니다.');
+  }
+  const { nextState, changesKo, warningsKo } = applyProposalOperationsToClone(bundle, base, operations);
+  if (warningsKo.length || !changesKo.length) throw new Error(warningsKo.join(' · ') || '실제 변경이 없습니다.');
+  const createdAt = Date.now();
+  const proposal: BuildProposal = {
+    id: `pob2-${createdAt}-${Math.random().toString(36).slice(2)}`,
+    titleKo, summaryKo, status: 'pending', createdAt,
+    baseFingerprint: fingerprintBuildState(base), operations: [...operations], changesKo, deltas,
+    passiveChanges: buildPassiveOwnershipChanges(base, nextState),
+    verification: { engine: 'pob2', commit: engineCommit ?? null, checkedAt: createdAt },
+    simulatedState: nextState,
+  };
+  measurements.set(nextState, measurementKey(base, proposal));
+  return proposal;
+}
+
 export function simulateBuildProposal(
   bundle: LoadedPob2Bundle,
   currentState: Pob2BuildState,
@@ -1055,6 +1086,12 @@ export function applyBuildProposal(
       errorKo:
         '제안 생성 이후 빌드가 변경되어 구(stale) 제안을 적용할 수 없습니다. 현재 빌드 기준으로 다시 제안을 생성해 주세요.',
     };
+  }
+  if (proposal.verification) {
+    if (!proposal.simulatedState || measurements.get(proposal.simulatedState) !== measurementKey(currentState, proposal)) {
+      return { ok: false, stale: true, errorKo: '저장된 기록 또는 변경된 제안입니다. 내장 PoB2로 다시 비교해 주세요.' };
+    }
+    return { ok: true, nextState: structuredClone(proposal.simulatedState) };
   }
   if (!canVerifyProposal(bundle, currentState) || (proposal.simulatedState && !canVerifyProposal(bundle, proposal.simulatedState))) {
     return { ok: false, errorKo: proposalCoverageError };

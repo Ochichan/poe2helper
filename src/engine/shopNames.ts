@@ -33,13 +33,33 @@ export function localizedUniqueName(value: string, korean: boolean): string | un
 
 export type ShopBases = readonly Pick<CraftBase, 'nameKo' | 'nameEn'>[];
 
-export function localizedBaseName(value: string, korean: boolean, bases: ShopBases = []): string | undefined {
+const emptyBases: ShopBases = [];
+// A newly loaded league/patch catalog gets a new array. Keep the first translated row for
+// each spelling, matching the previous find() result even for duplicate base names.
+const catalogs = new WeakMap<ShopBases, { en: Map<string, ShopBases[number]>; ko: Map<string, ShopBases[number]> }>();
+
+function indexBases(bases: ShopBases) {
+  const cached = catalogs.get(bases);
+  if (cached) return cached;
+  const index = { en: new Map<string, ShopBases[number]>(), ko: new Map<string, ShopBases[number]>() };
+  for (const entry of bases) {
+    if (!entry.nameKo) continue;
+    const en = normalizedName(entry.nameEn);
+    const ko = normalizedName(entry.nameKo);
+    if (!index.en.has(en)) index.en.set(en, entry);
+    if (!index.ko.has(ko)) index.ko.set(ko, entry);
+  }
+  catalogs.set(bases, index);
+  return index;
+}
+
+export function localizedBaseName(value: string, korean: boolean, bases: ShopBases = emptyBases): string | undefined {
   const name = value.trim();
   if (!name || name === '미확인 베이스' || name === '미확인 아이템') return undefined;
   if (hasHangul(name) === korean) return name;
   const key = normalizedName(name);
   const matches = (entry: ShopBases[number]) => normalizedName(korean ? entry.nameEn : entry.nameKo ?? '') === key;
-  const base = bases.find(entry => entry.nameKo && matches(entry)) ?? POE2_ITEM_BASES.find(matches);
+  const base = indexBases(bases)[korean ? 'en' : 'ko'].get(key) ?? POE2_ITEM_BASES.find(matches);
   if (!base) return undefined;
   return korean ? base.nameKo?.replace(/\s*\(1\.0\)$/, '') || undefined : base.nameEn;
 }

@@ -42,7 +42,7 @@ await runOfflineBrowser(async page => {
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await openBuildTab('보관함');
-  await page.getByRole('group', { name: '패치 모드 선택' }).getByRole('button', { name: '1.0 부분 검증' }).click({ force: true });
+  await page.getByRole('group', { name: '패치 모드 선택' }).getByRole('button', { name: /1\.0 (부분 검증|정밀 계산 지원)/ }).click({ force: true });
   await waitForState('patch-1.0');
   await openTree();
   await page.getByLabel('스타팅 클래스 선택').selectOption('Duelist');

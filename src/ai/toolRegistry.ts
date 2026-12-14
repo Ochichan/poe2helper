@@ -1,3 +1,5 @@
+import { verifyPath } from './verifiedPath';
+import { calculationEvidence, currentResults, preciseSummary } from '../engine/calculationEvidence';
 import { runShopTool } from './shopTool';
 import { buildAuthoringTools, executeBuildAuthoringTool } from './buildAuthoringTools';
 import { craftToolDefs } from './craftToolDefs';
@@ -273,6 +275,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
       divineRate: { type: 'number', exclusiveMinimum: 0, description: '사용자가 직접 지정한 1 Divine당 Ex 수치. 지정하지 않으면 현재 리그의 최신 공개 환율을 사용합니다.' },
       objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
       minEleResPct: { type: 'number' },
+      minChaosResPct: { type: 'number', minimum: -60, maximum: 90 },
     } },
   },
   {
@@ -579,6 +582,7 @@ export async function preciselyVerifyWeaponSetProposal(
   };
 }
 
+
 export function executeAiTool(
   toolName: string,
   args: Record<string, unknown>,
@@ -610,15 +614,17 @@ export function executeAiTool(
           return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
         }
         const section = typeof args.section === 'string' ? args.section : 'all';
-        if (calculation?.completeDpsAvailable === false && store.pobPrecise?.view.available && store.pobPrecise.view.outputs) {
-          const out = store.pobPrecise.view.outputs;
+        const out = currentResults(store.pobPrecise?.view);
+        if (out) {
+          const metrics = preciseSummary(store.pobPrecise.view)!;
           return {
             ok: true,
             labelKo,
-            summaryKo: `PoB2 1.0 정밀 계산 · CombinedDPS ${Math.round(Number(out.player.CombinedDPS ?? 0)).toLocaleString()} · EHP ${Math.round(Number(out.player.TotalEHP ?? 0)).toLocaleString()}`,
+            summaryKo: `PoB2 ${bundle.tree.version.replace('_', '.')} 정밀 계산 · CombinedDPS ${metrics.combinedDps?.toLocaleString() ?? '미확인'} · EHP ${metrics.ehp?.toLocaleString() ?? '미확인'}`,
             data: {
               engine: 'pob2_native',
-              section,
+              evidence: calculationEvidence(pob, bundle.tree, store.pobPrecise.view),
+              metrics, section,
               player: out.player,
               minion: out.minion,
               mainSkill: out.mainSkill,
@@ -1776,6 +1782,23 @@ export async function executeAiToolAsync(
     'audit_build_why', 'discover_unique_synergies',
   ]);
   const allowedViaNativePob2 = toolName === 'optimize_listing_combinations' && canUsePob2;
+  if (toolName === 'propose_build_changes' && canUsePob2 && store.pob2Bundle?.tree.version === '1_0') {
+    const labelKo=getAiToolLabelKo(toolName);
+    const op=Array.isArray(args.operations) && args.operations.length===1 ? args.operations[0] : null;
+    const failed=(error:string)=>({ok:false,labelKo,summaryKo:error,data:{error}});
+    if (op?.kind!=='allocate_node_path' || (op.scope && op.scope!=='shared') || typeof op.nodeId!=='string' ||
+        !Object.hasOwn(store.pob2Bundle.tree.nodes,op.nodeId)) {
+      return failed('1.0 정밀 제안은 공용 경로 한 개씩 검산합니다. 장비는 저장한 매물 조합 비교를 사용하세요.');
+    }
+    const base=currentPob2State();
+    try {
+      const {proposal}=await verifyPath(store.pob2Bundle,base,op.nodeId,store.pobPrecise.view.pobCommit);
+      if(opts.signal?.aborted) return makeAborted();
+      if(fingerprintBuildState(base)!==fingerprintBuildState(currentPob2State())) return failed('검산 중 빌드가 변경됐습니다.');
+      return {ok:true,labelKo,summaryKo:proposal.summaryKo,createdProposal:proposal,
+        data:{proposalId:proposal.id,changesKo:proposal.changesKo,deltas:proposal.deltas,verification:proposal.verification}};
+    } catch(error) {return failed(error instanceof Error ? error.message : '경로 검산 실패');}
+  }
   if (calculation && !calculation.completeDpsAvailable && unavailableAsyncTools.has(toolName) && !allowedViaNativePob2) {
     return {
       ok: false,
@@ -2137,11 +2160,13 @@ export async function executeAiToolAsync(
   try {
     if (toolName === 'get_calcs_breakdown') {
       opts.onProgress?.('임베디드 PoB2 정밀 수치 동기화 중…');
+      const requested = currentPob2State();
       const outputs = await store.pobPrecise.withBuild((call) => call<PobOutputs>('outputs'));
-      if (opts.signal?.aborted) return makeAborted();
+      if (opts.signal?.aborted || fingerprintBuildState(requested) !== fingerprintBuildState(currentPob2State())) return makeAborted();
       const p = outputs.player;
+      const actor = outputs.mainSkill.isMinion ? outputs.minion : p;
       const precise = {
-        combinedDps: readNum(p, 'CombinedDPS') ?? readNum(p, 'TotalDPS'),
+        combinedDps: actor ? readNum(actor, 'CombinedDPS') : null,
         fullDps: outputs.fullDps?.combinedDPS ?? readNum(p, 'FullDPS'),
         totalEhp: readNum(p, 'TotalEHP'),
         life: readNum(p, 'Life'),
@@ -2180,7 +2205,7 @@ export async function executeAiToolAsync(
           : { breakdown: baseResult.data };
       return {
         ...baseResult,
-        summaryKo: `PoB2 정밀 · DPS ${Math.round(precise.combinedDps ?? 0).toLocaleString()} · EHP ${Math.round(precise.totalEhp ?? 0).toLocaleString()}`,
+        summaryKo: `PoB2 정밀 · DPS ${precise.combinedDps?.toLocaleString() ?? '미확인'} · EHP ${precise.totalEhp?.toLocaleString() ?? '미확인'}`,
         data: { ...baseData, engineVerified: 'pob2', pob2Precise: precise },
       };
     }

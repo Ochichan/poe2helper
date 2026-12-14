@@ -50,3 +50,27 @@ export function getNextGuideGem(): string | null {
   }
   return null;
 }
+
+/** A stage's ordinal changes when a new section is inserted. Carry only unambiguous matches. */
+export function reviseGuide(old: GuideProgress|null, guide:ImportedGuide, sourceUrl:string):GuideProgress {
+  const empty={guide,sourceUrl,checked:[],starred:[],translation:''};
+  if(!old) return empty;
+  if(JSON.stringify(old.guide)===JSON.stringify(guide)) return {...old,guide,sourceUrl};
+  if(!sourceUrl || old.sourceUrl!==sourceUrl || old.guide.dataVersion!==guide.dataVersion) return empty;
+  const stage=(s:ImportedGuide['stages'][number])=>JSON.stringify([s.title,s.minLevel,s.maxLevel]);
+  const gems=(g:ImportedGuide)=>g.stages.flatMap(s=>s.gems.map(x=>({id:x.key,ref:JSON.stringify([stage(s),x.id,x.linkedTo])})));
+  const options=(g:ImportedGuide)=>g.options.map(o=>({id:o.id,ref:JSON.stringify([o.slot,o.textEn,
+    g.stages.filter(s=>s.id===o.stageId).map(stage)])}));
+  function remap(items:typeof gems,keys:string[]){
+    const prev=items(old!.guide), next=items(guide);
+    const selected=new Set(keys);
+    const index=(rows:ReturnType<typeof gems>)=>{
+      const map=new Map<string,string|null>();
+      for(const row of rows) map.set(row.ref,map.has(row.ref)?null:row.id);
+      return map;
+    };
+    const a=index(prev),b=index(next);
+    return next.filter(r=>b.get(r.ref)===r.id && selected.has(a.get(r.ref)??'')).map(r=>r.id);
+  }
+  return {...empty,checked:remap(gems,old.checked),starred:remap(options,old.starred)};
+}

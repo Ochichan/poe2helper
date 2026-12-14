@@ -3,7 +3,7 @@ import { REGEX_OPTIONS } from '../data/regexData';
 export const POE2_REGEX_MAX_CHARS = 250;
 
 export interface RegexBuildInput {
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
   clientLang: 'ko' | 'en';
   selectedIds: string[];
   minPackSize: number;
@@ -19,6 +19,8 @@ export interface RegexBuildResult {
   maxChars: number;
   overLimit: boolean;
   blockCount: number;
+  splitProposal: string[];
+  omittedTokens: string[];
 }
 
 const KO_TOKENS: Record<string, string> = {
@@ -52,7 +54,33 @@ const KO_TOKENS: Record<string, string> = {
   'tb-breach': '균열',
   'tb-boss': '방사능|지도 보스',
   'tb-gold': '골드',
+  'rl-spirit': '정신력',
+  'rl-level': '유물 레벨',
+  'rl-chaos': '카오스 저항',
+  'rl-life': '최대 생명력',
+  'rl-no-curse': '저주 효과',
 };
+
+function splitTokenBlocks(prefix: '!' | '', tokens: readonly string[]): { blocks: string[]; omitted: string[] } {
+  const blocks: string[] = [];
+  const omitted: string[] = [];
+  let pending: string[] = [];
+  for (const token of tokens) {
+    if (`"${prefix}${token}"`.length > POE2_REGEX_MAX_CHARS) {
+      omitted.push(token);
+      continue;
+    }
+    const candidate = `"${prefix}${[...pending, token].join('|')}"`;
+    if (candidate.length > POE2_REGEX_MAX_CHARS && pending.length > 0) {
+      blocks.push(`"${prefix}${pending.join('|')}"`);
+      pending = [token];
+    } else {
+      pending.push(token);
+    }
+  }
+  if (pending.length > 0) blocks.push(`"${prefix}${pending.join('|')}"`);
+  return { blocks, omitted };
+}
 
 function buildThresholdRegex(value: number): string {
   if (!Number.isFinite(value)) return '';
@@ -145,6 +173,25 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
   const includes = [...includeSet];
 
+  if (input.mode === 'relic') {
+    const excludeChunks = splitTokenBlocks('!', excludes);
+    const includeChunks = splitTokenBlocks('', includes);
+    const splitProposal = [...excludeChunks.blocks, ...includeChunks.blocks];
+    const regex = [
+      excludes.length > 0 ? `"!${excludes.join('|')}"` : '',
+      includes.length > 0 ? `"${includes.join('|')}"` : '',
+    ].filter(Boolean).join(' ');
+    return {
+      regex,
+      charCount: regex.length,
+      maxChars: POE2_REGEX_MAX_CHARS,
+      overLimit: regex.length > POE2_REGEX_MAX_CHARS,
+      blockCount: splitProposal.length,
+      splitProposal,
+      omittedTokens: [...excludeChunks.omitted, ...includeChunks.omitted],
+    };
+  }
+
   const thresholdBlocks: string[] = [];
   if (input.mode === 'waystone') {
     const packPat = buildThresholdRegex(input.minPackSize);
@@ -212,5 +259,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     maxChars: POE2_REGEX_MAX_CHARS,
     overLimit: regex.length > POE2_REGEX_MAX_CHARS,
     blockCount: blocks.length,
+    splitProposal: regex ? [regex] : [],
+    omittedTokens: [],
   };
 }

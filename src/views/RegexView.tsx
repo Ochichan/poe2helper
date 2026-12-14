@@ -11,7 +11,7 @@ interface RegexViewProps {
 }
 
 export function RegexView({ store }: RegexViewProps) {
-  const [mode, setMode] = useState<'waystone' | 'vendor' | 'tablet'>('waystone');
+  const [mode, setMode] = useState<'waystone' | 'vendor' | 'tablet' | 'relic'>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
   const [selectedIds, setSelectedIds] = useState<string[]>(STARTER_REGEX_PRESETS[0].selectedIds);
   const [minPackSize, setMinPackSize] = useState<number>(25);
@@ -67,8 +67,11 @@ export function RegexView({ store }: RegexViewProps) {
 
   const handleSaveSlot = () => {
     if (!result.regex) return;
-    const title = slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : '석판'} 커스텀 (${result.charCount}자)`;
-    store.saveRegexQuickslot({ nameKo: title, mode, clientLang, regex: result.regex });
+    const title = slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : mode === 'tablet' ? '석판' : '유물'} 커스텀 (${result.charCount}자)`;
+    store.saveRegexQuickslot({
+      nameKo: title, mode, clientLang, regex: result.regex, selectedIds,
+      minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
+    });
     setSlotNameDraft('');
   };
 
@@ -88,13 +91,13 @@ export function RegexView({ store }: RegexViewProps) {
           <button
             type="button"
             className="btn"
-            disabled={!result.regex}
+            disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
             onClick={() =>
               void store.createPublicShortLink(
                 'regex',
-                slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : '석판'} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
+                slotNameDraft.trim() || `${mode === 'waystone' ? '경로석' : mode === 'vendor' ? '상인' : mode === 'tablet' ? '석판' : '유물'} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
                 `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
-                { mode, clientLang, regex: result.regex },
+                { mode, clientLang, regex: result.regex, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude },
               )
             }
           >
@@ -104,6 +107,7 @@ export function RegexView({ store }: RegexViewProps) {
           <button
             type="button"
             className="btn btn-primary"
+            disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
             onClick={() => void copyString(result.regex, 'main')}
           >
             {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
@@ -140,6 +144,15 @@ export function RegexView({ store }: RegexViewProps) {
             onClick={() => setMode('tablet')}
           >
             석판
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'relic'}
+            className={`underline-tab ${mode === 'relic' ? 'active' : ''}`}
+            onClick={() => setMode('relic')}
+          >
+            유물
           </button>
         </div>
       </nav>
@@ -203,12 +216,15 @@ export function RegexView({ store }: RegexViewProps) {
               type="button"
               className="btn btn-sm"
               onClick={() =>
-                result.regex &&
+                result.regex && !result.overLimit &&
                 void store.publishSharedItem(
                   'regex',
                   slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${mode} 정규식 (${result.charCount}자)`,
                   result.regex,
-                  { nameKo: slotNameDraft.trim() || '파티 공유 정규식', mode, clientLang, regex: result.regex },
+                  {
+                    nameKo: slotNameDraft.trim() || '파티 공유 정규식', mode, clientLang, regex: result.regex,
+                    selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
+                  },
                 )
               }
             >
@@ -221,6 +237,19 @@ export function RegexView({ store }: RegexViewProps) {
         <div className="regex-output-box" style={{ minHeight: 36, padding: '7px 12px' }} aria-live="polite">
           {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
         </div>
+        {result.overLimit && (
+          <div className="sub-card" style={{ padding: 10 }} role="alert">
+            <strong>{result.charCount}자라서 {result.splitProposal.length}개 검색으로 나눠야 합니다.</strong>
+            <p className="panel-hint">조건을 버리지 않았습니다. 각 조각을 사용자가 직접 복사하세요.</p>
+            <div style={{ display: 'grid', gap: 6 }}>
+              {result.splitProposal.map((chunk, index) => (
+                <button key={`${index}-${chunk}`} type="button" className="btn btn-sm" onClick={() => void copyString(chunk, `split-${index}`)}>
+                  <Copy size={12} /> {index + 1}번 조각 복사 · {chunk.length}자
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -429,6 +458,24 @@ export function RegexView({ store }: RegexViewProps) {
                         {copiedId === slot.id ? <Check size={12} /> : <Copy size={12} />}
                         {copiedId === slot.id ? '복사됨' : '복사'}
                       </button>
+                      {slot.selectedIds && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setMode(slot.mode);
+                            setClientLang(slot.clientLang);
+                            setSelectedIds(slot.selectedIds ?? []);
+                            setMinPackSize(slot.minPackSize ?? 0);
+                            setMinRarity(slot.minRarity ?? 0);
+                            setMinWaystoneDrop(slot.minWaystoneDrop ?? 0);
+                            setCustomInclude(slot.customInclude ?? '');
+                            setCustomExclude(slot.customExclude ?? '');
+                          }}
+                        >
+                          불러오기
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost"

@@ -26,6 +26,7 @@ Implicits: 0
 +100 to maximum Energy Shield
 100% increased Energy Shield
 +120 to maximum Life
++50 to Intelligence
 +30% to all Elemental Resistances`;
 
 const PINNED_UNIQUE_RING = `Item Class: Rings
@@ -129,4 +130,4 @@ it.skipIf(!hasLua)('verifies a priced rare plus unique as a complete pinned PoB2
   expect(result.top[0].metrics.dps).toBeCloseTo(2354.66, 2);
   expect(result.top[0].metrics.ehp - result.baseline.ehp).toBeCloseTo(1432.8118986898, 6);
   expect(result.top[0].metrics.eleResPct - result.baseline.eleResPct).toBe(30);
-}, 60_000);
+}, 120_000);

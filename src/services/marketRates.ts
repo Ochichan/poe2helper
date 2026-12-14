@@ -1,6 +1,7 @@
 import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows, marketReadFailed } from './ninjaMarketRows.mjs';
 import type { LeagueOption, MarketRateEntry, MarketRatesPayload } from '../types/poe2';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
+import { marketPayloadHistoryPoints, persistMarketHistory } from './marketHistory';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const OFFLINE_CACHE_TTL_MS = 60 * 1000;
@@ -902,6 +903,8 @@ export async function fetchStandaloneDesktopMarketRates(
   } else {
     desktopMarketCache.set(cacheKey, { fetchedAt: now, ttlMs: CACHE_TTL_MS, data: merged });
   }
+  // Durable only on this device. The same provider/league/item/UTC observation is idempotent.
+  persistMarketHistory(marketPayloadHistoryPoints(merged));
   return merged;
 }
 

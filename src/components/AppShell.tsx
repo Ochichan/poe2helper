@@ -69,6 +69,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.shiftKey || document.querySelector('dialog[open]')) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpenPopover(null);
@@ -638,6 +639,10 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       </header>
 
       <main className="app-main" ref={mainRef}>
+        {store.saveFailed && <p className="panel panel-body" role="alert">
+          기기에 최근 변경 사항을 저장하지 못했습니다. 창을 닫기 전에 보관함에서 빌드 파일과 지도 장부를 내보내고 저장 공간을 확인하세요.
+        </p>}
+        <QuickStart store={store}/>
         {children}
       </main>
 
@@ -674,4 +679,23 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       )}
     </div>
   );
+}
+
+function QuickStart({store}:{store:AppStore}) {
+  const [open,setOpen]=useState(()=>{
+    try { return !localStorage.getItem('wl.started.v1'); } catch { return true; }
+  });
+  const close=()=>{
+    try { localStorage.setItem('wl.started.v1','1'); } catch { /* Dismiss for this session. */ }
+    setOpen(false);
+  };
+  if(!open) return null;
+  return <nav className="road-actions road-start" aria-label="처음 시작하기">
+    <strong>무엇부터 할까요?</strong>
+    <button className="btn btn-sm" onClick={()=>{store.setActiveView('ai');close()}}>새 캐릭터 · 스타터 비교</button>
+    <button className="btn btn-sm" onClick={()=>{store.setBuildSubTab('guide');store.setActiveView('build');close()}}>가이드 따라가기</button>
+    <button className="btn btn-sm" onClick={()=>{store.setActiveView('shop');close()}}>내 장비 개선</button>
+    <span className="panel-hint">Ctrl / ⌘ + K 빠른 검색</span>
+    <button className="btn btn-sm" onClick={close}>건너뛰기</button>
+  </nav>;
 }

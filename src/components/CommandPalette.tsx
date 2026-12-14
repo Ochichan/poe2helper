@@ -260,7 +260,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         groupKo: '빌드 화면',
         titleKo: '공식 .build 한글 가이드',
         subtitleKo: '인게임 BuildPlanner 폴더 저장 및 툴팁 미리보기',
-        keywords: 'guide .build 가이드',
+        keywords: 'guide .build 가이드 육성 공략 leveling tutorial',
         run: () => {
           store.setBuildSubTab('guide');
           store.setActiveView('build');
@@ -271,7 +271,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         groupKo: '앱 화면',
         titleKo: 'AI 상점',
         subtitleKo: '장비별 검색 조건, 가이드 쇼핑 목록, 저장 매물 조합',
-        keywords: 'trade shop budget 매물 거래소 장바구니 장비 쇼핑 예산',
+        keywords: 'trade shop budget gear equipment upgrade 매물 거래소 장바구니 장비 쇼핑 예산',
         run: () => store.setActiveView('shop'),
       },
       {
@@ -310,8 +310,8 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
         id: 'nav-regex',
         groupKo: '앱 화면',
         titleKo: '정규식 퀵슬롯 빌더',
-        subtitleKo: '경로석·상인·석판 250자 검색 정규식 생성',
-        keywords: 'regex 정규식 퀵슬롯',
+        subtitleKo: '경로석·상인·석판·유물 250자 검색 정규식 생성',
+        keywords: 'regex filter relic waystone tablet 정규식 유물 필터 경로석 서판 석판 퀵슬롯',
         run: () => store.setActiveView('regex'),
       },
       {

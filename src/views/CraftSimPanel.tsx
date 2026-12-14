@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CraftEmulatorPanel } from '../components/CraftEmulatorPanel';
 import { CraftVsBuyCard } from '../components/CraftVsBuyCard';
+import { CraftRoutePlanner } from '../components/CraftRoutePlanner';
 import { BLOODVIALS } from '../data/reforgeData';
 import {
   calculateDeterministicCraftOdds,
@@ -32,6 +33,7 @@ import {
 } from '../engine/craftSimWorker';
 import { getCraftPrices } from '../services/craftPrices';
 import { writeClipboard } from '../services/nativeBridge';
+import { readCraftPlans, saveCraftPlan, type SavedCraftPlan } from '../engine/craftPlanPersistence';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
@@ -339,6 +341,9 @@ function CraftSession({
   const [oddsEssenceId, setOddsEssenceId] = useState('');
   const [matchTierOrBetter, setMatchTierOrBetter] = useState(true);
   const [customWeightsText, setCustomWeightsText] = useState('');
+  const [savedPlans, setSavedPlans] = useState<SavedCraftPlan[]>(readCraftPlans);
+  const [savedPlanId, setSavedPlanId] = useState('');
+  const [planMessage, setPlanMessage] = useState('');
 
   // Sequential plan state
   const [action, setAction] = useState<CraftStep['action']>('transmute');
@@ -643,6 +648,41 @@ function CraftSession({
     null;
   const divRate = prices['divine orb'] ?? prices['divine'];
 
+  function persistCurrentPlan() {
+    try {
+      const saved = saveCraftPlan({
+        label: `${base.nameKo ?? base.nameEn} · iLv ${selection.ilvl} · 시드 ${seed}`,
+        dataVersion: db.releaseSource?.gameVersion ?? db.gameVersion ?? '0.5',
+        baseId: base.id,
+        ilvl: selection.ilvl,
+        targetModIds: [...selection.targetModIds],
+        steps: steps.map((entry) => ({ ...entry })),
+        trials,
+        seed,
+        customWeightsText,
+      });
+      setSavedPlans(readCraftPlans());
+      setSavedPlanId(saved.id);
+      setPlanMessage('제작 계획·목표·시드·시행 횟수를 이 기기에 저장했습니다.');
+    } catch (error) {
+      setPlanMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  function restorePlan() {
+    const saved = savedPlans.find((plan) => plan.id === savedPlanId);
+    if (!saved) return;
+    const expectedVersion = db.releaseSource?.gameVersion ?? db.gameVersion ?? '0.5';
+    if (saved.dataVersion !== expectedVersion) {
+      setPlanMessage(`저장본 데이터 ${saved.dataVersion}와 현재 ${expectedVersion}가 달라 불러오지 않았습니다.`);
+      return;
+    }
+    onChangeSelection?.({ baseId: saved.baseId, ilvl: saved.ilvl, targetModIds: [...saved.targetModIds] });
+    update({ steps: saved.steps.map((entry) => ({ ...entry })), trials: saved.trials, seed: saved.seed, estimate: null });
+    setCustomWeightsText(saved.customWeightsText);
+    setPlanMessage(`시드 ${saved.seed} 계획을 불러왔습니다. 같은 데이터·시세 입력으로 다시 실행하면 같은 결과를 재현합니다.`);
+  }
+
   return (
     <div className="craft-session">
       <section className="panel panel-body craft-section" aria-label="제작 시뮬레이터 요약">
@@ -662,6 +702,15 @@ function CraftSession({
             ? selection.targetModIds.map((id) => modLabels.get(id) || id).join(' / ')
             : '통합 DB에서 목표 옵션을 1~6개 선택하면 확률·최적 iLvl·4전략 비교가 활성화됩니다.'}
         </p>
+        <div className="quiet-toolbar" style={{ padding: 0 }}>
+          <button type="button" className="btn btn-sm" onClick={persistCurrentPlan}>현재 계획 로컬 저장</button>
+          <select className="select" aria-label="저장된 제작 계획" value={savedPlanId} onChange={(event) => setSavedPlanId(event.target.value)}>
+            <option value="">저장된 계획 선택</option>
+            {savedPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.label} · {new Date(plan.savedAt).toLocaleDateString('ko-KR')}</option>)}
+          </select>
+          <button type="button" className="btn btn-sm" disabled={!savedPlanId} onClick={restorePlan}>계획 불러오기</button>
+        </div>
+        {planMessage && <p className="panel-hint" role="status">{planMessage}</p>}
 
         <div className="underline-tabs" role="tablist" aria-label="제작 시뮬레이터 기능 전환">
           {SUB_TABS.map((t) => (
@@ -1008,6 +1057,8 @@ function CraftSession({
             )}
           </section>
 
+          {strategyRows && <CraftRoutePlanner rows={strategyRows} />}
+
           <section className="panel panel-body craft-section" aria-label="조건부 루프 DSL 시뮬레이터">
             <h3 className="panel-title">조건부 루프 (DSL) 시뮬레이터</h3>
             <div className="craft-inputs">
@@ -1048,9 +1099,9 @@ function CraftSession({
                   value={trials}
                   onChange={(e) => update({ trials: Number(e.target.value) })}
                 >
-                  {[1000, 2500, 5000].map((n) => (
+                  {[1000, 2500, 5000, 100000].map((n) => (
                     <option key={n} value={n}>
-                      {n.toLocaleString()}회
+                      {n.toLocaleString()}회{n === 100000 ? ' (검증용)' : ''}
                     </option>
                   ))}
                 </select>
@@ -1084,6 +1135,8 @@ function CraftSession({
                   <strong>{pct(dslResult.hitProbability)}</strong>
                   <span>
                     {num(dslResult.hits)} / {num(dslResult.trials)}회 (평균 {num(dslResult.avgOperationsPerTrial)}단계)
+                    {' '}· 95% 구간 {pct(dslResult.confidence95.low)}–{pct(dslResult.confidence95.high)}
+                    {dslResult.operationCappedTrials > 0 ? ` · 연산 상한 중단 ${num(dslResult.operationCappedTrials)}회` : ''}
                   </span>
                 </div>
                 <div>
@@ -1252,6 +1305,7 @@ function CraftSession({
                   <strong>{pct(result.hitProbability)}</strong>
                   <span>
                     {num(result.hits)} / {num(result.trials)}회
+                    {' '}· 95% 구간 {pct(result.confidence95.low)}–{pct(result.confidence95.high)}
                   </span>
                 </div>
                 <div>

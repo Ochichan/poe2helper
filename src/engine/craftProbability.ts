@@ -77,6 +77,63 @@ export interface OptimalIlvlAdvice {
   curve: OptimalIlvlPoint[];
 }
 
+export interface ReverseCraftTargetResult {
+  baseId: string | null;
+  targetModIds: string[];
+  minimumIlvl: number | null;
+  unmatchedLines: string[];
+  ambiguousLines: string[];
+}
+
+function craftLineShape(line: string): string {
+  return line.toLowerCase().replace(/[+-]?\([^)]*\)/g, '#').replace(/[+-]?\d+(?:\.\d+)?/g, '#')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** Reverse-search exact mod text shapes without inventing a replacement for ambiguous lines. */
+export function inferCraftTargetsFromItemText(
+  db: CraftDb,
+  text: string,
+  preferredBaseId?: string,
+): ReverseCraftTargetResult {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const explicitBase = preferredBaseId ? getCraftDbBase(db, preferredBaseId) : undefined;
+  const inferredBase = explicitBase ?? db.bases.find((base) => lines.some((line) =>
+    line.localeCompare(base.nameEn, undefined, { sensitivity: 'accent' }) === 0 ||
+    Boolean(base.nameKo && line === base.nameKo)));
+  if (!inferredBase || !isCraftBase(inferredBase)) {
+    return { baseId: null, targetModIds: [], minimumIlvl: null, unmatchedLines: lines, ambiguousLines: [] };
+  }
+  const eligible = eligibleCraftMods(db, inferredBase.id, 100);
+  const byShape = new Map<string, CraftMod[]>();
+  for (const mod of eligible) for (const line of mod.lines) {
+    const shape = craftLineShape(line);
+    byShape.set(shape, [...(byShape.get(shape) ?? []), mod]);
+  }
+  const targetModIds: string[] = [];
+  const unmatchedLines: string[] = [];
+  const ambiguousLines: string[] = [];
+  const ignored = /^(?:item class|rarity|item level|quality|sockets|requirements|corrupted|--------)/i;
+  for (const line of lines) {
+    if (ignored.test(line) || line === inferredBase.nameEn || line === inferredBase.nameKo ||
+        /^(?:normal|magic|rare|unique)$/i.test(line)) continue;
+    const matches = byShape.get(craftLineShape(line)) ?? [];
+    const uniqueIds = [...new Set(matches.map((mod) => mod.id))];
+    if (uniqueIds.length === 1) targetModIds.push(uniqueIds[0]);
+    else if (uniqueIds.length > 1) ambiguousLines.push(line);
+    else unmatchedLines.push(line);
+  }
+  const uniqueTargets = [...new Set(targetModIds)];
+  const levels = uniqueTargets.map((id) => getCraftDbMod(db, id)?.level ?? 1);
+  return {
+    baseId: inferredBase.id,
+    targetModIds: uniqueTargets,
+    minimumIlvl: uniqueTargets.length ? Math.max(...levels) : null,
+    unmatchedLines,
+    ambiguousLines,
+  };
+}
+
 export interface FindOptimalIlvlOptions {
   currentIlvl?: number;
   method?: DeterministicCraftMethod;

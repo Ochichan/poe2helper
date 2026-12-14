@@ -39,7 +39,7 @@ export function CalculationCoverageNotice({
   const calc = report.calculation;
   const trustTier = resolveCalculationTrustTier({
     completeDpsAvailable: calc.completeDpsAvailable,
-    hasPreciseOutputs: Boolean(precise?.available && precise.outputs),
+    hasPreciseOutputs: Boolean(precise?.available && precise.state === 'ready' && !precise.stale && precise.outputs),
   });
   if (trustTier === 'cross_verified') return null;
 

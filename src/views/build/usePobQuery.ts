@@ -20,7 +20,8 @@ export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngi
   const jobRef = useRef(job);
   jobRef.current = job;
   const { withBuild } = precise;
-  const { available, epoch } = precise.view;
+  const { epoch } = precise.view;
+  const available = precise.view.available && !precise.view.stale && precise.view.state === 'ready';
 
   const prevKeyRef = useRef(key);
 
@@ -57,5 +58,5 @@ export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngi
   }, [enabled, available, epoch, key, nonce, withBuild]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { data, loading, error, reload };
+  return { data: available && prevKeyRef.current === key ? data : null, loading, error, reload };
 }

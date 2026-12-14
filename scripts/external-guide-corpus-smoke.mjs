@@ -34,6 +34,7 @@ for (let offset = 0; offset < downloads.length; offset += 8) {
         mimeType: 'application/json',
         buffer: Buffer.from(raw),
       });
+      await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
       await page.waitForFunction(expected => [...document.querySelectorAll('input')].some(input => input.value === expected), source.name);
       assert.equal(await page.getByLabel('빌드 가이드 제목').inputValue(), source.name, `${entry.id}: imported name`);
       assert.equal(await page.getByLabel('저자').inputValue(), source.author ?? '', `${entry.id}: imported author`);

@@ -1,4 +1,4 @@
-import type { ClientLogEvent } from '../types/poe2';
+import type { CampaignSessionRecord, CampaignSessionSplit, ClientLogEvent } from '../types/poe2';
 import { findCampaignZone } from '../data/campaignZoneGuide';
 import { parseTradeWhisperMessage } from './tradeLedgerEngine';
 
@@ -167,4 +167,158 @@ export function parseClientLogLine(line: string, idSeed?: string): ClientLogEven
   }
 
   return null;
+}
+
+export interface CampaignReplayOptions {
+  character: string;
+  league: string;
+  sessionGapSec?: number;
+}
+
+function splitKind(event: ClientLogEvent): CampaignSessionSplit['kind'] {
+  if (event.isHideout) return 'hideout';
+  if (event.isTown) return 'town';
+  if (event.isMap) return 'map';
+  if (event.zone && findCampaignZone(event.zone)) return 'campaign';
+  return 'other';
+}
+
+/**
+ * Replays read-only zone events into deterministic sessions. The raw line is the
+ * durable identity so a rotated/re-read Client.txt does not duplicate a split.
+ */
+export function replayCampaignSessions(
+  events: readonly (ClientLogEvent | null)[],
+  options: CampaignReplayOptions,
+): CampaignSessionRecord[] {
+  const seen = new Set<string>();
+  const ordered = events
+    .filter((event): event is ClientLogEvent => Boolean(
+      event?.type === 'zone_enter' && event.zone && Number.isFinite(event.loggedAt) && !event.generatedArea,
+    ))
+    .filter(event => {
+      const key = event.raw.trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (a.loggedAt! - b.loggedAt!) || a.id.localeCompare(b.id));
+
+  const gapMs = Math.max(60, options.sessionGapSec ?? 21_600) * 1000;
+  const sessions: CampaignSessionRecord[] = [];
+  let current: CampaignSessionRecord | null = null;
+  let lastAt: number | null = null;
+
+  for (const event of ordered) {
+    const at = event.loggedAt!;
+    const kind = splitKind(event);
+    // A campaign session begins at the first playable campaign/map entry, not
+    // at launcher noise or a town line before the character is known.
+    if (!current && (kind === 'town' || kind === 'hideout')) continue;
+    if (!current || (lastAt !== null && at - lastAt > gapMs)) {
+      current = {
+        id: `session-${options.character}-${options.league}-${at}`,
+        character: options.character,
+        league: options.league,
+        startedAt: at,
+        endedAt: null,
+        splits: [],
+      };
+      sessions.push(current);
+    }
+    const previous = current.splits.at(-1);
+    if (previous) previous.elapsedSec = Math.max(0, Math.floor((at - previous.enteredAt) / 1000));
+    current.splits.push({
+      id: `split-${sourceKey(event.raw.trim())}`,
+      sourceKey: sourceKey(event.raw.trim()),
+      zone: event.zone!,
+      enteredAt: at,
+      elapsedSec: 0,
+      kind,
+    });
+    current.endedAt = at;
+    lastAt = at;
+  }
+  return sessions;
+}
+
+export function correctCampaignSplit(
+  session: CampaignSessionRecord,
+  splitId: string,
+  correctedElapsedSec: number,
+): CampaignSessionRecord {
+  const safe = Math.max(0, Math.floor(Number.isFinite(correctedElapsedSec) ? correctedElapsedSec : 0));
+  return {
+    ...session,
+    splits: session.splits.map(split => split.id === splitId ? { ...split, correctedElapsedSec: safe } : split),
+  };
+}
+
+function sourceKey(raw: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function isCampaignSessionEventDuplicate(
+  sessions: readonly CampaignSessionRecord[],
+  event: ClientLogEvent,
+  owner?: CampaignReplayOptions,
+): boolean {
+  const key = sourceKey(event.raw.trim());
+  return sessions.some(session => (!owner || (session.character === owner.character && session.league === owner.league)) &&
+    session.splits.some(split => split.sourceKey === key));
+}
+
+export function appendCampaignSessionEvent(
+  sessions: readonly CampaignSessionRecord[],
+  event: ClientLogEvent,
+  options: CampaignReplayOptions,
+): CampaignSessionRecord[] {
+  if (event.type !== 'zone_enter' || !event.zone || event.generatedArea || !Number.isFinite(event.loggedAt)) return [...sessions];
+  const key = sourceKey(event.raw.trim());
+  if (isCampaignSessionEventDuplicate(sessions, event, options)) return [...sessions];
+  const kind = splitKind(event);
+  const at = event.loggedAt!;
+  const last = sessions.at(-1);
+  const lastAt = last?.splits.at(-1)?.enteredAt ?? null;
+  const identityMatches = last?.character === options.character && last.league === options.league;
+  // The batch replay is sorted separately. A late line must not rewind the live session clock.
+  if (identityMatches && lastAt !== null && at < lastAt) return [...sessions];
+  const withinGap = lastAt !== null && at >= lastAt && at - lastAt <= Math.max(60, options.sessionGapSec ?? 21_600) * 1000;
+  if (!last || !identityMatches || !withinGap) {
+    if (kind === 'town' || kind === 'hideout') return [...sessions];
+    return [...sessions, {
+      id: `session-${options.character}-${options.league}-${at}`,
+      character: options.character,
+      league: options.league,
+      startedAt: at,
+      endedAt: at,
+      splits: [{ id: `split-${key}`, sourceKey: key, zone: event.zone, enteredAt: at, elapsedSec: 0, kind }],
+    }];
+  }
+  const splits = last.splits.map(split => ({ ...split }));
+  const previous = splits.at(-1);
+  if (previous) previous.elapsedSec = Math.max(0, Math.floor((at - previous.enteredAt) / 1000));
+  splits.push({ id: `split-${key}`, sourceKey: key, zone: event.zone, enteredAt: at, elapsedSec: 0, kind });
+  return [...sessions.slice(0, -1), { ...last, endedAt: at, splits }];
+}
+
+/** Elapsed time at the first observed playable zone per act. Town time counts between splits. */
+export function campaignActEntries(session: CampaignSessionRecord) {
+  const entries: Array<{ act: number; zone: string; elapsedSec: number }> = [];
+  const seen = new Set<number>();
+  let elapsedSec = 0;
+  for (const split of session.splits) {
+    const act = split.kind === 'campaign' ? findCampaignZone(split.zone)?.act : undefined;
+    if (act && !seen.has(act)) {
+      entries.push({ act, zone: split.zone, elapsedSec });
+      seen.add(act);
+    }
+    elapsedSec += split.correctedElapsedSec ?? split.elapsedSec;
+  }
+  return entries;
 }

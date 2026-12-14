@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MetaSamplePanel } from './MetaSamplePanel';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   CURATED_COMMUNITY_ENTRIES,
@@ -59,13 +60,19 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     [],
   );
 
+  const [observed, setObserved] = useState('');
   useEffect(() => {
+    setServerMeta(null);
+    setObserved('');
     let cancelled = false;
     if (!store.serverUrl) return;
     void squadApi
       .getCommunityMeta(store.serverUrl, leagueFilter)
       .then((res) => {
-        if (!cancelled) setServerMeta(res);
+        if (!cancelled && res.league === leagueFilter) {
+          setServerMeta(res);
+          setObserved(new Date().toLocaleString('ko-KR'));
+        }
       })
       .catch(() => {
         if (!cancelled) setServerMeta(null);
@@ -75,26 +82,30 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     };
   }, [store.serverUrl, leagueFilter]);
 
+  const marketSequence = useRef(0);
+  const {serverUrl,refreshMarketRates} = store;
   const loadMarketData = useCallback(async (force = false) => {
+    const request = ++marketSequence.current;
     setRefreshing(true);
     try {
       const [snap] = await Promise.all([
-        fetchUniqueMarketSnapshot(leagueFilter, { force, serverBaseUrl: store.serverUrl }).catch(() => null),
-        force && store.refreshMarketRates ? store.refreshMarketRates(leagueFilter, { silent: true }) : Promise.resolve(),
+        fetchUniqueMarketSnapshot(leagueFilter, { force, serverBaseUrl: serverUrl }).catch(() => null),
+        force && refreshMarketRates ? refreshMarketRates(leagueFilter, { silent: true }) : Promise.resolve(),
       ]);
-      if (snap?.isLive) setUniqueSnapshot(snap);
+      if (request === marketSequence.current) setUniqueSnapshot(snap?.isLive && snap.league === leagueFilter ? snap : null);
     } finally {
-      setRefreshing(false);
+      if (request === marketSequence.current) setRefreshing(false);
     }
-  }, [leagueFilter, store]);
+  }, [leagueFilter, serverUrl, refreshMarketRates]);
 
   useEffect(() => {
     void loadMarketData(false);
+    return () => { marketSequence.current++; };
   }, [loadMarketData]);
 
   const activeMeta: CommunityMetaSummary =
-    serverMeta && serverMeta.totalBuilds >= 3 ? serverMeta : curatedMeta;
-  const usingServerMeta = Boolean(serverMeta && serverMeta.totalBuilds >= 3);
+    serverMeta && serverMeta.league === leagueFilter && serverMeta.totalBuilds >= 3 ? serverMeta : curatedMeta;
+  const usingServerMeta = Boolean(serverMeta && serverMeta.league === leagueFilter && serverMeta.totalBuilds >= 3);
 
   const myPob = store.pob2State;
   const myReport = store.pob2Report;
@@ -110,22 +121,13 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
         median: exactAsc.medianMetrics,
       };
     }
-    const sameClass = activeMeta.ascendancyShares.find(
-      (a) => a.classId.toLowerCase() === myPob.classId.toLowerCase(),
-    );
-    if (sameClass) {
-      return {
-        scopeLabel: `동일 직업 (${formatClassKo(sameClass.classId)} · ${sameClass.count}건)`,
-        median: sameClass.medianMetrics,
-      };
-    }
     return {
       scopeLabel: `전체 커뮤니티 중앙값 (${activeMeta.totalBuilds}건)`,
       median: activeMeta.overallMedianMetrics,
     };
   }, [myPob, activeMeta]);
 
-  const fallbackMarket = store.marketRates ?? {
+  const fallbackMarket = store.marketRates?.league === leagueFilter ? store.marketRates : {
     league: leagueFilter,
     source: '오프라인 예시 시세',
     updatedAt: '',
@@ -135,7 +137,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
 
   const demandSummary = useMemo(
     () =>
-      analyzeEconomyMetaDemand(fallbackMarket, uniqueSnapshot, {
+      analyzeEconomyMetaDemand(fallbackMarket, uniqueSnapshot?.league === leagueFilter ? uniqueSnapshot : null, {
         limit: 20,
         categoryFilter: demandCategory,
       }),
@@ -144,6 +146,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <MetaSamplePanel key={leagueFilter + store.serverUrl} store={store} league={leagueFilter} />
       <div className="equal-split">
         <section className="panel">
           <div className="panel-header">
@@ -151,8 +154,8 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
               <h2 className="panel-title">커뮤니티 전직 · 주력 스킬 메타 분포</h2>
               <span className="panel-hint">
                 {usingServerMeta
-                  ? `서버 집계 기준 (${activeMeta.totalBuilds}개 빌드)`
-                  : `1.0 큐레이션 기준 (${activeMeta.totalBuilds}개 빌드 · 서버 등록 시 실시간 합산)`}
+                  ? `서버 등록 표본 · ${leagueFilter} · ${activeMeta.totalBuilds}개 · 조회 ${observed}`
+                  : `1.0 큐레이션 기준 (${activeMeta.totalBuilds}개 예시 · 래더 통계 제외 · 서버 표본 3건 미만 또는 미연결)`}
               </span>
             </div>
             <select
@@ -262,7 +265,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                 현재 빌드: <strong style={{ color: 'var(--text-primary)' }}>{myPob.buildName}</strong>
                 {!myReport.calculation.completeDpsAvailable && (
                   <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--gold)' }}>
-                    (표시 DPS는 부분 계산/추정치 기준)
+                    (간이 계산은 전체 수치 미검증)
                   </span>
                 )}
               </div>
@@ -309,12 +312,13 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                       unit: '%',
                     },
                   ].map((row) => {
-                    const delta = formatDelta(row.mine, row.median, row.unit);
+                    const mine = myReport.calculation.completeDpsAvailable ? row.mine : null;
+                    const delta = formatDelta(mine, row.median, row.unit);
                     return (
                       <tr key={row.label}>
                         <td className="cell-strong">{row.label}</td>
                         <td className="right num">
-                          {fmtNum(row.mine)}
+                          {fmtNum(mine)}
                           {row.unit}
                         </td>
                         <td className="right num">
@@ -347,9 +351,9 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
       <section className="panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h2 className="panel-title">실시간 이코노미 기반 1.0 인기 고유 · 혈통 젬 · 재료 수요 TOP 20</h2>
+            <h2 className="panel-title">시세에서 추정한 수요 TOP 20</h2>
             <span className="panel-hint">
-              출처: {demandSummary.source}
+              {leagueFilter} · {demandSummary.isLive ? '관측 시세' : '참고값'} · {demandSummary.source} · {demandSummary.updatedAt}
               {demandSummary.divineExRate ? ` · 1 디바인 ≈ ${Math.round(demandSummary.divineExRate)} 엑잘` : ''}
             </span>
           </div>

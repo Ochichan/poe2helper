@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { findCampaignZone } from '../data/campaignZoneGuide';
+import { followedStage } from '../engine/guideRank';
 import { getNextGuideGem } from '../services/guideProgress';
 import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
@@ -18,6 +19,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
     setGuideMode(guide);
     try { localStorage.setItem('wl.hud.guide', String(guide)); } catch { /* Session-only mode. */ }
   }
+  const stage=guideMode ? followedStage(store.characterLevel||store.pob2State?.level||1) : null;
   const zone = guideMode ? findCampaignZone(store.currentZone, store.campaignSteps) : null;
   const [nextGem, setNextGem] = useState<string | null>(null);
   useEffect(() => {
@@ -71,8 +73,8 @@ export function CompactHudView({ store }: CompactHudViewProps) {
               {zone?.boss && <div className="hud-boss" title={zone.boss}>{zone.boss}</div>}
             </div>
             <div className="hud-guide-gem hud-notice-text" role="group" aria-label="다음 장착 젬">
-              <div className="hud-label">다음 장착 젬</div>
-              <div className="hud-val" title={nextGem ?? undefined}>{nextGem ?? '대기 중인 젬 없음'}</div>
+              <div className="hud-label">{stage ? stage.title : '다음 장착 젬'}</div>
+              <div className="hud-val" title={stage ? [stage.skills_note,stage.weapon_note,stage.armour_note,stage.ring_amulet_note].join(' · ') : nextGem ?? undefined}>{stage ? stage.skills_note+' · '+stage.weapon_note : nextGem ?? '대기 중인 젬 없음'}</div>
             </div>
           </>
         ) : (

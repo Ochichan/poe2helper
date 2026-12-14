@@ -203,7 +203,7 @@ describe('verifyListingShortlist', () => {
     expect(seen[1].gear.weapon).toEqual(setTwoBase.gear.weapon);
   });
 
-  it('rejects a newly worsened aggregate attribute deficit while tolerating the baseline deficit', async () => {
+  it('rejects a worsened attribute deficit without recommending the already-ineligible baseline', async () => {
     const item = listing('requirements', HELMET_A, 5);
     const candidate: ListingBuild = {
       picks: [{ listingId: item.id, slotId: 'helmet' }], costEx: 5,
@@ -217,7 +217,46 @@ describe('verifyListingShortlist', () => {
       base, bundle, [item], [candidate], { budgetEx: 5, objective: 'balanced' },
     );
     expect(result.verified).toBe(0);
-    expect(result.top).toEqual([{ picks: [], costEx: 0, metrics: result.baseline }]);
+    expect(result.top).toEqual([]);
     expect(result.rejected[0].reason).toMatch(/지능 요구치 부족이 10에서 30/);
+  });
+
+  it('does not reinsert an ineligible keep-current baseline after a lower-DPS candidate fixes spirit', async () => {
+    const item = listing('spirit-fix', HELMET_A, 5);
+    const candidate: ListingBuild = {
+      picks: [{ listingId: item.id, slotId: 'helmet' }], costEx: 5,
+      metrics: { dps: 1, ehp: 1, eleResPct: 1 },
+    };
+    const result = await verifyListingShortlist(
+      mockRunner([
+        [100, 1_000, 20, { SpiritUnreserved: -10 }],
+        [90, 950, 20, { SpiritUnreserved: 0 }],
+      ]),
+      base, bundle, [item], [candidate],
+      { budgetEx: 5, objective: 'dps', requireSpiritNonNegative: true },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(result.top).toHaveLength(1);
+    expect(result.top[0].picks).toEqual(candidate.picks);
+    expect(result.top[0].metrics.dps).toBe(90);
+  });
+
+  it('does not reinsert keep-current when it violates the selected chaos floor', async () => {
+    const item = listing('chaos-fix', HELMET_A, 5);
+    const candidate: ListingBuild = {
+      picks: [{ listingId: item.id, slotId: 'helmet' }], costEx: 5,
+      metrics: { dps: 1, ehp: 1, eleResPct: 1 },
+    };
+    const result = await verifyListingShortlist(
+      mockRunner([
+        [100, 1_000, 20, { ChaosResist: -60 }],
+        [90, 950, 20, { ChaosResist: 0 }],
+      ]),
+      base, bundle, [item], [candidate],
+      { budgetEx: 5, objective: 'dps', minChaosResPct: 0 },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(result.top).toHaveLength(1);
+    expect(result.top[0].picks).toEqual(candidate.picks);
   });
 });
