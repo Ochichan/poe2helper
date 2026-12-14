@@ -56,11 +56,18 @@ export interface ParsedPublicShareUrl {
 }
 
 /**
- * Parses a Wraeclast Ledger public short share link (`https://<host>/b/<id>` or `/b/<id>`).
+ * Parses a Wraeclast Ledger public short share link (`https://<host>/b/<id>`, `/b/<id>`, or `wraeclast://open?share=<id>`).
  */
 export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): ParsedPublicShareUrl | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
+
+  const deepLinkMatch = /^wraeclast:\/\/open\?share=([A-Za-z0-9_-]{4,32})$/i.exec(trimmed);
+  if (deepLinkMatch) {
+    const base = (fallbackServerUrl || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+    if (!base) return null;
+    return { origin: base, shareId: deepLinkMatch[1] };
+  }
 
   const relMatch = /^\/b\/([A-Za-z0-9_-]{4,32})\/?$/.exec(trimmed);
   if (relMatch) {
@@ -155,13 +162,13 @@ export async function resolveBuildImportInput(
         `${shareTarget.origin}/api/share/${encodeURIComponent(shareTarget.shareId)}`,
       );
       const json = (await resp.json().catch(() => ({}))) as {
-        share?: { kind?: string; payload?: { code?: string } };
+        share?: { kind?: string; payload?: { code?: string; pob2Code?: string } };
         error?: string;
       };
       if (!resp.ok || !json.share) {
         return { ok: false, error: json.error || `공유 링크를 찾을 수 없습니다 (HTTP ${resp.status}).` };
       }
-      const code = json.share.payload?.code;
+      const code = json.share.payload?.pob2Code || json.share.payload?.code;
       if (typeof code !== 'string' || !code.trim()) {
         return { ok: false, error: '이 공유 링크에는 빌드 코드가 포함되어 있지 않습니다.' };
       }

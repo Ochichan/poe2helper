@@ -26,13 +26,99 @@ export interface SquadRoomInfo {
 
 export interface PublicShareRecord {
   id: string;
-  kind: 'build' | 'regex' | 'cheat';
+  kind: 'build' | 'regex' | 'craft_recipe' | 'cheat';
   title: string;
   subtitle: string;
   authorName: string;
   payload: Record<string, unknown>;
   views: number;
   createdAt: string;
+}
+
+export type CommunityEntryKind = 'build' | 'craft_recipe' | 'regex' | 'cheat_note';
+export type CommunityBudgetTier = 'starter' | 'budget' | 'mid' | 'endgame';
+
+export interface CommunityEntryMetrics {
+  dps?: number | null;
+  ehp?: number | null;
+  life?: number | null;
+  es?: number | null;
+  eleResPct?: number | null;
+  chaosResPct?: number | null;
+  physMaxHit?: number | null;
+  eleMaxHit?: number | null;
+  spirit?: number | null;
+  completeDpsAvailable?: boolean;
+}
+
+export interface CommunityEntryRecord {
+  id: string;
+  kind: CommunityEntryKind;
+  league: string;
+  patch: string;
+  title: string;
+  subtitle: string;
+  authorId: string | null;
+  authorName: string;
+  classId: string;
+  ascendancyId: string;
+  mainSkill: string;
+  tags: string[];
+  budgetTier: CommunityBudgetTier;
+  metrics: CommunityEntryMetrics;
+  payload: Record<string, unknown>;
+  forkedFromId: string | null;
+  votesCount: number;
+  views: number;
+  createdAt: string;
+  updatedAt: string;
+  isCurated?: boolean;
+}
+
+export interface CommunityCommentRecord {
+  id: string;
+  entryId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface CommunityMetaMedianMetrics {
+  dps: number | null;
+  ehp: number | null;
+  life: number | null;
+  es: number | null;
+  eleResPct: number | null;
+}
+
+export interface CommunityAscendancyShare {
+  ascendancyId: string;
+  classId: string;
+  count: number;
+  sharePct: number;
+  medianMetrics: CommunityMetaMedianMetrics;
+}
+
+export interface CommunitySkillShare {
+  mainSkill: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface CommunityTagShare {
+  tag: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface CommunityMetaSummary {
+  league: string;
+  totalBuilds: number;
+  totalEntries: number;
+  ascendancyShares: CommunityAscendancyShare[];
+  skillShares: CommunitySkillShare[];
+  tagDistribution: CommunityTagShare[];
+  overallMedianMetrics: CommunityMetaMedianMetrics;
 }
 
 export interface SquadDatasetRecord {

@@ -3663,6 +3663,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   logoutSquad: 'squad.logout',
   createSquadRoom: { notExposed: 'UI party room creation control for multi-room squad hosting.' },
   joinSquadRoom: { notExposed: 'UI party room join control for multi-room squad hosting.' },
+  syncSquadProgressFromClient: { notExposed: 'User-initiated opt-in button syncing Client.txt act/level to squad profile.' },
   dismissPublicShare: { notExposed: 'UI banner dismiss control for /b/<id> public share viewer.' },
   createPublicShortLink: { notExposed: 'User-initiated UI button publishing a public /b/<id> share snapshot.' },
   switchDataset: 'squad.dataset.switch',

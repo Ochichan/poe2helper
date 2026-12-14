@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  CURATED_COMMUNITY_ENTRIES,
+  computeCommunityMetaFromEntries,
+  formatAscendancyKo,
+  formatClassKo,
+} from '../data/curatedCommunityCatalog';
+import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
+import {
+  META_DEMAND_CATEGORY_LABELS,
+  analyzeEconomyMetaDemand,
+  type MetaDemandCategory,
+} from '../services/metaDemand';
+import { squadApi } from '../services/squadApi';
+import type { AppStore } from '../store/useAppStore';
+import type { CommunityMetaSummary } from '../types/poe2';
+
+interface MetaDemandPanelProps {
+  store: AppStore;
+}
+
+function fmtNum(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  return Math.round(val).toLocaleString('ko-KR');
+}
+
+function formatDelta(mine: number | null | undefined, median: number | null | undefined, unit = ''): {
+  label: string;
+  tone: 'jade' | 'crimson' | 'quiet';
+} {
+  if (mine === null || mine === undefined || median === null || median === undefined || !Number.isFinite(mine) || !Number.isFinite(median)) {
+    return { label: '비교 데이터 없음', tone: 'quiet' };
+  }
+  const diff = mine - median;
+  if (Math.abs(diff) < 0.5) return { label: `중앙값과 동일`, tone: 'jade' };
+  if (median > 0 && Math.abs(unit.length) === 0) {
+    const pct = Math.round((diff / median) * 100);
+    return {
+      label: `${pct >= 0 ? '+' : ''}${pct}% (${diff >= 0 ? '+' : ''}${fmtNum(diff)})`,
+      tone: diff >= 0 ? 'jade' : 'crimson',
+    };
+  }
+  return {
+    label: `${diff >= 0 ? '+' : ''}${Math.round(diff * 10) / 10}${unit}`,
+    tone: diff >= 0 ? 'jade' : 'crimson',
+  };
+}
+
+export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
+  const [leagueFilter, setLeagueFilter] = useState<string>(() => store.selectedLeague ?? 'Conquerors of Wraeclast');
+  const [serverMeta, setServerMeta] = useState<CommunityMetaSummary | null>(null);
+  const [uniqueSnapshot, setUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
+  const [demandCategory, setDemandCategory] = useState<MetaDemandCategory | 'all'>('all');
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  const curatedMeta = useMemo(
+    () => computeCommunityMetaFromEntries(CURATED_COMMUNITY_ENTRIES, 'all'),
+    [],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!store.serverUrl) return;
+    void squadApi
+      .getCommunityMeta(store.serverUrl, leagueFilter)
+      .then((res) => {
+        if (!cancelled) setServerMeta(res);
+      })
+      .catch(() => {
+        if (!cancelled) setServerMeta(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [store.serverUrl, leagueFilter]);
+
+  const loadMarketData = useCallback(async (force = false) => {
+    setRefreshing(true);
+    try {
+      const [snap] = await Promise.all([
+        fetchUniqueMarketSnapshot(leagueFilter, { force, serverBaseUrl: store.serverUrl }).catch(() => null),
+        force && store.refreshMarketRates ? store.refreshMarketRates(leagueFilter, { silent: true }) : Promise.resolve(),
+      ]);
+      if (snap?.isLive) setUniqueSnapshot(snap);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [leagueFilter, store]);
+
+  useEffect(() => {
+    void loadMarketData(false);
+  }, [loadMarketData]);
+
+  const activeMeta: CommunityMetaSummary =
+    serverMeta && serverMeta.totalBuilds >= 3 ? serverMeta : curatedMeta;
+  const usingServerMeta = Boolean(serverMeta && serverMeta.totalBuilds >= 3);
+
+  const myPob = store.pob2State;
+  const myReport = store.pob2Report;
+
+  const benchmarkRow = useMemo(() => {
+    if (!myPob) return null;
+    const exactAsc = activeMeta.ascendancyShares.find(
+      (a) => a.ascendancyId.toLowerCase() === myPob.ascendancyId.toLowerCase(),
+    );
+    if (exactAsc) {
+      return {
+        scopeLabel: `동일 전직 (${formatAscendancyKo(exactAsc.ascendancyId)} · ${exactAsc.count}건)`,
+        median: exactAsc.medianMetrics,
+      };
+    }
+    const sameClass = activeMeta.ascendancyShares.find(
+      (a) => a.classId.toLowerCase() === myPob.classId.toLowerCase(),
+    );
+    if (sameClass) {
+      return {
+        scopeLabel: `동일 직업 (${formatClassKo(sameClass.classId)} · ${sameClass.count}건)`,
+        median: sameClass.medianMetrics,
+      };
+    }
+    return {
+      scopeLabel: `전체 커뮤니티 중앙값 (${activeMeta.totalBuilds}건)`,
+      median: activeMeta.overallMedianMetrics,
+    };
+  }, [myPob, activeMeta]);
+
+  const fallbackMarket = store.marketRates ?? {
+    league: leagueFilter,
+    source: '오프라인 예시 시세',
+    updatedAt: '',
+    isLive: false,
+    items: [],
+  };
+
+  const demandSummary = useMemo(
+    () =>
+      analyzeEconomyMetaDemand(fallbackMarket, uniqueSnapshot, {
+        limit: 20,
+        categoryFilter: demandCategory,
+      }),
+    [fallbackMarket, uniqueSnapshot, demandCategory],
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="equal-split">
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">커뮤니티 전직 · 주력 스킬 메타 분포</h2>
+              <span className="panel-hint">
+                {usingServerMeta
+                  ? `서버 집계 기준 (${activeMeta.totalBuilds}개 빌드)`
+                  : `1.0 큐레이션 기준 (${activeMeta.totalBuilds}개 빌드 · 서버 등록 시 실시간 합산)`}
+              </span>
+            </div>
+            <select
+              className="input"
+              aria-label="메타 분석 리그 선택"
+              style={{ width: 'auto', fontSize: 12.5 }}
+              value={leagueFilter}
+              onChange={(e) => setLeagueFilter(e.target.value)}
+            >
+              {(store.availableLeagues ?? [{ slug: 'Conquerors of Wraeclast', labelKo: '정복자 리그 1.0' }]).map((lg) => (
+                <option key={lg.slug} value={lg.slug}>
+                  {lg.labelKo}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                전직 점유율 TOP {Math.min(8, activeMeta.ascendancyShares.length)}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {activeMeta.ascendancyShares.slice(0, 8).map((asc) => (
+                  <div key={asc.ascendancyId} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                      <span>
+                        <strong>{formatAscendancyKo(asc.ascendancyId)}</strong>{' '}
+                        <span style={{ color: 'var(--text-muted)' }}>({formatClassKo(asc.classId)})</span>
+                      </span>
+                      <span className="num">
+                        {asc.sharePct}% ({asc.count}건)
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: 'var(--bg-input)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${Math.min(100, Math.max(4, asc.sharePct))}%`,
+                          background: 'var(--gold)',
+                          borderRadius: 999,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {activeMeta.skillShares.length > 0 && (
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  주요 스킬 분포
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {activeMeta.skillShares.slice(0, 8).map((sk) => (
+                    <span key={sk.mainSkill} className="meta-chip">
+                      {sk.mainSkill} · <strong className="num">{sk.sharePct}%</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeMeta.tagDistribution.length > 0 && (
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  인기 태그 분포
+                </div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {activeMeta.tagDistribution.slice(0, 12).map((t) => (
+                    <span key={t.tag} className="tag tag-quiet">
+                      #{t.tag} ({t.count})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">내 빌드 vs 커뮤니티 메타 중앙값 비교</h2>
+              <span className="panel-hint">
+                {benchmarkRow ? benchmarkRow.scopeLabel : '빌드 워크스테이션 기준'}
+              </span>
+            </div>
+            {myPob && (
+              <span className="meta-chip meta-chip-gold">
+                {formatAscendancyKo(myPob.ascendancyId)} · Lv.{myPob.level}
+              </span>
+            )}
+          </div>
+
+          {myPob && myReport && benchmarkRow ? (
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                현재 빌드: <strong style={{ color: 'var(--text-primary)' }}>{myPob.buildName}</strong>
+                {!myReport.calculation.completeDpsAvailable && (
+                  <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--gold)' }}>
+                    (표시 DPS는 부분 계산/추정치 기준)
+                  </span>
+                )}
+              </div>
+
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>지표</th>
+                    <th className="right">내 빌드</th>
+                    <th className="right">메타 중앙값</th>
+                    <th className="right">격차</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    {
+                      label: myReport.calculation.completeDpsAvailable ? '표시 DPS' : '표시 DPS (부분 계산)',
+                      mine: myReport.effectiveDps,
+                      median: benchmarkRow.median.dps,
+                      unit: '',
+                    },
+                    {
+                      label: '유효 생명력 (EHP)',
+                      mine: myReport.overallEhp,
+                      median: benchmarkRow.median.ehp,
+                      unit: '',
+                    },
+                    {
+                      label: '최대 생명력',
+                      mine: myReport.totalLife,
+                      median: benchmarkRow.median.life,
+                      unit: '',
+                    },
+                    {
+                      label: '에너지 보호막 (ES)',
+                      mine: myReport.totalEs,
+                      median: benchmarkRow.median.es,
+                      unit: '',
+                    },
+                    {
+                      label: '원소 저항',
+                      mine: myReport.eleResPct,
+                      median: benchmarkRow.median.eleResPct,
+                      unit: '%',
+                    },
+                  ].map((row) => {
+                    const delta = formatDelta(row.mine, row.median, row.unit);
+                    return (
+                      <tr key={row.label}>
+                        <td className="cell-strong">{row.label}</td>
+                        <td className="right num">
+                          {fmtNum(row.mine)}
+                          {row.unit}
+                        </td>
+                        <td className="right num">
+                          {fmtNum(row.median)}
+                          {row.unit}
+                        </td>
+                        <td className="right num">
+                          <span className={`tag tag-${delta.tone}`}>{delta.label}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              <div className="panel-footer" style={{ padding: '8px 0 0', borderTop: '1px solid var(--border-subtle)' }}>
+                <span>
+                  1.0 엔드게임 기준 원소 저항 75% 캡 및 주력 방어(생명력/ES/회피) 우선 보완을 권장합니다.
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="panel-body" style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+              현재 빌드를 불러오면 동일 직업 중앙값과 자동으로 비교합니다.
+            </div>
+          )}
+        </section>
+      </div>
+
+      <section className="panel">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h2 className="panel-title">실시간 이코노미 기반 1.0 인기 고유 · 혈통 젬 · 재료 수요 TOP 20</h2>
+            <span className="panel-hint">
+              출처: {demandSummary.source}
+              {demandSummary.divineExRate ? ` · 1 디바인 ≈ ${Math.round(demandSummary.divineExRate)} 엑잘` : ''}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={refreshing}
+            onClick={() => void loadMarketData(true)}
+          >
+            <RefreshCw size={13} />
+            {refreshing ? '시세 갱신 중...' : '실시간 시세 새로고침'}
+          </button>
+        </div>
+
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="수요 카테고리 필터">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={demandCategory === 'all'}
+              className={`filter-chip ${demandCategory === 'all' ? 'active' : ''}`}
+              onClick={() => setDemandCategory('all')}
+            >
+              전체
+            </button>
+            {(Object.keys(META_DEMAND_CATEGORY_LABELS) as MetaDemandCategory[]).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={demandCategory === cat}
+                className={`filter-chip ${demandCategory === cat ? 'active' : ''}`}
+                onClick={() => setDemandCategory(cat)}
+              >
+                {META_DEMAND_CATEGORY_LABELS[cat]}
+              </button>
+            ))}
+          </div>
+
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>품목명</th>
+                <th>분류</th>
+                <th className="right">시세 (Ex)</th>
+                <th className="right">24h 변동</th>
+                <th>수요 시그널</th>
+                <th>연관 아키타입 · 빌드 태그</th>
+              </tr>
+            </thead>
+            <tbody>
+              {demandSummary.items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                    선택한 카테고리의 시세 품목이 없습니다.
+                  </td>
+                </tr>
+              ) : (
+                demandSummary.items.map((item, idx) => (
+                  <tr key={item.id}>
+                    <td className="num">{idx + 1}</td>
+                    <td>
+                      <div className="cell-strong">{item.nameKo}</div>
+                      {item.nameEn !== item.nameKo && (
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{item.nameEn}</div>
+                      )}
+                    </td>
+                    <td className="nowrap">
+                      <span className="meta-chip">{item.categoryLabelKo}</span>
+                    </td>
+                    <td className="right num nowrap">
+                      <strong>{item.priceEx.toLocaleString('ko-KR')} Ex</strong>
+                    </td>
+                    <td className="right num nowrap">
+                      {item.change24h !== null ? (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            color: item.change24h >= 0 ? 'var(--jade)' : '#f39595',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {item.change24h >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                          {item.change24h >= 0 ? '+' : ''}
+                          {item.change24h}%
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>—</span>
+                      )}
+                    </td>
+                    <td className="nowrap">
+                      <span
+                        className={`tag ${
+                          item.demandSignal === '급등'
+                            ? 'tag-crimson'
+                            : item.demandSignal === '강세'
+                              ? 'tag-gold'
+                              : item.demandSignal === '핵심'
+                                ? 'tag-jade'
+                                : 'tag-quiet'
+                        }`}
+                      >
+                        {item.demandSignal}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {item.archetypeTags.map((tag) => (
+                          <span key={tag} className="meta-chip" style={{ fontSize: 11 }}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
