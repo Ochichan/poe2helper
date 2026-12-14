@@ -1,8 +1,14 @@
 import type { MarketRatesPayload } from '../types/poe2';
 import type { ExchangeHour } from './gggExchange';
+import {
+  getLocalVault,
+  migrateLegacyLocalStorageKey,
+  type LocalVaultBackend,
+} from './localVaultDb';
 
 export const MARKET_HISTORY_STORAGE_KEY = 'wraeclast-ledger.market-history.v1';
-const MAX_POINTS = 50_000;
+export const MARKET_HISTORY_VAULT_KEY = 'points.v1';
+const MAX_POINTS = 100_000;
 const MAX_AGE_MS = 180 * 24 * 60 * 60 * 1_000;
 
 export type MarketHistoryWindow = '24h' | '7d' | '30d' | 'all';
@@ -163,4 +169,91 @@ export function selectMarketHistory(
 
 export function invertMarketPrice(priceEx: number): number | null {
   return Number.isFinite(priceEx) && priceEx > 0 ? 1 / priceEx : null;
+}
+
+function parsePointsArray(raw: string): MarketHistoryPoint[] | null {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(validPoint).sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+  } catch {
+    return null;
+  }
+}
+
+export async function readMarketHistoryAsync(
+  vault: LocalVaultBackend = getLocalVault(),
+  legacyStorage: MarketHistoryStorage | null = availableStorage(),
+): Promise<MarketHistoryPoint[]> {
+  await migrateLegacyLocalStorageKey<MarketHistoryPoint[]>({
+    legacyKey: MARKET_HISTORY_STORAGE_KEY,
+    targetStore: 'market_history',
+    targetKey: MARKET_HISTORY_VAULT_KEY,
+    parse: parsePointsArray,
+    storage: legacyStorage,
+    vault,
+  });
+  const stored = await vault.get<MarketHistoryPoint[]>('market_history', MARKET_HISTORY_VAULT_KEY);
+  const fromVault = Array.isArray(stored) ? stored.filter(validPoint) : [];
+  const fromLegacy = readMarketHistory(legacyStorage);
+  if (fromLegacy.length === 0) {
+    return fromVault.sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt));
+  }
+  return mergeMarketHistory(fromVault, fromLegacy);
+}
+
+export async function persistMarketHistoryAsync(
+  additions: readonly MarketHistoryPoint[],
+  vault: LocalVaultBackend = getLocalVault(),
+  legacyStorage: MarketHistoryStorage | null = availableStorage(),
+  nowMs = Date.now(),
+): Promise<MarketHistoryPoint[]> {
+  const existing = await readMarketHistoryAsync(vault, legacyStorage);
+  const merged = mergeMarketHistory(existing, additions, nowMs);
+  await vault.set('market_history', MARKET_HISTORY_VAULT_KEY, merged);
+  // Keep a bounded recent slice in localStorage for instant synchronous boot hydration.
+  if (legacyStorage) {
+    try {
+      legacyStorage.setItem(MARKET_HISTORY_STORAGE_KEY, JSON.stringify(merged.slice(-5_000)));
+    } catch {
+      // IndexedDB holds the full history; localStorage quota exhaustion is non-fatal.
+    }
+  }
+  return merged;
+}
+
+export function exportMarketHistoryJson(points: readonly MarketHistoryPoint[]): string {
+  return JSON.stringify(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: points.length,
+      points,
+    },
+    null,
+    2,
+  );
+}
+
+export function importMarketHistoryJson(
+  raw: string,
+  current: readonly MarketHistoryPoint[] = [],
+  nowMs = Date.now(),
+): { points: MarketHistoryPoint[]; importedCount: number; skippedCount: number } {
+  const parsed = JSON.parse(raw) as unknown;
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { points?: unknown }).points)
+      ? (parsed as { points: unknown[] }).points
+      : null;
+  if (!rows) {
+    throw new Error('유효한 시세 이력 JSON 형식이 아닙니다.');
+  }
+  const valid = rows.filter(validPoint);
+  const merged = mergeMarketHistory(current, valid, nowMs);
+  return {
+    points: merged,
+    importedCount: valid.length,
+    skippedCount: rows.length - valid.length,
+  };
 }

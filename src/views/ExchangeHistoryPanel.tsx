@@ -5,7 +5,9 @@ import {
   exchangeHourHistoryPoints,
   marketPayloadHistoryPoints,
   persistMarketHistory,
+  persistMarketHistoryAsync,
   readMarketHistory,
+  readMarketHistoryAsync,
   selectMarketHistory,
   type MarketHistoryPoint,
   type MarketHistoryWindow,
@@ -59,9 +61,19 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const desktop = isTauriRuntime();
 
   useEffect(() => {
+    let active = true;
+    void readMarketHistoryAsync().then((rows) => {
+      if (active && rows.length > 0) setHistory(rows);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (store.marketRates.league !== league) return;
-    const next = persistMarketHistory(marketPayloadHistoryPoints(store.marketRates));
+    const additions = marketPayloadHistoryPoints(store.marketRates);
+    const next = persistMarketHistory(additions);
     setHistory(next);
+    void persistMarketHistoryAsync(additions).then((rows) => setHistory(rows)).catch(() => {});
   }, [league, store.marketRates]);
 
   useEffect(() => {
@@ -82,7 +94,9 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
           throw new Error('요청한 리그·시간과 다른 거래 이력이 반환되었습니다.');
         }
         setLoaded(snapshot);
-        setHistory(persistMarketHistory(exchangeHourHistoryPoints(snapshot)));
+        const additions = exchangeHourHistoryPoints(snapshot);
+        setHistory(persistMarketHistory(additions));
+        void persistMarketHistoryAsync(additions).then((rows) => setHistory(rows)).catch(() => {});
       })
       .catch((reason: unknown) => {
         if (requestEpoch.current !== epoch) return;

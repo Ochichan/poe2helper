@@ -93,6 +93,31 @@ rules:
           - pattern-inside: |
               $T.oncopy = ...
 
+  - id: tos-no-clipboard-in-shortcut-or-hotkey
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Global shortcut and keydown listeners must stay focus-only and must never
+      read the clipboard or fetch Trade2 automatically. GGG ToS 3.30.0.
+    patterns:
+      - pattern-either:
+          - pattern: navigator.clipboard.readText(...)
+          - pattern: navigator.clipboard?.readText(...)
+          - pattern: $NAV.clipboard.readText(...)
+          - pattern: $NAV.clipboard?.readText(...)
+          - pattern: readClipboard(...)
+          - pattern: read_clipboard_text(...)
+          - pattern: invoke("read_clipboard_text", ...)
+          - pattern: invoke('read_clipboard_text', ...)
+          - pattern: fetchTradeApi(...)
+          - pattern: fetchOfficialTradeApi(...)
+      - pattern-either:
+          - pattern-inside: registerGlobalShortcut(...)
+          - pattern-inside: registerShortcut(...)
+          - pattern-inside: onGlobalShortcut(...)
+          - pattern-inside: listen("global-shortcut", ...)
+          - pattern-inside: listen('global-shortcut', ...)
+
   - id: tos-agent-no-clipboard-or-trade-fetch
     languages: [typescript, javascript]
     severity: ERROR
