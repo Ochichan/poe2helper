@@ -12,14 +12,20 @@ import {
   findPartialBudgetCombinations,
   parseShopCartPaste,
   quotePriceEx,
-  searchShopCart,
   similarListingUrl,
   type ShopCartCurrency,
 } from '../engine/shopCart';
 import { resolveEffectiveGear } from '../engine/pob2Engine';
+import {
+  prepareListingQuotes,
+  searchListings,
+  type ListingSearchResult,
+} from '../engine/listingSearch';
+import { verifyListingShortlist } from '../engine/listingVerification';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { withPobBuildState } from '../store/usePobPrecise';
 import type { GearSlotId } from '../types/pob2';
 
 export interface ShopCartProps {
@@ -27,6 +33,8 @@ export interface ShopCartProps {
   budgetEx: number | null;
   objective: 'balanced' | 'dps' | 'ehp';
   minEleResPct?: number;
+  minChaosResPct?: number;
+  requireSpiritNonNegative?: boolean;
   /** Explicit caller quote wins over the live market quote, including in offline views. */
   divineRate?: number | null;
   /** A parent-routed, user-initiated paste event. Each new object is consumed once. */
@@ -102,7 +110,8 @@ function usePartialCart(args: CartRequest['args'] | null) {
   }, [args, fallback, reply]);
 }
 
-export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate, pastedItem, korean = true, active = true, autoOptimizeKey }: ShopCartProps) {
+export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosResPct,
+  requireSpiritNonNegative = true, divineRate, pastedItem, korean = true, active = true, autoOptimizeKey }: ShopCartProps) {
   const [draft, setDraft] = useState('');
   const [slotId, setSlotId] = useState<GearSlotId>('weapon');
   const [priceAmount, setPriceAmount] = useState('');
@@ -118,8 +127,10 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
     costEx: number;
     before: { dps: number; ehp: number; eleResPct: number };
     after: { dps: number; ehp: number; eleResPct: number };
+    engine: '간이 추정' | 'PoB2 정밀';
   } | null>(null);
   const searchGeneration = useRef(0);
+  const searchAbort = useRef<AbortController | null>(null);
   const consumedPaste = useRef<{ text: string } | null>(null);
   const lastAutoOptimizeKey = useRef<number | undefined>(undefined);
 
@@ -130,11 +141,13 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
 
   const priced = useMemo(() => priceListings(leagueListings, effectiveRate), [leagueListings, effectiveRate]);
   useEffect(() => {
+    searchAbort.current?.abort();
     searchGeneration.current += 1;
     setSearchSummary('');
     setCompleteResult(null);
     setSearching(false);
-  }, [budgetEx, objective, minEleResPct, store.pob2State, priced]);
+  }, [budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative, store.pob2State, priced]);
+  useEffect(() => () => searchAbort.current?.abort(), []);
 
   const amountNumber = Number(priceAmount);
   const convertedPrice = quotePriceEx(amountNumber, currency, effectiveRate);
@@ -239,16 +252,37 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
 
   const handleBudgetSearch = async () => {
     if (budgetEx === null || budgetEx < 0 || !store.pob2Bundle || !isCompleteBuildState(store.pob2State)) return;
+    searchAbort.current?.abort();
+    const controller = new AbortController();
+    searchAbort.current = controller;
+    const timeoutId = globalThis.setTimeout(() => controller.abort(), 120_000);
     const generation = ++searchGeneration.current;
     setSearching(true);
     setErrorKo('');
     try {
-      const { result, excluded } = await searchShopCart(
-        store.pob2Bundle,
-        store.pob2State,
-        priced,
-        { budgetEx, objective, minEleResPct },
+      const options = { budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative };
+      const bundle = store.pob2Bundle;
+      let preciseAudit = '';
+      let result: ListingSearchResult;
+      let excluded: Array<{ id: string; reason: string }>;
+      const prepared = await prepareListingQuotes(priced, bundle);
+      excluded = prepared.excluded;
+      result = await searchListings(
+        bundle, store.pob2State, prepared.listings, options, controller.signal,
       );
+      if (pobNativeAvailable && result.precisionShortlist.length > 0) {
+        const precise = await verifyListingShortlist(
+          (state, job) => withPobBuildState(state, bundle, job),
+          store.pob2State,
+          bundle,
+          prepared.listings,
+          result.precisionShortlist,
+          options,
+          controller.signal,
+        );
+        preciseAudit = ` · 정밀 검증 ${precise.verified}/${precise.attempted}개 · 제외 ${precise.rejected.length}개`;
+        result = { ...result, baseline: precise.baseline, top: precise.top };
+      }
       if (generation !== searchGeneration.current) return;
       const best = result.top[0];
       setCompleteResult(best ? {
@@ -256,14 +290,16 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
         costEx: best.costEx,
         before: result.baseline,
         after: best.metrics,
+        engine: pobNativeAvailable ? 'PoB2 정밀' : '간이 추정',
       } : null);
       setSearchSummary(best
-        ? `${result.complete ? '전체' : '부분'} 탐색 · ${result.evaluated.toLocaleString()}개 조합 비교 · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} Ex` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
+        ? `${pobNativeAvailable ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} Ex` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
         : `예산과 조건을 만족하는 조합이 없습니다. ${result.evaluated.toLocaleString()}개 조합 확인.`);
     } catch (error) {
       if (generation !== searchGeneration.current) return;
       setErrorKo(error instanceof Error ? error.message : '예산 조합을 계산하지 못했습니다.');
     } finally {
+      globalThis.clearTimeout(timeoutId);
       if (generation === searchGeneration.current) setSearching(false);
     }
   };
@@ -381,7 +417,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {completeBuild && <button type="button" className="btn btn-sm" disabled={searching || budgetEx === null || priced.length === 0} onClick={() => void handleBudgetSearch()}>
+              {(completeBuild || pobNativeAvailable) && <button type="button" className="btn btn-sm" disabled={searching || budgetEx === null || priced.length === 0} onClick={() => void handleBudgetSearch()}>
                 {searching ? '조합 계산 중…' : '예산 조합 찾기'}
               </button>}
               {(completeBuild || pobNativeAvailable) && <button type="button" className="btn btn-jade-outline btn-sm" disabled={budgetEx === null || priced.length === 0} onClick={() => {
@@ -390,8 +426,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, divineRate,
             </div>
           </div>
           {searchSummary && <div role="status" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{searchSummary}</div>}
-          {completeBuild && completeResult && <div className="table-x-scroll"><table className="data-table compact">
-            <thead><tr><th>간이 추정 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
+          {completeResult && <div className="table-x-scroll"><table className="data-table compact">
+            <thead><tr><th>{completeResult.engine} 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
             <tbody>
               <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} Ex</td><td /><td /><td /></tr>
               {([

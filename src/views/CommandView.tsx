@@ -16,6 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
+import { EconomySnapshotPanel } from '../components/EconomySnapshotPanel';
 import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import {
@@ -691,6 +692,8 @@ export function CommandView({ store }: CommandViewProps) {
               <span>체험 매물은 예시입니다.</span>
             </div>
           </section>
+
+          <EconomySnapshotPanel store={store} />
 
           <section className="panel" aria-label="Client.txt 귓속말 거래 수익 장부">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>

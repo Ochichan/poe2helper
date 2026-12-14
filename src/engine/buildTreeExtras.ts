@@ -94,8 +94,13 @@ const EMOTION_NAMES_KO: Record<string, string> = {
 };
 
 /** Returns the exact ordered GGG ingredient IDs, or null when this pinned source has no recipe. */
-export function getAnointRecipeForNode(node: Pob2TreeNode | string | number): [string, string, string] | null {
+export function getAnointRecipeForNode(node: Pob2TreeNode | string | number, tree?: Pob2TreeData): [string, string, string] | null {
   const numericId = typeof node === 'object' ? node.id : String(node);
+  if (tree && tree.version !== '0_5') {
+    const current = tree.nodes[numericId];
+    if (current?.kind !== 'notable' || current.asc || !current.recipe) return null;
+    return [...current.recipe];
+  }
   const recipe = VERIFIED_ANOINT_NODES[numericId]?.recipe;
   return recipe ? [...recipe] : null;
 }

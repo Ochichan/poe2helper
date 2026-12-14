@@ -12,6 +12,8 @@ import {
   type BuildStatRow,
 } from '../engine/buildCompareEngine';
 import type { AppStore } from '../store/useAppStore';
+import { PinnedCalculations } from './build/PinnedCalculations';
+import { loadFullPob2Bundle, calculationVersionForPatchMode } from '../services/pob2DataLoader';
 import { withPobBuildState } from '../store/usePobPrecise';
 import type { PobOutputs } from '../types/pobPrecise';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
@@ -127,7 +129,9 @@ export function BuildComparePanel({ store }: PanelProps) {
           store.pobPrecise.view.outputs && !store.pobPrecise.view.stale
             ? store.pobPrecise.view.outputs
             : await store.pobPrecise.withBuild((call) => call<PobOutputs>('outputs'));
-        const refOut = await withPobBuildState(reference.state, bundle, (call) => call<PobOutputs>('outputs'));
+        const refVersion = calculationVersionForPatchMode(reference.state.patchMode, reference.state.treeVersion);
+        const refBundle = bundle.tree.version === refVersion ? bundle : await loadFullPob2Bundle(refVersion);
+        const refOut = await withPobBuildState(reference.state, refBundle, (call) => call<PobOutputs>('outputs'));
         if (cancelled) return;
         setPobCompareResult({ key: pobCompareKey, current: curOut, reference: refOut, loading: false, error: null });
       } catch (err) {
@@ -448,6 +452,7 @@ export function BuildComparePanel({ store }: PanelProps) {
         </div>
       </section>
 
+      {pobAvailable && <PinnedCalculations key={pobCompareKey} store={store} />}
       {weaponSetsToCompare.length > 1 && pobAvailable && (
         <section className="panel" aria-label="무기 세트별 PoB2 정밀 비교">
           <div className="panel-header" style={{ padding: '10px 16px' }}>

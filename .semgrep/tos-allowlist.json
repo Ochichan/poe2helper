@@ -16,6 +16,7 @@
     "list_build_files",
     "read_build_file",
     "write_build_file",
+    "write_filter_download",
     "start_log_watcher",
     "stop_log_watcher",
     "read_clipboard_text",

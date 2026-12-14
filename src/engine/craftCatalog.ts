@@ -3,13 +3,14 @@ import launchUniqueNames from '../data/launchUniqueNames.json';
 import releaseCatalog from '../data/poe2ReleaseCatalog.json';
 import bloodforgedSuffixes from '../data/bloodforgedSuffixes.json';
 import references from '../data/launchReferences.json';
+import { CAMPAIGN_ZONE_GUIDES } from '../data/campaignZoneGuide';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import { officialTradeSearchUrl } from './tradeEngine';
 
 export const CRAFT_KINDS = {
   base: '베이스', mod: '옵션', essence: '에센스', unique: '고유 장비', gem: '스킬·보조 젬', rune: '룬·소켓 장착물', special: '전용 옵션',
-  coin: '암살자 코인', area: '엔드게임 구역',
+  coin: '암살자 코인', area: '구역', boss: '보스',
 };
 export type CraftKind = keyof typeof CRAFT_KINDS;
 
@@ -85,6 +86,19 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
       area.bosses.length && `보스 · ${area.bosses.join(' / ')}`,
       `${references.gameVersion} 엔드게임 구역 · ${area.id}`,
     ].filter(Boolean).join('\n'), area.goal);
+    area.bosses.forEach((boss, index) => add('boss', `boss:${area.id}:${index}`, boss, null, [
+      `출현 구역 · ${area.name}`, `${references.gameVersion} 엔드게임 구역 원본`,
+      '공격·피해 유형 · 원본 자료에 없음 (생성하지 않음)',
+    ].join('\n')));
+  }
+  for (const zone of CAMPAIGN_ZONE_GUIDES) {
+    add('area', `campaign:${zone.id}`, zone.zoneEn, zone.zoneKo, [
+      `${zone.act}막 캠페인 구역`, zone.route,
+      zone.boss ? `보스 위험 조건 · ${zone.boss}` : '보스 공격 자료 · 원본에 없음',
+      zone.resistance ? `권장 저항 · ${zone.resistance}` : '',
+      zone.quest ? `퀘스트 · ${zone.quest}` : '',
+      zone.sourceUrl ? `원본 범위 · ${zone.sourceUrl}` : '원본 범위 · 미확인',
+    ].filter(Boolean).join('\n'));
   }
   const modText = new Map([...db.mods, ...db.essenceOnlyMods].map(mod => [mod.id, mod.lines.join(' / ')]));
   for (const e of db.essences) {

@@ -27,6 +27,42 @@ export interface ListingVerificationResult {
   warnings?: string[];
 }
 
+export type EquipmentEligibilityStatus = 'satisfied' | 'violated' | 'unknown';
+export type EquipmentEligibilityTransition =
+  | 'satisfied'
+  | 'existing_violation'
+  | 'worsened_violation'
+  | 'recovered'
+  | 'new_violation'
+  | 'unknown';
+
+export interface EquipmentEligibilityCheck {
+  id: 'level' | 'strength' | 'dexterity' | 'intelligence' | 'fire_resistance'
+    | 'cold_resistance' | 'lightning_resistance' | 'chaos_resistance' | 'free_spirit';
+  labelKo: string;
+  status: EquipmentEligibilityStatus;
+  transition: EquipmentEligibilityTransition;
+  before: number | null;
+  after: number | null;
+  requiredBefore: number;
+  requiredAfter: number;
+  reasonKo: string;
+}
+
+export interface EquipmentEligibilityResult {
+  status: EquipmentEligibilityStatus;
+  recommendationAllowed: boolean;
+  checks: EquipmentEligibilityCheck[];
+}
+
+export interface EquipmentEligibilityPolicy {
+  level: number;
+  itemRequirements?: ReadonlyArray<{ level?: number; str?: number; dex?: number; int?: number }>;
+  minEleResPct?: number;
+  minChaosResPct?: number;
+  requireSpiritNonNegative?: boolean;
+}
+
 interface PreparedBuild {
   index: number;
   build: ListingBuild;
@@ -67,6 +103,112 @@ function finiteNonNegative(value: number): boolean {
 function numeric(map: Record<string, unknown>, key: string): number | null {
   const value = map[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function maxRequirement(
+  requirements: EquipmentEligibilityPolicy['itemRequirements'],
+  key: 'level' | 'str' | 'dex' | 'int',
+): number {
+  return Math.max(0, ...(requirements ?? []).map((row) => row[key] ?? 0));
+}
+
+function eligibilityCheck(
+  id: EquipmentEligibilityCheck['id'], labelKo: string,
+  before: number | null, after: number | null,
+  requiredBefore: number, requiredAfter = requiredBefore,
+): EquipmentEligibilityCheck {
+  if (after === null) {
+    return {
+      id, labelKo, status: 'unknown', transition: 'unknown', before, after,
+      requiredBefore, requiredAfter,
+      reasonKo: `${labelKo} 장착 후 값을 확인할 수 없습니다.`,
+    };
+  }
+  const afterDeficit = Math.max(0, requiredAfter - after);
+  const beforeDeficit = before === null ? null : Math.max(0, requiredBefore - before);
+  const status: EquipmentEligibilityStatus = afterDeficit > 0 ? 'violated' : 'satisfied';
+  let transition: EquipmentEligibilityTransition;
+  if (beforeDeficit === null) transition = afterDeficit > 0 ? 'new_violation' : 'satisfied';
+  else if (beforeDeficit > 0 && afterDeficit === 0) transition = 'recovered';
+  else if (beforeDeficit === 0 && afterDeficit > 0) transition = 'new_violation';
+  else if (beforeDeficit > 0 && afterDeficit > beforeDeficit + 1e-9) transition = 'worsened_violation';
+  else if (afterDeficit > 0) transition = 'existing_violation';
+  else transition = 'satisfied';
+
+  const reasonKo = transition === 'recovered'
+    ? `${labelKo} 부족이 회복됩니다 (${before} → ${after}, 요구 ${requiredAfter}).`
+    : transition === 'worsened_violation'
+      ? `${labelKo} 요구치 부족이 ${beforeDeficit}에서 ${afterDeficit}(으)로 커집니다.`
+      : transition === 'new_violation'
+        ? `${labelKo} 새 위반입니다 (장착 후 ${after}, 요구 ${requiredAfter}).`
+        : transition === 'existing_violation'
+          ? `${labelKo} 기존 위반이 남습니다 (장착 후 ${after}, 요구 ${requiredAfter}).`
+          : `${labelKo} 충족 (${after} / ${requiredAfter}).`;
+  return { id, labelKo, status, transition, before, after, requiredBefore, requiredAfter, reasonKo };
+}
+
+/**
+ * One authoritative tri-state fit decision for precise equipment evaluation.
+ * Missing post-reservation spirit or attributes stay unknown; total spirit is
+ * intentionally never substituted for `SpiritUnreserved`.
+ */
+export function evaluateEquipmentEligibility(
+  baseline: PobOutputs,
+  candidate: PobOutputs,
+  policy: EquipmentEligibilityPolicy,
+): EquipmentEligibilityResult {
+  return evaluateEquipmentEligibilityRecords(baseline.player, candidate.player, policy);
+}
+
+export function evaluateEquipmentEligibilityRecords(
+  beforePlayer: Record<string, unknown>,
+  afterPlayer: Record<string, unknown>,
+  policy: EquipmentEligibilityPolicy,
+): EquipmentEligibilityResult {
+  const checks: EquipmentEligibilityCheck[] = [];
+  const itemLevel = maxRequirement(policy.itemRequirements, 'level');
+  checks.push(eligibilityCheck('level', '레벨', policy.level, policy.level, 0, itemLevel));
+
+  for (const [id, label, actual, required, itemKey] of [
+    ['strength', '힘', 'Str', 'ReqStr', 'str'],
+    ['dexterity', '민첩', 'Dex', 'ReqDex', 'dex'],
+    ['intelligence', '지능', 'Int', 'ReqInt', 'int'],
+  ] as const) {
+    const beforeRequired = numeric(beforePlayer, required) ?? 0;
+    const afterRequired = Math.max(numeric(afterPlayer, required) ?? 0, maxRequirement(policy.itemRequirements, itemKey));
+    checks.push(eligibilityCheck(
+      id, label, numeric(beforePlayer, actual), numeric(afterPlayer, actual), beforeRequired, afterRequired,
+    ));
+  }
+
+  if (policy.minEleResPct !== undefined) {
+    for (const [id, label, key] of [
+      ['fire_resistance', '화염 저항', 'FireResist'],
+      ['cold_resistance', '냉기 저항', 'ColdResist'],
+      ['lightning_resistance', '번개 저항', 'LightningResist'],
+    ] as const) {
+      checks.push(eligibilityCheck(
+        id, label, numeric(beforePlayer, key), numeric(afterPlayer, key), policy.minEleResPct,
+      ));
+    }
+  }
+  if (policy.minChaosResPct !== undefined) {
+    checks.push(eligibilityCheck(
+      'chaos_resistance', '카오스 저항', numeric(beforePlayer, 'ChaosResist'),
+      numeric(afterPlayer, 'ChaosResist'), policy.minChaosResPct,
+    ));
+  }
+  if (policy.requireSpiritNonNegative) {
+    checks.push(eligibilityCheck(
+      'free_spirit', '예약 후 남은 정신력', numeric(beforePlayer, 'SpiritUnreserved'),
+      numeric(afterPlayer, 'SpiritUnreserved'), 0,
+    ));
+  }
+
+  const status: EquipmentEligibilityStatus = checks.some((row) => row.status === 'violated')
+    ? 'violated'
+    : checks.some((row) => row.status === 'unknown') ? 'unknown' : 'satisfied';
+  return { status, recommendationAllowed: status === 'satisfied', checks };
 }
 
 function metricsFromOutputs(outputs: PobOutputs): ListingMetrics | null {
@@ -112,39 +254,6 @@ function pobSlot(slotId: ListingBuild['picks'][number]['slotId'], state: Pob2Bui
     return GEAR_SLOT_TO_POB_SLOT[slotId] + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
   }
   return GEAR_SLOT_TO_POB_SLOT[slotId];
-}
-
-function unmetRequirements(
-  parsed: readonly EngineItemDescription[],
-  outputs: PobOutputs,
-  baseline: PobOutputs,
-  level: number,
-): string | null {
-  const str = numeric(outputs.player, 'Str') ?? 0;
-  const dex = numeric(outputs.player, 'Dex') ?? 0;
-  const int = numeric(outputs.player, 'Int') ?? 0;
-  for (const item of parsed) {
-    const req = item.requirements ?? {};
-    if ((req.level ?? 0) > level) return `${item.name}의 요구 레벨 ${req.level}을 충족하지 못합니다.`;
-    if ((req.str ?? 0) > str) return `${item.name}의 힘 요구치 ${req.str}을 충족하지 못합니다.`;
-    if ((req.dex ?? 0) > dex) return `${item.name}의 민첩 요구치 ${req.dex}을 충족하지 못합니다.`;
-    if ((req.int ?? 0) > int) return `${item.name}의 지능 요구치 ${req.int}을 충족하지 못합니다.`;
-  }
-  for (const [attr, reqAttr, label] of [
-    ['Str', 'ReqStr', '힘'], ['Dex', 'ReqDex', '민첩'], ['Int', 'ReqInt', '지능'],
-  ] as const) {
-    const beforeHave = numeric(baseline.player, attr);
-    const beforeNeed = numeric(baseline.player, reqAttr);
-    const afterHave = numeric(outputs.player, attr);
-    const afterNeed = numeric(outputs.player, reqAttr);
-    if (beforeHave === null || beforeNeed === null || afterHave === null || afterNeed === null) continue;
-    const beforeDeficit = Math.max(0, beforeNeed - beforeHave);
-    const afterDeficit = Math.max(0, afterNeed - afterHave);
-    if (afterDeficit > beforeDeficit + 1e-9) {
-      return `빌드의 ${label} 요구치 부족이 ${beforeDeficit}에서 ${afterDeficit}(으)로 커집니다.`;
-    }
-  }
-  return null;
 }
 
 function prepareBuild(
@@ -259,6 +368,9 @@ export async function verifyListingShortlist(
   if (options.minEleResPct !== undefined && !Number.isFinite(options.minEleResPct)) {
     throw verificationError('최소 원소 저항 기준이 올바르지 않습니다.');
   }
+  if (options.minChaosResPct !== undefined && !Number.isFinite(options.minChaosResPct)) {
+    throw verificationError('최소 카오스 저항 기준이 올바르지 않습니다.');
+  }
 
   const listingsById = new Map<string, ListingCandidate>();
   for (const listing of listings) {
@@ -339,12 +451,23 @@ export async function verifyListingShortlist(
             }
           }
         }
-        itemFailure ??= unmetRequirements(
-          snapshot.parsed,
-          snapshot.outputs,
+        const eligibility = evaluateEquipmentEligibility(
           baselineSnapshot.outputs,
-          candidate.state.level,
+          snapshot.outputs,
+          {
+            level: candidate.state.level,
+            itemRequirements: snapshot.parsed.map((item) => item.requirements),
+            minEleResPct: options.minEleResPct,
+            minChaosResPct: options.minChaosResPct,
+            requireSpiritNonNegative: options.requireSpiritNonNegative,
+          },
         );
+        if (!itemFailure && !eligibility.recommendationAllowed) {
+          itemFailure = eligibility.checks
+            .filter((row) => row.status !== 'satisfied')
+            .map((row) => row.reasonKo)
+            .join(' · ');
+        }
         if (itemFailure) {
           rejected.push({ index: candidate.index, reason: `${candidate.index + 1}번 후보: ${itemFailure}` });
           continue;
@@ -382,7 +505,18 @@ export async function verifyListingShortlist(
       }
     }
 
-    const baselineMeetsFloor = options.minEleResPct === undefined || baseline.eleResPct >= options.minEleResPct;
+    const baselineEligibility = evaluateEquipmentEligibility(
+      baselineSnapshot.outputs,
+      baselineSnapshot.outputs,
+      {
+        level: base.level,
+        itemRequirements: baselineSnapshot.equipped.map((item) => item.requirements),
+        minEleResPct: options.minEleResPct,
+        minChaosResPct: options.minChaosResPct,
+        requireSpiritNonNegative: options.requireSpiritNonNegative,
+      },
+    );
+    const baselineMeetsFloor = baselineEligibility.recommendationAllowed;
     if (baselineMeetsFloor && !verified.some((build) => build.picks.length === 0)) {
       verified.push({ picks: [], costEx: 0, metrics: baseline });
     }

@@ -8,7 +8,7 @@ import { isNonFatalPobExportWarning, withPobBuildState } from '../store/usePobPr
 import type { AppStore } from '../store/useAppStore';
 import type { BuildProposalDelta } from '../types/ai';
 import { listingOperations } from './listingOperations';
-import { simulateBuildProposal } from './proposalEngine';
+import { createVerifiedProposal, simulateBuildProposal } from './proposalEngine';
 import type { AiToolExecutionResult, ExecuteAiToolAsyncOptions } from './toolRegistry';
 
 function listingDeltas(before: ListingMetrics, after: ListingMetrics, engine: string): BuildProposalDelta[] {
@@ -41,7 +41,7 @@ export async function runListingTool(
     const saved = priceListings(observed, rate);
     if (observed.length && !saved.length) throw new Error('Div 매물의 환율을 AI 상점에 입력한 뒤 다시 비교하세요.');
     if (!saved.length) throw new Error(`${league} 리그의 매물 후보가 없습니다. 빌드 → 거래·매물에서 아이템 원문과 호가를 저장해 주세요.`);
-    const { budgetEx, minEleResPct, objective = 'balanced' } = args;
+    const { budgetEx, minEleResPct, minChaosResPct, objective = 'balanced' } = args;
     if (typeof budgetEx !== 'number' || !Number.isFinite(budgetEx) || budgetEx < 0) {
       throw new Error('총예산을 0 이상의 엑잘 수치로 지정해 주세요.');
     }
@@ -49,7 +49,12 @@ export async function runListingTool(
     if (minEleResPct !== undefined && (typeof minEleResPct !== 'number' || !Number.isFinite(minEleResPct))) {
       throw new Error('최소 원소 저항을 숫자로 입력해 주세요.');
     }
-    const options: ListingSearchOptions = { budgetEx, objective, minEleResPct };
+    if (minChaosResPct !== undefined && (typeof minChaosResPct !== 'number' || !Number.isFinite(minChaosResPct))) {
+      throw new Error('최소 카오스 저항을 숫자로 입력해 주세요.');
+    }
+    const options: ListingSearchOptions = {
+      budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative: true,
+    };
     const base = store.pob2State;
     const originalById = new Map(saved.map(item => [item.id, item]));
     const { listings, excluded } = await prepareListingQuotes(saved, bundle);
@@ -105,11 +110,24 @@ export async function runListingTool(
     } else {
       const operations = listingOperations(bundle, base, listings, ranked[0].picks, originalById);
       const summary = `생성 시 ${engine} · 총 호가 ${best.costEx} Ex / 예산 ${budgetEx} Ex · ${evidence}`;
-      const simulated = simulateBuildProposal(bundle, base, '저장한 매물로 장비 교체', summary, operations);
-      if (!simulated.proposal || simulated.warningsKo.length) {
-        throw new Error(simulated.warningsKo.join(' · ') || '추천 장비 조합을 적용 가능한 제안으로 만들 수 없습니다.');
+      const deltas = listingDeltas(baseline, best.metrics, engine);
+      if (verify) {
+        createdProposal = createVerifiedProposal(
+          bundle,
+          base,
+          '저장한 매물로 장비 교체',
+          summary,
+          operations,
+          deltas,
+          store.pobPrecise?.view.pobCommit,
+        );
+      } else {
+        const simulated = simulateBuildProposal(bundle, base, '저장한 매물로 장비 교체', summary, operations);
+        if (!simulated.proposal || simulated.warningsKo.length) {
+          throw new Error(simulated.warningsKo.join(' · ') || '추천 장비 조합을 적용 가능한 제안으로 만들 수 없습니다.');
+        }
+        createdProposal = { ...simulated.proposal, deltas };
       }
-      createdProposal = { ...simulated.proposal, deltas: listingDeltas(baseline, best.metrics, engine) };
       decision = `추천 조합 · 총 호가 ${best.costEx} Ex / 예산 ${budgetEx} Ex\n${best.items.map(item =>
         `- ${GEAR_SLOT_LABELS_KO[item.slotId]} · ${item.name} · ${item.priceEx} Ex · 기록 ${item.observedAt}`,
       ).join('\n')}`;
@@ -119,7 +137,8 @@ export async function runListingTool(
     const failed = rejected.length ? `정밀 검증 제외 ${rejected.length}조합 · ${rejected.map(row => row.reason).join(' · ')}` : '';
     const summaryKo = [decision, evidence, limitation, skipped, failed, best && `${engine} · DPS ${baseline.dps.toLocaleString()} → ${best.metrics.dps.toLocaleString()} · EHP ${baseline.ehp.toLocaleString()} → ${best.metrics.ehp.toLocaleString()} · 최저 원소 저항 ${baseline.eleResPct}% → ${best.metrics.eleResPct}%`].filter(Boolean).join('\n\n');
     return { ok: true, labelKo, summaryKo, createdProposal,
-      data: { league, budgetEx, objective, minEleResPct, engine, evaluated: fast.evaluated, complete: fast.complete,
+      data: { league, budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative: true,
+        engine, evaluated: fast.evaluated, complete: fast.complete,
         listingCount: listings.length, excluded, attempted, verified, rejected, exportWarnings, baseline, alternatives, summaryKo, proposalId: createdProposal?.id } };
   } catch (error) {
     const summaryKo = opts.signal?.aborted ? '매물 조합 비교를 취소했습니다.' : error instanceof Error ? error.message : String(error);

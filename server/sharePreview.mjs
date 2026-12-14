@@ -249,6 +249,15 @@ ${cleanOrigin ? `<meta property="og:url" content="${escapeHtml(shareUrl)}">` : '
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
   .status-msg { margin-left: 8px; font-size: 13px; color: var(--jade); font-weight: 600; }
   .hidden { display: none; }
+  .wrap { overflow-wrap: anywhere; }
+  :focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; }
+  @media (max-width: 560px) {
+    .wrap { padding: 14px 10px 24px; }
+    .card { padding: 12px; }
+    table { table-layout: fixed; }
+    th, td { padding: 6px 4px; }
+    button, a { min-height: 40px; white-space: normal; }
+  }
 </style>
 </head>
 <body>

@@ -682,6 +682,7 @@ export function createSquadDb(dbPath, options = {}) {
         if (Number.isFinite(num)) out[key] = Math.round(num * 10) / 10;
       }
     }
+    if (raw.completeDpsAvailable === false) return { completeDpsAvailable: false };
     if (typeof raw.completeDpsAvailable === 'boolean') {
       out.completeDpsAvailable = raw.completeDpsAvailable;
     }
@@ -1014,7 +1015,7 @@ export function createSquadDb(dbPath, options = {}) {
   }
 
   function computeMedianMetrics(items) {
-    const pick = (key) => items.map((m) => m?.[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const pick = (key) => items.filter(m => m?.completeDpsAvailable !== false).map((m) => m?.[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
     return {
       dps: medianOf(pick('dps')),
       ehp: medianOf(pick('ehp')),

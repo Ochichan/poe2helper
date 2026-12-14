@@ -62,7 +62,9 @@ describe('read-only launch references', () => {
     const coin = searchCraftCatalog(catalog, '일반 방어도 접두', 'coin')[0];
     expect(coin.nameEn).toContain('(10-16)% increased Global Armour');
     expect(db.mods.some(mod => mod.id === coin.id)).toBe(false);
-    expect(searchCraftCatalog(catalog, '', 'area')).toHaveLength(217);
+    const areas = searchCraftCatalog(catalog, '', 'area');
+    expect(areas.filter(row => !row.id.startsWith('campaign:'))).toHaveLength(217);
+    expect(areas.filter(row => row.id.startsWith('campaign:'))).toHaveLength(94);
     expect(searchCraftCatalog(catalog, 'Chetza 신호기', 'area')).toContainEqual(expect.objectContaining({
       id: 'MapLostTowers', nameEn: 'Lost Towers', detail: expect.stringContaining('선대의 신호기 활성화'),
     }));

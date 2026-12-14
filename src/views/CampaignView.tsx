@@ -10,6 +10,8 @@ import {
 import type { CampaignRewardStep } from '../types/poe2';
 import './campaignGuide.css';
 import { DeathAnalysisPanel } from './DeathAnalysisPanel';
+import { CampaignSessionPanel } from '../components/CampaignSessionPanel';
+import { MapRunLedgerPanel } from '../components/MapRunLedgerPanel';
 
 interface CampaignViewProps {
   store: AppStore;
@@ -87,7 +89,8 @@ export function CampaignView({ store }: CampaignViewProps) {
     return zone && zone.act !== step.act ? { ...step, act: zone.act } : step;
   }), [store.campaignSteps]);
   const summary = useMemo(() => computeCampaignSummary(checklist), [checklist]);
-  const atlas = useMemo(() => computeMappingTelemetry(store.mapRuns), [store.mapRuns]);
+  const recentRuns = useMemo(() => store.mapRuns.slice(0, 30), [store.mapRuns]);
+  const atlas = useMemo(() => computeMappingTelemetry(recentRuns), [recentRuns]);
 
   const currentGuide = useMemo(() => findCampaignZone(store.currentZone, store.campaignSteps),
     [store.campaignSteps, store.currentZone]);
@@ -373,6 +376,8 @@ export function CampaignView({ store }: CampaignViewProps) {
             </div>
           )}
 
+          <CampaignSessionPanel store={store} />
+
           <section className="panel" aria-label="막별 보상 체크리스트">
             <div className="panel-header"><h2 className="panel-title">
               {selectedAct}막 {preview ? '미리보기 체크리스트 · 개인 메모' : '보상 체크리스트'}
@@ -480,6 +485,8 @@ export function CampaignView({ store }: CampaignViewProps) {
               <span className="kpi-meta">{store.currentZone}</span>
             </div>
           </section>
+
+          <MapRunLedgerPanel store={store} />
 
           <div className="equal-split">
             <section className="panel stretch-panel">

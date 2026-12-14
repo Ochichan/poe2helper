@@ -13,6 +13,8 @@ await runOfflineBrowser(async page => {
   const activeBuild = () => page.evaluate(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).pob2State);
   await nav.getByRole('button', { name: /^빌드/ }).click();
   await page.getByRole('tab', { name: '전체 트리 · 주얼' }).click();
+  // The startup build receives its actual path and jewel after the tree bundle resolves.
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2'))?.pob2State?.allocatedNodeIds?.length > 0);
   const initial = await activeBuild();
   await page.locator('details.patch-preview > summary').click();
   const tree = page.getByRole('region', { name: '공식 1.0 패시브 트리 탐색기' });
@@ -74,6 +76,7 @@ await runOfflineBrowser(async page => {
     ],
   };
   await filePicker.setInputFiles({ name: 'duelist.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
+  await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
   const guideSave = async () => {
     const next = page.waitForEvent('download');
     await page.getByRole('button', { name: '.build 저장', exact: true }).click();
@@ -84,6 +87,7 @@ await runOfflineBrowser(async page => {
     ['마스터 앳 암즈 · Master at Arms', 'Duelist1', 'AscendancyDuelist1StyleSelection2'],
   ]) {
     await filePicker.setInputFiles({ name: 'duelist.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
+    await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
     await page.getByRole('button', { name, exact: true }).click();
     await page.getByLabel('가이드에 전직 패시브 추가').selectOption(passive);
     const gem = page.getByLabel('젬 선택', { exact: true });
@@ -101,8 +105,10 @@ await runOfflineBrowser(async page => {
     assert.deepEqual(exported.skills, [{ id: active, support_skills: [support] }]);
     assert.equal(exported.author, original.author);
     await filePicker.setInputFiles({ name: 'empty.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) });
+    await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('input[value="empty.build"]') !== null);
     await filePicker.setInputFiles({ name: 'roundtrip.build', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
+    await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('input[value="roundtrip.build"]') !== null);
     await page.reload();
     await nav.getByRole('button', { name: /^빌드/ }).click();

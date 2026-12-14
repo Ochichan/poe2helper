@@ -119,6 +119,7 @@ await runOfflineBrowser(async page => {
 
   const filePicker = page.getByText('PC 파일 열기', { exact: true }).locator('input[type="file"]');
   await filePicker.setInputFiles(titanPath.pathname);
+  await page.getByRole('button', { name: '가이드 열기', exact: true }).click();
   await page.getByLabel('저자').waitFor();
   assert.equal(await page.getByLabel('저자').inputValue(), 'Grinding Gear Games');
   assert.equal(await page.getByLabel('전직 ID').inputValue(), 'Warrior1');
@@ -229,6 +230,7 @@ await runOfflineBrowser(async page => {
   await button('current.build').waitFor();
   await page.evaluate(() => window.finishOldGuideScan());
   await button('current.build').click();
+  await button('가이드 열기').click();
   await page.waitForFunction(() =>
     JSON.parse(localStorage.getItem('wraeclast_ledger_state_v2')).officialBuildGuide.name === 'BOM guide'
   );

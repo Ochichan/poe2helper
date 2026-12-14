@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Copy, Loader2, Search } from 'lucide-react';
 import { pobCalcLabelKo, pobWarningKo } from '../../data/pobLabelsKo';
 import { writeClipboard } from '../../services/nativeBridge';
@@ -121,6 +121,7 @@ function SectionCard({
                                   onOpen({
                                     kind: 'cell',
                                     id,
+                                    coordinate: {section:section.id,sub:sub.label,row:row.label,column:ci},
                                     titleKo: `${pobCalcLabelKo(sub.label)} · ${pobCalcLabelKo(row.label)}`,
                                   })
                                 }
@@ -174,6 +175,7 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
     },
   );
 
+  useEffect(() => { setTarget(null); }, [mode, selection, precise.view.epoch]);
   const needle = search.trim().toLowerCase();
   const sections = useMemo(
     () =>
@@ -413,6 +415,7 @@ export function PobCalcsSheet({ store, onJumpNode }: Props) {
         store={store}
         target={target}
         calcContext={{ mode, selection }}
+        pinSkill={query.data ? {skill:query.data.sheet.skill,activeSkill:query.data.options.activeSkill} : undefined}
         onClose={() => setTarget(null)}
         onJumpNode={onJumpNode}
       />

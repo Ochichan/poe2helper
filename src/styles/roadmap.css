@@ -1,0 +1,69 @@
+.road-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-block: 8px;
+}
+.road-actions > * {
+  max-width: 100%;
+}
+.road-actions :is(.select, .input) {
+  width: auto;
+}
+.road-start,
+fieldset.road-actions {
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+.road-start strong,
+.road-value {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.road-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  overflow-wrap: anywhere;
+}
+.road-grid > * {
+  min-width: 0;
+}
+.road-picker {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.road-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.road-picker:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+dialog.panel[open] {
+  margin: auto;
+  background: var(--bg-surface, #191d22);
+}
+dialog.panel::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+:is(.road-actions, .road-grid, dialog.panel) :focus-visible {
+  outline: 2px solid var(--gold, #e8c386);
+  outline-offset: 2px;
+}
+
+.road-value {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}

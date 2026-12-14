@@ -26,6 +26,8 @@ export interface Trade2FetchedListing {
   goldFee: number | null;
   accountName: string;
   whisper: string | null;
+  /** Search league pinned by the caller; the fetch payload itself omits it. */
+  league?: string;
 }
 
 export interface Trade2PriceBandSummary {
@@ -38,11 +40,33 @@ export interface Trade2PriceBandSummary {
   securableCount: number;
   securableRatio: number;
   medianAgeMinutes: number | null;
+  duplicateCount?: number;
+  unpricedCount?: number;
+  excludedMixedLeagueCount?: number;
+  staleCount?: number;
+  extremeCount?: number;
+  confidence?: 'usable' | 'caution' | 'withheld';
+  confidenceReasonsKo?: string[];
 }
 
 export interface CurrencyConversionContext {
   divineExRate?: number | null;
   marketRates?: MarketRatesPayload | null;
+  league?: string;
+}
+
+export interface Trade2PriceBandOptions {
+  expectedLeague?: string;
+  maxAgeMinutes?: number;
+  minReliablePriced?: number;
+}
+
+export interface Trade2OptionPremiumSummary {
+  status: 'usable' | 'withheld';
+  withOption: Trade2PriceBandSummary;
+  withoutOption: Trade2PriceBandSummary;
+  medianDeltaEx: number | null;
+  reasonKo: string;
 }
 
 const DEFAULT_FALLBACK_RATES: Readonly<Record<string, number>> = {
@@ -331,6 +355,7 @@ export function trade2EntryToPobListing(
     goldFee: typeof listing.fee === 'number' ? listing.fee : null,
     accountName: listing.account?.name ?? listing.account?.lastCharacterName ?? 'Unknown',
     whisper: listing.whisper ?? null,
+    ...(ctx.league ? { league: ctx.league } : {}),
   };
 }
 
@@ -354,19 +379,64 @@ function quantile(sorted: readonly number[], q: number): number | null {
   return Math.round((sorted[lo] + (sorted[hi] - sorted[lo]) * frac) * 100) / 100;
 }
 
-export function summarizeTrade2PriceBand(listings: readonly Trade2FetchedListing[]): Trade2PriceBandSummary {
-  const prices = listings
+export function summarizeTrade2PriceBand(
+  listings: readonly Trade2FetchedListing[],
+  options: Trade2PriceBandOptions = {},
+): Trade2PriceBandSummary {
+  const unique = new Map<string, Trade2FetchedListing>();
+  for (const listing of listings) if (!unique.has(listing.id)) unique.set(listing.id, listing);
+  const duplicateCount = listings.length - unique.size;
+  let excludedMixedLeagueCount = 0;
+  let staleCount = 0;
+  const accepted = [...unique.values()].filter((listing) => {
+    if (options.expectedLeague && listing.league && listing.league !== options.expectedLeague) {
+      excludedMixedLeagueCount += 1;
+      return false;
+    }
+    if (options.maxAgeMinutes !== undefined && listing.ageMinutes !== null
+      && listing.ageMinutes > options.maxAgeMinutes) {
+      staleCount += 1;
+      return false;
+    }
+    return true;
+  });
+  const prices = accepted
     .map((l) => l.priceEx)
     .filter((p): p is number => p !== null && Number.isFinite(p) && p > 0)
     .sort((a, b) => a - b);
 
-  const ages = listings
+  const ages = accepted
     .map((l) => l.ageMinutes)
     .filter((a): a is number => a !== null && Number.isFinite(a) && a >= 0)
     .sort((a, b) => a - b);
 
-  const securableCount = listings.filter((l) => l.securable).length;
-  const count = listings.length;
+  const securableCount = accepted.filter((l) => l.securable).length;
+  const count = accepted.length;
+  const unpricedCount = count - prices.length;
+  const q1 = quantile(prices, 0.25);
+  const q3 = quantile(prices, 0.75);
+  const iqr = q1 !== null && q3 !== null ? q3 - q1 : 0;
+  const extremeCount = prices.length >= 4 && iqr > 0
+    ? prices.filter((price) => price < q1! - 3 * iqr || price > q3! + 3 * iqr).length
+    : 0;
+  const minimum = options.minReliablePriced ?? 5;
+  const confidenceReasonsKo: string[] = [];
+  let confidence: NonNullable<Trade2PriceBandSummary['confidence']> = 'usable';
+  if (prices.length < minimum) {
+    confidence = 'withheld';
+    confidenceReasonsKo.push(`가격 표본 ${prices.length}건으로 최소 ${minimum}건보다 적습니다.`);
+  }
+  if (count > 0 && prices.length / count < 0.6) {
+    confidence = 'withheld';
+    confidenceReasonsKo.push(`가격 미확인 ${unpricedCount}건을 제외했습니다.`);
+  }
+  if (confidence !== 'withheld' && (extremeCount > 0 || duplicateCount > 0 || staleCount > 0)) {
+    confidence = 'caution';
+  }
+  if (duplicateCount > 0) confidenceReasonsKo.push(`동일 매물 ${duplicateCount}건을 중복 제거했습니다.`);
+  if (excludedMixedLeagueCount > 0) confidenceReasonsKo.push(`다른 리그 ${excludedMixedLeagueCount}건을 제외했습니다.`);
+  if (staleCount > 0) confidenceReasonsKo.push(`시간 기준 초과 ${staleCount}건을 제외했습니다.`);
+  if (extremeCount > 0) confidenceReasonsKo.push(`극단 호가 ${extremeCount}건이 있어 사분위 범위를 함께 확인해야 합니다.`);
 
   return {
     minEx: prices.length > 0 ? prices[0] : null,
@@ -378,6 +448,44 @@ export function summarizeTrade2PriceBand(listings: readonly Trade2FetchedListing
     securableCount,
     securableRatio: count > 0 ? Math.round((securableCount / count) * 100) / 100 : 0,
     medianAgeMinutes: quantile(ages, 0.5),
+    duplicateCount,
+    unpricedCount,
+    excludedMixedLeagueCount,
+    staleCount,
+    extremeCount,
+    confidence,
+    confidenceReasonsKo,
+  };
+}
+
+/** Compare two independently fetched, otherwise-identical base/tier searches. */
+export function summarizeTrade2OptionPremium(
+  withOption: readonly Trade2FetchedListing[],
+  withoutOption: readonly Trade2FetchedListing[],
+  options: Trade2PriceBandOptions = {},
+): Trade2OptionPremiumSummary {
+  const withSummary = summarizeTrade2PriceBand(withOption, options);
+  const withoutSummary = summarizeTrade2PriceBand(withoutOption, options);
+  const usable = withSummary.confidence !== 'withheld'
+    && withoutSummary.confidence !== 'withheld'
+    && withSummary.medianEx !== null
+    && withoutSummary.medianEx !== null;
+  if (!usable) {
+    return {
+      status: 'withheld',
+      withOption: withSummary,
+      withoutOption: withoutSummary,
+      medianDeltaEx: null,
+      reasonKo: `옵션 있음 ${withSummary.pricedCount}건 / 없음 ${withoutSummary.pricedCount}건으로 표본이 부족해 차이 판정을 보류합니다.`,
+    };
+  }
+  const medianDeltaEx = Math.round((withSummary.medianEx! - withoutSummary.medianEx!) * 100) / 100;
+  return {
+    status: 'usable',
+    withOption: withSummary,
+    withoutOption: withoutSummary,
+    medianDeltaEx,
+    reasonKo: `같은 베이스·티어 검색의 중앙값 차이 ${medianDeltaEx >= 0 ? '+' : ''}${medianDeltaEx} Ex`,
   };
 }
 

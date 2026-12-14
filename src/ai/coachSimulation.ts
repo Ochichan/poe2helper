@@ -1,3 +1,5 @@
+import { currentResults } from '../engine/calculationEvidence';
+import { verifyPath } from './verifiedPath';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { calculatePassivePointUsage } from '../engine/buildTreeExtras';
 import { computeTopNodePower } from '../engine/pob2Engine';
@@ -5,7 +7,7 @@ import { loadPob2TreeData } from '../services/pob2DataLoader';
 import type { BuildProposal } from '../types/ai';
 import type { PobNodePowerResult } from '../types/pobPrecise';
 import type { RunAiTurnParams, RunAiTurnResult } from './orchestrator';
-import { applyProposalOperationsToClone, fingerprintBuildState, simulateBuildProposal } from './proposalEngine';
+import { fingerprintBuildState, simulateBuildProposal } from './proposalEngine';
 import { simulateStarters, starterGoals, type StarterGoal } from './starterSimulation';
 
 export const classSimulationPrompt = '내 직업에 맞는 1.0 스타터를 자동 비교해 줘.';
@@ -35,7 +37,7 @@ async function compareCurrent({ store, getStore, signal, onUpdate }: RunAiTurnPa
   const stop = (content: string) => ({ content, proposals: [] as BuildProposal[] });
   if (!bundle || !report) return stop('빌드 데이터를 불러온 뒤 다시 비교해 주세요.');
   const useNativePob2 = (!report.calculation.completeDpsAvailable || bundle.tree.version !== '0_5')
-    && Boolean(store.pobPrecise?.view.available && store.pobPrecise.view.outputs && typeof store.pobPrecise.withBuild === 'function');
+    && Boolean(store.pobPrecise && currentResults(store.pobPrecise.view) && typeof store.pobPrecise.withBuild === 'function');
   if ((!report.calculation.completeDpsAvailable || bundle.tree.version !== '0_5') && !useNativePob2) {
     return stop('내장 PoB2 엔진 없이는 1.0 전체 공격력과 생존력을 검증할 수 없어요. ‘스타터 자동 비교’에서 패시브 경로와 필요한 포인트를 비교해 보세요.');
   }
@@ -79,39 +81,26 @@ async function compareCurrent({ store, getStore, signal, onUpdate }: RunAiTurnPa
     if (fingerprintBuildState(getStore?.().pob2State ?? base) !== fingerprintBuildState(base)) {
       return stop('계산 중 빌드가 바뀌었어요. 새 빌드에서 다시 비교해 주세요.');
     }
-    const baseDps = Number(store.pobPrecise.view.outputs?.player.CombinedDPS ?? 0);
-    const baseEhp = Number(store.pobPrecise.view.outputs?.player.TotalEHP ?? 0);
-    const choices: Array<{ proposal: BuildProposal; attack: number; survival: number; points: number }> = [];
-    for (const row of power.results) {
-      const nodeId = String(row.id);
-      const pts = Math.max(1, Math.round(row.pathDist ?? dist.get(nodeId) ?? 1));
-      if (pts > cap) continue;
-      const dpsPct = Math.round((row.pct.CombinedDPS ?? 0) * 10) / 10;
-      const ehpPct = Math.round((row.pct.TotalEHP ?? 0) * 10) / 10;
-      if (dpsPct <= 0 && ehpPct <= 0) continue;
-      const sim = applyProposalOperationsToClone(bundle, base, [{ kind: 'allocate_node_path', nodeId }]);
-      if (sim.warningsKo.length) continue;
-      const actualPoints = calculatePassivePointUsage(bundle.tree, sim.nextState).ordinarySpent - before.ordinarySpent;
-      if (actualPoints < 1 || actualPoints > cap) continue;
-      const dpsDelta = Math.round(row.deltas.CombinedDPS ?? 0);
-      const ehpDelta = Math.round(row.deltas.TotalEHP ?? 0);
-      const proposal: BuildProposal = {
-        id: `pob2-10-sim-${nodeId}`,
-        titleKo: `노드 ${bundle.tree.nodes[nodeId]?.name ?? nodeId} · ${actualPoints}포인트`,
-        summaryKo: `DPS ${dpsPct > 0 ? `+${dpsPct}%` : `${dpsPct}%`} · EHP ${ehpPct > 0 ? `+${ehpPct}%` : `${ehpPct}%`}`,
-        status: 'pending',
-        createdAt: Date.now(),
-        baseFingerprint: fingerprintBuildState(base),
-        operations: [{ kind: 'allocate_node_path', nodeId }],
-        changesKo: sim.changesKo,
-        simulatedState: sim.nextState,
-        deltas: [
-          { key: 'effectiveDps', labelKo: 'PoB2 DPS', before: baseDps, after: baseDps + dpsDelta, delta: dpsDelta, deltaPct: dpsPct, unit: '' },
-          { key: 'overallEhp', labelKo: '유효 체력 (EHP)', before: baseEhp, after: baseEhp + ehpDelta, delta: ehpDelta, deltaPct: ehpPct, unit: '' },
-        ],
-      };
-      choices.push({ proposal, attack: dpsPct, survival: ehpPct, points: actualPoints });
+    const initial = currentResults(store.pobPrecise.view);
+    if (!initial) return stop('현재 빌드의 정밀 계산을 기다려 주세요.');
+    const shortlisted = new Set<string>();
+    for (const key of ['CombinedDPS','TotalEHP'] as const) {
+      const score = (row:typeof power.results[number]) => (row.pct[key] ?? 0) / Math.max(1, row.pathDist ?? 1);
+      for (const row of [...power.results].filter(r=>score(r)>0).sort((a,b)=>score(b)-score(a)).slice(0,4))
+        shortlisted.add(String(row.id));
     }
+    const choices: Awaited<ReturnType<typeof verifyPath>>[] = [];
+    let lastError = '';
+    for (const id of shortlisted) {
+      if (signal?.aborted) return stop('');
+      try {
+        choices.push(await verifyPath(bundle,base,id,store.pobPrecise.view.pobCommit,initial));
+      } catch(error) { lastError = error instanceof Error ? error.message : '계산 실패'; }
+    }
+    if (signal?.aborted) return stop('');
+    if (fingerprintBuildState(getStore?.().pob2State ?? base) !== fingerprintBuildState(base))
+      return stop('검산 중 빌드가 변경됐어요. 다시 비교해 주세요.');
+    const counts = '후보 '+candidateIds.length+'개 · 경로 검산 '+shortlisted.size+'개 · 개선 확인 '+choices.length+'개 · 제외 '+(candidateIds.length-choices.length)+'개';
     const proposals: BuildProposal[] = [];
     const reasons: string[] = [];
     for (const key of ['attack', 'survival'] as const) {
@@ -119,15 +108,14 @@ async function compareCurrent({ store, getStore, signal, onUpdate }: RunAiTurnPa
         .filter((c) => c[key] > 0)
         .sort((a, b) => b[key] / b.points - a[key] / a.points || a.points - b.points)[0];
       if (!best || proposals.includes(best.proposal)) continue;
-      const { proposal, attack, survival, points } = best;
-      const name = key === 'attack' ? '빠르게 처치' : '더 오래 버티기';
-      proposal.titleKo = `${name} · 일반 ${points}포인트`;
-      proposal.summaryKo = `초당 피해 ${attack ? `+${attack}%` : '유지'} · 유효 체력 ${survival ? `+${survival}%` : '유지'}`;
+      const { proposal } = best;
+      proposal.titleKo = (key === 'attack' ? '빠르게 처치' : '더 오래 버티기') + ' · ' + proposal.titleKo;
+      proposal.summaryKo += ' · ' + counts;
       reasons.push(`- **${proposal.titleKo}** — ${proposal.summaryKo}`);
       proposals.push(proposal);
     }
     if (!proposals.length) {
-      return stop(`일반 ${cap}포인트 안에서 PoB2 1.0 기준 개선 경로를 찾지 못했어요.`);
+      return stop(`일반 ${cap}포인트 안에서 PoB2 1.0 기준 개선 경로를 찾지 못했어요. ${counts} ${lastError}`);
     }
     return {
       proposals,

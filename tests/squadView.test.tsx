@@ -188,7 +188,7 @@ describe('squad room invite UI', () => {
     const html = renderToStaticMarkup(<SquadView store={storeFixture(null)} initialSubTab="meta" />);
     expect(html).toContain('커뮤니티 전직 · 주력 스킬 메타 분포');
     expect(html).toContain('내 빌드 vs 커뮤니티 메타 중앙값 비교');
-    expect(html).toContain('실시간 이코노미 기반 1.0 인기 고유 · 혈통 젬 · 재료 수요 TOP 20');
+    expect(html).toContain('시세에서 추정한 수요 TOP 20');
     expect(html).toContain('프리즘 오브 빌리프');
     expect(html).toContain('급등');
   });

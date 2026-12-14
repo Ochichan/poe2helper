@@ -7,7 +7,7 @@ import {
   ShoppingCart,
   Sparkles,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import type { TradeWeightObjective } from '../engine/buildTradeEngine';
 import {
@@ -18,6 +18,11 @@ import {
   type RankedTrade2Candidate,
 } from '../engine/pob2TradeWeights';
 import { convertTrade2EntriesToPobListings, toPob2EnglishItemText } from '../engine/trade2ItemToPob';
+import {
+  loadTradeSearchPresets,
+  saveTradeSearchPreset,
+  type TradeSearchPreset,
+} from '../engine/tradeSearchPresets';
 import { buildWeightedSumTrade2Query, ensureTradeQueryStatDictionary } from '../engine/tradeQueryBuilder';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { writeClipboard } from '../services/nativeBridge';
@@ -67,6 +72,7 @@ export function TradeLiveRanker({
   const [slotId, setSlotId] = useState<GearSlotId>(controlledSlotId ?? 'weapon');
   const [objective, setObjective] = useState<TradeWeightObjective>(controlledObjective ?? 'balanced');
   const [maxExalt, setMaxExalt] = useState<number>(controlledMaxExalt ?? 100);
+  const [priceCurrency, setPriceCurrency] = useState<'exalted' | 'divine'>('exalted');
   const [realm, setRealm] = useState<Trade2Realm>(controlledRealm ?? 'kakao');
   const [securableOnly, setSecurableOnly] = useState<boolean>(true);
   const [customWeights, setCustomWeights] = useState<Record<string, { enabled: boolean; weight: number }>>({});
@@ -74,12 +80,20 @@ export function TradeLiveRanker({
   const [computingWeights, setComputingWeights] = useState(false);
 
   const [searching, setSearching] = useState(false);
+  const searchGeneration = useRef(0);
   const [progressText, setProgressText] = useState<string>('');
   const [searchError, setSearchError] = useState<string | null>(null);
   const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
   const [ranked, setRanked] = useState<RankedTrade2Candidate[]>([]);
   const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[] | undefined>(undefined);
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
+  const [savedSearches, setSavedSearches] = useState<TradeSearchPreset[]>(() => loadTradeSearchPresets());
+
+  useEffect(() => {
+    searchGeneration.current += 1;
+    setSearching(false);
+    setRanked([]);
+  }, [slotId, objective, maxExalt, priceCurrency, realm, securableOnly]);
 
   useEffect(() => {
     if (controlledSlotId) setSlotId(controlledSlotId);
@@ -88,7 +102,10 @@ export function TradeLiveRanker({
     if (controlledObjective) setObjective(controlledObjective);
   }, [controlledObjective]);
   useEffect(() => {
-    if (controlledMaxExalt !== undefined) setMaxExalt(controlledMaxExalt);
+    if (controlledMaxExalt !== undefined) {
+      setMaxExalt(controlledMaxExalt);
+      setPriceCurrency('exalted');
+    }
   }, [controlledMaxExalt]);
   useEffect(() => {
     if (controlledRealm) setRealm(controlledRealm);
@@ -174,9 +191,10 @@ export function TradeLiveRanker({
     return buildWeightedSumTrade2Query(slotId, activeTerms, {
       securableOnly,
       maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
+      priceCurrency,
       minWeightedSum: weightsReport?.minWeightedSum ?? 30,
     });
-  }, [effectiveWeights, slotId, securableOnly, maxExalt, weightsReport?.minWeightedSum]);
+  }, [effectiveWeights, slotId, securableOnly, maxExalt, priceCurrency, weightsReport?.minWeightedSum]);
 
   const liveApiQuery = useMemo(() => {
     const activeTerms = effectiveWeights
@@ -186,9 +204,10 @@ export function TradeLiveRanker({
     return buildWeightedSumTrade2Query(slotId, activeTerms, {
       securableOnly,
       maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
+      priceCurrency,
       anonymousSafe: true,
     });
-  }, [effectiveWeights, slotId, securableOnly, maxExalt]);
+  }, [effectiveWeights, slotId, securableOnly, maxExalt, priceCurrency]);
 
   const browserUrl = useMemo(
     () => buildTrade2BrowserUrl(store.selectedLeague, weightedQuery, realm),
@@ -201,6 +220,7 @@ export function TradeLiveRanker({
   );
 
   const handleSearchAndRank = async () => {
+    const generation = ++searchGeneration.current;
     setSearching(true);
     setSearchError(null);
     setDesktopNoticeUrl(null);
@@ -210,6 +230,7 @@ export function TradeLiveRanker({
         realm,
         maxResults: 12,
       });
+      if (generation !== searchGeneration.current) return;
       setRateLimit(res.rateLimit);
       if (!res.ok) {
         setSearchError(res.error);
@@ -221,6 +242,7 @@ export function TradeLiveRanker({
       const listings = convertTrade2EntriesToPobListings(res.data.entries, {
         divineExRate: divineRate,
         marketRates: store.marketRates,
+        league: store.selectedLeague,
       });
       if (listings.length === 0) {
         setRanked([]);
@@ -238,12 +260,16 @@ export function TradeLiveRanker({
         report: store.pob2Report,
         dictionary,
         runItemSwapPower: runSwapPower,
-        onProgress: (done, total) => setProgressText(`PoB2 실측 순위 계산 중 (${done}/${total})…`),
+        onProgress: (done, total) => {
+          if (generation === searchGeneration.current) setProgressText(`PoB2 실측 순위 계산 중 (${done}/${total})…`);
+        },
       });
-      setRanked(scored);
+      if (generation === searchGeneration.current) setRanked(scored);
     } finally {
-      setSearching(false);
-      setProgressText('');
+      if (generation === searchGeneration.current) {
+        setSearching(false);
+        setProgressText('');
+      }
     }
   };
 
@@ -259,7 +285,51 @@ export function TradeLiveRanker({
     );
   };
 
+  const applySavedSearch = (preset: TradeSearchPreset) => {
+    if (preset.league !== store.selectedLeague) {
+      store.pushToast('crimson', '리그 불일치', `${preset.league} 저장 조건은 현재 ${store.selectedLeague}에 적용하지 않습니다.`);
+      return;
+    }
+    setSlotId(preset.slotId);
+    setObjective(preset.objective);
+    setMaxExalt(preset.maxPrice);
+    setPriceCurrency(preset.priceCurrency);
+    setRealm(preset.realm);
+    setSecurableOnly(preset.securableOnly);
+  };
+
+  const saveCurrentSearch = () => {
+    if (!(maxExalt > 0)) return;
+    const id = [store.selectedLeague, slotId, objective, priceCurrency, realm].join(':');
+    try {
+      const next = saveTradeSearchPreset({
+        id,
+        nameKo: `${GEAR_SLOT_LABELS_KO[slotId]} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'} · ${objective}`,
+        league: store.selectedLeague,
+        slotId,
+        objective,
+        maxPrice: maxExalt,
+        priceCurrency,
+        realm,
+        securableOnly,
+        updatedAt: new Date().toISOString(),
+      });
+      setSavedSearches(next);
+      store.pushToast('jade', '검색 조건 저장', `${store.selectedLeague} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'}`);
+    } catch (error) {
+      store.pushToast('crimson', '검색 조건 저장 실패', error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const handleAddCandidateToCart = (candidate: RankedTrade2Candidate) => {
+    if (candidate.eligibilityStatus !== 'satisfied') {
+      store.pushToast(
+        'crimson',
+        '장착 판정 확인 필요',
+        candidate.requirementNote ?? '요구치를 확인할 수 없습니다.',
+      );
+      return;
+    }
     const priceEx = Math.max(1, candidate.listing.priceEx ?? candidate.listing.priceAmount ?? 1);
     try {
       store.addListingCandidate({
@@ -333,15 +403,18 @@ export function TradeLiveRanker({
             </select>
           </label>
           <label className="calc-field">
-            최대 예산 (Ex)
-            <input
+            최대 가격
+            <div style={{ display: 'flex', gap: 5 }}><input
               type="number"
               min={0}
               className="input num"
               aria-label="라이브 랭커 최대 예산"
               value={maxExalt || ''}
               onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
-            />
+            /><select className="select" aria-label="라이브 랭커 가격 화폐" value={priceCurrency}
+              onChange={(e) => setPriceCurrency(e.target.value as 'exalted' | 'divine')}>
+              <option value="exalted">Ex</option><option value="divine">Div</option>
+            </select></div>
           </label>
           <label className="calc-field">
             거래소 서버
@@ -451,6 +524,19 @@ export function TradeLiveRanker({
           <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(browserUrl)}>
             <ExternalLink size={13} /> 공홈 가중합 검색 열기
           </button>
+          <button type="button" className="btn btn-sm" disabled={maxExalt <= 0} onClick={saveCurrentSearch}>
+            현재 조건 저장
+          </button>
+          <select className="select" aria-label="저장한 거래 검색 조건" value=""
+            onChange={(e) => {
+              const preset = savedSearches.find((row) => row.id === e.target.value);
+              if (preset) applySavedSearch(preset);
+            }}>
+            <option value="">저장 조건 다시 열기…</option>
+            {savedSearches.filter((preset) => preset.league === store.selectedLeague).map((preset) => (
+              <option key={preset.id} value={preset.id}>{preset.league} · {preset.nameKo}</option>
+            ))}
+          </select>
         </div>
 
         {desktopNoticeUrl && (
@@ -512,10 +598,12 @@ export function TradeLiveRanker({
                       {cand.dpsPerEx !== null ? cand.dpsPerEx.toFixed(2) : '—'}
                     </td>
                     <td className="nowrap">
-                      {cand.requirementsOk ? (
+                      {cand.eligibilityStatus === 'satisfied' ? (
                         <span className="tag tag-jade">
                           충족 (원소 {fmtSigned(cand.eleResDeltaPct)}%)
                         </span>
+                      ) : cand.eligibilityStatus === 'unknown' ? (
+                        <span className="tag tag-gold">{cand.requirementNote ?? '확인 불가'}</span>
                       ) : (
                         <span className="tag tag-crimson">{cand.requirementNote ?? '요구치 부족'}</span>
                       )}
@@ -542,6 +630,7 @@ export function TradeLiveRanker({
                           type="button"
                           className="btn btn-sm btn-primary"
                           title="장바구니 후보 추가"
+                          disabled={cand.eligibilityStatus !== 'satisfied'}
                           onClick={() => handleAddCandidateToCart(cand)}
                         >
                           <ShoppingCart size={12} />

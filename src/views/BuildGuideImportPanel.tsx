@@ -6,7 +6,7 @@ import type { OfficialBuildGuide } from '../data/buildData';
 import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import { fetchGuidePage, translateGuideText } from '../services/guidePage';
-import { readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
+import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
 import { calculationVersionForPatchMode, loadCraftDb, loadFullPob2Bundle, type LoadedPob2Bundle, type Pob2CalculationVersion } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import './build/guideImport.css';
@@ -95,9 +95,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       const source = fromUrl ? await fetchGuidePage(url) : draft;
       const guide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
-      const original = progress && JSON.stringify(guide) === JSON.stringify(progress.guide) ? progress : null;
-      update({ guide, checked: original?.checked ?? [], starred: original?.starred ?? [],
-        translation: original?.translation ?? '', sourceUrl: fromUrl ? url.trim() : '' });
+      update(reviseGuide(progress,guide,fromUrl ? url.trim() : ''));
       setStageChoice('');
     });
   }

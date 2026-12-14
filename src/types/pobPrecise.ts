@@ -359,6 +359,7 @@ export interface PobSocketable {
 export type PobEngineState = 'unavailable' | 'idle' | 'calculating' | 'ready' | 'error';
 
 export interface PobPreciseView {
+  revision?: string;
   engine: 'pob2';
   state: PobEngineState;
   available: boolean;

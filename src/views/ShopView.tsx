@@ -113,6 +113,8 @@ export function ShopView({ store }: { store: AppStore }) {
   const { amount, currency, objective, korean } = prefs;
   const [useShare, setUseShare] = useState(false);
   const [floor, setFloor] = useState('');
+  const [chaosFloor, setChaosFloor] = useState('');
+  const [requireSpirit, setRequireSpirit] = useState(true);
   const [tab, setTab] = useState<keyof typeof tabs>('plan');
   const [selected, setSelected] = useState<GearSlotId | null>(null);
   const [manualRate, setManualRate] = useState('');
@@ -124,13 +126,17 @@ export function ShopView({ store }: { store: AppStore }) {
   const [autoCollectUrl, setAutoCollectUrl] = useState<string | null>(null);
   const [autoOptimizeKey, setAutoOptimizeKey] = useState(0);
   const complete = pob2Report?.calculation.completeDpsAvailable;
-  const validFloor = !complete || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
-  const minEleResPct = complete && floor && validFloor ? Number(floor) : undefined;
+  const preciseAvailable = Boolean(store.pobPrecise?.view.available);
+  const canConfigureFit = Boolean(complete || preciseAvailable);
+  const validFloor = !canConfigureFit || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
+  const validChaosFloor = !canConfigureFit || !chaosFloor || (Number(chaosFloor) >= -60 && Number(chaosFloor) <= 90);
+  const minEleResPct = canConfigureFit && floor && validFloor ? Number(floor) : undefined;
+  const minChaosResPct = canConfigureFit && chaosFloor && validChaosFloor ? Number(chaosFloor) : undefined;
   const plan = useMemo(() => pob2Bundle && pob2Report
     ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct) : [],
   [pob2Bundle, pob2State, pob2Report, objective, minEleResPct]);
   const row = plan.find(item => item.slot === selected) ?? plan[0];
-  const budget = Number(amount) > 0 && Number(amount) <= 1e9 && validFloor ? { amount: Number(amount), currency } : null;
+  const budget = Number(amount) > 0 && Number(amount) <= 1e9 && validFloor && validChaosFloor ? { amount: Number(amount), currency } : null;
   const liveRate = liveDivineRate(marketRates, selectedLeague, Math.max(now, Date.now()));
   const divineRate = manualRate ? (Number(manualRate) > 0 && Number.isFinite(Number(manualRate)) ? Number(manualRate) : null) : liveRate;
   const budgetEx = budget && convertedBudget(budget, divineRate);
@@ -234,6 +240,7 @@ export function ShopView({ store }: { store: AppStore }) {
         const fetched = convertTrade2EntriesToPobListings(res.data.entries, {
           divineExRate: divineRate,
           marketRates,
+          league: selectedLeague,
         });
         for (const item of fetched) {
           const priceEx = item.priceEx ?? (item.priceAmount > 0 ? item.priceAmount : null);
@@ -323,11 +330,14 @@ export function ShopView({ store }: { store: AppStore }) {
               try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
             }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
             <label>수동 환율 <input className="input num" type="number" placeholder="Ex / Div" min="0" value={manualRate} onChange={e => setManualRate(e.target.value)} /></label>
-            {complete && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
+            {canConfigureFit && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
               value={floor} onChange={e => setFloor(e.target.value)} /></label>}
+            {canConfigureFit && <label>최소 카오스 저항 % <input type="number" className="input num" min="-60" max="90" placeholder="선택 안 함"
+              value={chaosFloor} onChange={e => setChaosFloor(e.target.value)} /></label>}
+            {canConfigureFit && <label><input type="checkbox" checked={requireSpirit} onChange={e => setRequireSpirit(e.target.checked)} /> 예약 후 정신력 0 이상 확인</label>}
             {currency === 'Div' && budgetEx && <strong className="gold">총 {budgetEx.toLocaleString()} Ex</strong>}
           </div>
-          {!budget && <span role="alert">{!validFloor ? '최소 원소 저항은 0~90%입니다.' : '총예산을 0보다 크게 입력하세요. 최대 10억까지 가능합니다.'}</span>}
+          {!budget && <span role="alert">{!validFloor ? '최소 원소 저항은 0~90%입니다.' : !validChaosFloor ? '최소 카오스 저항은 -60~90%입니다.' : '총예산을 0보다 크게 입력하세요. 최대 10억까지 가능합니다.'}</span>}
           {currency === 'Div' && !divineRate && <span role="status">Div 검색은 가능합니다. 장바구니와 가이드 견적에는 환율이 필요합니다.</span>}
         </div>
       </section>
@@ -387,7 +397,9 @@ export function ShopView({ store }: { store: AppStore }) {
             {' '}순서는 빈 부위와 목표에 따른 추천입니다. 실제 가격·재고는 공홈에서 확인하세요.</small>
         </>}
         <div hidden={tab !== 'cart'}>
-          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective} minEleResPct={cartFloor} divineRate={divineRate} korean={korean} pastedItem={pastedItem} autoOptimizeKey={autoOptimizeKey} />
+          <ShopCart active={tab === 'cart'} store={store} budgetEx={budgetEx} objective={objective}
+            minEleResPct={cartFloor} minChaosResPct={minChaosResPct} requireSpiritNonNegative={requireSpirit}
+            divineRate={divineRate} korean={korean} pastedItem={pastedItem} autoOptimizeKey={autoOptimizeKey} />
           {tab === 'cart' && <ShopWeapon store={store} budgetEx={budgetEx} divineRate={divineRate} />}
         </div>
         <div hidden={tab === 'cart'}>

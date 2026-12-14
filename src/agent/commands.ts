@@ -1,3 +1,4 @@
+import { calculationEvidence, currentResults, preciseSummary } from '../engine/calculationEvidence';
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
 import { selectedSpellIntrinsic } from '../engine/spellIntrinsics';
@@ -336,12 +337,14 @@ function requireCompleteCalculation(store: AppStore) {
   }
 }
 
+
 function buildNumbers(store: AppStore) {
   const report = store.pob2Report;
+  const measured = preciseSummary(store.pobPrecise?.view);
   return {
     allocatedNodes: store.pob2State.allocatedNodeIds.length,
-    dps: report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
-    ehp: report?.calculation.completeDpsAvailable ? report.overallEhp : null,
+    dps: measured ? measured.combinedDps : report?.calculation.completeDpsAvailable ? report.effectiveDps : null,
+    ehp: measured ? measured.ehp : report?.calculation.completeDpsAvailable ? report.overallEhp : null,
     survival: report?.calculation.completeDpsAvailable ? report.survivalGrade : null,
   };
 }
@@ -1447,12 +1450,13 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       store.setPob2AnointedNode(node);
       const next = await settled(ctx);
-      const recipe = getAnointRecipeForNode(target);
+      const recipe = getAnointRecipeForNode(target, bundle.tree);
       return {
         anointedNodeId: node,
         name: localizePoe2NodeNameKo(target),
         recipe,
-        recipeStatus: recipe ? 'verified_ggg_0.5.5' : 'unverified',
+        recipeStatus: recipe ? (bundle.tree.version === '1_0' ? 'verified_ggg_1.0' : 'verified_ggg_0.5.5') : 'unverified',
+        recipeTreeVersion: bundle.tree.version,
         ...buildNumbers(next),
       };
     },
@@ -2693,7 +2697,8 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       const view = ctx.store().pobPrecise.view;
-      const player = view.outputs?.player ?? null;
+      const outputs = currentResults(view);
+      const player = outputs?.player ?? null;
       const num = (key: string) => {
         const value = player?.[key];
         return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -2701,21 +2706,23 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       return {
         available: true,
         engine: 'pob2',
+        evidence: calculationEvidence(ctx.store().pob2State, ctx.store().pob2Bundle?.tree, view),
+        metrics: preciseSummary(view),
         pobCommit: view.pobCommit,
         state: view.state,
         stale: view.stale,
         calcMs: view.calcMs,
         error: view.error,
-        mainSkill: view.outputs?.mainSkill ?? null,
-        fullDps: view.outputs?.fullDps?.combinedDPS ?? null,
+        mainSkill: outputs?.mainSkill ?? null,
+        fullDps: outputs?.fullDps?.combinedDPS ?? null,
         stats: player
           ? Object.fromEntries(PRECISE_STAT_KEYS.map((key) => [key, num(key)]))
           : null,
-        minion: view.outputs?.minion
-          ? { CombinedDPS: view.outputs.minion.CombinedDPS ?? null, Life: view.outputs.minion.Life ?? null }
+        minion: outputs?.minion
+          ? { CombinedDPS: outputs.minion.CombinedDPS ?? null, Life: outputs.minion.Life ?? null }
           : null,
-        warnings: [...new Set([...view.loadWarnings, ...(view.outputs?.warnings ?? [])])],
-        notCounted: view.outputs?.notCounted ?? [],
+        warnings: [...new Set([...view.loadWarnings, ...(outputs?.warnings ?? [])])],
+        notCounted: outputs?.notCounted ?? [],
       };
     },
   }),
@@ -3703,6 +3710,12 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   toggleCampaignStep: 'campaign.step.set',
   updateCampaignNote: 'campaign.note.set',
   addCustomPoiStep: 'campaign.poi.add',
+  correctCampaignSessionSplit: { notExposed: 'UI-only manual correction for a persisted read-only Client.txt campaign split.' },
+  setMapRunPlan: { notExposed: 'UI-only next-run cost and strategy preset editor.' },
+  setMapRunPlanPresets: { notExposed: 'UI-only persistent named next-run strategy presets.' },
+  updateMapRun: { notExposed: 'UI-only editor for per-run costs, loot and session notes.' },
+  addManualMapRun: { notExposed: 'UI-only explicit creation of a manual map ledger run.' },
+  deleteMapRun: { notExposed: 'UI-only explicit deletion of a manual map ledger run.' },
   addDeathLog: 'death.add',
   updateDeathLog: 'death.update',
   deleteDeathLog: 'death.delete',

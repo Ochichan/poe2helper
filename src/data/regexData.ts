@@ -1,6 +1,6 @@
 export interface RegexOption {
   id: string;
-  mode: 'waystone' | 'vendor' | 'tablet';
+  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
   kind: 'exclude' | 'include';
   labelKo: string;
   labelEn: string;
@@ -42,6 +42,12 @@ export const REGEX_OPTIONS: RegexOption[] = [
   { id: 'tb-breach', mode: 'tablet', kind: 'include', labelKo: '균열 추가', labelEn: 'Additional Breach', token: 'breach', severity: 'value' },
   { id: 'tb-boss', mode: 'tablet', kind: 'include', labelKo: '지도 보스 · 방사능', labelEn: 'Map Boss / Irradiated', token: 'irrad|boss', severity: 'value' },
   { id: 'tb-gold', mode: 'tablet', kind: 'include', labelKo: '골드 획득량 증가', labelEn: 'Gold Found', token: 'gold', severity: 'value' },
+
+  { id: 'rl-spirit', mode: 'relic', kind: 'include', labelKo: '정신력', labelEn: 'Spirit', token: 'spirit', severity: 'value' },
+  { id: 'rl-level', mode: 'relic', kind: 'include', labelKo: '유물 레벨', labelEn: 'Relic Level', token: 'level', severity: 'value' },
+  { id: 'rl-chaos', mode: 'relic', kind: 'include', labelKo: '카오스 저항', labelEn: 'Chaos Resistance', token: 'chaos res', severity: 'value' },
+  { id: 'rl-life', mode: 'relic', kind: 'include', labelKo: '최대 생명력', labelEn: 'Maximum Life', token: 'maximum life', severity: 'value' },
+  { id: 'rl-no-curse', mode: 'relic', kind: 'exclude', labelKo: '저주 효과 제외', labelEn: 'Exclude Curse Effect', token: 'curse effect', severity: 'medium' },
 ];
 
 export const STARTER_REGEX_PRESETS = [
@@ -75,6 +81,18 @@ export const STARTER_REGEX_PRESETS = [
     nameKo: '고효율 아틀라스 석판 (수량·희귀·골드)',
     nameEn: 'Juiced Atlas Tablets (Quant + Rare + Gold)',
     selectedIds: ['tb-quant', 'tb-rare', 'tb-pack', 'tb-gold'],
+    minPackSize: 0,
+    minRarity: 0,
+    minWaystoneDrop: 0,
+    customInclude: '',
+    customExclude: '',
+  },
+  {
+    id: 'rp-relic-spirit',
+    mode: 'relic' as const,
+    nameKo: '정신력 유물 (정신력·레벨·생명력)',
+    nameEn: 'Spirit Relics (Spirit + Level + Life)',
+    selectedIds: ['rl-spirit', 'rl-level', 'rl-life'],
     minPackSize: 0,
     minRarity: 0,
     minWaystoneDrop: 0,

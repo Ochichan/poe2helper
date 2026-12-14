@@ -25,6 +25,10 @@ export interface ListingSearchOptions {
   budgetEx: number;
   objective: 'dps' | 'ehp' | 'balanced';
   minEleResPct?: number;
+  /** Optional chaos resistance floor, enforced by the precise PoB2 verifier. */
+  minChaosResPct?: number;
+  /** Require an authoritative post-reservation spirit value from PoB2. */
+  requireSpiritNonNegative?: boolean;
 }
 
 export interface ListingMetrics {
@@ -662,6 +666,9 @@ function validateOptions(options: ListingSearchOptions): void {
   if (!['dps', 'ehp', 'balanced'].includes(options.objective)) fail('검색 목표가 올바르지 않습니다.');
   if (options.minEleResPct !== undefined && !Number.isFinite(options.minEleResPct)) {
     fail('최소 원소 저항은 유한한 값이어야 합니다.');
+  }
+  if (options.minChaosResPct !== undefined && !Number.isFinite(options.minChaosResPct)) {
+    fail('최소 카오스 저항은 유한한 값이어야 합니다.');
   }
 }
 

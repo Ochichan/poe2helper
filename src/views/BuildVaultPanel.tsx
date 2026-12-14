@@ -1,3 +1,4 @@
+import { reviewBuild, useImportReview } from './build/ImportReview';
 import { useState } from 'react';
 import {
   BookOpen,
@@ -36,6 +37,7 @@ interface BuildVaultPanelProps {
 }
 
 export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
+  const { requestReview, reviewDialog } = useImportReview();
   const [newBuildName, setNewBuildName] = useState<string>('');
   const [newBuildTags, setNewBuildTags] = useState<string>('');
   const [universalCodeDraft, setUniversalCodeDraft] = useState<string>('');
@@ -82,11 +84,11 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     }
   };
 
-  const handleUniversalImport = async () => {
-    if (!universalCodeDraft.trim()) return;
+  const handleUniversalImport = async (input = universalCodeDraft) => {
+    if (!input.trim()) return;
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(universalCodeDraft, store.serverUrl);
+      const resolved = await resolveBuildImportInput(input, store.serverUrl);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
@@ -100,8 +102,6 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         );
         return;
       }
-      store.setPob2State(res.state);
-      setUniversalCodeDraft('');
       const fmtLabel =
         resolved.sourceLabel !== '붙여넣기 코드'
           ? resolved.sourceLabel
@@ -111,11 +111,16 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               ? 'PoB2 XML'
               : 'PoB2 공유 코드';
       const warnings = res.warnings ?? [];
-      store.pushToast(
-        warnings.length > 0 ? 'gold' : 'jade',
-        `${fmtLabel} 불러오기 완료`,
-        warnings.length > 0 ? `${res.state.buildName} · 옮기지 못한 항목 ${warnings.length}건: ${warnings[0]}` : res.state.buildName,
-      );
+      const draft = await reviewBuild(fmtLabel, res.state, warnings, bundle);
+      requestReview(draft.review, () => {
+        if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) return;
+        setUniversalCodeDraft('');
+        store.pushToast(
+          warnings.length > 0 ? 'gold' : 'jade',
+          `${fmtLabel} 불러오기 완료`,
+          warnings.length > 0 ? `${res.state.buildName} · 옮기지 못한 항목 ${warnings.length}건: ${warnings[0]}` : res.state.buildName,
+        );
+      });
     } catch {
       store.pushToast('crimson', '빌드 코드 인식 실패', '코드를 읽는 중 오류가 났습니다. 코드 전체를 다시 복사해 붙여 넣어 주세요.');
     } finally {
@@ -137,14 +142,17 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     setCharacterImportReport(null);
     try {
       const result = await importOfficialCharacterJson(await file.text(), bundle);
-      if (!store.createBlankBuildInVault(result.source.name, result.state)) return;
-      setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });
-      const issueCount = result.warnings.length + result.limitations.length;
-      store.pushToast(
-        issueCount ? 'gold' : 'jade',
-        `GGG 캐릭터 JSON 가져오기 완료 · ${result.source.name}`,
-        issueCount ? `장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다. 아래 제한 사항 ${issueCount}건을 확인해 주세요.` : '장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다.',
-      );
+      const draft = await reviewBuild('캐릭터 JSON', result.state, [...result.warnings, ...result.limitations], bundle);
+      requestReview(draft.review, () => {
+        if (!store.createBlankBuildInVault(result.source.name, draft.state)) return;
+        setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });
+        const issueCount = result.warnings.length + result.limitations.length;
+        store.pushToast(
+          issueCount ? 'gold' : 'jade',
+          `GGG 캐릭터 JSON 가져오기 완료 · ${result.source.name}`,
+          issueCount ? `장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다. 아래 제한 사항 ${issueCount}건을 확인해 주세요.` : '장비, 스킬, 패시브를 새 보관함 슬롯에 저장했습니다.',
+        );
+      });
     } catch (error) {
       const message = error instanceof OfficialCharacterImportError
         ? error.message
@@ -159,7 +167,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (nextMode === patchMode) return;
     store.setPob2State((prev) => applyPob2PatchModeTransition(prev, nextMode));
     if (nextMode === '1.0') {
-      store.pushToast('gold', '1.0 부분 검증 모드 활성', '1.0 전용 패시브 프로필과 계산 데이터를 불러왔습니다.');
+      store.pushToast('gold', '1.0 데이터 활성', '1.0 전용 패시브 프로필과 계산 데이터를 불러왔습니다.');
     } else {
       store.pushToast('gold', '0.5 번들 기준 모드 전환', '0.5 저항 페널티·퀘스트 보상·호신부 3칸 기준으로 복원했습니다.');
     }
@@ -167,7 +175,8 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {report && <CalculationCoverageNotice report={report} />}
+      {reviewDialog}
+      {report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view} />}
       <div className="equal-split">
         <section className="panel stretch-panel" aria-label="로컬 빌드 보관함">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -355,6 +364,29 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 </details>
               )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-sm" onClick={() => {
+                  const code = store.exportPob2ShareCode();
+                  const url = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
+                  const anchor = document.createElement('a');
+                  anchor.href = url;
+                  anchor.download = 'wraeclast-ledger.wlp2';
+                  anchor.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 30000);
+                }}>데스크톱에서 이어 열기 · .wlp2 저장</button>
+                <label className="btn btn-sm road-picker">보관한 .wlp2 / XML 열기
+                  <input type="file" accept=".wlp2,.xml" disabled={importingCode} onChange={async e => {
+                    const file = e.currentTarget.files?.[0];
+                    e.currentTarget.value = '';
+                    if (!file) return;
+                    try {
+                      if (file.size > 5000000) throw new Error('5MB 이하의 파일을 선택하세요.');
+                      const text = (await file.text()).trim();
+                      if (!/^(WLP2:|<)/i.test(text)) throw new Error('WLP2 코드 또는 PoB2 XML을 확인하세요.');
+                      await handleUniversalImport(text);
+                    } catch (error) { store.pushToast('crimson','파일 읽기 실패',error instanceof Error ? error.message : file.name); }
+                  }}/>
+                </label>
+                <small>웹에서 편집 후 파일을 저장하고 데스크톱 보관함에서 열어 정밀 계산하세요. 메모와 장비가 포함됩니다.</small>
                 <button type="button" className="btn btn-sm" onClick={() => void handleCopyWlp2()}>
                   <Copy size={12} />
                   WLP2 코드 복사
@@ -426,12 +458,13 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   className={`segmented-btn ${patchMode === '1.0' ? 'active' : ''}`}
                   onClick={() => handleSwitchPatchMode('1.0')}
                 >
-                  1.0 부분 검증
+                  {hasPob2Engine() ? '1.0 정밀 계산 지원' : '1.0 부분 검증'}
                 </button>
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
-                  ? '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
+                  ? hasPob2Engine() ? '데스크톱에서 내장 PoB2가 현재 빌드의 계산을 마치면 전체 수치가 표시됩니다. 계산 제외와 경고를 확인하세요.'
+                  : '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>

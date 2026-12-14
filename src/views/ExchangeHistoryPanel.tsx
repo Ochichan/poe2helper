@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { fetchExchangeHour, type ExchangeHour } from '../services/gggExchange';
+import {
+  exchangeHourHistoryPoints,
+  marketPayloadHistoryPoints,
+  persistMarketHistory,
+  readMarketHistory,
+  selectMarketHistory,
+  type MarketHistoryPoint,
+  type MarketHistoryWindow,
+} from '../services/marketHistory';
 import { isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 
@@ -42,9 +51,18 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const [loaded, setLoaded] = useState<ExchangeHour | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState<MarketHistoryPoint[]>(() => readMarketHistory());
+  const [historyItemId, setHistoryItemId] = useState('');
+  const [historyWindow, setHistoryWindow] = useState<MarketHistoryWindow>('7d');
   const requestEpoch = useRef(0);
   const league = store.selectedLeague;
   const desktop = isTauriRuntime();
+
+  useEffect(() => {
+    if (store.marketRates.league !== league) return;
+    const next = persistMarketHistory(marketPayloadHistoryPoints(store.marketRates));
+    setHistory(next);
+  }, [league, store.marketRates]);
 
   useEffect(() => {
     if (!desktop) {
@@ -64,6 +82,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
           throw new Error('요청한 리그·시간과 다른 거래 이력이 반환되었습니다.');
         }
         setLoaded(snapshot);
+        setHistory(persistMarketHistory(exchangeHourHistoryPoints(snapshot)));
       })
       .catch((reason: unknown) => {
         if (requestEpoch.current !== epoch) return;
@@ -92,6 +111,24 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const loadedIsApplied = Boolean(loaded && applied && loaded.league === applied.league && loaded.hour === applied.hour);
   const craftCount = loaded ? Object.keys(loaded.quotes).length : 0;
   const canApply = Boolean(loaded && loaded.league === league && loaded.hour === hour && craftCount > 0 && !loading);
+  const historyItems = useMemo(() => {
+    const byId = new Map<string, MarketHistoryPoint>();
+    for (const point of history) if (point.league === league) byId.set(point.itemId, point);
+    return [...byId.values()].sort((a, b) => (a.nameKo ?? a.nameEn).localeCompare(b.nameKo ?? b.nameEn, 'ko'));
+  }, [history, league]);
+  const activeHistoryItemId = historyItems.some((item) => item.itemId === historyItemId)
+    ? historyItemId
+    : (historyItems[0]?.itemId ?? '');
+  const historySeries = useMemo(() => selectMarketHistory(history, {
+    league,
+    itemId: activeHistoryItemId,
+    window: historyWindow,
+  }), [activeHistoryItemId, history, historyWindow, league]);
+  const historyFirst = historySeries[0];
+  const historyLast = historySeries.at(-1);
+  const historyChange = historyFirst && historyLast && historyFirst.priceEx > 0
+    ? ((historyLast.priceEx - historyFirst.priceEx) / historyFirst.priceEx) * 100
+    : null;
 
   return (
     <section className="panel" aria-label="GGG 화폐 거래 시간별 이력">
@@ -208,6 +245,55 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
             )}
           </>
         )}
+
+        <section aria-label="로컬 가격 이력" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="panel-header" style={{ padding: 0 }}>
+            <div>
+              <h3 className="panel-title">내 기기에 누적한 가격 이력</h3>
+              <span className="panel-hint">웹·데스크톱 각각 로컬 저장 · 리그와 제공자·UTC 시각을 분리 · 서버 업로드 없음</span>
+            </div>
+            <span className="tag tag-quiet">{history.filter((point) => point.league === league).length.toLocaleString()}개 관측</span>
+          </div>
+          <div className="quiet-toolbar" style={{ padding: 0 }}>
+            <select className="select" aria-label="가격 이력 품목" value={activeHistoryItemId}
+              onChange={(event) => setHistoryItemId(event.target.value)}>
+              {historyItems.length === 0 && <option value="">아직 저장된 관측 없음</option>}
+              {historyItems.map((item) => <option key={item.itemId} value={item.itemId}>
+                {item.nameKo ?? item.nameEn} ({item.nameEn})
+              </option>)}
+            </select>
+            <div className="underline-tabs" role="tablist" aria-label="가격 이력 기간">
+              {(['24h', '7d', '30d', 'all'] as const).map((window) => <button key={window} type="button"
+                role="tab" aria-selected={historyWindow === window}
+                className={`underline-tab ${historyWindow === window ? 'active' : ''}`}
+                onClick={() => setHistoryWindow(window)}>{window === 'all' ? '전체' : window}</button>)}
+            </div>
+          </div>
+          {historySeries.length === 0 ? <div role="status" className="panel-hint">
+            선택한 기간에 저장된 관측이 없습니다. 시세 갱신 또는 완료된 GGG 시간대 조회 후 이 기기에서부터 누적합니다.
+          </div> : <>
+            <div className="metric-strip" style={{ borderRadius: 6 }}>
+              <div className="metric-cell"><span className="kpi-label">첫 관측</span>
+                <strong className="kpi-value num">{number(historyFirst!.priceEx)} Ex</strong>
+                <span className="kpi-meta">{new Date(historyFirst!.observedAt).toLocaleString('ko-KR')}</span></div>
+              <div className="metric-cell"><span className="kpi-label">최근 관측</span>
+                <strong className="kpi-value num">{number(historyLast!.priceEx)} Ex</strong>
+                <span className="kpi-meta">{historyLast!.provider}</span></div>
+              <div className="metric-cell"><span className="kpi-label">기간 변화</span>
+                <strong className={`kpi-value num ${(historyChange ?? 0) >= 0 ? 'jade' : 'crimson'}`}>
+                  {historyChange === null ? '—' : `${historyChange >= 0 ? '+' : ''}${number(historyChange, 1)}%`}
+                </strong><span className="kpi-meta">{historySeries.length}개 관측 · 실제 체결가 아님</span></div>
+            </div>
+            <div style={{ overflow: 'auto', maxHeight: 220 }}><table className="data-table compact">
+              <thead><tr><th>UTC 관측 시각</th><th>제공자</th><th className="right">Ex / 1개</th><th className="right">거래량</th><th>원가 사용</th></tr></thead>
+              <tbody>{[...historySeries].reverse().map((point) => <tr key={`${point.provider}-${point.observedAt}`}>
+                <td className="num nowrap">{point.observedAt.slice(0, 16).replace('T', ' ')}</td><td>{point.provider}</td>
+                <td className="right num">{number(point.priceEx)}</td><td className="right num">{point.volume === null ? '미상' : number(point.volume, 0)}</td>
+                <td><span className={`tag ${point.usableForCraftCost ? 'tag-jade' : 'tag-quiet'}`}>{point.usableForCraftCost ? '가능' : '참고만'}</span></td>
+              </tr>)}</tbody>
+            </table></div>
+          </>}
+        </section>
       </div>
     </section>
   );

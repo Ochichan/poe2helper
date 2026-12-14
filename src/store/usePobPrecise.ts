@@ -127,13 +127,15 @@ export function isFatalPobLoadWarning(message: string): boolean {
 }
 
 /** Run against the build captured when a search started, including outside the build tab. */
-export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>, acceptLoadWarning?: (message: string) => boolean): Promise<T> {
+export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bundle, job: PobEngineJob<T>, acceptLoadWarning?: (message: string) => boolean, isolateSheet = false): Promise<T> {
   const blockers = pob2VerificationBlockers(state);
   if (blockers.length) throw new Error(blockers.join(' · '));
   const { xml, warnings } = exportPob2XmlDetailed(state, bundle);
   const fatalExportWarnings = warnings.filter(message => !isNonFatalPobExportWarning(message));
   if (fatalExportWarnings.length) throw new Error(fatalExportWarnings.join(' · '));
-  return pob2Exclusive(call => runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
+  return pob2Exclusive(call => {
+    if (isolateSheet) { loadedFingerprint = null; loadedMeta = null; }
+    return runWithBuild(call, xml, fingerprintOf(xml), (run, loaded) => {
     const errors = loaded?.warnings.filter(message => {
       if (acceptLoadWarning?.(message)) return false;
       // When no custom filter is given, tolerate minor non-fatal PoB2 warnings (unrecognized mod line, unused passives, etc.)
@@ -141,8 +143,11 @@ export function withPobBuildState<T>(state: Pob2BuildState, bundle: LoadedPob2Bu
       return true;
     });
     if (errors?.length) throw new Error(errors.join(' · '));
-    return job(run);
-  }));
+    if (!isolateSheet) return job(run);
+    // A sheet query can change skill/part selection in the VM. Force a clean reload for the next caller.
+    return job(run).finally(() => { loadedFingerprint = null; loadedMeta = null; });
+    });
+  });
 }
 
 const INITIAL_VIEW: PobPreciseView = {
@@ -175,6 +180,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
   // Allows refresh() (e.g. CLI) to compute once while enabled is false.
   const [forced, setForced] = useState(false);
   const resultFingerprint = useRef<string | null>(null);
+  const calculatedState = useRef<Pob2BuildState | null>(null);
 
   useEffect(() => {
     if (!installed) return;
@@ -201,6 +207,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       if (!available) {
         return {
           ...INITIAL_VIEW,
+          pobCommit: current.pobCommit,
           available: false,
           state: 'unavailable',
           calculationTreeVersion: engineTreeVersion,
@@ -246,6 +253,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       return;
     }
     if (resultFingerprint.current === exported.fingerprint) {
+      calculatedState.current = state;
       setView((v) => (v.state === 'ready' && !v.stale ? v : { ...v, state: 'ready', stale: false, error: null }));
       if (!enabledRef.current) setForced(false);
       return;
@@ -258,9 +266,11 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
         .then(({ loaded, outputs }) => {
           if (controller.signal.aborted) return;
           resultFingerprint.current = exported.fingerprint;
+          calculatedState.current = state;
           setView((v) => ({
             ...v,
             state: 'ready',
+            revision: exported.fingerprint,
             stale: false,
             outputs,
             summary: loaded?.summary ?? v.summary,
@@ -299,5 +309,15 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
     setNonce((n) => n + 1);
   }, []);
 
-  return useMemo(() => ({ view, withBuild, refresh }), [view, withBuild, refresh]);
+  // Do not expose a prior build even for the render before the debounce effect runs.
+  const changed = exported ? exported.fingerprint !== view.revision : calculatedState.current !== state;
+  return useMemo(() => {
+    if (!view.outputs || (available && !changed && !view.stale && view.state === 'ready')) {
+      return { view, withBuild, refresh };
+    }
+    return {
+      view: { ...view, outputs: null, summary: null, stale: true, loadWarnings: [], revision: undefined },
+      withBuild, refresh,
+    };
+  }, [view, withBuild, refresh, changed, available]);
 }

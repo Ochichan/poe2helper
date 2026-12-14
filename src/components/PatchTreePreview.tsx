@@ -371,7 +371,7 @@ function LaunchTreeBrowser({ tree }: { tree: Pob2TreeData }) {
         )}
       </div>
       <p className="preview-note">
-        노드를 누르면 공식 ID와 성유 조합을 볼 수 있습니다. 선택형 노드의 효과는 이 기기에 저장됩니다. 현재 DPS 계산은 0.5 트리를 사용합니다.
+        노드를 누르면 공식 ID와 성유 조합을 볼 수 있습니다. 선택형 노드의 효과는 이 기기에 저장됩니다. 미리보기 선택은 현재 빌드의 계산에 반영되지 않습니다.
       </p>
       <div className="preview-tree-canvas">
         <PassiveTreeCanvas

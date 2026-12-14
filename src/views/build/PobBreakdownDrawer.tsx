@@ -1,3 +1,4 @@
+import { loadPins, savePins, type SheetTarget } from '../../engine/pinnedCalculation';
 import { useEffect, useMemo, useRef } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { useDismiss } from '../../components/useDismiss';
@@ -9,7 +10,7 @@ import { pobSlotKo } from './pobSlots';
 import { usePobQuery } from './usePobQuery';
 
 export type PobBreakdownTarget =
-  | { kind: 'cell'; id: string; titleKo: string }
+  | { kind: 'cell'; id: string; titleKo: string; coordinate: Omit<SheetTarget,'skill'|'activeSkill'> }
   | { kind: 'stat'; stat: string; titleKo: string };
 
 export interface PobCalcsContext {
@@ -21,6 +22,7 @@ interface Props {
   store: AppStore;
   target: PobBreakdownTarget | null;
   calcContext?: PobCalcsContext;
+  pinSkill?: Pick<SheetTarget, 'skill'|'activeSkill'>;
   onClose: () => void;
   /** Shows a passive node on the tree. Tree sources become links when this is given. */
   onJumpNode?: (nodeId: string) => void;
@@ -66,7 +68,7 @@ function modUnit(mod: PobBreakdownMod): string {
   return mod.type === 'INC' || mod.type === 'MORE' ? '%' : '';
 }
 
-export function PobBreakdownDrawer({ store, target, calcContext, onClose, onJumpNode }: Props) {
+export function PobBreakdownDrawer({ store, target, calcContext, pinSkill, onClose, onJumpNode }: Props) {
   useDismiss(target !== null, onClose, '.pobx-drawer, .pobx-cell-btn, .pob-stat-cell');
   const drawerRef = useRef<HTMLElement>(null);
   const open = target !== null;
@@ -134,6 +136,18 @@ export function PobBreakdownDrawer({ store, target, calcContext, onClose, onJump
         </header>
 
         <div className="pobx-drawer-body">
+          {data && !missing && (target.kind === 'stat' || pinSkill) && (
+            <button className="btn btn-sm" type="button" onClick={() => {
+              if (target.kind === 'cell' && !pinSkill) return;
+              const pin = {
+                title: target.titleKo,
+                mode: calcContext?.mode ?? 'EFFECTIVE',
+                target: target.kind === 'stat' ? {stat:target.stat} : {...target.coordinate,...pinSkill!},
+              };
+              const ok = savePins([pin,...loadPins().filter(p=>JSON.stringify(p)!==JSON.stringify(pin))]);
+              store.pushToast(ok ? 'jade' : 'crimson', ok ? '계산 근거 고정' : '고정 실패', ok ? '비교 탭에서 최근 8개 항목을 양쪽 빌드로 계산할 수 있습니다.' : '저장 공간을 확인하세요.');
+            }}>비교 탭에 계산 근거 고정</button>
+          )}
           {query.loading && !data && (
             <p className="pobx-muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Loader2 size={13} className="spin" /> 계산 근거를 불러오는 중

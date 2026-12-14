@@ -1,0 +1,191 @@
+{
+  "at": "2026-12-14T06:22:31.053Z",
+  "app": "1.0.4",
+  "engine": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "system": [
+    "darwin",
+    "27.3.0",
+    "arm64",
+    "v26.13.1"
+  ],
+  "elapsedMs": 147419,
+  "inputs": {
+    "docs/evidence/1.0-readiness/pob025-siphoning-strike.xml": "8c932cb889000a7697a05a1e2d1dfdf44b61dbf99083128a5d36b05f0c41deee",
+    "src-tauri/pob2/pob2-bundle.bin": "1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5",
+    "public/data/pob2/1_0/poe2-tree.json": "eaa4af64e5631bc67f2f42e16ce5b6a89e27a4e36e3b6f0462f1f11a16137fb2",
+    "tests/roadmapPlay.test.ts": "5835ab4d2a571117466f30141fd5e55eaeccdb69dd7ae751998473dc8043ee2a",
+    "tests/roadmapGear.test.ts": "b39350cca29dcfccbd48fcd4043965b5ab484094f738d5434fea070930d6a133",
+    "tests/economyRoadmap.test.ts": "a978a6ff4f02fb2295f15e36beffab9b9ef6f218ac9f529608f9c1ded88f7c94",
+    "tests/fixtures/pob2-ko/expected.json": "cf8b1e22785d9e16e732f9d6fc1da63e1ce7219632479b33d6431c069bd447fb"
+  },
+  "guides": {
+    "roundtrips": 23,
+    "conversions": 0,
+    "passives": 2088,
+    "skills": 172,
+    "inventory_slots": 301,
+    "sha256": [
+      "087a9bdba8a2757306b4b496fbd9248228238d49e4cbc86b8fd82b88c5458138",
+      "0a946c26ad78505733897e7d87bd92c26e4336b490f7319eee64d21dc85cf84f",
+      "0d1d96be0e0dbabc4723a54583a7dabb5cf57dc1ff7ec9968e45731867855969",
+      "29c21ff4a7a2817279476d9935943309b5bbe35596669cde183f197d86fea49c",
+      "2a7124829154b99388d4626afce40cfeb29c3f843466c7ec6172a07a019b10a4",
+      "2df094685c424abe704ca90d9f7d6665d75afc41ca29d3a9347f80fde7586d6d",
+      "37f7f247ec439358f925ad329b6857a1d95f47461ad1cc0b777458bf12330f13",
+      "415a42f35d6727c0eda24dc423a29dcf98bb50c602b4e9680cc064aeb926b091",
+      "5d01f17284865a66a6072e59f7062ce51a967b50f97cb7a855f43bf41e202934",
+      "72c0474b51b64d3646deb76ce99278bbc4d88d0bf4337b8639727fd9be9f2b15",
+      "74cb172fcf8a8fc213a67696fccd87f1045c00f3a7a0d90f95d724b416aae5e7",
+      "7ee815693bdb2b554e08d4f9dde54cf927b5b445d00a553cd24c6c43f0434662",
+      "7eecaa8334e29d2a5f8264cd5c3c8812b629454a211d65373de61ff147444eeb",
+      "94d402000e7e619324b4d740bc918c46845ae63b13189eb92e6d2e3a9e8c2513",
+      "96bde3abb56843a76b101e86ca36640d5c04d4732d7c4a6d1a35da86ec5d421b",
+      "a19765110e2493fe51b27ce0447155803f4f7264146f787c5685e1b0b1153811",
+      "a48b4e4be9b4d9ef577d45947518e6dda39f7d3400c1990d2b704bcf16f675b6",
+      "ac968a57ea713656086ac26d9e93fb80af0e622fc5971d7db18933ad6f68e447",
+      "b17eb2730107bb47181fcb51c23f4c37cd2b3d4c6b85ce10eba0ef1973de3d5e",
+      "bd2c63b176a5d815308b16fbbb9a4fbf52c6a861e1042615254918c305d587cf",
+      "d376dbbac7c46454d9210c00a908e344b7d0c0ce85a0fced9040faa5ca3a4ede",
+      "e929ac9f293c97c5db5d1e0dc3bd8ec327c2d60cd32099af258c7f543473231d",
+      "f79b86dba1fc2c4622a49635994ac6d50e689e01c173b809ee57e3be1427c309"
+    ]
+  },
+  "examples": {
+    "roundtrips": 1,
+    "conversions": 11,
+    "passives": 0,
+    "skills": 1,
+    "inventory_slots": 2,
+    "sha256": [
+      "1d85500972f6dfa704316e39e6d70dbfff353c6429210245325f72730368ba02",
+      "20cedbf58903b3a58c16fa111bc0de7d59157d3d7528ddbac8217b8181fcf59d",
+      "61a0102879cc7046f726116b661af92564a3219825a8aa92dbbb7516d7f0e2d0",
+      "65fadeb5084d77df7693266ff87d5b10933ffd010ba5a798a0bff44cdf7f6144",
+      "7a88a4425f7fa77d7c1cc3cdb8bad66b3d3007dadd077f79c0083740c5454395",
+      "8184f3b00f07acb65fa1ce5629680b0ae50f2d7972029698d10a31135140b1cd",
+      "9b958c42cb0670c431c11b1bba3aaf305abe1cb13a22bd89404627c2ba1915c7",
+      "c96ab24755d3d035d77ff0402beadc8f31e201964c39cef3b1358b8da7b0a628",
+      "e1e1b30d9b883ea85caf1a5d7f8cbbd247f808914214df72f1be8f28138c7d4d",
+      "eb7a761b498a55ef3ee3a8467bb5302b9780c54f5378c293078959ddf36ac4a4",
+      "f2ecd052723f57977d2d9e1a12c497ab940a86e33bda32d07fad0d005f84fad4",
+      "f909ded11c3ef021419c56e4a8f1a462183bfbb3b6ef90c49ec3491cb96852dc"
+    ]
+  },
+  "xml": [
+    {
+      "path": "tests/fixtures/pob2-codec/ranger-deadeye-two-specs.xml",
+      "sha256": "7a07058d5137f8c0486ad6322affc800d99ab8c0f58a61930ca21272e9ccf1b5",
+      "numeric": 672,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2-codec/sorceress-stormweaver.xml",
+      "sha256": "17d8226014de92e1911ec17fabc93755ef234e70c06d1db9100709017ba7932e",
+      "numeric": 849,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2-codec/warrior-titan-weapon-set-1.xml",
+      "sha256": "75aec9650161a012930dfc22e2718859f5ef5b0e8f34c3ae03ab1c618ebb18dd",
+      "numeric": 661,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2-codec/warrior-titan-weapon-set-2.xml",
+      "sha256": "e3b43e26d56de36feb43a98cd4c3b6965f256586ea13b5e9f8d23b20c6fef3ab",
+      "numeric": 666,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/mercenary-tactician-explosiveshot.xml",
+      "sha256": "0a61375dd9345014ba5277fb3eed554876061d6c922e0f35a8900be9dc300415",
+      "numeric": 702,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/ranger-deadeye-lightningarrow.xml",
+      "sha256": "d3621c57374784f2d645abd6a4dead023ad4ccf7c8bcb3c13570737960f324f3",
+      "numeric": 692,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/sorceress-stormweaver-spark-es.xml",
+      "sha256": "42e7889444477d23a301f5a7a66ccda7dda743ad73360b21c53078a9a4b18759",
+      "numeric": 869,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/warrior-titan-boneshatter.xml",
+      "sha256": "f750d075d9041ca0af1705cbd25890df3393087a730c4c3bcf9752de71e5f8eb",
+      "numeric": 681,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/witch-infernalist-fireball.xml",
+      "sha256": "581fa2da9fdc3a1f80394c3c2171e57920d2bbe4ff054f004429e9fd0af1fa40",
+      "numeric": 853,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/witch-lich-essencedrain.xml",
+      "sha256": "00eb8ff4abcb2e33f6d9e8edf6eac3fcb4cedd7a815bd535836d4f9b353e2e81",
+      "numeric": 880,
+      "maxRelativeError": 0
+    },
+    {
+      "path": "tests/fixtures/pob2/witch-lich-skeletalwarrior.xml",
+      "sha256": "87ceafc41c9cce99cc01fb1d6f15f800a320bdaf4a9629d648bc7b236fb37ba7",
+      "numeric": 1448,
+      "maxRelativeError": 0
+    }
+  ],
+  "native": [
+    {
+      "gemLevel": 1,
+      "unbuffed": "9.8",
+      "effective": 2.45,
+      "warnings": [],
+      "skill": "Siphoning Strike"
+    },
+    {
+      "gemLevel": 10,
+      "unbuffed": "18.9",
+      "effective": 4.725,
+      "warnings": [
+        "You do not meet the Dexterity requirement of Siphoning Strike",
+        "You do not meet the Intelligence requirement of Siphoning Strike"
+      ],
+      "skill": "Siphoning Strike"
+    },
+    {
+      "gemLevel": 20,
+      "unbuffed": "30.8",
+      "effective": 7.7,
+      "warnings": [
+        "You do not meet the Dexterity requirement of Siphoning Strike",
+        "You do not meet the Intelligence requirement of Siphoning Strike"
+      ],
+      "skill": "Siphoning Strike"
+    },
+    {
+      "gemLevel": 31,
+      "unbuffed": "53.2",
+      "effective": 13.3,
+      "warnings": [
+        "You do not meet the Dexterity requirement of Siphoning Strike",
+        "You do not meet the Intelligence requirement of Siphoning Strike"
+      ],
+      "skill": "Siphoning Strike"
+    },
+    {
+      "gemLevel": 40,
+      "unbuffed": "82.6",
+      "effective": 20.65,
+      "warnings": [
+        "You do not meet the Dexterity requirement of Siphoning Strike",
+        "You do not meet the Intelligence requirement of Siphoning Strike"
+      ],
+      "skill": "Siphoning Strike"
+    }
+  ]
+}

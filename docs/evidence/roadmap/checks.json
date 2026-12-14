@@ -1,0 +1,445 @@
+{
+  "vitest": {
+    "numTotalTests": 1279,
+    "numPassedTests": 1227,
+    "numFailedTests": 0,
+    "numPendingTests": 52,
+    "numTodoTests": 0,
+    "success": true
+  },
+  "cli": [
+    {
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "desktop": [
+    {
+      "passed": 78,
+      "failed": 0,
+      "ignored": 2
+    }
+  ],
+  "semgrep": {
+    "scanned": 251,
+    "errors": [],
+    "findings": 0
+  },
+  "engine": "ok: 1278 files, 47487975 raw bytes, bundle 1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5, container 6633e5f325d2fdf1832901edcc19c2d9531a4b5289cdcd8d85ef5f64e84551a1",
+  "smoke": {
+    "guide-smoke.mjs": [
+      "PASS import: URL fallback, two stages, localized gems, support checks persist across reload",
+      "PASS vendor: both saved language variants match the selected life modifier",
+      "PASS export: official v1 .build contains author, ascendancy, skill/support links, ranges and inventory ids",
+      "PASS workstation: imported class, ascendancy and linked support are present in active build",
+      "PASS guide variants: a whole-page paste exports the displayed 1–14 range and its linked gems",
+      "PASS Titan: UI file import, v1 editor and download preserve all 34 passives, 4 skill groups and 9 inventory slots",
+      "PASS Titan edit: change one slot hint, reload and export; every other official field remains identical",
+      "PASS release guide: Korean launch skill, linked support, reload and blank vault build use the release data",
+      "PASS full vault: save, duplicate and new preserve all 50 builds and the current workstation",
+      "PASS native guide import: late previous folder scan is ignored; BOM guide opens from the selected folder"
+    ],
+    "official-character-smoke.mjs": [
+      "PASS official character: 0.5 native conversion, Korean 1.0 gems and gear, missing levels and passives, vault rollback/reload"
+    ],
+    "launch-data-smoke.mjs": [
+      "PASS offline tree: both Duelist starts, Lessons in War, and a recipe outside the displayed graph",
+      "PASS Brew Concoction 57141: switch from Explosive to Shattering 18940 and reload with only Shattering selected",
+      "PASS .build file import, editing, download, re-import and reload: Duelist2 AscendancyDuelist2Notable7 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater",
+      "PASS .build file import, editing, download, re-import and reload: Duelist1 AscendancyDuelist1StyleSelection2 Metadata/Items/Gems/SkillGemNullTrap Metadata/Items/Gem/SupportGemDeatheater",
+      "PASS manual Duelist selection resolves an unclassified guide against 1.0 and preserves the active calculator build",
+      "PASS filter clipboard: shield class, individual base, renamed target; retired base has no copy action"
+    ],
+    "master-at-arms-set3-smoke.mjs": [
+      "PASS Master at Arms browser smoke: explicit unlock, Set III persistence, Knight invalidation, gear preservation"
+    ]
+  },
+  "testFiles": {
+    "a2ui.test.ts": {
+      "passed": 8
+    },
+    "agent.test.ts": {
+      "passed": 26
+    },
+    "agentFullParity.test.ts": {
+      "passed": 1
+    },
+    "aiBridge.test.ts": {
+      "passed": 3
+    },
+    "aiCoach.test.ts": {
+      "passed": 24
+    },
+    "aiCoachEval.test.ts": {
+      "passed": 5,
+      "skipped": 1
+    },
+    "aiMarkdown.test.tsx": {
+      "passed": 7
+    },
+    "aiProposalDeletion.test.ts": {
+      "passed": 5
+    },
+    "aiProposalUi.test.tsx": {
+      "passed": 6
+    },
+    "aiWeaponSets.test.tsx": {
+      "passed": 10
+    },
+    "anchorSteiner.test.ts": {
+      "passed": 6
+    },
+    "appUpdater.test.ts": {
+      "passed": 5
+    },
+    "buildAuditCard.test.tsx": {
+      "passed": 3
+    },
+    "buildCalcBreakdown.test.ts": {
+      "passed": 13
+    },
+    "buildCompare.test.ts": {
+      "passed": 30
+    },
+    "buildConfig.test.ts": {
+      "passed": 18
+    },
+    "buildConfigCalc.test.ts": {
+      "passed": 14
+    },
+    "buildFloors.test.ts": {
+      "passed": 15
+    },
+    "buildGuideDownloads.test.ts": {
+      "passed": 4
+    },
+    "buildOptimizer.test.ts": {
+      "passed": 4
+    },
+    "buildPresets.test.ts": {
+      "passed": 78
+    },
+    "buildWhyAudit.test.ts": {
+      "passed": 5
+    },
+    "campaignReleaseReference.test.ts": {
+      "passed": 1,
+      "skipped": 1
+    },
+    "campaignZoneGuide.test.ts": {
+      "passed": 11
+    },
+    "cheatsheet.test.ts": {
+      "passed": 51
+    },
+    "coachSimulation.test.ts": {
+      "passed": 6
+    },
+    "communityHub.test.ts": {
+      "passed": 7
+    },
+    "craftData.test.ts": {
+      "passed": 6
+    },
+    "craftHotfixConsumers.test.ts": {
+      "passed": 8
+    },
+    "craftParityUi.test.tsx": {
+      "passed": 3
+    },
+    "craftPobIntegration.test.ts": {
+      "passed": 1
+    },
+    "craftPrices.test.ts": {
+      "passed": 2
+    },
+    "craftProbability.test.ts": {
+      "passed": 5
+    },
+    "craftProgram.test.ts": {
+      "passed": 5
+    },
+    "craftSimEngine.test.ts": {
+      "passed": 23
+    },
+    "craftToolsHotfix.test.ts": {
+      "passed": 1
+    },
+    "craftingReference.test.tsx": {
+      "passed": 4
+    },
+    "displayedEquipmentDefences.test.ts": {
+      "passed": 2
+    },
+    "economyRoadmap.test.ts": {
+      "passed": 13
+    },
+    "engines.test.ts": {
+      "passed": 17
+    },
+    "externalBuildCorpus.test.ts": {
+      "passed": 1,
+      "skipped": 43
+    },
+    "externalSources.test.ts": {
+      "passed": 11
+    },
+    "gggExchange.test.ts": {
+      "passed": 6,
+      "skipped": 1
+    },
+    "guideExport.test.ts": {
+      "passed": 17
+    },
+    "guideImportEngine.test.ts": {
+      "passed": 28
+    },
+    "guidePage.test.ts": {
+      "passed": 2
+    },
+    "invariants.property.test.ts": {
+      "passed": 14
+    },
+    "koreanItemCorpus.test.ts": {
+      "passed": 14
+    },
+    "launchTreeChoices.test.tsx": {
+      "passed": 9
+    },
+    "launchTreeClassOverrides.test.ts": {
+      "passed": 5
+    },
+    "launchTreeData.test.ts": {
+      "passed": 5
+    },
+    "listingCollection.test.ts": {
+      "passed": 6
+    },
+    "listingCollectionUi.test.tsx": {
+      "passed": 3
+    },
+    "listingEligibility.test.ts": {
+      "passed": 3
+    },
+    "listingPobIntegration.test.ts": {
+      "passed": 1
+    },
+    "listingSearch.test.ts": {
+      "passed": 22
+    },
+    "listingVerification.test.ts": {
+      "passed": 7
+    },
+    "listingVolume.test.ts": {
+      "passed": 1
+    },
+    "localBuildAuthoring.test.ts": {
+      "passed": 32
+    },
+    "ninjaMarketRows.test.ts": {
+      "passed": 3
+    },
+    "officialBuildV1.test.ts": {
+      "passed": 12
+    },
+    "officialCharacterImport.test.ts": {
+      "passed": 8
+    },
+    "officialCharacterImport10.test.ts": {
+      "passed": 24
+    },
+    "officialCharacterImportUi.test.tsx": {
+      "passed": 1
+    },
+    "officialLaunchData.test.ts": {
+      "passed": 3
+    },
+    "officialLaunchFilter.test.ts": {
+      "passed": 3
+    },
+    "officialLaunchFilterUi.test.tsx": {
+      "passed": 2
+    },
+    "officialLaunchGemGuide.test.tsx": {
+      "passed": 5
+    },
+    "partialShopCart.test.ts": {
+      "passed": 7
+    },
+    "passiveAllocationPlanner.test.ts": {
+      "passed": 11
+    },
+    "passiveVariantChoices.test.ts": {
+      "passed": 8
+    },
+    "patchModeTransitionUi.test.tsx": {
+      "passed": 2
+    },
+    "patchTreePreview.test.ts": {
+      "passed": 6
+    },
+    "pob2.test.ts": {
+      "passed": 16
+    },
+    "pob2Bridge.test.ts": {
+      "passed": 12
+    },
+    "pob2EngineParity.test.ts": {
+      "passed": 5
+    },
+    "pob2NativeVariants.test.ts": {
+      "passed": 2,
+      "skipped": 1
+    },
+    "pob2Parity10.test.tsx": {
+      "passed": 4
+    },
+    "pob2PassiveChoiceRehearsal.test.ts": {
+      "passed": 3,
+      "skipped": 1
+    },
+    "pob2ReleaseCoverageAudit.test.ts": {
+      "passed": 5
+    },
+    "pob2ReleaseWeaponMatrix.test.ts": {
+      "skipped": 1
+    },
+    "pob2Runtime10.test.ts": {
+      "passed": 28
+    },
+    "pob2ScopedDpsUi.test.tsx": {
+      "passed": 6
+    },
+    "pob2Scripts.test.ts": {
+      "passed": 14
+    },
+    "pob2Socketables10.test.ts": {
+      "passed": 7
+    },
+    "pob2SynergyBridge.test.ts": {
+      "passed": 4
+    },
+    "pob2VersionRouting.test.ts": {
+      "passed": 7
+    },
+    "pob2XmlCodec.test.ts": {
+      "passed": 41
+    },
+    "pob2XmlCodecEngine.test.ts": {
+      "passed": 5
+    },
+    "pob2XmlCodecHostile.test.ts": {
+      "passed": 35
+    },
+    "pob2XmlCodecLegacy.test.ts": {
+      "passed": 13
+    },
+    "pob2XmlCodecNative10.test.ts": {
+      "skipped": 1
+    },
+    "pobKoToEn.test.ts": {
+      "passed": 31
+    },
+    "pobLabelsKo.test.ts": {
+      "passed": 26
+    },
+    "pobrStandaloneRelease.test.ts": {
+      "skipped": 2
+    },
+    "roadmapAnoint.test.ts": {
+      "passed": 2
+    },
+    "roadmapCalculation.test.ts": {
+      "passed": 24
+    },
+    "roadmapCommunity.test.ts": {
+      "passed": 13
+    },
+    "roadmapGear.test.ts": {
+      "passed": 27
+    },
+    "roadmapPlay.test.ts": {
+      "passed": 11
+    },
+    "server.test.ts": {
+      "passed": 9
+    },
+    "shopBaseNames.test.ts": {
+      "passed": 2
+    },
+    "shopCart.test.ts": {
+      "passed": 9
+    },
+    "shopCartUi.test.tsx": {
+      "passed": 1
+    },
+    "shopGuide.test.tsx": {
+      "passed": 11
+    },
+    "shopPlan.test.tsx": {
+      "passed": 10
+    },
+    "shopWeapon.test.tsx": {
+      "passed": 6
+    },
+    "solvedExileParity.test.ts": {
+      "passed": 25
+    },
+    "spellIntrinsics.test.ts": {
+      "passed": 5
+    },
+    "spellIntrinsicsUi.test.tsx": {
+      "passed": 2
+    },
+    "squadView.test.tsx": {
+      "passed": 5
+    },
+    "thirdWeaponSet.test.ts": {
+      "passed": 4
+    },
+    "tos.test.ts": {
+      "passed": 6
+    },
+    "trade2Client.test.ts": {
+      "passed": 6
+    },
+    "tradeAppraisalWorkbench.test.tsx": {
+      "passed": 4
+    },
+    "tradeLedger.test.ts": {
+      "passed": 3
+    },
+    "tradeStatDictionary.test.tsx": {
+      "passed": 13
+    },
+    "uniqueMarketRates.test.ts": {
+      "passed": 9
+    },
+    "updateModal.test.tsx": {
+      "passed": 5
+    },
+    "vaultBatch.test.tsx": {
+      "passed": 1
+    },
+    "verifiedTreeData.test.ts": {
+      "passed": 5
+    },
+    "weaponSetPlanner.test.ts": {
+      "passed": 6
+    },
+    "wlBinaryLive.test.ts": {
+      "passed": 1
+    }
+  }
+}
