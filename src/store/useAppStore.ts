@@ -1055,6 +1055,42 @@ export function useAppStore() {
     [squadToken, serverUrl, refreshSquadData, pushToast],
   );
 
+  const syncSquadProgressFromClient = useCallback(async () => {
+    if (!squadToken || !squadUser) {
+      setAuthModalOpen(true);
+      pushToast('gold', '로그인 필요', '파티원에게 진행 상황을 동기화하려면 먼저 서버에 로그인하세요.');
+      return null;
+    }
+    const zoneLower = currentZone.trim().toLowerCase();
+    const matchedStep = INITIAL_CAMPAIGN_STEPS.find(
+      (s) =>
+        zoneLower &&
+        (s.zoneKo.toLowerCase() === zoneLower ||
+          s.zoneEn.toLowerCase() === zoneLower ||
+          zoneLower.includes(s.zoneKo.toLowerCase()) ||
+          zoneLower.includes(s.zoneEn.toLowerCase())),
+    );
+    const actMatch = currentZone.match(/(?:Act\s*|(\d)\s*막)(\d)?/i);
+    const inferredAct =
+      matchedStep?.act ??
+      (actMatch ? Math.max(1, Math.min(6, Number(actMatch[1] || actMatch[2] || squadUser.currentAct))) : squadUser.currentAct);
+    const nextLevel = Math.max(1, Math.min(100, Math.round(characterLevel || pob2State.level || squadUser.currentLevel)));
+    const nextBuild = (pob2State.buildName || squadUser.starterBuild).slice(0, 60);
+    const res = await squadApi.updateProfile(serverUrl, squadToken, {
+      starterBuild: nextBuild,
+      currentAct: inferredAct,
+      currentLevel: nextLevel,
+    });
+    setSquadUser(res.user);
+    setSquadMembers((prev) => prev.map((m) => (m.id === res.user.id ? res.user : m)));
+    pushToast(
+      'jade',
+      '진행 현황 동기화 완료',
+      `${res.user.currentAct}막 · ${res.user.currentLevel}Lv · ${currentZone}`,
+    );
+    return res.user;
+  }, [squadToken, squadUser, currentZone, characterLevel, pob2State.level, pob2State.buildName, serverUrl, pushToast]);
+
   const joinSquadRoom = useCallback(
     async (inviteCodeInput: string) => {
       if (!squadToken) {
@@ -3978,8 +4014,10 @@ export function useAppStore() {
     serverUrl,
     setServerUrl,
     squadUser,
+    squadToken,
     // True while a session token is held, including before the server has confirmed the user.
     hasSquadSession: squadToken !== '',
+    syncSquadProgressFromClient,
     datasets,
     activeDatasetId,
     syncStatus,

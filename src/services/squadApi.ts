@@ -1,4 +1,10 @@
 import type {
+  CommunityBudgetTier,
+  CommunityCommentRecord,
+  CommunityEntryKind,
+  CommunityEntryMetrics,
+  CommunityEntryRecord,
+  CommunityMetaSummary,
   LeagueOption,
   MarketRatesPayload,
   PublicShareRecord,
@@ -208,5 +214,99 @@ export const squadApi = {
       serverUrl,
       '/api/market/leagues',
     );
+  },
+  listCommunityEntries(
+    serverUrl: string,
+    params: {
+      kind?: CommunityEntryKind | 'all';
+      league?: string;
+      classId?: string;
+      ascendancyId?: string;
+      tag?: string;
+      budgetTier?: CommunityBudgetTier | 'all';
+      q?: string;
+      sort?: 'popular' | 'newest' | 'views' | 'dps';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    const qs = new URLSearchParams();
+    if (params.kind && params.kind !== 'all') qs.set('kind', params.kind);
+    if (params.league && params.league !== 'all') qs.set('league', params.league);
+    if (params.classId && params.classId !== 'all') qs.set('classId', params.classId);
+    if (params.ascendancyId && params.ascendancyId !== 'all') qs.set('ascendancyId', params.ascendancyId);
+    if (params.tag && params.tag !== 'all') qs.set('tag', params.tag);
+    if (params.budgetTier && params.budgetTier !== 'all') qs.set('budgetTier', params.budgetTier);
+    if (params.q?.trim()) qs.set('q', params.q.trim());
+    if (params.sort) qs.set('sort', params.sort);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    const q = qs.size ? `?${qs}` : '';
+    return apiRequest<{ entries: CommunityEntryRecord[]; total: number }>(
+      serverUrl,
+      `/api/community/entries${q}`,
+    );
+  },
+  getCommunityEntry(serverUrl: string, id: string) {
+    return apiRequest<{ entry: CommunityEntryRecord; comments: CommunityCommentRecord[] }>(
+      serverUrl,
+      `/api/community/entries/${encodeURIComponent(id)}`,
+    );
+  },
+  createCommunityEntry(
+    serverUrl: string,
+    payload: {
+      kind: CommunityEntryKind;
+      league?: string;
+      patch?: string;
+      title: string;
+      subtitle?: string;
+      authorName?: string;
+      classId?: string;
+      ascendancyId?: string;
+      mainSkill?: string;
+      tags?: string[];
+      budgetTier?: CommunityBudgetTier;
+      metrics?: CommunityEntryMetrics;
+      payload: Record<string, unknown>;
+      forkedFromId?: string | null;
+    },
+    token?: string,
+  ) {
+    return apiRequest<{ entry: CommunityEntryRecord }>(serverUrl, '/api/community/entries', {
+      method: 'POST',
+      token: token || undefined,
+      body: payload,
+    });
+  },
+  voteCommunityEntry(serverUrl: string, id: string, token?: string) {
+    return apiRequest<{ entryId: string; voted: boolean; votesCount: number }>(
+      serverUrl,
+      `/api/community/entries/${encodeURIComponent(id)}/vote`,
+      { method: 'POST', token: token || undefined },
+    );
+  },
+  addCommunityComment(
+    serverUrl: string,
+    id: string,
+    payload: { authorName?: string; body: string },
+    token?: string,
+  ) {
+    return apiRequest<{ comment: CommunityCommentRecord }>(
+      serverUrl,
+      `/api/community/entries/${encodeURIComponent(id)}/comments`,
+      { method: 'POST', token: token || undefined, body: payload },
+    );
+  },
+  reportCommunityEntry(serverUrl: string, id: string, reason: string, token?: string) {
+    return apiRequest<{ report: { id: string; entryId: string; reason: string; createdAt: string } }>(
+      serverUrl,
+      `/api/community/entries/${encodeURIComponent(id)}/report`,
+      { method: 'POST', token: token || undefined, body: { reason } },
+    );
+  },
+  getCommunityMeta(serverUrl: string, league?: string) {
+    const q = league && league !== 'all' ? `?league=${encodeURIComponent(league)}` : '';
+    return apiRequest<CommunityMetaSummary>(serverUrl, `/api/community/meta${q}`);
   },
 };

@@ -1,11 +1,17 @@
-import { useState } from 'react';
-import { Check, Copy, Download, Plus, Server, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Activity, Check, Copy, Download, Plus, RefreshCw, Server, Share2, Users } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
+import { analyzeSquadSynergy } from '../engine/squadSynergy';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { CommunityHubPanel } from './CommunityHubPanel';
+import { MetaDemandPanel } from './MetaDemandPanel';
+
+export type SquadSubTab = 'squad' | 'hub' | 'meta' | 'launch';
 
 interface SquadViewProps {
   store: AppStore;
+  initialSubTab?: SquadSubTab;
 }
 
 const SHARED_KIND_LABEL = {
@@ -16,23 +22,40 @@ const SHARED_KIND_LABEL = {
   cheat: '치트시트 메모',
 } as const;
 
-export function SquadView({ store }: SquadViewProps) {
-  const [subTab, setSubTab] = useState<'squad' | 'launch'>('squad');
+const PAGE_TITLES: Record<SquadSubTab, string> = {
+  squad: '파티 방 · 시너지 진단 · 공략 공유 보드',
+  hub: '1.0 커뮤니티 빌드 · 크래프팅 · 정규식 허브',
+  meta: '1.0 메타 분포 · 내 빌드 비교 · 이코노미 수요 분석',
+  launch: '1.0 오픈런 체크리스트 · 스타터 가이드',
+};
+
+export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
+  const [subTab, setSubTab] = useState<SquadSubTab>(initialSubTab);
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [newRoomName, setNewRoomName] = useState<string>('');
   const [joinCodeDraft, setJoinCodeDraft] = useState<string>('');
   const [roomActionBusy, setRoomActionBusy] = useState<boolean>(false);
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState<boolean>(false);
+
+  const sharedItems = store.sharedItems ?? [];
+  const squadMembers = store.squadMembers ?? [];
+  const launchChecklist = store.launchChecklist ?? [];
 
   const filteredShared =
     kindFilter === 'all'
-      ? store.sharedItems
-      : store.sharedItems.filter((item) => item.kind === kindFilter);
+      ? sharedItems
+      : sharedItems.filter((item) => item.kind === kindFilter);
 
-  const patchItems = store.launchChecklist.filter((c) => c.group === 'patch_5min');
-  const prepItems = store.launchChecklist.filter((c) => c.group === 'prep_5day');
-  const completedCount = store.launchChecklist.filter((c) => c.completed).length;
+  const synergy = useMemo(
+    () => analyzeSquadSynergy(squadMembers, sharedItems),
+    [squadMembers, sharedItems],
+  );
+
+  const patchItems = launchChecklist.filter((c) => c.group === 'patch_5min');
+  const prepItems = launchChecklist.filter((c) => c.group === 'prep_5day');
+  const completedCount = launchChecklist.filter((c) => c.completed).length;
 
   const isConnected = Boolean(store.squadUser);
   const hostDisplay = isConnected
@@ -43,9 +66,9 @@ export function SquadView({ store }: SquadViewProps) {
   const activeInviteCode = activeRoom?.inviteCode || null;
   const maxMembers = activeRoom?.maxMembers ?? 0;
   const memberCapLabel =
-    maxMembers > 0 ? `${store.squadMembers.length} / ${maxMembers}명` : `${store.squadMembers.length}명 (정원 무제한)`;
+    maxMembers > 0 ? `${squadMembers.length} / ${maxMembers}명` : `${squadMembers.length}명 (정원 무제한)`;
   const remainingLabel =
-    maxMembers > 0 ? `여유 슬롯 ${Math.max(0, maxMembers - store.squadMembers.length)}석` : '파티 정원 제한 없음';
+    maxMembers > 0 ? `여유 슬롯 ${Math.max(0, maxMembers - squadMembers.length)}석` : '파티 정원 제한 없음';
 
   const handleCopyInvite = async () => {
     if (!activeInviteCode) return;
@@ -85,13 +108,41 @@ export function SquadView({ store }: SquadViewProps) {
     }
   };
 
+  const handleSyncProgress = async () => {
+    if (syncBusy || !store.syncSquadProgressFromClient) return;
+    setSyncBusy(true);
+    try {
+      await store.syncSquadProgressFromClient();
+    } catch (err) {
+      store.pushToast('crimson', '진행 현황 동기화 실패', err instanceof Error ? err.message : String(err));
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleShareSnapshot = async () => {
+    if (!store.pob2State || !store.publishSharedItem) return;
+    const pob = store.pob2State;
+    const activeSkill =
+      pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
+    await store.publishSharedItem(
+      'snapshot',
+      pob.buildName || '내 빌드 스냅샷',
+      `${pob.classId} · ${pob.ascendancyId} Lv.${pob.level} · ${activeSkill?.nameKo ?? ''}`,
+      {
+        pob2State: pob,
+        mainSkill: activeSkill?.nameKo ?? '',
+        classId: pob.classId,
+        ascendancyId: pob.ascendancyId,
+      },
+    );
+  };
+
   return (
     <div className="view-container">
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">
-            {subTab === 'squad' ? '파티 방 · 공략 공유 보드' : '1.0 오픈런 체크리스트 · 스타터 가이드'}
-          </h1>
+          <h1 className="page-title">{PAGE_TITLES[subTab]}</h1>
           <div className="inline-summary">
             <span>
               동기화 상태{' '}
@@ -106,7 +157,7 @@ export function SquadView({ store }: SquadViewProps) {
             </span>
             <span className="inline-dot" />
             <span>
-              오픈런 준비 <strong className="num gold">{completedCount}/{store.launchChecklist.length}</strong>
+              오픈런 준비 <strong className="num gold">{completedCount}/{launchChecklist.length}</strong>
             </span>
           </div>
         </div>
@@ -124,8 +175,26 @@ export function SquadView({ store }: SquadViewProps) {
         </div>
       </div>
 
-      <nav className="page-tabbar" aria-label="파티 및 오픈런 전환">
+      <nav className="page-tabbar" aria-label="커뮤니티 및 파티 탭 전환">
         <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'hub'}
+            className={`underline-tab ${subTab === 'hub' ? 'active' : ''}`}
+            onClick={() => setSubTab('hub')}
+          >
+            커뮤니티 허브
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'meta'}
+            className={`underline-tab ${subTab === 'meta' ? 'active' : ''}`}
+            onClick={() => setSubTab('meta')}
+          >
+            메타 · 수요 분석
+          </button>
           <button
             type="button"
             role="tab"
@@ -133,7 +202,7 @@ export function SquadView({ store }: SquadViewProps) {
             className={`underline-tab ${subTab === 'squad' ? 'active' : ''}`}
             onClick={() => setSubTab('squad')}
           >
-            파티 · 공유 보드
+            파티 · 시너지
           </button>
           <button
             type="button"
@@ -147,15 +216,46 @@ export function SquadView({ store }: SquadViewProps) {
         </div>
       </nav>
 
-      {subTab === 'squad' ? (
+      {subTab === 'hub' ? (
+        <CommunityHubPanel store={store} />
+      ) : subTab === 'meta' ? (
+        <MetaDemandPanel store={store} />
+      ) : subTab === 'squad' ? (
         <>
           <div className="equal-split">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <section className="panel">
-                <div className="panel-header">
-                  <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
-                  <span className="panel-hint">{activeRoom ? activeRoom.name : '파티 방 기반 격리 동기화'}</span>
+                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
+                    <span className="panel-hint">{activeRoom ? activeRoom.name : '파티 방 기반 격리 동기화'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={syncBusy}
+                    onClick={() => void handleSyncProgress()}
+                    title="Client.txt 감지로 파악된 현재 구역/액트/레벨을 파티원 목록에 옵트인 동기화합니다"
+                  >
+                    <RefreshCw size={12} />
+                    {syncBusy ? '동기화 중...' : '현재 액트/구역/레벨 동기화'}
+                  </button>
                 </div>
+                {store.currentZone && (
+                  <div
+                    style={{
+                      padding: '6px 16px',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <span>현재 Client.txt 구역: <strong>{store.currentZone}</strong></span>
+                    <span className="num">Lv.{store.characterLevel ?? store.pob2State?.level ?? 1}</span>
+                  </div>
+                )}
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -166,14 +266,14 @@ export function SquadView({ store }: SquadViewProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {store.squadMembers.length === 0 ? (
+                    {squadMembers.length === 0 ? (
                       <tr>
                         <td colSpan={isConnected ? 4 : 3} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
                           아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 동기화 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
                         </td>
                       </tr>
                     ) : (
-                      store.squadMembers.map((m, idx) => (
+                      squadMembers.map((m, idx) => (
                         <tr key={m.id}>
                           <td className="cell-strong nowrap">{m.displayName}</td>
                           <td>{m.starterBuild}</td>
@@ -291,11 +391,23 @@ export function SquadView({ store }: SquadViewProps) {
                 className="panel-header"
                 style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
               >
-                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
                     파티 공용 공략 · 프리셋 공유
                   </h2>
-                  <span className="panel-hint">{filteredShared.length}건 공유됨</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="panel-hint">{filteredShared.length}건 공유됨</span>
+                    {store.pob2State && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => void handleShareSnapshot()}
+                      >
+                        <Share2 size={12} />
+                        내 빌드 스냅샷 공유
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="공유 항목 종류 필터">
                   {(['all', 'poi', 'regex', 'snapshot', 'build', 'cheat'] as const).map((k) => (
@@ -353,6 +465,64 @@ export function SquadView({ store }: SquadViewProps) {
               </div>
             </section>
           </div>
+
+          <section className="panel" aria-label="파티 시너지 및 중복 진단">
+            <div className="panel-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Activity size={16} style={{ color: 'var(--gold)' }} />
+                <h2 className="panel-title">파티 시너지 · 오라/저주 중복 진단</h2>
+              </div>
+              <span className="panel-hint">
+                분석 대상: 스냅샷 {synergy.analyzedSnapshots}건 · 멤버 {synergy.analyzedMembers}명
+              </span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {synergy.damageDistribution.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-muted)', marginRight: 4 }}>파티 피해 속성 분포:</span>
+                  {synergy.damageDistribution.map((bucket) => (
+                    <span key={bucket.type} className="meta-chip meta-chip-jade">
+                      {bucket.labelKo} {bucket.count}명 ({bucket.members.join(', ')})
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {synergy.recommendations.map((rec, idx) => (
+                  <div
+                    key={`${rec.titleKo}-${idx}`}
+                    style={{
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-input)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{rec.titleKo}</div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>{rec.detailKo}</div>
+                    </div>
+                    <span
+                      className={`tag ${
+                        rec.severity === 'warning'
+                          ? 'tag-crimson'
+                          : rec.severity === 'good'
+                            ? 'tag-jade'
+                            : 'tag-gold'
+                      }`}
+                    >
+                      {rec.severity === 'warning' ? '중복 주의' : rec.severity === 'good' ? '시너지 양호' : '추천'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
 
           <section className="panel" aria-label="개인 서버 동기화 현황">
             <div className="panel-header">

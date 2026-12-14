@@ -1,10 +1,12 @@
 import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows, marketReadFailed } from '../src/services/ninjaMarketRows.mjs';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createSquadDb, DEFAULT_SQUAD_ID } from './db.mjs';
+import { renderSharePreviewHtml } from './sharePreview.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DIST_DIR = path.resolve(__dirname, '..', 'dist');
@@ -482,15 +484,6 @@ function sendJson(res, status, data) {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   });
   res.end(payload);
-}
-
-function escapeHtml(raw) {
-  return String(raw ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function readJsonBody(req) {
@@ -1282,6 +1275,128 @@ export function createSquadServer(options = {}) {
         return;
       }
 
+      if (pathname === '/api/community/entries' && method === 'GET') {
+        const result = store.listCommunityEntries({
+          kind: url.searchParams.get('kind') || undefined,
+          league: url.searchParams.get('league') || undefined,
+          classId: url.searchParams.get('classId') || undefined,
+          ascendancyId: url.searchParams.get('ascendancyId') || undefined,
+          tag: url.searchParams.get('tag') || undefined,
+          budgetTier: url.searchParams.get('budgetTier') || undefined,
+          q: url.searchParams.get('q') || undefined,
+          sort: url.searchParams.get('sort') || 'popular',
+          limit: url.searchParams.get('limit') || 40,
+          offset: url.searchParams.get('offset') || 0,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/community/entries' && method === 'POST') {
+        if (!checkRateLimit(`community_post:${clientIp}`, 20)) {
+          sendJson(res, 429, { error: '커뮤니티 등록 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const authedUser = store.getUserByToken(getBearerToken(req));
+        const entry = store.createCommunityEntry({
+          kind: body.kind,
+          league: body.league,
+          patch: body.patch,
+          title: body.title,
+          subtitle: body.subtitle,
+          authorId: authedUser?.id ?? null,
+          authorName: authedUser?.displayName || body.authorName || '익명 유배자',
+          classId: body.classId,
+          ascendancyId: body.ascendancyId,
+          mainSkill: body.mainSkill,
+          tags: body.tags,
+          budgetTier: body.budgetTier,
+          metrics: body.metrics,
+          payload: body.payload,
+          forkedFromId: body.forkedFromId,
+        });
+        sendJson(res, 201, { entry });
+        return;
+      }
+
+      if (pathname === '/api/community/meta' && method === 'GET') {
+        const league = url.searchParams.get('league') || undefined;
+        sendJson(res, 200, store.getCommunityMetaSummary({ league }));
+        return;
+      }
+
+      const communityDetailMatch = pathname.match(/^\/api\/community\/entries\/([^/]+)$/);
+      if (communityDetailMatch && method === 'GET') {
+        const detail = store.getCommunityEntry(decodeURIComponent(communityDetailMatch[1]));
+        if (!detail) {
+          sendJson(res, 404, { error: '존재하지 않는 커뮤니티 게시글입니다.' });
+          return;
+        }
+        sendJson(res, 200, detail);
+        return;
+      }
+
+      const communityVoteMatch = pathname.match(/^\/api\/community\/entries\/([^/]+)\/vote$/);
+      if (communityVoteMatch && method === 'POST') {
+        if (!checkRateLimit(`community_vote:${clientIp}`, 40)) {
+          sendJson(res, 429, { error: '추천 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const entryId = decodeURIComponent(communityVoteMatch[1]);
+        const authedUser = store.getUserByToken(getBearerToken(req));
+        const ipHash = crypto.createHash('sha256').update(`${clientIp}|${inviteCode}`).digest('hex').slice(0, 24);
+        const voterKey = authedUser ? `user:${authedUser.id}` : `ip:${ipHash}`;
+        try {
+          const vote = store.voteCommunityEntry(entryId, voterKey);
+          sendJson(res, 200, vote);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sendJson(res, msg.includes('존재하지 않는') ? 404 : 400, { error: msg });
+        }
+        return;
+      }
+
+      const communityCommentMatch = pathname.match(/^\/api\/community\/entries\/([^/]+)\/comments$/);
+      if (communityCommentMatch && method === 'POST') {
+        if (!checkRateLimit(`community_comment:${clientIp}`, 20)) {
+          sendJson(res, 429, { error: '댓글 작성 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const entryId = decodeURIComponent(communityCommentMatch[1]);
+        const body = await readJsonBody(req);
+        const authedUser = store.getUserByToken(getBearerToken(req));
+        try {
+          const comment = store.addCommunityComment(entryId, {
+            authorName: authedUser?.displayName || body.authorName || '익명 유배자',
+            body: body.body,
+          });
+          sendJson(res, 201, { comment });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sendJson(res, msg.includes('존재하지 않는') ? 404 : 400, { error: msg });
+        }
+        return;
+      }
+
+      const communityReportMatch = pathname.match(/^\/api\/community\/entries\/([^/]+)\/report$/);
+      if (communityReportMatch && method === 'POST') {
+        if (!checkRateLimit(`community_report:${clientIp}`, 10)) {
+          sendJson(res, 429, { error: '신고 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const entryId = decodeURIComponent(communityReportMatch[1]);
+        const body = await readJsonBody(req);
+        try {
+          const report = store.reportCommunityEntry(entryId, body.reason);
+          sendJson(res, 201, { report });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          sendJson(res, msg.includes('존재하지 않는') ? 404 : 400, { error: msg });
+        }
+        return;
+      }
+
       if (pathname === '/api/auth/register' && method === 'POST') {
         if (!checkRateLimit(`auth:${clientIp}`, 30)) {
           sendJson(res, 429, { error: '인증 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
@@ -1427,6 +1542,34 @@ export function createSquadServer(options = {}) {
         return;
       }
 
+      const shortShareMatch = pathname.match(/^\/b\/([A-Za-z0-9_-]{4,32})\/?$/);
+      if (shortShareMatch && method === 'GET') {
+        const share = store.getPublicShare(shortShareMatch[1]);
+        if (!share) {
+          res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<!doctype html><html lang="ko"><meta charset="utf-8"><title>404 — 레이클라스트 수첩</title><body style="background:#0c0e13;color:#eef1f7;font-family:sans-serif;padding:40px;"><h1>공유 링크를 찾을 수 없습니다</h1><p>존재하지 않거나 만료된 공유 링크입니다.</p></body></html>');
+          return;
+        }
+        if (url.searchParams.get('format') === 'raw') {
+          const p = share.payload && typeof share.payload === 'object' ? share.payload : {};
+          const rawText = String(p.pob2Code || p.code || p.regex || p.recipe || p.note || p.content || JSON.stringify(p, null, 2));
+          res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(rawText);
+          return;
+        }
+        const proto = trustProxy ? String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim() : 'http';
+        const origin = req.headers.host ? `${proto}://${req.headers.host}` : '';
+        const nonce = crypto.randomBytes(16).toString('hex');
+        const html = renderSharePreviewHtml(share, origin, { nonce });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(html);
+        return;
+      }
+
       const resolvedDist = path.resolve(distDir);
       let decodedPath = '/';
       try {
@@ -1444,18 +1587,6 @@ export function createSquadServer(options = {}) {
         filePath = path.join(resolvedDist, 'index.html');
       }
       if (!fs.existsSync(filePath)) {
-        const shortShareMatch = pathname.match(/^\/b\/([A-Za-z0-9_-]{4,32})\/?$/);
-        if (shortShareMatch) {
-          const share = store.getPublicShare(shortShareMatch[1]);
-          if (share) {
-            const snippet = String(share.payload?.code || share.payload?.regex || '').slice(0, 4000);
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-            res.end(
-              `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(share.title)} — 레이클라스트 수첩</title></head><body><h1>${escapeHtml(share.title)}</h1><p>${escapeHtml(share.subtitle)} (${escapeHtml(share.authorName)})</p><pre>${escapeHtml(snippet)}</pre></body></html>`,
-            );
-            return;
-          }
-        }
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('프론트엔드 빌드 파일(dist/index.html)이 없습니다. npm run build를 먼저 실행하세요.');
         return;
