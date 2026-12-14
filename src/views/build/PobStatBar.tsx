@@ -191,6 +191,14 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
     hasPreciseOutputs: Boolean(precise),
   });
   const treeLabel = (view.calculationTreeVersion ?? store.pob2Bundle?.tree.version ?? POB2_TREE_VERSION).replaceAll('_', '.');
+  const runtimeLabelKo =
+    view.runtime === 'web_wasm'
+      ? '웹 WASM'
+      : view.runtime === 'server_pob2'
+        ? '서버 PoB2'
+        : view.runtime === 'tauri_luajit'
+          ? '데스크톱'
+          : '';
   const fullDps = pobNum(precise?.player, 'FullDPS');
   const busy = view.state === 'calculating';
 
@@ -212,7 +220,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
           >
             <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
             {trustTier === 'pob2_native' ? 'PoB2 1.0 정밀 계산' : 'PoB2 정밀 계산'}
-            <span className="pob-engine-meta num">{treeLabel} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+            <span className="pob-engine-meta num">{runtimeLabelKo ? `${runtimeLabelKo} · ` : ''}{treeLabel} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
           </span>
         ) : incomplete ? (
           <span className="pob-engine-chip" title="1.0.0.1 클라이언트에서 교차 검증한 주 스탯셋 계수 범위입니다.">

@@ -1530,8 +1530,157 @@ const SURVIVAL: CheatSheet = {
   sources: [SRC.defenceMaxroll, SRC.waystonesDb, SRC.monsterModsDb, SRC.deathRecap, SRC.patch100],
 };
 
+const APP_WORKFLOW_SHORTCUTS: CheatSheet = {
+  id: 'app-workflow-shortcuts',
+  nameKo: '앱 단축키 · 인게임 워크플로 치트시트',
+  nameEn: 'App Shortcuts & In-Game Workflow Cheatsheet',
+  category: 'basics',
+  summaryKo:
+    '레이클라스트 수첩의 모든 단축키, GGG ToS 3.30.0 안전 규칙, 그리고 매핑→덤프 정산→감정→빌드 업그레이드까지 가장 빠른 실전 동선을 한눈에 정리했습니다.',
+  patch: '1.0.0',
+  verification: 'verified',
+  zoneKeywords: [],
+  keyFacts: [
+    { label: '명령 팔레트', value: 'Ctrl+K' },
+    { label: 'AI 코치 서랍', value: 'Ctrl+L' },
+    { label: '퀵 치트시트', value: '? 키 (입력창 밖)' },
+    { label: '포커스 단축키', value: '기본 꺼짐 (옵트인)' },
+    { label: 'ToS 원칙', value: '클립보드 자동 감시·게임 입력 0건' },
+  ],
+  sections: [
+    {
+      id: 'shortcut-table',
+      titleKo: '단축키 한눈에 보기',
+      kind: 'table',
+      table: {
+        columns: ['단축키', '기능', '활성 조건', 'ToS 안전 비고'],
+        rows: [
+          ['Ctrl + K', '전역 명령 팔레트 열기/닫기', '항상 활성 (앱 포커스 시)', '앱 내부 탐색 전용'],
+          ['Ctrl + L', 'AI 빌드 코치 서랍 토글', '항상 활성 (앱 포커스 시)', '클립보드·거래소 자동 접근 없음'],
+          ['?', '1.0 퀵 치트시트 모달 열기', '입력창 외부 포커스 시', '보스 MaxHit · 단축키 · 제작 즉시 확인'],
+          ['Alt + Shift + A', '거래소·아이템 감정 화면 전환', '감정 패널 옵트인 시', '자동 복사 없음 · Ctrl+V 수동 붙여넣기'],
+          ['Alt + Shift + H', '컴팩트 HUD 모드 토글', '감정 패널 옵트인 시', '세컨드 모니터 최소 폭 오버레이'],
+          ['Alt + Shift + C', '1.0 치트시트 탭 즉시 이동', '감정 패널 옵트인 시', '포커스 이동 전용'],
+          ['Alt + Shift + M', '맵 파밍 수익 대시보드 이동', '감정 패널 옵트인 시', '경로석·석판·덤프 정산 즉시 접근'],
+        ],
+      },
+    },
+    {
+      id: 'workflow-steps',
+      titleKo: '실전 4단계 파밍 · 성장 루프',
+      kind: 'steps',
+      entries: [
+        row('wf-1', '1단계 · 정규식 & 1.0 필터 준비', '정규식 탭에서 [내 빌드 자동 추천]과 [250자 압축]으로 경로석 위험 모드를 제외하고, 5단계 AST 필터 + 시세 자동 티어링으로 .filter 파일을 받습니다.'),
+        row('wf-2', '2단계 · 경로석·석판 원-페이스트', '캠페인·맵핑 탭의 수익 대시보드에 경로석/선구자 석판을 붙여넣어 빌드 위험 여부와 다회 석판 분할 원가를 자동 기록합니다.'),
+        row('wf-3', '3단계 · 덤프 일괄 정산 & 6단계 감정 큐', '파밍 후 덤프 탭 아이템을 한 번에 붙여넣어 잭팟 분리 Ex/hr를 집계하고, 6단계 분류 큐(신성급/고가/중가/업그레이드/재련/상점행)로 정리합니다.'),
+        row('wf-4', '4단계 · PoB2 파레토 업그레이드 & 공식 Trade2 검색', '빌드 거래소 탭에서 PoB2 부족 저항·DPS 가중치를 반영한 공식 Trade2 직행 링크를 열어 매물을 비교하고 장착합니다.'),
+      ],
+    },
+  ],
+  sources: [SRC.patch100, SRC.defenceMaxroll],
+};
+
+const CRAFT_CURRENCY_MATRIX_10: CheatSheet = {
+  id: 'craft-currency-matrix-10',
+  nameKo: '1.0 제작 화폐 · 징조(오멘) · 에센스 퀵 매트릭스',
+  nameEn: '1.0 Crafting Currency, Omen & Essence Quick Matrix',
+  category: 'league',
+  summaryKo:
+    'PoE 2 1.0 제작 시 가장 자주 참조하는 핵심 오브·징조(Omen)·에센스·액체감정·분열·재조합·정복자 약병의 역할과 최적 사용 시점을 요약했습니다.',
+  patch: '1.0.0',
+  verification: 'partial',
+  zoneKeywords: [],
+  keyFacts: [
+    { label: '최상위 베이스', value: 'iLv 81~82+ 확인' },
+    { label: '분열(Fracture)', value: '희귀 4모드 이상 고정 시도' },
+    { label: '징조(Omen)', value: '소지품 보관 상태에서 자동 발동' },
+    { label: '재조합(Recomb)', value: '접두/접미 분리 후 합성' },
+  ],
+  sections: [
+    {
+      id: 'craft-table',
+      titleKo: '1.0 핵심 제작 수단 매트릭스',
+      kind: 'table',
+      table: {
+        columns: ['분류', '대표 아이템', '핵심 효과', '최적 사용 타이밍'],
+        rows: [
+          ['기본 승급', '진화 · 증강 · 제왕의 오브', '일반→마법(1~2줄)→희귀(3줄)', 'iLv 81+ 고티어 1~2옵션 베이스 출발 시'],
+          ['타깃 추가', '에센스 · 상급 에센스', '특정 태그(생명/속도/원소 등) 확정 부여', '마법→희귀 승급 시 원하는 핵심 1줄 고정'],
+          ['접사 고정', '분열의 오브 (Fracturing Orb)', '희귀(4줄+) 속성 중 1줄을 영구 고정', 'T1 물리%/+스킬/이속35% 확보 후 안전 제작 시작'],
+          ['안전 제거', '소멸의 오브 + 좌/우측 소멸 징조', '접두 또는 접미 측에서만 무작위 1줄 제거', '한쪽(접두/접미)이 완성된 상태에서 반대쪽 정리'],
+          ['저티어 교체', '카오스 오브 + 깎아내기 징조 (Whittling)', '아이템 레벨 요구치가 가장 낮은 모드를 우선 교체', '고티어 4~5줄이 완성되고 최하위 1줄만 바꿀 때'],
+          ['이중 추가', '엑잘티드 오브 + 대승급 징조', '엑잘 1회 사용으로 접사 2줄 동시 추가', '빈 접사가 2줄 이상이고 엑잘 단가가 높을 때'],
+          ['성유/목걸이', '액체 감정 (Distilled Emotions)', '목걸이에 패시브 주요 노드 1개 성유 부여', '트리 경로가 먼 핵심 주요 노드 절약'],
+          ['1.0 정복자', '정복자 혈액 약병 · 재련', '혈액 벼림(Bloodforged) 특수 접미사 부여', '엔드게임 최종 슬롯 마감 단계'],
+        ],
+      },
+    },
+    {
+      id: 'craft-tips',
+      titleKo: '손해 줄이는 제작 체크리스트',
+      kind: 'tips',
+      entries: [
+        row('cr-ilvl', '항상 iLv 먼저 확인', '목표 T1 접사가 열리는 최소 아이템 레벨(주로 iLv 81~82)을 먼저 확인하세요. 레벨이 부족하면 1,000번 돌려도 나오지 않습니다.', { severity: 'fatal' }),
+        row('cr-buy', 'P90 비용 vs 거래소 매물가 비교', '평균(기대값)은 제작이 싸 보여도 P90 최악 비용이 거래소 매물가의 1.35배를 넘으면 즉시 구매가 안전합니다.', { severity: 'best' }),
+      ],
+    },
+  ],
+  sources: [SRC.patch100, SRC.conquerorsDb, SRC.ritualDb],
+};
+
+const ENDGAME_WAYSTONE_TABLET_10: CheatSheet = {
+  id: 'endgame-waystone-tablet-10',
+  nameKo: '1.0 경로석 · 석판 · 세케마 유물 퀵 치트시트',
+  nameEn: '1.0 Waystone, Tablet & Sekhema Relic Quick Cheatsheet',
+  category: 'mechanic',
+  summaryKo:
+    'T15+ 경로석에서 반드시 걸러야 할 치명 모드, 1.0 지도 장치 3슬롯 석판 조합, 세케마 4층 명예 저항 세팅을 30초 안에 확인합니다.',
+  patch: '1.0.0',
+  verification: 'partial',
+  zoneKeywords: ['waystone', 'tablet', 'sekhema', '경로석', '석판', '세케마'],
+  keyFacts: [
+    { label: '경로석 1순위 제외', value: '저항 관통 · -최대저항 · 회복감폭' },
+    { label: '1.0 석판 슬롯', value: '0~2모드 1슬롯 / 3~5모드 2슬롯 / 6모드 3슬롯' },
+    { label: '세케마 필수 캡', value: '명예 저항 75% (유물 합산)' },
+    { label: '정규식 한도', value: 'PoE 2 검색창 최대 250자' },
+  ],
+  sections: [
+    {
+      id: 'ws-danger-table',
+      titleKo: '빌드별 경로석 즉시 회피(리롤) 모드',
+      kind: 'table',
+      table: {
+        columns: ['경로석 위험 모드', '가장 치명적인 빌드', '정규식 제외 키워드(KO / EN)'],
+        rows: [
+          ['몬스터 원소 저항 관통', '모든 빌드 (특히 저항 상한 의존)', '!관통 / !penetr'],
+          ['플레이어 최대 저항 -%', '모든 빌드 (원소 피해 1.5~2배 급증)', '!최대.*저항 / !mum.*re'],
+          ['생명력·ES 회복 속도 감폭', 'ES 재충전·재생·흡수 빌드', '!회복 속도 / !less recovery'],
+          ['불타는 지대 (Burning Ground)', '에너지 보호막(ES) 재충전 빌드', '!불타는 지대 / !burning ground'],
+          ['플레이어 방어도 감폭', '방어도 중심 워리어·타이탄', '!방어도.*감폭 / !less armour'],
+          ['플레이어 회피 감폭', '회피 중심 레인저·몽크', '!회피.*감폭 / !less evasion'],
+          ['몬스터 상태이상 한계치 증가', '중독·출혈·점화·동결 주력 빌드', '!상태 이상 한계 / !ailment threshold'],
+        ],
+      },
+    },
+    {
+      id: 'sekhema-quick',
+      titleKo: '세케마 4층(자로크) 유물 & 은혜 우선순위',
+      kind: 'take',
+      entries: [
+        row('sek-hres', '명예 저항 75% 캡 최우선', '유물 옵션으로 명예 저항을 75%까지 먼저 채우면 1~4층 명예 피해가 1/4로 줄어듭니다.', { severity: 'best' }),
+        row('sek-merchant', '상인 선택지 + 성수 할인 조합', '상인 선택지 추가 유물 + 은혜 50% 할인 조합은 3~4층에서 피해 +50%/이동속도 +40% 은혜를 안정적으로 확보합니다.', { severity: 'good' }),
+        row('sek-avoid', '절대 금지 고통(Affliction)', '명예 회복 불가, 은혜 획득 불가, 방어/회피/ES 0, 무작위 방 이동은 보스전 실패의 1순위 원인입니다.', { severity: 'fatal' }),
+      ],
+    },
+  ],
+  sources: [SRC.waystonesDb, SRC.tabletsDb, SRC.sekhemasDb, SRC.patch100],
+};
+
 export const CHEAT_SHEETS: CheatSheet[] = [
+  APP_WORKFLOW_SHORTCUTS,
   CONQUERORS,
+  CRAFT_CURRENCY_MATRIX_10,
+  ENDGAME_WAYSTONE_TABLET_10,
   BREACH,
   RITUAL,
   DELIRIUM,

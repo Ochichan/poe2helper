@@ -12,6 +12,8 @@ import './campaignGuide.css';
 import { DeathAnalysisPanel } from './DeathAnalysisPanel';
 import { CampaignSessionPanel } from '../components/CampaignSessionPanel';
 import { MapRunLedgerPanel } from '../components/MapRunLedgerPanel';
+import { MapProfitDashboard } from './MapProfitDashboard';
+import { CampaignPaceAndLayoutPanel } from '../components/CampaignPaceAndLayoutPanel';
 
 interface CampaignViewProps {
   store: AppStore;
@@ -459,6 +461,8 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             ))}
           </section>
+
+          <CampaignPaceAndLayoutPanel store={store} />
         </>
       )}
 
@@ -599,6 +603,8 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             </section>
           </div>
+
+          <MapProfitDashboard store={store} />
 
           <section className="panel" aria-label="1.0 아틀라스 석판 단계별 가이드">
             <div className="panel-header">

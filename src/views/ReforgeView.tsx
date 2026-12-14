@@ -29,6 +29,7 @@ import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { MarketCategory } from '../types/poe2';
 import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
 import { TradeAppraisalWorkbench } from '../components/TradeAppraisalWorkbench';
+import { CraftProgramBuilder } from '../components/CraftProgramBuilder';
 
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
@@ -316,8 +317,15 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       {db && <Suspense fallback={<p role="status">작업대를 여는 중입니다.</p>}>
         {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}
           onChange={select} onSimulate={() => setSubTab('craft')} />}
-        {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'}>
+        {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'} style={{ display: subTab === 'craft' ? 'grid' : undefined, gap: 14 }}>
           <CraftSimPanel store={store} db={db} selection={selection} onChangeSelection={select} />
+          <CraftProgramBuilder
+            db={db}
+            baseId={selection.baseId || db.bases[0]?.id || ''}
+            ilvl={selection.ilvl || 82}
+            targetModIds={selection.targetModIds}
+            prices={store.marketRates.craftPrices ?? {}}
+          />
         </div>}
       </Suspense>}
 

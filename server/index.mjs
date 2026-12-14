@@ -6,6 +6,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createSquadDb, DEFAULT_SQUAD_ID } from './db.mjs';
+import { createMarketArchive } from './marketArchive.mjs';
+import { createServerPob2Compute } from './pob2Compute.mjs';
 import { renderSharePreviewHtml } from './sharePreview.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -619,6 +621,14 @@ export function createSquadServer(options = {}) {
   });
 
   const checkRateLimit = createRateLimiter(disableRateLimit);
+  const marketArchivePath =
+    options.marketArchivePath ??
+    (options.dbPath && options.dbPath !== ':memory:' ? `${options.dbPath}.market.sqlite` : ':memory:');
+  const marketArchive = createMarketArchive(marketArchivePath);
+  const pob2Compute = createServerPob2Compute({
+    enabled: options.enableServerPob2 ?? process.env.ENABLE_SERVER_POB2 === '1',
+    bundleDir: options.pob2BundleDir,
+  });
   const fetchImpl = options.fetchFn ?? fetch;
   const marketCacheByLeague = new Map();
   const uniqueMarketCacheByLeague = new Map();
@@ -1165,14 +1175,63 @@ export function createSquadServer(options = {}) {
           maxSquadMembers: store.maxSquadMembers,
           inviteRequired: Boolean(inviteCode),
           publicSharesEnabled: true,
+          serverPob2Enabled: pob2Compute.enabled,
         });
+        return;
+      }
+
+      if (pathname === '/api/pob2/status' && method === 'GET') {
+        sendJson(res, 200, pob2Compute.status());
+        return;
+      }
+
+      if (pathname === '/api/pob2/calc' && method === 'POST') {
+        if (!pob2Compute.enabled) {
+          sendJson(res, 503, { error: '서버 PoB2 계산 기능이 비활성화되어 있습니다 (ENABLE_SERVER_POB2=1 필요).' });
+          return;
+        }
+        if (!checkRateLimit(`pob2:${clientIp}`, 20)) {
+          sendJson(res, 429, { error: 'PoB2 서버 계산 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        try {
+          const reply = await pob2Compute.call(body.method, body.args ?? '{}');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(reply);
+        } catch (err) {
+          const code = err && typeof err === 'object' && 'statusCode' in err ? Number(err.statusCode) : 500;
+          sendJson(res, code, { error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 
       if (pathname === '/api/market/rates' && method === 'GET') {
         const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
         const rates = await getMarketRates(league, url.searchParams.get('expanded') === '1');
+        if (rates?.isLive) {
+          try {
+            marketArchive.recordRatesPayload(rates);
+          } catch {
+            // Never block live rate responses on archive write failure.
+          }
+        }
         sendJson(res, 200, rates);
+        return;
+      }
+
+      if (pathname === '/api/market/history' && method === 'GET') {
+        const league = url.searchParams.get('league') || 'Conquerors of Wraeclast';
+        const itemId = url.searchParams.get('item') || '';
+        const days = Number(url.searchParams.get('days') || 30);
+        if (!itemId) {
+          sendJson(res, 200, { league, items: marketArchive.listArchivedItems(league) });
+          return;
+        }
+        sendJson(res, 200, marketArchive.queryHistory({ league, itemId, days }));
         return;
       }
 
@@ -1613,7 +1672,12 @@ export function createSquadServer(options = {}) {
     }
   });
 
-  return { server, store };
+  server.on('close', () => {
+    pob2Compute.close();
+    marketArchive.close();
+  });
+
+  return { server, store, pob2Compute, marketArchive };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

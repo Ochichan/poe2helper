@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
 import { EconomySnapshotPanel } from '../components/EconomySnapshotPanel';
+import { StashDiffPanel } from '../components/StashDiffPanel';
 import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
 import {
@@ -893,6 +894,8 @@ export function CommandView({ store }: CommandViewProps) {
               </div>
             </div>
           </section>
+
+          <StashDiffPanel store={store} />
         </>
       )}
     </div>

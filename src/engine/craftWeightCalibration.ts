@@ -1,0 +1,174 @@
+/**
+ * Bayesian Affix Weight Calibration, Shareable Craft Program Codec, and
+ * Craft Expected/P50/P90 vs Buy Decision Evaluator (WP-19 & WP-20).
+ */
+import type { CraftProgramNode } from './craftProgramEngine';
+import { binomialWilsonInterval, type ProbabilityInterval } from './craftStatistics';
+
+export interface AffixCalibrationInput {
+  modId: string;
+  priorWeight: number;
+  totalPoolWeight: number;
+  /** Effective prior strength (pseudo-trials, default 20) controlling how fast user logs move posterior. */
+  priorStrength?: number;
+  observedHits: number;
+  observedTrials: number;
+}
+
+export interface AffixCalibrationResult {
+  modId: string;
+  priorProb: number;
+  observedProb: number | null;
+  posteriorProb: number;
+  priorWeight: number;
+  calibratedWeight: number;
+  deltaPct: number;
+  confidence95: ProbabilityInterval;
+  observedTrials: number;
+}
+
+/**
+ * Beta-Binomial conjugate update for an affix's spawn weight from user craft trial logs:
+ *   Prior: Beta(alpha0 = p0 * k, beta0 = (1 - p0) * k)
+ *   Posterior mean: (alpha0 + hits) / (k + trials)
+ * Converts posterior probability back into an equivalent affix pool weight keeping other mods fixed.
+ */
+export function calibrateAffixWeightFromTrials(input: AffixCalibrationInput): AffixCalibrationResult {
+  const k = Math.max(1, input.priorStrength ?? 20);
+  const priorWeight = Math.max(1, input.priorWeight);
+  const poolWeight = Math.max(priorWeight + 1, input.totalPoolWeight);
+  const otherWeight = poolWeight - priorWeight;
+  const priorProb = priorWeight / poolWeight;
+
+  const trials = Math.max(0, Math.floor(input.observedTrials));
+  const hits = Math.max(0, Math.min(trials, Math.floor(input.observedHits)));
+  const alpha0 = priorProb * k;
+  const posteriorProb = Math.min(0.999, Math.max(0.0001, (alpha0 + hits) / (k + trials)));
+
+  // Convert posterior probability back to equivalent weight: w / (w + otherWeight) = p => w = otherWeight * p / (1 - p)
+  const calibratedWeight = Math.max(1, Math.round((otherWeight * posteriorProb) / (1 - posteriorProb)));
+  const deltaPct = Number((((calibratedWeight - priorWeight) / priorWeight) * 100).toFixed(1));
+
+  return {
+    modId: input.modId,
+    priorProb: Number(priorProb.toFixed(6)),
+    observedProb: trials > 0 ? Number((hits / trials).toFixed(6)) : null,
+    posteriorProb: Number(posteriorProb.toFixed(6)),
+    priorWeight,
+    calibratedWeight,
+    deltaPct,
+    confidence95: trials > 0 ? binomialWilsonInterval(hits, trials) : { low: priorProb, high: priorProb, halfWidth: 0 },
+    observedTrials: trials,
+  };
+}
+
+export interface CraftProgramSharePayload {
+  v: 1;
+  titleKo: string;
+  baseId: string;
+  ilvl: number;
+  targetModIds: string[];
+  program: CraftProgramNode[];
+}
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(code: string): string {
+  const padded = code.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((code.length + 3) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+export function encodeCraftProgramCode(payload: CraftProgramSharePayload): string {
+  return `WLCRAFT1:${toBase64Url(JSON.stringify(payload))}`;
+}
+
+export function decodeCraftProgramCode(code: string): CraftProgramSharePayload | null {
+  const trimmed = code.trim();
+  if (!trimmed.startsWith('WLCRAFT1:')) return null;
+  try {
+    const parsed = JSON.parse(fromBase64Url(trimmed.slice('WLCRAFT1:'.length))) as CraftProgramSharePayload;
+    if (parsed.v !== 1 || !parsed.baseId || !Array.isArray(parsed.program)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface CraftVsBuyComparison {
+  verdict: 'craft_clear' | 'craft_risky' | 'buy_clear' | 'insufficient_data';
+  headlineKo: string;
+  expectedSavingsEx: number | null;
+  p90OverrunEx: number | null;
+  dpsGainPerExCraft: number | null;
+  dpsGainPerExBuy: number | null;
+}
+
+export function evaluateCraftVsBuyDecision(input: {
+  craftExpectedEx: number | null;
+  craftP50Ex: number | null;
+  craftP90Ex: number | null;
+  buyMarketEx: number | null;
+  pobDpsGainPct?: number | null;
+}): CraftVsBuyComparison {
+  const { craftExpectedEx, craftP90Ex, buyMarketEx, pobDpsGainPct } = input;
+  if (
+    craftExpectedEx === null ||
+    buyMarketEx === null ||
+    !Number.isFinite(craftExpectedEx) ||
+    !Number.isFinite(buyMarketEx) ||
+    buyMarketEx <= 0
+  ) {
+    return {
+      verdict: 'insufficient_data',
+      headlineKo: '제작 기대 비용과 거래소 매물가를 모두 입력하면 손익을 판정합니다.',
+      expectedSavingsEx: null,
+      p90OverrunEx: null,
+      dpsGainPerExCraft: null,
+      dpsGainPerExBuy: null,
+    };
+  }
+
+  const expectedSavingsEx = Number((buyMarketEx - craftExpectedEx).toFixed(1));
+  const p90OverrunEx = craftP90Ex !== null ? Number((craftP90Ex - buyMarketEx).toFixed(1)) : null;
+  const dpsGainPerExCraft =
+    pobDpsGainPct && craftExpectedEx > 0 ? Number((pobDpsGainPct / craftExpectedEx).toFixed(3)) : null;
+  const dpsGainPerExBuy =
+    pobDpsGainPct && buyMarketEx > 0 ? Number((pobDpsGainPct / buyMarketEx).toFixed(3)) : null;
+
+  if (expectedSavingsEx > buyMarketEx * 0.12 && (p90OverrunEx === null || p90OverrunEx <= buyMarketEx * 0.35)) {
+    return {
+      verdict: 'craft_clear',
+      headlineKo: `직접 제작 우위 — 평균 ${expectedSavingsEx} Ex 절감 (P90 리스크 양호)`,
+      expectedSavingsEx,
+      p90OverrunEx,
+      dpsGainPerExCraft,
+      dpsGainPerExBuy,
+    };
+  }
+  if (expectedSavingsEx > 0) {
+    return {
+      verdict: 'craft_risky',
+      headlineKo: `평균은 제작이 ${expectedSavingsEx} Ex 저렴하나, P90 최악 시 매물가 대비 +${p90OverrunEx ?? 0} Ex 초과 위험`,
+      expectedSavingsEx,
+      p90OverrunEx,
+      dpsGainPerExCraft,
+      dpsGainPerExBuy,
+    };
+  }
+  return {
+    verdict: 'buy_clear',
+    headlineKo: `거래소 즉시 구매 우위 — 직접 제작이 평균 ${Math.abs(expectedSavingsEx)} Ex 더 비쌈`,
+    expectedSavingsEx,
+    p90OverrunEx,
+    dpsGainPerExCraft,
+    dpsGainPerExBuy,
+  };
+}

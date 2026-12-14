@@ -8,6 +8,7 @@ import type {
 } from '../types/poe2';
 import { BUILD_PRESETS, type BuildPreset } from './buildPresets';
 import { STARTER_REGEX_PRESETS } from './regexData';
+import curatedBenchmarksRaw from './curatedBenchmarks10.json';
 
 export const CLASS_NAME_KO: Record<string, string> = {
   Witch: '위치',
@@ -520,9 +521,133 @@ const CURATED_CRAFT_AND_CHEAT_ENTRIES: CommunityEntryRecord[] = [
   },
 ];
 
+interface MeasuredBenchmarkFile {
+  pobCommit: string;
+  entries: Record<
+    string,
+    {
+      fixture: string;
+      className: string;
+      ascendClassName: string;
+      level: number;
+      mainSkill: string;
+      dps: number;
+      ehp: number;
+      life: number;
+      es: number;
+      eleResPct: number;
+      chaosResPct: number;
+      physMaxHit: number;
+      measurementMethod: string;
+    }
+  >;
+}
+
+const MEASURED_BENCHMARKS = curatedBenchmarksRaw as MeasuredBenchmarkFile;
+
+const ALL_27_ASCENDANCY_STARTER_SEEDS: ReadonlyArray<{
+  classId: string;
+  ascendancyId: string;
+  mainSkill: string;
+  titleKo: string;
+  subtitleKo: string;
+  budgetTier: CommunityBudgetTier;
+  tags: string[];
+  guideSourceUrl: string;
+  fixtureKey?: string;
+}> = [
+  { classId: 'Witch', ascendancyId: 'Infernalist', mainSkill: '화염구 (Fireball)', titleKo: '인퍼널리스트 화염구 · 악마 변신 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 화염구 원거리 스타터.', budgetTier: 'starter', tags: ['화염', '주문', '1.0', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'witch-infernalist-fireball' },
+  { classId: 'Witch', ascendancyId: 'Blood Mage', mainSkill: '뼈 감옥 · 출혈 주문', titleKo: '블러드 메이지 생명력 스택 치명타 주문 스타터', subtitleKo: '생명력 잔여물 회복과 주문 치명타 스케일링 기반 1.0 스타터.', budgetTier: 'budget', tags: ['생명력', '치명타', '주문', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Witch', ascendancyId: 'Lich', mainSkill: '정수 흡수 (Essence Drain)', titleKo: '리치 정수 흡수 · 카오스 지속피해 ES 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 저자본 안전 맵핑 카오스 DoT 스타터.', budgetTier: 'starter', tags: ['카오스', 'DoT', 'ES', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'witch-lich-essencedrain' },
+  { classId: 'Witch', ascendancyId: 'Abyssal Lich', mainSkill: '해골 전사 (Skeletal Warrior)', titleKo: '어비설 리치 심연 소환수 · 해골 군단 스타터', subtitleKo: 'PoB2 실측 소환수 픽스처 기반 원버튼 보스/맵핑 스타터.', budgetTier: 'starter', tags: ['소환수', '해골', 'ES', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'witch-lich-skeletalwarrior' },
+  { classId: 'Ranger', ascendancyId: 'Deadeye', mainSkill: '번개 화살 (Lightning Arrow)', titleKo: '데드아이 번개 화살 · 고속 맵핑 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 최상위 클리어 속도 활 스타터.', budgetTier: 'starter', tags: ['활', '번개', '회피', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'ranger-deadeye-lightningarrow' },
+  { classId: 'Ranger', ascendancyId: 'Pathfinder', mainSkill: '독성 혼합물 (Poisonous Concoction)', titleKo: '패스파인더 중독 확산 · 고속 캠페인 레이서', subtitleKo: '무기 의존도가 낮아 리그 오픈런 속도가 빠른 중독 스타터.', budgetTier: 'starter', tags: ['중독', '플라스크', '오픈런', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Duelist', ascendancyId: 'Master at Arms', mainSkill: '무기 전환 연격 (Weapon Swap Melee)', titleKo: '1.0 듀얼리스트 무기의 달인 · 무기 세트 3 전환 스타터', subtitleKo: '1.0 신규 클래스 듀얼리스트의 검·방패/양손 스위칭 특화 스타터.', budgetTier: 'starter', tags: ['듀얼리스트', '무기전환', '근접', '1.0신규'], guideSourceUrl: 'https://maxroll.gg/poe2/news/path-of-exile-2-the-master-at-arms-ascendancy-reveal' },
+  { classId: 'Duelist', ascendancyId: 'Knight', mainSkill: '성채 방패 강타 (Shield Strike)', titleKo: '1.0 듀얼리스트 나이트 · 막기/방어도 탱커 스타터', subtitleKo: '높은 막기 확률과 물리 최대 피격 기반의 안정적인 하드코어 친화 스타터.', budgetTier: 'starter', tags: ['듀얼리스트', '막기', '방어도', '1.0신규'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Shadow', ascendancyId: 'Assassin', mainSkill: '단검 치명타 · 코인 기믹', titleKo: '1.0 쉐도우 암살자 · 치명타 단검 코인 스타터', subtitleKo: '1.0 신규 쉐도우 암살자의 치명타·코인 기믹 폭딜 스타터.', budgetTier: 'budget', tags: ['쉐도우', '단검', '치명타', '1.0신규'], guideSourceUrl: 'https://maxroll.gg/poe2/news/poe-2s-assassin-more-gameplay-and-coin-mechanic-reveal' },
+  { classId: 'Shadow', ascendancyId: 'Infiltrator', mainSkill: '그림자 함정 · 카오스 연타', titleKo: '1.0 쉐도우 침투자 · 회피/함정 기동 스타터', subtitleKo: '높은 회피와 상태이상 누적에 특화된 1.0 쉐도우 전직.', budgetTier: 'starter', tags: ['쉐도우', '회피', '상태이상', '1.0신규'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Warrior', ascendancyId: 'Titan', mainSkill: '뼈 분쇄 (Boneshatter)', titleKo: '타이탄 뼈 분쇄 · 기절 강타 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 대형 물리 타격 및 기절 폭파 스타터.', budgetTier: 'starter', tags: ['철퇴', '기절', '물리', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'warrior-titan-boneshatter' },
+  { classId: 'Warrior', ascendancyId: 'Warbringer', mainSkill: '선조 토템 · 함성 강타', titleKo: '워브링어 함성/토템 방어구 파괴 스타터', subtitleKo: '방어구 완전 파괴 + 토템 안전 딜링 기반 보스 특화 스타터.', budgetTier: 'starter', tags: ['토템', '함성', '방어도', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Warrior', ascendancyId: 'Smith of Kitava', mainSkill: '용암 균열 강타', titleKo: '키타바의 대장장이 · 화염 최대저항 탱커 스타터', subtitleKo: '화염 저항 전환과 자가 제작 갑옷 노드 기반 고생존 스타터.', budgetTier: 'starter', tags: ['화염', '최대저항', '생존', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Sorceress', ascendancyId: 'Stormweaver', mainSkill: '스파크 (Spark)', titleKo: '스톰위버 스파크 · 이중 감전 ES 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 최상위 범용 주문 스타터.', budgetTier: 'starter', tags: ['번개', '주문', 'ES', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'sorceress-stormweaver-spark-es' },
+  { classId: 'Sorceress', ascendancyId: 'Chronomancer', mainSkill: '혜성 · 시간 정지 쿨다운 초기화', titleKo: '크로노맨서 시간 정지 · 혜성 폭딜 스타터', subtitleKo: '보스 패턴 정지와 재사용 대기시간 초기화 중심 유틸/폭딜 전직.', budgetTier: 'budget', tags: ['냉기', '쿨다운', '보스', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Sorceress', ascendancyId: 'Disciple of Varashta', mainSkill: '바라쉬타 지팡이 · 집중 주문', titleKo: '바라쉬타의 제자 · 지팡이/집중구 스타터', subtitleKo: '원소 전환과 에너지 보호막 효율을 극대화한 1.0 소서리스 전직.', budgetTier: 'budget', tags: ['주문', 'ES', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Huntress', ascendancyId: 'Amazon', mainSkill: '번개 창 (Lightning Spear)', titleKo: '아마존 명중→치명타 번개 창 스타터', subtitleKo: '초과 명중률을 치명타 확률로 전환하는 고효율 창 스타터.', budgetTier: 'starter', tags: ['창', '치명타', '명중', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Huntress', ascendancyId: 'Spirit Walker', mainSkill: '정령 투창 · 원소 공명', titleKo: '스피릿 워커 정령 공명 · 원소 창 스타터', subtitleKo: '정신력 기반 원소 버프와 기동력에 강점을 둔 헌트리스 전직.', budgetTier: 'starter', tags: ['창', '정신력', '원소', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Huntress', ascendancyId: 'Ritualist', mainSkill: '출혈 투창 · 반지 3슬롯', titleKo: '리추얼리스트 반지 3슬롯 스케일링 스타터', subtitleKo: '추가 반지 슬롯과 장신구 효과 증폭으로 엔드게임 잠재력이 높은 전직.', budgetTier: 'mid', tags: ['장신구', '출혈', '엔드게임', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Mercenary', ascendancyId: 'Tactician', mainSkill: '폭발 사격 (Explosive Shot)', titleKo: '택티션 폭발 사격 · 핀/배너 석궁 스타터', subtitleKo: 'PoB2 실측 픽스처 기반 안정적인 석궁 광역 폭발 스타터.', budgetTier: 'starter', tags: ['석궁', '화염', '제어', 'PoB2실측'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides', fixtureKey: 'mercenary-tactician-explosiveshot' },
+  { classId: 'Mercenary', ascendancyId: 'Witchhunter', mainSkill: '갈바닉 파편 · 처형 석궁', titleKo: '위치헌터 집중 파괴 · 마법 방패 석궁 스타터', subtitleKo: '보스 방어막 파괴와 폭발 처치로 맵 클리어가 쾌적한 스타터.', budgetTier: 'starter', tags: ['석궁', '처치폭발', '맵핑', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Mercenary', ascendancyId: 'Gemling Legionnaire', mainSkill: '스탯 스택 · 전 속성 석궁', titleKo: '젬링 리저네어 퀄리티/스탯 스택 올라운더', subtitleKo: '젬 슬롯·퀄리티·능력치 보너스를 극대화하는 엔드게임 확장형 전직.', budgetTier: 'mid', tags: ['스탯스택', '석궁', '엔드게임', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Monk', ascendancyId: 'Invoker', mainSkill: '얼음 강타 · 폭풍의 종', titleKo: '인보커 얼음 강타 · 폭풍의 종 육척봉 스타터', subtitleKo: '동결 제어와 정신력 자동 확보로 밸런스가 뛰어난 근접 1티어 스타터.', budgetTier: 'starter', tags: ['육척봉', '냉기', '회피ES', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Monk', ascendancyId: 'Acolyte of Chayula', mainSkill: '어둠 화염 · 카오스 육척봉', titleKo: '차율라의 수행자 · 카오스 추가피해/ES 흡수 스타터', subtitleKo: '차율라의 불꽃과 즉시 마나/ES 흡수를 활용하는 고유 메커니즘 전직.', budgetTier: 'budget', tags: ['카오스', '육척봉', 'ES흡수', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Monk', ascendancyId: 'Martial Artist', mainSkill: '맨손/격투 연타', titleKo: '마샬 아티스트 고속 연격 · 콤보 스타터', subtitleKo: '연계 타격 배율과 기동성 중심의 1.0 몽크 전직.', budgetTier: 'starter', tags: ['몽크', '연격', '회피', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Druid', ascendancyId: 'Oracle', mainSkill: '자연 주문 · 예지 치명타', titleKo: '오라클 예지 주문 · 자연 원소 스타터', subtitleKo: '드루이드 주문 치명타 및 예지 버프 중심 원거리 스타터.', budgetTier: 'starter', tags: ['드루이드', '주문', '원소', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+  { classId: 'Druid', ascendancyId: 'Shaman', mainSkill: '겨울의 눈 · 토템 원소', titleKo: '샤먼 토템/정신력 원소 리액터 스타터', subtitleKo: '높은 정신력 풀과 토템 안정성 기반 보스·맵핑 균형형 스타터.', budgetTier: 'starter', tags: ['드루이드', '토템', '정신력', '1.0'], guideSourceUrl: 'https://maxroll.gg/poe2/build-guides' },
+];
+
+function buildAll27AscendancyEntries(): CommunityEntryRecord[] {
+  const existingAsc = new Set<string>([
+    DEFAULT_VARASHTA_CURATED_ENTRY.ascendancyId,
+    ...BUILD_PRESETS.map((p) => p.ascendancyId),
+  ]);
+  const out: CommunityEntryRecord[] = [];
+  for (let i = 0; i < ALL_27_ASCENDANCY_STARTER_SEEDS.length; i += 1) {
+    const seed = ALL_27_ASCENDANCY_STARTER_SEEDS[i];
+    const measured = seed.fixtureKey ? MEASURED_BENCHMARKS.entries[seed.fixtureKey] : undefined;
+    // Always include PoB2-measured fixtures + any ascendancy not already represented by BUILD_PRESETS
+    if (!measured && existingAsc.has(seed.ascendancyId)) continue;
+    out.push({
+      id: `curated-10-${seed.ascendancyId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      kind: 'build',
+      league: 'Conquerors of Wraeclast',
+      patch: '1.0.0',
+      title: seed.titleKo,
+      subtitle: seed.subtitleKo,
+      authorId: null,
+      authorName: measured ? `PoB2 실측 (${MEASURED_BENCHMARKS.pobCommit.slice(0, 7)})` : '레이클라스트 1.0 큐레이션',
+      classId: seed.classId,
+      ascendancyId: seed.ascendancyId,
+      mainSkill: seed.mainSkill,
+      tags: seed.tags,
+      budgetTier: seed.budgetTier,
+      metrics: measured
+        ? {
+            dps: measured.dps,
+            ehp: measured.ehp,
+            life: measured.life,
+            es: measured.es,
+            eleResPct: measured.eleResPct,
+            chaosResPct: measured.chaosResPct,
+            physMaxHit: measured.physMaxHit,
+            completeDpsAvailable: true,
+          }
+        : {
+            dps: null,
+            ehp: null,
+            life: null,
+            es: null,
+            completeDpsAvailable: false,
+          },
+      payload: {
+        guideSourceUrl: seed.guideSourceUrl,
+        measurementMethod: measured ? measured.measurementMethod : 'unmeasured_starter_template',
+        pobCommit: measured ? MEASURED_BENCHMARKS.pobCommit : null,
+      },
+      forkedFromId: null,
+      votesCount: measured ? 95 - i : 60 - i,
+      views: measured ? 1200 - i * 20 : 640 - i * 10,
+      createdAt: '2026-12-12T05:00:00.000Z',
+      updatedAt: '2026-12-14T00:00:00.000Z',
+      isCurated: true,
+    });
+  }
+  return out;
+}
+
 export const CURATED_COMMUNITY_ENTRIES: CommunityEntryRecord[] = [
   DEFAULT_VARASHTA_CURATED_ENTRY,
   ...BUILD_PRESETS.map((preset, idx) => buildEntryFromPreset(preset, idx)),
+  ...buildAll27AscendancyEntries(),
   ...buildCuratedRegexEntries(),
   ...CURATED_CRAFT_AND_CHEAT_ENTRIES,
 ];

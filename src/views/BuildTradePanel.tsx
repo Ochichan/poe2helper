@@ -17,6 +17,7 @@ import type { PobItemSwapPower } from '../types/pobPrecise';
 import { ListingCollectionPanel } from '../components/ListingCollectionPanel';
 import { TradeLiveRanker } from '../components/TradeLiveRanker';
 import { TradeStatSearch } from '../components/TradeStatSearch';
+import { buildPob2WeightedTradeQuery } from '../engine/pob2TradeWeightQuery';
 import { fmtCompact, fmtSigned, pobNum } from './build/pobFormat';
 
 interface BuildTradePanelProps {
@@ -88,6 +89,19 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     const override = compareSlotOverride === 'auto' ? undefined : compareSlotOverride;
     return comparePastedItemAgainstSlot(bundle.tree, bundle.gems, bundle.socketables, pob, pasteDraft, override);
   }, [bundle, report?.calculation.completeDpsAvailable, pob, pasteDraft, compareSlotOverride]);
+
+  const weightedTradeQuery = useMemo(
+    () =>
+      buildPob2WeightedTradeQuery({
+        slotId,
+        league: store.selectedLeague,
+        state: pob,
+        report,
+        preciseOutputs: store.pobPrecise.view.outputs,
+        maxExaltPrice: maxExalt,
+      }),
+    [slotId, store.selectedLeague, pob, report, store.pobPrecise.view.outputs, maxExalt],
+  );
 
   const buildRegex = useMemo(() => {
     if (!report) return null;
@@ -649,6 +663,33 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
           </div>
         </section>
       </div>
+
+      <section className="panel" aria-label="PoB2 가중치 공식 Trade2 검색 URL 생성기">
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div>
+            <h3 className="panel-title">PoB2 스탯 가중치 → 공식 Trade2 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
+            <p className="panel-hint" style={{ margin: '4px 0 0' }}>
+              활성 빌드의 부족 저항·방어 구조·주력 스킬을 반영해 공식 `weight` 가중합 쿼리를 즉시 생성합니다.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.kakaoUrl)}>
+              <ExternalLink size={13} /> 카카오 공식 Trade2 열기
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.globalUrl)}>
+              <ExternalLink size={13} /> 글로벌 공식 Trade2 열기
+            </button>
+          </div>
+        </div>
+        <div className="panel-body" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span className="tag tag-gold">최소 가중합 {weightedTradeQuery.minWeightedSum} · 최대 {weightedTradeQuery.maxExaltPrice} Ex</span>
+          {weightedTradeQuery.weights.map((w) => (
+            <span key={w.statId} className="tag">
+              {w.labelKo} ×{w.weight}
+            </span>
+          ))}
+        </div>
+      </section>
 
       <ListingCollectionPanel
         key={store.selectedLeague}

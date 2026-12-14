@@ -361,6 +361,7 @@ export type PobEngineState = 'unavailable' | 'idle' | 'calculating' | 'ready' | 
 export interface PobPreciseView {
   revision?: string;
   engine: 'pob2';
+  runtime?: 'tauri_luajit' | 'web_wasm' | 'server_pob2' | 'dev_bridge' | 'none';
   state: PobEngineState;
   available: boolean;
   stale: boolean;

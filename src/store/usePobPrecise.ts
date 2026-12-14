@@ -191,6 +191,7 @@ export function usePobPrecise(state: Pob2BuildState, bundle: LoadedPob2Bundle | 
       setEngineTreeVersion(version);
       setView((v) => ({
         ...v,
+        runtime: status.runtime,
         pobCommit: status.pobCommit,
         calculationTreeVersion: status.calculationTreeVersion ?? null,
         error: v.error ?? status.lastError,

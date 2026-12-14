@@ -1,0 +1,123 @@
+/**
+ * Campaign Speedrun Split Pace & Personal Best (PB) Delta Engine (WP-26).
+ * Compares live campaign session splits against target speedrun benchmarks and
+ * personal bests per Act 1–6 (ahead green / gold split / behind crimson).
+ */
+import type { CampaignSessionSplit } from '../types/poe2';
+
+export interface ActPaceTarget {
+  act: 1 | 2 | 3 | 4 | 5 | 6;
+  labelKo: string;
+  /** Target cumulative time in seconds from campaign start to finish of this Act. */
+  targetCumulativeSec: number;
+}
+
+export interface ActSplitPaceRow {
+  act: 1 | 2 | 3 | 4 | 5 | 6;
+  labelKo: string;
+  targetSec: number;
+  pbSec: number | null;
+  currentSec: number | null;
+  deltaVsTargetSec: number | null;
+  deltaVsPbSec: number | null;
+  status: 'gold_pb' | 'ahead' | 'behind' | 'pending';
+}
+
+export interface CampaignPaceSummary {
+  rows: ActSplitPaceRow[];
+  completedActs: number;
+  currentElapsedSec: number;
+  projectedTotalSec: number | null;
+  targetTotalSec: number;
+}
+
+/** Realistic fast-league-start 6-Act target splits (total ~5h 30m = 19,800s). */
+export const DEFAULT_CAMPAIGN_PACE_TARGETS: readonly ActPaceTarget[] = [
+  { act: 1, labelKo: '1막 완료', targetCumulativeSec: 2700 }, // 45m
+  { act: 2, labelKo: '2막 완료', targetCumulativeSec: 6000 }, // 1h 40m
+  { act: 3, labelKo: '3막 완료', targetCumulativeSec: 9600 }, // 2h 40m
+  { act: 4, labelKo: '4막 완료', targetCumulativeSec: 13200 }, // 3h 40m
+  { act: 5, labelKo: '5막 완료', targetCumulativeSec: 16500 }, // 4h 35m
+  { act: 6, labelKo: '6막 완료 (맵핑 진입)', targetCumulativeSec: 19800 }, // 5h 30m
+];
+
+const ACT_END_ZONE_HINTS: Record<1 | 2 | 3 | 4 | 5 | 6, RegExp> = {
+  1: /ogham manor|오검 저택|vastiri outskirts|바스티리 외곽/i,
+  2: /dreadnought|드레드노트|ziggurat encampment|지구라트 야영지/i,
+  3: /black chambers|검은 방|kingsmarch|킹스마치/i,
+  4: /act 4|4막|ngamakanui|응아마카누이|karui/i,
+  5: /act 5|5막|oriath|오리아스|cathedral|대성당/i,
+  6: /act 6|6막|atlas|아틀라스|ziggurat refuge|은신처/i,
+};
+
+export function computeCampaignSplitPace(input: {
+  splits: readonly CampaignSessionSplit[];
+  pbByAct?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6, number>>;
+  targets?: readonly ActPaceTarget[];
+}): CampaignPaceSummary {
+  const targets = input.targets ?? DEFAULT_CAMPAIGN_PACE_TARGETS;
+  const pbByAct = input.pbByAct ?? {};
+
+  // Compute cumulative elapsed time across splits
+  let runningTotal = 0;
+  const completedAtByAct = new Map<number, number>();
+  for (const s of input.splits) {
+    runningTotal += Math.max(0, s.correctedElapsedSec ?? s.elapsedSec);
+    for (const act of [1, 2, 3, 4, 5, 6] as const) {
+      if (!completedAtByAct.has(act) && ACT_END_ZONE_HINTS[act].test(s.zone)) {
+        completedAtByAct.set(act, runningTotal);
+      }
+    }
+  }
+
+  let lastCompletedAct = 0;
+  let lastDeltaVsTarget = 0;
+
+  const rows: ActSplitPaceRow[] = targets.map((t) => {
+    const cur = completedAtByAct.get(t.act) ?? null;
+    const pb = typeof pbByAct[t.act] === 'number' ? pbByAct[t.act]! : null;
+    const deltaVsTargetSec = cur !== null ? Math.round(cur - t.targetCumulativeSec) : null;
+    const deltaVsPbSec = cur !== null && pb !== null ? Math.round(cur - pb) : null;
+
+    let status: ActSplitPaceRow['status'] = 'pending';
+    if (cur !== null) {
+      lastCompletedAct = t.act;
+      lastDeltaVsTarget = deltaVsTargetSec ?? 0;
+      if (deltaVsPbSec !== null && deltaVsPbSec < 0) status = 'gold_pb';
+      else if ((deltaVsTargetSec ?? 0) <= 0) status = 'ahead';
+      else status = 'behind';
+    }
+
+    return {
+      act: t.act,
+      labelKo: t.labelKo,
+      targetSec: t.targetCumulativeSec,
+      pbSec: pb,
+      currentSec: cur !== null ? Math.round(cur) : null,
+      deltaVsTargetSec,
+      deltaVsPbSec,
+      status,
+    };
+  });
+
+  const targetTotalSec = targets[targets.length - 1]?.targetCumulativeSec ?? 19800;
+  const projectedTotalSec =
+    lastCompletedAct > 0 ? Math.max(runningTotal, Math.round(targetTotalSec + lastDeltaVsTarget)) : null;
+
+  return {
+    rows,
+    completedActs: completedAtByAct.size,
+    currentElapsedSec: Math.round(runningTotal),
+    projectedTotalSec,
+    targetTotalSec,
+  };
+}
+
+export function formatSignedSplitDelta(deltaSec: number | null): string {
+  if (deltaSec === null) return '—';
+  const sign = deltaSec > 0 ? '+' : deltaSec < 0 ? '-' : '';
+  const abs = Math.abs(Math.round(deltaSec));
+  const m = Math.floor(abs / 60);
+  const s = abs % 60;
+  return `${sign}${m}:${String(s).padStart(2, '0')}`;
+}

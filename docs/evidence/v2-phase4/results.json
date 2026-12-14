@@ -1,0 +1,85 @@
+{
+  "phase": "v2-phase4-ecosystem-party-ai-qa",
+  "generatedAt": "2026-12-14T10:32:00Z",
+  "workPackages": ["WP-23", "WP-24", "WP-25", "WP-26", "WP-27", "WP-28"],
+  "stackBase": "feat/v2-phase3-db-craft-economy-cheatsheet (bb0c4f6)",
+  "environment": {
+    "node": "v26.13.1",
+    "platform": "darwin-arm64",
+    "pob2Commit": "868135ae"
+  },
+  "featureProofs": {
+    "wp23_curatedStarters": {
+      "classesCovered": 10,
+      "ascendanciesCovered": 27,
+      "pob2MeasuredBuilds": 11,
+      "benchmarkCatalogFile": "src/data/curatedBenchmarks10.json",
+      "verifier": "node scripts/measure-curated-benchmarks.mjs --verify"
+    },
+    "wp24_metaBatchImport": {
+      "module": "src/engine/metaBatchImport.ts",
+      "vaultStore": "meta_samples",
+      "quadrants": ["core_must_have", "hidden_gem", "meta_trap", "skip"],
+      "supportsBuildJsonAndPob2Xml": true
+    },
+    "wp25_partySynergy": {
+      "module": "src/engine/partyPobSim.ts",
+      "component": "src/components/PartySynergySimPanel.tsx",
+      "mountedIn": "src/views/SquadView.tsx",
+      "roles": 6,
+      "buffCatalogCount": 18,
+      "conflictDetection": ["duplicate_aura", "curse_limit", "duplicate_mark"],
+      "twoClientSquadHttpSyncVerified": true
+    },
+    "wp26_campaignPaceAndLayout": {
+      "layoutData": "src/data/campaignLayoutHints.ts",
+      "splitEngine": "src/engine/campaignSplitPace.ts",
+      "component": "src/components/CampaignPaceAndLayoutPanel.tsx",
+      "mountedIn": "src/views/CampaignView.tsx",
+      "layoutZonesCovered": 10,
+      "actsCovered": [1, 2, 3, 4, 5, 6]
+    },
+    "wp27_aiMcpTools": {
+      "addedReadOnlyTools": [
+        "generate_build_filter_preview",
+        "advise_waystone_regex",
+        "evaluate_craft_program",
+        "simulate_party_synergy"
+      ],
+      "totalAiToolDefs": 27,
+      "totalReadOnlyMcpTools": 23,
+      "evalAiScenarios": 40,
+      "evalAiLocalCoachGoalAttainmentPct": 100,
+      "evalAiMockToolCallingGoalAttainmentPct": 100,
+      "evalAiIllegalNodeRatePct": 0,
+      "evalAiKoreanTermAccuracyPct": 100
+    }
+  },
+  "bundle": {
+    "entryFile": "dist/assets/index-B4AUQ6Gs.js",
+    "entryKb": 214.5,
+    "entryGzipKb": 68.5,
+    "entryUnder500Kb": true,
+    "chunkCount": 37,
+    "baselineEntryKb": 4096.0,
+    "entryReductionPct": 94.8
+  },
+  "gates": [
+    { "name": "npm run typecheck", "ok": true },
+    { "name": "node scripts/sync-regex-dictionary.mjs --verify", "ok": true, "detail": "150 options (64 stat-pinned)" },
+    { "name": "node scripts/build-pob2-web-bundle.mjs --verify", "ok": true, "detail": "1286 files, 5.57 MiB gz" },
+    { "name": "node scripts/sync-monster-boss-db.mjs --verify", "ok": true, "detail": "13 bosses" },
+    { "name": "node scripts/measure-curated-benchmarks.mjs --verify", "ok": true, "detail": "11 PoB2-measured builds @ 868135ae" },
+    { "name": "node scripts/vendor-pob2.mjs --verify", "ok": true, "detail": "1278 files, 47487975 raw bytes" },
+    { "name": "cargo fmt --all --check", "ok": true },
+    { "name": "cargo clippy --workspace --all-targets -- -D warnings", "ok": true },
+    { "name": "cargo test -p wraeclast-ctl", "ok": true, "passed": 6, "failed": 0 },
+    { "name": "cargo test -p poe2helper --lib", "ok": true, "passed": 78, "failed": 0, "ignored": 2 },
+    { "name": "npm run build", "ok": true, "entryKb": 214.5, "entryGzipKb": 68.5 },
+    { "name": "node scripts/qa-gate-2.0.mjs", "ok": true },
+    { "name": "npm test", "ok": true, "testFilesPassed": 128, "testFilesSkipped": 3, "testFilesTotal": 131, "testsPassed": 1269, "testsSkipped": 52, "testsFailed": 0 },
+    { "name": "npx vitest run tests/tos.test.ts", "ok": true, "testsPassed": 6, "testsFailed": 0 },
+    { "name": "tos-guard + semgrep --error + cargo deny check bans", "ok": true, "rules": 10, "findings": 0, "bans": "ok" },
+    { "name": "env -u OPENAI_API_KEY -u ANTHROPIC_API_KEY npm run eval:ai", "ok": true, "testsPassed": 6, "scenarios": 40, "goalAttainmentPct": 100, "illegalNodeRatePct": 0 }
+  ]
+}

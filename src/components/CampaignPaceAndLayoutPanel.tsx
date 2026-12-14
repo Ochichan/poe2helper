@@ -1,0 +1,156 @@
+import { useMemo, useState } from 'react';
+import { Compass, Timer } from 'lucide-react';
+import type { AppStore } from '../store/useAppStore';
+import { CAMPAIGN_LAYOUT_HINTS } from '../data/campaignLayoutHints';
+import { computeCampaignSplitPace, formatSignedSplitDelta } from '../engine/campaignSplitPace';
+import { formatDuration } from '../engine/telemetryEngine';
+
+interface CampaignPaceAndLayoutPanelProps {
+  store: AppStore;
+}
+
+const NODE_COLORS = {
+  start: '#38bdf8',
+  landmark: '#eab308',
+  boss: '#ef4444',
+  exit: '#22c55e',
+} as const;
+
+export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanelProps) {
+  const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
+
+  const hints = useMemo(
+    () => CAMPAIGN_LAYOUT_HINTS.filter((h) => h.act === selectedAct),
+    [selectedAct],
+  );
+
+  const pace = useMemo(() => {
+    const activeSplits = store.campaignSessions[0]?.splits ?? [];
+    return computeCampaignSplitPace({ splits: activeSplits });
+  }, [store.campaignSessions]);
+
+  return (
+    <section className="panel" aria-label="1~6막 추상 SVG 구역 동선 힌트 및 스피드런 페이스">
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <h3 className="panel-title">
+            <Compass size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            1~6막 구역 랜드마크 동선 도식 & 스피드런 PB 페이스
+          </h3>
+          <p className="panel-hint" style={{ margin: '3px 0 0' }}>
+            주요 미로 구역의 입구→거점→보스→출구 방향 휴리스틱과 막별 목표 페이스(5시간 30분 기준) 대비 편차를 표시합니다.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {([1, 2, 3, 4, 5, 6] as const).map((act) => (
+            <button
+              key={act}
+              type="button"
+              className={`btn btn-sm ${selectedAct === act ? 'btn-primary' : ''}`}
+              onClick={() => setSelectedAct(act)}
+            >
+              {act}막
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+          {hints.map((hint) => (
+            <div key={hint.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>
+                {hint.zoneKo} <span className="panel-hint">({hint.zoneEn})</span>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--gold)' }}>{hint.ruleHeadlineKo}</div>
+              <svg viewBox="0 0 200 110" style={{ width: '100%', height: 110, background: 'rgba(10,12,18,0.55)', borderRadius: 6 }} role="img" aria-label={`${hint.zoneKo} 동선 도식`}>
+                {hint.edges.map(([a, b], idx) => {
+                  const na = hint.nodes[a];
+                  const nb = hint.nodes[b];
+                  return (
+                    <line
+                      key={idx}
+                      x1={na.x}
+                      y1={na.y}
+                      x2={nb.x}
+                      y2={nb.y}
+                      stroke="rgba(226,232,240,0.45)"
+                      strokeWidth="2"
+                      strokeDasharray="4 2"
+                    />
+                  );
+                })}
+                {hint.nodes.map((node, idx) => (
+                  <g key={idx}>
+                    <circle cx={node.x} cy={node.y} r="6" fill={NODE_COLORS[node.kind]} />
+                    <text x={node.x} y={node.y > 75 ? node.y - 10 : node.y + 16} fill="#e2e8f0" fontSize="8.5" textAnchor="middle">
+                      {node.label}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+              {hint.tipsKo.map((tip, i) => (
+                <div key={i} className="panel-hint" style={{ fontSize: 11.5 }}>
+                  • {tip}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="sub-card" style={{ padding: 10, overflowX: 'auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+            <strong style={{ fontSize: 12.5 }}>
+              <Timer size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              스피드런 1~6막 분할 페이스 (현재 누적 {formatDuration(pace.currentElapsedSec)})
+            </strong>
+            <span className="panel-hint mono">
+              목표 완주 {formatDuration(pace.targetTotalSec)}
+              {pace.projectedTotalSec !== null ? ` · 현재 페이스 예상 ${formatDuration(pace.projectedTotalSec)}` : ''}
+            </span>
+          </div>
+          <table className="data-table compact" style={{ width: '100%' }}>
+            <thead>
+              <tr>
+                <th>구간</th>
+                <th className="right">목표 누적</th>
+                <th className="right">현재 누적</th>
+                <th className="right">목표 대비</th>
+                <th>상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pace.rows.map((r) => (
+                <tr key={r.act}>
+                  <td style={{ fontWeight: 600 }}>{r.labelKo}</td>
+                  <td className="right mono">{formatDuration(r.targetSec)}</td>
+                  <td className="right mono">{r.currentSec !== null ? formatDuration(r.currentSec) : '—'}</td>
+                  <td
+                    className="right mono"
+                    style={{
+                      color:
+                        r.status === 'gold_pb'
+                          ? 'var(--gold)'
+                          : r.status === 'ahead'
+                            ? 'var(--jade)'
+                            : r.status === 'behind'
+                              ? 'var(--crimson)'
+                              : undefined,
+                    }}
+                  >
+                    {formatSignedSplitDelta(r.deltaVsTargetSec)}
+                  </td>
+                  <td>
+                    <span className={`tag ${r.status === 'gold_pb' ? 'tag-gold' : r.status === 'ahead' ? 'tag-jade' : r.status === 'behind' ? 'tag-crimson' : 'tag-quiet'}`}>
+                      {r.status === 'gold_pb' ? 'PB 경신' : r.status === 'ahead' ? '선행' : r.status === 'behind' ? '지연' : '대기'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}

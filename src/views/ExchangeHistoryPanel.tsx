@@ -14,6 +14,7 @@ import {
 } from '../services/marketHistory';
 import { isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { MarketHistoryChart } from '../components/MarketHistoryChart';
 
 interface ExchangeHistoryPanelProps {
   store: AppStore;
@@ -298,6 +299,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
                   {historyChange === null ? '—' : `${historyChange >= 0 ? '+' : ''}${number(historyChange, 1)}%`}
                 </strong><span className="kpi-meta">{historySeries.length}개 관측 · 실제 체결가 아님</span></div>
             </div>
+            <MarketHistoryChart series={historySeries} />
             <div style={{ overflow: 'auto', maxHeight: 220 }}><table className="data-table compact">
               <thead><tr><th>UTC 관측 시각</th><th>제공자</th><th className="right">Ex / 1개</th><th className="right">거래량</th><th>원가 사용</th></tr></thead>
               <tbody>{[...historySeries].reverse().map((point) => <tr key={`${point.provider}-${point.observedAt}`}>

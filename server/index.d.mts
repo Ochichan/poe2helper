@@ -11,7 +11,17 @@ export function createSquadServer(options?: {
   disableRateLimit?: boolean;
   trustProxy?: boolean;
   fetchFn?: typeof fetch;
+  enableServerPob2?: boolean;
+  pob2BundleDir?: string;
+  marketArchivePath?: string;
 }): {
   server: http.Server;
   store: { close: () => void };
+  pob2Compute?: { enabled: boolean; close: () => void };
+  marketArchive?: {
+    recordRatesPayload: (payload: unknown, timestampMs?: number) => number;
+    queryHistory: (q: { league: string; itemId: string; days?: number; nowMs?: number }) => unknown;
+    listArchivedItems: (league: string) => unknown[];
+    close: () => void;
+  };
 };
