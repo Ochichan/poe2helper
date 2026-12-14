@@ -4076,7 +4076,7 @@ export function useAppStore() {
         case 'saveRegexQuickslot': {
           const regex = String(resolvedArgs.regex ?? '');
           const nameKo = String(resolvedArgs.nameKo ?? 'AI 추천 정규식');
-          const mode = (['waystone', 'vendor', 'tablet', 'relic'].includes(String(resolvedArgs.mode))
+          const mode = (['waystone', 'vendor', 'tablet', 'relic', 'stash'].includes(String(resolvedArgs.mode))
             ? String(resolvedArgs.mode)
             : 'vendor') as SavedRegexSlot['mode'];
           const clientLang = resolvedArgs.clientLang === 'en' ? 'en' : 'ko';

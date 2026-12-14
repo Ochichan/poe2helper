@@ -1,9 +1,10 @@
-import { REGEX_OPTIONS } from '../data/regexData';
+import { REGEX_OPTIONS, type RegexMode } from '../data/regexData';
+import { compressOptionTokens } from './regexCompressor';
 
 export const POE2_REGEX_MAX_CHARS = 250;
 
 export interface RegexBuildInput {
-  mode: 'waystone' | 'vendor' | 'tablet' | 'relic';
+  mode: RegexMode;
   clientLang: 'ko' | 'en';
   selectedIds: string[];
   minPackSize: number;
@@ -11,6 +12,8 @@ export interface RegexBuildInput {
   minWaystoneDrop: number;
   customInclude: string;
   customExclude: string;
+  /** When true, shortens unambiguous tokens against the mode corpus to pack more conditions inside 250 chars. */
+  compact?: boolean;
 }
 
 export interface RegexBuildResult {
@@ -21,45 +24,8 @@ export interface RegexBuildResult {
   blockCount: number;
   splitProposal: string[];
   omittedTokens: string[];
+  savedChars?: number;
 }
-
-const KO_TOKENS: Record<string, string> = {
-  'ws-pen': '관통',
-  'ws-maxres': '최대.*저항',
-  'ws-recov': '회복 속도 감',
-  'ws-temp': '시간의 사슬',
-  'ws-ew': '원소 약화',
-  'ws-burn': '불타는 지대',
-  'ws-crit': '치명타',
-  'ws-proj': '추가 투사체',
-  'ws-bleed': '출혈|중독',
-  'ws-ailment': '상태이상 한계',
-  'ws-inc-rare': '희귀 몬스터',
-  'ws-inc-magic': '마법 몬스터',
-  'ws-inc-deli': '환영',
-  'ws-inc-boss': '지도 보스|방사능',
-  'vd-ms': '이동 속도',
-  'vd-sock': '홈:',
-  'vd-qual': '고급',
-  'vd-skills': '스킬 레벨',
-  'vd-life': '최대 생명|에너지 보',
-  'vd-res': '저항',
-  'vd-spirit': '정신력',
-  'vd-bow': '활|석궁|창',
-  'vd-no-quiver': '화살통',
-  'tb-quant': '수량',
-  'tb-rarity': '희귀도',
-  'tb-rare': '희귀 몬스터',
-  'tb-pack': '무리 규모',
-  'tb-breach': '균열',
-  'tb-boss': '방사능|지도 보스',
-  'tb-gold': '골드',
-  'rl-spirit': '정신력',
-  'rl-level': '유물 레벨',
-  'rl-chaos': '카오스 저항',
-  'rl-life': '최대 생명력',
-  'rl-no-curse': '저주 효과',
-};
 
 function splitTokenBlocks(prefix: '!' | '', tokens: readonly string[]): { blocks: string[]; omitted: string[] } {
   const blocks: string[] = [];
@@ -114,6 +80,7 @@ function sanitizeCustomRegexToken(raw: string): string {
       new RegExp(cleaned, 'i');
       return cleaned;
     } catch {
+      // Fall through to literal escaping.
     }
   }
   const escaped = escapeRegexLiteral(cleaned);
@@ -146,12 +113,24 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     (opt) => opt.mode === input.mode && input.selectedIds.includes(opt.id),
   );
 
-  const getToken = (id: string, fallback: string) =>
-    input.clientLang === 'ko' ? (KO_TOKENS[id] ?? fallback) : fallback;
+  const compressedMap = input.compact
+    ? compressOptionTokens(input.mode, active, input.clientLang)
+    : null;
+
+  let savedChars = 0;
+  const getToken = (opt: (typeof active)[number]) => {
+    const base = input.clientLang === 'ko' ? (opt.tokenKo ?? opt.token) : opt.token;
+    if (!compressedMap) return base;
+    const compactTok = compressedMap.get(opt.id) ?? base;
+    if (compactTok.length < base.length) {
+      savedChars += base.length - compactTok.length;
+    }
+    return compactTok;
+  };
 
   const excludeSet = new Set<string>();
   for (const o of active) {
-    if (o.kind === 'exclude') excludeSet.add(getToken(o.id, o.token));
+    if (o.kind === 'exclude') excludeSet.add(getToken(o));
   }
   if (input.customExclude.trim()) {
     for (const part of input.customExclude.split(',')) {
@@ -163,7 +142,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
 
   const includeSet = new Set<string>();
   for (const o of active) {
-    if (o.kind === 'include') includeSet.add(getToken(o.id, o.token));
+    if (o.kind === 'include') includeSet.add(getToken(o));
   }
   if (input.customInclude.trim()) {
     for (const part of input.customInclude.split(',')) {
@@ -173,7 +152,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   }
   const includes = [...includeSet];
 
-  if (input.mode === 'relic') {
+  if (input.mode === 'relic' || input.mode === 'stash') {
     const excludeChunks = splitTokenBlocks('!', excludes);
     const includeChunks = splitTokenBlocks('', includes);
     const splitProposal = [...excludeChunks.blocks, ...includeChunks.blocks];
@@ -189,6 +168,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
       blockCount: splitProposal.length,
       splitProposal,
       omittedTokens: [...excludeChunks.omitted, ...includeChunks.omitted],
+      savedChars,
     };
   }
 
@@ -211,13 +191,31 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     }
   }
 
+  // Build exact lossless split proposal when full combined expression exceeds 250 chars
+  const rawFull = [
+    excludes.length > 0 ? `"!${excludes.join('|')}"` : '',
+    includes.length > 0 ? `"${includes.join('|')}"` : '',
+    ...thresholdBlocks,
+  ].filter(Boolean).join(' ');
+
+  if (rawFull.length <= POE2_REGEX_MAX_CHARS) {
+    return {
+      regex: rawFull,
+      charCount: rawFull.length,
+      maxChars: POE2_REGEX_MAX_CHARS,
+      overLimit: false,
+      blockCount: (excludes.length > 0 ? 1 : 0) + (includes.length > 0 ? 1 : 0) + thresholdBlocks.length,
+      splitProposal: rawFull ? [rawFull] : [],
+      omittedTokens: [],
+      savedChars,
+    };
+  }
+
   const blocks: string[] = [];
   let usedLen = 0;
   const remainingBudget = () => POE2_REGEX_MAX_CHARS - usedLen - (blocks.length > 0 ? 1 : 0);
 
   if (excludes.length > 0) {
-    // Leave room for at least a minimal include/threshold block when multiple groups exist,
-    // while giving excludes priority up to the full 250-char budget when alone.
     const reserveForOthers = (includes.length > 0 ? 18 : 0) + thresholdBlocks.length * 24;
     const rawExcludeLen = 3 + excludes.join('|').length;
     const budget =
@@ -252,6 +250,9 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     }
   }
 
+  const excludeChunks = splitTokenBlocks('!', excludes);
+  const includeChunks = splitTokenBlocks('', includes);
+  const splitProposal = [...excludeChunks.blocks, ...includeChunks.blocks, ...thresholdBlocks];
   const regex = blocks.join(' ');
   return {
     regex,
@@ -259,7 +260,8 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     maxChars: POE2_REGEX_MAX_CHARS,
     overLimit: regex.length > POE2_REGEX_MAX_CHARS,
     blockCount: blocks.length,
-    splitProposal: regex ? [regex] : [],
-    omittedTokens: [],
+    splitProposal,
+    omittedTokens: [...excludeChunks.omitted, ...includeChunks.omitted],
+    savedChars,
   };
 }
