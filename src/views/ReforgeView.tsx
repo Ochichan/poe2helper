@@ -306,7 +306,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       {craftOpen && <label className="calc-field">제작 데이터 버전
         <select aria-label="제작 데이터 버전" className="select" value={version}
           onChange={event => switchVersion(event.target.value === '0_5' ? '0_5' : '1_0')}>
-          <option value="1_0">{craftSourceVersion} 장비 목표 옵션 계획</option>
+          <option value="1_0">{craftSourceVersion} 제작 시뮬레이터 (1.0 풀 · 감쇠 모델)</option>
           <option value="0_5">0.5 화폐 제작 시뮬레이션</option>
         </select>
       </label>}
@@ -317,7 +317,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         {subTab === 'db' && <CraftDbPanel store={store} db={db} selection={selection}
           onChange={select} onSimulate={() => setSubTab('craft')} />}
         {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'}>
-          <CraftSimPanel store={store} db={db} selection={selection} />
+          <CraftSimPanel store={store} db={db} selection={selection} onChangeSelection={select} />
         </div>}
       </Suspense>}
 

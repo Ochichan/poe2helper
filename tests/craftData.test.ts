@@ -57,14 +57,14 @@ describe('pinned craft catalog', () => {
     expect(db.bases.every(base => base.dataVersion === '1.0.0.3.3')).toBe(true);
     expect(Object.keys(releaseCraft.pools)).toHaveLength(79);
     expect(catalog.find(entry => entry.nameEn === 'Gothic Sword')).toMatchObject({
-      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.3\.3[\s\S]*mods_by_base 확정 후보[\s\S]*결과 가중치 · 미공개/),
+      kind: 'base', detail: expect.stringMatching(/1\.0\.0\.3\.3[\s\S]*mods_by_base 확정 후보[\s\S]*PoB2 레벨 감쇠 가중치 모델/),
     });
     expect(db.bases.find(base => base.nameEn === 'Gothic Sword')).toMatchObject({
-      dataVersion: '1.0.0.3.3', probabilityModel: 'unavailable', calculatorSupported: false,
+      dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true,
       poolModIds: expect.arrayContaining(['LocalIncreasedPhysicalDamagePercent1']),
     });
     expect(db.bases.find(base => base.nameEn === 'Attuned Wand')).toMatchObject({
-      dataVersion: '1.0.0.3.3', calculatorSupported: false, nameKo: '조율된 마법봉',
+      dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true, nameKo: '조율된 마법봉',
     });
     expect(bloodforged).toMatchObject({ gameVersion: '1.0.0.3.3', probabilityAvailable: false, rows: expect.any(Array) });
     expect(bloodforged.rows).toHaveLength(70);

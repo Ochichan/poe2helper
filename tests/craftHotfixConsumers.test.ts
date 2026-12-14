@@ -112,10 +112,16 @@ describe('1.0.0.3.3 craft and reforge consumers', () => {
       .toContain('1.0.0.1 출시 카탈로그 전용');
 
     const base = releaseDb.bases.find(row => row.nameEn === 'Crude Bow')!;
-    expect(() => runCraftSimulation(releaseDb, {
+    expect(base.probabilityModel).toBe('pob2-level-model');
+    expect(base.calculatorSupported).toBe(true);
+    const unavailableDb = {
+      ...releaseDb,
+      bases: releaseDb.bases.map(row => row.id === base.id ? { ...row, probabilityModel: 'unavailable' as const, calculatorSupported: false } : row),
+    };
+    expect(() => runCraftSimulation(unavailableDb, {
       item: createCraftItem(base.id, 82),
       steps: [{ action: 'transmute' }],
-      targetModIds: [eligibleCraftMods(releaseDb, base.id, 82)[0].id],
+      targetModIds: [eligibleCraftMods(unavailableDb, base.id, 82)[0].id],
       trials: 1000,
       seed: 1,
     })).toThrow('버전 1.0.0.3.3 데이터는 후보 자격만');

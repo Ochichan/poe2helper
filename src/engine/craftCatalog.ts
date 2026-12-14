@@ -38,7 +38,11 @@ export function craftCatalog(db: CraftDb, bundle: LoadedPob2Bundle | null): Cata
     add('base', b.id, b.nameEn, b.nameKo, [
       b.itemClass ?? b.slot, b.dataVersion ? `게임 데이터 · ${b.dataVersion}` : '',
       b.poolModIds ? `mods_by_base 확정 후보 · ${b.poolModIds.length}개` : '',
-      b.probabilityModel === 'unavailable' ? '결과 가중치 · 미공개' : '',
+      b.probabilityModel === 'unavailable'
+        ? '결과 가중치 · 미공개'
+        : b.probabilityModel === 'pob2-level-model'
+          ? '1.0 mods_by_base 확정 풀 · PoB2 레벨 감쇠 가중치 모델 (서버 실가중치 미공개 — 전략 비교용)'
+          : '',
       '드롭 레벨 · ' + (b.dropLevel ?? '미확인'), b.implicit, requirements.length ? '장착 요구 · ' + requirements.join(' / ') : '',
       stats.join(' / '), b.tags.join(' · '),
     ].filter(Boolean).join('\n'));

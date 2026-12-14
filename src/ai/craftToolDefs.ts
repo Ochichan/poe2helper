@@ -1,8 +1,8 @@
 import type { AiToolDef } from '../types/ai';
 
-export const actions = ['transmute', 'augment', 'regal', 'exalt', 'chaos', 'annul', 'divine', 'vaal', 'essence', 'forgemark'] as const;
+export const actions = ['transmute', 'augment', 'regal', 'exalt', 'chaos', 'annul', 'divine', 'vaal', 'essence', 'forgemark', 'fracture'] as const;
 export const tiers = ['normal', 'greater', 'perfect'] as const;
-export const omens = ['prefix', 'suffix'] as const;
+export const omens = ['prefix', 'suffix', 'whittling'] as const;
 export const vials = ['none', 'komaki', 'eldra', 'rithva', 'sevira'] as const;
 const itemLevel = { type: 'integer', minimum: 1, maximum: 100 };
 export const craftToolDefs: AiToolDef[] = [

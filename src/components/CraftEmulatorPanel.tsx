@@ -1,0 +1,693 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { activeGearSet } from '../engine/activeGear';
+import {
+  CRAFT_PROVENANCE_BADGE_KO,
+  applyCraftStep,
+  availableEssences,
+  craftGearSlot,
+  craftItemText,
+  createCraftItem,
+  specialCraftBase,
+  supportedCraftAction,
+  type CraftAction,
+  type CraftItem,
+  type CraftStep,
+} from '../engine/craftSimEngine';
+import { gearSlotFromPobItemText, socketableNames } from '../engine/pobItemText';
+import { writeClipboard } from '../services/nativeBridge';
+import type { CraftImprint } from '../store/craftWorkbench';
+import type { AppStore } from '../store/useAppStore';
+import type { CraftBase, CraftDb } from '../types/craftDb';
+import type { GearSlotId, Pob2BuildState } from '../types/pob2';
+import type { PobItemSwapPower } from '../types/pobPrecise';
+import { POB_SLOT_OF_GEAR, pobSlotKo } from '../views/build/pobSlots';
+
+export interface CraftEmulatorPanelProps {
+  store: AppStore;
+  db: CraftDb;
+  base: CraftBase;
+  ilvl: number;
+  history: { step: CraftStep; item: CraftItem }[];
+  imprints: CraftImprint[];
+  prices: Record<string, number>;
+  customWeights?: Record<string, number>;
+  onUpdateHistory: (next: { step: CraftStep; item: CraftItem }[]) => void;
+  onUpdateImprints: (next: CraftImprint[]) => void;
+  onCopyHistoryToPlan?: (steps: CraftStep[]) => void;
+}
+
+const ORB_BUTTONS: ReadonlyArray<{ action: CraftAction; labelKo: string }> = [
+  { action: 'transmute', labelKo: '진화' },
+  { action: 'augment', labelKo: '확장' },
+  { action: 'regal', labelKo: '제왕' },
+  { action: 'exalt', labelKo: '엑잘' },
+  { action: 'chaos', labelKo: '카오스' },
+  { action: 'annul', labelKo: '소멸' },
+  { action: 'divine', labelKo: '신성' },
+  { action: 'fracture', labelKo: '분열' },
+  { action: 'vaal', labelKo: '바알' },
+];
+
+const TIERS = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
+const RARITY_KO: Record<CraftItem['rarity'], string> = { Normal: '일반', Magic: '마법', Rare: '희귀' };
+
+const ACTION_LABELS_KO: Record<CraftAction, string> = {
+  transmute: '진화',
+  augment: '확장',
+  regal: '제왕',
+  exalt: '엑잘',
+  chaos: '카오스',
+  annul: '소멸',
+  divine: '신성',
+  fracture: '분열',
+  vaal: '바알',
+  essence: '에센스',
+  forgemark: '각인 재련',
+};
+
+const fmtNum = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+const fmtSigned = (n: number) => `${n >= 0 ? '+' : ''}${n.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}`;
+const nextSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
+export function summarizeSpentEx(
+  spent: Readonly<Record<string, number>>,
+  prices: Readonly<Record<string, number>>,
+): { totalEx: number; divineCount: number | null; missing: string[]; entries: Array<[string, number]> } {
+  const entries = Object.entries(spent).filter(([, amount]) => amount > 0);
+  let totalEx = 0;
+  const missing: string[] = [];
+  for (const [name, amount] of entries) {
+    const ex = prices[name.toLowerCase()] ?? prices[name];
+    if (Number.isFinite(ex) && ex > 0) totalEx += amount * ex;
+    else missing.push(name);
+  }
+  const divPrice = prices['divine orb'] ?? prices['divine'];
+  const divineCount = Number.isFinite(divPrice) && divPrice > 0 ? totalEx / divPrice : null;
+  return { totalEx, divineCount, missing, entries };
+}
+
+export function createImprintSnapshot(
+  label: string,
+  item: CraftItem,
+  historySnapshot: readonly { step: CraftStep; item: CraftItem }[],
+  fallbackIndex = 1,
+): CraftImprint {
+  const trimmed = label.trim() || `각인 스냅샷 #${fallbackIndex}`;
+  return {
+    id: `imprint-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    label: trimmed,
+    item: {
+      ...item,
+      mods: item.mods.map((m) => ({ ...m, lines: [...m.lines] })),
+      enchant: [...item.enchant],
+      spent: { ...item.spent },
+    },
+    historySnapshot: historySnapshot.map((h) => ({
+      step: { ...h.step },
+      item: {
+        ...h.item,
+        mods: h.item.mods.map((m) => ({ ...m, lines: [...m.lines] })),
+        enchant: [...h.item.enchant],
+        spent: { ...h.item.spent },
+      },
+    })),
+    savedAt: Date.now(),
+  };
+}
+
+function stepLabelKo(step: CraftStep, db: CraftDb): string {
+  const essence = db.essences.find((e) => e.id === step.essenceId);
+  const omenText =
+    step.omen === 'prefix'
+      ? '접두 대상'
+      : step.omen === 'suffix'
+        ? '접미 대상'
+        : step.omen === 'whittling'
+          ? '깎아내기(Whittling)'
+          : '';
+  return [
+    step.tier && step.tier !== 'normal' ? TIERS[step.tier] : '',
+    ACTION_LABELS_KO[step.action],
+    omenText,
+    essence?.nameKo || essence?.nameEn,
+    step.markedModId,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function comparisonSlot(slot: GearSlotId, state: Pob2BuildState): string {
+  const key = POB_SLOT_OF_GEAR[slot];
+  if (slot !== 'weapon' && slot !== 'offhand') return key;
+  return key + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
+}
+
+export function CraftEmulatorPanel({
+  store,
+  db,
+  base,
+  ilvl,
+  history,
+  imprints,
+  prices,
+  customWeights,
+  onUpdateHistory,
+  onUpdateImprints,
+  onCopyHistoryToPlan,
+}: CraftEmulatorPanelProps) {
+  const initial = useMemo(() => createCraftItem(base.id, ilvl), [base.id, ilvl]);
+  const item = history.at(-1)?.item ?? initial;
+  const raw = useMemo(() => craftItemText(db, item), [db, item]);
+
+  const [tier, setTier] = useState<NonNullable<CraftStep['tier']>>('normal');
+  const [omen, setOmen] = useState<'' | NonNullable<CraftStep['omen']>>('');
+  const [essenceId, setEssenceId] = useState('');
+  const [markedModId, setMarkedModId] = useState('');
+  const [imprintLabel, setImprintLabel] = useState('');
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const essences = useMemo(() => availableEssences(db, base), [db, base]);
+  const activeEssenceId = essences.some((e) => e.id === essenceId) ? essenceId : (essences[0]?.id ?? '');
+  const markable = item.mods.filter((m) => !m.fractured);
+  const activeMarkedId = markable.some((m) => m.modId === markedModId) ? markedModId : (markable[0]?.modId ?? '');
+
+  const modInfoMap = useMemo(
+    () =>
+      new Map(
+        [...db.mods, ...(db.specialMods ?? []), ...(db.essenceOnlyMods ?? [])].map((m) => [
+          m.id,
+          {
+            type: m.type,
+            level: m.level,
+            tier: 'tier' in m ? m.tier : null,
+            labelKo: m.stats.find((s) => s.textKo)?.textKo ?? m.lines.join(' / '),
+          },
+        ]),
+      ),
+    [db],
+  );
+
+  const spendSummary = useMemo(() => summarizeSpentEx(item.spent, prices), [item.spent, prices]);
+  const special = specialCraftBase(base);
+
+  // PoB2 live swap comparison state
+  const initialSlot = craftGearSlot(base);
+  const [secondRing, setSecondRing] = useState(false);
+  const slot: GearSlotId = initialSlot === 'ring_1' && secondRing ? 'ring_2' : initialSlot;
+  const build = store.pob2State;
+  const pobSlot = comparisonSlot(slot, build);
+  const [busySwap, setBusySwap] = useState(false);
+  const [swapError, setSwapError] = useState('');
+  const [swapState, setSwapState] = useState<{
+    result: PobItemSwapPower;
+    raw: string;
+    slot: string;
+    build: Pob2BuildState;
+  } | null>(null);
+  const swapEpoch = useRef(0);
+
+  useEffect(() => {
+    setBusySwap(false);
+    setSwapError('');
+    setSwapState(null);
+    return () => {
+      swapEpoch.current += 1;
+    };
+  }, [raw, build, pobSlot]);
+
+  const validSwap =
+    swapState?.build === build && swapState.raw === raw && swapState.slot === pobSlot ? swapState.result : null;
+
+  function applyOrb(action: CraftAction) {
+    setError('');
+    const isTiered = !special && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
+    const allowsSideOmen = !special && ['exalt', 'chaos', 'annul'].includes(action);
+    const chosenOmen =
+      omen === 'whittling'
+        ? action === 'chaos'
+          ? 'whittling'
+          : undefined
+        : allowsSideOmen && omen
+          ? omen
+          : undefined;
+
+    const step: CraftStep = {
+      action,
+      ...(isTiered ? { tier } : {}),
+      ...(chosenOmen ? { omen: chosenOmen } : {}),
+      ...(action === 'essence' ? { essenceId: activeEssenceId } : {}),
+      ...(action === 'forgemark' ? { markedModId: activeMarkedId } : {}),
+    };
+
+    const next = applyCraftStep(db, item, step, nextSeed(), customWeights);
+    if (!next.ok) {
+      setError(next.error);
+      return;
+    }
+    onUpdateHistory([...history, { step, item: next.item }]);
+  }
+
+  function saveImprint() {
+    const snap = createImprintSnapshot(imprintLabel, item, history, imprints.length + 1);
+    onUpdateImprints([...imprints, snap]);
+    setImprintLabel('');
+  }
+
+  function restoreImprint(imprint: CraftImprint) {
+    setError('');
+    onUpdateHistory(
+      imprint.historySnapshot.map((h) => ({
+        step: { ...h.step },
+        item: {
+          ...h.item,
+          mods: h.item.mods.map((m) => ({ ...m, lines: [...m.lines] })),
+          enchant: [...h.item.enchant],
+          spent: { ...h.item.spent },
+        },
+      })),
+    );
+  }
+
+  async function runPobSwap() {
+    if (!store.pobPrecise?.withBuild) return;
+    const generation = ++swapEpoch.current;
+    setBusySwap(true);
+    setSwapError('');
+    setSwapState(null);
+    try {
+      const result = await store.pobPrecise.withBuild((call) =>
+        call<PobItemSwapPower>('itemSwapPower', { slot: pobSlot, raw, preserveQuality: true }),
+      );
+      if (swapEpoch.current === generation) {
+        setSwapState({ result, build, raw, slot: pobSlot });
+      }
+    } catch (err) {
+      if (swapEpoch.current === generation) {
+        setSwapError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (swapEpoch.current === generation) setBusySwap(false);
+    }
+  }
+
+  const dpsKey =
+    validSwap && (validSwap.base.FullDPS > 0 || validSwap.with.FullDPS > 0) ? 'FullDPS' : 'CombinedDPS';
+  const dpsDeltaPct =
+    validSwap && validSwap.base[dpsKey] > 0 && validSwap.with[dpsKey] != null
+      ? ((validSwap.with[dpsKey] - validSwap.base[dpsKey]) / validSwap.base[dpsKey]) * 100
+      : validSwap?.pct?.[dpsKey] ?? null;
+  const ehpDeltaPct =
+    validSwap && validSwap.base.TotalEHP > 0 && validSwap.with.TotalEHP != null
+      ? ((validSwap.with.TotalEHP - validSwap.base.TotalEHP) / validSwap.base.TotalEHP) * 100
+      : validSwap?.pct?.TotalEHP ?? null;
+
+  return (
+    <div className="craft-session">
+      <section className="panel panel-body craft-section" aria-label="1-클릭 화폐 샌드박스">
+        <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+          <h3 className="panel-title">
+            {base.nameKo ?? base.nameEn} <small>iLv {ilvl} · {RARITY_KO[item.rarity]}</small>
+          </h3>
+          {base.probabilityModel === 'pob2-level-model' && (
+            <span className="tag tag-gold">{CRAFT_PROVENANCE_BADGE_KO}</span>
+          )}
+        </div>
+
+        <div className="craft-inputs">
+          {!special && (
+            <label>
+              화폐 등급
+              <select
+                className="select"
+                aria-label="화폐 등급"
+                value={tier}
+                onChange={(e) => setTier(e.target.value as typeof tier)}
+              >
+                {Object.entries(TIERS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!special && (
+            <label>
+              징조 (Omen)
+              <select
+                className="select"
+                aria-label="징조 선택"
+                value={omen}
+                onChange={(e) => setOmen(e.target.value as typeof omen)}
+              >
+                <option value="">미사용</option>
+                <option value="prefix">접두 대상 (Sinistral)</option>
+                <option value="suffix">접미 대상 (Dextral)</option>
+                <option value="whittling">깎아내기 (Omen of Whittling · 최저 iLv 제거)</option>
+              </select>
+            </label>
+          )}
+        </div>
+
+        <div className="craft-orb-bar" role="group" aria-label="1-클릭 화폐 제작 바">
+          {ORB_BUTTONS.filter((b) => supportedCraftAction(base, b.action)).map((b) => (
+            <button
+              key={b.action}
+              type="button"
+              className="btn btn-sm"
+              onClick={() => applyOrb(b.action)}
+            >
+              {b.labelKo}
+            </button>
+          ))}
+        </div>
+
+        {!special && (
+          <div className="craft-inputs">
+            {supportedCraftAction(base, 'essence') && (
+              <div className="craft-actions">
+                <label>
+                  에센스
+                  <select
+                    className="select"
+                    aria-label="에센스 선택"
+                    value={activeEssenceId}
+                    onChange={(e) => setEssenceId(e.target.value)}
+                  >
+                    {essences.length === 0 && <option value="">사용 가능한 에센스 없음</option>}
+                    {essences.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.nameKo ?? e.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!activeEssenceId}
+                  onClick={() => applyOrb('essence')}
+                >
+                  에센스 적용
+                </button>
+              </div>
+            )}
+
+            {supportedCraftAction(base, 'forgemark') && (
+              <div className="craft-actions">
+                <label>
+                  각인 재련 대상
+                  <select
+                    className="select"
+                    aria-label="각인 재련 옵션"
+                    value={activeMarkedId}
+                    onChange={(e) => setMarkedModId(e.target.value)}
+                  >
+                    {markable.length === 0 && <option value="">각인할 옵션 없음</option>}
+                    {markable.map((m) => (
+                      <option key={m.modId} value={m.modId}>
+                        {m.lines.join(' / ')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!activeMarkedId}
+                  onClick={() => applyOrb('forgemark')}
+                >
+                  각인 재련
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && <p role="alert">{error}</p>}
+
+        <div className="craft-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!history.length}
+            onClick={() => {
+              setError('');
+              onUpdateHistory(history.slice(0, -1));
+            }}
+          >
+            실행 취소
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!history.length}
+            onClick={() => {
+              setError('');
+              onUpdateHistory([]);
+            }}
+          >
+            제작 초기화
+          </button>
+          {onCopyHistoryToPlan && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!history.length || history.length > 32}
+              onClick={() => onCopyHistoryToPlan(history.map((h) => h.step))}
+            >
+              이력으로 계획 만들기
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              await writeClipboard(raw);
+              setCopied(true);
+            }}
+          >
+            {copied ? '원문 복사됨' : '아이템 원문 복사'}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel panel-body craft-section" aria-label="현재 제작 아이템 및 누적 소모">
+        <div className="craft-item-summary">
+          <strong>{RARITY_KO[item.rarity]}</strong>
+          <span>옵션 {item.mods.length}개</span>
+          {item.corrupted && <span className="tag tag-crimson">타락 · {item.corruption}</span>}
+        </div>
+        {item.mods.length === 0 && <p className="panel-hint">일반(Normal) 빈 베이스입니다. 위 화폐 버튼으로 제작을 시작하세요.</p>}
+        {item.mods.map((m, idx) => {
+          const info = modInfoMap.get(m.modId);
+          return (
+            <div key={`${m.modId}-${idx}`} className="craft-mod-row">
+              <span className={`tag ${m.fractured ? 'tag-gold' : 'tag-quiet'}`}>
+                {m.fractured ? '분열 고정' : info?.type === 'Prefix' ? '접두' : info?.type === 'Suffix' ? '접미' : '옵션'}
+                {info?.tier ? ` · T${info.tier}` : ''}
+                {info?.level ? ` (iLv ${info.level})` : ''}
+              </span>
+              <span className="craft-mod">{m.lines.join(' / ')}</span>
+            </div>
+          );
+        })}
+
+        <details>
+          <summary>PoB2 아이템 원문</summary>
+          <textarea className="textarea mono" aria-label="PoB2 아이템 원문" readOnly rows={7} value={raw} />
+        </details>
+
+        <div className="craft-spend-box">
+          <strong>누적 소모 화폐</strong>
+          <p>
+            {spendSummary.entries.length
+              ? spendSummary.entries.map(([name, count]) => `${name} × ${fmtNum(count)}`).join(' · ')
+              : '소모 없음'}
+          </p>
+          {spendSummary.entries.length > 0 && (
+            <small className="num">
+              {spendSummary.missing.length ? '시세 확인분 ' : '총 소모 '}
+              {fmtNum(spendSummary.totalEx)} 엑잘
+              {spendSummary.divineCount !== null && ` (${fmtNum(spendSummary.divineCount)} 디바인)`}
+              {spendSummary.missing.length > 0 && ` · 시세 미확인: ${spendSummary.missing.join(', ')}`}
+            </small>
+          )}
+        </div>
+
+        {history.length > 0 && (
+          <details>
+            <summary>제작 이력 ({history.length})</summary>
+            <ol>
+              {history.map((h, i) => (
+                <li key={i}>{stepLabelKo(h.step, db)}</li>
+              ))}
+            </ol>
+          </details>
+        )}
+      </section>
+
+      <section className="panel panel-body craft-section" aria-label="각인(Imprint) 분기 스냅샷">
+        <h3 className="panel-title">각인 (Imprint) · 상태 분기 저장</h3>
+        <div className="craft-actions">
+          <input
+            type="text"
+            className="input"
+            aria-label="각인(Imprint) 이름"
+            placeholder="예: 2유효 매직, 분열 성공"
+            value={imprintLabel}
+            onChange={(e) => setImprintLabel(e.target.value)}
+          />
+          <button type="button" className="btn btn-primary btn-sm" onClick={saveImprint}>
+            각인(Imprint) 저장
+          </button>
+        </div>
+
+        {imprints.length === 0 ? (
+          <p className="panel-hint">원하는 중간 단계를 각인(Imprint)으로 저장해 두면 언제든 해당 상태로 복귀해 다른 경로를 실험할 수 있습니다.</p>
+        ) : (
+          <ul className="craft-imprint-list" aria-label="저장된 각인 분기">
+            {imprints.map((imp) => {
+              const impSpend = summarizeSpentEx(imp.item.spent, prices);
+              const modBrief = imp.item.mods
+                .map((m) => `${m.fractured ? '[분열] ' : ''}${modInfoMap.get(m.modId)?.labelKo ?? m.lines[0]}`)
+                .join(', ');
+              return (
+                <li key={imp.id} className="craft-imprint-row">
+                  <div>
+                    <strong>{imp.label}</strong>
+                    <small>
+                      {RARITY_KO[imp.item.rarity]} · 옵션 {imp.item.mods.length}개 · 누적{' '}
+                      {fmtNum(impSpend.totalEx)} Ex
+                      {impSpend.divineCount !== null ? ` (${fmtNum(impSpend.divineCount)} Div)` : ''}
+                    </small>
+                    {modBrief && <small className="craft-mod">{modBrief}</small>}
+                  </div>
+                  <div className="craft-actions">
+                    <button type="button" className="btn btn-sm" onClick={() => restoreImprint(imp)}>
+                      이 분기로 복귀
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-label={`${imp.label} 삭제`}
+                      onClick={() => onUpdateImprints(imprints.filter((x) => x.id !== imp.id))}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {!special && (
+        <section className="panel panel-body craft-section" aria-label="제작 장비 PoB2 비교">
+          <h3 className="panel-title">PoB2 {build.patchMode ?? '1.0'} 빌드 장착 비교</h3>
+          <div className="craft-actions">
+            <span>
+              {build.buildName} · {pobSlotKo(pobSlot)}
+            </span>
+            {initialSlot === 'ring_1' && (
+              <label>
+                반지 슬롯{' '}
+                <select
+                  className="select"
+                  value={String(secondRing)}
+                  onChange={(e) => setSecondRing(e.target.value === 'true')}
+                >
+                  <option value="false">반지 1</option>
+                  <option value="true">반지 2</option>
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busySwap || !store.pobPrecise?.view?.available || !store.pob2Bundle}
+              onClick={() => void runPobSwap()}
+            >
+              PoB2 장착 비교 (itemSwapPower)
+            </button>
+          </div>
+          {!store.pobPrecise?.view?.available && (
+            <p className="panel-hint">데스크톱 앱에서 PoB2 실시간 장착 비교(+DPS% / +EHP% / 저항 변화)를 사용할 수 있습니다.</p>
+          )}
+          {busySwap && <span role="status">PoB2 계산 중…</span>}
+          {swapError && <p role="alert">{swapError}</p>}
+          {validSwap && (
+            <>
+              <div className="craft-metrics">
+                <div>
+                  <small>{dpsKey}</small>
+                  <strong>
+                    {validSwap.base[dpsKey] == null || validSwap.with[dpsKey] == null
+                      ? '계산값 없음'
+                      : `${fmtNum(validSwap.base[dpsKey])} → ${fmtNum(validSwap.with[dpsKey])}`}
+                  </strong>
+                  {dpsDeltaPct !== null && (
+                    <span className={`tag ${dpsDeltaPct >= 0 ? 'tag-jade' : 'tag-crimson'}`}>
+                      {fmtSigned(dpsDeltaPct)}%
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <small>유효 체력 (EHP)</small>
+                  <strong>
+                    {validSwap.base.TotalEHP == null || validSwap.with.TotalEHP == null
+                      ? '계산값 없음'
+                      : `${fmtNum(validSwap.base.TotalEHP)} → ${fmtNum(validSwap.with.TotalEHP)}`}
+                  </strong>
+                  {ehpDeltaPct !== null && (
+                    <span className={`tag ${ehpDeltaPct >= 0 ? 'tag-jade' : 'tag-crimson'}`}>
+                      {fmtSigned(ehpDeltaPct)}%
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <small>저항 변화</small>
+                  <span className="num">
+                    화 {fmtSigned(validSwap.deltas.FireResist ?? 0)}% · 냉{' '}
+                    {fmtSigned(validSwap.deltas.ColdResist ?? 0)}% · 번{' '}
+                    {fmtSigned(validSwap.deltas.LightningResist ?? 0)}% · 카{' '}
+                    {fmtSigned(validSwap.deltas.ChaosResist ?? 0)}%
+                  </span>
+                </div>
+              </div>
+              {validSwap.unsupportedLines.length > 0 && (
+                <p className="panel-hint">
+                  PoB2 계산 제외 옵션 · {validSwap.unsupportedLines.join(' / ')}
+                </p>
+              )}
+              <div className="craft-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => store.equipPobItemText(slot, raw)}
+                >
+                  현재 빌드에 장착
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    store.addPob2StashItem(
+                      slot,
+                      gearSlotFromPobItemText(slot, raw, socketableNames(store.pob2Bundle?.socketables)),
+                      '제작 시뮬레이터',
+                    )
+                  }
+                >
+                  보관함 저장
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

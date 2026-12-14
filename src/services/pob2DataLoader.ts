@@ -131,6 +131,9 @@ function mergeReleaseModStats(
   return [...result.values()];
 }
 
+export const CRAFT_PROVENANCE_MODEL_LABEL_KO =
+  '1.0 mods_by_base 확정 풀 · PoB2 레벨 감쇠 가중치 모델 (서버 실가중치 미공개 — 전략 비교용)';
+
 export function mergeReleaseCraftDb(
   legacy: CraftDb,
   release: ReleaseCraftDb,
@@ -146,7 +149,8 @@ export function mergeReleaseCraftDb(
       ...base,
       nameKo: base.nameKo ?? previous?.nameKo ?? null,
       nameKoSource: base.nameKo ? base.nameKoSource : previous?.nameKoSource ?? null,
-      calculatorSupported: false,
+      probabilityModel: 'pob2-level-model',
+      calculatorSupported: true,
       poolModIds,
     };
   });
@@ -155,12 +159,29 @@ export function mergeReleaseCraftDb(
     ...mod,
     stats: mergeReleaseModStats(mod.lines, mod.stats, legacyMods.get(mod.id)?.stats ?? [], officialByShape),
   }));
+  const releaseModIds = new Set(mods.map(mod => mod.id));
+  const existingEssenceOnlyIds = new Set((legacy.essenceOnlyMods ?? []).map(mod => mod.id));
+  const essenceExclusiveMods: CraftDb['essenceOnlyMods'] = [];
+  const seenEssenceModIds = new Set<string>();
+  for (const essence of legacy.essences ?? []) {
+    for (const modId of Object.values(essence.mods ?? {})) {
+      if (releaseModIds.has(modId) || existingEssenceOnlyIds.has(modId) || seenEssenceModIds.has(modId)) continue;
+      const legacyMod = legacyMods.get(modId);
+      if (!legacyMod) continue;
+      seenEssenceModIds.add(modId);
+      essenceExclusiveMods.push({
+        ...legacyMod,
+        stats: mergeReleaseModStats(legacyMod.lines, legacyMod.stats, legacyMod.stats, officialByShape),
+      });
+    }
+  }
   return {
     ...legacy,
     gameVersion: release.source.gameVersion,
     releaseSource: release.source,
     bases,
     mods,
+    essenceOnlyMods: [...(legacy.essenceOnlyMods ?? []), ...essenceExclusiveMods],
   };
 }
 

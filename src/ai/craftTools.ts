@@ -1,5 +1,6 @@
 import { craftCatalog, searchCraftCatalog, CRAFT_KINDS, type CraftKind } from '../engine/craftCatalog';
 import {
+  CRAFT_PROVENANCE_BADGE_KO,
   craftItemText, createCraftItem, createCraftTargetPreview, eligibleCraftMods, isCraftBase, specialCraftBase, type CraftStep,
 } from '../engine/craftSimEngine';
 import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
@@ -54,7 +55,8 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     if (!base || !Array.isArray(args.steps) || !args.steps.length || args.steps.length > 32) throw new Error('베이스와 공정 1–32개가 필요합니다.');
     const steps = args.steps.map(readStep);
     const ids = args.targetModIds;
-    const knownIds = new Set([...db.mods, ...(db.specialMods ?? [])].map(m => m.id));
+    const typedEssenceOnly = (db.essenceOnlyMods ?? []).filter(m => m.type === 'Prefix' || m.type === 'Suffix');
+    const knownIds = new Set([...db.mods, ...(db.specialMods ?? []), ...typedEssenceOnly].map(m => m.id));
     if (!Array.isArray(ids) || !ids.length || ids.length > 6 || !ids.every(id => typeof id === 'string' && knownIds.has(id))) {
       throw new Error('목표 옵션 ID 1–6개를 입력하세요.');
     }
@@ -75,7 +77,9 @@ export async function runCraftTool(name: string, args: Record<string, unknown>, 
     }, signal);
     return { ok: true, labelKo, summaryKo: `추정 적중 ${data.hits}/${data.trials}회`,
       data: { ...data, seed, league: store.selectedLeague, priceSource: exchange ? 'GGG Currency Exchange' : store.marketRates.source,
-        priceAsOf: exchange ? new Date(exchange.hour * 1000).toISOString() : store.marketRates.updatedAt, estimated: true } };
+        priceAsOf: exchange ? new Date(exchange.hour * 1000).toISOString() : store.marketRates.updatedAt, estimated: true,
+        probabilityModel: base.probabilityModel ?? 'legacy-estimate',
+        ...(base.probabilityModel === 'pob2-level-model' ? { provenanceKo: CRAFT_PROVENANCE_BADGE_KO } : {}) } };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { ok: false, labelKo, summaryKo: message, data: { error: message } };
