@@ -309,10 +309,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     .withBuild((call) => call('setFullDps', { socketGroup: index + 1, include, count }))
                     .catch(() => {});
                 };
-                const syncMainSkillEngine = (patch: { skillPart?: number; statSet?: number }) => {
+                const syncMainSkillEngine = (patch: { part?: number; statSet?: number }) => {
                   if (!preciseAvailable) return;
                   void store.pobPrecise
-                    .withBuild((call) => call('setMainSkill', { mainSocketGroup: index + 1, ...patch }))
+                    .withBuild((call) => call('setMainSkill', { socketGroup: index + 1, ...patch }))
                     .catch(() => {});
                 };
                 return (
@@ -358,7 +358,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                             onChange={(e) => {
                               const skillPart = Math.max(1, Number(e.target.value) || 1);
                               store.updatePob2SkillSetup(setup.id, { skillPart });
-                              syncMainSkillEngine({ skillPart });
+                              syncMainSkillEngine({ part: skillPart });
                             }}
                           >
                             {groupParts.map((part) => (
