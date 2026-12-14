@@ -1,5 +1,7 @@
 import { formatSpellIntrinsicHit, spellIntrinsicForReport } from '../../engine/spellIntrinsics';
+import { resolveCalculationTrustTier } from '../../store/usePobPrecise';
 import type { Pob2CalcReport } from '../../types/pob2';
+import type { PobPreciseView } from '../../types/pobPrecise';
 
 export function completeDpsText(report: Pob2CalcReport | null | undefined): string {
   if (!report) return '—';
@@ -25,9 +27,48 @@ export function buildDpsSummary(report: Pob2CalcReport): string {
   return `${scopedDpsLabel(metric.scope, calc.weaponPhysicalRateModel)} · ${metric.value.toLocaleString()} DPS`;
 }
 
-export function CalculationCoverageNotice({ report, compact = false }: { report: Pob2CalcReport; compact?: boolean }) {
+export function CalculationCoverageNotice({
+  report,
+  precise = null,
+  compact = false,
+}: {
+  report: Pob2CalcReport;
+  precise?: PobPreciseView | null;
+  compact?: boolean;
+}) {
   const calc = report.calculation;
-  if (calc.completeDpsAvailable) return null;
+  const trustTier = resolveCalculationTrustTier({
+    completeDpsAvailable: calc.completeDpsAvailable,
+    hasPreciseOutputs: Boolean(precise?.available && precise.outputs),
+  });
+  if (trustTier === 'cross_verified') return null;
+
+  if (trustTier === 'pob2_native' && precise?.outputs) {
+    const notCounted = precise.outputs.notCounted.length;
+    const warnings = new Set([...precise.outputs.warnings, ...precise.loadWarnings]).size;
+    return (
+      <section
+        className="pobx-notice"
+        role="status"
+        aria-label="PoB2 1.0 정밀 계산 안내"
+        data-trust-tier="pob2_native"
+        style={{ padding: compact ? '8px 12px' : '11px 14px', display: 'flex', flexDirection: 'column', gap: 5 }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: compact ? 12 : 13 }}>PoB2 1.0 정밀 계산</strong>
+          <span className="tag">네이티브 LuaJIT 엔진</span>
+          {notCounted > 0 && <span className="tag tag-quiet">계산 제외 {notCounted}줄</span>}
+          {warnings > 0 && <span className="tag tag-quiet">경고 {warnings}건</span>}
+        </div>
+        {!compact && (
+          <div style={{ fontSize: 12, color: 'var(--text-1)', lineHeight: 1.5 }}>
+            내장 Path of Building 2 엔진으로 1.0 전체 DPS·Full DPS·EHP·최대 피격·저항·노드 파워를 계산합니다. (클라이언트 간이 추정기 1.0 교차 검증 없음)
+          </div>
+        )}
+      </section>
+    );
+  }
+
   const speed = calc.verifiedAttackSpeedModifierPct;
   const spell = spellIntrinsicForReport(report);
   return (
@@ -35,6 +76,7 @@ export function CalculationCoverageNotice({ report, compact = false }: { report:
       className="pobx-notice"
       role="status"
       aria-label="1.0 계산 검증 범위"
+      data-trust-tier="scoped_only"
       style={{ padding: compact ? '8px 12px' : '11px 14px', display: 'flex', flexDirection: 'column', gap: 5 }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>

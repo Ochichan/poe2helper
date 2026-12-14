@@ -24,6 +24,7 @@ export interface ListingVerificationResult {
   verified: number;
   attempted: number;
   rejected: Array<{ index: number; reason: string }>;
+  warnings?: string[];
 }
 
 interface PreparedBuild {
@@ -91,15 +92,19 @@ function lineKey(line: PobNotCountedLine): string {
   return [line.source, line.slot ?? '', line.itemName ?? '', line.line].join('\u0000');
 }
 
-function outputProblems(outputs: PobOutputs, baseline: PobOutputs): string[] {
+const FATAL_POB_WARNING = /malformed|could not load|unknown tree|invalid/i;
+
+function outputProblems(outputs: PobOutputs, baseline: PobOutputs): { fatal: string[]; warnings: string[] } {
   const baselineWarnings = new Set(baseline.warnings);
   const baselineNotCounted = new Set(baseline.notCounted.map(lineKey));
   const warnings = outputs.warnings.filter((warning) => !baselineWarnings.has(warning));
   const notCounted = outputs.notCounted.filter((line) => !baselineNotCounted.has(lineKey(line)));
-  return [
-    ...warnings.map((warning) => `PoB2 경고: ${warning}`),
+  const fatal = warnings.filter((w) => FATAL_POB_WARNING.test(w)).map((w) => `PoB2 경고: ${w}`);
+  const nonFatal = [
+    ...warnings.filter((w) => !FATAL_POB_WARNING.test(w)).map((w) => `PoB2 경고: ${w}`),
     ...notCounted.map((line) => `PoB2 미적용 줄(${line.slot ?? line.source}): ${line.line}`),
   ];
+  return { fatal, warnings: nonFatal };
 }
 
 function pobSlot(slotId: ListingBuild['picks'][number]['slotId'], state: Pob2BuildState): string {
@@ -281,6 +286,7 @@ export async function verifyListingShortlist(
     if (!baseline) throw verificationError('기준 빌드의 DPS, EHP 또는 원소 저항을 읽지 못했습니다.');
 
     const verified: ListingBuild[] = [];
+    const collectedWarnings = new Set<string>();
     for (const candidate of prepared) {
       throwIfAborted(signal);
       try {
@@ -295,10 +301,11 @@ export async function verifyListingShortlist(
         });
         throwIfAborted(signal);
         const problems = outputProblems(snapshot.outputs, baselineSnapshot.outputs);
-        if (problems.length > 0) {
-          rejected.push({ index: candidate.index, reason: `${candidate.index + 1}번 후보: ${problems[0]}` });
+        if (problems.fatal.length > 0) {
+          rejected.push({ index: candidate.index, reason: `${candidate.index + 1}번 후보: ${problems.fatal[0]}` });
           continue;
         }
+        const candidateWarnings = [...problems.warnings];
         let itemFailure: string | null = null;
         for (let itemIndex = 0; itemIndex < candidate.selected.length; itemIndex += 1) {
           const wanted = candidate.selected[itemIndex];
@@ -308,10 +315,9 @@ export async function verifyListingShortlist(
             break;
           }
           if (parsed.unsupportedCount > 0) {
-            itemFailure = `${parsed.name}의 옵션 ${parsed.unsupportedCount}줄을 PoB2가 적용하지 못했습니다.`;
-            break;
+            candidateWarnings.push(`${parsed.name}의 옵션 ${parsed.unsupportedCount}줄을 PoB2가 적용하지 못했습니다.`);
           }
-          const baseSlot = wanted.slot.replace(/ Swap$/, '');
+          const baseSlot = wanted.slot.replace(/ Swap$| Set 3$/, '');
           if (!parsed.validSlots.includes(wanted.slot) && !parsed.validSlots.includes(baseSlot)) {
             itemFailure = `${parsed.name}은(는) ${wanted.slot} 슬롯과 호환되지 않습니다.`;
             break;
@@ -346,7 +352,10 @@ export async function verifyListingShortlist(
 
         const metrics = metricsFromOutputs(snapshot.outputs);
         if (!metrics) {
-          rejected.push({ index: candidate.index, reason: `${candidate.index + 1}번 후보: 계산 결과에 필수 지표가 없습니다.` });
+          rejected.push({
+            index: candidate.index,
+            reason: `${candidate.index + 1}번 후보: ${candidateWarnings[0] ?? '계산 결과에 필수 지표가 없습니다.'}`,
+          });
           continue;
         }
         if (options.minEleResPct !== undefined && metrics.eleResPct < options.minEleResPct) {
@@ -356,10 +365,13 @@ export async function verifyListingShortlist(
           });
           continue;
         }
+        const uniqueCandidateWarnings = [...new Set(candidateWarnings)];
+        for (const w of uniqueCandidateWarnings) collectedWarnings.add(w);
         verified.push({
           picks: candidate.build.picks.map((pick) => ({ ...pick })),
           costEx: candidate.costEx,
           metrics,
+          ...(uniqueCandidateWarnings.length > 0 ? { warnings: uniqueCandidateWarnings } : {}),
         });
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -385,6 +397,7 @@ export async function verifyListingShortlist(
       verified: verifiedCandidates,
       attempted: shortlist.length,
       rejected,
+      ...(collectedWarnings.size > 0 ? { warnings: [...collectedWarnings] } : {}),
     };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('거래 후보를 PoB2로 검증할 수 없습니다:')) throw error;

@@ -120,7 +120,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const report = store.pob2Report;
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
-  const preciseOutputs = completeDpsAvailable && SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
+  const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
   const precisePlayer = preciseOutputs?.player ?? null;
   const headline = useMemo(() => {
     if (precisePlayer) {
@@ -265,9 +265,21 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const treeHeatmap = useMemo(() => {
-    if (!bundle || !completeDpsAvailable || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
-    return computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
-  }, [bundle, completeDpsAvailable, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
+    if (!bundle || (!completeDpsAvailable && !store.pobPrecise.view.available) || !showNodePower || store.buildSubTab !== 'tree' || treeFocus === 'atlas') return null;
+    const hm = computeFullTreeNodeHeatmap(bundle.tree, bundle.gems, bundle.socketables, pob, nodePowerMetric, 5);
+    if (!completeDpsAvailable) {
+      return {
+        ...hm,
+        topNodes: [],
+        intensities: new Float32Array(hm.intensities.length),
+        getNode: (nodeId: string) => {
+          const base = hm.getNode(nodeId);
+          return base ? { ...base, dpsGainPct: 0, ehpGainPct: 0, lifeGainPct: 0, esGainPct: 0, scorePerPoint: 0, intensity: 0 } : null;
+        },
+      };
+    }
+    return hm;
+  }, [bundle, completeDpsAvailable, store.pobPrecise.view.available, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
 
   const nodePower = usePobNodePower(store.pobPrecise, bundle?.tree ?? null, treeHeatmap, nodePowerMetric, 5);
   const shownHeatmap = nodePower.heatmap ?? treeHeatmap;
@@ -621,7 +633,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             {(pob.patchMode ?? '0.5') === '1.0' && (
               <>
                 <span className="inline-dot" />
-                <span className="tag tag-jade" style={{ fontSize: 11 }}>1.0 부분 검증</span>
+                <span className={precisePlayer ? 'tag tag-gold' : 'tag tag-jade'} style={{ fontSize: 11 }}>
+                  {precisePlayer ? 'PoB2 1.0 정밀 계산' : '1.0 부분 검증'}
+                </span>
               </>
             )}
             {activeGearSet(pob) > 1 && (
@@ -699,7 +713,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 void store.publishSharedItem(
                   'snapshot',
                   `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `${buildDpsSummary(report)} · 전체 방어 ${report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
+                  `${precisePlayer ? `${headline.dpsLabel} ${headline.dps}` : buildDpsSummary(report)} · 전체 방어 ${precisePlayer ? headline.ehp : report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
                   { pob2State: pob },
                 )
               }
@@ -713,7 +727,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
       {bundle && report && SUMMARY_TABS.has(store.buildSubTab) && (
         <>
-          <CalculationCoverageNotice report={report} />
+          <CalculationCoverageNotice report={report} precise={store.pobPrecise.view} />
           <PobStatBar
             store={store}
             report={report}
@@ -1309,10 +1323,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   style={{ height: 30, fontSize: 12 }}
                   aria-label="계산에 사용할 무기 세트"
                   value={pob.activeWeaponSet ?? 1}
-                  onChange={(event) => store.setPob2ActiveWeaponSet(Number(event.target.value) === 2 ? 2 : 1)}
+                  onChange={(event) => {
+                    const val = Number(event.target.value);
+                    store.setPob2ActiveWeaponSet(val === 3 && thirdWeaponSetAvailable ? 3 : val === 2 ? 2 : 1);
+                  }}
                 >
                   <option value={1}>무기 I</option>
                   <option value={2}>무기 II</option>
+                  {thirdWeaponSetAvailable && <option value={3}>무기 III</option>}
                 </select>
               </div>
 
@@ -1993,8 +2011,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           className={`segmented-btn ${nodePowerMetric === m.id ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
                           onClick={() => setNodePowerMetric(m.id)}
-                          disabled={!completeDpsAvailable}
-                          title={!completeDpsAvailable ? '1.0 전체 계산 의미론이 없어 투자 효율 순위를 만들지 않습니다.' : undefined}
+                          disabled={!completeDpsAvailable && !store.pobPrecise.view.available}
+                          title={!completeDpsAvailable && !store.pobPrecise.view.available ? '1.0 전체 계산 의미론이 없어 투자 효율 순위를 만들지 않습니다.' : undefined}
                         >
                           {m.label}
                         </button>
@@ -2037,7 +2055,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </div>
                   )}
                   {nodePower.state.error && <p className="pobx-error" style={{ margin: '8px 14px' }}>{nodePower.state.error}</p>}
-                  {!completeDpsAvailable && (
+                  {!completeDpsAvailable && !store.pobPrecise.view.available && (
                     <p role="status" style={{ margin: '10px 14px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
                       1.0 패시브·보조 젬·완전 DPS 의미론이 없어 다음 투자 효율 순위와 자동 배정을 비활성화했습니다.
                     </p>
@@ -2081,7 +2099,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           <td style={{ color: 'var(--text-muted)', fontSize: 12.5, padding: '10px 15px' }}>
                             {completeDpsAvailable
                               ? '상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.'
-                              : '1.0 부분 검증 모드에서는 효율 추천을 제공하지 않습니다.'}
+                              : store.pobPrecise.view.available
+                                ? '상단 [추천 노드 표시]를 켠 뒤 [PoB2로 정밀 계산]을 누르면 PoB2 1.0 효율 순위를 계산합니다.'
+                                : '1.0 부분 검증 모드에서는 PoB2 엔진 없이 효율 추천을 제공하지 않습니다.'}
                           </td>
                         </tr>
                       )}

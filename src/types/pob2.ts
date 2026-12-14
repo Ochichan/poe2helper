@@ -248,6 +248,8 @@ export interface Pob2SocketablesData {
 
 export type Pob2CalculationConfidence = 'verified_rate' | 'verified_base' | 'partial' | 'estimate';
 
+export type CalculationTrustTier = 'cross_verified' | 'pob2_native' | 'scoped_only';
+
 export type Pob2ScopedDpsScope =
   | 'whole_character_estimate'
   | 'verified_linked_primary_physical_rate'
@@ -385,6 +387,12 @@ export interface SkillLinkSetup {
   /** Weapon set containing the item which granted this group, when source metadata identifies it. */
   grantedWeaponSet?: 1 | 2 | 3;
   count?: number;
+  /** Explicit Full DPS count (1..100). Takes precedence over `count` when present. */
+  dpsCount?: number;
+  /** Selected skill part index (1-based) for multi-part PoB2 skills. */
+  skillPart?: number;
+  /** Selected stat set index (1-based) for multi-stat-set PoB2 skills. */
+  statSet?: number;
 }
 
 export interface Pob2FlaskSlot {

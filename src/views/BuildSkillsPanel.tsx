@@ -8,7 +8,7 @@ import { calculatePob2Build, computeOptimalSupportLinks } from '../engine/pob2En
 import { formatSpellIntrinsicHit, getSpellIntrinsic, getSpellIntrinsicExclusion, spellIntrinsicsSource } from '../engine/spellIntrinsics';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2CalcReport, SkillLinkSetup } from '../types/pob2';
-import { fmtInt, pobNum } from './build/pobFormat';
+import { fmtCompact, fmtInt, pobNum } from './build/pobFormat';
 
 function syncSupportMeta(
   list: number[] | undefined,
@@ -149,6 +149,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const spellIntrinsic = releaseData ? getSpellIntrinsic(activeSetup.activeSkillId, gemLevelWithCorruption(activeSetup)) : null;
   const spellIntrinsicExclusion = releaseData ? getSpellIntrinsicExclusion(activeSetup.activeSkillId) : null;
   const maxGemLevel = bundle.tree.version === '1_0' ? 40 : 30;
+  const pobPreciseView = store.pobPrecise?.view ?? null;
+  const preciseAvailable = Boolean(pobPreciseView?.available);
+  const preciseOutputs = preciseAvailable ? pobPreciseView.outputs : null;
+  const precisePlayer = preciseOutputs?.player ?? null;
+  const preciseGroups = preciseOutputs?.socketGroups ?? [];
+  const fullDpsCountLimit = 100;
 
   const toggleSupportDisabled = (idx: number) => {
     const next = new Set(activeSetup.disabledSupportIndices ?? []);
@@ -159,7 +165,62 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {completeDpsAvailable && !store.pobPrecise.view.outputs && (
+      {preciseOutputs ? (
+        <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
+          <div className="metric-cell">
+            <span className="kpi-label">
+              PoB2 주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
+            </span>
+            <span className="kpi-value gold">
+              {fmtCompact(pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS'))}
+            </span>
+            <span className="kpi-meta">
+              평균 단발 {fmtCompact(pobNum(precisePlayer, 'AverageDamage'))} · 초당{' '}
+              {(pobNum(precisePlayer, 'Speed') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}회 · 치확{' '}
+              {(pobNum(precisePlayer, 'CritChance') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%
+            </span>
+          </div>
+          <div className="metric-cell">
+            <span className="kpi-label">
+              합산 Full DPS (
+              {(() => {
+                const n = preciseGroups.filter((g) => g.includeInFullDPS).length || skillsSummary.fullDpsSkillCount;
+                return n > 0 ? `${n}개 스킬 합산` : '포함 체크 시 집계';
+              })()}
+              )
+            </span>
+            <span className="kpi-value jade">
+              {(() => {
+                const full = pobNum(precisePlayer, 'FullDPS') ?? 0;
+                const main = pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS') ?? 0;
+                return fmtCompact(full > 0 ? full : main);
+              })()}
+            </span>
+            <span className="kpi-meta">
+              유효 체력 {fmtCompact(pobNum(precisePlayer, 'TotalEHP'))} · 물리 최대피격{' '}
+              {fmtCompact(pobNum(precisePlayer, 'PhysicalMaximumHitTaken'))} · 무기 세트 {'I'.repeat(activeGearSet(pob))}
+            </span>
+          </div>
+          <div className="metric-cell">
+            <span className="kpi-label">정신력 잔여 · 초당 마나 소모</span>
+            <span className={`kpi-value ${(pobNum(precisePlayer, 'SpiritUnreserved') ?? 0) < 0 ? 'crimson' : ''}`}>
+              {(() => {
+                const free = Math.round(pobNum(precisePlayer, 'SpiritUnreserved') ?? 0);
+                return `${free >= 0 ? `+${free}` : free} 정신력`;
+              })()}
+            </span>
+            <span className="kpi-meta">
+              {(() => {
+                const total = Math.round(pobNum(precisePlayer, 'Spirit') ?? 0);
+                const free = Math.round(pobNum(precisePlayer, 'SpiritUnreserved') ?? 0);
+                const reserved = Math.max(0, total - free);
+                const manaCost = Math.round(pobNum(precisePlayer, 'ManaCost') ?? 0);
+                return `점유 ${reserved}/${total} · 시전당 ${manaCost} 마나`;
+              })()}
+            </span>
+          </div>
+        </section>
+      ) : completeDpsAvailable && (
         <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
           <div className="metric-cell">
             <span className="kpi-label">
@@ -226,7 +287,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <th>무기 세트</th>
                 <th>Full DPS</th>
                 <th className="right">링크/보조</th>
-                <th className="right">{completeDpsAvailable ? '간이 추정 DPS' : '범위 제한 DPS'}</th>
+                <th className="right">{preciseOutputs ? 'PoB2 정밀 / 범위 DPS' : completeDpsAvailable ? '간이 추정 DPS' : '범위 제한 DPS'}</th>
                 <th className="right">정렬/삭제</th>
               </tr>
             </thead>
@@ -235,8 +296,25 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 const setup = pob.skills[index];
                 if (!setup) return null;
                 const isSelected = setup.id === activeSetup.id;
+                const pobGroup = preciseGroups[index] ?? preciseGroups.find((g) => g.index === index + 1) ?? null;
+                const fullDpsChecked = setup.includeInFullDps ?? row.includeInFullDps ?? pobGroup?.includeInFullDPS ?? false;
+                const fullDpsCount = setup.dpsCount ?? setup.count ?? row.count ?? pobGroup?.count ?? 1;
+                const groupParts = pobGroup?.parts ?? [];
+                const groupStatSets = pobGroup?.statSets ?? [];
                 const scopedCalculation = scopedDpsBySetup.get(setup.id);
                 const scopedMetric = scopedCalculation?.scopedDps;
+                const syncFullDpsEngine = (include: boolean, count: number) => {
+                  if (!preciseAvailable) return;
+                  void store.pobPrecise
+                    .withBuild((call) => call('setFullDps', { socketGroup: index + 1, include, count }))
+                    .catch(() => {});
+                };
+                const syncMainSkillEngine = (patch: { skillPart?: number; statSet?: number }) => {
+                  if (!preciseAvailable) return;
+                  void store.pobPrecise
+                    .withBuild((call) => call('setMainSkill', { mainSocketGroup: index + 1, ...patch }))
+                    .catch(() => {});
+                };
                 return (
                   <tr
                     key={setup.id}
@@ -270,6 +348,46 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         {row.spiritCost > 0 && (
                           <span className="meta-chip num">정신력 {row.spiritCost}</span>
                         )}
+                        {groupParts.length > 1 && (
+                          <select
+                            className="select"
+                            style={{ height: 22, fontSize: 11, padding: '0 6px' }}
+                            aria-label={`${row.skillNameKo} 스킬 파트`}
+                            value={setup.skillPart ?? pobGroup?.part ?? 1}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const skillPart = Math.max(1, Number(e.target.value) || 1);
+                              store.updatePob2SkillSetup(setup.id, { skillPart });
+                              syncMainSkillEngine({ skillPart });
+                            }}
+                          >
+                            {groupParts.map((part) => (
+                              <option key={part.index} value={part.index}>
+                                {part.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {groupStatSets.length > 1 && (
+                          <select
+                            className="select"
+                            style={{ height: 22, fontSize: 11, padding: '0 6px' }}
+                            aria-label={`${row.skillNameKo} 스탯 세트`}
+                            value={setup.statSet ?? pobGroup?.statSet ?? 1}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const statSet = Math.max(1, Number(e.target.value) || 1);
+                              store.updatePob2SkillSetup(setup.id, { statSet });
+                              syncMainSkillEngine({ statSet });
+                            }}
+                          >
+                            {groupStatSets.map((setInfo) => (
+                              <option key={setInfo.index} value={setInfo.index}>
+                                {setInfo.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                     </td>
                     <td className="nowrap">
@@ -281,32 +399,44 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <button
                           type="button"
-                          className={`plain-check ${row.includeInFullDps ? 'checked' : ''}`}
+                          className={`plain-check ${fullDpsChecked ? 'checked' : ''}`}
                           aria-label={`${row.skillNameKo} Full DPS 포함`}
-                          aria-pressed={row.includeInFullDps}
-                          disabled={!completeDpsAvailable}
-                          title={!completeDpsAvailable ? '1.0 전체 DPS 계산을 제공하지 않습니다.' : undefined}
-                          onClick={() => store.updatePob2SkillSetup(setup.id, { includeInFullDps: !row.includeInFullDps })}
+                          aria-pressed={fullDpsChecked}
+                          disabled={!completeDpsAvailable && !preciseAvailable}
+                          title={!completeDpsAvailable && !preciseAvailable ? '1.0 전체 DPS 계산을 제공하지 않습니다.' : 'Full DPS 합산에 이 스킬 그룹을 포함합니다.'}
+                          onClick={() => {
+                            const nextInclude = !fullDpsChecked;
+                            const nextCount = Math.max(1, Math.min(fullDpsCountLimit, fullDpsCount));
+                            store.updatePob2SkillSetup(setup.id, {
+                              includeInFullDps: nextInclude,
+                              dpsCount: nextCount,
+                              count: nextCount,
+                            });
+                            syncFullDpsEngine(nextInclude, nextCount);
+                          }}
                         >
                           <span className="plain-check-box" aria-hidden="true">
-                            {row.includeInFullDps && <Check size={10} strokeWidth={3} />}
+                            {fullDpsChecked && <Check size={10} strokeWidth={3} />}
                           </span>
                           포함
                         </button>
-                        {row.includeInFullDps && (
+                        {fullDpsChecked && (
                           <input
                             type="number"
                             min={1}
-                            max={20}
+                            max={fullDpsCountLimit}
                             className="input num"
-                            style={{ width: 46, height: 24, padding: '0 6px', fontSize: 12 }}
+                            style={{ width: 52, height: 24, padding: '0 6px', fontSize: 12 }}
                             aria-label={`${row.skillNameKo} 개수`}
-                            value={row.count}
-                            onChange={(e) =>
+                            value={fullDpsCount}
+                            onChange={(e) => {
+                              const nextCount = Math.max(1, Math.min(fullDpsCountLimit, Math.floor(Number(e.target.value) || 1)));
                               store.updatePob2SkillSetup(setup.id, {
-                                count: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
-                              })
-                            }
+                                dpsCount: nextCount,
+                                count: nextCount,
+                              });
+                              syncFullDpsEngine(true, nextCount);
+                            }}
                           />
                         )}
                       </div>
@@ -315,12 +445,25 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       {row.linkSockets}L ({row.activeSupportCount}활성{row.disabledSupportCount > 0 ? `/${row.disabledSupportCount}끔` : ''})
                     </td>
                     <td className="right num cell-strong nowrap">
-                      {completeDpsAvailable ? (row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프') : scopedMetric?.value !== null && scopedMetric?.value !== undefined ? (
+                      {completeDpsAvailable ? (
+                        row.effectiveDps > 0 ? row.effectiveDps.toLocaleString() : '버프'
+                      ) : preciseOutputs && isSelected ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+                          <span className="gold">
+                            {fmtCompact(pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS'))} DPS
+                          </span>
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>PoB2 1.0 주력</span>
+                        </div>
+                      ) : scopedMetric?.value !== null && scopedMetric?.value !== undefined ? (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
                           <span>{scopedMetric.value.toLocaleString()} DPS</span>
                           <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>{scopedDpsShortLabel(scopedMetric.scope, scopedCalculation?.weaponPhysicalRateModel)}</span>
                         </div>
-                      ) : '범위 제한 값 없음'}
+                      ) : preciseOutputs ? (
+                        fullDpsChecked ? 'Full DPS 포함' : row.spiritCost > 0 ? '버프/오라' : 'PoB2 활성'
+                      ) : (
+                        '범위 제한 값 없음'
+                      )}
                     </td>
                     <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'inline-flex', gap: 3 }}>

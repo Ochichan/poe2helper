@@ -139,7 +139,7 @@ describe.skipIf(spawnSync('luajit', ['-v']).status !== 0)('pinned Lua engine', (
     expect(second.after.str - second.before.str).toBe(10);
     expect(second.before.ehp).toBeCloseTo(2102.73, 2);
     expect(second.after.ehp).toBeCloseTo(2125.56, 2);
-    expect(second.after.dps).toBeCloseTo(212.75, 2);
+    expect(second.after.dps).toBeCloseTo(206.85, 2);
     expect(second.after.warnings.some(s => s.includes('Intelligence'))).toBe(true);
   }, 60_000);
   it('loads 28 legal Witchhunter Set II nodes through XML and the embedded engine', () => {

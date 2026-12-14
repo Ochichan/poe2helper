@@ -351,9 +351,9 @@ describe('PoB2 publication', () => {
 });
 
 describe('PoB2 readiness', () => {
-  it('keeps the checked-in data at the real active version and uses the maintained fork pin', () => {
+  it('keeps the checked-in data at the real active version and uses an allowed PoB2 source pin', () => {
     const pin = JSON.parse(readFileSync(path.join(ROOT, 'src-tauri/pob2/PIN.json'), 'utf8')) as typeof PIN;
-    expect(pin.repo).toBe(PIN.repo);
+    expect(['PathOfBuildingCommunity/PathOfBuilding-PoE2', PIN.repo]).toContain(pin.repo);
     expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(syncModule.DEFAULT_TREE_VERSION).toBe('0_5');
 

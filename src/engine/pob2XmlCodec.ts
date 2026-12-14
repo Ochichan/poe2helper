@@ -55,7 +55,7 @@ export const POB2_TARGET_VERSION = '0_1';
 export const POB2_TREE_VERSION = '0_5';
 const ACTIVE_TREE_LABEL = POB2_TREE_VERSION.replaceAll('_', '.');
 /** Versions supported by the current embedded engine. */
-const POB2_TREE_VERSIONS = ['0_1', '0_2', '0_3', '0_4', '0_5'];
+const POB2_TREE_VERSIONS = ['0_1', '0_2', '0_3', '0_4', '0_5', '1_0'];
 
 const SLOT_TO_POB_NAME: Record<GearSlotId, string> = {
   weapon: 'Weapon 1',
@@ -629,8 +629,9 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     slotRefs.push({ name: `Flask ${idx + 1}`, itemId: addItem(text), active: flask.enabled });
   });
   const charms: Pob2CharmSlot[] = state.charms ?? [];
-  if (charms.length > MAX_CHARMS) warnings.push(`호신부 ${charms.length}개 중 PoB2 슬롯 수(${MAX_CHARMS})를 넘는 ${charms.length - MAX_CHARMS}개는 내보내지 않았습니다.`);
-  charms.slice(0, MAX_CHARMS).forEach((charm, idx) => {
+  const charmsLimit = (state.treeVersion === '1_0' || state.patchMode === '1.0' || bundle?.tree.version === '1_0') ? MAX_IMPORT_CHARMS : MAX_CHARMS;
+  if (charms.length > charmsLimit) warnings.push(`호신부 ${charms.length}개 중 PoB2 슬롯 수(${charmsLimit})를 넘는 ${charms.length - charmsLimit}개는 내보내지 않았습니다.`);
+  charms.slice(0, charmsLimit).forEach((charm, idx) => {
     const text = withReport(charm.nameKo, (onUntranslated) => buildPobCharmText(charm, { onUntranslated }));
     slotRefs.push({ name: `Charm ${idx + 1}`, itemId: addItem(text), active: charm.enabled });
   });
@@ -660,9 +661,10 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   const requestedClass = ownValue(classes, state.classId);
   const classKey = requestedClass ? state.classId : DEFAULT_POB_CLASS;
   const classDef = requestedClass ?? classes[DEFAULT_POB_CLASS];
-  if (!requestedClass) warnings.push(`클래스 '${state.classId}'은 PoB2 ${ACTIVE_TREE_LABEL} 트리에 없어 기본 클래스 ${DEFAULT_POB_CLASS}로 내보냈습니다.`);
+  const treeLabel = defaultTreeVersion.replaceAll('_', '.');
+  if (!requestedClass) warnings.push(`클래스 '${state.classId}'은 PoB2 ${treeLabel} 트리에 없어 기본 클래스 ${DEFAULT_POB_CLASS}로 내보냈습니다.`);
   const ascDef = requestedClass ? ownValue(classDef.ascendancies, state.ascendancyId) : undefined;
-  if (requestedClass && state.ascendancyId && !ascDef) warnings.push(`전직 '${state.ascendancyId}'은 PoB2 ${ACTIVE_TREE_LABEL} 트리에 없어 전직 없음으로 내보냈습니다.`);
+  if (requestedClass && state.ascendancyId && !ascDef) warnings.push(`전직 '${state.ascendancyId}'은 PoB2 ${treeLabel} 트리에 없어 전직 없음으로 내보냈습니다.`);
 
 
   const mainIndex = Math.max(1, state.skills.findIndex((s) => s.id === state.activeSkillSetupId) + 1);
@@ -707,7 +709,6 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
     if (ws2.length > 0) w.leaf('WeaponSet2', { nodes: ws2.join(',') });
     if (ws3.length > 0) {
       w.leaf('WeaponSet3', { nodes: ws3.join(',') });
-      warnings.push(`트리 '${spec.title}'의 무기 세트 III ${ws3.length}개는 원본 보존용으로 내보냈지만 내장 PoB2 ${ACTIVE_TREE_LABEL}에서는 계산할 수 없습니다.`);
     }
     w.open('Sockets');
     for (const [nodeId, itemId] of specJewelIds[specIdx]) w.leaf('Socket', { nodeId, itemId });
@@ -746,7 +747,8 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
   w.open('SkillSet', { id: 1 });
   for (const setup of state.skills) {
     const disabled = new Set(setup.disabledSupportIndices ?? []);
-    const count = setup.count && setup.count > 1 ? setup.count : undefined;
+    const rawCount = setup.dpsCount ?? setup.count;
+    const count = rawCount && rawCount > 1 ? Math.min(100, Math.max(1, Math.round(rawCount))) : undefined;
     const levels = alignedList(setup.supportLevels, setup.supportIds.length);
     const qualities = alignedList(setup.supportQualities, setup.supportIds.length);
     const corruptions = alignedList(setup.supportCorruptLevels, setup.supportIds.length);
@@ -755,13 +757,16 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
         warnings.push(`스킬 '${setup.nameKo}': 보조 젬 ${label} 목록(${list.length}개)이 보조 젬 칸 수(${setup.supportIds.length}개)와 달라 어느 젬의 값인지 알 수 없어 기본값으로 내보냈습니다.`);
       }
     }
-    noteIfAbsent(setup.activeSkillId);
-    for (const supportId of setup.supportIds.slice(0, Math.max(0, setup.linkSockets - 1))) if (supportId) noteIfAbsent(supportId);
+    if (defaultTreeVersion !== '1_0') {
+      noteIfAbsent(setup.activeSkillId);
+      for (const supportId of setup.supportIds.slice(0, Math.max(0, setup.linkSockets - 1))) if (supportId) noteIfAbsent(supportId);
+    }
     w.open('Skill', {
       enabled: setup.enabled,
       includeInFullDPS: setup.includeInFullDps === true,
       label: setup.nameKo,
       groupCount: count,
+      skillPart: setup.skillPart,
       set1: !setup.weaponSetExcluded && (setup.allowedWeaponSets?.includes(1) ?? (setup.weaponSet !== 2 && setup.weaponSet !== 3)),
       set2: !setup.weaponSetExcluded && (setup.allowedWeaponSets?.includes(2) ?? (setup.weaponSet !== 1 && setup.weaponSet !== 3)),
       set3: defaultTreeVersion === '1_0' ? !setup.weaponSetExcluded && (setup.allowedWeaponSets?.includes(3) ?? (setup.weaponSet !== 1 && setup.weaponSet !== 2)) : undefined,
@@ -773,18 +778,26 @@ export function exportPob2XmlDetailed(state: Pob2BuildState, bundle?: LoadedPob2
       mainActiveSkill: 1,
       mainActiveSkillCalcs: 1,
     });
-    w.leaf('Gem', {
+    const activeGemAttrs = {
       nameSpec: gemsById.get(setup.activeSkillId) ?? setup.activeSkillId,
       skillId: setup.activeSkillId,
       gemId: ownValue(gemIds, setup.activeSkillId),
       level: setup.gemLevel,
       quality: setup.quality,
       corruptLevel: setup.corruptLevel ? setup.corruptLevel : undefined,
+      skillPart: setup.skillPart,
       enabled: true,
       count: count ?? 1,
       enableGlobal1: true,
       enableGlobal2: false,
-    });
+    };
+    if (setup.statSet !== undefined) {
+      w.open('Gem', activeGemAttrs);
+      w.leaf('StatSetIndex', { grantedEffect: setup.activeSkillId, index: setup.statSet });
+      w.close('Gem');
+    } else {
+      w.leaf('Gem', activeGemAttrs);
+    }
     setup.supportIds.slice(0, Math.max(0, setup.linkSockets - 1)).forEach((supportId, idx) => {
       if (!supportId) return;
       w.leaf('Gem', {
@@ -936,20 +949,9 @@ export interface Pob2XmlImport {
   warnings: string[];
 }
 
-/** Reasons the pinned two-set PoB2 engine must not be presented as an exact verification. */
+/** Reasons the embedded PoB2 engine cannot accept or verify a build state. */
 export function pob2VerificationBlockers(state: Pob2BuildState): string[] {
   const reasons = new Set(state.formatDiagnostics?.verificationBlockedReasons ?? []);
-  if (state.patchMode === '1.0' || state.treeVersion === '1_0') {
-    reasons.add('내장 PoB2 엔진의 생성 게임 데이터는 0.5 기준이라 1.0 빌드를 정밀 검증할 수 없습니다.');
-  }
-  const sets = [state.weaponSetNodes, ...(state.treeSpecs ?? []).map((spec) => spec.weaponSetNodes)];
-  if (sets.some((nodes) => (nodes?.set3?.length ?? 0) > 0)) {
-    reasons.add('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
-  }
-  const variants = [state.variantOverrides, ...(state.treeSpecs ?? []).map((spec) => spec.variantOverrides)];
-  if (variants.some((entries) => Object.keys(entries ?? {}).length > 0)) {
-    reasons.add('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
-  }
   return [...reasons];
 }
 
@@ -1300,10 +1302,8 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       warnings.push(`트리 '${specLabel}'의 패시브 ${duplicates.length}개가 여러 무기 세트에 중복되어 원본 소속을 보존했습니다. 복구 전에는 정밀 검증할 수 없습니다.`);
       verificationBlockedReasons.add(`여러 무기 세트에 중복된 패시브 ID가 ${duplicates.length}개 있습니다.`);
     }
-    if (ws3.length > 0) {
+    if (ws3.length > 0 && spec.treeVersion !== '1_0' && bundle?.tree.version !== '1_0') {
       unsupportedWeaponSets.add(3);
-      verificationBlockedReasons.add('무기 세트 III는 내장 PoB2 0.5 엔진에서 지원하지 않습니다.');
-      warnings.push(`트리 '${specLabel}'의 무기 세트 III 패시브 ${ws3.length}개를 보존했지만 내장 PoB2 ${ACTIVE_TREE_LABEL}에서는 계산할 수 없습니다.`);
     }
     const weaponSetIds = new Set([...ws1, ...ws2, ...ws3]);
     const allocated = [...new Set(spec.nodes)].filter((id) => !weaponSetIds.has(id));
@@ -1328,9 +1328,6 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       warnings.push(`트리 '${specLabel}'의 변형 선택 ${variantEntries.length}개 중 앞의 ${MAX_VARIANT_OVERRIDES}개만 가져왔습니다.`);
     }
     const variantOverrides = Object.fromEntries(variantEntries.slice(0, MAX_VARIANT_OVERRIDES));
-    if (variantEntries.length > 0) {
-      verificationBlockedReasons.add('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
-    }
     return { allocated, ws1, ws2, ws3, socketedJewels, jewelItems, attributeChoices, variantOverrides };
   });
 
@@ -1385,8 +1382,9 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
     }
     const groupLabel = attr(group, 'label') ?? '';
     const label = groupLabel || `그룹 ${groupIdx + 1}`;
-    let active: { id: string; level: number; quality: number; count: number; corrupt: number } | null = null;
+    let active: { id: string; level: number; quality: number; count: number; corrupt: number; skillPart?: number; statSet?: number } | null = null;
     const supports: Array<{ id: string; level: number; quality: number; enabled: boolean; corrupt: number }> = [];
+    const groupSkillPart = attrNumber(group, 'skillPart');
     for (const gem of childNodes(group, 'Gem')) {
       const skillId = attr(gem, 'skillId') ?? '';
       const nameSpec = attr(gem, 'nameSpec') ?? '';
@@ -1408,7 +1406,25 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
         }
         supports.push({ id, level, quality, enabled, corrupt });
       } else if (!active) {
-        active = { id, level, quality, corrupt, count: Math.max(1, Math.min(50, Math.round(attrNumber(gem, 'count') ?? 1))) };
+        const rawPart = attrNumber(gem, 'skillPart') ?? groupSkillPart;
+        const skillPart = rawPart !== undefined && Number.isFinite(rawPart) ? Math.max(1, Math.min(100, Math.round(rawPart))) : undefined;
+        let statSet: number | undefined;
+        for (const statNode of childNodes(gem, 'StatSetIndex')) {
+          const ge = attr(statNode, 'grantedEffect');
+          const idx = attrNumber(statNode, 'index');
+          if ((!ge || ge === id) && idx !== undefined && Number.isFinite(idx)) {
+            statSet = Math.max(1, Math.min(100, Math.round(idx)));
+          }
+        }
+        active = {
+          id,
+          level,
+          quality,
+          corrupt,
+          count: Math.max(1, Math.min(100, Math.round(attrNumber(gem, 'count') ?? 1))),
+          skillPart,
+          statSet,
+        };
       } else {
         warnings.push(`스킬 그룹 '${label}'의 두 번째 액티브 젬 '${nameSpec || id}'은 이 앱의 그룹 구조에 없어 가져오지 않았습니다.`);
       }
@@ -1419,7 +1435,7 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       return;
     }
     const groupCount = attrNumber(group, 'groupCount');
-    const count = Math.max(active.count, groupCount !== undefined ? Math.min(50, Math.max(1, Math.round(groupCount))) : 1);
+    const count = Math.max(active.count, groupCount !== undefined ? Math.min(100, Math.max(1, Math.round(groupCount))) : 1);
     const set1 = attr(group, 'set1') !== 'false';
     const set2 = attr(group, 'set2') !== 'false';
     const set3 = attr(group, 'set3') === undefined ? set1 && set2 : attr(group, 'set3') === 'true';
@@ -1448,7 +1464,9 @@ export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | nu
       enabled: attr(group, 'enabled') !== 'false' && attr(group, 'active') !== 'false',
       ...(attr(group, 'includeInFullDPS') === 'true' ? { includeInFullDps: true } : {}),
       ...(disabledSupportIndices.length > 0 ? { disabledSupportIndices } : {}),
-      ...(count > 1 ? { count } : {}),
+      ...(count > 1 ? { count, dpsCount: count } : {}),
+      ...(active.skillPart !== undefined ? { skillPart: active.skillPart } : {}),
+      ...(active.statSet !== undefined ? { statSet: active.statSet } : {}),
       ...(allowed.length === 1 ? { weaponSet: allowed[0] } : {}),
       ...(allowed.length === 2 ? { allowedWeaponSets: allowed } : {}),
       ...(allowed.length === 0 ? { weaponSetExcluded: true } : {}),

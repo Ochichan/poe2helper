@@ -414,7 +414,8 @@ local function eval_with_overrides(b, calcFunc, gemSnap, itemSwaps, addNodes, re
 				rec.setSlot.selItemId = tempId
 			end
 			if swap.item.base and swap.item.base.type == "Sceptre" and string.match(swap.slotName, "^Weapon 1") then
-				local offName = swap.slotName == "Weapon 1" and "Weapon 2" or "Weapon 2 Swap"
+				local offName = swap.slotName == "Weapon 1" and "Weapon 2"
+					or (swap.slotName == "Weapon 1 Set 3" and "Weapon 2 Set 3" or "Weapon 2 Swap")
 				local offRec = save_slot(offName)
 				if offRec then
 					local offItem = offRec.origSel and offRec.origSel ~= 0 and b.itemsTab.items[offRec.origSel]

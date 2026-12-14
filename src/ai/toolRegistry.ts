@@ -50,6 +50,7 @@ import {
 import { calculatePob2Build } from '../engine/pob2Engine';
 import { fetchUniqueMarketSnapshot } from '../services/marketRates';
 import { hasPob2Engine } from '../services/pob2Bridge';
+import { isPobEngineCompatible } from '../store/usePobPrecise';
 import { optimizeWeaponSetPassives, type WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
 import { optimizeWeaponSetPassivesAsync } from '../engine/weaponSetPlannerWorker';
 import { verifyWeaponSetTransition } from '../engine/weaponSetVerification';
@@ -609,6 +610,24 @@ export function executeAiTool(
           return { ok: false, labelKo, summaryKo: 'PoB2 데이터 로딩 중', data: { error: 'bundle not loaded' } };
         }
         const section = typeof args.section === 'string' ? args.section : 'all';
+        if (calculation?.completeDpsAvailable === false && store.pobPrecise?.view.available && store.pobPrecise.view.outputs) {
+          const out = store.pobPrecise.view.outputs;
+          return {
+            ok: true,
+            labelKo,
+            summaryKo: `PoB2 1.0 정밀 계산 · CombinedDPS ${Math.round(Number(out.player.CombinedDPS ?? 0)).toLocaleString()} · EHP ${Math.round(Number(out.player.TotalEHP ?? 0)).toLocaleString()}`,
+            data: {
+              engine: 'pob2_native',
+              section,
+              player: out.player,
+              minion: out.minion,
+              mainSkill: out.mainSkill,
+              fullDps: out.fullDps,
+              notCounted: out.notCounted,
+              fullCharacterMetricsAvailable: true,
+            },
+          };
+        }
         if (calculation?.completeDpsAvailable === false) {
           const defences = displayedEquipmentDefences(pob);
           const spell = selectedSpellIntrinsic(pob, calculation.gameVersion);
@@ -1742,12 +1761,22 @@ export async function executeAiToolAsync(
   }
 
   const enginePref = typeof args.engine === 'string' ? args.engine : 'auto';
+  const canUsePob2 =
+    enginePref !== 'fast' &&
+    isPobEngineCompatible(
+      store.pobPrecise?.view.calculationTreeVersion,
+      store.pob2Bundle?.tree.version,
+      currentPob2State().patchMode,
+    ) &&
+    hasPob2Engine() &&
+    Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
   const calculation = store.pob2Report?.calculation;
   const unavailableAsyncTools = new Set([
     'optimize_listing_combinations', 'optimize_weapon_set_passives', 'optimize_build_search',
     'audit_build_why', 'discover_unique_synergies',
   ]);
-  if (calculation && !calculation.completeDpsAvailable && unavailableAsyncTools.has(toolName)) {
+  const allowedViaNativePob2 = toolName === 'optimize_listing_combinations' && canUsePob2;
+  if (calculation && !calculation.completeDpsAvailable && unavailableAsyncTools.has(toolName) && !allowedViaNativePob2) {
     return {
       ok: false,
       labelKo: getAiToolLabelKo(toolName),
@@ -1755,12 +1784,6 @@ export async function executeAiToolAsync(
       data: { error: 'calculation_coverage', calculation },
     };
   }
-  const canUsePob2 =
-    enginePref !== 'fast' &&
-    store.pob2Bundle?.tree.version === '0_5' &&
-    (currentPob2State().patchMode ?? '0.5') === '0.5' &&
-    hasPob2Engine() &&
-    Boolean(store.pobPrecise?.view.available && typeof store.pobPrecise.withBuild === 'function');
 
   if (toolName === 'optimize_listing_combinations') {
     const { runListingTool } = await import('./listingTool');

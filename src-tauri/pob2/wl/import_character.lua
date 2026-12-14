@@ -7,9 +7,11 @@ local M = wl.methods
 
 local EQUIPMENT_SLOTS = {
 	Weapon = "Weapon 1", Offhand = "Weapon 2", Weapon2 = "Weapon 1 Swap", Offhand2 = "Weapon 2 Swap",
+	Weapon3 = "Weapon 1 Set 3", Offhand3 = "Weapon 2 Set 3",
 	Helm = "Helmet", BodyArmour = "Body Armour", Gloves = "Gloves", Boots = "Boots", Amulet = "Amulet",
 	Ring = "Ring 1", Ring2 = "Ring 2", Ring3 = "Ring 3", Belt = "Belt",
 	IncursionArmLeft = "Arm 2", IncursionArmRight = "Arm 1", IncursionLegLeft = "Leg 2", IncursionLegRight = "Leg 1",
+	AssassinCoin1 = "Prospero's Coin 1", AssassinCoin2 = "Prospero's Coin 2",
 }
 
 wl.noBuildMethods.importCharacter = true
@@ -94,25 +96,6 @@ end
 
 function M.importCharacter(args)
 	local character = validate_character(copyTable(args.character or args))
-	local set3 = character.passives.specialisations.set3
-	-- The pinned PoB2 importer supports only sets I/II. Do not let a third-set node
-	-- fall back to shared ownership inside PoB; the TypeScript caller retains set3.
-	character.passives.specialisations.set3 = nil
-	if set3 and next(set3) then
-		local excluded = {}
-		for _, id in ipairs(set3) do excluded[id] = true end
-		local function supported(nodes)
-			local kept = {}
-			for _, id in ipairs(nodes) do
-				if not excluded[id] then kept[#kept + 1] = id end
-			end
-			return kept
-		end
-		character.passives.hashes = supported(character.passives.hashes)
-		for key, nodes in pairs(character.passives.specialisations) do
-			character.passives.specialisations[key] = supported(nodes)
-		end
-	end
 	local previous
 	if wl.hasBuild() then
 		local current = wl.build()
@@ -137,12 +120,6 @@ function M.importCharacter(args)
 		wl.recalc()
 		local importedSummary = wl.summary()
 		local limitations = {}
-		if set3 and next(set3) then
-			limitations[#limitations + 1] = string.format(
-				"preserved %d set3 passive hashes outside pinned PoB2 verification",
-				#set3
-			)
-		end
 		local importedCharacterGroups = 0
 		for _, group in ipairs(build.skillsTab.socketGroupList) do
 			if not group.source then importedCharacterGroups = importedCharacterGroups + 1 end

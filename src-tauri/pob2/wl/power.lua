@@ -321,7 +321,8 @@ function M.itemSwapPower(args)
 		local tempId = -1
 		local prevTemp = b.itemsTab.items[tempId]
 		local origSel = slot.selItemId
-		local offName = args.slot == "Weapon 1" and "Weapon 2" or "Weapon 2 Swap"
+		local offName = args.slot == "Weapon 1" and "Weapon 2"
+			or (args.slot == "Weapon 1 Set 3" and "Weapon 2 Set 3" or "Weapon 2 Swap")
 		local offSlot = b.itemsTab.slots[offName]
 		local origOffSel = offSlot and offSlot.selItemId
 		local offItem = origOffSel and origOffSel ~= 0 and b.itemsTab.items[origOffSel]

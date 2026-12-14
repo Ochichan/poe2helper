@@ -181,7 +181,9 @@ describe('import of PoB2 sample builds', () => {
     const first = parsePob2XmlDetailed(xml, bundle)!;
     expect(first.state.variantOverrides).toEqual({ '57141': '18940' });
     expect(first.state.attributeNodeChoices).toBeUndefined();
-    expect(pob2VerificationBlockers(first.state)).toContain('패시브 변형 선택은 내장 PoB2 0.5 엔진에서 계산하지 않습니다.');
+    expect(pob2VerificationBlockers(first.state)).toEqual([
+      '가져온 트리 버전 1_0과 앱 트리 버전 0_5이 다릅니다.',
+    ]);
 
     const exported = exportPob2Xml(first.state, bundle);
     expect(exported).toContain('<VariantOverride nodeId="57141" effectId="18940"/>');
@@ -432,11 +434,9 @@ describe('round trip through the state', () => {
     expect(back.state.weaponSetNodes).toEqual(state.weaponSetNodes);
     expect(back.state.formatDiagnostics).toMatchObject({
       duplicateNodeIds: [ids[0]],
-      unsupportedWeaponSets: [3],
     });
     expect(back.warnings).toEqual(expect.arrayContaining([
       expect.stringContaining('중복'),
-      expect.stringContaining('세트 III'),
     ]));
   });
 
@@ -454,7 +454,7 @@ describe('round trip through the state', () => {
     expect(back.buildName).toBe('Renamed after import');
     expect(back.notes).toBe('unrelated edit');
     expect(back.weaponSetNodes).toEqual(edited.weaponSetNodes);
-    expect(pob2VerificationBlockers(back)).toContainEqual(expect.stringContaining('세트 III'));
+    expect(pob2VerificationBlockers(back)).toEqual([]);
   });
 
   it('blocks precise verification for mixed tree versions and preserved unknown IDs', () => {

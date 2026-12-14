@@ -59,7 +59,8 @@ impl Report {
 
 fn selftest() -> bool {
     let opts = EngineOptions {
-        call_deadline: Duration::from_secs(2),
+        // Initial 1.0 tree/data load takes ~3.5s on cold VM; give comfortable headroom before the timeout checks.
+        call_deadline: Duration::from_secs(8),
         watchdog_grace: Duration::from_secs(2),
         vm: VmConfig {
             test_methods: true,

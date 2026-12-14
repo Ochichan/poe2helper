@@ -86,7 +86,19 @@ describe('pinned craft catalog', () => {
         lines: ['Bow Attacks have +(25-50)% Surpassing chance to fire an additional Projectile'],
       }],
     });
-    expect(mergeReleaseCraftDb(legacy, releaseCraft).mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')?.stats).toEqual([]);
+    const mismatchedLegacy: CraftDb = {
+      ...legacy,
+      mods: legacy.mods.map(mod =>
+        mod.id === 'GlobalTrapSkillGemLevel1'
+          ? {
+              ...mod,
+              lines: ['+1 to Level of all Trap Skill Gems'],
+              stats: mod.stats.map(stat => ({ ...stat, lines: ['+1 to Level of all Trap Skill Gems'] })),
+            }
+          : mod,
+      ),
+    };
+    expect(mergeReleaseCraftDb(mismatchedLegacy, releaseCraft).mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')?.stats).toEqual([]);
     expect(db.mods.find(mod => mod.id === 'GlobalTrapSkillGemLevel1')).toMatchObject({
       lines: ['+1 to Level of all Trap Skills'],
       stats: [{

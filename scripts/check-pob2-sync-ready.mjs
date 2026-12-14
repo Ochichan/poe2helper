@@ -11,7 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_TREE_VERSION, resolvePob2Source } from './sync-pob2-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EXPECTED_REPO = 'Ochichan/PathOfBuilding-PoE2';
+const ALLOWED_REPOS = new Set([
+  'PathOfBuildingCommunity/PathOfBuilding-PoE2',
+  'Ochichan/PathOfBuilding-PoE2',
+]);
 
 const pin = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri/pob2/PIN.json'), 'utf8'));
 const tree = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/poe2-tree.json'), 'utf8'));
@@ -42,8 +45,8 @@ if (registry.version !== treeVer) {
   mismatches.push(`XML class registry version (${registry.version}) != tree version (${treeVer})`);
 }
 
-if (pin.repo !== EXPECTED_REPO) {
-  mismatches.push(`PIN.json repo (${pin.repo}) != maintained fork (${EXPECTED_REPO})`);
+if (!ALLOWED_REPOS.has(pin.repo)) {
+  mismatches.push(`PIN.json repo (${pin.repo}) is not an allowed PoB2 source (${[...ALLOWED_REPOS].join(', ')})`);
 }
 if (!/^[0-9a-f]{40}$/.test(pin.commit)) {
   mismatches.push('PIN.json commit is not a full 40-character SHA');

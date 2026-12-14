@@ -35,7 +35,15 @@ export interface PobSocketGroupInfo {
   slot: string | null;
   enabled: boolean;
   includeInFullDPS: boolean;
+  count?: number;
+  set1?: boolean;
+  set2?: boolean;
+  set3?: boolean;
   mainActiveSkill: number | null;
+  part?: number | null;
+  parts?: Array<{ index: number; name: string }>;
+  statSet?: number | null;
+  statSets?: Array<{ index: number; label: string }>;
   displaySkillName: string | null;
   gems: PobGemInfo[];
 }
@@ -54,7 +62,7 @@ export interface PobFullDps {
 }
 
 export interface PobOutputs {
-  weaponSet?: 1 | 2;
+  weaponSet?: 1 | 2 | 3;
   passiveOwnership?: Record<string, number>;
   calcMode?: string;
   player: PobOutputMap;
@@ -361,6 +369,7 @@ export interface PobPreciseView {
   error: string | null;
   calcMs: number | null;
   pobCommit: string | null;
+  calculationTreeVersion?: string | null;
   epoch: number;
 }
 

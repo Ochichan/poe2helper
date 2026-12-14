@@ -371,7 +371,7 @@ describe('offline listing combination search', () => {
 
   it('keeps spears one-handed according to every pinned Spear base', async () => {
     const spearBases = craftDb.bases.filter((item) => item.slot === 'Spear');
-    expect(spearBases).toHaveLength(36);
+    expect(spearBases).toHaveLength(37);
     expect(spearBases.every((item) => item.tags.includes('one_hand_weapon') && !item.tags.includes('two_hand_weapon'))).toBe(true);
 
     const spear = listing('spear', 'weapon', rawItem('Spears', 'Hunting Point', 'Hunting Spear'));
