@@ -489,6 +489,45 @@ jobs:
           )
           cat release-assets/SHA256SUMS.txt
 
+      - name: Generate latest-release.json manifest
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime, json, os, re
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith(("v", "V")) else tag
+          dir_path = "release-assets"
+          assets = {}
+          with open(os.path.join(dir_path, "SHA256SUMS.txt"), "r", encoding="utf-8") as f:
+              for line in f:
+                  m = re.match(r"^([0-9a-fA-F]{64})\s+\*?(.+)$", line.strip())
+                  if not m:
+                      continue
+                  digest, filename = m.group(1).lower(), m.group(2)
+                  if filename in ("SHA256SUMS.txt", "latest-release.json"):
+                      continue
+                  size = os.path.getsize(os.path.join(dir_path, filename))
+                  assets[filename] = {
+                      "sha256": digest,
+                      "size": size,
+                      "url": f"https://github.com/Ochichan/poe2helper/releases/download/{tag}/{filename}",
+                  }
+          manifest = {
+              "version": version,
+              "tag": tag,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notesUrl": f"https://github.com/Ochichan/poe2helper/releases/tag/{tag}",
+              "assets": assets,
+          }
+          with open(os.path.join(dir_path, "latest-release.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          cat release-assets/latest-release.json
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:

@@ -2,6 +2,7 @@ mod agent_control;
 mod ai_bridge;
 mod build_downloads;
 pub mod pob2_bridge;
+pub mod updater;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -689,7 +690,9 @@ pub fn run() {
             ai_bridge::ai_chat_cancel,
             ai_bridge::ai_mcp_tool_reply,
             pob2_bridge::pob2_status,
-            pob2_bridge::pob2_call
+            pob2_bridge::pob2_call,
+            updater::check_app_update,
+            updater::download_and_install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while running Wraeclast Ledger")

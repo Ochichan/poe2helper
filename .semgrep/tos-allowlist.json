@@ -37,7 +37,9 @@
     "ai_bridge::ai_chat_cancel",
     "ai_bridge::ai_mcp_tool_reply",
     "pob2_bridge::pob2_status",
-    "pob2_bridge::pob2_call"
+    "pob2_bridge::pob2_call",
+    "updater::check_app_update",
+    "updater::download_and_install_update"
   ],
   "pob2Methods": [
     "ablateCandidate",

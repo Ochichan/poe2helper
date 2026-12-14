@@ -207,3 +207,72 @@ export async function downloadBuildFiles(files: BuildDownload[]) {
   }
   return { destination: 'browser' as const, files: files.map(file => file.name) };
 }
+
+export type UpdateInstallMode = 'windows_nsis' | 'windows_portable' | 'macos_dmg' | 'unsupported';
+
+export interface AppUpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  publishedAt: string | null;
+  releaseNotes: string;
+  assetName: string | null;
+  assetUrl: string | null;
+  assetSize: number | null;
+  expectedSha256: string | null;
+  installMode: UpdateInstallMode;
+  canAutoInstall: boolean;
+  isDevBuild?: boolean;
+  fallbackReason?: string | null;
+}
+
+export interface InstallUpdateRequest {
+  version: string;
+  tag?: string;
+  assetName: string;
+  assetUrl: string;
+  expectedSha256: string;
+  installMode?: UpdateInstallMode;
+}
+
+export interface InstallUpdateResult {
+  action: 'relaunching' | 'opened_dmg' | 'opened_installer';
+  messageKo: string;
+  filePath: string;
+  verifiedSha256: string;
+}
+
+export type UpdateProgressStage = 'downloading' | 'verifying' | 'installing' | 'error';
+
+export interface AppUpdateProgressEvent {
+  stage: UpdateProgressStage;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number;
+  messageKo: string;
+}
+
+export async function checkAppUpdate(preferredMode?: UpdateInstallMode): Promise<AppUpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('데스크톱 앱(Windows / macOS)에서만 앱 자동 업데이트를 확인할 수 있습니다.');
+  }
+  return tauriInvoke<AppUpdateCheckResult>('check_app_update', {
+    preferredMode: preferredMode ?? null,
+  });
+}
+
+export async function downloadAndInstallUpdate(request: InstallUpdateRequest): Promise<InstallUpdateResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('데스크톱 앱(Windows / macOS)에서만 자동 설치를 실행할 수 있습니다.');
+  }
+  return tauriInvoke<InstallUpdateResult>('download_and_install_update', { request });
+}
+
+export async function listenUpdateProgress(
+  onProgress: (event: AppUpdateProgressEvent) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AppUpdateProgressEvent>('app-update-progress', (event) => onProgress(event.payload));
+}
