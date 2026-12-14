@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createSquadDb, DEFAULT_SQUAD_ID } from './db.mjs';
+import { createServerPob2Compute } from './pob2Compute.mjs';
 import { renderSharePreviewHtml } from './sharePreview.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -619,6 +620,10 @@ export function createSquadServer(options = {}) {
   });
 
   const checkRateLimit = createRateLimiter(disableRateLimit);
+  const pob2Compute = createServerPob2Compute({
+    enabled: options.enableServerPob2 ?? process.env.ENABLE_SERVER_POB2 === '1',
+    bundleDir: options.pob2BundleDir,
+  });
   const fetchImpl = options.fetchFn ?? fetch;
   const marketCacheByLeague = new Map();
   const uniqueMarketCacheByLeague = new Map();
@@ -1165,7 +1170,37 @@ export function createSquadServer(options = {}) {
           maxSquadMembers: store.maxSquadMembers,
           inviteRequired: Boolean(inviteCode),
           publicSharesEnabled: true,
+          serverPob2Enabled: pob2Compute.enabled,
         });
+        return;
+      }
+
+      if (pathname === '/api/pob2/status' && method === 'GET') {
+        sendJson(res, 200, pob2Compute.status());
+        return;
+      }
+
+      if (pathname === '/api/pob2/calc' && method === 'POST') {
+        if (!pob2Compute.enabled) {
+          sendJson(res, 503, { error: '서버 PoB2 계산 기능이 비활성화되어 있습니다 (ENABLE_SERVER_POB2=1 필요).' });
+          return;
+        }
+        if (!checkRateLimit(`pob2:${clientIp}`, 20)) {
+          sendJson(res, 429, { error: 'PoB2 서버 계산 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        try {
+          const reply = await pob2Compute.call(body.method, body.args ?? '{}');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(reply);
+        } catch (err) {
+          const code = err && typeof err === 'object' && 'statusCode' in err ? Number(err.statusCode) : 500;
+          sendJson(res, code, { error: err instanceof Error ? err.message : String(err) });
+        }
         return;
       }
 
@@ -1613,7 +1648,11 @@ export function createSquadServer(options = {}) {
     }
   });
 
-  return { server, store };
+  server.on('close', () => {
+    pob2Compute.close();
+  });
+
+  return { server, store, pob2Compute };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

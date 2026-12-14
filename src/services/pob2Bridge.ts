@@ -1,8 +1,19 @@
 import { isTauriRuntime } from './nativeBridge';
+import {
+  createServerPob2Transport,
+  createWebWasmPob2Transport,
+  readWebPob2Mode,
+  supportsBrowserWasmPob2,
+  writeWebPob2Mode,
+  type WebPob2Mode,
+} from './pob2WebTransport';
+
+export type Pob2RuntimeKind = 'tauri_luajit' | 'web_wasm' | 'server_pob2' | 'dev_bridge' | 'none';
 
 export interface Pob2EngineStatus {
   available: boolean;
   booted: boolean;
+  runtime?: Pob2RuntimeKind;
   pobCommit: string | null;
   calculationTreeVersion?: string | null;
   calculationGamePatch?: string | null;
@@ -30,6 +41,7 @@ export type Pob2Transport = {
 const UNAVAILABLE: Pob2EngineStatus = {
   available: false,
   booted: false,
+  runtime: 'none',
   pobCommit: null,
   calculationTreeVersion: null,
   calculationGamePatch: null,
@@ -51,7 +63,7 @@ function tauriTransport(): Pob2Transport {
     return core.invoke<T>(cmd, args);
   };
   return {
-    status: () => invoke<Pob2EngineStatus>('pob2_status'),
+    status: async () => ({ ...(await invoke<Pob2EngineStatus>('pob2_status')), runtime: 'tauri_luajit' }),
     call: (method, argsJson) => invoke<string>('pob2_call', { method, args: argsJson }),
   };
 }
@@ -77,10 +89,31 @@ function devTransport(base: string): Pob2Transport {
 
 let injected: Pob2Transport | null = null;
 let resolved: Pob2Transport | null | undefined;
+let webWasmSingleton: (Pob2Transport & { terminate: () => void; preload: () => Promise<Pob2EngineStatus> }) | null = null;
 
 export function setPob2Transport(transport: Pob2Transport | null): void {
   injected = transport;
   resolved = undefined;
+}
+
+export function setWebPob2Mode(mode: WebPob2Mode): void {
+  writeWebPob2Mode(mode);
+  resolved = undefined;
+}
+
+export function getWebPob2Mode(): WebPob2Mode {
+  return readWebPob2Mode();
+}
+
+export async function preloadWebPob2(): Promise<Pob2EngineStatus> {
+  if (isTauriRuntime() || injected) return pob2Status();
+  const mode = readWebPob2Mode();
+  if (mode === 'off') return UNAVAILABLE;
+  if (mode === 'server') return createServerPob2Transport().status();
+  if (!supportsBrowserWasmPob2()) return UNAVAILABLE;
+  if (!webWasmSingleton) webWasmSingleton = createWebWasmPob2Transport();
+  resolved = webWasmSingleton;
+  return webWasmSingleton.preload();
 }
 
 function transport(): Pob2Transport | null {
@@ -89,7 +122,19 @@ function transport(): Pob2Transport | null {
   if (isTauriRuntime()) resolved = tauriTransport();
   else {
     const dev = devBridgeUrl();
-    resolved = dev ? devTransport(dev) : null;
+    if (dev) {
+      resolved = devTransport(dev);
+    } else {
+      const mode = readWebPob2Mode();
+      if (mode === 'server') {
+        resolved = createServerPob2Transport();
+      } else if ((mode === 'auto' || mode === 'wasm') && supportsBrowserWasmPob2()) {
+        if (!webWasmSingleton) webWasmSingleton = createWebWasmPob2Transport();
+        resolved = webWasmSingleton;
+      } else {
+        resolved = null;
+      }
+    }
   }
   return resolved;
 }
@@ -126,7 +171,7 @@ function enqueue<T>(job: () => Promise<T>): Promise<T> {
 
 async function callNow<T>(method: string, args: unknown): Promise<T> {
   const t = transport();
-  if (!t) throw new Pob2BridgeError(method, 'PoB2 엔진은 데스크톱 앱에서만 동작합니다.');
+  if (!t) throw new Pob2BridgeError(method, 'PoB2 정밀 엔진을 사용할 수 없습니다 (데스크톱 앱 또는 브라우저 WASM/서버 모드 필요).');
   let text: string;
   try {
     text = await t.call(method, JSON.stringify(args ?? {}));

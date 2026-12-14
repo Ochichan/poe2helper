@@ -46,6 +46,18 @@ import {
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
+import {
+  buildAppraisalQueue,
+  TRIAGE_BUCKET_META,
+  type AppraisalQueueSummary,
+} from '../engine/appraisalQueue';
+import {
+  loadAppShortcutConfig,
+  saveAppShortcutConfig,
+  SHORTCUT_ACTION_LABELS_KO,
+  type AppShortcutAction,
+  type AppShortcutConfig,
+} from '../services/appShortcutManager';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
@@ -1155,11 +1167,114 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     </table>
                   </div>
                 )}
+                <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border)' }}>
+                  <BulkTriageAndShortcutBar store={store} uniqueSnapshot={uniqueSnapshot} onLoadItem={applyItemText} />
+                </div>
               </section>
             </div>
           </div>
         )}
       </div>
     </section>
+  );
+}
+
+function BulkTriageAndShortcutBar({
+  store,
+  uniqueSnapshot,
+  onLoadItem,
+}: {
+  store: AppStore;
+  uniqueSnapshot: UniqueMarketSnapshot | null;
+  onLoadItem: (raw: string) => void;
+}) {
+  const [bulkDumpDraft, setBulkDumpDraft] = useState('');
+  const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
+
+  const coreBases = useMemo(
+    () =>
+      Object.values(store.pob2State.gear)
+        .map((g) => g?.baseType?.trim() ?? '')
+        .filter(Boolean),
+    [store.pob2State.gear],
+  );
+
+  const triage: AppraisalQueueSummary | null = useMemo(
+    () =>
+      bulkDumpDraft.trim()
+        ? buildAppraisalQueue(bulkDumpDraft, store.marketRates, uniqueSnapshot, { buildCoreBases: coreBases })
+        : null,
+    [bulkDumpDraft, store.marketRates, uniqueSnapshot, coreBases],
+  );
+
+  const toggleShortcuts = () => {
+    const next: AppShortcutConfig = { ...shortcutCfg, enabled: !shortcutCfg.enabled };
+    setShortcutCfg(next);
+    saveAppShortcutConfig(next);
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <details className="sub-card">
+        <summary style={{ cursor: 'pointer', padding: '7px 10px', fontSize: 12, fontWeight: 600 }}>
+          덤프 탭 6단계 자동 분류 큐 (신성급·고가·중가·업그레이드·재련·상점행)
+        </summary>
+        <div style={{ padding: '0 10px 10px', display: 'grid', gap: 8 }}>
+          <textarea
+            className="input mono"
+            style={{ minHeight: 72, fontSize: 11.5 }}
+            value={bulkDumpDraft}
+            onChange={(e) => setBulkDumpDraft(e.target.value)}
+            placeholder="여러 아이템 Ctrl+C 블록 또는 화폐 목록을 붙여넣으면 6개 버킷으로 분류합니다."
+          />
+          {triage && (
+            <>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
+                {(Object.keys(TRIAGE_BUCKET_META) as Array<keyof typeof TRIAGE_BUCKET_META>).map((b) => (
+                  <span key={b} className="tag">
+                    {TRIAGE_BUCKET_META[b].labelKo}: <strong>{triage.countsByBucket[b]}</strong>
+                  </span>
+                ))}
+                <span className="panel-hint">권장 조회 간격 {triage.recommendedDelayMs}ms (Trade2 429 방지)</span>
+              </div>
+              <div style={{ display: 'grid', gap: 4, maxHeight: 150, overflowY: 'auto', fontSize: 12 }}>
+                {triage.entries.slice(0, 20).map((e) => (
+                  <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                    <span>
+                      <strong>[{TRIAGE_BUCKET_META[e.bucket].labelKo}]</strong> {e.name}
+                      {e.quantity > 1 ? ` ×${e.quantity}` : ''}{' '}
+                      <span className="panel-hint">— {e.reasonKo}</span>
+                    </span>
+                    {e.rawBlock && (
+                      <button type="button" className="btn btn-sm" onClick={() => onLoadItem(e.rawBlock!)}>
+                        정밀 감정
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </details>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={shortcutCfg.enabled} onChange={toggleShortcuts} />
+          <span>
+            포커스 전용 빠른 단축키 활성화 (기본 꺼짐 · 클립보드 자동 읽기/게임 입력 없음 · ToS 준수)
+          </span>
+        </label>
+        {shortcutCfg.enabled && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[]).map((act) => (
+              <span key={act} className="tag mono">
+                {shortcutCfg.bindings[act]}: {SHORTCUT_ACTION_LABELS_KO[act].labelKo}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

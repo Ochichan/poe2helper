@@ -3,6 +3,7 @@ import { useAgentControl } from './agent/useAgentControl';
 import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
+import { loadAppShortcutConfig, matchFocusShortcutAction } from './services/appShortcutManager';
 
 const AiCoachView = lazy(() => import('./views/AiCoachView').then((m) => ({ default: m.AiCoachView })));
 const BuildView = lazy(() => import('./views/BuildView').then((m) => ({ default: m.BuildView })));
@@ -43,6 +44,31 @@ function Workspace() {
       setJumpNode({ id: store.aiTreeJumpRequest.nodeId, nonce: store.aiTreeJumpRequest.nonce });
     }
   }, [store.aiTreeJumpRequest]);
+
+  // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const cfg = loadAppShortcutConfig();
+      const action = matchFocusShortcutAction(cfg, ev);
+      if (!action) return;
+      ev.preventDefault();
+      if (action === 'focus_appraisal') {
+        if (store.isCompactHud) store.toggleCompactHud();
+        store.setActiveView('shop');
+      } else if (action === 'toggle_compact_hud') {
+        store.toggleCompactHud();
+      } else if (action === 'open_cheatsheet') {
+        if (store.isCompactHud) store.toggleCompactHud();
+        store.setActiveView('cheatsheet');
+      } else if (action === 'focus_map_ledger') {
+        if (store.isCompactHud) store.toggleCompactHud();
+        store.setActiveView('campaign');
+        store.setCampaignSubTab('atlas');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [store]);
 
   const handleJumpToTreeNode = (id: string) =>
     setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));

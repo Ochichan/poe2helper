@@ -11,7 +11,10 @@ export function createSquadServer(options?: {
   disableRateLimit?: boolean;
   trustProxy?: boolean;
   fetchFn?: typeof fetch;
+  enableServerPob2?: boolean;
+  pob2BundleDir?: string;
 }): {
   server: http.Server;
   store: { close: () => void };
+  pob2Compute?: { enabled: boolean; close: () => void };
 };
