@@ -20,7 +20,7 @@ export interface CraftBase {
   dataVersion?: string;
   /** Exact pool resolved by mods_by_base. Absence means legacy tag matching. */
   poolModIds?: string[];
-  probabilityModel?: 'legacy-estimate' | 'unavailable';
+  probabilityModel?: 'pob2-level-model' | 'legacy-estimate' | 'unavailable';
   calculatorSupported?: boolean;
 }
 

@@ -29,9 +29,9 @@ function example(b = wand, ilvl = 82, full = false) {
 }
 
 describe('equipment craft steps', () => {
-  it.each(['Gothic Sword', 'Hexed Blade'])('plans exact 1.0 affixes for new %s bases without inventing roll odds', (name) => {
+  it.each(['Gothic Sword', 'Hexed Blade'])('unlocks 1.0 %s bases with pob2-level-model while still rejecting explicit unavailable bases', (name) => {
     const releaseBase = releaseDb.bases.find(base => base.nameEn === name)!;
-    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.3.3', probabilityModel: 'unavailable', calculatorSupported: false });
+    expect(releaseBase).toMatchObject({ dataVersion: '1.0.0.3.3', probabilityModel: 'pob2-level-model', calculatorSupported: true });
     const pool = eligibleCraftMods(releaseDb, releaseBase.id, 82);
     expect(pool.length).toBeGreaterThan(100);
     expect(pool.every(mod => releaseBase.poolModIds?.includes(mod.id) && mod.level <= 82)).toBe(true);
@@ -46,15 +46,29 @@ describe('equipment craft steps', () => {
     expect(raw).toContain(`Item Class: ${releaseBase.itemClass}`);
     expect(raw).toContain(name);
     expect(raw).not.toMatch(/\(-?\d+(?:\.\d+)?--?\d/);
-    expect(applyCraftStep(releaseDb, createCraftItem(releaseBase.id, 82), { action: 'transmute' }, 1))
+    expect(applyCraftStep(releaseDb, createCraftItem(releaseBase.id, 82), { action: 'transmute' }, 1).ok).toBe(true);
+    const sim = runCraftSimulation(releaseDb, {
+      item: createCraftItem(releaseBase.id, 82),
+      steps: [{ action: 'transmute' }],
+      targetModIds: [target.id],
+      trials: 1000,
+      seed: 1,
+    });
+    expect(sim.trials).toBe(1000);
+
+    const unavailableDb: CraftDb = {
+      ...releaseDb,
+      bases: releaseDb.bases.map(b => b.id === releaseBase.id ? { ...b, probabilityModel: 'unavailable', calculatorSupported: false } : b),
+    };
+    expect(applyCraftStep(unavailableDb, createCraftItem(releaseBase.id, 82), { action: 'transmute' }, 1))
       .toMatchObject({ ok: false, error: expect.stringContaining('검증된 기본 화폐') });
-    expect(() => runCraftSimulation(releaseDb, { item: createCraftItem(releaseBase.id, 82), steps: [{ action: 'transmute' }],
+    expect(() => runCraftSimulation(unavailableDb, { item: createCraftItem(releaseBase.id, 82), steps: [{ action: 'transmute' }],
       targetModIds: [target.id], trials: 1000, seed: 1 })).toThrow('결과 가중치');
   });
 
-  it('uses the 1.0 pool for a previous base while retaining only explicit calculator compatibility', () => {
+  it('uses the 1.0 pool for a previous base with unlocked pob2-level-model and calculator compatibility', () => {
     const releaseWand = releaseDb.bases.find(base => base.nameEn === 'Attuned Wand')!;
-    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.3.3', calculatorSupported: false, probabilityModel: 'unavailable' });
+    expect(releaseWand).toMatchObject({ dataVersion: '1.0.0.3.3', calculatorSupported: true, probabilityModel: 'pob2-level-model' });
     expect(releaseWand.poolModIds).toContain('MoreSpellDamageOnWeapon1');
     expect(eligibleCraftMods(releaseDb, releaseWand.id, 82).map(mod => mod.id)).not.toContain('not-a-release-mod');
   });

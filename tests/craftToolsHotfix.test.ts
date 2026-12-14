@@ -1,21 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runCraftTool } from '../src/ai/craftTools';
+import { runCraftSimulation } from '../src/engine/craftSimEngine';
+import * as craftWorker from '../src/engine/craftSimWorker';
 import type { AppStore } from '../src/store/useAppStore';
 
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.restoreAllMocks());
 
 describe('current release AI craft plan', () => {
-  it('validates step shapes but explicitly does not execute them when only target eligibility is known', async () => {
+  it('validates step shapes, simulates unlocked 1.0 bases with honest provenance, and keeps explicit unavailable bases locked', async () => {
     const payloads: Record<string, unknown> = {
       '/data/poe2-craft-db.json': read('public/data/poe2-craft-db.json'),
       '/data/poe2-release-craft-db.json': read('public/data/poe2-release-craft-db.json'),
       '/data/poe2-kakao-stats-ko-current.json': read('public/data/poe2-kakao-stats-ko-current.json'),
     };
     vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(payloads[url])));
+    vi.spyOn(craftWorker, 'runCraftSimulationInWorker').mockImplementation(async (db, plan) =>
+      runCraftSimulation(db, plan),
+    );
     const store = {
+      selectedLeague: 'Conquerors of Wraeclast',
+      marketRates: { league: 'Conquerors of Wraeclast', source: 'test', updatedAt: new Date().toISOString(), isLive: false, items: [] },
       pob2State: { patchMode: '1.0', treeVersion: '1_0' },
       pob2Bundle: null,
     } as unknown as AppStore;
@@ -36,14 +43,12 @@ describe('current release AI craft plan', () => {
     }, store);
     expect(result).toMatchObject({
       ok: true,
-      labelKo: '제작 목표 검증',
-      summaryKo: '1.0.0.3.3 목표 1개만 검증 · 확률 미공개',
+      labelKo: '제작 계획 시뮬레이션',
       data: {
-        mode: 'deterministic-plan',
-        gameVersion: '1.0.0.3.3',
-        probabilityAvailable: false,
-        stepsValidated: 1,
-        stepsExecuted: false,
+        trials: 1000,
+        estimated: true,
+        probabilityModel: 'pob2-level-model',
+        provenanceKo: expect.stringContaining('서버 실가중치 미공개'),
       },
     });
   });

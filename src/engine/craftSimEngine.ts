@@ -5,6 +5,9 @@ import type { BloodvialId } from '../types/poe2';
 import { detectItemCategory } from './itemParser';
 import { resolveForgemarkMaterial } from './reforgeEngine';
 
+export const CRAFT_PROVENANCE_BADGE_KO =
+  '1.0 mods_by_base 확정 풀 · PoB2 레벨 감쇠 가중치 모델 (서버 실가중치 미공개 — 전략 비교용)';
+
 export interface CraftItem {
   baseId: string;
   ilvl: number;
@@ -17,17 +20,34 @@ export interface CraftItem {
   sockets: number;
   spent: Record<string, number>;
 }
-export type CraftAction = 'transmute' | 'augment' | 'regal' | 'exalt' | 'chaos' | 'annul' | 'divine' | 'vaal' | 'essence' | 'forgemark';
+export type CraftAction =
+  | 'transmute'
+  | 'augment'
+  | 'regal'
+  | 'exalt'
+  | 'chaos'
+  | 'annul'
+  | 'divine'
+  | 'vaal'
+  | 'essence'
+  | 'forgemark'
+  | 'fracture';
 export interface CraftStep {
   action: CraftAction;
   tier?: 'normal' | 'greater' | 'perfect';
-  omen?: 'prefix' | 'suffix';
+  omen?: 'prefix' | 'suffix' | 'whittling';
   essenceId?: string;
   vial?: BloodvialId;
   markedModId?: string;
 }
 export interface CraftPlan {
-  item: CraftItem; steps: CraftStep[]; targetModIds: string[]; trials: number; seed: number; prices?: Record<string, number>;
+  item: CraftItem;
+  steps: CraftStep[];
+  targetModIds: string[];
+  trials: number;
+  seed: number;
+  prices?: Record<string, number>;
+  customWeights?: Record<string, number>;
 }
 export interface CraftResult {
   trials: number; hits: number; hitProbability: number; expectedAttempts: number | null;
@@ -56,7 +76,7 @@ export function affixesPerSide(base: CraftBase): number {
 export function supportedCraftAction(base: CraftBase, action: CraftAction): boolean {
   if (base.probabilityModel === 'unavailable') return false;
   if (!specialCraftBase(base)) return true;
-  if (action === 'vaal' || action === 'essence' || action === 'forgemark') return false;
+  if (action === 'vaal' || action === 'essence' || action === 'forgemark' || action === 'fracture') return false;
   return affixesPerSide(base) !== 1 || !['regal', 'exalt', 'chaos'].includes(action);
 }
 
@@ -66,7 +86,7 @@ export function craftGearSlot(base: CraftBase): GearSlotId {
   return slots[base.slot] ?? 'weapon';
 }
 
-function rng(seed: number) {
+export function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -75,6 +95,7 @@ function rng(seed: number) {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }
+const rng = createSeededRng;
 type Random = () => number;
 
 interface Pool {
@@ -94,11 +115,34 @@ const indexes = new WeakMap<CraftDb, Index>();
 function index(db: CraftDb): Index {
   let idx = indexes.get(db);
   if (!idx) {
-    idx = { bases: new Map(db.bases.map(b => [b.id, b])), mods: new Map([...db.mods, ...(db.specialMods ?? [])].map(m => [m.id, m])),
-      essences: new Map(db.essences.map(e => [e.id, e])), pools: new Map() };
+    const typedEssenceMods = (db.essenceOnlyMods ?? []).filter(
+      (m): m is CraftMod => m.type === 'Prefix' || m.type === 'Suffix',
+    );
+    idx = {
+      bases: new Map(db.bases.map(b => [b.id, b])),
+      mods: new Map([...db.mods, ...(db.specialMods ?? []), ...typedEssenceMods].map(m => [m.id, m])),
+      essences: new Map(db.essences.map(e => [e.id, e])),
+      pools: new Map(),
+    };
     indexes.set(db, idx);
   }
   return idx;
+}
+
+export function getCraftDbBase(db: CraftDb, baseId: string): CraftBase | undefined {
+  return index(db).bases.get(baseId);
+}
+
+export function getCraftDbMod(db: CraftDb, modId: string): CraftMod | undefined {
+  return index(db).mods.get(modId);
+}
+
+export function modSeriesKey(mod: Pick<CraftMod, 'id' | 'type' | 'group' | 'lines' | 'statOrder'>, hasExactPool: boolean): string {
+  const releaseSeries = mod.lines.map(line => line.toLowerCase()
+    .replace(/\(?[+-]?\d+(?:\.\d+)?(?:\s*(?:-|~|–|to)\s*[+-]?\d+(?:\.\d+)?)?\)?/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim()).join('\n');
+  return mod.type + '/' + (hasExactPool ? `${mod.group}/${releaseSeries || mod.id}` : mod.statOrder.join(','));
 }
 
 function poolFor(db: CraftDb, baseId: string): Pool | undefined {
@@ -117,11 +161,7 @@ function poolFor(db: CraftDb, baseId: string): Pool | undefined {
   const all = source.filter(mod => exactIds ? exactIds.has(mod.id) : allowed(mod)).map(m => ({ ...m }));
   const series = new Map<string, CraftMod[]>();
   for (const mod of all) {
-    const releaseSeries = mod.lines.map(line => line.toLowerCase()
-      .replace(/\(?[+-]?\d+(?:\.\d+)?(?:\s*(?:-|~|–|to)\s*[+-]?\d+(?:\.\d+)?)?\)?/g, '#')
-      .replace(/\s+/g, ' ')
-      .trim()).join('\n');
-    const key = mod.type + '/' + (base.poolModIds ? `${mod.group}/${releaseSeries || mod.id}` : mod.statOrder.join(','));
+    const key = modSeriesKey(mod, Boolean(base.poolModIds));
     const list = series.get(key) ?? [];
     list.push(mod); series.set(key, list);
   }
@@ -145,8 +185,12 @@ export function eligibleCraftMods(db: CraftDb, baseId: string, ilvl: number): Cr
 }
 
 function essenceSlot(base: CraftBase): string {
-  if (base.tags.includes('buckler')) return 'Buckler';
-  if (base.subType === 'Warstaff') return 'Warstaff';
+  if (base.tags.includes('buckler') || base.itemClass === 'Buckler') return 'Buckler';
+  if (base.tags.includes('targe') || base.itemClass === 'Targe') return 'Targe';
+  if (base.tags.includes('crest') || base.itemClass === 'CrestShield') return 'CrestShield';
+  if (base.itemClass === 'TowerShield' || (base.slot === 'Shield' && base.tags.includes('str_shield'))) return 'TowerShield';
+  if (base.subType === 'Warstaff' || base.itemClass === 'Warstaff') return 'Warstaff';
+  if (base.itemClass === 'TrapTool') return 'TrapTool';
   return base.slot;
 }
 
@@ -164,7 +208,12 @@ function resolveEssenceMod(db: CraftDb, base: CraftBase, id: string): CraftMod[]
     const range = display.split('%')[0] + '% increased ';
     const defences = ['Armour', 'Evasion', 'EnergyShield'].filter(k => base.armour[k] > 0)
       .map(k => k === 'EnergyShield' ? 'Energy Shield' : k);
-    const line = range + (defences.length === 1 && defences[0] === 'Evasion' ? 'Evasion Rating' : defences.join(' and '));
+    const defenceLabel = defences.length === 1 && defences[0] === 'Evasion'
+      ? 'Evasion Rating'
+      : defences.length === 3
+        ? 'Armour, Evasion and Energy Shield'
+        : defences.join(' and ');
+    const line = range + defenceLabel;
     return (poolFor(db, base.id)?.all ?? []).filter(m => m.lines.length === 1 && m.lines[0] === line);
   }
   return [];
@@ -179,6 +228,10 @@ function essenceChoices(db: CraftDb, base: CraftBase, essence: CraftDb['essences
   const options = resolveEssenceMod(db, base, id);
   pool.essenceChoices.set(id, options);
   return options;
+}
+
+export function resolveEssenceChoices(db: CraftDb, base: CraftBase, essence: CraftDb['essences'][number]): CraftMod[] {
+  return essenceChoices(db, base, essence);
 }
 
 export function availableEssences(db: CraftDb, base: CraftBase): CraftDb['essences'] {
@@ -218,10 +271,10 @@ export function createCraftTargetPreview(db: CraftDb, baseId: string, ilvl: numb
 
 const CURRENCY: Record<CraftAction, string> = {
   transmute: 'Orb of Transmutation', augment: 'Orb of Augmentation', regal: 'Regal Orb', exalt: 'Exalted Orb', chaos: 'Chaos Orb',
-  annul: 'Orb of Annulment', divine: 'Divine Orb', vaal: 'Vaal Orb', essence: '', forgemark: '',
+  annul: 'Orb of Annulment', divine: 'Divine Orb', vaal: 'Vaal Orb', essence: '', forgemark: '', fracture: 'Fracturing Orb',
 };
 const RARITY: Partial<Record<CraftAction, CraftItem['rarity']>> = {
-  transmute: 'Normal', augment: 'Magic', regal: 'Magic', exalt: 'Rare', chaos: 'Rare', forgemark: 'Rare',
+  transmute: 'Normal', augment: 'Magic', regal: 'Magic', exalt: 'Rare', chaos: 'Rare', forgemark: 'Rare', fracture: 'Rare',
 };
 const OMEN: Partial<Record<CraftAction, string>> = { chaos: 'Erasure', exalt: 'Exaltation', annul: 'Annulment' };
 
@@ -231,14 +284,42 @@ function pick<T>(items: T[], random: Random): T | undefined {
 
 // PoB encodes spawn eligibility, not drop weights. This explicit approximation gives
 // high-level tiers less weight; it is used for every modeled chance and cost.
-function pickWeighted(mods: CraftMod[], random: Random) {
-  const weight = (m: CraftMod) => 1 / (1 + Math.floor(m.level / 10));
-  let mass = random() * mods.reduce((sum, m) => sum + weight(m), 0);
-  for (const m of mods) { mass -= weight(m); if (mass <= 0) return m; }
+export function resolveCraftModWeight(
+  mod: Pick<CraftMod, 'id' | 'group' | 'level'>,
+  customWeights?: Readonly<Record<string, number>>,
+): number {
+  if (customWeights) {
+    const byId = customWeights[mod.id];
+    if (typeof byId === 'number' && Number.isFinite(byId) && byId >= 0) return byId;
+    const byGroup = customWeights[mod.group];
+    if (typeof byGroup === 'number' && Number.isFinite(byGroup) && byGroup >= 0) return byGroup;
+  }
+  return 1 / (1 + Math.floor(mod.level / 10));
+}
+
+function pickWeighted(
+  mods: CraftMod[],
+  random: Random,
+  customWeights?: Readonly<Record<string, number>>,
+): CraftMod | undefined {
+  if (!mods.length) return undefined;
+  const total = mods.reduce((sum, m) => sum + resolveCraftModWeight(m, customWeights), 0);
+  if (total <= 0) return undefined;
+  let mass = random() * total;
+  for (const m of mods) {
+    mass -= resolveCraftModWeight(m, customWeights);
+    if (mass <= 0) return m;
+  }
   return mods.at(-1);
 }
 
-function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Random): CraftItem {
+export function executeCraftStepRaw(
+  db: CraftDb,
+  original: CraftItem,
+  step: CraftStep,
+  random: Random,
+  customWeights?: Readonly<Record<string, number>>,
+): CraftItem {
   const ctx = poolFor(db, original.baseId);
   if (!ctx) throw new Error('이 베이스는 일반 장비 제작을 지원하지 않습니다.');
   if (original.corrupted) throw new Error('타락한 아이템은 추가 제작할 수 없습니다.');
@@ -251,7 +332,13 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
   if (tier !== 'normal' && (!['greater', 'perfect'].includes(tier) || !['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action))) {
     throw new Error('이 공정에는 상위 화폐가 없습니다.');
   }
-  if (step.omen && (!OMEN[action] || !['prefix', 'suffix'].includes(step.omen))) throw new Error('이 공정에는 선택한 징조가 적용되지 않습니다.');
+  if (step.omen) {
+    if (step.omen === 'whittling') {
+      if (action !== 'chaos') throw new Error('깎아내기 징조(Omen of Whittling)는 카오스 오브에만 사용할 수 있습니다.');
+    } else if (!OMEN[action] || !['prefix', 'suffix'].includes(step.omen)) {
+      throw new Error('이 공정에는 선택한 징조가 적용되지 않습니다.');
+    }
+  }
   const idx = index(db);
   const item = { ...original, mods: original.mods.slice(), spent: { ...original.spent } };
   const base = ctx.base;
@@ -281,11 +368,24 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
     const pre = existing.filter(m => m.type === 'Prefix').length;
     const suf = existing.length - pre;
     add(pickWeighted(eligible.filter(m => m.level >= floor && !groups.has(m.group) &&
-      (m.type === 'Prefix' ? pre : suf) < limit && filter(m)), random), fracture);
+      (m.type === 'Prefix' ? pre : suf) < limit && filter(m)), random, customWeights), fracture);
   }
   function remove(target = side) {
     const mutable = item.mods.filter(m => !m.fractured && (!target || definition(m).type === target));
     const chosen = pick(mutable, random);
+    if (!chosen) throw new Error('제거할 수 있는 옵션이 없습니다.');
+    item.mods.splice(item.mods.indexOf(chosen), 1);
+  }
+  function removeLowestLevel() {
+    const mutable = item.mods.filter(m => !m.fractured);
+    if (!mutable.length) throw new Error('제거할 수 있는 옵션이 없습니다.');
+    let minLevel = Infinity;
+    for (const entry of mutable) {
+      const lvl = definition(entry).level;
+      if (lvl < minLevel) minLevel = lvl;
+    }
+    const lowest = mutable.filter(entry => definition(entry).level === minLevel);
+    const chosen = pick(lowest, random);
     if (!chosen) throw new Error('제거할 수 있는 옵션이 없습니다.');
     item.mods.splice(item.mods.indexOf(chosen), 1);
   }
@@ -298,9 +398,21 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
       if (action === 'transmute') item.rarity = 'Magic';
       roll(m => !side || m.type === side); break;
     case 'chaos':
-      remove(); roll(); break;
+      if (step.omen === 'whittling') removeLowestLevel();
+      else remove();
+      roll();
+      break;
     case 'annul':
       remove(); break;
+    case 'fracture': {
+      if (item.mods.length < 4) throw new Error('분열의 오브는 옵션이 4개 이상인 희귀 아이템에만 사용할 수 있습니다.');
+      if (item.mods.some(m => m.fractured)) throw new Error('이미 분열된 옵션이 있는 아이템입니다.');
+      const chosen = pick(item.mods, random);
+      if (!chosen) throw new Error('분열할 옵션이 없습니다.');
+      const pos = item.mods.indexOf(chosen);
+      item.mods[pos] = { ...chosen, fractured: true };
+      break;
+    }
     case 'divine':
       if (item.rarity === 'Normal' || !item.mods.some(m => !m.fractured && definition(m).lines.some(line => /\(-?\d+(?:\.\d+)?--?\d/.test(line)))) {
         throw new Error('수치를 다시 굴릴 수 있는 가변 옵션이 없습니다.');
@@ -369,15 +481,23 @@ function execute(db: CraftDb, original: CraftItem, step: CraftStep, random: Rand
     }
   }
   item.spent[currency] = (item.spent[currency] ?? 0) + 1;
-  if (side) {
+  if (step.omen === 'whittling') {
+    item.spent['Omen of Whittling'] = (item.spent['Omen of Whittling'] ?? 0) + 1;
+  } else if (side) {
     const omen = 'Omen of ' + (side === 'Prefix' ? 'Sinistral ' : 'Dextral ') + OMEN[action];
     item.spent[omen] = (item.spent[omen] ?? 0) + 1;
   }
   return item;
 }
 
-export function applyCraftStep(db: CraftDb, item: CraftItem, step: CraftStep, seed: number): CraftStepResult {
-  try { return { ok: true, item: execute(db, item, step, rng(seed)) }; }
+export function applyCraftStep(
+  db: CraftDb,
+  item: CraftItem,
+  step: CraftStep,
+  seed: number,
+  customWeights?: Readonly<Record<string, number>>,
+): CraftStepResult {
+  try { return { ok: true, item: executeCraftStepRaw(db, item, step, rng(seed), customWeights) }; }
   catch (error) { return { ok: false, error: error instanceof Error ? error.message : '제작에 실패했습니다.' }; }
 }
 
@@ -398,7 +518,7 @@ export function craftItemText(db: CraftDb, item: CraftItem): string {
   return sections.join('\n--------\n');
 }
 
-function validateCraftTargets(db: CraftDb, plan: CraftPlan): void {
+export function validateCraftTargets(db: CraftDb, plan: Pick<CraftPlan, 'item' | 'steps' | 'targetModIds'>): void {
   const { item, steps, targetModIds } = plan;
   const base = index(db).bases.get(item.baseId);
   if (!base || !isCraftBase(base)) throw new Error('제작 가능한 베이스를 선택하세요.');
@@ -438,7 +558,7 @@ export function runCraftSimulation(db: CraftDb, plan: CraftPlan): CraftResult {
     let item = { ...plan.item, spent: {} };
     let valid = true;
     for (const step of plan.steps) {
-      try { item = execute(db, item, step, random); }
+      try { item = executeCraftStepRaw(db, item, step, random, plan.customWeights); }
       catch { invalidTrials++; valid = false; break; }
     }
     if (valid && plan.targetModIds.every(id => item.mods.some(m => m.modId === id))) hits++;

@@ -2,9 +2,18 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { CraftItem, CraftResult, CraftStep } from '../engine/craftSimEngine';
 import type { CraftSelection } from '../types/craftSelection';
 
+export interface CraftImprint {
+  id: string;
+  label: string;
+  item: CraftItem;
+  historySnapshot: { step: CraftStep; item: CraftItem }[];
+  savedAt: number;
+}
+
 interface Workbench {
   selection: CraftSelection;
   history: { step: CraftStep; item: CraftItem }[];
+  imprints: CraftImprint[];
   steps: CraftStep[];
   start: 'current' | 'base';
   trials: number;
@@ -13,7 +22,7 @@ interface Workbench {
 }
 
 function newSession(selection: CraftSelection): Workbench {
-  return { selection, history: [], steps: [], start: 'current', trials: 1000,
+  return { selection, history: [], imprints: [], steps: [], start: 'current', trials: 1000,
     seed: crypto.getRandomValues(new Uint32Array(1))[0], estimate: null };
 }
 

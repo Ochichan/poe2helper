@@ -1,132 +1,158 @@
-import { activeGearSet } from '../engine/activeGear';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CraftEmulatorPanel } from '../components/CraftEmulatorPanel';
+import { CraftVsBuyCard } from '../components/CraftVsBuyCard';
 import { BLOODVIALS } from '../data/reforgeData';
 import {
-  applyCraftStep, availableEssences, eligibleCraftMods, specialCraftBase, supportedCraftAction, craftGearSlot, craftItemText, createCraftItem,
-  createCraftTargetPreview, type CraftStep,
+  calculateDeterministicCraftOdds,
+  findOptimalCraftIlvl,
+  type CraftCurrencyTier,
+  type DeterministicCraftMethod,
+} from '../engine/craftProbability';
+import {
+  type CraftCondition,
+  type CraftProgramNode,
+  type CraftProgramResult,
+  type CraftStrategyComparisonRow,
+} from '../engine/craftProgramEngine';
+import {
+  CRAFT_PROVENANCE_BADGE_KO,
+  availableEssences,
+  craftItemText,
+  createCraftItem,
+  createCraftTargetPreview,
+  eligibleCraftMods,
+  specialCraftBase,
+  supportedCraftAction,
+  type CraftStep,
 } from '../engine/craftSimEngine';
-import { runCraftSimulationInWorker } from '../engine/craftSimWorker';
-import { gearSlotFromPobItemText, socketableNames } from '../engine/pobItemText';
+import {
+  compareCraftStrategiesInWorker,
+  runCraftProgramInWorker,
+  runCraftSimulationInWorker,
+} from '../engine/craftSimWorker';
 import { getCraftPrices } from '../services/craftPrices';
 import { writeClipboard } from '../services/nativeBridge';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { AppStore } from '../store/useAppStore';
-import type { CraftBase, CraftDb } from '../types/craftDb';
+import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
-import type { GearSlotId, Pob2BuildState } from '../types/pob2';
-import type { PobItemSwapPower } from '../types/pobPrecise';
-import { POB_SLOT_OF_GEAR, pobSlotKo } from './build/pobSlots';
 import './craftSim.css';
 
-type Props = { store: AppStore; db: CraftDb; selection: CraftSelection };
-const actions: Record<CraftStep['action'], string> = {
-  transmute: '진화', augment: '확장', regal: '제왕', exalt: '엑잘티드', chaos: '카오스',
-  annul: '소멸', divine: '신성', vaal: '바알', essence: '에센스', forgemark: '각인 재련',
+export type CraftSimSubTab = 'odds' | 'emulator' | 'strategy' | 'vs_buy';
+
+type Props = {
+  store: AppStore;
+  db: CraftDb;
+  selection: CraftSelection;
+  onChangeSelection?: (next: CraftSelection) => void;
+  initialSubTab?: CraftSimSubTab;
 };
-const tiers = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
-const rarity = { Normal: '일반', Magic: '마법', Rare: '희귀' };
+
+const ACTIONS: Record<CraftStep['action'], string> = {
+  transmute: '진화',
+  augment: '확장',
+  regal: '제왕',
+  exalt: '엑잘티드',
+  chaos: '카오스',
+  annul: '소멸',
+  divine: '신성',
+  fracture: '분열',
+  vaal: '바알',
+  essence: '에센스',
+  forgemark: '각인 재련',
+};
+
+const TIERS = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
+
+const METHOD_LABELS: Record<DeterministicCraftMethod, string> = {
+  chaos: '카오스 오브 (Chaos)',
+  exalt: '엑잘티드 슬램 (Exalt)',
+  transmute_augment: '진화 + 확장 (매직 2유효)',
+  regal: '제왕의 오브 (Regal)',
+  essence: '에센스 확정 + 엑잘',
+  omen_prefix: '접두 징조 엑잘 (Sinistral)',
+  omen_suffix: '접미 징조 엑잘 (Dextral)',
+};
+
+const SUB_TABS: ReadonlyArray<{ id: CraftSimSubTab; labelKo: string }> = [
+  { id: 'odds', labelKo: '확률 · 최적 iLvl' },
+  { id: 'emulator', labelKo: '인터랙티브 에뮬레이터' },
+  { id: 'strategy', labelKo: '조건부 루프 · 4전략 비교' },
+  { id: 'vs_buy', labelKo: '제작 vs 구매' },
+];
+
 const num = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 3 });
-const seedValue = () => crypto.getRandomValues(new Uint32Array(1))[0];
-const exchangeHourLabel = (hour: number) => `${new Date(hour * 1_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+const pct = (p: number) => `${(p * 100).toLocaleString('ko-KR', { maximumFractionDigits: 3 })}%`;
+const exchangeHourLabel = (hour: number) =>
+  `${new Date(hour * 1_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 function stepLabel(step: CraftStep, db: CraftDb) {
-  const essence = db.essences.find(e => e.id === step.essenceId);
+  const essence = db.essences.find((e) => e.id === step.essenceId);
+  const omenLabel =
+    step.omen === 'prefix'
+      ? '접두 징조'
+      : step.omen === 'suffix'
+        ? '접미 징조'
+        : step.omen === 'whittling'
+          ? '깎아내기 징조'
+          : '';
   return [
-    step.tier && step.tier !== 'normal' ? tiers[step.tier] : '',
-    actions[step.action], step.omen === 'prefix' ? '접두 징조' : step.omen === 'suffix' ? '접미 징조' : '',
-    essence?.nameKo || essence?.nameEn, step.vial && step.vial !== 'none' ? BLOODVIALS.find(v => v.id === step.vial)?.nameKo : '',
+    step.tier && step.tier !== 'normal' ? TIERS[step.tier] : '',
+    ACTIONS[step.action],
+    omenLabel,
+    essence?.nameKo || essence?.nameEn,
+    step.vial && step.vial !== 'none'
+      ? BLOODVIALS.find((v) => v.id === step.vial)?.nameKo
+      : '',
     step.markedModId,
-  ].filter(Boolean).join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-function CurrencySpent({ spent, prices }: { spent: Record<string, number>; prices: Record<string, number> }) {
-  const entries = Object.entries(spent).filter(([, amount]) => amount > 0);
-  let total = 0;
-  const missing = [];
-  for (const [name, amount] of entries) {
-    const ex = prices[name.toLowerCase()];
-    if (Number.isFinite(ex) && ex > 0) total += amount * ex;
-    else missing.push(name);
+function conditionLabel(cond: CraftCondition): string {
+  switch (cond.type) {
+    case 'has_all_targets':
+      return '모든 목표 옵션 달성';
+    case 'has_any_target':
+      return `목표 중 ${cond.minCount}개 이상 보유`;
+    case 'has_mod':
+      return `옵션 보유 (${cond.modId})`;
+    case 'has_fractured_target':
+      return '분열된 목표 옵션 보유';
+    case 'rarity_is':
+      return `희귀도 == ${cond.rarity}`;
+    case 'prefix_count_lt':
+      return `접두 개수 < ${cond.count}`;
+    case 'suffix_count_lt':
+      return `접미 개수 < ${cond.count}`;
+    case 'mod_count_lt':
+      return `총 옵션 개수 < ${cond.count}`;
   }
-  return <>
-    <p>{entries.length ? entries.map(([name, count]) => `${name} × ${num(count)}`).join(' · ') : '소모 없음'}</p>
-    {entries.length > 0 && <small>{missing.length ? '가격 확인분 ' : '합계 '}{num(total)} 엑잘
-      {missing.length > 0 && ` · 시세 미확인: ${missing.join(', ')}`}</small>}
-  </>;
 }
 
-function comparisonSlot(slot: GearSlotId, state: Pob2BuildState) {
-  const key = POB_SLOT_OF_GEAR[slot];
-  if (slot !== 'weapon' && slot !== 'offhand') return key;
-  return key + ['', ' Swap', ' Set 3'][activeGearSet(state) - 1];
-}
-
-function CraftComparison({ store, base, raw }: { store: AppStore; base: CraftBase; raw: string }) {
-  const initialSlot = craftGearSlot(base);
-  const [secondRing, setSecondRing] = useState(false);
-  const slot = initialSlot === 'ring_1' && secondRing ? 'ring_2' : initialSlot;
-  const build = store.pob2State;
-  const pobSlot = comparisonSlot(slot, build);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [swap, setSwap] = useState<{ result: PobItemSwapPower; raw: string; slot: string; build: Pob2BuildState } | null>(null);
-  const epoch = useRef(0);
-  useEffect(() => {
-    setBusy(false);
-    setError('');
-    setSwap(null);
-    return () => { epoch.current += 1; };
-  }, [raw, build, pobSlot]);
-  const valid = swap?.build === build && swap.raw === raw && swap.slot === pobSlot ? swap.result : null;
-
-  async function compare() {
-    const generation = ++epoch.current;
-    setBusy(true);
-    setError('');
-    setSwap(null);
-    try {
-      const result = await store.pobPrecise.withBuild(call =>
-        call<PobItemSwapPower>('itemSwapPower', { slot: pobSlot, raw, preserveQuality: true }));
-      if (epoch.current === generation) setSwap({ result, build, raw, slot: pobSlot });
-    } catch (e) {
-      if (epoch.current === generation) setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      if (epoch.current === generation) setBusy(false);
+function programPreviewLines(nodes: readonly CraftProgramNode[], db: CraftDb, depth = 0): string[] {
+  const indent = '  '.repeat(depth);
+  const lines: string[] = [];
+  for (const node of nodes) {
+    if (node.kind === 'step') {
+      lines.push(`${indent}• ${stepLabel(node.step, db)}`);
+    } else if (node.kind === 'repeat_until') {
+      lines.push(`${indent}↻ 반복 (최대 ${node.maxIterations}회, 종료: ${conditionLabel(node.condition)}):`);
+      lines.push(...programPreviewLines(node.body, db, depth + 1));
+    } else {
+      lines.push(`${indent}? 조건 (${conditionLabel(node.condition)}):`);
+      lines.push(...programPreviewLines(node.thenBody, db, depth + 1));
+      if (node.elseBody?.length) {
+        lines.push(`${indent}: 아니면:`);
+        lines.push(...programPreviewLines(node.elseBody, db, depth + 1));
+      }
     }
   }
-
-  const dps = valid && (valid.base.FullDPS > 0 || valid.with.FullDPS > 0) ? 'FullDPS' : 'CombinedDPS';
-  return <section className="panel panel-body craft-section" aria-label="제작 장비 비교">
-    <h3 className="panel-title">내 빌드와 비교</h3>
-    <div className="craft-actions">
-      <span>{build.buildName} · {pobSlotKo(pobSlot)}</span>
-      {initialSlot === 'ring_1' && <label>반지 슬롯 <select className="select" value={String(secondRing)}
-        onChange={(e) => setSecondRing(e.target.value === 'true')}><option value="false">반지 1</option><option value="true">반지 2</option></select></label>}
-      <button type="button" className="btn btn-primary" disabled={busy || !store.pobPrecise.view.available || !store.pob2Bundle}
-        onClick={() => void compare()}>PoB2 장착 비교</button>
-    </div>
-    {!store.pobPrecise.view.available && <p className="panel-hint">데스크톱 앱에서 PoB2 장착 비교를 사용할 수 있습니다.</p>}
-    {busy && <span role="status">PoB2 계산 중…</span>}
-    {error && <p role="alert">{error}</p>}
-    {valid && <>
-      <div className="craft-metrics">{[dps, 'TotalEHP'].map(stat => {
-        const before = valid.base[stat], after = valid.with[stat];
-        return <div key={stat}><small>{stat === 'TotalEHP' ? '유효 체력 (EHP)' : stat}</small>
-          <strong>{before == null || after == null ? '계산값 없음' : `${num(before)} → ${num(after)}`}</strong>
-          {before > 0 && after != null && <span>{num((after - before) / before * 100)}%</span>}
-        </div>;
-      })}</div>
-      {valid.unsupportedLines.length > 0 && <p>PoB2 계산에서 제외된 옵션 · {valid.unsupportedLines.join(' / ')}</p>}
-      <div className="craft-actions">
-        <button type="button" className="btn btn-primary" onClick={() => store.equipPobItemText(slot, raw)}>현재 빌드에 장착</button>
-        <button type="button" className="btn" onClick={() => store.addPob2StashItem(slot,
-          gearSlotFromPobItemText(slot, raw, socketableNames(store.pob2Bundle?.socketables)), '제작 시뮬레이터')}>빌드 장비 보관함에 저장</button>
-      </div>
-    </>}
-  </section>;
+  return lines;
 }
 
-function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftBase }) {
+function ReleaseCraftPlan({ db, selection, base }: Props & { base: CraftBase }) {
   const sourceVersion = base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0';
   const [copied, setCopied] = useState(false);
   const preview = useMemo(() => {
@@ -137,92 +163,339 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
       return { item: null, raw: '', error: error instanceof Error ? error.message : String(error) };
     }
   }, [base.id, db, selection.ilvl, selection.targetModIds]);
-  const mods = useMemo(() => new Map(eligibleCraftMods(db, base.id, selection.ilvl).map(mod => [mod.id, mod])),
-    [base.id, db, selection.ilvl]);
-  return <div className="craft-session">
-    <section className="panel panel-body craft-section" aria-label="1.0 목표 옵션 계획">
-      <h2 className="panel-title">{base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small></h2>
-      <p className="panel-hint">{sourceVersion} mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도, 시드, 반복 확률과 예상 비용은 비활성화됩니다.</p>
-      {selection.targetModIds.length === 0
-        ? <p role="status">통합 DB에서 목표 옵션을 선택하세요.</p>
-        : <ol className="craft-plan">{selection.targetModIds.map(id => {
-          const mod = mods.get(id);
-          return <li key={id}><strong>{mod?.type === 'Prefix' ? '접두' : '접미'} · {mod?.tier ? `T${mod.tier}` : '동일 레벨 변형'}</strong>
-            <span>{mod?.lines.join(' / ') ?? id} · 요구 iLv {mod?.level ?? '?'}</span></li>;
-        })}</ol>}
-      {preview.error && <p role="alert">{preview.error}</p>}
-      {preview.raw && <>
-        <textarea className="textarea mono" aria-label="1.0 목표 아이템 원문" readOnly rows={10} value={preview.raw} />
-        <div className="craft-actions"><button type="button" className="btn btn-primary" onClick={async () => {
-          await writeClipboard(preview.raw); setCopied(true);
-        }}>{copied ? '클립보드에 복사됨' : '아이템 원문 복사'}</button></div>
-      </>}
-    </section>
-    {preview.raw && base.calculatorSupported
-      ? <CraftComparison store={store} base={base} raw={preview.raw} />
-      : <section className="panel panel-body craft-section" aria-label="계산 지원 상태">
-        <h3 className="panel-title">PoB2 계산 지원</h3>
-        <p className="panel-hint">1.0 장비의 기본 수치와 옵션은 내장 엔진의 0.5 데이터와 다를 수 있습니다. 목표 계획과 아이템 원문 복사를 지원합니다.</p>
-      </section>}
-  </div>;
+  const mods = useMemo(
+    () => new Map(eligibleCraftMods(db, base.id, selection.ilvl).map((mod) => [mod.id, mod])),
+    [base.id, db, selection.ilvl],
+  );
+  return (
+    <div className="craft-session">
+      <section className="panel panel-body craft-section" aria-label="1.0 목표 옵션 계획">
+        <h2 className="panel-title">
+          {base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small>
+        </h2>
+        <p className="panel-hint">
+          {sourceVersion} mods_by_base가 확인한 후보·접두/접미·티어·요구 레벨만 사용합니다. 결과 가중치가 없어 화폐 시도,
+          시드, 반복 확률과 예상 비용은 비활성화됩니다.
+        </p>
+        {selection.targetModIds.length === 0 ? (
+          <p role="status">통합 DB에서 목표 옵션을 선택하세요.</p>
+        ) : (
+          <ol className="craft-plan">
+            {selection.targetModIds.map((id) => {
+              const mod = mods.get(id);
+              return (
+                <li key={id}>
+                  <strong>
+                    {mod?.type === 'Prefix' ? '접두' : '접미'} ·{' '}
+                    {mod?.tier ? `T${mod.tier}` : '동일 레벨 변형'}
+                  </strong>{' '}
+                  <span>
+                    {mod?.lines.join(' / ') ?? id} · 요구 iLv {mod?.level ?? '?'}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {preview.error && <p role="alert">{preview.error}</p>}
+        {preview.raw && (
+          <>
+            <textarea
+              className="textarea mono"
+              aria-label="1.0 목표 아이템 원문"
+              readOnly
+              rows={10}
+              value={preview.raw}
+            />
+            <div className="craft-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => {
+                  await writeClipboard(preview.raw);
+                  setCopied(true);
+                }}
+              >
+                {copied ? '클립보드에 복사됨' : '아이템 원문 복사'}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
 }
 
-function CraftSession({ store, db, selection, base }: Props & { base: CraftBase }) {
+function buildDslPreset(
+  preset: 'chaos_loop' | 'essence_slam' | 'omen_loop',
+  essenceId: string | undefined,
+  limit: number,
+): CraftProgramNode[] {
+  if (preset === 'chaos_loop') {
+    return [
+      { kind: 'step', step: { action: 'transmute' } },
+      { kind: 'step', step: { action: 'augment' } },
+      { kind: 'step', step: { action: 'regal' } },
+      { kind: 'step', step: { action: 'exalt' } },
+      {
+        kind: 'repeat_until',
+        condition: { type: 'has_all_targets' },
+        maxIterations: 50,
+        body: [{ kind: 'step', step: { action: 'chaos' } }],
+      },
+    ];
+  }
+  if (preset === 'essence_slam') {
+    const exaltIfNeeded: CraftProgramNode = {
+      kind: 'if_else',
+      condition: { type: 'has_all_targets' },
+      thenBody: [],
+      elseBody: [
+        {
+          kind: 'if_else',
+          condition: { type: 'mod_count_lt', count: limit * 2 },
+          thenBody: [{ kind: 'step', step: { action: 'exalt' } }],
+        },
+      ],
+    };
+    return [
+      { kind: 'step', step: { action: 'transmute' } },
+      ...(essenceId ? [{ kind: 'step' as const, step: { action: 'essence' as const, essenceId } }] : [{ kind: 'step' as const, step: { action: 'augment' as const } }, { kind: 'step' as const, step: { action: 'regal' as const } }]),
+      exaltIfNeeded,
+      exaltIfNeeded,
+      exaltIfNeeded,
+    ];
+  }
+  return [
+    { kind: 'step', step: { action: 'transmute' } },
+    { kind: 'step', step: { action: 'augment' } },
+    { kind: 'step', step: { action: 'regal' } },
+    {
+      kind: 'repeat_until',
+      condition: { type: 'has_all_targets' },
+      maxIterations: 40,
+      body: [
+        {
+          kind: 'if_else',
+          condition: { type: 'prefix_count_lt', count: limit },
+          thenBody: [{ kind: 'step', step: { action: 'exalt', omen: 'prefix' } }],
+          elseBody: [{ kind: 'step', step: { action: 'chaos', omen: 'whittling' } }],
+        },
+      ],
+    },
+  ];
+}
+
+function CraftSession({
+  store,
+  db,
+  selection,
+  base,
+  onChangeSelection,
+  initialSubTab = 'odds',
+}: Props & { base: CraftBase }) {
   const initial = useMemo(() => createCraftItem(base.id, selection.ilvl), [base.id, selection.ilvl]);
   const { session, update } = useCraftWorkbench();
-  const { history, steps, start, trials, seed } = session;
+  const { history, imprints, steps, start, trials, seed } = session;
   const item = history.at(-1)?.item ?? initial;
+
+  const [subTab, setSubTab] = useState<CraftSimSubTab>(initialSubTab);
+
+  // Deterministic odds + Optimal iLvl state
+  const [method, setMethod] = useState<DeterministicCraftMethod>('chaos');
+  const [oddsTier, setOddsTier] = useState<CraftCurrencyTier>('normal');
+  const [oddsEssenceId, setOddsEssenceId] = useState('');
+  const [matchTierOrBetter, setMatchTierOrBetter] = useState(true);
+  const [customWeightsText, setCustomWeightsText] = useState('');
+
+  // Sequential plan state
   const [action, setAction] = useState<CraftStep['action']>('transmute');
   const [tier, setTier] = useState<NonNullable<CraftStep['tier']>>('normal');
   const [omen, setOmen] = useState<'' | NonNullable<CraftStep['omen']>>('');
   const [essenceId, setEssenceId] = useState('');
-  const [marked, setMarked] = useState('');
-  const [error, setError] = useState('');
   const [simError, setSimError] = useState('');
   const [running, setRunning] = useState(false);
   const pending = useRef<AbortController | null>(null);
 
+  // 4-strategy & DSL loop state
+  const [strategyRows, setStrategyRows] = useState<CraftStrategyComparisonRow[] | null>(null);
+  const [comparingStrategies, setComparingStrategies] = useState(false);
+  const [compareError, setCompareError] = useState('');
+  const [dslPreset, setDslPreset] = useState<'chaos_loop' | 'essence_slam' | 'omen_loop'>('chaos_loop');
+  const [dslMaxIterations, setDslMaxIterations] = useState(50);
+  const [dslResult, setDslResult] = useState<CraftProgramResult | null>(null);
+  const [dslRunning, setDslRunning] = useState(false);
+  const [dslError, setDslError] = useState('');
+  const strategyAbort = useRef<AbortController | null>(null);
+  const dslAbort = useRef<AbortController | null>(null);
+
   const essences = useMemo(() => availableEssences(db, base), [db, base]);
-  const modLabels = useMemo(() => new Map([...db.mods, ...(db.specialMods ?? []), ...db.essenceOnlyMods].map(m => [
-    m.id, m.stats.find(s => s.textKo)?.textKo ?? m.lines.join(' / '),
-  ])), [db]);
-  const raw = useMemo(() => craftItemText(db, item), [db, item]);
-  const tiered = !specialCraftBase(base) && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
-  const omenable = !specialCraftBase(base) && ['exalt', 'chaos', 'annul'].includes(action);
-  const markable = item.mods.filter(m => !m.fractured);
-  const step: CraftStep = { action,
-    ...(tiered ? { tier } : {}), ...(omenable && omen ? { omen } : {}),
-    ...(action === 'essence' ? { essenceId: essenceId || essences[0]?.id } : {}),
-    ...(action === 'forgemark' ? { markedModId: markable.find(m => m.modId === marked)?.modId ?? markable[0]?.modId } : {}),
-  };
+  const activeOddsEssenceId = essences.some((e) => e.id === oddsEssenceId)
+    ? oddsEssenceId
+    : (essences[0]?.id ?? '');
+
   const prices = useMemo(
     () => getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange),
     [store.marketRates, store.selectedLeague, store.craftExchange],
   );
-  const exchangePrices = store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
+  const exchangePrices =
+    store.craftExchange?.league === store.selectedLeague ? store.craftExchange : null;
   const priceSourceLabel = exchangePrices
     ? `GGG 시간별 거래 이력 · ${exchangeHourLabel(exchangePrices.hour)}`
     : store.marketRates.league !== store.selectedLeague || store.marketRates.awaitingQuotes
       ? '선택한 리그의 시세 대기 중'
-      : store.marketRates.isLive ? '실시간 시세' : '참고 스냅샷';
+      : store.marketRates.isLive
+        ? '실시간 시세'
+        : '참고 스냅샷';
+
+  const customWeights = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const line of customWeightsText.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const [key, valRaw] = trimmed.split(/[:=]/).map((s) => s.trim());
+      const val = Number(valRaw);
+      if (key && Number.isFinite(val) && val >= 0) out[key] = val;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }, [customWeightsText]);
+
+  const modMap = useMemo(
+    () =>
+      new Map<string, CraftMod>(
+        [...db.mods, ...(db.specialMods ?? [])].map((m) => [m.id, m]),
+      ),
+    [db],
+  );
+  const targetMods = useMemo(
+    () => selection.targetModIds.map((id) => modMap.get(id)).filter((m): m is CraftMod => Boolean(m)),
+    [selection.targetModIds, modMap],
+  );
+  const modLabels = useMemo(
+    () =>
+      new Map(
+        [...db.mods, ...(db.specialMods ?? []), ...db.essenceOnlyMods].map((m) => [
+          m.id,
+          m.stats.find((s) => s.textKo)?.textKo ?? m.lines.join(' / '),
+        ]),
+      ),
+    [db],
+  );
+
+  const deterministicOdds = useMemo(() => {
+    if (!selection.targetModIds.length) return { result: null, error: null };
+    try {
+      return {
+        result: calculateDeterministicCraftOdds(db, {
+          baseId: base.id,
+          ilvl: selection.ilvl,
+          targetModIds: selection.targetModIds,
+          method,
+          tier: oddsTier,
+          essenceId: method === 'essence' ? activeOddsEssenceId : undefined,
+          matchTierOrBetter,
+          customWeights,
+          prices,
+        }),
+        error: null,
+      };
+    } catch (err) {
+      return { result: null, error: err instanceof Error ? err.message : String(err) };
+    }
+  }, [
+    activeOddsEssenceId,
+    base.id,
+    customWeights,
+    db,
+    matchTierOrBetter,
+    method,
+    oddsTier,
+    prices,
+    selection.ilvl,
+    selection.targetModIds,
+  ]);
+
+  const optimalIlvlAdvice = useMemo(() => {
+    if (!selection.targetModIds.length) return null;
+    try {
+      return findOptimalCraftIlvl(db, base.id, selection.targetModIds, {
+        currentIlvl: selection.ilvl,
+        method,
+        tier: oddsTier,
+        essenceId: method === 'essence' ? activeOddsEssenceId : undefined,
+        matchTierOrBetter,
+        customWeights,
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    activeOddsEssenceId,
+    base.id,
+    customWeights,
+    db,
+    matchTierOrBetter,
+    method,
+    oddsTier,
+    selection.ilvl,
+    selection.targetModIds,
+  ]);
+
+  const dslProgram = useMemo(() => {
+    const limit = specialCraftBase(base) ? 2 : 3;
+    const nodes = buildDslPreset(dslPreset, activeOddsEssenceId, limit);
+    return nodes.map((n) =>
+      n.kind === 'repeat_until' ? { ...n, maxIterations: dslMaxIterations } : n,
+    );
+  }, [activeOddsEssenceId, base, dslMaxIterations, dslPreset]);
+
   const startItem = start === 'current' ? item : initial;
-  const inputKey = useMemo(() => JSON.stringify([startItem, steps, selection.targetModIds, prices, trials, seed]),
-    [startItem, steps, selection.targetModIds, prices, trials, seed]);
+  const inputKey = useMemo(
+    () =>
+      JSON.stringify([
+        startItem,
+        steps,
+        selection.targetModIds,
+        prices,
+        trials,
+        seed,
+        customWeights,
+      ]),
+    [startItem, steps, selection.targetModIds, prices, trials, seed, customWeights],
+  );
   const result = session.estimate?.inputKey === inputKey ? session.estimate.result : null;
+
   useEffect(() => {
     setRunning(false);
     setSimError('');
-    return () => { pending.current?.abort(); pending.current = null; };
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
   }, [inputKey]);
 
-  function craftOnce() {
-    setError('');
-    const next = applyCraftStep(db, item, step, seedValue());
-    if (!next.ok) { setError(next.error); return; }
-    update({ history: [...history, { step, item: next.item }] });
-  }
+  useEffect(() => {
+    setStrategyRows(null);
+    setCompareError('');
+    setDslResult(null);
+    setDslError('');
+    return () => {
+      strategyAbort.current?.abort();
+      dslAbort.current?.abort();
+    };
+  }, [base.id, selection.ilvl, selection.targetModIds]);
 
-  async function simulate() {
+  const special = specialCraftBase(base);
+  const tiered = !special && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
+  const omenable = !special && ['exalt', 'chaos', 'annul'].includes(action);
+  const step: CraftStep = {
+    action,
+    ...(tiered ? { tier } : {}),
+    ...(omenable && (action === 'chaos' || omen !== 'whittling') && omen ? { omen } : {}),
+    ...(action === 'essence' ? { essenceId: essenceId || essences[0]?.id } : {}),
+  };
+
+  async function simulatePlan() {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -230,116 +503,755 @@ function CraftSession({ store, db, selection, base }: Props & { base: CraftBase 
     setRunning(true);
     setSimError('');
     try {
-      const estimate = await runCraftSimulationInWorker(db, {
-        item: startItem, steps, targetModIds: selection.targetModIds, trials, seed, prices,
-      }, controller.signal);
+      const estimate = await runCraftSimulationInWorker(
+        db,
+        {
+          item: startItem,
+          steps,
+          targetModIds: selection.targetModIds,
+          trials,
+          seed,
+          prices,
+          customWeights,
+        },
+        controller.signal,
+      );
       if (!controller.signal.aborted) update({ estimate: { inputKey, result: estimate } });
     } catch (e) {
       if (!controller.signal.aborted) setSimError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (pending.current === controller) { pending.current = null; setRunning(false); }
+      if (pending.current === controller) {
+        pending.current = null;
+        setRunning(false);
+      }
     }
   }
 
-  return <div className="craft-session">
-    <section className="panel panel-body craft-section" aria-label="제작 결과">
-      <h2 className="panel-title">{base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small></h2>
-      <div className="craft-item-summary"><strong>{rarity[item.rarity]}</strong><span>옵션 {item.mods.length}개</span>
-        {item.corrupted && <span>타락 · {item.corruption}</span>}</div>
-      {item.mods.map(m => <p className="craft-mod" key={m.modId}>{m.fractured && '분열 · '}{m.lines.join(' / ')}</p>)}
-      <details><summary>PoB2 아이템 원문</summary><textarea className="textarea mono" aria-label="PoB2 아이템 원문"
-        readOnly rows={8} value={raw} /></details>
-      <h3 className="panel-title">누적 소모</h3><CurrencySpent spent={item.spent} prices={prices} />
-      <small>
-        {store.selectedLeague} · {priceSourceLabel}
-      </small>
-    </section>
+  async function runFourStrategyCompare() {
+    if (strategyAbort.current) strategyAbort.current.abort();
+    const controller = new AbortController();
+    strategyAbort.current = controller;
+    setComparingStrategies(true);
+    setCompareError('');
+    try {
+      const rows = await compareCraftStrategiesInWorker(
+        db,
+        {
+          baseId: base.id,
+          ilvl: selection.ilvl,
+          targetModIds: selection.targetModIds,
+          prices,
+          trials,
+          seed,
+          customWeights,
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setStrategyRows(rows);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setCompareError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (strategyAbort.current === controller) {
+        strategyAbort.current = null;
+        setComparingStrategies(false);
+      }
+    }
+  }
 
-    <section className="panel panel-body craft-section" aria-label="수동 제작">
-      <h3 className="panel-title">제작 공정</h3>
-      <div className="craft-inputs">
-        <label>공정 <select className="select" aria-label="제작 공정" value={action} onChange={e => { setAction(e.target.value as CraftStep['action']); setError(''); }}>
-          {Object.entries(actions).filter(([key]) => supportedCraftAction(base, key as CraftStep['action'])).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>
-        {tiered && <label>화폐 등급 <select className="select" value={tier} onChange={e => setTier(e.target.value as typeof tier)}>
-          {Object.entries(tiers).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select></label>}
-        {omenable && <label>징조 <select className="select" value={omen} onChange={e => setOmen(e.target.value as typeof omen)}>
-          <option value="">미사용</option><option value="prefix">접두 대상</option><option value="suffix">접미 대상</option>
-        </select></label>}
-        {action === 'essence' && <label>에센스 <select className="select" value={step.essenceId ?? ''} onChange={e => setEssenceId(e.target.value)}>
-          {!essences.length && <option value="">사용 가능한 에센스 없음</option>}
-          {essences.map(e => <option key={e.id} value={e.id}>{e.nameKo ?? e.nameEn}</option>)}
-        </select></label>}
-        {action === 'forgemark' && <>
-          <label>각인 옵션 <select className="select" value={step.markedModId ?? ''} onChange={e => setMarked(e.target.value)}>
-            {!markable.length && <option value="">각인할 옵션 없음</option>}
-            {markable.map(m => <option key={m.modId} value={m.modId}>{m.lines.join(' / ')}</option>)}
-          </select></label>
-        </>}
-      </div>
-      {action === 'forgemark' && <p className="panel-hint">기본 각인만 후보 미리보기를 지원합니다. 피 약병 4종의 세력 태그 후보는 확인했지만 실제 결과 확률이 없어 시뮬레이션하지 않습니다.</p>}
-      <div className="craft-actions">
-        <button className="btn btn-primary" type="button" onClick={craftOnce}>1회 제작</button>
-        <button className="btn" type="button" disabled={steps.length >= 32} onClick={() => update({ steps: [...steps, step] })}>계획에 추가</button>
-        <button className="btn" type="button" disabled={!history.length} onClick={() => { update({ history: history.slice(0, -1) }); setError(''); }}>실행 취소</button>
-        <button className="btn" type="button" disabled={!history.length} onClick={() => { update({ history: [] }); setError(''); }}>제작 초기화</button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {history.length > 0 && <details><summary>제작 이력 ({history.length})</summary>
-        <ol>{history.map((h, i) => <li key={i}>{stepLabel(h.step, db)}</li>)}</ol></details>}
-    </section>
+  async function runDslLoopSimulation() {
+    if (dslAbort.current) dslAbort.current.abort();
+    const controller = new AbortController();
+    dslAbort.current = controller;
+    setDslRunning(true);
+    setDslError('');
+    try {
+      const res = await runCraftProgramInWorker(
+        db,
+        {
+          item: startItem,
+          program: dslProgram,
+          targetModIds: selection.targetModIds,
+          trials,
+          seed,
+          prices,
+          customWeights,
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setDslResult(res);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setDslError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (dslAbort.current === controller) {
+        dslAbort.current = null;
+        setDslRunning(false);
+      }
+    }
+  }
 
-    <section className="panel panel-body craft-section" aria-label="반복 제작 계획">
-      <h3 className="panel-title">반복 제작 계획</h3>
-      <p>목표 옵션 · {selection.targetModIds.length ? selection.targetModIds.map(id => modLabels.get(id) || id).join(' / ') : '통합 DB에서 목표 옵션을 선택하세요.'}</p>
-      <div className="craft-inputs">
-        <label>시작 아이템 <select className="select" value={start} onChange={e => update({ start: e.target.value as typeof start })}>
-          <option value="current">현재 제작 결과</option><option value="base">빈 베이스</option>
-        </select></label>
-        <label>실험 횟수 <select className="select" value={trials} onChange={e => update({ trials: Number(e.target.value) })}>
-          {[1000, 2500, 5000].map(n => <option key={n} value={n}>{n.toLocaleString()}회</option>)}
-        </select></label>
-        <label>난수 시드 <input className="input" type="number" min={0} max={4294967295} value={seed}
-          onChange={e => update({ seed: Math.max(0, Math.min(4294967295, Math.trunc(Number(e.target.value) || 0))) })} /></label>
-      </div>
-      <div className="craft-actions"><button type="button" className="btn btn-sm" disabled={!history.length || history.length > 32}
-        onClick={() => update({ steps: history.map(h => h.step), start: 'base' })}>이력으로 계획 만들기</button>
-        <button type="button" className="btn btn-sm" disabled={!steps.length} onClick={() => update({ steps: [] })}>계획 비우기</button></div>
-      {steps.length > 0 && <ol className="craft-plan">{steps.map((s, i) => <li key={i}>
-        <span>{stepLabel(s, db)}</span> <button type="button" className="btn btn-sm" aria-label={`${i + 1}단계 삭제`}
-          onClick={() => update({ steps: steps.filter((_, index) => index !== i) })}>삭제</button>
-      </li>)}</ol>}
-      <div className="craft-actions">
-        <button className="btn btn-primary" type="button" disabled={running || !selection.targetModIds.length || !steps.length}
-          onClick={() => void simulate()}>계획 실험 실행</button>
-        {running && <button type="button" className="btn" onClick={() => pending.current?.abort()}>실험 취소</button>}
-      </div>
-      <small>실제 결과 빈도가 공개되지 않아 이 반복 결과는 관측 확률이 아닌 모델 비교치입니다. 매회 같은 시작 아이템과 목표 옵션을 사용합니다.</small>
-      {running && <p role="status">제작 계획을 반복 실험하고 있습니다…</p>}
-      {simError && <p role="alert">{simError}</p>}
-      {result && <section className="craft-section" aria-label="실험 결과" role="region">
-        <div className="craft-metrics"><div><small>목표 달성</small><strong>{num(result.hitProbability * 100)}%</strong>
-          <span>{num(result.hits)} / {num(result.trials)}회</span></div>
-          <div><small>성공까지 예상 시도</small><strong>{result.expectedAttempts === null ? '성공 관측 없음' : num(result.expectedAttempts) + '회'}</strong></div>
-          <div><small>성공까지 예상 비용</small><strong>{result.expectedCostEx === null ? '산정 불가' : num(result.expectedCostEx) + ' 엑잘'}</strong>
-            {result.expectedCostEx !== null && prices['divine orb'] > 0 && <span>{num(result.expectedCostEx / prices['divine orb'])} 디바인</span>}
-            <span>{priceSourceLabel}</span></div>
+  const bestStrategy = strategyRows?.find((r) => r.isRecommended) ?? null;
+  const vsBuyExpectedEx =
+    bestStrategy?.expectedCostEx ??
+    dslResult?.expectedCostEx ??
+    deterministicOdds.result?.expectedCostEx ??
+    null;
+  const vsBuyP90Ex =
+    bestStrategy?.p90CostEx ??
+    dslResult?.p90CostEx ??
+    deterministicOdds.result?.confidence90CostEx ??
+    null;
+  const divRate = prices['divine orb'] ?? prices['divine'];
+
+  return (
+    <div className="craft-session">
+      <section className="panel panel-body craft-section" aria-label="제작 시뮬레이터 요약">
+        <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+          <h2 className="panel-title">
+            {base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small>
+          </h2>
+          <span className="tag tag-gold">
+            {base.probabilityModel === 'pob2-level-model'
+              ? CRAFT_PROVENANCE_BADGE_KO
+              : '0.5 레거시 감쇠 가중치 모델'}
+          </span>
         </div>
-        {result.invalidTrials > 0 && <p>진행 조건 미충족 · {num(result.invalidTrials)}회</p>}
-        {result.missingPrices.length > 0 && <p>시세 미확인 · {result.missingPrices.join(', ')}</p>}
-        <p>시도당 평균 소모</p><CurrencySpent spent={result.averageSpent} prices={prices} />
-      </section>}
-    </section>
-    {!specialCraftBase(base) && <CraftComparison store={store} base={base} raw={raw} />}
-  </div>;
+        <p className="panel-hint">
+          목표 옵션 ({selection.targetModIds.length}개):{' '}
+          {selection.targetModIds.length
+            ? selection.targetModIds.map((id) => modLabels.get(id) || id).join(' / ')
+            : '통합 DB에서 목표 옵션을 1~6개 선택하면 확률·최적 iLvl·4전략 비교가 활성화됩니다.'}
+        </p>
+
+        <div className="underline-tabs" role="tablist" aria-label="제작 시뮬레이터 기능 전환">
+          {SUB_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={subTab === t.id}
+              className={`underline-tab ${subTab === t.id ? 'active' : ''}`}
+              onClick={() => setSubTab(t.id)}
+            >
+              {t.labelKo}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {subTab === 'odds' && (
+        <div className="craft-session">
+          <section className="panel panel-body craft-section" aria-label="결정적 확률 계산기">
+            <h3 className="panel-title">즉시 확률 계산기 (Analytical Odds)</h3>
+            <div className="craft-inputs">
+              <label>
+                제작 방식
+                <select
+                  className="select"
+                  aria-label="확률 계산 방식"
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value as DeterministicCraftMethod)}
+                >
+                  {Object.entries(METHOD_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {method !== 'essence' && (
+                <label>
+                  화폐 등급
+                  <select
+                    className="select"
+                    aria-label="화폐 등급 선택"
+                    value={oddsTier}
+                    onChange={(e) => setOddsTier(e.target.value as CraftCurrencyTier)}
+                  >
+                    {Object.entries(TIERS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {method === 'essence' && (
+                <label>
+                  에센스
+                  <select
+                    className="select"
+                    aria-label="에센스 선택"
+                    value={activeOddsEssenceId}
+                    onChange={(e) => setOddsEssenceId(e.target.value)}
+                  >
+                    {essences.length === 0 && <option value="">사용 가능한 에센스 없음</option>}
+                    {essences.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.nameKo ?? e.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={matchTierOrBetter}
+                  onChange={(e) => setMatchTierOrBetter(e.target.checked)}
+                />
+                동일 시리즈 상위 티어 포함 (T_target 이상)
+              </label>
+            </div>
+
+            <details>
+              <summary>사용자 가중치 오버라이드 (선택 · 한 줄에 modId=가중치 또는 group=가중치)</summary>
+              <textarea
+                className="textarea mono"
+                rows={3}
+                aria-label="사용자 가중치 오버라이드"
+                placeholder="예: IncreasedLife=500"
+                value={customWeightsText}
+                onChange={(e) => setCustomWeightsText(e.target.value)}
+              />
+            </details>
+
+            {!selection.targetModIds.length && (
+              <p role="status">통합 DB 탭에서 목표 옵션을 1~6개 선택하면 즉시 적중 확률과 최적 iLvl을 계산합니다.</p>
+            )}
+            {deterministicOdds.error && <p role="alert">{deterministicOdds.error}</p>}
+
+            {deterministicOdds.result && (
+              <>
+                <div className="craft-metrics">
+                  <div>
+                    <small>1회 시도 적중률</small>
+                    <strong>{pct(deterministicOdds.result.singleAttemptProbability)}</strong>
+                    <span>
+                      활성 풀 {deterministicOdds.result.poolSize}종 · 가중치{' '}
+                      {num(deterministicOdds.result.totalPoolWeight)}
+                    </span>
+                  </div>
+                  <div>
+                    <small>기대 시도 횟수</small>
+                    <strong>
+                      {deterministicOdds.result.expectedAttempts === null
+                        ? '불가'
+                        : `${num(deterministicOdds.result.expectedAttempts)}회`}
+                    </strong>
+                    <span>
+                      63% 신뢰:{' '}
+                      {deterministicOdds.result.confidence63Attempts ?? '—'}회 · 90% 신뢰:{' '}
+                      {deterministicOdds.result.confidence90Attempts ?? '—'}회
+                    </span>
+                  </div>
+                  <div>
+                    <small>기대 비용 / 90% 최악 비용</small>
+                    <strong>
+                      {deterministicOdds.result.expectedCostEx === null
+                        ? '시세 미확인'
+                        : `${num(deterministicOdds.result.expectedCostEx)} Ex`}
+                    </strong>
+                    <span>
+                      90% 신뢰:{' '}
+                      {deterministicOdds.result.confidence90CostEx === null
+                        ? '—'
+                        : `${num(deterministicOdds.result.confidence90CostEx)} Ex`}
+                      {deterministicOdds.result.expectedCostEx !== null &&
+                        divRate > 0 &&
+                        ` · ${num(deterministicOdds.result.expectedCostEx / divRate)} Div`}
+                    </span>
+                  </div>
+                </div>
+
+                {deterministicOdds.result.missingPrices.length > 0 && (
+                  <small>시세 미확인 화폐: {deterministicOdds.result.missingPrices.join(', ')}</small>
+                )}
+
+                <div className="table-x-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>목표 옵션</th>
+                        <th className="right">요구 iLv</th>
+                        <th className="right">단일 롤 적중률</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deterministicOdds.result.perTarget.map((row) => (
+                        <tr key={row.modId}>
+                          <td>{row.labelKo}</td>
+                          <td className="right num">iLv {row.eligibleFromIlvl}</td>
+                          <td className="right num">{pct(row.singleRollProb)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </section>
+
+          {optimalIlvlAdvice && (
+            <section className="panel panel-body craft-section" aria-label="최적 아이템 레벨 추천">
+              <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+                <h3 className="panel-title">최적 아이템 레벨 (iLv Sweet-Spot) 분석</h3>
+                {onChangeSelection && optimalIlvlAdvice.optimalIlvl !== selection.ilvl && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      onChangeSelection({ ...selection, ilvl: optimalIlvlAdvice.optimalIlvl })
+                    }
+                  >
+                    최적 iLv {optimalIlvlAdvice.optimalIlvl} 적용
+                  </button>
+                )}
+              </div>
+
+              <div className="craft-metrics">
+                <div>
+                  <small>최소 요구 iLv</small>
+                  <strong>iLv {optimalIlvlAdvice.minRequiredIlvl}</strong>
+                </div>
+                <div>
+                  <small>추천 최적 iLv</small>
+                  <strong>iLv {optimalIlvlAdvice.optimalIlvl}</strong>
+                  <span>적중률 {pct(optimalIlvlAdvice.optimalProbability)}</span>
+                </div>
+                <div>
+                  <small>현재 (iLv {optimalIlvlAdvice.currentIlvl}) 대비 개선</small>
+                  <strong>
+                    {optimalIlvlAdvice.improvementPct > 0
+                      ? `+${num(optimalIlvlAdvice.improvementPct)}%`
+                      : '현재가 최적'}
+                  </strong>
+                  <span>제외되는 상위 희석 옵션 {optimalIlvlAdvice.excludedDilutingModsCount}개</span>
+                </div>
+              </div>
+
+              {optimalIlvlAdvice.excludedModSamples.length > 0 && (
+                <small>
+                  제외되는 고레벨 희석 옵션 예시: {optimalIlvlAdvice.excludedModSamples.join(' · ')}
+                </small>
+              )}
+
+              {optimalIlvlAdvice.curve.length > 1 && (
+                <div className="craft-curve-box">
+                  <small>iLv별 적중 확률 곡선 ({optimalIlvlAdvice.minRequiredIlvl} ~ 100)</small>
+                  <svg
+                    width="100%"
+                    height="72"
+                    viewBox="0 0 320 72"
+                    preserveAspectRatio="none"
+                    aria-label="iLv 확률 곡선"
+                  >
+                    {(() => {
+                      const pts = optimalIlvlAdvice.curve;
+                      const maxP = Math.max(...pts.map((p) => p.probability), 1e-9);
+                      const minLv = pts[0].ilvl;
+                      const spanLv = Math.max(1, pts[pts.length - 1].ilvl - minLv);
+                      const poly = pts
+                        .map((pt) => {
+                          const x = 6 + ((pt.ilvl - minLv) / spanLv) * 308;
+                          const y = 64 - (pt.probability / maxP) * 54;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ');
+                      return (
+                        <polyline
+                          fill="none"
+                          stroke="var(--gold)"
+                          strokeWidth="2"
+                          points={poly}
+                        />
+                      );
+                    })()}
+                  </svg>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {subTab === 'emulator' && (
+        <CraftEmulatorPanel
+          store={store}
+          db={db}
+          base={base}
+          ilvl={selection.ilvl}
+          history={history}
+          imprints={imprints}
+          prices={prices}
+          customWeights={customWeights}
+          onUpdateHistory={(next) => update({ history: next })}
+          onUpdateImprints={(next) => update({ imprints: next })}
+          onCopyHistoryToPlan={(copiedSteps) => {
+            update({ steps: copiedSteps, start: 'base' });
+            setSubTab('strategy');
+          }}
+        />
+      )}
+
+      {subTab === 'strategy' && (
+        <div className="craft-session">
+          <section className="panel panel-body craft-section" aria-label="4가지 제작 전략 자동 비교">
+            <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <h3 className="panel-title">4가지 제작 전략 자동 비교</h3>
+                <small>{store.selectedLeague} · {priceSourceLabel}</small>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={comparingStrategies || !selection.targetModIds.length}
+                onClick={() => void runFourStrategyCompare()}
+              >
+                {comparingStrategies ? '4전략 벤치마크 중…' : '4전략 자동 비교 실행'}
+              </button>
+            </div>
+
+            {!selection.targetModIds.length && (
+              <p role="status">통합 DB에서 목표 옵션을 선택하면 4가지 제작 전략을 자동으로 비교합니다.</p>
+            )}
+            {compareError && <p role="alert">{compareError}</p>}
+
+            {strategyRows && (
+              <div className="table-x-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>전략</th>
+                      <th className="right">적중률</th>
+                      <th className="right">기대 시도</th>
+                      <th className="right">기대 비용</th>
+                      <th className="right">P50 (중앙)</th>
+                      <th className="right">P90 (최악)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {strategyRows.map((row) => (
+                      <tr key={row.strategyId}>
+                        <td>
+                          <strong>{row.nameKo}</strong>{' '}
+                          {row.isRecommended && <span className="tag tag-jade">추천</span>}
+                          {!row.applicable && <span className="tag tag-quiet">미적용</span>}
+                          <small style={{ display: 'block' }}>
+                            {row.applicable ? row.summaryKo : row.skipReason}
+                          </small>
+                        </td>
+                        <td className="right num">
+                          {row.applicable ? pct(row.hitProbability) : '—'}
+                        </td>
+                        <td className="right num">
+                          {row.expectedAttempts === null ? '—' : `${num(row.expectedAttempts)}회`}
+                        </td>
+                        <td className="right num">
+                          {row.expectedCostEx === null
+                            ? row.missingPrices.length
+                              ? `시세 누락(${row.missingPrices.length})`
+                              : '—'
+                            : `${num(row.expectedCostEx)} Ex`}
+                        </td>
+                        <td className="right num">
+                          {row.p50CostEx === null ? '—' : `${num(row.p50CostEx)} Ex`}
+                        </td>
+                        <td className="right num">
+                          {row.p90CostEx === null ? '—' : `${num(row.p90CostEx)} Ex`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="panel panel-body craft-section" aria-label="조건부 루프 DSL 시뮬레이터">
+            <h3 className="panel-title">조건부 루프 (DSL) 시뮬레이터</h3>
+            <div className="craft-inputs">
+              <label>
+                루프 프리셋
+                <select
+                  className="select"
+                  aria-label="조건부 루프 프리셋"
+                  value={dslPreset}
+                  onChange={(e) => setDslPreset(e.target.value as typeof dslPreset)}
+                >
+                  <option value="chaos_loop">카오스 스팸 루프 (목표 달성까지 반복)</option>
+                  <option value="essence_slam">에센스 + 조건부 엑잘 슬램</option>
+                  <option value="omen_loop">징조 가이드 (접두/접미 + 깎아내기 카오스)</option>
+                </select>
+              </label>
+              <label>
+                최대 반복 횟수
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={250}
+                  value={dslMaxIterations}
+                  onChange={(e) =>
+                    setDslMaxIterations(Math.max(1, Math.min(250, Math.trunc(Number(e.target.value) || 1))))
+                  }
+                />
+              </label>
+              <label>
+                실험 횟수
+                <select
+                  className="select"
+                  value={trials}
+                  onChange={(e) => update({ trials: Number(e.target.value) })}
+                >
+                  {[1000, 2500, 5000].map((n) => (
+                    <option key={n} value={n}>
+                      {n.toLocaleString()}회
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <pre className="mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', margin: 0 }}>
+              {programPreviewLines(dslProgram, db).join('\n')}
+            </pre>
+
+            <div className="craft-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={dslRunning || !selection.targetModIds.length}
+                onClick={() => void runDslLoopSimulation()}
+              >
+                {dslRunning ? '루프 시뮬레이션 실행 중…' : '조건부 루프 시뮬레이션 실행'}
+              </button>
+              {dslRunning && (
+                <button type="button" className="btn" onClick={() => dslAbort.current?.abort()}>
+                  취소
+                </button>
+              )}
+            </div>
+            {dslError && <p role="alert">{dslError}</p>}
+            {dslResult && (
+              <div className="craft-metrics">
+                <div>
+                  <small>달성률</small>
+                  <strong>{pct(dslResult.hitProbability)}</strong>
+                  <span>
+                    {num(dslResult.hits)} / {num(dslResult.trials)}회 (평균 {num(dslResult.avgOperationsPerTrial)}단계)
+                  </span>
+                </div>
+                <div>
+                  <small>기대 비용</small>
+                  <strong>
+                    {dslResult.expectedCostEx === null ? '산정 불가' : `${num(dslResult.expectedCostEx)} Ex`}
+                  </strong>
+                </div>
+                <div>
+                  <small>P50 / P90 비용 분포</small>
+                  <strong>
+                    {dslResult.p50CostEx === null ? '—' : `${num(dslResult.p50CostEx)} Ex`} /{' '}
+                    {dslResult.p90CostEx === null ? '—' : `${num(dslResult.p90CostEx)} Ex`}
+                  </strong>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <details className="panel panel-body craft-section">
+            <summary>단순 순차 계획 시뮬레이터 ({steps.length}단계)</summary>
+            <div className="craft-inputs">
+              <label>
+                공정
+                <select
+                  className="select"
+                  aria-label="제작 공정"
+                  value={action}
+                  onChange={(e) => setAction(e.target.value as CraftStep['action'])}
+                >
+                  {Object.entries(ACTIONS)
+                    .filter(([key]) => supportedCraftAction(base, key as CraftStep['action']))
+                    .map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {tiered && (
+                <label>
+                  화폐 등급
+                  <select
+                    className="select"
+                    value={tier}
+                    onChange={(e) => setTier(e.target.value as typeof tier)}
+                  >
+                    {Object.entries(TIERS).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {omenable && (
+                <label>
+                  징조
+                  <select
+                    className="select"
+                    value={omen}
+                    onChange={(e) => setOmen(e.target.value as typeof omen)}
+                  >
+                    <option value="">미사용</option>
+                    <option value="prefix">접두 대상</option>
+                    <option value="suffix">접미 대상</option>
+                    {action === 'chaos' && <option value="whittling">깎아내기 (Whittling)</option>}
+                  </select>
+                </label>
+              )}
+              {action === 'essence' && (
+                <label>
+                  에센스
+                  <select
+                    className="select"
+                    value={step.essenceId ?? ''}
+                    onChange={(e) => setEssenceId(e.target.value)}
+                  >
+                    {essences.map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.nameKo ?? e.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                시작 아이템
+                <select
+                  className="select"
+                  value={start}
+                  onChange={(e) => update({ start: e.target.value as typeof start })}
+                >
+                  <option value="current">현재 제작 결과</option>
+                  <option value="base">빈 베이스</option>
+                </select>
+              </label>
+              <label>
+                난수 시드
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  max={4294967295}
+                  value={seed}
+                  onChange={(e) =>
+                    update({
+                      seed: Math.max(0, Math.min(4294967295, Math.trunc(Number(e.target.value) || 0))),
+                    })
+                  }
+                />
+              </label>
+            </div>
+            <div className="craft-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={steps.length >= 32}
+                onClick={() => update({ steps: [...steps, step] })}
+              >
+                계획에 추가
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!steps.length}
+                onClick={() => update({ steps: [] })}
+              >
+                계획 비우기
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={running || !selection.targetModIds.length || !steps.length}
+                onClick={() => void simulatePlan()}
+              >
+                순차 계획 실행
+              </button>
+              {running && (
+                <button type="button" className="btn btn-sm" onClick={() => pending.current?.abort()}>
+                  취소
+                </button>
+              )}
+            </div>
+            {steps.length > 0 && (
+              <ol className="craft-plan">
+                {steps.map((s, i) => (
+                  <li key={i}>
+                    <span>{stepLabel(s, db)}</span>{' '}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => update({ steps: steps.filter((_, idx) => idx !== i) })}
+                    >
+                      삭제
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {simError && <p role="alert">{simError}</p>}
+            {result && (
+              <div className="craft-metrics">
+                <div>
+                  <small>목표 달성</small>
+                  <strong>{pct(result.hitProbability)}</strong>
+                  <span>
+                    {num(result.hits)} / {num(result.trials)}회
+                  </span>
+                </div>
+                <div>
+                  <small>예상 시도 / 비용</small>
+                  <strong>
+                    {result.expectedAttempts === null ? '성공 없음' : `${num(result.expectedAttempts)}회`}
+                  </strong>
+                  <span>
+                    {result.expectedCostEx === null ? '산정 불가' : `${num(result.expectedCostEx)} Ex`}
+                  </span>
+                </div>
+              </div>
+            )}
+          </details>
+        </div>
+      )}
+
+      {subTab === 'vs_buy' && (
+        <CraftVsBuyCard
+          store={store}
+          base={base}
+          ilvl={selection.ilvl}
+          targetMods={targetMods}
+          bestStrategyNameKo={bestStrategy?.nameKo ?? METHOD_LABELS[method]}
+          expectedCostEx={vsBuyExpectedEx}
+          p90CostEx={vsBuyP90Ex}
+        />
+      )}
+    </div>
+  );
 }
 
 export function CraftSimPanel(props: Props) {
-  const base = props.db.bases.find(b => b.id === props.selection.baseId);
-  return base
-    ? base.probabilityModel === 'unavailable'
-      ? <ReleaseCraftPlan key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
-      : <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
-    : <p>통합 DB에서 제작할 베이스를 선택하세요.</p>;
+  const base = props.db.bases.find((b) => b.id === props.selection.baseId);
+  return base ? (
+    base.probabilityModel === 'unavailable' ? (
+      <ReleaseCraftPlan key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+    ) : (
+      <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+    )
+  ) : (
+    <p>통합 DB에서 제작할 베이스를 선택하세요.</p>
+  );
 }

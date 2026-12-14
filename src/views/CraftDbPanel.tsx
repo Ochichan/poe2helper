@@ -3,7 +3,10 @@ import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { CRAFT_KINDS, craftCatalog, craftTradeUrl, searchCraftCatalog, type CatalogEntry, type CraftKind } from '../engine/craftCatalog';
 import { computeSlotStatWeights, type StatWeightResult } from '../engine/buildTradeEngine';
-import { craftGearSlot, eligibleCraftMods, isCraftBase, affixesPerSide, specialCraftBase } from '../engine/craftSimEngine';
+import {
+  CRAFT_PROVENANCE_BADGE_KO,
+  craftGearSlot, eligibleCraftMods, isCraftBase, affixesPerSide, specialCraftBase,
+} from '../engine/craftSimEngine';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftDb, CraftMod } from '../types/craftDb';
 import type { CraftSelection } from '../types/craftSelection';
@@ -84,7 +87,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   return <section className="craft-db" aria-label="통합 제작 데이터베이스">
     <section className="panel">
       <header className="panel-header"><h2 className="panel-title">통합 DB</h2>
-        <span className="panel-hint">{db.releaseSource ? db.releaseSource.gameVersion + ' mods_by_base 제작 풀' : '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7)}</span></header>
+        <span className="panel-hint">{db.releaseSource ? `${db.releaseSource.gameVersion} · ${CRAFT_PROVENANCE_BADGE_KO}` : '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7)}</span></header>
       <div className="panel-body">
         <div className="craft-db-search">
           <label className="craft-search-box"><Search size={16} aria-hidden="true" />
@@ -140,7 +143,11 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
             onChange={e => setPoolQuery(e.target.value)} />
         </div>
         <p className="panel-hint">접두·접미 각 {affixesPerSide(base)}개까지 선택하세요. 같은 그룹의 티어를 고르면 이전 선택을 교체합니다.
-          {base.probabilityModel === 'unavailable' && ` 후보·접두/접미·요구 아이템 레벨은 ${sourceVersion} mods_by_base 기준이며 결과 확률은 제공하지 않습니다.`}</p>
+          {base.probabilityModel === 'unavailable'
+            ? ` 후보·접두/접미·요구 아이템 레벨은 ${sourceVersion} mods_by_base 기준이며 결과 확률은 제공하지 않습니다.`
+            : base.probabilityModel === 'pob2-level-model'
+              ? ` ${CRAFT_PROVENANCE_BADGE_KO}`
+              : ''}</p>
         <div className="craft-db-targets" aria-label="목표 옵션">
           <strong>목표 {targets.length}개</strong>
           {targets.map(m => <button type="button" className="btn btn-sm" key={m.id} onClick={() => toggleTarget(m)}>
