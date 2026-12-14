@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
 import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
-import { AiCoachView } from './views/AiCoachView';
-import { BuildView } from './views/BuildView';
-import { CampaignView } from './views/CampaignView';
-import { CheatsheetView } from './views/CheatsheetView';
-import { CommandView } from './views/CommandView';
-import { CompactHudView } from './views/CompactHudView';
-import { ReforgeView } from './views/ReforgeView';
-import { RegexView } from './views/RegexView';
-import { ShopView } from './views/ShopView';
-import { SquadView } from './views/SquadView';
+
+const AiCoachView = lazy(() => import('./views/AiCoachView').then((m) => ({ default: m.AiCoachView })));
+const BuildView = lazy(() => import('./views/BuildView').then((m) => ({ default: m.BuildView })));
+const CampaignView = lazy(() => import('./views/CampaignView').then((m) => ({ default: m.CampaignView })));
+const CheatsheetView = lazy(() => import('./views/CheatsheetView').then((m) => ({ default: m.CheatsheetView })));
+const CommandView = lazy(() => import('./views/CommandView').then((m) => ({ default: m.CommandView })));
+const CompactHudView = lazy(() => import('./views/CompactHudView').then((m) => ({ default: m.CompactHudView })));
+const ReforgeView = lazy(() => import('./views/ReforgeView').then((m) => ({ default: m.ReforgeView })));
+const RegexView = lazy(() => import('./views/RegexView').then((m) => ({ default: m.RegexView })));
+const ShopView = lazy(() => import('./views/ShopView').then((m) => ({ default: m.ShopView })));
+const SquadView = lazy(() => import('./views/SquadView').then((m) => ({ default: m.SquadView })));
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      className="panel panel-body"
+      role="status"
+      aria-live="polite"
+      style={{ margin: '16px auto', maxWidth: 420, textAlign: 'center', color: 'var(--text-muted)' }}
+    >
+      화면을 불러오는 중입니다…
+    </div>
+  );
+}
 
 export function App() {
   return <CraftWorkbenchProvider><Workspace /></CraftWorkbenchProvider>;
@@ -34,7 +48,11 @@ function Workspace() {
     setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
 
   if (store.isCompactHud || store.activeView === 'hud') {
-    return <CompactHudView store={store} />;
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <CompactHudView store={store} />
+      </Suspense>
+    );
   }
 
   return (
@@ -43,15 +61,17 @@ function Workspace() {
       agent={agent}
       onJumpToTreeNode={handleJumpToTreeNode}
     >
-      {store.activeView === 'shop' && <ShopView key={store.selectedLeague} store={store} />}
-      {store.activeView === 'command' && <CommandView store={store} />}
-      {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
-      {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
-      {store.activeView === 'reforge' && <ReforgeView store={store} />}
-      {store.activeView === 'campaign' && <CampaignView store={store} />}
-      {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
-      {store.activeView === 'regex' && <RegexView store={store} />}
-      {store.activeView === 'squad' && <SquadView store={store} />}
+      <Suspense fallback={<ViewLoadingFallback />}>
+        {store.activeView === 'shop' && <ShopView key={store.selectedLeague} store={store} />}
+        {store.activeView === 'command' && <CommandView store={store} />}
+        {store.activeView === 'build' && <BuildView store={store} jumpNode={jumpNode} />}
+        {store.activeView === 'ai' && <AiCoachView store={store} onJumpToTreeNode={handleJumpToTreeNode} />}
+        {store.activeView === 'reforge' && <ReforgeView store={store} />}
+        {store.activeView === 'campaign' && <CampaignView store={store} />}
+        {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
+        {store.activeView === 'regex' && <RegexView store={store} />}
+        {store.activeView === 'squad' && <SquadView store={store} />}
+      </Suspense>
     </AppShell>
   );
 }
