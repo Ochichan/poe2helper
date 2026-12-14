@@ -211,6 +211,7 @@ export function ShopView({ store }: { store: AppStore }) {
           securableOnly: true,
           maxExaltPrice: slotBudgetEx && slotBudgetEx > 0 ? slotBudgetEx : undefined,
           minWeightedSum: weightsReport.minWeightedSum,
+          anonymousSafe: true,
         });
 
         const res = await searchAndFetchTrade2Listings(selectedLeague, query, {

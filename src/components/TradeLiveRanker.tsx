@@ -178,6 +178,18 @@ export function TradeLiveRanker({
     });
   }, [effectiveWeights, slotId, securableOnly, maxExalt, weightsReport?.minWeightedSum]);
 
+  const liveApiQuery = useMemo(() => {
+    const activeTerms = effectiveWeights
+      .filter((w) => w.enabled && w.weight > 0)
+      .slice(0, 5)
+      .map((w) => ({ statId: w.statId, weight: w.weight }));
+    return buildWeightedSumTrade2Query(slotId, activeTerms, {
+      securableOnly,
+      maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
+      anonymousSafe: true,
+    });
+  }, [effectiveWeights, slotId, securableOnly, maxExalt]);
+
   const browserUrl = useMemo(
     () => buildTrade2BrowserUrl(store.selectedLeague, weightedQuery, realm),
     [store.selectedLeague, weightedQuery, realm],
@@ -194,7 +206,7 @@ export function TradeLiveRanker({
     setDesktopNoticeUrl(null);
     setProgressText('공식 거래소 매물 검색 중…');
     try {
-      const res = await searchAndFetchTrade2Listings(store.selectedLeague, weightedQuery, {
+      const res = await searchAndFetchTrade2Listings(store.selectedLeague, liveApiQuery, {
         realm,
         maxResults: 12,
       });

@@ -37,6 +37,20 @@ export interface Trade2SearchResponseData {
   inexact?: boolean;
 }
 
+export type Trade2ApiModEntry =
+  | string
+  | {
+      description?: string;
+      domain?: string;
+      hash?: string;
+      mods?: Array<{
+        name?: string;
+        tier?: string;
+        level?: number;
+        magnitudes?: Array<{ min?: string | number; max?: string | number }>;
+      }>;
+    };
+
 export interface Trade2ApiListingEntry {
   id: string;
   listing?: {
@@ -93,13 +107,13 @@ export interface Trade2ApiListingEntry {
       baseType?: string;
       explicitMods?: string[];
     }>;
-    enchantMods?: string[];
-    implicitMods?: string[];
-    fracturedMods?: string[];
-    desecratedMods?: string[];
-    runeMods?: string[];
-    explicitMods?: string[];
-    craftedMods?: string[];
+    enchantMods?: Trade2ApiModEntry[];
+    implicitMods?: Trade2ApiModEntry[];
+    fracturedMods?: Trade2ApiModEntry[];
+    desecratedMods?: Trade2ApiModEntry[];
+    runeMods?: Trade2ApiModEntry[];
+    explicitMods?: Trade2ApiModEntry[];
+    craftedMods?: Trade2ApiModEntry[];
     extended?: {
       dps?: number;
       pdps?: number;
@@ -488,27 +502,106 @@ async function performTrade2Request(
   };
 }
 
+function parseApiErrorCode(body: string): number | null {
+  try {
+    const parsed = JSON.parse(body) as { error?: { code?: number } };
+    return typeof parsed?.error?.code === 'number' ? parsed.error.code : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Simplify a Trade2 search query that exceeded GGG's anonymous complexity cap (error code 2):
+ * converts `type: 'weight'` to anonymous-safe `type: 'count'` and caps filters to top 4.
+ */
+function simplifyQueryForAnonymousLimit(query: Trade2SearchQuery): Trade2SearchQuery | null {
+  const stats = Array.isArray(query.query?.stats)
+    ? (query.query.stats as Array<{
+        type?: string;
+        value?: { min?: number };
+        filters?: Array<{ id?: string; value?: { min?: number; weight?: number }; disabled?: boolean }>;
+      }>)
+    : null;
+  if (!stats?.length) return null;
+
+  let changed = false;
+  const nextStats = stats.map((group) => {
+    const enabled = (group.filters ?? []).filter((f) => f && f.id && !f.disabled);
+    if (group.type === 'weight') {
+      changed = true;
+      const top = [...enabled]
+        .sort((a, b) => Number(b.value?.weight ?? 0) - Number(a.value?.weight ?? 0))
+        .slice(0, 4);
+      return {
+        type: 'count',
+        value: { min: Math.max(1, Math.min(2, top.length)) },
+        filters: top.map((f) => ({
+          id: f.id,
+          value: f.value?.min !== undefined ? { min: f.value.min } : {},
+          disabled: false,
+        })),
+      };
+    }
+    if (enabled.length > 4) {
+      changed = true;
+      return {
+        ...group,
+        ...(group.type === 'count' ? { value: { min: Math.max(1, Math.min(group.value?.min ?? 2, 4)) } } : {}),
+        filters: enabled.slice(0, 4),
+      };
+    }
+    return group;
+  });
+  if (!changed) return null;
+  return {
+    ...query,
+    query: {
+      ...query.query,
+      stats: nextStats,
+    },
+  };
+}
+
 export async function searchTrade2(
   league: string,
   query: Trade2SearchQuery,
   options: Trade2ClientOptions = {},
 ): Promise<Trade2ApiResult<Trade2SearchResponseData>> {
   const realm = options.realm ?? 'kakao';
-  const normalizedQuery: Trade2SearchQuery = {
+  let activeQuery: Trade2SearchQuery = {
     query: query.query,
     sort: query.sort ?? { price: 'asc' },
   };
-  const browserUrl = buildTrade2BrowserUrl(league, normalizedQuery, realm);
+  const browserUrl = buildTrade2BrowserUrl(league, activeQuery, realm);
   const url = `${REALM_HOSTS[realm].apiBase}/search/poe2/${encodeURIComponent(league)}`;
-  const rawResult = await performTrade2Request(
+  let rawResult = await performTrade2Request(
     realm,
     'search',
     url,
     'POST',
-    JSON.stringify(normalizedQuery),
+    JSON.stringify(activeQuery),
     browserUrl,
     options,
   );
+  if (!rawResult.ok && rawResult.status === 400) {
+    const simplified = simplifyQueryForAnonymousLimit(activeQuery);
+    const looksTooComplex =
+      /복잡|complex/i.test(rawResult.error) ||
+      parseApiErrorCode(rawResult.error) === 2;
+    if (simplified && looksTooComplex) {
+      activeQuery = simplified;
+      rawResult = await performTrade2Request(
+        realm,
+        'search',
+        url,
+        'POST',
+        JSON.stringify(activeQuery),
+        browserUrl,
+        options,
+      );
+    }
+  }
   if (!rawResult.ok) return rawResult;
 
   try {
@@ -533,7 +626,7 @@ export async function searchTrade2(
       ok: true,
       data,
       status: rawResult.status,
-      browserUrl: buildTrade2BrowserUrl(league, normalizedQuery, realm, data.id),
+      browserUrl: buildTrade2BrowserUrl(league, activeQuery, realm, data.id),
       rateLimit: rawResult.rateLimit,
     };
   } catch {

@@ -1,4 +1,4 @@
-import type { Trade2ApiListingEntry } from '../services/trade2Client';
+import type { Trade2ApiListingEntry, Trade2ApiModEntry } from '../services/trade2Client';
 import { tradeStatTemplateMatches, type TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { MarketRatesPayload } from '../types/poe2';
 import { itemCopyForParsing } from './itemCopyText';
@@ -66,6 +66,28 @@ function cleanGggLabel(raw: string | undefined): string {
   const bracketed = raw.match(/\[([^|\]]+)\|([^\]]+)\]/);
   if (bracketed) return bracketed[1].trim();
   return raw.replace(/\[|\]/g, '').trim();
+}
+
+/**
+ * Clean PoE 2 Trade2 inline concept markup in mod descriptions:
+ * - `[ItemRarity|Rarity of Items]` -> `Rarity of Items`
+ * - `[Evasion|회피]` -> `회피`
+ * - `[Cold]` -> `Cold`
+ */
+export function cleanTrade2ModMarkup(raw: string): string {
+  return raw
+    .replace(/\[[^|\]]+\|([^\]]+)\]/g, '$1')
+    .replace(/\[([^\]]+)\]/g, '$1')
+    .trim();
+}
+
+export function extractTrade2ModText(entry: Trade2ApiModEntry | null | undefined): string {
+  if (!entry) return '';
+  if (typeof entry === 'string') return cleanTrade2ModMarkup(entry);
+  if (typeof entry === 'object' && typeof entry.description === 'string') {
+    return cleanTrade2ModMarkup(entry.description);
+  }
+  return '';
 }
 
 function inferRarity(item: NonNullable<Trade2ApiListingEntry['item']>): Trade2FetchedListing['rarity'] {
@@ -235,25 +257,31 @@ export function trade2EntryToPobListing(
   metaLines.push(...formatSocketedRunes(item.socketedItems));
   if (metaLines.length > 0) sections.push(metaLines);
 
-  // Enchant / Rune / Implicit mods
-  const enchantLines = (item.enchantMods ?? []).map((m) => `${m.trim()} (enchant)`).filter(Boolean);
+  // Enchant / Rune / Implicit mods (supports both legacy string[] and PoE 2 1.0 structured mod objects)
+  const formatMods = (mods: readonly Trade2ApiModEntry[] | undefined, tag?: string): string[] =>
+    (mods ?? [])
+      .map((m) => extractTrade2ModText(m))
+      .filter(Boolean)
+      .map((text) => (tag ? `${text} (${tag})` : text));
+
+  const enchantLines = formatMods(item.enchantMods, 'enchant');
   if (enchantLines.length > 0) sections.push(enchantLines);
 
-  const runeLines = (item.runeMods ?? []).map((m) => `${m.trim()} (rune)`).filter(Boolean);
+  const runeLines = formatMods(item.runeMods, 'rune');
   if (runeLines.length > 0) sections.push(runeLines);
 
-  const implicitLines = (item.implicitMods ?? []).map((m) => `${m.trim()} (implicit)`).filter(Boolean);
+  const implicitLines = formatMods(item.implicitMods, 'implicit');
   if (implicitLines.length > 0) {
     sections.push([`Implicits: ${implicitLines.length}`, ...implicitLines]);
   }
 
   // Fractured / Desecrated / Explicit / Crafted mods
   const explicitBlock = [
-    ...(item.fracturedMods ?? []).map((m) => `${m.trim()} (fractured)`),
-    ...(item.desecratedMods ?? []).map((m) => `${m.trim()} (desecrated)`),
-    ...(item.explicitMods ?? []).map((m) => m.trim()),
-    ...(item.craftedMods ?? []).map((m) => `${m.trim()} (crafted)`),
-  ].filter(Boolean);
+    ...formatMods(item.fracturedMods, 'fractured'),
+    ...formatMods(item.desecratedMods, 'desecrated'),
+    ...formatMods(item.explicitMods),
+    ...formatMods(item.craftedMods, 'crafted'),
+  ];
   if (explicitBlock.length > 0) sections.push(explicitBlock);
 
   if (item.corrupted) {
@@ -479,6 +507,7 @@ export function toPob2EnglishItemText(
   const implicit: string[] = [];
   const explicit: string[] = [];
   for (const mod of parsed.mods) {
+    if (/^(?:Implicits|고정\s*속성)\s*:\s*\d+$/i.test(mod.text.trim())) continue;
     let enText = mod.text;
     if (hasHangul(mod.text)) {
       const quick = translateModLineToPob(mod.text);

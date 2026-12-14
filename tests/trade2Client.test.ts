@@ -322,5 +322,136 @@ describe('trade2Client, trade2ItemToPob, and tradeQueryBuilder', () => {
     expect(wStats[0].type).toBe('weight');
     expect(wStats[0].value.min).toBe(40);
     expect(wStats[0].filters).toHaveLength(2);
+
+    const anonSafe = buildWeightedSumTrade2Query(
+      'ring_1',
+      [
+        { statId: 'explicit.stat_3299347043', weight: 10 },
+        { statId: 'explicit.stat_3372524247', weight: 8 },
+        { statId: 'explicit.stat_4220027924', weight: 8 },
+      ],
+      { maxExaltPrice: 50, securableOnly: true, anonymousSafe: true },
+    );
+    const anonStats = anonSafe.query.stats as Array<{ type: string; value: { min: number }; filters: Array<{ id: string }> }>;
+    expect(anonStats[0].type).toBe('count');
+    expect(anonStats[0].value.min).toBe(2);
+    expect(anonStats[0].filters).toHaveLength(3);
+  });
+
+  it('converts PoE 2 1.0 structured Trade2 mod objects (Kakao & Global markup) and retries error code 2 complexity fallback', async () => {
+    const structuredEntry: Trade2ApiListingEntry = {
+      id: 'poe2-10-live-1',
+      listing: {
+        method: 'psapi',
+        indexed: '2026-12-13T16:44:29Z',
+        price: { type: '~b/o', amount: 1, currency: 'exalted' },
+        fee: 3756,
+        account: { name: 'EXILE#1234', online: null },
+      },
+      item: {
+        name: 'Golem Band',
+        typeLine: 'Gold Ring',
+        baseType: 'Gold Ring',
+        ilvl: 54,
+        frameType: 2,
+        rarity: 'Rare',
+        implicitMods: [
+          {
+            description: '7% increased [ItemRarity|Rarity of Items] found',
+            domain: 'implicit',
+            hash: 'stat.implicit.stat_3917489142',
+          },
+        ],
+        explicitMods: [
+          {
+            description: 'Adds 1 to 3 [Cold] damage to [Attack|Attacks]',
+            domain: 'explicit',
+            hash: 'stat.explicit.stat_4067062424',
+          },
+          {
+            description: '+105 to maximum Mana',
+            domain: 'explicit',
+            hash: 'stat.explicit.stat_1050105434',
+          },
+        ],
+      },
+    };
+    const converted = trade2EntryToPobListing(structuredEntry, { divineExRate: 110 });
+    expect(converted).not.toBeNull();
+    expect(converted!.securable).toBe(true);
+    expect(converted!.goldFee).toBe(3756);
+    expect(converted!.pobRawText).toContain('7% increased Rarity of Items found (implicit)');
+    expect(converted!.pobRawText).toContain('Adds 1 to 3 Cold damage to Attacks');
+    expect(converted!.pobRawText).toContain('+105 to maximum Mana');
+
+    const koStructuredEntry: Trade2ApiListingEntry = {
+      id: 'poe2-10-ko-1',
+      listing: {
+        method: 'psapi',
+        indexed: '2026-12-13T16:44:29Z',
+        price: { type: '~b/o', amount: 5, currency: 'exalted' },
+        fee: 2200,
+        account: { name: 'KAKAO#9999', online: null },
+      },
+      item: {
+        name: '영충 손톱',
+        typeLine: '진주 반지',
+        baseType: '진주 반지',
+        ilvl: 78,
+        frameType: 2,
+        rarity: 'Rare',
+        explicitMods: [
+          { description: '[Evasion|회피] +68', domain: 'explicit' },
+          { description: '생명력 최대치 +74', domain: 'explicit' },
+          { description: '[Resistances|번개] 저항 +20%', domain: 'explicit' },
+        ],
+      },
+    };
+    const koConverted = trade2EntryToPobListing(koStructuredEntry);
+    expect(koConverted!.pobRawText).toContain('회피 +68');
+    expect(koConverted!.pobRawText).toContain('번개 저항 +20%');
+    const enTranslated = toPob2EnglishItemText(koConverted!.pobRawText, currentStats.pairs);
+    expect(enTranslated).toContain('+74 to maximum Life');
+    expect(enTranslated).toContain('+20% to Lightning Resistance');
+
+    // Verify searchTrade2 automatically retries type:'weight' -> type:'count' on GGG error code 2
+    const seenBodies: string[] = [];
+    const fallbackRes = await searchAndFetchTrade2Listings(
+      'Standard',
+      buildWeightedSumTrade2Query('ring_1', [
+        { statId: 'explicit.stat_3299347043', weight: 10 },
+        { statId: 'explicit.stat_3372524247', weight: 8 },
+      ]),
+      {
+        realm: 'kakao',
+        fetcher: async (url, method, body) => {
+          if (method === 'POST') {
+            seenBodies.push(body ?? '');
+            if (seenBodies.length === 1) {
+              return {
+                status: 400,
+                headers: {} as Record<string, string>,
+                body: JSON.stringify({ error: { code: 2, message: '쿼리가 너무 복잡합니다.' } }),
+              };
+            }
+            return {
+              status: 200,
+              headers: { 'x-rate-limit-ip': '5:10:60', 'x-rate-limit-ip-state': '1:10:0' } as Record<string, string>,
+              body: JSON.stringify({ id: 'q-retry-ok', result: ['poe2-10-live-1'], total: 1 }),
+            };
+          }
+          expect(url).toContain('/fetch/poe2-10-live-1?query=q-retry-ok');
+          return {
+            status: 200,
+            headers: {} as Record<string, string>,
+            body: JSON.stringify({ result: [structuredEntry] }),
+          };
+        },
+      },
+    );
+    expect(fallbackRes.ok).toBe(true);
+    expect(seenBodies).toHaveLength(2);
+    expect(JSON.parse(seenBodies[0]).query.stats[0].type).toBe('weight');
+    expect(JSON.parse(seenBodies[1]).query.stats[0].type).toBe('count');
   });
 });

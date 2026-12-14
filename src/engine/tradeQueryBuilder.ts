@@ -90,6 +90,11 @@ export interface WeightedSumQueryOptions {
   ilvlMin?: number;
   corrupted?: CorruptedFilterOption;
   baseType?: string;
+  /**
+   * When true, builds an anonymous-API-safe `type: 'count'` stat group (top 5 stats)
+   * because GGG's Trade2 API rejects `type: 'weight'` for unauthenticated requests (code 2).
+   */
+  anonymousSafe?: boolean;
 }
 
 const ITEM_CATEGORY_TO_TRADE_CATEGORY: Readonly<Record<ItemCategory, string>> = {
@@ -632,20 +637,35 @@ export function buildWeightedSumTrade2Query(
       option: options.securableOnly !== false ? 'securable' : 'online',
     },
     stats: activeTerms.length
-      ? [
-          {
-            type: 'weight',
-            value: { min: minWeightedSum },
-            filters: activeTerms.map((term) => ({
-              id: term.statId,
-              value: {
-                weight: Math.round(term.weight * 100) / 100,
-                ...(term.minValue !== undefined && Number.isFinite(term.minValue) ? { min: term.minValue } : {}),
-              },
-              disabled: false,
-            })),
-          },
-        ]
+      ? options.anonymousSafe
+        ? [
+            {
+              type: 'count',
+              value: { min: Math.max(1, Math.min(2, activeTerms.length)) },
+              filters: activeTerms.slice(0, 5).map((term) => ({
+                id: term.statId,
+                value:
+                  term.minValue !== undefined && Number.isFinite(term.minValue)
+                    ? { min: term.minValue }
+                    : {},
+                disabled: false,
+              })),
+            },
+          ]
+        : [
+            {
+              type: 'weight',
+              value: { min: minWeightedSum },
+              filters: activeTerms.map((term) => ({
+                id: term.statId,
+                value: {
+                  weight: Math.round(term.weight * 100) / 100,
+                  ...(term.minValue !== undefined && Number.isFinite(term.minValue) ? { min: term.minValue } : {}),
+                },
+                disabled: false,
+              })),
+            },
+          ]
       : [{ type: 'and', filters: [] }],
   };
 
