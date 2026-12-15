@@ -1,0 +1,268 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  Compass,
+  FolderSearch,
+  Layers,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import { BUILD_PRESETS } from '../data/buildPresets';
+import { detectBuildPlannerDir, detectClientLogPath, isTauriRuntime } from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import { useDismiss } from './useDismiss';
+
+export const ONBOARDING_DONE_KEY = 'wl.onboarded.v1';
+
+interface OnboardingModalProps {
+  store: AppStore;
+  open: boolean;
+  onClose: () => void;
+  onOpenImport: () => void;
+}
+
+export function shouldAutoOpenOnboarding(): boolean {
+  if (typeof window === 'undefined') return false;
+  // Never block deep links or automated tests specifying ?view=...
+  if (new URLSearchParams(window.location.search).has('view')) return false;
+  try {
+    return !window.localStorage.getItem(ONBOARDING_DONE_KEY);
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboardingDone(): void {
+  try {
+    window.localStorage.setItem(ONBOARDING_DONE_KEY, '1');
+    window.localStorage.setItem('wl.started.v1', '1');
+  } catch {
+    // Session-only fallback.
+  }
+}
+
+export function OnboardingModal({ store, open, onClose, onOpenImport }: OnboardingModalProps) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [detecting, setDetecting] = useState(false);
+  const [detectNote, setDetectNote] = useState<string>('');
+  const isDesktop = isTauriRuntime();
+  const uiMode = store.displayPrefs?.uiMode ?? 'simple';
+
+  const finish = () => {
+    markOnboardingDone();
+    onClose();
+  };
+
+  useDismiss(open, finish, null);
+
+  if (!open) return null;
+
+  const handleAutoDetect = async () => {
+    setDetecting(true);
+    setDetectNote('');
+    try {
+      const [logPath, plannerDir] = await Promise.all([
+        detectClientLogPath(),
+        detectBuildPlannerDir(store.buildPlannerDir),
+      ]);
+      if (logPath) {
+        store.setClientLogPath(logPath);
+        if (!store.logWatchActive) await store.toggleLogWatcher();
+      }
+      if (plannerDir) {
+        await store.setBuildPlannerDir(plannerDir);
+      }
+      if (logPath || plannerDir) {
+        setDetectNote(
+          [
+            logPath ? '게임 로그(Client.txt)를 자동으로 찾았습니다.' : '게임 로그는 아직 찾지 못했습니다.',
+            plannerDir ? '공식 빌드 폴더도 연결했습니다.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+      } else {
+        setDetectNote('자동으로 설치 폴더를 찾지 못했습니다. 게임을 한 번 실행한 뒤 다시 누르거나 설정에서 경로를 고를 수 있습니다.');
+      }
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="레이클라스트 수첩 처음 시작 안내"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) finish();
+      }}
+    >
+      <div className="modal-card onboarding-modal">
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <Sparkles size={15} style={{ color: 'var(--gold)' }} />
+            레이클라스트 수첩 빠른 시작 ({step} / 3)
+          </h2>
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="안내 닫기" onClick={finish}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="onboarding-stepper" aria-hidden="true">
+            <span className={step >= 1 ? 'active' : ''}>1. 시작 방법</span>
+            <span className={step >= 2 ? 'active' : ''}>2. 게임 자동 연동</span>
+            <span className={step >= 3 ? 'active' : ''}>3. 화면 난이도</span>
+          </div>
+
+          {step === 1 && (
+            <>
+              <div>
+                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>가장 먼저 무엇을 해볼까요?</h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  복잡한 설정 없이 링크 하나 붙여넣거나 파일 하나 끌어다 놓는 것만으로 바로 시작할 수 있습니다.
+                </p>
+              </div>
+              <div className="onboarding-choice-grid">
+                <button
+                  type="button"
+                  className="sub-card onboarding-choice"
+                  onClick={() => {
+                    finish();
+                    onOpenImport();
+                  }}
+                >
+                  <Upload size={20} style={{ color: 'var(--gold)' }} />
+                  <strong>해외 빌드 링크 · .build 파일 넣기</strong>
+                  <span>Mobalytics / Maxroll / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.</span>
+                </button>
+                <button
+                  type="button"
+                  className="sub-card onboarding-choice"
+                  onClick={() => {
+                    const starter = BUILD_PRESETS[0];
+                    if (starter) store.applyBuildPreset(starter.id);
+                    store.setBuildSubTab('tree');
+                    store.setActiveView('build');
+                    setStep(2);
+                  }}
+                >
+                  <Sparkles size={20} style={{ color: 'var(--jade)' }} />
+                  <strong>1.0 추천 스타터로 시작</strong>
+                  <span>검증된 스타터 빌드를 1클릭으로 불러와 육성과 장비를 따라갑니다.</span>
+                </button>
+                <button
+                  type="button"
+                  className="sub-card onboarding-choice"
+                  onClick={() => {
+                    store.setActiveView('cheatsheet');
+                    setStep(2);
+                  }}
+                >
+                  <Compass size={20} style={{ color: 'var(--steel)' }} />
+                  <strong>치트시트 · 시세 · 감정 먼저 보기</strong>
+                  <span>아이템 가격 감정, 보스 공략, 1~6막 필수 보상부터 가볍게 확인합니다.</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div>
+                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>게임과 자동으로 연결할까요? (선택)</h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                  PoE 2가 기록하는 로그 파일만 <strong>읽기 전용</strong>으로 확인해 현재 구역 가이드, 사망 알림, 은신처 복귀 알림을 자동으로 띄워 줍니다.
+                </p>
+              </div>
+
+              <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
+                    <CheckCircle2 size={15} style={{ color: store.logWatchActive ? 'var(--jade)' : 'var(--text-muted)' }} />
+                    {store.logWatchActive ? '게임 자동 연동이 켜져 있습니다' : '게임 자동 연동 대기 중'}
+                  </span>
+                  {isDesktop ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={detecting}
+                      onClick={() => void handleAutoDetect()}
+                    >
+                      <FolderSearch size={13} />
+                      {detecting ? '찾는 중…' : '설치 폴더 자동 찾기 & 켜기'}
+                    </button>
+                  ) : (
+                    <span className="tag tag-quiet">데스크톱 앱에서 자동 지원</span>
+                  )}
+                </div>
+                {detectNote && <div style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{detectNote}</div>}
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+                  <ShieldCheck size={14} style={{ color: 'var(--jade)', flexShrink: 0, marginTop: 2 }} />
+                  <span>화면 캡처·메모리 읽기·자동 매크로가 전혀 없는 안전한 도우미입니다. 연동하지 않아도 모든 빌드·시세·치트시트 기능을 그대로 쓸 수 있습니다.</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <div>
+                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>원하는 화면 복잡도를 골라 주세요</h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  언제든 상단 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
+                </p>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  className={`sub-card onboarding-choice ${uiMode === 'simple' ? 'is-selected' : ''}`}
+                  onClick={() => store.updateDisplayPrefs({ uiMode: 'simple' })}
+                >
+                  <Sparkles size={18} style={{ color: 'var(--gold)' }} />
+                  <strong>간편 모드 (추천)</strong>
+                  <span>복잡한 수식·개발자 옵션·중복 패널을 숨기고 꼭 필요한 핵심 기능만 깔끔하게 보여줍니다.</span>
+                </button>
+                <button
+                  type="button"
+                  className={`sub-card onboarding-choice ${uiMode === 'expert' ? 'is-selected' : ''}`}
+                  onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
+                >
+                  <Layers size={18} style={{ color: 'var(--steel)' }} />
+                  <strong>전문가 모드 (PoB2 상세)</strong>
+                  <span>PoB2 상세 수식표, 고급 제작 시뮬레이터, 필터 규칙 코드 편집 등 모든 도구를 표시합니다.</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={finish}>
+              건너뛰기
+            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {step > 1 && (
+                <button type="button" className="btn btn-sm" onClick={() => setStep((s) => (s === 3 ? 2 : 1))}>
+                  이전
+                </button>
+              )}
+              {step < 3 ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setStep((s) => (s === 1 ? 2 : 3))}>
+                  다음
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary btn-sm" onClick={finish}>
+                  시작하기
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

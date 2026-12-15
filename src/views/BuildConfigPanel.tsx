@@ -140,6 +140,54 @@ export function BuildConfigPanel({ store }: PanelProps) {
             기본값으로 되돌리기
           </button>
         </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>빠른 전투 상황 프리셋:</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 0 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 3,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 650,
+                conditions: null,
+              });
+            }}
+          >
+            캠페인 진행
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 20 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 6,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 1800,
+                conditions: null,
+              });
+            }}
+          >
+            일반 맵핑
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setPob2State((prev) => ({ ...prev, enemyResPct: 50 }));
+              store.updatePob2Config({
+                resistPenaltyActs: 6,
+                enemyDamageTakenIncPct: 0,
+                enemyHitDamage: 4500,
+                conditions: defaultCombatConditions(),
+              });
+            }}
+          >
+            엔드게임 보스 (피나클)
+          </button>
+        </div>
         {report && !store.pobPrecise.view.outputs && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {(report.calculation.completeDpsAvailable

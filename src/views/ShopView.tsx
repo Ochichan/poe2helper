@@ -294,7 +294,7 @@ export function ShopView({ store }: { store: AppStore }) {
     <div className="view-container shop-view">
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">AI 상점</h1>
+          <h1 className="page-title">장비 쇼핑 · 업그레이드</h1>
           <div className="inline-summary">{pob2State.buildName} · 무기 세트 {activeGearSet(pob2State)}</div>
         </div>
         <div className="shop-inline">
@@ -323,20 +323,25 @@ export function ShopView({ store }: { store: AppStore }) {
                 onClick={() => { setPrefs({ ...prefs, objective: key }); setSelected(null); }}>{goals[key]}</button>)}
             </div>
           </div>
-          <div className="shop-inline shop-rates">
-            <span>{liveRate ? `1 Div ≈ ${liveRate} Ex · ${new Date(marketRates.updatedAt).toLocaleString('ko-KR')} 조회` : '현재 리그 환율 없음'}</span>
-            <button className="btn btn-sm btn-ghost" disabled={refreshing} onClick={async () => {
-              setRefreshing(true);
-              try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
-            }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
-            <label>수동 환율 <input className="input num" type="number" placeholder="Ex / Div" min="0" value={manualRate} onChange={e => setManualRate(e.target.value)} /></label>
-            {canConfigureFit && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
-              value={floor} onChange={e => setFloor(e.target.value)} /></label>}
-            {canConfigureFit && <label>최소 카오스 저항 % <input type="number" className="input num" min="-60" max="90" placeholder="선택 안 함"
-              value={chaosFloor} onChange={e => setChaosFloor(e.target.value)} /></label>}
-            {canConfigureFit && <label><input type="checkbox" checked={requireSpirit} onChange={e => setRequireSpirit(e.target.checked)} /> 예약 후 정신력 0 이상 확인</label>}
-            {currency === 'Div' && budgetEx && <strong className="gold">총 {budgetEx.toLocaleString()} Ex</strong>}
-          </div>
+          <details open={store.displayPrefs?.uiMode === 'expert'} style={{ width: '100%' }}>
+            <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              {liveRate ? `현재 시세: 1 디바인 ≈ ${liveRate} 엑잘` : '현재 리그 환율 미연동'} · 상세 저항/환율 조건
+            </summary>
+            <div className="shop-inline shop-rates" style={{ marginTop: 8 }}>
+              <span>{liveRate ? `1 디바인 ≈ ${liveRate} 엑잘 · ${new Date(marketRates.updatedAt).toLocaleString('ko-KR')} 조회` : '현재 리그 환율 없음'}</span>
+              <button className="btn btn-sm btn-ghost" disabled={refreshing} onClick={async () => {
+                setRefreshing(true);
+                try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
+              }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
+              <label>수동 환율 <input className="input num" type="number" placeholder="엑잘 / 디바인" min="0" value={manualRate} onChange={e => setManualRate(e.target.value)} /></label>
+              {canConfigureFit && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
+                value={floor} onChange={e => setFloor(e.target.value)} /></label>}
+              {canConfigureFit && <label>최소 카오스 저항 % <input type="number" className="input num" min="-60" max="90" placeholder="선택 안 함"
+                value={chaosFloor} onChange={e => setChaosFloor(e.target.value)} /></label>}
+              {canConfigureFit && <label><input type="checkbox" checked={requireSpirit} onChange={e => setRequireSpirit(e.target.checked)} /> 예약 후 정신력 0 이상 확인</label>}
+              {currency === 'Div' && budgetEx && <strong className="gold">총 {budgetEx.toLocaleString()} 엑잘</strong>}
+            </div>
+          </details>
           {!budget && <span role="alert">{!validFloor ? '최소 원소 저항은 0~90%입니다.' : !validChaosFloor ? '최소 카오스 저항은 -60~90%입니다.' : '총예산을 0보다 크게 입력하세요. 최대 10억까지 가능합니다.'}</span>}
           {currency === 'Div' && !divineRate && <span role="status">Div 검색은 가능합니다. 장바구니와 가이드 견적에는 환율이 필요합니다.</span>}
         </div>
@@ -345,7 +350,7 @@ export function ShopView({ store }: { store: AppStore }) {
         <div className="underline-tabs">
           {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} aria-pressed={key === tab}
             className={`underline-tab ${key === tab ? 'active' : ''}`} onClick={() => setTab(key)}>
-            {tabs[key]}{key === 'cart' && ` (${store.listingCandidates.length})`}
+            {tabs[key]}{key === 'cart' && ` (${store.listingCandidates.filter((c) => c.league === selectedLeague).length})`}
           </button>)}
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -356,9 +361,9 @@ export function ShopView({ store }: { store: AppStore }) {
             onClick={() => void handleAutoCollectTopThree()}
           >
             <Sparkles size={13} />
-            {autoCollecting ? '상위 3부위 수집 중…' : '상위 3부위 라이브 후보 자동 수집 → 장바구니 전역 최적화'}
+            {autoCollecting ? '추천 매물 찾는 중…' : '핵심 3부위 매물 자동 찾기 → 예산 맞춤 추천'}
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>옵션 사전 · 상세 비교</button>
+          <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>실시간 매물 순위 · 상세 비교</button>
         </div>
       </nav>
       {(autoCollectStatus || autoCollectUrl) && (

@@ -22,17 +22,17 @@ interface SquadViewProps {
 
 const SHARED_KIND_LABEL = {
   poi: '오리아스 공략',
-  regex: '한글 정규식',
+  regex: '상점 검색어',
   build: '.build 가이드',
-  snapshot: '빌드 스냅샷',
+  snapshot: '내 빌드 공유',
   cheat: '치트시트 메모',
 } as const;
 
 const PAGE_TITLES: Record<SquadSubTab, string> = {
   squad: '파티 방 · 시너지 진단 · 공략 공유 보드',
-  hub: '1.0 커뮤니티 빌드 · 크래프팅 · 정규식 허브',
-  meta: '1.0 메타 분포 · 내 빌드 비교 · 이코노미 수요 분석',
-  launch: '1.0 오픈런 체크리스트 · 스타터 가이드',
+  hub: '1.0 커뮤니티 인기 빌드 · 제작 · 검색어 허브',
+  meta: '1.0 메타 분포 · 내 빌드 비교 · 시세 수요 분석',
+  launch: '1.0 리그 시작 체크리스트 · 추천 스타터',
 };
 
 export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
@@ -173,15 +173,17 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
         </div>
 
         <div className="page-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!activeInviteCode}
-            onClick={() => void handleCopyInvite()}
-          >
-            {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
-            {copiedInvite ? '초대코드 복사됨' : activeInviteCode ? '파티 초대코드 복사' : '파티 방 생성 후 초대코드 복사'}
-          </button>
+          {subTab === 'squad' && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!activeInviteCode}
+              onClick={() => void handleCopyInvite()}
+            >
+              {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+              {copiedInvite ? '초대코드 복사됨' : activeInviteCode ? '파티 초대코드 복사' : '파티 방 생성 후 초대코드 복사'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -330,9 +332,9 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                 </div>
                 <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, fontSize: 13, color: 'var(--text-secondary)' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    <div>1. 파티 방마다 독립된 멤버 목록·공유 보드가 운영되며, 서버 정원(`MAX_USERS`)은 환경변수로 자유롭게 설정합니다.</div>
-                    <div>2. 새 파티 방을 만들거나 친구의 방 초대코드를 입력해 즉시 합류할 수 있습니다.</div>
-                    <div>3. 비로그인 공개 공유가 필요하면 빌드/정규식 화면의 <strong style={{ color: 'var(--text-primary)' }}>[짧은 링크 공유]</strong>로 `/b/...` URL을 만드세요.</div>
+                    <div>1. 파티 방마다 독립된 멤버 목록과 공략 공유 보드를 쓸 수 있습니다.</div>
+                    <div>2. 새 파티 방을 만들거나 친구에게 받은 초대코드를 입력해 바로 합류하세요.</div>
+                    <div>3. 로그인 없이 가볍게 공유하려면 빌드·검색어 화면의 <strong style={{ color: 'var(--text-primary)' }}>[링크 공유]</strong>를 이용하세요.</div>
                   </div>
                   {isConnected && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -405,8 +407,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                 className="panel-header"
                 style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}
               >
-                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <h2 className="panel-title" style={{ whiteSpace: 'nowrap' }}>
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <h2 className="panel-title">
                     파티 공용 공략 · 프리셋 공유
                   </h2>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -474,7 +476,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         }}
                       >
                         <Download size={13} />
-                        내 데이터셋에 담기
+                        내 보관함에 담기
                       </button>}
                     </div>
                   ))
@@ -545,53 +547,21 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
             </div>
           </section>
 
-          <section className="panel" aria-label="개인 서버 동기화 현황">
-            <div className="panel-header">
-              <h2 className="panel-title">자체 호스팅 파티 서버 · 개인 데이터셋 동기화 현황</h2>
-              <span className={`tag ${isConnected ? 'tag-jade' : 'tag-quiet'}`}>
-                {isConnected ? `동기화됨 · ${store.squadUser?.displayName}` : '로컬 오프라인 모드'}
-              </span>
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              파티 오라·저주 시너지 가상 시뮬레이터 (예시 수치 체험)
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <PartySynergySimPanel store={store} />
             </div>
-            <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
-              <div className="metric-cell">
-                <span className="kpi-label">서버 연결 상태</span>
-                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
-                  <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {hostDisplay}
-                  </span>
-                </div>
-                <span className="kpi-meta">SQLite 암호화 비밀번호 로그인 · 초대코드 기반 비공개 운영</span>
-              </div>
-              <div className="metric-cell">
-                <span className="kpi-label">현재 파티 방 정원</span>
-                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center' }}>
-                  <span className="kpi-value" style={{ fontSize: 20, lineHeight: 1 }}>
-                    {memberCapLabel}
-                  </span>
-                </div>
-                <span className="kpi-meta">개인별 캐릭터·리그 데이터셋 무제한 생성 및 전환</span>
-              </div>
-              <div className="metric-cell">
-                <span className="kpi-label">자동 동기화 항목</span>
-                <div style={{ minHeight: 28, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span className="meta-chip">지휘관</span>
-                  <span className="meta-chip">빌드 트리</span>
-                  <span className="meta-chip">시세 알림</span>
-                  <span className="meta-chip">퀵슬롯</span>
-                </div>
-                <span className="kpi-meta">변경 후 1.5초 자동 저장 · 데스크톱/웹 동시 지원</span>
-              </div>
-            </div>
-          </section>
-
-          <PartySynergySimPanel store={store} />
+          </details>
         </>
       ) : (
         <div className="two-col-split">
           <section className="panel">
             <div className="panel-header">
-              <h2 className="panel-title">패치노트 5분 검증 & 오픈 전 준비</h2>
-              <span className="panel-hint">12월 12일(토) 오전 4시 오픈 기준</span>
+              <h2 className="panel-title">리그 시작 전 5분 점검 체크리스트</h2>
+              <span className="panel-hint">1.0 정복자 리그 기준</span>
             </div>
             <div>
               {[...patchItems, ...prepItems].map((c) => (
@@ -618,8 +588,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
 
           <section className="panel">
             <div className="panel-header">
-              <h2 className="panel-title">1.0 스타터 트랙 A·B·C 스코어카드</h2>
-              <span className="panel-hint">0.1 복귀 베테랑 기준</span>
+              <h2 className="panel-title">1.0 추천 스타터 비교 스코어카드</h2>
+              <span className="panel-hint">초보자 · 복귀 유저 추천 가이드</span>
             </div>
             <div>
               {STARTER_SCORECARD.map((st) => (

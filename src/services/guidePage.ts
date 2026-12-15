@@ -3,11 +3,13 @@ import { runAiStreamRequest } from './aiBridge';
 import { isTauriRuntime } from './nativeBridge';
 
 export async function fetchGuidePage(url: string): Promise<string> {
-  if (!isTauriRuntime()) throw new Error('웹에서는 가이드 본문을 복사해 붙여넣으세요.');
+  if (!isTauriRuntime()) {
+    throw new Error('웹 미리보기에서는 보안 제한으로 외부 페이지를 직접 열 수 없습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.');
+  }
   const { invoke } = await import('@tauri-apps/api/core');
   const html = await invoke<string>('fetch_guide_page', { url: url.trim() });
   if (!html.trim() || /cf-chl-|<title>Just a moment|challenge-platform/i.test(html)) {
-    throw new Error('사이트에서 본문을 제공하지 않았습니다. 가이드 본문을 복사해 붙여넣으세요.');
+    throw new Error('사이트에서 자동 수집을 제한했습니다. 페이지 본문을 복사해 붙여넣으세요.');
   }
   return html;
 }

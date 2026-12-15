@@ -97,7 +97,7 @@ function Workspace() {
         {store.activeView === 'campaign' && <CampaignView store={store} />}
         {store.activeView === 'cheatsheet' && <CheatsheetView store={store} />}
         {store.activeView === 'regex' && <RegexView store={store} />}
-        {store.activeView === 'squad' && <SquadView store={store} />}
+        {store.activeView === 'squad' && <SquadView store={store} initialSubTab="hub" />}
       </Suspense>
     </AppShell>
   );

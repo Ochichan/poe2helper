@@ -598,7 +598,12 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                 </ul>
                 <label className="pobx-vfield">
                   <span className="pobx-field-label">이름 (영문, 비우면 자동)</span>
-                  <input className="input" value={craftName} maxLength={60} onChange={(e) => setCraftName(e.target.value)} />
+                  <input className="input" value={craftName} maxLength={60} onChange={(e) => setCraftName(e.target.value)} placeholder="예: Storm Wand (비우면 자동 이름)" />
+                  {/[^\x20-\x7e]/.test(craftName) && (
+                    <span className="pobx-muted" style={{ fontSize: 11, color: 'var(--gold)' }}>
+                      PoB2 엔진은 영문 아이템 이름만 지원해 한글 문자는 자동 영문 이름으로 대체됩니다.
+                    </span>
+                  )}
                 </label>
                 {affixes && (
                   <>

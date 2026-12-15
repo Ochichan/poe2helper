@@ -263,7 +263,9 @@ export function useAppStore() {
   );
 
   // Routing
+  const prevViewBeforeHudRef = useRef<ViewId>('build');
   const setActiveView = useCallback((view: ViewId) => {
+    if (view !== 'hud') prevViewBeforeHudRef.current = view;
     setActiveViewState(view);
     setIsCompactHud(view === 'hud');
     if (typeof window !== 'undefined') {
@@ -277,9 +279,12 @@ export function useAppStore() {
   const toggleCompactHud = useCallback(async () => {
     const next = !isCompactHud;
     setIsCompactHud(next);
-    setActiveViewState(next ? 'hud' : 'build');
+    if (next && activeView !== 'hud') {
+      prevViewBeforeHudRef.current = activeView;
+    }
+    setActiveViewState(next ? 'hud' : prevViewBeforeHudRef.current || 'build');
     await setCompactHudWindow(next);
-  }, [isCompactHud]);
+  }, [activeView, isCompactHud]);
 
   // Domain Slice 1: Market, League & Listing Collection
   const market = useMarketSlice({
@@ -991,14 +996,23 @@ export function useAppStore() {
       setLogWatchActive(false);
       return;
     }
-    const res = await startLogWatcher(clientLogPath);
+    let targetPath = clientLogPath.trim();
+    let res = targetPath ? await startLogWatcher(targetPath) : { ok: false, error: '' };
+    if (!res.ok && isDesktop) {
+      const detected = await detectClientLogPath();
+      if (detected) {
+        targetPath = detected;
+        setClientLogPath(detected);
+        res = await startLogWatcher(detected);
+      }
+    }
     if (res.ok) {
       setLogWatchActive(true);
-      pushToast('jade', '게임 로그 실시간 감시 시작', clientLogPath);
+      pushToast('jade', '게임 자동 연동 시작', targetPath);
     } else {
-      pushToast('gold', '로그 감시 안내', res.error ?? '경로를 확인해 주세요.');
+      pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정 · 연동]에서 게임 설치 경로를 확인해 주세요.');
     }
-  }, [clientLogPath, logWatchActive, pushToast]);
+  }, [clientLogPath, isDesktop, logWatchActive, pushToast]);
 
   const storeApi = {
     activeView,

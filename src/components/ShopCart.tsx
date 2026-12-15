@@ -479,7 +479,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             </table></div>
             {completeResult.paretoBundle && completeResult.paretoBundle.items.length > 0 && (
               <div className="sub-card" style={{ padding: 8, fontSize: 12 }}>
-                <strong>파레토 프론티어 번들</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} Ex · 잔여 {completeResult.paretoBundle.remainingBudgetEx} Ex):{' '}
+                <strong>예산 맞춤 추천 조합</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} Ex · 잔여 {completeResult.paretoBundle.remainingBudgetEx} Ex):{' '}
                 {completeResult.paretoBundle.items.map((item) => `${GEAR_SLOT_LABELS_KO[item.slotId]} ${item.nameKo}`).join(' + ')}
               </div>
             )}
@@ -493,9 +493,21 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
               <td className="right num">{combo.rawDeltaScore.toFixed(3)}</td><td className="right num">{combo.positiveRawDeltas}개</td>
             </tr>)}</tbody>
           </table></div>}
-          {!completeBuild && partialCombinations?.length === 0 && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-            현재 장비와 같은 원문 항목을 비교할 수 있는 예산 내 매물이 없습니다. 저장한 매물 자체는 그대로 비교할 수 있습니다.
-          </div>}
+          {!completeBuild && partialCombinations?.length === 0 && (
+            <div className="empty-state-box">
+              {leagueListings.length === 0 ? (
+                <>
+                  <strong>아직 장바구니에 비교할 매물이 없습니다</strong>
+                  <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, 위 실시간 매물 검색에서 &quot;담기&quot; 버튼을 눌러 후보를 추가하세요.</span>
+                </>
+              ) : (
+                <>
+                  <strong>예산 안에서 현재 장비와 직접 비교 가능한 매물이 없습니다</strong>
+                  <span>위 목록에서 저장한 매물을 클릭하면 상세 옵션을 바로 확인할 수 있습니다.</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </section>

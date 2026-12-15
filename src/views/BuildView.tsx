@@ -17,6 +17,7 @@ import {
   Redo2,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Share2,
   Sparkles,
@@ -46,6 +47,7 @@ import {
   findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { safeKoreanFileName } from '../engine/universalImport';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
@@ -105,7 +107,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
 
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
-  const [buildFileName, setBuildFileName] = useState<string>('arc-stormweaver-kr.build');
+  const [buildFileName, setBuildFileName] = useState<string>(() =>
+    safeKoreanFileName(store.pob2State.buildName || store.officialBuildGuide.name, '.build'),
+  );
+  const [showAdvancedTabs, setShowAdvancedTabs] = useState<boolean>(false);
+  const [editingBuildName, setEditingBuildName] = useState<boolean>(false);
+  const [buildNameDraft, setBuildNameDraft] = useState<string>(store.pob2State.buildName);
   const [importTextOpen, setImportTextOpen] = useState<boolean>(false);
   const [importDraft, setImportDraft] = useState<string>('');
   const { localBuildFiles: folderBuildFiles, refreshLocalBuildFiles } = store;
@@ -120,6 +127,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+  const isExpert = store.displayPrefs?.uiMode === 'expert';
+  const showStatBar = Boolean(bundle && report && SUMMARY_TABS.has(store.buildSubTab));
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const forceEstimateCalcs = store.buildSubTab === 'calcs' && calcsEngine === 'estimate';
   const preciseOutputs = SUMMARY_TABS.has(store.buildSubTab) && !forceEstimateCalcs ? store.pobPrecise.view.outputs : null;
@@ -629,24 +638,76 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       )}
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">{pageTitle}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h1 className="page-title">{pageTitle}</h1>
+            {editingBuildName ? (
+              <input
+                className="input"
+                style={{ height: 30, width: 220, fontSize: 13 }}
+                aria-label="현재 빌드 이름 편집"
+                value={buildNameDraft}
+                autoFocus
+                onChange={(e) => setBuildNameDraft(e.target.value)}
+                onBlur={() => {
+                  const next = buildNameDraft.trim();
+                  if (next && next !== pob.buildName) {
+                    store.setPob2State((prev) => ({ ...prev, buildName: next }));
+                  }
+                  setEditingBuildName(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    setBuildNameDraft(pob.buildName);
+                    setEditingBuildName(false);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                title="클릭해 현재 빌드 이름 변경"
+                onClick={() => {
+                  setBuildNameDraft(pob.buildName);
+                  setEditingBuildName(true);
+                }}
+                style={{ fontWeight: 600, color: 'var(--gold-bright)' }}
+              >
+                {pob.buildName} ✎
+              </button>
+            )}
+          </div>
           <div className="inline-summary">
-            <span>
-              <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '스톰위버'} {pob.level}레벨
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '스톰위버'}
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
+                Lv.
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  className="input num"
+                  aria-label="캐릭터 레벨"
+                  style={{ width: 56, height: 24, padding: '2px 6px', fontSize: 12 }}
+                  value={pob.level}
+                  onChange={(e) => {
+                    const lv = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
+                    store.setPob2State((prev) => ({ ...prev, level: lv }));
+                  }}
+                />
+              </label>
             </span>
-            <span className="inline-dot" />
-            <span
-              className="tag tag-quiet"
-              style={{ fontSize: 10.5 }}
-              title="현재 빌드에 로드한 패시브 트리 버전입니다."
-            >
-              PoB2 {bundle?.tree.version.replaceAll('_', '.') ?? '…'} 트리
-            </span>
-            {(pob.patchMode ?? '0.5') === '1.0' && (
+            {isExpert && (
               <>
                 <span className="inline-dot" />
-                <span className={precisePlayer ? 'tag tag-gold' : 'tag tag-jade'} style={{ fontSize: 11 }}>
-                  {precisePlayer ? 'PoB2 1.0 정밀 계산' : '1.0 부분 검증'}
+                <span
+                  className="tag tag-quiet"
+                  style={{ fontSize: 11 }}
+                  title="현재 빌드에 로드한 패시브 트리 버전입니다."
+                >
+                  PoB2 {bundle?.tree.version.replaceAll('_', '.') ?? '…'} 트리
                 </span>
               </>
             )}
@@ -656,12 +717,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <span className="tag tag-gold" style={{ fontSize: 11 }}>무기 세트 {'I'.repeat(activeGearSet(pob))}</span>
               </>
             )}
-            {report && store.buildSubTab !== 'skills' && (
+            {report && !showStatBar && store.buildSubTab !== 'skills' && (
               <>
                 <span className="inline-dot" />
-                {!precisePlayer && store.pobPrecise.view.available && (
-                  <span className="tag tag-quiet" style={{ fontSize: 10.5 }}>간이 추정</span>
-                )}
                 <span>
                   {headline.dpsLabel} <strong className="num gold">{headline.dps}</strong>
                 </span>
@@ -683,18 +741,35 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </div>
 
         <div className="page-actions">
+          {store.buildSubTab !== 'guide' && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              title="현재 빌드를 내 보관함에 저장"
+              onClick={() => {
+                if (store.activeSavedBuildId && store.savedBuilds.some((b) => b.id === store.activeSavedBuildId)) {
+                  store.overwriteSavedBuild(store.activeSavedBuildId);
+                } else {
+                  store.saveCurrentBuildToVault(pob.buildName, []);
+                }
+              }}
+            >
+              <Save size={13} />
+              내 빌드 저장
+            </button>
+          )}
           {bundle && store.buildSubTab === 'tree' && (
-            <button type="button" className="btn" onClick={() => {
+            <button type="button" className="btn btn-sm" onClick={() => {
               const exported = officialPassivesFromBuildState(pob, bundle);
               if (exported.blocked) {
                 store.pushToast('crimson', '패시브 가이드 저장 불가', exported.warnings.join(' · '));
                 return;
               }
-              void store.saveOfficialBuildToDisk(`wl-passives-${Date.now()}.build`, {
+              void store.saveOfficialBuildToDisk(safeKoreanFileName(`${pob.buildName}-패시브`, '.build'), {
                 name: pob.buildName, class: pob.classId, ascendancy: pob.ascendancyId,
                 version: guide.version, level_intervals: [], passives: exported.passives,
               });
-            }}><Download size={14} />패시브 .build 저장</button>
+            }}><Download size={13} />패시브 .build 저장</button>
           )}
           {store.buildSubTab === 'guide' && isTauriRuntime() && (
             <button type="button" className="btn btn-ghost" onClick={async () => {
@@ -725,21 +800,21 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 void store.publishSharedItem(
                   'snapshot',
                   `${pob.buildName} (${currentClass?.nameKo ?? ''} ${pob.level}Lv)`,
-                  `${precisePlayer ? `${headline.dpsLabel} ${headline.dps}` : buildDpsSummary(report)} · 전체 방어 ${precisePlayer ? headline.ehp : report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '검증 범위 외'} · 패시브 ${report.allocatedPassiveCount}P`,
+                  `${precisePlayer ? `${headline.dpsLabel} ${headline.dps}` : buildDpsSummary(report)} · 전체 방어 ${precisePlayer ? headline.ehp : report.calculation.completeDpsAvailable ? report.overallEhp.toLocaleString() : '계산 대기'} · 패시브 ${report.allocatedPassiveCount}P`,
                   { pob2State: pob },
                 )
               }
             >
               <Share2 size={14} />
-              파티에 빌드 공유
+              빌드 공유
             </button>
           )}
         </div>
       </div>
 
-      {bundle && report && SUMMARY_TABS.has(store.buildSubTab) && (
+      {showStatBar && report && (
         <>
-          <CalculationCoverageNotice report={report} precise={store.pobPrecise.view} />
+          {isExpert && <CalculationCoverageNotice report={report} precise={store.pobPrecise.view} />}
           <PobStatBar
             store={store}
             report={report}
@@ -834,33 +909,45 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         </section>
       )}
 
-      <nav className="page-tabbar" aria-label="PoB2 빌드 시뮬레이터 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
+      <nav className="page-tabbar" aria-label="빌드 메뉴 탭" style={{ flexWrap: 'wrap', rowGap: 8 }}>
         <div className="underline-tabs" role="tablist" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {(
             [
-              { id: 'vault', label: '보관함' },
-              { id: 'tree', label: '전체 트리 · 주얼' },
-              { id: 'skills', label: '스킬 · 링크' },
-              { id: 'gear', label: '장비 · 룬 · 호신부' },
-              { id: 'config', label: '설정' },
-              { id: 'calcs', label: '계산' },
-              { id: 'trade', label: '거래 · 매물' },
-              { id: 'guide', label: '.build 가이드' },
-              { id: 'compare', label: pendingAiProposalCount > 0 ? `비교 · AI ${pendingAiProposalCount}` : '비교' },
-              { id: 'history', label: '기록 · 메모' },
+              { id: 'vault', label: '보관함', advanced: false },
+              { id: 'tree', label: '패시브 트리', advanced: false },
+              { id: 'skills', label: '스킬', advanced: false },
+              { id: 'gear', label: '장비', advanced: false },
+              { id: 'trade', label: '거래 · 업그레이드', advanced: false },
+              { id: 'guide', label: '가이드 · 가져오기', advanced: false },
+              { id: 'config', label: '전투 설정', advanced: true },
+              { id: 'calcs', label: '상세 계산', advanced: true },
+              { id: 'compare', label: pendingAiProposalCount > 0 ? `비교 · AI ${pendingAiProposalCount}` : '빌드 비교', advanced: true },
+              { id: 'history', label: '기록 · 메모', advanced: true },
             ] as const
-          ).map((tab) => (
+          )
+            .filter((tab) => !tab.advanced || isExpert || showAdvancedTabs || store.buildSubTab === tab.id || (tab.id === 'compare' && pendingAiProposalCount > 0))
+            .map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={store.buildSubTab === tab.id}
+                className={`underline-tab ${store.buildSubTab === tab.id ? 'active' : ''}`}
+                onClick={() => store.setBuildSubTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          {!isExpert && (
             <button
-              key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={store.buildSubTab === tab.id}
-              className={`underline-tab ${store.buildSubTab === tab.id ? 'active' : ''}`}
-              onClick={() => store.setBuildSubTab(tab.id)}
+              className="btn btn-sm btn-ghost"
+              style={{ marginLeft: 4 }}
+              onClick={() => setShowAdvancedTabs((v) => !v)}
             >
-              {tab.label}
+              {showAdvancedTabs ? '상세 탭 접기' : '상세 탭 +'}
             </button>
-          ))}
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
@@ -1076,7 +1163,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {store.buildSubTab === 'config' && bundle && (
         <>
           <BuildConfigPanel store={store} />
-          <PobConfigPanel store={store} />
+          <details open={isExpert} className="panel panel-body">
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              PoB2 정밀 계산 세부 옵션 (전문가용)
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <PobConfigPanel store={store} />
+            </div>
+          </details>
         </>
       )}
       {store.buildSubTab === 'calcs' && bundle && (
@@ -1119,7 +1213,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
       {store.buildSubTab === 'tree' && bundle && report && treeReport && (
         <>
-          <PatchTreePreview />
+          {isExpert && <PatchTreePreview />}
           <div className="quiet-toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <select
@@ -1251,7 +1345,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 코드 공유 · PoB2
               </button>
               {treeFocus !== 'atlas' && (
-                <button type="button" className="btn btn-sm" onClick={store.resetPob2PassiveTree}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    if (window.confirm('찍어둔 패시브 노드를 모두 초기화할까요? (실행 취소로 되돌릴 수 있습니다)')) {
+                      store.resetPob2PassiveTree();
+                    }
+                  }}
+                >
                   <RotateCcw size={13} />
                   초기화
                 </button>
@@ -1260,9 +1362,13 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           </div>
 
           {treeFocus !== 'atlas' && (
+            <details className="sub-card" open={isExpert} style={{ padding: '8px 12px' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                무기 세트 배정 · 포인트 예산 · 트리 스펙 도구 (지출 {passivePointUsage?.ordinarySpent ?? 0}P)
+              </summary>
             <div
               className="quiet-toolbar"
-              style={{ flexWrap: 'wrap', gap: 10, paddingTop: 0 }}
+              style={{ flexWrap: 'wrap', gap: 10, paddingTop: 10 }}
             >
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>포인트 배정 대상</span>
@@ -1306,7 +1412,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    onClick={() => store.clearPob2WeaponSetNodes()}
+                    onClick={() => {
+                      if (window.confirm('무기 세트 전용 패시브 포인트를 모두 비울까요?')) {
+                        store.clearPob2WeaponSetNodes();
+                      }
+                    }}
                   >
                     무기 포인트 비우기
                   </button>
@@ -1502,6 +1612,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 </details>
               )}
             </div>
+            </details>
           )}
 
           {shareModalOpen && (
@@ -1751,9 +1862,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               </section>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                {(isExpert || attributeNodes.unset.length > 0) && (
                 <section className="panel">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
-                    <h2 className="panel-title">실시간 빌드 스냅샷</h2>
+                    <h2 className="panel-title">{isExpert ? '실시간 빌드 스냅샷' : '미지정 +5 능력치 노드'}</h2>
                     {precisePlayer ? (
                       <span className="tag tag-quiet">PoB2 정밀</span>
                     ) : completeDpsAvailable ? (
@@ -1817,6 +1929,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </div>
                   )}
                 </section>
+                )}
 
                 <section className="panel" aria-label="선택 노드 및 주얼 소켓 관리">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
@@ -1867,7 +1980,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
                         {activeNode.stats.includes(ATTRIBUTE_NODE_STAT) && allocatedSet.has(activeNode.id) && (
                           <div className="pobx-attr-pick">
-                            <span className="pobx-field-label">이 노드가 주는 능력치</span>
+                            <span className="pobx-field-label">
+                              이 노드가 주는 능력치{' '}
+                              {!attributeNodes.choices[activeNode.id] && (
+                                <strong style={{ color: 'var(--gold-bright)' }}>· 아래에서 힘/민첩/지능을 고르세요</strong>
+                              )}
+                            </span>
                             <div className="segmented" role="group" aria-label="속성 노드 능력치 선택">
                               {ATTRIBUTE_CHOICES.map((choice) => (
                                 <button

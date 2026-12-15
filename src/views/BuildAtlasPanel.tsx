@@ -15,7 +15,14 @@ interface BuildAtlasPanelProps {
   store: AppStore;
 }
 
+const ATLAS_KIND_KO: Record<string, string> = {
+  keystone: '키스톤',
+  notable: '주요',
+  small: '일반',
+};
+
 export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
+  const isExpert = store.displayPrefs?.uiMode === 'expert';
   const [branch, setBranch] = useState<AtlasTreeBranchId>('atlas');
   const [query, setQuery] = useState('');
   const [allocationErrorKo, setAllocationErrorKo] = useState<string | null>(null);
@@ -46,9 +53,9 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
           <span className="kpi-meta">{branchDef.labelEn} · 표시 노드 {branchNodes.length}개</span>
         </div>
         <div className="metric-cell">
-          <span className="kpi-label">고정 원본</span>
+          <span className="kpi-label">기준 버전</span>
           <span className="kpi-value jade">PoE 2 {ATLAS_SOURCE.gameVersion}</span>
-          <span className="kpi-meta">RePoE {ATLAS_SOURCE.nodeCount}노드 · {ATLAS_SOURCE.edgeCount}연결</span>
+          <span className="kpi-meta">{ATLAS_SOURCE.nodeCount}개 노드 · 최단 경로 자동 연결</span>
         </div>
       </section>
 
@@ -88,9 +95,11 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
               <strong>{branchDef.labelKo}</strong> — {branchDef.descKo}. 노드를 클릭하면 고정 원본의 최단 연결 경로를 함께 배정합니다.
             </div>
-            <span className="tag tag-quiet" style={{ fontSize: 10.5 }} title={ATLAS_SOURCE.url}>
-              ExileData {ATLAS_SOURCE.gameVersion} · ZIP {ATLAS_SOURCE.artifactSha256.slice(0, 8)} · 인게임 포인트 한도는 별도 확인
-            </span>
+            {isExpert && (
+              <span className="tag tag-quiet" style={{ fontSize: 10.5 }} title={ATLAS_SOURCE.url}>
+                ExileData {ATLAS_SOURCE.gameVersion} · ZIP {ATLAS_SOURCE.artifactSha256.slice(0, 8)} · 인게임 포인트 한도는 별도 확인
+              </span>
+            )}
           </div>
 
           <label style={{ position: 'relative', display: 'block' }}>
@@ -147,11 +156,14 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
                         {node.nameEn}
                       </strong>
                     </span>
-                    <span className={`tag ${active ? 'tag-jade' : 'tag-quiet'}`}>{node.kind}</span>
+                    <span className={`tag ${active ? 'tag-jade' : 'tag-quiet'}`}>{ATLAS_KIND_KO[node.kind] ?? node.kind}</span>
                   </div>
-                  <div className="num" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    #{node.id} · {node.gameId}{!active && pathLength > 1 ? ` · 경로 ${pathLength}P` : ''}
-                  </div>
+                  {(isExpert || (!active && pathLength > 1)) && (
+                    <div className="num" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {isExpert ? `#${node.id} · ${node.gameId}` : ''}
+                      {!active && pathLength > 1 ? `${isExpert ? ' · ' : ''}경로 ${pathLength}P` : ''}
+                    </div>
+                  )}
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     {node.stats.map((line) => <div key={line}>• {line}</div>)}
                   </div>

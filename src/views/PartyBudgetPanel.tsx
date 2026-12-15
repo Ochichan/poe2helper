@@ -115,7 +115,18 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
             className="select"
             aria-label={i + 1 + '번 무기 세트'}
             value={m.set}
-            onChange={(e) => update(i, changeSet(m, Number(e.target.value) as SpiritPlan['set']))}
+            onChange={(e) => {
+              const nextSet = Number(e.target.value) as SpiritPlan['set'];
+              const hasEnteredData = m.total !== null || m.reserved !== null || m.effects.trim().length > 0;
+              if (
+                hasEnteredData &&
+                typeof window !== 'undefined' &&
+                !window.confirm(`${i + 1}번 멤버의 무기 세트를 변경하면 입력한 정신력과 효과 목록이 초기화됩니다. 계속할까요?`)
+              ) {
+                return;
+              }
+              update(i, changeSet(m, nextSet));
+            }}
           >
             {[1, 2, 3].map((s) => (
               <option key={s} value={s}>

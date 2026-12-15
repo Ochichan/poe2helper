@@ -694,14 +694,12 @@ export function CommandView({ store }: CommandViewProps) {
             </div>
           </section>
 
-          <EconomySnapshotPanel store={store} />
-
-          <section className="panel" aria-label="Client.txt 귓속말 거래 수익 장부">
+          <section className="panel" aria-label="귓속말 거래 수익 장부">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
               <div>
-                <h2 className="panel-title">읽기 전용 Client.txt 거래 귓속말 수익 장부</h2>
+                <h2 className="panel-title">거래 귓속말 수익 장부</h2>
                 <span className="panel-hint">
-                  @From/@To/@수신/@발신 귓속말 자동 집계 · 매크로·게임 입력 전송 없음
+                  게임 로그 연동 시 거래 귓속말이 자동 기록됩니다 · 수동 입력 가능
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -726,7 +724,13 @@ export function CommandView({ store }: CommandViewProps) {
                   <Copy size={12} /> CSV 복사
                 </button>
                 {store.tradeLedger.length > 0 && (
-                  <button type="button" className="btn btn-sm" onClick={() => store.clearTradeLedger()}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (window.confirm('기록된 거래 귓속말 장부를 모두 비울까요?')) store.clearTradeLedger();
+                    }}
+                  >
                     초기화
                   </button>
                 )}
@@ -843,7 +847,7 @@ export function CommandView({ store }: CommandViewProps) {
                     {store.tradeLedger.length === 0 ? (
                       <tr>
                         <td colSpan={7} style={{ textAlign: 'center', padding: '18px 12px', color: 'var(--text-muted)' }}>
-                          감지된 거래 귓속말이 없습니다. Client.txt 감시를 켜거나 위 입력란으로 수동 기록할 수 있습니다.
+                          감지된 거래 귓속말이 없습니다. 상단 [설정]에서 게임 자동 연동을 켜거나 위 입력란으로 직접 기록할 수 있습니다.
                         </td>
                       </tr>
                     ) : (
@@ -895,7 +899,15 @@ export function CommandView({ store }: CommandViewProps) {
             </div>
           </section>
 
-          <StashDiffPanel store={store} />
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              고급 경제 도구 · 창고 자산 스냅샷 차익 분석 & 최저가 환전 경로
+            </summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
+              <EconomySnapshotPanel store={store} />
+              <StashDiffPanel store={store} />
+            </div>
+          </details>
         </>
       )}
     </div>

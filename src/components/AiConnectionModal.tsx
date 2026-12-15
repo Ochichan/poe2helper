@@ -99,7 +99,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
         <div className="panel-header">
           <h2 className="panel-title">
             <KeyRound size={15} style={{ color: 'var(--gold)' }} />
-            AI 프로바이더 연결 설정 (OS 키체인 보안 저장)
+            AI 코치 연결 설정
           </h2>
           <button
             type="button"
@@ -112,11 +112,23 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="a2ui-alert a2ui-alert-jade" role="note" style={{ fontSize: 12, lineHeight: 1.55 }}>
-            <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div className="sub-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <div>
-              <strong>보안 및 개인정보 안내</strong> · 로그인 토큰과 API 키는 내 PC의 OS 키체인에만 저장되며 개발자나 제3자 중계 서버로 전송되지 않습니다. 외부 계정을 연결하지 않아도 <strong>내장 오프라인 빌드 코치</strong>를 바로 사용할 수 있고, 게임 화면 캡처나 입력 전송 기능은 전혀 없습니다.
+              <strong style={{ fontSize: 13.5 }}>무료 내장 빌드 코치 (계정 로그인 불필요)</strong>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                스타터 비교, 장비/저항 점검, 패시브 추천 카드를 로그인 없이 무료로 바로 쓸 수 있습니다.
+              </div>
             </div>
+            <button
+              type="button"
+              className={`btn btn-sm ${store.aiSettings.provider === 'local_coach' ? 'btn-jade' : ''}`}
+              onClick={() => {
+                store.updateAiSettings({ provider: 'local_coach', model: 'poe2-local-coach' });
+                store.setAiConnectionModalOpen(false);
+              }}
+            >
+              {store.aiSettings.provider === 'local_coach' ? '현재 사용 중' : '무료 코치로 전환'}
+            </button>
           </div>
 
           <div className="segmented" style={{ width: '100%' }}>
@@ -129,18 +141,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 setErrorKo(null);
               }}
             >
-              ChatGPT 구독 (OAuth)
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${tab === 'claude_cli' ? 'active' : ''}`}
-              style={{ flex: 1 }}
-              onClick={() => {
-                setTab('claude_cli');
-                setErrorKo(null);
-              }}
-            >
-              Claude CLI (구독)
+              ChatGPT 계정 연결 (추천)
             </button>
             <button
               type="button"
@@ -151,7 +152,18 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 setErrorKo(null);
               }}
             >
-              API 키 · 로컬 모드
+              직접 API 키 입력
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${tab === 'claude_cli' ? 'active' : ''}`}
+              style={{ flex: 1 }}
+              onClick={() => {
+                setTab('claude_cli');
+                setErrorKo(null);
+              }}
+            >
+              Claude (고급·CLI)
             </button>
           </div>
 
@@ -159,7 +171,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             <div className="a2ui-alert a2ui-alert-gold" role="note">
               <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
-                현재 웹 브라우저 미리보기 환경입니다. OAuth 로그인과 OS 키체인 저장은 <strong>데스크톱 앱(Windows/macOS)</strong>에서 활성화되며, 브라우저에서는 <strong>내장 로컬 빌드 코치</strong>로 모든 A2UI·계산기 기능을 테스트할 수 있습니다.
+                현재 웹 미리보기 환경입니다. ChatGPT·API 키 연결은 <strong>데스크톱 앱(Windows/macOS)</strong>에서 동작하며, 웹에서는 <strong>무료 내장 코치</strong>를 바로 사용하실 수 있습니다.
               </div>
             </div>
           )}
@@ -168,9 +180,9 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             <div className="ai-conn-section">
               <div className="ai-conn-status-row">
                 <div>
-                  <strong style={{ fontSize: 13.5 }}>OpenAI &ldquo;Sign in with ChatGPT&rdquo; 구독 공유</strong>
+                  <strong style={{ fontSize: 13.5 }}>ChatGPT Plus · Pro 계정으로 1클릭 로그인</strong>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    별도 API 종량제 과금 없이 기존 ChatGPT Plus · Pro · Team 구독 한도(<code className="mono">chatgpt.tokens.use.direct</code>)로 PoE 2 빌드 코치를 호출합니다.
+                    별도 API 요금 없이 기존 ChatGPT 유료 구독으로 자유로운 PoE 2 빌드 질문과 번역 기능을 사용합니다.
                   </div>
                 </div>
                 <span className={`tag ${auth.openaiSiwcConnected && auth.openaiSiwcPlanUsageGranted ? 'tag-jade' : 'tag-quiet'}`}>
@@ -186,7 +198,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 <div className="ai-conn-detail">
                   <CheckCircle2 size={14} style={{ color: 'var(--jade)' }} />
                   <span>
-                    계정: <strong>{auth.openaiSiwcAccount ?? 'OpenAI 사용자'}</strong> · PKCE + OS 키체인 보관 중
+                    연결된 계정: <strong>{auth.openaiSiwcAccount ?? 'ChatGPT 사용자'}</strong> (내 PC 안전 보관)
                   </span>
                 </div>
               )}
@@ -195,7 +207,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !auth.desktopRuntime}
                   onClick={() => void handleSiwcLogin()}
                 >
                   {busy === 'siwc' ? <Loader2 size={13} className="spin" /> : <LogIn size={13} />}
@@ -240,10 +252,10 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
               <div className="ai-conn-status-row">
                 <div>
                   <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Terminal size={14} style={{ flexShrink: 0 }} /> Anthropic Claude Pro · Max · Ultra 로컬 CLI 샌드박스 브릿지
+                    <Terminal size={14} style={{ flexShrink: 0 }} /> Claude 구독 연결 (개발자용 CLI 설치 필요)
                   </strong>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    유저 PC에 설치된 공식 <code className="mono">claude</code> CLI를 빈 샌드박스 디렉토리에서 실행해 별도 API 과금 없이 구독제를 사용합니다.
+                    PC에 Claude Code CLI가 설치된 경우 구독 요금제로 바로 연동합니다. 일반 게이머는 위 <strong>ChatGPT 1클릭 로그인</strong>이 훨씬 간편합니다.
                   </div>
                 </div>
                 <span
@@ -282,9 +294,12 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                   </div>
                 )}
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{auth.claudeCli.stage2Note}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  보안 격리: 빈 작업 폴더(<code className="mono">ai-sandbox</code>) · 파일/쉘 도구 전면 차단(<code className="mono">--tools "" --disallowedTools Bash,Read,Write,Edit…</code>) · 1회성 Bearer 토큰 로컬 MCP 화이트리스트(27개 PoE 2 도구: 읽기·시뮬레이션·빌드 편집)
-                </div>
+                <details style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  <summary style={{ cursor: 'pointer' }}>보안 격리 방식 자세히 보기</summary>
+                  <div style={{ marginTop: 4 }}>
+                    빈 작업 폴더(<code className="mono">ai-sandbox</code>)에서 파일/쉘 접근을 차단하고 PoE 2 빌드 읽기·계산 도구만 허용합니다.
+                  </div>
+                </details>
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -358,11 +373,20 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
           {tab === 'byok' && (
             <div className="ai-conn-section" style={{ gap: 12 }}>
               <div className="ai-key-box">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 13 }}>OpenAI API 키 (BYOK)</strong>
-                  <span className={`tag ${auth.openaiApiKeySet ? 'tag-jade' : 'tag-quiet'}`}>
-                    {auth.openaiApiKeySet ? `저장됨 (${auth.openaiApiKeyHint})` : '미등록'}
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13 }}>OpenAI API 키 (사용량만큼 과금)</strong>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => void openAllowedExternalUrl('https://platform.openai.com/api-keys')}
+                    >
+                      <ExternalLink size={11} /> 키 발급 페이지
+                    </button>
+                    <span className={`tag ${auth.openaiApiKeySet ? 'tag-jade' : 'tag-quiet'}`}>
+                      {auth.openaiApiKeySet ? `저장됨 (${auth.openaiApiKeyHint})` : '미등록'}
+                    </span>
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
@@ -376,10 +400,10 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    disabled={!openaiKeyDraft.trim() || busy !== null}
+                    disabled={!openaiKeyDraft.trim() || busy !== null || !auth.desktopRuntime}
                     onClick={() => void handleSaveKey('openai_api')}
                   >
-                    키체인 저장
+                    안전하게 저장
                   </button>
                   {auth.openaiApiKeySet && (
                     <button
@@ -395,11 +419,20 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
               </div>
 
               <div className="ai-key-box">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 13 }}>Anthropic API 키 (Max/Ultra 월 크레딧 · Linked Billing)</strong>
-                  <span className={`tag ${auth.anthropicApiKeySet ? 'tag-jade' : 'tag-quiet'}`}>
-                    {auth.anthropicApiKeySet ? `저장됨 (${auth.anthropicApiKeyHint})` : '미등록'}
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13 }}>Claude (Anthropic) API 키</strong>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => void openAllowedExternalUrl('https://console.anthropic.com/settings/keys')}
+                    >
+                      <ExternalLink size={11} /> 키 발급 페이지
+                    </button>
+                    <span className={`tag ${auth.anthropicApiKeySet ? 'tag-jade' : 'tag-quiet'}`}>
+                      {auth.anthropicApiKeySet ? `저장됨 (${auth.anthropicApiKeyHint})` : '미등록'}
+                    </span>
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
@@ -413,10 +446,10 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    disabled={!anthropicKeyDraft.trim() || busy !== null}
+                    disabled={!anthropicKeyDraft.trim() || busy !== null || !auth.desktopRuntime}
                     onClick={() => void handleSaveKey('anthropic_api')}
                   >
-                    키체인 저장
+                    안전하게 저장
                   </button>
                   {auth.anthropicApiKeySet && (
                     <button
@@ -460,10 +493,15 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             </div>
           )}
 
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={13} style={{ color: 'var(--jade)', flexShrink: 0 }} />
-            모든 OAuth 토큰과 API 키는 OS 키체인(macOS Keychain / Windows Credential Manager)에 보관되며 브라우저 저장소에 평문으로 기록되지 않습니다.
-          </div>
+          <details style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            <summary style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={13} style={{ color: 'var(--jade)' }} />
+              로그인 정보는 내 PC에만 안전하게 보관됩니다 (보안 안내)
+            </summary>
+            <p style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
+              모든 로그인 토큰과 API 키는 운영체제 보안 저장소(macOS Keychain / Windows 자격 증명 관리자)에만 암호화 저장되며 외부 중계 서버로 전송되지 않습니다.
+            </p>
+          </details>
         </div>
       </div>
     </div>

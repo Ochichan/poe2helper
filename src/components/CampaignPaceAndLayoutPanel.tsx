@@ -34,12 +34,12 @@ export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanel
   );
 
   const effectivePb = useMemo(
-    () => deriveBestPbFromSessions(store.campaignSessions.slice(1), savedPb),
+    () => deriveBestPbFromSessions(store.campaignSessions.slice(0, -1), savedPb),
     [store.campaignSessions, savedPb],
   );
 
   const pace = useMemo(() => {
-    const activeSplits = store.campaignSessions[0]?.splits ?? [];
+    const activeSplits = store.campaignSessions.at(-1)?.splits ?? [];
     return computeCampaignSplitPace({ splits: activeSplits, pbByAct: effectivePb });
   }, [store.campaignSessions, effectivePb]);
 
@@ -65,10 +65,10 @@ export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanel
         <div>
           <h3 className="panel-title">
             <Compass size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            1~6막 구역 랜드마크 동선 도식 & 스피드런 PB 페이스
+            1~6막 구역 길찾기 도식 &amp; 캠페인 진행 페이스
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
-            주요 미로 구역의 입구→거점→보스→출구 방향 휴리스틱과 막별 목표 페이스(5시간 30분 기준) 대비 편차를 표시합니다.
+            주요 미로 구역의 입구→거점→보스→출구 방향 힌트와 막별 참고 진행 시간(스피드런 5시간 30분 기준)을 보여줍니다.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -172,15 +172,15 @@ export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanel
                           : r.status === 'ahead'
                             ? 'var(--jade)'
                             : r.status === 'behind'
-                              ? 'var(--crimson)'
+                              ? 'var(--text-secondary)'
                               : undefined,
                     }}
                   >
                     {formatSignedSplitDelta(r.deltaVsTargetSec)}
                   </td>
                   <td>
-                    <span className={`tag ${r.status === 'gold_pb' ? 'tag-gold' : r.status === 'ahead' ? 'tag-jade' : r.status === 'behind' ? 'tag-crimson' : 'tag-quiet'}`}>
-                      {r.status === 'gold_pb' ? 'PB 경신' : r.status === 'ahead' ? '선행' : r.status === 'behind' ? '지연' : '대기'}
+                    <span className={`tag ${r.status === 'gold_pb' ? 'tag-gold' : r.status === 'ahead' ? 'tag-jade' : 'tag-quiet'}`}>
+                      {r.status === 'gold_pb' ? '최고 기록' : r.status === 'ahead' ? '빠름' : r.status === 'behind' ? '여유 진행' : '대기'}
                     </span>
                   </td>
                 </tr>

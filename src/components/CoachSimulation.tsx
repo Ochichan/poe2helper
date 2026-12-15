@@ -117,7 +117,7 @@ export function StarterResults({ result, store }: { result: StarterSimulation; s
       </div>
       <div className="starter-split">
         <div>
-          <div className="starter-row starter-label"><span>직업 · 전직</span><span>{labels[0]} 평점</span><span>일반 점수</span></div>
+          <div className="starter-row starter-label"><span>직업 · 전직</span><span>{labels[0]} 평점</span><span>필요 포인트</span></div>
           {candidates.slice(0, showAll ? undefined : 3).map((candidate, i) => {
             const source = BUILD_PRESETS.find(p => p.id === candidate.id);
             if (!source) return null;
@@ -126,7 +126,7 @@ export function StarterResults({ result, store }: { result: StarterSimulation; s
               disabled={opening} onClick={() => { setSelected(i); setStage(0); }}>
               <span><strong>{candidate.classKo} · {candidate.ascendancyKo}</strong>
                 <small>{skill}{!!candidate.missing.length && ' · 일부 누락'}</small></span>
-              <span>{source.ratings[keys[0]]}/5</span><span>{candidate.points}점</span>
+              <span>{source.ratings[keys[0]]}/5</span><span>{candidate.points}P</span>
             </button>;
           })}
           {candidates.length > 3 && <button className="btn btn-sm btn-ghost" type="button"

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeftRight, BookmarkPlus, Check, Copy, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, BookmarkPlus, Check, Copy, Filter, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { REGEX_CATALOG_META, REGEX_OPTIONS, STARTER_REGEX_PRESETS, type RegexMode } from '../data/regexData';
 import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
 import { importExternalRegex } from '../engine/regexCompressor';
@@ -8,6 +8,7 @@ import { currentResults } from '../engine/calculationEvidence';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
+import { IMPORTED_FILTER_EVENT } from '../components/UniversalImportModal';
 
 interface RegexViewProps {
   store: AppStore;
@@ -24,6 +25,13 @@ const MODE_LABELS: Record<RegexMode, string> = {
 const MODE_ORDER: RegexMode[] = ['waystone', 'vendor', 'tablet', 'relic', 'stash'];
 
 export function RegexView({ store }: RegexViewProps) {
+  const [workspaceTab, setWorkspaceTab] = useState<'search' | 'filter'>(() => {
+    try {
+      return window.sessionStorage.getItem('wl.pendingFilterImport') ? 'filter' : 'search';
+    } catch {
+      return 'search';
+    }
+  });
   const [mode, setMode] = useState<RegexMode>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
   const [compact, setCompact] = useState<boolean>(true);
@@ -39,6 +47,13 @@ export function RegexView({ store }: RegexViewProps) {
   const [externalDraft, setExternalDraft] = useState<string>('');
   const [importNote, setImportNote] = useState<string>('');
   const [buildAdvice, setBuildAdvice] = useState<BuildRegexAdvice | null>(null);
+  const [testSample, setTestSample] = useState<string>('');
+
+  useEffect(() => {
+    const onImportedFilter = () => setWorkspaceTab('filter');
+    window.addEventListener(IMPORTED_FILTER_EVENT, onImportedFilter);
+    return () => window.removeEventListener(IMPORTED_FILTER_EVENT, onImportedFilter);
+  }, []);
 
   const result = useMemo(
     () =>
@@ -101,7 +116,7 @@ export function RegexView({ store }: RegexViewProps) {
     setBuildAdvice(advice);
   };
 
-  const handleImportExternal = () => {
+  const handleImportExternal = (flipLanguage = false) => {
     if (!externalDraft.trim()) return;
     const parsed = importExternalRegex(externalDraft, mode);
     setSelectedIds(parsed.matchedOptionIds);
@@ -110,18 +125,38 @@ export function RegexView({ store }: RegexViewProps) {
     if (parsed.minWaystoneDrop > 0) setMinWaystoneDrop(parsed.minWaystoneDrop);
     setCustomInclude(parsed.unmatchedIncludes.join(', '));
     setCustomExclude(parsed.unmatchedExcludes.join(', '));
-    const targetLang = parsed.detectedLang === 'en' ? 'ko' : 'en';
+    const targetLang = flipLanguage ? (parsed.detectedLang === 'en' ? 'ko' : 'en') : parsed.detectedLang;
     setClientLang(targetLang);
     setImportNote(
-      `${parsed.detectedLang === 'en' ? '영문 → 한글' : '한글 → 영문'} 변환 완료 · 공식 옵션 ${parsed.matchedOptionIds.length}개 인식${parsed.unmatchedIncludes.length + parsed.unmatchedExcludes.length > 0 ? ` · 사용자 원문 ${parsed.unmatchedIncludes.length + parsed.unmatchedExcludes.length}개 유지` : ''}`,
+      `${flipLanguage ? (parsed.detectedLang === 'en' ? '영문 → 한글 변환' : '한글 → 영문 변환') : `${parsed.detectedLang === 'en' ? '영문' : '한글'} 그대로`} 인식 완료 · 옵션 ${parsed.matchedOptionIds.length}개`,
     );
   };
+
+  const liveTestMatch = useMemo(() => {
+    const sample = testSample.trim();
+    if (!sample || !result.regex) return null;
+    try {
+      const tokens = [...result.regex.matchAll(/"([^"]+)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+      for (const token of tokens) {
+        const isNeg = token.startsWith('!');
+        const expr = isNeg ? token.slice(1) : token;
+        if (!expr) continue;
+        const re = new RegExp(expr, 'i');
+        const hit = re.test(sample);
+        if (isNeg && hit) return { matched: false, reason: `제외 조건("${expr}")에 걸려 숨겨집니다.` };
+        if (!isNeg && !hit) return { matched: false, reason: `포함 조건("${expr}")이 문구에 없습니다.` };
+      }
+      return { matched: true, reason: '인게임 검색창에서 이 아이템이 강조 표시됩니다!' };
+    } catch {
+      return null;
+    }
+  }, [result.regex, testSample]);
 
   const copyString = async (text: string, id: string) => {
     if (!text) return;
     await writeClipboard(text);
     setCopiedId(id);
-    store.pushToast('jade', '정규식 복사 완료', '인게임 창고 · 상인 검색창(Ctrl+F)에 바로 붙여넣으세요.');
+    store.pushToast('jade', '검색어 복사 완료', '인게임 창고 · 상인 검색창(Ctrl+F)에 그대로 붙여넣으세요.');
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
   };
 
@@ -139,42 +174,97 @@ export function RegexView({ store }: RegexViewProps) {
     <div className="view-container">
       <div className="page-header">
         <div className="page-title-block">
-          <h1 className="page-title">한글 · 영문 정규식 퀵슬롯 빌더</h1>
+          <h1 className="page-title">
+            {workspaceTab === 'filter' ? '아이템 필터 만들기 · 설치' : '상점 · 창고 자동 검색어'}
+          </h1>
           <div className="inline-summary">
-            <span>PoE2 1.0 공식 옵션 <strong className="num">{REGEX_CATALOG_META.totalCount}종</strong></span>
-            <span className="inline-dot" />
-            <span>최소 고유 부분문자열 250자 압축 · 한↔영 역변환</span>
+            {workspaceTab === 'filter' ? (
+              <span>5단계 추천 프리셋 · 내 빌드 핵심 장비 보호 · 게임 폴더 원클릭 설치</span>
+            ) : (
+              <>
+                <span>PoE 2 1.0 공식 옵션 <strong className="num">{REGEX_CATALOG_META.totalCount}종</strong></span>
+                <span className="inline-dot" />
+                <span>인게임 검색창(Ctrl+F) 250자 자동 압축 · 한↔영 변환</span>
+              </>
+            )}
           </div>
         </div>
 
         <div className="page-actions" style={{ display: 'inline-flex', gap: 8 }}>
-          <button
-            type="button"
-            className="btn"
-            disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
-            onClick={() =>
-              void store.createPublicShortLink(
-                'regex',
-                slotNameDraft.trim() || `${MODE_LABELS[mode]} 정규식 (${clientLang === 'ko' ? '한글' : '영문'})`,
-                `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
-                { mode, clientLang, regex: result.regex, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude },
-              )
-            }
-          >
-            <Share2 size={14} />
-            짧은 링크 공유
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
-            onClick={() => void copyString(result.regex, 'main')}
-          >
-            {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
-            {copiedId === 'main' ? '복사됨' : '정규식 복사'}
-          </button>
+          {workspaceTab === 'search' && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
+                onClick={() =>
+                  void store.createPublicShortLink(
+                    'regex',
+                    slotNameDraft.trim() || `${MODE_LABELS[mode]} 검색어 (${clientLang === 'ko' ? '한글' : '영문'})`,
+                    `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
+                    { mode, clientLang, regex: result.regex, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude },
+                  )
+                }
+              >
+                <Share2 size={14} />
+                링크 공유
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
+                onClick={() => void copyString(result.regex, 'main')}
+              >
+                {copiedId === 'main' ? <Check size={14} /> : <Copy size={14} />}
+                {copiedId === 'main' ? '복사됨' : '검색어 복사'}
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      <nav className="page-tabbar" aria-label="필터 및 검색어 전환">
+        <div className="underline-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceTab === 'search'}
+            className={`underline-tab ${workspaceTab === 'search' ? 'active' : ''}`}
+            onClick={() => setWorkspaceTab('search')}
+          >
+            <Search size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
+            상점 · 창고 검색어
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceTab === 'filter'}
+            className={`underline-tab ${workspaceTab === 'filter' ? 'active' : ''}`}
+            onClick={() => setWorkspaceTab('filter')}
+          >
+            <Filter size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
+            아이템 필터 만들기 (.filter)
+          </button>
+        </div>
+      </nav>
+
+      {workspaceTab === 'filter' ? (
+        <OfficialLaunchFilterPanel
+          store={store}
+          onCopy={async (condition, label) => {
+            const copied = await writeClipboard(condition);
+            store.pushToast(
+              copied ? 'jade' : 'crimson',
+              copied ? '필터 조건 복사 완료' : '필터 조건 복사 실패',
+              copied
+                ? `${label} · 필터 규칙 조건으로 붙여넣으세요.`
+                : '클립보드 권한을 확인한 뒤 다시 시도하세요.',
+            );
+            return copied;
+          }}
+        />
+      ) : (
+        <>
 
       <nav className="page-tabbar" aria-label="정규식 대상 선택">
         <div className="underline-tabs" role="tablist">
@@ -258,14 +348,15 @@ export function RegexView({ store }: RegexViewProps) {
             <button
               type="button"
               className="btn btn-sm"
+              disabled={!result.regex || result.overLimit}
               onClick={() =>
                 result.regex && !result.overLimit &&
                 void store.publishSharedItem(
                   'regex',
-                  slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${mode} 정규식 (${result.charCount}자)`,
+                  slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${MODE_LABELS[mode]} 검색어 (${result.charCount}자)`,
                   result.regex,
                   {
-                    nameKo: slotNameDraft.trim() || '파티 공유 정규식', mode, clientLang, regex: result.regex,
+                    nameKo: slotNameDraft.trim() || '파티 공유 검색어', mode, clientLang, regex: result.regex,
                     selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
                   },
                 )
@@ -278,7 +369,23 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
 
         <div className="regex-output-box" style={{ minHeight: 36, padding: '7px 12px' }} aria-live="polite">
-          {result.regex || '아래에서 옵션을 선택하면 검색 문자열이 자동으로 완성됩니다.'}
+          {result.regex || '아래에서 원하는 옵션을 클릭하면 인게임 검색창(Ctrl+F)에 붙여넣을 검색어가 완성됩니다.'}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            className="input"
+            style={{ flex: '1 1 260px', fontSize: 12.5 }}
+            aria-label="검색어 작동 테스트 입력"
+            placeholder="검색어 테스트: 경로석/아이템 문구를 입력해 강조 여부를 바로 확인해 보세요"
+            value={testSample}
+            onChange={(e) => setTestSample(e.target.value)}
+          />
+          {liveTestMatch && (
+            <span className={`tag ${liveTestMatch.matched ? 'tag-jade' : 'tag-crimson'}`}>
+              {liveTestMatch.matched ? '✅ 강조됨' : '❌ 숨겨짐'} · {liveTestMatch.reason}
+            </span>
+          )}
         </div>
 
         {buildAdvice && (
@@ -311,19 +418,20 @@ export function RegexView({ store }: RegexViewProps) {
         )}
 
         <details className="sub-card">
-          <summary style={{ cursor: 'pointer', padding: '7px 12px', fontSize: 12.5 }}>
+          <summary style={{ cursor: 'pointer', padding: '4px 0', fontSize: 12.5 }}>
             <ArrowLeftRight size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            외부 정규식(poe2.re 등) 붙여넣기 · 한↔영 자동 변환
+            외부 검색어 붙여넣기 · 한↔영 변환
           </summary>
-          <div style={{ padding: '0 12px 10px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ paddingTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               className="input mono"
-              style={{ flex: '1 1 320px', fontSize: 12 }}
+              style={{ flex: '1 1 280px', fontSize: 12 }}
               value={externalDraft}
               onChange={(e) => setExternalDraft(e.target.value)}
-              placeholder='예: "!pene|less rec|burnin" "rare m"'
+              placeholder='외부 사이트에서 복사한 검색어 붙여넣기'
             />
-            <button type="button" className="btn btn-sm" onClick={handleImportExternal}>옵션 인식 및 언어 전환</button>
+            <button type="button" className="btn btn-sm" onClick={() => handleImportExternal(false)}>그대로 불러오기</button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => handleImportExternal(true)}>한↔영 번역해 불러오기</button>
             {importNote && <span role="status" className="panel-hint">{importNote}</span>}
           </div>
         </details>
@@ -505,32 +613,23 @@ export function RegexView({ store }: RegexViewProps) {
         </section>
       </div>
 
-      <OfficialLaunchFilterPanel
-        store={store}
-        onCopy={async (condition, label) => {
-          const copied = await writeClipboard(condition);
-          store.pushToast(
-            copied ? 'jade' : 'crimson',
-            copied ? '필터 조건 복사 완료' : '필터 조건 복사 실패',
-            copied
-              ? `${label} · Show/Hide 블록 안에 붙여넣으세요.`
-              : '클립보드 권한을 확인한 뒤 다시 시도하세요.',
-          );
-          return copied;
-        }}
-      />
-
-      <section className="panel" aria-label="저장된 개인 정규식 퀵슬롯">
+      <section className="panel" aria-label="저장된 개인 검색어 목록">
         <div className="panel-header" style={{ padding: '9px 16px' }}>
-          <h2 className="panel-title">내 저장 퀵슬롯</h2>
+          <h2 className="panel-title">내 저장 검색어</h2>
           <span className="panel-hint num">{store.savedRegexSlots.length}개 · 1클릭 복사</span>
         </div>
+        {store.savedRegexSlots.length === 0 ? (
+          <div className="empty-state-box">
+            <strong>저장된 검색어가 아직 없습니다.</strong>
+            <span>위에서 옵션을 골라 이름을 입력하고 저장하면 언제든 1클릭으로 복사할 수 있습니다.</span>
+          </div>
+        ) : (
         <div className="table-x-scroll">
           <table className="data-table compact">
             <thead>
               <tr>
-                <th style={{ padding: '6px 16px' }}>슬롯 이름</th>
-                <th style={{ padding: '6px 16px' }}>문자열</th>
+                <th style={{ padding: '6px 16px' }}>이름</th>
+                <th style={{ padding: '6px 16px' }}>검색어</th>
                 <th className="right" style={{ padding: '6px 16px' }}>복사 · 삭제</th>
               </tr>
             </thead>
@@ -584,7 +683,10 @@ export function RegexView({ store }: RegexViewProps) {
             </tbody>
           </table>
         </div>
+        )}
       </section>
+      </>
+      )}
     </div>
   );
 }

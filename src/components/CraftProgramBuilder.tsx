@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, GitBranch, Play, Scale, Sliders, Upload } from 'lucide-react';
+import { writeClipboard } from '../services/nativeBridge';
 import type { CraftDb } from '../types/craftDb';
 import {
   runCraftProgramSimulation,
@@ -203,7 +204,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
     );
   };
 
-  const handleCopyShareCode = () => {
+  const handleCopyShareCode = async () => {
     const code = encodeCraftProgramCode({
       v: 1,
       titleKo: PROGRAM_META[presetId].labelKo,
@@ -213,7 +214,12 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
       program: nodes,
     });
     setShareInput(code);
-    setStatusMsg('공유 가능한 WLCRAFT1 레시피 코드를 생성했습니다.');
+    const copied = await writeClipboard(code);
+    setStatusMsg(
+      copied
+        ? '공유 코드를 클립보드에 복사했습니다. 친구에게 바로 붙여넣어 공유하세요.'
+        : '공유 코드를 생성했습니다. 아래 입력란에서 복사해 공유하세요.',
+    );
   };
 
   const handleImportShareCode = () => {
@@ -227,15 +233,15 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
   };
 
   return (
-    <section className="panel" aria-label="조건부 제작 프로그램 빌더 및 베이지안 가중치 보정">
+    <section className="panel" aria-label="자동 반복 제작 시뮬레이터">
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h3 className="panel-title">
             <GitBranch size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            조건부 제작 프로그램 빌더 (`if_else` · `repeat_until`) &amp; 베이지안 가중치 보정
+            자동 반복 제작 시뮬레이터 (제작 vs 구매 손익 계산)
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
-            4모드 희귀 베이스에서 분기·반복 제작 프로그램을 실행해 기대/P50/P90 비용과 거래소 매물가를 비교합니다.
+            희귀 베이스에 조건부로 화폐를 반복 적용했을 때 예상 비용(평균 · 절반 · 상위 10%)과 거래소 구매가를 비교합니다.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -255,9 +261,14 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{PROGRAM_META[presetId].descKo}</div>
-          <pre className="mono" style={{ margin: 0, fontSize: 11, overflowX: 'auto', opacity: 0.9 }}>
-            {JSON.stringify(nodes, null, 2)}
-          </pre>
+          <details>
+            <summary style={{ cursor: 'pointer', fontSize: 11.5, color: 'var(--text-muted)' }}>
+              제작 규칙 구조 보기 (고급 · JSON)
+            </summary>
+            <pre className="mono" style={{ margin: '6px 0 0', fontSize: 11, overflowX: 'auto', opacity: 0.9 }}>
+              {JSON.stringify(nodes, null, 2)}
+            </pre>
+          </details>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ fontSize: 12 }}>
               최대 반복{' '}
@@ -290,8 +301,8 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
             <button type="button" className="btn btn-sm btn-primary" disabled={targetModIds.length === 0} onClick={runSimulation}>
               <Play size={13} /> 조건부 시뮬레이션 실행
             </button>
-            <button type="button" className="btn btn-sm" onClick={handleCopyShareCode}>
-              <Copy size={13} /> 공유 코드 생성
+            <button type="button" className="btn btn-sm" onClick={() => void handleCopyShareCode()}>
+              <Copy size={13} /> 공유 코드 복사
             </button>
             <input
               className="input mono"
@@ -311,7 +322,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>
                 <Sliders size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                베이지안(Beta-Binomial) 유저 시행 로그 가중치 보정
+                직접 제작한 시행 기록으로 확률 보정 (고급)
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
                 <input

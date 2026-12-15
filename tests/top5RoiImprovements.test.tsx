@@ -664,12 +664,12 @@ describe('TOP 5 ROI Improvements — End-to-End Verification Proof', () => {
       expect(reparsed.rules[0].conditions.hasExplicitModClauses?.[0]?.count).toBe(2);
     });
 
-    it('OfficialLaunchFilterPanel renders unified AST v2 Filter Studio with per-rule editor controls', () => {
+    it('OfficialLaunchFilterPanel renders unified Filter Studio with per-rule editor controls', () => {
       const html = renderToStaticMarkup(<OfficialLaunchFilterPanel onCopy={async () => true} />);
-      expect(html).toContain('통합 AST v2 스튜디오');
+      expect(html).toContain('1.0 아이템 필터 편집기 · 미리보기');
       expect(html).toContain('규칙 추가');
-      expect(html).toContain('AST v2 개별 규칙 편집기');
-      expect(html).toContain('5단계 고도화 .filter 다운로드');
+      expect(html).toContain('개별 필터 규칙 편집기');
+      expect(html).toContain('.filter 다운로드');
       expect(html).toContain('기존 .filter 파일 불러오기');
     });
   });

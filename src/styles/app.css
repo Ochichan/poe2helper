@@ -720,7 +720,7 @@
 
 .metric-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -730,6 +730,8 @@
 .metric-cell {
   padding: 15px 18px;
   border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: -1px;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1669,7 +1671,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--gold-border);
   border-radius: var(--radius-lg);
@@ -1681,6 +1684,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .hud-divider {
@@ -1704,7 +1708,8 @@
 
 /* The notice gives way before the timers do when the strip is short on room. */
 .hud-notice {
-  flex: 0 10 300px;
+  flex: 1 1 200px;
+  min-width: 140px;
 }
 
 .hud-group > svg {
@@ -2431,7 +2436,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .metric-strip {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+  .metric-cell {
+    border-right: none;
   }
 }
 
@@ -2457,7 +2465,7 @@
 
 @media (max-width: 900px) {
   :root {
-    --rail-width: 56px;
+    --rail-width: 78px;
   }
 
   .brand-header {
@@ -2473,13 +2481,30 @@
     display: none;
   }
 
+  .nav-label-short {
+    display: block !important;
+    font-size: 10.5px;
+    line-height: 1.15;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 68px;
+  }
+
   .rail-nav-wrap {
-    padding: 12px 8px;
+    padding: 8px 4px;
   }
 
   .nav-item {
     justify-content: center;
-    padding: 10px 0;
+    padding: 8px 2px;
+  }
+
+  .nav-item-left {
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
   }
 
   /* The ready count becomes a plain jade dot on the icon's corner. */
@@ -2496,8 +2521,19 @@
 
   .rail-footer {
     align-items: center;
-    padding: 12px 0 14px;
+    padding: 12px 4px 14px;
     gap: 10px;
+  }
+
+  .version-pill-row {
+    justify-content: center;
+    padding: 4px 6px;
+    width: 100%;
+    font-size: 10.5px;
+  }
+
+  .version-pill-tag {
+    display: none;
   }
 
   .status-row {
@@ -2714,11 +2750,42 @@
 }
 
 .app-shell[data-font-scale='compact'] {
-  font-size: 92%;
+  --font-scale: 0.92;
+  font-size: calc(13.5px * 0.92);
+}
+
+.app-shell[data-font-scale='normal'] {
+  --font-scale: 1;
 }
 
 .app-shell[data-font-scale='large'] {
-  font-size: 108%;
+  --font-scale: 1.1;
+  font-size: calc(13.5px * 1.1);
+}
+
+.app-shell[data-font-scale='compact'] .page-title,
+.app-shell[data-font-scale='large'] .page-title {
+  font-size: calc(23px * var(--font-scale));
+}
+
+.app-shell[data-font-scale='compact'] .panel-title,
+.app-shell[data-font-scale='large'] .panel-title {
+  font-size: calc(14.5px * var(--font-scale));
+}
+
+.app-shell[data-font-scale='compact'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .data-table td, .data-table th),
+.app-shell[data-font-scale='large'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .data-table td, .data-table th) {
+  font-size: calc(13px * var(--font-scale));
+}
+
+.app-shell[data-font-scale='compact'] :is(.panel-hint, .kpi-label, .tag, .filter-chip),
+.app-shell[data-font-scale='large'] :is(.panel-hint, .kpi-label, .tag, .filter-chip) {
+  font-size: calc(12px * var(--font-scale));
+}
+
+.app-shell[data-font-scale='compact'] .kpi-value,
+.app-shell[data-font-scale='large'] .kpi-value {
+  font-size: calc(22px * var(--font-scale));
 }
 
 .app-shell[data-density='compact'] .panel-body {
@@ -6242,5 +6309,216 @@ summary.pobx-notice-title {
   }
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   Non-Tech Gamer UX Overhaul Styles (.sub-card fix, Universal Import, Onboarding, Settings, Responsive)
+   ========================================================================== */
+
+.nav-label-short {
+  display: none;
+}
+
+.status-row-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  width: 100%;
+  cursor: pointer;
+  color: inherit;
+  border-radius: var(--radius-sm);
+  transition: background 0.12s ease;
+}
+
+.status-row-btn:hover {
+  background: var(--bg-hover);
+}
+
+.topbar-import-btn {
+  background: var(--gold-dim);
+  border: 1px solid var(--gold-border);
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+
+.topbar-import-btn:hover {
+  background: rgba(212, 168, 83, 0.24);
+}
+
+/* Fix missing .sub-card definition referenced 47+ times across views & components */
+.sub-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.global-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(9, 11, 16, 0.84);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.global-drop-card {
+  max-width: 520px;
+  width: 100%;
+  padding: 36px 28px;
+  border-radius: 14px;
+  border: 2px dashed var(--gold);
+  background: var(--bg-surface);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.dropzone-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.dropzone-box:hover,
+.dropzone-box.is-over {
+  border-color: var(--gold);
+  background: var(--gold-dim);
+}
+
+.detected-pill-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--jade-border);
+  background: var(--jade-dim);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.universal-import-modal,
+.onboarding-modal,
+.settings-modal {
+  width: min(640px, 94vw);
+  max-width: 640px;
+}
+
+.starter-pick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.starter-pick-card:hover {
+  border-color: var(--gold-border);
+  background: var(--bg-hover);
+}
+
+.onboarding-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.onboarding-stepper > span {
+  font-size: 12px;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  background: var(--bg-input);
+}
+
+.onboarding-stepper > span.active {
+  border-color: var(--gold-border);
+  color: var(--gold-bright);
+  background: var(--gold-dim);
+  font-weight: 600;
+}
+
+.onboarding-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.onboarding-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.onboarding-choice strong {
+  font-size: 13.5px;
+}
+
+.onboarding-choice span {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.onboarding-choice:hover,
+.onboarding-choice.is-selected {
+  border-color: var(--gold);
+  background: var(--gold-dim);
+}
+
+.table-scroll-safe {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.empty-state-box {
+  padding: 24px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.empty-state-box strong {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .calc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-body {
+    overflow-x: auto;
   }
 }

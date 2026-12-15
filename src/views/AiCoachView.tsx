@@ -269,7 +269,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                     type="button"
                     className="btn btn-sm btn-ghost ai-thread-del"
                     aria-label={`${th.titleKo} 대화 삭제`}
-                    onClick={() => store.deleteAiThread(th.id)}
+                    onClick={() => {
+                      if (window.confirm(`"${th.titleKo}" 대화를 삭제할까요?`)) store.deleteAiThread(th.id);
+                    }}
                   >
                     <Trash2 size={12} />
                   </button>

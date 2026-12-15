@@ -529,6 +529,7 @@ export interface DisplayPreferences {
   density: 'comfortable' | 'compact';
   showStickyBuildSummary: boolean;
   showEnglishNames: boolean;
+  uiMode?: 'simple' | 'expert';
 }
 
 export interface Pob2QuestRewards {

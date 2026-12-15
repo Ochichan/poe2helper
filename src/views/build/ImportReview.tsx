@@ -94,7 +94,7 @@ export function useImportReview() {
       aria-label="가져오기 미리보기"
       style={{
         width: 'min(540px,92vw)',
-        color: 'var(--text-1)',
+        color: 'var(--text-primary)',
         padding: 20,
         maxHeight: '80vh',
         overflow: 'auto',

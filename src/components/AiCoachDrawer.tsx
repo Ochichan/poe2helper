@@ -31,7 +31,7 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
             <Sparkles size={15} style={{ color: 'var(--gold)', flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div className="ai-drawer-title">AI 빌드 코치</div>
-              <div className="ai-drawer-sub">{store.pob2State.buildName} · Ctrl+L</div>
+              <div className="ai-drawer-sub">{store.pob2State.buildName} · Ctrl / ⌘ + L</div>
             </div>
           </div>
 

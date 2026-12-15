@@ -1,13 +1,25 @@
 import { resolveLaunchClassTree } from '../engine/launchTreeClassOverrides';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
-import { Star } from 'lucide-react';
+import { CheckCircle2, Download, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
 import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
+import {
+  buildStateFromOfficialBuild,
+  extractGuideUrlHints,
+  parseOfficialBuildJsonTolerant,
+  safeKoreanFileName,
+} from '../engine/universalImport';
 import { fetchGuidePage, translateGuideText } from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
-import { calculationVersionForPatchMode, loadCraftDb, loadFullPob2Bundle, type LoadedPob2Bundle, type Pob2CalculationVersion } from '../services/pob2DataLoader';
+import {
+  calculationVersionForPatchMode,
+  loadCraftDb,
+  loadFullPob2Bundle,
+  type LoadedPob2Bundle,
+  type Pob2CalculationVersion,
+} from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import './build/guideImport.css';
 
@@ -40,8 +52,12 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const classId = progress?.selectedClass ?? guide?.classId ?? '';
   const guideVersion = guide?.dataVersion ?? (needsReleaseTree(classId) ? '1_0' : '0_5');
   const [loaded, setLoaded] = useState<LoadedPob2Bundle | null>(null);
-  const guideBundle = store.pob2Bundle?.tree.version === guideVersion ? store.pob2Bundle
-    : loaded?.tree.version === guideVersion ? loaded : null;
+  const guideBundle =
+    store.pob2Bundle?.tree.version === guideVersion
+      ? store.pob2Bundle
+      : loaded?.tree.version === guideVersion
+        ? loaded
+        : null;
   const [url, setUrl] = useState(progress?.sourceUrl ?? '');
   const [draft, setDraft] = useState('');
   const [language, setLanguage] = useState<'ko' | 'en'>('ko');
@@ -49,17 +65,27 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState(false);
   const [busy, setBusy] = useState('');
+  const [dragOver, setDragOver] = useState(false);
   const request = useRef<AbortController | null>(null);
   const paste = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!guide || guideBundle) return;
     let cancelled = false;
-    void loadFullPob2Bundle(guideVersion).then(bundle => {
-      if (!cancelled) setLoaded(bundle);
-    }).catch(() => { if (!cancelled) setError('가이드에 필요한 패치 데이터를 불러오지 못했습니다.'); });
-    return () => { cancelled = true; };
+    void loadFullPob2Bundle(guideVersion)
+      .then((bundle) => {
+        if (!cancelled) setLoaded(bundle);
+      })
+      .catch(() => {
+        if (!cancelled) setError('가이드에 필요한 패치 데이터를 불러오지 못했습니다.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [guide, guideBundle, guideVersion]);
+
+  const urlHints = useMemo(() => (url.trim() ? extractGuideUrlHints(url) : null), [url]);
 
   function update(next: GuideProgress) {
     setProgress(next);
@@ -82,7 +108,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     } catch (e) {
       if (!task.signal.aborted) {
         setError(e instanceof Error ? e.message : '가이드를 읽지 못했습니다.');
-        if (label === 'URL 읽는 중') paste.current?.focus();
+        if (label === '링크 읽는 중') paste.current?.focus();
       }
     } finally {
       request.current = null;
@@ -91,13 +117,57 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   }
 
   function importText(fromUrl: boolean) {
-    void run(fromUrl ? 'URL 읽는 중' : '본문 분석 중', async (signal) => {
+    void run(fromUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
+      const hints = fromUrl ? extractGuideUrlHints(url) : null;
       const source = fromUrl ? await fetchGuidePage(url) : draft;
-      const guide = await readGuideWithData(source, currentVersion);
+      const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
-      update(reviseGuide(progress,guide,fromUrl ? url.trim() : ''));
+      if (hints?.slugTitle && (!parsedGuide.title || parsedGuide.title.length < 3)) {
+        parsedGuide.title = hints.slugTitle;
+      }
+      update(reviseGuide(progress, parsedGuide, fromUrl ? url.trim() : ''));
+      const variantNeedle = hints?.variantId?.toLowerCase().replace(/[-_]+/g, ' ') ?? '';
+      const matchedVariant = variantNeedle
+        ? parsedGuide.stages.find(
+            (s) =>
+              s.id.toLowerCase().includes(variantNeedle) ||
+              s.title.toLowerCase().replace(/[-_]+/g, ' ').includes(variantNeedle),
+          )
+        : undefined;
+      setStageChoice(matchedVariant?.id ?? '');
+    });
+  }
+
+  async function importDroppedBuildFile(file: File) {
+    void run('.build 파일 읽는 중', async (signal) => {
+      const text = await file.text();
+      if (signal.aborted) return;
+      const tolerant = parseOfficialBuildJsonTolerant(text, file.name);
+      if (tolerant) {
+        onEdit(tolerant.guide);
+        const bundle = guideBundle ?? (await loadFullPob2Bundle(currentVersion));
+        if (signal.aborted) return;
+        const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
+        store.createBlankBuildInVault(converted.state.buildName, converted.state);
+        store.pushToast(
+          'jade',
+          `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
+          `패시브 ${converted.matchedPassives}개 · 스킬 ${converted.matchedSkills}개를 내 빌드에 적용했습니다.`,
+        );
+        return;
+      }
+      const parsedGuide = await readGuideWithData(text, currentVersion);
+      if (signal.aborted) return;
+      update(reviseGuide(progress, parsedGuide, ''));
       setStageChoice('');
     });
+  }
+
+  function handleDrop(e: DragEvent<HTMLElement>) {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) void importDroppedBuildFile(file);
   }
 
   function chooseClass(next: string) {
@@ -108,121 +178,350 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       update({ ...progress, selectedClass: next, guide: parsed });
     });
   }
-  const stage = guide?.stages.find((s) => s.id === stageChoice) ??
-    guide?.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide?.stages[0];
+
+  const stage =
+    guide?.stages.find((s) => s.id === stageChoice) ??
+    guide?.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ??
+    guide?.stages[0];
   const regex = guide && progress ? buildGuideRegex(guide.options, progress.starred, language) : '';
   const changeMark = (key: 'checked' | 'starred', id: string) => {
     if (!progress) return;
     const current = progress[key];
     update({ ...progress, [key]: current.includes(id) ? current.filter((v) => v !== id) : [...current, id] });
   };
-  const asOfficial = () => guide && progress && guideBundle ? officialGuideFromImport(guide, classId, progress.translation, guideBundle.gems.guideGemIds) : null;
+  const asOfficial = () =>
+    guide && progress && guideBundle
+      ? officialGuideFromImport(guide, classId, progress.translation, guideBundle.gems.guideGemIds)
+      : null;
+
+  const classLabelKo = useMemo(() => {
+    if (!guide?.classId) return '';
+    const cls = guideBundle?.tree.classes.find((c) => c.id === guide.classId);
+    const asc = cls?.ascendancies.find((a) => a.id === guide.ascendancyId);
+    const cName = cls?.nameKo ?? (guide.classId === 'Duelist' ? '듀얼리스트' : guide.classId === 'Shadow' ? '쉐도우' : guide.classId);
+    const aName = asc?.nameKo ?? guide.ascendancyId ?? '';
+    return [cName, aName].filter(Boolean).join(' · ');
+  }, [guide, guideBundle]);
+
+  const canOpenAsBuild = Boolean(!busy && guideBundle?.tree.classes.some((c) => c.id === classId) && guideStageHasCalculableSkill(stage, guideBundle));
 
   return (
-    <section className="panel guide-import" aria-label="해외 빌드 가이드">
-      <header className="panel-header"><h2 className="panel-title">해외 빌드 가이드 가져오기</h2></header>
+    <section
+      className={`panel guide-import ${dragOver ? 'is-drag-over' : ''}`}
+      aria-label="해외 빌드 가이드"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+    >
+      <header className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <h2 className="panel-title">해외 빌드 링크 · .build 파일 바로 가져오기</h2>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={!!busy}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <FolderOpen size={13} />
+          .build 파일 열기
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".build,.json,.txt,.html,.md"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (file) void importDroppedBuildFile(file);
+          }}
+        />
+      </header>
       <div className="panel-body">
-        <label className="field-label" htmlFor="guide-source-url">Mobalytics · Maxroll URL</label>
+        <label className="field-label" htmlFor="guide-source-url">
+          해외 빌드 주소 붙여넣기 (Mobalytics 한글/영문 · Maxroll · poe.ninja · PoE2DB)
+        </label>
         <div className="guide-actions">
-          <input className="input" id="guide-source-url" aria-label="해외 가이드 URL" type="url" placeholder="https://maxroll.gg/poe2/…"
-            value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button type="button" className="btn" disabled={!!busy || !url.trim()} onClick={() => importText(true)}>URL 가져오기</button>
+          <input
+            className="input"
+            id="guide-source-url"
+            aria-label="해외 가이드 URL"
+            type="url"
+            placeholder="예: https://mobalytics.gg/ko/poe-2/builds/... 또는 https://maxroll.gg/poe2/..."
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!!busy || !url.trim()}
+            onClick={() => importText(true)}
+          >
+            <Upload size={13} />
+            링크 바로 가져오기
+          </button>
         </div>
-        <label className="field-label" htmlFor="guide-source-text">가이드 본문</label>
-        <textarea id="guide-source-text" ref={paste} className="textarea" rows={3} value={draft}
-          onChange={(e) => setDraft(e.target.value)} placeholder="사이트의 가이드 본문, HTML 또는 마크다운을 붙여넣으세요." />
-        <div className="guide-actions">
-          <button type="button" className="btn btn-primary" disabled={!!busy || !draft.trim()} onClick={() => importText(false)}>붙여넣은 가이드 분석</button>
-          {busy && <span role="status">{busy}…</span>}
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {storageError && <p role="alert">기기에 저장할 공간이 없습니다. 지금 보이는 진행 상태는 창을 닫으면 사라집니다.</p>}
-        {guide && progress && <article className="guide-result">
-          <h3>{guide.title}</h3>
-          {progress.sourceUrl && <small>{progress.sourceUrl}</small>}
-          {guide.classId && <p>{[guide.classId, guide.ascendancyId].filter(Boolean).join(' · ')}</p>}
-          {guide.stages.map((s) => <fieldset key={s.id} disabled={!!busy} className="guide-stage">
-            <legend>{s.title}</legend>
-            {s.gems.length === 0 && <span>이 구간에서 확인된 젬이 없습니다.</span>}
-            {s.gems.map((gem) => {
-              const linked = s.gems.find((g) => g.kind === 'active' && g.id === gem.linkedTo);
-              const hints = gem.kind === 'active' && guideBundle
-                ? recommendedGuideSupports(gem.id, s.gems.filter(g => g.linkedTo === gem.id).map(g => g.id), guideBundle.gems)
-                : [];
-              return <Fragment key={gem.key}><label className="guide-gem">
-                <input type="checkbox" aria-label={`${s.title} ${gem.nameKo} 장착`} checked={progress.checked.includes(gem.key)}
-                  onChange={() => changeMark('checked', gem.key)} />
-                <span>{gem.nameKo}</span>
-                {gem.nameEn !== gem.nameKo && <small lang="en">{gem.nameEn}</small>}
-                {linked && <small>{linked.nameKo} 보조</small>}
-              </label>
-                {hints.length > 0 && <details className="guide-recommended">
-                  <summary>{gem.nameKo} · 게임 추천 보조젬</summary>
-                  <p>{hints.join(' · ')}</p>
-                </details>}
-              </Fragment>;
-            })}
-          </fieldset>)}
-          {guide.passives.length > 0 && <p>패시브 · {guide.passives.map((p) => p.nameKo).join(' · ')}</p>}
-          {guide.options.length > 0 && <section aria-label="가이드 장비 옵션">
-            <h4>장비 옵션</h4>
-            <p className="panel-hint">상점에서 찾을 옵션에 별표를 표시하세요. 선택한 언어로 확인된 옵션을 250자까지 담습니다.</p>
-            {guide.options.map((o) => <button type="button" disabled={!!busy} key={o.id} className="guide-option"
-              aria-label={`${o.slot} ${o.textKo ?? o.textEn} 별표`} aria-pressed={progress.starred.includes(o.id)}
-              onClick={() => changeMark('starred', o.id)}>
-              <Star size={15} fill={progress.starred.includes(o.id) ? 'currentColor' : 'none'} />
-              <small>{o.slot}</small><span>{o.textKo ?? o.textEn}</span>
-            </button>)}
-            <fieldset className="guide-actions guide-language"><legend>정규식 언어</legend>
-              {(['ko', 'en'] as const).map((value) => <label key={value}><input type="radio" name="guide-regex-lang"
-                checked={language === value} onChange={() => setLanguage(value)} /> {value === 'ko' ? '한국어' : '영어'}</label>)}
-            </fieldset>
-            <output className="regex-output-box">{regex || '표시할 검색어가 없습니다.'}</output>
-            <div className="guide-actions"><small>{regex.length} / 250자</small>
-              <button type="button" className="btn btn-sm" disabled={!regex || !!busy} onClick={() => store.saveRegexQuickslot({
-                nameKo: guide.title, mode: 'vendor', clientLang: language, regex,
-              })}>정규식 퀵슬롯 저장</button>
+
+        {urlHints && (
+          <div className="detected-pill-row" role="status" style={{ marginTop: 6 }}>
+            <CheckCircle2 size={14} style={{ color: 'var(--jade)' }} />
+            <span>
+              <strong>{urlHints.hostLabel}</strong> 링크 인식됨
+              {urlHints.weaponSet ? ` · 무기 세트 ${urlHints.weaponSet}` : ''}
+              {urlHints.variantId ? ` · 변형(${urlHints.variantId})` : ''}
+            </span>
+          </div>
+        )}
+
+        <details style={{ marginTop: 8 }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            링크가 막혔다면? 페이지 글 복사해서 붙여넣기 (또는 .build 파일 끌어다 놓기)
+          </summary>
+          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label className="field-label" htmlFor="guide-source-text">가이드 본문 붙여넣기</label>
+            <textarea
+              id="guide-source-text"
+              ref={paste}
+              className="textarea"
+              rows={3}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="웹페이지에서 Ctrl+A → Ctrl+C 한 내용을 그대로 붙여넣으세요."
+            />
+            <div className="guide-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!!busy || !draft.trim()}
+                onClick={() => importText(false)}
+              >
+                붙여넣은 본문 분석
+              </button>
             </div>
-          </section>}
-          <details><summary>가이드 본문 · 용어 대조</summary>
-            <p className="guide-prose">{guide.body}</p>
-            {guide.glossary.length > 0 && <dl>{guide.glossary.map(({ en, ko }) =>
-              <div key={en}><dt lang="en">{en}</dt><dd>{ko}</dd></div>)}</dl>}
-            {store.aiSettings.provider === 'local_coach'
-              ? <button type="button" className="btn btn-sm" onClick={() => store.setAiConnectionModalOpen(true)}>번역용 AI 연결</button>
-              : <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void run('번역 중', async (signal) => {
-                const translation = await translateGuideText(guide.body, guide.glossary.map(({ en, ko }) => [en, ko]), store.aiSettings, signal);
-                if (!signal.aborted) update({ ...progress, translation });
-              })}>연결한 AI로 본문 번역</button>}
-            {progress.translation && <p className="guide-prose">{progress.translation}</p>}
-          </details>
-          <div className="guide-actions">
-            <label>빌드 클래스 <select className="select" value={classId} disabled={!!busy} onChange={(e) => chooseClass(e.target.value)}>
-              <option value="" disabled>클래스 선택</option>
-              {guideBundle?.tree.version === '0_5' && <><option value="Duelist">듀얼리스트</option><option value="Shadow">쉐도우</option></>}
-              {guideBundle?.tree.classes.map((c) => <option key={c.id} value={c.id}>{c.nameKo}</option>)}
-            </select></label>
-            {guide.stages.length > 1 && <label>워크스테이션 구간 <select className="select" value={stage?.id ?? ''} onChange={(e) => setStageChoice(e.target.value)}>
-              {guide.stages.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-            </select></label>}
           </div>
-          <div className="guide-actions">
-            <button type="button" className="btn btn-primary" disabled={!!busy || !guideBundle?.tree.classes.some(c => c.id === classId) || !guideStageHasCalculableSkill(stage, guideBundle)}
-              onClick={() => {
-                if (!stage || !guideBundle) return;
-                const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
-                if (state && store.createBlankBuildInVault(state.buildName, state)) store.setBuildSubTab('skills');
-              }}>새 PoB2 빌드로 열기</button>
-            <button type="button" className="btn" disabled={!!busy || !classId || !guideBundle} onClick={() => {
-              const output = asOfficial();
-              if (output) onEdit(output);
-            }}>.build 편집기로 보내기</button>
-            <button type="button" className="btn" disabled={!!busy || !classId || !guideBundle} onClick={() => {
-              const output = asOfficial();
-              if (output) void store.saveOfficialBuildToDisk(`guide-${crypto.randomUUID()}.build`, output);
-            }}>인게임 .build 저장</button>
-          </div>
-        </article>}
+        </details>
+
+        {busy && <span role="status" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{busy}…</span>}
+        {error && <p role="alert" style={{ color: 'var(--crimson)', fontSize: 12.5 }}>{error}</p>}
+        {storageError && (
+          <p role="alert">기기에 저장할 공간이 없습니다. 지금 보이는 진행 상태는 창을 닫으면 사라집니다.</p>
+        )}
+
+        {guide && progress && (
+          <article className="guide-result">
+            <h3>{guide.title}</h3>
+            {progress.sourceUrl && <small>{progress.sourceUrl}</small>}
+            {classLabelKo && <p>{classLabelKo}</p>}
+            {guide.stages.map((s) => (
+              <fieldset key={s.id} disabled={!!busy} className="guide-stage">
+                <legend>{s.title}</legend>
+                {s.gems.length === 0 && <span>이 구간에서 확인된 스킬 젬이 없습니다.</span>}
+                {s.gems.map((gem) => {
+                  const linked = s.gems.find((g) => g.kind === 'active' && g.id === gem.linkedTo);
+                  const hints =
+                    gem.kind === 'active' && guideBundle
+                      ? recommendedGuideSupports(
+                          gem.id,
+                          s.gems.filter((g) => g.linkedTo === gem.id).map((g) => g.id),
+                          guideBundle.gems,
+                        )
+                      : [];
+                  return (
+                    <Fragment key={gem.key}>
+                      <label className="guide-gem">
+                        <input
+                          type="checkbox"
+                          aria-label={`${s.title} ${gem.nameKo} 장착`}
+                          checked={progress.checked.includes(gem.key)}
+                          onChange={() => changeMark('checked', gem.key)}
+                        />
+                        <span>{gem.nameKo}</span>
+                        {gem.nameEn !== gem.nameKo && <small lang="en">{gem.nameEn}</small>}
+                        {linked && <small>{linked.nameKo} 보조</small>}
+                      </label>
+                      {hints.length > 0 && (
+                        <details className="guide-recommended">
+                          <summary>{gem.nameKo} · 게임 추천 보조젬</summary>
+                          <p>{hints.join(' · ')}</p>
+                        </details>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </fieldset>
+            ))}
+            {guide.passives.length > 0 && <p>주요 패시브 · {guide.passives.map((p) => p.nameKo).join(' · ')}</p>}
+            {guide.options.length > 0 && (
+              <section aria-label="가이드 장비 옵션">
+                <h4>장비 옵션 · 상점 검색어 만들기</h4>
+                <p className="panel-hint">
+                  상점에서 찾을 옵션에 별표를 누르면 게임 상점 검색창에 바로 붙여넣을 수 있는 검색어를 만들어 드립니다.
+                </p>
+                {guide.options.map((o) => (
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    key={o.id}
+                    className="guide-option"
+                    aria-label={`${o.slot} ${o.textKo ?? o.textEn} 별표`}
+                    aria-pressed={progress.starred.includes(o.id)}
+                    onClick={() => changeMark('starred', o.id)}
+                  >
+                    <Star size={15} fill={progress.starred.includes(o.id) ? 'currentColor' : 'none'} />
+                    <small>{o.slot}</small>
+                    <span>{o.textKo ?? o.textEn}</span>
+                  </button>
+                ))}
+                <fieldset className="guide-actions guide-language">
+                  <legend>게임 언어</legend>
+                  {(['ko', 'en'] as const).map((value) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name="guide-regex-lang"
+                        checked={language === value}
+                        onChange={() => setLanguage(value)}
+                      />{' '}
+                      {value === 'ko' ? '한국어 클라이언트' : '영문 클라이언트'}
+                    </label>
+                  ))}
+                </fieldset>
+                <output className="regex-output-box">{regex || '별표한 옵션이 여기에 상점 검색어로 만들어집니다.'}</output>
+                <div className="guide-actions">
+                  <small>{regex.length} / 250자</small>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!regex || !!busy}
+                    onClick={() =>
+                      store.saveRegexQuickslot({
+                        nameKo: guide.title,
+                        mode: 'vendor',
+                        clientLang: language,
+                        regex,
+                      })
+                    }
+                  >
+                    상점 검색어 저장
+                  </button>
+                </div>
+              </section>
+            )}
+            <details>
+              <summary>가이드 원문 · 한영 용어 대조</summary>
+              <p className="guide-prose">{guide.body}</p>
+              {guide.glossary.length > 0 && (
+                <dl>
+                  {guide.glossary.map(({ en, ko }) => (
+                    <div key={en}>
+                      <dt lang="en">{en}</dt>
+                      <dd>{ko}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {store.aiSettings.provider === 'local_coach' ? (
+                <button type="button" className="btn btn-sm" onClick={() => store.setAiConnectionModalOpen(true)}>
+                  번역용 AI 연결하기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!!busy}
+                  onClick={() =>
+                    void run('번역 중', async (signal) => {
+                      const translation = await translateGuideText(
+                        guide.body,
+                        guide.glossary.map(({ en, ko }) => [en, ko]),
+                        store.aiSettings,
+                        signal,
+                      );
+                      if (!signal.aborted) update({ ...progress, translation });
+                    })
+                  }
+                >
+                  연결한 AI로 한글 번역
+                </button>
+              )}
+              {progress.translation && <p className="guide-prose">{progress.translation}</p>}
+            </details>
+
+            <div className="guide-actions">
+              <label>
+                직업 선택{' '}
+                <select className="select" value={classId} disabled={!!busy} onChange={(e) => chooseClass(e.target.value)}>
+                  <option value="" disabled>직업을 고르세요</option>
+                  {guideBundle?.tree.version === '0_5' && (
+                    <>
+                      <option value="Duelist">듀얼리스트</option>
+                      <option value="Shadow">쉐도우</option>
+                    </>
+                  )}
+                  {guideBundle?.tree.classes.map((c) => (
+                    <option key={c.id} value={c.id}>{c.nameKo}</option>
+                  ))}
+                </select>
+              </label>
+              {guide.stages.length > 1 && (
+                <label>
+                  적용할 육성 구간{' '}
+                  <select className="select" value={stage?.id ?? ''} onChange={(e) => setStageChoice(e.target.value)}>
+                    {guide.stages.map((s) => (
+                      <option key={s.id} value={s.id}>{s.title}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <div className="guide-actions" style={{ alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!canOpenAsBuild}
+                title={!canOpenAsBuild ? '직업을 선택하고 스킬 젬이 있는 구간을 고르면 바로 열 수 있습니다.' : undefined}
+                onClick={() => {
+                  if (!stage || !guideBundle) return;
+                  const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
+                  const output = asOfficial();
+                  if (output) onEdit(output);
+                  if (state) {
+                    const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;
+                    if (store.createBlankBuildInVault(withWs.buildName, withWs)) {
+                      store.setBuildSubTab('tree');
+                    }
+                  }
+                }}
+              >
+                <Sparkles size={13} />
+                내 빌드로 바로 열기
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={!!busy || !classId || !guideBundle}
+                onClick={() => {
+                  const output = asOfficial();
+                  if (output) {
+                    onEdit(output);
+                    void store.saveOfficialBuildToDisk(safeKoreanFileName(guide.title, '.build'), output);
+                  }
+                }}
+              >
+                <Download size={13} />
+                인게임 .build 파일로 저장
+              </button>
+              {!canOpenAsBuild && !busy && (
+                <span className="panel-hint">
+                  {!classId ? '먼저 위에서 직업을 선택해 주세요.' : '이 구간에 스킬 젬이 없어 인게임 .build로만 저장할 수 있습니다.'}
+                </span>
+              )}
+            </div>
+          </article>
+        )}
       </div>
     </section>
   );

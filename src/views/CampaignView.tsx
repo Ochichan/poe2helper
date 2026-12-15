@@ -102,7 +102,8 @@ export function CampaignView({ store }: CampaignViewProps) {
     setManualAct(currentGuide.act);
     setManualId(currentGuide.id);
   }, [autoFollow, currentGuide]);
-  const selectedAct = autoFollow && currentGuide ? currentGuide.act : manualAct;
+  const selectedAct = manualId || (currentGuide && manualAct !== currentGuide.act) ? manualAct : autoFollow && currentGuide ? currentGuide.act : manualAct;
+  const isPreviewingOtherAct = Boolean(autoFollow && currentGuide && (selectedAct !== currentGuide.act || (manualId && manualId !== currentGuide.id)));
   const zones = useMemo(() => campaignZonesForAct(selectedAct, store.campaignSteps), [selectedAct, store.campaignSteps]);
   const browseGuide = autoFollow && currentGuide ? currentGuide : zones.find((zone) => zone.id === manualId) ?? zones[0];
   const preview = selectedAct === 5 || selectedAct === 6 ? CAMPAIGN_PREVIEW_NOTES[selectedAct] : null;
@@ -119,7 +120,6 @@ export function CampaignView({ store }: CampaignViewProps) {
   function browseAct(act: CampaignRewardStep['act']) {
     setManualAct(act);
     setManualId('');
-    if (autoFollow) setFollow(false);
   }
 
   const visibleSteps = useMemo(
@@ -292,10 +292,22 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
             </header>
             <div className="panel-body">
-              {currentGuide ? <ZoneGuideDetails guide={currentGuide} store={store} /> :
-                <span className="panel-hint">{store.currentZone === '로그 감시 대기 중'
-                  ? '구역 진입 로그를 기다리는 중입니다. 아래에서 막과 구역을 선택할 수 있습니다.'
-                  : '등록된 구역 가이드가 없습니다.'}</span>}
+              {currentGuide ? <ZoneGuideDetails guide={currentGuide} store={store} /> : (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span className="panel-hint">
+                    {!store.logWatchActive
+                      ? '게임 자동 연동이 꺼져 있습니다. 아래에서 막과 구역을 직접 골라 보거나 연동을 켜면 현재 구역이 자동 표시됩니다.'
+                      : store.currentZone === '로그 감시 대기 중'
+                        ? 'PoE 2에서 구역을 이동하면 이곳에 자동으로 동선과 보상이 표시됩니다.'
+                        : '이 구역에 등록된 별도 동선 가이드가 없습니다.'}
+                  </span>
+                  {!store.logWatchActive && (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
+                      게임 자동 연동 켜기
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
@@ -333,19 +345,30 @@ export function CampaignView({ store }: CampaignViewProps) {
             <p>{preview.text}</p><a className="campaign-guide-source" href={preview.sourceUrl} target="_blank" rel="noreferrer">발표 자료 ↗</a>
           </aside>}
           {zones.length > 0 && <section className="panel panel-body campaign-browser" aria-label="선택한 구역 안내">
-            <label>{selectedAct}막 구역
-              <select className="select" aria-label="살펴볼 구역" value={browseGuide?.id ?? ''}
-                onChange={(e) => {
-                  setManualAct(selectedAct);
-                  setManualId(e.target.value);
-                  if (autoFollow) setFollow(false);
-                }}>
-                {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.zoneKo}{zone.kind === 'custom' ? ' · 내 메모' : ''}</option>)}
-              </select>
-            </label>
-            {browseGuide && (browseGuide.id !== currentGuide?.id
-              ? <ZoneGuideDetails guide={browseGuide} store={store} />
-              : <span className="panel-hint">현재 머무는 구역입니다. 위에서 동선과 보상을 확인하세요.</span>)}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <label>{selectedAct}막 구역
+                <select className="select" aria-label="살펴볼 구역" value={browseGuide?.id ?? ''}
+                  onChange={(e) => {
+                    setManualAct(selectedAct);
+                    setManualId(e.target.value);
+                  }}>
+                  {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.zoneKo}{zone.kind === 'custom' ? ' · 내 메모' : ''}</option>)}
+                </select>
+              </label>
+              {isPreviewingOtherAct && currentGuide && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => {
+                    setManualAct(currentGuide.act);
+                    setManualId('');
+                  }}
+                >
+                  내 현재 구역({currentGuide.zoneKo})으로 돌아가기
+                </button>
+              )}
+            </div>
+            {browseGuide && <ZoneGuideDetails guide={browseGuide} store={store} />}
           </section>}
 
           {draftAct && (
@@ -475,11 +498,11 @@ export function CampaignView({ store }: CampaignViewProps) {
               <span className="kpi-meta">평균 맵 소요 {formatDuration(atlas.avgMapSec)}</span>
             </div>
             <div className="metric-cell">
-              <span className="kpi-label">은신처 체류율 (용암 지표)</span>
+              <span className="kpi-label">마을 대기 비율</span>
               <span className={`kpi-value ${atlas.hideoutLavaPct <= 20 ? 'jade' : 'gold'}`}>
                 {atlas.hideoutLavaPct}%
               </span>
-              <span className="kpi-meta">평균 정비 {formatDuration(atlas.avgHideoutSec)} · 목표 20% 이하</span>
+              <span className="kpi-meta">평균 정비 {formatDuration(atlas.avgHideoutSec)} · 권장 20% 이하</span>
             </div>
             <div className="metric-cell">
               <span className="kpi-label">현재 구역 · 체류 시간</span>
@@ -571,7 +594,18 @@ export function CampaignView({ store }: CampaignViewProps) {
                 <h2 className="panel-title">최근 아틀라스 기록</h2>
                 <span className="panel-hint">최근 {store.mapRuns.slice(0, 8).length}회 전체</span>
               </div>
-              <div className="panel-grow">
+              <div className="panel-grow table-x-scroll">
+                {store.mapRuns.length === 0 ? (
+                  <div className="empty-state-box">
+                    <strong>기록된 맵 사냥 회차가 없습니다.</strong>
+                    <span>게임 자동 연동을 켜고 맵을 돌면 소요 시간과 사망이 자동으로 기록됩니다.</span>
+                    {!store.logWatchActive && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
+                        게임 자동 연동 켜기
+                      </button>
+                    )}
+                  </div>
+                ) : (
                 <table className="data-table compact">
                   <thead>
                     <tr>
@@ -596,15 +630,23 @@ export function CampaignView({ store }: CampaignViewProps) {
                     ))}
                   </tbody>
                 </table>
+                )}
               </div>
               <div className="panel-footer">
-                <span>Client.txt 구역 입장 로그 자동 집계</span>
+                <span>{store.logWatchActive ? '게임 자동 연동으로 기록 중' : '게임 자동 연동 대기 중'}</span>
                 <span className="num">사망 없이 귀환 {store.mapRuns.filter((r) => r.deaths === 0).length}/{store.mapRuns.length}</span>
               </div>
             </section>
           </div>
 
-          <MapProfitDashboard store={store} />
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              상세 파밍 수익 대시보드 · 전략 A/B 비교 & 드롭 정산
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <MapProfitDashboard store={store} />
+            </div>
+          </details>
 
           <section className="panel" aria-label="1.0 아틀라스 석판 단계별 가이드">
             <div className="panel-header">

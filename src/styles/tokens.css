@@ -33,10 +33,11 @@
   --border-strong: #48546d;
 
   --text-primary: #f5f2ec;
-  --text-secondary: #e2e8f4;
-  --text-muted: #c6d0e3;
+  --text-secondary: #cfd8e8;
+  --text-muted: #98a6bf;
   --text-on-gold: #12100a;
   --text-on-jade: #091510;
+  --font-scale: 1;
 
   --gold: #d4a853;
   --gold-bright: #e4bd6e;

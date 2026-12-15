@@ -282,37 +282,42 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                 <tbody>
                   {[
                     {
-                      label: myReport.calculation.completeDpsAvailable ? '표시 DPS' : '표시 DPS (부분 계산)',
+                      label: myReport.calculation.completeDpsAvailable ? '표시 DPS' : '표시 DPS (정밀 계산 대기)',
                       mine: myReport.effectiveDps,
                       median: benchmarkRow.median.dps,
                       unit: '',
+                      needsFullCalc: true,
                     },
                     {
                       label: '유효 생명력 (EHP)',
                       mine: myReport.overallEhp,
                       median: benchmarkRow.median.ehp,
                       unit: '',
+                      needsFullCalc: true,
                     },
                     {
                       label: '최대 생명력',
                       mine: myReport.totalLife,
                       median: benchmarkRow.median.life,
                       unit: '',
+                      needsFullCalc: false,
                     },
                     {
                       label: '에너지 보호막 (ES)',
                       mine: myReport.totalEs,
                       median: benchmarkRow.median.es,
                       unit: '',
+                      needsFullCalc: false,
                     },
                     {
                       label: '원소 저항',
                       mine: myReport.eleResPct,
                       median: benchmarkRow.median.eleResPct,
                       unit: '%',
+                      needsFullCalc: false,
                     },
                   ].map((row) => {
-                    const mine = myReport.calculation.completeDpsAvailable ? row.mine : null;
+                    const mine = myReport.calculation.completeDpsAvailable || !row.needsFullCalc ? row.mine : null;
                     const delta = formatDelta(mine, row.median, row.unit);
                     return (
                       <tr key={row.label}>

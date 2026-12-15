@@ -301,6 +301,15 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
           </div>
 
           <div className="cheat-sections">
+            {pinsOnly && sheetPins.length === 0 && (
+              <div className="empty-state-box" style={{ gridColumn: '1 / -1' }}>
+                <strong>아직 고정한 공략 항목이 없습니다</strong>
+                <span>각 카드 오른쪽의 핀 버튼을 눌러 자주 확인하는 보스 패턴이나 레시피를 고정해 두세요.</span>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => setPinsOnly(false)}>
+                  전체 공략 다시 보기
+                </button>
+              </div>
+            )}
             {!pinsOnly && !craftingHits.length && ['conquerors', 'expedition', 'delirium'].includes(sheet.id) && (
               <CraftingReference key={sheet.id} initialMode={sheet.id === 'delirium' ? 'emotion' : 'alloy'} />
             )}

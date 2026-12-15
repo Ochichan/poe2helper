@@ -323,7 +323,7 @@ describe('Live Market Auto-Tiering & Build-Aware Injection (WP-07 & WP-08)', () 
     expect(previewHtml).toContain('Divine Orb');
 
     const panelHtml = renderToStaticMarkup(React.createElement(OfficialLaunchFilterPanel, { onCopy: async () => true }));
-    expect(panelHtml).toContain('5단계 고도화 .filter 다운로드');
+    expect(panelHtml).toContain('.filter 다운로드');
     expect(panelHtml).toContain('기존 .filter 파일 불러오기');
   });
 });

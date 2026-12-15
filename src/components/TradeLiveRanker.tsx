@@ -338,9 +338,11 @@ export function TradeLiveRanker({
   };
 
   const handleCopyWhisper = async (candidate: RankedTrade2Candidate) => {
-    const whisper =
-      candidate.listing.whisper ??
-      `@${candidate.listing.accountName} Hi, I would like to buy your ${candidate.listing.name} listed for ${candidate.listing.priceAmount} ${candidate.listing.priceCurrency} in ${store.selectedLeague}`;
+    const fallbackWhisper =
+      realm === 'kakao'
+        ? `@${candidate.listing.accountName} 안녕하세요, ${store.selectedLeague} 리그의 ${candidate.listing.name} (${candidate.listing.priceAmount} ${candidate.listing.priceCurrency}) 구매하고 싶습니다.`
+        : `@${candidate.listing.accountName} Hi, I would like to buy your ${candidate.listing.name} listed for ${candidate.listing.priceAmount} ${candidate.listing.priceCurrency} in ${store.selectedLeague}`;
+    const whisper = candidate.listing.whisper ?? fallbackWhisper;
     const ok = await writeClipboard(whisper);
     store.pushToast(
       ok ? 'jade' : 'crimson',
@@ -364,11 +366,12 @@ export function TradeLiveRanker({
 
   const saveCurrentSearch = () => {
     if (!(maxExalt > 0)) return;
+    const objectiveKo = objective === 'dps' ? 'DPS 우선' : objective === 'ehp' ? '생존 우선' : '종합';
     const id = [store.selectedLeague, slotId, objective, priceCurrency, realm].join(':');
     try {
       const next = saveTradeSearchPreset({
         id,
-        nameKo: `${GEAR_SLOT_LABELS_KO[slotId]} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'} · ${objective}`,
+        nameKo: `${GEAR_SLOT_LABELS_KO[slotId]} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'} · ${objectiveKo}`,
         league: store.selectedLeague,
         slotId,
         objective,
@@ -504,64 +507,69 @@ export function TradeLiveRanker({
 
         {/* Stat Weights Table with user-editable toggle & weight */}
         {computingWeights && !weightsReport ? (
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>PoB2 부위별 한계 효율 계산 중…</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>내 빌드에 맞는 부위별 옵션 효율을 계산하는 중…</div>
         ) : (
-          <div className="table-x-scroll">
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>포함</th>
-                  <th>옵션</th>
-                  <th className="right">DPS 가중치</th>
-                  <th className="right">EHP 가중치</th>
-                  <th className="right">거래소 가중값</th>
-                </tr>
-              </thead>
-              <tbody>
-                {effectiveWeights.slice(0, 8).map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={row.enabled}
-                        aria-label={`${row.labelKo} 검색 포함`}
-                        onChange={(e) =>
-                          setCustomWeights((prev) => ({
-                            ...prev,
-                            [row.id]: { enabled: e.target.checked, weight: row.weight },
-                          }))
-                        }
-                      />
-                    </td>
-                    <td className="cell-strong">{row.labelKo}</td>
-                    <td className="right num" style={{ color: row.dpsGainPct > 0 ? 'var(--gold-bright)' : 'var(--text-muted)' }}>
-                      {fmtSigned(row.dpsGainPct)}%
-                    </td>
-                    <td className="right num" style={{ color: row.ehpGainPct > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
-                      {fmtSigned(row.ehpGainPct)}%
-                    </td>
-                    <td className="right">
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0}
-                        className="input num"
-                        style={{ width: 68, padding: '2px 6px', fontSize: 12, textAlign: 'right' }}
-                        aria-label={`${row.labelKo} 가중값`}
-                        value={row.weight}
-                        onChange={(e) =>
-                          setCustomWeights((prev) => ({
-                            ...prev,
-                            [row.id]: { enabled: row.enabled, weight: Math.max(0, Number(e.target.value) || 0) },
-                          }))
-                        }
-                      />
-                    </td>
+          <details open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              세부 옵션별 가중치 미세 조정 ({effectiveWeights.filter((r) => r.enabled).length}개 옵션 자동 선택됨 · 선택)
+            </summary>
+            <div className="table-x-scroll" style={{ marginTop: 8 }}>
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>포함</th>
+                    <th>옵션</th>
+                    <th className="right">공격 기여</th>
+                    <th className="right">생존 기여</th>
+                    <th className="right">거래소 가중값</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {effectiveWeights.slice(0, 8).map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={row.enabled}
+                          aria-label={`${row.labelKo} 검색 포함`}
+                          onChange={(e) =>
+                            setCustomWeights((prev) => ({
+                              ...prev,
+                              [row.id]: { enabled: e.target.checked, weight: row.weight },
+                            }))
+                          }
+                        />
+                      </td>
+                      <td className="cell-strong">{row.labelKo}</td>
+                      <td className="right num" style={{ color: row.dpsGainPct > 0 ? 'var(--gold-bright)' : 'var(--text-muted)' }}>
+                        {fmtSigned(row.dpsGainPct)}%
+                      </td>
+                      <td className="right num" style={{ color: row.ehpGainPct > 0 ? 'var(--jade)' : 'var(--text-muted)' }}>
+                        {fmtSigned(row.ehpGainPct)}%
+                      </td>
+                      <td className="right">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          className="input num"
+                          style={{ width: 68, padding: '2px 6px', fontSize: 12, textAlign: 'right' }}
+                          aria-label={`${row.labelKo} 가중값`}
+                          value={row.weight}
+                          onChange={(e) =>
+                            setCustomWeights((prev) => ({
+                              ...prev,
+                              [row.id]: { enabled: row.enabled, weight: Math.max(0, Number(e.target.value) || 0) },
+                            }))
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         )}
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -621,16 +629,25 @@ export function TradeLiveRanker({
           </div>
         )}
 
+        {ranked.length === 0 && !searching && !searchError && !desktopNoticeUrl && (
+          <div className="empty-state-box">
+            <strong>바꾸고 싶은 부위와 예산만 고르고 검색해 보세요</strong>
+            <span>
+              위 <strong>실제 매물 검색 &amp; PoB2 실측 순위</strong> 버튼을 누르면 내 캐릭터에 직접 끼워 봤을 때 가장 효율이 좋은 거래소 매물을 순서대로 보여줍니다.
+            </span>
+          </div>
+        )}
+
         {ranked.length > 0 && (
           <div style={{ display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <span className="panel-hint">
-                4목적 파레토 프론티어 (DPS · EHP · 방어/저항 · 비용): Rank-1{' '}
+                최적 추천 후보 (공격·생존·저항·가성비 종합 상위):{' '}
                 <strong>{[...paretoInfoById.values()].filter((p) => p.paretoRank === 1).length}건</strong> / 전체 {ranked.length}건
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
                 <input type="checkbox" checked={paretoOnly} onChange={(e) => setParetoOnly(e.target.checked)} />
-                파레토 Rank-1 후보만 보기
+                핵심 추천 매물만 보기
               </label>
             </div>
             <div className="table-x-scroll">
@@ -639,10 +656,10 @@ export function TradeLiveRanker({
                   <tr>
                     <th>순위 · 매물</th>
                     <th className="right">가격</th>
-                    <th className="right">+DPS%</th>
-                    <th className="right">+EHP%</th>
-                    <th className="right">효율(DPS%/Ex)</th>
-                    <th>요구/저항</th>
+                    <th className="right">공격 변화</th>
+                    <th className="right">생존 변화</th>
+                    <th className="right">가성비 (딜%/엑잘)</th>
+                    <th>착용 조건</th>
                     <th className="right">작업</th>
                   </tr>
                 </thead>
@@ -656,12 +673,12 @@ export function TradeLiveRanker({
                         <span>#{index + 1} {cand.listing.name}</span>
                         {pareto?.paretoRank === 1 && (
                           <span className="tag tag-gold">
-                            파레토 #1 · {pareto.profileTag === 'dps' ? '공격' : pareto.profileTag === 'defense' ? '생존' : pareto.profileTag === 'budget' ? '가성비' : '균형'}
+                            추천 · {pareto.profileTag === 'dps' ? '딜 최고' : pareto.profileTag === 'defense' ? '생존 최고' : pareto.profileTag === 'budget' ? '가성비 최고' : '균형 추천'}
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {cand.listing.baseType} · iLvl {cand.listing.ilvl} ·{' '}
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {cand.listing.baseType} · 아이템 Lv.{cand.listing.ilvl} ·{' '}
                         {cand.listing.securable ? '즉시구매' : '귓속말'}
                       </div>
                     </td>
@@ -695,27 +712,27 @@ export function TradeLiveRanker({
                         <button
                           type="button"
                           className="btn btn-sm"
-                          title="공홈 열기"
+                          title="공식 거래소 검색 페이지 열기"
                           onClick={() => void openAllowedExternalUrl(browserUrl)}
                         >
-                          <ExternalLink size={12} />
+                          <ExternalLink size={12} /> 거래소
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm"
-                          title="귓속말 복사"
+                          title="구매 귓속말 복사"
                           onClick={() => void handleCopyWhisper(cand)}
                         >
-                          <Copy size={12} />
+                          <Copy size={12} /> 귓속말
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"
-                          title="장바구니 후보 추가"
+                          title={cand.eligibilityStatus !== 'satisfied' ? (cand.requirementNote ?? '능력치 요구가 부족합니다') : '장바구니에 담기'}
                           disabled={cand.eligibilityStatus !== 'satisfied'}
                           onClick={() => handleAddCandidateToCart(cand)}
                         >
-                          <ShoppingCart size={12} />
+                          <ShoppingCart size={12} /> 담기
                         </button>
                       </div>
                     </td>
@@ -730,7 +747,7 @@ export function TradeLiveRanker({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 600 }}>
                     <Sparkles size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                    파레토 다부위 예산 번들 ({multiSlotParetoBundle.items.length}부위 · 총 {multiSlotParetoBundle.totalCostEx} Ex / 잔여 {multiSlotParetoBundle.remainingBudgetEx} Ex)
+                    예산 맞춤 다부위 추천 조합 ({multiSlotParetoBundle.items.length}부위 · 총 {multiSlotParetoBundle.totalCostEx} 엑잘 / 남은 예산 {multiSlotParetoBundle.remainingBudgetEx} 엑잘)
                   </div>
                   <button
                     type="button"
@@ -745,11 +762,11 @@ export function TradeLiveRanker({
                         }
                       }
                       if (added > 0) {
-                        store.pushToast('jade', `파레토 번들 ${added}건 장바구니 반영`, `총 ${multiSlotParetoBundle.totalCostEx} Ex`);
+                        store.pushToast('jade', `추천 조합 ${added}건 장바구니에 담기 완료`, `총 ${multiSlotParetoBundle.totalCostEx} 엑잘`);
                       }
                     }}
                   >
-                    <ShoppingCart size={12} /> 번들 전체 장바구니 추가
+                    <ShoppingCart size={12} /> 추천 조합 한 번에 담기
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>

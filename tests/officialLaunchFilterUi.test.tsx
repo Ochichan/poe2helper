@@ -17,12 +17,12 @@ describe('official launch filter panel', () => {
   it('renders the editable preset, preview, validation and user-initiated filter export controls', () => {
     const html = renderToStaticMarkup(<OfficialLaunchFilterPanel onCopy={async () => true} />);
 
-    expect(html).toContain('1.0 아이템 필터 편집·미리보기');
+    expect(html).toContain('1.0 아이템 필터 편집기 · 미리보기');
     expect(html).toContain('입문 프리셋');
     expect(html).toContain('일반 프리셋');
     expect(html).toContain('엄격 프리셋');
     expect(html).toContain('드롭 미리보기');
-    expect(html).toContain('검증된 .filter 다운로드');
+    expect(html).toContain('.filter 파일 다운로드');
     expect(html).toContain('실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며');
   });
 });
