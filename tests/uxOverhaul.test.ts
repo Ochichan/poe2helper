@@ -19,6 +19,7 @@ import { detectPoe1PobInput, isPoe1PobXml } from '../src/engine/pob2XmlCodec';
 import { computeMapRunAnalytics } from '../src/engine/mapRunAnalytics';
 import { simulatePartySynergy } from '../src/engine/partyPobSim';
 import { runAiTurn } from '../src/ai/orchestrator';
+import { buildIncompleteBuildShortlist } from '../src/engine/listingVerification';
 import { shopIntent } from '../src/ai/shopTool';
 import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 import { createAppStartupPob2State } from '../src/data/pob2Defaults';
@@ -822,5 +823,59 @@ Spark - Arcane Tempo
     expect(fireOnly.allyFireMaxResBonusPct).toBe(3);
     expect(fireOnly.allyColdMaxResBonusPct).toBe(0);
     expect(fireOnly.allyLightningMaxResBonusPct).toBe(0);
+
+    // PR #88 Bugbot fixes: incomplete-build shortlist respects MAX_PRECISE_CANDIDATES (6),
+    // excludes dropped/unprepared listing IDs, omits empty baseline, and preserves singles + original picks.
+    const mkCandidate = (id: string, slotId: 'helmet' | 'boots' | 'gloves' | 'belt' | 'ring_1' | 'amulet', priceEx: number) => ({
+      id,
+      slotId,
+      priceEx,
+      league: 'Conquerors',
+      observedAt: '2026-12-16T00:00:00Z',
+      rawText: `Item Class: Gloves\nRarity: Rare\nItem ${id}`,
+    });
+    const preparedListings = [
+      mkCandidate('p1', 'helmet', 10),
+      mkCandidate('p2', 'boots', 15),
+      mkCandidate('p3', 'gloves', 20),
+      mkCandidate('p4', 'belt', 25),
+      mkCandidate('p5', 'ring_1', 30),
+      mkCandidate('p6', 'amulet', 35),
+    ];
+    const zeroMetrics = { dps: 0, ehp: 0, eleResPct: 0, chaosResPct: 0, freeSpirit: 0 };
+    const seeded = buildIncompleteBuildShortlist({
+      preparedListings,
+      partialCombinations: [
+        // Contains an excluded ID ('excluded_99') — must be dropped!
+        { picks: [{ slotId: 'helmet', listingId: 'excluded_99' }, { slotId: 'boots', listingId: 'p2' }], costEx: 25 },
+        { picks: [{ slotId: 'helmet', listingId: 'p1' }, { slotId: 'boots', listingId: 'p2' }], costEx: 25 },
+        { picks: [{ slotId: 'gloves', listingId: 'p3' }, { slotId: 'belt', listingId: 'p4' }], costEx: 45 },
+        { picks: [{ slotId: 'ring_1', listingId: 'p5' }, { slotId: 'amulet', listingId: 'p6' }], costEx: 65 },
+        { picks: [{ slotId: 'helmet', listingId: 'p1' }, { slotId: 'gloves', listingId: 'p3' }], costEx: 30 },
+        { picks: [{ slotId: 'boots', listingId: 'p2' }, { slotId: 'belt', listingId: 'p4' }], costEx: 40 },
+        { picks: [{ slotId: 'gloves', listingId: 'p3' }, { slotId: 'ring_1', listingId: 'p5' }], costEx: 50 },
+        { picks: [{ slotId: 'belt', listingId: 'p4' }, { slotId: 'amulet', listingId: 'p6' }], costEx: 60 },
+      ],
+      originalShortlist: [
+        { picks: [], costEx: 0, metrics: zeroMetrics },
+        { picks: [{ slotId: 'helmet', listingId: 'p1' }, { slotId: 'amulet', listingId: 'p6' }], costEx: 45, metrics: zeroMetrics },
+        { picks: [{ slotId: 'boots', listingId: 'p2' }, { slotId: 'ring_1', listingId: 'p5' }], costEx: 45, metrics: zeroMetrics },
+      ],
+      baseline: zeroMetrics,
+      budgetEx: 100,
+    });
+    expect(seeded).toHaveLength(6);
+    expect(seeded.every((entry) => entry.picks.length > 0)).toBe(true);
+    expect(seeded.every((entry) => entry.picks.every((p) => p.listingId !== 'excluded_99'))).toBe(true);
+    // Must include single-item upgrades AND original shortlist picks within the 6-slot cap
+    expect(seeded.some((entry) => entry.picks.length === 1 && entry.picks[0].listingId === 'p1')).toBe(true);
+    expect(
+      seeded.some(
+        (entry) =>
+          entry.picks.length === 2 &&
+          entry.picks.some((p) => p.listingId === 'p1') &&
+          entry.picks.some((p) => p.listingId === 'p6'),
+      ),
+    ).toBe(true);
   });
 });

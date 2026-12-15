@@ -27,7 +27,7 @@ import {
   type MultiSlotBundleResult,
   type ParetoCandidateResult,
 } from '../engine/paretoGearOptimizer';
-import { verifyListingShortlist } from '../engine/listingVerification';
+import { buildIncompleteBuildShortlist, verifyListingShortlist } from '../engine/listingVerification';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -282,33 +282,15 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         // In 1.0 mode TS DPS is 0, so also seed shortlist from raw-stat partial combinations & single-slot picks.
         let shortlist = result.precisionShortlist;
         if (!completeBuild) {
-          const seenKeys = new Set<string>();
-          const seeded: typeof shortlist = [];
-          const pushCandidate = (picks: typeof shortlist[number]['picks'], costEx: number) => {
-            const key = picks.map((p) => `${p.slotId}:${p.listingId}`).sort().join('|');
-            if (seenKeys.has(key)) return;
-            seenKeys.add(key);
-            seeded.push({ picks, costEx, metrics: result.baseline });
-          };
-          pushCandidate([], 0);
-          const effectivePartials =
-            partialCombinations ??
-            findPartialBudgetCombinations(store.pob2State, priced, { budgetEx, objective });
-          for (const combo of effectivePartials) {
-            if (seeded.length >= 8) break;
-            pushCandidate(combo.picks, combo.costEx);
-          }
-          for (const item of prepared.listings) {
-            if (seeded.length >= 10) break;
-            if (item.priceEx <= budgetEx) {
-              pushCandidate([{ slotId: item.slotId, listingId: item.id }], item.priceEx);
-            }
-          }
-          for (const entry of shortlist) {
-            if (seeded.length >= 12) break;
-            pushCandidate(entry.picks, entry.costEx);
-          }
-          shortlist = seeded;
+          const preparedIds = new Set(prepared.listings.map((item) => item.id));
+          const preparedPriced = priced.filter((item) => preparedIds.has(item.id));
+          shortlist = buildIncompleteBuildShortlist({
+            preparedListings: prepared.listings,
+            partialCombinations: findPartialBudgetCombinations(store.pob2State, preparedPriced, { budgetEx, objective }),
+            originalShortlist: shortlist,
+            baseline: result.baseline,
+            budgetEx,
+          });
         }
         if (shortlist.length > 0) {
           const precise = await verifyListingShortlist(

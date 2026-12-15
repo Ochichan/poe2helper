@@ -492,15 +492,46 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       trimmedUser,
     );
 
+  const hasExplicitHttpUrl = /https?:\/\/[^\s<>()]+/i.test(trimmedUser);
+  const hasImportIntent = /가져와|불러와|임포트|import|열어\s*줘|적용해|변환해/i.test(trimmedUser);
   const pastedUrlCheck =
     !isItemPasteQuestion &&
     !q.startsWith('[저장 매물 조합]') &&
     !q.includes('[빌드 상담 선택 조건]')
       ? classifyDroppedOrPastedInput({ text: userText })
       : null;
+  const isStandaloneOrImportUrl = (() => {
+    const extractedUrl = pastedUrlCheck?.extractedUrl;
+    if (!extractedUrl) return false;
+    if (hasExplicitHttpUrl) {
+      const withoutUrls = trimmedUser.replace(/https?:\/\/[^\s<>()]+/gi, '').trim();
+      return withoutUrls.length === 0 || hasImportIntent || (!hasDomainIntent && withoutUrls.length <= 30);
+    }
+    try {
+      const parsed = new URL(extractedUrl);
+      if (parsed.pathname.length <= 1) return false;
+      const bareWithoutScheme = extractedUrl.replace(/^https?:\/\//i, '');
+      const bareNoWww = bareWithoutScheme.replace(/^www\./i, '');
+      let remaining = trimmedUser;
+      for (const variant of [bareWithoutScheme, bareNoWww]) {
+        const escaped = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const stripped = remaining.replace(new RegExp(escaped, 'i'), '').trim();
+        if (stripped.length < remaining.length) {
+          remaining = stripped;
+          break;
+        }
+      }
+      if (remaining === trimmedUser) return false;
+      remaining = remaining.replace(/^[<>[\]()]+|[<>[\]()]+$/g, '').trim();
+      if (remaining.length === 0) return true;
+      return hasImportIntent && !hasDomainIntent && remaining.length <= 24;
+    } catch {
+      return false;
+    }
+  })();
   const isBuildUrlPaste = Boolean(
     pastedUrlCheck &&
-      pastedUrlCheck.extractedUrl &&
+      isStandaloneOrImportUrl &&
       [
         'external_guide_url',
         'maxroll_planner_url',
