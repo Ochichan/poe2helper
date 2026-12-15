@@ -2,7 +2,7 @@
  * Official PoE 2 Trade2 Weighted-Sum Query Builder (WP-16).
  * Derives stat weights from the active PoB2 build state & report/precise outputs
  * and builds an official PoE 2 Trade2 `weight` query JSON + clickable search URLs
- * for both Global (`pathofexile.com/trade2`) and Kakao Korean (`poe.game.daum.net/trade2`).
+ * for both Global (`pathofexile.com/trade2`) and Kakao Korean (`poe.kakaogames.com/trade2`).
  */
 import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
@@ -52,7 +52,7 @@ const STAT_IDS = {
   spellDmg: 'explicit.stat_2974417149',
   critChance: 'explicit.stat_587431675',
   allSpellLvl: 'explicit.stat_124131830',
-  allProjLvl: 'explicit.stat_709508406',
+  allProjLvl: 'explicit.stat_1202301673',
   allMeleeLvl: 'explicit.stat_9187492',
 } as const;
 
@@ -164,6 +164,6 @@ export function buildPob2WeightedTradeQuery(input: {
     weights,
     queryJson,
     globalUrl: `https://www.pathofexile.com/trade2/search/poe2/${encodedLeague}?q=${encodedQuery}`,
-    kakaoUrl: `https://poe.game.daum.net/trade2/search/poe2/${encodedLeague}?q=${encodedQuery}`,
+    kakaoUrl: `https://poe.kakaogames.com/trade2/search/poe2/${encodedLeague}?q=${encodedQuery}`,
   };
 }

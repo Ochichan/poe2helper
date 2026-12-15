@@ -1692,6 +1692,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   ascendancyId={pob.ascendancyId}
                   allocatedNodeIds={pob.allocatedNodeIds}
                   socketedJewels={previewTree.socketedJewels}
+                  jewelItems={pob.jewelItems}
                   searchQuery={treeSearch}
                   focusMode={treeFocus}
                   selectedNodeId={activeNode?.id ?? null}
@@ -1915,6 +1916,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                     반경 실시간 감지: 소형 {activeNodeRadiusStats.smallCount}개 · 주요 {activeNodeRadiusStats.notableCount}개 증폭 중
                                   </div>
                                 )}
+                              </div>
+                            )}
+                            {!activeNodeJewel && pob.jewelItems?.[activeNode.id] && (
+                              <div style={{ paddingLeft: 4, fontSize: 12, color: 'var(--text-secondary)', display: 'grid', gap: 3 }}>
+                                <strong style={{ color: 'var(--gold)' }}>가져온 원문 주얼</strong>
+                                <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap' }}>
+                                  {pob.jewelItems[activeNode.id]}
+                                </pre>
                               </div>
                             )}
                           </div>

@@ -1,0 +1,141 @@
+{
+  "generatedAt": "2026-12-14T23:28:51.098Z",
+  "node": "v26.13.1",
+  "platform": "darwin-arm64",
+  "bundle": {
+    "entryFile": "index-pP9XC-bw.js",
+    "entryKb": 227.9,
+    "entryGzipKb": 72.2,
+    "entryUnder500Kb": true,
+    "chunkCount": 37,
+    "topChunks": [
+      {
+        "file": "engine-core-C1_r5R97.js",
+        "bytes": 1339660,
+        "kb": 1308.3,
+        "gzipBytes": 443952,
+        "gzipKb": 433.5,
+        "isEntry": false
+      },
+      {
+        "file": "data-launch-guides-BEcR3hyN.js",
+        "bytes": 477726,
+        "kb": 466.5,
+        "gzipBytes": 55521,
+        "gzipKb": 54.2,
+        "isEntry": false
+      },
+      {
+        "file": "data-release-catalog-D8me6oJ4.js",
+        "bytes": 433827,
+        "kb": 423.7,
+        "gzipBytes": 41389,
+        "gzipKb": 40.4,
+        "isEntry": false
+      },
+      {
+        "file": "buildOptimizerWorker-B_CzZ2v-.js",
+        "bytes": 394601,
+        "kb": 385.4,
+        "gzipBytes": 95555,
+        "gzipKb": 93.3,
+        "isEntry": false
+      },
+      {
+        "file": "data-world-tables-CT12AGQD.js",
+        "bytes": 393823,
+        "kb": 384.6,
+        "gzipBytes": 80614,
+        "gzipKb": 78.7,
+        "isEntry": false
+      },
+      {
+        "file": "BuildView-DtImfuLK.js",
+        "bytes": 371808,
+        "kb": 363.1,
+        "gzipBytes": 100902,
+        "gzipKb": 98.5,
+        "isEntry": false
+      },
+      {
+        "file": "data-anoint-gems-DenQWh28.js",
+        "bytes": 360787,
+        "kb": 352.3,
+        "gzipBytes": 68272,
+        "gzipKb": 66.7,
+        "isEntry": false
+      },
+      {
+        "file": "weaponSetPlannerWorker-DD5T2QdI.js",
+        "bytes": 351117,
+        "kb": 342.9,
+        "gzipBytes": 80078,
+        "gzipKb": 78.2,
+        "isEntry": false
+      },
+      {
+        "file": "data-static-ko-4uagnBAY.js",
+        "bytes": 291051,
+        "kb": 284.2,
+        "gzipBytes": 87958,
+        "gzipKb": 85.9,
+        "isEntry": false
+      },
+      {
+        "file": "index-pP9XC-bw.js",
+        "bytes": 233325,
+        "kb": 227.9,
+        "gzipBytes": 73916,
+        "gzipKb": 72.2,
+        "isEntry": true
+      },
+      {
+        "file": "react-DZBj8Kk9.js",
+        "bytes": 223160,
+        "kb": 217.9,
+        "gzipBytes": 69217,
+        "gzipKb": 67.6,
+        "isEntry": false
+      },
+      {
+        "file": "vendor-markdown-Bhusf6MR.js",
+        "bytes": 167953,
+        "kb": 164,
+        "gzipBytes": 50980,
+        "gzipKb": 49.8,
+        "isEntry": false
+      }
+    ]
+  },
+  "gates": [
+    {
+      "name": "tos-guard",
+      "ok": true,
+      "exitCode": 0,
+      "ms": 14423,
+      "summary": "tos-guard: must-fail fixtures triggered all 10 rules | tos-guard: should-pass fixtures are clean | tos-guard: production sources passed semgrep --error | tos-guard: ok"
+    },
+    {
+      "name": "semgrep-tos",
+      "ok": true,
+      "exitCode": 0,
+      "ms": 8220,
+      "summary": " • For a detailed list of skipped files and lines, run semgrep with the --verbose flag | Ran 10 rules on 291 files: 0 findings. | If Semgrep missed a finding, please send us feedback to let us know! | See https://semgrep.dev/docs/reporting-false-negatives/"
+    },
+    {
+      "name": "cargo-deny",
+      "ok": true,
+      "exitCode": 0,
+      "ms": 1083,
+      "summary": "bans ok"
+    },
+    {
+      "name": "vendor-pob2",
+      "ok": true,
+      "exitCode": 0,
+      "ms": 185,
+      "summary": "ok: 1278 files, 47487975 raw bytes, bundle 1b828db752ed7da6c489556d3552c103905d4f391d24024549d72e1c8a61bda5, container 6633e5f325d2fdf1832901edcc19c2d9531a4b5289cdcd8d85ef5f64e84551a1"
+    }
+  ],
+  "allPassed": true
+}

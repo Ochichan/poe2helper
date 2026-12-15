@@ -56,7 +56,13 @@ export function CalculationCoverageNotice({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
           <strong style={{ fontSize: compact ? 12 : 13 }}>PoB2 1.0 정밀 계산</strong>
-          <span className="tag">네이티브 LuaJIT 엔진</span>
+          <span className="tag">
+            {precise.runtime === 'web_wasm'
+              ? '브라우저 Lua 5.4 WASM'
+              : precise.runtime === 'server_pob2'
+                ? '서버 PoB2 엔진'
+                : '네이티브 LuaJIT 엔진'}
+          </span>
           {notCounted > 0 && <span className="tag tag-quiet">계산 제외 {notCounted}줄</span>}
           {warnings > 0 && <span className="tag tag-quiet">경고 {warnings}건</span>}
         </div>

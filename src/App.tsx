@@ -54,7 +54,8 @@ function Workspace() {
       ev.preventDefault();
       if (action === 'focus_appraisal') {
         if (store.isCompactHud) store.toggleCompactHud();
-        store.setActiveView('shop');
+        store.setActiveView('reforge');
+        store.setReforgeSubTab('appraise');
       } else if (action === 'toggle_compact_hud') {
         store.toggleCompactHud();
       } else if (action === 'open_cheatsheet') {

@@ -66,7 +66,7 @@ describe('truthful PoE 2 1.0 calculation runtime', () => {
     });
     expect(bundle.socketables.socketables).toHaveLength(318);
     expect(bundle.socketables.socketables.every((item) => item.calculationAvailable === false)).toBe(true);
-    expect(bundle.socketables.jewels).toEqual([]);
+    expect(bundle.socketables.jewels.length).toBeGreaterThanOrEqual(9);
     const verified = bundle.gems.activeSkills.filter((skill) => skill.calculationAvailable !== false);
     expect(verified).toHaveLength(211);
     expect(verified.reduce((count, skill) => count + Object.keys(skill.damageMultiplierByLevel ?? {}).length, 0)).toBe(8_440);

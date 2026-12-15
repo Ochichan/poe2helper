@@ -19,6 +19,7 @@ type PassiveTreeCanvasProps = {
   ascendancyId: string;
   allocatedNodeIds: string[];
   socketedJewels: Record<string, string>;
+  jewelItems?: Record<string, string>;
   searchQuery: string;
   focusMode: 'main' | 'ascendancy';
   selectedNodeId: string | null;
@@ -61,6 +62,7 @@ export function PassiveTreeCanvas({
   ascendancyId,
   allocatedNodeIds,
   socketedJewels,
+  jewelItems,
   searchQuery,
   focusMode,
   selectedNodeId,
@@ -286,6 +288,7 @@ export function PassiveTreeCanvas({
       selectedNodeId,
       hoveredId,
       socketedJewels,
+      jewelItems,
       jewelMap,
       cls,
     });
@@ -312,6 +315,7 @@ export function PassiveTreeCanvas({
     selectedNodeId,
     hoveredId,
     socketedJewels,
+    jewelItems,
     jewelMap,
     cls,
   ]);

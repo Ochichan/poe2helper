@@ -218,6 +218,15 @@ function currentStatus() {
   };
 }
 
+const ALLOWED_WEB_POB2_METHODS = new Set([
+  'ablateCandidate', 'batchEvaluateCandidates', 'calcsBreakdown', 'calcsSheet', 'calcsSkillOptions',
+  'configOptions', 'craftItem', 'equippedItems', 'exportXml', 'gemSwapPower', 'importCharacter',
+  'itemAffixes', 'itemBases', 'itemSwapPower', 'itemTypes', 'loadBuild', 'newBuild', 'nodePower',
+  'outputs', 'parseItem', 'powerBase', 'rareTemplate', 'rareTemplates', 'scanUniqueSynergies',
+  'setCalcMode', 'setCalcsSkill', 'setConfig', 'setFullDps', 'setItemRolls', 'setMainSkill',
+  'slotNames', 'socketables', 'statBreakdown', 'status', 'uniqueItem', 'uniques',
+]);
+
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
@@ -231,11 +240,16 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return;
     }
     if (req.type === 'call') {
+      const method = req.method ?? '';
+      if (!ALLOWED_WEB_POB2_METHODS.has(method)) {
+        self.postMessage({ id: req.id, ok: false, error: `허용되지 않은 PoB2 메서드입니다: ${method}` });
+        return;
+      }
       await ensureBooted(req.baseUrl ?? '');
       if (!dispatchChunked) throw new Error('PoB2 WASM 엔진이 초기화되지 않았습니다.');
       pendingArgs = req.argsJson ?? '{}';
       lastReply = '';
-      dispatchChunked(req.method ?? '');
+      dispatchChunked(method);
       self.postMessage({ id: req.id, ok: true, reply: lastReply });
       return;
     }

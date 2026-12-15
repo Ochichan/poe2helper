@@ -21,6 +21,8 @@ export interface RegexBuildResult {
   charCount: number;
   maxChars: number;
   overLimit: boolean;
+  /** True when tokens had to be truncated to stay within the 250-char in-game limit. */
+  truncated?: boolean;
   blockCount: number;
   splitProposal: string[];
   omittedTokens: string[];
@@ -254,11 +256,17 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
   const includeChunks = splitTokenBlocks('', includes);
   const splitProposal = [...excludeChunks.blocks, ...includeChunks.blocks, ...thresholdBlocks];
   const regex = blocks.join(' ');
+  const fullUnclippedLen = [
+    excludes.length > 0 ? `"!${excludes.join('|')}"` : '',
+    includes.length > 0 ? `"${includes.join('|')}"` : '',
+    ...thresholdBlocks,
+  ].filter(Boolean).join(' ').length;
   return {
     regex,
     charCount: regex.length,
     maxChars: POE2_REGEX_MAX_CHARS,
     overLimit: regex.length > POE2_REGEX_MAX_CHARS,
+    truncated: fullUnclippedLen > POE2_REGEX_MAX_CHARS && regex.length < fullUnclippedLen,
     blockCount: blocks.length,
     splitProposal,
     omittedTokens: [...excludeChunks.omitted, ...includeChunks.omitted],

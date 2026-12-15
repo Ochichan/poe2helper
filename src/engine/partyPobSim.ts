@@ -31,12 +31,21 @@ export interface PartyMemberSetup {
   buffIds: string[];
   curseLimit?: number;
   auraEffectPct?: number;
+  spiritBudget?: number;
 }
 
 export interface PartySynergyConflict {
   severity: 'error' | 'warning';
-  kind: 'duplicate_aura' | 'curse_limit_exceeded' | 'duplicate_mark' | 'missing_role';
+  kind: 'duplicate_aura' | 'curse_limit_exceeded' | 'duplicate_mark' | 'missing_role' | 'spirit_overflow';
   messageKo: string;
+}
+
+export interface PartyMemberSpiritSummary {
+  memberId: string;
+  name: string;
+  spiritReserved: number;
+  spiritBudget: number | null;
+  overflow: boolean;
 }
 
 export interface PartySimulationResult {
@@ -51,6 +60,8 @@ export interface PartySimulationResult {
   maxHitGainPct: number;
   allyEleResBonusPct: number;
   allyMaxResBonusPct: number;
+  totalSpiritReserved: number;
+  memberSpiritSummaries: PartyMemberSpiritSummary[];
   activeBuffs: PartyBuffDef[];
   conflicts: PartySynergyConflict[];
   pob2CustomModLines: string[];
@@ -284,28 +295,55 @@ export function simulatePartySynergy(input: {
   const { soloDps, soloEhp, soloMaxHit, members } = input;
   const conflicts: PartySynergyConflict[] = [];
   const seenBuffs = new Map<string, string[]>();
+  const auraEffectByBuffId = new Map<string, number>();
   const activeUniqueIds = new Set<string>();
   const activeCurses = new Set<string>();
   const activeMarks = new Set<string>();
   let maxCurseLimit = 1;
-  let maxAuraEffectPct = 0;
+  const memberSpiritSummaries: PartyMemberSpiritSummary[] = [];
+  let totalSpiritReserved = 0;
 
   for (const m of members) {
     if (typeof m.curseLimit === 'number' && m.curseLimit > maxCurseLimit) {
       maxCurseLimit = m.curseLimit;
     }
-    if (typeof m.auraEffectPct === 'number' && m.auraEffectPct > maxAuraEffectPct) {
-      maxAuraEffectPct = m.auraEffectPct;
-    }
+    const memberAuraPct = typeof m.auraEffectPct === 'number' ? Math.max(0, Math.min(200, m.auraEffectPct)) : 0;
+    let memberSpirit = 0;
+    const seenOnMember = new Set<string>();
     for (const id of m.buffIds) {
       const def = BUFF_BY_ID.get(id);
       if (!def) continue;
+      if (!seenOnMember.has(id)) {
+        seenOnMember.add(id);
+        memberSpirit += def.spiritCost;
+      }
       const owners = seenBuffs.get(id) ?? [];
       owners.push(m.name);
       seenBuffs.set(id, owners);
+      if (def.category === 'aura') {
+        const prev = auraEffectByBuffId.get(id) ?? 0;
+        if (memberAuraPct > prev) auraEffectByBuffId.set(id, memberAuraPct);
+      }
       activeUniqueIds.add(id);
       if (def.category === 'curse') activeCurses.add(id);
       if (def.category === 'mark') activeMarks.add(id);
+    }
+    totalSpiritReserved += memberSpirit;
+    const budget = typeof m.spiritBudget === 'number' && Number.isFinite(m.spiritBudget) && m.spiritBudget > 0 ? m.spiritBudget : null;
+    const overflow = budget !== null && memberSpirit > budget;
+    memberSpiritSummaries.push({
+      memberId: m.id,
+      name: m.name,
+      spiritReserved: memberSpirit,
+      spiritBudget: budget,
+      overflow,
+    });
+    if (overflow && budget !== null) {
+      conflicts.push({
+        severity: 'error',
+        kind: 'spirit_overflow',
+        messageKo: `${m.name}의 정신력 예약(${memberSpirit})이 가용 정신력(${budget})을 ${memberSpirit - budget} 초과했습니다.`,
+      });
     }
   }
 
@@ -334,7 +372,6 @@ export function simulatePartySynergy(input: {
     });
   }
 
-  const auraScale = 1 + Math.max(0, Math.min(200, maxAuraEffectPct)) / 100;
   let dpsMult = 1;
   let ehpMult = 1;
   let resBonus = 0;
@@ -358,7 +395,8 @@ export function simulatePartySynergy(input: {
     activeBuffs.push(def);
     pob2CustomModLines.push(...def.pob2CustomModLine.split('\n'));
 
-    const scale = def.category === 'aura' ? auraScale : 1;
+    const auraPct = def.category === 'aura' ? (auraEffectByBuffId.get(id) ?? 0) : 0;
+    const scale = def.category === 'aura' ? 1 + auraPct / 100 : 1;
     dpsMult *= 1 + (def.dpsMultiplier - 1) * scale;
     ehpMult *= 1 + (def.ehpMultiplier - 1) * scale;
     if (def.allyEleResPct) resBonus += Math.round(def.allyEleResPct * scale);
@@ -382,6 +420,8 @@ export function simulatePartySynergy(input: {
     maxHitGainPct: soloMaxHit > 0 ? Number((((partyMaxHit - soloMaxHit) / soloMaxHit) * 100).toFixed(1)) : 0,
     allyEleResBonusPct: resBonus,
     allyMaxResBonusPct: maxResBonus,
+    totalSpiritReserved,
+    memberSpiritSummaries,
     activeBuffs,
     conflicts,
     pob2CustomModLines,

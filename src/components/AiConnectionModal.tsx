@@ -283,7 +283,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 )}
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{auth.claudeCli.stage2Note}</div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  보안 격리: 빈 작업 폴더(<code className="mono">ai-sandbox</code>) · 파일/쉘 도구 전면 차단(<code className="mono">--tools "" --disallowedTools Bash,Read,Write,Edit…</code>) · 1회성 Bearer 토큰 로컬 MCP 화이트리스트(11개 PoE 2 읽기/시뮬레이션 도구만 허용)
+                  보안 격리: 빈 작업 폴더(<code className="mono">ai-sandbox</code>) · 파일/쉘 도구 전면 차단(<code className="mono">--tools "" --disallowedTools Bash,Read,Write,Edit…</code>) · 1회성 Bearer 토큰 로컬 MCP 화이트리스트(27개 PoE 2 도구: 읽기·시뮬레이션·빌드 편집)
                 </div>
               </div>
 

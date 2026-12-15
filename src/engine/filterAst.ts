@@ -33,6 +33,13 @@ export interface FilterStringListCondition {
   values: string[];
 }
 
+export interface ExplicitModClause {
+  countOp?: FilterOperator;
+  count?: number;
+  exact?: boolean;
+  values: string[];
+}
+
 export interface FilterStyle {
   textColor?: [number, number, number, number?];
   borderColor?: [number, number, number, number?];
@@ -41,8 +48,11 @@ export interface FilterStyle {
   alertSound?: { id: number; volume: number; positional?: boolean };
   customAlertSound?: { path: string; volume?: number; optional?: boolean };
   disableDropSound?: boolean;
+  disableDropSoundIfAlertSound?: boolean;
   minimapIcon?: { size: 0 | 1 | 2; color: FilterColorName; shape: FilterIconShape };
+  minimapIconDisabled?: boolean;
   playEffect?: { color: FilterColorName; temp?: boolean };
+  playEffectNone?: boolean;
 }
 
 export interface FilterConditions {
@@ -56,6 +66,9 @@ export interface FilterConditions {
   sockets?: NumericComparison[];
   stackSize?: NumericComparison[];
   waystoneTier?: NumericComparison[];
+  unidentifiedItemTier?: NumericComparison[];
+  gemLevel?: NumericComparison[];
+  corruptedMods?: NumericComparison[];
   height?: NumericComparison[];
   width?: NumericComparison[];
   baseArmour?: NumericComparison[];
@@ -63,7 +76,9 @@ export interface FilterConditions {
   baseEnergyShield?: NumericComparison[];
   baseDefencePercentile?: NumericComparison[];
   hasExplicitMod?: FilterStringListCondition;
+  hasExplicitModClauses?: ExplicitModClause[];
   hasEnchantment?: FilterStringListCondition;
+  enchantmentPassiveNode?: FilterStringListCondition;
   identified?: boolean;
   corrupted?: boolean;
   mirrored?: boolean;
@@ -109,6 +124,9 @@ export interface FilterEvaluationItem {
   sockets?: number;
   stackSize?: number;
   waystoneTier?: number;
+  unidentifiedItemTier?: number;
+  gemLevel?: number;
+  corruptedMods?: number;
   height?: number;
   width?: number;
   baseArmour?: number;
@@ -207,6 +225,27 @@ function matchRarity(actual: FilterRarity, cond?: RarityComparison): boolean {
   }
 }
 
+function matchExplicitModClauses(
+  actuals: readonly string[] | undefined,
+  clauses?: readonly ExplicitModClause[],
+): boolean {
+  if (!clauses || clauses.length === 0) return true;
+  if (!actuals || actuals.length === 0) return false;
+  return clauses.every((clause) => {
+    if (clause.values.length === 0) return true;
+    let matches = 0;
+    for (const line of actuals) {
+      if (matchStringCondition(line, { exact: clause.exact, values: clause.values })) {
+        matches += 1;
+      }
+    }
+    if (clause.count !== undefined && clause.countOp) {
+      return compareNumber(matches, { op: clause.countOp, value: clause.count });
+    }
+    return matches > 0;
+  });
+}
+
 export function ruleMatchesItem(rule: FilterRuleNode, item: FilterEvaluationItem): boolean {
   const c = rule.conditions;
   if (!matchStringCondition(item.className, c.classes)) return false;
@@ -219,6 +258,9 @@ export function ruleMatchesItem(rule: FilterRuleNode, item: FilterEvaluationItem
   if (!compareNumericList(item.sockets ?? 0, c.sockets)) return false;
   if (!compareNumericList(item.stackSize ?? 1, c.stackSize)) return false;
   if (!compareNumericList(item.waystoneTier, c.waystoneTier)) return false;
+  if (!compareNumericList(item.unidentifiedItemTier, c.unidentifiedItemTier)) return false;
+  if (!compareNumericList(item.gemLevel, c.gemLevel)) return false;
+  if (!compareNumericList(item.corruptedMods, c.corruptedMods)) return false;
   if (!compareNumericList(item.height, c.height)) return false;
   if (!compareNumericList(item.width, c.width)) return false;
   if (!compareNumericList(item.baseArmour, c.baseArmour)) return false;
@@ -226,7 +268,9 @@ export function ruleMatchesItem(rule: FilterRuleNode, item: FilterEvaluationItem
   if (!compareNumericList(item.baseEnergyShield, c.baseEnergyShield)) return false;
   if (!compareNumericList(item.baseDefencePercentile, c.baseDefencePercentile)) return false;
   if (!matchStringArrayCondition(item.explicitMods, c.hasExplicitMod)) return false;
+  if (!matchExplicitModClauses(item.explicitMods, c.hasExplicitModClauses)) return false;
   if (!matchStringArrayCondition(item.enchantments, c.hasEnchantment)) return false;
+  if (!matchStringArrayCondition(item.enchantments, c.enchantmentPassiveNode)) return false;
   if (c.identified !== undefined && Boolean(item.identified) !== c.identified) return false;
   if (c.corrupted !== undefined && Boolean(item.corrupted) !== c.corrupted) return false;
   if (c.mirrored !== undefined && Boolean(item.mirrored) !== c.mirrored) return false;
@@ -236,7 +280,7 @@ export function ruleMatchesItem(rule: FilterRuleNode, item: FilterEvaluationItem
 }
 
 function mergeStyle(base: FilterStyle, patch: FilterStyle): FilterStyle {
-  return {
+  const next: FilterStyle = {
     ...base,
     ...(patch.textColor ? { textColor: patch.textColor } : {}),
     ...(patch.borderColor ? { borderColor: patch.borderColor } : {}),
@@ -245,9 +289,19 @@ function mergeStyle(base: FilterStyle, patch: FilterStyle): FilterStyle {
     ...(patch.alertSound ? { alertSound: patch.alertSound } : {}),
     ...(patch.customAlertSound ? { customAlertSound: patch.customAlertSound } : {}),
     ...(patch.disableDropSound !== undefined ? { disableDropSound: patch.disableDropSound } : {}),
-    ...(patch.minimapIcon ? { minimapIcon: patch.minimapIcon } : {}),
-    ...(patch.playEffect ? { playEffect: patch.playEffect } : {}),
+    ...(patch.disableDropSoundIfAlertSound !== undefined ? { disableDropSoundIfAlertSound: patch.disableDropSoundIfAlertSound } : {}),
+    ...(patch.minimapIcon ? { minimapIcon: patch.minimapIcon, minimapIconDisabled: false } : {}),
+    ...(patch.playEffect ? { playEffect: patch.playEffect, playEffectNone: false } : {}),
   };
+  if (patch.minimapIconDisabled) {
+    delete next.minimapIcon;
+    next.minimapIconDisabled = true;
+  }
+  if (patch.playEffectNone) {
+    delete next.playEffect;
+    next.playEffectNone = true;
+  }
+  return next;
 }
 
 /**
@@ -323,7 +377,7 @@ function validRgba(color?: [number, number, number, number?]): boolean {
   return color.every((v) => v !== undefined && Number.isInteger(v) && v >= 0 && v <= 255);
 }
 
-function hasAnyCondition(c: FilterConditions): boolean {
+function hasAnyCondition(c: FilterConditions, rawDirectives?: readonly string[]): boolean {
   return Boolean(
     c.classes?.values.length ||
     c.baseTypes?.values.length ||
@@ -335,6 +389,9 @@ function hasAnyCondition(c: FilterConditions): boolean {
     c.sockets?.length ||
     c.stackSize?.length ||
     c.waystoneTier?.length ||
+    c.unidentifiedItemTier?.length ||
+    c.gemLevel?.length ||
+    c.corruptedMods?.length ||
     c.height?.length ||
     c.width?.length ||
     c.baseArmour?.length ||
@@ -342,12 +399,15 @@ function hasAnyCondition(c: FilterConditions): boolean {
     c.baseEnergyShield?.length ||
     c.baseDefencePercentile?.length ||
     c.hasExplicitMod?.values.length ||
+    c.hasExplicitModClauses?.some((clause) => clause.values.length > 0) ||
     c.hasEnchantment?.values.length ||
+    c.enchantmentPassiveNode?.values.length ||
     c.identified !== undefined ||
     c.corrupted !== undefined ||
     c.mirrored !== undefined ||
     c.fracturedItem !== undefined ||
-    c.anyEnchantment !== undefined,
+    c.anyEnchantment !== undefined ||
+    (rawDirectives && rawDirectives.some((d) => d.trim().length > 0)),
   );
 }
 
@@ -362,7 +422,7 @@ export function validateFilterAst(doc: FilterDocumentAst): FilterValidationRepor
     const rule = enabled[idx];
     const isLastEnabled = idx === enabled.length - 1;
     // Allow catch-all Hide/Show rules only when explicitly placed last or at priority >= 900
-    if (!hasAnyCondition(rule.conditions) && !isLastEnabled && rule.priority < 900) {
+    if (!hasAnyCondition(rule.conditions, rule.rawDirectives) && !isLastEnabled && rule.priority < 900) {
       errors.push(`${rule.labelKo}: 조건이 비어 있는 규칙은 마지막 폴백 위치에만 허용됩니다.`);
     }
     if ((rule.conditions.baseTypes?.values ?? []).some((v) => /["\r\n]/.test(v))) {
@@ -401,7 +461,7 @@ export function validateFilterAst(doc: FilterDocumentAst): FilterValidationRepor
       }
     }
 
-    const sig = JSON.stringify(rule.conditions);
+    const sig = JSON.stringify({ c: rule.conditions, raw: rule.rawDirectives ?? [] });
     const prev = seenSignatures.get(sig);
     if (prev && !prev.continue) {
       if (prev.action !== rule.action) {

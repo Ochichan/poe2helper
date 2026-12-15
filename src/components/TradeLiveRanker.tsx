@@ -11,6 +11,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import type { TradeWeightObjective } from '../engine/buildTradeEngine';
 import {
+  buildOptimalMultiSlotBundle,
+  extractParetoShortlist,
+  type GearUpgradeCandidate,
+} from '../engine/paretoGearOptimizer';
+import {
   computePob2SlotStatWeights,
   rankLiveListingsWithPob2,
   type Pob2ItemSwapRunner,
@@ -85,6 +90,8 @@ export function TradeLiveRanker({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [desktopNoticeUrl, setDesktopNoticeUrl] = useState<string | null>(null);
   const [ranked, setRanked] = useState<RankedTrade2Candidate[]>([]);
+  const [paretoOnly, setParetoOnly] = useState(false);
+  const [multiSlotPool, setMultiSlotPool] = useState<Map<string, { candidate: GearUpgradeCandidate; ranked: RankedTrade2Candidate }>>(() => new Map());
   const [dictionary, setDictionary] = useState<readonly TradeStatDictionaryEntry[] | undefined>(undefined);
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
   const [savedSearches, setSavedSearches] = useState<TradeSearchPreset[]>(() => loadTradeSearchPresets());
@@ -135,6 +142,63 @@ export function TradeLiveRanker({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [rateLimit.inCooldown, realm]);
+
+  useEffect(() => {
+    if (ranked.length === 0) return;
+    setMultiSlotPool((prev) => {
+      const next = new Map(prev);
+      for (const cand of ranked) {
+        if (cand.eligibilityStatus !== 'satisfied' || cand.listing.priceEx === null || cand.listing.priceEx <= 0) continue;
+        const candidate: GearUpgradeCandidate = {
+          id: cand.listing.id,
+          slotId,
+          nameKo: cand.listing.name,
+          nameEn: cand.listing.baseType,
+          costEx: cand.listing.priceEx,
+          dpsGainPct: cand.dpsDeltaPct,
+          ehpGainPct: cand.ehpDeltaPct,
+          minMaxHitGainPct: Math.min(cand.ehpDeltaPct, cand.eleResDeltaPct),
+          resGapFixCount: cand.eleResDeltaPct > 0 ? 1 : 0,
+          verifiedByPob2: cand.evalSource === 'pob2',
+        };
+        next.set(`${slotId}:${cand.listing.id}`, { candidate, ranked: cand });
+      }
+      return next;
+    });
+  }, [ranked, slotId]);
+
+  const paretoInfoById = useMemo(() => {
+    const candidates: GearUpgradeCandidate[] = ranked
+      .filter((c) => c.listing.priceEx !== null && c.listing.priceEx > 0)
+      .map((c) => ({
+        id: c.listing.id,
+        slotId,
+        nameKo: c.listing.name,
+        nameEn: c.listing.baseType,
+        costEx: c.listing.priceEx ?? 0,
+        dpsGainPct: c.dpsDeltaPct,
+        ehpGainPct: c.ehpDeltaPct,
+        minMaxHitGainPct: Math.min(c.ehpDeltaPct, c.eleResDeltaPct),
+        resGapFixCount: c.eleResDeltaPct > 0 ? 1 : 0,
+        verifiedByPob2: c.evalSource === 'pob2',
+      }));
+    const shortlist = extractParetoShortlist(candidates, { maxShortlist: 24, maxBudgetEx: maxExalt > 0 ? maxExalt : null });
+    return new Map(shortlist.map((entry) => [entry.id, entry]));
+  }, [ranked, slotId, maxExalt]);
+
+  const multiSlotParetoBundle = useMemo(() => {
+    const allCandidates = [...multiSlotPool.values()].map((v) => v.candidate);
+    if (allCandidates.length === 0) return null;
+    const shortlist = extractParetoShortlist(allCandidates, { maxShortlist: 24, maxBudgetEx: maxExalt > 0 ? maxExalt : null });
+    if (shortlist.length === 0) return null;
+    const paretoObj = objective === 'ehp' ? 'defense' : objective === 'dps' ? 'dps' : 'balanced';
+    return buildOptimalMultiSlotBundle(shortlist, maxExalt > 0 ? maxExalt : 200, paretoObj);
+  }, [multiSlotPool, maxExalt, objective]);
+
+  const displayedRanked = useMemo(
+    () => (paretoOnly ? ranked.filter((c) => paretoInfoById.get(c.listing.id)?.paretoRank === 1) : ranked),
+    [paretoOnly, ranked, paretoInfoById],
+  );
 
   const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
   const buildRevision = useMemo(
@@ -558,25 +622,43 @@ export function TradeLiveRanker({
         )}
 
         {ranked.length > 0 && (
-          <div className="table-x-scroll">
-            <table className="data-table compact">
-              <thead>
-                <tr>
-                  <th>순위 · 매물</th>
-                  <th className="right">가격</th>
-                  <th className="right">+DPS%</th>
-                  <th className="right">+EHP%</th>
-                  <th className="right">효율(DPS%/Ex)</th>
-                  <th>요구/저항</th>
-                  <th className="right">작업</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ranked.map((cand, index) => (
+          <div style={{ display: 'grid', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <span className="panel-hint">
+                4목적 파레토 프론티어 (DPS · EHP · 방어/저항 · 비용): Rank-1{' '}
+                <strong>{[...paretoInfoById.values()].filter((p) => p.paretoRank === 1).length}건</strong> / 전체 {ranked.length}건
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+                <input type="checkbox" checked={paretoOnly} onChange={(e) => setParetoOnly(e.target.checked)} />
+                파레토 Rank-1 후보만 보기
+              </label>
+            </div>
+            <div className="table-x-scroll">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>순위 · 매물</th>
+                    <th className="right">가격</th>
+                    <th className="right">+DPS%</th>
+                    <th className="right">+EHP%</th>
+                    <th className="right">효율(DPS%/Ex)</th>
+                    <th>요구/저항</th>
+                    <th className="right">작업</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayedRanked.map((cand, index) => {
+                    const pareto = paretoInfoById.get(cand.listing.id);
+                    return (
                   <tr key={cand.listing.id}>
                     <td>
-                      <div className="cell-strong">
-                        #{index + 1} {cand.listing.name}
+                      <div className="cell-strong" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span>#{index + 1} {cand.listing.name}</span>
+                        {pareto?.paretoRank === 1 && (
+                          <span className="tag tag-gold">
+                            파레토 #1 · {pareto.profileTag === 'dps' ? '공격' : pareto.profileTag === 'defense' ? '생존' : pareto.profileTag === 'budget' ? '가성비' : '균형'}
+                          </span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                         {cand.listing.baseType} · iLvl {cand.listing.ilvl} ·{' '}
@@ -638,9 +720,49 @@ export function TradeLiveRanker({
                       </div>
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {multiSlotParetoBundle && multiSlotParetoBundle.items.length > 0 && (
+              <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                    <Sparkles size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                    파레토 다부위 예산 번들 ({multiSlotParetoBundle.items.length}부위 · 총 {multiSlotParetoBundle.totalCostEx} Ex / 잔여 {multiSlotParetoBundle.remainingBudgetEx} Ex)
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      let added = 0;
+                      for (const item of multiSlotParetoBundle.items) {
+                        const found = multiSlotPool.get(`${item.slotId}:${item.id}`);
+                        if (found) {
+                          handleAddCandidateToCart(found.ranked);
+                          added += 1;
+                        }
+                      }
+                      if (added > 0) {
+                        store.pushToast('jade', `파레토 번들 ${added}건 장바구니 반영`, `총 ${multiSlotParetoBundle.totalCostEx} Ex`);
+                      }
+                    }}
+                  >
+                    <ShoppingCart size={12} /> 번들 전체 장바구니 추가
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
+                  <span className="tag tag-gold">합산 DPS {fmtSigned(multiSlotParetoBundle.combinedDpsGainPct)}%</span>
+                  <span className="tag tag-jade">합산 EHP {fmtSigned(multiSlotParetoBundle.combinedEhpGainPct)}%</span>
+                  {multiSlotParetoBundle.items.map((item) => (
+                    <span key={`${item.slotId}-${item.id}`} className="tag">
+                      {GEAR_SLOT_LABELS_KO[item.slotId]}: {item.nameKo} ({item.costEx} Ex)
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

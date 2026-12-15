@@ -510,7 +510,7 @@ const CURATED_CRAFT_AND_CHEAT_ENTRIES: CommunityEntryRecord[] = [
     metrics: {},
     payload: {
       sheetId: 'campaign',
-      note: '5막 폐허가 된 대성당 경내(중앙 분수 1시) 지하 보스 처치 시 영구 정신력 +40! 4막 진입 전 원소 저항 75% 캡과 액트 4 앙쥬 상인 보관함 해금을 꼭 먼저 챙기세요.',
+      note: '5막 오리아스(후원자의 광장 · 대투기장) 진행 전 화염·번개 저항 75% 캡을 확인하고, 4막 앙쥬(Ange) 비동기 거래소 해금과 영구 보상 퀘스트를 먼저 챙기세요.',
     },
     forkedFromId: null,
     votesCount: 72,

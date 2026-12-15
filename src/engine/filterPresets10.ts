@@ -188,20 +188,20 @@ export const UNIQUE_HIGH_BASES = [
 ];
 
 export const TOP_CRAFT_BASES_10 = [
-  'Expert Dualstring Bow',
-  'Expert Zealot Bow',
-  'Expert Dyad Crossbow',
-  'Expert Gothic Quarterstaff',
-  'Expert Siphoning Wand',
-  'Expert Attuned Wand',
-  'Expert Broadsword',
-  'Expert Kris',
-  'Expert Hexer Robe',
-  'Expert Vaal Cuirass',
-  'Expert Studded Vest',
-  'Expert Feathered Tiara',
-  'Expert Lizardscale Boots',
-  'Expert Hunting Shoes',
+  'Fanatic Bow',
+  'Gemini Bow',
+  'Extravagant Crossbow',
+  'Aegis Quarterstaff',
+  'Dueling Wand',
+  'Molten Shortsword',
+  'Crescent Dagger',
+  'Grand Spear',
+  'Austere Garb',
+  'Corsair Coat',
+  'Ancestral Tiara',
+  'Adherent Cuffs',
+  'Blacksteel Sabatons',
+  'Tasalian Focus',
   'Breach Ring',
   'Amethyst Ring',
   'Prismatic Ring',
@@ -523,14 +523,18 @@ export function createPoe2FilterPreset(
     conditions: { baseTypes: { exact: true, values: TOP_CRAFT_BASES_10 }, itemLevel: [{ op: '>=', value: 82 }] },
     style: STYLES.craftBase,
   });
+  const coreLowerSet = new Set(uniqueCore.map((b) => b.toLowerCase()));
+  const rareTopBases = lvl >= 4
+    ? TOP_CRAFT_BASES_10.filter((base) => !coreLowerSet.has(base.toLowerCase()))
+    : TOP_CRAFT_BASES_10;
   push({
     id: 'craft-ilvl81-rare',
     section: '제작 베이스 · 분해',
     labelKo: 'iLv 81+ 희귀 핵심 베이스',
-    enabled: true,
+    enabled: rareTopBases.length > 0,
     action: lvl >= 4 ? 'Hide' : 'Show',
     tierTag: 'B',
-    conditions: { baseTypes: { exact: true, values: TOP_CRAFT_BASES_10 }, rarity: { op: '==', values: ['Rare'] }, itemLevel: [{ op: '>=', value: 81 }] },
+    conditions: { baseTypes: { exact: true, values: rareTopBases }, rarity: { op: '==', values: ['Rare'] }, itemLevel: [{ op: '>=', value: 81 }] },
     style: STYLES.rareShow,
   });
   push({

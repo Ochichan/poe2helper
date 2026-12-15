@@ -21,6 +21,12 @@ import {
   searchListings,
   type ListingSearchResult,
 } from '../engine/listingSearch';
+import {
+  buildOptimalMultiSlotBundle,
+  extractParetoShortlist,
+  type MultiSlotBundleResult,
+  type ParetoCandidateResult,
+} from '../engine/paretoGearOptimizer';
 import { verifyListingShortlist } from '../engine/listingVerification';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
@@ -128,6 +134,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
     before: { dps: number; ehp: number; eleResPct: number };
     after: { dps: number; ehp: number; eleResPct: number };
     engine: '간이 추정' | 'PoB2 정밀';
+    paretoShortlist?: ParetoCandidateResult[];
+    paretoBundle?: MultiSlotBundleResult | null;
   } | null>(null);
   const searchGeneration = useRef(0);
   const searchAbort = useRef<AbortController | null>(null);
@@ -285,12 +293,38 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       }
       if (generation !== searchGeneration.current) return;
       const best = result.top[0];
+      const baseDps = Math.max(1, result.baseline.dps);
+      const baseEhp = Math.max(1, result.baseline.ehp);
+      const singleSlotParetoInputs = result.top
+        .filter((combo) => combo.picks.length === 1 && combo.costEx > 0)
+        .map((combo) => {
+          const pick = combo.picks[0];
+          const listing = leagueListings.find((row) => row.id === pick.listingId);
+          return {
+            id: pick.listingId,
+            slotId: pick.slotId,
+            nameKo: itemName(listing?.rawText ?? ''),
+            costEx: combo.costEx,
+            dpsGainPct: Number((((combo.metrics.dps - result.baseline.dps) / baseDps) * 100).toFixed(2)),
+            ehpGainPct: Number((((combo.metrics.ehp - result.baseline.ehp) / baseEhp) * 100).toFixed(2)),
+            minMaxHitGainPct: Number((((combo.metrics.ehp - result.baseline.ehp) / baseEhp) * 100).toFixed(2)),
+            resGapFixCount: combo.metrics.eleResPct > result.baseline.eleResPct ? 1 : 0,
+            verifiedByPob2: pobNativeAvailable,
+          };
+        });
+      const paretoShortlist = extractParetoShortlist(singleSlotParetoInputs, { maxShortlist: 24, maxBudgetEx: budgetEx });
+      const paretoObj = objective === 'ehp' ? 'defense' : objective === 'dps' ? 'dps' : 'balanced';
+      const paretoBundle = paretoShortlist.length > 0 && budgetEx !== null
+        ? buildOptimalMultiSlotBundle(paretoShortlist, budgetEx, paretoObj)
+        : null;
       setCompleteResult(best ? {
         names: best.picks.map((pick) => itemName(leagueListings.find((listing) => listing.id === pick.listingId)?.rawText ?? '')),
         costEx: best.costEx,
         before: result.baseline,
         after: best.metrics,
         engine: pobNativeAvailable ? 'PoB2 정밀' : '간이 추정',
+        paretoShortlist,
+        paretoBundle,
       } : null);
       setSearchSummary(best
         ? `${pobNativeAvailable ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} Ex` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
@@ -426,22 +460,30 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             </div>
           </div>
           {searchSummary && <div role="status" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{searchSummary}</div>}
-          {completeResult && <div className="table-x-scroll"><table className="data-table compact">
-            <thead><tr><th>{completeResult.engine} 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
-            <tbody>
-              <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} Ex</td><td /><td /><td /></tr>
-              {([
-                ['dps', 'DPS', ''],
-                ['ehp', 'EHP', ''],
-                ['eleResPct', '최저 원소 저항', '%'],
-              ] as const).map(([key, label, unit]) => {
-                const before = completeResult.before[key];
-                const after = completeResult.after[key];
-                const delta = after - before;
-                return <tr key={key}><td>{label}</td><td className="right num">{before.toLocaleString()}{unit}</td><td className="right num">{after.toLocaleString()}{unit}</td><td className="right num">{delta > 0 ? '+' : ''}{delta.toLocaleString()}{unit}</td></tr>;
-              })}
-            </tbody>
-          </table></div>}
+          {completeResult && <div style={{ display: 'grid', gap: 8 }}>
+            <div className="table-x-scroll"><table className="data-table compact">
+              <thead><tr><th>{completeResult.engine} 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
+              <tbody>
+                <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} Ex</td><td /><td /><td /></tr>
+                {([
+                  ['dps', 'DPS', ''],
+                  ['ehp', 'EHP', ''],
+                  ['eleResPct', '최저 원소 저항', '%'],
+                ] as const).map(([key, label, unit]) => {
+                  const before = completeResult.before[key];
+                  const after = completeResult.after[key];
+                  const delta = after - before;
+                  return <tr key={key}><td>{label}</td><td className="right num">{before.toLocaleString()}{unit}</td><td className="right num">{after.toLocaleString()}{unit}</td><td className="right num">{delta > 0 ? '+' : ''}{delta.toLocaleString()}{unit}</td></tr>;
+                })}
+              </tbody>
+            </table></div>
+            {completeResult.paretoBundle && completeResult.paretoBundle.items.length > 0 && (
+              <div className="sub-card" style={{ padding: 8, fontSize: 12 }}>
+                <strong>파레토 프론티어 번들</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} Ex · 잔여 {completeResult.paretoBundle.remainingBudgetEx} Ex):{' '}
+                {completeResult.paretoBundle.items.map((item) => `${GEAR_SLOT_LABELS_KO[item.slotId]} ${item.nameKo}`).join(' + ')}
+              </div>
+            )}
+          </div>}
           {partialCombinations === null && <div role="status">표시 옵션 점수 계산 중…</div>}
           {!completeBuild && partialCombinations && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
             <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">표시 옵션 점수</th><th className="right">증가한 수치</th></tr></thead>

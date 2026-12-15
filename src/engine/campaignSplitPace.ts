@@ -45,10 +45,58 @@ const ACT_END_ZONE_HINTS: Record<1 | 2 | 3 | 4 | 5 | 6, RegExp> = {
   1: /ogham manor|오검 저택|vastiri outskirts|바스티리 외곽/i,
   2: /dreadnought|드레드노트|ziggurat encampment|지구라트 야영지/i,
   3: /black chambers|검은 방|kingsmarch|킹스마치/i,
-  4: /act 4|4막|ngamakanui|응아마카누이|karui/i,
-  5: /act 5|5막|oriath|오리아스|cathedral|대성당/i,
-  6: /act 6|6막|atlas|아틀라스|ziggurat refuge|은신처/i,
+  4: /heart of the tribe|부족의 심장부|act 4|4막|ngamakanui|응아마카누이|karui/i,
+  5: /square of the saviour|구원자의 광장|act 5|5막|oriath|오리아스/i,
+  6: /all that remains|남겨진 모든 것|corrupted expanse|타락한 광야|ziggurat refuge|지구라트 피난처|act 6|6막|atlas|아틀라스/i,
 };
+
+export const CAMPAIGN_PB_STORAGE_KEY = 'wraeclast-ledger.campaign-pb.v1';
+
+export type CampaignPbByAct = Partial<Record<1 | 2 | 3 | 4 | 5 | 6, number>>;
+
+export function loadCampaignPbSplits(): CampaignPbByAct {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CAMPAIGN_PB_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: CampaignPbByAct = {};
+    for (const act of [1, 2, 3, 4, 5, 6] as const) {
+      const val = Number(parsed[String(act)]);
+      if (Number.isFinite(val) && val > 0) out[act] = Math.round(val);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCampaignPbSplits(pb: CampaignPbByAct): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CAMPAIGN_PB_STORAGE_KEY, JSON.stringify(pb));
+  } catch {
+    // Private browsing / quota exhausted: non-fatal.
+  }
+}
+
+export function deriveBestPbFromSessions(
+  sessions: ReadonlyArray<{ splits: readonly CampaignSessionSplit[] }>,
+  storedPb: CampaignPbByAct = {},
+): CampaignPbByAct {
+  const best: CampaignPbByAct = { ...storedPb };
+  for (const session of sessions) {
+    const summary = computeCampaignSplitPace({ splits: session.splits });
+    for (const row of summary.rows) {
+      if (row.currentSec === null || row.currentSec <= 0) continue;
+      const prev = best[row.act];
+      if (prev === undefined || row.currentSec < prev) {
+        best[row.act] = row.currentSec;
+      }
+    }
+  }
+  return best;
+}
 
 export function computeCampaignSplitPace(input: {
   splits: readonly CampaignSessionSplit[];

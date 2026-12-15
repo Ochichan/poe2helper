@@ -20,6 +20,7 @@ import {
 } from '../data/reforgeData';
 import { KR_EN_MOD_BRIDGE } from '../data/squadData';
 import { BLOODFORGED_CANDIDATE_COUNT, BLOODFORGED_SOURCE_VERSION } from '../engine/reforgeEngine';
+import { getCraftPrices } from '../services/craftPrices';
 import { DEFAULT_LEAGUE_OPTIONS } from '../services/marketRates';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -324,7 +325,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             baseId={selection.baseId || db.bases[0]?.id || ''}
             ilvl={selection.ilvl || 82}
             targetModIds={selection.targetModIds}
-            prices={store.marketRates.craftPrices ?? {}}
+            prices={getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange)}
           />
         </div>}
       </Suspense>}

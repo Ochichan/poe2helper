@@ -257,3 +257,90 @@ export function importMarketHistoryJson(
     skippedCount: rows.length - valid.length,
   };
 }
+
+export interface ServerArchivedItemEntry {
+  itemId: string;
+  itemName: string;
+}
+
+interface ServerArchiveRow {
+  league?: string;
+  itemId?: string;
+  itemName?: string;
+  bucketHour?: number;
+  priceEx?: number;
+  volumeLevel?: string | null;
+  source?: string;
+}
+
+function normalizeServerBase(serverUrl: string): string | null {
+  const clean = serverUrl.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^/\s]+/i.test(clean)) return null;
+  return clean;
+}
+
+export async function fetchServerArchivedItems(
+  serverUrl: string,
+  league: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<ServerArchivedItemEntry[]> {
+  const base = normalizeServerBase(serverUrl);
+  if (!base || !league.trim()) return [];
+  const resp = await fetchFn(
+    `${base}/api/market/history?league=${encodeURIComponent(league)}`,
+    { method: 'GET' },
+  );
+  if (!resp.ok) return [];
+  const data = (await resp.json().catch(() => ({}))) as { items?: unknown };
+  if (!Array.isArray(data.items)) return [];
+  return data.items
+    .filter((entry): entry is ServerArchivedItemEntry =>
+      Boolean(entry && typeof entry === 'object' && typeof (entry as ServerArchivedItemEntry).itemId === 'string'),
+    )
+    .map((entry) => ({
+      itemId: String(entry.itemId),
+      itemName: String(entry.itemName || entry.itemId),
+    }));
+}
+
+export async function fetchServerMarketHistory(
+  serverUrl: string,
+  league: string,
+  itemId: string,
+  days = 30,
+  fetchFn: typeof fetch = fetch,
+): Promise<MarketHistoryPoint[]> {
+  const base = normalizeServerBase(serverUrl);
+  if (!base || !league.trim() || !itemId.trim()) return [];
+  const cleanDays = Math.max(1, Math.min(365, Math.round(days) || 30));
+  const resp = await fetchFn(
+    `${base}/api/market/history?league=${encodeURIComponent(league)}&item=${encodeURIComponent(itemId)}&days=${cleanDays}`,
+    { method: 'GET' },
+  );
+  if (!resp.ok) return [];
+  const data = (await resp.json().catch(() => ({}))) as { points?: unknown };
+  if (!Array.isArray(data.points)) return [];
+  const out: MarketHistoryPoint[] = [];
+  for (const raw of data.points as ServerArchiveRow[]) {
+    if (!raw || typeof raw !== 'object') continue;
+    if (typeof raw.bucketHour !== 'number' || !Number.isFinite(raw.bucketHour)) continue;
+    if (typeof raw.priceEx !== 'number' || !Number.isFinite(raw.priceEx) || raw.priceEx <= 0) continue;
+    const id = normalizedId(String(raw.itemId || itemId));
+    if (!id) continue;
+    const label = String(raw.itemName || id);
+    out.push({
+      itemId: id,
+      nameEn: label,
+      nameKo: /[가-힣]/.test(label) ? label : undefined,
+      league: String(raw.league || league),
+      quoteCurrency: 'exalted',
+      provider: `서버 SQLite 아카이브 (${String(raw.source || 'archive')})`,
+      observedAt: new Date(raw.bucketHour * 1_000).toISOString(),
+      priceEx: raw.priceEx,
+      volume: null,
+      kind: 'provider-current',
+      usableForCraftCost: true,
+    });
+  }
+  return out;
+}

@@ -12,7 +12,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -409,7 +409,11 @@ export function generateRuntimeFiles(archive, independentDirectory) {
   const tree = { ...launchTree, version: '1_0', calculation };
   const guideGemIds = Object.fromEntries([...guideItems].filter(([, id]) => id));
   const gems = { version: '1_0', calculation, releaseWeaponClasses, guideGemIds, activeSkills, supportGems };
-  const socketables = { version: '1_0', calculation, socketables: socketableItems, jewels: [] };
+  const legacySocketablesPath = path.join(ROOT, 'public', 'data', 'poe2-socketables.json');
+  const defaultJewels = existsSync(legacySocketablesPath)
+    ? (JSON.parse(readFileSync(legacySocketablesPath, 'utf8')).jewels ?? [])
+    : [];
+  const socketables = { version: '1_0', calculation, socketables: socketableItems, jewels: defaultJewels };
   const files = {
     'poe2-tree.json': stableJson(tree), 'poe2-gems.json': stableJson(gems),
     'poe2-socketables.json': stableJson(socketables),

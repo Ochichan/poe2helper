@@ -1,0 +1,485 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { mergeCampaignProgress } from '../../data/campaignData';
+import { CHEAT_SHEETS } from '../../data/cheatsheetData';
+import { DISPATCH_PRESETS, TROOP_COUNTER_MATRIX } from '../../data/conquestData';
+import { STARTER_REGEX_PRESETS } from '../../data/regexData';
+import { INITIAL_LAUNCH_CHECKLIST, type LaunchChecklistItem } from '../../data/squadData';
+import { INITIAL_TRADE_PRESETS } from '../../data/tradeData';
+import { matchCheatSheetForZone } from '../../engine/cheatsheetEngine';
+import { correctCampaignSplit } from '../../engine/clientLogParser';
+import { loadMapRunsFromVault } from '../../engine/mapRunAnalytics';
+import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../../engine/telemetryEngine';
+import { createTradeLedgerEntry, toggleTradeLedgerEntryStatus } from '../../engine/tradeLedgerEngine';
+import { CHEAT_NOTE_MAX, type BuildTag } from '../../types/cheatsheet';
+import type {
+  CampaignRewardStep,
+  CampaignSessionRecord,
+  CommanderSlot,
+  DispatchLedgerEntry,
+  MapRunPlan,
+  MapRunRecord,
+  MarketRatesPayload,
+  SavedRegexSlot,
+  TradeLedgerEntry,
+  TradePreset,
+  TradeWatchItem,
+  TradeWhisperCurrency,
+} from '../../types/poe2';
+import {
+  createCleanCommanders,
+  INITIAL_SAVED_REGEX_SLOTS,
+  readSheetParam,
+  type DatasetPayload,
+  type PushToastFn,
+} from './storePersistence';
+
+export interface UsePlayLedgerSliceParams {
+  saved: Partial<DatasetPayload>;
+  currentZone: string;
+  logCharacterRef: React.MutableRefObject<string>;
+  selectedLeagueRef: React.MutableRefObject<string>;
+  marketRatesRef: React.MutableRefObject<MarketRatesPayload>;
+  pushToast: PushToastFn;
+}
+
+export function usePlayLedgerSlice({
+  saved,
+  currentZone,
+  logCharacterRef,
+  selectedLeagueRef,
+  marketRatesRef,
+  pushToast,
+}: UsePlayLedgerSliceParams) {
+  const [commanders, setCommanders] = useState<CommanderSlot[]>(() =>
+    normalizeCommanders(saved.commanders ?? createCleanCommanders(), Date.now()),
+  );
+  const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? []);
+  const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 0);
+  const [troopCounters] = useState(TROOP_COUNTER_MATRIX);
+
+  const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
+    mergeCampaignProgress(saved.campaignSteps),
+  );
+  const [campaignSessions, setCampaignSessions] = useState<CampaignSessionRecord[]>(saved.campaignSessions ?? []);
+  const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? []);
+  const [mapRunPlan, setMapRunPlan] = useState<MapRunPlan>(
+    saved.mapRunPlan ?? {
+      id: 'next-run',
+      name: '다음 회차',
+      costs: [],
+      strategyTags: [],
+      note: '',
+      updatedAt: '',
+    },
+  );
+  const [mapRunPlanPresets, setMapRunPlanPresets] = useState<MapRunPlan[]>(saved.mapRunPlanPresets ?? []);
+  // Track post-load runs whose deaths are already counted in sessionDeaths.
+  const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
+
+  const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
+  // Monotonic trigger so views notice repeated opens of the same sheet.
+  const [cheatOpenSeq, setCheatOpenSeq] = useState(0);
+  const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(saved.cheatNotes ?? {});
+  const [cheatPins, setCheatPins] = useState<string[]>(saved.cheatPins ?? []);
+  const [buildProfile, setBuildProfile] = useState<BuildTag[]>(saved.buildProfile ?? []);
+
+  const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
+  const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
+  const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
+  const [tradeLedger, setTradeLedger] = useState<TradeLedgerEntry[]>([]);
+  const [tradeSessionStartedAt, setTradeSessionStartedAt] = useState<number>(() => Date.now());
+
+  const [regexPresets] = useState(STARTER_REGEX_PRESETS);
+  const [savedRegexSlots, setSavedRegexSlots] = useState<SavedRegexSlot[]>(
+    saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
+  );
+  const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
+    saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
+  );
+
+  const commandersRef = useRef(commanders);
+  commandersRef.current = commanders;
+  const campaignSessionsRef = useRef(campaignSessions);
+  campaignSessionsRef.current = campaignSessions;
+  const mapRunPlanRef = useRef(mapRunPlan);
+  mapRunPlanRef.current = mapRunPlan;
+  const buildProfileRef = useRef(buildProfile);
+  buildProfileRef.current = buildProfile;
+
+  // Hydrate map runs saved in IndexedDB vault on boot (merges with localStorage without losing newer runs).
+  useEffect(() => {
+    let cancelled = false;
+    void loadMapRunsFromVault()
+      .then((vaultRuns) => {
+        if (cancelled || vaultRuns.length === 0) return;
+        setMapRuns((prev) => {
+          const byId = new Map<string, MapRunRecord>();
+          for (const run of vaultRuns) byId.set(run.id, run);
+          for (const run of prev) byId.set(run.id, run);
+          return [...byId.values()].sort(
+            (a, b) => Date.parse(b.endedAt || b.startedAt || '') - Date.parse(a.endedAt || a.startedAt || ''),
+          );
+        });
+      })
+      .catch(() => {
+        // IndexedDB unavailable (private mode/SSR): keep localStorage runs.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Renderers read clock via services/clock; state updates only on completion.
+  useEffect(() => {
+    let timer: number | null = null;
+    const settle = () => setCommanders((prev) => settleCommanders(prev, Date.now()));
+    const schedule = () => {
+      const ends = commandersRef.current
+        .map(commanderEndsAtMs)
+        .filter((endsAt): endsAt is number => endsAt !== null);
+      if (ends.length === 0) return;
+      // Re-check at least every 30 s: a timer does not count time the machine spent asleep.
+      const delay = Math.min(Math.max(Math.min(...ends) - Date.now(), 250), 30_000);
+      timer = window.setTimeout(() => {
+        settle();
+        schedule();
+      }, delay);
+    };
+    // Background windows throttle timers, so settle again as soon as the window is shown.
+    const handleVisibility = () => {
+      if (!document.hidden) settle();
+    };
+    schedule();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [commanders]);
+
+  const sessionDeathsOnRuns = useMemo(
+    () => mapRuns.reduce((sum, run) => (sessionRunIds.includes(run.id) ? sum + run.deaths : sum), 0),
+    [mapRuns, sessionRunIds],
+  );
+
+  const zoneCheatSheet = useMemo(() => matchCheatSheetForZone(CHEAT_SHEETS, currentZone), [currentZone]);
+
+  const goldStats = useMemo(() => {
+    const totalSpent = ledger.reduce((s, r) => s + r.goldSpent, 0);
+    const totalReturned = ledger.reduce((s, r) => s + r.goldReturned, 0);
+    const netGold = totalReturned - totalSpent;
+    const totalEx = ledger.reduce((s, r) => s + r.exaltEquivalent, 0);
+    const activeHourlyUpkeep = commanders
+      .filter((c) => c.status === 'active')
+      .reduce((s, c) => s + Math.round((c.goldCost / Math.max(c.durationSec, 60)) * 3600), 0);
+    const readyCount = commanders.filter((c) => c.status === 'ready_to_claim').length;
+    return {
+      totalSpent,
+      totalReturned,
+      netGold,
+      totalEx,
+      activeHourlyUpkeep,
+      readyCount,
+    };
+  }, [ledger, commanders]);
+
+  const dispatchCommander = useCallback(
+    (commanderId: string, presetId: string) => {
+      const preset = DISPATCH_PRESETS.find((p) => p.id === presetId) ?? DISPATCH_PRESETS[0];
+      setCommanders((prev) =>
+        prev.map((c) =>
+          c.id === commanderId
+            ? {
+                ...c,
+                status: 'active',
+                waystoneTier: preset.waystoneTier,
+                tabletType: preset.tabletType,
+                troopComposition: preset.troopComposition,
+                enemyType: preset.enemyType,
+                durationSec: preset.durationSec,
+                remainingSec: preset.durationSec,
+                goldCost: preset.goldCost,
+                estimatedReturnEx: preset.estimatedReturnEx,
+                startedAt: Date.now(),
+              }
+            : c,
+        ),
+      );
+      setFortressGoldReserve((g) => Math.max(0, g - preset.goldCost));
+      pushToast('gold', '지휘관 파견 개시', `${preset.labelKo} · 유지비 ${preset.goldCost.toLocaleString()} 골드 차감`);
+    },
+    [pushToast],
+  );
+
+  const claimCommander = useCallback(
+    (commanderId: string, goldReturned: number, exaltEquivalent: number, notableDrop: string) => {
+      const target = commandersRef.current.find((c) => c.id === commanderId);
+      if (!target) return;
+      setLedger((prev) =>
+        [
+          {
+            id: `led-${Date.now()}`,
+            timestamp: new Date().toTimeString().slice(0, 5),
+            commanderName: target.name,
+            waystoneTier: target.waystoneTier,
+            troopSetup: target.troopComposition.split('·')[0]?.trim() || target.troopComposition,
+            enemyType: target.enemyType,
+            goldSpent: target.goldCost,
+            goldReturned,
+            exaltEquivalent,
+            notableDrop: notableDrop || '화폐 및 보급품',
+          },
+          ...prev,
+        ].slice(0, 40),
+      );
+      setFortressGoldReserve((g) => g + goldReturned);
+      setCommanders((prev) =>
+        prev.map((c) => (c.id === commanderId ? { ...c, status: 'idle', remainingSec: c.durationSec } : c)),
+      );
+      pushToast('jade', `${target.name} 보상 수령 완료`, `+${goldReturned.toLocaleString()} 골드 · ${exaltEquivalent} 엑잘`);
+    },
+    [pushToast],
+  );
+
+  const completeCommanderNow = useCallback((commanderId: string) => {
+    setCommanders((prev) =>
+      prev.map((c) => (c.id === commanderId ? { ...c, status: 'ready_to_claim', remainingSec: 0 } : c)),
+    );
+  }, []);
+
+  const toggleCampaignStep = useCallback((stepId: string) => {
+    setCampaignSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, completed: !s.completed } : s)));
+  }, []);
+
+  const updateCampaignNote = useCallback((stepId: string, note: string) => {
+    setCampaignSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, userNote: note } : s)));
+  }, []);
+
+  const addCustomPoiStep = useCallback(
+    (act: 5 | 6, zoneKo: string, titleKo: string, note: string) => {
+      setCampaignSteps((prev) => [
+        ...prev,
+        {
+          id: `poi-${Date.now()}`,
+          act,
+          zoneEn: zoneKo,
+          zoneKo,
+          rewardType: 'conquest',
+          rewardBadge: '사용자 메모',
+          titleKo,
+          titleEn: titleKo,
+          detailKo: note || '직접 기록한 오리아스 거점 정보',
+          detailEn: note,
+          completed: false,
+          userNote: note,
+        },
+      ]);
+      pushToast('gold', `${act}막 신규 메모 저장`, `${zoneKo} · ${titleKo}`);
+    },
+    [pushToast],
+  );
+
+  const correctCampaignSessionSplit = useCallback((sessionId: string, splitId: string, elapsedSec: number) => {
+    setCampaignSessions((previous) =>
+      previous.map((session) =>
+        session.id === sessionId ? correctCampaignSplit(session, splitId, elapsedSec) : session,
+      ),
+    );
+  }, []);
+
+  const updateMapRun = useCallback((runId: string, patch: Partial<MapRunRecord>) => {
+    setMapRuns((previous) => previous.map((run) => (run.id === runId ? { ...run, ...patch, id: run.id } : run)));
+  }, []);
+
+  const addManualMapRun = useCallback(
+    (zone: string) => {
+      const now = new Date();
+      const run: MapRunRecord = {
+        id: crypto.randomUUID(),
+        zone: zone.trim() || '수동 지도 회차',
+        tier: 1,
+        startedAt: now.toISOString(),
+        endedAt: now.toISOString(),
+        durationSec: 0,
+        hideoutBeforeSec: 0,
+        deaths: 0,
+        completed: false,
+        sessionId: campaignSessionsRef.current.at(-1)?.id,
+        character: logCharacterRef.current,
+        league: selectedLeagueRef.current,
+        costs: structuredClone(mapRunPlanRef.current.costs),
+        loot: [],
+        strategyTags: [...mapRunPlanRef.current.strategyTags],
+        note: mapRunPlanRef.current.note,
+      };
+      setMapRuns((previous) => [run, ...previous]);
+      return run.id;
+    },
+    [logCharacterRef, selectedLeagueRef],
+  );
+
+  const deleteMapRun = useCallback((runId: string) => {
+    setMapRuns((previous) => previous.filter((run) => run.id !== runId));
+  }, []);
+
+  const setCheatSheetId = useCallback((id: string) => {
+    if (!CHEAT_SHEETS.some((sheet) => sheet.id === id)) return;
+    setCheatSheetIdState(id);
+    setCheatOpenSeq((seq) => seq + 1);
+  }, []);
+
+  const setCheatNote = useCallback((sheetId: string, note: string) => {
+    setCheatNotes((prev) => {
+      const next = { ...prev };
+      if (note.trim()) next[sheetId] = note.slice(0, CHEAT_NOTE_MAX);
+      else delete next[sheetId];
+      return next;
+    });
+  }, []);
+
+  /** A pin key is `<sheetId>:<entryId>`. */
+  const toggleCheatPin = useCallback((key: string) => {
+    setCheatPins((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  }, []);
+
+  const toggleBuildTag = useCallback((tag: BuildTag) => {
+    setBuildProfile((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }, []);
+
+  const saveRegexQuickslot = useCallback(
+    (slot: Omit<SavedRegexSlot, 'id'>) => {
+      setSavedRegexSlots((prev) => [{ ...slot, id: `slot-${Date.now()}` }, ...prev]);
+      pushToast('jade', '정규식 퀵슬롯 저장 완료', slot.nameKo);
+    },
+    [pushToast],
+  );
+
+  const deleteRegexQuickslot = useCallback((id: string) => {
+    setSavedRegexSlots((prev) => prev.filter((s) => s.id !== id));
+  }, []);
+
+  const toggleLaunchCheck = useCallback((id: string) => {
+    setLaunchChecklist((prev) => prev.map((c) => (c.id === id ? { ...c, completed: !c.completed } : c)));
+  }, []);
+
+  const updateTradePreset = useCallback((updated: TradePreset) => {
+    setTradePresets((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  }, []);
+
+  const toggleTradeLedgerEntry = useCallback((id: string) => {
+    setTradeLedger((prev) => toggleTradeLedgerEntryStatus(prev, id));
+  }, []);
+
+  const removeTradeLedgerEntry = useCallback((id: string) => {
+    setTradeLedger((prev) => prev.filter((e) => e.id !== id));
+  }, []);
+
+  const clearTradeLedger = useCallback(() => {
+    setTradeLedger([]);
+    setTradeSessionStartedAt(Date.now());
+  }, []);
+
+  const addManualTradeLedgerEntry = useCallback(
+    (input: {
+      direction: 'incoming' | 'outgoing';
+      counterparty: string;
+      itemName: string;
+      priceAmount: number;
+      priceCurrency: TradeWhisperCurrency;
+    }) => {
+      const entry = createTradeLedgerEntry(
+        {
+          timestamp: new Date().toTimeString().slice(0, 8),
+          loggedAt: Date.now(),
+          whisper: {
+            direction: input.direction,
+            counterparty: input.counterparty.trim() || '직접 입력',
+            itemName: input.itemName.trim() || '거래 아이템',
+            priceAmount: input.priceAmount,
+            priceCurrency: input.priceCurrency,
+            body: '수동 기록',
+          },
+        },
+        marketRatesRef.current,
+      );
+      setTradeLedger((prev) => [entry, ...prev].slice(0, 200));
+    },
+    [marketRatesRef],
+  );
+
+  return {
+    commanders,
+    setCommanders,
+    commandersRef,
+    ledger,
+    setLedger,
+    fortressGoldReserve,
+    setFortressGoldReserve,
+    troopCounters,
+    goldStats,
+    dispatchCommander,
+    claimCommander,
+    completeCommanderNow,
+    campaignSteps,
+    setCampaignSteps,
+    campaignSessions,
+    setCampaignSessions,
+    campaignSessionsRef,
+    toggleCampaignStep,
+    updateCampaignNote,
+    addCustomPoiStep,
+    correctCampaignSessionSplit,
+    mapRuns,
+    setMapRuns,
+    mapRunPlan,
+    setMapRunPlan,
+    mapRunPlanRef,
+    mapRunPlanPresets,
+    setMapRunPlanPresets,
+    sessionRunIds,
+    setSessionRunIds,
+    sessionDeathsOnRuns,
+    updateMapRun,
+    addManualMapRun,
+    deleteMapRun,
+    cheatSheets: CHEAT_SHEETS,
+    cheatSheetId,
+    setCheatSheetId,
+    setCheatSheetIdState,
+    cheatOpenSeq,
+    setCheatOpenSeq,
+    zoneCheatSheet,
+    cheatNotes,
+    setCheatNotes,
+    setCheatNote,
+    cheatPins,
+    setCheatPins,
+    toggleCheatPin,
+    buildProfile,
+    setBuildProfile,
+    buildProfileRef,
+    toggleBuildTag,
+    tradePresets,
+    setTradePresets,
+    selectedTradePresetId,
+    setSelectedTradePresetId,
+    updateTradePreset,
+    watchlist,
+    setWatchlist,
+    tradeLedger,
+    setTradeLedger,
+    tradeSessionStartedAt,
+    toggleTradeLedgerEntry,
+    removeTradeLedgerEntry,
+    clearTradeLedger,
+    addManualTradeLedgerEntry,
+    regexPresets,
+    savedRegexSlots,
+    setSavedRegexSlots,
+    saveRegexQuickslot,
+    deleteRegexQuickslot,
+    launchChecklist,
+    setLaunchChecklist,
+    toggleLaunchCheck,
+  };
+}

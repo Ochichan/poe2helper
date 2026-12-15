@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, GitBranch, Play, Scale, Sliders, Upload } from 'lucide-react';
 import type { CraftDb } from '../types/craftDb';
 import {
@@ -6,7 +6,12 @@ import {
   type CraftProgramNode,
   type CraftProgramResult,
 } from '../engine/craftProgramEngine';
-import { createCraftItem } from '../engine/craftSimEngine';
+import {
+  applyCraftStep,
+  createCraftItem,
+  eligibleCraftMods,
+  resolveCraftModWeight,
+} from '../engine/craftSimEngine';
 import {
   calibrateAffixWeightFromTrials,
   decodeCraftProgramCode,
@@ -24,61 +29,97 @@ interface CraftProgramBuilderProps {
 
 type PresetProgramId = 'chaos_loop' | 'omen_whittling_loop' | 'fracture_exalt_branch';
 
-const PROGRAM_PRESETS: Record<PresetProgramId, { labelKo: string; descKo: string; nodes: CraftProgramNode[] }> = {
-  chaos_loop: {
-    labelKo: '카오스 반복 (repeat_until 목표 달성)',
-    descKo: '목표 접사가 모두 나올 때까지 카오스 오브를 최대 40회 반복합니다.',
-    nodes: [
+function buildPresetNodes(presetId: PresetProgramId, maxIterations: number): CraftProgramNode[] {
+  const iters = Math.max(5, Math.min(120, Math.round(maxIterations) || 30));
+  if (presetId === 'chaos_loop') {
+    return [
       {
         kind: 'repeat_until',
         condition: { type: 'has_all_targets' },
-        maxIterations: 40,
+        maxIterations: iters,
         body: [{ kind: 'step', step: { action: 'chaos' } }],
       },
-    ],
-  },
-  omen_whittling_loop: {
-    labelKo: '징조(Whittling) 조건 분기 제작',
-    descKo: '빈 접사가 남으면 엑잘, 가득 차면 카오스(깎아내기 징조 흐름)로 분기합니다.',
-    nodes: [
+    ];
+  }
+  if (presetId === 'omen_whittling_loop') {
+    return [
       {
         kind: 'repeat_until',
         condition: { type: 'has_all_targets' },
-        maxIterations: 25,
+        maxIterations: iters,
         body: [
           {
             kind: 'if_else',
             condition: { type: 'mod_count_lt', count: 6 },
             thenBody: [{ kind: 'step', step: { action: 'exalt' } }],
-            elseBody: [{ kind: 'step', step: { action: 'chaos' } }],
+            elseBody: [{ kind: 'step', step: { action: 'chaos', omen: 'whittling' } }],
           },
         ],
       },
-    ],
+    ];
+  }
+  return [
+    {
+      kind: 'if_else',
+      condition: { type: 'has_any_target', minCount: 1 },
+      thenBody: [{ kind: 'step', step: { action: 'fracture' } }],
+      elseBody: [{ kind: 'step', step: { action: 'chaos' } }],
+    },
+    {
+      kind: 'repeat_until',
+      condition: { type: 'has_all_targets' },
+      maxIterations: iters,
+      body: [
+        {
+          kind: 'if_else',
+          condition: { type: 'mod_count_lt', count: 6 },
+          thenBody: [{ kind: 'step', step: { action: 'exalt' } }],
+          elseBody: [{ kind: 'step', step: { action: 'chaos' } }],
+        },
+      ],
+    },
+  ];
+}
+
+const PROGRAM_META: Record<PresetProgramId, { labelKo: string; descKo: string; defaultMaxIter: number }> = {
+  chaos_loop: {
+    labelKo: '카오스 반복 (repeat_until 목표 달성)',
+    descKo: '4모드 희귀 베이스에서 목표 접사가 나올 때까지 카오스 오브를 반복합니다.',
+    defaultMaxIter: 40,
+  },
+  omen_whittling_loop: {
+    labelKo: '징조(Whittling) 조건 분기 제작',
+    descKo: '빈 접사가 남으면 엑잘, 6모드가 차면 깎아내기 징조(omen: whittling) + 카오스로 최저 레벨 모드를 교체합니다.',
+    defaultMaxIter: 25,
   },
   fracture_exalt_branch: {
     labelKo: '분열 고정 → 조건부 엑잘/카오스',
-    descKo: '목표 중 1줄 이상 존재 시 분열 시도 후, 목표 미달성 시 엑잘·카오스 분기를 수행합니다.',
-    nodes: [
-      {
-        kind: 'if_else',
-        condition: { type: 'has_any_target', minCount: 1 },
-        thenBody: [{ kind: 'step', step: { action: 'fracture' } }],
-        elseBody: [{ kind: 'step', step: { action: 'chaos' } }],
-      },
-      {
-        kind: 'repeat_until',
-        condition: { type: 'has_all_targets' },
-        maxIterations: 20,
-        body: [{ kind: 'step', step: { action: 'exalt' } }],
-      },
-    ],
+    descKo: '4모드 희귀에서 목표 중 1줄 이상 존재 시 분열 시도 후, 빈 칸은 엑잘·만석은 카오스로 마무리합니다.',
+    defaultMaxIter: 20,
   },
 };
 
+function createSeededRareStartItem(db: CraftDb, baseId: string, ilvl: number, seed = 20261214) {
+  let item = createCraftItem(baseId, ilvl);
+  const steps = [
+    { action: 'transmute' as const },
+    { action: 'augment' as const },
+    { action: 'regal' as const },
+    { action: 'exalt' as const },
+  ];
+  for (let i = 0; i < steps.length; i += 1) {
+    const res = applyCraftStep(db, item, steps[i], seed + i * 97);
+    if (res.ok) item = res.item;
+  }
+  return item;
+}
+
 export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: CraftProgramBuilderProps) {
   const [presetId, setPresetId] = useState<PresetProgramId>('omen_whittling_loop');
-  const [nodes, setNodes] = useState<CraftProgramNode[]>(PROGRAM_PRESETS.omen_whittling_loop.nodes);
+  const [maxIter, setMaxIter] = useState<number>(PROGRAM_META.omen_whittling_loop.defaultMaxIter);
+  const [nodes, setNodes] = useState<CraftProgramNode[]>(() =>
+    buildPresetNodes('omen_whittling_loop', PROGRAM_META.omen_whittling_loop.defaultMaxIter),
+  );
   const [trials, setTrials] = useState(400);
   const [buyMarketEx, setBuyMarketEx] = useState('120');
   const [dpsGainPct, setDpsGainPct] = useState('12');
@@ -86,22 +127,40 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
   const [shareInput, setShareInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Bayesian weight calibration inputs
-  const [calPriorWeight, setCalPriorWeight] = useState('1000');
-  const [calPoolWeight, setCalPoolWeight] = useState('25000');
-  const [calObsHits, setCalObsHits] = useState('4');
-  const [calObsTrials, setCalObsTrials] = useState('60');
+  // Derive real pool weights from CraftDb so Bayesian calibration stays on the exact [0.09, 1.0] decay scale.
+  const derivedPool = useMemo(() => {
+    const pool = eligibleCraftMods(db, baseId, ilvl);
+    const totalWeight = pool.reduce((sum, mod) => sum + resolveCraftModWeight(mod), 0);
+    const targetMod = targetModIds[0] ? pool.find((m) => m.id === targetModIds[0]) : pool[0];
+    const targetWeight = targetMod ? resolveCraftModWeight(targetMod) : 0.25;
+    return {
+      priorWeight: Number(targetWeight.toFixed(4)),
+      poolWeight: Number(Math.max(targetWeight + 0.1, totalWeight).toFixed(4)),
+      poolSize: pool.length,
+    };
+  }, [db, baseId, ilvl, targetModIds]);
+
+  const [calPriorWeight, setCalPriorWeight] = useState(() => String(derivedPool.priorWeight));
+  const [calPoolWeight, setCalPoolWeight] = useState(() => String(derivedPool.poolWeight));
+  const [calObsHits, setCalObsHits] = useState('0');
+  const [calObsTrials, setCalObsTrials] = useState('0');
+  const [applyCalibration, setApplyCalibration] = useState(false);
+
+  useEffect(() => {
+    setCalPriorWeight(String(derivedPool.priorWeight));
+    setCalPoolWeight(String(derivedPool.poolWeight));
+  }, [derivedPool.priorWeight, derivedPool.poolWeight]);
 
   const calibration = useMemo(
     () =>
       calibrateAffixWeightFromTrials({
         modId: targetModIds[0] ?? 'target-mod',
-        priorWeight: Number(calPriorWeight) || 1000,
-        totalPoolWeight: Number(calPoolWeight) || 25000,
+        priorWeight: Number(calPriorWeight) || derivedPool.priorWeight,
+        totalPoolWeight: Number(calPoolWeight) || derivedPool.poolWeight,
         observedHits: Number(calObsHits) || 0,
         observedTrials: Number(calObsTrials) || 0,
       }),
-    [targetModIds, calPriorWeight, calPoolWeight, calObsHits, calObsTrials],
+    [targetModIds, calPriorWeight, calPoolWeight, calObsHits, calObsTrials, derivedPool],
   );
 
   const craftVsBuy = useMemo(
@@ -116,26 +175,38 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
     [simResult, buyMarketEx, dpsGainPct],
   );
 
+  const selectPreset = (pid: PresetProgramId) => {
+    const nextIter = PROGRAM_META[pid].defaultMaxIter;
+    setPresetId(pid);
+    setMaxIter(nextIter);
+    setNodes(buildPresetNodes(pid, nextIter));
+  };
+
   const runSimulation = () => {
-    const baseItem = createCraftItem(baseId, ilvl);
-    const item = { ...baseItem, rarity: 'Rare' as const };
+    const item = createSeededRareStartItem(db, baseId, ilvl, 20261214);
+    const clampedTrials = Math.max(100, Math.min(5000, Math.round(trials) || 400));
+    const useCalibrated = applyCalibration && (Number(calObsTrials) || 0) > 0 && Boolean(targetModIds[0]);
     const res = runCraftProgramSimulation(db, {
       item,
       program: nodes,
       targetModIds,
-      trials: Math.max(50, Math.min(2000, trials)),
+      trials: clampedTrials,
       seed: 20261214,
       prices,
-      customWeights: targetModIds[0] ? { [targetModIds[0]]: calibration.calibratedWeight } : undefined,
+      customWeights: useCalibrated && targetModIds[0]
+        ? { [targetModIds[0]]: calibration.calibratedWeight }
+        : undefined,
     });
     setSimResult(res);
-    setStatusMsg(`${res.trials}회 조건부 제작 시뮬레이션 완료 (성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%)`);
+    setStatusMsg(
+      `${res.trials}회 조건부 제작 시뮬레이션 완료 (4모드 희귀 시작 · 성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%${res.invalidTrials > 0 ? `, 무효 ${res.invalidTrials}회` : ''})`,
+    );
   };
 
   const handleCopyShareCode = () => {
     const code = encodeCraftProgramCode({
       v: 1,
-      titleKo: PROGRAM_PRESETS[presetId].labelKo,
+      titleKo: PROGRAM_META[presetId].labelKo,
       baseId,
       ilvl,
       targetModIds,
@@ -161,24 +232,21 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
         <div>
           <h3 className="panel-title">
             <GitBranch size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            조건부 제작 프로그램 빌더 (`if_else` · `repeat_until`) & 베이지안 가중치 보정
+            조건부 제작 프로그램 빌더 (`if_else` · `repeat_until`) &amp; 베이지안 가중치 보정
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
-            단순 연타 대신 분기·반복 제작 프로그램을 구성해 기대/P50/P90 비용과 거래소 매물가를 비교합니다.
+            4모드 희귀 베이스에서 분기·반복 제작 프로그램을 실행해 기대/P50/P90 비용과 거래소 매물가를 비교합니다.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(Object.keys(PROGRAM_PRESETS) as PresetProgramId[]).map((pid) => (
+          {(Object.keys(PROGRAM_META) as PresetProgramId[]).map((pid) => (
             <button
               key={pid}
               type="button"
               className={`btn btn-sm ${presetId === pid ? 'btn-primary' : ''}`}
-              onClick={() => {
-                setPresetId(pid);
-                setNodes(PROGRAM_PRESETS[pid].nodes);
-              }}
+              onClick={() => selectPreset(pid)}
             >
-              {PROGRAM_PRESETS[pid].labelKo}
+              {PROGRAM_META[pid].labelKo}
             </button>
           ))}
         </div>
@@ -186,14 +254,38 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
         <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{PROGRAM_PRESETS[presetId].descKo}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{PROGRAM_META[presetId].descKo}</div>
           <pre className="mono" style={{ margin: 0, fontSize: 11, overflowX: 'auto', opacity: 0.9 }}>
             {JSON.stringify(nodes, null, 2)}
           </pre>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ fontSize: 12 }}>
-              시행 횟수{' '}
-              <input className="input" style={{ width: 72 }} type="number" value={trials} onChange={(e) => setTrials(Number(e.target.value) || 400)} />
+              최대 반복{' '}
+              <input
+                className="input"
+                style={{ width: 64 }}
+                type="number"
+                min={5}
+                max={120}
+                value={maxIter}
+                onChange={(e) => {
+                  const next = Math.max(5, Math.min(120, Number(e.target.value) || 25));
+                  setMaxIter(next);
+                  setNodes(buildPresetNodes(presetId, next));
+                }}
+              />
+            </label>
+            <label style={{ fontSize: 12 }}>
+              시행 횟수 (100~5000){' '}
+              <input
+                className="input"
+                style={{ width: 76 }}
+                type="number"
+                min={100}
+                max={5000}
+                value={trials}
+                onChange={(e) => setTrials(Math.max(100, Number(e.target.value) || 400))}
+              />
             </label>
             <button type="button" className="btn btn-sm btn-primary" disabled={targetModIds.length === 0} onClick={runSimulation}>
               <Play size={13} /> 조건부 시뮬레이션 실행
@@ -216,9 +308,22 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
           <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 600 }}>
-              <Sliders size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-              베이지안(Beta-Binomial) 유저 시행 로그 가중치 보정
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                <Sliders size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                베이지안(Beta-Binomial) 유저 시행 로그 가중치 보정
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}>
+                <input
+                  type="checkbox"
+                  checked={applyCalibration}
+                  onChange={(e) => setApplyCalibration(e.target.checked)}
+                />
+                시뮬레이션에 반영
+              </label>
+            </div>
+            <div className="panel-hint" style={{ fontSize: 11 }}>
+              현재 베이스 풀({derivedPool.poolSize}개 모드) 실척도 자동 동기화 (사전 {derivedPool.priorWeight} / 전체 {derivedPool.poolWeight})
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, fontSize: 11.5 }}>
               <label>

@@ -7,6 +7,7 @@ import {
   FILTER_COLOR_NAMES,
   FILTER_ICON_SHAPES,
   validateFilterAst,
+  type ExplicitModClause,
   type FilterAction,
   type FilterColorName,
   type FilterConditions,
@@ -66,6 +67,9 @@ const NUMERIC_CONDITION_MAP: Record<string, keyof FilterConditions> = {
   Sockets: 'sockets',
   StackSize: 'stackSize',
   WaystoneTier: 'waystoneTier',
+  UnidentifiedItemTier: 'unidentifiedItemTier',
+  GemLevel: 'gemLevel',
+  CorruptedMods: 'corruptedMods',
   Height: 'height',
   Width: 'width',
   BaseArmour: 'baseArmour',
@@ -174,6 +178,10 @@ export function parsePoe2Filter(text: string, sourceLabel = '가져온 필터'):
       current.style.disableDropSound = true;
       continue;
     }
+    if (code === 'DisableDropSoundIfAlertSound' || /^DisableDropSoundIfAlertSound\s+True$/i.test(code)) {
+      current.style.disableDropSoundIfAlertSound = true;
+      continue;
+    }
 
     const spaceIdx = code.search(/\s/);
     if (spaceIdx < 0) {
@@ -183,14 +191,36 @@ export function parsePoe2Filter(text: string, sourceLabel = '가져온 필터'):
     const keyword = code.slice(0, spaceIdx);
     const argStr = code.slice(spaceIdx + 1).trim();
 
-    if (keyword === 'Class' || keyword === 'BaseType' || keyword === 'HasExplicitMod' || keyword === 'HasEnchantment') {
+    if (keyword === 'HasExplicitMod') {
+      const countMatch = argStr.match(/^(==|!=|>=|<=|=|>|<)\s*(\d+)\s+(.+)$/);
+      const bareCountMatch = !countMatch ? argStr.match(/^(\d+)\s+(.+)$/) : null;
+      let clause: ExplicitModClause;
+      if (countMatch) {
+        const countOp = countMatch[1] as FilterOperator;
+        const count = Number(countMatch[2]);
+        const values = parseQuotedTokens(countMatch[3]);
+        clause = { countOp, count, values };
+      } else if (bareCountMatch) {
+        const count = Number(bareCountMatch[1]);
+        const values = parseQuotedTokens(bareCountMatch[2]);
+        clause = { countOp: '=', count, values };
+      } else {
+        const { op, rest } = parseOperatorAndRest(argStr);
+        const values = parseQuotedTokens(rest);
+        clause = { exact: op === '==', values };
+      }
+      current.conditions.hasExplicitModClauses = [...(current.conditions.hasExplicitModClauses ?? []), clause];
+      continue;
+    }
+
+    if (keyword === 'Class' || keyword === 'BaseType' || keyword === 'HasEnchantment' || keyword === 'EnchantmentPassiveNode') {
       const { op, rest } = parseOperatorAndRest(argStr);
       const values = parseQuotedTokens(rest);
       const target = { exact: op === '==', values };
       if (keyword === 'Class') current.conditions.classes = target;
       else if (keyword === 'BaseType') current.conditions.baseTypes = target;
-      else if (keyword === 'HasExplicitMod') current.conditions.hasExplicitMod = target;
-      else current.conditions.hasEnchantment = target;
+      else if (keyword === 'HasEnchantment') current.conditions.hasEnchantment = target;
+      else current.conditions.enchantmentPassiveNode = target;
       continue;
     }
 
@@ -267,6 +297,10 @@ export function parsePoe2Filter(text: string, sourceLabel = '가져온 필터'):
     if (keyword === 'MinimapIcon') {
       const parts = argStr.split(/\s+/);
       const size = Number(parts[0]);
+      if (size === -1) {
+        current.style.minimapIconDisabled = true;
+        continue;
+      }
       const color = parts[1] as FilterColorName;
       const shape = parts[2] as FilterIconShape;
       if ([0, 1, 2].includes(size) && FILTER_COLOR_NAMES.includes(color) && FILTER_ICON_SHAPES.includes(shape)) {
@@ -279,6 +313,10 @@ export function parsePoe2Filter(text: string, sourceLabel = '가져온 필터'):
 
     if (keyword === 'PlayEffect') {
       const parts = argStr.split(/\s+/);
+      if (parts[0]?.toLowerCase() === 'none') {
+        current.style.playEffectNone = true;
+        continue;
+      }
       const color = parts[0] as FilterColorName;
       if (FILTER_COLOR_NAMES.includes(color)) {
         const temp = parts[1]?.toLowerCase() === 'temp';
@@ -317,8 +355,26 @@ function renderNumericConds(keyword: string, list?: NumericComparison[]): string
   return list.map((c) => `  ${keyword} ${c.op} ${c.value}`);
 }
 
+function renderExplicitModClause(clause: ExplicitModClause): string | null {
+  if (clause.values.length === 0) return null;
+  const quoted = clause.values.map((v) => `"${escapeQuoted(v)}"`).join(' ');
+  if (clause.count !== undefined && clause.countOp) {
+    return `  HasExplicitMod ${clause.countOp}${clause.count} ${quoted}`;
+  }
+  const op = clause.exact ? '==' : '=';
+  return `  HasExplicitMod ${op} ${quoted}`;
+}
+
 function renderRuleAst(rule: FilterRuleNode): string {
   const lines: string[] = [rule.action, `  # ${rule.labelKo}`];
+  if (rule.comments?.length) {
+    for (const comment of rule.comments) {
+      const trimmed = comment.trim();
+      if (trimmed && trimmed !== rule.labelKo.trim()) {
+        lines.push(`  # ${trimmed}`);
+      }
+    }
+  }
   const c = rule.conditions;
   const s = rule.style;
 
@@ -326,7 +382,9 @@ function renderRuleAst(rule: FilterRuleNode): string {
     renderStringCond('Class', c.classes),
     renderStringCond('BaseType', c.baseTypes),
     renderStringCond('HasExplicitMod', c.hasExplicitMod),
+    ...(c.hasExplicitModClauses ?? []).map(renderExplicitModClause),
     renderStringCond('HasEnchantment', c.hasEnchantment),
+    renderStringCond('EnchantmentPassiveNode', c.enchantmentPassiveNode),
   ].filter((x): x is string => Boolean(x));
   lines.push(...strConds);
 
@@ -356,10 +414,15 @@ function renderRuleAst(rule: FilterRuleNode): string {
     lines.push(`  ${kw} "${escapeQuoted(s.customAlertSound.path)}"${vol}`);
   }
   if (s.disableDropSound) lines.push('  DisableDropSound');
-  if (s.minimapIcon) {
+  if (s.disableDropSoundIfAlertSound) lines.push('  DisableDropSoundIfAlertSound');
+  if (s.minimapIconDisabled) {
+    lines.push('  MinimapIcon -1');
+  } else if (s.minimapIcon) {
     lines.push(`  MinimapIcon ${s.minimapIcon.size} ${s.minimapIcon.color} ${s.minimapIcon.shape}`);
   }
-  if (s.playEffect) {
+  if (s.playEffectNone) {
+    lines.push('  PlayEffect None');
+  } else if (s.playEffect) {
     lines.push(`  PlayEffect ${s.playEffect.color}${s.playEffect.temp ? ' Temp' : ''}`);
   }
   if (rule.rawDirectives?.length) {
@@ -383,6 +446,19 @@ export function serializePoe2Filter(doc: FilterDocumentAst): string {
   ];
   if (doc.coreBaseTypes.length > 0) {
     out.push(`# WL_CORE_BASES ${doc.coreBaseTypes.map((b) => `"${escapeQuoted(b)}"`).join(' ')}`);
+  }
+  if (doc.headerComments?.length) {
+    const preserved = doc.headerComments.filter(
+      (line) =>
+        line.trim().length > 0 &&
+        !/^Wraeclast Ledger\s+/i.test(line) &&
+        !/^프리셋:/i.test(line) &&
+        !/^PoE 2 1\.0 문법 AST/i.test(line) &&
+        !/^={3,}/.test(line),
+    );
+    for (const line of preserved) {
+      out.push(`# ${line}`);
+    }
   }
   out.push('');
 

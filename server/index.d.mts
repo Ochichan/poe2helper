@@ -14,6 +14,9 @@ export function createSquadServer(options?: {
   enableServerPob2?: boolean;
   pob2BundleDir?: string;
   marketArchivePath?: string;
+  marketArchivePollMs?: number;
+  marketArchiveLeagues?: string[];
+  pob2TimeoutMs?: number;
 }): {
   server: http.Server;
   store: { close: () => void };
@@ -22,6 +25,7 @@ export function createSquadServer(options?: {
     recordRatesPayload: (payload: unknown, timestampMs?: number) => number;
     queryHistory: (q: { league: string; itemId: string; days?: number; nowMs?: number }) => unknown;
     listArchivedItems: (league: string) => unknown[];
+    pollNow?: () => Promise<{ archived: number; leagues: string[] }>;
     close: () => void;
   };
 };

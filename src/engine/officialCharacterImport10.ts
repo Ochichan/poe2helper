@@ -7,7 +7,10 @@ import type {
   GearSlotId,
   Pob2BuildConfig,
   Pob2BuildState,
+  Pob2CharmSlot,
+  Pob2FlaskSlot,
   Pob2FormatDiagnostics,
+  Pob2StashedItem,
   SkillLinkSetup,
 } from '../types/pob2';
 
@@ -284,9 +287,6 @@ function importedGearSlot(slotId: GearSlotId, item: JsonRecord, bundle: LoadedPo
   if (Array.isArray(item.requirements) && item.requirements.length > 0) {
     limitations.push(`장비 '${name}'의 요구 능력치는 현재 장비 상태 모델에 저장하지 않습니다.`);
   }
-  if (item.corrupted === true) {
-    limitations.push(`장비 '${name}'의 일반 타락 여부는 현재 장비 상태 모델에 저장하지 않습니다.`);
-  }
   const itemRarity = rarity(item);
   const equipmentClass = itemClass(baseType, item, bundle);
   const lines = [
@@ -302,6 +302,7 @@ function importedGearSlot(slotId: GearSlotId, item: JsonRecord, bundle: LoadedPo
     `Implicits: ${implicits.length}`,
     ...implicits,
     ...explicits,
+    ...(item.corrupted === true ? ['Corrupted'] : []),
   ];
   const parsed = gearSlotFromPobItemText(slotId, lines.join('\n'), undefined, {
     releaseWeaponClasses: bundle.gems.releaseWeaponClasses,
@@ -332,13 +333,88 @@ function inventoryTarget(raw: string): InventoryTarget | null {
   return Object.hasOwn(direct, key) ? direct[key] : null;
 }
 
+function rawItemBlockText(item: JsonRecord): string {
+  const baseType = text(item.baseType) || text(item.typeLine);
+  const name = text(item.name) || text(item.typeLine) || baseType;
+  const itemRarity = rarity(item);
+  const properties = Array.isArray(item.properties) ? item.properties.map(propertyLine).filter(Boolean) : [];
+  const implicits = Array.isArray(item.implicitMods) ? item.implicitMods.map(modDescription).filter(Boolean) : [];
+  const explicits = ['explicitMods', 'craftedMods', 'fracturedMods', 'enchantMods']
+    .flatMap((field) => Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : [])
+    .filter(Boolean);
+  return [
+    `Rarity: ${itemRarity}`,
+    name,
+    ...(itemRarity !== 'NORMAL' && itemRarity !== 'MAGIC' && baseType && name !== baseType ? [baseType] : []),
+    ...(Number.isInteger(item.ilvl) ? [`Item Level: ${item.ilvl}`] : []),
+    ...properties,
+    `Implicits: ${implicits.length}`,
+    ...implicits,
+    ...explicits,
+    ...(item.corrupted === true ? ['Corrupted'] : []),
+  ].join('\n');
+}
+
 function readGear(character: JsonRecord, bundle: LoadedPob2Bundle, limitations: string[]) {
   const gear = Object.fromEntries(GEAR_SLOTS.map((slotId) => [slotId, emptyGearSlot(slotId, [])])) as Record<GearSlotId, EquippedGearSlot>;
   let weaponSet2: Pob2BuildState['weaponSet2'];
   let weaponSet3: Pob2BuildState['weaponSet3'];
+  const flasks: Pob2FlaskSlot[] = [];
+  const charms: Pob2CharmSlot[] = [];
+  const extraStash: Pob2StashedItem[] = [];
   const used = new Set<string>();
   for (const item of character.equipment as JsonRecord[]) {
     const inventoryId = text(item.inventoryId);
+    const invKey = inventoryId.replace(/[\s_-]/gu, '').toLowerCase();
+    const baseType = text(item.baseType) || text(item.typeLine);
+    const itemName = text(item.name) || text(item.typeLine) || baseType;
+    const mods = ['implicitMods', 'explicitMods', 'craftedMods', 'fracturedMods', 'enchantMods']
+      .flatMap((field) => Array.isArray(item[field]) ? (item[field] as unknown[]).map(modDescription) : [])
+      .filter(Boolean);
+
+    if (/^(?:life|mana)?flask\d*$/i.test(invKey)) {
+      const kind: 'life' | 'mana' = /mana/i.test(`${invKey} ${baseType} ${itemName}`) ? 'mana' : 'life';
+      flasks.push({
+        id: `flask-${flasks.length + 1}`,
+        kind,
+        nameKo: itemName || (kind === 'mana' ? '마나 플라스크' : '생명력 플라스크'),
+        baseType: baseType || itemName,
+        enabled: true,
+        recoveryAmount: 0,
+        chargesMax: 0,
+        modLines: mods,
+        rawText: rawItemBlockText(item),
+      });
+      continue;
+    }
+
+    if (/^charm\d*$/i.test(invKey)) {
+      charms.push({
+        id: `charm-${charms.length + 1}`,
+        nameKo: itemName || '호신부',
+        baseType: baseType || itemName,
+        enabled: true,
+        triggerKo: mods[0] ?? '가져온 호신부',
+        modLines: mods,
+        rawText: rawItemBlockText(item),
+      });
+      continue;
+    }
+
+    if (/^(?:ring3|arm1|arm2|leg1|leg2|prosperoscoin\d*)$/i.test(invKey)) {
+      const fallbackSlot: GearSlotId = invKey === 'ring3' ? 'ring_2' : invKey.startsWith('arm') ? 'gloves' : invKey.startsWith('leg') ? 'boots' : 'amulet';
+      const parsedExtra = importedGearSlot(fallbackSlot, item, bundle, limitations);
+      extraStash.push({
+        id: `ext-${invKey}-${extraStash.length + 1}`,
+        slotId: fallbackSlot,
+        item: parsedExtra,
+        sourceKo: `공식 캐릭터 확장 슬롯 (${inventoryId})`,
+        savedAt: Date.now(),
+      });
+      limitations.push(`확장 슬롯 '${inventoryId}'('${itemName}')은 장비 보관함(itemStash)에 원문 그대로 보존했습니다.`);
+      continue;
+    }
+
     const target = inventoryTarget(inventoryId);
     if (!target) {
       limitations.push(`장비 '${text(item.typeLine) || text(item.name) || '이름 없음'}'의 inventoryId '${inventoryId || '없음'}'은 지원하지 않아 제외했습니다.`);
@@ -360,7 +436,7 @@ function readGear(character: JsonRecord, bundle: LoadedPob2Bundle, limitations: 
       weaponSet3[target.slotId as 'weapon' | 'offhand'] = parsed;
     }
   }
-  return { gear, weaponSet2, weaponSet3 };
+  return { gear, weaponSet2, weaponSet3, flasks, charms, extraStash };
 }
 
 function importQuestStats(passives: JsonRecord, limitations: string[]): Pob2BuildConfig {
@@ -438,7 +514,7 @@ export function importOfficialCharacter10(
   const warnings: string[] = [];
   const limitations = [...inheritedLimitations];
   const { skills, missingLevels } = readSkills(character, bundle, warnings, limitations);
-  const { gear, weaponSet2, weaponSet3 } = readGear(character, bundle, limitations);
+  const { gear, weaponSet2, weaponSet3, flasks, charms, extraStash } = readGear(character, bundle, limitations);
 
   const passives = character.passives as JsonRecord;
   const config = importQuestStats(passives, limitations);
@@ -459,7 +535,19 @@ export function importOfficialCharacter10(
   const unknownNodeIds = [...new Set([...allocatedNodeIds, ...specialised].filter((id) => !bundle.tree.nodes[id]))];
   if (unknownNodeIds.length > 0) limitations.push(`현재 트리에 없는 패시브 ${unknownNodeIds.length}개의 원본 ID를 보존했습니다.`);
   if (duplicateNodeIds.length > 0) limitations.push(`여러 무기 세트에 중복된 패시브 ${duplicateNodeIds.length}개의 원본 소속을 보존했으며 검산할 수 없습니다.`);
-  if ((character.jewels as JsonRecord[]).length > 0) limitations.push('공식 jewels 항목은 패시브 소켓과 안전하게 연결할 수 없어 장착하지 않았습니다.');
+  const importedJewels = character.jewels as JsonRecord[];
+  const jewelItems: Record<string, string> = {};
+  if (importedJewels.length > 0) {
+    const allocatedSockets = allocatedNodeIds.filter((id) => bundle.tree.nodes[id]?.kind === 'jewel');
+    importedJewels.forEach((jw, idx) => {
+      const rawBlock = rawItemBlockText(jw);
+      const sockId = allocatedSockets[idx] ?? `imported-jewel-${idx + 1}`;
+      jewelItems[sockId] = rawBlock;
+    });
+    if (allocatedSockets.length < importedJewels.length) {
+      limitations.push(`공식 jewels ${importedJewels.length}개 중 배정된 소켓 ${allocatedSockets.length}개에 매핑하고 나머지는 원문(jewelItems)으로 보존했습니다.`);
+    }
+  }
   limitations.push(`공식 응답에 적 설정이 없어 적 레벨은 ${level}, 저항은 0%로 초기화했습니다.`);
   limitations.push('공식 응답에 계산 추정 토글이 없어 두 실험 옵션을 비활성 상태로 초기화했습니다.');
   limitations.push('1.0 직접 가져오기는 원본 필드 보존 범위만 검증하며 전체 DPS를 검증한 것으로 표시하지 않습니다.');
@@ -500,6 +588,10 @@ export function importOfficialCharacter10(
       patchMode: '1.0',
       treeVersion: bundle.tree.version,
       ...(Object.keys(attributeNodeChoices).length > 0 ? { attributeNodeChoices } : {}),
+      ...(Object.keys(jewelItems).length > 0 ? { jewelItems } : {}),
+      ...(flasks.length > 0 ? { flasks } : {}),
+      ...(charms.length > 0 ? { charms } : {}),
+      ...(extraStash.length > 0 ? { itemStash: extraStash } : {}),
       ...(weaponSet2 ? { weaponSet2 } : {}),
       ...(weaponSet3 ? { weaponSet3 } : {}),
       ...(hasWeaponSets ? { weaponSetNodes: sets } : {}),
