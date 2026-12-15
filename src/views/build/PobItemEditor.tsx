@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDownWideNarrow, Loader2, Search, X } from 'lucide-react';
 import { useDismiss } from '../../components/useDismiss';
 import { pobStatLabelKo } from '../../data/pobLabelsKo';
+import { toPob2EnglishItemText } from '../../engine/trade2ItemToPob';
 import type { AppStore } from '../../store/useAppStore';
 import type { GearSlotId } from '../../types/pob2';
 import type {
@@ -404,7 +405,8 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     const raw = pasteText.trim();
     if (!raw) return;
     setBusy(true);
-    withBuild((call) => call<PobCraftResult['parsed']>('parseItem', { raw }))
+    const normalized = toPob2EnglishItemText(raw);
+    withBuild((call) => call<PobCraftResult['parsed']>('parseItem', { raw: normalized }))
       .then((parsed) => {
         if (!parsed.ok) {
           setDraft(null);
@@ -707,7 +709,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
             {tab === 'paste' && (
               <div className="pobx-craft">
                 <p className="pobx-muted">
-                  게임에서 아이템 위에 마우스를 두고 Ctrl+C로 복사한 영문 텍스트나 Path of Building 아이템 텍스트를 붙여 넣으세요.
+                  게임에서 아이템 위에 마우스를 두고 Ctrl+C로 복사한 한글·영문 텍스트나 Path of Building 아이템 텍스트를 붙여 넣으세요.
                 </p>
                 <textarea
                   className="textarea mono"

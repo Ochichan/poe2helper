@@ -519,6 +519,7 @@ fn set_compact_hud(
 }
 
 const MAX_TRADE_API_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_GUIDE_PAGE_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 fn trade_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -691,16 +692,24 @@ async fn fetch_trade_api(
     })
 }
 
-async fn bounded_response_text(mut resp: reqwest::Response) -> Result<String, String> {
+async fn bounded_response_text(resp: reqwest::Response) -> Result<String, String> {
+    bounded_response_text_with_limit(resp, MAX_TRADE_API_RESPONSE_BYTES, "2 MiB").await
+}
+
+async fn bounded_response_text_with_limit(
+    mut resp: reqwest::Response,
+    limit: usize,
+    limit_label: &str,
+) -> Result<String, String> {
     if let Some(declared) = resp.content_length() {
-        if declared > MAX_TRADE_API_RESPONSE_BYTES as u64 {
-            return Err("Response exceeded 2 MiB safety limit.".to_string());
+        if declared > limit as u64 {
+            return Err(format!("Response exceeded {limit_label} safety limit."));
         }
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len().saturating_add(chunk.len()) > MAX_TRADE_API_RESPONSE_BYTES {
-            return Err("Response exceeded 2 MiB safety limit.".to_string());
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(format!("Response exceeded {limit_label} safety limit."));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -710,13 +719,13 @@ async fn bounded_response_text(mut resp: reqwest::Response) -> Result<String, St
 fn is_locale_segment(seg: &str) -> bool {
     let bytes = seg.as_bytes();
     match bytes.len() {
-        2 => bytes.iter().all(u8::is_ascii_lowercase),
+        2 => bytes.iter().all(u8::is_ascii_alphabetic),
         5 => {
-            bytes[0].is_ascii_lowercase()
-                && bytes[1].is_ascii_lowercase()
+            bytes[0].is_ascii_alphabetic()
+                && bytes[1].is_ascii_alphabetic()
                 && bytes[2] == b'-'
-                && bytes[3].is_ascii_lowercase()
-                && bytes[4].is_ascii_lowercase()
+                && bytes[3].is_ascii_alphabetic()
+                && bytes[4].is_ascii_alphabetic()
         }
         _ => false,
     }
@@ -725,24 +734,78 @@ fn is_locale_segment(seg: &str) -> bool {
 fn valid_guide_segments(segments: &[&str]) -> bool {
     !segments.is_empty()
         && segments.iter().all(|segment| {
-            !segment.is_empty()
-                && *segment != "."
-                && *segment != ".."
-                && segment
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            if segment.is_empty() || *segment == "." || *segment == ".." {
+                return false;
+            }
+            let lower = segment.to_ascii_lowercase();
+            if lower.contains("%2e")
+                || lower.contains("%2f")
+                || lower.contains("%5c")
+                || lower.contains("%00")
+            {
+                return false;
+            }
+            let bytes = segment.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'%' {
+                    if i + 2 >= bytes.len()
+                        || !bytes[i + 1].is_ascii_hexdigit()
+                        || !bytes[i + 2].is_ascii_hexdigit()
+                    {
+                        return false;
+                    }
+                    i += 3;
+                    continue;
+                }
+                i += 1;
+            }
+            segment.chars().all(|c| {
+                !c.is_control()
+                    && !c.is_whitespace()
+                    && c != '\\'
+                    && (c.is_alphanumeric()
+                        || matches!(c, '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')'))
+            })
         })
 }
 
-/// Accept only allowlisted HTTPS PoE 2 guide hosts (including localized `/ko/poe-2/...` paths).
-/// Validates raw path spelling before URL normalization and strips tracking query/fragment params.
+fn is_safe_raw_file_path(segments: &[&str]) -> bool {
+    segments.len() >= 4
+        && segments.last().is_some_and(|last| {
+            let lower = last.to_ascii_lowercase();
+            lower.ends_with(".build") || lower.ends_with(".filter") || lower.ends_with(".pob")
+        })
+}
+
+fn is_short_id_segment(segment: &str) -> bool {
+    (4..=32).contains(&segment.len())
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn is_safe_query_string(query: &str) -> bool {
+    query.len() <= 512
+        && !query.contains('\\')
+        && !query.chars().any(|c| c.is_control() || c.is_whitespace())
+        && !query.to_ascii_lowercase().contains("%00")
+}
+
+/// Accept only allowlisted HTTPS PoE 2 build, planner, PoB code, paste, guide, and forum hosts.
+/// Validates raw path spelling before URL normalization; strips tracking query/fragment params
+/// except on allowlisted API query endpoints (such as `poe.ninja/poe2/api/builds/...`).
 fn guide_url(input: &str) -> Option<url::Url> {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.chars().any(char::is_whitespace) {
         return None;
     }
-    let path_part = trimmed.split(['?', '#']).next()?;
-    if path_part.contains('%') || path_part.contains('\\') {
+    let without_fragment = trimmed.split('#').next()?;
+    let (path_part, raw_query) = match without_fragment.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (without_fragment, None),
+    };
+    if path_part.contains('\\') {
         return None;
     }
     let without_scheme = if let Some(rest) = path_part.strip_prefix("https://") {
@@ -770,31 +833,135 @@ fn guide_url(input: &str) -> Option<url::Url> {
         return None;
     }
 
-    let allowed = match host.as_str() {
-        "mobalytics.gg" | "www.mobalytics.gg" => {
-            (segments.first() == Some(&"poe-2") && segments.len() >= 2)
-                || (segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe-2")
+    let first_lower = segments[0].to_ascii_lowercase();
+    let second_lower = segments.get(1).map(|s| s.to_ascii_lowercase());
+
+    let (allowed, keep_query) = match host.as_str() {
+        "mobalytics.gg" | "www.mobalytics.gg" => (
+            (first_lower == "poe-2" && segments.len() >= 2)
+                || (segments.len() >= 3
+                    && is_locale_segment(segments[0])
+                    && second_lower.as_deref() == Some("poe-2")),
+            false,
+        ),
+        "maxroll.gg" | "www.maxroll.gg" => (
+            (first_lower == "poe2" && segments.len() >= 2)
+                || (segments.len() >= 3
+                    && is_locale_segment(segments[0])
+                    && second_lower.as_deref() == Some("poe2")),
+            false,
+        ),
+        "planners.maxroll.gg" => (
+            segments.len() == 4
+                && first_lower == "profiles"
+                && second_lower.as_deref() == Some("load")
+                && segments[2].eq_ignore_ascii_case("poe2"),
+            false,
+        ),
+        "poe.ninja" | "www.poe.ninja" => {
+            let is_poe2 = first_lower == "poe2" && segments.len() >= 2;
+            let is_pob = first_lower == "pob" && segments.len() >= 2;
+            let is_api = is_poe2 && second_lower.as_deref() == Some("api");
+            (is_poe2 || is_pob, is_api)
         }
-        "maxroll.gg" | "www.maxroll.gg" => {
-            (segments.first() == Some(&"poe2") && segments.len() >= 2)
-                || (segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe2")
-        }
-        "poe.ninja" | "www.poe.ninja" => segments.first() == Some(&"poe2") && segments.len() >= 2,
         "poe2.ninja" | "www.poe2.ninja" => {
-            segments
-                .first()
-                .is_some_and(|s| matches!(*s, "builds" | "pob"))
-                && segments.len() >= 2
+            let ok = matches!(first_lower.as_str(), "builds" | "pob") && segments.len() >= 2;
+            (ok, false)
         }
-        "poe2db.tw" | "www.poe2db.tw" => {
-            segments.len() >= 2 && (is_locale_segment(segments[0]) || segments[0] == "builds")
+        "pobb.in" | "www.pobb.in" => {
+            let ok = match segments.len() {
+                1 => true,
+                2 => matches!(second_lower.as_deref(), Some("raw" | "pob" | "xml")),
+                3 => first_lower == "u",
+                4 => {
+                    first_lower == "u"
+                        && matches!(
+                            segments[3].to_ascii_lowercase().as_str(),
+                            "raw" | "pob" | "xml"
+                        )
+                }
+                _ => false,
+            };
+            (ok, false)
         }
-        _ => false,
+        "pob.party" | "www.pob.party" => (
+            matches!(first_lower.as_str(), "share" | "raw")
+                && segments.len() == 2
+                && is_short_id_segment(segments[1]),
+            false,
+        ),
+        "pobarchives.com" | "www.pobarchives.com" => (
+            matches!(first_lower.as_str(), "build" | "builds") && (2..=3).contains(&segments.len()),
+            false,
+        ),
+        "pob.cool" | "www.pob.cool" => (
+            (segments.len() == 1 && is_short_id_segment(segments[0]))
+                || (segments.len() == 2
+                    && matches!(first_lower.as_str(), "poe2" | "raw" | "pob")
+                    && is_short_id_segment(segments[1])),
+            false,
+        ),
+        "pastebin.com" | "www.pastebin.com" => {
+            let ok = (segments.len() == 1 && (6..=16).contains(&segments[0].len()))
+                || (segments.len() == 2
+                    && first_lower == "raw"
+                    && (6..=16).contains(&segments[1].len()));
+            (ok, false)
+        }
+        "gist.githubusercontent.com" => (
+            segments.len() >= 4 && segments[2].eq_ignore_ascii_case("raw"),
+            false,
+        ),
+        "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
+        "poe2db.tw" | "www.poe2db.tw" => (
+            segments.len() >= 2
+                && (is_locale_segment(segments[0])
+                    || matches!(first_lower.as_str(), "builds" | "passive-skill-tree")),
+            false,
+        ),
+        "poe-vault.com" | "www.poe-vault.com" => {
+            (first_lower == "poe2" && segments.len() >= 2, false)
+        }
+        "icy-veins.com" | "www.icy-veins.com" => {
+            (first_lower == "poe-2" && segments.len() >= 2, false)
+        }
+        "poe2builds.cc" | "www.poe2builds.cc" | "poe2builds.net" | "www.poe2builds.net" => (
+            matches!(first_lower.as_str(), "builds" | "build") && segments.len() >= 2,
+            false,
+        ),
+        "poeplanner.com" | "www.poeplanner.com" => (
+            matches!(first_lower.as_str(), "poe2" | "b") && segments.len() >= 2,
+            false,
+        ),
+        "pathofexile2.wiki.fextralife.com" => {
+            (segments.len() == 1 && first_lower.contains("build"), false)
+        }
+        "poe2.inven.co.kr" => (
+            matches!(first_lower.as_str(), "dataninfo" | "board") && segments.len() >= 2,
+            false,
+        ),
+        "pathofexile.com" | "www.pathofexile.com" => (
+            first_lower == "forum"
+                && second_lower.as_deref() == Some("view-thread")
+                && segments.len() >= 3
+                && segments[2].bytes().all(|b| b.is_ascii_digit()),
+            false,
+        ),
+        _ => (false, false),
     };
     if !allowed {
         return None;
     }
-    url::Url::parse(&format!("https://{host}{raw_path}")).ok()
+    let assembled = if keep_query {
+        if let Some(q) = raw_query.filter(|q| !q.is_empty() && is_safe_query_string(q)) {
+            format!("https://{host}{raw_path}?{q}")
+        } else {
+            format!("https://{host}{raw_path}")
+        }
+    } else {
+        format!("https://{host}{raw_path}")
+    };
+    url::Url::parse(&assembled).ok()
 }
 
 fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
@@ -803,7 +970,10 @@ fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
         return None;
     }
     let segments: Vec<&str> = target.path().split('/').filter(|s| !s.is_empty()).collect();
-    if segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe-2" {
+    if segments.len() >= 3
+        && is_locale_segment(segments[0])
+        && segments[1].eq_ignore_ascii_case("poe-2")
+    {
         let mut fallback = target.clone();
         fallback.set_path(&format!("/{}", segments[1..].join("/")));
         return Some(fallback);
@@ -823,8 +993,8 @@ fn guide_client() -> Result<reqwest::Client, String> {
     });
     reqwest::Client::builder()
         .redirect(policy)
-        .timeout(Duration::from_secs(15))
-        .user_agent("Mozilla/5.0 (compatible; WraeclastLedger/1.0)")
+        .timeout(Duration::from_secs(18))
+        .user_agent("WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)")
         .build()
         .map_err(|error| error.to_string())
 }
@@ -832,20 +1002,31 @@ fn guide_client() -> Result<reqwest::Client, String> {
 #[tauri::command]
 async fn fetch_guide_page(url: String) -> Result<String, String> {
     let target = guide_url(&url).ok_or(
-        "지원하는 해외 빌드 사이트(Mobalytics · Maxroll · poe.ninja · poe2db) 주소를 입력하세요.",
+        "지원하는 PoE 2 빌드 사이트(Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin · PoE2DB · PoE-Vault · Icy Veins · 인벤 등) 주소를 입력하세요.",
     )?;
     let client = guide_client()?;
     let mut response = client
         .get(target.clone())
-        .header("Accept", "text/html,application/json")
+        .header(
+            "Accept",
+            "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
+        )
+        .header("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7")
         .send()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| {
+            "사이트에 연결하지 못했습니다. 인터넷 연결을 확인하거나 페이지 글을 복사해 붙여넣어 주세요."
+                .to_string()
+        })?;
     if !response.status().is_success() {
         if let Some(fallback) = canonical_mobalytics_fallback(&target) {
             if let Ok(alt) = client
                 .get(fallback)
-                .header("Accept", "text/html,application/json")
+                .header(
+                    "Accept",
+                    "text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8",
+                )
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .send()
                 .await
             {
@@ -857,11 +1038,16 @@ async fn fetch_guide_page(url: String) -> Result<String, String> {
     }
     if !response.status().is_success() {
         return Err(format!(
-            "사이트 응답 {}. 페이지 본문을 복사해 붙여넣거나 .build 파일을 끌어다 놓아 주세요.",
-            response.status()
+            "사이트에서 응답을 거부했습니다 (HTTP {}). 브라우저에서 열어 글을 복사해 붙여넣거나 .build 파일을 끌어다 놓아 주세요.",
+            response.status().as_u16()
         ));
     }
-    bounded_response_text(response).await
+    bounded_response_text_with_limit(response, MAX_GUIDE_PAGE_RESPONSE_BYTES, "8 MiB")
+        .await
+        .map_err(|_| {
+            "페이지 용량이 너무 커서 자동으로 읽지 못했습니다. 필요한 구간만 복사해 붙여넣거나 .build 파일을 넣어 주세요."
+                .to_string()
+        })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1214,6 +1400,83 @@ mod guide_tests {
             guide_url("https://poe2db.tw/kr/Spark").unwrap().as_str(),
             "https://poe2db.tw/kr/Spark"
         );
+        assert_eq!(
+            guide_url("https://poe2db.tw/KR/%EB%B2%88%EA%B0%9C")
+                .unwrap()
+                .as_str(),
+            "https://poe2db.tw/KR/%EB%B2%88%EA%B0%9C"
+        );
+        assert_eq!(
+            guide_url("https://mobalytics.gg/pt-BR/poe-2/builds/spark")
+                .unwrap()
+                .as_str(),
+            "https://mobalytics.gg/pt-BR/poe-2/builds/spark"
+        );
+        assert_eq!(
+            guide_url("https://planners.maxroll.gg/profiles/load/poe2/abc123")
+                .unwrap()
+                .as_str(),
+            "https://planners.maxroll.gg/profiles/load/poe2/abc123"
+        );
+        assert_eq!(
+            guide_url("https://pastebin.com/raw/AbCd1234")
+                .unwrap()
+                .as_str(),
+            "https://pastebin.com/raw/AbCd1234"
+        );
+        assert_eq!(
+            guide_url("https://pob.party/raw/build123")
+                .unwrap()
+                .as_str(),
+            "https://pob.party/raw/build123"
+        );
+        assert_eq!(
+            guide_url("https://poe-vault.com/poe2/warrior/titan-guide")
+                .unwrap()
+                .as_str(),
+            "https://poe-vault.com/poe2/warrior/titan-guide"
+        );
+        assert_eq!(
+            guide_url("https://www.icy-veins.com/poe-2/spark-build")
+                .unwrap()
+                .as_str(),
+            "https://www.icy-veins.com/poe-2/spark-build"
+        );
+        assert_eq!(
+            guide_url("https://poe2.inven.co.kr/board/poe2/6211/1234")
+                .unwrap()
+                .as_str(),
+            "https://poe2.inven.co.kr/board/poe2/6211/1234"
+        );
+        assert_eq!(
+            guide_url("https://raw.githubusercontent.com/user/repo/main/my.build")
+                .unwrap()
+                .as_str(),
+            "https://raw.githubusercontent.com/user/repo/main/my.build"
+        );
+        assert!(guide_url("https://raw.githubusercontent.com/user/repo/main/evil.exe").is_none());
+        assert!(guide_url("https://raw.githubusercontent.com/user/repo/main/data.json").is_none());
+        assert_eq!(
+            guide_url("https://poeplanner.com/poe2/abc123")
+                .unwrap()
+                .as_str(),
+            "https://poeplanner.com/poe2/abc123"
+        );
+        assert!(guide_url("https://poeplanner.com/other").is_none());
+        assert_eq!(
+            guide_url("https://pathofexile2.wiki.fextralife.com/Monk+Builds")
+                .unwrap()
+                .as_str(),
+            "https://pathofexile2.wiki.fextralife.com/Monk+Builds"
+        );
+        assert!(guide_url("https://pathofexile2.wiki.fextralife.com/About").is_none());
+        assert_eq!(
+            guide_url("https://pob.cool/poe2/AbCd1234")
+                .unwrap()
+                .as_str(),
+            "https://pob.cool/poe2/AbCd1234"
+        );
+        assert!(guide_url("https://pob.cool/a/b/c").is_none());
         assert_eq!(
             super::canonical_mobalytics_fallback(
                 &guide_url(

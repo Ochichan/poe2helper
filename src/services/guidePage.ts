@@ -2,13 +2,39 @@ import type { AiSettings } from '../types/ai';
 import { runAiStreamRequest } from './aiBridge';
 import { isTauriRuntime } from './nativeBridge';
 
-export async function fetchGuidePage(url: string): Promise<string> {
+const BOT_BLOCK_RE =
+  /cf-chl-|<title>\s*Just a moment|challenge-platform|Attention Required!\s*\|\s*Cloudflare|cf-browser-verification|Enable JavaScript and cookies to continue/i;
+
+export async function fetchGuidePage(url: string, serverUrl?: string, authToken?: string): Promise<string> {
+  const trimmed = url.trim().replace(/^http:\/\//i, 'https://');
   if (!isTauriRuntime()) {
-    throw new Error('웹 미리보기에서는 보안 제한으로 외부 페이지를 직접 열 수 없습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.');
+    const base = (serverUrl || '').replace(/\/+$/, '');
+    const token = (authToken || '').trim();
+    if (base && token) {
+      try {
+        const resp = await fetch(`${base}/api/import/url?url=${encodeURIComponent(trimmed)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = (await resp.json().catch(() => ({}))) as { body?: string; error?: string };
+        if (resp.ok && typeof json.body === 'string' && json.body.trim()) {
+          if (BOT_BLOCK_RE.test(json.body)) {
+            throw new Error('사이트에서 자동 수집을 제한했습니다. 페이지 본문을 복사해 붙여넣으세요.');
+          }
+          return json.body;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('붙여넣으세요')) throw err;
+      }
+    }
+    throw new Error(
+      token
+        ? '웹 미리보기에서 외부 페이지를 불러오지 못했습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.'
+        : '웹 미리보기에서는 로그인 후 서버로 불러오거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+    );
   }
   const { invoke } = await import('@tauri-apps/api/core');
-  const html = await invoke<string>('fetch_guide_page', { url: url.trim() });
-  if (!html.trim() || /cf-chl-|<title>Just a moment|challenge-platform/i.test(html)) {
+  const html = await invoke<string>('fetch_guide_page', { url: trimmed });
+  if (!html.trim() || BOT_BLOCK_RE.test(html)) {
     throw new Error('사이트에서 자동 수집을 제한했습니다. 페이지 본문을 복사해 붙여넣으세요.');
   }
   return html;

@@ -859,4 +859,39 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(result.content).not.toContain('8대 하드 Floor');
     expect(result.content).not.toContain('무음 완화 금지');
   });
+
+  it('무료 내장 코치 인사 매처는 실제 빌드/DPS/저항 질문을 삼키지 않는다', async () => {
+    const store = makeMinimalStore();
+    const greeting = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '안녕 초보인데 뭐부터 하면 돼?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(greeting.content).toContain('무료 내장 코치');
+
+    const highDps = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: 'high dps passive?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(highDps.content).not.toContain('안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다');
+    expect(highDps.toolTraces.length).toBeGreaterThan(0);
+
+    const beginnerResist = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '초보 저항 분석해 줘',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(beginnerResist.content).not.toContain('안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다');
+    expect(beginnerResist.toolTraces.length).toBeGreaterThan(0);
+  });
 });

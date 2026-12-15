@@ -683,24 +683,34 @@ function CraftSession({
     setPlanMessage(`시드 ${saved.seed} 계획을 불러왔습니다. 같은 데이터·시세 입력으로 다시 실행하면 같은 결과를 재현합니다.`);
   }
 
+  const isExpert = store.displayPrefs?.uiMode !== 'simple';
   return (
     <div className="craft-session">
       <section className="panel panel-body craft-section" aria-label="제작 시뮬레이터 요약">
-        <div className="craft-actions" style={{ justifyContent: 'space-between' }}>
+        <div className="craft-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">
             {base.nameKo ?? base.nameEn} <small>아이템 레벨 {selection.ilvl}</small>
           </h2>
-          <span className="tag tag-gold">
-            {base.probabilityModel === 'pob2-level-model'
-              ? CRAFT_PROVENANCE_BADGE_KO
-              : '0.5 레거시 감쇠 가중치 모델'}
-          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => store.setReforgeSubTab('db')}
+            >
+              베이스 · 목표 옵션 고르기
+            </button>
+            <span className="tag tag-gold">
+              {base.probabilityModel === 'pob2-level-model'
+                ? CRAFT_PROVENANCE_BADGE_KO
+                : '0.5 레거시 감쇠 가중치 모델'}
+            </span>
+          </div>
         </div>
         <p className="panel-hint">
           목표 옵션 ({selection.targetModIds.length}개):{' '}
           {selection.targetModIds.length
             ? selection.targetModIds.map((id) => modLabels.get(id) || id).join(' / ')
-            : '통합 DB에서 목표 옵션을 1~6개 선택하면 확률·최적 iLvl·4전략 비교가 활성화됩니다.'}
+            : '위 [베이스 · 목표 옵션 고르기]에서 목표 옵션을 1~6개 선택하면 확률·최적 iLvl·4전략 비교가 활성화됩니다.'}
         </p>
         <div className="quiet-toolbar" style={{ padding: 0 }}>
           <button type="button" className="btn btn-sm" onClick={persistCurrentPlan}>현재 계획 로컬 저장</button>
@@ -793,17 +803,19 @@ function CraftSession({
               </label>
             </div>
 
-            <details>
-              <summary>사용자 가중치 오버라이드 (선택 · 한 줄에 modId=가중치 또는 group=가중치)</summary>
-              <textarea
-                className="textarea mono"
-                rows={3}
-                aria-label="사용자 가중치 오버라이드"
-                placeholder="예: IncreasedLife=500"
-                value={customWeightsText}
-                onChange={(e) => setCustomWeightsText(e.target.value)}
-              />
-            </details>
+            {isExpert && (
+              <details>
+                <summary>사용자 가중치 오버라이드 (선택 · 한 줄에 modId=가중치 또는 group=가중치)</summary>
+                <textarea
+                  className="textarea mono"
+                  rows={3}
+                  aria-label="사용자 가중치 오버라이드"
+                  placeholder="예: IncreasedLife=500"
+                  value={customWeightsText}
+                  onChange={(e) => setCustomWeightsText(e.target.value)}
+                />
+              </details>
+            )}
 
             {!selection.targetModIds.length && (
               <p role="status">통합 DB 탭에서 목표 옵션을 1~6개 선택하면 즉시 적중 확률과 최적 iLvl을 계산합니다.</p>
@@ -1347,6 +1359,16 @@ export function CraftSimPanel(props: Props) {
       <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
     )
   ) : (
-    <p>통합 DB에서 제작할 베이스를 선택하세요.</p>
+    <div className="panel panel-body empty-state-box">
+      <strong>제작할 장비 베이스를 먼저 골라 주세요</strong>
+      <span>통합 DB에서 만들고 싶은 무기·방어구·장신구 베이스와 목표 옵션을 고르면 확률과 비용을 바로 계산합니다.</span>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        onClick={() => props.store.setReforgeSubTab('db')}
+      >
+        베이스 · 목표 옵션 고르기
+      </button>
+    </div>
   );
 }

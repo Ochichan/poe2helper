@@ -24,6 +24,7 @@ import {
   equipUniqueToSlot,
   guessGearSlotFromItemText,
 } from '../data/poe2ItemCatalog';
+import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { hasHangul, translateModLineToPob } from '../engine/pobKoToEn';
 import {
@@ -35,7 +36,7 @@ import {
 } from '../engine/pob2Engine';
 import { readClipboard } from '../services/nativeBridge';
 import { PobItemEditor } from './build/PobItemEditor';
-import { fmtCompact, fmtInt, headlineDps, pobNum } from './build/pobFormat';
+import { fmtCompact, fmtInt, fmtSigned, headlineDps, pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
@@ -811,10 +812,52 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     value={gearPasteDraft}
                     onChange={(e) => setGearPasteDraft(e.target.value)}
                   />
+                  {gearPasteDraft.trim().length >= 10 && (() => {
+                    const preview = comparePastedItemAgainstSlot(
+                      bundle.tree,
+                      bundle.gems,
+                      bundle.socketables,
+                      pob,
+                      gearPasteDraft,
+                      selectedGearSlot,
+                    );
+                    if (!preview) return null;
+                    const lifeRow = preview.rows.find((r) => r.key === 'totalLife');
+                    const eleRow = preview.rows.find((r) => r.key === 'eleResPct');
+                    return (
+                      <div className="sub-card" style={{ padding: '8px 10px', fontSize: 12, display: 'grid', gap: 4 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong>장착 전후 미리보기 · {preview.candidate.nameKo}</strong>
+                          <span className="panel-hint">{GEAR_SLOT_LABELS_KO[selectedGearSlot]}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }} className="num">
+                          <span>
+                            DPS{' '}
+                            <strong style={{ color: preview.dpsDeltaPct >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
+                              {fmtSigned(preview.dpsDeltaPct)}%
+                            </strong>
+                          </span>
+                          <span>
+                            EHP{' '}
+                            <strong style={{ color: preview.ehpDeltaPct >= 0 ? 'var(--jade)' : 'var(--crimson)' }}>
+                              {fmtSigned(preview.ehpDeltaPct)}%
+                            </strong>
+                          </span>
+                          {lifeRow && lifeRow.delta !== 0 && (
+                            <span>생명력 <strong>{fmtSigned(lifeRow.delta)}</strong></span>
+                          )}
+                          {eleRow && eleRow.delta !== 0 && (
+                            <span>원소 저항 <strong>{fmtSigned(eleRow.delta)}%</strong></span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
+                      disabled={gearPasteDraft.trim().length < 10}
                       onClick={() => {
                         store.equipPastedItemToGearSlot(selectedGearSlot, gearPasteDraft);
                         setGearPasteDraft('');
@@ -823,8 +866,15 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     >
                       이 부위에 장착
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setGearPasteOpen(false)}>
-                      닫기
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setGearPasteDraft('');
+                        setGearPasteOpen(false);
+                      }}
+                    >
+                      취소
                     </button>
                   </div>
                 </div>

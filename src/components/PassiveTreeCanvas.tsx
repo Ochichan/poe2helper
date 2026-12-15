@@ -210,8 +210,8 @@ export function PassiveTreeCanvas({
       .map((id) => tree.nodes[id])
       .filter((n): n is Pob2TreeNode => Boolean(n && !n.asc));
 
-    if (mainAllocNodes.length >= 4) fitNodes([startNode, ...mainAllocNodes], 3400, 5200, 0.048, 0.11);
-    else setCamera({ x: startNode.x * 1.65, y: startNode.y * 1.65, zoom: 0.064 });
+    if (mainAllocNodes.length >= 4) fitNodes([startNode, ...mainAllocNodes], 3000, 4600, 0.055, 0.115);
+    else setCamera({ x: startNode.x, y: startNode.y, zoom: 0.095 });
   };
 
   useEffect(() => {

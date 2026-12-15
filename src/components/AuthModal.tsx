@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Lock, LogOut, Server, UserPlus, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
@@ -20,11 +20,25 @@ export function AuthModal({ store }: AuthModalProps) {
 
   useDismiss(store.authModalOpen, () => store.setAuthModalOpen(false), null);
 
+  useEffect(() => {
+    if (store.authModalOpen) {
+      setServerInput(store.serverUrl);
+      setError(null);
+      setPassword('');
+    }
+  }, [store.authModalOpen, store.serverUrl]);
+
   if (!store.authModalOpen) return null;
+
+  const isLocalDefaultServer = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(serverInput.trim());
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!serverInput.trim()) {
+      setError('파티 서버 주소를 입력해 주세요. (혼자 사용할 때는 로그인 없이 그대로 쓰시면 됩니다.)');
+      return;
+    }
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -40,7 +54,12 @@ export function AuthModal({ store }: AuthModalProps) {
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (/failed to fetch|networkerror|load failed|err_connection/i.test(rawMsg)) {
+        setError('파티 서버에 연결할 수 없습니다. 파티장이 알려준 서버 주소를 확인하거나, 로그인 없이 그대로 사용하세요.');
+      } else {
+        setError(rawMsg);
+      }
     } finally {
       setLoading(false);
     }
@@ -199,7 +218,7 @@ export function AuthModal({ store }: AuthModalProps) {
 
             <details className="sub-card" style={{ padding: '8px 10px' }}>
               <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Server size={12} /> 고급: 파티 서버 주소 변경 ({serverInput.replace(/^https?:\/\//, '')})
+                <Server size={12} /> 파티 서버 주소 설정 ({isLocalDefaultServer ? '서버 주소 입력 필요' : serverInput.replace(/^https?:\/\//, '')})
               </summary>
               <label className="calc-field" style={{ marginTop: 8 }}>
                 파티 · 동기화 서버 주소
@@ -208,8 +227,7 @@ export function AuthModal({ store }: AuthModalProps) {
                   style={{ fontSize: 12 }}
                   value={serverInput}
                   onChange={(e) => setServerInput(e.target.value)}
-                  placeholder="파티장이 알려준 서버 URL 입력"
-                  required
+                  placeholder="파티장이 알려준 서버 주소 입력 (예: https://party.example.com)"
                 />
               </label>
             </details>

@@ -110,7 +110,7 @@ export function PinnedCalculations({ store }: { store: AppStore }) {
         return (
           <div key={key} style={{ padding: '8px 0', overflowWrap: 'anywhere' }}>
             <strong>
-              {p.title} · {p.mode}
+              {p.title} · {p.mode === 'EFFECTIVE' ? '유효' : p.mode === 'BUFFED' ? '버프 적용' : p.mode === 'UNBUFFED' ? '버프 제외' : p.mode}
             </strong>{' '}
             <button
               className="btn btn-sm"

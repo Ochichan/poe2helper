@@ -292,7 +292,47 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
   }
 
-  if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+  const isItemPasteQuestion =
+    /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|방금 복사한.*아이템|현재 감정 중인)/.test(userText);
+  const trimmedUser = userText.trim();
+  const hasDomainIntent =
+    /dps|ehp|생존|저항|방어|생명력|보호막|정신력|패시브|노드|트리|스킬|보조\s*젬|링크|장비|무기|방어구|거래소|시세|업그레이드|사망|죽|데스|보스|기믹|정규식|필터|제작|크래프팅|비교|분석|진단|추천|최적화|치명타|화염|냉기|번개|카오스|\b(?:resist|passive|skill|gem|gear|weapon|trade|boss|death|craft|filter|node)\b/i.test(
+      trimmedUser,
+    );
+  const isGreetingOrGeneralHelp =
+    !isItemPasteQuestion &&
+    !hasDomainIntent &&
+    trimmedUser.length <= 40 &&
+    /^(?:안녕(?:하세요|하십니까)?|하이|헬로|ㅎㅇ|도와줘|도움(?:\s*좀)?|뭐\s*할\s*수|사용법|초보(?:인데|야|예요|에요)?|어디서부터|뭐부터|어떻게\s*(?:써|쓰|시작)|(?:hi|hello|hey|help)\b)/i.test(
+      trimmedUser,
+    );
+
+  if (isItemPasteQuestion) {
+    const firstNonMetaLine = userText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !/^(?:방금 복사한|Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|---+)/i.test(l));
+    markdown = [
+      `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 확인했습니다.`,
+      '- 무료 내장 코치는 패시브·스킬·저항·사망 분석과 거래소 가중치 계산을 담당합니다.',
+      '- 이 아이템의 **장착 전후 DPS·생존 변화**와 **거래소 시세**를 바로 확인하려면 좌측 메뉴 **감정 · 제작 · 시세** 탭에 그대로 붙여넣어(Ctrl+V) 보세요.',
+      '- 자유로운 대화형 아이템 평가는 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결하면 바로 이용할 수 있습니다.',
+    ].join('\n');
+  } else if (isGreetingOrGeneralHelp) {
+    markdown = [
+      `안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다. (**${store.pob2State.buildName}** 기준)`,
+      '',
+      '지금 바로 아래처럼 물어보시거나 빠른 질문 버튼을 눌러 보세요:',
+      '- **생존력 진단**: "저항과 생존 취약점을 분석해 줘"',
+      '- **다음 패시브 추천**: "다음에 찍을 DPS 패시브 노드 추천해 줘"',
+      '- **스킬 링크 최적화**: "주력 스킬 보조 젬 추천해 줘"',
+      '- **장비 업그레이드**: "무기 업그레이드 거래소 검색 조건 알려줘"',
+      '- **사망 기록 분석 / 보스 공략**: "최근 사망 원인 분석해 줘" 또는 "정복자 보스 기믹 알려줘"',
+      '- **해외 빌드 가져오기**: 상단 **빌드 가져오기** 버튼에 Mobalytics·Maxroll·poe.ninja·pobb.in 링크나 `.build` 파일을 놓으면 자동 변환됩니다.',
+      '',
+      '_자유로운 한국어 대화를 원하시면 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결해 보세요._',
+    ].join('\n');
+  } else if (store.pob2Report?.calculation.completeDpsAvailable === false) {
     if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
       await explainDeaths();
     } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영/.test(q)) {
@@ -1489,8 +1529,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       topNode
         ? `- **추천 1순위 노드:** **${topNode.nameKo}** (${topNode.nameEn}) — DPS ${topNode.dpsGainPct >= 0 ? '+' : ''}${topNode.dpsGainPct.toFixed(1)}% · EHP ${topNode.ehpGainPct >= 0 ? '+' : ''}${topNode.ehpGainPct.toFixed(1)}% (경로 ${topNode.pathCost}P)`
         : '- 현재 할당 가능한 상위 효율 노드를 확인했습니다.',
-      '- 아래 **A2UI 비교 카드**에서 Before/After 실측 수치를 확인하고 **[변경 사항 적용]**을 누르면 즉시 반영되며, 언제든 **[실행 취소]**로 되돌릴 수 있습니다.',
-      '\n*(더 자유로운 PoE 2 1.0 심층 상담은 상단 **연결 설정**에서 ChatGPT 구독 OAuth 또는 API 키를 연결해 사용해 보세요.)*',
+      '- 아래 **비교 카드**에서 변경 전/후 수치를 확인하고 **변경 사항 적용** 버튼을 누르면 즉시 반영되며, 언제든 **실행 취소**로 되돌릴 수 있습니다.',
+      '\n_더 자유로운 PoE 2 1.0 심층 상담은 상단 **구독 · API 연결** 버튼에서 ChatGPT 계정 또는 API 키를 연결해 사용해 보세요._',
     ].join('\n');
   }
 

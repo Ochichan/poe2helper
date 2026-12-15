@@ -16,6 +16,8 @@ import { PinnedCalculations } from './build/PinnedCalculations';
 import { loadFullPob2Bundle, calculationVersionForPatchMode } from '../services/pob2DataLoader';
 import { withPobBuildState } from '../store/usePobPrecise';
 import type { PobOutputs } from '../types/pobPrecise';
+import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
 import { fmtCompact, fmtInt, fmtPct, pobNum } from './build/pobFormat';
@@ -238,9 +240,50 @@ export function BuildComparePanel({ store }: PanelProps) {
   const shownRows = changedOnly ? comparableRows.filter((row) => row.delta !== 0) : comparableRows;
   const effectiveProposalDraftId = proposalDraftId || store.aiProposals[0]?.id || '';
 
+  const isExpert = store.displayPrefs?.uiMode !== 'simple';
+  const [comparingCode, setComparingCode] = useState(false);
+
+  const handleSetCompareCode = async () => {
+    const raw = codeDraft.trim();
+    if (!raw || comparingCode) return;
+    if (raw.startsWith('WLP2:')) {
+      if (store.setPob2CompareFromCode(raw)) setCodeDraft('');
+      return;
+    }
+    setComparingCode(true);
+    try {
+      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
+      if (!resolved.ok) {
+        store.pushToast('crimson', '비교 대상 불러오기 실패', resolved.error);
+        return;
+      }
+      if (resolved.codeText.startsWith('WLP2:')) {
+        if (store.setPob2CompareFromCode(resolved.codeText)) setCodeDraft('');
+        return;
+      }
+      const imported = await importUniversalBuildCode(resolved.codeText, bundle);
+      if (!imported) {
+        store.pushToast('crimson', '비교 대상 코드 오류', 'pobb.in · poe.ninja 링크, WLP2 또는 PoB2 코드를 확인해 주세요.');
+        return;
+      }
+      // Convert to WLP2 via encode or apply directly via vault/compare
+      const savedOk = store.setPob2CompareFromCode(
+        `WLP2:${btoa(unescape(encodeURIComponent(JSON.stringify(imported.state))))}`,
+      );
+      if (savedOk) {
+        setCodeDraft('');
+        store.pushToast('jade', '비교 기준 설정 완료', `${resolved.sourceLabel} · ${imported.state.buildName}`);
+      }
+    } catch {
+      store.pushToast('crimson', '비교 대상 불러오기 실패', '코드 또는 링크를 다시 확인해 주세요.');
+    } finally {
+      setComparingCode(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view ?? null} />}
+      {isExpert && report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view ?? null} />}
       {store.aiProposals.length > 0 && (
         <section className="panel panel-body" aria-label="AI 빌드 코치 제안 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -367,18 +410,20 @@ export function BuildComparePanel({ store }: PanelProps) {
               <input
                 id="compare-code"
                 className="input mono"
-                placeholder="WLP2:... 코드를 붙여넣으세요"
+                placeholder="pobb.in / poe.ninja 링크, PoB2 코드, WLP2:... 붙여넣기"
                 value={codeDraft}
                 onChange={(e) => setCodeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleSetCompareCode();
+                }}
               />
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => {
-                  if (store.setPob2CompareFromCode(codeDraft)) setCodeDraft('');
-                }}
+                disabled={comparingCode || !codeDraft.trim()}
+                onClick={() => void handleSetCompareCode()}
               >
-                설정
+                {comparingCode ? '확인 중…' : '설정'}
               </button>
             </div>
           </div>

@@ -314,9 +314,14 @@ export function ShopView({ store }: { store: AppStore }) {
             <input aria-label="상점 총예산" type="number" min="0.01" step="0.01" className="input num shop-amount"
               value={amount} onChange={e => setPrefs({ ...prefs, amount: e.target.value })} />
             <select className="select" aria-label="예산 화폐" value={currency}
-              onChange={e => setPrefs({ ...prefs, currency: e.target.value as ShopCurrency })}><option>Ex</option><option>Div</option></select>
+              onChange={e => setPrefs({ ...prefs, currency: e.target.value as ShopCurrency })}>
+              <option value="Ex">엑잘</option>
+              <option value="Div">디바인</option>
+            </select>
             {quickBudgets.map(q => <button className="btn btn-sm" key={q.amount}
-              onClick={() => setPrefs({ ...prefs, amount: String(q.amount), currency: q.currency })}>{q.amount} {q.currency}</button>)}
+              onClick={() => setPrefs({ ...prefs, amount: String(q.amount), currency: q.currency })}>
+              {q.amount} {q.currency === 'Ex' ? '엑잘' : '디바인'}
+            </button>)}
             <div className="act-pills shop-goals" aria-label="교체 목표">
               {(Object.keys(goals) as TradeWeightObjective[]).map(key => <button key={key}
                 className={`act-pill ${key === objective ? 'active' : ''}`} aria-pressed={key === objective}
@@ -354,15 +359,28 @@ export function ShopView({ store }: { store: AppStore }) {
           </button>)}
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={!row || autoCollecting}
-            onClick={() => void handleAutoCollectTopThree()}
-          >
-            <Sparkles size={13} />
-            {autoCollecting ? '추천 매물 찾는 중…' : '핵심 3부위 매물 자동 찾기 → 예산 맞춤 추천'}
-          </button>
+          {store.isDesktop ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!row || autoCollecting}
+              onClick={() => void handleAutoCollectTopThree()}
+            >
+              <Sparkles size={13} />
+              {autoCollecting ? '추천 매물 찾는 중…' : '핵심 3부위 매물 자동 찾기 → 예산 맞춤 추천'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!row || autoCollecting}
+              title="자동 매물 수집은 데스크톱 앱에서 지원됩니다. 웹에서는 아래 [거래소 열기]로 매물을 찾은 뒤 Ctrl+V로 장바구니에 담아 비교할 수 있습니다."
+              onClick={() => void handleAutoCollectTopThree()}
+            >
+              <Sparkles size={13} />
+              핵심 3부위 자동 수집 (데스크톱 앱)
+            </button>
+          )}
           <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>실시간 매물 순위 · 상세 비교</button>
         </div>
       </nav>

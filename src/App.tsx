@@ -48,6 +48,11 @@ function Workspace() {
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.isComposing || ev.repeat) return;
+      const target = ev.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
       const cfg = loadAppShortcutConfig();
       const action = matchFocusShortcutAction(cfg, ev);
       if (!action) return;

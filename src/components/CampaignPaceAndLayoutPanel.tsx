@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Compass, Save, Timer } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { CAMPAIGN_LAYOUT_HINTS } from '../data/campaignLayoutHints';
@@ -14,6 +14,7 @@ import { formatDuration } from '../engine/telemetryEngine';
 
 interface CampaignPaceAndLayoutPanelProps {
   store: AppStore;
+  act?: 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 const NODE_COLORS = {
@@ -23,8 +24,11 @@ const NODE_COLORS = {
   exit: '#22c55e',
 } as const;
 
-export function CampaignPaceAndLayoutPanel({ store }: CampaignPaceAndLayoutPanelProps) {
-  const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
+export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayoutPanelProps) {
+  const [selectedAct, setSelectedAct] = useState<1 | 2 | 3 | 4 | 5 | 6>(act ?? 1);
+  useEffect(() => {
+    if (act !== undefined) setSelectedAct(act);
+  }, [act]);
   const [savedPb, setSavedPb] = useState<CampaignPbByAct>(() => loadCampaignPbSplits());
   const [pbNotice, setPbNotice] = useState<string | null>(null);
 

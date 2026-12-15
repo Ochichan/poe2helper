@@ -97,6 +97,8 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     }
   }
 
+  const [pasteOpen, setPasteOpen] = useState(false);
+
   async function run(label: string, action: (signal: AbortSignal) => Promise<void>) {
     if (request.current) return;
     const task = new AbortController();
@@ -108,7 +110,10 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     } catch (e) {
       if (!task.signal.aborted) {
         setError(e instanceof Error ? e.message : '가이드를 읽지 못했습니다.');
-        if (label === '링크 읽는 중') paste.current?.focus();
+        if (label === '링크 읽는 중') {
+          setPasteOpen(true);
+          window.setTimeout(() => paste.current?.focus(), 40);
+        }
       }
     } finally {
       request.current = null;
@@ -119,9 +124,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   function importText(fromUrl: boolean) {
     void run(fromUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
       const hints = fromUrl ? extractGuideUrlHints(url) : null;
-      const source = fromUrl ? await fetchGuidePage(url) : draft;
+      const targetUrl = hints?.plannerApiUrl ?? hints?.normalizedUrl ?? url;
+      const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken) : draft;
       const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
+      if (parsedGuide.warnings?.length) {
+        store.pushToast('gold', '긴 가이드 일부 생략 안내', parsedGuide.warnings[0]);
+      }
       if (hints?.slugTitle && (!parsedGuide.title || parsedGuide.title.length < 3)) {
         parsedGuide.title = hints.slugTitle;
       }
@@ -144,16 +153,33 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       if (signal.aborted) return;
       const tolerant = parseOfficialBuildJsonTolerant(text, file.name);
       if (tolerant) {
-        onEdit(tolerant.guide);
-        const bundle = guideBundle ?? (await loadFullPob2Bundle(currentVersion));
+        const targetVer =
+          /\b1\.0\b|duelist|shadow|druid|huntress|shaman|oracle|assassin|infiltrator/i.test(
+            `${tolerant.guide.version ?? ''} ${tolerant.guide.class ?? ''} ${tolerant.guide.ascendancy ?? ''}`,
+          )
+            ? '1_0'
+            : currentVersion;
+        const bundle =
+          guideBundle && guideBundle.tree.version === targetVer
+            ? guideBundle
+            : await loadFullPob2Bundle(targetVer);
         if (signal.aborted) return;
         const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
+        onEdit(tolerant.guide);
         store.createBlankBuildInVault(converted.state.buildName, converted.state);
-        store.pushToast(
-          'jade',
-          `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
-          `패시브 ${converted.matchedPassives}개 · 스킬 ${converted.matchedSkills}개를 내 빌드에 적용했습니다.`,
-        );
+        if (converted.isGuideOnly) {
+          store.pushToast(
+            'jade',
+            `육성 가이드 .build 열기 완료 · ${tolerant.guide.name}`,
+            `${converted.intervalCount}개 레벨 구간 가이드를 편집기에 불러왔습니다.`,
+          );
+        } else {
+          store.pushToast(
+            'jade',
+            `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
+            `패시브 ${converted.matchedPassives}개 · 스킬 ${converted.matchedSkills}개를 내 빌드에 적용했습니다.`,
+          );
+        }
         return;
       }
       const parsedGuide = await readGuideWithData(text, currentVersion);
@@ -165,6 +191,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
 
   function handleDrop(e: DragEvent<HTMLElement>) {
     e.preventDefault();
+    e.stopPropagation();
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (file) void importDroppedBuildFile(file);
@@ -241,7 +268,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       </header>
       <div className="panel-body">
         <label className="field-label" htmlFor="guide-source-url">
-          해외 빌드 주소 붙여넣기 (Mobalytics 한글/영문 · Maxroll · poe.ninja · PoE2DB)
+          해외·국내 빌드 주소 붙여넣기 (Mobalytics · Maxroll · poe.ninja · pobb.in · PoE2DB · PoE-Vault · Icy Veins · 인벤)
         </label>
         <div className="guide-actions">
           <input
@@ -249,9 +276,15 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             id="guide-source-url"
             aria-label="해외 가이드 URL"
             type="url"
-            placeholder="예: https://mobalytics.gg/ko/poe-2/builds/... 또는 https://maxroll.gg/poe2/..."
+            placeholder="예: https://mobalytics.gg/ko/poe-2/builds/... 또는 https://maxroll.gg/poe2/planner/..."
             value={url}
             onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && url.trim() && !busy) {
+                e.preventDefault();
+                importText(true);
+              }
+            }}
           />
           <button
             type="button"
@@ -275,7 +308,11 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           </div>
         )}
 
-        <details style={{ marginTop: 8 }}>
+        <details
+          style={{ marginTop: 8 }}
+          open={pasteOpen}
+          onToggle={(e) => setPasteOpen(e.currentTarget.open)}
+        >
           <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--text-secondary)' }}>
             링크가 막혔다면? 페이지 글 복사해서 붙여넣기 (또는 .build 파일 끌어다 놓기)
           </summary>

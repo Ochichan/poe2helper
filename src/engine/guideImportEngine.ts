@@ -39,6 +39,7 @@ export interface ImportedGuide {
   title: string; classId: string | null; ascendancyId: string | null;
   stages: GuideStage[]; passives: GuidePassive[]; options: GuideOption[];
   originalText?: string; body: string; glossary: { en: string; ko: string }[];
+  warnings?: string[];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,12 +79,28 @@ function visibleText(html: string): string {
     .replace(/<\/?[a-z][^>]*>/gi, ''));
 }
 
-const contentKey = /^(?:title|name|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|stages|skillGroups|skills|skill|activeSkill|activeGem|supports|supportGems|gems|passives|keystones|gear|equipment|items|stats|affixes|slot|notes|overview|gameplay|leveling|endgame)$/i;
+const contentKey = /^(?:title|name|label|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|buildVariants|stages|skillGroups|gemGroups|skills|skill|activeSkill|activeGem|supports|supportGems|gems|passives|passiveTree|allocatedNodes|keystones|gear|equipment|equipmentSet|items|stats|affixes|slot|notes|overview|gameplay|leveling|endgame|apolloState|initialApolloState|dehydratedState|queries|state|ngfDocument|document|ROOT_QUERY)$/i;
+const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equipment|Guide)[A-Za-z0-9_]*:/;
+
+/**
+ * Extracts embedded direct PoB2 / Maxroll Planner links from any fetched guide/forum HTML
+ * so users who paste a Mobalytics, Maxroll, Inven, or Forum link get exact PoB2 import when linked.
+ */
+export function extractEmbeddedBuildLinks(source: string): string[] {
+  const found = new Set<string>();
+  const re =
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/raw)?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/poe2\/planner\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,48})/gi;
+  for (const m of source.matchAll(re)) {
+    found.add(m[0].replace(/^http:\/\//i, 'https://'));
+    if (found.size >= 8) break;
+  }
+  return [...found];
+}
 
 function structuredText(value: unknown): string {
   const lines: string[] = [];
   function walk(node: unknown, depth: number, field: string) {
-    if (depth > 32 || lines.length > 10000 || node == null) return;
+    if (depth > 36 || lines.length > 15000 || node == null) return;
     if (typeof node === 'string') {
       if (!/^https?:\/\//i.test(node) && node.trim()) lines.push(visibleText(node));
       return;
@@ -93,15 +110,15 @@ function structuredText(value: unknown): string {
     } else if (typeof node === 'object') {
       const record = node as Record<string, unknown>;
       // Preserve group relationships even when the serialized object's fields are unordered.
-      const preferred = ['title', 'name', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'skill', 'supports', 'supportGems'];
+      const preferred = ['title', 'name', 'label', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'skill', 'supports', 'supportGems'];
       const keys = [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
       for (const key of keys) {
         const slot = Object.hasOwn(SLOT_ALIAS, fold(key)) ? SLOT_ALIAS[fold(key)] : undefined;
-        if (slot && /^(?:gear|equipment|items)$/i.test(field)) {
+        if (slot && /^(?:gear|equipment|equipmentSet|items)$/i.test(field)) {
           lines.push(slot + ':');
-        } else if (!contentKey.test(key)) {
+        } else if (!contentKey.test(key) && !apolloRecordKey.test(key)) {
           continue;
-        } else if (/^(gear|equipment|skills|passives|endgame|leveling)$/i.test(key)) {
+        } else if (/^(gear|equipment|equipmentSet|skills|skillGroups|gemGroups|passives|passiveTree|endgame|leveling)$/i.test(key)) {
           lines.push(key);
         }
         walk(record[key], depth + 1, key);
@@ -112,21 +129,46 @@ function structuredText(value: unknown): string {
   return lines.join('\n');
 }
 
+function extractNextFlightText(html: string): string {
+  const chunks: string[] = [];
+  for (const m of html.matchAll(/self\.__next_f\.push\(\[\s*\d+\s*,\s*"((?:\\.|[^"\\]){40,120000})"\s*\]\)/g)) {
+    try {
+      const decoded = JSON.parse(`"${m[1]}"`) as string;
+      const jsonStart = decoded.indexOf('{');
+      if (jsonStart >= 0) {
+        const parsed = JSON.parse(decoded.slice(jsonStart)) as unknown;
+        const text = structuredText(parsed);
+        if (text.trim()) chunks.push(text);
+      }
+    } catch {
+      // Non-JSON RSC chunk; ignore cleanly.
+    }
+    if (chunks.length >= 24) break;
+  }
+  return chunks.join('\n');
+}
+
+const GUIDE_SECTION_HINT_RE =
+  /^(?:skills?|skillGroups|gemGroups|passives?|passiveTree|(?:level|lvl|act)\s*\d|levell?ing|end\s*game|gear|equipment|helmet:|weapon:|스킬|패시브|장비)/im;
+
 function readGuide(source: string): string {
-  if (source.length > 2 * 1024 * 1024) throw new Error('가이드가 너무 깁니다. 필요한 구간만 붙여넣어 주세요.');
-  const raw = source.trim();
+  if (source.length > 8 * 1024 * 1024) throw new Error('가이드가 너무 깁니다. 필요한 구간만 붙여넣어 주세요.');
+  const raw = source.replace(/^\uFEFF/, '').trim();
   if (/^[{[]/.test(raw)) {
     try { return structuredText(JSON.parse(raw)); } catch { /* May be Markdown. */ }
   }
   if (!/<(?:html|body|main|div|article|section|h[1-6]|p|script|ul)\b/i.test(raw)) return raw;
-  // Next.js build documents and Maxroll's serialized post content take the same parser path.
+  // Next.js build documents, Mobalytics Apollo SSR state, and Maxroll serialized posts take the same parser path.
   for (const script of raw.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
     if (!/\bid\s*=\s*["']__NEXT_DATA__["']|\btype\s*=\s*["']application\/json["']/i.test(script[1])) continue;
     try {
       const text = structuredText(JSON.parse(script[2]));
-      const hasGuideSections = /^(?:skills?|passives?|(?:level|lvl|act)\s*\d|levell?ing|end\s*game|gear|equipment|helmet:|weapon:)/im.test(text);
-      if (hasGuideSections && text.split('\n').filter(Boolean).length >= 3) return text;
+      if (GUIDE_SECTION_HINT_RE.test(text) && text.split('\n').filter(Boolean).length >= 3) return text;
     } catch { /* A malformed payload can still have a usable rendered article. */ }
+  }
+  if (raw.includes('self.__next_f.push')) {
+    const rsc = extractNextFlightText(raw);
+    if (GUIDE_SECTION_HINT_RE.test(rsc) && rsc.split('\n').filter(Boolean).length >= 5) return rsc;
   }
   const article = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(raw);
   return visibleText(article?.[2] ?? raw);
@@ -167,7 +209,32 @@ function termMatcher(bundle: LoadedPob2Bundle, db: CraftDb, sections: string[]) 
   for (const asc of duelistAscendancies) {
     add({ id: asc.name, nameEn: asc.name, nameKo: asc.nameKo, kind: 'ascendancy', parent: 'Duelist' });
   }
+  add({ id: 'Shadow', nameEn: 'Shadow', nameKo: '섀도우', kind: 'class' });
   add({ id: 'Shadow', nameEn: 'Shadow', nameKo: '쉐도우', kind: 'class' });
+  add({ id: 'Assassin', nameEn: 'Assassin', nameKo: '어쌔신', kind: 'ascendancy', parent: 'Shadow' });
+  add({ id: 'Infiltrator', nameEn: 'Infiltrator', nameKo: '인필트레이터', kind: 'ascendancy', parent: 'Shadow' });
+  // Common Korean community transliterations for major PoE 2 ascendancies
+  for (const [id, nameEn, nameKo, parent] of [
+    ['Deadeye', 'Deadeye', '데드아이', 'Ranger'],
+    ['Pathfinder', 'Pathfinder', '패스파인더', 'Ranger'],
+    ['Stormweaver', 'Stormweaver', '스톰위버', 'Sorceress'],
+    ['Chronomancer', 'Chronomancer', '크로노맨서', 'Sorceress'],
+    ['Invoker', 'Invoker', '인보커', 'Monk'],
+    ['Titan', 'Titan', '타이탄', 'Warrior'],
+    ['Warbringer', 'Warbringer', '워브링어', 'Warrior'],
+    ['Blood Mage', 'Blood Mage', '블러드 메이지', 'Witch'],
+    ['Infernalist', 'Infernalist', '인퍼널리스트', 'Witch'],
+    ['Lich', 'Lich', '리치', 'Witch'],
+    ['Shaman', 'Shaman', '샤먼', 'Druid'],
+    ['Oracle', 'Oracle', '오라클', 'Druid'],
+    ['Amazon', 'Amazon', '아마존', 'Huntress'],
+    ['Ritualist', 'Ritualist', '리추얼리스트', 'Huntress'],
+    ['Tactician', 'Tactician', '택티션', 'Mercenary'],
+    ['Witchhunter', 'Witchhunter', '위치헌터', 'Mercenary'],
+    ['Gemling Legionnaire', 'Gemling Legionnaire', '젬링', 'Mercenary'],
+  ] as const) {
+    add({ id, nameEn, nameKo, kind: 'ascendancy', parent });
+  }
   const effectsByItem = guideEffectsByItem(bundle.gems.guideGemIds);
   for (const [kind, gems] of [['active', OFFICIAL_LAUNCH_SKILL_GEMS], ['support', OFFICIAL_LAUNCH_SUPPORT_GEMS]] as const) {
     for (const gem of gems) {
@@ -292,9 +359,27 @@ function stageHeading(s: string) {
 }
 
 export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: CraftDb): ImportedGuide {
-  const extracted = readGuide(source).replace(/[’‘]/g, "'").replace(/\u00a0/g, ' ');
-  const rawLines = extracted.split(/\r?\n/);
-  if (extracted.length > 200000 || rawLines.length > 6000 || rawLines.some(line => line.length > 30000)) {
+  let extracted = readGuide(source).replace(/[’‘]/g, "'").replace(/\u00a0/g, ' ');
+  const warnings: string[] = [];
+  if (extracted.length > 600000) {
+    throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
+  }
+  let truncated = false;
+  if (extracted.length > 250000) {
+    extracted = extracted.slice(0, 250000);
+    truncated = true;
+  }
+  const splitLines = extracted.split(/\r?\n/);
+  if (splitLines.length > 8000) {
+    truncated = true;
+  }
+  const rawLines = splitLines.slice(0, 8000);
+  if (truncated) {
+    warnings.push(
+      '가이드 본문이 매우 길어 앞부분 일부(최대 250,000자 · 8,000줄)만 분석했습니다. 후반 스킬·장비·패시브 구간이 누락되었다면 해당 구간만 따로 복사해 붙여넣어 주세요.',
+    );
+  }
+  if (rawLines.some(line => line.length > 30000)) {
     throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
   }
   const pageLines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
@@ -333,7 +418,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   }
   let stage: GuideStage | undefined;
   const hasVariants = sections.length > 1;
-  const hasVariantMenu = hasVariants && lines.some(line => /^build variants$/i.test(line));
+  const hasVariantMenu = hasVariants && lines.some(line => /^(?:build variants|빌드\s*변형)$/i.test(line));
   let section = 0;
   const localized = lines.map(line => {
     const variant = variantHeading.exec(line)?.[1].trim();
@@ -427,7 +512,8 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   return { dataVersion: bundle.tree.version === '1_0' ? '1_0' : '0_5',
     originalText: lines.join('\n'), title: localized[0].slice(0, 120), classId, ascendancyId, stages,
     passives: [...passives.values()], options: [...options.values()], body: localized.join('\n'),
-    glossary: [...glossary].map(([en, ko]) => ({ en, ko })) };
+    glossary: [...glossary].map(([en, ko]) => ({ en, ko })),
+    ...(warnings.length ? { warnings } : {}) };
 }
 
 export function buildGuideRegex(options: GuideOption[], starredIds: string[], lang: 'ko' | 'en'): string {

@@ -273,9 +273,53 @@ describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
     expect(bad1.status).toBe(400);
     const bad2 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc/raw?x=1')}`);
     expect(bad2.status).toBe(400);
+    // Strict /api/import/pobb contract rejects bare /ID, www.pobb.in, and /xml
+    const bad3 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc123')}`);
+    expect(bad3.status).toBe(400);
+    const bad4 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://www.pobb.in/abc123/raw')}`);
+    expect(bad4.status).toBe(400);
+    const bad5 = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc123/xml')}`);
+    expect(bad5.status).toBe(400);
     // Valid URL hits skipExternalFetch guard cleanly (503) rather than 400
     const okFormat = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent('https://pobb.in/abc123/raw')}`);
     expect(okFormat.status).toBe(503);
+
+    // /api/import/url requires session auth (blocks anonymous CORS proxy abuse)
+    const anonImport = await fetch(
+      `${base}/api/import/url?url=${encodeURIComponent('https://mobalytics.gg/ko/poe-2/builds/test')}`,
+    );
+    expect(anonImport.status).toBe(401);
+
+    // Register a test user to verify authenticated /api/import/url allowlist tightening
+    const reg = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'import_guard_user', password: 'secret', inviteCode: 'test-squad' }),
+    });
+    const { token } = (await reg.json()) as { token: string };
+    const authHeaders = { Authorization: `Bearer ${token}` };
+    for (const disallowed of [
+      'https://raw.githubusercontent.com/user/repo/main/data.json',
+      'https://gist.githubusercontent.com/user/id/raw/file.txt',
+      'https://poeplanner.com/other',
+      'https://pathofexile2.wiki.fextralife.com/About',
+      'https://pob.cool/a/b/c',
+    ]) {
+      const rejected = await fetch(`${base}/api/import/url?url=${encodeURIComponent(disallowed)}`, {
+        headers: authHeaders,
+      });
+      expect(rejected.status).toBe(400);
+    }
+    const allowedGuide = await fetch(
+      `${base}/api/import/url?url=${encodeURIComponent('https://mobalytics.gg/ko/poe-2/builds/test')}`,
+      { headers: authHeaders },
+    );
+    expect(allowedGuide.status).toBe(503);
+    const allowedPlanner = await fetch(
+      `${base}/api/import/url?url=${encodeURIComponent('https://poeplanner.com/poe2/abc123')}`,
+      { headers: authHeaders },
+    );
+    expect(allowedPlanner.status).toBe(503);
 
     // Exceeding share rate limit (20/min) triggers 429 even when caller spoofs X-Forwarded-For (trustProxy=false)
     let saw429 = false;

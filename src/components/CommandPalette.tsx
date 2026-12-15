@@ -90,6 +90,8 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onJumpToTreeNode?: (nodeId: string) => void;
+  onOpenImport?: () => void;
+  onOpenSettings?: () => void;
 }
 
 interface PaletteEntry {
@@ -101,10 +103,18 @@ interface PaletteEntry {
   run: () => void;
 }
 
-export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: CommandPaletteProps) {
+export function CommandPalette({
+  store,
+  open,
+  onClose,
+  onJumpToTreeNode,
+  onOpenImport,
+  onOpenSettings,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeOptionRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -112,46 +122,84 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
     setCursor(0);
     window.setTimeout(() => inputRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.isComposing) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (open) {
+      activeOptionRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, cursor]);
+
   const staticEntries = useMemo<PaletteEntry[]>(() => {
     const currentSet = activeGearSet(store.pob2State);
     const nextSet = currentSet === 1 ? 2 : currentSet === 2 && hasThirdWeaponSet(store.pob2State) ? 3 : 1;
     const entries: PaletteEntry[] = [
+      ...(onOpenImport
+        ? [
+            {
+              id: 'act-universal-import',
+              groupKo: '빠른 동작',
+              titleKo: '빌드 · 링크 · .build 파일 가져오기',
+              subtitleKo: 'Mobalytics · Maxroll · poe.ninja · pobb.in · .build · .filter 자동 인식',
+              keywords: 'import mobalytics maxroll pobbin ninja pastebin build filter 가져오기 링크 드롭',
+              run: onOpenImport,
+            },
+          ]
+        : []),
+      ...(onOpenSettings
+        ? [
+            {
+              id: 'act-open-settings',
+              groupKo: '빠른 동작',
+              titleKo: '앱 설정 · 화면 모드 · 게임 자동 연동 열기',
+              subtitleKo: '간편/전문가 모드, 글꼴 크기, Client.txt 게임 연동, 단축키',
+              keywords: 'settings config client log font simple expert 설정 연동 글꼴 간편 전문가',
+              run: onOpenSettings,
+            },
+          ]
+        : []),
+      {
+        id: 'act-toggle-hud',
+        groupKo: '빠른 동작',
+        titleKo: '미니 오버레이 창 전환',
+        subtitleKo: '게임 옆에 띄워두는 한 줄 요약 오버레이로 전환합니다',
+        keywords: 'hud mini overlay 미니 창 오버레이',
+        run: () => void store.toggleCompactHud(),
+      },
       {
         id: 'nav-ai-coach',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 빌드 코치 · A2UI 워크스테이션 열기',
-        subtitleKo: 'ChatGPT 구독 OAuth · API 키 · 실시간 계산기 + A2UI 제안',
-        keywords: 'ai coach chat a2ui openai chatgpt claude 빌드 코치 채팅 상담',
+        titleKo: 'AI 빌드 코치 열기',
+        subtitleKo: '무료 기본 코치 · ChatGPT / Claude 연결 · 맞춤 빌드 상담',
+        keywords: 'ai coach chat openai chatgpt claude 빌드 코치 채팅 상담',
         run: () => store.setActiveView('ai'),
       },
       {
         id: 'act-ai-drawer',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 코치 우측 드로어 토글 (Ctrl+L)',
+        titleKo: 'AI 코치 옆창 토글 (Ctrl+L)',
         subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
-        keywords: 'ai drawer ctrl+l 드로어 사이드 채팅',
+        keywords: 'ai drawer ctrl+l 드로어 옆창 사이드 채팅',
         run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
       },
       {
         id: 'act-ai-connect',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 구독 · API 키 연결 설정 열기',
-        subtitleKo: 'OpenAI Sign in with ChatGPT · Claude CLI · OS 키체인 API 키',
-        keywords: 'ai oauth login subscription key api chatgpt claude 연결 로그인',
+        titleKo: 'AI 계정 · API 키 연결 설정 열기',
+        subtitleKo: 'ChatGPT 로그인 · Claude 연결 · API 키 설정',
+        keywords: 'ai login subscription key api chatgpt claude 연결 로그인',
         run: () => store.setAiConnectionModalOpen(true),
       },
       {
         id: 'act-ai-consult-form',
         groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 1.0 맞춤 빌드 상담 폼 열기 (A2UI)',
-        subtitleKo: '목표·방어 계층·예산을 인터랙티브 카드로 선택',
-        keywords: 'ai build consult form a2ui 상담 폼 추천',
+        titleKo: '맞춤 빌드 상담 시작하기',
+        subtitleKo: '플레이 스타일·방어 방식·예산을 골라 1.0 빌드 추천받기',
+        keywords: 'ai build consult form 상담 추천 스타터',
         run: () => {
           void store.sendAiMessage('새 빌드 상담 폼을 열어서 내 조건에 맞는 1.0 빌드를 추천해 줘.', { openDrawer: true });
         },
@@ -269,39 +317,39 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'nav-shop',
         groupKo: '앱 화면',
-        titleKo: 'AI 상점',
-        subtitleKo: '장비별 검색 조건, 가이드 쇼핑 목록, 저장 매물 조합',
+        titleKo: '장비 쇼핑',
+        subtitleKo: '장비별 거래소 검색 조건, 가이드 쇼핑 목록, 예산 조합',
         keywords: 'trade shop budget gear equipment upgrade 매물 거래소 장바구니 장비 쇼핑 예산',
         run: () => store.setActiveView('shop'),
       },
       {
         id: 'nav-command',
         groupKo: '앱 화면',
-        titleKo: '지휘관 파견 · 거래 프리셋',
-        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 프리셋',
-        keywords: 'command dispatch trade 지휘관 파견 거래',
+        titleKo: '지휘관 · 거래 장부',
+        subtitleKo: '정복자 요새 지휘관 파견 타이머 및 거래 수익 장부',
+        keywords: 'command dispatch trade 지휘관 파견 거래 장부',
         run: () => store.setActiveView('command'),
       },
       {
         id: 'nav-reforge',
         groupKo: '앱 화면',
-        titleKo: '제작 · DB · 시세',
-        subtitleKo: '통합 DB, 제작 시뮬레이터, 아이템 감정과 시세 알림',
+        titleKo: '감정 · 제작 · 시세',
+        subtitleKo: '아이템 감정, 화폐 시세 알림, 제작 시뮬레이터, 옵션 사전',
         keywords: 'reforge appraise market craft db 감정 재련 제작 시세',
         run: () => store.setActiveView('reforge'),
       },
       {
         id: 'nav-campaign',
         groupKo: '앱 화면',
-        titleKo: '캠페인 · 아틀라스 맵핑 · 사망 분석',
-        subtitleKo: '1~6막 보상 체크리스트, 맵핑 텔레메트리, 사망 취약점 분석',
+        titleKo: '캠페인 · 맵핑 · 사망',
+        subtitleKo: '1~6막 보상 체크리스트, 맵핑 수익 기록, 사망 원인 분석',
         keywords: 'campaign atlas deaths 캠페인 맵핑 사망',
         run: () => store.setActiveView('campaign'),
       },
       {
         id: 'nav-cheatsheet',
         groupKo: '앱 화면',
-        titleKo: '리그 콘텐츠 치트시트 11종',
+        titleKo: `공략 치트시트 (${store.cheatSheets.length}종)`,
         subtitleKo: '시련·균열·의식·탐험·환영·정복자 핵심 공략',
         keywords: 'cheatsheet league 치트시트 공략',
         run: () => store.setActiveView('cheatsheet'),
@@ -309,23 +357,23 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'nav-regex',
         groupKo: '앱 화면',
-        titleKo: '정규식 퀵슬롯 빌더',
-        subtitleKo: '경로석·상인·석판·유물 250자 검색 정규식 생성',
-        keywords: 'regex filter relic waystone tablet 정규식 유물 필터 경로석 서판 석판 퀵슬롯',
+        titleKo: '필터 · 상점 검색어',
+        subtitleKo: '아이템 필터 생성·설치 및 경로석·상인·서판·유물 250자 검색어',
+        keywords: 'regex filter relic waystone tablet 정규식 유물 필터 경로석 서판 석판 상점 검색어',
         run: () => store.setActiveView('regex'),
       },
       {
         id: 'nav-squad',
         groupKo: '앱 화면',
-        titleKo: '오픈런 · 파티 공유 보드',
-        subtitleKo: '10인 이하 파티 서버 동기화 및 공유 보드',
-        keywords: 'squad party checklist 오픈런 파티 체크리스트',
+        titleKo: '커뮤니티 · 파티',
+        subtitleKo: '인기 스타터 구경, 10인 이하 파티 시너지 및 공유 보드',
+        keywords: 'squad party checklist community 오픈런 파티 체크리스트 커뮤니티',
         run: () => store.setActiveView('squad'),
       },
       {
         id: 'act-undo',
         groupKo: '빠른 동작',
-        titleKo: '빌드 변경 실행 취소 (Undo)',
+        titleKo: '빌드 변경 실행 취소 (Ctrl+Z)',
         subtitleKo: '직전 빌드 변경을 되돌립니다',
         keywords: 'undo 실행 취소 되돌리기',
         run: () => {
@@ -335,7 +383,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'act-redo',
         groupKo: '빠른 동작',
-        titleKo: '빌드 변경 다시 실행 (Redo)',
+        titleKo: '빌드 변경 다시 실행 (Ctrl+Y)',
         subtitleKo: '되돌린 빌드 변경을 다시 적용합니다',
         keywords: 'redo 다시 실행',
         run: () => {
@@ -353,12 +401,12 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       {
         id: 'act-copy-code',
         groupKo: '빠른 동작',
-        titleKo: '현재 빌드 공유 코드(WLP2) 복사',
-        subtitleKo: '클립보드에 전체 빌드 코드를 복사합니다',
+        titleKo: '현재 빌드 공유 코드 복사',
+        subtitleKo: '클립보드에 전체 빌드 공유 코드를 복사합니다',
         keywords: 'copy code export share 코드 복사 공유',
         run: () => {
           void writeClipboard(store.exportPob2ShareCode());
-          store.pushToast('jade', '빌드 코드 복사 완료', 'WLP2 공유 코드를 클립보드에 복사했습니다.');
+          store.pushToast('jade', '빌드 코드 복사 완료', '전체 빌드 공유 코드를 클립보드에 복사했습니다.');
         },
       },
     ];
@@ -407,7 +455,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
     }
 
     return entries;
-  }, [store]);
+  }, [store, onOpenImport, onOpenSettings]);
 
   const indexedTreeNodes = useMemo(
     () => (store.pob2Bundle ? indexPassiveNodesForPalette(store.pob2Bundle.tree.nodes) : []),
@@ -464,7 +512,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 80,
+        zIndex: 92,
         background: 'rgba(6, 8, 12, 0.72)',
         display: 'flex',
         alignItems: 'flex-start',
@@ -529,7 +577,7 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
           </button>
         </div>
 
-        <div style={{ maxHeight: 420, overflowY: 'auto', padding: '6px' }}>
+        <div role="listbox" aria-label="검색 결과" style={{ maxHeight: 420, overflowY: 'auto', padding: '6px' }}>
           {results.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
               일치하는 항목이 없습니다.
@@ -540,7 +588,10 @@ export function CommandPalette({ store, open, onClose, onJumpToTreeNode }: Comma
               return (
                 <button
                   key={entry.id}
+                  ref={active ? activeOptionRef : null}
                   type="button"
+                  role="option"
+                  aria-selected={active}
                   onMouseEnter={() => setCursor(idx)}
                   onClick={() => execute(entry)}
                   style={{

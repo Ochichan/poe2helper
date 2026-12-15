@@ -155,6 +155,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const precisePlayer = preciseOutputs?.player ?? null;
   const preciseGroups = preciseOutputs?.socketGroups ?? [];
   const fullDpsCountLimit = 100;
+  const isSimple = store.displayPrefs?.uiMode === 'simple';
 
   const toggleSupportDisabled = (idx: number) => {
     const next = new Set(activeSetup.disabledSupportIndices ?? []);
@@ -165,7 +166,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {preciseOutputs ? (
+      {!isSimple && (preciseOutputs ? (
         <section className="metric-strip" aria-label="스킬 링크 시뮬레이션 핵심 수치">
           <div className="metric-cell">
             <span className="kpi-label">
@@ -253,7 +254,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </span>
           </div>
         </section>
-      )}
+      ))}
 
       <section className="panel" aria-label="스킬 그룹 목록 및 활성화 관리">
         <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
@@ -716,30 +717,32 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
                   쥬얼러 링크 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
                 </span>
-                <div style={{ display: 'inline-flex', gap: 10 }}>
-                  <button
-                    type="button"
-                    className={`plain-check ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
-                    aria-pressed={pob.rule10ZeroTreeCrit}
-                    onClick={() => store.setPob2State((p) => ({ ...p, rule10ZeroTreeCrit: !p.rule10ZeroTreeCrit }))}
-                  >
-                    <span className="plain-check-box" aria-hidden="true">
-                      {pob.rule10ZeroTreeCrit && <Check size={10} strokeWidth={3} />}
-                    </span>
-                    트리 치확 제외 (추정)
-                  </button>
-                  <button
-                    type="button"
-                    className={`plain-check ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
-                    aria-pressed={pob.rule10AllowDupSupports}
-                    onClick={() => store.setPob2State((p) => ({ ...p, rule10AllowDupSupports: !p.rule10AllowDupSupports }))}
-                  >
-                    <span className="plain-check-box" aria-hidden="true">
-                      {pob.rule10AllowDupSupports && <Check size={10} strokeWidth={3} />}
-                    </span>
-                    동일 보조 중복 계산 (실험)
-                  </button>
-                </div>
+                {!isSimple && (
+                  <div style={{ display: 'inline-flex', gap: 10 }}>
+                    <button
+                      type="button"
+                      className={`plain-check ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
+                      aria-pressed={pob.rule10ZeroTreeCrit}
+                      onClick={() => store.setPob2State((p) => ({ ...p, rule10ZeroTreeCrit: !p.rule10ZeroTreeCrit }))}
+                    >
+                      <span className="plain-check-box" aria-hidden="true">
+                        {pob.rule10ZeroTreeCrit && <Check size={10} strokeWidth={3} />}
+                      </span>
+                      트리 치확 제외 (추정)
+                    </button>
+                    <button
+                      type="button"
+                      className={`plain-check ${pob.rule10AllowDupSupports ? 'checked' : ''}`}
+                      aria-pressed={pob.rule10AllowDupSupports}
+                      onClick={() => store.setPob2State((p) => ({ ...p, rule10AllowDupSupports: !p.rule10AllowDupSupports }))}
+                    >
+                      <span className="plain-check-box" aria-hidden="true">
+                        {pob.rule10AllowDupSupports && <Check size={10} strokeWidth={3} />}
+                      </span>
+                      동일 보조 중복 계산 (실험)
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}>
                 {LINK_TIERS.map((lt) => (

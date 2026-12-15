@@ -10,6 +10,7 @@ import {
   type AtlasTreeBranchId,
 } from '../data/poe2AtlasTree';
 import type { AppStore } from '../store/useAppStore';
+import { localizePoe2StatKo } from '../utils/pob2Ko';
 
 interface BuildAtlasPanelProps {
   store: AppStore;
@@ -109,7 +110,7 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
               style={{ width: '100%', paddingLeft: 31 }}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="영문 노드명, PassiveSkills ID, 숫자 해시 검색"
+              placeholder="아틀라스 노드 이름 또는 효과 검색"
               aria-label="아틀라스 노드 검색"
             />
           </label>
@@ -165,7 +166,7 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
                     </div>
                   )}
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {node.stats.map((line) => <div key={line}>• {line}</div>)}
+                    {node.stats.map((line) => <div key={line}>• {localizePoe2StatKo(line)}</div>)}
                   </div>
                 </button>
               );

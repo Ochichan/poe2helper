@@ -289,7 +289,9 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
           <aside className="panel ai-inspector-panel" aria-label="실시간 빌드 및 AI 제안 인스펙터">
             <div className="panel-header" style={{ padding: '10px 12px' }}>
               <span className="panel-title">실시간 빌드 · 제안 ({pendingCount})</span>
-              <span className="tag tag-quiet">{store.pob2State.patchMode ?? '0.5'}</span>
+              <span className="tag tag-quiet">
+                {store.pob2State.patchMode === '1.0' ? '1.0 정복자' : '0.5 기준'}
+              </span>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>
               <div className="ai-build-summary">

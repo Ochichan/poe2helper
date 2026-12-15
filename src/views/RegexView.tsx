@@ -266,7 +266,7 @@ export function RegexView({ store }: RegexViewProps) {
       ) : (
         <>
 
-      <nav className="page-tabbar" aria-label="정규식 대상 선택">
+      <nav className="page-tabbar" aria-label="상점 · 창고 검색어 대상 선택">
         <div className="underline-tabs" role="tablist">
           {MODE_ORDER.map((m) => (
             <button
@@ -368,25 +368,33 @@ export function RegexView({ store }: RegexViewProps) {
           </div>
         </div>
 
+        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+          게임에서 창고 · 상인 검색창(<code>Ctrl+F</code>)을 열고 아래 검색어를 복사해 그대로 붙여넣으세요.
+        </div>
         <div className="regex-output-box" style={{ minHeight: 36, padding: '7px 12px' }} aria-live="polite">
           {result.regex || '아래에서 원하는 옵션을 클릭하면 인게임 검색창(Ctrl+F)에 붙여넣을 검색어가 완성됩니다.'}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            className="input"
-            style={{ flex: '1 1 260px', fontSize: 12.5 }}
-            aria-label="검색어 작동 테스트 입력"
-            placeholder="검색어 테스트: 경로석/아이템 문구를 입력해 강조 여부를 바로 확인해 보세요"
-            value={testSample}
-            onChange={(e) => setTestSample(e.target.value)}
-          />
-          {liveTestMatch && (
-            <span className={`tag ${liveTestMatch.matched ? 'tag-jade' : 'tag-crimson'}`}>
-              {liveTestMatch.matched ? '✅ 강조됨' : '❌ 숨겨짐'} · {liveTestMatch.reason}
-            </span>
-          )}
-        </div>
+        <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'} style={{ padding: '6px 10px' }}>
+          <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)' }}>
+            검색어 작동 미리 테스트해 보기 (선택)
+          </summary>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+            <input
+              className="input"
+              style={{ flex: '1 1 260px', fontSize: 12.5 }}
+              aria-label="검색어 작동 테스트 입력"
+              placeholder="경로석/아이템 문구를 입력해 강조 여부를 바로 확인해 보세요"
+              value={testSample}
+              onChange={(e) => setTestSample(e.target.value)}
+            />
+            {liveTestMatch && (
+              <span className={`tag ${liveTestMatch.matched ? 'tag-jade' : 'tag-crimson'}`}>
+                {liveTestMatch.matched ? '✅ 강조됨' : '❌ 숨겨짐'} · {liveTestMatch.reason}
+              </span>
+            )}
+          </div>
+        </details>
 
         {buildAdvice && (
           <div className="sub-card" style={{ padding: '8px 12px', fontSize: 12.5 }}>
@@ -438,8 +446,11 @@ export function RegexView({ store }: RegexViewProps) {
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span className="panel-hint">기본 프리셋</span>
-            {STARTER_REGEX_PRESETS.map((p) => (
+            <span className="panel-hint">추천 프리셋</span>
+            {(STARTER_REGEX_PRESETS.filter((p) => p.mode === mode).length > 0
+              ? STARTER_REGEX_PRESETS.filter((p) => p.mode === mode)
+              : STARTER_REGEX_PRESETS
+            ).map((p) => (
               <button key={p.id} type="button" className="btn btn-sm" onClick={() => applyPreset(p.id)}>
                 {p.nameKo.split('(')[0].trim()}
               </button>

@@ -262,12 +262,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <RefreshCw size={14} />
               실시간 시세 갱신
             </button>
-          ) : (
+          ) : subTab !== 'appraise' ? (
             <button type="button" className="btn btn-primary" onClick={() => void handlePasteFromClipboard()}>
               <ClipboardPaste size={14} />
               클립보드 감정
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -689,6 +689,16 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     onClick={() => {
                       setMarketCategory(cat.id);
                       setMarketPage(1);
+                      if (
+                        (cat.id === 'verisium' || cat.id === 'tablets' || cat.id === 'relics') &&
+                        !loadingExpandedMarket &&
+                        !store.marketRates.items.some((item) => item.category === cat.id)
+                      ) {
+                        setLoadingExpandedMarket(true);
+                        void store.refreshMarketRates(undefined, { expanded: true }).finally(() => {
+                          setLoadingExpandedMarket(false);
+                        });
+                      }
                     }}
                   >
                     {cat.label}
@@ -969,13 +979,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       <option value="below">이하</option>
                       <option value="above">이상</option>
                     </select>
-                    <input
-                      type="number"
-                      className="input num"
-                      value={alertTargetEx}
-                      aria-label="목표 엑잘 가격"
-                      onChange={(e) => setAlertTargetEx(Number(e.target.value) || 0)}
-                    />
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input
+                        type="number"
+                        className="input num"
+                        style={{ minWidth: 68 }}
+                        value={alertTargetEx}
+                        aria-label="목표 엑잘 가격"
+                        onChange={(e) => setAlertTargetEx(Number(e.target.value) || 0)}
+                      />
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>엑잘</span>
+                    </div>
                     <button
                       type="button"
                       className="btn btn-sm"

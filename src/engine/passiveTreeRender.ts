@@ -448,8 +448,8 @@ export function renderTreeFrame(a: TreeRenderFrameArgs): void {
       else if (propRem && (isNb || k === 'keystone' || k === 'jewel')) labels.push([sx, sy, `AI -${localizePoe2NodeNameKo(n)}`, 91, true, r]);
       else if (k === 'jewel' && (hasJ || alloc)) labels.push([sx, sy, hasJ ? jewelMap.get(sj[id])?.nameKo.split('(')[0]?.trim() || '주얼 장착됨' : '주얼 소켓', 90, true, r]);
       else if (mat) labels.push([sx, sy, localizePoe2NodeNameKo(n), 85, true, r]);
-      else if (z >= 0.085 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);
-      else if (z >= 0.095 && k === 'keystone') labels.push([sx, sy, localizePoe2NodeNameKo(n), 50, false, r]);
+      else if (z >= 0.065 && alloc && (isNb || k === 'keystone')) labels.push([sx, sy, localizePoe2NodeNameKo(n), 70, true, r]);
+      else if (z >= 0.070 && k === 'keystone') labels.push([sx, sy, localizePoe2NodeNameKo(n), 50, false, r]);
     }
   }
 

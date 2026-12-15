@@ -1,21 +1,22 @@
+import { fetchGuidePage } from './guidePage';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
-const POBB_SEGMENT_RE = /^[A-Za-z0-9_-]{1,48}$/;
+const POBB_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,48}$/;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
 
 /**
  * Normalizes a `pobb.in` share URL into its canonical HTTPS `/raw` endpoint.
- * Returns `null` for non-pobb.in inputs or malformed/unsafe URLs.
+ * Tolerates `www.`, `http://`, tracking queries, `#hash`, `/pob`, `/xml`, and `.` in usernames.
  */
 export function normalizePobbInRawUrl(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
   let candidate = trimmed;
-  if (/^pobb\.in\//i.test(candidate)) {
+  if (/^(?:www\.)?pobb\.in\//i.test(candidate)) {
     candidate = `https://${candidate}`;
   }
-  if (!/^https?:\/\/pobb\.in\//i.test(candidate)) return null;
-  if (/(?:^|\/)\.\.(?:\/|$)|[%\s\\]/.test(candidate)) return null;
+  if (!/^https:\/\/(?:www\.)?pobb\.in\//i.test(candidate)) return null;
+  if (/(?:^|\/)\.\.(?:\/|$)|[%\s\\?#]/.test(candidate)) return null;
 
   let parsed: URL;
   try {
@@ -23,31 +24,192 @@ export function normalizePobbInRawUrl(input: string): string | null {
   } catch {
     return null;
   }
-  if (parsed.hostname.toLowerCase() !== 'pobb.in') return null;
-  if (parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) {
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  if (parsed.protocol !== 'https:' || host !== 'pobb.in') return null;
+  if (parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) {
     return null;
   }
 
   const parts = parsed.pathname.split('/').filter(Boolean);
-  if (parts.length === 1 && POBB_SEGMENT_RE.test(parts[0])) {
+  const segOk = (s: string) => POBB_SEGMENT_RE.test(s) && s !== '.' && s !== '..';
+  if (parts.length === 1 && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
-  if (parts.length === 2 && parts[1] === 'raw' && POBB_SEGMENT_RE.test(parts[0])) {
+  if (parts.length === 2 && /^(?:raw|pob|xml)$/i.test(parts[1]) && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
-  if (parts.length === 3 && parts[0] === 'u' && POBB_SEGMENT_RE.test(parts[1]) && POBB_SEGMENT_RE.test(parts[2])) {
+  if (parts.length === 3 && parts[0] === 'u' && segOk(parts[1]) && segOk(parts[2])) {
     return `https://pobb.in/u/${parts[1]}/${parts[2]}/raw`;
   }
   if (
     parts.length === 4 &&
     parts[0] === 'u' &&
-    parts[3] === 'raw' &&
-    POBB_SEGMENT_RE.test(parts[1]) &&
-    POBB_SEGMENT_RE.test(parts[2])
+    /^(?:raw|pob|xml)$/i.test(parts[3]) &&
+    segOk(parts[1]) &&
+    segOk(parts[2])
   ) {
     return `https://pobb.in/u/${parts[1]}/${parts[2]}/raw`;
   }
   return null;
+}
+
+export interface DirectRawBuildTarget {
+  rawUrl: string;
+  fallbackUrl?: string;
+  sourceLabel: string;
+  isPobbIn?: boolean;
+}
+
+/**
+ * Recognizes direct raw PoB2/build-code/file URLs across PoE 2 code-sharing & paste hosts:
+ * pobb.in, poe.ninja/poe2/pob, poe2.ninja/pob, maxroll.gg/poe2/pob, pastebin.com,
+ * pob.party, pobarchives.com, pob.cool, gist.githubusercontent.com, raw.githubusercontent.com.
+ */
+export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget | null {
+  const trimmed = input.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+
+  const pobb = normalizePobbInRawUrl(trimmed) ??
+    (/^https?:\/\/(?:www\.)?pobb\.in\//i.test(trimmed)
+      ? normalizePobbInRawUrl(trimmed.replace(/^http:\/\//i, 'https://').split(/[?#]/)[0])
+      : null);
+  if (pobb) {
+    return { rawUrl: pobb, sourceLabel: 'pobb.in 링크', isPobbIn: true };
+  }
+
+  let candidate = trimmed;
+  if (
+    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.githubusercontent\.com|raw\.githubusercontent\.com)\//i.test(
+      candidate,
+    )
+  ) {
+    candidate = `https://${candidate}`;
+  }
+  if (!/^https?:\/\//i.test(candidate)) return null;
+  candidate = candidate.replace(/^http:\/\//i, 'https://');
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.username || parsed.password || parsed.port) return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === '.' || p === '..')) return null;
+
+  if (host === 'poe.ninja') {
+    // https://poe.ninja/poe2/pob/<id> or /poe2/pob/raw/<id> or /pob/<id>
+    if (parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob' && parts.length >= 3) {
+      const id = parts[2].toLowerCase() === 'raw' ? parts[3] : parts[2];
+      if (id && SHARE_ID_RE.test(id)) {
+        return {
+          rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
+          fallbackUrl: `https://poe.ninja/poe2/pob/${id}`,
+          sourceLabel: 'poe.ninja PoB 링크',
+        };
+      }
+    }
+    if (parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
+      const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
+      if (id && SHARE_ID_RE.test(id)) {
+        return {
+          rawUrl: `https://poe.ninja/pob/raw/${id}`,
+          fallbackUrl: `https://poe.ninja/pob/${id}`,
+          sourceLabel: 'poe.ninja PoB 링크',
+        };
+      }
+    }
+  }
+
+  if (host === 'poe2.ninja' && parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
+    const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
+    if (id && SHARE_ID_RE.test(id)) {
+      return {
+        rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
+        fallbackUrl: `https://poe2.ninja/pob/${id}`,
+        sourceLabel: 'poe2.ninja PoB 링크',
+      };
+    }
+  }
+
+  if (host === 'maxroll.gg' && parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob' && parts[2]) {
+    return {
+      rawUrl: `https://maxroll.gg/poe2/pob/${parts[2]}`,
+      sourceLabel: 'Maxroll PoB 링크',
+    };
+  }
+
+  if (host === 'pastebin.com') {
+    const id = parts[0].toLowerCase() === 'raw' ? parts[1] : parts.length === 1 ? parts[0] : null;
+    if (id && /^[A-Za-z0-9]{6,16}$/.test(id)) {
+      return {
+        rawUrl: `https://pastebin.com/raw/${id}`,
+        sourceLabel: 'Pastebin 링크',
+      };
+    }
+  }
+
+  if (host === 'pob.party' && parts.length >= 2 && /^(?:share|raw)$/i.test(parts[0])) {
+    return {
+      rawUrl: `https://pob.party/raw/${parts[1]}`,
+      fallbackUrl: `https://pob.party/share/${parts[1]}`,
+      sourceLabel: 'pob.party 링크',
+    };
+  }
+
+  if (host === 'pobarchives.com' && parts.length >= 2 && /^(?:build|builds)$/i.test(parts[0])) {
+    return {
+      rawUrl: `https://pobarchives.com/${parts.join('/')}`,
+      sourceLabel: 'PoB Archives 링크',
+    };
+  }
+
+  if (host === 'pob.cool' && parts.length >= 1 && parts.length <= 3) {
+    return {
+      rawUrl: `https://pob.cool/${parts.join('/')}`,
+      sourceLabel: 'pob.cool 링크',
+    };
+  }
+
+  if (host === 'gist.githubusercontent.com' && parts.length >= 4 && parts[2].toLowerCase() === 'raw') {
+    return {
+      rawUrl: `https://gist.githubusercontent.com/${parts.join('/')}`,
+      sourceLabel: 'GitHub Gist 파일',
+    };
+  }
+
+  if (
+    host === 'raw.githubusercontent.com' &&
+    parts.length >= 4 &&
+    /\.(?:build|xml|filter|txt|json|pob)$/i.test(parts[parts.length - 1])
+  ) {
+    return {
+      rawUrl: `https://raw.githubusercontent.com/${parts.join('/')}`,
+      sourceLabel: 'GitHub 원본 파일',
+    };
+  }
+
+  return null;
+}
+
+/** Extracts an embedded PoB2 base64 code or XML from an HTML page returned by PoB-sharing hosts. */
+function extractCodeFromFetchedPayload(body: string): string {
+  const trimmed = body.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return '';
+  if (/^(?:<PathOfBuilding|<\?xml|WLP2:|\{)/i.test(trimmed)) return trimmed;
+  if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(trimmed) && !/<html|<body/i.test(trimmed)) {
+    return trimmed.replace(/\s+/g, '');
+  }
+  const textareaMatch = /<textarea[^>]*>([\s\S]{48,}?)<\/textarea>/i.exec(trimmed);
+  if (textareaMatch?.[1]) {
+    const inner = textareaMatch[1].trim();
+    if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(inner)) return inner.replace(/\s+/g, '');
+  }
+  const pobToken = /\b(eJ[A-Za-z0-9+/_-]{60,}={0,2})\b/.exec(trimmed);
+  if (pobToken?.[1]) return pobToken[1];
+  return trimmed;
 }
 
 export interface ParsedPublicShareUrl {
@@ -104,55 +266,74 @@ export type ResolvedBuildImport =
 export async function resolveBuildImportInput(
   rawInput: string,
   serverUrl?: string,
+  authToken?: string,
 ): Promise<ResolvedBuildImport> {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     return { ok: false, error: '불러올 빌드 코드나 URL을 입력해 주세요.' };
   }
 
-  const pobbRaw = normalizePobbInRawUrl(trimmed);
-  if (pobbRaw) {
-    if (isTauriRuntime()) {
-      try {
-        const resp = await fetchOfficialTradeApi(pobbRaw, 'GET');
-        if (resp.status >= 200 && resp.status < 300 && resp.body.trim().length > 10) {
-          return { ok: true, codeText: resp.body.trim(), sourceLabel: 'pobb.in 링크' };
+  const directTarget = normalizeDirectRawBuildUrl(trimmed);
+  if (directTarget) {
+    if (directTarget.isPobbIn) {
+      if (isTauriRuntime()) {
+        try {
+          const resp = await fetchOfficialTradeApi(directTarget.rawUrl, 'GET');
+          if (resp.status >= 200 && resp.status < 300 && resp.body.trim().length > 10) {
+            return { ok: true, codeText: extractCodeFromFetchedPayload(resp.body), sourceLabel: directTarget.sourceLabel };
+          }
+          return {
+            ok: false,
+            error: `pobb.in 빌드를 불러오지 못했습니다 (HTTP ${resp.status || '오류'}). 링크가 공개 상태인지 확인해 주세요.`,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            error: `pobb.in 연결 실패: ${err instanceof Error ? err.message : String(err)}`,
+          };
         }
+      }
+
+      const base = (serverUrl || '').replace(/\/+$/, '');
+      if (!base) {
         return {
           ok: false,
-          error: `pobb.in 빌드를 불러오지 못했습니다 (HTTP ${resp.status || '오류'}). 링크가 공개 상태인지 확인해 주세요.`,
+          error: '웹 미리보기에서는 pobb.in 원문 코드를 복사해 붙여넣거나 데스크톱 앱을 사용해 주세요.',
         };
-      } catch (err) {
+      }
+      try {
+        const resp = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent(directTarget.rawUrl)}`);
+        const json = (await resp.json().catch(() => ({}))) as { code?: string; error?: string };
+        if (!resp.ok || !json.code) {
+          return {
+            ok: false,
+            error: 'pobb.in 링크를 서버에서 가져오지 못했습니다. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.',
+          };
+        }
+        return { ok: true, codeText: extractCodeFromFetchedPayload(json.code), sourceLabel: directTarget.sourceLabel };
+      } catch {
         return {
           ok: false,
-          error: `pobb.in 연결 실패: ${err instanceof Error ? err.message : String(err)}`,
+          error: 'pobb.in 링크를 직접 가져올 수 없습니다. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.',
         };
       }
     }
 
-    const base = (serverUrl || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
-    if (!base) {
-      return {
-        ok: false,
-        error: '웹 단독 모드에서는 pobb.in 원문 코드를 복사해 붙여넣거나 데스크톱 앱을 사용해 주세요.',
-      };
-    }
-    try {
-      const resp = await fetch(`${base}/api/import/pobb?url=${encodeURIComponent(pobbRaw)}`);
-      const json = (await resp.json().catch(() => ({}))) as { code?: string; error?: string };
-      if (!resp.ok || !json.code) {
-        return {
-          ok: false,
-          error: json.error || `pobb.in 서버 프록시 오류 (HTTP ${resp.status})`,
-        };
+    // Non-pobb.in raw build/paste hosts (poe.ninja/poe2/pob, pastebin, pob.party, gist, raw github, etc.)
+    const tryUrls = [directTarget.rawUrl, ...(directTarget.fallbackUrl ? [directTarget.fallbackUrl] : [])];
+    let lastError = `${directTarget.sourceLabel}에서 빌드 코드를 가져오지 못했습니다.`;
+    for (const candidateUrl of tryUrls) {
+      try {
+        const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken);
+        const extracted = extractCodeFromFetchedPayload(payload);
+        if (extracted.length > 10) {
+          return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : lastError;
       }
-      return { ok: true, codeText: json.code.trim(), sourceLabel: 'pobb.in 링크' };
-    } catch {
-      return {
-        ok: false,
-        error: 'pobb.in 링크를 직접 가져올 수 없습니다. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.',
-      };
     }
+    return { ok: false, error: lastError };
   }
 
   const shareTarget = parsePublicShareUrl(trimmed, serverUrl);

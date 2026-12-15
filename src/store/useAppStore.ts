@@ -137,9 +137,10 @@ export function useAppStore() {
 
   useEffect(() => {
     if (!toastMessage) return;
+    const durationMs = toastMessage.tone === 'jade' ? 3200 : 5000;
     const timer = window.setTimeout(() => {
       setToastMessage((prev) => (prev?.id === toastMessage.id ? null : prev));
-    }, 5500);
+    }, durationMs);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
@@ -268,6 +269,7 @@ export function useAppStore() {
     if (view !== 'hud') prevViewBeforeHudRef.current = view;
     setActiveViewState(view);
     setIsCompactHud(view === 'hud');
+    setToastMessage((prev) => (prev && prev.tone !== 'crimson' ? null : prev));
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('view', view);
@@ -536,7 +538,7 @@ export function useAppStore() {
     pushToast(
       'gold',
       '예시 데이터 불러옴 (저장 일시 중지)',
-      '기존 진행도는 보관되며 예시 데이터는 저장되지 않습니다. [체험]에서 언제든 원래 상태로 복원할 수 있습니다.',
+      '기존 진행도는 보관되며 예시 데이터는 저장되지 않습니다. 상단 [예시 데이터 · 종료] 또는 [설정]에서 언제든 원래 상태로 복원할 수 있습니다.',
     );
   }, [
     playLedger,
@@ -865,7 +867,7 @@ export function useAppStore() {
   // Death log CRUD & regex export
   const addDeathLog = useCallback(
     (damageType: DeathDamageType, mapModNote: string, extra?: { contentId?: string; modIds?: string[] }) => {
-      const zone = currentZoneRef.current;
+      const zone = currentZoneRef.current === '로그 감시 대기 중' ? '직접 기록' : currentZoneRef.current;
       const now = Date.now();
       setDeathLogs((prev) => [
         {
@@ -919,7 +921,7 @@ export function useAppStore() {
     (modIds: string[]) => {
       const selectedIds = modIds.filter((id) => Object.hasOwn(DEATH_MOD_LABELS, id));
       if (selectedIds.length === 0) {
-        pushToast('crimson', '제외 정규식을 만들지 못했습니다', '선택한 지도 속성이 정규식 목록에 없습니다.');
+        pushToast('crimson', '제외 검색어를 만들지 못했습니다', '선택한 지도 속성이 상점·창고 검색어 목록에 없습니다.');
         return null;
       }
       const built = buildPoe2Regex({
@@ -934,14 +936,14 @@ export function useAppStore() {
       });
       const nameKo = `사망 기록 기반 제외 (${selectedIds.map((id) => DEATH_MOD_LABELS[id]).join(', ')})`;
       if (playLedger.savedRegexSlots.some((slot) => slot.mode === 'waystone' && slot.regex === built.regex)) {
-        pushToast('gold', '이미 저장한 제외 정규식입니다', '정규식 탭 퀵슬롯에 같은 문자열이 있습니다.');
+        pushToast('gold', '이미 저장한 제외 검색어입니다', '필터 · 상점 검색어 탭에 같은 검색어가 이미 저장돼 있습니다.');
         return built.regex;
       }
       playLedger.setSavedRegexSlots((prev) => [
         { id: `slot-${Date.now()}`, nameKo, mode: 'waystone', clientLang: 'ko', regex: built.regex },
         ...prev,
       ]);
-      pushToast('jade', '제외 정규식 퀵슬롯 저장', `${built.charCount}자 · 정규식 탭 퀵슬롯에서 복사해 창고 검색창에 붙여 넣으세요.`);
+      pushToast('jade', '제외 검색어 저장 완료', `${built.charCount}자 · 필터 · 상점 검색어 탭에서 복사해 창고 검색창에 붙여 넣으세요.`);
       return built.regex;
     },
     [playLedger, pushToast],
@@ -958,7 +960,7 @@ export function useAppStore() {
       const safeName = fileName.endsWith('.build') ? fileName : `${fileName}.build`;
       if (isDesktop) {
         if (!buildPlannerDir.trim()) {
-          pushToast('crimson', 'BuildPlanner 폴더가 비어 있습니다', '우상단 [연동]에서 PoE 2 BuildPlanner 폴더를 지정하세요.');
+          pushToast('crimson', 'BuildPlanner 폴더가 비어 있습니다', '상단 [설정]에서 PoE 2 BuildPlanner 폴더를 지정하세요.');
           return;
         }
         const sep = buildPlannerDir.includes('\\') ? '\\' : '/';
@@ -1010,7 +1012,7 @@ export function useAppStore() {
       setLogWatchActive(true);
       pushToast('jade', '게임 자동 연동 시작', targetPath);
     } else {
-      pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정 · 연동]에서 게임 설치 경로를 확인해 주세요.');
+      pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정]에서 게임 설치 경로를 확인해 주세요.');
     }
   }, [clientLogPath, isDesktop, logWatchActive, pushToast]);
 

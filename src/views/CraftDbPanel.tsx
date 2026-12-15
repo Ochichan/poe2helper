@@ -119,11 +119,23 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
     onChange({ ...selection, targetModIds: next.map(m => m.id) });
   }
 
+  const isExpert = store.displayPrefs?.uiMode === 'expert';
   return <section className="craft-db" aria-label="통합 제작 데이터베이스">
     <section className="panel">
-      <header className="panel-header"><h2 className="panel-title">통합 DB</h2>
-        <span className="panel-hint">{db.releaseSource ? `${db.releaseSource.gameVersion} · ${CRAFT_PROVENANCE_BADGE_KO}` : '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7)}</span></header>
+      <header className="panel-header"><h2 className="panel-title">통합 DB · 베이스 및 옵션 사전</h2>
+        <span className="panel-hint">{db.releaseSource ? `${db.releaseSource.gameVersion} · ${CRAFT_PROVENANCE_BADGE_KO}` : isExpert ? '0.5 제작 시뮬레이션 · PoB2 ' + db.pob2Commit.slice(0, 7) : '0.5 제작 데이터'}</span></header>
       <div className="panel-body">
+        <div className="craft-db-search">
+          <label className="craft-search-box"><Search size={16} aria-hidden="true" />
+            <input className="input" aria-label="통합 DB 검색" placeholder={kind === 'area' ? '구역·보스 영문명 또는 한글 목표' : '한글·영문 이름 또는 옵션 검색'}
+              value={query} onChange={e => { setQuery(e.target.value); setOffset(0); setDetail(null); }} /></label>
+          <select className="select" aria-label="데이터 종류" value={kind} onChange={e => {
+            setKind(e.target.value as CraftKind | ''); setOffset(0); setDetail(null);
+          }}>
+            <option value="">모든 종류</option>
+            {Object.entries(CRAFT_KINDS).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
+          </select>
+        </div>
         <details open={patchOpen} onToggle={(event) => setPatchOpen(event.currentTarget.open)}>
           <summary>0.5 → 1.0 데이터 차이와 내 빌드 영향</summary>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
@@ -151,17 +163,6 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
             </>}
           </div>
         </details>
-        <div className="craft-db-search">
-          <label className="craft-search-box"><Search size={16} aria-hidden="true" />
-            <input className="input" aria-label="통합 DB 검색" placeholder={kind === 'area' ? '구역·보스 영문명 또는 한글 목표' : '한글·영문 이름 또는 옵션 검색'}
-              value={query} onChange={e => { setQuery(e.target.value); setOffset(0); setDetail(null); }} /></label>
-          <select className="select" aria-label="데이터 종류" value={kind} onChange={e => {
-            setKind(e.target.value as CraftKind | ''); setOffset(0); setDetail(null);
-          }}>
-            <option value="">모든 종류</option>
-            {Object.entries(CRAFT_KINDS).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
-          </select>
-        </div>
         {results.length ? <>
           <div className="craft-db-results" aria-label="통합 DB 검색 결과">
             {results.slice(offset, offset + PAGE).map(e => <button type="button" key={e.kind + e.id}
@@ -263,24 +264,25 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                 return <details key={first.group} className="craft-mod-group">
                   <summary>
                     <span>{first.stats.find(s => s.textKo)?.textKo ?? first.lines[0]}</span>
-                    <small>{first.group} · {group.length}종 · {market}</small>
+                    <small>{isExpert ? `${first.group} · ` : ''}{group.length}종 · {market}</small>
                   </summary>
                   <div className="craft-mod-details">
                     <p className="craft-impact">{probes.length
                       ? probes.map(p => p.sampleLine + ' 간이 계산 · DPS ' + sign(p.dpsGainPct) + ' · EHP ' + sign(p.ehpGainPct)).join(' / ')
                       : '이 그룹에 해당하는 빌드 측정 항목 없음'}</p>
-                    <p className="panel-hint">{first.modTags.join(' · ')}</p>
+                    {isExpert && <p className="panel-hint">{first.modTags.join(' · ')}</p>}
                     {searchable && <div className="craft-db-links">{[true, false].map(ko =>
                       <a key={String(ko)} href={craftTradeUrl(store.selectedLeague, base, [first], ko)}
                         target="_blank" rel="noreferrer">{ko ? '카카오 매물' : '글로벌 매물'}</a>)}</div>}
                     {group.map(m => {
                       const selected = targets.includes(m);
                       const full = !targets.some(t => t.group === m.group) && targets.filter(t => t.type === m.type).length >= affixesPerSide(base);
+                      const koLine = m.stats.map(s => s.textKo).filter(Boolean).join(' / ');
                       return <label key={m.id} className="craft-mod-tier">
                         <input type="checkbox" checked={selected} disabled={full}
                           aria-label={m.id + ' 목표 옵션'} onChange={() => toggleTarget(m)} />
                         <span><b>{m.tier ? 'T' + m.tier : '티어 미확정'}</b> · iLv {m.level}
-                          <small lang="en">{m.lines.join(' / ')}</small></span>
+                          <small>{koLine || m.lines.join(' / ')}</small></span>
                       </label>;
                     })}
                   </div>

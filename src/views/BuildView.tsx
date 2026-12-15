@@ -47,7 +47,8 @@ import {
   findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { safeKoreanFileName } from '../engine/universalImport';
+import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
+import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
@@ -96,7 +97,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [searchMatchIdx, setSearchMatchIdx] = useState<number>(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [focusNode, setFocusNode] = useState<{ id: string; nonce: number } | null>(null);
-  const [showNodePower, setShowNodePower] = useState<boolean>(true);
+  const [showNodePower, setShowNodePower] = useState<boolean>(() => store.displayPrefs?.uiMode === 'expert');
   const [nodePowerMetric, setNodePowerMetric] = useState<'dps' | 'ehp' | 'life' | 'es'>('dps');
   const [treeSpecDraft, setTreeSpecDraft] = useState<string>('');
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
@@ -108,8 +109,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const [selectedIntervalIdx, setSelectedIntervalIdx] = useState<number>(0);
   const [buildFileName, setBuildFileName] = useState<string>(() =>
-    safeKoreanFileName(store.pob2State.buildName || store.officialBuildGuide.name, '.build'),
+    safeKoreanFileName(store.officialBuildGuide.name || store.pob2State.buildName, '.build'),
   );
+  useEffect(() => {
+    const preferredName = store.officialBuildGuide.name || store.pob2State.buildName;
+    if (preferredName) {
+      setBuildFileName(safeKoreanFileName(preferredName, '.build'));
+    }
+  }, [store.officialBuildGuide.name, store.pob2State.buildName]);
   const [showAdvancedTabs, setShowAdvancedTabs] = useState<boolean>(false);
   const [editingBuildName, setEditingBuildName] = useState<boolean>(false);
   const [buildNameDraft, setBuildNameDraft] = useState<string>(store.pob2State.buildName);
@@ -420,9 +427,23 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     const raw = shareCodeDraft.trim();
     const importTree = bundle?.tree;
     if (!raw || importingCode || !importTree) return;
+    const classified = classifyDroppedOrPastedInput({ text: raw });
+    if (
+      classified.kind === 'external_guide_url' ||
+      classified.kind === 'maxroll_planner_url' ||
+      classified.kind === 'official_build' ||
+      classified.kind === 'official_character_json' ||
+      classified.kind === 'external_filter_site' ||
+      classified.kind === 'loot_filter'
+    ) {
+      window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: raw } }));
+      setShareCodeDraft('');
+      setShareModalOpen(false);
+      return;
+    }
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(raw, store.serverUrl);
+      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
@@ -438,7 +459,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         store.pushToast(
           'crimson',
           '빌드 코드 오류',
-          'pobb.in URL, 공유 링크(/b/...), WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
+          'Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:, PoB2 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
         );
         return;
       }
@@ -1342,21 +1363,37 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               )}
               <button type="button" className="btn btn-sm" onClick={() => setShareModalOpen((v) => !v)}>
                 <Copy size={13} />
-                코드 공유 · PoB2
+                공유 · 코드 복사
               </button>
               {treeFocus !== 'atlas' && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    if (window.confirm('찍어둔 패시브 노드를 모두 초기화할까요? (실행 취소로 되돌릴 수 있습니다)')) {
-                      store.resetPob2PassiveTree();
-                    }
-                  }}
-                >
-                  <RotateCcw size={13} />
-                  초기화
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!canUndo}
+                    title={lastChangeLabel ? `최근 변경 되돌리기: ${lastChangeLabel} (Ctrl+Z)` : '되돌릴 변경 없음 (Ctrl+Z)'}
+                    onClick={() => {
+                      if (undoPob2Build()) {
+                        pushToast('gold', '실행 취소', lastChangeLabel ? `되돌린 변경: ${lastChangeLabel}` : '빌드 변경을 되돌렸습니다.');
+                      }
+                    }}
+                  >
+                    <Undo2 size={13} />
+                    실행 취소
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (window.confirm('찍어둔 패시브 노드를 모두 초기화할까요? (실행 취소로 되돌릴 수 있습니다)')) {
+                        store.resetPob2PassiveTree();
+                      }
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    초기화
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1618,7 +1655,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
           {shareModalOpen && (
             <section className="panel panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <strong style={{ fontSize: 13.5 }}>빌드 코드 · pobb.in URL 가져오기 및 공유 (WLP2 / PoB2 XML 호환)</strong>
+                <strong style={{ fontSize: 13.5 }}>빌드 공유 · 외부 링크 / PoB2 코드 가져오기</strong>
                 <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-sm" onClick={() => void handleCopyShareCode()}>
                     <Copy size={13} />
@@ -1637,7 +1674,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="input mono"
-                  placeholder="https://pobb.in/..., 공유 링크(/b/...), WLP2:..., PoB2 코드, 또는 <PathOfBuilding> XML"
+                  placeholder="Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:/PoB2 코드, <PathOfBuilding> XML"
                   value={shareCodeDraft}
                   onChange={(e) => setShareCodeDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -1865,8 +1902,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 {(isExpert || attributeNodes.unset.length > 0) && (
                 <section className="panel">
                   <div className="panel-header" style={{ padding: '10px 15px' }}>
-                    <h2 className="panel-title">{isExpert ? '실시간 빌드 스냅샷' : '미지정 +5 능력치 노드'}</h2>
-                    {precisePlayer ? (
+                    <h2 className="panel-title">{isExpert ? '실시간 빌드 스냅샷' : `미지정 +5 능력치 노드 (${attributeNodes.unset.length}개)`}</h2>
+                    {isExpert && (precisePlayer ? (
                       <span className="tag tag-quiet">PoB2 정밀</span>
                     ) : completeDpsAvailable ? (
                       <span className={`tag ${report.survivalGrade === '안정' ? 'tag-jade' : report.survivalGrade === '주의' ? 'tag-gold' : 'tag-crimson'}`}>
@@ -1874,34 +1911,36 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       </span>
                     ) : (
                       <span className="tag tag-quiet">전체 수치 검증 범위 외</span>
-                    )}
+                    ))}
                   </div>
-                  <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
-                    <div className="metric-cell" style={{ padding: '9px 13px' }}>
-                      <span className="kpi-label">생명력 / ES</span>
-                      <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
-                        {precisePlayer
-                          ? `${fmtInt(pobNum(precisePlayer, 'Life'))} / ${fmtInt(pobNum(precisePlayer, 'EnergyShield'))}`
-                          : completeDpsAvailable ? `${report.totalLife.toLocaleString()} / ${report.totalEs.toLocaleString()}` : '검증 범위 외'}
-                      </span>
+                  {isExpert && (
+                    <div className="metric-strip" style={{ border: 'none', borderRadius: 0 }}>
+                      <div className="metric-cell" style={{ padding: '9px 13px' }}>
+                        <span className="kpi-label">생명력 / ES</span>
+                        <span className="num" style={{ fontSize: 14.5, fontWeight: 700 }}>
+                          {precisePlayer
+                            ? `${fmtInt(pobNum(precisePlayer, 'Life'))} / ${fmtInt(pobNum(precisePlayer, 'EnergyShield'))}`
+                            : completeDpsAvailable ? `${report.totalLife.toLocaleString()} / ${report.totalEs.toLocaleString()}` : '검증 범위 외'}
+                        </span>
+                      </div>
+                      <div className="metric-cell" style={{ padding: '9px 13px' }}>
+                        <span className="kpi-label">원소 / 카오스 저항</span>
+                        <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
+                          {precisePlayer
+                            ? `${fmtPct(Math.min(pobNum(precisePlayer, 'FireResist') ?? 0, pobNum(precisePlayer, 'ColdResist') ?? 0, pobNum(precisePlayer, 'LightningResist') ?? 0))} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`
+                            : completeDpsAvailable ? `${report.eleResPct}% / ${report.chaosResPct}%` : '검증 범위 외'}
+                        </span>
+                      </div>
+                      <div className="metric-cell" style={{ padding: '9px 13px' }}>
+                        <span className="kpi-label">힘 · 민 · 지</span>
+                        <span className="num" style={{ fontSize: 14, fontWeight: 700 }}>
+                          {precisePlayer
+                            ? `${fmtInt(pobNum(precisePlayer, 'Str'))} / ${fmtInt(pobNum(precisePlayer, 'Dex'))} / ${fmtInt(pobNum(precisePlayer, 'Int'))}`
+                            : completeDpsAvailable ? `${report.str} / ${report.dex} / ${report.int}` : '검증 범위 외'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="metric-cell" style={{ padding: '9px 13px' }}>
-                      <span className="kpi-label">원소 / 카오스 저항</span>
-                      <span className="num" style={{ fontSize: 14.5, fontWeight: 700, color: '#e6dcc8' }}>
-                        {precisePlayer
-                          ? `${fmtPct(Math.min(pobNum(precisePlayer, 'FireResist') ?? 0, pobNum(precisePlayer, 'ColdResist') ?? 0, pobNum(precisePlayer, 'LightningResist') ?? 0))} / ${fmtPct(pobNum(precisePlayer, 'ChaosResist'))}`
-                          : completeDpsAvailable ? `${report.eleResPct}% / ${report.chaosResPct}%` : '검증 범위 외'}
-                      </span>
-                    </div>
-                    <div className="metric-cell" style={{ padding: '9px 13px' }}>
-                      <span className="kpi-label">힘 · 민 · 지</span>
-                      <span className="num" style={{ fontSize: 14, fontWeight: 700 }}>
-                        {precisePlayer
-                          ? `${fmtInt(pobNum(precisePlayer, 'Str'))} / ${fmtInt(pobNum(precisePlayer, 'Dex'))} / ${fmtInt(pobNum(precisePlayer, 'Int'))}`
-                          : completeDpsAvailable ? `${report.str} / ${report.dex} / ${report.int}` : '검증 범위 외'}
-                      </span>
-                    </div>
-                  </div>
+                  )}
                   {attributeNodes.all.length > 0 && (
                     <div className="pobx-attr-bar">
                       <span className="num">
@@ -1940,7 +1979,13 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       <button
                         type="button"
                         className="btn btn-sm"
-                        onClick={() => setSelectedNodeId(allocatedJewelSockets[0])}
+                        title="클릭할 때마다 배정된 주얼 소켓으로 순서대로 이동합니다"
+                        onClick={() => {
+                          const curIdx = activeNode ? allocatedJewelSockets.indexOf(activeNode.id) : -1;
+                          const nextId = allocatedJewelSockets[(curIdx + 1) % allocatedJewelSockets.length];
+                          setSelectedNodeId(nextId);
+                          setFocusNode((prev) => ({ id: nextId, nonce: (prev?.nonce ?? 0) + 1 }));
+                        }}
                       >
                         주얼 소켓 ({allocatedJewelSockets.length})
                       </button>
@@ -2205,10 +2250,28 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         nodePowerList.map((np) => (
                           <tr key={np.nodeId}>
                             <td style={{ padding: '6px 14px' }}>
-                              <div className="cell-strong" style={{ fontSize: 12.5 }}>{np.name}</div>
-                              <div className="num" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                                {np.pathLen}포인트 · DPS +{np.dpsGainPct}% · EHP +{np.ehpGainPct}%
-                              </div>
+                              <button
+                                type="button"
+                                className="btn-link"
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  color: 'var(--text-primary)',
+                                }}
+                                title="클릭해 트리에서 위치 미리보기"
+                                onClick={() => {
+                                  setSelectedNodeId(np.nodeId);
+                                  setFocusNode((prev) => ({ id: np.nodeId, nonce: (prev?.nonce ?? 0) + 1 }));
+                                }}
+                              >
+                                <div className="cell-strong" style={{ fontSize: 12.5 }}>{np.name}</div>
+                                <div className="num" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                  {np.pathLen}포인트 · DPS +{np.dpsGainPct}% · EHP +{np.ehpGainPct}%
+                                </div>
+                              </button>
                             </td>
                             <td className="right nowrap" style={{ padding: '6px 14px' }}>
                               <button
@@ -2341,7 +2404,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 ) : (
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     {isTauriRuntime()
-                      ? '연동된 BuildPlanner 폴더에서 .build 파일을 찾지 못했습니다. 상단 [연동]에서 경로를 지정하거나 [PC 파일 열기]로 불러오세요.'
+                      ? '연동된 BuildPlanner 폴더에서 .build 파일을 찾지 못했습니다. 상단 [설정]에서 경로를 지정하거나 [PC 파일 열기]로 불러오세요.'
                       : '웹 모드에서는 [PC 파일 열기] 또는 [해외 .build 불러오기]로 인게임 빌드 가이드 파일을 열 수 있습니다.'}
                   </div>
                 )}

@@ -488,7 +488,14 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
             </section>
           </div>
 
-          <PartyBudgetPanel key={storageId} storageId={storageId} store={store}/>
+          <details className="sub-card" open={store.displayPrefs?.uiMode !== 'simple'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              파티 정신력 · 오라 분담 계획 (선택)
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <PartyBudgetPanel key={storageId} storageId={storageId} store={store}/>
+            </div>
+          </details>
           <section className="panel" aria-label="파티 시너지 및 중복 진단">
             <div className="panel-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -602,7 +609,18 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     <div className="step-detail">{st.summaryKo}</div>
                     <div className="step-note">점검: {st.patchCheckKo}</div>
                   </div>
-                  <span className={`tag tag-${st.riskTone}`}>{st.riskLabel}</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                    <span className={`tag tag-${st.riskTone}`}>{st.riskLabel}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setSubTab('hub');
+                      }}
+                    >
+                      커뮤니티 빌드 보기
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

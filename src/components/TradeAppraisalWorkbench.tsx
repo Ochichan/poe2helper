@@ -64,7 +64,7 @@ import type { GearSlotId } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
 import { fmtSigned, pobNum } from '../views/build/pobFormat';
 
-export type AppraisalVerdictId = 'equip_upgrade' | 'sell_recommended' | 'reforge_candidate';
+export type AppraisalVerdictId = 'equip_upgrade' | 'sell_recommended' | 'reforge_candidate' | 'pending_price';
 export type DumpLootTierId = 'divine' | 'high' | 'mid' | 'vendor';
 
 export interface AppraisalBuildDelta {
@@ -166,7 +166,17 @@ export function classifyAppraisalVerdict(input: {
       badgeLabelKo: '판매 추천가',
       tagClass: 'tag-gold',
       recommendedSaleEx,
-      summaryKo: `유사 매물 기준 ${recommendedSaleEx?.toLocaleString() ?? marketRef.toLocaleString()} Ex대 판매 권장`,
+      summaryKo: `유사 매물 기준 ${recommendedSaleEx?.toLocaleString() ?? marketRef.toLocaleString()} 엑잘대 판매 권장`,
+    };
+  }
+
+  if (input.priceBand === null && (input.uniqueRefEx ?? null) === null) {
+    return {
+      verdict: 'pending_price',
+      badgeLabelKo: '시세 확인 필요',
+      tagClass: 'tag-gold',
+      recommendedSaleEx: null,
+      summaryKo: '아직 거래소 시세를 조회하지 않았습니다. [실시간 시세 검색] 또는 [공홈 검색 열기]로 시세를 먼저 확인하세요.',
     };
   }
 
@@ -177,7 +187,7 @@ export function classifyAppraisalVerdict(input: {
     recommendedSaleEx,
     summaryKo: input.reforgeEligible
       ? '장착 업그레이드 폭이 작아 재련(3:1 / 각인) 후보로 적합합니다.'
-      : '거래 가치가 낮거나 시세 미확인 상태로 재련·분해 후보입니다.',
+      : '거래 가치가 낮아 재련·분해 후보입니다.',
   };
 }
 
@@ -260,6 +270,16 @@ export interface TradeAppraisalWorkbenchProps {
   initialRawText?: string;
 }
 
+function humanizePobDeltaError(error: string): string {
+  if (/could not find an item base|unknown base|item base/i.test(error)) {
+    return '이 아이템의 베이스 유형을 PoB2 엔진에서 찾지 못해 장착 비교를 생략했습니다. 거래소 시세 검색으로 가치를 먼저 확인하세요.';
+  }
+  if (/not ready|unavailable|wasm|worker/i.test(error)) {
+    return 'PoB2 정밀 계산 엔진을 준비하는 중입니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return `장착 비교를 계산하지 못했습니다 (${error}).`;
+}
+
 export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisalWorkbenchProps) {
   const [rawText, setRawText] = useState<string>(() => initialRawText ?? store.activeItemText ?? '');
   const [realm, setRealm] = useState<Trade2Realm>('kakao');
@@ -310,11 +330,20 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     return () => window.clearInterval(timer);
   }, [rateLimit.inCooldown, realm]);
 
-  // Keep synced when store.activeItemText changes from ReforgeView header button / sample dropdown
+  // Keep synced when store.activeItemText changes from outside (e.g. demo mode or paste) and clear stale price state.
   useEffect(() => {
-    if (store.activeItemText && store.activeItemText !== rawText && initialRawText === undefined) {
-      setRawText(store.activeItemText);
+    if (store.activeItemText !== rawText && initialRawText === undefined) {
+      searchGeneration.current += 1;
+      setSearching(false);
+      setRawText(store.activeItemText ?? '');
+      setDraft(store.activeItemText?.trim() ? parseItemForTradeQuery(store.activeItemText, { dictionary }) : null);
+      setLiveListings([]);
+      setPriceBand(null);
+      setOptionPremium(null);
+      setSearchError(null);
+      setDesktopNoticeUrl(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.activeItemText]);
 
   const divineRate = useMemo(
@@ -684,6 +713,27 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
           onChange={(e) => applyItemText(e.target.value)}
         />
 
+        {!draft && (
+          <div className="empty-state-box" style={{ border: '1px dashed var(--border-default)', borderRadius: 8 }}>
+            <strong>아이템 시세 · 내 빌드 업그레이드 자동 감정</strong>
+            <span>
+              1. 게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> 복사 → 2. 위 입력창에 <code>Ctrl+V</code> 붙여넣기(또는 <strong>클립보드 감정</strong> 클릭) → 3. 내 빌드 DPS/생존 변화와 거래소 시세를 한 번에 확인하세요.
+            </span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => applyItemText(SAMPLE_CLIPBOARD_ITEMS[0].text, autoQueueOnAppraise)}
+              >
+                예시 아이템으로 바로 체험하기
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => void handleClipboardAppraise()}>
+                <ClipboardPaste size={13} /> 클립보드에서 읽어오기
+              </button>
+            </div>
+          </div>
+        )}
+
         {draft && (
           <div className="equal-split" style={{ alignItems: 'start' }}>
             {/* Left: Interactive Mod Filter & Query Builder */}
@@ -880,7 +930,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className={`btn btn-sm ${store.isDesktop ? 'btn-primary' : ''}`}
                     disabled={searching || rateLimit.inCooldown}
                     onClick={() => void handleLivePriceSearch()}
                   >
@@ -900,7 +950,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className={`btn btn-sm ${store.isDesktop ? '' : 'btn-primary'}`}
                     onClick={() => void openAllowedExternalUrl(browserUrl)}
                   >
                     <ExternalLink size={13} /> 공홈 검색 열기
@@ -1083,7 +1133,9 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     </>
                     ) : (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {buildDelta?.error ?? '데스크톱 PoB2 엔진 연결 시 장착 전후 DPS·EHP·저항 변화를 자동 실측합니다.'}
+                        {buildDelta?.error
+                          ? humanizePobDeltaError(buildDelta.error)
+                          : 'PoB2 엔진 연결 시 장착 전후 DPS·EHP·저항 변화를 자동 실측합니다.'}
                       </div>
                     )}
                   </div>
@@ -1091,24 +1143,28 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
               </section>
 
               {/* 3. Dump-Tab Appraisal Queue */}
-              <section className="panel" aria-label="덤프 탭 연속 감정 큐">
-                <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <details
+                className="panel"
+                open={store.displayPrefs?.uiMode !== 'simple' || dumpQueue.length > 0}
+                aria-label="덤프 탭 연속 감정 큐"
+              >
+                <summary className="panel-header" style={{ flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}>
                   <div>
                     <h3 className="panel-title" style={{ fontSize: 13.5 }}>
                       <Layers size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
                       덤프 탭 연속 감정 큐 ({dumpSummary.count}건)
                     </h3>
                     <span className="panel-hint num">
-                      추정 총액 {dumpSummary.totalEx.toLocaleString()} Ex
-                      {dumpSummary.totalDiv !== null ? ` (약 ${dumpSummary.totalDiv} Div)` : ''}
+                      추정 총액 {dumpSummary.totalEx.toLocaleString()} 엑잘
+                      {dumpSummary.totalDiv !== null ? ` (약 ${dumpSummary.totalDiv} 디바인)` : ''}
                     </span>
                   </div>
                   {dumpQueue.length > 0 && (
-                    <button type="button" className="btn btn-sm" onClick={() => setDumpQueue([])}>
+                    <button type="button" className="btn btn-sm" onClick={(e) => { e.preventDefault(); setDumpQueue([]); }}>
                       큐 비우기
                     </button>
                   )}
-                </div>
+                </summary>
 
                 {dumpQueue.length === 0 ? (
                   <div className="panel-body" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -1170,7 +1226,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                 <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border)' }}>
                   <BulkTriageAndShortcutBar store={store} uniqueSnapshot={uniqueSnapshot} onLoadItem={applyItemText} />
                 </div>
-              </section>
+              </details>
             </div>
           </div>
         )}

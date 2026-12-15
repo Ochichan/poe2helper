@@ -27,12 +27,47 @@ function rgbaCss(color?: [number, number, number, number?], fallback = 'rgba(20,
   return `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${a.toFixed(2)})`;
 }
 
+const COLOR_LABELS_KO: Record<FilterColorName, string> = {
+  Red: '빨강',
+  Green: '초록',
+  Blue: '파랑',
+  Brown: '갈색',
+  White: '하양',
+  Yellow: '노랑',
+  Cyan: '청록',
+  Grey: '회색',
+  Orange: '주황',
+  Pink: '분홍',
+  Purple: '보라',
+};
+
+const SHAPE_LABELS_KO: Record<string, string> = {
+  Circle: '원형',
+  Diamond: '마름모',
+  Hexagon: '육각형',
+  Square: '사각형',
+  Star: '별',
+  Triangle: '삼각형',
+  Cross: '십자',
+  Moon: '달',
+  Raindrop: '물방울',
+  Kite: '방패형',
+  Pentagon: '오각형',
+  UpsideDownHouse: '오각 깃발',
+};
+
+let sharedPreviewAudioCtx: AudioContext | null = null;
+
 function previewAlertSound(id: number, volume: number): void {
   if (typeof window === 'undefined') return;
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return;
   try {
-    const ctx = new Ctx();
+    if (!sharedPreviewAudioCtx || sharedPreviewAudioCtx.state === 'closed') {
+      sharedPreviewAudioCtx = new Ctx();
+    }
+    const ctx = sharedPreviewAudioCtx;
+    if (ctx.state === 'suspended') void ctx.resume();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const baseFreq = 320 + (id % 16) * 42;
@@ -109,12 +144,12 @@ export function FilterDropPreview({ document, items }: FilterDropPreviewProps) {
                   </span>
                   {iconColor && decision.style.minimapIcon && (
                     <span className="tag" style={{ fontSize: 10.5, borderColor: iconColor, color: iconColor }}>
-                      미니맵 {decision.style.minimapIcon.shape}
+                      미니맵 {SHAPE_LABELS_KO[decision.style.minimapIcon.shape] ?? decision.style.minimapIcon.shape}
                     </span>
                   )}
                   {beamColor && decision.style.playEffect && (
                     <span className="tag" style={{ fontSize: 10.5, borderColor: beamColor, color: beamColor }}>
-                      빛기둥 {decision.style.playEffect.color}{decision.style.playEffect.temp ? '(임시)' : ''}
+                      빛기둥 {COLOR_LABELS_KO[decision.style.playEffect.color] ?? decision.style.playEffect.color}{decision.style.playEffect.temp ? '(임시)' : ''}
                     </span>
                   )}
                 </div>

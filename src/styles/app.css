@@ -250,6 +250,21 @@
   font-weight: 600;
 }
 
+.telemetry-pill-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 3px 8px;
+  margin-left: -8px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.telemetry-pill-btn:hover {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+}
+
 .telemetry-divider {
   width: 1px;
   height: 14px;
@@ -466,6 +481,15 @@
 .btn:hover {
   background: var(--bg-hover);
   border-color: var(--border-strong);
+}
+
+.btn:disabled,
+.btn[aria-disabled='true'],
+.topbar-btn:disabled,
+.topbar-btn-quiet:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn-primary {
@@ -1598,7 +1622,7 @@
   background: rgba(5, 7, 10, 0.72);
   display: grid;
   place-items: center;
-  z-index: 60;
+  z-index: 90;
   padding: 20px;
 }
 
@@ -1633,19 +1657,20 @@
 
 .toast-banner {
   position: fixed;
-  right: 24px;
-  bottom: 22px;
-  max-width: 420px;
+  right: 20px;
+  top: calc(var(--topbar-height) + 10px);
+  bottom: auto;
+  max-width: min(420px, calc(100vw - 32px));
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-left: 3px solid var(--gold);
   border-radius: var(--radius-md);
-  padding: 12px 15px;
+  padding: 11px 14px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  z-index: 70;
+  z-index: 55;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 
@@ -2577,8 +2602,24 @@
     padding: 0 8px;
   }
 
-  .topbar-btn-quiet > span:not(.status-dot) {
+  .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
     display: none;
+  }
+
+  .topbar-btn-quiet.keep-label {
+    padding: 0 9px;
+    gap: 4px;
+  }
+
+  .status-icon-compact {
+    display: inline-block !important;
+    color: var(--text-muted);
+  }
+
+  .status-row-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
 
   .app-main {
@@ -2715,6 +2756,14 @@
 
   .nav-item {
     min-height: 44px;
+  }
+
+  .nav-label-short {
+    display: none !important;
+  }
+
+  .topbar-btn-quiet.keep-label > span:not(.status-dot) {
+    display: none;
   }
 
   .page-tabbar .underline-tabs {
@@ -6318,6 +6367,25 @@ summary.pobx-notice-title {
 
 .nav-label-short {
   display: none;
+}
+
+.status-icon-compact {
+  display: none;
+}
+
+.status-row-left {
+  display: inline-flex;
+  align-items: center;
+}
+
+@keyframes wl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: wl-spin 0.9s linear infinite;
 }
 
 .status-row-btn {
