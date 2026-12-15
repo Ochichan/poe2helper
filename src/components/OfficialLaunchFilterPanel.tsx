@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Download, FileUp, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Download, FileUp, FolderOpen, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
 import officialLaunchData from '../data/officialLaunchBaseTypes.json';
-import { downloadFilterFile } from '../services/nativeBridge';
+import { downloadFilterFile, isTauriRuntime } from '../services/nativeBridge';
+import { IMPORTED_FILTER_EVENT } from './UniversalImportModal';
 import type { AppStore } from '../store/useAppStore';
 import {
   buildOfficialLaunchFilterCondition,
@@ -344,20 +345,47 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     setMarketTierPreview(null);
   };
 
-  const handleImportExternalFilter = () => {
-    if (!importFilterDraft.trim()) return;
+  const handleImportExternalFilter = (rawText = importFilterDraft, label = '외부 필터') => {
+    if (!rawText.trim()) return;
     try {
-      const parsed = parsePoe2Filter(importFilterDraft, '외부 가져오기');
+      const parsed = parsePoe2Filter(rawText, label);
       const diffs = diffFilterDocuments(astDoc, parsed, dropShowcase20);
       setAstDoc(parsed);
       setCoreDraft(parsed.coreBaseTypes.join(', '));
-      setImportStatus(`외부 .filter 무손실 파싱 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변화 ${diffs.length}건`);
+      setImportStatus(`${label} 불러오기 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변경 ${diffs.length}건`);
     } catch (error) {
-      setImportStatus(`필터 파싱 오류: ${String(error)}`);
+      setImportStatus(`필터를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
-  const downloadAstFilter = async () => {
+  useEffect(() => {
+    const consumePending = (detail?: { name?: string; content?: string }) => {
+      if (detail?.content) {
+        setImportFilterDraft(detail.content);
+        handleImportExternalFilter(detail.content, detail.name ?? '드래그한 필터');
+        return;
+      }
+      try {
+        const raw = window.sessionStorage.getItem('wl.pendingFilterImport');
+        if (!raw) return;
+        window.sessionStorage.removeItem('wl.pendingFilterImport');
+        const parsed = JSON.parse(raw) as { name?: string; content?: string };
+        if (parsed.content) {
+          setImportFilterDraft(parsed.content);
+          handleImportExternalFilter(parsed.content, parsed.name ?? '드래그한 필터');
+        }
+      } catch {
+        // Ignore storage error.
+      }
+    };
+    consumePending();
+    const handler = (ev: Event) => consumePending((ev as CustomEvent<{ name?: string; content?: string }>).detail);
+    window.addEventListener(IMPORTED_FILTER_EVENT, handler);
+    return () => window.removeEventListener(IMPORTED_FILTER_EVENT, handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const downloadAstFilter = async (target: 'downloads' | 'poe2_dir' = 'downloads') => {
     if (!astValidation.valid) return;
     if (!astFilename.trim()) {
       setAstExportStatus('저장 취소: 파일 이름을 입력하지 않았습니다.');
@@ -365,14 +393,16 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     }
     try {
       const text = serializePoe2Filter(astDoc);
-      const result = await downloadFilterFile(safeOfficialFilterFilename(astFilename), text);
+      const result = await downloadFilterFile(safeOfficialFilterFilename(astFilename), text, target);
       setAstExportStatus(
-        result.destination === 'downloads'
-          ? `다운로드 폴더에 새 1.0 필터 저장: ${result.path}`
-          : `브라우저 다운로드 요청: ${result.path}`,
+        result.destination === 'poe2_dir'
+          ? `PoE 2 게임 폴더에 바로 설치 완료: ${result.path} (인게임 설정 → 게임 → 아이템 필터에서 새로고침 후 선택하세요!)`
+          : result.destination === 'downloads'
+            ? `다운로드 폴더에 저장 완료: ${result.path}`
+            : `필터 파일 다운로드 시작: ${result.path}`,
       );
     } catch (error) {
-      setAstExportStatus(`저장 실패: ${String(error)}`);
+      setAstExportStatus(`저장 실패: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -406,17 +436,22 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     <section className="panel" aria-label="통합 1.0 아이템 필터 스튜디오">
       <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <h2 className="panel-title">1.0 아이템 필터 편집·미리보기 (통합 AST v2 스튜디오)</h2>
+          <h2 className="panel-title">1.0 아이템 필터 편집기 · 미리보기</h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-            5단계 프리셋 · 개별 규칙 편집 · 시세 자동 티어링 · NeverSink/외부 .filter 무손실 가져오기(주석·HasExplicitMod·UnidentifiedItemTier 지원)
+            5단계 추천 필터 선택 · 내 빌드 핵심 장비 보호 · 시세 자동 등급 반영 · 외부 .filter 파일 불러오기 지원
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className={`tag ${astValidation.valid ? 'tag-jade' : 'tag-crimson'}`}>
-            {astValidation.valid ? `AST 검증 통과 · 활성 규칙 ${astDoc.rules.filter(r => r.enabled).length}/${astDoc.rules.length}개` : `내보내기 차단 · 오류 ${astValidation.errors.length}건`}
+            {astValidation.valid ? `필터 정상 · 활성 규칙 ${astDoc.rules.filter(r => r.enabled).length}/${astDoc.rules.length}개` : `저장 전 확인 필요 · 오류 ${astValidation.errors.length}건`}
           </span>
-          <button type="button" className="btn btn-sm btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
-            <Download size={13} /> 5단계 고도화 .filter 다운로드
+          {isTauriRuntime() && (
+            <button type="button" className="btn btn-sm btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter('poe2_dir')}>
+              <Download size={13} /> PoE 2 폴더에 바로 설치
+            </button>
+          )}
+          <button type="button" className={`btn btn-sm ${isTauriRuntime() ? '' : 'btn-primary'}`} disabled={!astValidation.valid} onClick={() => void downloadAstFilter('downloads')}>
+            <Download size={13} /> .filter 다운로드
           </button>
         </div>
       </div>
@@ -498,7 +533,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
         <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 13 }}>AST v2 개별 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시)</strong>
+            <strong style={{ fontSize: 13 }}>개별 필터 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시)</strong>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <select className="select" aria-label="필터 섹션 필터" value={ruleSectionFilter} onChange={(e) => setRuleSectionFilter(e.target.value)}>
                 <option value="all">모든 섹션</option>
@@ -763,19 +798,39 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         )}
 
         <details className="sub-card">
-          <summary style={{ cursor: 'pointer', padding: '9px 12px', fontSize: 13 }}>
+          <summary style={{ cursor: 'pointer', padding: '4px 0', fontSize: 13 }}>
             <FileUp size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            기존 .filter 파일 불러오기 (NeverSink · 외부 필터 편집/검증)
+            기존 .filter 파일 불러오기 (NeverSink 등 외부 필터 파일 선택 또는 붙여넣기)
           </summary>
-          <div style={{ padding: '0 12px 12px', display: 'grid', gap: 8 }}>
+          <div style={{ paddingTop: 10, display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <FolderOpen size={13} />
+                .filter 파일 선택하기
+                <input
+                  type="file"
+                  accept=".filter,.txt"
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0];
+                    e.currentTarget.value = '';
+                    if (!file) return;
+                    const text = await file.text();
+                    setImportFilterDraft(text);
+                    handleImportExternalFilter(text, file.name);
+                  }}
+                />
+              </label>
+              <span className="panel-hint">또는 앱 창 아무 곳에 .filter 파일을 끌어다 놓아도 바로 열립니다.</span>
+            </div>
             <textarea
               className="input mono"
-              style={{ width: '100%', minHeight: 96, fontSize: 11.5 }}
+              style={{ width: '100%', minHeight: 96, fontSize: 12 }}
               value={importFilterDraft}
               onChange={(e) => setImportFilterDraft(e.target.value)}
               placeholder={'Show\n  Class == "Stackable Currency"\n  BaseType == "Divine Orb"\n  SetFontSize 45\n  PlayEffect Red'}
             />
-            <button type="button" className="btn btn-sm" onClick={handleImportExternalFilter}>AST로 불러오기 및 20종 Diff 확인</button>
+            <button type="button" className="btn btn-sm" onClick={() => handleImportExternalFilter()}>필터 불러오기 & 변경 비교</button>
           </div>
         </details>
 
@@ -802,14 +857,23 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
             </div>
           </div>
           <div className="sub-card" style={{ padding: 12 }}>
-            <strong>.filter 파일 내보내기</strong>
-            <p className="panel-hint">브라우저 또는 다운로드 폴더에 새 파일을 만듭니다. 기존 파일은 덮어쓰지 않습니다.</p>
+            <strong>게임에 필터 설치 · 다운로드</strong>
+            <p className="panel-hint" style={{ marginTop: 4 }}>
+              ① 아래 버튼으로 저장 → ② 게임 내 <strong>Esc → 설정 → 게임 → 아이템 필터</strong> → ③ 새로고침 후 방금 저장한 이름 선택.
+              실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 불러오기 후 인게임에서 정상 적용 여부를 확인해 주세요.
+            </p>
             <input className="input" style={{ width: '100%' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="필터 파일명" />
-            <button type="button" className="btn btn-primary" style={{ marginTop: 8 }} disabled={!astValidation.valid} onClick={() => void downloadAstFilter()}>
-              <Download size={14} /> 검증된 .filter 다운로드
-            </button>
-            {astExportStatus && <p role="status" className="panel-hint">{astExportStatus}</p>}
-            <p className="panel-hint">실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 파일 메타데이터에도 그 상태를 남깁니다.</p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+              {isTauriRuntime() && (
+                <button type="button" className="btn btn-primary" disabled={!astValidation.valid} onClick={() => void downloadAstFilter('poe2_dir')}>
+                  <Download size={14} /> PoE 2 폴더에 바로 설치
+                </button>
+              )}
+              <button type="button" className={`btn ${isTauriRuntime() ? '' : 'btn-primary'}`} disabled={!astValidation.valid} onClick={() => void downloadAstFilter('downloads')}>
+                <Download size={14} /> .filter 파일 다운로드
+              </button>
+            </div>
+            {astExportStatus && <p role="status" className="panel-hint" style={{ marginTop: 6, color: 'var(--jade)' }}>{astExportStatus}</p>}
           </div>
         </div>
       </div>

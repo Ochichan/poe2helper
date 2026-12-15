@@ -55,7 +55,7 @@ fn candidate_log_paths() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     #[cfg(target_os = "windows")]
     {
-        for drive in ["C:", "D:", "E:", "F:"] {
+        for drive in ["C:", "D:", "E:", "F:", "G:", "H:"] {
             paths.push(PathBuf::from(format!(
                 "{drive}\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt"
             )));
@@ -72,8 +72,35 @@ fn candidate_log_paths() -> Vec<PathBuf> {
                 "{drive}\\Daum Games\\Path of Exile 2\\logs\\Client.txt"
             )));
             paths.push(PathBuf::from(format!(
+                "{drive}\\KakaoGames\\Path of Exile 2\\logs\\Client.txt"
+            )));
+            paths.push(PathBuf::from(format!(
+                "{drive}\\Program Files\\Epic Games\\PathOfExile2\\logs\\Client.txt"
+            )));
+            paths.push(PathBuf::from(format!(
                 "{drive}\\Games\\Path of Exile 2\\logs\\Client.txt"
             )));
+        }
+        // Discover additional Steam library folders from libraryfolders.vdf (e.g. custom drives).
+        for vdf in [
+            "C:\\Program Files (x86)\\Steam\\steamapps\\libraryfolders.vdf",
+            "D:\\Steam\\steamapps\\libraryfolders.vdf",
+            "C:\\Steam\\steamapps\\libraryfolders.vdf",
+        ] {
+            if let Ok(content) = fs::read_to_string(vdf) {
+                for line in content.lines() {
+                    let trimmed = line.trim();
+                    if let Some(rest) = trimmed.strip_prefix("\"path\"") {
+                        let raw = rest.trim().trim_matches('"').replace("\\\\", "\\");
+                        if !raw.is_empty() {
+                            paths.push(
+                                PathBuf::from(raw)
+                                    .join("steamapps\\common\\Path of Exile 2\\logs\\Client.txt"),
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -256,15 +283,51 @@ fn write_build_file(
     Ok(WrittenBuildFiles::Planner(path))
 }
 
+fn poe2_user_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        let profile = std::env::var("USERPROFILE").ok()?;
+        let standard = PathBuf::from(format!("{profile}\\Documents\\My Games\\Path of Exile 2"));
+        let onedrive = PathBuf::from(format!(
+            "{profile}\\OneDrive\\Documents\\My Games\\Path of Exile 2"
+        ));
+        if standard.is_dir() {
+            Some(standard)
+        } else if onedrive.is_dir() {
+            Some(onedrive)
+        } else {
+            Some(standard)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = std::env::var("HOME").ok()?;
+        let app_support = PathBuf::from(format!(
+            "{home}/Library/Application Support/Path of Exile 2"
+        ));
+        let docs = PathBuf::from(format!("{home}/Documents/My Games/Path of Exile 2"));
+        if app_support.is_dir() {
+            Some(app_support)
+        } else if docs.is_dir() {
+            Some(docs)
+        } else {
+            Some(app_support)
+        }
+    }
+}
+
 #[tauri::command(async)]
 fn write_filter_download(
     app: AppHandle,
     request: filter_downloads::FilterDownload,
 ) -> Result<String, String> {
-    let directory = app
-        .path()
-        .download_dir()
-        .map_err(|error| format!("다운로드 폴더를 찾지 못했습니다: {error}"))?;
+    let directory = if request.is_poe2_dir_target() {
+        poe2_user_data_dir().ok_or_else(|| "PoE 2 설정 폴더를 찾지 못했습니다.".to_string())?
+    } else {
+        app.path()
+            .download_dir()
+            .map_err(|error| format!("다운로드 폴더를 찾지 못했습니다: {error}"))?
+    };
     filter_downloads::write_download(&directory, &request)
         .map(|path| path.to_string_lossy().into_owned())
 }
@@ -628,42 +691,143 @@ async fn bounded_response_text(mut resp: reqwest::Response) -> Result<String, St
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Accept only literal HTTPS guide paths. Validate the spelling before URL normalization.
-fn guide_url(input: &str) -> Option<url::Url> {
-    if input.len() > 2048 || input.chars().any(char::is_whitespace) {
-        return None;
-    }
-    let path_url = input.split(['?', '#']).next()?;
-    let path = path_url
-        .strip_prefix("https://mobalytics.gg/poe-2/")
-        .or_else(|| path_url.strip_prefix("https://maxroll.gg/poe2/"))?;
-    if path.is_empty()
-        || !path.trim_end_matches('/').split('/').all(|segment| {
+fn is_locale_segment(seg: &str) -> bool {
+    let len = seg.len();
+    (2..=5).contains(&len)
+        && seg.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+        && !seg.starts_with('-')
+        && !seg.ends_with('-')
+}
+
+fn valid_guide_segments(segments: &[&str]) -> bool {
+    !segments.is_empty()
+        && segments.iter().all(|segment| {
             !segment.is_empty()
+                && *segment != "."
+                && *segment != ".."
                 && segment
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         })
+}
+
+/// Accept only allowlisted HTTPS PoE 2 guide hosts (including localized `/ko/poe-2/...` paths).
+/// Validates raw path spelling before URL normalization and strips tracking query/fragment params.
+fn guide_url(input: &str) -> Option<url::Url> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let path_part = trimmed.split(['?', '#']).next()?;
+    if path_part.contains('%') || path_part.contains('\\') {
+        return None;
+    }
+    let without_scheme = if let Some(rest) = path_part.strip_prefix("https://") {
+        rest
+    } else if path_part.starts_with("http://") || path_part.contains("://") {
+        return None;
+    } else {
+        path_part
+    };
+    let slash = without_scheme.find('/')?;
+    let host_raw = &without_scheme[..slash];
+    if host_raw.is_empty()
+        || host_raw.contains('@')
+        || host_raw.contains(':')
+        || !host_raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
     {
         return None;
     }
-    // Fragments and tracking parameters are not part of the guide path.
-    url::Url::parse(path_url).ok()
+    let host = host_raw.to_ascii_lowercase();
+    let raw_path = &without_scheme[slash..];
+    let segments: Vec<&str> = raw_path.trim_end_matches('/').split('/').skip(1).collect();
+    if !valid_guide_segments(&segments) {
+        return None;
+    }
+
+    let allowed = match host.as_str() {
+        "mobalytics.gg" | "www.mobalytics.gg" => {
+            (segments.first() == Some(&"poe-2") && segments.len() >= 2)
+                || (segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe-2")
+        }
+        "maxroll.gg" | "www.maxroll.gg" => {
+            (segments.first() == Some(&"poe2") && segments.len() >= 2)
+                || (segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe2")
+        }
+        "poe.ninja" | "www.poe.ninja" => segments.first() == Some(&"poe2") && segments.len() >= 2,
+        "poe2.ninja" | "www.poe2.ninja" => !segments.is_empty(),
+        "poe2db.tw" | "www.poe2db.tw" => !segments.is_empty(),
+        _ => false,
+    };
+    if !allowed {
+        return None;
+    }
+    url::Url::parse(&format!("https://{host}{raw_path}")).ok()
+}
+
+fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
+    let host = target.host_str()?.to_ascii_lowercase();
+    if host != "mobalytics.gg" && host != "www.mobalytics.gg" {
+        return None;
+    }
+    let segments: Vec<&str> = target.path().split('/').filter(|s| !s.is_empty()).collect();
+    if segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe-2" {
+        let mut fallback = target.clone();
+        fallback.set_path(&format!("/{}", segments[1..].join("/")));
+        return Some(fallback);
+    }
+    None
+}
+
+fn guide_client() -> Result<reqwest::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 3 {
+            attempt.stop()
+        } else if guide_url(attempt.url().as_str()).is_some() {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    });
+    reqwest::Client::builder()
+        .redirect(policy)
+        .timeout(Duration::from_secs(15))
+        .user_agent("Mozilla/5.0 (compatible; WraeclastLedger/1.0)")
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 async fn fetch_guide_page(url: String) -> Result<String, String> {
-    let target = guide_url(&url)
-        .ok_or("지원하는 Mobalytics 또는 Maxroll PoE 2 가이드 주소를 입력하세요.")?;
-    let response = no_redirect_client()?
-        .get(target)
+    let target = guide_url(&url).ok_or(
+        "지원하는 해외 빌드 사이트(Mobalytics · Maxroll · poe.ninja · poe2db) 주소를 입력하세요.",
+    )?;
+    let client = guide_client()?;
+    let mut response = client
+        .get(target.clone())
         .header("Accept", "text/html,application/json")
         .send()
         .await
         .map_err(|error| error.to_string())?;
     if !response.status().is_success() {
+        if let Some(fallback) = canonical_mobalytics_fallback(&target) {
+            if let Ok(alt) = client
+                .get(fallback)
+                .header("Accept", "text/html,application/json")
+                .send()
+                .await
+            {
+                if alt.status().is_success() {
+                    response = alt;
+                }
+            }
+        }
+    }
+    if !response.status().is_success() {
         return Err(format!(
-            "사이트 응답 {}. 본문을 복사해 붙여넣으세요.",
+            "사이트 응답 {}. 페이지 본문을 복사해 붙여넣거나 .build 파일을 끌어다 놓아 주세요.",
             response.status()
         ));
     }
@@ -990,6 +1154,37 @@ mod guide_tests {
                 source
             );
         }
+        assert_eq!(
+            guide_url(
+                "https://mobalytics.gg/ko/poe-2/builds/waggle-impale-daggers-infiltrator?weaponSet=set1&ws-ngf5-f7d82102-7e77-4a44-ad24-33b67e8ae7bf=activeVariantId%2Cdefault-variant"
+            )
+            .unwrap()
+            .as_str(),
+            "https://mobalytics.gg/ko/poe-2/builds/waggle-impale-daggers-infiltrator"
+        );
+        assert_eq!(
+            guide_url("mobalytics.gg/ko/poe-2/builds/test")
+                .unwrap()
+                .as_str(),
+            "https://mobalytics.gg/ko/poe-2/builds/test"
+        );
+        assert_eq!(
+            guide_url("https://poe.ninja/poe2/builds/conquerors/character/test")
+                .unwrap()
+                .as_str(),
+            "https://poe.ninja/poe2/builds/conquerors/character/test"
+        );
+        assert_eq!(
+            super::canonical_mobalytics_fallback(
+                &guide_url(
+                    "https://mobalytics.gg/ko/poe-2/builds/waggle-impale-daggers-infiltrator"
+                )
+                .unwrap()
+            )
+            .unwrap()
+            .as_str(),
+            "https://mobalytics.gg/poe-2/builds/waggle-impale-daggers-infiltrator"
+        );
         for invalid in [
             "http://maxroll.gg/poe2/test",
             "https://maxroll.gg/poe/test",

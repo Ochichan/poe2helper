@@ -139,54 +139,59 @@ export function UpdateModal({ updater }: UpdateModalProps) {
           )}
 
           {result && (
-            <div className="update-meta-card">
-              <div className="update-meta-row">
-                <span className="update-meta-label">설치 방식</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span className="update-meta-val">{installModeLabelKo(result.installMode)}</span>
-                  {isWindows && !updater.installing && (
-                    <div className="segmented" style={{ padding: 2 }}>
-                      <button
-                        type="button"
-                        className={`segmented-btn ${result.installMode === 'windows_nsis' ? 'active' : ''}`}
-                        style={{ padding: '2px 7px', fontSize: 11 }}
-                        onClick={() => void updater.runManualCheck('windows_nsis')}
-                      >
-                        설치형
-                      </button>
-                      <button
-                        type="button"
-                        className={`segmented-btn ${result.installMode === 'windows_portable' ? 'active' : ''}`}
-                        style={{ padding: '2px 7px', fontSize: 11 }}
-                        onClick={() => void updater.runManualCheck('windows_portable')}
-                      >
-                        포터블
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {result.assetName && (
+            <details className="sub-card" style={{ padding: '8px 12px' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)' }}>
+                설치 파일 · 보안 무결성 정보 보기
+              </summary>
+              <div className="update-meta-card" style={{ marginTop: 8 }}>
                 <div className="update-meta-row">
-                  <span className="update-meta-label">배포 파일</span>
-                  <span className="update-meta-val mono">
-                    {result.assetName}
-                    {result.assetSize ? ` (${formatBytes(result.assetSize)})` : ''}
+                  <span className="update-meta-label">설치 방식</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="update-meta-val">{installModeLabelKo(result.installMode)}</span>
+                    {isWindows && !updater.installing && (
+                      <div className="segmented" style={{ padding: 2 }}>
+                        <button
+                          type="button"
+                          className={`segmented-btn ${result.installMode === 'windows_nsis' ? 'active' : ''}`}
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => void updater.runManualCheck('windows_nsis')}
+                        >
+                          설치형
+                        </button>
+                        <button
+                          type="button"
+                          className={`segmented-btn ${result.installMode === 'windows_portable' ? 'active' : ''}`}
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => void updater.runManualCheck('windows_portable')}
+                        >
+                          포터블
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {result.assetName && (
+                  <div className="update-meta-row">
+                    <span className="update-meta-label">배포 파일</span>
+                    <span className="update-meta-val mono">
+                      {result.assetName}
+                      {result.assetSize ? ` (${formatBytes(result.assetSize)})` : ''}
+                    </span>
+                  </div>
+                )}
+                <div className="update-meta-row">
+                  <span className="update-meta-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ShieldCheck size={12} style={{ color: 'var(--jade)' }} /> SHA-256
+                  </span>
+                  <span
+                    className="update-meta-val mono"
+                    title={result.expectedSha256 ?? undefined}
+                  >
+                    {formatSha256Preview(result.expectedSha256)}
                   </span>
                 </div>
-              )}
-              <div className="update-meta-row">
-                <span className="update-meta-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <ShieldCheck size={12} style={{ color: 'var(--jade)' }} /> SHA-256
-                </span>
-                <span
-                  className="update-meta-val mono"
-                  title={result.expectedSha256 ?? undefined}
-                >
-                  {formatSha256Preview(result.expectedSha256)}
-                </span>
               </div>
-            </div>
+            </details>
           )}
 
           {result?.updateAvailable && !result.canAutoInstall && (

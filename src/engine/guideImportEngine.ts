@@ -44,14 +44,18 @@ export interface ImportedGuide {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fold = (s: string) => s.replace(/[’‘]/g, "'").trim().toLowerCase();
 const SLOT_ALIAS: Record<string, string> = {
-  weapon: 'Weapon', weapons: 'Weapon', wand: 'Weapon', bow: 'Weapon', staff: 'Weapon', mace: 'Weapon',
+  weapon: 'Weapon', weapons: 'Weapon', wand: 'Weapon', bow: 'Weapon', staff: 'Weapon', mace: 'Weapon', dagger: 'Weapon', daggers: 'Weapon',
   helmet: 'Helmet', helm: 'Helmet', chest: 'Body Armour', 'body armour': 'Body Armour', 'body armor': 'Body Armour',
   gloves: 'Gloves', boots: 'Boots', belt: 'Belt', amulet: 'Amulet', ring: 'Ring', rings: 'Ring',
   shield: 'Shield', offhand: 'Offhand', 'off-hand': 'Offhand', quiver: 'Quiver',
+  // Korean Mobalytics / guide slot headings
+  '무기': 'Weapon', '주 무기': 'Weapon', '단검': 'Weapon', '활': 'Weapon', '마법봉': 'Weapon', '지팡이': 'Weapon',
+  '투구': 'Helmet', '갑옷': 'Body Armour', '장갑': 'Gloves', '장화': 'Boots', '허리띠': 'Belt',
+  '목걸이': 'Amulet', '반지': 'Ring', '방패': 'Shield', '보조 장비': 'Offhand', '화살통': 'Quiver',
 };
-const SKILL_SECTION = /^(?:skill(?:s| gems?| links?)?|gems?|links?|supports?|support gems?)\s*:?$/i;
-const GEAR_SECTION = /^(?:gear|equipment|affixes|stat priorities|gear priorities)\s*:?$/i;
-const slotHeading = new RegExp('^(' + Object.keys(SLOT_ALIAS).map(escape).join('|') + ')(?:\\s+(?:stat priorities|priority|stats))?\\s*(?::\\s*(.*)|$)', 'i');
+const SKILL_SECTION = /^(?:skill(?:s| gems?| links?)?|gems?|links?|supports?|support gems?|스킬(?:\s*젬|\s*링크)?|보조\s*젬|젬\s*세팅)\s*:?$/i;
+const GEAR_SECTION = /^(?:gear|equipment|affixes|stat priorities|gear priorities|장비(?:\s*옵션|\s*우선순위)?|아이템(?:\s*세팅)?)\s*:?$/i;
+const slotHeading = new RegExp('^(' + Object.keys(SLOT_ALIAS).map(escape).join('|') + ')(?:\\s+(?:stat priorities|priority|stats|우선순위|옵션))?\\s*(?::\\s*(.*)|$)', 'i');
 
 function decodeText(s: string): string {
   const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: "'", ndash: '–', mdash: '—' };
@@ -296,8 +300,8 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   const pageLines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
     .replace(/!?\[([^\[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);
   // The rendered Mobalytics page includes its game switcher and breadcrumbs before the article.
-  const overview = pageLines.findIndex(line => /^build (?:overview|variants)$/i.test(line));
-  const article = overview < 0 ? -1 : pageLines.slice(0, overview).findIndex(line => /^poe\s*2\s+\S/i.test(line));
+  const overview = pageLines.findIndex(line => /^(?:build (?:overview|variants)|빌드\s*(?:개요|변형|요약))$/i.test(line));
+  const article = overview < 0 ? -1 : pageLines.slice(0, overview).findIndex(line => /^(?:poe\s*2|패스\s*오브\s*엑자일\s*2)\s+\S/i.test(line));
   const lines = article < 0 ? pageLines : pageLines.slice(article);
   if (!lines.length || /^(just a moment|access denied|checking your browser|verify you are human)\b/i.test(lines[0])) {
     throw new Error('가이드 본문을 읽을 수 없습니다. 페이지의 본문을 복사해 붙여넣어 주세요.');
@@ -351,9 +355,9 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       slot = 'Any'; context = 'gear'; linkedTo = null;
     } else if (SKILL_SECTION.test(line)) {
       slot = null; context = 'skills';
-    } else if (/^(?:passives?|keystones?|passive tree)\s*:?$/i.test(line)) {
+    } else if (/^(?:passives?|keystones?|passive tree|패시브(?:\s*트리)?|핵심\s*노드)\s*:?$/i.test(line)) {
       slot = null; context = 'passives'; linkedTo = null;
-    } else if (/^(?:overview|gameplay|tips|rotation|notes)\s*:?$/i.test(line)) {
+    } else if (/^(?:overview|gameplay|tips|rotation|notes|개요|운영|팁|플레이\s*방식|메모)\s*:?$/i.test(line)) {
       slot = null; context = 'general'; linkedTo = null;
     } else if (slot) {
       optionText = line;

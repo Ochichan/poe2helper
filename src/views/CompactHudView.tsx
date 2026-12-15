@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { findCampaignZone } from '../data/campaignZoneGuide';
 import { followedStage } from '../engine/guideRank';
 import { getNextGuideGem } from '../services/guideProgress';
-import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords } from 'lucide-react';
+import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
 import { topDangers } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
@@ -48,7 +48,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
       <div className="hud-strip">
         <div className="hud-group">
           <div className="hud-mode" role="group" aria-label="미니 HUD 표시">
-            <button type="button" aria-pressed={!guideMode} onClick={() => selectMode(false)}>운영</button>
+            <button type="button" aria-pressed={!guideMode} onClick={() => selectMode(false)}>진행 요약</button>
             <button type="button" aria-pressed={guideMode} onClick={() => selectMode(true)}>액트·빌드 가이드</button>
           </div>
           <div className="hud-zone">
@@ -56,9 +56,13 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             <div className="hud-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MapPin size={13} style={{ color: 'var(--gold)' }} />
               <span className="hud-zone-name" title={store.currentZone}>{store.currentZone}</span>
-              <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                <ZoneElapsed enteredAt={store.zoneEnteredAt} />
-              </span>
+              {(store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중') ? (
+                <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                  <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+                </span>
+              ) : (
+                <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>미연동</span>
+              )}
             </div>
           </div>
         </div>
@@ -150,14 +154,36 @@ export function CompactHudView({ store }: CompactHudViewProps) {
           </>
         )}
 
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => void store.toggleCompactHud()}
-        >
-          <Maximize2 size={13} />
-          전체 창으로 복귀
-        </button>
+        <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            title={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
+            aria-label={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
+            onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
+          >
+            {store.hideoutSoundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              store.setActiveView('cheatsheet');
+              void store.toggleCompactHud();
+            }}
+          >
+            <NotebookText size={13} />
+            치트시트
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => void store.toggleCompactHud()}
+          >
+            <Maximize2 size={13} />
+            전체 창으로 복귀
+          </button>
+        </div>
       </div>
     </div>
   );

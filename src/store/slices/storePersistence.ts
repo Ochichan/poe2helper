@@ -232,6 +232,7 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPreferences = {
   density: 'comfortable',
   showStickyBuildSummary: false,
   showEnglishNames: false,
+  uiMode: 'simple',
 };
 
 export function createCleanCommanders(): CommanderSlot[] {

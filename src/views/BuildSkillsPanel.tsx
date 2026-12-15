@@ -55,7 +55,7 @@ function scopedDpsShortLabel(scope: string, model?: string | null): string {
 export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const [activeSkillQuery, setActiveSkillQuery] = useState<string>('');
   const [includeSpiritSkillsInPicker, setIncludeSpiritSkillsInPicker] = useState<boolean>(false);
-  const [supportFilterMode, setSupportFilterMode] = useState<'dps' | 'all'>('dps');
+  const [supportFilterMode, setSupportFilterMode] = useState<'dps' | 'all'>('all');
   const [supportSearch, setSupportSearch] = useState<string>('');
 
   const bundle = store.pob2Bundle;
@@ -421,23 +421,26 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                           포함
                         </button>
                         {fullDpsChecked && (
-                          <input
-                            type="number"
-                            min={1}
-                            max={fullDpsCountLimit}
-                            className="input num"
-                            style={{ width: 52, height: 24, padding: '0 6px', fontSize: 12 }}
-                            aria-label={`${row.skillNameKo} 개수`}
-                            value={fullDpsCount}
-                            onChange={(e) => {
-                              const nextCount = Math.max(1, Math.min(fullDpsCountLimit, Math.floor(Number(e.target.value) || 1)));
-                              store.updatePob2SkillSetup(setup.id, {
-                                dpsCount: nextCount,
-                                count: nextCount,
-                              });
-                              syncFullDpsEngine(true, nextCount);
-                            }}
-                          />
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }} title="동시 타격 또는 소환수 개수">
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>×</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={fullDpsCountLimit}
+                              className="input num"
+                              style={{ width: 52, height: 24, padding: '0 6px', fontSize: 12 }}
+                              aria-label={`${row.skillNameKo} 개수`}
+                              value={fullDpsCount}
+                              onChange={(e) => {
+                                const nextCount = Math.max(1, Math.min(fullDpsCountLimit, Math.floor(Number(e.target.value) || 1)));
+                                store.updatePob2SkillSetup(setup.id, {
+                                  dpsCount: nextCount,
+                                  count: nextCount,
+                                });
+                                syncFullDpsEngine(true, nextCount);
+                              }}
+                            />
+                          </span>
                         )}
                       </div>
                     </td>
@@ -1006,42 +1009,53 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </span>
             </div>
             <div className="panel-body panel-grow" style={{ padding: '6px 16px', display: 'flex', alignItems: 'center' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10, width: '100%' }}>
-                {pob.skills
-                  .filter((s) => {
-                    const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
-                    return Boolean(act && act.spiritCost > 0);
-                  })
-                  .map((s) => {
-                    const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
-                        style={{
-                          padding: '6px 8px',
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 2,
-                          border: 'none',
-                          background: 'transparent',
-                        }}
-                        onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
-                      >
-                        <span className="toggle-chip-left" style={{ gap: 6 }}>
-                          <span className="toggle-box" aria-hidden="true">
-                            {s.enabled && <Check size={10} strokeWidth={3} />}
+              {(() => {
+                const spiritSkills = pob.skills.filter((s) => {
+                  const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId);
+                  return Boolean(act && act.spiritCost > 0);
+                });
+                if (spiritSkills.length === 0) {
+                  return (
+                    <div className="empty-state-box" style={{ width: '100%' }}>
+                      <strong>정신력 오라 · 버프 스킬이 아직 없습니다</strong>
+                      <span>위 [스킬 추가] 후 &quot;정신력 포함&quot;을 체크하면 오라·전령 스킬을 추가해 빠르게 켜고 끌 수 있습니다.</span>
+                    </div>
+                  );
+                }
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10, width: '100%' }}>
+                    {spiritSkills.map((s) => {
+                      const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`toggle-chip ${s.enabled ? 'active-include' : ''}`}
+                          style={{
+                            padding: '6px 8px',
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: 2,
+                            border: 'none',
+                            background: 'transparent',
+                          }}
+                          onClick={() => store.updatePob2SkillSetup(s.id, { enabled: !s.enabled })}
+                        >
+                          <span className="toggle-chip-left" style={{ gap: 6 }}>
+                            <span className="toggle-box" aria-hidden="true">
+                              {s.enabled && <Check size={10} strokeWidth={3} />}
+                            </span>
+                            <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
                           </span>
-                          <span style={{ fontSize: 12.5, fontWeight: 600 }}>{act.nameKo}</span>
-                        </span>
-                        <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 22 }}>
-                          정신력 {act.spiritCost}
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
+                          <span className="num" style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 22 }}>
+                            정신력 {act.spiritCost}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </section>
         </div>

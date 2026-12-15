@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import type { CommunityEntryRecord } from '../types/poe2';
+import { parsePoe2RichText } from '../engine/buildCalcEngine';
 import { activeGuideKey, guideInfo } from '../engine/guideRank';
+
+function renderRichNote(text?: string) {
+  if (!text) return null;
+  return parsePoe2RichText(text).map((seg, i) => {
+    if (seg.style === 'red') return <span key={i} style={{ color: '#f39595', fontWeight: 700 }}>{seg.text}</span>;
+    if (seg.style === 'gold') return <span key={i} style={{ color: 'var(--gold-bright)', fontWeight: 700 }}>{seg.text}</span>;
+    if (seg.style === 'bold') return <strong key={i} style={{ color: 'var(--text-primary)' }}>{seg.text}</strong>;
+    return <span key={i}>{seg.text}</span>;
+  });
+}
 
 interface Notes {
   text: string;
@@ -94,9 +105,9 @@ export function GuideNotebook({
               <summary>
                 Lv.{s.min_level}–{s.max_level} · {s.title}
               </summary>
-              <p>{s.skills_note}</p>
+              <p>{renderRichNote(s.skills_note)}</p>
               <p>
-                {s.weapon_note} {s.armour_note} {s.ring_amulet_note}
+                {renderRichNote(s.weapon_note)} {renderRichNote(s.armour_note)} {renderRichNote(s.ring_amulet_note)}
               </p>
               <label>
                 <input

@@ -28,9 +28,8 @@ interface ExchangeHistoryPanelProps {
 const previousUtcHour = () => Math.floor(Date.now() / 3_600_000 - 1) * 3_600;
 const number = (value: number, digits = 3) => value.toLocaleString('ko-KR', { maximumFractionDigits: digits });
 
-function formatUtcHour(hour: number) {
+function formatLocalHour(hour: number) {
   return new Intl.DateTimeFormat('ko-KR', {
-    timeZone: 'UTC',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -40,8 +39,10 @@ function formatUtcHour(hour: number) {
   }).format(new Date(hour * 1_000));
 }
 
-function utcInputValue(hour: number) {
-  return new Date(hour * 1_000).toISOString().slice(0, 16);
+function localInputValue(hour: number) {
+  const d = new Date(hour * 1_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
 }
 
 function browserUtcOffset() {
@@ -207,31 +208,33 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
     <section className="panel" aria-label="GGG 화폐 거래 시간별 이력">
       <div className="panel-header" style={{ padding: '10px 16px', alignItems: 'flex-start' }}>
         <div>
-          <h2 className="panel-title">GGG 화폐 거래 시간별 이력</h2>
+          <h2 className="panel-title">화폐 시세 시간별 이력</h2>
           <div className="panel-hint" style={{ marginTop: 3 }}>
-            완료된 UTC 시간대만 조회 · 현재 브라우저 {browserUtcOffset()} · 리그 {leagueLabel}
+            내 컴퓨터 시간 기준 ({browserUtcOffset()}) · 리그 {leagueLabel}
           </div>
         </div>
         <span className={`tag ${applied?.league === league ? 'tag-jade' : 'tag-quiet'}`}>
-          {applied?.league === league ? `${formatUtcHour(applied.hour)} UTC 제작 원가 적용 중` : '기존 시세 제공자 사용 중'}
+          {applied?.league === league ? `${formatLocalHour(applied.hour)} 제작 원가 적용 중` : '기본 실시간 시세 사용 중'}
         </span>
       </div>
 
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="quiet-toolbar" style={{ padding: 0 }}>
           <label className="calc-field" style={{ minWidth: 270 }}>
-            완료된 거래 시간 (UTC)
+            조회 시간 (정시 단위)
             <input
               className="input num"
               type="datetime-local"
               step={3_600}
-              max={utcInputValue(previousUtcHour())}
-              aria-label="GGG 거래 이력 시간"
-              value={utcInputValue(hour)}
+              max={localInputValue(previousUtcHour())}
+              aria-label="거래 이력 시간"
+              value={localInputValue(hour)}
               onChange={(event) => {
-                const candidate = Date.parse(`${event.target.value}:00Z`) / 1_000;
-                if (Number.isSafeInteger(candidate) && candidate > 0 && candidate % 3_600 === 0 && candidate <= previousUtcHour()) {
-                  setHour(candidate);
+                const parsedMs = Date.parse(event.target.value);
+                if (!Number.isFinite(parsedMs)) return;
+                const snapped = Math.floor(parsedMs / 3_600_000) * 3_600;
+                if (snapped > 0 && snapped <= previousUtcHour()) {
+                  setHour(snapped);
                 }
               }}
             />
@@ -262,12 +265,12 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
             GGG 거래 이력은 데스크톱 앱에서 조회할 수 있습니다. 웹에서는 기존 시세 제공자를 계속 사용합니다.
           </div>
         )}
-        {desktop && loading && <div role="status" className="panel-hint">{leagueLabel} · {formatUtcHour(hour)} UTC 거래 이력을 불러오고 있습니다…</div>}
+        {desktop && loading && <div role="status" className="panel-hint">{leagueLabel} · {formatLocalHour(hour)} 거래 이력을 불러오고 있습니다…</div>}
         {error && (
           <div role="alert" style={{ color: '#f39595', fontSize: 12.5 }}>
             거래 이력을 불러오지 못했습니다. {applied?.league === league
-              ? `적용 중인 ${formatUtcHour(applied.hour)} UTC 제작 원가를 유지합니다.`
-              : '기존 시세 제공자를 유지합니다.'} · {error}
+              ? `적용 중인 ${formatLocalHour(applied.hour)} 제작 원가를 유지합니다.`
+              : '기본 시세를 유지합니다.'} · {error}
           </div>
         )}
 
@@ -276,7 +279,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
             <div className="inline-summary">
               <span>리그 <strong className="gold">{leagueLabel}</strong></span>
               <span className="inline-dot" />
-              <span><strong className="num">{formatUtcHour(loaded.hour)} UTC</strong></span>
+              <span><strong className="num">{formatLocalHour(loaded.hour)}</strong></span>
               <span className="inline-dot" />
               <span>직접 거래 <strong className="num">{Object.keys(loaded.markets).length}종</strong> · 제작 원가 대상 {craftCount}종</span>
             </div>

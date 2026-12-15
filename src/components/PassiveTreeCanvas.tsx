@@ -238,7 +238,8 @@ export function PassiveTreeCanvas({
       const curSize = sizeRef.current;
       const wx = (sx - curSize.width / 2) / cam.zoom + cam.x;
       const wy = (sy - curSize.height / 2) / cam.zoom + cam.y;
-      const factor = e.deltaY < 0 ? 1.18 : 0.85;
+      const delta = Math.max(-180, Math.min(180, e.deltaY));
+      const factor = Math.exp(-delta * 0.0018);
       const nextZoom = Math.min(0.28, Math.max(0.022, cam.zoom * factor));
       setCamera({
         x: wx - (sx - curSize.width / 2) / nextZoom,
@@ -366,7 +367,9 @@ export function PassiveTreeCanvas({
     }
 
     if (allocatedSet.has(hit.id)) {
-      if (hit.kind !== 'jewel' && hit.kind !== 'start' && hit.kind !== 'ascStart') onUnallocateNode(hit.id);
+      // Left-clicking an already allocated node selects it for safe inspection (attribute choice / jewel / details).
+      // Use right-click or the "이 노드 배정 해제" button in the detail panel to unallocate without accidental misclicks.
+      return;
     } else {
       const plan = planPassiveAllocation(tree, allocationState, { scope: 'shared', targetNodeId: hit.id });
       if (plan.ok && plan.path.length > 0) onAllocatePath(plan.path);
@@ -529,6 +532,11 @@ export function PassiveTreeCanvas({
           {hoveredNode.stats.length > 0 && (
             <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, color: 'var(--text-secondary)' }}>
               {hoveredNode.stats.slice(0, 4).map((st, idx) => <div key={idx}>• {localizePoe2StatKo(st)}</div>)}
+              {hoveredNode.stats.length > 4 && (
+                <div style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                  … 외 {hoveredNode.stats.length - 4}개 옵션 (클릭해 전체 보기)
+                </div>
+              )}
             </div>
           )}
           {hoveredJewel && (
@@ -557,7 +565,9 @@ export function PassiveTreeCanvas({
           )}
           {allocatedSet.has(hoveredNode.id) && hoveredNode.kind !== 'start' && (
             <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
-              {hoveredNode.kind === 'jewel' ? '클릭해 우측에서 주얼 교체 · 우클릭 해제' : '클릭 또는 우클릭으로 배정 해제'}
+              {hoveredNode.kind === 'jewel'
+                ? '클릭해 우측에서 주얼 교체 · 우클릭 해제'
+                : '클릭해 상세 확인 · 우클릭으로 배정 해제'}
             </div>
           )}
         </div>

@@ -188,10 +188,14 @@ export interface BuildDownload {
   content: string;
 }
 
-export async function downloadFilterFile(name: string, content: string) {
+export async function downloadFilterFile(
+  name: string,
+  content: string,
+  target: 'downloads' | 'poe2_dir' = 'downloads',
+) {
   if (isTauriRuntime()) {
-    const path = await tauriInvoke<string>('write_filter_download', { request: { name, content } });
-    return { destination: 'downloads' as const, path };
+    const path = await tauriInvoke<string>('write_filter_download', { request: { name, content, target } });
+    return { destination: target, path };
   }
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
   try {

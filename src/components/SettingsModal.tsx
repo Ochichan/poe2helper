@@ -1,0 +1,454 @@
+import { useState } from 'react';
+import {
+  ArrowUpCircle,
+  Check,
+  Cloud,
+  CloudOff,
+  Compass,
+  FolderSearch,
+  Keyboard,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type { AgentControl } from '../agent/useAgentControl';
+import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
+import {
+  loadAppShortcutConfig,
+  saveAppShortcutConfig,
+  SHORTCUT_ACTION_LABELS_KO,
+  type AppShortcutAction,
+  type AppShortcutConfig,
+} from '../services/appShortcutManager';
+import type { AppUpdaterController } from '../services/appUpdater';
+import {
+  detectBuildPlannerDir,
+  detectClientLogPath,
+  isMacPlatform,
+  isTauriRuntime,
+} from '../services/nativeBridge';
+import type { AppStore } from '../store/useAppStore';
+import type { DisplayPreferences } from '../types/pob2';
+import { useDismiss } from './useDismiss';
+
+interface SettingsModalProps {
+  store: AppStore;
+  agent: AgentControl;
+  updater: AppUpdaterController;
+  open: boolean;
+  onClose: () => void;
+  onOpenOnboarding: () => void;
+}
+
+const WINDOWS_LOG_PRESETS = [
+  {
+    label: 'Steam 기본',
+    path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
+  },
+  {
+    label: '카카오게임즈',
+    path: 'C:\\Daum Games\\Path of Exile 2\\logs\\Client.txt',
+  },
+  {
+    label: 'GGG 공식',
+    path: 'C:\\Program Files (x86)\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt',
+  },
+];
+
+export function SettingsModal({
+  store,
+  agent,
+  updater,
+  open,
+  onClose,
+  onOpenOnboarding,
+}: SettingsModalProps) {
+  const [detecting, setDetecting] = useState(false);
+  const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
+  const isDesktop = isTauriRuntime();
+  const isMac = isMacPlatform();
+  const prefs = store.displayPrefs;
+  const uiMode = prefs.uiMode ?? 'simple';
+
+  useDismiss(open, onClose, null);
+
+  if (!open) return null;
+
+  const updateShortcuts = (next: AppShortcutConfig) => {
+    setShortcutCfg(next);
+    saveAppShortcutConfig(next);
+  };
+
+  const handleAutoDetectPaths = async () => {
+    setDetecting(true);
+    try {
+      const [logPath, plannerDir] = await Promise.all([
+        detectClientLogPath(),
+        detectBuildPlannerDir(store.buildPlannerDir),
+      ]);
+      if (logPath) store.setClientLogPath(logPath);
+      if (plannerDir) await store.setBuildPlannerDir(plannerDir);
+      if (logPath || plannerDir) {
+        store.pushToast(
+          'jade',
+          '게임 폴더 자동 탐색 완료',
+          [logPath ? 'Client.txt 찾음' : 'Client.txt 미발견', plannerDir ? 'BuildPlanner 찾음' : '']
+            .filter(Boolean)
+            .join(' · '),
+        );
+      } else {
+        store.pushToast(
+          'gold',
+          '자동 탐색 결과 없음',
+          '게임을 한 번 실행했는지 확인하거나 아래 플랫폼 프리셋을 선택해 주세요.',
+        );
+      }
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="설정 및 게임 연동"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal-card settings-modal">
+        <div className="panel-header">
+          <h2 className="panel-title">
+            <SlidersHorizontal size={15} style={{ color: 'var(--gold)' }} />
+            설정 · 게임 연동
+          </h2>
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="설정 닫기" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16, maxHeight: '78vh', overflowY: 'auto' }}>
+          {/* 1. Display & UI Mode */}
+          <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Sparkles size={14} style={{ color: 'var(--gold)' }} />
+                화면 보기 설정
+              </strong>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  onClose();
+                  onOpenOnboarding();
+                }}
+              >
+                <Compass size={13} />
+                처음 시작 안내 다시 보기
+              </button>
+            </div>
+
+            <div className="segmented" role="group" aria-label="화면 난이도 모드" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+              <button
+                type="button"
+                className={`segmented-btn ${uiMode === 'simple' ? 'active' : ''}`}
+                onClick={() => store.updateDisplayPrefs({ uiMode: 'simple' })}
+              >
+                간편 모드 (추천 · 핵심 기능)
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${uiMode === 'expert' ? 'active' : ''}`}
+                onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
+              >
+                전문가 모드 (PoB2 상세 도구)
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label className="calc-field">
+                글꼴 크기
+                <select
+                  className="select"
+                  aria-label="글꼴 크기 설정"
+                  value={prefs.fontScale}
+                  onChange={(e) =>
+                    store.updateDisplayPrefs({ fontScale: e.target.value as DisplayPreferences['fontScale'] })
+                  }
+                >
+                  <option value="compact">작게 (92%)</option>
+                  <option value="normal">기본 (100%)</option>
+                  <option value="large">크게 (110%)</option>
+                </select>
+              </label>
+              <label className="calc-field">
+                화면 여백
+                <select
+                  className="select"
+                  aria-label="화면 표시 밀도 설정"
+                  value={prefs.density}
+                  onChange={(e) =>
+                    store.updateDisplayPrefs({ density: e.target.value as DisplayPreferences['density'] })
+                  }
+                >
+                  <option value="comfortable">여유롭게 (추천)</option>
+                  <option value="compact">촘촘하게 (많은 정보)</option>
+                </select>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`plain-check ${prefs.showEnglishNames ? 'checked' : ''}`}
+                aria-pressed={prefs.showEnglishNames}
+                onClick={() => store.updateDisplayPrefs({ showEnglishNames: !prefs.showEnglishNames })}
+              >
+                <span className="plain-check-box" aria-hidden="true">
+                  {prefs.showEnglishNames && <Check size={10} strokeWidth={3} />}
+                </span>
+                영문 원명 함께 보기
+              </button>
+              <button
+                type="button"
+                className={`plain-check ${prefs.showStickyBuildSummary ? 'checked' : ''}`}
+                aria-pressed={prefs.showStickyBuildSummary}
+                onClick={() => store.updateDisplayPrefs({ showStickyBuildSummary: !prefs.showStickyBuildSummary })}
+              >
+                <span className="plain-check-box" aria-hidden="true">
+                  {prefs.showStickyBuildSummary && <Check size={10} strokeWidth={3} />}
+                </span>
+                스크롤 시 빌드 요약 바 고정
+              </button>
+            </div>
+          </section>
+
+          {/* 2. Game Log & BuildPlanner Sync */}
+          <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 13.5 }}>게임 자동 연동 (읽기 전용)</strong>
+              {isDesktop && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={detecting}
+                  onClick={() => void handleAutoDetectPaths()}
+                >
+                  <FolderSearch size={13} />
+                  {detecting ? '탐색 중…' : '설치 폴더 자동 찾기'}
+                </button>
+              )}
+            </div>
+
+            <label className="calc-field">
+              게임 로그 위치 (Client.txt)
+              <input
+                className="input mono"
+                style={{ fontSize: 12 }}
+                value={store.clientLogPath}
+                placeholder="자동 찾기를 누르거나 Client.txt 경로 입력"
+                onChange={(e) => store.setClientLogPath(e.target.value)}
+              />
+            </label>
+
+            {!isMac && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {WINDOWS_LOG_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => store.setClientLogPath(preset.path)}
+                  >
+                    {preset.label} 경로 채우기
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <label className="calc-field">
+              인게임 빌드 플래너 폴더 (BuildPlanner)
+              <input
+                className="input mono"
+                style={{ fontSize: 12 }}
+                value={store.buildPlannerDir}
+                placeholder="Documents/My Games/Path of Exile 2/BuildPlanner"
+                onChange={(e) => void store.setBuildPlannerDir(e.target.value)}
+              />
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
+              <span>은신처 복귀 시 완료 알림음</span>
+              <input
+                type="checkbox"
+                checked={store.hideoutSoundEnabled}
+                onChange={(e) => store.setHideoutSoundEnabled(e.target.checked)}
+              />
+            </label>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
+                style={{ flex: 1 }}
+                onClick={() => void store.toggleLogWatcher()}
+              >
+                {store.logWatchActive ? '게임 자동 연동 중지' : '게임 자동 연동 시작'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  onClose();
+                  store.setAuthModalOpen(true);
+                }}
+              >
+                {store.squadUser ? <Cloud size={13} /> : <CloudOff size={13} />}
+                클라우드 · 파티 계정
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  onClose();
+                  updater.openModal(false);
+                  void updater.runManualCheck();
+                }}
+              >
+                <ArrowUpCircle size={13} style={{ color: updater.hasVisibleUpdate ? 'var(--gold)' : undefined }} />
+                업데이트 확인 (v{updater.currentVersion})
+              </button>
+            </div>
+          </section>
+
+          {/* 3. App Focus Shortcuts (previously hidden inside Appraisal!) */}
+          <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5, fontWeight: 600 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Keyboard size={14} style={{ color: 'var(--gold)' }} />
+                앱 내 빠른 화면 전환 단축키
+              </span>
+              <input
+                type="checkbox"
+                checked={shortcutCfg.enabled}
+                onChange={(e) => updateShortcuts({ ...shortcutCfg, enabled: e.target.checked })}
+              />
+            </label>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+              앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · 빠른 치트시트: ?)
+            </p>
+            {shortcutCfg.enabled && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+                {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[]).map((action) => (
+                  <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                    <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
+                    <kbd className="tag tag-quiet mono">{shortcutCfg.bindings[action]}</kbd>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 4. Demo Simulator & Developer Tools (collapsed by default!) */}
+          <details className="sub-card">
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Wrench size={13} style={{ color: 'var(--text-muted)' }} />
+              체험 데이터 · 개발자 고급 설정
+            </summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {store.isDemoDataActive ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-crimson-outline"
+                    onClick={() => {
+                      store.clearDemoData();
+                      onClose();
+                    }}
+                  >
+                    예시 데이터 비우기 (초기화)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      store.loadDemoData();
+                      onClose();
+                    }}
+                  >
+                    <Play size={12} />
+                    예시 데이터로 화면 채워보기
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    store.ingestLogLine('2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.');
+                    onClose();
+                  }}
+                >
+                  은신처 복귀 체험
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    store.ingestLogLine('2026/12/12 15:05:00 12345 [INFO Client 1] : 세케마의 시련에 입장했습니다.');
+                    store.setActiveView('cheatsheet');
+                    onClose();
+                  }}
+                >
+                  세케마 시련 체험
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[1].text);
+                    store.setReforgeSubTab('appraise');
+                    store.setActiveView('reforge');
+                    onClose();
+                  }}
+                >
+                  아이템 감정 체험
+                </button>
+              </div>
+
+              {agent.supported && (
+                <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+                    <span>외부 AI 에이전트 CLI 제어 (wl · 개발자용)</span>
+                    <input
+                      type="checkbox"
+                      checked={agent.enabled}
+                      onChange={(e) => agent.setEnabled(e.target.checked)}
+                    />
+                  </label>
+                  <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    {!agent.enabled
+                      ? '기본값 꺼짐 — Claude Code·Cursor 등 외부 개발자 도구를 연결할 때만 켜세요.'
+                      : agent.error
+                        ? `시작하지 못했습니다: ${agent.error}`
+                        : agent.port === null
+                          ? '시작하는 중입니다.'
+                          : `이 PC 안에서만 접속됩니다 (127.0.0.1:${agent.port}).`}
+                  </p>
+                </div>
+              )}
+
+              <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                GGG 정책 준수: 클립보드 상시 감시·화면 캡처·게임 입력 전송 없음. This product isn&apos;t affiliated with or endorsed by Grinding Gear Games.
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -67,18 +67,30 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
         {missing10Precision && (
           <div className="sub-card" role="status" style={{ padding: 10, borderColor: 'var(--gold)', fontSize: 12 }}>
             <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: 5, color: 'var(--gold)' }} />
-            1.0 모드에서 내장 PoB2 정밀 출력이 아직 준비되지 않아 MaxHit·저항 자동 판정을 보류합니다. 빌드 탭에서 PoB2 정밀 계산이 완료되면 즉시 반영됩니다.
+            1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 데스크톱 앱에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.
           </div>
         )}
-        {!missing10Precision && evaluations.map((ev) => {
-          const tagClass = ev.grade === '안전' ? 'tag-jade' : ev.grade === '주의' ? 'tag-gold' : 'tag-crimson';
+        {evaluations.map((ev) => {
+          const tagClass = missing10Precision
+            ? 'tag-quiet'
+            : ev.grade === '안전'
+              ? 'tag-jade'
+              : ev.grade === '주의'
+                ? 'tag-gold'
+                : 'tag-crimson';
           return (
             <div key={ev.boss.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span className={`tag ${tagClass}`}>
-                    {ev.grade === '안전' ? <ShieldCheck size={12} /> : ev.grade === '주의' ? <AlertTriangle size={12} /> : <ShieldAlert size={12} />}
-                    {ev.grade} · 준비도 {ev.readinessPct}%
+                    {missing10Precision ? (
+                      '미측정 (패턴 참고)'
+                    ) : (
+                      <>
+                        {ev.grade === '안전' ? <ShieldCheck size={12} /> : ev.grade === '주의' ? <AlertTriangle size={12} /> : <ShieldAlert size={12} />}
+                        {ev.grade} · 준비도 {ev.readinessPct}%
+                      </>
+                    )}
                   </span>
                   <strong>{ev.boss.nameKo}</strong>
                   <span className="panel-hint">Lv.{ev.boss.areaLevel} · {ev.boss.damageTypes.join('/')}</span>
@@ -87,8 +99,8 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
                   권장 화/냉/번/카 {ev.boss.recommendedRes.fire}/{ev.boss.recommendedRes.cold}/{ev.boss.recommendedRes.lightning}/{ev.boss.recommendedRes.chaos}%
                 </span>
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ev.boss.keyMechanicKo}</div>
-              {ev.gaps.length > 0 && (
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{ev.boss.keyMechanicKo}</div>
+              {!missing10Precision && ev.gaps.length > 0 && (
                 <div style={{ display: 'grid', gap: 3, fontSize: 11.5 }}>
                   {ev.gaps.map((g, idx) => (
                     <div key={`${ev.boss.id}-${idx}`} style={{ color: g.severity === 'danger' ? 'var(--crimson)' : 'var(--gold)' }}>

@@ -19,6 +19,7 @@ import {
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { safeKoreanFileName } from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
   importOfficialCharacterJson,
@@ -189,7 +190,11 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => store.overwriteSavedBuild(store.activeSavedBuildId!)}
+                  onClick={() => {
+                    if (window.confirm('현재 편집 중인 내용으로 기존 저장 슬롯을 덮어쓸까요?')) {
+                      store.overwriteSavedBuild(store.activeSavedBuildId!);
+                    }
+                  }}
                 >
                   <Save size={12} />
                   활성 슬롯 덮어쓰기
@@ -300,7 +305,11 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                             className="btn btn-sm btn-ghost"
                             title="삭제"
                             aria-label={`${entry.nameKo} 삭제`}
-                            onClick={() => store.deleteSavedBuildFromVault(entry.id)}
+                            onClick={() => {
+                              if (window.confirm(`"${entry.nameKo}" 빌드를 보관함에서 삭제할까요?`)) {
+                                store.deleteSavedBuildFromVault(entry.id);
+                              }
+                            }}
                           >
                             <Trash2 size={12} />
                           </button>
@@ -369,10 +378,10 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   const url = URL.createObjectURL(new Blob([code], { type: 'text/plain' }));
                   const anchor = document.createElement('a');
                   anchor.href = url;
-                  anchor.download = 'wraeclast-ledger.wlp2';
+                  anchor.download = safeKoreanFileName(pob.buildName, '.wlp2');
                   anchor.click();
                   setTimeout(() => URL.revokeObjectURL(url), 30000);
-                }}>데스크톱에서 이어 열기 · .wlp2 저장</button>
+                }}>빌드 파일(.wlp2) 저장</button>
                 <label className="btn btn-sm road-picker">보관한 .wlp2 / XML 열기
                   <input type="file" accept=".wlp2,.xml" disabled={importingCode} onChange={async e => {
                     const file = e.currentTarget.files?.[0];
@@ -432,8 +441,8 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
             </div>
           </section>
 
-          <section className="panel" aria-label="패치 데이터 모드 설정">
-            <div className="panel-header">
+          <details className="panel" open={prefs.uiMode === 'expert'} aria-label="패치 데이터 모드 설정">
+            <summary className="panel-header" style={{ cursor: 'pointer' }}>
               <h2 className="panel-title">
                 <Sparkles size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
                 패치 데이터 모드 (0.5 번들 / 1.0 정복자)
@@ -441,7 +450,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               <span className={`tag ${patchMode === '1.0' ? 'tag-jade' : 'tag-quiet'}`}>
                 현재 {patchMode} 모드
               </span>
-            </div>
+            </summary>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="segmented" role="group" aria-label="패치 모드 선택" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
                 <button
@@ -468,15 +477,15 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
             </div>
-          </section>
+          </details>
 
-          <section className="panel" aria-label="화면 표시 설정">
-            <div className="panel-header">
+          <details className="panel" open={prefs.uiMode === 'expert'} aria-label="화면 표시 설정">
+            <summary className="panel-header" style={{ cursor: 'pointer' }}>
               <h2 className="panel-title">
                 <SlidersHorizontal size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                화면 표시 설정 (단축키 Ctrl+K 빠른 검색)
+                화면 표시 설정 (상단 [설정]에서도 변경 가능)
               </h2>
-            </div>
+            </summary>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <label className="calc-field">
@@ -534,7 +543,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 </button>
               </div>
             </div>
-          </section>
+          </details>
         </div>
       </div>
 

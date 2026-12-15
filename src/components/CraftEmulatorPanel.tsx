@@ -51,6 +51,27 @@ const ORB_BUTTONS: ReadonlyArray<{ action: CraftAction; labelKo: string }> = [
 const TIERS = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
 const RARITY_KO: Record<CraftItem['rarity'], string> = { Normal: '일반', Magic: '마법', Rare: '희귀' };
 
+function orbDisabledReason(item: CraftItem, action: CraftAction): string | null {
+  if (item.corrupted) return '타락한 아이템에는 화폐를 사용할 수 없습니다.';
+  if (action === 'transmute' && item.rarity !== 'Normal') return '일반(흰색) 아이템에만 사용할 수 있습니다.';
+  if (action === 'augment') {
+    if (item.rarity !== 'Magic') return '마법(파란색) 아이템에만 사용할 수 있습니다.';
+    if (item.mods.length >= 2) return '마법 아이템은 옵션이 최대 2개까지 붙습니다.';
+  }
+  if (action === 'regal' && item.rarity !== 'Magic') return '마법(파란색) 아이템에만 사용할 수 있습니다.';
+  if (action === 'exalt' && item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+  if (action === 'chaos' && item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+  if (action === 'fracture') {
+    if (item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+    if (item.mods.some((m) => m.fractured)) return '이미 분열 고정된 옵션이 있습니다.';
+    if (item.mods.length < 4) return '옵션이 4개 이상인 희귀 아이템에 분열을 사용할 수 있습니다.';
+  }
+  if ((action === 'annul' || action === 'divine') && item.mods.length === 0) {
+    return '옵션이 1개 이상 있어야 사용할 수 있습니다.';
+  }
+  return null;
+}
+
 const ACTION_LABELS_KO: Record<CraftAction, string> = {
   transmute: '진화',
   augment: '확장',
@@ -208,6 +229,10 @@ export function CraftEmulatorPanel({
   const swapEpoch = useRef(0);
 
   useEffect(() => {
+    setCopied(false);
+  }, [raw]);
+
+  useEffect(() => {
     setBusySwap(false);
     setSwapError('');
     setSwapState(null);
@@ -351,16 +376,21 @@ export function CraftEmulatorPanel({
         </div>
 
         <div className="craft-orb-bar" role="group" aria-label="1-클릭 화폐 제작 바">
-          {ORB_BUTTONS.filter((b) => supportedCraftAction(base, b.action)).map((b) => (
-            <button
-              key={b.action}
-              type="button"
-              className="btn btn-sm"
-              onClick={() => applyOrb(b.action)}
-            >
-              {b.labelKo}
-            </button>
-          ))}
+          {ORB_BUTTONS.filter((b) => supportedCraftAction(base, b.action)).map((b) => {
+            const disabledReason = orbDisabledReason(item, b.action);
+            return (
+              <button
+                key={b.action}
+                type="button"
+                className="btn btn-sm"
+                disabled={Boolean(disabledReason)}
+                title={disabledReason ?? `${b.labelKo} 오브 적용`}
+                onClick={() => applyOrb(b.action)}
+              >
+                {b.labelKo}
+              </button>
+            );
+          })}
         </div>
 
         {!special && (
@@ -528,19 +558,19 @@ export function CraftEmulatorPanel({
         )}
       </section>
 
-      <section className="panel panel-body craft-section" aria-label="각인(Imprint) 분기 스냅샷">
-        <h3 className="panel-title">각인 (Imprint) · 상태 분기 저장</h3>
+      <section className="panel panel-body craft-section" aria-label="중간 상태 저장 (임프린트)">
+        <h3 className="panel-title">중간 상태 저장 (임프린트)</h3>
         <div className="craft-actions">
           <input
             type="text"
             className="input"
-            aria-label="각인(Imprint) 이름"
+            aria-label="저장할 상태 이름"
             placeholder="예: 2유효 매직, 분열 성공"
             value={imprintLabel}
             onChange={(e) => setImprintLabel(e.target.value)}
           />
           <button type="button" className="btn btn-primary btn-sm" onClick={saveImprint}>
-            각인(Imprint) 저장
+            현재 상태 저장
           </button>
         </div>
 
@@ -610,7 +640,7 @@ export function CraftEmulatorPanel({
               disabled={busySwap || !store.pobPrecise?.view?.available || !store.pob2Bundle}
               onClick={() => void runPobSwap()}
             >
-              PoB2 장착 비교 (itemSwapPower)
+              내 캐릭터에 장착해 보기
             </button>
           </div>
           {!store.pobPrecise?.view?.available && (

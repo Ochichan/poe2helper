@@ -9,6 +9,14 @@ const MAX_FILTER_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) struct FilterDownload {
     name: String,
     content: String,
+    #[serde(default)]
+    target: Option<String>,
+}
+
+impl FilterDownload {
+    pub(crate) fn is_poe2_dir_target(&self) -> bool {
+        self.target.as_deref() == Some("poe2_dir")
+    }
 }
 
 fn validated_name(name: &str) -> Result<&str, String> {
@@ -102,6 +110,7 @@ mod tests {
         FilterDownload {
             name: name.into(),
             content: "# Wraeclast Ledger 1.0.4-1\nShow\n  Class == \"Currency\"\n".into(),
+            target: None,
         }
     }
 

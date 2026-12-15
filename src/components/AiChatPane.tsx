@@ -265,9 +265,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         <div className="ai-toolbar-left">
           <select
             className="select ai-model-select"
-            aria-label="AI 프로바이더 및 모델 선택"
+            aria-label="AI 모델 선택"
             value={selectedModelValue}
             onChange={(e) => {
+              if (e.target.value === '__connect__') {
+                store.setAiConnectionModalOpen(true);
+                return;
+              }
               if (e.target.value === '__custom__') {
                 setCustomModelDraft(
                   store.aiSettings.provider === 'local_coach' ? '' : store.aiSettings.model,
@@ -277,6 +281,10 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               }
               const [provider, model] = e.target.value.split('::') as [AiProviderId, string];
               setCustomModelOpen(false);
+              if (!providerReady(provider)) {
+                store.setAiConnectionModalOpen(true);
+                return;
+              }
               store.updateAiSettings({ provider, model });
             }}
           >
@@ -285,12 +293,15 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 {store.aiSettings.model} (직접 지정)
               </option>
             )}
-            {store.aiModels.map((m) => (
-              <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
-                {m.labelKo} {providerReady(m.provider) ? '✓' : '(미연결)'}
-              </option>
-            ))}
-            {store.aiSettings.provider !== 'local_coach' && (
+            {store.aiModels
+              .filter((m) => store.displayPrefs?.uiMode === 'expert' || providerReady(m.provider) || `${m.provider}::${m.id}` === selectedModelValue)
+              .map((m) => (
+                <option key={`${m.provider}::${m.id}`} value={`${m.provider}::${m.id}`}>
+                  {m.labelKo} {providerReady(m.provider) ? '✓' : '(연결 필요)'}
+                </option>
+              ))}
+            <option value="__connect__">+ ChatGPT · Claude 계정 연결하기…</option>
+            {store.displayPrefs?.uiMode === 'expert' && store.aiSettings.provider !== 'local_coach' && (
               <option value="__custom__">+ 직접 모델 ID 입력…</option>
             )}
           </select>
@@ -378,9 +389,9 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         {(
           [
             { key: 'buildSummary', label: '현재 빌드' },
-            { key: 'gearAndGaps', label: '장비·결손' },
-            { key: 'recentDeaths', label: '사망 로그' },
-            { key: 'appraisedItem', label: '감정 아이템' },
+            { key: 'gearAndGaps', label: '장비 · 부족 스탯' },
+            { key: 'recentDeaths', label: '사망 기록' },
+            { key: 'appraisedItem', label: '감정한 아이템' },
           ] as const
         ).map((item) => {
           const on = store.aiSettings.contextSlices[item.key];
@@ -413,9 +424,19 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               <p className="ai-welcome-sub">
                 <strong>{store.pob2State.buildName}</strong>
                 {store.pob2Report && <span>{store.pob2Report.calculation.completeDpsAvailable
-                  ? `DPS ${completeDpsText(store.pob2Report)} · 유효 체력 ${store.pob2Report.overallEhp.toLocaleString()}`
+                  ? `DPS ${completeDpsText(store.pob2Report)} · 유효 생명력 ${store.pob2Report.overallEhp.toLocaleString()}`
                   : buildDpsSummary(store.pob2Report)}</span>}
               </p>
+              {store.aiSettings.provider === 'local_coach' && (
+                <div className="sub-card" style={{ marginTop: 8, padding: '8px 12px', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span>
+                    현재 <strong>무료 내장 코치</strong>(아래 빠른 질문 버튼·스타터 비교 전용)를 사용 중입니다. 자유로운 한국어 대화는 ChatGPT 연결 시 지원됩니다.
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={() => store.setAiConnectionModalOpen(true)}>
+                    ChatGPT 연결
+                  </button>
+                </div>
+              )}
             </div>
             <CoachSimulationStart store={store} />
             <div className={`ai-quick-grid ${compact ? 'compact' : ''}`}>
