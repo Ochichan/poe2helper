@@ -251,6 +251,83 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
             </p>
           </section>
         )}
+
+        {pobAvailable && (
+          <section className="panel" aria-label="PoB2 가중치 공식 거래소 검색 URL 생성기">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <div>
+                <h3 className="panel-title">실측 가중치 → 공식 거래소 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
+                <p className="panel-hint" style={{ margin: '4px 0 0' }}>
+                  활성 빌드의 부족 저항·방어 구조·주력 스킬을 반영해 공식 가중합 쿼리를 즉시 생성합니다.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.kakaoUrl)}>
+                  <ExternalLink size={13} /> 카카오 공식 거래소 열기
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.globalUrl)}>
+                  <ExternalLink size={13} /> 글로벌 공식 거래소 열기
+                </button>
+              </div>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="tag tag-gold">최소 가중합 {weightedTradeQuery.minWeightedSum} · 최대 {weightedTradeQuery.maxExaltPrice} 엑잘</span>
+              {weightedTradeQuery.weights.map((w) => (
+                <span key={w.statId} className="tag">
+                  {w.labelKo} ×{w.weight}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {buildRegex && (
+          <section className="panel panel-body" aria-label="빌드 맞춤 상인 검색어" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong>빌드 맞춤 상점 · 창고 검색어</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${regexLang === 'ko' ? 'btn-primary' : ''}`}
+                  onClick={() => setRegexLang('ko')}
+                >
+                  한국어
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${regexLang === 'en' ? 'btn-primary' : ''}`}
+                  onClick={() => setRegexLang('en')}
+                >
+                  영어
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void writeClipboard(buildRegex.regex).then((ok) => {
+                      store.pushToast(ok ? 'jade' : 'crimson', ok ? '검색어 복사 완료' : '복사 실패', ok ? '인게임 상인/창고 Ctrl+F에 붙여넣으세요.' : '직접 드래그해 복사해 주세요.');
+                    });
+                  }}
+                >
+                  <Copy size={12} /> 복사
+                </button>
+              </div>
+            </div>
+            <code className="mono" style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6, background: 'var(--bg-input)', wordBreak: 'break-all' }}>
+              {buildRegex.regex}
+            </code>
+          </section>
+        )}
+
+        <ListingCollectionPanel
+          key={store.selectedLeague}
+          store={store}
+          stagingRawText={pasteDraft}
+          stagingSlotId={effectiveSlot}
+          budgetEx={maxExalt}
+          objective={objective}
+          onStaged={() => setPasteDraft('')}
+        />
       </div>
     );
   }

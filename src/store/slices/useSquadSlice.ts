@@ -30,7 +30,7 @@ export interface UseSquadSliceParams {
   serverUrl: string;
   setServerUrlState: React.Dispatch<React.SetStateAction<string>>;
   snapshotPayload: () => DatasetPayload;
-  applyDatasetPayload: (p: Partial<DatasetPayload>) => void;
+  applyDatasetPayload: (p: Partial<DatasetPayload>, options?: { resetEmpty?: boolean }) => void;
   hydratingRef: React.MutableRefObject<boolean>;
   isDemoDataActive: boolean;
   isDemoDataActiveRef: React.MutableRefObject<boolean>;
@@ -83,9 +83,14 @@ export function useSquadSlice({
   setBuildSubTab,
   pushToast,
 }: UseSquadSliceParams) {
-  const [squadToken, setSquadToken] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_KEY) ?? '' : '',
-  );
+  const [squadToken, setSquadToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(TOKEN_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [squadUser, setSquadUser] = useState<SquadUser | null>(null);
   const [datasets, setDatasets] = useState<SquadDatasetRecord[]>([]);
   const [activeDatasetId, setActiveDatasetId] = useState<string>('');
@@ -114,10 +119,18 @@ export function useSquadSlice({
       void (async () => {
         try {
           const payload = snapshotPayload();
+          const serialized = payload as unknown as Record<string, unknown>;
           await squadApi.saveDataset(serverUrl, squadToken, activeDatasetId, {
             starterBuild: pob2State.buildName,
-            payload: payload as unknown as Record<string, unknown>,
+            payload: serialized,
           });
+          setDatasets((prev) =>
+            prev.map((d) =>
+              d.id === activeDatasetId
+                ? { ...d, starterBuild: pob2State.buildName, payload: serialized, updatedAt: new Date().toISOString() }
+                : d,
+            ),
+          );
           setSyncStatus('saved');
         } catch {
           setSyncStatus('error');
@@ -234,7 +247,11 @@ export function useSquadSlice({
       const targetUrl = urlOverride ? setSavedServerUrl(urlOverride) : serverUrl;
       if (urlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.login(targetUrl, { username, password });
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      try {
+        window.localStorage.setItem(TOKEN_KEY, res.token);
+      } catch {
+        // Session token stays in memory if storage is blocked
+      }
       setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
@@ -255,7 +272,11 @@ export function useSquadSlice({
       const targetUrl = payload.serverUrlOverride ? setSavedServerUrl(payload.serverUrlOverride) : serverUrl;
       if (payload.serverUrlOverride) setServerUrlState(targetUrl);
       const res = await squadApi.register(targetUrl, payload);
-      window.localStorage.setItem(TOKEN_KEY, res.token);
+      try {
+        window.localStorage.setItem(TOKEN_KEY, res.token);
+      } catch {
+        // Session token stays in memory if storage is blocked
+      }
       setSquadToken(res.token);
       await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
@@ -273,7 +294,11 @@ export function useSquadSlice({
     if (squadToken) {
       await squadApi.logout(serverUrl, squadToken).catch(() => {});
     }
-    window.localStorage.removeItem(TOKEN_KEY);
+    try {
+      window.localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore restricted storage
+    }
     setSquadToken('');
     setSquadUser(null);
     setSquadRoom(null);
@@ -401,31 +426,79 @@ export function useSquadSlice({
   const switchDataset = useCallback(
     (dsId: string) => {
       const found = datasets.find((d) => d.id === dsId);
-      if (!found) return;
-      setActiveDatasetId(found.id);
-      if (found.payload && Object.keys(found.payload).length > 0) {
-        applyDatasetPayload(found.payload as Partial<DatasetPayload>);
+      if (!found || found.id === activeDatasetId) return;
+      // Flush pending local edits for the outgoing dataset immediately so they are never lost.
+      if (
+        activeDatasetId &&
+        squadToken &&
+        squadUser &&
+        !hydratingRef.current &&
+        !isDemoDataActive &&
+        !isDemoDataActiveRef.current
+      ) {
+        const outgoingId = activeDatasetId;
+        const outgoingPayload = snapshotPayload() as unknown as Record<string, unknown>;
+        const outgoingBuild = pob2State.buildName;
+        setDatasets((prev) =>
+          prev.map((d) =>
+            d.id === outgoingId
+              ? { ...d, starterBuild: outgoingBuild, payload: outgoingPayload, updatedAt: new Date().toISOString() }
+              : d,
+          ),
+        );
+        void squadApi
+          .saveDataset(serverUrl, squadToken, outgoingId, {
+            starterBuild: outgoingBuild,
+            payload: outgoingPayload,
+          })
+          .catch(() => setSyncStatus('error'));
       }
+      setActiveDatasetId(found.id);
+      const nextPayload = (found.payload ?? {}) as Partial<DatasetPayload>;
+      applyDatasetPayload(nextPayload, { resetEmpty: Object.keys(nextPayload).length === 0 });
       pushToast('gold', `데이터셋 전환 · ${found.name}`, '저장된 개인 설정을 불러왔습니다.');
     },
-    [datasets, applyDatasetPayload, pushToast],
+    [
+      datasets,
+      activeDatasetId,
+      squadToken,
+      squadUser,
+      hydratingRef,
+      isDemoDataActive,
+      isDemoDataActiveRef,
+      snapshotPayload,
+      pob2State.buildName,
+      serverUrl,
+      applyDatasetPayload,
+      pushToast,
+    ],
   );
 
   const createNewDataset = useCallback(
-    async (name: string) => {
+    async (name: string): Promise<boolean> => {
       if (!squadToken) {
         pushToast('gold', '로그인 필요', '개인 데이터셋을 여러 개 저장하려면 먼저 파티 서버에 로그인하세요.');
         setAuthModalOpen(true);
-        return;
+        return false;
       }
-      const res = await squadApi.createDataset(serverUrl, squadToken, {
-        name,
-        starterBuild: pob2State.buildName,
-        payload: snapshotPayload() as unknown as Record<string, unknown>,
-      });
-      setDatasets((prev) => [res.dataset, ...prev]);
-      setActiveDatasetId(res.dataset.id);
-      pushToast('jade', `새 데이터셋 생성 · ${res.dataset.name}`, '현재 상태가 새 데이터셋으로 저장되었습니다.');
+      try {
+        const res = await squadApi.createDataset(serverUrl, squadToken, {
+          name,
+          starterBuild: pob2State.buildName,
+          payload: snapshotPayload() as unknown as Record<string, unknown>,
+        });
+        setDatasets((prev) => [res.dataset, ...prev]);
+        setActiveDatasetId(res.dataset.id);
+        pushToast('jade', `새 데이터셋 생성 · ${res.dataset.name}`, '현재 상태가 새 데이터셋으로 저장되었습니다.');
+        return true;
+      } catch (err) {
+        pushToast(
+          'crimson',
+          '새 프로필 생성 실패',
+          err instanceof Error ? err.message : '서버에 프로필을 저장하지 못했습니다. 연결을 확인해 주세요.',
+        );
+        return false;
+      }
     },
     [squadToken, serverUrl, pob2State.buildName, snapshotPayload, pushToast],
   );

@@ -10,6 +10,14 @@ import {
 } from '../engine/partyBudget';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
 
+interface PartyMemberRow {
+  uid: string;
+  plan: SpiritPlan;
+}
+
+let nextMemberUid = 1;
+const makeUid = () => `pm-${Date.now().toString(36)}-${nextMemberUid++}`;
+
 const blank = (i: number): SpiritPlan => ({
   name: '멤버 ' + i,
   set: 1,
@@ -18,22 +26,32 @@ const blank = (i: number): SpiritPlan => ({
   effects: '',
   role: '',
 });
+
+const wrapRows = (plans: SpiritPlan[]): PartyMemberRow[] => plans.map((plan) => ({ uid: makeUid(), plan }));
+
 export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storageId: string }) {
-  const [before, setBefore] = useState<SpiritPlan[]>(() => {
+  const [before, setBefore] = useState<PartyMemberRow[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(storageId) ?? 'null');
       if (Array.isArray(saved) && saved.length > 0 && saved.length <= 6 && saved.every(readMember))
-        return saved.map((m) => readMember(m)!);
+        return wrapRows(saved.map((m) => readMember(m)!));
     } catch {
       /* A local plan is optional. */
     }
-    return [blank(1)];
+    return wrapRows([blank(1)]);
   });
-  const [members, setMembers] = useState(before);
+  const [rows, setRows] = useState<PartyMemberRow[]>(before);
+  const [pendingSetChange, setPendingSetChange] = useState<{ uid: string; nextSet: SpiritPlan['set'] } | null>(null);
   const [message, setMessage] = useState('');
   const [includeSkills, setIncludeSkills] = useState(false);
+  const members = useMemo(() => rows.map((r) => r.plan), [rows]);
   const current = partySummary(members);
-  const saved = partySummary(before);
+  const saved = useMemo(() => partySummary(before.map((r) => r.plan)), [before]);
+  const savedBalanceByUid = useMemo(() => {
+    const map = new Map<string, number | null>();
+    before.forEach((r, idx) => map.set(r.uid, saved.balances[idx] ?? null));
+    return map;
+  }, [before, saved.balances]);
   const available = useMemo(() => {
     const options = new Map<string, SpiritPlan>();
     if (isCompleteBuildState(store.pob2State))
@@ -51,13 +69,13 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
     }
     return options;
   }, [store.sharedItems, store.pob2State, store.pobPrecise?.view]);
-  const update = (i: number, patch: Partial<SpiritPlan>) =>
-    setMembers((old) => old.map((m, k) => (k === i ? { ...m, ...patch } : m)));
+  const update = (uid: string, patch: Partial<SpiritPlan>) =>
+    setRows((old) => old.map((r) => (r.uid === uid ? { ...r, plan: { ...r.plan, ...patch } } : r)));
   const show = (n: number | null) => (n === null ? '미확인' : n);
   const save = () => {
     try {
       localStorage.setItem(storageId, JSON.stringify(members));
-      setBefore(members);
+      setBefore(rows);
       setMessage('이 기기에 편성안을 저장했습니다.');
     } catch {
       setMessage('저장 공간을 확인하세요.');
@@ -65,15 +83,19 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
   };
   return (
     <section className="panel panel-body" aria-label="파티 정신력 편성">
-      <h2 className="panel-title">정신력 편성 · {members.length}/6</h2>
+      <h2 className="panel-title">정신력 편성 · {rows.length}/6</h2>
       <p className="panel-hint">
         빈칸은 미확인입니다. 세트를 바꾸면 해당 멤버의 정신력과 효과를 다시 입력하세요. 다른 사람의 원본은 변경되지
         않습니다.
       </p>
-      {members.map((m, i) => (
-        <fieldset className="road-actions" key={i}>
+      {rows.map((row, i) => {
+        const m = row.plan;
+        const savedBal = savedBalanceByUid.get(row.uid) ?? null;
+        const confirmSet = pendingSetChange?.uid === row.uid ? pendingSetChange.nextSet : null;
+        return (
+        <fieldset className="road-actions" key={row.uid}>
           <legend>
-            {i + 1}번 · 잔여 {show(saved.balances[i] ?? null)} → <strong>{show(current.balances[i])}</strong>
+            {i + 1}번 · 잔여 {show(savedBal)} → <strong>{show(current.balances[i])}</strong>
             {(current.balances[i] ?? 0) < 0 && ' · 예약 초과'}
           </legend>
           <select
@@ -82,7 +104,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
             value=""
             onChange={(e) => {
               const entry = available.get(e.target.value);
-              if (entry) update(i, entry);
+              if (entry) update(row.uid, entry);
             }}
           >
             <option value="">직접 입력 / 불러오기</option>
@@ -98,13 +120,13 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
             style={{ width: 110 }}
             value={m.name}
             maxLength={60}
-            onChange={(e) => update(i, { name: e.target.value })}
+            onChange={(e) => update(row.uid, { name: e.target.value })}
           />
           <select
             className="select"
             aria-label={i + 1 + '번 역할'}
             value={m.role}
-            onChange={(e) => update(i, { role: e.target.value })}
+            onChange={(e) => update(row.uid, { role: e.target.value })}
           >
             <option value="">역할 선택</option>
             {['공격', '보조', '방어'].map((role) => (
@@ -118,14 +140,12 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
             onChange={(e) => {
               const nextSet = Number(e.target.value) as SpiritPlan['set'];
               const hasEnteredData = m.total !== null || m.reserved !== null || m.effects.trim().length > 0;
-              if (
-                hasEnteredData &&
-                typeof window !== 'undefined' &&
-                !window.confirm(`${i + 1}번 멤버의 무기 세트를 변경하면 입력한 정신력과 효과 목록이 초기화됩니다. 계속할까요?`)
-              ) {
+              if (hasEnteredData && nextSet !== m.set) {
+                setPendingSetChange({ uid: row.uid, nextSet });
                 return;
               }
-              update(i, changeSet(m, nextSet));
+              setPendingSetChange(null);
+              update(row.uid, changeSet(m, nextSet));
             }}
           >
             {[1, 2, 3].map((s) => (
@@ -143,7 +163,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
                 min={0}
                 style={{ width: 80 }}
                 value={m[key] ?? ''}
-                onChange={(e) => update(i, { [key]: amount(e.target.valueAsNumber) })}
+                onChange={(e) => update(row.uid, { [key]: amount(e.target.valueAsNumber) })}
               />
             </label>
           ))}
@@ -154,17 +174,44 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
             placeholder="오라, 저주, 징표를 쉼표로 구분"
             value={m.effects}
             maxLength={300}
-            onChange={(e) => update(i, { effects: e.target.value })}
+            onChange={(e) => update(row.uid, { effects: e.target.value })}
           />
           <button
+            type="button"
             className="btn btn-sm"
-            disabled={members.length === 1}
-            onClick={() => setMembers(members.filter((_, k) => k !== i))}
+            disabled={rows.length === 1}
+            onClick={() => {
+              if (pendingSetChange?.uid === row.uid) setPendingSetChange(null);
+              setRows((old) => old.filter((r) => r.uid !== row.uid));
+            }}
           >
             제외
           </button>
+          {confirmSet !== null && (
+            <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--gold)' }}>
+              <span>세트 {confirmSet}로 바꾸면 입력한 정신력과 효과 목록이 초기화됩니다. 계속할까요?</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  update(row.uid, changeSet(m, confirmSet));
+                  setPendingSetChange(null);
+                }}
+              >
+                초기화 후 변경
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setPendingSetChange(null)}
+              >
+                취소
+              </button>
+            </div>
+          )}
         </fieldset>
-      ))}
+        );
+      })}
       <p>미지정 역할 · {current.missing.join(', ') || '없음'}</p>
       {current.overlap.map(([effect, names]) => (
         <p key={effect}>
@@ -173,16 +220,24 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
       ))}
       <div className="road-actions">
         <button
+          type="button"
           className="btn btn-sm"
-          disabled={members.length === 6}
-          onClick={() => setMembers([...members, blank(members.length + 1)])}
+          disabled={rows.length === 6}
+          onClick={() => setRows([...rows, { uid: makeUid(), plan: blank(rows.length + 1) }])}
         >
           멤버 추가
         </button>
-        <button className="btn btn-sm" onClick={save}>
+        <button type="button" className="btn btn-sm" onClick={save}>
           편성 저장
         </button>
-        <button className="btn btn-sm" onClick={() => setMembers(before)}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            setPendingSetChange(null);
+            setRows(before);
+          }}
+        >
           저장 시점 복원
         </button>
         <label>
@@ -190,6 +245,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
           효과 이름 포함
         </label>
         <button
+          type="button"
           className="btn btn-sm"
           onClick={async () => {
             const plan = { ...members[0], name: '내 편성', effects: includeSkills ? members[0].effects : '' };
@@ -200,6 +256,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
                 '세트 ' + plan.set + ' · 총량 ' + show(plan.total) + ' · 예약 ' + show(plan.reserved),
                 { spiritPlan: plan, skills: includeSkills ? plan.effects.split(',') : [] },
               );
+              setMessage('파티 보드에 공유했습니다.');
             } catch {
               setMessage('공유에 실패했습니다. 연결 상태를 확인하세요.');
             }

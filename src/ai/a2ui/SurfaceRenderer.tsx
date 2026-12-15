@@ -493,7 +493,7 @@ export function A2uiSurfaceRenderer({
         const proposalId = asString(props.proposalId);
         const proposal = proposalId ? proposalMap.get(proposalId) : undefined;
         if (proposalId && !proposal) return null;
-        if (!completeDpsAvailable) return unavailableProposalCard(node.id, proposal);
+        if (!completeDpsAvailable && !proposal?.verification) return unavailableProposalCard(node.id, proposal);
         const title = asString(props.title, proposal?.titleKo ?? '빌드 변경 제안');
         const summary = asString(props.summary, proposal?.summaryKo ?? '');
         const changes = proposal?.changesKo ?? (Array.isArray(props.changes) ? props.changes.map((c) => asString(c)) : []);
@@ -784,7 +784,7 @@ export function A2uiSurfaceRenderer({
         const proposalId = asString(props.proposalId);
         const proposal = proposalId ? proposalMap.get(proposalId) : undefined;
         if (proposalId && !proposal) return null;
-        if (!completeDpsAvailable) return unavailableProposalCard(node.id, proposal);
+        if (!completeDpsAvailable && !proposal?.verification) return unavailableProposalCard(node.id, proposal);
         const inlineAudit = isRecord(props.audit) ? (props.audit as unknown as BuildProposalAudit) : undefined;
         const audit = inlineAudit ?? proposal?.audit;
         const title = asString(props.title, proposal?.titleKo ?? '비편향 빌드 감사 & "왜?" 검증');

@@ -7,7 +7,7 @@ import { INITIAL_LAUNCH_CHECKLIST, type LaunchChecklistItem } from '../../data/s
 import { INITIAL_TRADE_PRESETS } from '../../data/tradeData';
 import { matchCheatSheetForZone } from '../../engine/cheatsheetEngine';
 import { correctCampaignSplit } from '../../engine/clientLogParser';
-import { loadMapRunsFromVault } from '../../engine/mapRunAnalytics';
+import { deleteMapRunFromVault, loadMapRunsFromVault } from '../../engine/mapRunAnalytics';
 import { commanderEndsAtMs, normalizeCommanders, settleCommanders } from '../../engine/telemetryEngine';
 import { createTradeLedgerEntry, toggleTradeLedgerEntryStatus } from '../../engine/tradeLedgerEngine';
 import { CHEAT_NOTE_MAX, type BuildTag } from '../../types/cheatsheet';
@@ -320,6 +320,7 @@ export function usePlayLedgerSlice({
 
   const deleteMapRun = useCallback((runId: string) => {
     setMapRuns((previous) => previous.filter((run) => run.id !== runId));
+    void deleteMapRunFromVault(runId).catch(() => undefined);
   }, []);
 
   const setCheatSheetId = useCallback((id: string) => {

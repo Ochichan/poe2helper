@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { evaluateBossSurvival, type BossCombatProfile } from '../engine/bossSurvivalCheck';
+import { formatClassKo } from '../data/curatedCommunityCatalog';
 
 interface BossSurvivalCheatsheetPanelProps {
   store: AppStore;
@@ -43,7 +44,7 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
         <div>
           <h3 className="panel-title">
             <ShieldCheck size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            내 빌드 보스 생존 · 저항 교차 진단 ({store.pob2State.buildName || store.pob2State.classId})
+            내 빌드 보스 생존 · 저항 교차 진단 ({store.pob2State.buildName || formatClassKo(store.pob2State.classId)})
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
             현재 활성 빌드의 {sourceLabel}과 4대 저항을 보스별 피해 속성·관통·권장 컷과 실시간 대조합니다.
@@ -67,7 +68,7 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
         {missing10Precision && (
           <div className="sub-card" role="status" style={{ padding: 10, borderColor: 'var(--gold)', fontSize: 12 }}>
             <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: 5, color: 'var(--gold)' }} />
-            1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 데스크톱 앱에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.
+            1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 빌드 탭에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.
           </div>
         )}
         {evaluations.map((ev) => {
@@ -103,7 +104,7 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
               {!missing10Precision && ev.gaps.length > 0 && (
                 <div style={{ display: 'grid', gap: 3, fontSize: 11.5 }}>
                   {ev.gaps.map((g, idx) => (
-                    <div key={`${ev.boss.id}-${idx}`} style={{ color: g.severity === 'danger' ? 'var(--crimson)' : 'var(--gold)' }}>
+                    <div key={`${ev.boss.id}-${idx}`} style={{ color: g.severity === 'danger' ? '#f08080' : 'var(--gold)' }}>
                       • {g.adviceKo}
                     </div>
                   ))}

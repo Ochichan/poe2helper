@@ -44,7 +44,7 @@ function telemetry(store: AppStore, nowMs: number) {
   return {
     zone: store.currentZone,
     inHideout: store.isInHideout,
-    characterLevel: store.characterLevel,
+    characterLevel: store.characterLevel || store.pob2State?.level || 1,
     sessionDeaths: store.sessionDeaths,
     zoneEnteredAt: new Date(store.zoneEnteredAt).toISOString(),
     zoneElapsedSec: Math.max(0, Math.floor((nowMs - store.zoneEnteredAt) / 1000)),
@@ -258,7 +258,7 @@ function summary(store: AppStore, nowMs: number) {
   const described = store.commanders.map((cmd) => describeCommander(cmd, nowMs));
   return {
     character: {
-      level: store.characterLevel,
+      level: store.characterLevel || store.pob2State?.level || 1,
       zone: store.currentZone,
       inHideout: store.isInHideout,
       zoneElapsedSec: Math.max(0, Math.floor((nowMs - store.zoneEnteredAt) / 1000)),

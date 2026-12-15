@@ -1111,9 +1111,44 @@ function settingsFromPobInputs(inputs: ReadonlyMap<string, PobInputValue>, level
   return result;
 }
 
+const POE1_ONLY_CLASSES = new Set(['templar', 'marauder', 'scion']);
+
+/** Detects Path of Exile 1 (PoB1) XML while keeping legacy PoE 2 `<PathOfBuilding>` exports accepted. */
+export function isPoe1PobXml(xml: string): boolean {
+  const root = parseXml(xml);
+  if (!root || root.tag !== 'PathOfBuilding') return false;
+  const build = firstChild(root, 'Build');
+  const targetVersion = (attr(build, 'targetVersion') ?? '').trim();
+  if (/^[23]_\d+/.test(targetVersion)) return true;
+  const rawClass = (attr(build, 'className') ?? '').trim().toLowerCase();
+  if (POE1_ONLY_CLASSES.has(rawClass)) return true;
+  const treeNode = firstChild(root, 'Tree');
+  const specNodes = treeNode ? childNodes(treeNode, 'Spec') : childNodes(root, 'Spec');
+  const activeIdx = Math.max(0, Math.floor(attrNumber(treeNode, 'activeSpec') ?? 1) - 1);
+  const activeSpec = specNodes[activeIdx] ?? specNodes[0];
+  const treeVersion = (attr(activeSpec, 'treeVersion') ?? '').trim();
+  if (/^[23]_\d+/.test(treeVersion)) return true;
+  return false;
+}
+
+export async function detectPoe1PobInput(input: string): Promise<boolean> {
+  const trimmed = input.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('<')) return isPoe1PobXml(trimmed);
+  try {
+    const rawBytes = base64UrlToBytes(trimmed.replace(/\s+/g, ''));
+    const inflated = await decompressZlib(rawBytes);
+    const xml = new TextDecoder().decode(inflated);
+    return isPoe1PobXml(xml);
+  } catch {
+    return false;
+  }
+}
+
 export function parsePob2XmlDetailed(xml: string, bundle?: LoadedPob2Bundle | null): Pob2XmlImport | null {
   const root = parseXml(xml);
   if (!root || (root.tag !== 'PathOfBuilding2' && root.tag !== 'PathOfBuilding')) return null;
+  if (root.tag === 'PathOfBuilding' && isPoe1PobXml(xml)) return null;
   // Files this app wrote before it exported PoB2 schema XML use the older root element.
   const oldFormat = root.tag === 'PathOfBuilding';
 

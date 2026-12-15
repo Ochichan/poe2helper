@@ -52,3 +52,9 @@ export function saveCraftPlan(plan: Omit<SavedCraftPlan, 'id' | 'savedAt'>, targ
   try { target?.setItem(CRAFT_PLAN_STORAGE_KEY, JSON.stringify(plans)); } catch { /* session remains usable */ }
   return saved;
 }
+
+export function deleteCraftPlan(id: string, target: CraftPlanStorage | null = storage()): SavedCraftPlan[] {
+  const plans = readCraftPlans(target).filter((plan) => plan.id !== id);
+  try { target?.setItem(CRAFT_PLAN_STORAGE_KEY, JSON.stringify(plans)); } catch { /* session remains usable */ }
+  return plans;
+}

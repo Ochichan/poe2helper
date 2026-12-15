@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Compass,
@@ -13,6 +13,7 @@ import { BUILD_PRESETS } from '../data/buildPresets';
 import { detectBuildPlannerDir, detectClientLogPath, isTauriRuntime } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 export const ONBOARDING_DONE_KEY = 'wl.onboarded.v1';
 
@@ -47,6 +48,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [detecting, setDetecting] = useState(false);
   const [detectNote, setDetectNote] = useState<string>('');
+  const modalRef = useRef<HTMLDivElement | null>(null);
   const isDesktop = isTauriRuntime();
   const uiMode = store.displayPrefs?.uiMode ?? 'simple';
 
@@ -56,6 +58,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
   };
 
   useDismiss(open, finish, null);
+  useModalFocus(open, modalRef);
 
   useEffect(() => {
     if (open) {
@@ -85,13 +88,18 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
       if (plannerDir) {
         await store.setBuildPlannerDir(plannerDir);
       }
+      let watchOk = store.logWatchActive;
       if (logPath && !store.logWatchActive) {
-        await store.toggleLogWatcher(logPath);
+        watchOk = await store.toggleLogWatcher(logPath);
       }
       if (logPath || plannerDir) {
         setDetectNote(
           [
-            logPath ? '게임 로그(Client.txt)를 자동으로 찾았습니다.' : '게임 로그는 아직 찾지 못했습니다.',
+            logPath
+              ? watchOk
+                ? '게임 로그(Client.txt)를 자동으로 찾아 연동을 켰습니다.'
+                : '게임 로그 경로는 찾았지만 자동 연동을 켜지 못했습니다. [설정]에서 경로 권한을 확인해 주세요.'
+              : '게임 로그는 아직 찾지 못했습니다.',
             plannerDir ? '공식 빌드 폴더도 연결했습니다.' : '',
           ]
             .filter(Boolean)
@@ -115,7 +123,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
         if (e.target === e.currentTarget) finish();
       }}
     >
-      <div className="modal-card onboarding-modal">
+      <div className="modal-card onboarding-modal" ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             <Sparkles size={15} style={{ color: 'var(--gold)' }} />
@@ -254,6 +262,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
                 <button
                   type="button"
+                  aria-pressed={uiMode === 'simple'}
                   className={`sub-card onboarding-choice ${uiMode === 'simple' ? 'is-selected' : ''}`}
                   onClick={() => store.updateDisplayPrefs({ uiMode: 'simple' })}
                 >
@@ -263,6 +272,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 </button>
                 <button
                   type="button"
+                  aria-pressed={uiMode === 'expert'}
                   className={`sub-card onboarding-choice ${uiMode === 'expert' ? 'is-selected' : ''}`}
                   onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
                 >

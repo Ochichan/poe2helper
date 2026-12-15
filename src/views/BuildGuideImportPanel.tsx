@@ -3,16 +3,18 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from '
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
 import { CheckCircle2, Download, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
-import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
+import { buildGuideRegex, extractEmbeddedBuildLinks, parseBuildGuide } from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
   extractGuideUrlHints,
+  needsRelease10BundleForOfficialBuild,
   parseOfficialBuildJsonTolerant,
+  readDroppedTextFile,
   safeKoreanFileName,
 } from '../engine/universalImport';
-import { useUniversalImporter } from '../components/UniversalImportModal';
+import { stashPendingAuthImport, useUniversalImporter } from '../components/UniversalImportModal';
 import { fetchGuidePage, translateGuideText } from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
 import {
@@ -134,7 +136,12 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         classified.kind === 'maxroll_planner_url' ||
         classified.kind === 'external_filter_site' ||
         classified.kind === 'external_community_url' ||
-        classified.kind === 'external_trade_url'
+        classified.kind === 'external_trade_url' ||
+        classified.kind === 'pob2_code_or_xml' ||
+        classified.kind === 'official_build' ||
+        classified.kind === 'official_character_json' ||
+        classified.kind === 'loot_filter' ||
+        classified.kind === 'item_text'
       ) {
         void run('링크 읽는 중', async () => {
           const outcome = await universalImporter.runImport(url);
@@ -147,6 +154,18 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       const hints = fromUrl ? extractGuideUrlHints(url) : null;
       const targetUrl = hints?.plannerApiUrl ?? hints?.normalizedUrl ?? url;
       const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken) : draft;
+      if (fromUrl) {
+        const embedded = extractEmbeddedBuildLinks(source);
+        const directLink = embedded.find((lnk) =>
+          /pobb\.in|\/pob\/|pastebin\.com|pob\.party|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/|planners\.maxroll\.gg\//i.test(
+            lnk,
+          ),
+        );
+        if (directLink) {
+          const outcome = await universalImporter.runImport(directLink);
+          if (outcome.ok) return;
+        }
+      }
       const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
       if (parsedGuide.warnings?.length) {
@@ -169,6 +188,10 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   }
 
   async function importDroppedBuildFile(file: File) {
+    if (file.size > 8 * 1024 * 1024) {
+      setError('8MB 이하의 파일만 불러올 수 있습니다.');
+      return;
+    }
     const ext = file.name.includes('.') ? file.name.toLowerCase().split('.').pop() ?? '' : '';
     if (ext && ext !== 'build' && ext !== 'html' && ext !== 'htm' && ext !== 'md' && ext !== 'txt') {
       void run('파일 읽는 중', async () => {
@@ -178,16 +201,23 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       return;
     }
     void run('.build 파일 읽는 중', async (signal) => {
-      const text = await file.text();
+      const text = await readDroppedTextFile(file);
       if (signal.aborted) return;
+      const classified = classifyDroppedOrPastedInput({ text, fileName: file.name });
+      if (
+        classified.kind === 'pobb_or_share_url' ||
+        classified.kind === 'pob2_code_or_xml' ||
+        classified.kind === 'loot_filter' ||
+        classified.kind === 'official_character_json' ||
+        classified.kind === 'item_text'
+      ) {
+        const outcome = await universalImporter.runImport(text, file.name);
+        if (!outcome.ok) throw new Error(outcome.error);
+        return;
+      }
       const tolerant = parseOfficialBuildJsonTolerant(text, file.name);
       if (tolerant) {
-        const targetVer =
-          /\b1\.0\b|duelist|shadow|druid|huntress|shaman|oracle|assassin|infiltrator/i.test(
-            `${tolerant.guide.version ?? ''} ${tolerant.guide.class ?? ''} ${tolerant.guide.ascendancy ?? ''}`,
-          )
-            ? '1_0'
-            : currentVersion;
+        const targetVer = needsRelease10BundleForOfficialBuild(tolerant.guide) ? '1_0' : currentVersion;
         const bundle =
           guideBundle && guideBundle.tree.version === targetVer
             ? guideBundle
@@ -222,8 +252,31 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) void importDroppedBuildFile(file);
+    const files = e.dataTransfer.files;
+    if (files && files.length > 1) {
+      void run(`파일 ${files.length}개 읽는 중`, async () => {
+        const outcome = await universalImporter.importFiles(files);
+        if (!outcome.ok) throw new Error(outcome.error);
+      });
+      return;
+    }
+    const file = files?.[0];
+    if (file) {
+      void importDroppedBuildFile(file);
+      return;
+    }
+    const uriList = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    const droppedUrl = uriList
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('#') && /^https?:\/\//i.test(l));
+    if (droppedUrl) {
+      setUrl(droppedUrl);
+      void run('링크 읽는 중', async () => {
+        const outcome = await universalImporter.runImport(droppedUrl);
+        if (!outcome.ok) throw new Error(outcome.error);
+      });
+    }
   }
 
   function chooseClass(next: string) {
@@ -370,7 +423,25 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         </details>
 
         {busy && <span role="status" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{busy}…</span>}
-        {error && <p role="alert" style={{ color: 'var(--crimson)', fontSize: 12.5 }}>{error}</p>}
+        {error && (
+          <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <p style={{ color: '#f08080', fontSize: 12.5, margin: 0 }}>{error}</p>
+            {!store.squadToken && error.includes('로그인') && (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    if (url.trim()) stashPendingAuthImport(url.trim());
+                    store.setAuthModalOpen(true);
+                  }}
+                >
+                  파티 로그인하고 바로 가져오기
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {storageError && (
           <p role="alert">기기에 저장할 공간이 없습니다. 지금 보이는 진행 상태는 창을 닫으면 사라집니다.</p>
         )}

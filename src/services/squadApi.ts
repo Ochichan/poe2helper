@@ -19,8 +19,12 @@ const DEFAULT_SELF_HOST_SERVER_URL = 'http://127.0.0.1:8787';
 
 export function getDefaultServerUrl(): string {
   if (typeof window === 'undefined') return DEFAULT_SELF_HOST_SERVER_URL;
-  const saved = window.localStorage.getItem('wraeclast_server_url');
-  if (saved) return saved;
+  try {
+    const saved = window.localStorage.getItem('wraeclast_server_url');
+    if (saved) return saved;
+  } catch {
+    // Restricted storage (e.g. private browsing / sandboxed WebView)
+  }
   if (!isTauriRuntime() && window.location.protocol.startsWith('http')) {
     // When served directly by the Node server, use same origin automatically
     if (!['5173', '1420'].includes(window.location.port) && !window.location.hostname.startsWith('127.0.0.1')) {
@@ -33,7 +37,11 @@ export function getDefaultServerUrl(): string {
 export function setSavedServerUrl(url: string): string {
   const clean = url.trim().replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
-    window.localStorage.setItem('wraeclast_server_url', clean);
+    try {
+      window.localStorage.setItem('wraeclast_server_url', clean);
+    } catch {
+      // Ignore storage quota or security restrictions
+    }
   }
   return clean;
 }

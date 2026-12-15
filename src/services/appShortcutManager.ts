@@ -15,6 +15,7 @@ export interface AppShortcutConfig {
 }
 
 const STORAGE_KEY = 'wl.shortcuts.focusOnly.v1';
+export const APP_SHORTCUTS_CHANGED_EVENT = 'wl:shortcuts-changed';
 
 export const DEFAULT_APP_SHORTCUT_CONFIG: AppShortcutConfig = {
   enabled: false,
@@ -70,6 +71,7 @@ export function saveAppShortcutConfig(config: AppShortcutConfig): void {
   } catch {
     // Ignore storage quota errors.
   }
+  window.dispatchEvent(new CustomEvent(APP_SHORTCUTS_CHANGED_EVENT, { detail: config }));
 }
 
 export function normalizeComboFromEvent(

@@ -34,7 +34,7 @@ export function CoachSimulationStart({ store }: { store: AppStore }) {
 export function CurrentBuildSimulation({ store }: { store: AppStore }) {
   const report = store.pob2Report;
   if (!report) return null;
-  const full = report.calculation.completeDpsAvailable;
+  const full = report.calculation.completeDpsAvailable || Boolean(store.pobPrecise?.view.available);
   const label = full ? '내 빌드 자동 비교' : '내 직업 스타터';
   return (
     <button type="button" className="btn btn-sm btn-ghost" disabled={store.aiStreaming}

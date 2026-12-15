@@ -4,6 +4,7 @@ import {
   findAllocatedNodesInRadius,
   findShortestPassivePath,
 } from '../engine/pob2Engine';
+import { classifyDroppedOrPastedInput } from '../engine/universalImport';
 import { runAiStreamRequest } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
 import {
@@ -173,12 +174,28 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   const shopping = shopIntent(userText);
   if (shopping) {
     const result = await runTool('plan_equipment_shopping', shopping);
+    onUpdate({
+      content: result.summaryKo,
+      status: 'done',
+      statusNote: undefined,
+      toolTraces: [...traces],
+      surfaces: [...surfaces],
+      proposalIds: [...proposalIds],
+    });
     return { content: result.summaryKo, status: 'done', toolTraces: traces, surfaces, proposalIds };
   }
 
   const authoring = await runLocalBuildAuthoring({ userText, history: params.history, runTool });
   if (authoring) {
     if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces, proposalIds };
+    onUpdate({
+      content: authoring.content,
+      status: 'done',
+      statusNote: undefined,
+      toolTraces: [...traces],
+      surfaces: [...surfaces],
+      proposalIds: [...proposalIds],
+    });
     return { content: authoring.content, status: 'done', toolTraces: traces, surfaces, proposalIds };
   }
 
@@ -458,9 +475,36 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       trimmedUser,
     );
 
+  const pastedUrlCheck =
+    !isItemPasteQuestion &&
+    !q.startsWith('[저장 매물 조합]') &&
+    !q.includes('[빌드 상담 선택 조건]') &&
+    /https?:\/\//i.test(userText)
+      ? classifyDroppedOrPastedInput({ text: userText })
+      : null;
+  const isBuildUrlPaste = Boolean(
+    pastedUrlCheck &&
+      pastedUrlCheck.extractedUrl &&
+      [
+        'external_guide_url',
+        'maxroll_planner_url',
+        'pobb_or_share_url',
+        'external_filter_site',
+        'external_community_url',
+        'external_trade_url',
+      ].includes(pastedUrlCheck.kind),
+  );
+
   if (isItemPasteQuestion) {
     const hasRawItemBlock = /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:)/i.test(userText);
-    const firstNonMetaLine = userText
+    const activeItemFallback =
+      !hasRawItemBlock &&
+      /현재 감정 중인/.test(userText) &&
+      /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:)/i.test(store.activeItemText ?? '')
+        ? store.activeItemText
+        : null;
+    const rawItemSource = hasRawItemBlock ? userText : activeItemFallback;
+    const firstNonMetaLine = (rawItemSource ?? userText)
       .split(/\r?\n/)
       .map((l) => l.trim())
       .find(
@@ -470,8 +514,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             l,
           ),
       );
-    if (hasRawItemBlock) {
-      const cmpRes = await runTool('compare_item_text', { rawText: userText });
+    if (rawItemSource) {
+      const cmpRes = await runTool('compare_item_text', { rawText: rawItemSource });
       if (cmpRes.ok) {
         markdown = [
           `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 현재 빌드와 비교했습니다.`,
@@ -491,19 +535,69 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         '- 게임에서 아이템 위에 마우스를 올린 채 **Ctrl+C**로 복사한 원문을 여기에 붙여넣거나, 좌측 **감정 · 제작 · 시세** 탭에 붙여넣으면 **장착 전후 공격력·생존력 변화**와 **거래소 시세**를 바로 확인할 수 있습니다.',
       ].join('\n');
     }
-  } else if (isGreetingOrGeneralHelp) {
+  } else if (isBuildUrlPaste && pastedUrlCheck) {
+    markdown = [
+      `**${pastedUrlCheck.labelKo}**를 감지했습니다!`,
+      `- 감지된 링크: \`${pastedUrlCheck.extractedUrl}\``,
+      '- 상단 **빌드 가져오기** 버튼을 눌러 이 링크를 붙여넣으면 **패시브 트리 · 스킬 젬 · 장비 가이드**로 자동 변환해 내 빌드에 바로 열어드립니다.',
+      pastedUrlCheck.actionGuideKo ? `- **참고:** ${pastedUrlCheck.actionGuideKo}` : '',
+      '- 빌드를 불러온 뒤 여기서 다시 **"생존력 진단해 줘"** 또는 **"다음 패시브 추천해 줘"**라고 물어보시면 현재 빌드 기준으로 바로 분석해 드립니다.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  } else if (isGreetingOrGeneralHelp || (/(?:처음|입문|뉴비|초보)/.test(q) && /(?:뭐부터|어떻게\s*시작|해야\s*해|해야\s*되|알려)/.test(q) && !/화폐|돈|파밍|저항|dps|패시브/.test(q))) {
     markdown = [
       `안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다. (**${store.pob2State.buildName}** 기준)`,
       '',
-      '지금 바로 아래처럼 물어보시거나 빠른 질문 버튼을 눌러 보세요:',
-      '- **생존력 진단**: "저항과 생존 취약점을 분석해 줘"',
-      '- **다음 패시브 추천**: "다음에 찍을 DPS 패시브 노드 추천해 줘"',
-      '- **스킬 링크 최적화**: "주력 스킬 보조 젬 추천해 줘"',
-      '- **장비 업그레이드**: "무기 업그레이드 거래소 검색 조건 알려줘"',
-      '- **사망 기록 분석 / 보스 공략**: "최근 사망 원인 분석해 줘" 또는 "정복자 보스 기믹 알려줘"',
-      '- **해외 빌드 가져오기**: 상단 **빌드 가져오기** 버튼에 Mobalytics·Maxroll·poe.ninja·pobb.in 링크나 `.build` 파일을 놓으면 자동 변환됩니다.',
+      '**PoE 2 완전 처음이라면 이 4단계만 따라 하세요:**',
+      '1. **스타터 빌드 고르기:** 아래 **스타터 자동 비교** 버튼이나 상단 **빌드 가져오기**에서 인기 1.0 스타터 1개를 고르세요.',
+      '2. **1~6막 영구 보상 챙기기:** 좌측 **캠페인 · 맵핑 · 사망** 탭에서 막별 영구 패시브·정신력·저항 보상을 체크하며 진행하세요.',
+      '3. **필터 켜기:** 좌측 **필터 · 상점 검색어** 탭에서 입문용 `.filter`를 설치하면 귀중한 화폐와 장비가 강조됩니다.',
+      '4. **막힐 때 질문하기:** 아래 빠른 질문 버튼이나 `"보스한테 한방에 죽어"`, `"패시브 초기화 어떻게 해?"`, `"전직 언제 해?"`처럼 편하게 물어보세요.',
       '',
-      '_자유로운 한국어 대화를 원하시면 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결해 보세요._',
+      '_자유로운 한국어 심층 상담을 원하시면 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결해 보세요._',
+    ].join('\n');
+  } else if (/패시브.*(?:초기화|되돌리|잘못|지우|취소|환불)|(?:초기화|리스펙).*(?:어떻게|어디|골드|npc)/i.test(q) && !/무기\s*세트|최적화|탐색/.test(q)) {
+    markdown = [
+      '**PoE 2 패시브 포인트 초기화(리스펙) 방법**',
+      '1. **마을의 "후드 쓴 자(The Hooded One)" NPC**에게 말을 걸어 **[패시브 스킬 환불]** 메뉴를 여세요. (1막 초반 퀘스트 완료 후 해금)',
+      '2. **골드만으로 언제든 초기화 가능:** 후회의 오브가 필요 없으며, 레벨이 높을수록 노드당 골드 비용이 늘어납니다.',
+      '3. **전직(어센던시) 노드도 환불 가능:** 일반 노드와 동일하게 골드로 환불할 수 있습니다. (단, 전직 클래스 자체 변경은 시련 재도전이 필요할 수 있음)',
+      '4. **팁:** 골드가 부족하면 쓰지 않는 희귀 장비를 분해 대신 상점에 **골드로 판매**해 빠르게 모으세요.',
+    ].join('\n');
+  } else if (/(?:어센던시|전직).*(?:언제|어떻게|어디|방법|해요|하나요|포인트|시련)/.test(q)) {
+    markdown = [
+      '**PoE 2 전직(어센던시) 해금 및 8포인트 획득 순서**',
+      '1. **1차 전직 (2포인트 · 2막 Lv.22+):** 2막 사막의 **세케마의 시련(Trial of the Sekhemas)** 1층을 클리어하면 첫 전직을 선택합니다.',
+      '2. **2차 전직 (4포인트 · 3막 Lv.38+):** 3막의 **카오스의 시련(Trial of Chaos)** 4단계를 완료해 2포인트를 추가합니다.',
+      '3. **3차 전직 (6포인트 · 엔드게임 Lv.60+):** 3층짜리 진(Djinn) 바르야(세케마) 또는 7~10단계 카오스의 시련을 클리어하세요.',
+      '4. **4차 전직 (8포인트 · 엔드게임 Lv.75+):** 4층 세케마 시련(자로흐 보스) 또는 10단계 카오스 시련 + 운명의 수호자 보스를 처치하면 최종 8포인트가 완성됩니다.',
+      '- 좌측 **공략 치트시트** 탭에서 세케마·카오스 시련 공략과 필수 유물 팁을 바로 볼 수 있습니다.',
+    ].join('\n');
+  } else if (/(?:스킬\s*젬|보조\s*젬|젬).*(?:어디서|얻|구하|끼우|장착|세공|홈|소켓|어떻게)/.test(q) && !/4l|5l|6l|링크\s*업|추천|최적화|비교/.test(q)) {
+    markdown = [
+      '**PoE 2 스킬 젬 · 보조 젬 장착 및 홈 늘리기**',
+      '1. **미가공 젬(Uncut Gem) 사용:** 사냥 중 드롭되는 **미가공 스킬 젬 / 보조 젬 / 정신력 젬**을 우클릭하면 원하는 스킬을 직접 골라 만들 수 있습니다.',
+      '2. **장비 홈이 아니라 스킬 자체에 보조 젬 장착:** PoE 2는 단축키 `G` 스킬 창에서 스킬 옆 빈 홈에 보조 젬을 바로 끼웁니다.',
+      '3. **보조 젬 홈 늘리기 (최대 5개 = 6링크):** 기본 2홈에서 시작하며, **하급 / 상급 / 완벽한 세공사의 오브(Jeweller\'s Orb)**를 스킬 젬에 사용해 3 → 4 → 5홈으로 확장합니다.',
+      '4. **주의:** 같은 이름의 보조 젬은 캐릭터 전체에서 원칙적으로 1개만 장착할 수 있습니다. (단, 젬링 리저네어 등 일부 예외)',
+    ].join('\n');
+  } else if (/거래소.*(?:어떻게|사용법|사는\s*법|사요|살\s*때|귓속말|즉시\s*구매)/.test(q)) {
+    markdown = [
+      '**PoE 2 공식 거래소 이용 방법 (초보자용)**',
+      '1. **공식 거래소 접속:** 한국 서버는 `poe.kakaogames.com/trade2`, 글로벌은 `pathofexile.com/trade2`에서 로그인 후 검색합니다.',
+      '2. **즉시 구매(비동기 거래소) 활용:** 즉시 구매 매물은 판매자가 오프라인이어도 골드 수수료를 내고 바로 구매할 수 있어 초보자에게 가장 편합니다.',
+      '3. **귓속말 거래:** 일반 매물의 **[직접 귓속말]** 버튼을 누르면 게임 채팅으로 자동 전송되며, 파티 초대가 오면 판매자 은신처로 이동해 화폐(엑잘/디바인)와 교환하세요.',
+      '4. **자동 검색 링크 만들기:** 좌측 **장비 쇼핑** 탭에서 예산과 부위만 고르면 내 빌드에 맞는 거래소 필터 링크를 1클릭으로 열어줍니다.',
+    ].join('\n');
+  } else if (/(?:디바인|신성한\s*오브|엑잘|카오스).*(?:비싸|시세|환율|가치|몇\s*엑잘|차이)/.test(q) && !/매물|조합|예산/.test(q)) {
+    const mRes = await runTool('search_poe2_knowledge', { topic: 'market' });
+    markdown = [
+      '**PoE 2 주요 화폐 가치 · 실시간 시세 비교**',
+      `- **현재 기준 시세:** ${mRes.summaryKo}`,
+      '- **가치 서열 (일반적):** **신성한 오브(디바인)** > **카오스 오브** > **엑잘티드 오브(엑잘)** (리그 시점에 따라 변동)',
+      '- 게임 내 **화폐 거래소(NPC 알바 등)**에서 골드 수수료만 내고 귓속말 없이 즉시 화폐끼리 환전할 수 있습니다.',
+      '- 자세한 24시간 변동률과 환율 계산기는 좌측 **감정 · 제작 · 시세 > 실시간 시세 · 환산** 탭에서 확인하세요.',
     ].join('\n');
   } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
     await explainDeaths();
@@ -545,10 +639,37 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '2. **치명타 확률 증가 + 치명타 피해 보너스 균형:** 투구·목걸이·반지·주얼에서 치확과 치피를 함께 챙기세요.',
       '3. **보조 젬 활용:** `초임계 치명타`·`불가피한 치명타` 등 치명타 보조 젬을 [내 빌드 > 스킬]에서 비교해 보세요.',
     ].join('\n');
+  } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
+    const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
+      ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
+    const objective = listingObjective(q);
+    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex$/) : null;
+    const result = await runTool('optimize_listing_combinations', {
+      ...(rate ? { divineRate: Number(rate[1]) } : {}),
+      budgetEx, objective,
+      ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
+    });
+    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
+    markdown = result.summaryKo;
+    if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
+  } else if (q.includes('[빌드 상담 선택 조건]') && store.pob2Report?.calculation.completeDpsAvailable === false && !store.pobPrecise?.view.available) {
+    const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
+    const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
+    const budgetMatch = userText.match(/budgetEx:\s*(\d+)/i);
+    const chosenGoal = goalMatch?.[1]?.trim() || '매핑+보스 밸런스';
+    const chosenDefense = defenseMatch?.[1]?.trim() || '균형 방어';
+    const budget = Math.max(10, Math.min(5000, Number(budgetMatch?.[1] ?? 80) || 80));
+    markdown = [
+      `선택하신 상담 조건(**${chosenGoal}** · **${chosenDefense}** · 예산 **${budget} 엑잘**)에 맞춘 **1.0 실행 가이드**를 정리했습니다.`,
+      `- **1순위 (스타터/트리):** 상단 **스타터 자동 비교**에서 **${chosenGoal}**에 맞는 1.0 인기 스타터를 먼저 비교해 보세요.`,
+      `- **2순위 (장비 쇼핑):** 좌측 **장비 쇼핑** 탭에서 예산 **${budget} 엑잘**을 입력하면 **${chosenDefense}** 중심의 공식 거래소 바로가기 검색 링크를 만들어 줍니다.`,
+      '- **3순위 (방어 세팅):** 원소 저항 75% → 카오스 저항 35%+ → 호신부(빙결·출혈·기절) 순서로 챙기세요.',
+      `- _실측 DPS·생존력 변화 비교를 원하시면 채팅창에 **"${budget}엑잘로 무기 맞춰줘"**처럼 입력해 바로 쇼핑 계획을 받아보세요._`,
+    ].join('\n');
   } else if (store.pob2Report?.calculation.completeDpsAvailable === false) {
     if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
       await explainDeaths();
-    } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영|세케마|심연|바알/.test(q)) {
+    } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영|세케마|심연|바알|아틀라스|엔드게임|지도/.test(q)) {
       await explainCheatsheet();
     } else if (/정신력|spirit/i.test(q)) {
       const bd = await runTool('get_calcs_breakdown', { section: 'all' });
@@ -594,19 +715,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           : metric.value !== null ? [scope, '이 값은 전체 캐릭터 DPS가 아닙니다.'].filter(Boolean).join(' ') : '',
       ].filter(Boolean).join('\n\n');
     }
-  } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
-    const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
-      ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
-    const objective = listingObjective(q);
-    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex$/) : null;
-    const result = await runTool('optimize_listing_combinations', {
-      ...(rate ? { divineRate: Number(rate[1]) } : {}),
-      budgetEx, objective,
-      ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
-    });
-    if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
-    markdown = result.summaryKo;
-    if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
   } else if (/(?:무기\s*세트\s*(?:i{1,2}|1|2)?|무기\s*(?:i{1,2}|1|2)(?:\b|만|쪽|은|는|을|를)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
     const onlySet2 = /(?:ii|2)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:ii|2)(?:는|을|를)?\s*(?:보스|수정|강화|최적)/i.test(q);
     const onlySet1 = /(?:^|\s)(?:i|1)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:i|1)(?:은|는|을|를)?\s*(?:맵|수정|강화|최적)/i.test(q) && !onlySet2;
@@ -1581,7 +1689,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     };
     await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = `현재 빌드 기준으로 **${wData.slotKo}** 부위의 옵션별 실측 DPS·EHP 가중치를 산출했습니다.\n\n가장 효율이 높은 옵션은 **${wData.weights[0]?.labelKo ?? '핵심 옵션'}**입니다. 아래 카드에서 공식 거래소 링크를 클릭하면 가중합 필터가 적용된 검색 페이지가 안전하게 열립니다.`;
-  } else if (/치트|보스|기믹|정복자|1\.0|컨텐츠|콘텐츠|균열|의식|탐험|환영/.test(q)) {
+  } else if (/치트|보스|기믹|정복자|1\.0|컨텐츠|콘텐츠|균열|의식|탐험|환영|아틀라스|엔드게임|지도|세케마|시련|바알|심연/.test(q)) {
     await explainCheatsheet();
   } else {
     const metric = /생존|방어|ehp|생명력|취약/.test(q) ? 'ehp' : 'dps';

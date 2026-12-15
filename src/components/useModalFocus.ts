@@ -1,0 +1,66 @@
+import { useEffect, type RefObject } from 'react';
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Moves focus into an open modal dialog, traps Tab / Shift+Tab inside it,
+ * and returns focus to the triggering element when the modal closes.
+ */
+export function useModalFocus(
+  open: boolean,
+  dialogRef: RefObject<HTMLElement | null>,
+  options?: { initialFocusRef?: RefObject<HTMLElement | null> },
+): void {
+  const initialFocusRef = options?.initialFocusRef;
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const raf = window.requestAnimationFrame(() => {
+      const preferred = initialFocusRef?.current;
+      if (preferred && preferred.isConnected) {
+        preferred.focus();
+      } else if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+        dialogRef.current.focus();
+      }
+    });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const container = dialogRef.current;
+      const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement,
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !container.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && (active === first || active === container)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', onKeyDown);
+      if (opener && opener.isConnected) {
+        opener.focus();
+      }
+    };
+  }, [open, dialogRef, initialFocusRef]);
+}

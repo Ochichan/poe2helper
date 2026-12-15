@@ -59,6 +59,9 @@ export interface PartySimulationResult {
   partyMaxHit: number;
   maxHitGainPct: number;
   allyEleResBonusPct: number;
+  allyFireResBonusPct: number;
+  allyColdResBonusPct: number;
+  allyLightningResBonusPct: number;
   allyMaxResBonusPct: number;
   totalSpiritReserved: number;
   memberSpiritSummaries: PartyMemberSpiritSummary[];
@@ -329,7 +332,7 @@ export function simulatePartySynergy(input: {
       if (def.category === 'mark') activeMarks.add(id);
     }
     totalSpiritReserved += memberSpirit;
-    const budget = typeof m.spiritBudget === 'number' && Number.isFinite(m.spiritBudget) && m.spiritBudget > 0 ? m.spiritBudget : null;
+    const budget = typeof m.spiritBudget === 'number' && Number.isFinite(m.spiritBudget) && m.spiritBudget >= 0 ? m.spiritBudget : null;
     const overflow = budget !== null && memberSpirit > budget;
     memberSpiritSummaries.push({
       memberId: m.id,
@@ -374,8 +377,12 @@ export function simulatePartySynergy(input: {
 
   let dpsMult = 1;
   let ehpMult = 1;
-  let resBonus = 0;
-  let maxResBonus = 0;
+  let fireResBonus = 0;
+  let coldResBonus = 0;
+  let lightningResBonus = 0;
+  let fireMaxResBonus = 0;
+  let coldMaxResBonus = 0;
+  let lightningMaxResBonus = 0;
   const activeBuffs: PartyBuffDef[] = [];
   const pob2CustomModLines: string[] = [];
 
@@ -399,9 +406,35 @@ export function simulatePartySynergy(input: {
     const scale = def.category === 'aura' ? 1 + auraPct / 100 : 1;
     dpsMult *= 1 + (def.dpsMultiplier - 1) * scale;
     ehpMult *= 1 + (def.ehpMultiplier - 1) * scale;
-    if (def.allyEleResPct) resBonus += Math.round(def.allyEleResPct * scale);
-    if (def.allyMaxEleResPct) maxResBonus += Math.round(def.allyMaxEleResPct * scale);
+    const isFireOnly = /Fire Resistance/i.test(def.pob2CustomModLine) && !/all Elemental/i.test(def.pob2CustomModLine);
+    const isColdOnly = /Cold Resistance/i.test(def.pob2CustomModLine) && !/all Elemental/i.test(def.pob2CustomModLine);
+    const isLightOnly = /Lightning Resistance/i.test(def.pob2CustomModLine) && !/all Elemental/i.test(def.pob2CustomModLine);
+    if (def.allyEleResPct) {
+      const scaled = Math.round(def.allyEleResPct * scale);
+      if (isFireOnly) fireResBonus += scaled;
+      else if (isColdOnly) coldResBonus += scaled;
+      else if (isLightOnly) lightningResBonus += scaled;
+      else {
+        fireResBonus += scaled;
+        coldResBonus += scaled;
+        lightningResBonus += scaled;
+      }
+    }
+    if (def.allyMaxEleResPct) {
+      const scaledMax = Math.round(def.allyMaxEleResPct * scale);
+      if (isFireOnly) fireMaxResBonus += scaledMax;
+      else if (isColdOnly) coldMaxResBonus += scaledMax;
+      else if (isLightOnly) lightningMaxResBonus += scaledMax;
+      else {
+        fireMaxResBonus += scaledMax;
+        coldMaxResBonus += scaledMax;
+        lightningMaxResBonus += scaledMax;
+      }
+    }
   }
+
+  const resBonus = Math.min(fireResBonus, coldResBonus, lightningResBonus);
+  const maxResBonus = Math.min(fireMaxResBonus, coldMaxResBonus, lightningMaxResBonus);
 
   const partyDps = Math.round(soloDps * dpsMult);
   const partyEhp = Math.round(soloEhp * ehpMult);
@@ -419,6 +452,9 @@ export function simulatePartySynergy(input: {
     partyMaxHit,
     maxHitGainPct: soloMaxHit > 0 ? Number((((partyMaxHit - soloMaxHit) / soloMaxHit) * 100).toFixed(1)) : 0,
     allyEleResBonusPct: resBonus,
+    allyFireResBonusPct: fireResBonus,
+    allyColdResBonusPct: coldResBonus,
+    allyLightningResBonusPct: lightningResBonus,
     allyMaxResBonusPct: maxResBonus,
     totalSpiritReserved,
     memberSpiritSummaries,

@@ -1,4 +1,5 @@
 import { campaignFactsForZone, localizedExit } from '../data/campaignFacts';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Download, MapPin, Pencil, Plus, Share2, Sparkles } from 'lucide-react';
 import { ZoneElapsed } from '../components/LiveClock';
@@ -75,7 +76,15 @@ function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: A
           {step.completed && <Check size={13} />} {step.rewardBadge} · {step.titleKo}
         </button>,
       )}</div>}
-      {guide.sourceUrl && <a className="campaign-guide-source" href={guide.sourceUrl} target="_blank" rel="noreferrer">구역 자료 ↗</a>}
+      {guide.sourceUrl && (
+        <button
+          type="button"
+          className="link-btn campaign-guide-source"
+          onClick={() => void openAllowedExternalUrl(guide.sourceUrl!)}
+        >
+          구역 자료 ↗
+        </button>
+      )}
     </div>
   );
 }
@@ -363,7 +372,14 @@ export function CampaignView({ store }: CampaignViewProps) {
 
           {preview && <aside className="panel panel-body campaign-preview" aria-label={`${selectedAct}막 미리보기`}>
             <h2 className="panel-title">{selectedAct}막 동선 공개 현황</h2>
-            <p>{preview.text}</p><a className="campaign-guide-source" href={preview.sourceUrl} target="_blank" rel="noreferrer">발표 자료 ↗</a>
+            <p>{preview.text}</p>
+            <button
+              type="button"
+              className="link-btn campaign-guide-source"
+              onClick={() => void openAllowedExternalUrl(preview.sourceUrl)}
+            >
+              발표 자료 ↗
+            </button>
           </aside>}
           {zones.length > 0 && <section className="panel panel-body campaign-browser" aria-label="선택한 구역 안내">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -568,6 +584,16 @@ export function CampaignView({ store }: CampaignViewProps) {
               </div>
 
               <div className="atlas-chart-wrap panel-grow" style={{ padding: '10px 16px 8px' }}>
+                {chartRuns.length === 0 ? (
+                  <div className="empty-state-box" style={{ minHeight: 240 }}>
+                    <strong>아직 표시할 맵 사이클 기록이 없습니다.</strong>
+                    <span>
+                      {store.isDesktop
+                        ? '게임 자동 연동을 켜고 맵을 돌거나 위 장부에 회차를 추가하면 맵 사냥·은신처 막대 그래프가 자동으로 그려집니다.'
+                        : '위 [맵 회차 비용 · 덤프 수익 입력 장부]에 회차를 추가하거나 설정에서 체험 데이터를 켜면 그래프를 바로 확인할 수 있습니다.'}
+                    </span>
+                  </div>
+                ) : (
                 <svg viewBox="0 0 560 312" width="100%" style={{ display: 'block', height: 288 }} role="img" aria-label="맵 사냥과 은신처 정비 시간 누적 막대 그래프">
                   {yTicks.map((tickSec) => {
                     const y = Math.round(268 - (tickSec / yMaxSec) * 234);
@@ -617,6 +643,7 @@ export function CampaignView({ store }: CampaignViewProps) {
                     );
                   })}
                 </svg>
+                )}
               </div>
 
               <div className="panel-footer">

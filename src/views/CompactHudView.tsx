@@ -4,6 +4,7 @@ import { followedStage } from '../engine/guideRank';
 import { getNextGuideGem } from '../services/guideProgress';
 import { Flame, Maximize2, MapPin, NotebookText, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react';
 import { CommanderCountdown, ZoneElapsed } from '../components/LiveClock';
+import { parsePoe2RichText } from '../engine/buildCalcEngine';
 import { topDangers } from '../engine/cheatsheetEngine';
 import type { AppStore } from '../store/useAppStore';
 
@@ -80,7 +81,28 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             </div>
             <div className="hud-guide-gem hud-notice-text" role="group" aria-label="다음 장착 젬">
               <div className="hud-label">{stage ? stage.title : '다음 장착 젬'}</div>
-              <div className="hud-val" title={stage ? [stage.skills_note,stage.weapon_note,stage.armour_note,stage.ring_amulet_note].join(' · ') : nextGem ?? undefined}>{stage ? stage.skills_note+' · '+stage.weapon_note : nextGem ?? '대기 중인 젬 없음'}</div>
+              {(() => {
+                const stripRich = (text?: string) =>
+                  text ? parsePoe2RichText(text).map((seg) => seg.text).join('') : '';
+                const summaryLine = stage
+                  ? [stripRich(stage.skills_note), stripRich(stage.weapon_note)].filter(Boolean).join(' · ')
+                  : (nextGem ?? '대기 중인 젬 없음');
+                const fullTitle = stage
+                  ? [
+                      stripRich(stage.skills_note),
+                      stripRich(stage.weapon_note),
+                      stripRich(stage.armour_note),
+                      stripRich(stage.ring_amulet_note),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : (nextGem ?? undefined);
+                return (
+                  <div className="hud-val" title={fullTitle || undefined}>
+                    {summaryLine || '대기 중인 젬 없음'}
+                  </div>
+                );
+              })()}
             </div>
           </>
         ) : (

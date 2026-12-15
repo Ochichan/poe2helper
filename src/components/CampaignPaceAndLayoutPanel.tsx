@@ -30,22 +30,30 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
     if (act !== undefined) setSelectedAct(act);
   }, [act]);
   const [savedPb, setSavedPb] = useState<CampaignPbByAct>(() => loadCampaignPbSplits());
-  const [pbNotice, setPbNotice] = useState<string | null>(null);
+  const [pbNotice, setPbNotice] = useState<{ text: string; tone: 'jade' | 'gold' } | null>(null);
 
   const hints = useMemo(
     () => CAMPAIGN_LAYOUT_HINTS.filter((h) => h.act === selectedAct),
     [selectedAct],
   );
 
+  const leagueSessions = useMemo(
+    () =>
+      store.campaignSessions.filter(
+        (s) => !store.selectedLeague || !s.league || s.league === store.selectedLeague,
+      ),
+    [store.campaignSessions, store.selectedLeague],
+  );
+
   const effectivePb = useMemo(
-    () => deriveBestPbFromSessions(store.campaignSessions.slice(0, -1), savedPb),
-    [store.campaignSessions, savedPb],
+    () => deriveBestPbFromSessions(leagueSessions.slice(0, -1), savedPb),
+    [leagueSessions, savedPb],
   );
 
   const pace = useMemo(() => {
-    const activeSplits = store.campaignSessions.at(-1)?.splits ?? [];
+    const activeSplits = leagueSessions.at(-1)?.splits ?? [];
     return computeCampaignSplitPace({ splits: activeSplits, pbByAct: effectivePb });
-  }, [store.campaignSessions, effectivePb]);
+  }, [leagueSessions, effectivePb]);
 
   const handleSaveCurrentAsPb = () => {
     const next: CampaignPbByAct = { ...savedPb };
@@ -58,9 +66,13 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
         }
       }
     }
-    saveCampaignPbSplits(next);
-    setSavedPb(next);
-    setPbNotice(updated > 0 ? `막별 PB 기록 ${updated}개 구간을 저장했습니다.` : '갱신할 완료 구간이 아직 없습니다.');
+    if (updated > 0) {
+      saveCampaignPbSplits(next);
+      setSavedPb(next);
+      setPbNotice({ text: `막별 최고 기록(PB) ${updated}개 구간을 저장했습니다.`, tone: 'jade' });
+    } else {
+      setPbNotice({ text: '갱신할 완료 구간이 아직 없습니다. 위 캠페인 세션에 막 완료 시간을 먼저 기록해 주세요.', tone: 'gold' });
+    }
   };
 
   return (
@@ -163,17 +175,25 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
                 {pace.projectedTotalSec !== null ? ` · 현재 페이스 예상 ${formatDuration(pace.projectedTotalSec)}` : ''}
               </span>
               <button type="button" className="btn btn-sm" onClick={handleSaveCurrentAsPb}>
-                <Save size={12} /> 현재 기록 PB 저장
+                <Save size={12} /> 최고 기록(PB) 저장
               </button>
             </div>
           </div>
-          {pbNotice && <div role="status" className="panel-hint" style={{ marginBottom: 6, color: 'var(--jade)' }}>{pbNotice}</div>}
+          {pbNotice && (
+            <div
+              role="status"
+              className="panel-hint"
+              style={{ marginBottom: 6, color: pbNotice.tone === 'jade' ? 'var(--jade)' : 'var(--gold)' }}
+            >
+              {pbNotice.text}
+            </div>
+          )}
           <table className="data-table compact" style={{ width: '100%' }}>
             <thead>
               <tr>
                 <th>구간</th>
                 <th className="right">목표 누적</th>
-                <th className="right">개인 PB</th>
+                <th className="right">개인 최고 기록(PB)</th>
                 <th className="right">현재 누적</th>
                 <th className="right">목표 대비</th>
                 <th>상태</th>

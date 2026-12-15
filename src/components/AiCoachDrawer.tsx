@@ -71,8 +71,8 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
           </div>
         </div>
 
-        <div className="ai-drawer-tabs" role="tablist" aria-label="AI 드로어 보기 전환">
-          <div className="segmented" style={{ flex: 1 }}>
+        <div className="ai-drawer-tabs">
+          <div className="segmented" role="tablist" aria-label="AI 드로어 보기 전환" style={{ flex: 1 }}>
             <button
               type="button"
               role="tab"

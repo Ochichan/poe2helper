@@ -770,7 +770,7 @@ fn valid_guide_segments(segments: &[&str]) -> bool {
                     && (c.is_alphanumeric()
                         || matches!(
                             c,
-                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\''
+                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\'' | ',' | ':'
                         ))
             })
         })
@@ -784,6 +784,7 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
                 || lower.ends_with(".filter")
                 || lower.ends_with(".pob")
                 || lower.ends_with(".xml")
+                || lower.ends_with(".wlp2")
         })
 }
 
@@ -917,10 +918,55 @@ fn guide_url(input: &str) -> Option<url::Url> {
                     && (6..=16).contains(&segments[1].len()));
             (ok, false)
         }
-        "gist.githubusercontent.com" => (
-            segments.len() >= 4 && segments[2].eq_ignore_ascii_case("raw"),
-            false,
-        ),
+        "gist.github.com" => {
+            if segments.len() >= 2
+                && !segments[0].is_empty()
+                && segments[0].len() <= 39
+                && !segments[0].starts_with('-')
+                && segments[0]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && (16..=40).contains(&segments[1].len())
+                && segments[1].bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                if segments.len() == 2
+                    || (segments.len() == 3 && segments[2].eq_ignore_ascii_case("raw"))
+                {
+                    return url::Url::parse(&format!(
+                        "https://gist.githubusercontent.com/{}/{}/raw",
+                        segments[0], segments[1]
+                    ))
+                    .ok();
+                }
+                if segments.len() >= 4
+                    && segments[2].eq_ignore_ascii_case("raw")
+                    && is_safe_raw_file_path(&segments)
+                {
+                    return url::Url::parse(&format!(
+                        "https://gist.githubusercontent.com/{}/{}/{}",
+                        segments[0],
+                        segments[1],
+                        segments[2..].join("/")
+                    ))
+                    .ok();
+                }
+            }
+            (false, false)
+        }
+        "gist.githubusercontent.com" => {
+            let valid_gist = segments.len() >= 3
+                && !segments[0].is_empty()
+                && segments[0].len() <= 39
+                && !segments[0].starts_with('-')
+                && segments[0]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && (16..=40).contains(&segments[1].len())
+                && segments[1].bytes().all(|b| b.is_ascii_hexdigit())
+                && segments[2].eq_ignore_ascii_case("raw");
+            let ok = valid_gist && (segments.len() == 3 || is_safe_raw_file_path(&segments));
+            (ok, false)
+        }
         "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
         "poe2db.tw" | "www.poe2db.tw" | "poe2.poedb.tw" => (
             segments.len() >= 2
@@ -928,6 +974,9 @@ fn guide_url(input: &str) -> Option<url::Url> {
                     || matches!(first_lower.as_str(), "builds" | "passive-skill-tree")),
             false,
         ),
+        "poe2wiki.net" | "www.poe2wiki.net" => {
+            (first_lower == "wiki" && segments.len() >= 2, false)
+        }
         "poe-vault.com" | "www.poe-vault.com" => {
             (first_lower == "poe2" && segments.len() >= 2, false)
         }
@@ -981,7 +1030,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
 
 fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
     let host = target.host_str()?.to_ascii_lowercase();
-    if host != "mobalytics.gg" && host != "www.mobalytics.gg" {
+    if host != "mobalytics.gg" && host != "www.mobalytics.gg" && host != "app.mobalytics.gg" {
         return None;
     }
     let segments: Vec<&str> = target.path().split('/').filter(|s| !s.is_empty()).collect();
@@ -1514,6 +1563,50 @@ mod guide_tests {
             .as_str(),
             "https://mobalytics.gg/poe-2/builds/waggle-impale-daggers-infiltrator"
         );
+        assert_eq!(
+            super::canonical_mobalytics_fallback(
+                &guide_url("https://app.mobalytics.gg/ko/poe-2/builds/spark").unwrap()
+            )
+            .unwrap()
+            .as_str(),
+            "https://app.mobalytics.gg/poe-2/builds/spark"
+        );
+        // v4: GitHub Gist rewrite & typed raw file allowlist + poe2wiki + maxroll api/pob
+        let gist_id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            guide_url(&format!("https://gist.github.com/waggle/{gist_id}"))
+                .unwrap()
+                .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw")
+        );
+        assert_eq!(
+            guide_url(&format!(
+                "https://gist.githubusercontent.com/waggle/{gist_id}/raw"
+            ))
+            .unwrap()
+            .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw")
+        );
+        assert_eq!(
+            guide_url(&format!(
+                "https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/char.build"
+            ))
+            .unwrap()
+            .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/char.build")
+        );
+        assert_eq!(
+            guide_url("https://www.poe2wiki.net/wiki/Spirit")
+                .unwrap()
+                .as_str(),
+            "https://www.poe2wiki.net/wiki/Spirit"
+        );
+        assert_eq!(
+            guide_url("https://maxroll.gg/poe2/api/pob/abc12345")
+                .unwrap()
+                .as_str(),
+            "https://maxroll.gg/poe2/api/pob/abc12345"
+        );
         for invalid in [
             "http://maxroll.gg/poe2/test",
             "https://maxroll.gg/poe/test",
@@ -1527,6 +1620,11 @@ mod guide_tests {
             "https://maxroll.gg/poe2/foo\\bar",
             "https://poe2.ninja/api/internal",
             "https://poe2db.tw/admin/status",
+            "https://gist.githubusercontent.com/user/id/raw/file.txt",
+            &format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/file.txt"),
+            &format!("https://gist.github.com/-baduser/{gist_id}"),
+            &format!("https://gist.githubusercontent.com/-baduser/{gist_id}/raw"),
+            "https://gist.github.com/waggle/not-a-hex-gist-id",
         ] {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }

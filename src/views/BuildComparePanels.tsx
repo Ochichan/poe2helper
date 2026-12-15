@@ -16,7 +16,8 @@ import { PinnedCalculations } from './build/PinnedCalculations';
 import { loadFullPob2Bundle, calculationVersionForPatchMode } from '../services/pob2DataLoader';
 import { withPobBuildState } from '../store/usePobPrecise';
 import type { PobOutputs } from '../types/pobPrecise';
-import { importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { encodePob2BuildCode } from '../engine/pob2Engine';
+import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
@@ -263,13 +264,14 @@ export function BuildComparePanel({ store }: PanelProps) {
       }
       const imported = await importUniversalBuildCode(resolved.codeText, bundle);
       if (!imported) {
+        if (await detectPoe1PobInput(resolved.codeText)) {
+          store.pushToast('crimson', 'PoE 1(PoB1) 빌드 코드', 'Path of Exile 1 코드입니다. Path of Exile 2(PoB2) 코드나 링크를 넣어 주세요.');
+          return;
+        }
         store.pushToast('crimson', '비교 대상 코드 오류', 'pobb.in · poe.ninja 링크, WLP2 또는 PoB2 코드를 확인해 주세요.');
         return;
       }
-      // Convert to WLP2 via encode or apply directly via vault/compare
-      const savedOk = store.setPob2CompareFromCode(
-        `WLP2:${btoa(unescape(encodeURIComponent(JSON.stringify(imported.state))))}`,
-      );
+      const savedOk = store.setPob2CompareFromCode(encodePob2BuildCode(imported.state));
       if (savedOk) {
         setCodeDraft('');
         store.pushToast('jade', '비교 기준 설정 완료', `${resolved.sourceLabel} · ${imported.state.buildName}`);

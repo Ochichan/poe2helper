@@ -46,8 +46,13 @@ import {
   findAllocatedNodesInRadius,
   findShortestPassivePath,
 } from '../engine/pob2Engine';
-import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
+import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import {
+  classifyDroppedOrPastedInput,
+  parseOfficialBuildJsonTolerant,
+  readDroppedTextFile,
+  safeKoreanFileName,
+} from '../engine/universalImport';
 import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
@@ -131,6 +136,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const presetDraft = BUILD_PRESETS.find((p) => p.id === presetDraftId) ?? BUILD_PRESETS[0];
   const [proposalTrayOpen, setProposalTrayOpen] = useState<boolean>(false);
   const [proposalTrayMode, setProposalTrayMode] = useState<'matrix' | 'cards'>('matrix');
+  const [confirmResetTree, setConfirmResetTree] = useState<boolean>(false);
+  const [confirmClearWsNodes, setConfirmClearWsNodes] = useState<boolean>(false);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -382,14 +389,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   // Global build undo/redo; skip editable inputs and open dialogs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key !== 'z' && key !== 'y') return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
         return;
       }
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector('[role="dialog"], dialog[open]')) return;
       const redo = key === 'y' || event.shiftKey;
       event.preventDefault();
       if (redo) {
@@ -432,10 +439,14 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     if (
       classified.kind === 'external_guide_url' ||
       classified.kind === 'maxroll_planner_url' ||
+      classified.kind === 'external_community_url' ||
+      classified.kind === 'external_trade_url' ||
       classified.kind === 'official_build' ||
       classified.kind === 'official_character_json' ||
       classified.kind === 'external_filter_site' ||
-      classified.kind === 'loot_filter'
+      classified.kind === 'loot_filter' ||
+      classified.kind === 'item_text' ||
+      classified.kind === 'guide_text'
     ) {
       window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: raw } }));
       setShareCodeDraft('');
@@ -444,12 +455,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     }
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
+      const targetInput = classified.extractedUrl ?? raw;
+      const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
       }
       const codeText = resolved.codeText;
+      const fetchedKind = classifyDroppedOrPastedInput({ text: codeText }).kind;
+      if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
+        window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: codeText } }));
+        setShareCodeDraft('');
+        setShareModalOpen(false);
+        return;
+      }
       let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
       try {
         res = await importUniversalBuildCode(codeText, bundle);
@@ -457,6 +476,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         res = null;
       }
       if (!res) {
+        if (await detectPoe1PobInput(codeText)) {
+          store.pushToast('crimson', 'PoE 1(PoB1) 빌드 코드', 'Path of Exile 1 코드입니다. Path of Exile 2(PoB2) 코드를 넣어 주세요.');
+          return;
+        }
         store.pushToast(
           'crimson',
           '빌드 코드 오류',
@@ -500,16 +523,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       store.pushToast('crimson', '.build 파일 읽기 실패', fullPath);
       return;
     }
-    const parsed = parseOfficialBuildJson(content);
+    const baseName = fullPath.split(/[\\/]/).pop();
+    const parsed = parseOfficialBuildJson(content) ?? parseOfficialBuildJsonTolerant(content, baseName)?.guide ?? null;
     if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '공식 PoE 2 .build 파일 내용을 확인해 주세요.');
+      store.pushToast('crimson', '.build JSON 형식 오류', '공식·외부 툴 PoE 2 .build 파일 내용을 확인해 주세요.');
       return;
     }
     requestReview(reviewGuide(parsed), () => {
       setPreviousGuide(guide);
       store.setOfficialBuildGuide(parsed);
       setSelectedIntervalIdx(0);
-      const baseName = fullPath.split(/[\\/]/).pop();
       if (baseName) setBuildFileName(baseName);
       store.pushToast('jade', '인게임 .build 파일 불러오기 완료', parsed.name);
     });
@@ -517,10 +540,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const handleUploadLocalBuildFile = async (file: File | null) => {
     if (!file) return;
-    const text = await file.text();
-    const parsed = parseOfficialBuildJson(text);
+    let text: string;
+    try {
+      text = await readDroppedTextFile(file);
+    } catch {
+      store.pushToast('crimson', '.build 파일 읽기 실패', '선택한 파일을 읽을 수 없습니다.');
+      return;
+    }
+    const parsed = parseOfficialBuildJson(text) ?? parseOfficialBuildJsonTolerant(text, file.name)?.guide ?? null;
     if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '올바른 공식 PoE 2 .build 파일이 아닙니다.');
+      store.pushToast('crimson', '.build JSON 형식 오류', '올바른 공식·외부 툴 PoE 2 .build 파일이 아닙니다.');
       return;
     }
     requestReview(reviewGuide(parsed), () => {
@@ -553,9 +582,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   };
 
   const handleImportBuildJson = () => {
-    const parsed = parseOfficialBuildJson(importDraft);
+    const parsed = parseOfficialBuildJson(importDraft) ?? parseOfficialBuildJsonTolerant(importDraft)?.guide ?? null;
     if (!parsed) {
-      store.pushToast('crimson', '.build JSON 형식 오류', '공식 PoE 2 .build 파일 내용을 확인해 주세요.');
+      store.pushToast('crimson', '.build JSON 형식 오류', '공식·외부 툴 PoE 2 .build 파일 내용을 확인해 주세요.');
       return;
     }
     requestReview(reviewGuide(parsed), () => {
@@ -1185,14 +1214,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       {store.buildSubTab === 'config' && bundle && (
         <>
           <BuildConfigPanel store={store} />
-          <details open={isExpert} className="panel panel-body">
-            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              PoB2 정밀 계산 세부 옵션 (전문가용)
-            </summary>
-            <div style={{ marginTop: 12 }}>
-              <PobConfigPanel store={store} />
-            </div>
-          </details>
+          {store.pobPrecise.view.available && (
+            <details open={isExpert} className="panel panel-body">
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                PoB2 정밀 계산 세부 옵션 (전문가용)
+              </summary>
+              <div style={{ marginTop: 12 }}>
+                <PobConfigPanel store={store} />
+              </div>
+            </details>
+          )}
         </>
       )}
       {store.buildSubTab === 'calcs' && bundle && (
@@ -1313,7 +1344,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       value={treeSearch}
                       onChange={(e) => setTreeSearch(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && treeSearchMatches.length > 0) {
+                        if (!e.nativeEvent.isComposing && e.key === 'Enter' && treeSearchMatches.length > 0) {
                           jumpToSearchMatch(searchMatchIdx);
                         }
                       }}
@@ -1382,18 +1413,36 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <Undo2 size={13} />
                     실행 취소
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      if (window.confirm('찍어둔 패시브 노드를 모두 초기화할까요? (실행 취소로 되돌릴 수 있습니다)')) {
-                        store.resetPob2PassiveTree();
-                      }
-                    }}
-                  >
-                    <RotateCcw size={13} />
-                    초기화
-                  </button>
+                  {confirmResetTree ? (
+                    <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => {
+                          store.resetPob2PassiveTree();
+                          setConfirmResetTree(false);
+                        }}
+                      >
+                        트리 초기화 확인
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConfirmResetTree(false)}
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setConfirmResetTree(true)}
+                    >
+                      <RotateCcw size={13} />
+                      초기화
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -1447,17 +1496,35 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   )}
                 </div>
                 {(wsNodes.set1.length > 0 || wsNodes.set2.length > 0 || (wsNodes.set3?.length ?? 0) > 0) && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => {
-                      if (window.confirm('무기 세트 전용 패시브 포인트를 모두 비울까요?')) {
-                        store.clearPob2WeaponSetNodes();
-                      }
-                    }}
-                  >
-                    무기 포인트 비우기
-                  </button>
+                  confirmClearWsNodes ? (
+                    <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => {
+                          store.clearPob2WeaponSetNodes();
+                          setConfirmClearWsNodes(false);
+                        }}
+                      >
+                        세트 포인트 비우기
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConfirmClearWsNodes(false)}
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setConfirmClearWsNodes(true)}
+                    >
+                      무기 포인트 비우기
+                    </button>
+                  )
                 )}
               </div>
 
@@ -2096,7 +2163,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           <>
                             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
                               {activeNode.stats.length > 0 ? (
-                                activeNode.stats.slice(0, 5).map((s, idx) => <div key={idx}>• {localizePoe2StatKo(s)}</div>)
+                                activeNode.stats.map((s, idx) => <div key={idx}>• {localizePoe2StatKo(s)}</div>)
                               ) : (
                                 <div>스타팅 또는 연결 거점 노드입니다.</div>
                               )}

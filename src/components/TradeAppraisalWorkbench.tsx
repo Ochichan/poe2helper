@@ -52,6 +52,7 @@ import {
   type AppraisalQueueSummary,
 } from '../engine/appraisalQueue';
 import {
+  APP_SHORTCUTS_CHANGED_EVENT,
   loadAppShortcutConfig,
   saveAppShortcutConfig,
   SHORTCUT_ACTION_LABELS_KO,
@@ -395,15 +396,32 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     [dictionary, slotOverride, store],
   );
 
-  // Re-parse mods once full dictionary finishes loading
+  // Hydrate Trade2 stat IDs once dictionary loads asynchronously WITHOUT wiping user-edited draft filters.
+  const prevDictRef = useRef(dictionary);
   useEffect(() => {
-    if (dictionary && rawText.trim()) {
-      setDraft((prev) => parseItemForTradeQuery(rawText, {
+    if (!dictionary || prevDictRef.current === dictionary || !rawText.trim()) return;
+    prevDictRef.current = dictionary;
+    setDraft((prev) => {
+      const fresh = parseItemForTradeQuery(rawText, {
         dictionary,
         rollMarginPct: prev?.rollMarginPct ?? 85,
         securableOnly: prev?.securableOnly ?? true,
-      }));
-    }
+      });
+      if (!prev || !fresh) return fresh ?? prev;
+      return {
+        ...fresh,
+        ilvlMin: prev.ilvlMin,
+        corrupted: prev.corrupted,
+        securableOnly: prev.securableOnly,
+        rollMarginPct: prev.rollMarginPct,
+        mods: fresh.mods.map((m, idx) => {
+          const old = prev.mods[idx];
+          return old && old.text === m.text
+            ? { ...m, enabled: old.enabled, minValue: old.minValue }
+            : m;
+        }),
+      };
+    });
   }, [dictionary, rawText]);
 
   // Evaluate PoB2 build delta whenever rawText or slot changes
@@ -520,6 +538,43 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       }),
     [buildDelta, priceBand, uniqueRefEx, store.reforgeEval?.eligible],
   );
+
+  // Patch matching dump queue entry whenever build delta or live price band finishes evaluating.
+  useEffect(() => {
+    if (!rawText.trim()) return;
+    const estEx = priceBand?.medianEx ?? uniqueRefEx ?? null;
+    const hasDps = buildDelta && !buildDelta.error;
+    if (estEx === null && !hasDps) return;
+    const divineRate =
+      store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
+    setDumpQueue((prev) => {
+      const idx = prev.findIndex((entry) => entry.rawText === rawText);
+      if (idx < 0) return prev;
+      const cur = prev[idx];
+      const nextTier = estEx !== null ? classifyDumpTier(estEx, divineRate) : cur.tier;
+      const nextDps = hasDps ? buildDelta.dpsDeltaPct : cur.dpsDeltaPct;
+      const nextEhp = hasDps ? buildDelta.ehpDeltaPct : cur.ehpDeltaPct;
+      if (
+        cur.estimatedEx === estEx &&
+        cur.tier === nextTier &&
+        cur.verdict === verdict.verdict &&
+        cur.dpsDeltaPct === nextDps &&
+        cur.ehpDeltaPct === nextEhp
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      next[idx] = {
+        ...cur,
+        estimatedEx: estEx,
+        tier: nextTier,
+        verdict: verdict.verdict,
+        dpsDeltaPct: nextDps,
+        ehpDeltaPct: nextEhp,
+      };
+      return sortDumpTabQueue(next);
+    });
+  }, [rawText, priceBand, uniqueRefEx, buildDelta, verdict.verdict, store.marketRates.items]);
 
   const currentQuery = useMemo(() => (draft ? serializeTrade2QueryPayload(draft) : null), [draft]);
   const browserUrl = useMemo(
@@ -1187,7 +1242,10 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                       </thead>
                       <tbody>
                         {dumpQueue.map((entry) => {
-                          const tierMeta = DUMP_TIER_LABELS[entry.tier];
+                          const isPending = entry.estimatedEx === null && entry.dpsDeltaPct === null;
+                          const tierMeta = isPending
+                            ? { labelKo: '감정 대기', tagClass: 'tag-quiet' }
+                            : DUMP_TIER_LABELS[entry.tier];
                           return (
                             <tr key={entry.id}>
                               <td>
@@ -1207,7 +1265,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                                 {entry.ehpDeltaPct !== null ? `${fmtSigned(entry.ehpDeltaPct)}%` : '—'}
                               </td>
                               <td className="right num">
-                                {entry.estimatedEx !== null ? `${entry.estimatedEx.toLocaleString()} Ex` : '—'}
+                                {entry.estimatedEx !== null ? `${entry.estimatedEx.toLocaleString()} 엑잘` : '—'}
                               </td>
                               <td className="right">
                                 <button
@@ -1226,7 +1284,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     </table>
                   </div>
                 )}
-                <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border)' }}>
+                <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border-subtle)' }}>
                   <BulkTriageAndShortcutBar store={store} uniqueSnapshot={uniqueSnapshot} onLoadItem={applyItemText} />
                 </div>
               </details>
@@ -1249,6 +1307,12 @@ function BulkTriageAndShortcutBar({
 }) {
   const [bulkDumpDraft, setBulkDumpDraft] = useState('');
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
+
+  useEffect(() => {
+    const sync = () => setShortcutCfg(loadAppShortcutConfig());
+    window.addEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+  }, []);
 
   const coreBases = useMemo(
     () =>

@@ -80,7 +80,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 
   let candidate = trimmed;
   if (
-    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.githubusercontent\.com|raw\.githubusercontent\.com|github\.com)\//i.test(
+    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.github\.com|gist\.githubusercontent\.com|raw\.githubusercontent\.com|github\.com)\//i.test(
       candidate,
     )
   ) {
@@ -136,17 +136,22 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
   }
 
   if (host === 'maxroll.gg') {
-    const pobIdx =
-      parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob'
-        ? 2
-        : /^[a-z]{2}(?:-[a-z]{2})?$/i.test(parts[0]) && parts[1]?.toLowerCase() === 'poe2' && parts[2]?.toLowerCase() === 'pob'
-          ? 3
-          : -1;
-    if (pobIdx > 0 && parts[pobIdx] && SHARE_ID_RE.test(parts[pobIdx])) {
-      return {
-        rawUrl: `https://maxroll.gg/poe2/pob/${parts[pobIdx]}`,
-        sourceLabel: 'Maxroll PoB 링크',
-      };
+    const offset = /^[a-z]{2}(?:-[a-z]{2})?$/i.test(parts[0]) ? 1 : 0;
+    if (parts[offset]?.toLowerCase() === 'poe2') {
+      // /poe2/pob/<id> or /poe2/api/pob/<id> (with optional locale prefix)
+      const isDirectPob = parts[offset + 1]?.toLowerCase() === 'pob';
+      const isApiPob =
+        parts[offset + 1]?.toLowerCase() === 'api' && parts[offset + 2]?.toLowerCase() === 'pob';
+      const id = isDirectPob ? parts[offset + 2] : isApiPob ? parts[offset + 3] : undefined;
+      if (id && SHARE_ID_RE.test(id)) {
+        return {
+          rawUrl: isApiPob
+            ? `https://maxroll.gg/poe2/api/pob/${id}`
+            : `https://maxroll.gg/poe2/pob/${id}`,
+          fallbackUrl: isApiPob ? `https://maxroll.gg/poe2/pob/${id}` : undefined,
+          sourceLabel: 'Maxroll PoB 링크',
+        };
+      }
     }
   }
 
@@ -186,19 +191,46 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
-  if (host === 'gist.githubusercontent.com' && parts.length >= 4 && parts[2].toLowerCase() === 'raw') {
+  // Auto-convert gist.github.com/<user>/<gist_id> (or /<id>/raw) to gist.githubusercontent.com raw
+  if (
+    host === 'gist.github.com' &&
+    parts.length >= 2 &&
+    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(parts[0]) &&
+    /^[a-f0-9]{16,40}$/i.test(parts[1]) &&
+    (parts.length === 2 ||
+      (parts.length === 3 && parts[2].toLowerCase() === 'raw') ||
+      (parts.length >= 4 &&
+        parts[2].toLowerCase() === 'raw' &&
+        /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1])))
+  ) {
+    const rawSuffix =
+      parts.length >= 3 && parts[2].toLowerCase() === 'raw' ? parts.slice(2).join('/') : 'raw';
+    return {
+      rawUrl: `https://gist.githubusercontent.com/${parts[0]}/${parts[1]}/${rawSuffix}`,
+      sourceLabel: 'GitHub Gist 파일',
+    };
+  }
+
+  if (
+    host === 'gist.githubusercontent.com' &&
+    parts.length >= 3 &&
+    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(parts[0]) &&
+    /^[a-f0-9]{16,40}$/i.test(parts[1]) &&
+    parts[2].toLowerCase() === 'raw' &&
+    (parts.length === 3 || /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1]))
+  ) {
     return {
       rawUrl: `https://gist.githubusercontent.com/${parts.join('/')}`,
       sourceLabel: 'GitHub Gist 파일',
     };
   }
 
-  // Auto-convert github.com/<owner>/<repo>/blob/<ref>/<path>.(build|filter|pob|xml) to raw.githubusercontent.com!
+  // Auto-convert github.com/<owner>/<repo>/blob/<ref>/<path>.(build|filter|pob|xml|wlp2) to raw.githubusercontent.com!
   if (
     host === 'github.com' &&
     parts.length >= 5 &&
     parts[2].toLowerCase() === 'blob' &&
-    /\.(?:build|xml|filter|pob)$/i.test(parts[parts.length - 1])
+    /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1])
   ) {
     return {
       rawUrl: `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts.slice(3).join('/')}`,
@@ -209,7 +241,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
   if (
     host === 'raw.githubusercontent.com' &&
     parts.length >= 4 &&
-    /\.(?:build|xml|filter|pob)$/i.test(parts[parts.length - 1])
+    /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1])
   ) {
     return {
       rawUrl: `https://raw.githubusercontent.com/${parts.join('/')}`,

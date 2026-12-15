@@ -914,6 +914,11 @@ export function useAiCoachSlice({
           res,
           deletedAiProposalIdsRef.current,
         );
+        patchAssistant({
+          ...cleanedResult,
+          status: cleanedResult.status ?? 'done',
+          statusNote: undefined,
+        });
         return {
           ...assistantSeed,
           ...cleanedResult,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -17,6 +17,7 @@ import { openAllowedExternalUrl } from '../services/aiBridge';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 interface AiConnectionModalProps {
   store: AppStore;
@@ -28,8 +29,18 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
   const [anthropicKeyDraft, setAnthropicKeyDraft] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [errorKo, setErrorKo] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   useDismiss(store.aiConnectionModalOpen, () => store.setAiConnectionModalOpen(false), null);
+  useModalFocus(store.aiConnectionModalOpen, modalRef);
+
+  useEffect(() => {
+    if (!store.aiConnectionModalOpen) {
+      setOpenaiKeyDraft('');
+      setAnthropicKeyDraft('');
+      setErrorKo(null);
+    }
+  }, [store.aiConnectionModalOpen]);
 
   if (!store.aiConnectionModalOpen) return null;
 
@@ -95,7 +106,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
         if (e.target === e.currentTarget) store.setAiConnectionModalOpen(false);
       }}
     >
-      <div className="modal-card ai-conn-modal">
+      <div className="modal-card ai-conn-modal" ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             <KeyRound size={15} style={{ color: 'var(--gold)' }} />
@@ -393,6 +404,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     type="password"
+                    aria-label="OpenAI API 키"
                     className="input mono"
                     style={{ flex: 1, fontSize: 12 }}
                     placeholder={auth.desktopRuntime ? 'sk-proj-...' : '데스크톱 앱에서 안전하게 저장'}
@@ -440,6 +452,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     type="password"
+                    aria-label="Anthropic Claude API 키"
                     className="input mono"
                     style={{ flex: 1, fontSize: 12 }}
                     placeholder={auth.desktopRuntime ? 'sk-ant-...' : '데스크톱 앱에서 안전하게 저장'}

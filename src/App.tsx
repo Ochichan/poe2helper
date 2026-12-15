@@ -45,6 +45,13 @@ function Workspace() {
     }
   }, [store.aiTreeJumpRequest]);
 
+  // Mirror display preferences to <html> so modals, portals, and CompactHudView inherit font scale and density.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.fontScale = store.displayPrefs.fontScale;
+    document.documentElement.dataset.density = store.displayPrefs.density;
+  }, [store.displayPrefs.fontScale, store.displayPrefs.density]);
+
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {

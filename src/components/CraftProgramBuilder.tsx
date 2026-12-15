@@ -122,7 +122,15 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   const [nodes, setNodes] = useState<CraftProgramNode[]>(() =>
     buildPresetNodes('omen_whittling_loop', PROGRAM_META.omen_whittling_loop.defaultMaxIter),
   );
-  const [trials, setTrials] = useState(400);
+  const [trialsDraft, setTrialsDraft] = useState('400');
+  const trials = (() => {
+    const n = Math.trunc(Number(trialsDraft));
+    return Number.isFinite(n) && n >= 100 ? Math.min(5000, n) : 400;
+  })();
+  const currentBase = useMemo(() => db.bases.find((b) => b.id === baseId), [db.bases, baseId]);
+  const isSpecialBase = Boolean(
+    currentBase && ['Flask', 'Charm', 'Jewel', 'Waystone'].includes(currentBase.slot),
+  );
   const [buyMarketEx, setBuyMarketEx] = useState('120');
   const [dpsGainPct, setDpsGainPct] = useState('12');
   const [simResult, setSimResult] = useState<CraftProgramResult | null>(null);
@@ -329,16 +337,23 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             <label style={{ fontSize: 12 }}>
               시행 횟수 (100~5000){' '}
               <input
-                className="input"
+                className="input num"
                 style={{ width: 76 }}
                 type="number"
                 min={100}
                 max={5000}
-                value={trials}
-                onChange={(e) => setTrials(Math.max(100, Number(e.target.value) || 400))}
+                value={trialsDraft}
+                onChange={(e) => setTrialsDraft(e.target.value)}
+                onBlur={() => setTrialsDraft(String(trials))}
               />
             </label>
-            <button type="button" className="btn btn-sm btn-primary" disabled={simRunning || targetModIds.length === 0} onClick={() => void runSimulation()}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={simRunning || targetModIds.length === 0 || isSpecialBase}
+              title={isSpecialBase ? '플라스크·호신부·주얼·경로석 베이스는 조건부 희귀 루프를 지원하지 않습니다.' : undefined}
+              onClick={() => void runSimulation()}
+            >
               <Play size={13} /> {simRunning ? '계산 중…' : '조건부 시뮬레이션 실행'}
             </button>
             {simRunning && (
@@ -360,11 +375,15 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
               <Upload size={13} /> 불러오기
             </button>
           </div>
-          {targetModIds.length === 0 && (
+          {isSpecialBase ? (
+            <div className="panel-hint" style={{ fontSize: 11.5 }}>
+              플라스크·호신부·주얼·경로석은 희귀 제작 루프 대상이 아닙니다. 일반 무기·방어구·장신구 베이스에서 사용해 주세요.
+            </div>
+          ) : targetModIds.length === 0 ? (
             <div className="panel-hint" style={{ fontSize: 11.5 }}>
               통합 DB에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
             </div>
-          )}
+          ) : null}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
@@ -386,7 +405,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             <div className="panel-hint" style={{ fontSize: 11 }}>
               현재 베이스 풀({derivedPool.poolSize}개 모드) 실척도 자동 동기화 (사전 {derivedPool.priorWeight} / 전체 {derivedPool.poolWeight})
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, fontSize: 11.5 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 6, fontSize: 11.5 }}>
               <label>
                 사전 가중치
                 <input className="input" value={calPriorWeight} onChange={(e) => setCalPriorWeight(e.target.value)} />
@@ -427,20 +446,20 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
                 <input className="input" style={{ width: 64 }} value={dpsGainPct} onChange={(e) => setDpsGainPct(e.target.value)} />
               </label>
             </div>
-            <div style={{ fontSize: 12, fontWeight: 600, color: craftVsBuy.verdict === 'craft_clear' ? 'var(--jade)' : craftVsBuy.verdict === 'buy_clear' ? 'var(--crimson)' : 'var(--gold)' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: craftVsBuy.verdict === 'craft_clear' ? 'var(--jade)' : craftVsBuy.verdict === 'buy_clear' ? '#f08080' : 'var(--gold)' }}>
               {craftVsBuy.headlineKo}
             </div>
+            {(craftVsBuy.dpsGainPerExCraft !== null || craftVsBuy.dpsGainPerExBuy !== null) && (
+              <div className="panel-hint mono" style={{ fontSize: 11.5 }}>
+                엑잘당 공격력 효율: 제작 {craftVsBuy.dpsGainPerExCraft !== null ? `+${craftVsBuy.dpsGainPerExCraft.toFixed(3)}%/엑잘` : '—'} · 구매 {craftVsBuy.dpsGainPerExBuy !== null ? `+${craftVsBuy.dpsGainPerExBuy.toFixed(3)}%/엑잘` : '—'}
+              </div>
+            )}
             {simResult && (
               <div className="panel-hint mono" style={{ fontSize: 11.5 }}>
-                기대 {simResult.expectedCostEx ?? '—'} 엑잘 · 절반(P50) {simResult.p50CostEx ?? '—'} 엑잘 · 상위 10%(P90) {simResult.p90CostEx ?? '—'} 엑잘 · 95% 신뢰 구간 [{(simResult.confidence95.low * 100).toFixed(1)}%, {(simResult.confidence95.high * 100).toFixed(1)}%]
+                기대 {simResult.expectedCostEx ?? '—'} 엑잘 · 절반(50%) {simResult.p50CostEx ?? '—'} 엑잘 · 운이 나쁠 때(90%) {simResult.p90CostEx ?? '—'} 엑잘 · 95% 신뢰 구간 [{(simResult.confidence95.low * 100).toFixed(1)}%, {(simResult.confidence95.high * 100).toFixed(1)}%]
               </div>
             )}
           </div>
-          {targetModIds.length === 0 && (
-            <div className="panel-hint" style={{ fontSize: 11.5 }}>
-              통합 DB에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
-            </div>
-          )}
         </div>
 
         {statusMsg && <div role="status" className="panel-hint">{statusMsg}</div>}

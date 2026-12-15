@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, Lock, LogOut, Server, UserPlus, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 interface AuthModalProps {
   store: AppStore;
@@ -17,8 +18,10 @@ export function AuthModal({ store }: AuthModalProps) {
   const [starterBuild, setStarterBuild] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   useDismiss(store.authModalOpen, () => store.setAuthModalOpen(false), null);
+  useModalFocus(store.authModalOpen, modalRef);
 
   useEffect(() => {
     if (store.authModalOpen) {
@@ -75,7 +78,7 @@ export function AuthModal({ store }: AuthModalProps) {
         if (e.target === e.currentTarget) store.setAuthModalOpen(false);
       }}
     >
-      <div className="modal-card">
+      <div className="modal-card" ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             {store.squadUser ? (

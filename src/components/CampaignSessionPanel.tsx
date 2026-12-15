@@ -36,7 +36,11 @@ export function CampaignSessionPanel({ store }: { store: AppStore }) {
           </div>
         )}
         {sessions.length === 0 && (
-          <p className="panel-hint">Client.txt에서 첫 유효 캠페인 구역 진입을 기다리는 중입니다.</p>
+          <p className="panel-hint">
+            {store.isDesktop
+              ? '게임 자동 연동(로그 감시)을 켜고 캠페인 구역에 진입하면 구간별 소요 시간이 자동으로 기록됩니다.'
+              : '캠페인 구간 자동 기록은 데스크톱 앱에서 게임 자동 연동을 켰을 때 지원됩니다.'}
+          </p>
         )}
         {sessions.map((session) => (
           <details key={session.id} className="sub-card">
@@ -57,7 +61,10 @@ export function CampaignSessionPanel({ store }: { store: AppStore }) {
                   style={{ display: 'grid', gridTemplateColumns: '1fr 100px 110px', gap: 8, alignItems: 'center' }}
                 >
                   <span>
-                    {split.zone} <small className="panel-hint">{split.kind}</small>
+                    {split.zone}{' '}
+                    <small className="panel-hint">
+                      {split.kind === 'campaign' ? '캠페인' : split.kind === 'town' ? '마을' : split.kind === 'hideout' ? '은신처' : split.kind}
+                    </small>
                   </span>
                   <span className="num">{formatDuration(split.correctedElapsedSec ?? split.elapsedSec)}</span>
                   <input
@@ -66,9 +73,12 @@ export function CampaignSessionPanel({ store }: { store: AppStore }) {
                     min={0}
                     value={split.correctedElapsedSec ?? split.elapsedSec}
                     aria-label={`${split.zone} 수동 보정 초`}
-                    onChange={(event) =>
-                      store.correctCampaignSessionSplit(session.id, split.id, Number(event.target.value))
-                    }
+                    onChange={(event) => {
+                      const val = Number(event.target.value);
+                      if (event.target.value !== '' && Number.isFinite(val) && val >= 0) {
+                        store.correctCampaignSessionSplit(session.id, split.id, Math.round(val));
+                      }
+                    }}
                   />
                 </label>
               ))}

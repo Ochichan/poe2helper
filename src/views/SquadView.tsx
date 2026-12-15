@@ -6,6 +6,7 @@ import { isCompleteBuildState } from '../engine/buildStateGuard';
 import { useMemo, useState } from 'react';
 import { Activity, Check, Copy, Download, Plus, RefreshCw, Server, Share2, Users } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
+import { formatAscendancyKo, formatClassKo } from '../data/curatedCommunityCatalog';
 import { analyzeSquadSynergy } from '../engine/squadSynergy';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -141,7 +142,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
     await store.publishSharedItem(
       'snapshot',
       pob.buildName || '내 빌드 스냅샷',
-      `${pob.classId} · ${pob.ascendancyId} Lv.${pob.level} · ${activeSkill?.nameKo ?? ''}`,
+      `${formatClassKo(pob.classId)} · ${formatAscendancyKo(pob.ascendancyId)} Lv.${pob.level}${activeSkill?.nameKo ? ` · ${activeSkill.nameKo}` : ''}`,
       {
         pob2State: pob,
         spiritPlan: fromCharacter('내 빌드', pob, store.pobPrecise?.view),
@@ -234,7 +235,11 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
       </nav>
 
       {subTab === 'hub' ? (
-        <CommunityHubPanel store={store} initialSearchQuery={hubStarterQuery} />
+        <CommunityHubPanel
+          store={store}
+          initialSearchQuery={hubStarterQuery}
+          onConsumeInitialQuery={() => setHubStarterQuery('')}
+        />
       ) : subTab === 'meta' ? (
         <MetaDemandPanel store={store} />
       ) : subTab === 'squad' ? (
@@ -272,9 +277,10 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     }}
                   >
                     <span>현재 게임 구역: <strong>{store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone}</strong></span>
-                    <span className="num">Lv.{store.characterLevel ?? store.pob2State?.level ?? 1}</span>
+                    <span className="num">Lv.{store.characterLevel || store.pob2State?.level || 1}</span>
                   </div>
                 )}
+                <div className="table-x-scroll">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -323,6 +329,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     )}
                   </tbody>
                 </table>
+                </div>
               </section>
 
               <section className="panel stretch-panel" style={{ flex: 1 }}>
@@ -622,11 +629,12 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       type="button"
                       className="btn btn-sm"
                       onClick={() => {
-                        setHubStarterQuery(st.classKo.split('·')[0].trim());
+                        const query = st.track === 'C' ? '머서너리' : st.classKo.split('·')[0].trim();
+                        setHubStarterQuery(query);
                         setSubTab('hub');
                       }}
                     >
-                      커뮤니티 빌드 보기
+                      {st.track === 'C' ? '대체 빌드 보기' : '커뮤니티 빌드 보기'}
                     </button>
                   </div>
                 </div>

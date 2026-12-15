@@ -118,18 +118,29 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                     <div
                       key={entry.id}
                       className="death-pending-row"
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isTarget}
                       style={{
                         cursor: 'pointer',
-                        background: isTarget ? 'var(--gold-bg)' : undefined,
+                        background: isTarget ? 'var(--gold-dim)' : undefined,
                         borderRadius: 5,
                         padding: '4px 6px',
                       }}
                       onClick={() => setSelectedPendingId(entry.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedPendingId(entry.id);
+                        }
+                      }}
                     >
                       <span className="mono">{entry.timestamp}</span>
-                      <span className="cell-strong">{entry.zone}</span>
+                      <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        {entry.zone}
+                        {isTarget && <span className="tag tag-gold">분류 대상</span>}
+                      </span>
                       <span className="meta-chip">{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
-                      {isTarget && <span className="tag tag-gold">분류 대상</span>}
                       <button
                         type="button"
                         className="pin-btn"
@@ -274,13 +285,19 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">사망 로그</h2>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <span className="panel-hint">
-              {store.logWatchActive ? '게임 자동 연동 중 — 사망 시 자동 기록됩니다' : '게임 자동 연동을 켜면 사망 시 자동 기록됩니다'}
-            </span>
-            {!store.logWatchActive && (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
-                게임 자동 연동 켜기
-              </button>
+            {store.isDesktop ? (
+              <>
+                <span className="panel-hint">
+                  {store.logWatchActive ? '게임 자동 연동 중 — 사망 시 자동 기록됩니다' : '게임 자동 연동을 켜면 사망 시 자동 기록됩니다'}
+                </span>
+                {!store.logWatchActive && (
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
+                    게임 자동 연동 켜기
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="panel-hint">위 양식에서 사망 원인을 직접 기록하면 위험 제외 검색어를 자동 생성합니다.</span>
             )}
           </div>
         </div>

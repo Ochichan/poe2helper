@@ -71,13 +71,14 @@ export function AiProposalCard({
 
   const isPreviewing = store.previewAiProposalId === proposal.id;
   const isComparing = store.pob2CompareRef?.proposalId === proposal.id;
-  const fullCalculationAvailable = store.pob2Report?.calculation.completeDpsAvailable ?? true;
+  const tsFullCalcAvailable = store.pob2Report?.calculation.completeDpsAvailable ?? true;
+  const fullCalculationAvailable = tsFullCalcAvailable || Boolean(proposal.verification);
 
   const livePreview = useMemo<ProposalPreviewResult | null>(() => {
-    if (!store.pob2Bundle || !fullCalculationAvailable) return null;
+    if (!store.pob2Bundle || !tsFullCalcAvailable) return null;
     if (!isStale && proposal.deltas.length > 0 && !expanded) return null;
     return previewProposalOnState(store.pob2Bundle, store.pob2State, proposal);
-  }, [store.pob2Bundle, store.pob2State, proposal, isStale, expanded, fullCalculationAvailable]);
+  }, [store.pob2Bundle, store.pob2State, proposal, isStale, expanded, tsFullCalcAvailable]);
 
   const effectiveDeltas = isStale && livePreview ? livePreview.deltas : proposal.deltas;
   const effectiveChanges = isStale && livePreview ? livePreview.changesKo : proposal.changesKo;
@@ -415,6 +416,27 @@ export function AiProposalCompareMatrix({
   }
 
   if (!baseReport.calculation.completeDpsAvailable) {
+    const verifiedProposals = visibleProposals.filter((p) => Boolean(p.verification));
+    if (verifiedProposals.length > 0) {
+      return (
+        <div className="ai-matrix-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="ai-matrix-toolbar">
+            <span className="ai-matrix-caption">
+              PoB2 정밀 엔진으로 검증된 1.0 AI 제안 <strong>{verifiedProposals.length}건</strong>을 바로 비교·적용할 수 있습니다.
+            </span>
+          </div>
+          {verifiedProposals.map((proposal) => (
+            <AiProposalCard
+              key={proposal.id}
+              proposal={proposal}
+              store={store}
+              defaultExpanded
+              onJumpToTreeNode={onJumpToTreeNode}
+            />
+          ))}
+        </div>
+      );
+    }
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <CalculationCoverageNotice report={baseReport} compact />

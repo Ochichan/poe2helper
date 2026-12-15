@@ -5,6 +5,9 @@ import { isCompleteBuildState } from '../engine/buildStateGuard';
 import type { AppStore } from '../store/useAppStore';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { formatAscendancyKo, formatClassKo } from '../data/curatedCommunityCatalog';
+import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
+
+const SLOT_LABELS_KO: Record<string, string> = GEAR_SLOT_LABELS_KO;
 
 const example = {
   source: '직접 입력 예시',
@@ -133,10 +136,11 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
             }}
           />
         </label>
-        <button className="btn btn-sm" disabled={!store.serverUrl || busy} onClick={() => void importData()}>
+        <button type="button" className="btn btn-sm" disabled={!store.serverUrl || busy} onClick={() => void importData()}>
           서버 등록 표본
         </button>
         <button
+          type="button"
           className="btn btn-sm"
           disabled={busy}
           onClick={() => {
@@ -166,6 +170,7 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
         </a>
         {sample && (
           <button
+            type="button"
             className="btn btn-sm"
             onClick={() => {
               setSample(undefined);
@@ -204,13 +209,16 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
             <label>
               최소 레벨{' '}
               <input
-                className="input"
+                className="input num"
                 style={{ width: 78 }}
                 type="number"
                 min={1}
                 max={100}
                 value={level}
-                onChange={(e) => setLevel(Math.min(100, Math.max(1, Number(e.target.value))))}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v) && v >= 1) setLevel(Math.min(100, Math.trunc(v)));
+                }}
               />
             </label>
             <select
@@ -222,7 +230,7 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
               <option value="">전체 공개 부위</option>
               {[...new Set(sample.rows.flatMap((r) => Object.keys(r.items ?? {})))].map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {SLOT_LABELS_KO[s] ?? s}
                 </option>
               ))}
             </select>
@@ -295,7 +303,7 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
                 </label>
                 {active && focus && (
                   <p>
-                    {focus.name} · {active.n}/{stats.nodes.denominator}명 ·{' '}
+                    {localizePoe2NodeNameKo(focus)} · {active.n}/{stats.nodes.denominator}명 ·{' '}
                     {myNodes.has(active.name) ? '내 빌드에 있음' : '내 빌드에 없음'}
                   </p>
                 )}
@@ -367,7 +375,7 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
                 .filter(([k, v]) => mine.items?.[k] !== v)
                 .map(([k, v]) => (
                   <div key={k}>
-                    {k} · {mine.items?.[k] || '—'} → {v || '비어 있음'}
+                    {SLOT_LABELS_KO[k] ?? k} · {mine.items?.[k] || '—'} → {v || '비어 있음'}
                   </div>
                 ))}
               <p>

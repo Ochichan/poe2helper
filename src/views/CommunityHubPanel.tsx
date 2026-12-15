@@ -42,6 +42,7 @@ import type {
 interface CommunityHubPanelProps {
   store: AppStore;
   initialSearchQuery?: string;
+  onConsumeInitialQuery?: () => void;
 }
 
 const LOCAL_VOTES_STORAGE_KEY = 'wl.community.localVotes.v1';
@@ -86,7 +87,7 @@ function fmtNum(val: number | null | undefined): string {
   return Math.round(val).toLocaleString('ko-KR');
 }
 
-export function CommunityHubPanel({ store, initialSearchQuery = '' }: CommunityHubPanelProps) {
+export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeInitialQuery }: CommunityHubPanelProps) {
   const {requestReview,reviewDialog}=useImportReview();
   const generation=useRef(0);
   const [author,setAuthor]=useState('');
@@ -101,8 +102,10 @@ export function CommunityHubPanel({ store, initialSearchQuery = '' }: CommunityH
   const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery);
 
   useEffect(() => {
-    if (initialSearchQuery) setSearchQuery(initialSearchQuery);
-  }, [initialSearchQuery]);
+    if (!initialSearchQuery) return;
+    setSearchQuery(initialSearchQuery);
+    onConsumeInitialQuery?.();
+  }, [initialSearchQuery, onConsumeInitialQuery]);
 
   const [serverEntries, setServerEntries] = useState<CommunityEntryRecord[]>([]);
   const [serverConnected, setServerConnected] = useState<boolean>(false);
@@ -304,28 +307,39 @@ export function CommunityHubPanel({ store, initialSearchQuery = '' }: CommunityH
     if (entry.kind === 'regex') {
       const regex = String(p.regex ?? '');
       if (regex) {
-        await writeClipboard(regex);
+        const ok = await writeClipboard(regex);
         store.saveRegexQuickslot?.({
           nameKo: String(p.nameKo ?? entry.title),
           mode: (p.mode as 'waystone' | 'vendor' | 'tablet') ?? 'waystone',
           clientLang: (p.clientLang as 'ko' | 'en') ?? 'ko',
           regex,
         });
+        if (!ok) {
+          store.pushToast('gold', '검색어 퀵슬롯에 저장됨 (클립보드 복사 실패)', '상점/보관함 검색어 탭에서 직접 복사해 주세요.');
+        }
       }
       return;
     }
 
     if (entry.kind === 'craft_recipe') {
       const text = String(p.recipe ?? (Array.isArray(p.steps) ? p.steps.join('\n') : entry.subtitle));
-      await writeClipboard(text);
-      store.pushToast('jade', '크래프팅 레시피 복사 완료', entry.title);
+      const ok = await writeClipboard(text);
+      store.pushToast(
+        ok ? 'jade' : 'crimson',
+        ok ? '크래프팅 레시피 복사 완료' : '크래프팅 레시피 복사 실패',
+        ok ? entry.title : '클립보드 권한을 확인하거나 상세 패널에서 직접 복사해 주세요.',
+      );
       return;
     }
 
     if (entry.kind === 'cheat_note') {
       const note = String(p.note ?? entry.subtitle);
-      await writeClipboard(note);
-      store.pushToast('jade', '치트시트 메모 복사 완료', entry.title);
+      const ok = await writeClipboard(note);
+      store.pushToast(
+        ok ? 'jade' : 'crimson',
+        ok ? '치트시트 메모 복사 완료' : '치트시트 메모 복사 실패',
+        ok ? entry.title : '클립보드 권한을 확인하거나 상세 패널에서 직접 복사해 주세요.',
+      );
     }
   };
 
@@ -427,16 +441,18 @@ export function CommunityHubPanel({ store, initialSearchQuery = '' }: CommunityH
         ascendancyId: store.pob2State.ascendancyId,
         ascendancyKo: formatAscendancyKo(store.pob2State.ascendancyId),
         mainSkill: activeSetup?.nameKo ?? '',
-        metrics: {
-          dps: store.pob2Report.effectiveDps,
-          ehp: store.pob2Report.overallEhp,
-          life: store.pob2Report.totalLife,
-          es: store.pob2Report.totalEs,
-          eleResPct: store.pob2Report.eleResPct,
-          chaosResPct: store.pob2Report.chaosResPct,
-          maxHit: store.pob2Report.eleMaxHit,
-          completeDpsAvailable: store.pob2Report.calculation.completeDpsAvailable,
-        },
+        metrics: store.pob2Report.calculation.completeDpsAvailable
+          ? {
+              dps: store.pob2Report.effectiveDps,
+              ehp: store.pob2Report.overallEhp,
+              life: store.pob2Report.totalLife,
+              es: store.pob2Report.totalEs,
+              eleResPct: store.pob2Report.eleResPct,
+              chaosResPct: store.pob2Report.chaosResPct,
+              maxHit: store.pob2Report.eleMaxHit,
+              completeDpsAvailable: true,
+            }
+          : { completeDpsAvailable: false },
         gear: Object.values(store.pob2State.gear)
           .filter((g) => g.nameKo && g.nameKo !== '비움')
           .map((g) => ({

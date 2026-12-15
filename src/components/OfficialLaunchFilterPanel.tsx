@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Download, FileUp, FolderOpen, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
 import officialLaunchData from '../data/officialLaunchBaseTypes.json';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { downloadFilterFile, isTauriRuntime } from '../services/nativeBridge';
 import { consumePendingFilterImport, IMPORTED_FILTER_EVENT } from './UniversalImportModal';
 import type { AppStore } from '../store/useAppStore';
@@ -55,6 +56,102 @@ const launchCatalog = officialLaunchData as {
   source: { url: string; title: string; publishedAt: string; postId?: number };
   categories: CatalogGroup[];
 };
+
+function CommaSeparatedInput({
+  values,
+  placeholder,
+  onCommit,
+}: {
+  values: string[];
+  placeholder: string;
+  onCommit: (next: string[]) => void;
+}) {
+  const joined = values.join(', ');
+  const [draft, setDraft] = useState(joined);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(joined);
+  }, [joined, focused]);
+
+  const commit = (raw: string) => {
+    const parsed = raw.split(',').map((v) => v.trim()).filter(Boolean);
+    onCommit(parsed);
+  };
+
+  return (
+    <input
+      className="input"
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          commit(draft);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+function BoundedFontSizeInput({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const parsed = Math.trunc(Number(raw));
+    const clamped = Number.isFinite(parsed) && raw.trim() !== '' ? Math.max(18, Math.min(45, parsed)) : 36;
+    setDraft(String(clamped));
+    onCommit(clamped);
+  };
+
+  return (
+    <input
+      className="input num"
+      style={{ width: 56 }}
+      type="number"
+      min={18}
+      max={45}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const parsed = Math.trunc(Number(raw));
+        if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 18 && parsed <= 45) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit(draft);
+        }
+      }}
+    />
+  );
+}
 
 const FILTER_SECTIONS = ['Item Class Changes', 'New Items', 'Renamed Items', 'Removed Items'] as const;
 
@@ -428,7 +525,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     if (!rawText.trim()) return;
     try {
       const parsed = parsePoe2Filter(rawText, label);
-      const diffs = diffFilterDocuments(astDoc, parsed, dropShowcase20);
+      const diffs = diffFilterDocuments(astDocRef.current, parsed, dropShowcase20);
       setAstDoc(parsed);
       setCoreDraft(parsed.coreBaseTypes.join(', '));
       setImportStatus(`${label} 불러오기 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변경 ${diffs.length}건`);
@@ -436,6 +533,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       setImportStatus(`필터를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+
+  const astDocRef = useRef(astDoc);
+  astDocRef.current = astDoc;
 
   useEffect(() => {
     const consumePending = (detail?: { name?: string; content?: string }) => {
@@ -697,29 +797,25 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-                    <input
-                      className="input"
-                      value={(rule.conditions.classes?.values ?? []).join(', ')}
-                      placeholder="아이템 종류 조건 (쉼표 구분)"
-                      onChange={(e) => {
-                        const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
+                    <CommaSeparatedInput
+                      values={rule.conditions.classes?.values ?? []}
+                      placeholder="아이템 종류 조건 (쉼표 구분, 예: Bows, Quivers)"
+                      onCommit={(vals) =>
                         updateAstRule(rule.id, (r) => ({
                           ...r,
                           conditions: { ...r.conditions, classes: vals.length ? { exact: r.conditions.classes?.exact ?? true, values: vals } : undefined },
-                        }));
-                      }}
+                        }))
+                      }
                     />
-                    <input
-                      className="input"
-                      value={(rule.conditions.baseTypes?.values ?? []).join(', ')}
-                      placeholder="베이스 이름 조건 (쉼표 구분)"
-                      onChange={(e) => {
-                        const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
+                    <CommaSeparatedInput
+                      values={rule.conditions.baseTypes?.values ?? []}
+                      placeholder="베이스 이름 조건 (쉼표 구분, 예: Gemini Bow, Body Armours)"
+                      onCommit={(vals) =>
                         updateAstRule(rule.id, (r) => ({
                           ...r,
                           conditions: { ...r.conditions, baseTypes: vals.length ? { exact: r.conditions.baseTypes?.exact ?? true, values: vals } : undefined },
-                        }));
-                      }}
+                        }))
+                      }
                     />
                   </div>
 
@@ -733,7 +829,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                           const v = e.target.value as FilterRarity | '';
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            conditions: { ...r.conditions, rarity: v ? { op: '>=', values: [v] } : undefined },
+                            conditions: { ...r.conditions, rarity: v ? { op: '=', values: [v] } : undefined },
                           }));
                         }}
                       >
@@ -803,14 +899,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     </label>
                     <label className="panel-hint">
                       크기{' '}
-                      <input
-                        className="input num"
-                        style={{ width: 56 }}
-                        type="number"
-                        min={18}
-                        max={45}
+                      <BoundedFontSizeInput
                         value={rule.style.fontSize ?? 36}
-                        onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, fontSize: Number(e.target.value) || 36 } }))}
+                        onCommit={(fontSize) => updateAstRule(rule.id, (r) => ({ ...r, style: { ...r.style, fontSize } }))}
                       />
                     </label>
                     <label className="panel-hint">
@@ -979,9 +1070,16 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
             GGG 공식 발표 기준 · 정확 일치 조건만 복사 · Show/Hide 동작은 포함하지 않음
           </p>
         </div>
-        <a className="btn btn-sm" href={`https://pathofexile2.com/community/post/${officialLaunchData.source.postId}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            void openAllowedExternalUrl(`https://pathofexile2.com/community/post/${officialLaunchData.source.postId}`);
+          }}
+        >
           GGG 원문
-        </a>
+        </button>
       </summary>
 
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

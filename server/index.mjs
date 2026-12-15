@@ -632,7 +632,19 @@ function normalizeExternalImportUrl(raw) {
   } else if (host === 'poe2.ninja') {
     allowed = ['builds', 'pob'].includes(f) && segs.length >= 2;
   } else if (host === 'pobb.in') {
-    allowed = Boolean(normalizePobbRawUrl(trimmed));
+    const segOk = (seg) => /^[A-Za-z0-9_.-]{1,48}$/.test(seg) && !seg.startsWith('.') && !seg.endsWith('.') && !seg.includes('..');
+    if (segs.length === 1 && segOk(segs[0])) {
+      return `https://pobb.in/${segs[0]}/raw`;
+    }
+    if (segs.length === 2 && segOk(segs[0]) && /^(?:raw|pob|xml)$/i.test(segs[1])) {
+      return `https://pobb.in/${segs[0]}/raw`;
+    }
+    if (segs.length === 3 && f === 'u' && segOk(segs[1]) && segOk(segs[2])) {
+      return `https://pobb.in/u/${segs[1]}/${segs[2]}/raw`;
+    }
+    if (segs.length === 4 && f === 'u' && segOk(segs[1]) && segOk(segs[2]) && /^(?:raw|pob|xml)$/i.test(segs[3])) {
+      return `https://pobb.in/u/${segs[1]}/${segs[2]}/raw`;
+    }
   } else if (host === 'pob.party') {
     allowed = (f === 'share' || f === 'raw') && segs.length === 2 && SHORT_ID_SEG.test(segs[1]);
   } else if (host === 'pobarchives.com') {
@@ -643,8 +655,33 @@ function normalizeExternalImportUrl(raw) {
   } else if (host === 'pastebin.com') {
     allowed = (segs.length === 1 && segs[0].length >= 6 && segs[0].length <= 16) ||
       (segs.length === 2 && f === 'raw' && segs[1].length >= 6 && segs[1].length <= 16);
+  } else if (host === 'gist.github.com') {
+    const validGistId = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(segs[0]) && /^[a-f0-9]{16,40}$/i.test(segs[1] ?? '');
+    if (validGistId && (segs.length === 2 || (segs.length === 3 && segs[2].toLowerCase() === 'raw'))) {
+      return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/raw`;
+    }
+    if (
+      validGistId &&
+      segs.length >= 4 &&
+      segs[2].toLowerCase() === 'raw' &&
+      /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1])
+    ) {
+      return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/${segs.slice(2).join('/')}`;
+    }
+  } else if (host === 'gist.githubusercontent.com') {
+    const validGistId = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(segs[0]) && /^[a-f0-9]{16,40}$/i.test(segs[1] ?? '');
+    const isLatestRaw = segs.length === 3 && segs[2].toLowerCase() === 'raw';
+    const isTypedFileRaw =
+      segs.length >= 4 &&
+      segs[2].toLowerCase() === 'raw' &&
+      /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1]);
+    allowed = validGistId && (isLatestRaw || isTypedFileRaw);
+  } else if (host === 'raw.githubusercontent.com') {
+    allowed = segs.length >= 4 && /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1]);
   } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     allowed = segs.length >= 2 && (LOCALE_SEG_CI.test(segs[0]) || f === 'builds' || f === 'passive-skill-tree');
+  } else if (host === 'poe2wiki.net') {
+    allowed = f === 'wiki' && segs.length >= 2;
   } else if (host === 'poe-vault.com') {
     allowed = f === 'poe2' && segs.length >= 2;
   } else if (host === 'icy-veins.com') {
@@ -1380,7 +1417,7 @@ export function createSquadServer(options = {}) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
         try {
-          const resp = await fetch(normalized, {
+          const resp = await fetchImpl(normalized, {
             redirect: 'manual',
             headers: {
               Accept: 'text/plain, */*',
@@ -1427,44 +1464,44 @@ export function createSquadServer(options = {}) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 12000);
         try {
-          let currentUrl = normalized;
-          let resp = null;
-          for (let hop = 0; hop < 3; hop++) {
-            resp = await fetch(currentUrl, {
-              redirect: 'manual',
-              headers: {
-                Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8',
-                'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-                'User-Agent': 'WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)',
-              },
-              signal: controller.signal,
-            });
-            if (resp.status >= 300 && resp.status < 400) {
-              const loc = resp.headers.get('location');
-              if (!loc) break;
-              const resolvedLoc = new URL(loc, currentUrl).toString();
-              const nextAllowed = normalizeExternalImportUrl(resolvedLoc);
-              if (!nextAllowed) break;
-              currentUrl = nextAllowed;
-              continue;
-            }
-            break;
-          }
-          if (!resp || resp.status < 200 || resp.status >= 300) {
-            const fallbackUrl = canonicalMobalyticsFallbackUrl(currentUrl);
-            if (fallbackUrl) {
-              const altResp = await fetch(fallbackUrl, {
+          const fetchWithAllowlistedRedirects = async (startUrl, acceptLanguage) => {
+            let target = startUrl;
+            let lastResp = null;
+            for (let hop = 0; hop < 3; hop++) {
+              lastResp = await fetchImpl(target, {
                 redirect: 'manual',
                 headers: {
                   Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8',
-                  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+                  'Accept-Language': acceptLanguage,
                   'User-Agent': 'WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)',
                 },
                 signal: controller.signal,
               });
-              if (altResp.status >= 200 && altResp.status < 300) {
-                resp = altResp;
-                currentUrl = fallbackUrl;
+              if (lastResp.status >= 300 && lastResp.status < 400) {
+                const loc = lastResp.headers.get('location');
+                if (!loc) break;
+                const resolvedLoc = new URL(loc, target).toString();
+                const nextAllowed = normalizeExternalImportUrl(resolvedLoc);
+                if (!nextAllowed) break;
+                target = nextAllowed;
+                continue;
+              }
+              break;
+            }
+            return { resp: lastResp, finalUrl: target };
+          };
+
+          let { resp, finalUrl: currentUrl } = await fetchWithAllowlistedRedirects(
+            normalized,
+            'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+          );
+          if (!resp || resp.status < 200 || resp.status >= 300) {
+            const fallbackUrl = canonicalMobalyticsFallbackUrl(currentUrl);
+            if (fallbackUrl) {
+              const alt = await fetchWithAllowlistedRedirects(fallbackUrl, 'en-US,en;q=0.9');
+              if (alt.resp && alt.resp.status >= 200 && alt.resp.status < 300) {
+                resp = alt.resp;
+                currentUrl = alt.finalUrl;
               }
             }
           }

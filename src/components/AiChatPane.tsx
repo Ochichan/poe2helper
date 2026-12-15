@@ -367,10 +367,13 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             value={customModelDraft}
             onChange={(e) => setCustomModelDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 applyCustomModel();
               } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
                 setCustomModelOpen(false);
               }
             }}
@@ -429,17 +432,38 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               <h2 className="ai-welcome-title">무엇을 개선해 볼까요?</h2>
               <p className="ai-welcome-sub">
                 <strong>{store.pob2State.buildName}</strong>
-                {store.pob2Report && <span>{store.pob2Report.calculation.completeDpsAvailable
-                  ? `DPS ${completeDpsText(store.pob2Report)} · 유효 생명력 ${store.pob2Report.overallEhp.toLocaleString()}`
-                  : buildDpsSummary(store.pob2Report)}</span>}
+                {(() => {
+                  const pOut = store.pobPrecise?.view.available ? store.pobPrecise.view.outputs?.player : undefined;
+                  const pDps = pOut
+                    ? [pOut.FullDPS, pOut.CombinedDPS, pOut.TotalDPS]
+                        .map((v) => Number(v ?? 0))
+                        .find((n) => Number.isFinite(n) && n > 0) ?? 0
+                    : 0;
+                  const pEhp = pOut ? Number(pOut.TotalEHP ?? 0) : 0;
+                  if (pOut && (pDps > 0 || pEhp > 0)) {
+                    return (
+                      <span>
+                        {`초당 피해(DPS) ${Math.round(pDps).toLocaleString()} · 생존력 ${Math.round(pEhp).toLocaleString()}`}
+                      </span>
+                    );
+                  }
+                  if (!store.pob2Report) return null;
+                  return (
+                    <span>
+                      {store.pob2Report.calculation.completeDpsAvailable
+                        ? `초당 피해 ${completeDpsText(store.pob2Report)} · 생존력 ${store.pob2Report.overallEhp.toLocaleString()}`
+                        : buildDpsSummary(store.pob2Report)}
+                    </span>
+                  );
+                })()}
               </p>
               {store.aiSettings.provider === 'local_coach' && (
                 <div className="sub-card" style={{ marginTop: 8, padding: '8px 12px', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <span>
-                    현재 <strong>무료 내장 코치</strong>(아래 빠른 질문 버튼·스타터 비교 전용)를 사용 중입니다. 자유로운 한국어 대화는 ChatGPT 연결 시 지원됩니다.
+                    현재 <strong>무료 내장 코치</strong>(초보 Q&amp;A · 빠른 질문 · 스타터 비교)를 사용 중입니다. 자유로운 한국어 심층 대화는 ChatGPT 또는 Claude 연결 시 지원됩니다.
                   </span>
                   <button type="button" className="btn btn-sm" onClick={() => store.setAiConnectionModalOpen(true)}>
-                    ChatGPT 연결
+                    ChatGPT · Claude 연결
                   </button>
                 </div>
               )}
@@ -556,7 +580,10 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                             key={surface.surfaceId}
                             surface={surface}
                             proposals={store.aiProposals}
-                            completeDpsAvailable={store.pob2Report?.calculation.completeDpsAvailable ?? false}
+                            completeDpsAvailable={
+                              (store.pob2Report?.calculation.completeDpsAvailable ?? false) ||
+                              Boolean(store.pobPrecise?.view.available)
+                            }
                             currentBuildFingerprint={store.currentBuildFingerprint}
                             canUndoProposalId={store.canUndoProposalId}
                             onDispatchAction={(dispatch) => {
@@ -643,6 +670,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 type="button"
                 className="btn btn-sm btn-primary"
                 disabled={!draft.trim()}
+                title={!draft.trim() ? '질문을 입력해 주세요' : '질문 전송 (Enter)'}
                 onClick={() => void handleSubmit()}
               >
                 <Send size={12} />

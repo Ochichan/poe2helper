@@ -95,6 +95,7 @@ export function CommandView({ store }: CommandViewProps) {
   const [manualItemName, setManualItemName] = useState<string>('');
   const [manualPriceAmount, setManualPriceAmount] = useState<string>('');
   const [manualPriceCurrency, setManualPriceCurrency] = useState<TradeWhisperCurrency>('exalted');
+  const [confirmClearLedger, setConfirmClearLedger] = useState<boolean>(false);
 
   const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
   const tradeLedgerSummary = useMemo(
@@ -133,7 +134,11 @@ export function CommandView({ store }: CommandViewProps) {
 
   const handleCopyTradeUrl = async () => {
     const ok = await writeClipboard(tradeUrl);
-    store.pushToast(ok ? 'jade' : 'crimson', ok ? '거래소 검색 링크 복사 완료' : '링크를 복사하지 못했습니다.', store.selectedLeague);
+    store.pushToast(
+      ok ? 'jade' : 'crimson',
+      ok ? '거래소 검색 링크 복사 완료' : '링크를 복사하지 못했습니다.',
+      `${activeTradePreset.nameKo.split('(')[0].trim()} · ${store.selectedLeague}`,
+    );
   };
 
   const updateTermWeight = (termId: string, weight: number) => {
@@ -490,11 +495,21 @@ export function CommandView({ store }: CommandViewProps) {
                 </p>
                 <p className="panel-hint">캠페인 접점 · {CONQUEST_RELEASE_FACTS.campaignSites.map(([name, level]) => `${name} (${level})`).join(' · ')}</p>
                 <p className="panel-hint">{CONQUEST_RELEASE_FACTS.unknowns}</p>
-                <a href={CONQUEST_RELEASE_FACTS.sourceUrl} target="_blank" rel="noreferrer">GGG 1.0 패치 노트 ↗</a>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => void openAllowedExternalUrl(CONQUEST_RELEASE_FACTS.sourceUrl)}
+                >
+                  GGG 1.0 패치 노트 ↗
+                </button>
               </div>
             )}
             <div className="panel-footer">
-              <span>은신처 복귀 로그 감지 시 완료된 지휘관 알림이 자동 울립니다.</span>
+              <span>
+                {store.isDesktop
+                  ? '은신처 복귀 로그 감지 시 완료된 지휘관 알림이 자동 울립니다.'
+                  : '수동 타이머로 완료 시각을 추적합니다 (데스크톱 앱에서는 은신처 복귀 자동 알림 지원).'}
+              </span>
               <span className="num">최근 기록 {store.ledger.length}건 · 순골드 {store.goldStats.netGold >= 0 ? '+' : ''}{store.goldStats.netGold.toLocaleString()}</span>
             </div>
           </section>
@@ -539,9 +554,20 @@ export function CommandView({ store }: CommandViewProps) {
                 <ShoppingBag size={13} />
                 AI 상점
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => void handleCopyTradeUrl()}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                title={
+                  store.selectedTradePresetId === 'all'
+                    ? `현재 기본 프리셋(${activeTradePreset.nameKo}) 검색 링크를 복사합니다`
+                    : `${activeTradePreset.nameKo} 검색 링크를 복사합니다`
+                }
+                onClick={() => void handleCopyTradeUrl()}
+              >
                 <Copy size={13} />
-                검색 링크 복사
+                {store.selectedTradePresetId === 'all'
+                  ? `${activeTradePreset.nameKo.split('(')[0].trim()} 링크 복사`
+                  : '검색 링크 복사'}
               </button>
               <button
                 type="button"
@@ -558,7 +584,23 @@ export function CommandView({ store }: CommandViewProps) {
           {tradeEditorOpen && (
             <section className="panel panel-body trade-drawer-grid" aria-label="스탯 가중치 편집기">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <strong style={{ fontSize: 13.5 }}>{activeTradePreset.nameKo} 조건</strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 13.5 }}>{activeTradePreset.nameKo} 조건</strong>
+                  {store.selectedTradePresetId === 'all' && store.tradePresets.length > 1 && (
+                    <select
+                      className="select"
+                      aria-label="편집할 프리셋 선택"
+                      value={activeTradePreset.id}
+                      onChange={(e) => store.setSelectedTradePresetId(e.target.value)}
+                    >
+                      {store.tradePresets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nameKo}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <div className="trade-inputs-row">
                   <label className="calc-field">
                     최대 화폐 (엑잘)
@@ -717,7 +759,9 @@ export function CommandView({ store }: CommandViewProps) {
               <div>
                 <h2 className="panel-title">거래 귓속말 수익 장부</h2>
                 <span className="panel-hint">
-                  게임 로그 연동 시 거래 귓속말이 자동 기록됩니다 · 수동 입력 가능
+                  {store.isDesktop
+                    ? '게임 자동 연동 시 거래 귓속말이 자동 기록됩니다 · 수동 입력 가능'
+                    : '수동으로 거래 내역을 기록할 수 있습니다 · 데스크톱 앱에서는 귓속말 자동 기록 지원'}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -750,15 +794,35 @@ export function CommandView({ store }: CommandViewProps) {
                   <Copy size={12} /> CSV 복사
                 </button>
                 {store.tradeLedger.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      if (window.confirm('기록된 거래 귓속말 장부를 모두 비울까요?')) store.clearTradeLedger();
-                    }}
-                  >
-                    초기화
-                  </button>
+                  confirmClearLedger ? (
+                    <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => {
+                          store.clearTradeLedger();
+                          setConfirmClearLedger(false);
+                        }}
+                      >
+                        정말 비우기
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConfirmClearLedger(false)}
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setConfirmClearLedger(true)}
+                    >
+                      초기화
+                    </button>
+                  )
                 )}
               </div>
             </div>
@@ -838,6 +902,12 @@ export function CommandView({ store }: CommandViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
+                  disabled={!Number.isFinite(Number(manualPriceAmount)) || Number(manualPriceAmount) <= 0}
+                  title={
+                    !Number.isFinite(Number(manualPriceAmount)) || Number(manualPriceAmount) <= 0
+                      ? '0보다 큰 가격을 먼저 입력해 주세요'
+                      : '수동 거래 기록 추가'
+                  }
                   onClick={() => {
                     const amount = Number(manualPriceAmount);
                     if (!Number.isFinite(amount) || amount <= 0) return;
@@ -873,7 +943,9 @@ export function CommandView({ store }: CommandViewProps) {
                     {store.tradeLedger.length === 0 ? (
                       <tr>
                         <td colSpan={7} style={{ textAlign: 'center', padding: '18px 12px', color: 'var(--text-muted)' }}>
-                          감지된 거래 귓속말이 없습니다. 상단 [설정]에서 게임 자동 연동을 켜거나 위 입력란으로 직접 기록할 수 있습니다.
+                          {store.isDesktop
+                            ? '감지된 거래 귓속말이 없습니다. 상단 [설정]에서 게임 자동 연동을 켜거나 위 입력란으로 직접 기록할 수 있습니다.'
+                            : '기록된 거래 내역이 없습니다. 위 입력란으로 직접 기록하거나 데스크톱 앱에서 귓속말 자동 기록을 사용할 수 있습니다.'}
                         </td>
                       </tr>
                     ) : (
@@ -892,10 +964,10 @@ export function CommandView({ store }: CommandViewProps) {
                           </td>
                           <td
                             className="right num nowrap"
-                            style={{ color: entry.direction === 'incoming' ? 'var(--jade)' : 'var(--crimson)', fontWeight: 600 }}
+                            style={{ color: entry.direction === 'incoming' ? 'var(--jade)' : '#f08080', fontWeight: 600 }}
                           >
                             {entry.direction === 'incoming' ? '+' : '-'}
-                            {entry.priceEx.toLocaleString()} Ex
+                            {entry.priceEx.toLocaleString()} 엑잘
                           </td>
                           <td className="right nowrap">
                             <div style={{ display: 'inline-flex', gap: 4 }}>

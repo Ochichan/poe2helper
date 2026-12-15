@@ -416,7 +416,8 @@ export function CraftEmulatorPanel({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={!activeEssenceId}
+                  disabled={!activeEssenceId || item.corrupted}
+                  title={item.corrupted ? '타락한 아이템에는 사용할 수 없습니다.' : undefined}
                   onClick={() => applyOrb('essence')}
                 >
                   에센스 적용
@@ -431,13 +432,14 @@ export function CraftEmulatorPanel({
                   <select
                     className="select"
                     aria-label="각인 재련 옵션"
+                    disabled={item.corrupted}
                     value={activeMarkedId}
                     onChange={(e) => setMarkedModId(e.target.value)}
                   >
                     {markable.length === 0 && <option value="">각인할 옵션 없음</option>}
                     {markable.map((m) => (
                       <option key={m.modId} value={m.modId}>
-                        {m.lines.join(' / ')}
+                        {modInfoMap.get(m.modId)?.labelKo ?? m.lines.join(' / ')}
                       </option>
                     ))}
                   </select>
@@ -445,7 +447,8 @@ export function CraftEmulatorPanel({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={!activeMarkedId}
+                  disabled={!activeMarkedId || item.corrupted}
+                  title={item.corrupted ? '타락한 아이템에는 사용할 수 없습니다.' : undefined}
                   onClick={() => applyOrb('forgemark')}
                 >
                   각인 재련
@@ -664,7 +667,7 @@ export function CraftEmulatorPanel({
             </button>
           </div>
           {!store.pobPrecise?.view?.available && (
-            <p className="panel-hint">데스크톱 앱에서 PoB2 실시간 장착 비교(+DPS% / +EHP% / 저항 변화)를 사용할 수 있습니다.</p>
+            <p className="panel-hint">PoB2 정밀 계산 엔진을 준비 중이거나 비활성화 상태입니다. 연결이 완료되면 실시간 장착 비교(+공격력% / +생존력% / 저항 변화)를 사용할 수 있습니다.</p>
           )}
           {busySwap && <span role="status">PoB2 계산 중…</span>}
           {swapError && <p role="alert">{swapError}</p>}

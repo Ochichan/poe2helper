@@ -133,10 +133,10 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) {
         return;
       }
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      const isEditable =
+        tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable;
       if (isQuestion) {
-        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-        const isEditable =
-          tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable;
         if (!isEditable) {
           e.preventDefault();
           setOpenPopover(null);
@@ -150,7 +150,12 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l')) {
+      } else if (
+        !isEditable &&
+        (store.isDesktop
+          ? (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l')
+          : e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l'))
+      ) {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen(false);
@@ -167,12 +172,14 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     mainRef.current?.scrollTo(0, 0);
   }, [store.activeView]);
 
-  const submitNewDataset = () => {
+  const submitNewDataset = async () => {
     const name = datasetNameDraft.trim();
     if (!name) return;
-    void store.createNewDataset(name);
-    setDatasetNameDraft('');
-    closePopover();
+    const ok = await store.createNewDataset(name);
+    if (ok) {
+      setDatasetNameDraft('');
+      closePopover();
+    }
   };
 
   const activeCommander = store.commanders.find((c) => c.status === 'active');
@@ -289,19 +296,39 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           <button
             type="button"
             className="status-row status-row-btn"
-            title={store.logWatchActive ? '게임 자동 연동 켜짐 · 클릭해 설정 열기' : '게임 자동 연동 대기 · 클릭해 연동 설정'}
+            aria-label={
+              store.isDesktop
+                ? store.logWatchActive
+                  ? '게임 자동 연동 연결됨 · 설정 열기'
+                  : '게임 자동 연동 대기 · 설정 열기'
+                : '웹 미리보기 모드 · 설정 열기'
+            }
+            title={
+              store.isDesktop
+                ? store.logWatchActive
+                  ? '게임 자동 연동 켜짐 · 클릭해 설정 열기'
+                  : '게임 자동 연동 대기 · 클릭해 연동 설정'
+                : '화면·단축키 설정 열기 (게임 자동 연동은 데스크톱 앱 지원)'
+            }
             onClick={() => setSettingsOpen(true)}
           >
             <span className="status-row-left">
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
               <Link2 size={13} className="status-icon-compact" aria-hidden="true" />
-              <span className="status-label">게임 연동</span>
+              <span className="status-label">{store.isDesktop ? '게임 연동' : '웹 모드'}</span>
             </span>
-            <span className="num status-label">{store.logWatchActive ? '연결됨' : '대기'}</span>
+            <span className="num status-label">{store.isDesktop ? (store.logWatchActive ? '연결됨' : '대기') : '설정'}</span>
           </button>
           <button
             type="button"
             className="status-row status-row-btn"
+            aria-label={
+              store.syncStatus === 'error'
+                ? '클라우드 동기화 실패 · 계정 관리 열기'
+                : store.squadUser
+                  ? '클라우드 동기화 연결됨 · 계정 관리 열기'
+                  : '이 PC에 자동 저장 중 · 계정 연결 열기'
+            }
             title={store.squadUser ? '클라우드 동기화 연결됨' : '이 PC에 자동 저장 중 · 클릭해 계정 연결'}
             onClick={() => store.setAuthModalOpen(true)}
           >
@@ -337,8 +364,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                 ? `새 버전 v${updater.checkResult.latestVersion} 업데이트`
                 : `현재 버전 v${updater.currentVersion} · 업데이트 확인`
             }
-            title="클릭해 앱 업데이트 확인"
-            onClick={() => updater.openModal(true)}
+            title={store.isDesktop ? '클릭해 앱 업데이트 확인' : '현재 버전 · 데스크톱 앱 다운로드 안내'}
+            onClick={() => updater.openModal(store.isDesktop)}
           >
             <span className="version-pill-left">
               <span className={`status-dot ${updater.hasVisibleUpdate ? 'gold' : 'online'}`} />
@@ -360,9 +387,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             type="button"
             className="telemetry-pill telemetry-pill-btn"
             title={
-              store.logWatchActive
-                ? '게임 자동 연동 켜짐 · 클릭해 연동 설정 열기'
-                : '클릭해 게임 자동 연동(Client.txt) 설정 열기'
+              store.isDesktop
+                ? store.logWatchActive
+                  ? '게임 자동 연동 켜짐 · 클릭해 연동 설정 열기'
+                  : '클릭해 게임 자동 연동(Client.txt) 설정 열기'
+                : '클릭해 화면 · 단축키 · 데스크톱 연동 설정 열기'
             }
             onClick={() => {
               setOpenPopover(null);
@@ -370,7 +399,13 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             }}
           >
             <MapPin size={14} strokeWidth={1.8} style={{ color: 'var(--gold)' }} />
-            <strong>{store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone}</strong>
+            <strong>
+              {store.currentZone === '로그 감시 대기 중'
+                ? store.isDesktop
+                  ? '게임 미연동'
+                  : '웹 모드'
+                : store.currentZone}
+            </strong>
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
           </button>
           {store.isDemoDataActive && (
@@ -527,9 +562,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               type="button"
               className={`topbar-btn-quiet ${store.aiDrawerOpen ? 'active' : ''}`}
               data-ai-drawer-trigger
-              aria-label="AI 빌드 코치 옆창 열기 (Ctrl+L)"
+              aria-label={store.isDesktop ? 'AI 빌드 코치 옆창 열기 (Ctrl+L)' : 'AI 빌드 코치 옆창 열기 (Alt+L)'}
               aria-expanded={store.aiDrawerOpen}
-              title="AI 빌드 코치 옆창 (Ctrl / ⌘ + L)"
+              title={store.isDesktop ? 'AI 빌드 코치 옆창 (Ctrl / ⌘ + L)' : 'AI 빌드 코치 옆창 (Alt + L)'}
               onClick={() => {
                 setOpenPopover(null);
                 store.setAiDrawerOpen(!store.aiDrawerOpen);
