@@ -360,12 +360,13 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   useEffect(() => {
     const consumePending = (detail?: { name?: string; content?: string }) => {
-      if (detail?.content) {
-        setImportFilterDraft(detail.content);
-        handleImportExternalFilter(detail.content, detail.name ?? '드래그한 필터');
-        return;
-      }
       try {
+        if (detail?.content) {
+          window.sessionStorage.removeItem('wl.pendingFilterImport');
+          setImportFilterDraft(detail.content);
+          handleImportExternalFilter(detail.content, detail.name ?? '드래그한 필터');
+          return;
+        }
         const raw = window.sessionStorage.getItem('wl.pendingFilterImport');
         if (!raw) return;
         window.sessionStorage.removeItem('wl.pendingFilterImport');

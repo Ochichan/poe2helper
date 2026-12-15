@@ -283,37 +283,48 @@ fn write_build_file(
     Ok(WrittenBuildFiles::Planner(path))
 }
 
-fn poe2_user_data_dir() -> Option<PathBuf> {
+fn pick_existing_dir(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    candidates.into_iter().find(|path| path.is_dir())
+}
+
+fn poe2_user_data_dir(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(doc_dir) = app.path().document_dir() {
+        candidates.push(doc_dir.join("My Games").join("Path of Exile 2"));
+    }
     #[cfg(target_os = "windows")]
     {
-        let profile = std::env::var("USERPROFILE").ok()?;
-        let standard = PathBuf::from(format!("{profile}\\Documents\\My Games\\Path of Exile 2"));
-        let onedrive = PathBuf::from(format!(
-            "{profile}\\OneDrive\\Documents\\My Games\\Path of Exile 2"
-        ));
-        if standard.is_dir() {
-            Some(standard)
-        } else if onedrive.is_dir() {
-            Some(onedrive)
-        } else {
-            Some(standard)
+        for env_key in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+            if let Ok(od) = std::env::var(env_key) {
+                candidates.push(
+                    PathBuf::from(&od)
+                        .join("Documents")
+                        .join("My Games")
+                        .join("Path of Exile 2"),
+                );
+            }
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            candidates.push(PathBuf::from(format!(
+                "{profile}\\Documents\\My Games\\Path of Exile 2"
+            )));
+            candidates.push(PathBuf::from(format!(
+                "{profile}\\OneDrive\\Documents\\My Games\\Path of Exile 2"
+            )));
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let home = std::env::var("HOME").ok()?;
-        let app_support = PathBuf::from(format!(
-            "{home}/Library/Application Support/Path of Exile 2"
-        ));
-        let docs = PathBuf::from(format!("{home}/Documents/My Games/Path of Exile 2"));
-        if app_support.is_dir() {
-            Some(app_support)
-        } else if docs.is_dir() {
-            Some(docs)
-        } else {
-            Some(app_support)
+        if let Ok(home) = std::env::var("HOME") {
+            candidates.push(PathBuf::from(format!(
+                "{home}/Library/Application Support/Path of Exile 2"
+            )));
+            candidates.push(PathBuf::from(format!(
+                "{home}/Documents/My Games/Path of Exile 2"
+            )));
         }
     }
+    pick_existing_dir(candidates)
 }
 
 #[tauri::command(async)]
@@ -321,13 +332,18 @@ fn write_filter_download(
     app: AppHandle,
     request: filter_downloads::FilterDownload,
 ) -> Result<String, String> {
-    let directory = if request.is_poe2_dir_target() {
-        poe2_user_data_dir().ok_or_else(|| "PoE 2 설정 폴더를 찾지 못했습니다.".to_string())?
-    } else {
-        app.path()
-            .download_dir()
-            .map_err(|error| format!("다운로드 폴더를 찾지 못했습니다: {error}"))?
-    };
+    if request.is_poe2_dir_target() {
+        let directory = poe2_user_data_dir(&app).ok_or_else(|| {
+            "PoE 2 게임 설정 폴더를 찾지 못했습니다. 게임을 한 번 실행했거나 일반 [.filter 다운로드] 버튼을 이용해 주세요."
+                .to_string()
+        })?;
+        return filter_downloads::write_download_existing(&directory, &request)
+            .map(|path| path.to_string_lossy().into_owned());
+    }
+    let directory = app
+        .path()
+        .download_dir()
+        .map_err(|error| format!("다운로드 폴더를 찾지 못했습니다: {error}"))?;
     filter_downloads::write_download(&directory, &request)
         .map(|path| path.to_string_lossy().into_owned())
 }
@@ -692,11 +708,18 @@ async fn bounded_response_text(mut resp: reqwest::Response) -> Result<String, St
 }
 
 fn is_locale_segment(seg: &str) -> bool {
-    let len = seg.len();
-    (2..=5).contains(&len)
-        && seg.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
-        && !seg.starts_with('-')
-        && !seg.ends_with('-')
+    let bytes = seg.as_bytes();
+    match bytes.len() {
+        2 => bytes.iter().all(u8::is_ascii_lowercase),
+        5 => {
+            bytes[0].is_ascii_lowercase()
+                && bytes[1].is_ascii_lowercase()
+                && bytes[2] == b'-'
+                && bytes[3].is_ascii_lowercase()
+                && bytes[4].is_ascii_lowercase()
+        }
+        _ => false,
+    }
 }
 
 fn valid_guide_segments(segments: &[&str]) -> bool {
@@ -757,8 +780,15 @@ fn guide_url(input: &str) -> Option<url::Url> {
                 || (segments.len() >= 3 && is_locale_segment(segments[0]) && segments[1] == "poe2")
         }
         "poe.ninja" | "www.poe.ninja" => segments.first() == Some(&"poe2") && segments.len() >= 2,
-        "poe2.ninja" | "www.poe2.ninja" => !segments.is_empty(),
-        "poe2db.tw" | "www.poe2db.tw" => !segments.is_empty(),
+        "poe2.ninja" | "www.poe2.ninja" => {
+            segments
+                .first()
+                .is_some_and(|s| matches!(*s, "builds" | "pob"))
+                && segments.len() >= 2
+        }
+        "poe2db.tw" | "www.poe2db.tw" => {
+            segments.len() >= 2 && (is_locale_segment(segments[0]) || segments[0] == "builds")
+        }
         _ => false,
     };
     if !allowed {
@@ -1175,6 +1205,16 @@ mod guide_tests {
             "https://poe.ninja/poe2/builds/conquerors/character/test"
         );
         assert_eq!(
+            guide_url("https://poe2.ninja/builds/conquerors")
+                .unwrap()
+                .as_str(),
+            "https://poe2.ninja/builds/conquerors"
+        );
+        assert_eq!(
+            guide_url("https://poe2db.tw/kr/Spark").unwrap().as_str(),
+            "https://poe2db.tw/kr/Spark"
+        );
+        assert_eq!(
             super::canonical_mobalytics_fallback(
                 &guide_url(
                     "https://mobalytics.gg/ko/poe-2/builds/waggle-impale-daggers-infiltrator"
@@ -1196,8 +1236,14 @@ mod guide_tests {
             "https://maxroll.gg/poe2/",
             "https://maxroll.gg/poe2/x%2fy",
             "https://maxroll.gg/poe2/foo\\bar",
+            "https://poe2.ninja/api/internal",
+            "https://poe2db.tw/admin/status",
         ] {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }
+        assert!(super::pick_existing_dir([std::path::PathBuf::from(
+            "/nonexistent-poe2-dir-check"
+        )])
+        .is_none());
     }
 }

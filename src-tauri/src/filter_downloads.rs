@@ -72,13 +72,21 @@ fn validate_content(content: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn write_download(
+fn write_download_inner(
     directory: &Path,
     request: &FilterDownload,
+    create_dir: bool,
 ) -> Result<PathBuf, String> {
     let name = validated_name(&request.name)?;
     validate_content(&request.content)?;
-    fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    if create_dir {
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    } else if !directory.is_dir() {
+        return Err(
+            "PoE 2 설정 폴더를 찾지 못했습니다. 게임을 한 번 실행했거나 일반 [.filter 다운로드]를 이용해 주세요."
+                .into(),
+        );
+    }
     let path = directory.join(name);
     let mut output = OpenOptions::new()
         .write(true)
@@ -100,6 +108,20 @@ pub(crate) fn write_download(
         return Err(error.to_string());
     }
     Ok(path)
+}
+
+pub(crate) fn write_download(
+    directory: &Path,
+    request: &FilterDownload,
+) -> Result<PathBuf, String> {
+    write_download_inner(directory, request, true)
+}
+
+pub(crate) fn write_download_existing(
+    directory: &Path,
+    request: &FilterDownload,
+) -> Result<PathBuf, String> {
+    write_download_inner(directory, request, false)
 }
 
 #[cfg(test)]
@@ -151,5 +173,19 @@ mod tests {
         let mut unvalidated = request("other.filter");
         unvalidated.content = "Show\n  Class Currency".into();
         assert!(write_download(&dir, &unvalidated).is_err());
+    }
+
+    #[test]
+    fn write_download_existing_fails_without_creating_missing_directory() {
+        let mut id = [0u8; 8];
+        getrandom::fill(&mut id).unwrap();
+        let missing = std::env::temp_dir().join(format!(
+            "wl-filter-missing-poe2-{:x}",
+            u64::from_le_bytes(id)
+        ));
+        assert!(!missing.exists());
+        let err = write_download_existing(&missing, &request("poe2.filter")).unwrap_err();
+        assert!(err.contains("찾지 못했습니다"));
+        assert!(!missing.exists());
     }
 }

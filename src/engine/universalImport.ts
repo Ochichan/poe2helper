@@ -95,10 +95,10 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
     allowed = segments[0] === 'poe2' && segments.length >= 2;
   } else if (host === 'poe2.ninja') {
     hostLabel = 'poe2.ninja';
-    allowed = segments.length >= 1;
+    allowed = (segments[0] === 'builds' || segments[0] === 'pob') && segments.length >= 2;
   } else if (host === 'poe2db.tw') {
     hostLabel = 'PoE2DB';
-    allowed = segments.length >= 1;
+    allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || segments[0] === 'builds');
   }
 
   if (!allowed) return null;

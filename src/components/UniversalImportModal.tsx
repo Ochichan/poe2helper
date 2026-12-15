@@ -41,17 +41,23 @@ interface UniversalImportModalProps {
 
 const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.txt,.filter';
 
+export type ImportOutcome = { ok: true } | { ok: false; error: string };
+
 export function useUniversalImporter(store: AppStore) {
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState<string>('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  const fail = useCallback((message: string): ImportOutcome => {
+    setErrorText(message);
+    return { ok: false, error: message };
+  }, []);
+
   const runImport = useCallback(
-    async (rawText: string, fileName?: string): Promise<boolean> => {
+    async (rawText: string, fileName?: string): Promise<ImportOutcome> => {
       const text = rawText.trim();
       if (!text) {
-        setErrorText('붙여넣은 내용이나 파일이 비어 있습니다.');
-        return false;
+        return fail('붙여넣은 내용이나 파일이 비어 있습니다.');
       }
       setBusy(true);
       setErrorText(null);
@@ -69,7 +75,7 @@ export function useUniversalImporter(store: AppStore) {
           store.ingestClipboardItem(text);
           store.setReforgeSubTab('appraise');
           store.setActiveView('reforge');
-          return true;
+          return { ok: true };
         }
 
         // 2. Loot Filter (.filter) -> Filter Studio inside Regex/Filter view
@@ -88,20 +94,20 @@ export function useUniversalImporter(store: AppStore) {
             );
           }, 80);
           store.pushToast('jade', '아이템 필터 불러오기 완료', `${fileName ?? '필터 텍스트'}를 필터 편집기로 보냈습니다.`);
-          return true;
+          return { ok: true };
         }
 
         // 3. Official or 3rd-party `.build` file -> BOTH playable character build AND .build guide!
         if (classified.kind === 'official_build') {
           const parsed = parseOfficialBuildJsonTolerant(text, fileName);
           if (!parsed) {
-            setErrorText('이 .build 파일에서 빌드 구성을 찾지 못했습니다. JSON 형식인지 확인해 주세요.');
-            return false;
+            return fail('이 .build 파일에서 빌드 구성을 찾지 못했습니다. JSON 형식인지 확인해 주세요.');
           }
-          store.setOfficialBuildGuide(parsed.guide);
+          // Load bundle & convert BEFORE replacing the active official guide so a failed load leaves prior state untouched.
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
           const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
           const allWarnings = [...parsed.warnings, ...converted.warnings];
+          store.setOfficialBuildGuide(parsed.guide);
           store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -112,7 +118,7 @@ export function useUniversalImporter(store: AppStore) {
               allWarnings.length > 0 ? ` (${allWarnings[0]})` : ''
             }`,
           );
-          return true;
+          return { ok: true };
         }
 
         // 4. GGG Official Character JSON
@@ -127,7 +133,7 @@ export function useUniversalImporter(store: AppStore) {
             `내 캐릭터 불러오기 완료 · ${result.source.name}`,
             `Lv.${result.source.level} ${result.source.className} 빌드를 보관함에 저장했습니다.`,
           );
-          return true;
+          return { ok: true };
         }
 
         // 5. External Build Guide URL (Mobalytics /ko/ + variant, Maxroll, poe.ninja, poe2db)
@@ -139,9 +145,7 @@ export function useUniversalImporter(store: AppStore) {
             html = await fetchGuidePage(text);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            // Move user cleanly to guide tab with URL pre-populated if browser/CF blocked live fetch.
-            setErrorText(msg);
-            return false;
+            return fail(msg);
           }
           const [bundle, db] = await Promise.all([loadFullPob2Bundle(version), loadCraftDb(version)]);
           const guide = parseBuildGuide(html, bundle, db);
@@ -192,21 +196,19 @@ export function useUniversalImporter(store: AppStore) {
               '가이드 탭에서 스킬과 패시브 체크리스트를 바로 따라갈 수 있습니다.',
             );
           }
-          return true;
+          return { ok: true };
         }
 
         // 6. pobb.in / Wraeclast short link / PoB2 XML / WLP2 code
         if (classified.kind === 'pobb_or_share_url' || classified.kind === 'pob2_code_or_xml') {
           const resolved = await resolveBuildImportInput(text, store.serverUrl);
           if (!resolved.ok) {
-            setErrorText(resolved.error);
-            return false;
+            return fail(resolved.error);
           }
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
           const imported = await importUniversalBuildCode(resolved.codeText, bundle);
           if (!imported) {
-            setErrorText('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.');
-            return false;
+            return fail('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.');
           }
           store.createBlankBuildInVault(imported.state.buildName, imported.state);
           store.setBuildSubTab('tree');
@@ -216,7 +218,7 @@ export function useUniversalImporter(store: AppStore) {
             `빌드 불러오기 완료 · ${imported.state.buildName}`,
             `${resolved.sourceLabel}에서 트리·스킬·장비를 바로 열었습니다.`,
           );
-          return true;
+          return { ok: true };
         }
 
         // 7. Pasted guide prose / HTML / Markdown
@@ -241,34 +243,31 @@ export function useUniversalImporter(store: AppStore) {
           }
           store.setActiveView('build');
           store.pushToast('jade', `가이드 분석 완료 · ${guide.title}`, '빌드와 가이드 체크리스트에 반영했습니다.');
-          return true;
+          return { ok: true };
         }
 
-        setErrorText(
+        return fail(
           '인식할 수 없는 형식입니다. Mobalytics/Maxroll/pobb.in 링크, .build 파일, PoB2 코드, 아이템 복사 원문, 또는 .filter 파일을 넣어 주세요.',
         );
-        return false;
       } catch (err) {
-        setErrorText(err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.');
-        return false;
+        return fail(err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.');
       } finally {
         setBusy(false);
         setStatusText('');
       }
     },
-    [store],
+    [fail, store],
   );
 
   const importFile = useCallback(
-    async (file: File): Promise<boolean> => {
+    async (file: File): Promise<ImportOutcome> => {
       if (file.size > 5 * 1024 * 1024) {
-        setErrorText('5MB 이하의 파일만 불러올 수 있습니다.');
-        return false;
+        return fail('5MB 이하의 파일만 불러올 수 있습니다.');
       }
       const text = await file.text();
       return runImport(text, file.name);
     },
-    [runImport],
+    [fail, runImport],
   );
 
   return { busy, statusText, errorText, setErrorText, runImport, importFile };
@@ -281,6 +280,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
   const importer = useUniversalImporter(store);
 
   useEffect(() => {
+    const resetDragState = () => {
+      dragDepth.current = 0;
+      setDragging(false);
+    };
     const onDragEnter = (e: globalThis.DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
@@ -301,13 +304,12 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
     const onDrop = (e: globalThis.DragEvent) => {
       if (!e.dataTransfer?.files?.length) return;
       e.preventDefault();
-      dragDepth.current = 0;
-      setDragging(false);
+      resetDragState();
       const file = e.dataTransfer.files[0];
       if (file) {
-        void importer.importFile(file).then((ok) => {
-          if (!ok && importer.errorText) {
-            store.pushToast('crimson', '파일 인식 실패', importer.errorText);
+        void importer.importFile(file).then((outcome) => {
+          if (!outcome.ok) {
+            store.pushToast('crimson', '파일 인식 실패', outcome.error);
           }
         });
       }
@@ -315,12 +317,19 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
     window.addEventListener('dragenter', onDragEnter);
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('dragleave', onDragLeave);
+    // Capture-phase drop always clears overlay state even when a local dropzone calls stopPropagation().
+    window.addEventListener('drop', resetDragState, true);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('blur', resetDragState);
     return () => {
       window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', resetDragState, true);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('blur', resetDragState);
     };
   }, [importer, store]);
 
@@ -368,15 +377,15 @@ export function UniversalImportModal({ store, open, onClose, initialText = '' }:
     setDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      void importer.importFile(file).then((ok) => {
-        if (ok) onClose();
+      void importer.importFile(file).then((outcome) => {
+        if (outcome.ok) onClose();
       });
     }
   };
 
   const handleSubmit = async () => {
-    const ok = await importer.runImport(draft);
-    if (ok) onClose();
+    const outcome = await importer.runImport(draft);
+    if (outcome.ok) onClose();
   };
 
   return (
@@ -446,8 +455,8 @@ export function UniversalImportModal({ store, open, onClose, initialText = '' }:
                 const file = e.currentTarget.files?.[0];
                 e.currentTarget.value = '';
                 if (file) {
-                  void importer.importFile(file).then((ok) => {
-                    if (ok) onClose();
+                  void importer.importFile(file).then((outcome) => {
+                    if (outcome.ok) onClose();
                   });
                 }
               }}

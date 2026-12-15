@@ -38,6 +38,14 @@ describe('Non-technical gamer UX overhaul — universal import & Korean guide pa
     expect(extractGuideUrlHints('https://poe.ninja/poe2/builds/conquerors/character/test')).toMatchObject({
       hostLabel: 'poe.ninja',
     });
+    expect(extractGuideUrlHints('https://poe2.ninja/builds/conquerors')).toMatchObject({
+      hostLabel: 'poe2.ninja',
+    });
+    expect(extractGuideUrlHints('https://poe2db.tw/kr/Spark')).toMatchObject({
+      hostLabel: 'PoE2DB',
+    });
+    expect(extractGuideUrlHints('https://poe2.ninja/api/internal')).toBeNull();
+    expect(extractGuideUrlHints('https://poe2db.tw/admin/status')).toBeNull();
     expect(extractGuideUrlHints('https://example.com/not-poe2')).toBeNull();
   });
 
