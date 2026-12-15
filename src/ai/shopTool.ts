@@ -4,7 +4,7 @@ import type { AppStore } from '../store/useAppStore';
 import type { AiToolExecutionResult } from './toolRegistry';
 
 export function shopIntent(text: string) {
-  if (/저장|비교함|장바구니|가중치|후보\s*매물|정규식/.test(text)) return null;
+  if (/저장|비교함|장바구니|가중치|후보\s*매물|정규식|검색어|필터/.test(text)) return null;
   const budget = text.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(div(?:ine)?(?![a-z])|디바인|신성한\s*오브|ex(?:alted)?(?![a-z])|엑잘)/i);
   if (!/쇼핑|상점|구매|장비\s*(?:교체|바꿔|바꾸|맞춰)|뭘\s*사/.test(text)
     && !(budget && /장비|거래소|업그레이드/.test(text))) return null;
@@ -46,7 +46,7 @@ export function runShopTool(args: Record<string, unknown>, store: AppStore): AiT
     `**${store.selectedLeague} · 예산 ${amount} ${currency}**\n\n교체 우선순위와 검색 상한입니다. 실제 매물과 판매가는 공홈에서 확인하세요.`,
     ...searches.map((row, i) => `${i + 1}. **${row.slotKo}** · ${row.reason}\n   ${row.minimums || '부위와 가격으로 검색'}`),
     store.pob2Report.calculation.completeDpsAvailable
-      ? '각 부위를 하나씩 비운 간이 계산입니다. 함께 교체할 때는 AI 상점의 장바구니에서 다시 비교하세요.'
+      ? '각 부위를 하나씩 비운 간이 계산입니다. 함께 교체할 때는 장비 쇼핑의 장바구니에서 다시 비교하세요.'
       : '1.0은 장비에 표시된 옵션 기준입니다. 캐릭터 최종 저항과 전체 DPS는 검증되지 않아 보장할 수 없습니다.',
   ].join('\n\n');
   return { ok: true, labelKo, summaryKo, data: { searches, summaryKo },

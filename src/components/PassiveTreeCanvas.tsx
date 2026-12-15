@@ -44,6 +44,7 @@ type PassiveTreeCanvasProps = {
   onUnallocateNode: (nodeId: string) => void;
   onAllocateWeaponSetNode?: (setNum: 1 | 2 | 3, nodeId: string) => void;
   onUnallocateWeaponSetNode?: (setNum: 1 | 2 | 3, nodeId: string) => void;
+  onAllocationError?: (errorKo: string) => void;
   onResetFocusMain?: () => void;
 } & ({ readOnly: true; allocationState?: never } | { readOnly?: false; allocationState: Pob2BuildState });
 
@@ -88,6 +89,7 @@ export function PassiveTreeCanvas({
   onUnallocateNode,
   onAllocateWeaponSetNode,
   onUnallocateWeaponSetNode,
+  onAllocationError,
   onResetFocusMain,
   readOnly,
 }: PassiveTreeCanvasProps) {
@@ -373,6 +375,7 @@ export function PassiveTreeCanvas({
     } else {
       const plan = planPassiveAllocation(tree, allocationState, { scope: 'shared', targetNodeId: hit.id });
       if (plan.ok && plan.path.length > 0) onAllocatePath(plan.path);
+      else if (!plan.ok && plan.errorKo) onAllocationError?.(plan.errorKo);
     }
   };
 
@@ -395,6 +398,12 @@ export function PassiveTreeCanvas({
       onUnallocateWeaponSetNode?.(treeEditMode === 'ws1' ? 1 : treeEditMode === 'ws2' ? 2 : 3, hit.id);
     } else if (allocatedSet.has(hit.id)) {
       onUnallocateNode(hit.id);
+    } else if (currentWs1Set.has(hit.id)) {
+      onUnallocateWeaponSetNode?.(1, hit.id);
+    } else if (currentWs2Set.has(hit.id)) {
+      onUnallocateWeaponSetNode?.(2, hit.id);
+    } else if (currentWs3Set.has(hit.id)) {
+      onUnallocateWeaponSetNode?.(3, hit.id);
     }
   };
 
@@ -510,7 +519,9 @@ export function PassiveTreeCanvas({
           style={{
             position: 'absolute',
             left: Math.min(size.width - 284, Math.max(12, mousePos.x + 16)),
-            top: Math.min(size.height - 170, Math.max(12, mousePos.y + 14)),
+            ...(mousePos.y > size.height * 0.55
+              ? { bottom: Math.max(12, size.height - mousePos.y + 14) }
+              : { top: Math.min(size.height - 170, Math.max(12, mousePos.y + 14)) }),
             width: 272,
             background: '#111621',
             border: '1px solid var(--gold-border)',

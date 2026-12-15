@@ -36,8 +36,8 @@ import { CraftProgramBuilder } from '../components/CraftProgramBuilder';
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
 const TITLES = {
-  appraise: '감정 · 1.0 재련 후보 검토', market: '이코노미 시세 · 환산 · 목표가 알림',
-  bridge: '한-영 옵션 브릿지 · 3:1 도감', db: '통합 DB', craft: '제작 시뮬레이터',
+  appraise: '아이템 감정 · 시세 확인', market: '이코노미 시세 · 환산 · 목표가 알림',
+  bridge: '한-영 용어 사전 · 제작 도감', db: '제작 옵션 도감', craft: '제작 시뮬레이터',
 };
 
 interface ReforgeViewProps {
@@ -103,6 +103,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
     const text = await readClipboard();
     if (text && text.trim().length > 10) {
       store.ingestClipboardItem(text);
+      if (subTab !== 'appraise') setSubTab('appraise');
     } else {
       setPasteBoxOpen(true);
       store.pushToast('gold', '수동 클립보드 붙여넣기', '아래 입력창에 Ctrl+C로 복사한 아이템 원문을 붙여넣어 주세요.');
@@ -227,12 +228,16 @@ export function ReforgeView({ store }: ReforgeViewProps) {
             ) : (
               <>
                 <span>
-                  기준 빌드 <strong>{store.selectedBuild.nameKo}</strong>
+                  내 빌드 <strong>{store.pob2State.buildName}</strong>
                 </span>
                 <span className="inline-dot" />
-                <span>약관 3.30.0 준수 · 수동 1클릭 감정</span>
-                <span className="inline-dot" />
-                <span className="tag tag-gold">{BLOODFORGED_SOURCE_VERSION} 후보 데이터 · 확률 미확인</span>
+                <span>수동 1클릭 감정 · 시세 조회</span>
+                {isExpert && (
+                  <>
+                    <span className="inline-dot" />
+                    <span className="tag tag-gold">{BLOODFORGED_SOURCE_VERSION} 후보 데이터 · 확률 미확인</span>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -323,20 +328,23 @@ export function ReforgeView({ store }: ReforgeViewProps) {
           onChange={select} onSimulate={() => setSubTab('craft')} />}
         {(subTab === 'craft' || simOpened) && <div hidden={subTab !== 'craft'} style={{ display: subTab === 'craft' ? 'grid' : undefined, gap: 14 }}>
           <CraftSimPanel store={store} db={db} selection={selection} onChangeSelection={select} />
-          <details className="sub-card" open={isExpert}>
-            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
-              고급 제작 도구 · 조건부 자동 반복 시뮬레이터 & 시행 횟수 보정
-            </summary>
-            <div style={{ marginTop: 12 }}>
-              <CraftProgramBuilder
-                db={db}
-                baseId={selection.baseId || db.bases[0]?.id || ''}
-                ilvl={selection.ilvl || 82}
-                targetModIds={selection.targetModIds}
-                prices={getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange)}
-              />
-            </div>
-          </details>
+          {db.bases.find((b) => b.id === selection.baseId)?.probabilityModel !== 'unavailable' && (
+            <details className="sub-card" open={isExpert}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                고급 제작 도구 · 조건부 자동 반복 시뮬레이터 & 시행 횟수 보정
+              </summary>
+              <div style={{ marginTop: 12 }}>
+                <CraftProgramBuilder
+                  db={db}
+                  baseId={selection.baseId || db.bases[0]?.id || ''}
+                  ilvl={selection.ilvl || 82}
+                  targetModIds={selection.targetModIds}
+                  prices={getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange)}
+                  onApplySelection={select}
+                />
+              </div>
+            </details>
+          )}
         </div>}
       </Suspense>}
 
@@ -845,6 +853,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                             onClick={() => {
                               setAlertItemId(row.id);
                               setAlertTargetEx(Math.max(1, Math.round(row.priceEx * 0.92)));
+                              store.pushToast('jade', '목표가 알림 대상 선택', `${row.nameKo}을(를) 오른쪽 목표가 알림 입력창에 채웠습니다.`);
                             }}
                           >
                             {hasAlert ? <Bell size={15} /> : <BellPlus size={15} />}

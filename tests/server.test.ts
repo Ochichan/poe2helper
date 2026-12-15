@@ -320,6 +320,18 @@ describe('파티 방 · 공개 단축 링크 · 동기화 백엔드', () => {
       { headers: authHeaders },
     );
     expect(allowedPlanner.status).toBe(503);
+    for (const v3Allowed of [
+      'https://app.mobalytics.gg/poe-2/builds/spark',
+      'https://poe2.poedb.tw/kr/Spark',
+      'https://www.inven.co.kr/board/poe2/6255/1234',
+      'https://m.inven.co.kr/board/poe2/6255/1234',
+      'https://pobb.in/u/Mr.Waggle/AbCd1234/raw',
+    ]) {
+      const res = await fetch(`${base}/api/import/url?url=${encodeURIComponent(v3Allowed)}`, {
+        headers: authHeaders,
+      });
+      expect(res.status, v3Allowed).toBe(503);
+    }
 
     // Exceeding share rate limit (20/min) triggers 429 even when caller spoofs X-Forwarded-For (trustProxy=false)
     let saw429 = false;

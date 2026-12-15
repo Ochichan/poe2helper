@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import reference from '../data/craftingReference10.json';
 import exchangeItems from '../data/exchangeItems10.json';
+import { localizePoe2StatKo } from '../utils/pob2Ko';
 
 const slotLabels: Record<string, string> = {
   Amulet: '목걸이', Belt: '허리띠', 'Body Armour': '갑옷', Boots: '장화',
@@ -16,10 +17,16 @@ const slotLabels: Record<string, string> = {
 
 const effectTerms = [
   ['룬 수호', 'runic ward'], ['룬 보호막', 'runic ward'], ['생명력', 'life'], ['마나', 'mana'],
-  ['저항', 'resistance'], ['공격 속도', 'attack speed'], ['시전 속도', 'cast speed'],
-  ['치명타', 'critical'], ['피해', 'damage'], ['냉기', 'cold'], ['화염', 'fire'],
-  ['번개', 'lightning'], ['카오스', 'chaos'], ['방어도', 'armour'],
-  ['회피', 'evasion'], ['에너지 보호막', 'energy shield'], ['정확도', 'accuracy'],
+  ['정신력', 'spirit'], ['저항', 'resistance'], ['공격 속도', 'attack speed'], ['시전 속도', 'cast speed'],
+  ['이동 속도', 'movement speed'], ['이속', 'movement speed'],
+  ['치명타', 'critical'], ['피해', 'damage'], ['물리', 'physical'], ['원소', 'elemental'],
+  ['냉기', 'cold'], ['화염', 'fire'], ['번개', 'lightning'], ['카오스', 'chaos'],
+  ['방어도', 'armour'], ['회피', 'evasion'], ['에너지 보호막', 'energy shield'], ['보호막', 'energy shield'],
+  ['정확도', 'accuracy'], ['소환수', 'minion'], ['토템', 'totem'], ['쿨다운', 'cooldown'],
+  ['분노', 'rage'], ['범위', 'area'], ['투사체', 'projectile'], ['스킬 레벨', 'level of'],
+  ['지속 시간', 'duration'], ['흡수', 'leech'], ['출혈', 'bleed'], ['점화', 'ignite'],
+  ['감전', 'shock'], ['동결', 'freeze'], ['중독', 'poison'],
+  ['능력치', 'attribute'], ['힘', 'strength'], ['민첩', 'dexterity'], ['지능', 'intelligence'],
 ];
 
 type Mode = 'alloy' | 'emotion';
@@ -53,7 +60,7 @@ const rows: Record<Mode, Row[]> = {
 };
 
 const slotsByMode = {
-  alloy: [...new Set(rows.alloy.flatMap((row) => row.slots))].sort((a, b) => slotLabels[a].localeCompare(slotLabels[b], 'ko')),
+  alloy: [...new Set(rows.alloy.flatMap((row) => row.slots))].sort((a, b) => (slotLabels[a] ?? a).localeCompare(slotLabels[b] ?? b, 'ko')),
   emotion: ['ruby', 'emerald', 'sapphire', 'diamond'],
 };
 
@@ -64,9 +71,9 @@ export function searchCraftingReference(mode: Mode, slot: string, query: string)
     if (slot && !row.slots.includes(slot)) return false;
     const effectText = row.effects.map(({ text }) => text).join(' ').toLowerCase();
     const aliases = effectTerms.filter(([, english]) => effectText.includes(english)).map(([korean]) => korean);
-    const text = normalize([
-      row.nameKo, row.nameEn, row.context, ...row.slots.flatMap((key) => [key, slotLabels[key]]),
-      ...row.effects.flatMap(({ label, text }) => [label, text]), ...aliases,
+      const text = normalize([
+      row.nameKo, row.nameEn, row.context, ...row.slots.flatMap((key) => [key, slotLabels[key] ?? key]),
+      ...row.effects.flatMap(({ label, text }) => [label, text, localizePoe2StatKo(text)]), ...aliases,
     ].join(' '));
     return terms.every((term) => text.includes(term));
   });
@@ -95,7 +102,7 @@ export function CraftingReference({ initialMode = 'alloy', initialQuery = '' }: 
     <details open={initialQuery ? true : undefined} className="panel cheat-section wide crafting-reference">
       <summary>1.0 제작 검색 · {initialQuery ? (mode === 'alloy' ? '베리시움 합금' : '액체 감정 · 주얼') : '베리시움 합금과 액체 감정'}</summary>
       {!initialQuery && (<>
-        <p className="panel-hint">적용 부위를 선택하거나 재료명과 효과를 검색하세요. 옵션 문구는 영문 원본입니다.</p>
+        <p className="panel-hint">적용 부위를 선택하거나 재료명·한글 효과로 검색하세요. 한글 번역과 영문 원문을 함께 보여줍니다.</p>
         <div className="cheat-toolbar">
           <select className="select" aria-label="제작 종류" value={mode} onChange={(event) => {
             setMode(event.target.value === 'emotion' ? 'emotion' : 'alloy');
@@ -110,7 +117,7 @@ export function CraftingReference({ initialMode = 'alloy', initialQuery = '' }: 
             setPage(0);
           }}>
             <option value="">모든 적용 부위</option>
-            {slotsByMode[mode].map((key) => <option key={key} value={key}>{slotLabels[key]}</option>)}
+            {slotsByMode[mode].map((key) => <option key={key} value={key}>{slotLabels[key] ?? key}</option>)}
           </select>
           <input className="input" type="search" aria-label="제작 재료 또는 효과" value={query} placeholder={mode === 'alloy' ? '예: 반지 룬 수호' : '예: 루비 방어도'}
             onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
@@ -125,10 +132,16 @@ export function CraftingReference({ initialMode = 'alloy', initialQuery = '' }: 
                 <strong>{row.nameKo}</strong>
                 <span className="cheat-entry-en">{row.nameEn}</span>
               </div>
-              <div className="cheat-entry-note">{[row.context, ...row.slots.map((key) => slotLabels[key])].filter(Boolean).join(' · ')}</div>
-              {row.effects.map(({ label, text }) => (
-                <div key={label} className="cheat-entry-text">{label && `${label} · `}{text}</div>
-              ))}
+              <div className="cheat-entry-note">{[row.context, ...row.slots.map((key) => slotLabels[key] ?? key)].filter(Boolean).join(' · ')}</div>
+              {row.effects.map(({ label, text }) => {
+                const ko = localizePoe2StatKo(text);
+                return (
+                  <div key={label || text} className="cheat-entry-text">
+                    {label && `${label} · `}{ko}
+                    {ko !== text && <span className="cheat-entry-en" style={{ marginLeft: 6 }} lang="en">{text}</span>}
+                  </div>
+                );
+              })}
             </div>
           </li>
         ))}

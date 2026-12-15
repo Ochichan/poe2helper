@@ -121,8 +121,8 @@ export function CommandView({ store }: CommandViewProps) {
 
   const openClaimForm = (id: string, defaultEx: number, defaultCost: number) => {
     setClaimingId(id);
-    setClaimGold(String(Math.round(defaultCost * 1.45)));
-    setClaimEx(String(defaultEx));
+    setClaimGold(defaultCost > 0 ? String(Math.round(defaultCost * 1.45)) : '');
+    setClaimEx(defaultEx > 0 ? String(defaultEx) : '');
     setClaimNote('');
   };
 
@@ -169,7 +169,7 @@ export function CommandView({ store }: CommandViewProps) {
                   화폐 환산 <strong className="num">{store.goldStats.totalEx} 엑잘</strong>
                 </span>
                 <span className="inline-dot" />
-                <span>수동 타이머 · Client.txt 은신처 복귀 시 완료 알림</span>
+                <span>{store.isDesktop ? '수동 타이머 · 은신처 복귀 시 완료 알림' : '수동 파견 타이머 · 보상 기록'}</span>
               </>
             ) : (
               <>
@@ -191,6 +191,16 @@ export function CommandView({ store }: CommandViewProps) {
                 className="btn btn-primary"
                 onClick={() => {
                   const ready = store.commanders.filter((c) => c.status === 'ready_to_claim');
+                  const needsManualInput = ready.find((c) => c.goldCost <= 0 && c.estimatedReturnEx <= 0);
+                  if (needsManualInput) {
+                    openClaimForm(needsManualInput.id, needsManualInput.estimatedReturnEx, needsManualInput.goldCost);
+                    store.pushToast(
+                      'gold',
+                      '실제 보상 수량을 입력해 주세요',
+                      `${needsManualInput.name} 파견의 예상 수익이 0으로 설정되어 있어 직접 입력 후 기록할 수 있습니다.`,
+                    );
+                    return;
+                  }
                   ready.forEach((c) =>
                     store.claimCommander(c.id, Math.round(c.goldCost * 1.45), c.estimatedReturnEx, '일괄 수령 전리품'),
                   );
@@ -612,6 +622,7 @@ export function CommandView({ store }: CommandViewProps) {
               <span className="panel-hint">판매 등록 직후 회수 쿨타임 주의 · 구매자 골드 수수료 부담</span>
             </div>
 
+            <div className="table-x-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -694,6 +705,7 @@ export function CommandView({ store }: CommandViewProps) {
                 )}
               </tbody>
             </table>
+            </div>
             <div className="panel-footer">
               <span>개별 매물과 판매 상태는 공식 거래소에서 확인하세요.</span>
               <span>체험 매물은 예시입니다.</span>
@@ -712,9 +724,13 @@ export function CommandView({ store }: CommandViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => {
-                    void writeClipboard(formatTradeLedgerSummaryText(tradeLedgerSummary));
-                    store.pushToast('jade', '거래 장부 요약 복사 완료', `${tradeLedgerSummary.netProfitEx} Ex`);
+                  onClick={async () => {
+                    const ok = await writeClipboard(formatTradeLedgerSummaryText(tradeLedgerSummary));
+                    store.pushToast(
+                      ok ? 'jade' : 'crimson',
+                      ok ? '거래 장부 요약 복사 완료' : '거래 장부 요약 복사 실패',
+                      ok ? `${tradeLedgerSummary.netProfitEx} 엑잘` : '클립보드 권한을 확인해 주세요.',
+                    );
                   }}
                 >
                   <Copy size={12} /> 요약 복사
@@ -722,9 +738,13 @@ export function CommandView({ store }: CommandViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => {
-                    void writeClipboard(exportTradeLedgerCsv(store.tradeLedger));
-                    store.pushToast('jade', 'CSV 복사 완료', `${store.tradeLedger.length}건`);
+                  onClick={async () => {
+                    const ok = await writeClipboard(exportTradeLedgerCsv(store.tradeLedger));
+                    store.pushToast(
+                      ok ? 'jade' : 'crimson',
+                      ok ? 'CSV 복사 완료' : 'CSV 복사 실패',
+                      ok ? `${store.tradeLedger.length}건` : '클립보드 권한을 확인해 주세요.',
+                    );
                   }}
                 >
                   <Copy size={12} /> CSV 복사
@@ -748,29 +768,29 @@ export function CommandView({ store }: CommandViewProps) {
                 <span className="kpi-label">세션 순수익</span>
                 <span className={`kpi-value num ${tradeLedgerSummary.netProfitEx >= 0 ? 'jade' : 'crimson'}`}>
                   {tradeLedgerSummary.netProfitEx >= 0 ? '+' : ''}
-                  {tradeLedgerSummary.netProfitEx.toLocaleString()} Ex
+                  {tradeLedgerSummary.netProfitEx.toLocaleString()} 엑잘
                 </span>
                 <span className="kpi-meta">
-                  {tradeLedgerSummary.netProfitDiv !== null ? `${tradeLedgerSummary.netProfitDiv} Div` : '디바인 환율 미연동'}
+                  {tradeLedgerSummary.netProfitDiv !== null ? `${tradeLedgerSummary.netProfitDiv} 디바인` : '디바인 환율 미연동'}
                 </span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">시간당 순수익</span>
-                <span className="kpi-value gold num">{tradeLedgerSummary.exPerHour.toLocaleString()} Ex/h</span>
+                <span className="kpi-value gold num">{tradeLedgerSummary.exPerHour.toLocaleString()} 엑잘/시간</span>
                 <span className="kpi-meta">
-                  {tradeLedgerSummary.divPerHour !== null ? `${tradeLedgerSummary.divPerHour} Div/h` : `${tradeLedgerSummary.sessionDurationHours}시간`}
+                  {tradeLedgerSummary.divPerHour !== null ? `${tradeLedgerSummary.divPerHour} 디바인/시간` : `${tradeLedgerSummary.sessionDurationHours}시간`}
                 </span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">판매 (수신)</span>
                 <span className="kpi-value jade num">
-                  {tradeLedgerSummary.salesCount}건 · +{tradeLedgerSummary.grossSalesEx.toLocaleString()} Ex
+                  {tradeLedgerSummary.salesCount}건 · +{tradeLedgerSummary.grossSalesEx.toLocaleString()} 엑잘
                 </span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">구매 (발신)</span>
                 <span className="kpi-value crimson num">
-                  {tradeLedgerSummary.purchaseCount}건 · -{tradeLedgerSummary.grossPurchasesEx.toLocaleString()} Ex
+                  {tradeLedgerSummary.purchaseCount}건 · -{tradeLedgerSummary.grossPurchasesEx.toLocaleString()} 엑잘
                 </span>
               </div>
             </div>
@@ -845,7 +865,7 @@ export function CommandView({ store }: CommandViewProps) {
                       <th>상대</th>
                       <th>아이템</th>
                       <th className="right">원가</th>
-                      <th className="right">Ex 환산</th>
+                      <th className="right">엑잘 환산</th>
                       <th className="right">상태 / 작업</th>
                     </tr>
                   </thead>

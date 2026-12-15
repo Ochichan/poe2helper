@@ -51,15 +51,22 @@ function ZoneGuideDetails({ guide, store }: { guide: CampaignZoneGuide; store: A
       {fields.length > 0 && <dl>{fields.map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>,
       )}</dl>}
-      {facts && <details className="campaign-area-facts">
-        <summary>구역 데이터 · 레벨 {facts.level} · {facts.waypoint ? '거점 있음' : '거점 없음'}</summary>
-        {facts.exits.length > 0 && <p>연결 구역 · {facts.exits.map(name => localizedExit(name, facts.act)).join(' · ')}</p>}
-        {facts.rewards.map(reward => <p key={reward.name}>{reward.name} · {reward.choices.join(' 또는 ')}</p>)}
-        {facts.bosses.length > 0 && <details><summary>보스 데이터 ID</summary>
-          <ul>{facts.bosses.map(id => <li key={id}>{id}</li>)}</ul>
-        </details>}
-        <small>{facts.act >= 5 ? 'ExileData 1.0.0.1 · GGG 클라이언트 구역 자료' : 'RePoE 0.5.5.10 · PoB2 보상 자료'}</small>
-      </details>}
+      {facts && (() => {
+        const cleanExits = facts.exits.filter((name) => !/\[DNT-UNUSED\]/i.test(name));
+        const uniqueBosses = [...new Set(facts.bosses)];
+        const isExpert = store.displayPrefs?.uiMode === 'expert';
+        return (
+          <details className="campaign-area-facts">
+            <summary>구역 데이터 · 레벨 {facts.level} · {facts.waypoint ? '거점 있음' : '거점 없음'}</summary>
+            {cleanExits.length > 0 && <p>연결 구역 · {cleanExits.map(name => localizedExit(name, facts.act)).join(' · ')}</p>}
+            {facts.rewards.map(reward => <p key={reward.name}>{reward.name} · {reward.choices.join(' 또는 ')}</p>)}
+            {isExpert && uniqueBosses.length > 0 && <details><summary>보스 데이터 ID ({uniqueBosses.length})</summary>
+              <ul>{uniqueBosses.map(id => <li key={id}>{id}</li>)}</ul>
+            </details>}
+            <small>{facts.act >= 5 ? 'ExileData 1.0.0.1 · GGG 클라이언트 구역 자료' : 'RePoE 0.5.5.10 · PoB2 보상 자료'}</small>
+          </details>
+        );
+      })()}
       {guide.skippable !== null && <span className="panel-hint">{guide.skippable ? '선택 동선' : '캠페인 진행 동선'}</span>}
       {rewards.length > 0 && <div className="campaign-zone-rewards">{rewards.map((step) =>
         <button key={step.id} type="button" className="btn btn-sm"
@@ -291,14 +298,16 @@ export function CampaignView({ store }: CampaignViewProps) {
                 {showZoneTimer ? (
                   <span className="num"><ZoneElapsed enteredAt={store.zoneEnteredAt} /></span>
                 ) : (
-                  <span className="panel-hint">대기 중</span>
+                  <span className="panel-hint">{store.isDesktop ? '대기 중' : '웹 모드'}</span>
                 )}
-                <button type="button" className="btn btn-sm" aria-label="현재 구역 자동 따라가기" aria-pressed={autoFollow}
-                  onClick={() => {
-                    setManualAct(selectedAct);
-                    setManualId(browseGuide?.id ?? '');
-                    setFollow(!autoFollow);
-                  }}>자동 따라가기 {autoFollow ? '켜짐' : '꺼짐'}</button>
+                {store.isDesktop && (
+                  <button type="button" className="btn btn-sm" aria-label="현재 구역 자동 따라가기" aria-pressed={autoFollow}
+                    onClick={() => {
+                      setManualAct(selectedAct);
+                      setManualId(browseGuide?.id ?? '');
+                      setFollow(!autoFollow);
+                    }}>자동 따라가기 {autoFollow ? '켜짐' : '꺼짐'}</button>
+                )}
               </div>
             </header>
             <div className="panel-body">

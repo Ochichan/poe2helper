@@ -49,6 +49,7 @@ import {
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
 import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { downloadBuildFiles, isTauriRuntime, writeClipboard } from '../services/nativeBridge';
@@ -590,7 +591,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const pageTitle =
     store.buildSubTab === 'vault'
-      ? '빌드 보관함 · 1.0 모드 · 화면 설정'
+      ? '내 빌드 보관함'
       : store.buildSubTab === 'tree'
         ? treeFocus === 'atlas'
           ? 'PoE 2 아틀라스 패시브 트리'
@@ -1866,6 +1867,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   onUnallocateNode={store.unallocatePob2PassiveNode}
                   onAllocateWeaponSetNode={store.allocatePob2WeaponSetNode}
                   onUnallocateWeaponSetNode={store.unallocatePob2WeaponSetNode}
+                  onAllocationError={(errorKo) => store.pushToast('crimson', '패시브 배정 불가', errorKo)}
                   onResetFocusMain={() => setTreeFocus('main')}
                 />
 
@@ -1881,7 +1883,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => window.open('https://poe.ninja/poe2/builds', '_blank', 'noopener,noreferrer')}
+                      onClick={() => void openAllowedExternalUrl('https://poe.ninja/poe2/builds')}
                     >
                       <ExternalLink size={12} />
                       poe.ninja 랭커
@@ -1889,7 +1891,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => window.open('https://mobalytics.gg/poe-2/builds', '_blank', 'noopener,noreferrer')}
+                      onClick={() => void openAllowedExternalUrl('https://mobalytics.gg/poe-2/builds')}
                     >
                       <ExternalLink size={12} />
                       Mobalytics
@@ -2321,12 +2323,12 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
         <BuildGuideImportPanel store={store} onEdit={(next) => {
           store.setOfficialBuildGuide(next);
           setSelectedIntervalIdx(0);
-          setBuildFileName(`guide-${crypto.randomUUID()}.build`);
+          setBuildFileName(safeKoreanFileName(next.name, '.build'));
           document.getElementById('official-guide-editor')?.scrollIntoView({ block: 'start' });
         }} />
       )}
 
-      {store.buildSubTab === 'guide' && activeInterval && (
+      {store.buildSubTab === 'guide' && (
         <div className="equal-split">
           <section className="panel stretch-panel">
             <div className="panel-header">
@@ -2464,39 +2466,71 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 ))}
               </div>
 
-              {!isStructuredGuide(guide) && <>
-              <label className="calc-field">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>스킬 · 스왑 노트 (공식 마크업 지원)</span>
-                  <span style={{ display: 'flex', gap: 5 }}>
-                    <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'gold')}>+금색</button>
-                    <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'red')}>+경고</button>
-                    <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'b')}>+굵게</button>
-                  </span>
+              {!isStructuredGuide(guide) && activeInterval ? (
+                <>
+                  <label className="calc-field">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>스킬 · 스왑 노트 (공식 마크업 지원)</span>
+                      <span style={{ display: 'flex', gap: 5 }}>
+                        <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'gold')}>+금색</button>
+                        <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'red')}>+경고</button>
+                        <button type="button" className="btn btn-sm" onClick={() => appendMarkup('skills_note', 'b')}>+굵게</button>
+                      </span>
+                    </div>
+                    <textarea
+                      className="textarea"
+                      rows={2}
+                      value={activeInterval.skills_note}
+                      onChange={(e) => updateIntervalField('skills_note', e.target.value)}
+                    />
+                  </label>
+
+                  <label className="calc-field">
+                    무기 슬롯 툴팁 메모
+                    <input className="input" value={activeInterval.weapon_note} onChange={(e) => updateIntervalField('weapon_note', e.target.value)} />
+                  </label>
+
+                  <label className="calc-field">
+                    방어구 · 저항 경고 메모
+                    <input className="input" value={activeInterval.armour_note} onChange={(e) => updateIntervalField('armour_note', e.target.value)} />
+                  </label>
+
+                  <label className="calc-field">
+                    반지 · 목걸이 슬롯 메모
+                    <input className="input" value={activeInterval.ring_amulet_note} onChange={(e) => updateIntervalField('ring_amulet_note', e.target.value)} />
+                  </label>
+                </>
+              ) : !isStructuredGuide(guide) && !activeInterval ? (
+                <div className="empty-state-box">
+                  <strong>레벨 구간 메모가 아직 없는 패시브 전용 가이드입니다</strong>
+                  <span>패시브 트리는 그대로 유지한 채 레벨별 스킬·장비 툴팁 메모를 추가할 수 있습니다.</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      store.setOfficialBuildGuide((prev) => ({
+                        ...prev,
+                        level_intervals: [
+                          ...prev.level_intervals,
+                          {
+                            id: `iv-${Date.now()}`,
+                            min_level: 1,
+                            max_level: 100,
+                            title: '기본 구간',
+                            skills_note: '',
+                            weapon_note: '',
+                            armour_note: '',
+                            ring_amulet_note: '',
+                          },
+                        ],
+                      }));
+                      setSelectedIntervalIdx(0);
+                    }}
+                  >
+                    <Plus size={13} /> 첫 레벨 구간 메모 추가
+                  </button>
                 </div>
-                <textarea
-                  className="textarea"
-                  rows={2}
-                  value={activeInterval.skills_note}
-                  onChange={(e) => updateIntervalField('skills_note', e.target.value)}
-                />
-              </label>
-
-              <label className="calc-field">
-                무기 슬롯 툴팁 메모
-                <input className="input" value={activeInterval.weapon_note} onChange={(e) => updateIntervalField('weapon_note', e.target.value)} />
-              </label>
-
-              <label className="calc-field">
-                방어구 · 저항 경고 메모
-                <input className="input" value={activeInterval.armour_note} onChange={(e) => updateIntervalField('armour_note', e.target.value)} />
-              </label>
-
-              <label className="calc-field">
-                반지 · 목걸이 슬롯 메모
-                <input className="input" value={activeInterval.ring_amulet_note} onChange={(e) => updateIntervalField('ring_amulet_note', e.target.value)} />
-              </label>
-              </>}
+              ) : null}
             </div>
           </section>
 
@@ -2506,29 +2540,36 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <span className="panel-hint">오버레이 없이 게임 내 자동 표시</span>
             </div>
             <div className="panel-body panel-grow" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ padding: 14, background: 'var(--bg-input)', border: '1px solid var(--gold-border)', borderRadius: 6 }}>
-                <div style={{ fontSize: 12.5, color: 'var(--gold-bright)', fontWeight: 700, marginBottom: 8 }}>
-                  {activeInterval.title} (레벨 {activeInterval.min_level}–{activeInterval.max_level})
+              {activeInterval ? (
+                <div style={{ padding: 14, background: 'var(--bg-input)', border: '1px solid var(--gold-border)', borderRadius: 6 }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--gold-bright)', fontWeight: 700, marginBottom: 8 }}>
+                    {activeInterval.title} (레벨 {activeInterval.min_level}–{activeInterval.max_level})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
+                    <div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>스킬 젬 창 안내</div>
+                      <div>{renderRichPreview(activeInterval.skills_note)}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>무기 슬롯</div>
+                      <div>{renderRichPreview(activeInterval.weapon_note)}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>갑옷 · 방어 슬롯</div>
+                      <div>{renderRichPreview(activeInterval.armour_note)}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>장신구 슬롯</div>
+                      <div>{renderRichPreview(activeInterval.ring_amulet_note)}</div>
+                    </div>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>스킬 젬 창 안내</div>
-                    <div>{renderRichPreview(activeInterval.skills_note)}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>무기 슬롯</div>
-                    <div>{renderRichPreview(activeInterval.weapon_note)}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>갑옷 · 방어 슬롯</div>
-                    <div>{renderRichPreview(activeInterval.armour_note)}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>장신구 슬롯</div>
-                    <div>{renderRichPreview(activeInterval.ring_amulet_note)}</div>
-                  </div>
+              ) : (
+                <div className="empty-state-box">
+                  <strong>패시브 전용 .build 가이드</strong>
+                  <span>좌측에서 레벨 구간 메모를 추가하면 인게임 툴팁 미리보기가 여기 표시됩니다.</span>
                 </div>
-              </div>
+              )}
 
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 데스크톱 앱에서 <strong>[.build 저장]</strong>을 누르면{' '}

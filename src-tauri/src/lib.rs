@@ -551,9 +551,12 @@ fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
 fn is_valid_pobb_segment(seg: &str) -> bool {
     !seg.is_empty()
         && seg.len() <= 48
+        && !seg.starts_with('.')
+        && !seg.ends_with('.')
+        && !seg.contains("..")
         && seg
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
 /// Strictly matches GET-only raw PoB export endpoints on pobb.in:
@@ -765,7 +768,10 @@ fn valid_guide_segments(segments: &[&str]) -> bool {
                     && !c.is_whitespace()
                     && c != '\\'
                     && (c.is_alphanumeric()
-                        || matches!(c, '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')'))
+                        || matches!(
+                            c,
+                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\''
+                        ))
             })
         })
 }
@@ -774,7 +780,10 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
     segments.len() >= 4
         && segments.last().is_some_and(|last| {
             let lower = last.to_ascii_lowercase();
-            lower.ends_with(".build") || lower.ends_with(".filter") || lower.ends_with(".pob")
+            lower.ends_with(".build")
+                || lower.ends_with(".filter")
+                || lower.ends_with(".pob")
+                || lower.ends_with(".xml")
         })
 }
 
@@ -837,7 +846,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
     let second_lower = segments.get(1).map(|s| s.to_ascii_lowercase());
 
     let (allowed, keep_query) = match host.as_str() {
-        "mobalytics.gg" | "www.mobalytics.gg" => (
+        "mobalytics.gg" | "www.mobalytics.gg" | "app.mobalytics.gg" => (
             (first_lower == "poe-2" && segments.len() >= 2)
                 || (segments.len() >= 3
                     && is_locale_segment(segments[0])
@@ -913,7 +922,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
             false,
         ),
         "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
-        "poe2db.tw" | "www.poe2db.tw" => (
+        "poe2db.tw" | "www.poe2db.tw" | "poe2.poedb.tw" => (
             segments.len() >= 2
                 && (is_locale_segment(segments[0])
                     || matches!(first_lower.as_str(), "builds" | "passive-skill-tree")),
@@ -936,8 +945,14 @@ fn guide_url(input: &str) -> Option<url::Url> {
         "pathofexile2.wiki.fextralife.com" => {
             (segments.len() == 1 && first_lower.contains("build"), false)
         }
-        "poe2.inven.co.kr" => (
+        "poe2.inven.co.kr" | "www.poe2.inven.co.kr" => (
             matches!(first_lower.as_str(), "dataninfo" | "board") && segments.len() >= 2,
+            first_lower == "dataninfo",
+        ),
+        "inven.co.kr" | "www.inven.co.kr" | "m.inven.co.kr" => (
+            first_lower == "board"
+                && second_lower.as_deref() == Some("poe2")
+                && segments.len() >= 3,
             false,
         ),
         "pathofexile.com" | "www.pathofexile.com" => (
@@ -1477,6 +1492,17 @@ mod guide_tests {
             "https://pob.cool/poe2/AbCd1234"
         );
         assert!(guide_url("https://pob.cool/a/b/c").is_none());
+        for v3_valid in [
+            "https://pobb.in/u/Mr.Waggle/AbCd1234/raw",
+            "https://app.mobalytics.gg/poe-2/builds/spark",
+            "https://poe2.poedb.tw/kr/Spark",
+            "https://www.inven.co.kr/board/poe2/6255/1234",
+            "https://m.inven.co.kr/board/poe2/6255/1234",
+            "https://poe2db.tw/us/Atziri's_Disdain",
+            "https://raw.githubusercontent.com/user/repo/main/my.xml",
+        ] {
+            assert_eq!(guide_url(v3_valid).unwrap().as_str(), v3_valid);
+        }
         assert_eq!(
             super::canonical_mobalytics_fallback(
                 &guide_url(

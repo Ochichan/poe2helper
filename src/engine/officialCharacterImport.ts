@@ -91,20 +91,26 @@ function unsupportedFieldLimitations(character: JsonRecord, passives: JsonRecord
 }
 
 function parseCharacterResponse(raw: string, release: boolean): { character: JsonRecord; limitations: string[]; missingPassives: boolean } {
-  if (!raw.trim()) throw new OfficialCharacterImportError('캐릭터 JSON 파일이 비어 있습니다.');
-  if (raw.length > MAX_OFFICIAL_CHARACTER_JSON_BYTES || new TextEncoder().encode(raw).byteLength > MAX_OFFICIAL_CHARACTER_JSON_BYTES) {
+  const cleanedRaw = raw.replace(/^\uFEFF/, '');
+  if (!cleanedRaw.trim()) throw new OfficialCharacterImportError('캐릭터 JSON 파일이 비어 있습니다.');
+  if (cleanedRaw.length > MAX_OFFICIAL_CHARACTER_JSON_BYTES || new TextEncoder().encode(cleanedRaw).byteLength > MAX_OFFICIAL_CHARACTER_JSON_BYTES) {
     throw new OfficialCharacterImportError('캐릭터 JSON 파일은 4MB 이하여야 합니다.');
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(cleanedRaw);
   } catch {
     throw new OfficialCharacterImportError('JSON 문법을 읽지 못했습니다. 공식 Get Character 응답 전체를 선택해 주세요.');
   }
-  if (!isRecord(parsed) || !isRecord(parsed.character)) {
+  const character =
+    isRecord(parsed) && isRecord(parsed.character)
+      ? parsed.character
+      : isRecord(parsed) && Array.isArray(parsed.equipment) && typeof parsed.class === 'string'
+        ? parsed
+        : null;
+  if (!character) {
     throw new OfficialCharacterImportError('공식 응답의 character 객체가 없습니다. 캐릭터 목록 응답이 아닌 상세 응답이 필요합니다.');
   }
-  const character = parsed.character;
   if (typeof character.name !== 'string' || !character.name.trim() || character.name.length > 200) {
     throw new OfficialCharacterImportError('character.name을 확인해 주세요.');
   }

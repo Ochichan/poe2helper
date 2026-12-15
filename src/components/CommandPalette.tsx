@@ -6,7 +6,7 @@ import { POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
-import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
+import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
 
 interface IndexedPassiveNode {
   node: Pob2TreeNode;
@@ -36,7 +36,10 @@ export function indexPassiveNodesForPalette(nodes: Record<string, Pob2TreeNode>)
       nameKo,
       nameKoLower: nameKo.toLowerCase(),
       nameEnLower: node.name.toLowerCase(),
-      statsLower: node.stats.map((s) => s.toLowerCase()),
+      statsLower: node.stats.flatMap((s) => {
+        const ko = localizePoe2StatKo(s);
+        return ko !== s ? [s.toLowerCase(), ko.toLowerCase()] : [s.toLowerCase()];
+      }),
       kindWeight: NODE_KIND_WEIGHT[node.kind] ?? 0,
     };
   });
@@ -162,14 +165,18 @@ export function CommandPalette({
             },
           ]
         : []),
-      {
-        id: 'act-toggle-hud',
-        groupKo: '빠른 동작',
-        titleKo: '미니 오버레이 창 전환',
-        subtitleKo: '게임 옆에 띄워두는 한 줄 요약 오버레이로 전환합니다',
-        keywords: 'hud mini overlay 미니 창 오버레이',
-        run: () => void store.toggleCompactHud(),
-      },
+      ...(store.isDesktop
+        ? [
+            {
+              id: 'act-toggle-hud',
+              groupKo: '빠른 동작',
+              titleKo: '미니 오버레이 창 전환',
+              subtitleKo: '게임 옆에 띄워두는 한 줄 요약 오버레이로 전환합니다',
+              keywords: 'hud mini overlay 미니 창 오버레이',
+              run: () => void store.toggleCompactHud(),
+            },
+          ]
+        : []),
       {
         id: 'nav-ai-coach',
         groupKo: 'AI 빌드 코치',
@@ -178,14 +185,18 @@ export function CommandPalette({
         keywords: 'ai coach chat openai chatgpt claude 빌드 코치 채팅 상담',
         run: () => store.setActiveView('ai'),
       },
-      {
-        id: 'act-ai-drawer',
-        groupKo: 'AI 빌드 코치',
-        titleKo: 'AI 코치 옆창 토글 (Ctrl+L)',
-        subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
-        keywords: 'ai drawer ctrl+l 드로어 옆창 사이드 채팅',
-        run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
-      },
+      ...(store.activeView !== 'ai'
+        ? [
+            {
+              id: 'act-ai-drawer',
+              groupKo: 'AI 빌드 코치',
+              titleKo: 'AI 코치 옆창 토글 (Ctrl+L)',
+              subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
+              keywords: 'ai drawer ctrl+l 드로어 옆창 사이드 채팅',
+              run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
+            },
+          ]
+        : []),
       {
         id: 'act-ai-connect',
         groupKo: 'AI 빌드 코치',
@@ -405,8 +416,13 @@ export function CommandPalette({
         subtitleKo: '클립보드에 전체 빌드 공유 코드를 복사합니다',
         keywords: 'copy code export share 코드 복사 공유',
         run: () => {
-          void writeClipboard(store.exportPob2ShareCode());
-          store.pushToast('jade', '빌드 코드 복사 완료', '전체 빌드 공유 코드를 클립보드에 복사했습니다.');
+          void writeClipboard(store.exportPob2ShareCode()).then((ok) => {
+            store.pushToast(
+              ok ? 'jade' : 'crimson',
+              ok ? '빌드 코드 복사 완료' : '빌드 코드 복사 실패',
+              ok ? '전체 빌드 공유 코드를 클립보드에 복사했습니다.' : '클립보드 권한을 확인해 주세요.',
+            );
+          });
         },
       },
     ];
@@ -519,7 +535,9 @@ export function CommandPalette({
         justifyContent: 'center',
         padding: '72px 16px 24px',
       }}
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -536,9 +554,8 @@ export function CommandPalette({
           display: 'flex',
           flexDirection: 'column',
         }}
-        onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             onClose();
           } else if (e.key === 'ArrowDown') {

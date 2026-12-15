@@ -55,7 +55,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
         placeItems: 'center',
         padding: 16,
       }}
-      onClick={(e) => {
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
@@ -95,7 +95,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
         <div
           role="tablist"
           aria-label="퀵 치트시트 항목"
-          style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}
+          style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}
         >
           {TABS.map((t) => (
             <button

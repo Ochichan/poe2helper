@@ -154,7 +154,7 @@ function programPreviewLines(nodes: readonly CraftProgramNode[], db: CraftDb, de
   return lines;
 }
 
-function ReleaseCraftPlan({ db, selection, base }: Props & { base: CraftBase }) {
+function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftBase }) {
   const sourceVersion = base.dataVersion ?? db.releaseSource?.gameVersion ?? db.gameVersion ?? '1.0';
   const [copied, setCopied] = useState(false);
   const preview = useMemo(() => {
@@ -214,8 +214,12 @@ function ReleaseCraftPlan({ db, selection, base }: Props & { base: CraftBase }) 
                 type="button"
                 className="btn btn-primary"
                 onClick={async () => {
-                  await writeClipboard(preview.raw);
-                  setCopied(true);
+                  const ok = await writeClipboard(preview.raw);
+                  if (ok) {
+                    setCopied(true);
+                  } else {
+                    store.pushToast('crimson', '클립보드 복사 실패', '아래 텍스트 영역에서 직접 선택해 복사하세요.');
+                  }
                 }}
               >
                 {copied ? '클립보드에 복사됨' : '아이템 원문 복사'}
@@ -683,7 +687,7 @@ function CraftSession({
     setPlanMessage(`시드 ${saved.seed} 계획을 불러왔습니다. 같은 데이터·시세 입력으로 다시 실행하면 같은 결과를 재현합니다.`);
   }
 
-  const isExpert = store.displayPrefs?.uiMode !== 'simple';
+  const isExpert = store.displayPrefs?.uiMode === 'expert';
   return (
     <div className="craft-session">
       <section className="panel panel-body craft-section" aria-label="제작 시뮬레이터 요약">
@@ -1354,9 +1358,9 @@ export function CraftSimPanel(props: Props) {
   const base = props.db.bases.find((b) => b.id === props.selection.baseId);
   return base ? (
     base.probabilityModel === 'unavailable' ? (
-      <ReleaseCraftPlan key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+      <ReleaseCraftPlan key={base.id} {...props} base={base} />
     ) : (
-      <CraftSession key={base.id + '-' + props.selection.ilvl} {...props} base={base} />
+      <CraftSession key={base.id} {...props} base={base} />
     )
   ) : (
     <div className="panel panel-body empty-state-box">

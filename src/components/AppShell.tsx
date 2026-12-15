@@ -82,7 +82,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const updater = useAppUpdater();
   const togglePopover = (id: 'dataset') => setOpenPopover((prev) => (prev === id ? null : id));
   const closePopover = () => setOpenPopover(null);
-  useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
+  useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]', { respectModal: true });
 
   const dismissQuickStart = () => {
     try {
@@ -115,15 +115,25 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.repeat ||
-        document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')
-      ) {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
+
+      const isCtrlK = !e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k');
+      const isQuestion = !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?';
+      if (isCtrlK && paletteOpen) {
+        e.preventDefault();
+        setPaletteOpen(false);
         return;
       }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
+      if (isQuestion && quickCheatOpen) {
+        e.preventDefault();
+        setQuickCheatOpen(false);
+        return;
+      }
+
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) {
+        return;
+      }
+      if (isQuestion) {
         const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
         const isEditable =
           tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable;
@@ -136,7 +146,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         return;
       }
       if (e.shiftKey) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
+      if (isCtrlK) {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen((v) => !v);
@@ -151,7 +161,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store]);
+  }, [store, paletteOpen, quickCheatOpen]);
 
   useEffect(() => {
     mainRef.current?.scrollTo(0, 0);
@@ -230,7 +240,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               </span>
             </div>
             <div className="rail-summary-val num">
-              {activeCommander ? (
+              {store.goldStats.readyCount > 0 ? (
+                <span style={{ color: 'var(--jade)' }}>보상 수령 대기 중</span>
+              ) : activeCommander ? (
                 <>
                   {activeCommander.name} · <CommanderCountdown commander={activeCommander} />
                 </>
@@ -294,16 +306,26 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             onClick={() => store.setAuthModalOpen(true)}
           >
             <span className="status-row-left">
-              <span className={`status-dot ${store.squadUser ? 'online' : 'standby'}`} />
+              <span
+                className={`status-dot ${
+                  store.syncStatus === 'error'
+                    ? 'crimson'
+                    : store.squadUser
+                      ? 'online'
+                      : 'standby'
+                }`}
+              />
               <Cloud size={13} className="status-icon-compact" aria-hidden="true" />
               <span className="status-label">저장 상태</span>
             </span>
-            <span className="num status-label">
-              {store.syncStatus === 'saved'
-                ? '동기화됨'
-                : store.syncStatus === 'syncing'
-                  ? '저장 중'
-                  : '내 PC'}
+            <span className="num status-label" style={store.syncStatus === 'error' ? { color: '#f39595' } : undefined}>
+              {store.syncStatus === 'error'
+                ? '동기화 실패'
+                : store.syncStatus === 'saved'
+                  ? '동기화됨'
+                  : store.syncStatus === 'syncing'
+                    ? '저장 중'
+                    : '내 PC'}
             </span>
           </button>
           {agent.supported && agent.enabled && <AgentStatusRow agent={agent} />}
@@ -355,7 +377,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <button
               type="button"
               className="tag tag-gold"
-              style={{ cursor: 'pointer', border: '1px solid var(--border-gold)' }}
+              style={{ cursor: 'pointer', border: '1px solid var(--gold-border)' }}
               title="클릭해 예시 데이터 체험 종료 및 원래 상태 복원"
               onClick={() => store.clearDemoData()}
             >
@@ -374,30 +396,56 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
           {store.squadUser && store.datasets.length > 0 && (
             <>
               <span className="telemetry-divider" />
-              <select
-                className="select"
-                style={{ height: 30, fontSize: 12.5 }}
-                aria-label="내 프로필 전환"
-                value={store.activeDatasetId}
-                onChange={(e) => store.switchDataset(e.target.value)}
-              >
-                {store.datasets.map((ds) => (
-                  <option key={ds.id} value={ds.id}>
-                    프로필: {ds.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                data-popover-trigger
-                aria-label="새 프로필 만들기"
-                aria-expanded={openPopover === 'dataset'}
-                onClick={() => togglePopover('dataset')}
-                title="새 프로필 만들기"
-              >
-                <Plus size={13} />
-              </button>
+              <div className="topbar-dataset-wrap">
+                <select
+                  className="select"
+                  style={{ height: 30, fontSize: 12.5 }}
+                  aria-label="내 프로필 전환"
+                  value={store.activeDatasetId}
+                  onChange={(e) => store.switchDataset(e.target.value)}
+                >
+                  {store.datasets.map((ds) => (
+                    <option key={ds.id} value={ds.id}>
+                      프로필: {ds.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  data-popover-trigger
+                  aria-label="새 프로필 만들기"
+                  aria-expanded={openPopover === 'dataset'}
+                  onClick={() => togglePopover('dataset')}
+                  title="새 프로필 만들기"
+                >
+                  <Plus size={13} />
+                </button>
+                {openPopover === 'dataset' && (
+                  <div className="popover-card popover-card-left" role="dialog" aria-label="새 프로필 만들기">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 13.5 }}>새 프로필 만들기</strong>
+                      <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <input
+                      className="input"
+                      placeholder="예: 2호기 쉐도우 침투자"
+                      value={datasetNameDraft}
+                      autoFocus
+                      aria-label="새 프로필 이름"
+                      onChange={(e) => setDatasetNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitNewDataset();
+                      }}
+                    />
+                    <button type="button" className="btn btn-primary btn-sm" onClick={submitNewDataset}>
+                      생성 및 저장
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -503,6 +551,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               title="클릭해 계정 · 동기화 상태 확인 및 로그아웃"
             >
               <span className="status-dot online" style={{ marginRight: 0 }} />
+              <User size={13} />
               <span>{store.squadUser.displayName}</span>
             </button>
           ) : (
@@ -532,40 +581,17 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <span>설정</span>
           </button>
 
-          <button
-            type="button"
-            className="topbar-btn-quiet"
-            aria-label="미니 오버레이"
-            title="항상 위에 표시되는 미니 오버레이로 전환"
-            onClick={() => void store.toggleCompactHud()}
-          >
-            <Minimize2 size={13} />
-            <span>미니 창</span>
-          </button>
-
-          {openPopover === 'dataset' && (
-            <div className="popover-card" role="dialog" aria-label="새 프로필 만들기">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13.5 }}>새 프로필 만들기</strong>
-                <button type="button" className="btn btn-sm btn-ghost" aria-label="닫기" onClick={closePopover}>
-                  <X size={14} />
-                </button>
-              </div>
-              <input
-                className="input"
-                placeholder="예: 2호기 쉐도우 침투자"
-                value={datasetNameDraft}
-                autoFocus
-                aria-label="새 프로필 이름"
-                onChange={(e) => setDatasetNameDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) submitNewDataset();
-                }}
-              />
-              <button type="button" className="btn btn-primary btn-sm" onClick={submitNewDataset}>
-                생성 및 저장
-              </button>
-            </div>
+          {store.isDesktop && (
+            <button
+              type="button"
+              className="topbar-btn-quiet"
+              aria-label="미니 오버레이"
+              title="항상 위에 표시되는 미니 오버레이로 전환"
+              onClick={() => void store.toggleCompactHud()}
+            >
+              <Minimize2 size={13} />
+              <span>미니 창</span>
+            </button>
           )}
         </div>
       </header>

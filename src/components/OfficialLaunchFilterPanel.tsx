@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Download, FileUp, FolderOpen, Plus, Search, Sparkles, Trash2, TrendingUp } from 'lucide-react';
 import officialLaunchData from '../data/officialLaunchBaseTypes.json';
 import { downloadFilterFile, isTauriRuntime } from '../services/nativeBridge';
-import { IMPORTED_FILTER_EVENT } from './UniversalImportModal';
+import { consumePendingFilterImport, IMPORTED_FILTER_EVENT } from './UniversalImportModal';
 import type { AppStore } from '../store/useAppStore';
 import {
   buildOfficialLaunchFilterCondition,
@@ -128,16 +128,63 @@ function loadAstDraft(): FilterDocumentAst {
   return createPoe2FilterPreset('semi-strict');
 }
 
+const KO_FILTER_CLASS_MAP: Record<string, string> = {
+  '화폐': 'Stackable Currency',
+  '중첩 가능 화폐': 'Stackable Currency',
+  '경로석': 'Waystones',
+  '활': 'Bows',
+  '석궁': 'Crossbows',
+  '단검': 'Daggers',
+  '한손 검': 'One Hand Swords',
+  '양손 검': 'Two Hand Swords',
+  '지팡이': 'Staves',
+  '마법봉': 'Wands',
+  '셉터': 'Sceptres',
+  '갑옷': 'Body Armours',
+  '투구': 'Helmets',
+  '장갑': 'Gloves',
+  '장화': 'Boots',
+  '반지': 'Rings',
+  '목걸이': 'Amulets',
+  '허리띠': 'Belts',
+  '주얼': 'Jewels',
+  '스킬 젬': 'Skill Gems',
+  '보조 젬': 'Support Gems',
+};
+
+const KO_FILTER_BASE_MAP: Record<string, string> = {
+  '신성한 오브': 'Divine Orb',
+  '엑잘티드 오브': 'Exalted Orb',
+  '카오스 오브': 'Chaos Orb',
+  '바알 오브': 'Vaal Orb',
+  '연금술의 오브': 'Orb of Alchemy',
+  '제왕의 오브': 'Regal Orb',
+  '소멸의 오브': 'Orb of Annulment',
+  '기회의 오브': 'Orb of Chance',
+  '칼란드라의 거울': 'Mirror of Kalandra',
+  '완벽한 쥬얼러 오브': "Perfect Jeweller's Orb",
+  '상급 쥬얼러 오브': "Greater Jeweller's Orb",
+};
+
 function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
   const value = (label: RegExp) => raw.match(label)?.[1]?.trim() ?? '';
-  const className = value(/^(?:Item Class|아이템 종류):\s*(.+)$/mi);
-  const rarityRaw = value(/^(?:Rarity|아이템 희귀도):\s*(.+)$/mi).toLowerCase();
+  const rawClassName = value(/^(?:Item Class|아이템 종류):\s*(.+)$/mi);
+  const className = KO_FILTER_CLASS_MAP[rawClassName] ?? rawClassName;
+  const rarityRaw = value(/^(?:Rarity|아이템 희귀도|희귀도):\s*(.+)$/mi).toLowerCase();
   const rarity: FilterRarity = rarityRaw.includes('unique') || rarityRaw.includes('고유') ? 'Unique'
     : rarityRaw.includes('rare') || rarityRaw.includes('희귀') ? 'Rare'
       : rarityRaw.includes('magic') || rarityRaw.includes('마법') ? 'Magic' : 'Normal';
   const level = Number(value(/^(?:Item Level|아이템 레벨):\s*(\d+)$/mi)) || 1;
-  const baseType = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-    .find(line => !/^(?:Item Class|아이템 종류|Rarity|아이템 희귀도|Item Level|아이템 레벨|[-]+):/i.test(line) && line !== '--------') ?? '';
+  const headerSection = raw.split(/\r?\n--------\r?\n/)[0] ?? raw;
+  const nameLines = headerSection
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => Boolean(line) && line !== '--------' && !/^(?:Item Class|아이템 종류|Rarity|아이템 희귀도|희귀도|Item Level|아이템 레벨):/i.test(line));
+  // Rare and Unique items list item name on line 0 and base type on line 1 (last line of the header section).
+  const rawBaseType = (rarity === 'Rare' || rarity === 'Unique') && nameLines.length >= 2
+    ? nameLines[nameLines.length - 1]
+    : (nameLines[0] ?? '');
+  const baseType = KO_FILTER_BASE_MAP[rawBaseType] ?? rawBaseType;
   if (!className && !baseType) return null;
   const wsTier = Number(raw.match(/^(?:Waystone Tier|경로석 티어):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
   const unidTier = Number(raw.match(/^(?:Unidentified Item Tier|미확인 등급):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
@@ -195,10 +242,11 @@ function numericMinValue(list?: Array<{ op: string; value: number }>): string {
 }
 
 export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilterPanelProps) {
-  const isExpert = store?.displayPrefs?.uiMode !== 'simple';
+  const isExpert = store?.displayPrefs?.uiMode === 'expert';
   const [activeSection, setActiveSection] = useState<(typeof FILTER_SECTIONS)[number]>('Item Class Changes');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [rulesEditorOpen, setRulesEditorOpen] = useState<boolean>(isExpert);
 
   // Unified AST v2 Filter Studio state (single source of truth for presets, per-rule editor, market tiering, import & export)
   const [astDoc, setAstDoc] = useState<FilterDocumentAst>(loadAstDraft);
@@ -341,6 +389,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       rules: [nextRule, ...prev.rules],
     }));
     setRuleSectionFilter('all');
+    setRulesEditorOpen(true);
   };
 
   const deleteAstRule = (ruleId: string) => {
@@ -392,18 +441,15 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     const consumePending = (detail?: { name?: string; content?: string }) => {
       try {
         if (detail?.content) {
-          window.sessionStorage.removeItem('wl.pendingFilterImport');
+          consumePendingFilterImport();
           setImportFilterDraft(detail.content);
           handleImportExternalFilter(detail.content, detail.name ?? '드래그한 필터');
           return;
         }
-        const raw = window.sessionStorage.getItem('wl.pendingFilterImport');
-        if (!raw) return;
-        window.sessionStorage.removeItem('wl.pendingFilterImport');
-        const parsed = JSON.parse(raw) as { name?: string; content?: string };
-        if (parsed.content) {
-          setImportFilterDraft(parsed.content);
-          handleImportExternalFilter(parsed.content, parsed.name ?? '드래그한 필터');
+        const pending = consumePendingFilterImport();
+        if (pending?.content) {
+          setImportFilterDraft(pending.content);
+          handleImportExternalFilter(pending.content, pending.name ?? '드래그한 필터');
         }
       } catch {
         // Ignore storage error.
@@ -425,15 +471,18 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     try {
       const text = serializePoe2Filter(astDoc);
       const result = await downloadFilterFile(safeOfficialFilterFilename(astFilename), text, target);
-      setAstExportStatus(
+      const message =
         result.destination === 'poe2_dir'
           ? `PoE 2 게임 폴더에 바로 설치 완료: ${result.path} (인게임 설정 → 게임 → 아이템 필터에서 새로고침 후 선택하세요!)`
           : result.destination === 'downloads'
             ? `다운로드 폴더에 저장 완료: ${result.path}`
-            : `필터 파일 다운로드 시작: ${result.path}`,
-      );
+            : `필터 파일 다운로드 시작: ${result.path}`;
+      setAstExportStatus(message);
+      store?.pushToast('jade', result.destination === 'poe2_dir' ? 'PoE 2 필터 설치 완료' : '필터 저장 완료', message);
     } catch (error) {
-      setAstExportStatus(`저장 실패: ${error instanceof Error ? error.message : String(error)}`);
+      const msg = error instanceof Error ? error.message : String(error);
+      setAstExportStatus(`저장 실패: ${msg}`);
+      store?.pushToast('crimson', '필터 저장 실패', msg);
     }
   };
 
@@ -562,7 +611,12 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           </div>
         )}
 
-        <details className="sub-card" open={isExpert} style={{ padding: 10 }}>
+        <details
+          className="sub-card"
+          open={rulesEditorOpen}
+          onToggle={(e) => setRulesEditorOpen(e.currentTarget.open)}
+          style={{ padding: 10 }}
+        >
           <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
             개별 필터 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시 · 고급)
           </summary>

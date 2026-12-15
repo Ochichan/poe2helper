@@ -39,6 +39,43 @@ import { useDismiss } from './useDismiss';
 export const IMPORTED_FILTER_EVENT = 'wl:imported-filter';
 export const OPEN_UNIVERSAL_IMPORT_EVENT = 'wl:open-universal-import';
 
+let pendingFilterInMemory: { name: string; content: string } | null = null;
+
+export function consumePendingFilterImport(): { name: string; content: string } | null {
+  if (pendingFilterInMemory) {
+    const item = pendingFilterInMemory;
+    pendingFilterInMemory = null;
+    try {
+      window.sessionStorage.removeItem('wl.pendingFilterImport');
+    } catch {
+      // Ignore storage error.
+    }
+    return item;
+  }
+  try {
+    const raw = window.sessionStorage.getItem('wl.pendingFilterImport');
+    if (!raw) return null;
+    window.sessionStorage.removeItem('wl.pendingFilterImport');
+    const parsed = JSON.parse(raw) as { name?: string; content?: string };
+    if (parsed.content) return { name: parsed.name ?? 'imported.filter', content: parsed.content };
+  } catch {
+    // Ignore storage error.
+  }
+  return null;
+}
+
+function firstUriFromDataTransfer(dt: DataTransfer | null): string | null {
+  if (!dt) return null;
+  const uriList = dt.getData('text/uri-list') || '';
+  for (const rawLine of uriList.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (/^https?:\/\//i.test(line)) return line;
+  }
+  const plain = (dt.getData('text/plain') || '').trim();
+  return /^https?:\/\//i.test(plain) ? plain : null;
+}
+
 interface UniversalImportModalProps {
   store: AppStore;
   open: boolean;
@@ -91,7 +128,10 @@ export function useUniversalImporter(store: AppStore) {
   }, []);
 
   const executeImport = useCallback(
-    async (rawText: string, fileName?: string): Promise<ImportOutcome> => {
+    async (rawText: string, fileName?: string, depth = 0): Promise<ImportOutcome> => {
+      if (depth > 2) {
+        return fail('중첩된 가져오기 요청을 처리할 수 없습니다. 원본 파일이나 코드를 직접 붙여넣어 주세요.');
+      }
       const text = rawText.trim();
       if (!text) {
         return fail('붙여넣은 내용이나 파일이 비어 있습니다.');
@@ -116,18 +156,16 @@ export function useUniversalImporter(store: AppStore) {
 
         // 2. Loot Filter (.filter) -> Filter Studio inside Regex/Filter view
         if (classified.kind === 'loot_filter') {
+          const payload = { name: fileName ?? 'imported.filter', content: text };
+          pendingFilterInMemory = payload;
           try {
-            window.sessionStorage.setItem('wl.pendingFilterImport', JSON.stringify({ name: fileName ?? 'imported.filter', content: text }));
+            window.sessionStorage.setItem('wl.pendingFilterImport', JSON.stringify(payload));
           } catch {
-            // Fallback to event only.
+            // In-memory slot already guarantees delivery on lazy mount.
           }
           store.setActiveView('regex');
           window.setTimeout(() => {
-            window.dispatchEvent(
-              new CustomEvent(IMPORTED_FILTER_EVENT, {
-                detail: { name: fileName ?? 'imported.filter', content: text },
-              }),
-            );
+            window.dispatchEvent(new CustomEvent(IMPORTED_FILTER_EVENT, { detail: payload }));
           }, 80);
           store.pushToast('jade', '아이템 필터 불러오기 완료', `${fileName ?? '필터 텍스트'}를 필터 편집기로 보냈습니다.`);
           return { ok: true };
@@ -172,7 +210,15 @@ export function useUniversalImporter(store: AppStore) {
 
         // 4. GGG Official Character JSON
         if (classified.kind === 'official_character_json') {
-          const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
+          const wantsRelease10 =
+            /\b(?:duelist|shadow|assassin|infiltrator|druid|shaman|oracle|huntress|amazon|ritualist|master at arms|knight)\b/i.test(
+              text.slice(0, 4000),
+            );
+          const targetVersion = wantsRelease10 ? '1_0' : version;
+          const bundle =
+            store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
+              ? store.pob2Bundle
+              : await loadFullPob2Bundle(targetVersion);
           const result = await importOfficialCharacterJson(text, bundle);
           store.createBlankBuildInVault(result.source.name, result.state);
           store.setBuildSubTab('tree');
@@ -188,7 +234,10 @@ export function useUniversalImporter(store: AppStore) {
         // 4.5. External Loot Filter Site (FilterBlade / PoE2Filter)
         if (classified.kind === 'external_filter_site') {
           const targetUrl = classified.extractedUrl ?? classified.hints?.normalizedUrl ?? text;
-          void openAllowedExternalUrl(targetUrl);
+          const opened = await openAllowedExternalUrl(targetUrl);
+          if (!opened.ok) {
+            return fail(opened.error ?? '필터 사이트를 열지 못했습니다.');
+          }
           store.setActiveView('regex');
           store.pushToast(
             'jade',
@@ -196,6 +245,18 @@ export function useUniversalImporter(store: AppStore) {
             '필터 사이트에서 .filter 파일을 다운로드한 뒤 앱 창 아무 곳에 끌어다 놓으면 바로 편집·설치됩니다.',
           );
           return { ok: true };
+        }
+
+        // 4.6. External Community / YouTube / Trade URL -> friendly guidance instead of dead error
+        if (classified.kind === 'external_community_url' || classified.kind === 'external_trade_url') {
+          if (classified.kind === 'external_trade_url' && classified.extractedUrl) {
+            const opened = await openAllowedExternalUrl(classified.extractedUrl);
+            if (opened.ok) {
+              store.pushToast('jade', `${classified.labelKo} 열기`, classified.actionGuideKo ?? '브라우저에서 페이지를 열었습니다.');
+              return { ok: true };
+            }
+          }
+          return fail(classified.actionGuideKo ?? '해당 페이지는 본문을 복사해 붙여넣거나 브라우저에서 열어 주세요.');
         }
 
         // 4.8. Maxroll PoE 2 Planner URL -> fetch JSON API directly!
@@ -215,7 +276,7 @@ export function useUniversalImporter(store: AppStore) {
           if (!parsedPlanner) {
             return fail('Maxroll 플래너 JSON 구조를 읽지 못했습니다. Maxroll에서 .build 파일로 내보낸 뒤 끌어다 놓아 주세요.');
           }
-          const targetVersion = needsRelease10BundleForOfficialBuild(parsedPlanner.guide) ? '1_0' : '1_0';
+          const targetVersion = needsRelease10BundleForOfficialBuild(parsedPlanner.guide) ? '1_0' : version;
           const bundle =
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
               ? store.pob2Bundle
@@ -246,9 +307,9 @@ export function useUniversalImporter(store: AppStore) {
             return fail(msg);
           }
 
-          // Prefer exact embedded PoB2/pobb.in link if the guide/forum/Inven page directly links one!
+          // Prefer exact embedded PoB2/pobb.in/Pastebin/pob.party or Maxroll Planner link if the guide directly links one!
           const embeddedLinks = extractEmbeddedBuildLinks(html);
-          const directEmbedded = embeddedLinks.find((lnk) => /pobb\.in|\/pob\//i.test(lnk));
+          const directEmbedded = embeddedLinks.find((lnk) => /pobb\.in|\/pob\/|pastebin\.com|pob\.party/i.test(lnk));
           if (directEmbedded) {
             updateSharedImportState({ statusText: '가이드 본문에서 PoB2 링크를 발견해 정밀 빌드를 불러오는 중…' });
             const resolved = await resolveBuildImportInput(directEmbedded, store.serverUrl, store.squadToken);
@@ -268,10 +329,15 @@ export function useUniversalImporter(store: AppStore) {
               }
             }
           }
+          const plannerEmbedded = embeddedLinks.find((lnk) => /maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/|planners\.maxroll\.gg\//i.test(lnk));
+          if (plannerEmbedded && depth === 0) {
+            const plannerOutcome = await executeImport(plannerEmbedded, undefined, depth + 1);
+            if (plannerOutcome.ok) return plannerOutcome;
+          }
 
           const targetVersion =
-            /\b(?:duelist|shadow|assassin|infiltrator|druid|shaman|oracle|master at arms|knight|1\.0)\b|섀도우|듀얼리스트|드루이드|샤먼|인필트레이터/i.test(
-              `${targetUrl} ${html.slice(0, 12000)}`,
+            /\b(?:duelist|shadow|assassin|infiltrator|druid|shaman|oracle|huntress|amazon|ritualist|master at arms|knight|1\.0)\b|섀도우|쉐도우|어쌔신|듀얼리스트|드루이드|샤먼|오라클|헌트리스|아마존|리추얼리스트|인필트레이터/i.test(
+              `${targetUrl} ${html.slice(0, 60000)}`,
             )
               ? '1_0'
               : version;
@@ -337,10 +403,17 @@ export function useUniversalImporter(store: AppStore) {
           if (!resolved.ok) {
             return fail(resolved.error);
           }
-          // If a raw GitHub/Gist file turned out to be a `.build` JSON or `.filter`, re-route seamlessly!
+          // If a raw GitHub/Gist file turned out to be `.build`, `.filter`, or character JSON, re-route safely without keeping a misleading `.pob` filename!
           const fetchedClassified = classifyDroppedOrPastedInput({ text: resolved.codeText });
-          if (fetchedClassified.kind === 'official_build' || fetchedClassified.kind === 'loot_filter') {
-            return executeImport(resolved.codeText, fileName);
+          if (
+            fetchedClassified.kind === 'official_build' ||
+            fetchedClassified.kind === 'loot_filter' ||
+            fetchedClassified.kind === 'official_character_json'
+          ) {
+            const derivedName = /^https?:\/\//i.test(targetInput)
+              ? decodeURIComponent(targetInput.split(/[?#]/)[0].split('/').pop() ?? '') || undefined
+              : undefined;
+            return executeImport(resolved.codeText, derivedName, depth + 1);
           }
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
           const imported = await importUniversalBuildCode(resolved.codeText, bundle);
@@ -430,8 +503,8 @@ export function useUniversalImporter(store: AppStore) {
       if (sharedImportState.busy) {
         return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
       }
-      if (file.size > 5 * 1024 * 1024) {
-        return fail('5MB 이하의 파일만 불러올 수 있습니다.');
+      if (file.size > 8 * 1024 * 1024) {
+        return fail('8MB 이하의 파일만 불러올 수 있습니다.');
       }
       updateSharedImportState({ busy: true, statusText: `${file.name} 읽는 중…` });
       try {
@@ -456,8 +529,8 @@ export function useUniversalImporter(store: AppStore) {
         let lastOutcome: ImportOutcome = { ok: false, error: '파일을 읽지 못했습니다.' };
         let succeeded = 0;
         for (const file of list) {
-          if (file.size > 5 * 1024 * 1024) {
-            lastOutcome = fail('5MB 이하의 파일만 불러올 수 있습니다.');
+          if (file.size > 8 * 1024 * 1024) {
+            lastOutcome = fail('8MB 이하의 파일만 불러올 수 있습니다.');
             continue;
           }
           const text = await file.text();
@@ -538,14 +611,14 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
         });
         return;
       }
-      const droppedUri = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
-      if (droppedUri && /^https?:\/\//i.test(droppedUri.trim())) {
+      const droppedUri = firstUriFromDataTransfer(e.dataTransfer);
+      if (droppedUri) {
         e.preventDefault();
         resetDragState();
-        void importer.runImport(droppedUri.trim()).then((outcome) => {
+        void importer.runImport(droppedUri).then((outcome) => {
           if (!outcome.ok) {
             window.dispatchEvent(
-              new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: droppedUri.trim(), error: outcome.error } }),
+              new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: droppedUri, error: outcome.error } }),
             );
           }
         });
@@ -561,6 +634,14 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
       const classified = classifyDroppedOrPastedInput({ text: pasted });
       if (classified.kind === 'unknown' || classified.kind === 'guide_text') return;
       e.preventDefault();
+      if (classified.kind === 'external_community_url') {
+        window.dispatchEvent(
+          new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, {
+            detail: { text: pasted, error: classified.actionGuideKo ?? null },
+          }),
+        );
+        return;
+      }
       if (sharedImportState.busy) {
         store.pushToast('gold', '다른 가져오기가 진행 중입니다', '현재 진행 중인 작업이 끝난 뒤 다시 붙여넣어 주세요.');
         return;
@@ -655,6 +736,14 @@ export function UniversalImportModal({
     setDragOver(false);
     if (e.dataTransfer.files?.length) {
       void importer.importFiles(e.dataTransfer.files).then((outcome) => {
+        if (outcome.ok) onClose();
+      });
+      return;
+    }
+    const droppedUri = firstUriFromDataTransfer(e.dataTransfer);
+    if (droppedUri) {
+      setDraft(droppedUri);
+      void importer.runImport(droppedUri).then((outcome) => {
         if (outcome.ok) onClose();
       });
     }
@@ -800,31 +889,49 @@ export function UniversalImportModal({
           {importer.errorText && (
             <div className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span>{importer.errorText}</span>
-              {detected?.extractedUrl && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {!store.squadToken && importer.errorText.includes('로그인') && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      onClose();
+                      store.setAuthModalOpen(true);
+                    }}
+                  >
+                    파티 로그인하고 바로 가져오기
+                  </button>
+                )}
+                {detected?.extractedUrl && (
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => void openAllowedExternalUrl(detected.extractedUrl!)}
+                    onClick={() =>
+                      void openAllowedExternalUrl(detected.extractedUrl!).then((res) => {
+                        if (!res.ok) store.pushToast('crimson', '브라우저 열기 실패', res.error ?? '허용되지 않은 주소입니다.');
+                      })
+                    }
                   >
                     <ExternalLink size={12} />
                     브라우저에서 페이지 열기
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setDraft('');
-                      importer.setErrorText(null);
-                    }}
-                  >
-                    입력 비우고 본문/PoB 붙여넣기
-                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setDraft('');
+                    importer.setErrorText(null);
+                  }}
+                >
+                  입력 비우고 본문/PoB 붙여넣기
+                </button>
+                {detected?.extractedUrl && (
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     팁: 페이지에서 Ctrl+A → Ctrl+C 후 여기 Ctrl+V 하거나, .build 파일을 내려받아 끌어다 놓으세요.
                   </span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
 

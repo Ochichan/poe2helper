@@ -12,7 +12,7 @@ interface AiCoachDrawerProps {
 
 export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   const [drawerTab, setDrawerTab] = useState<'chat' | 'proposals'>('chat');
-  useDismiss(store.aiDrawerOpen, () => store.setAiDrawerOpen(false), '.ai-drawer, [data-ai-drawer-trigger]');
+  useDismiss(store.aiDrawerOpen, () => store.setAiDrawerOpen(false), null, { respectModal: true });
 
   if (!store.aiDrawerOpen) return null;
 

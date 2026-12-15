@@ -31,7 +31,8 @@ export function normalizePobbInRawUrl(input: string): string | null {
   }
 
   const parts = parsed.pathname.split('/').filter(Boolean);
-  const segOk = (s: string) => POBB_SEGMENT_RE.test(s) && s !== '.' && s !== '..';
+  const segOk = (s: string) =>
+    POBB_SEGMENT_RE.test(s) && !s.startsWith('.') && !s.endsWith('.') && !s.includes('..');
   if (parts.length === 1 && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
@@ -70,7 +71,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
   if (!trimmed || /\s/.test(trimmed)) return null;
 
   const pobb = normalizePobbInRawUrl(trimmed) ??
-    (/^https?:\/\/(?:www\.)?pobb\.in\//i.test(trimmed)
+    (/^(?:https?:\/\/)?(?:www\.)?pobb\.in\//i.test(trimmed)
       ? normalizePobbInRawUrl(trimmed.replace(/^http:\/\//i, 'https://').split(/[?#]/)[0])
       : null);
   if (pobb) {
@@ -79,7 +80,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 
   let candidate = trimmed;
   if (
-    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.githubusercontent\.com|raw\.githubusercontent\.com)\//i.test(
+    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.githubusercontent\.com|raw\.githubusercontent\.com|github\.com)\//i.test(
       candidate,
     )
   ) {
@@ -134,11 +135,19 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     }
   }
 
-  if (host === 'maxroll.gg' && parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob' && parts[2]) {
-    return {
-      rawUrl: `https://maxroll.gg/poe2/pob/${parts[2]}`,
-      sourceLabel: 'Maxroll PoB 링크',
-    };
+  if (host === 'maxroll.gg') {
+    const pobIdx =
+      parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob'
+        ? 2
+        : /^[a-z]{2}(?:-[a-z]{2})?$/i.test(parts[0]) && parts[1]?.toLowerCase() === 'poe2' && parts[2]?.toLowerCase() === 'pob'
+          ? 3
+          : -1;
+    if (pobIdx > 0 && parts[pobIdx] && SHARE_ID_RE.test(parts[pobIdx])) {
+      return {
+        rawUrl: `https://maxroll.gg/poe2/pob/${parts[pobIdx]}`,
+        sourceLabel: 'Maxroll PoB 링크',
+      };
+    }
   }
 
   if (host === 'pastebin.com') {
@@ -151,7 +160,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     }
   }
 
-  if (host === 'pob.party' && parts.length >= 2 && /^(?:share|raw)$/i.test(parts[0])) {
+  if (host === 'pob.party' && parts.length === 2 && /^(?:share|raw)$/i.test(parts[0]) && SHARE_ID_RE.test(parts[1])) {
     return {
       rawUrl: `https://pob.party/raw/${parts[1]}`,
       fallbackUrl: `https://pob.party/share/${parts[1]}`,
@@ -159,14 +168,18 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
-  if (host === 'pobarchives.com' && parts.length >= 2 && /^(?:build|builds)$/i.test(parts[0])) {
+  if (host === 'pobarchives.com' && parts.length >= 2 && parts.length <= 3 && /^(?:build|builds)$/i.test(parts[0])) {
     return {
       rawUrl: `https://pobarchives.com/${parts.join('/')}`,
       sourceLabel: 'PoB Archives 링크',
     };
   }
 
-  if (host === 'pob.cool' && parts.length >= 1 && parts.length <= 3) {
+  if (
+    host === 'pob.cool' &&
+    ((parts.length === 1 && SHARE_ID_RE.test(parts[0])) ||
+      (parts.length === 2 && /^(?:poe2|raw|pob)$/i.test(parts[0]) && SHARE_ID_RE.test(parts[1])))
+  ) {
     return {
       rawUrl: `https://pob.cool/${parts.join('/')}`,
       sourceLabel: 'pob.cool 링크',
@@ -180,10 +193,23 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
+  // Auto-convert github.com/<owner>/<repo>/blob/<ref>/<path>.(build|filter|pob|xml) to raw.githubusercontent.com!
+  if (
+    host === 'github.com' &&
+    parts.length >= 5 &&
+    parts[2].toLowerCase() === 'blob' &&
+    /\.(?:build|xml|filter|pob)$/i.test(parts[parts.length - 1])
+  ) {
+    return {
+      rawUrl: `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts.slice(3).join('/')}`,
+      sourceLabel: 'GitHub 원본 파일',
+    };
+  }
+
   if (
     host === 'raw.githubusercontent.com' &&
     parts.length >= 4 &&
-    /\.(?:build|xml|filter|txt|json|pob)$/i.test(parts[parts.length - 1])
+    /\.(?:build|xml|filter|pob)$/i.test(parts[parts.length - 1])
   ) {
     return {
       rawUrl: `https://raw.githubusercontent.com/${parts.join('/')}`,

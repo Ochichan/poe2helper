@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, GitBranch, Play, Scale, Sliders, Upload } from 'lucide-react';
 import { writeClipboard } from '../services/nativeBridge';
 import type { CraftDb } from '../types/craftDb';
 import {
-  runCraftProgramSimulation,
   type CraftProgramNode,
   type CraftProgramResult,
 } from '../engine/craftProgramEngine';
+import { runCraftProgramInWorker } from '../engine/craftSimWorker';
 import {
   applyCraftStep,
   createCraftItem,
@@ -26,6 +26,7 @@ interface CraftProgramBuilderProps {
   ilvl: number;
   targetModIds: string[];
   prices: Record<string, number>;
+  onApplySelection?: (next: { baseId: string; ilvl: number; targetModIds: string[] }) => void;
 }
 
 type PresetProgramId = 'chaos_loop' | 'omen_whittling_loop' | 'fracture_exalt_branch';
@@ -115,7 +116,7 @@ function createSeededRareStartItem(db: CraftDb, baseId: string, ilvl: number, se
   return item;
 }
 
-export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: CraftProgramBuilderProps) {
+export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, onApplySelection }: CraftProgramBuilderProps) {
   const [presetId, setPresetId] = useState<PresetProgramId>('omen_whittling_loop');
   const [maxIter, setMaxIter] = useState<number>(PROGRAM_META.omen_whittling_loop.defaultMaxIter);
   const [nodes, setNodes] = useState<CraftProgramNode[]>(() =>
@@ -125,8 +126,14 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
   const [buyMarketEx, setBuyMarketEx] = useState('120');
   const [dpsGainPct, setDpsGainPct] = useState('12');
   const [simResult, setSimResult] = useState<CraftProgramResult | null>(null);
+  const [simRunning, setSimRunning] = useState(false);
+  const simAbortRef = useRef<AbortController | null>(null);
   const [shareInput, setShareInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => () => {
+    simAbortRef.current?.abort();
+  }, []);
 
   // Derive real pool weights from CraftDb so Bayesian calibration stays on the exact [0.09, 1.0] decay scale.
   const derivedPool = useMemo(() => {
@@ -183,25 +190,46 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
     setNodes(buildPresetNodes(pid, nextIter));
   };
 
-  const runSimulation = () => {
-    const item = createSeededRareStartItem(db, baseId, ilvl, 20261214);
-    const clampedTrials = Math.max(100, Math.min(5000, Math.round(trials) || 400));
-    const useCalibrated = applyCalibration && (Number(calObsTrials) || 0) > 0 && Boolean(targetModIds[0]);
-    const res = runCraftProgramSimulation(db, {
-      item,
-      program: nodes,
-      targetModIds,
-      trials: clampedTrials,
-      seed: 20261214,
-      prices,
-      customWeights: useCalibrated && targetModIds[0]
-        ? { [targetModIds[0]]: calibration.calibratedWeight }
-        : undefined,
-    });
-    setSimResult(res);
-    setStatusMsg(
-      `${res.trials}회 조건부 제작 시뮬레이션 완료 (4모드 희귀 시작 · 성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%${res.invalidTrials > 0 ? `, 무효 ${res.invalidTrials}회` : ''})`,
-    );
+  const runSimulation = async () => {
+    simAbortRef.current?.abort();
+    const controller = new AbortController();
+    simAbortRef.current = controller;
+    setSimRunning(true);
+    setStatusMsg('조건부 제작 시뮬레이션을 계산하는 중입니다…');
+    try {
+      const item = createSeededRareStartItem(db, baseId, ilvl, 20261214);
+      const clampedTrials = Math.max(100, Math.min(5000, Math.round(trials) || 400));
+      const useCalibrated = applyCalibration && (Number(calObsTrials) || 0) > 0 && Boolean(targetModIds[0]);
+      const res = await runCraftProgramInWorker(
+        db,
+        {
+          item,
+          program: nodes,
+          targetModIds,
+          trials: clampedTrials,
+          seed: 20261214,
+          prices,
+          customWeights: useCalibrated && targetModIds[0]
+            ? { [targetModIds[0]]: calibration.calibratedWeight }
+            : undefined,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setSimResult(res);
+      setStatusMsg(
+        `${res.trials}회 조건부 제작 시뮬레이션 완료 (4모드 희귀 시작 · 성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%${res.invalidTrials > 0 ? `, 무효 ${res.invalidTrials}회` : ''})`,
+      );
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setStatusMsg(err instanceof Error ? err.message : '시뮬레이션 실행에 실패했습니다.');
+      }
+    } finally {
+      if (simAbortRef.current === controller) {
+        simAbortRef.current = null;
+        setSimRunning(false);
+      }
+    }
   };
 
   const handleCopyShareCode = async () => {
@@ -229,7 +257,19 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
       return;
     }
     setNodes(decoded.program);
-    setStatusMsg(`레시피 "${decoded.titleKo}" (${decoded.program.length}개 최상위 노드)를 불러왔습니다.`);
+    const hasBase = db.bases.some((b) => b.id === decoded.baseId);
+    if (onApplySelection && hasBase) {
+      onApplySelection({
+        baseId: decoded.baseId,
+        ilvl: decoded.ilvl,
+        targetModIds: decoded.targetModIds,
+      });
+      setStatusMsg(`레시피 "${decoded.titleKo}"와 베이스·목표 옵션 ${decoded.targetModIds.length}개를 함께 불러왔습니다.`);
+    } else if (!hasBase) {
+      setStatusMsg(`레시피 규칙(${decoded.program.length}단계)을 불러왔습니다. 단, 원본 베이스(${decoded.baseId})는 현재 데이터 버전에 없어 현재 베이스를 유지했습니다.`);
+    } else {
+      setStatusMsg(`레시피 "${decoded.titleKo}" (${decoded.program.length}개 최상위 노드)를 불러왔습니다.`);
+    }
   };
 
   return (
@@ -298,9 +338,14 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
                 onChange={(e) => setTrials(Math.max(100, Number(e.target.value) || 400))}
               />
             </label>
-            <button type="button" className="btn btn-sm btn-primary" disabled={targetModIds.length === 0} onClick={runSimulation}>
-              <Play size={13} /> 조건부 시뮬레이션 실행
+            <button type="button" className="btn btn-sm btn-primary" disabled={simRunning || targetModIds.length === 0} onClick={() => void runSimulation()}>
+              <Play size={13} /> {simRunning ? '계산 중…' : '조건부 시뮬레이션 실행'}
             </button>
+            {simRunning && (
+              <button type="button" className="btn btn-sm" onClick={() => simAbortRef.current?.abort()}>
+                취소
+              </button>
+            )}
             <button type="button" className="btn btn-sm" onClick={() => void handleCopyShareCode()}>
               <Copy size={13} /> 공유 코드 복사
             </button>
@@ -315,6 +360,11 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
               <Upload size={13} /> 불러오기
             </button>
           </div>
+          {targetModIds.length === 0 && (
+            <div className="panel-hint" style={{ fontSize: 11.5 }}>
+              통합 DB에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
@@ -369,7 +419,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
               <label>
-                거래소 매물가(Ex){' '}
+                거래소 매물가(엑잘){' '}
                 <input className="input" style={{ width: 76 }} value={buyMarketEx} onChange={(e) => setBuyMarketEx(e.target.value)} />
               </label>
               <label>
@@ -382,10 +432,15 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices }: 
             </div>
             {simResult && (
               <div className="panel-hint mono" style={{ fontSize: 11.5 }}>
-                기대 {simResult.expectedCostEx ?? '—'} Ex · P50 {simResult.p50CostEx ?? '—'} Ex · P90 {simResult.p90CostEx ?? '—'} Ex · 95% CI [{(simResult.confidence95.low * 100).toFixed(1)}%, {(simResult.confidence95.high * 100).toFixed(1)}%]
+                기대 {simResult.expectedCostEx ?? '—'} 엑잘 · 절반(P50) {simResult.p50CostEx ?? '—'} 엑잘 · 상위 10%(P90) {simResult.p90CostEx ?? '—'} 엑잘 · 95% 신뢰 구간 [{(simResult.confidence95.low * 100).toFixed(1)}%, {(simResult.confidence95.high * 100).toFixed(1)}%]
               </div>
             )}
           </div>
+          {targetModIds.length === 0 && (
+            <div className="panel-hint" style={{ fontSize: 11.5 }}>
+              통합 DB에서 목표 옵션을 1개 이상 선택하면 조건부 시뮬레이션 실행 버튼이 활성화됩니다.
+            </div>
+          )}
         </div>
 
         {statusMsg && <div role="status" className="panel-hint">{statusMsg}</div>}

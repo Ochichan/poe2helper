@@ -571,7 +571,7 @@ function normalizePobbRawUrl(raw) {
   if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'pobb.in') return null;
   if (parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) return null;
   const parts = parsed.pathname.split('/').filter(Boolean);
-  const segOk = (s) => /^[A-Za-z0-9_-]{1,48}$/.test(s);
+  const segOk = (s) => /^[A-Za-z0-9_.-]{1,48}$/.test(s) && !s.startsWith('.') && !s.endsWith('.') && !s.includes('..');
   if (parts.length === 2 && parts[1] === 'raw' && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
@@ -581,9 +581,24 @@ function normalizePobbRawUrl(raw) {
   return null;
 }
 
-const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 3 * 1024 * 1024;
+const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 4 * 1024 * 1024;
 const LOCALE_SEG_CI = /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/;
 const SHORT_ID_SEG = /^[A-Za-z0-9_-]{4,32}$/;
+
+function canonicalMobalyticsFallbackUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'mobalytics.gg' && host !== 'www.mobalytics.gg' && host !== 'app.mobalytics.gg') return null;
+    const segs = parsed.pathname.split('/').filter(Boolean);
+    if (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && segs[1].toLowerCase() === 'poe-2') {
+      return `https://${host}/${segs.slice(1).join('/')}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 function normalizeExternalImportUrl(raw) {
   const trimmed = String(raw || '').trim();
@@ -605,7 +620,7 @@ function normalizeExternalImportUrl(raw) {
 
   let allowed = false;
   let keepQuery = false;
-  if (host === 'mobalytics.gg') {
+  if (host === 'mobalytics.gg' || host === 'app.mobalytics.gg') {
     allowed = (f === 'poe-2' && segs.length >= 2) || (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && s === 'poe-2');
   } else if (host === 'maxroll.gg') {
     allowed = (f === 'poe2' && segs.length >= 2) || (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && s === 'poe2');
@@ -628,7 +643,7 @@ function normalizeExternalImportUrl(raw) {
   } else if (host === 'pastebin.com') {
     allowed = (segs.length === 1 && segs[0].length >= 6 && segs[0].length <= 16) ||
       (segs.length === 2 && f === 'raw' && segs[1].length >= 6 && segs[1].length <= 16);
-  } else if (host === 'poe2db.tw') {
+  } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     allowed = segs.length >= 2 && (LOCALE_SEG_CI.test(segs[0]) || f === 'builds' || f === 'passive-skill-tree');
   } else if (host === 'poe-vault.com') {
     allowed = f === 'poe2' && segs.length >= 2;
@@ -642,6 +657,9 @@ function normalizeExternalImportUrl(raw) {
     allowed = segs.length === 1 && /build/i.test(segs[0]);
   } else if (host === 'poe2.inven.co.kr') {
     allowed = (f === 'dataninfo' || f === 'board') && segs.length >= 2;
+    keepQuery = f === 'dataninfo';
+  } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
+    allowed = f === 'board' && s === 'poe2' && segs.length >= 3;
   } else if (host === 'pathofexile.com') {
     allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
   }
@@ -1433,12 +1451,30 @@ export function createSquadServer(options = {}) {
             break;
           }
           if (!resp || resp.status < 200 || resp.status >= 300) {
+            const fallbackUrl = canonicalMobalyticsFallbackUrl(currentUrl);
+            if (fallbackUrl) {
+              const altResp = await fetch(fallbackUrl, {
+                redirect: 'manual',
+                headers: {
+                  Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8',
+                  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+                  'User-Agent': 'WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)',
+                },
+                signal: controller.signal,
+              });
+              if (altResp.status >= 200 && altResp.status < 300) {
+                resp = altResp;
+                currentUrl = fallbackUrl;
+              }
+            }
+          }
+          if (!resp || resp.status < 200 || resp.status >= 300) {
             sendJson(res, 502, { error: `사이트 응답 오류 (HTTP ${resp?.status ?? 0})` });
             return;
           }
           const buf = await readResponseWithByteLimit(resp, MAX_EXTERNAL_IMPORT_PROXY_BYTES);
           if (!buf) {
-            sendJson(res, 413, { error: '페이지 크기가 3MB 안전 한도를 초과했습니다.' });
+            sendJson(res, 413, { error: '페이지 크기가 4MB 안전 한도를 초과했습니다.' });
             return;
           }
           sendJson(res, 200, { body: buf.toString('utf8'), finalUrl: currentUrl });

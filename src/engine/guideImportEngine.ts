@@ -79,19 +79,24 @@ function visibleText(html: string): string {
     .replace(/<\/?[a-z][^>]*>/gi, ''));
 }
 
-const contentKey = /^(?:title|name|label|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|buildVariants|stages|skillGroups|gemGroups|skills|skill|activeSkill|activeGem|supports|supportGems|gems|passives|passiveTree|allocatedNodes|keystones|gear|equipment|equipmentSet|items|stats|affixes|slot|notes|overview|gameplay|leveling|endgame|apolloState|initialApolloState|dehydratedState|queries|state|ngfDocument|document|ROOT_QUERY)$/i;
-const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equipment|Guide)[A-Za-z0-9_]*:/;
+const contentKey = /^(?:title|name|label|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|buildVariants|stages|skillGroups|gemGroups|skills|skill|activeSkill|activeGem|gemSlug|supports|supportGems|gems|passives|passiveTree|passiveSkills|selectedNodes|allocatedNodes|keystones|gear|equipment|equipmentSet|items|stats|affixes|mods|explicitMods|slot|notes|overview|gameplay|leveling|endgame|__APOLLO_STATE__|apolloState|initialApolloState|preloadedState|initialState|dehydratedState|queries|state|widgets|rows|ngfDocument|document|ROOT_QUERY)$/i;
+const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equipment|Guide)[A-Za-z0-9_]*:/i;
 
 /**
  * Extracts embedded direct PoB2 / Maxroll Planner links from any fetched guide/forum HTML
  * so users who paste a Mobalytics, Maxroll, Inven, or Forum link get exact PoB2 import when linked.
+ * Scopes to `<article>`/`<main>` first when present so unrelated nav/comment links don't hijack the guide.
  */
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/raw)?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/poe2\/planner\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,48})/gi;
-  for (const m of source.matchAll(re)) {
-    found.add(m[0].replace(/^http:\/\//i, 'https://'));
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/raw)?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32})/gi;
+  const mainSlice = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(source)?.[2];
+  for (const hay of mainSlice ? [mainSlice, source] : [source]) {
+    for (const m of hay.matchAll(re)) {
+      found.add(m[0].replace(/^http:\/\//i, 'https://'));
+      if (found.size >= 8) break;
+    }
     if (found.size >= 8) break;
   }
   return [...found];
@@ -99,6 +104,16 @@ export function extractEmbeddedBuildLinks(source: string): string[] {
 
 function structuredText(value: unknown): string {
   const lines: string[] = [];
+  const apolloRoot: Record<string, unknown> | null = (() => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const rec = value as Record<string, unknown>;
+    const pp = (rec.props as Record<string, unknown> | undefined)?.pageProps as Record<string, unknown> | undefined;
+    const candidate = pp?.__APOLLO_STATE__ ?? pp?.apolloState ?? pp?.initialApolloState ?? rec.__APOLLO_STATE__ ?? rec.apolloState;
+    return candidate && typeof candidate === 'object' && !Array.isArray(candidate)
+      ? (candidate as Record<string, unknown>)
+      : null;
+  })();
+  const visitedRefs = new Set<string>();
   function walk(node: unknown, depth: number, field: string) {
     if (depth > 36 || lines.length > 15000 || node == null) return;
     if (typeof node === 'string') {
@@ -109,14 +124,21 @@ function structuredText(value: unknown): string {
       for (const child of node) walk(child, depth + 1, field);
     } else if (typeof node === 'object') {
       const record = node as Record<string, unknown>;
+      if (typeof record.__ref === 'string' && apolloRoot && Object.hasOwn(apolloRoot, record.__ref)) {
+        if (!visitedRefs.has(record.__ref)) {
+          visitedRefs.add(record.__ref);
+          walk(apolloRoot[record.__ref], depth + 1, field);
+        }
+        return;
+      }
       // Preserve group relationships even when the serialized object's fields are unordered.
-      const preferred = ['title', 'name', 'label', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'skill', 'supports', 'supportGems'];
+      const preferred = ['title', 'name', 'label', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'gemSlug', 'skill', 'supports', 'supportGems'];
       const keys = [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
       for (const key of keys) {
         const slot = Object.hasOwn(SLOT_ALIAS, fold(key)) ? SLOT_ALIAS[fold(key)] : undefined;
         if (slot && /^(?:gear|equipment|equipmentSet|items)$/i.test(field)) {
           lines.push(slot + ':');
-        } else if (!contentKey.test(key) && !apolloRecordKey.test(key)) {
+        } else if (!contentKey.test(key) && !apolloRecordKey.test(key) && !/^poe2Build/i.test(key)) {
           continue;
         } else if (/^(gear|equipment|equipmentSet|skills|skillGroups|gemGroups|passives|passiveTree|endgame|leveling)$/i.test(key)) {
           lines.push(key);
@@ -131,19 +153,26 @@ function structuredText(value: unknown): string {
 
 function extractNextFlightText(html: string): string {
   const chunks: string[] = [];
-  for (const m of html.matchAll(/self\.__next_f\.push\(\[\s*\d+\s*,\s*"((?:\\.|[^"\\]){40,120000})"\s*\]\)/g)) {
+  for (const m of html.matchAll(/self\.__next_f\.push\(\[\s*\d+\s*,\s*"((?:\\.|[^"\\]){40,300000})"\s*\]\)/g)) {
     try {
       const decoded = JSON.parse(`"${m[1]}"`) as string;
-      const jsonStart = decoded.indexOf('{');
-      if (jsonStart >= 0) {
-        const parsed = JSON.parse(decoded.slice(jsonStart)) as unknown;
-        const text = structuredText(parsed);
-        if (text.trim()) chunks.push(text);
+      for (const rawLine of decoded.split('\n')) {
+        const colon = rawLine.indexOf(':');
+        const candidate = (colon >= 0 && colon <= 8 ? rawLine.slice(colon + 1) : rawLine).trim();
+        if (!candidate.startsWith('{') && !candidate.startsWith('[')) continue;
+        try {
+          const parsed = JSON.parse(candidate) as unknown;
+          const text = structuredText(parsed);
+          if (text.trim()) chunks.push(text);
+        } catch {
+          // Ignore malformed sub-chunk.
+        }
+        if (chunks.length >= 32) break;
       }
     } catch {
       // Non-JSON RSC chunk; ignore cleanly.
     }
-    if (chunks.length >= 24) break;
+    if (chunks.length >= 32) break;
   }
   return chunks.join('\n');
 }
@@ -370,17 +399,23 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
     truncated = true;
   }
   const splitLines = extracted.split(/\r?\n/);
+  if (splitLines.length <= 3 && splitLines.some((line) => line.length > 30000)) {
+    throw new Error('가이드가 너무 깁니다. 필요한 구간을 나눠 붙여넣어 주세요.');
+  }
   if (splitLines.length > 8000) {
     truncated = true;
   }
-  const rawLines = splitLines.slice(0, 8000);
+  const rawLines = splitLines.slice(0, 8000).map((line) => {
+    if (line.length > 30000) {
+      truncated = true;
+      return line.slice(0, 30000);
+    }
+    return line;
+  });
   if (truncated) {
     warnings.push(
       '가이드 본문이 매우 길어 앞부분 일부(최대 250,000자 · 8,000줄)만 분석했습니다. 후반 스킬·장비·패시브 구간이 누락되었다면 해당 구간만 따로 복사해 붙여넣어 주세요.',
     );
-  }
-  if (rawLines.some(line => line.length > 30000)) {
-    throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
   }
   const pageLines = rawLines.map(s => s.replace(/^\s*(?:#{1,6}|[-*•])\s+/, '').replace(/\*\*/g, '')
     .replace(/!?\[([^\[\]\n]{1,512})\]\([^()\n]{1,4096}\)/g, '$1').trim()).filter(Boolean);

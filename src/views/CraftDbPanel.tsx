@@ -185,14 +185,22 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
             {store.marketRates.isLive ? '최근 시세' : '참고 스냅샷'} · {quote.toLocaleString()} 엑잘
             <small>{store.selectedLeague} · {store.marketRates.source}</small>
           </p>}
-          <pre>{detail.detail}</pre>
+          <div style={{ display: 'grid', gap: 3, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5, margin: '6px 0' }}>
+            {detail.detail.split('\n').filter((line) => line.trim().length > 0).map((line, idx) => (
+              <div key={idx}>{line}</div>
+            ))}
+          </div>
           {detail.kind === 'gem' && <button type="button" className="btn btn-sm" onClick={() => {
             store.setBuildSubTab('skills'); store.setActiveView('build');
           }}>내 빌드 젬 편집기로 이동</button>}
           {(detail.kind === 'area' || detail.kind === 'boss') && <button type="button" className="btn btn-sm" onClick={() => {
             store.setCampaignSubTab('campaign'); store.setActiveView('campaign');
           }}>캠페인·구역 기록으로 이동</button>}
-          {detail.kind === 'base' && selection.baseId !== detail.id && <p>이 베이스의 전용 옵션 풀은 지원하지 않습니다.</p>}
+          {detail.kind === 'base' && selection.baseId !== detail.id && (
+            <p className="panel-hint" style={{ color: 'var(--gold-bright)' }}>
+              이 베이스는 제작 시뮬레이터 옵션 풀이 지원되지 않는 특수 베이스입니다.
+            </p>
+          )}
         </article>}
       </div>
     </section>
@@ -211,14 +219,22 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
               placeholder="게임에서 복사한 아이템 원문을 사용자가 직접 붙여넣으세요."
               value={reverseText} onChange={event => setReverseText(event.target.value)} />
             <div className="craft-db-links"><button type="button" className="btn btn-sm" onClick={() => {
-              const inferred = inferCraftTargetsFromItemText(db, reverseText, base.id);
+              const headerLines = reverseText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6);
+              const matchedBase = db.bases.find(
+                (candidate) =>
+                  isCraftBase(candidate) &&
+                  headerLines.some((line) => line === candidate.nameEn || (candidate.nameKo && line === candidate.nameKo)),
+              );
+              const targetBase = matchedBase ?? base;
+              const inferred = inferCraftTargetsFromItemText(db, reverseText, targetBase.id);
               if (!inferred.targetModIds.length) {
                 setReverseMessage(`확정적으로 일치한 옵션이 없습니다. 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄`);
                 return;
               }
               const nextIlvl = Math.max(selection.ilvl, inferred.minimumIlvl ?? 1);
-              onChange({ baseId: base.id, ilvl: nextIlvl, targetModIds: inferred.targetModIds.slice(0, 6) });
-              setReverseMessage(`${inferred.targetModIds.length}개 목표를 찾았습니다. 최소 iLv ${inferred.minimumIlvl ?? '미상'} · 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄은 자동 대체하지 않았습니다.`);
+              onChange({ baseId: targetBase.id, ilvl: nextIlvl, targetModIds: inferred.targetModIds.slice(0, 6) });
+              const switchedNote = targetBase.id !== base.id ? ` (${targetBase.nameKo ?? targetBase.nameEn} 베이스로 자동 전환)` : '';
+              setReverseMessage(`${inferred.targetModIds.length}개 목표를 찾았습니다${switchedNote}. 최소 iLv ${inferred.minimumIlvl ?? '미상'} · 미일치 ${inferred.unmatchedLines.length}줄 · 모호 ${inferred.ambiguousLines.length}줄은 자동 대체하지 않았습니다.`);
             }}>확정 일치 옵션을 목표로 적용</button></div>
             {reverseMessage && <p className="panel-hint" role="status">{reverseMessage}</p>}
           </div>
@@ -267,9 +283,11 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                     <small>{isExpert ? `${first.group} · ` : ''}{group.length}종 · {market}</small>
                   </summary>
                   <div className="craft-mod-details">
-                    <p className="craft-impact">{probes.length
-                      ? probes.map(p => p.sampleLine + ' 간이 계산 · DPS ' + sign(p.dpsGainPct) + ' · EHP ' + sign(p.ehpGainPct)).join(' / ')
-                      : '이 그룹에 해당하는 빌드 측정 항목 없음'}</p>
+                    {(probes.length > 0 || store.pob2Bundle?.tree.version === '0_5') && (
+                      <p className="craft-impact">{probes.length
+                        ? probes.map(p => p.sampleLine + ' 간이 계산 · DPS ' + sign(p.dpsGainPct) + ' · EHP ' + sign(p.ehpGainPct)).join(' / ')
+                        : '이 그룹에 해당하는 빌드 측정 항목 없음'}</p>
+                    )}
                     {isExpert && <p className="panel-hint">{first.modTags.join(' · ')}</p>}
                     {searchable && <div className="craft-db-links">{[true, false].map(ko =>
                       <a key={String(ko)} href={craftTradeUrl(store.selectedLeague, base, [first], ko)}

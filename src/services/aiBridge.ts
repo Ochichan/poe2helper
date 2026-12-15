@@ -68,35 +68,112 @@ const ALLOWED_WEB_HOSTS = new Set([
   'www.pathofexile.com',
 ]);
 
+/** Explicit PoE 2 build, guide, planner, filter, wiki & Korean community hosts opened by direct user UI buttons. */
+const ALLOWED_POE2_SITE_HOSTS = new Set([
+  'pathofexile.com',
+  'mobalytics.gg',
+  'www.mobalytics.gg',
+  'app.mobalytics.gg',
+  'maxroll.gg',
+  'www.maxroll.gg',
+  'planners.maxroll.gg',
+  'poe.ninja',
+  'www.poe.ninja',
+  'poe2.ninja',
+  'www.poe2.ninja',
+  'poe2db.tw',
+  'www.poe2db.tw',
+  'poe2.poedb.tw',
+  'poe2scout.com',
+  'www.poe2scout.com',
+  'pobb.in',
+  'www.pobb.in',
+  'pob.party',
+  'www.pob.party',
+  'pobarchives.com',
+  'www.pobarchives.com',
+  'pob.cool',
+  'www.pob.cool',
+  'pastebin.com',
+  'www.pastebin.com',
+  'gist.githubusercontent.com',
+  'raw.githubusercontent.com',
+  'gist.github.com',
+  'poe-vault.com',
+  'www.poe-vault.com',
+  'icy-veins.com',
+  'www.icy-veins.com',
+  'poe2builds.cc',
+  'www.poe2builds.cc',
+  'poe2builds.net',
+  'www.poe2builds.net',
+  'poeplanner.com',
+  'www.poeplanner.com',
+  'pathofexile2.wiki.fextralife.com',
+  'filterblade.xyz',
+  'www.filterblade.xyz',
+  'poe2filter.com',
+  'www.poe2filter.com',
+  'poe2.inven.co.kr',
+  'www.inven.co.kr',
+  'm.inven.co.kr',
+  'gall.dcinside.com',
+  'm.dcinside.com',
+  'arca.live',
+  'fmkorea.com',
+  'www.fmkorea.com',
+  'm.fmkorea.com',
+  'cafe.naver.com',
+  'www.reddit.com',
+  'reddit.com',
+  'old.reddit.com',
+  'www.youtube.com',
+  'youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+]);
+
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
+    if (parsed.username || parsed.password || parsed.port) return false;
     if ((parsed.origin === 'https://pathofexile2.com' || parsed.origin === 'https://poe2.kakaogames.com')
-      && !parsed.username && !parsed.password && parsed.pathname.startsWith('/trade/search/poe2/')) return true;
+      && parsed.pathname.startsWith('/trade/search/poe2/')) return true;
     if (parsed.origin === 'https://github.com'
-      && !parsed.username && !parsed.password && !parsed.port
       && !raw.includes('..') && !raw.includes('\\') && !/%2e|%2f|%5c/i.test(raw)
       && (parsed.pathname === '/Ochichan/poe2helper/releases' || parsed.pathname.startsWith('/Ochichan/poe2helper/releases/'))) return true;
-    return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname));
+    return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedPoe2SiteUrl(raw: string): boolean {
+  if (isAllowedExternalUrl(raw)) return true;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
+    return ALLOWED_POE2_SITE_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
   }
 }
 
 export async function openAllowedExternalUrl(raw: string): Promise<{ ok: boolean; error?: string }> {
-  if (!isAllowedExternalUrl(raw)) {
-    return { ok: false, error: '허용된 공식 HTTPS 도메인만 열 수 있습니다.' };
+  const normalized = raw.trim().replace(/^http:\/\//i, 'https://');
+  if (!isAllowedPoe2SiteUrl(normalized)) {
+    return { ok: false, error: '허용된 공식·PoE 2 관련 HTTPS 도메인만 열 수 있습니다.' };
   }
   if (isTauriRuntime()) {
     try {
-      await tauriInvoke<void>('ai_open_external_url', { url: raw });
+      await tauriInvoke<void>('ai_open_external_url', { url: normalized });
       return { ok: true };
     } catch (err) {
       return { ok: false, error: String(err) };
     }
   }
   if (typeof window !== 'undefined') {
-    window.open(raw, '_blank', 'noopener,noreferrer');
+    window.open(normalized, '_blank', 'noopener,noreferrer');
     return { ok: true };
   }
   return { ok: false, error: '브라우저 환경을 찾을 수 없습니다.' };

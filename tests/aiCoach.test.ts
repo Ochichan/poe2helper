@@ -894,4 +894,85 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(beginnerResist.content).not.toContain('안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다');
     expect(beginnerResist.toolTraces.length).toBeGreaterThan(0);
   });
+
+  it('v3: answers everyday non-tech gamer questions (mana, farming, leveling, crit, filter, topic cheatsheet) even in 1.0 partial mode', async () => {
+    const store = makeMinimalStore();
+    if (store.pob2Report) {
+      store.pob2Report = {
+        ...store.pob2Report,
+        calculation: { ...store.pob2Report.calculation, completeDpsAvailable: false },
+      };
+    }
+
+    const mana = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '마나가 너무 부족해요 어떻게 해결해요?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(mana.content).toContain('마나');
+    expect(mana.content).not.toContain('전체 캐릭터 DPS가 아닙니다');
+
+    const farming = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '초보인데 화폐 파밍 어떻게 해요?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(farming.content).toContain('파밍');
+
+    const breach = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '균열 기믹 알려줘',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(breach.surfaces.length).toBeGreaterThan(0);
+
+    // 0-death survival card returns real survival checklist instead of fabricated waystone regex
+    store.deathLogs = [];
+    const zeroDeath = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: '자꾸 죽어요 사망 분석해줘',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(zeroDeath.content).toContain('아직 기록된 사망 로그는 없지만');
+    expect(zeroDeath.surfaces.length).toBeGreaterThan(0);
+
+    // Bugbot fix: pasted item passes rawText and honestly distinguishes ok vs failed comparison
+    const okStore = makeMinimalStore();
+    const okItemTurn = await runAiTurn({
+      store: okStore,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: `방금 복사한 아이템 비교해줘\n${SAMPLE_CLIPBOARD_ITEMS[0].text}`,
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(okItemTurn.toolTraces[0]?.name).toBe('compare_item_text');
+    expect(okItemTurn.toolTraces[0]?.status).toBe('ok');
+    expect(okItemTurn.content).toContain('현재 빌드와 비교했습니다');
+
+    const partialItemTurn = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: `방금 복사한 아이템 비교해줘\n${SAMPLE_CLIPBOARD_ITEMS[0].text}`,
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(partialItemTurn.toolTraces[0]?.name).toBe('compare_item_text');
+    expect(partialItemTurn.toolTraces[0]?.status).toBe('error');
+    expect(partialItemTurn.content).toContain('자동 비교하지 못했습니다');
+    expect(partialItemTurn.content).not.toContain('현재 빌드와 비교했습니다');
+  });
 });

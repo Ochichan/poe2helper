@@ -331,7 +331,7 @@ export function SettingsModal({
                 onClick={() => {
                   onClose();
                   updater.openModal(false);
-                  void updater.runManualCheck();
+                  if (isDesktop) void updater.runManualCheck();
                 }}
               >
                 <ArrowUpCircle size={13} style={{ color: updater.hasVisibleUpdate ? 'var(--gold)' : undefined }} />
@@ -422,6 +422,7 @@ export function SettingsModal({
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
+                    if (!store.isDemoDataActive) store.loadDemoData();
                     store.ingestLogLine('2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.');
                     onClose();
                   }}
@@ -432,6 +433,7 @@ export function SettingsModal({
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
+                    if (!store.isDemoDataActive) store.loadDemoData();
                     store.ingestLogLine('2026/12/12 15:05:00 12345 [INFO Client 1] : 세케마의 시련에 입장했습니다.');
                     store.setActiveView('cheatsheet');
                     onClose();
@@ -443,6 +445,7 @@ export function SettingsModal({
                   type="button"
                   className="btn btn-sm"
                   onClick={() => {
+                    if (!store.isDemoDataActive) store.loadDemoData();
                     store.ingestClipboardItem(SAMPLE_CLIPBOARD_ITEMS[1].text);
                     store.setReforgeSubTab('appraise');
                     store.setActiveView('reforge');
