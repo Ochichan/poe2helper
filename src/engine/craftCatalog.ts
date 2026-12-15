@@ -147,7 +147,9 @@ export const tradeCategories: Record<string, string> = {
 
 /** Korean listings without a known Korean base name use the locale-independent item category. */
 export function craftTradeUrl(league: string, base: CraftBase, mods: CraftMod[], korean: boolean): string {
-  const ids = new Set(mods.flatMap(m => m.stats.map(s => 'explicit.stat_' + s.tradeHash)));
+  const ids = new Set(
+    mods.flatMap((m) => m.stats.filter((s) => Boolean(s.tradeHash)).map((s) => 'explicit.stat_' + s.tradeHash)),
+  );
   let category = tradeCategories[base.slot];
   if (base.tags.includes('buckler')) category = 'armour.buckler';
   if (base.subType === 'Warstaff') category = 'weapon.warstaff';

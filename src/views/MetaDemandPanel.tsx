@@ -127,13 +127,25 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     };
   }, [myPob, activeMeta]);
 
-  const fallbackMarket = store.marketRates?.league === leagueFilter ? store.marketRates : {
-    league: leagueFilter,
-    source: '오프라인 예시 시세',
-    updatedAt: '',
-    isLive: false,
-    items: [],
-  };
+  const leagueMatchesMarket = store.marketRates?.league === leagueFilter;
+  const fallbackMarket = useMemo(
+    () =>
+      leagueMatchesMarket
+        ? store.marketRates
+        : store.marketRates?.items?.length
+          ? { ...store.marketRates, isLive: false }
+          : {
+              league: leagueFilter,
+              source: '오프라인 참고 시세',
+              updatedAt: '',
+              isLive: false,
+              items: [],
+            },
+    [leagueMatchesMarket, store.marketRates, leagueFilter],
+  );
+  const isExpert = store.displayPrefs?.uiMode === 'expert';
+  const leagueLabelKo =
+    store.availableLeagues.find((l) => l.slug === leagueFilter)?.labelKo ?? leagueFilter;
 
   const demandSummary = useMemo(
     () =>
@@ -141,12 +153,23 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
         limit: 20,
         categoryFilter: demandCategory,
       }),
-    [fallbackMarket, uniqueSnapshot, demandCategory],
+    [fallbackMarket, uniqueSnapshot, leagueFilter, demandCategory],
   );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <MetaSamplePanel key={leagueFilter + store.serverUrl} store={store} league={leagueFilter} />
+      {isExpert ? (
+        <MetaSamplePanel key={leagueFilter + store.serverUrl} store={store} league={leagueFilter} />
+      ) : (
+        <details className="sub-card">
+          <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
+            고급 표본 파일(.json) 비교 · 서버 표본 직접 분석 펼치기
+          </summary>
+          <div style={{ marginTop: 10 }}>
+            <MetaSamplePanel key={leagueFilter + store.serverUrl} store={store} league={leagueFilter} />
+          </div>
+        </details>
+      )}
       <div className="equal-split">
         <section className="panel">
           <div className="panel-header">
@@ -270,6 +293,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                 )}
               </div>
 
+              <div className="table-x-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -282,14 +306,14 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                 <tbody>
                   {[
                     {
-                      label: myReport.calculation.completeDpsAvailable ? '표시 DPS' : '표시 DPS (정밀 계산 대기)',
+                      label: myReport.calculation.completeDpsAvailable ? '표시 공격력(DPS)' : '표시 공격력 (정밀 계산 대기)',
                       mine: myReport.effectiveDps,
                       median: benchmarkRow.median.dps,
                       unit: '',
                       needsFullCalc: true,
                     },
                     {
-                      label: '유효 생명력 (EHP)',
+                      label: '생존력(실질 체력)',
                       mine: myReport.overallEhp,
                       median: benchmarkRow.median.ehp,
                       unit: '',
@@ -303,7 +327,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                       needsFullCalc: false,
                     },
                     {
-                      label: '에너지 보호막 (ES)',
+                      label: '에너지 보호막',
                       mine: myReport.totalEs,
                       median: benchmarkRow.median.es,
                       unit: '',
@@ -323,12 +347,10 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                       <tr key={row.label}>
                         <td className="cell-strong">{row.label}</td>
                         <td className="right num">
-                          {fmtNum(mine)}
-                          {row.unit}
+                          {mine === null ? '—' : `${fmtNum(mine)}${row.unit}`}
                         </td>
                         <td className="right num">
-                          {fmtNum(row.median)}
-                          {row.unit}
+                          {row.median === null ? '—' : `${fmtNum(row.median)}${row.unit}`}
                         </td>
                         <td className="right num">
                           <span className={`tag tag-${delta.tone}`}>{delta.label}</span>
@@ -338,6 +360,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                   })}
                 </tbody>
               </table>
+              </div>
 
               <div className="panel-footer" style={{ padding: '8px 0 0', borderTop: '1px solid var(--border-subtle)' }}>
                 <span>
@@ -358,7 +381,8 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
           <div>
             <h2 className="panel-title">시세에서 추정한 수요 TOP 20</h2>
             <span className="panel-hint">
-              {leagueFilter} · {demandSummary.isLive ? '관측 시세' : '참고값'} · {demandSummary.source} · {demandSummary.updatedAt}
+              {leagueLabelKo} · {demandSummary.isLive ? '관측 시세' : leagueMatchesMarket ? '참고값' : '다른 리그 참고값'} · {demandSummary.source}
+              {demandSummary.updatedAt ? ` · ${new Date(demandSummary.updatedAt).toLocaleString('ko-KR')}` : ''}
               {demandSummary.divineExRate ? ` · 1 디바인 ≈ ${Math.round(demandSummary.divineExRate)} 엑잘` : ''}
             </span>
           </div>
@@ -399,14 +423,15 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
             ))}
           </div>
 
+          <div className="table-x-scroll">
           <table className="data-table">
             <thead>
               <tr>
                 <th>#</th>
                 <th>품목명</th>
                 <th>분류</th>
-                <th className="right">시세 (Ex)</th>
-                <th className="right">24h 변동</th>
+                <th className="right">시세 (엑잘)</th>
+                <th className="right">24시간 변동</th>
                 <th>수요 시그널</th>
                 <th>연관 아키타입 · 빌드 태그</th>
               </tr>
@@ -432,7 +457,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                       <span className="meta-chip">{item.categoryLabelKo}</span>
                     </td>
                     <td className="right num nowrap">
-                      <strong>{item.priceEx.toLocaleString('ko-KR')} Ex</strong>
+                      <strong>{item.priceEx.toLocaleString('ko-KR')} 엑잘</strong>
                     </td>
                     <td className="right num nowrap">
                       {item.change24h !== null ? (
@@ -482,6 +507,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
     </div>

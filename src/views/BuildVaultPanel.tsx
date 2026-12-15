@@ -17,7 +17,7 @@ import {
 import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
-import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
@@ -46,6 +46,8 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const [characterImportReport, setCharacterImportReport] = useState<{
     fileName: string; warnings: string[]; limitations: string[];
   } | null>(null);
+  const [confirmOverwriteActive, setConfirmOverwriteActive] = useState(false);
+  const [confirmDeleteBuildId, setConfirmDeleteBuildId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -97,10 +99,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     if (
       classified.kind === 'external_guide_url' ||
       classified.kind === 'maxroll_planner_url' ||
+      classified.kind === 'external_community_url' ||
+      classified.kind === 'external_trade_url' ||
       classified.kind === 'official_build' ||
       classified.kind === 'official_character_json' ||
       classified.kind === 'external_filter_site' ||
-      classified.kind === 'loot_filter'
+      classified.kind === 'loot_filter' ||
+      classified.kind === 'item_text' ||
+      classified.kind === 'guide_text'
     ) {
       window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: trimmed } }));
       setUniversalCodeDraft('');
@@ -108,13 +114,24 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     }
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(trimmed, store.serverUrl, store.squadToken);
+      const targetInput = classified.extractedUrl ?? trimmed;
+      const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
       }
+      const fetchedKind = classifyDroppedOrPastedInput({ text: resolved.codeText }).kind;
+      if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
+        window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: resolved.codeText } }));
+        setUniversalCodeDraft('');
+        return;
+      }
       const res = await importUniversalBuildCode(resolved.codeText, bundle);
       if (!res) {
+        if (await detectPoe1PobInput(resolved.codeText)) {
+          store.pushToast('crimson', 'PoE 1(PoB1) 빌드 코드', 'Path of Exile 1 코드입니다. Path of Exile 2(PoB2) 코드를 넣어 주세요.');
+          return;
+        }
         store.pushToast(
           'crimson',
           '빌드 코드 인식 실패',
@@ -206,18 +223,36 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
             </h2>
             <div style={{ display: 'inline-flex', gap: 6 }}>
               {store.activeSavedBuildId && savedBuilds.some((b) => b.id === store.activeSavedBuildId) && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    if (window.confirm('현재 편집 중인 내용으로 기존 저장 슬롯을 덮어쓸까요?')) {
-                      store.overwriteSavedBuild(store.activeSavedBuildId!);
-                    }
-                  }}
-                >
-                  <Save size={12} />
-                  활성 슬롯 덮어쓰기
-                </button>
+                confirmOverwriteActive ? (
+                  <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        store.overwriteSavedBuild(store.activeSavedBuildId!);
+                        setConfirmOverwriteActive(false);
+                      }}
+                    >
+                      덮어쓰기 확인
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setConfirmOverwriteActive(false)}
+                    >
+                      취소
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setConfirmOverwriteActive(true)}
+                  >
+                    <Save size={12} />
+                    활성 슬롯 덮어쓰기
+                  </button>
+                )
               )}
               <button type="button" className="btn btn-sm" onClick={() => store.createBlankBuildInVault()}>
                 <FolderPlus size={12} />
@@ -288,7 +323,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                           <span className="tag tag-quiet">
                             {clsName} Lv.{entry.state.level}
                           </span>
-                          {(entry.state.patchMode ?? '0.5') === '1.0' && <span className="tag tag-jade">1.0</span>}
+                          {(entry.state.patchMode === '1.0' || (entry.state.patchMode === undefined && entry.state.treeVersion === '1_0')) && <span className="tag tag-jade">1.0</span>}
                         </div>
                         <div style={{ display: 'inline-flex', gap: 4 }}>
                           <button
@@ -319,19 +354,38 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                           >
                             <Copy size={12} />
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost"
-                            title="삭제"
-                            aria-label={`${entry.nameKo} 삭제`}
-                            onClick={() => {
-                              if (window.confirm(`"${entry.nameKo}" 빌드를 보관함에서 삭제할까요?`)) {
-                                store.deleteSavedBuildFromVault(entry.id);
-                              }
-                            }}
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          {confirmDeleteBuildId === entry.id ? (
+                            <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                aria-label={`${entry.nameKo} 삭제 확인`}
+                                onClick={() => {
+                                  store.deleteSavedBuildFromVault(entry.id);
+                                  setConfirmDeleteBuildId(null);
+                                }}
+                              >
+                                삭제
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setConfirmDeleteBuildId(null)}
+                              >
+                                취소
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              title="삭제"
+                              aria-label={`${entry.nameKo} 삭제`}
+                              onClick={() => setConfirmDeleteBuildId(entry.id)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
                         </div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)', flexWrap: 'wrap', gap: 6 }}>

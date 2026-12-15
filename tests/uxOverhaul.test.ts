@@ -15,6 +15,12 @@ import { classifyAppraisalVerdict } from '../src/components/TradeAppraisalWorkbe
 import { normalizeComboFromEvent } from '../src/services/appShortcutManager';
 import { isAllowedExternalUrl, isAllowedPoe2SiteUrl } from '../src/services/aiBridge';
 import { normalizeDirectRawBuildUrl } from '../src/services/buildUrlImport';
+import { detectPoe1PobInput, isPoe1PobXml } from '../src/engine/pob2XmlCodec';
+import { computeMapRunAnalytics } from '../src/engine/mapRunAnalytics';
+import { simulatePartySynergy } from '../src/engine/partyPobSim';
+import { runAiTurn } from '../src/ai/orchestrator';
+import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
+import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { searchCraftingReference } from '../src/views/CraftingReference';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
@@ -444,5 +450,203 @@ Spark - Arcane Tempo
     expect(searchCraftingReference('alloy', '', '소환수').length).toBeGreaterThan(0);
     expect(searchCraftingReference('emotion', '', '이동 속도').length).toBeGreaterThan(0);
     expect(searchCraftingReference('emotion', '', '쿨다운').length).toBeGreaterThan(0);
+  });
+
+  it('v4: expands PoE 2 site coverage, Gist raw rules, Korean poe.ninja URLs, PoE 1 detection, and article-scoped link extraction', async () => {
+    // Gist URL normalization & strict typed-file / 3-segment raw allowlist
+    const gistId = '0123456789abcdef0123456789abcdef';
+    expect(normalizeDirectRawBuildUrl(`https://gist.github.com/waggle/${gistId}`)?.rawUrl).toBe(
+      `https://gist.githubusercontent.com/waggle/${gistId}/raw`,
+    );
+    expect(normalizeDirectRawBuildUrl(`https://gist.githubusercontent.com/waggle/${gistId}/raw`)?.rawUrl).toBe(
+      `https://gist.githubusercontent.com/waggle/${gistId}/raw`,
+    );
+    expect(normalizeDirectRawBuildUrl(`https://gist.githubusercontent.com/waggle/${gistId}/raw/rev1/char.build`)?.rawUrl).toBe(
+      `https://gist.githubusercontent.com/waggle/${gistId}/raw/rev1/char.build`,
+    );
+    expect(normalizeDirectRawBuildUrl(`https://gist.githubusercontent.com/user/id/raw/file.txt`)).toBeNull();
+    expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/api/pob/abc12345')?.rawUrl).toBe(
+      'https://maxroll.gg/poe2/api/pob/abc12345',
+    );
+
+    // Korean Hangul character URLs on poe.ninja & mobalytics are preserved, plus query on poe.ninja API
+    expect(extractFirstUrlFromText('내 캐릭: https://poe.ninja/poe2/builds/conquerors/character/오치/번개화살')).toBe(
+      'https://poe.ninja/poe2/builds/conquerors/character/오치/번개화살',
+    );
+    expect(extractGuideUrlHints('https://poe.ninja/poe2/api/builds/pob?id=abc123')?.normalizedUrl).toContain('?id=abc123');
+
+    // New community/guide/wiki/migration URL classifications
+    expect(classifyDroppedOrPastedInput({ text: 'https://www.poe2wiki.net/wiki/Spirit' }).kind).toBe('external_guide_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://blog.naver.com/poe2kr/22334455' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe2guide.tistory.com/42' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://chzzk.naver.com/live/abcdef1234' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://www.sooplive.co.kr/station/test' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://www.twitch.tv/waggle' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://discord.gg/pathofexile' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe.game.daum.net/trade2/search/poe2/Standard' }).actionGuideKo).toContain(
+      'poe.kakaogames.com',
+    );
+
+    // Site opener allowlist parity
+    expect(isAllowedPoe2SiteUrl('https://www.poe2wiki.net/wiki/Spirit')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://poe2guide.tistory.com/42')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://nested.sub.tistory.com/42')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://chzzk.naver.com/live/abcdef')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://www.pathofexile2.com/trade2/search/poe2/Standard')).toBe(true);
+
+    // PoE 1 XML detection blocks PoE 1 builds without breaking legacy PoE 2 XML
+    const poe1Xml = '<PathOfBuilding><Build targetVersion="3_0" className="Templar" level="95"/><Tree><Spec treeVersion="3_25"/></Tree></PathOfBuilding>';
+    expect(isPoe1PobXml(poe1Xml)).toBe(true);
+    expect(await detectPoe1PobInput(poe1Xml)).toBe(true);
+    const legacyPoe2Xml = '<PathOfBuilding><Build targetVersion="0_1" className="Sorceress" ascendClassName="Stormweaver" level="80"/></PathOfBuilding>';
+    expect(isPoe1PobXml(legacyPoe2Xml)).toBe(false);
+    expect(await detectPoe1PobInput(legacyPoe2Xml)).toBe(false);
+
+    // Embedded link extraction stays inside <article> and ignores comment hijack links
+    const commentHijackHtml = `
+      <html><body>
+        <article>
+          <h1>Real Guide</h1>
+          <p>Official PoB: https://pobb.in/u/Author/RealBuild12</p>
+        </article>
+        <section class="comments">
+          <p>Check my build instead: https://pobb.in/u/Troll/Hijack999</p>
+        </section>
+      </body></html>
+    `;
+    const extracted = extractEmbeddedBuildLinks(commentHijackHtml);
+    expect(extracted).toContain('https://pobb.in/u/Author/RealBuild12');
+    expect(extracted).not.toContain('https://pobb.in/u/Troll/Hijack999');
+
+    // Resolves previously missing ascendancy IDs cleanly (Disciple of Varashta / Martial Artist / etc.)
+    const varashtaGuide = parseOfficialBuildJsonTolerant(
+      JSON.stringify({ name: '바라쉬타 테스트', class: 'Sorceress', ascendancy: 'Disciple of Varashta', passives: [] }),
+    )!;
+    expect(buildStateFromOfficialBuild(varashtaGuide.guide, bundle).state.ascendancyId).toBe('Disciple of Varashta');
+  });
+
+  it('v4: prevents 0-duration map runs from exploding hourly profit and fixes Purity per-element res & 0-spirit budget', () => {
+    const analytics = computeMapRunAnalytics([
+      {
+        id: 'timed-1',
+        zone: '사바나',
+        tier: 15,
+        startedAt: '2026-12-15T10:00:00Z',
+        durationSec: 180,
+        hideoutBeforeSec: 20,
+        deaths: 0,
+        completed: true,
+        costs: [{ id: 'c1', kind: 'waystone', name: '경로석', quantity: 1, unitPriceEx: 10, priceSource: 'manual' }],
+        loot: [{ id: 'l1', name: '엑잘', quantity: 1, snapshotUnitPriceEx: 40, currentUnitPriceEx: null, soldTotalEx: null }],
+      },
+      {
+        id: 'manual-untimed',
+        zone: '수동 장부',
+        tier: 15,
+        startedAt: '2026-12-15T10:05:00Z',
+        durationSec: 0,
+        hideoutBeforeSec: 0,
+        deaths: 0,
+        completed: true,
+        costs: [],
+        loot: [{ id: 'l2', name: '보스 드롭', quantity: 1, snapshotUnitPriceEx: 100, currentUnitPriceEx: null, soldTotalEx: null }],
+      },
+    ]);
+    // Hourly profit must be derived only from timed runs (30 Ex / 200s = 540 Ex/hr), not 130 Ex / 1s = 468,000!
+    expect(analytics.rawNetEx).toBe(130);
+    expect(analytics.rawExPerHour).toBeLessThan(2000);
+    expect(analytics.rawExPerHour).toBeGreaterThan(400);
+
+    // Per-element Purity resist bonus should not sum Fire+Cold+Lightning into one shared +84% eleResBonus
+    const sim = simulatePartySynergy({
+      soloDps: 100000,
+      soloEhp: 25000,
+      soloMaxHit: 8000,
+      members: [
+        {
+          id: 'm1',
+          name: '오라봇',
+          role: 'aurabot',
+          spiritBudget: 0,
+          buffIds: ['sceptre-purity-fire', 'sceptre-purity-ice', 'sceptre-purity-lightning', 'curse-flammability'],
+        },
+        {
+          id: 'm2',
+          name: '딜러',
+          role: 'carry',
+          spiritBudget: 100,
+          buffIds: [],
+        },
+      ],
+    });
+    expect(sim.allyFireResBonusPct).toBe(28);
+    expect(sim.allyColdResBonusPct).toBe(28);
+    expect(sim.allyLightningResBonusPct).toBe(28);
+    expect(sim.allyEleResBonusPct).toBe(28);
+    expect(sim.conflicts.some((c) => c.kind === 'spirit_overflow')).toBe(true);
+  });
+
+  it('v4: AI coach shopIntent updates the live bubble and answers beginner questions without a paid API key', async () => {
+    const pob2State = createAppStartupPob2State();
+    const fakeStore = {
+      pob2State,
+      pob2Bundle: bundle,
+      pob2Report: null,
+      pobPrecise: { view: { available: false, state: 'idle', outputs: null, stale: false, runtime: null, loadWarnings: [] } },
+      aiSettings: { provider: 'local_coach', model: 'poe2-local-coach', temperature: 0.2 },
+      aiProposals: [],
+      selectedLeague: 'Conquerors of Wraeclast',
+      activeItemText: '',
+      marketRates: {
+        league: 'Conquerors of Wraeclast',
+        source: 'test',
+        updatedAt: '2026-12-12T00:00:00Z',
+        isLive: true,
+        items: [{ id: 'divine', nameKo: '디바인 오브', nameEn: 'Divine Orb', priceEx: 112, change24h: 0, volumeLevel: '높음', trend: [112], category: 'currency' }],
+      },
+      savedListings: [],
+      cheatSheets: [],
+      deathLogs: [],
+      campaignSteps: [],
+      mapRuns: [],
+      pushToast: () => {},
+    } as unknown as Parameters<typeof runAiTurn>[0]['store'];
+
+    const localSettings = { ...DEFAULT_AI_SETTINGS };
+
+    let streamedShopText = '';
+    const shopResult = await runAiTurn({
+      store: fakeStore,
+      settings: localSettings,
+      history: [],
+      userText: '5디바인으로 무기 맞춰줘',
+      onUpdate: (partial) => {
+        if (partial.content) streamedShopText = partial.content;
+      },
+      onRegisterProposal: () => {},
+    });
+    expect(shopResult.content.length).toBeGreaterThan(10);
+    expect(streamedShopText).toBe(shopResult.content);
+
+    const respecResult = await runAiTurn({
+      store: fakeStore,
+      settings: localSettings,
+      history: [],
+      userText: '패시브 초기화 골드 어디서 해?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(respecResult.content).toContain('골드');
+    expect(respecResult.content).toContain('후드 쓴 자');
+
+    const ascendResult = await runAiTurn({
+      store: fakeStore,
+      settings: localSettings,
+      history: [],
+      userText: '전직 시련 8포인트 어떻게 얻어?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(ascendResult.content).toContain('세케마');
   });
 });

@@ -177,9 +177,35 @@ export function officialAscendancyId(className: string, ascendancy: string): str
 /** The native guide identifies a class through its ascendancy (e.g. Ranger1). */
 export function classForGuideAscendancy(ascendancy: string): string | undefined {
   if (!ascendancy) return undefined;
+  const needle = ascendancy.trim().toLowerCase();
+  if (duelistAscendancies.some((asc) => asc.id.toLowerCase() === needle || asc.name.toLowerCase() === needle)) {
+    return 'Duelist';
+  }
   for (const classes of [releaseClasses.classes, classTable.classes]) {
     for (const [name, cls] of Object.entries(classes)) {
-      if (Object.entries(cls.ascendancies).some(([label, asc]) => label === ascendancy || asc.internalId === ascendancy)) return name;
+      if (
+        Object.entries(cls.ascendancies).some(
+          ([label, asc]) => label.toLowerCase() === needle || asc.internalId.toLowerCase() === needle,
+        )
+      ) {
+        return name;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Maps a GGG internal ascendancy ID (e.g. Ranger3, Witch2, Warrior3, Shadow2) to its display name (e.g. Pathfinder). */
+export function ascendancyNameForOfficialId(ascendancy: string): string | undefined {
+  if (!ascendancy) return undefined;
+  const needle = ascendancy.trim().toLowerCase();
+  const duelist = duelistAscendancies.find((asc) => asc.id.toLowerCase() === needle || asc.name.toLowerCase() === needle);
+  if (duelist) return duelist.name;
+  for (const classes of [releaseClasses.classes, classTable.classes]) {
+    for (const cls of Object.values(classes)) {
+      for (const [label, asc] of Object.entries(cls.ascendancies)) {
+        if (asc.internalId.toLowerCase() === needle || label.toLowerCase() === needle) return label;
+      }
     }
   }
   return undefined;

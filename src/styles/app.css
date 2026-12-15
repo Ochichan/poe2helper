@@ -208,6 +208,10 @@
   background: var(--gold);
 }
 
+.status-dot.crimson {
+  background: var(--crimson);
+}
+
 .tos-note {
   font-size: 12.5px;
   color: var(--text-muted);
@@ -622,6 +626,11 @@
 .textarea:focus {
   border-color: var(--gold);
   box-shadow: 0 0 0 2px rgba(212, 168, 83, 0.25);
+}
+
+.input:focus:not(:focus-visible),
+.select:focus:not(:focus-visible),
+.textarea:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -1473,7 +1482,7 @@
 
 .chip-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2629,11 +2638,12 @@
 
   .topbar-telemetry {
     gap: 10px;
-    overflow: hidden;
+    min-width: 0;
   }
 
   .telemetry-pill {
     min-width: 0;
+    overflow: hidden;
   }
 
   /* The zone name gives way first; the elapsed timer always stays whole. */
@@ -2706,6 +2716,40 @@
   }
 }
 
+@media (min-width: 901px) and (max-width: 1340px) {
+  .app-topbar {
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .topbar-telemetry {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .telemetry-pill {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .telemetry-pill strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
+    display: none;
+  }
+
+  .topbar-btn-quiet:not(.keep-label) {
+    padding-inline: 8px;
+  }
+}
+
 @media (min-width: 901px) and (max-width: 1199px) {
   .app-shell {
     --rail-width: 186px;
@@ -2731,18 +2775,7 @@
   }
 
   .topbar-telemetry {
-    overflow: hidden;
     gap: 6px;
-  }
-}
-
-@media (min-width: 901px) and (max-width: 1160px) {
-  .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
-    display: none;
-  }
-
-  .topbar-btn-quiet:not(.keep-label) {
-    padding-inline: 8px;
   }
 }
 
@@ -2859,55 +2892,95 @@
   .modal-backdrop {
     padding: 10px;
   }
+
+  .chip-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .version-pill-row {
+    padding: 4px 2px;
+    font-size: 9.5px;
+    overflow: hidden;
+  }
+
+  .version-pill-left {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
+:root[data-font-scale='compact'] .app-shell,
 .app-shell[data-font-scale='compact'] {
   --font-scale: 0.92;
   font-size: calc(13.5px * 0.92);
 }
 
+:root[data-font-scale='normal'] .app-shell,
 .app-shell[data-font-scale='normal'] {
   --font-scale: 1;
 }
 
+:root[data-font-scale='large'] .app-shell,
 .app-shell[data-font-scale='large'] {
   --font-scale: 1.1;
   font-size: calc(13.5px * 1.1);
 }
 
-.app-shell[data-font-scale='compact'] .page-title,
-.app-shell[data-font-scale='large'] .page-title {
-  font-size: calc(23px * var(--font-scale));
+:root[data-font-scale='compact'] .page-title,
+:root[data-font-scale='large'] .page-title {
+  font-size: calc(25px * var(--font-scale));
 }
 
-.app-shell[data-font-scale='compact'] .panel-title,
-.app-shell[data-font-scale='large'] .panel-title {
+@media (min-width: 1440px) {
+  :root[data-font-scale='compact'] .page-title,
+  :root[data-font-scale='large'] .page-title {
+    font-size: calc(26px * var(--font-scale));
+  }
+}
+
+:root[data-font-scale='compact'] .panel-title,
+:root[data-font-scale='large'] .panel-title {
   font-size: calc(14.5px * var(--font-scale));
 }
 
-.app-shell[data-font-scale='compact'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .data-table td, .data-table th),
-.app-shell[data-font-scale='large'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .data-table td, .data-table th) {
+:root[data-font-scale='compact'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .segmented-btn, .data-table td, .data-table th, .panel-body, .sub-card, .modal-body),
+:root[data-font-scale='large'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .segmented-btn, .data-table td, .data-table th, .panel-body, .sub-card, .modal-body) {
   font-size: calc(13px * var(--font-scale));
 }
 
-.app-shell[data-font-scale='compact'] :is(.panel-hint, .kpi-label, .tag, .filter-chip),
-.app-shell[data-font-scale='large'] :is(.panel-hint, .kpi-label, .tag, .filter-chip) {
+:root[data-font-scale='compact'] :is(.panel-hint, .kpi-label, .tag, .filter-chip, .pob-stat-cell dt),
+:root[data-font-scale='large'] :is(.panel-hint, .kpi-label, .tag, .filter-chip, .pob-stat-cell dt) {
   font-size: calc(12px * var(--font-scale));
 }
 
-.app-shell[data-font-scale='compact'] .kpi-value,
-.app-shell[data-font-scale='large'] .kpi-value {
-  font-size: calc(22px * var(--font-scale));
+:root[data-font-scale='compact'] .pob-stat-cell dd,
+:root[data-font-scale='large'] .pob-stat-cell dd {
+  font-size: calc(15px * var(--font-scale));
 }
 
+:root[data-font-scale='compact'] .pob-stat-cell:first-child dd,
+:root[data-font-scale='large'] .pob-stat-cell:first-child dd {
+  font-size: calc(17px * var(--font-scale));
+}
+
+:root[data-font-scale='compact'] .kpi-value,
+:root[data-font-scale='large'] .kpi-value {
+  font-size: calc(24px * var(--font-scale));
+}
+
+:root[data-density='compact'] .panel-body,
 .app-shell[data-density='compact'] .panel-body {
   padding: 10px 12px;
 }
 
+:root[data-density='compact'] .panel-header,
 .app-shell[data-density='compact'] .panel-header {
   padding: 8px 12px;
 }
 
+:root[data-density='compact'] .view-container,
 .app-shell[data-density='compact'] .view-container {
   gap: 10px;
 }
@@ -5140,6 +5213,9 @@ button.starter-row:hover { background: var(--bg-hover); }
   font-size: 11.5px;
   color: var(--text-muted);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pob-stat-cell dd {
@@ -5148,6 +5224,9 @@ button.starter-row:hover { background: var(--bg-hover); }
   font-weight: 650;
   color: var(--text-primary);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pob-stat-cell:first-child dd {
@@ -5176,7 +5255,7 @@ button.starter-row:hover { background: var(--bg-hover); }
   color: var(--chaos) !important;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1340px) {
   .pob-statbar-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -5360,7 +5439,7 @@ summary.pobx-notice-title {
 
 .pobx-sheet-columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
   gap: 10px;
   align-items: start;
   transition: opacity 140ms ease;

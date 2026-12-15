@@ -11,7 +11,7 @@ function strategyRowsText(rows: readonly CraftStrategyComparisonRow[]): string {
   return rows
     .filter((row) => row.applicable)
     .map((row) =>
-      [row.strategyId, 'base', 'goal', row.expectedCostEx === null ? '?' : row.expectedCostEx, 1, 0].join(' | '),
+      [row.nameKo || row.strategyId, '시작', '완성', row.expectedCostEx === null ? '?' : row.expectedCostEx, 1, 0].join(' | '),
     )
     .join('\n');
 }
@@ -19,10 +19,14 @@ function strategyRowsText(rows: readonly CraftStrategyComparisonRow[]): string {
 export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyComparisonRow[] }) {
   const [draft, setText] = useState<string | null>(null);
   const text = draft ?? strategyRowsText(rows);
-  const [start, setStart] = useState('base');
-  const [target, setTarget] = useState('goal');
+  const [start, setStart] = useState('시작');
+  const [target, setTarget] = useState('완성');
   const [budget, setBudget] = useState('');
-  const [maxSteps, setMaxSteps] = useState(20);
+  const [maxStepsDraft, setMaxStepsDraft] = useState('20');
+  const maxSteps = (() => {
+    const parsed = Math.trunc(Number(maxStepsDraft));
+    return Number.isFinite(parsed) && parsed >= 1 ? Math.min(100, parsed) : 20;
+  })();
 
 
   const parsed = useMemo(() => parseCraftRecipeGraph(text), [text]);
@@ -85,10 +89,9 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
             type="number"
             min={1}
             max={100}
-            value={maxSteps}
-            onChange={(event) =>
-              setMaxSteps(Math.max(1, Math.min(100, Math.trunc(event.target.valueAsNumber || 1))))
-            }
+            value={maxStepsDraft}
+            onChange={(event) => setMaxStepsDraft(event.target.value)}
+            onBlur={() => setMaxStepsDraft(String(maxSteps))}
           />
         </label>
       </div>
@@ -136,13 +139,22 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
         </div>
         <div>
           <small>예산 판정</small>
-          <strong className={route.overBudgetEx && route.overBudgetEx > 0 ? 'crimson' : 'jade'}>
+          <strong
+            style={{
+              color:
+                route.budgetEx === null || route.overBudgetEx === null
+                  ? 'var(--text-secondary)'
+                  : route.overBudgetEx > 0
+                    ? '#f08080'
+                    : 'var(--jade)',
+            }}
+          >
             {route.budgetEx === null
               ? '예산 미입력'
               : route.overBudgetEx === null
                 ? '경로 미확정'
                 : route.overBudgetEx > 0
-                  ? `${number(route.overBudgetEx)} Ex 초과`
+                  ? `${number(route.overBudgetEx)} 엑잘 초과`
                   : '예산 이내'}
           </strong>
           <span>호가·추정 비용이며 실현 수익이 아님</span>

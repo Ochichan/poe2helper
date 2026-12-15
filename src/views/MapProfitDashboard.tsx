@@ -14,11 +14,12 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
   const [dumpText, setDumpText] = useState('');
   const [waystoneText, setWaystoneText] = useState('');
   const [tabletCostEx, setTabletCostEx] = useState('30');
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [targetRunId, setTargetRunId] = useState<string>('');
+  const [statusMsg, setStatusMsg] = useState<{ tone: 'jade' | 'crimson'; text: string } | null>(null);
 
   const divineExRate = useMemo(() => {
-    const div = store.marketRates?.items.find((i) => /divine orb/i.test(i.nameEn ?? ''));
-    return div && div.priceEx > 0 ? div.priceEx : 80;
+    const div = store.marketRates?.items.find((i) => i.id === 'divine' || /divine orb/i.test(i.nameEn ?? ''));
+    return div && div.priceEx > 0 ? div.priceEx : 112;
   }, [store.marketRates]);
 
   const analytics = useMemo(
@@ -26,12 +27,12 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
     [store.mapRuns, divineExRate],
   );
 
-  // Sync map runs into IndexedDB vault asynchronously whenever mapRuns changes
+  // Sync map runs into IndexedDB vault asynchronously whenever real (non-demo) mapRuns changes
   useEffect(() => {
-    if (store.mapRuns.length > 0) {
+    if (!store.isDemoDataActive && store.mapRuns.length > 0) {
       void saveMapRunsToVault(store.mapRuns).catch(() => undefined);
     }
-  }, [store.mapRuns]);
+  }, [store.mapRuns, store.isDemoDataActive]);
 
   const dumpPreview = useMemo(
     () => (dumpText.trim() ? parseDumpLootText(dumpText, store.marketRates, store.uniqueMarketSnapshot ?? undefined) : null),
@@ -50,31 +51,39 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
     [waystoneText, store.pob2State, store.pob2Report, store.pobPrecise.view.outputs],
   );
 
-  const latestRun = store.mapRuns[0] ?? null;
+  const targetRun = store.mapRuns.find((r) => r.id === targetRunId) ?? store.mapRuns[0] ?? null;
 
   const handleAttachDumpLoot = () => {
     if (!dumpPreview || dumpPreview.lootRecords.length === 0) return;
-    if (!latestRun) {
-      setStatusMsg('먼저 맵 런 1건을 기록한 뒤 덤프 루트를 연결해 주세요.');
+    if (!targetRun) {
+      setStatusMsg({ tone: 'crimson', text: '먼저 맵 런 1건을 기록한 뒤 획득 전리품을 연결해 주세요.' });
       return;
     }
-    const mergedLoot = [...(latestRun.loot ?? []), ...dumpPreview.lootRecords];
-    store.updateMapRun?.(latestRun.id, { loot: mergedLoot });
-    setStatusMsg(`${latestRun.zone} 런에 ${dumpPreview.lootRecords.length}종 (${dumpPreview.totalEx.toFixed(1)} Ex) 루트를 추가했습니다.`);
+    const mergedLoot = [...(targetRun.loot ?? []), ...dumpPreview.lootRecords];
+    store.updateMapRun?.(targetRun.id, { loot: mergedLoot });
+    setStatusMsg({
+      tone: 'jade',
+      text: `${targetRun.zone} 런에 ${dumpPreview.lootRecords.length}종 (${dumpPreview.totalEx.toFixed(1)} 엑잘) 전리품을 추가했습니다.`,
+    });
     setDumpText('');
   };
 
   const handleAttachWaystoneCost = () => {
     if (!waystonePreview) return;
-    if (!latestRun) {
-      setStatusMsg('먼저 맵 런 1건을 기록한 뒤 경로석/석판 비용을 연결해 주세요.');
+    if (!targetRun) {
+      setStatusMsg({ tone: 'crimson', text: '먼저 맵 런 1건을 기록한 뒤 경로석/석판 비용을 연결해 주세요.' });
       return;
     }
-    const cost = buildAmortizedMapCost(waystonePreview, Number(tabletCostEx) || 0);
-    const mergedCosts = [...(latestRun.costs ?? []), cost];
-    const mergedTags = [...new Set([...(latestRun.strategyTags ?? []), ...waystonePreview.strategyTags])];
-    store.updateMapRun?.(latestRun.id, { costs: mergedCosts, strategyTags: mergedTags });
-    setStatusMsg(`${latestRun.zone} 런에 ${cost.name} (${cost.unitPriceEx} Ex/맵) 비용을 반영했습니다.`);
+    const parsedCost = Number(tabletCostEx);
+    const safeCost = Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : 0;
+    const cost = buildAmortizedMapCost(waystonePreview, safeCost);
+    const mergedCosts = [...(targetRun.costs ?? []), cost];
+    const mergedTags = [...new Set([...(targetRun.strategyTags ?? []), ...waystonePreview.strategyTags])];
+    store.updateMapRun?.(targetRun.id, { costs: mergedCosts, strategyTags: mergedTags });
+    setStatusMsg({
+      tone: 'jade',
+      text: `${targetRun.zone} 런에 ${cost.name} (${cost.unitPriceEx} 엑잘/맵) 비용을 반영했습니다.`,
+    });
     setWaystoneText('');
   };
 
@@ -166,13 +175,13 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>전략 A/B 수익 비교표</div>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-subtle)' }}>
                   <th style={{ padding: '4px 6px' }}>전략 태그</th>
                   <th style={{ padding: '4px 6px' }}>런</th>
-                  <th style={{ padding: '4px 6px' }}>안정 Ex/hr</th>
-                  <th style={{ padding: '4px 6px' }}>전체 Ex/hr</th>
-                  <th style={{ padding: '4px 6px' }}>안정 Div/hr</th>
-                  <th style={{ padding: '4px 6px' }}>ROI</th>
+                  <th style={{ padding: '4px 6px' }}>안정 엑잘/시간</th>
+                  <th style={{ padding: '4px 6px' }}>전체 엑잘/시간</th>
+                  <th style={{ padding: '4px 6px' }}>안정 디바인/시간</th>
+                  <th style={{ padding: '4px 6px' }}>수익률</th>
                   <th style={{ padding: '4px 6px' }}>사망/10런</th>
                 </tr>
               </thead>
@@ -193,11 +202,32 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
           </div>
         )}
 
+        {store.mapRuns.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
+              비용·전리품을 반영할 런 선택
+              <select
+                className="select"
+                aria-label="비용 및 전리품 반영 대상 맵 런"
+                value={targetRun?.id ?? ''}
+                onChange={(e) => setTargetRunId(e.target.value)}
+              >
+                {store.mapRuns.slice(0, 20).map((run, idx) => (
+                  <option key={run.id} value={run.id}>
+                    {idx === 0 ? '[최근] ' : ''}
+                    {run.zone} (T{run.tier}) · {run.startedAt.slice(5, 16).replace('T', ' ')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
           <div className="sub-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               <FileText size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              경로석 · 석판 원-페이스트 (위험 감지 & 분할 상각)
+              경로석 · 석판 붙여넣기 정산 (위험 감지 & 분할 상각)
             </div>
             <textarea
               className="input mono"
@@ -208,11 +238,19 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-                구매가(Ex)
-                <input className="input" style={{ width: 72 }} value={tabletCostEx} onChange={(e) => setTabletCostEx(e.target.value)} />
+                구매가(엑잘)
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  className="input num"
+                  style={{ width: 76 }}
+                  value={tabletCostEx}
+                  onChange={(e) => setTabletCostEx(e.target.value)}
+                />
               </label>
               <button type="button" className="btn btn-sm btn-primary" disabled={!waystonePreview} onClick={handleAttachWaystoneCost}>
-                <Sparkles size={13} /> 최근 런 비용·태그 반영
+                <Sparkles size={13} /> 선택한 런 비용·태그 반영
               </button>
             </div>
             {waystonePreview && (
@@ -262,7 +300,15 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
           </div>
         </div>
 
-        {statusMsg && <div role="status" className="panel-hint" style={{ color: 'var(--jade)' }}>{statusMsg}</div>}
+        {statusMsg && (
+          <div
+            role="status"
+            className="panel-hint"
+            style={{ color: statusMsg.tone === 'crimson' ? '#f08080' : 'var(--jade)' }}
+          >
+            {statusMsg.text}
+          </div>
+        )}
       </div>
     </section>
   );

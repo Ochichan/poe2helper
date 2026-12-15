@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDownWideNarrow, Loader2, Search, X } from 'lucide-react';
 import { useDismiss } from '../../components/useDismiss';
 import { pobStatLabelKo } from '../../data/pobLabelsKo';
+import { activeGearSet } from '../../engine/activeGear';
 import { toPob2EnglishItemText } from '../../engine/trade2ItemToPob';
 import type { AppStore } from '../../store/useAppStore';
 import type { GearSlotId } from '../../types/pob2';
@@ -196,7 +197,11 @@ function AffixPicker({
 
 export function PobItemEditor({ store, slotId, onClose }: Props) {
   const precise = store.pobPrecise;
-  const pobSlot = POB_SLOT_OF_GEAR[slotId];
+  const activeSetIdx = activeGearSet(store.pob2State);
+  const pobSlot =
+    slotId === 'weapon' || slotId === 'offhand'
+      ? `${POB_SLOT_OF_GEAR[slotId]}${['', ' Swap', ' Set 3'][activeSetIdx - 1] ?? ''}`
+      : POB_SLOT_OF_GEAR[slotId];
   useDismiss(true, onClose, '.pobx-modal');
 
   // Focus moves into the dialog, stays inside it while Tab is pressed, and returns to the opener.
@@ -796,11 +801,21 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                             <tr key={row.stat}>
                               <th scope="row">{pobStatLabelKo(row.stat, row.labelKo)}</th>
                               <td className="num">
-                                {fmtInt(swap.base[row.stat])}
+                                {row.digits
+                                  ? Number(swap.base[row.stat] ?? 0).toLocaleString('ko-KR', {
+                                      maximumFractionDigits: row.digits,
+                                      minimumFractionDigits: row.digits,
+                                    })
+                                  : fmtInt(swap.base[row.stat])}
                                 {unit}
                               </td>
                               <td className="num">
-                                {fmtInt(swap.with[row.stat])}
+                                {row.digits
+                                  ? Number(swap.with[row.stat] ?? 0).toLocaleString('ko-KR', {
+                                      maximumFractionDigits: row.digits,
+                                      minimumFractionDigits: row.digits,
+                                    })
+                                  : fmtInt(swap.with[row.stat])}
                                 {unit}
                               </td>
                               <td className={`num ${delta > 0 ? 'is-up' : 'is-down'}`}>

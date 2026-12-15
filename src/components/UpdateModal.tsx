@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -19,6 +20,7 @@ import { openAllowedExternalUrl } from '../services/aiBridge';
 import { isTauriRuntime } from '../services/nativeBridge';
 import { AiMarkdown } from './AiMarkdown';
 import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 interface UpdateModalProps {
   updater: AppUpdaterController;
@@ -36,7 +38,9 @@ function formatPublishedDateKo(iso: string | null | undefined): string | null {
 }
 
 export function UpdateModal({ updater }: UpdateModalProps) {
+  const modalRef = useRef<HTMLDivElement | null>(null);
   useDismiss(updater.modalOpen && !updater.installing, updater.closeModal, null);
+  useModalFocus(updater.modalOpen, modalRef);
 
   if (!updater.modalOpen) return null;
 
@@ -60,7 +64,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
         }
       }}
     >
-      <div className="modal-card update-modal">
+      <div className="modal-card update-modal" ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             <Download size={15} style={{ color: 'var(--gold)' }} />

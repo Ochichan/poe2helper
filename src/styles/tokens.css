@@ -50,9 +50,9 @@
   --jade-dim: rgba(71, 201, 148, 0.15);
   --jade-border: rgba(71, 201, 148, 0.42);
 
-  --crimson: #e06666;
-  --crimson-dim: rgba(224, 102, 102, 0.15);
-  --crimson-border: rgba(224, 102, 102, 0.42);
+  --crimson: #ef7a7a;
+  --crimson-dim: rgba(239, 122, 122, 0.15);
+  --crimson-border: rgba(239, 122, 122, 0.44);
 
   --steel: #86b0d6;
   --steel-chart: #57524a;
@@ -126,9 +126,41 @@ select optgroup {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:root[data-font-scale='compact'] {
+  --font-scale: 0.92;
+}
+
+:root[data-font-scale='normal'] {
+  --font-scale: 1;
+}
+
+:root[data-font-scale='large'] {
+  --font-scale: 1.1;
+}
+
+:root[data-font-scale='compact'] body,
+:root[data-font-scale='large'] body {
+  font-size: calc(13.5px * var(--font-scale));
 }
 
 .mono {

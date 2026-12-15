@@ -56,26 +56,42 @@ function defaultStorage(): StorageLike | null {
 
 export function getAutoCheckEnabled(storage: StorageLike | null = defaultStorage()): boolean {
   if (!storage) return true;
-  return storage.getItem(UPDATER_AUTO_CHECK_KEY) !== 'false';
+  try {
+    return storage.getItem(UPDATER_AUTO_CHECK_KEY) !== 'false';
+  } catch {
+    return true;
+  }
 }
 
 export function setAutoCheckEnabled(enabled: boolean, storage: StorageLike | null = defaultStorage()): void {
   if (!storage) return;
-  storage.setItem(UPDATER_AUTO_CHECK_KEY, enabled ? 'true' : 'false');
+  try {
+    storage.setItem(UPDATER_AUTO_CHECK_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore restricted/full storage
+  }
 }
 
 export function getSkippedVersion(storage: StorageLike | null = defaultStorage()): string | null {
   if (!storage) return null;
-  const val = storage.getItem(UPDATER_SKIPPED_VERSION_KEY)?.trim();
-  return val ? val : null;
+  try {
+    const val = storage.getItem(UPDATER_SKIPPED_VERSION_KEY)?.trim();
+    return val ? val : null;
+  } catch {
+    return null;
+  }
 }
 
 export function setSkippedVersion(version: string | null, storage: StorageLike | null = defaultStorage()): void {
   if (!storage) return;
-  if (version && version.trim()) {
-    storage.setItem(UPDATER_SKIPPED_VERSION_KEY, version.trim());
-  } else {
-    storage.removeItem(UPDATER_SKIPPED_VERSION_KEY);
+  try {
+    if (version && version.trim()) {
+      storage.setItem(UPDATER_SKIPPED_VERSION_KEY, version.trim());
+    } else {
+      storage.removeItem(UPDATER_SKIPPED_VERSION_KEY);
+    }
+  } catch {
+    // Ignore restricted/full storage
   }
 }
 
@@ -84,7 +100,12 @@ export function getCachedUpdateCheck(
   storage: StorageLike | null = defaultStorage(),
 ): AppUpdateCheckResult | null {
   if (!storage) return null;
-  const raw = storage.getItem(UPDATER_CACHE_KEY);
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(UPDATER_CACHE_KEY);
+  } catch {
+    return null;
+  }
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<CachedCheckPayload>;
@@ -111,13 +132,21 @@ export function saveCachedUpdateCheck(
   storage: StorageLike | null = defaultStorage(),
 ): void {
   if (!storage) return;
-  const payload: CachedCheckPayload = { checkedAt: now, result };
-  storage.setItem(UPDATER_CACHE_KEY, JSON.stringify(payload));
+  try {
+    const payload: CachedCheckPayload = { checkedAt: now, result };
+    storage.setItem(UPDATER_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore restricted/full storage
+  }
 }
 
 export function clearCachedUpdateCheck(storage: StorageLike | null = defaultStorage()): void {
   if (!storage) return;
-  storage.removeItem(UPDATER_CACHE_KEY);
+  try {
+    storage.removeItem(UPDATER_CACHE_KEY);
+  } catch {
+    // Ignore restricted/full storage
+  }
 }
 
 export async function checkForUpdates(options: CheckForUpdatesOptions = {}): Promise<UpdateCheckOutcome> {
@@ -264,7 +293,7 @@ export function useAppUpdater(): AppUpdaterController {
     (triggerCheckIfEmpty = true) => {
       setModalOpen(true);
       setInstallError(null);
-      if (triggerCheckIfEmpty && !checking && !checkResult) {
+      if (triggerCheckIfEmpty && isTauriRuntime() && !checking && !checkResult) {
         void runManualCheck();
       }
     },

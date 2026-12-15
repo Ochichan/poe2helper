@@ -90,14 +90,30 @@ const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equip
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/raw)?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32})/gi;
-  const mainSlice = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(source)?.[2];
-  for (const hay of mainSlice ? [mainSlice, source] : [source]) {
-    for (const m of hay.matchAll(re)) {
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{4,32}|gist\.github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2))/gi;
+  const scan = (hay: string) => {
+    const normalized = hay.replace(/\\\//g, '/');
+    for (const m of normalized.matchAll(re)) {
       found.add(m[0].replace(/^http:\/\//i, 'https://'));
       if (found.size >= 8) break;
     }
-    if (found.size >= 8) break;
+  };
+  const mainSlice = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(source)?.[2];
+  if (mainSlice) {
+    scan(mainSlice);
+    // Only inspect structured guide data scripts if <article>/<main> had zero links — never comments/footers.
+    if (found.size === 0) {
+      const nextData = /<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i.exec(source)?.[1];
+      if (nextData) scan(nextData);
+      if (found.size === 0) {
+        for (const m of source.matchAll(/self\.__next_f\.push\(\[\s*\d+\s*,\s*"((?:\\.|[^"\\]){40,300000})"\s*\]\)/g)) {
+          scan(m[1].replace(/\\"/g, '"'));
+          if (found.size >= 8) break;
+        }
+      }
+    }
+  } else {
+    scan(source);
   }
   return [...found];
 }
@@ -131,6 +147,17 @@ function structuredText(value: unknown): string {
         }
         return;
       }
+      // Emit explicit VARIANT heading for variant/stage objects so multi-variant builds keep boundaries.
+      if (/^(?:variants|buildVariants|stages)$/i.test(field)) {
+        const variantLabel =
+          (typeof record.name === 'string' && record.name.trim()) ||
+          (typeof record.title === 'string' && record.title.trim()) ||
+          (typeof record.label === 'string' && record.label.trim()) ||
+          '';
+        if (variantLabel && !/^https?:\/\//i.test(variantLabel)) {
+          lines.push(`VARIANT: ${visibleText(variantLabel)}`);
+        }
+      }
       // Preserve group relationships even when the serialized object's fields are unordered.
       const preferred = ['title', 'name', 'label', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'gemSlug', 'skill', 'supports', 'supportGems'];
       const keys = [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
@@ -140,7 +167,13 @@ function structuredText(value: unknown): string {
           lines.push(slot + ':');
         } else if (!contentKey.test(key) && !apolloRecordKey.test(key) && !/^poe2Build/i.test(key)) {
           continue;
-        } else if (/^(gear|equipment|equipmentSet|skills|skillGroups|gemGroups|passives|passiveTree|endgame|leveling)$/i.test(key)) {
+        } else if (/^(?:gear|equipment|equipmentSet)$/i.test(key)) {
+          lines.push('Gear');
+        } else if (/^(?:skills|skillGroups|gemGroups)$/i.test(key)) {
+          lines.push('Skills');
+        } else if (/^(?:passives|passiveTree)$/i.test(key)) {
+          lines.push('Passives');
+        } else if (/^(?:endgame|leveling)$/i.test(key)) {
           lines.push(key);
         }
         walk(record[key], depth + 1, key);
@@ -381,7 +414,10 @@ function variantGemRow(line: string, candidates: Term[]): Term[] {
 
 function stageHeading(s: string) {
   const bareRange = /^(\d{1,3})\s*[-–~]\s*(\d{1,3})(?:\s*\((?:A|Act\s*)\d+(?:\s*\+\s*IL)?\))?$/i.exec(s);
-  const namedStage = /^(?:(?:act|막)\s*\d+(?:\s*[-–]\s*\d+)?|(?:levels?|lvl|lv\.?|레벨)\s*\d+(?:\s*(?:[-–~]|to)\s*\d+)?|levell?ing|end\s*game|starter|초반|레벨링|엔드게임)(?:\s*[:(–-].{0,60})?$/i.test(s);
+  const namedStage =
+    /^(?:(?:act|막)\s*\d+(?:\s*[-–]\s*\d+)?|(?:levels?|lvl|lv\.?|레벨)\s*\d+(?:\s*(?:[-–~]|to)\s*\d+)?|levell?ing|end\s*game(?:\s+\S.{0,40})?|map(?:s|ping|\s+start)?(?:\s+\S.{0,30})?|boss(?:ing|es)?(?:\s+\S.{0,30})?|starter|budget|early|mid\s*game|late\s*game|초반(?:\s+\S.{0,30})?|중반(?:\s+\S.{0,30})?|후반(?:\s+\S.{0,30})?|레벨링(?:\s+\S.{0,30})?|맵핑(?:\s+\S.{0,30})?|보스(?:\s+\S.{0,30})?|엔드게임(?:\s+\S.{0,30})?)(?:\s*[:(–-].{0,60})?$/i.test(
+      s,
+    );
   if (!namedStage && !bareRange) return null;
   const range = bareRange ?? /(?:levels?|lvl|lv\.?|레벨)\s*(\d+)(?:\s*(?:[-–~]|to)\s*(\d+))?/i.exec(s);
   return { title: s, minLevel: range ? Number(range[1]) : null, maxLevel: range?.[2] ? Number(range[2]) : null };

@@ -278,18 +278,48 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       result = await searchListings(
         bundle, store.pob2State, prepared.listings, options, controller.signal,
       );
-      if (pobNativeAvailable && result.precisionShortlist.length > 0) {
-        const precise = await verifyListingShortlist(
-          (state, job) => withPobBuildState(state, bundle, job),
-          store.pob2State,
-          bundle,
-          prepared.listings,
-          result.precisionShortlist,
-          options,
-          controller.signal,
-        );
-        preciseAudit = ` · 정밀 검증 ${precise.verified}/${precise.attempted}개 · 제외 ${precise.rejected.length}개`;
-        result = { ...result, baseline: precise.baseline, top: precise.top };
+      if (pobNativeAvailable) {
+        // In 1.0 mode TS DPS is 0, so also seed shortlist from raw-stat partial combinations & single-slot picks.
+        let shortlist = result.precisionShortlist;
+        if (!completeBuild) {
+          const seenKeys = new Set<string>();
+          const seeded: typeof shortlist = [];
+          const pushCandidate = (picks: typeof shortlist[number]['picks'], costEx: number) => {
+            const key = picks.map((p) => `${p.slotId}:${p.listingId}`).sort().join('|');
+            if (seenKeys.has(key)) return;
+            seenKeys.add(key);
+            seeded.push({ picks, costEx, metrics: result.baseline });
+          };
+          pushCandidate([], 0);
+          for (const combo of partialCombinations ?? []) {
+            if (seeded.length >= 8) break;
+            pushCandidate(combo.picks, combo.costEx);
+          }
+          for (const item of prepared.listings) {
+            if (seeded.length >= 10) break;
+            if (item.priceEx <= budgetEx) {
+              pushCandidate([{ slotId: item.slotId, listingId: item.id }], item.priceEx);
+            }
+          }
+          for (const entry of shortlist) {
+            if (seeded.length >= 12) break;
+            pushCandidate(entry.picks, entry.costEx);
+          }
+          shortlist = seeded;
+        }
+        if (shortlist.length > 0) {
+          const precise = await verifyListingShortlist(
+            (state, job) => withPobBuildState(state, bundle, job),
+            store.pob2State,
+            bundle,
+            prepared.listings,
+            shortlist,
+            options,
+            controller.signal,
+          );
+          preciseAudit = ` · 정밀 검증 ${precise.verified}/${precise.attempted}개 · 제외 ${precise.rejected.length}개`;
+          result = { ...result, baseline: precise.baseline, top: precise.top };
+        }
       }
       if (generation !== searchGeneration.current) return;
       const best = result.top[0];
@@ -447,7 +477,11 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             <div>
               <div className="cell-strong">예산 조합 · {budgetEx === null ? '예산 미지정' : `${budgetEx.toLocaleString()} 엑잘`} · {OBJECTIVE_KO[objective]}</div>
               <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11.5 }}>
-                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '현재 장비와 비교해 높아진 옵션 수치를 합산한 참고 점수입니다. DPS/EHP로 환산하지 않습니다. 장착 가능 여부와 저항 충족은 직접 확인하세요.'}
+                {completeBuild
+                  ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.'
+                  : pobNativeAvailable
+                    ? 'PoB2 정밀 엔진으로 현재 장비 교체 전후 공격력·생존력을 직접 검증합니다.'
+                    : '현재 장비와 비교해 높아진 옵션 수치를 합산한 참고 점수입니다. DPS/EHP로 환산하지 않습니다. 장착 가능 여부와 저항 충족은 직접 확인하세요.'}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -485,7 +519,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             )}
           </div>}
           {partialCombinations === null && <div role="status">표시 옵션 점수 계산 중…</div>}
-          {!completeBuild && partialCombinations && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
+          {!completeBuild && !completeResult && partialCombinations && partialCombinations.length > 0 && <div className="table-x-scroll"><table className="data-table compact">
             <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">표시 옵션 점수</th><th className="right">증가한 수치</th></tr></thead>
             <tbody>{partialCombinations.map((combo, index) => <tr key={combo.picks.map((pick) => pick.listingId).join('|')}>
               <td className="cell-strong">#{index + 1}</td><td>{combo.picks.map((pick) => itemName(leagueListings.find((row) => row.id === pick.listingId)?.rawText ?? '')).join(' + ')}</td>

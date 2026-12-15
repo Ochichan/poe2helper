@@ -379,7 +379,7 @@ export function TradeLiveRanker({
     try {
       const next = saveTradeSearchPreset({
         id,
-        nameKo: `${GEAR_SLOT_LABELS_KO[slotId]} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'} · ${objectiveKo}`,
+        nameKo: `${GEAR_SLOT_LABELS_KO[slotId]} · ${maxExalt} ${priceCurrency === 'divine' ? '디바인' : '엑잘'} · ${objectiveKo}`,
         league: store.selectedLeague,
         slotId,
         objective,
@@ -390,52 +390,56 @@ export function TradeLiveRanker({
         updatedAt: new Date().toISOString(),
       });
       setSavedSearches(next);
-      store.pushToast('jade', '검색 조건 저장', `${store.selectedLeague} · ${maxExalt} ${priceCurrency === 'divine' ? 'Div' : 'Ex'}`);
+      store.pushToast('jade', '검색 조건 저장', `${store.selectedLeague} · ${maxExalt} ${priceCurrency === 'divine' ? '디바인' : '엑잘'}`);
     } catch (error) {
       store.pushToast('crimson', '검색 조건 저장 실패', error instanceof Error ? error.message : String(error));
     }
   };
 
-  const handleAddCandidateToCart = (candidate: RankedTrade2Candidate) => {
-    if (candidate.eligibilityStatus !== 'satisfied') {
+  const handleAddCandidateToCart = (candidate: RankedTrade2Candidate, targetSlotId: GearSlotId = slotId): boolean => {
+    if (candidate.eligibilityStatus === 'violated') {
       store.pushToast(
         'crimson',
-        '장착 판정 확인 필요',
-        candidate.requirementNote ?? '요구치를 확인할 수 없습니다.',
+        '장착 불가 매물',
+        candidate.requirementNote ?? '능력치·레벨 요구 조건이 부족합니다.',
       );
-      return;
+      return false;
     }
     const priceEx = Math.max(1, candidate.listing.priceEx ?? candidate.listing.priceAmount ?? 1);
     try {
       store.addListingCandidate({
-        slotId,
+        slotId: targetSlotId,
         rawText: toPob2EnglishItemText(candidate.listing.pobRawText, dictionary),
         priceEx,
       });
       store.pushToast(
         'jade',
         '장바구니 후보 추가',
-        `${GEAR_SLOT_LABELS_KO[slotId]} · ${candidate.listing.name} (${priceEx.toLocaleString()} Ex)`,
+        `${GEAR_SLOT_LABELS_KO[targetSlotId]} · ${candidate.listing.name} (${priceEx.toLocaleString()} 엑잘)${
+          candidate.eligibilityStatus === 'unknown' ? ' · 착용 조건 직접 확인' : ''
+        }`,
       );
+      return true;
     } catch (err) {
       store.pushToast('crimson', '장바구니 추가 실패', err instanceof Error ? err.message : String(err));
+      return false;
     }
   };
 
   return (
-    <section className="panel" aria-label="PoB2 실측 가중치 및 라이브 매물 랭커">
+    <section className="panel" aria-label="PoB2 네이티브 스탯 가중치 · 실시간 매물 업그레이드 순위">
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h2 className="panel-title">
             <Sparkles size={15} style={{ marginRight: 6, verticalAlign: -3, color: 'var(--gold)' }} />
-            PoB2 네이티브 스탯 가중치 · 라이브 매물 실측 순위
+            실시간 매물 업그레이드 순위
           </h2>
           <span className="panel-hint">
             {weightsReport?.source === 'pob2'
-              ? 'PoB2 itemSwapPower 실측 기반 (1.0 / 0.5 모두 지원)'
+              ? '정밀 장착 시뮬레이션 기반 (1.0 / 0.5 모두 지원)'
               : weightsReport?.source === 'ts_calc'
-                ? 'TS 계산기 기반 스탯 가중치'
-                : '부위별 기본 휴리스틱 가중치 (데스크톱 앱 연결 시 PoB2 실측 전환)'}
+                ? '내장 계산기 기반 옵션 중요도'
+                : '부위별 기본 옵션 중요도 (정밀 엔진 연결 시 자동 전환)'}
           </span>
         </div>
 
@@ -645,7 +649,9 @@ export function TradeLiveRanker({
           <div className="empty-state-box">
             <strong>바꾸고 싶은 부위와 예산만 고르고 검색해 보세요</strong>
             <span>
-              위 <strong>실제 매물 검색 &amp; PoB2 실측 순위</strong> 버튼을 누르면 내 캐릭터에 직접 끼워 봤을 때 가장 효율이 좋은 거래소 매물을 순서대로 보여줍니다.
+              {store.isDesktop
+                ? <>위 <strong>실제 매물 검색 &amp; 실측 순위</strong> 버튼을 누르면 내 캐릭터에 직접 끼워 봤을 때 가장 효율이 좋은 거래소 매물을 순서대로 보여줍니다.</>
+                : <>웹 브라우저에서는 공식 거래소 보안 정책으로 실시간 자동 조회가 제한됩니다. 위 <strong>공식 거래소 바로 열기</strong> 버튼으로 검색한 뒤 마음에 드는 매물을 Ctrl+C로 복사해 장바구니에 담아 비교해 보세요.</>}
             </span>
           </div>
         )}
@@ -774,13 +780,16 @@ export function TradeLiveRanker({
                       let added = 0;
                       for (const item of multiSlotParetoBundle.items) {
                         const found = multiSlotPool.get(`${item.slotId}:${item.id}`);
-                        if (found) {
-                          handleAddCandidateToCart(found.ranked);
+                        if (found && handleAddCandidateToCart(found.ranked, item.slotId)) {
                           added += 1;
                         }
                       }
                       if (added > 0) {
-                        store.pushToast('jade', `추천 조합 ${added}건 장바구니에 담기 완료`, `총 ${multiSlotParetoBundle.totalCostEx} 엑잘`);
+                        store.pushToast(
+                          added === multiSlotParetoBundle.items.length ? 'jade' : 'gold',
+                          `추천 조합 ${added}/${multiSlotParetoBundle.items.length}건 장바구니에 담기 완료`,
+                          `총 ${multiSlotParetoBundle.totalCostEx} 엑잘`,
+                        );
                       }
                     }}
                   >
@@ -788,11 +797,11 @@ export function TradeLiveRanker({
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
-                  <span className="tag tag-gold">합산 DPS {fmtSigned(multiSlotParetoBundle.combinedDpsGainPct)}%</span>
-                  <span className="tag tag-jade">합산 EHP {fmtSigned(multiSlotParetoBundle.combinedEhpGainPct)}%</span>
+                  <span className="tag tag-gold">합산 공격력 {fmtSigned(multiSlotParetoBundle.combinedDpsGainPct)}%</span>
+                  <span className="tag tag-jade">합산 생존력 {fmtSigned(multiSlotParetoBundle.combinedEhpGainPct)}%</span>
                   {multiSlotParetoBundle.items.map((item) => (
                     <span key={`${item.slotId}-${item.id}`} className="tag">
-                      {GEAR_SLOT_LABELS_KO[item.slotId]}: {item.nameKo} ({item.costEx} Ex)
+                      {GEAR_SLOT_LABELS_KO[item.slotId]}: {item.nameKo} ({item.costEx} 엑잘)
                     </span>
                   ))}
                 </div>

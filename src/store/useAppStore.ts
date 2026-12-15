@@ -128,11 +128,13 @@ export function useAppStore() {
     tone: ToastTone;
     title: string;
     detail: string;
+    createdAt: number;
   } | null>(null);
 
   const pushToast = useCallback((tone: ToastTone, title: string, detail: string) => {
-    const id = `toast-${Date.now()}`;
-    setToastMessage({ id, tone, title, detail });
+    const now = Date.now();
+    const id = `toast-${now}`;
+    setToastMessage({ id, tone, title, detail, createdAt: now });
   }, []);
 
   useEffect(() => {
@@ -180,7 +182,7 @@ export function useAppStore() {
 
   const [currentZone, setCurrentZone] = useState<string>('로그 감시 대기 중');
   const [isInHideout, setIsInHideout] = useState<boolean>(false);
-  const [characterLevel, setCharacterLevel] = useState<number>(1);
+  const [characterLevel, setCharacterLevel] = useState<number>(0);
   const [sessionDeaths, setSessionDeaths] = useState<number>(0);
   const [zoneEnteredAt, setZoneEnteredAt] = useState<number>(() => Date.now());
   const [recentEvents, setRecentEvents] = useState<ClientLogEvent[]>([]);
@@ -270,7 +272,13 @@ export function useAppStore() {
     if (view !== 'hud') prevViewBeforeHudRef.current = view;
     setActiveViewState(view);
     setIsCompactHud(view === 'hud');
-    setToastMessage((prev) => (prev && prev.tone !== 'crimson' ? null : prev));
+    setToastMessage((prev) => {
+      if (!prev) return null;
+      if (prev.tone === 'crimson') return prev;
+      // Preserve fresh toasts triggered alongside navigation (e.g. import, onboarding, quick actions).
+      if (Date.now() - prev.createdAt < 2500) return prev;
+      return null;
+    });
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('view', view);
@@ -410,12 +418,25 @@ export function useAppStore() {
   );
 
   const applyDatasetPayload = useCallback(
-    (p: Partial<DatasetPayload>) => {
+    (rawPayload: Partial<DatasetPayload>, options?: { resetEmpty?: boolean }) => {
       hydratingRef.current = true;
       isDemoDataActiveRef.current = false;
       setIsDemoDataActive(false);
       demoBackupRef.current = null;
-      if (Array.isArray(p.commanders)) playLedger.setCommanders(normalizeCommanders(p.commanders, Date.now()));
+      const p: Partial<DatasetPayload> =
+        options?.resetEmpty && Object.keys(rawPayload).length === 0
+          ? {
+              commanders: createCleanCommanders(), ledger: [], fortressGoldReserve: 0,
+              campaignSteps: createCleanCampaignSteps(), campaignSessions: [], mapRuns: [],
+              deathLogs: [], activeItemText: '', markedModId: null, priceAlerts: [],
+              cheatNotes: {}, cheatPins: [], buildProfile: [],
+            }
+          : rawPayload;
+      if (Array.isArray(p.commanders)) {
+        const nextCmds = normalizeCommanders(p.commanders, Date.now());
+        playLedger.commandersRef.current = nextCmds;
+        playLedger.setCommanders(nextCmds);
+      }
       if (Array.isArray(p.ledger)) playLedger.setLedger(p.ledger);
       if (typeof p.fortressGoldReserve === 'number') playLedger.setFortressGoldReserve(p.fortressGoldReserve);
       if (Array.isArray(p.campaignSteps)) playLedger.setCampaignSteps(p.campaignSteps);
@@ -525,7 +546,9 @@ export function useAppStore() {
     }
     isDemoDataActiveRef.current = true;
     setIsDemoDataActive(true);
-    playLedger.setCommanders(normalizeCommanders(INITIAL_COMMANDERS, Date.now()));
+    const demoCommanders = normalizeCommanders(INITIAL_COMMANDERS, Date.now());
+    playLedger.commandersRef.current = demoCommanders;
+    playLedger.setCommanders(demoCommanders);
     playLedger.setLedger(INITIAL_LEDGER);
     playLedger.setFortressGoldReserve(68400);
     setActiveItemText(SAMPLE_CLIPBOARD_ITEMS[0].text);
@@ -542,6 +565,8 @@ export function useAppStore() {
       squad.setSharedItems(DEMO_SHARED_ITEMS);
     }
     market.setPriceAlerts(INITIAL_PRICE_ALERTS);
+    currentZoneRef.current = '오리아스 사원 구역';
+    isInHideoutRef.current = false;
     setCurrentZone('오리아스 사원 구역');
     setIsInHideout(false);
     setZoneEnteredAt(Date.now() - 142_000);
@@ -570,8 +595,15 @@ export function useAppStore() {
     isDemoDataActiveRef.current = false;
     setIsDemoDataActive(false);
 
+    setRecentEvents([]);
+    observedZoneEntry.current = null;
+    pendingHideoutSecRef.current = 0;
+    setPendingHideoutSec(0);
+
     if (backup) {
-      playLedger.setCommanders(normalizeCommanders(backup.commanders, Date.now()));
+      const restoredCmds = normalizeCommanders(backup.commanders, Date.now());
+      playLedger.commandersRef.current = restoredCmds;
+      playLedger.setCommanders(restoredCmds);
       playLedger.setLedger(backup.ledger);
       playLedger.setFortressGoldReserve(backup.fortressGoldReserve);
       setActiveItemText(backup.activeItemText);
@@ -589,6 +621,8 @@ export function useAppStore() {
       }
       market.setPriceAlerts(backup.priceAlerts);
       if (!logWatchActive) {
+        currentZoneRef.current = backup.currentZone;
+        isInHideoutRef.current = backup.isInHideout;
         setCurrentZone(backup.currentZone);
         setIsInHideout(backup.isInHideout);
         setZoneEnteredAt(backup.zoneEnteredAt);
@@ -598,7 +632,9 @@ export function useAppStore() {
       return;
     }
 
-    playLedger.setCommanders(createCleanCommanders());
+    const cleanCmds = createCleanCommanders();
+    playLedger.commandersRef.current = cleanCmds;
+    playLedger.setCommanders(cleanCmds);
     playLedger.setLedger([]);
     playLedger.setFortressGoldReserve(0);
     setActiveItemText('');
@@ -613,7 +649,10 @@ export function useAppStore() {
     }
     market.setPriceAlerts([]);
     if (!logWatchActive) {
+      currentZoneRef.current = '로그 감시 대기 중';
+      isInHideoutRef.current = false;
       setCurrentZone('로그 감시 대기 중');
+      setIsInHideout(false);
       setZoneEnteredAt(Date.now());
     }
     setSessionDeaths(0);
@@ -707,7 +746,7 @@ export function useAppStore() {
             mapModNote: '',
             at: now,
             contentId: guessDeathContent(CHEAT_SHEETS, deathZone),
-            level: characterLevelRef.current,
+            level: characterLevelRef.current || pob2.pob2State.level || 1,
             defence: defenceRef.current ?? undefined,
           },
           ...prev,
@@ -891,7 +930,7 @@ export function useAppStore() {
           at: now,
           contentId: extra?.contentId ?? guessDeathContent(CHEAT_SHEETS, zone),
           modIds: extra?.modIds?.length ? extra.modIds : undefined,
-          level: characterLevelRef.current,
+          level: characterLevelRef.current || pob2.pob2State.level || 1,
           defence: defenceRef.current ?? undefined,
         },
         ...prev,
@@ -1004,11 +1043,11 @@ export function useAppStore() {
     return raw;
   }, []);
 
-  const toggleLogWatcher = useCallback(async (pathOverride?: string) => {
+  const toggleLogWatcher = useCallback(async (pathOverride?: string): Promise<boolean> => {
     if (logWatchActive) {
       await stopLogWatcher();
       setLogWatchActive(false);
-      return;
+      return true;
     }
     let targetPath = (pathOverride ?? clientLogPath).trim();
     if (pathOverride && pathOverride.trim() && pathOverride.trim() !== clientLogPath) {
@@ -1026,9 +1065,10 @@ export function useAppStore() {
     if (res.ok) {
       setLogWatchActive(true);
       pushToast('jade', '게임 자동 연동 시작', targetPath);
-    } else {
-      pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정]에서 게임 설치 경로를 확인해 주세요.');
+      return true;
     }
+    pushToast('gold', '게임 자동 연동 안내', res.error || '상단 [설정]에서 게임 설치 경로를 확인해 주세요.');
+    return false;
   }, [clientLogPath, isDesktop, logWatchActive, pushToast]);
 
   const storeApi = {

@@ -105,7 +105,9 @@ export function computeMapRunAnalytics(
   let jackpotDropCount = 0;
 
   for (const rec of sorted) {
-    const durationSec = Math.max(1, rec.durationSec || 0);
+    // Include prep hideout time when present; keep 0 duration as untimed so manual runs don't divide by 1s (360,000 Ex/hr).
+    const rawDurationSec = (rec.durationSec || 0) + (rec.hideoutBeforeSec || 0);
+    const durationSec = rawDurationSec > 0 ? rawDurationSec : 0;
     const costEx = Number(
       (rec.costs ?? []).reduce((sum, c) => sum + Math.max(0, (c.unitPriceEx || 0) * Math.max(0, c.quantity || 0)), 0).toFixed(2),
     );
@@ -167,21 +169,29 @@ export function computeMapRunAnalytics(
   const trimmedRevenueEx = Number((rawRevenueEx - jackpotTotalEx).toFixed(2));
   const rawNetEx = Number((rawRevenueEx - totalCostEx).toFixed(2));
   const trimmedNetEx = Number((trimmedRevenueEx - totalCostEx).toFixed(2));
-  const hours = totalDurationSec > 0 ? totalDurationSec / 3600 : 0;
-  const rawExPerHour = hours > 0 ? Number((rawNetEx / hours).toFixed(1)) : 0;
-  const trimmedExPerHour = hours > 0 ? Number((trimmedNetEx / hours).toFixed(1)) : 0;
+  // Only divide timed runs (> 0s) into hourly rate so manual untimed runs never explode Ex/hr.
+  const timedRuns = runs.filter((r) => r.durationSec > 0);
+  const timedDurationSec = timedRuns.reduce((sum, r) => sum + r.durationSec, 0);
+  const timedRawNetEx = timedRuns.reduce((sum, r) => sum + r.rawNetEx, 0);
+  const timedTrimmedNetEx = timedRuns.reduce((sum, r) => sum + r.trimmedNetEx, 0);
+  const hours = timedDurationSec > 0 ? timedDurationSec / 3600 : 0;
+  const rawExPerHour = hours > 0 ? Number((timedRawNetEx / hours).toFixed(1)) : 0;
+  const trimmedExPerHour = hours > 0 ? Number((timedTrimmedNetEx / hours).toFixed(1)) : 0;
 
   const strategies: StrategyComparisonRow[] = [...byStrategy.entries()]
     .map(([strategyKey, group]) => {
-      const dur = group.runs.reduce((s, r) => s + r.durationSec, 0);
+      const timedGroup = group.runs.filter((r) => r.durationSec > 0);
+      const dur = timedGroup.reduce((s, r) => s + r.durationSec, 0);
       const cost = Number(group.runs.reduce((s, r) => s + r.costEx, 0).toFixed(2));
       const rawNet = Number(group.runs.reduce((s, r) => s + r.rawNetEx, 0).toFixed(2));
       const trimNet = Number(group.runs.reduce((s, r) => s + r.trimmedNetEx, 0).toFixed(2));
+      const timedGroupRawNet = timedGroup.reduce((s, r) => s + r.rawNetEx, 0);
+      const timedGroupTrimNet = timedGroup.reduce((s, r) => s + r.trimmedNetEx, 0);
       const jackEx = Number(group.runs.reduce((s, r) => s + r.jackpotEx, 0).toFixed(2));
       const jackCount = group.runs.reduce((s, r) => s + r.jackpotItems.length, 0);
       const h = dur > 0 ? dur / 3600 : 0;
-      const rawHr = h > 0 ? Number((rawNet / h).toFixed(1)) : 0;
-      const trimHr = h > 0 ? Number((trimNet / h).toFixed(1)) : 0;
+      const rawHr = h > 0 ? Number((timedGroupRawNet / h).toFixed(1)) : 0;
+      const trimHr = h > 0 ? Number((timedGroupTrimNet / h).toFixed(1)) : 0;
       return {
         strategyKey,
         runs: group.runs.length,
@@ -253,6 +263,11 @@ export async function saveMapRunsToVault(runs: readonly MapRunRecord[]): Promise
     'map_runs',
     runs.map((r) => ({ key: r.id, value: r })),
   );
+}
+
+export async function deleteMapRunFromVault(runId: string): Promise<void> {
+  const vault = getLocalVault();
+  await vault.delete('map_runs', runId);
 }
 
 export async function loadMapRunsFromVault(): Promise<MapRunRecord[]> {

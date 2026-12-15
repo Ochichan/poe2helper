@@ -33,7 +33,7 @@ import {
 } from '../engine/craftSimWorker';
 import { getCraftPrices } from '../services/craftPrices';
 import { writeClipboard } from '../services/nativeBridge';
-import { readCraftPlans, saveCraftPlan, type SavedCraftPlan } from '../engine/craftPlanPersistence';
+import { deleteCraftPlan, readCraftPlans, saveCraftPlan, type SavedCraftPlan } from '../engine/craftPlanPersistence';
 import { useCraftWorkbench } from '../store/craftWorkbench';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftBase, CraftDb, CraftMod } from '../types/craftDb';
@@ -520,6 +520,11 @@ function CraftSession({
     };
   }, [inputKey]);
 
+  const priceWeightKey = useMemo(
+    () => `${JSON.stringify(prices)}|${customWeightsText}`,
+    [prices, customWeightsText],
+  );
+
   useEffect(() => {
     setStrategyRows(null);
     setCompareError('');
@@ -529,7 +534,7 @@ function CraftSession({
       strategyAbort.current?.abort();
       dslAbort.current?.abort();
     };
-  }, [base.id, selection.ilvl, selection.targetModIds]);
+  }, [base.id, selection.ilvl, selection.targetModIds, priceWeightKey]);
 
   const special = specialCraftBase(base);
   const tiered = !special && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
@@ -722,7 +727,30 @@ function CraftSession({
             <option value="">저장된 계획 선택</option>
             {savedPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.label} · {new Date(plan.savedAt).toLocaleDateString('ko-KR')}</option>)}
           </select>
-          <button type="button" className="btn btn-sm" disabled={!savedPlanId} onClick={restorePlan}>계획 불러오기</button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!savedPlanId}
+            title={!savedPlanId ? '먼저 불러올 저장 계획을 선택하세요' : '선택한 제작 계획 불러오기'}
+            onClick={restorePlan}
+          >
+            계획 불러오기
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={!savedPlanId}
+            title={!savedPlanId ? '먼저 삭제할 저장 계획을 선택하세요' : '선택한 제작 계획 삭제'}
+            onClick={() => {
+              if (!savedPlanId) return;
+              const next = deleteCraftPlan(savedPlanId);
+              setSavedPlans(next);
+              setSavedPlanId('');
+              setPlanMessage('선택한 저장 계획을 삭제했습니다.');
+            }}
+          >
+            삭제
+          </button>
         </div>
         {planMessage && <p className="panel-hint" role="status">{planMessage}</p>}
 
@@ -1073,7 +1101,20 @@ function CraftSession({
             )}
           </section>
 
-          {strategyRows && <CraftRoutePlanner rows={strategyRows} />}
+          {strategyRows && (
+            isExpert ? (
+              <CraftRoutePlanner rows={strategyRows} />
+            ) : (
+              <details className="sub-card">
+                <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
+                  상세 제작 경로 · 회수 가치 · 예산 비교 펼치기 (전문가용)
+                </summary>
+                <div style={{ marginTop: 10 }}>
+                  <CraftRoutePlanner rows={strategyRows} />
+                </div>
+              </details>
+            )
+          )}
 
           <section className="panel panel-body craft-section" aria-label="조건부 루프 DSL 시뮬레이터">
             <h3 className="panel-title">조건부 루프 (DSL) 시뮬레이터</h3>

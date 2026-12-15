@@ -69,7 +69,7 @@ function modUnit(mod: PobBreakdownMod): string {
 }
 
 export function PobBreakdownDrawer({ store, target, calcContext, pinSkill, onClose, onJumpNode }: Props) {
-  useDismiss(target !== null, onClose, '.pobx-drawer, .pobx-cell-btn, .pob-stat-cell');
+  useDismiss(target !== null, onClose, '.pobx-drawer, .pobx-cell-btn, .pob-stat-cell', { respectModal: true });
   const drawerRef = useRef<HTMLElement>(null);
   const open = target !== null;
   useEffect(() => {

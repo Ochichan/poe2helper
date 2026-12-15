@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { BossSurvivalCheatsheetPanel } from './BossSurvivalCheatsheetPanel';
+import { useModalFocus } from './useModalFocus';
 
 interface QuickCheatsheetModalProps {
   open: boolean;
@@ -20,6 +21,8 @@ const TABS: Array<{ id: QuickTab; labelKo: string }> = [
 
 export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetModalProps) {
   const [tab, setTab] = useState<QuickTab>('shortcuts');
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useModalFocus(open, modalRef);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +63,8 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
       }}
     >
       <div
+        ref={modalRef}
+        tabIndex={-1}
         className="panel"
         style={{
           width: 'min(920px, 96vw)',

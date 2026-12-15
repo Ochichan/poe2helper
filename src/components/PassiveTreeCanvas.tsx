@@ -478,7 +478,7 @@ export function PassiveTreeCanvas({
               {asc?.nameKo ?? '1.0 신규 전직'} 전용 노드 좌표 동기화 대기
             </strong>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              현재 트리 번들에는 이 전직의 배정 가능한 노드가 없습니다. 위의 1.0 패시브·전직 미리보기에서 공개된 도판과 효과를 볼 수 있습니다.
+              현재 트리 번들에는 이 전직의 배정 가능한 노드가 없습니다. 설정에서 전문가 모드를 켜면 공개된 1.0 전직 미리보기 도판을 함께 확인할 수 있습니다.
             </div>
             {onResetFocusMain && (
               <div>
@@ -570,7 +570,7 @@ export function PassiveTreeCanvas({
             </div>
           )}
           {hoverPlan && !hoverPlan.ok && !effectiveAllocForHover.has(hoveredNode.id) && (
-            <div style={{ marginTop: 5, fontSize: 11.5, color: 'var(--crimson-bright)' }}>
+            <div style={{ marginTop: 5, fontSize: 11.5, color: '#f08080' }}>
               {hoverPlan.errorKo}
             </div>
           )}

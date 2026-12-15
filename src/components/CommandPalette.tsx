@@ -7,6 +7,7 @@ import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { useModalFocus } from './useModalFocus';
 
 interface IndexedPassiveNode {
   node: Pob2TreeNode;
@@ -116,14 +117,16 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeOptionRef = useRef<HTMLButtonElement | null>(null);
+
+  useModalFocus(open, dialogRef, { initialFocusRef: inputRef });
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setCursor(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.isComposing) onClose();
     };
@@ -540,6 +543,8 @@ export function CommandPalette({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="빠른 검색 및 커맨드 팔레트"
@@ -558,15 +563,6 @@ export function CommandPalette({
           if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             onClose();
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setCursor((c) => Math.min(results.length - 1, c + 1));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setCursor((c) => Math.max(0, c - 1));
-          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            execute(results[cursor]);
           }
         }}
       >
@@ -588,13 +584,29 @@ export function CommandPalette({
             aria-label="빠른 검색어 입력"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setCursor((c) => (results.length > 0 ? Math.min(results.length - 1, c + 1) : 0));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setCursor((c) => (results.length > 0 ? Math.max(0, c - 1) : 0));
+              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                execute(results[cursor]);
+              }
+            }}
           />
           <button type="button" className="btn btn-sm btn-ghost" aria-label="빠른 검색 닫기" onClick={onClose}>
             <X size={14} />
           </button>
         </div>
 
-        <div role="listbox" aria-label="검색 결과" style={{ maxHeight: 420, overflowY: 'auto', padding: '6px' }}>
+        <div
+          role="listbox"
+          aria-label="검색 결과"
+          style={{ maxHeight: 'min(420px, calc(100dvh - 170px))', overflowY: 'auto', padding: '6px' }}
+        >
           {results.length === 0 ? (
             <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
               일치하는 항목이 없습니다.
@@ -610,6 +622,7 @@ export function CommandPalette({
                   role="option"
                   aria-selected={active}
                   onMouseEnter={() => setCursor(idx)}
+                  onFocus={() => setCursor(idx)}
                   onClick={() => execute(entry)}
                   style={{
                     width: '100%',

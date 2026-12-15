@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import type { CommunityEntryRecord } from '../types/poe2';
 import { parsePoe2RichText } from '../engine/buildCalcEngine';
 import { activeGuideKey, guideInfo } from '../engine/guideRank';
@@ -45,7 +46,15 @@ export function GuideNotebook({
   const { preset } = guideInfo(entry, 'easy');
   const [notes, setNotes] = useState(() => read(storageKey));
   const [message, setMessage] = useState('');
-  const link = entry.payload?.sourceUrl ?? preset?.guide.link;
+  const [followedId, setFollowedId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(activeGuideKey);
+    } catch {
+      return null;
+    }
+  });
+  const isFollowing = Boolean(preset && followedId === preset.id);
+  const link = entry.payload?.sourceUrl ?? entry.payload?.guideSourceUrl ?? preset?.guide.link;
   const update = (next: Notes) => {
     setNotes(next);
     try {
@@ -61,9 +70,13 @@ export function GuideNotebook({
         {entry.authorName} · {entry.patch || '패치 미상'} · {entry.updatedAt?.slice(0, 10)}
       </h4>
       {typeof link === 'string' && /^https:\/\//i.test(link) ? (
-        <a href={link} target="_blank" rel="noopener noreferrer">
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => void openAllowedExternalUrl(link)}
+        >
           가이드 원문 열기
-        </a>
+        </button>
       ) : (
         <p>{preset ? '내장 원문 · ' + preset.guide.name : '원문 주소 미등록'}</p>
       )}
@@ -74,31 +87,38 @@ export function GuideNotebook({
           </p>
           <div className="road-actions">
             <button
-              className="btn btn-sm"
+              type="button"
+              className={`btn btn-sm ${isFollowing ? 'btn-primary' : ''}`}
+              aria-pressed={isFollowing}
               onClick={() => {
                 try {
                   localStorage.setItem(activeGuideKey, preset.id);
+                  setFollowedId(preset.id);
                   setMessage('HUD의 액트·빌드 가이드에 연결했습니다.');
                 } catch {
                   setMessage('기기 저장소를 확인하세요.');
                 }
               }}
             >
-              HUD에서 이 가이드 따라가기
+              {isFollowing ? 'HUD 따라가기 연결됨' : 'HUD에서 이 가이드 따라가기'}
             </button>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                try {
-                  if (localStorage.getItem(activeGuideKey) === preset.id) localStorage.removeItem(activeGuideKey);
-                  setMessage('이 가이드의 연결을 해제했습니다.');
-                } catch {
-                  setMessage('기기 저장소를 확인하세요.');
-                }
-              }}
-            >
-              연결 해제
-            </button>
+            {isFollowing && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  try {
+                    if (localStorage.getItem(activeGuideKey) === preset.id) localStorage.removeItem(activeGuideKey);
+                    setFollowedId(null);
+                    setMessage('이 가이드의 연결을 해제했습니다.');
+                  } catch {
+                    setMessage('기기 저장소를 확인하세요.');
+                  }
+                }}
+              >
+                연결 해제
+              </button>
+            )}
           </div>
           {preset.guide.level_intervals.map((s) => (
             <details key={s.id} open={s.min_level <= level && level <= s.max_level}>

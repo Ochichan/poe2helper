@@ -7,7 +7,7 @@ import type {
 } from '../data/buildData';
 import { createAppStartupPob2State } from '../data/pob2Defaults';
 import { POE2_UNIQUE_ITEMS, equipUniqueToSlot } from '../data/poe2ItemCatalog';
-import { parseOfficialBuildJson } from './buildCalcEngine';
+import { ascendancyNameForOfficialId, classForGuideAscendancy, parseOfficialBuildJson } from './buildCalcEngine';
 import { guideEffectsByItem } from './guideGemIdentity';
 import { resolveLaunchClassTree } from './launchTreeClassOverrides';
 import { emptyGearSlot } from './pobItemText';
@@ -53,12 +53,13 @@ export interface ClassifiedInput {
 const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 
 const KNOWN_SITE_HOSTS_PATTERN =
-  '(?:www\\.|m\\.|app\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|pobb\\.in|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|filterblade\\.xyz|poe2filter\\.com)';
+  '(?:www\\.|m\\.|app\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|poe2wiki\\.net|pobb\\.in|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|gist\\.github\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|filterblade\\.xyz|poe2filter\\.com)';
 
 const KNOWN_SITE_HOST_RE = new RegExp(`^${KNOWN_SITE_HOSTS_PATTERN}(?:/|$)`, 'i');
 
+// Keep only strict ASCII-ID hosts here so UTF-8 Korean character/slug paths on poe.ninja or mobalytics.gg aren't truncated.
 const ASCII_SLUG_HOST_RE =
-  /^https?:\/\/(?:www\.|app\.)?(?:pobb\.in|maxroll\.gg|planners\.maxroll\.gg|mobalytics\.gg|poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pob\.cool|pobarchives\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|filterblade\.xyz|poe2filter\.com)\b/i;
+  /^https?:\/\/(?:www\.|app\.)?(?:pobb\.in|maxroll\.gg|planners\.maxroll\.gg|pastebin\.com|pob\.party|pob\.cool|pobarchives\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|filterblade\.xyz|poe2filter\.com)\b/i;
 
 function trimExtractedUrl(raw: string): string {
   let url = raw.trim();
@@ -141,12 +142,40 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
     };
   }
   if (
+    host === 'chzzk.naver.com' ||
+    host === 'sooplive.co.kr' ||
+    host === 'ch.sooplive.co.kr' ||
+    host === 'vod.sooplive.co.kr' ||
+    host === 'twitch.tv' ||
+    host === 'discord.gg' ||
+    host === 'discord.com'
+  ) {
+    const labelMap: Record<string, string> = {
+      'chzzk.naver.com': '치지직 방송 · 영상 링크',
+      'sooplive.co.kr': 'SOOP 방송 · 영상 링크',
+      'ch.sooplive.co.kr': 'SOOP 방송 · 영상 링크',
+      'vod.sooplive.co.kr': 'SOOP 방송 · 영상 링크',
+      'twitch.tv': '트위치 방송 · 영상 링크',
+      'discord.gg': '디스코드 링크',
+      'discord.com': '디스코드 링크',
+    };
+    return {
+      kind: 'external_community_url',
+      labelKo: labelMap[host] ?? '방송 · 커뮤니티 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '방송/디스코드 안의 빌드 링크(Mobalytics · Maxroll · pobb.in · .build 파일)를 복사하거나 설명란 텍스트 전체를 붙여넣으면 자동으로 인식해 열어드립니다.',
+    };
+  }
+  if (
     host === 'gall.dcinside.com' ||
     host === 'dcinside.com' ||
     host === 'arca.live' ||
     host === 'fmkorea.com' ||
     host === 'reddit.com' ||
-    host === 'cafe.naver.com'
+    host === 'cafe.naver.com' ||
+    host === 'blog.naver.com' ||
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/.test(host)
   ) {
     const labelMap: Record<string, string> = {
       'gall.dcinside.com': '디시인사이드 게시글',
@@ -155,18 +184,40 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
       'fmkorea.com': '에펨코리아 게시글',
       'reddit.com': 'Reddit 게시글',
       'cafe.naver.com': '네이버 카페 게시글',
+      'blog.naver.com': '네이버 블로그 공략글',
     };
     return {
       kind: 'external_community_url',
-      labelKo: labelMap[host] ?? '커뮤니티 게시글 링크',
+      labelKo: host.endsWith('.tistory.com') ? '티스토리 블로그 공략글' : (labelMap[host] ?? '커뮤니티 게시글 링크'),
       extractedUrl: rawUrl,
       actionGuideKo:
-        '커뮤니티 게시글은 자동 수집이 제한되어 있습니다. 글 본문에서 Ctrl+A → Ctrl+C 후 붙여넣거나, 글 안의 Mobalytics·Maxroll·pobb.in 주소를 복사해 넣어 주세요.',
+        '커뮤니티·블로그 글은 자동 수집이 제한되어 있습니다. 글 본문에서 Ctrl+A → Ctrl+C 후 여기에 붙여넣거나, 글 안의 Mobalytics·Maxroll·pobb.in 주소를 복사해 넣어 주세요.',
+    };
+  }
+  if (
+    (host === 'pathofexile.com' || host === 'poe.kakaogames.com' || host === 'poe2.kakaogames.com') &&
+    (pathLower.includes('/account/view-profile') || pathLower.includes('/account/'))
+  ) {
+    return {
+      kind: 'external_community_url',
+      labelKo: 'PoE 공식 계정 프로필 링크',
+      extractedUrl: host === 'poe2.kakaogames.com' ? rawUrl.replace('poe2.kakaogames.com', 'poe.kakaogames.com') : rawUrl,
+      actionGuideKo:
+        '공식 계정 프로필 링크는 로그인 보안 때문에 직접 불러올 수 없습니다. 인게임에서 내보낸 .build 파일이나 캐릭터 JSON을 여기에 끌어다 놓으면 바로 캐릭터를 불러옵니다.',
+    };
+  }
+  if (host === 'poe.game.daum.net') {
+    const migratedUrl = rawUrl.replace(/^https?:\/\/poe\.game\.daum\.net/i, 'https://poe.kakaogames.com');
+    return {
+      kind: 'external_trade_url',
+      labelKo: '구 다음 PoE 링크 (카카오게임즈 이전)',
+      extractedUrl: migratedUrl,
+      actionGuideKo:
+        '구 poe.game.daum.net 주소는 poe.kakaogames.com으로 이전되었습니다. 아래 버튼으로 카카오게임즈 공식 페이지에서 열거나, 인게임 아이템 복사(Ctrl+C) 후 붙여넣어 주세요.',
     };
   }
   if (
     host === 'poe2scout.com' ||
-    host === 'poe.game.daum.net' ||
     ((host === 'pathofexile.com' || host === 'poe.kakaogames.com') && pathLower.includes('trade')) ||
     ((host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') && pathLower.includes('trade'))
   ) {
@@ -278,6 +329,9 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
   } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     hostLabel = 'PoE2DB';
     allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || f === 'builds' || f === 'passive-skill-tree');
+  } else if (host === 'poe2wiki.net') {
+    hostLabel = 'PoE 2 위키';
+    allowed = f === 'wiki' && segments.length >= 2;
   } else if (host === 'poe-vault.com') {
     hostLabel = 'PoE-Vault';
     allowed = f === 'poe2' && segments.length >= 2;
@@ -332,8 +386,10 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
   const lastSeg = segments[segments.length - 1] ?? '';
   const slugTitle =
     lastSeg && !/^(?:builds|build-guides|poe-2|poe2|planner|pob|\d+)$/i.test(lastSeg) ? titleFromSlug(lastSeg) : undefined;
-  const keepInvenQuery = host === 'poe2.inven.co.kr' && f === 'dataninfo' && parsed.search;
-  const normalizedUrl = keepInvenQuery ? `${parsed.origin}${parsed.pathname}${parsed.search}` : `${parsed.origin}${parsed.pathname}`;
+  const keepQuery =
+    Boolean(parsed.search) &&
+    ((host === 'poe2.inven.co.kr' && f === 'dataninfo') || (host === 'poe.ninja' && f === 'poe2' && s === 'api'));
+  const normalizedUrl = keepQuery ? `${parsed.origin}${parsed.pathname}${parsed.search}` : `${parsed.origin}${parsed.pathname}`;
 
   return {
     isSupportedGuideUrl: true,
@@ -424,32 +480,48 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
   }
 
   if (/^\{/.test(trimmed)) {
-    try {
-      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-      if (parsed && typeof parsed === 'object') {
-        if (
-          ('character' in parsed && parsed.character && typeof parsed.character === 'object') ||
-          ('equipment' in parsed && Array.isArray(parsed.equipment) && typeof parsed.class === 'string')
-        ) {
-          return { kind: 'official_character_json', labelKo: '공식 캐릭터 JSON' };
-        }
-        if (
-          'passives' in parsed ||
-          'skills' in parsed ||
-          'level_intervals' in parsed ||
-          'inventory_slots' in parsed ||
-          'ascendancy' in parsed
-        ) {
-          return { kind: 'official_build', labelKo: '.build 빌드 JSON' };
+    const tryParseJsonObject = (rawJson: string): Record<string, unknown> | null => {
+      try {
+        const p = JSON.parse(rawJson) as unknown;
+        return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+      } catch {
+        try {
+          const cleaned = rawJson.replace(/,\s*([}\]])/g, '$1');
+          const p = JSON.parse(cleaned) as unknown;
+          return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+        } catch {
+          return null;
         }
       }
-    } catch {
-      // Fall through to other classifiers.
+    };
+    const parsed = tryParseJsonObject(trimmed);
+    if (parsed) {
+      if (
+        ('character' in parsed && parsed.character && typeof parsed.character === 'object') ||
+        ('equipment' in parsed && Array.isArray(parsed.equipment) && typeof parsed.class === 'string')
+      ) {
+        return { kind: 'official_character_json', labelKo: '공식 캐릭터 JSON' };
+      }
+      if (
+        'passives' in parsed ||
+        'skills' in parsed ||
+        'level_intervals' in parsed ||
+        'inventory_slots' in parsed ||
+        'ascendancy' in parsed
+      ) {
+        return { kind: 'official_build', labelKo: '.build 빌드 JSON' };
+      }
     }
   }
 
+  const headLines = trimmed
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join('\n');
   if (
-    /(?:^|\n)\s*(?:Item Class:|아이템 종류:|Rarity:|아이템 희귀도:|희귀도:)/i.test(trimmed) &&
+    /(?:^|\n)(?:Item Class:|아이템 종류:|Rarity:|아이템 희귀도:|희귀도:)/i.test(headLines) &&
     trimmed.includes('\n') &&
     trimmed.length < 12000
   ) {
@@ -483,21 +555,65 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
 }
 
 const ASCENDANCY_TO_CLASS: Record<string, string> = {
-  stormweaver: 'Sorceress', chronomancer: 'Sorceress',
-  bloodmage: 'Witch', infernalist: 'Witch', lich: 'Witch',
+  stormweaver: 'Sorceress', chronomancer: 'Sorceress', discipleofvarashta: 'Sorceress',
+  bloodmage: 'Witch', infernalist: 'Witch', lich: 'Witch', abyssallich: 'Witch',
   deadeye: 'Ranger', pathfinder: 'Ranger',
   amazon: 'Huntress', ritualist: 'Huntress',
-  invoker: 'Monk', acolyteofchayula: 'Monk',
+  invoker: 'Monk', acolyteofchayula: 'Monk', martialartist: 'Monk',
   witchhunter: 'Mercenary', gemlinglegionnaire: 'Mercenary', tactician: 'Mercenary',
   titan: 'Warrior', warbringer: 'Warrior', smithofkitava: 'Warrior',
-  shaman: 'Druid', oracle: 'Druid',
+  shaman: 'Druid', oracle: 'Druid', spiritwalker: 'Druid',
   infiltrator: 'Shadow', assassin: 'Shadow',
   masteratarms: 'Duelist', knight: 'Duelist',
 };
 
 function inferClassFromAscendancy(ascendancy: string): string {
+  const fromOfficial = classForGuideAscendancy(ascendancy);
+  if (fromOfficial) return fromOfficial;
   const key = ascendancy.toLowerCase().replace(/[^a-z]/g, '');
   return ASCENDANCY_TO_CLASS[key] ?? '';
+}
+
+/** Shared 1.0 launch class/ascendancy detector across guide text, URLs, `.build`, and character JSON. */
+export function needsRelease10BundleForText(text: string): boolean {
+  if (!text) return false;
+  if (
+    /\b(?:duelist|shadow|assassin|infiltrator|master at arms|knight|druid|shaman|oracle|huntress|amazon|ritualist|spirit walker|abyssal lich|disciple of varashta|martial artist)\b/i.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  if (/(?:듀얼리스트|쉐도우|어쌔신|인필트레이터|무기의\s*달인|나이트|드루이드|샤먼|오라클|헌트리스|아마존|리추얼리스트|정령\s*보행자)/.test(text)) {
+    return true;
+  }
+  return /\b(?:duelist|shadow|druid|huntress)\d/i.test(text);
+}
+
+/** Reads a dropped or selected file safely with UTF-16LE/BE BOM and Korean CP949/EUC-KR fallback. */
+export async function readDroppedTextFile(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (bytes.length >= 2) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return new TextDecoder('utf-8').decode(bytes.subarray(3));
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder('euc-kr').decode(bytes);
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -827,29 +943,27 @@ export function buildStateFromOfficialBuild(
   }
 
   const fold = (s: string) => s.trim().toLowerCase();
-  const classNeedle = fold(guide.class || '');
+  const resolvedAscName = ascendancyNameForOfficialId(guide.ascendancy || '');
+  const resolvedClassName = guide.class || classForGuideAscendancy(guide.ascendancy || '') || '';
+  const classNeedle = fold(resolvedClassName);
   const ascNeedle = fold(guide.ascendancy || '');
+  const ascDisplayNeedle = fold(resolvedAscName || '');
+
+  const matchAscendancy = (a: LoadedPob2Bundle['tree']['classes'][number]['ascendancies'][number]) =>
+    fold(a.id) === ascNeedle ||
+    fold(a.name) === ascNeedle ||
+    fold(a.nameKo) === ascNeedle ||
+    (Boolean(a.officialId) && fold(a.officialId!) === ascNeedle) ||
+    (Boolean(ascDisplayNeedle) && (fold(a.id) === ascDisplayNeedle || fold(a.name) === ascDisplayNeedle));
 
   let matchedClass = bundle.tree.classes.find(
     (c) => fold(c.id) === classNeedle || fold(c.name) === classNeedle || fold(c.nameKo) === classNeedle,
   );
-  let matchedAsc = matchedClass?.ascendancies.find(
-    (a) =>
-      fold(a.id) === ascNeedle ||
-      fold(a.name) === ascNeedle ||
-      fold(a.nameKo) === ascNeedle ||
-      (a.officialId && fold(a.officialId) === ascNeedle),
-  );
+  let matchedAsc = matchedClass?.ascendancies.find(matchAscendancy);
 
-  if (!matchedAsc && ascNeedle) {
+  if (!matchedAsc && (ascNeedle || ascDisplayNeedle)) {
     for (const cls of bundle.tree.classes) {
-      const found = cls.ascendancies.find(
-        (a) =>
-          fold(a.id) === ascNeedle ||
-          fold(a.name) === ascNeedle ||
-          fold(a.nameKo) === ascNeedle ||
-          (a.officialId && fold(a.officialId) === ascNeedle),
-      );
+      const found = cls.ascendancies.find(matchAscendancy);
       if (found) {
         matchedClass = cls;
         matchedAsc = found;

@@ -98,7 +98,7 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
         { key: 'armour', labelKo: '방어도', value: fmtInt(pobNum(p, 'Armour')), stat: 'Armour' },
         { key: 'evasion', labelKo: '회피', value: fmtInt(pobNum(p, 'Evasion')), hint: `회피 확률 ${fmtPct(pobNum(p, 'EvadeChance'))}`, stat: 'Evasion' },
         { key: 'block', labelKo: '막기', value: fmtPct(pobNum(p, 'EffectiveBlockChance') ?? pobNum(p, 'BlockChance')), stat: 'BlockChance' },
-        { key: 'deflect', labelKo: '편향', value: fmtPct(pobNum(p, 'DeflectChance')), stat: 'DeflectChance' },
+        { key: 'deflect', labelKo: '굴절', value: fmtPct(pobNum(p, 'DeflectChance')), stat: 'DeflectChance' },
       ],
     },
     {
@@ -157,32 +157,32 @@ function estimateGroups(r: Pob2CalcReport, isSimple: boolean): Array<{ titleKo: 
     {
       titleKo: '자원',
       cells: [
-        { key: 'life', labelKo: '생명력', value: fmtInt(r.totalLife), tone: 'crimson' },
-        { key: 'es', labelKo: '에너지 보호막', value: fmtInt(r.totalEs), tone: 'cold' },
-        { key: 'spirit', labelKo: '정신력', value: `${fmtInt(r.freeSpirit)} / ${fmtInt(r.totalSpirit)}`, hint: '남은 정신력 / 전체' },
+        { key: 'life', labelKo: '생명력', value: incomplete ? '—' : fmtInt(r.totalLife), tone: incomplete ? undefined : 'crimson' },
+        { key: 'es', labelKo: '에너지 보호막', value: incomplete ? '—' : fmtInt(r.totalEs), tone: incomplete ? undefined : 'cold' },
+        { key: 'spirit', labelKo: '정신력', value: incomplete ? '—' : `${fmtInt(r.freeSpirit)} / ${fmtInt(r.totalSpirit)}`, hint: '남은 정신력 / 전체' },
       ],
     },
     {
       titleKo: '저항',
       cells: [
-        { key: 'ele', labelKo: '원소', value: fmtPct(r.eleResPct), tone: r.eleResPct < 0 ? 'crimson' : 'lightning', hint: `한도 ${r.maxEleResPct}%` },
-        { key: 'chaos', labelKo: '카오스', value: fmtPct(r.chaosResPct), tone: r.chaosResPct < 0 ? 'crimson' : 'chaos' },
+        { key: 'ele', labelKo: '원소', value: incomplete ? '—' : fmtPct(r.eleResPct), tone: incomplete ? undefined : (r.eleResPct < 0 ? 'crimson' : 'lightning'), hint: incomplete ? '1.0 검증 범위 외' : `한도 ${r.maxEleResPct}%` },
+        { key: 'chaos', labelKo: '카오스', value: incomplete ? '—' : fmtPct(r.chaosResPct), tone: incomplete ? undefined : (r.chaosResPct < 0 ? 'crimson' : 'chaos') },
       ],
     },
     {
       titleKo: '방어',
       cells: [
-        { key: 'armour', labelKo: '방어도', value: fmtInt(r.totalArmour) },
-        { key: 'evasion', labelKo: '회피', value: fmtInt(r.totalEvasion) },
-        { key: 'deflect', labelKo: '편향', value: fmtPct(r.effectiveDeflectPct) },
+        { key: 'armour', labelKo: '방어도', value: incomplete ? '—' : fmtInt(r.totalArmour) },
+        { key: 'evasion', labelKo: '회피', value: incomplete ? '—' : fmtInt(r.totalEvasion) },
+        { key: 'deflect', labelKo: '굴절', value: incomplete ? '—' : fmtPct(r.effectiveDeflectPct) },
       ],
     },
     {
       titleKo: '생존',
       cells: [
-        { key: 'ehp', labelKo: '유효 생명력', value: fmtCompact(r.overallEhp), tone: 'jade' },
-        { key: 'physmax', labelKo: '물리 최대 피격', value: fmtCompact(r.physMaxHit) },
-        { key: 'elemax', labelKo: '원소 최대 피격', value: fmtCompact(r.eleMaxHit) },
+        { key: 'ehp', labelKo: '생존력', value: incomplete ? '—' : fmtCompact(r.overallEhp), tone: incomplete ? undefined : 'jade' },
+        { key: 'physmax', labelKo: '물리 최대 피격', value: incomplete ? '—' : fmtCompact(r.physMaxHit) },
+        { key: 'elemax', labelKo: '원소 최대 피격', value: incomplete ? '—' : fmtCompact(r.eleMaxHit) },
       ],
     },
   ];

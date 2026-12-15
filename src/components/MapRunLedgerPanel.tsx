@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   calculateMapRunProfit,
@@ -374,18 +374,10 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
               onChange={(event) => store.updateMapRun(selected.id, { note: event.target.value })}
               placeholder="전략·사원 배치·중단 사유 메모"
             />
-            <input
-              className="input"
-              value={(selected.strategyTags ?? []).join(', ')}
-              onChange={(event) =>
-                store.updateMapRun(selected.id, {
-                  strategyTags: event.target.value
-                    .split(',')
-                    .map((value) => value.trim())
-                    .filter(Boolean),
-                })
-              }
-              placeholder="전략 태그 (쉼표 구분)"
+            <StrategyTagsInput
+              runId={selected.id}
+              tags={selected.strategyTags ?? []}
+              onCommit={(strategyTags) => store.updateMapRun(selected.id, { strategyTags })}
             />
             <div className="metric-strip" style={{ border: 0 }}>
               <div className="metric-cell">
@@ -622,5 +614,48 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
         )}
       </div>
     </section>
+  );
+}
+
+function StrategyTagsInput({
+  runId,
+  tags,
+  onCommit,
+}: {
+  runId: string;
+  tags: string[];
+  onCommit: (next: string[]) => void;
+}) {
+  const joined = tags.join(', ');
+  const [draft, setDraft] = useState(joined);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(joined);
+  }, [runId, joined, focused]);
+
+  const commit = (raw: string) => {
+    onCommit(raw.split(',').map((v) => v.trim()).filter(Boolean));
+  };
+
+  return (
+    <input
+      className="input"
+      value={draft}
+      placeholder="전략 태그 (쉼표 구분, 예: 균열, 의식)"
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          commit(draft);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+    />
   );
 }

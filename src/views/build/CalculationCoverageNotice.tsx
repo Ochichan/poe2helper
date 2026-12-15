@@ -67,7 +67,7 @@ export function CalculationCoverageNotice({
           {warnings > 0 && <span className="tag tag-quiet">경고 {warnings}건</span>}
         </div>
         {!compact && (
-          <div style={{ fontSize: 12, color: 'var(--text-1)', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
             내장 Path of Building 2 엔진으로 1.0 전체 DPS·Full DPS·EHP·최대 피격·저항·노드 파워를 계산합니다. (클라이언트 간이 추정기 1.0 교차 검증 없음)
           </div>
         )}

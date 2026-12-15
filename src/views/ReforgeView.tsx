@@ -168,7 +168,17 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       : convSourceItem ? Math.max(0, convQty) * convSourceItem.priceEx : null;
 
   const openKoreanTradeForItem = () => {
-    const url = `https://poe2.kakaogames.com/trade/search/poe2/${encodeURIComponent(store.selectedLeague)}`;
+    const query: Record<string, unknown> = { status: { option: 'securable' } };
+    if (item?.rarity === 'Unique' && item.name) {
+      query.name = item.name;
+    } else if (item?.baseType) {
+      query.type = item.baseType;
+    }
+    if (item && item.itemLevel >= 65) {
+      query.filters = { type_filters: { filters: { ilvl: { min: Math.max(1, item.itemLevel - 3) } } } };
+    }
+    const qParam = encodeURIComponent(JSON.stringify({ query }));
+    const url = `https://poe2.kakaogames.com/trade/search/poe2/${encodeURIComponent(store.selectedLeague)}?q=${qParam}`;
     void openAllowedExternalUrl(url);
   };
 
@@ -252,10 +262,11 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                 store.updateAiSettings({
                   contextSlices: { ...store.aiSettings.contextSlices, appraisedItem: true },
                 });
-                void store.sendAiMessage(
-                  `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.`,
-                  { openDrawer: true },
-                );
+                const rawClip = store.activeItemText?.trim();
+                const promptText = rawClip
+                  ? `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.\n\n${rawClip}`
+                  : `현재 감정 중인 "${store.parsedItem?.name ?? '아이템'}"의 재련/장착 가치와 내 빌드 업그레이드 여부를 분석해 줘.`;
+                void store.sendAiMessage(promptText, { openDrawer: true });
               }}
             >
               <Sparkles size={13} style={{ color: 'var(--gold)' }} />
@@ -742,7 +753,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   )}
                 </span>
               </div>
-              <div>
+              <div className="table-x-scroll">
                 <table className="data-table economy-table">
                 <thead>
                   <tr>
@@ -964,7 +975,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   <span className="panel-hint num">{store.priceAlerts.length}건 · 자동 저장</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 0.8fr 0.8fr auto', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))', gap: 6, alignItems: 'center' }}>
                     <select
                       className="select"
                       style={{ width: '100%', paddingRight: 24 }}
@@ -1078,6 +1089,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   onChange={(e) => setBridgeQuery(e.target.value)}
                 />
               </div>
+              <div className="table-x-scroll">
               <table className="data-table compact">
                 <thead>
                   <tr>
@@ -1097,12 +1109,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </section>
 
             <section className="panel stretch-panel">
               <div className="panel-header">
                 <h2 className="panel-title">재련 3:1 레시피 & 핵심 룬 · 영혼 핵</h2>
               </div>
+              <div className="table-x-scroll">
               <table className="data-table compact">
                 <thead>
                   <tr>
@@ -1125,6 +1139,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </section>
           </div>
         </div>

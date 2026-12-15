@@ -296,7 +296,21 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
             </button>
             {searching && (
               <span className="panel-hint">
-                검색어와 일치하는 항목 <strong className="num">{hitIds.size}개</strong>를 강조했습니다
+                {hitIds.size > 0 && craftingHits.length > 0 ? (
+                  <>
+                    공략 <strong className="num">{hitIds.size}개</strong> · 제작 참고 <strong className="num">{craftingHits.length}개</strong>를 찾았습니다
+                  </>
+                ) : hitIds.size > 0 ? (
+                  <>
+                    검색어와 일치하는 항목 <strong className="num">{hitIds.size}개</strong>를 강조했습니다
+                  </>
+                ) : craftingHits.length > 0 ? (
+                  <>
+                    제작 참고 항목 <strong className="num">{craftingHits.length}개</strong>를 찾았습니다
+                  </>
+                ) : (
+                  <>현재 시트에 직접 일치하는 항목이 없습니다 (왼쪽 목록에서 다른 주제를 선택해 보세요)</>
+                )}
               </span>
             )}
           </div>

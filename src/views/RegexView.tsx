@@ -120,9 +120,9 @@ export function RegexView({ store }: RegexViewProps) {
     if (!externalDraft.trim()) return;
     const parsed = importExternalRegex(externalDraft, mode);
     setSelectedIds(parsed.matchedOptionIds);
-    if (parsed.minPackSize > 0) setMinPackSize(parsed.minPackSize);
-    if (parsed.minRarity > 0) setMinRarity(parsed.minRarity);
-    if (parsed.minWaystoneDrop > 0) setMinWaystoneDrop(parsed.minWaystoneDrop);
+    setMinPackSize(parsed.minPackSize > 0 ? parsed.minPackSize : 0);
+    setMinRarity(parsed.minRarity > 0 ? parsed.minRarity : 0);
+    setMinWaystoneDrop(parsed.minWaystoneDrop > 0 ? parsed.minWaystoneDrop : 0);
     setCustomInclude(parsed.unmatchedIncludes.join(', '));
     setCustomExclude(parsed.unmatchedExcludes.join(', '));
     const targetLang = flipLanguage ? (parsed.detectedLang === 'en' ? 'ko' : 'en') : parsed.detectedLang;
@@ -143,10 +143,22 @@ export function RegexView({ store }: RegexViewProps) {
         if (!expr) continue;
         const re = new RegExp(expr, 'i');
         const hit = re.test(sample);
-        const matchingOption = REGEX_OPTIONS.find(
-          (o) => o.mode === mode && (o.token === expr || o.tokenKo === expr),
-        );
-        const label = matchingOption ? `${matchingOption.labelKo}` : expr;
+        const parts = expr.split('|').filter(Boolean);
+        const partLabels = parts.map((p) => {
+          const found = REGEX_OPTIONS.find(
+            (o) => o.mode === mode && (o.token === p || o.tokenKo === p),
+          );
+          return found ? found.labelKo : p;
+        });
+        const matchedPart = isNeg
+          ? parts.find((p) => {
+              try { return new RegExp(p, 'i').test(sample); } catch { return false; }
+            })
+          : undefined;
+        const matchedOpt = matchedPart
+          ? REGEX_OPTIONS.find((o) => o.mode === mode && (o.token === matchedPart || o.tokenKo === matchedPart))
+          : undefined;
+        const label = matchedOpt ? matchedOpt.labelKo : partLabels.slice(0, 3).join(' · ');
         if (isNeg && hit) return { matched: false, reason: `제외 조건(${label})에 걸려 숨겨집니다.` };
         if (!isNeg && !hit) return { matched: false, reason: `포함 조건(${label})이 문구에 없습니다.` };
       }
@@ -455,19 +467,22 @@ export function RegexView({ store }: RegexViewProps) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span className="panel-hint">추천 프리셋</span>
-            {(STARTER_REGEX_PRESETS.filter((p) => p.mode === mode).length > 0
-              ? STARTER_REGEX_PRESETS.filter((p) => p.mode === mode)
-              : STARTER_REGEX_PRESETS
-            ).map((p) => (
-              <button key={p.id} type="button" className="btn btn-sm" onClick={() => applyPreset(p.id)}>
-                {p.nameKo.split('(')[0].trim()}
-              </button>
-            ))}
+            {STARTER_REGEX_PRESETS.filter((p) => p.mode === mode).length > 0 ? (
+              STARTER_REGEX_PRESETS.filter((p) => p.mode === mode).map((p) => (
+                <button key={p.id} type="button" className="btn btn-sm" onClick={() => applyPreset(p.id)}>
+                  {p.nameKo.split('(')[0].trim()}
+                </button>
+              ))
+            ) : (
+              <span className="panel-hint" style={{ fontSize: 12 }}>
+                아래 옵션을 직접 선택해 원하는 검색어를 만들어 보세요.
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
             <label htmlFor="regex-slot-name" style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-              퀵슬롯명
+              저장 이름
             </label>
             <input
               id="regex-slot-name"

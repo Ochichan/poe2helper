@@ -770,7 +770,7 @@ fn valid_guide_segments(segments: &[&str]) -> bool {
                     && (c.is_alphanumeric()
                         || matches!(
                             c,
-                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\''
+                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\'' | ',' | ':'
                         ))
             })
         })
@@ -784,6 +784,7 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
                 || lower.ends_with(".filter")
                 || lower.ends_with(".pob")
                 || lower.ends_with(".xml")
+                || lower.ends_with(".wlp2")
         })
 }
 
@@ -917,10 +918,55 @@ fn guide_url(input: &str) -> Option<url::Url> {
                     && (6..=16).contains(&segments[1].len()));
             (ok, false)
         }
-        "gist.githubusercontent.com" => (
-            segments.len() >= 4 && segments[2].eq_ignore_ascii_case("raw"),
-            false,
-        ),
+        "gist.github.com" => {
+            if segments.len() >= 2
+                && !segments[0].is_empty()
+                && segments[0].len() <= 39
+                && !segments[0].starts_with('-')
+                && segments[0]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && (16..=40).contains(&segments[1].len())
+                && segments[1].bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                if segments.len() == 2
+                    || (segments.len() == 3 && segments[2].eq_ignore_ascii_case("raw"))
+                {
+                    return url::Url::parse(&format!(
+                        "https://gist.githubusercontent.com/{}/{}/raw",
+                        segments[0], segments[1]
+                    ))
+                    .ok();
+                }
+                if segments.len() >= 4
+                    && segments[2].eq_ignore_ascii_case("raw")
+                    && is_safe_raw_file_path(&segments)
+                {
+                    return url::Url::parse(&format!(
+                        "https://gist.githubusercontent.com/{}/{}/{}",
+                        segments[0],
+                        segments[1],
+                        segments[2..].join("/")
+                    ))
+                    .ok();
+                }
+            }
+            (false, false)
+        }
+        "gist.githubusercontent.com" => {
+            let valid_gist = segments.len() >= 3
+                && !segments[0].is_empty()
+                && segments[0].len() <= 39
+                && !segments[0].starts_with('-')
+                && segments[0]
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && (16..=40).contains(&segments[1].len())
+                && segments[1].bytes().all(|b| b.is_ascii_hexdigit())
+                && segments[2].eq_ignore_ascii_case("raw");
+            let ok = valid_gist && (segments.len() == 3 || is_safe_raw_file_path(&segments));
+            (ok, false)
+        }
         "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
         "poe2db.tw" | "www.poe2db.tw" | "poe2.poedb.tw" => (
             segments.len() >= 2
@@ -928,6 +974,9 @@ fn guide_url(input: &str) -> Option<url::Url> {
                     || matches!(first_lower.as_str(), "builds" | "passive-skill-tree")),
             false,
         ),
+        "poe2wiki.net" | "www.poe2wiki.net" => {
+            (first_lower == "wiki" && segments.len() >= 2, false)
+        }
         "poe-vault.com" | "www.poe-vault.com" => {
             (first_lower == "poe2" && segments.len() >= 2, false)
         }
@@ -981,7 +1030,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
 
 fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
     let host = target.host_str()?.to_ascii_lowercase();
-    if host != "mobalytics.gg" && host != "www.mobalytics.gg" {
+    if host != "mobalytics.gg" && host != "www.mobalytics.gg" && host != "app.mobalytics.gg" {
         return None;
     }
     let segments: Vec<&str> = target.path().split('/').filter(|s| !s.is_empty()).collect();

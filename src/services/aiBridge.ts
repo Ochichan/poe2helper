@@ -110,28 +110,51 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'poeplanner.com',
   'www.poeplanner.com',
   'pathofexile2.wiki.fextralife.com',
+  'poe2wiki.net',
+  'www.poe2wiki.net',
   'filterblade.xyz',
   'www.filterblade.xyz',
   'poe2filter.com',
   'www.poe2filter.com',
   'poe2.inven.co.kr',
+  'www.poe2.inven.co.kr',
+  'inven.co.kr',
   'www.inven.co.kr',
   'm.inven.co.kr',
   'gall.dcinside.com',
   'm.dcinside.com',
+  'dcinside.com',
+  'www.dcinside.com',
   'arca.live',
+  'm.arca.live',
   'fmkorea.com',
   'www.fmkorea.com',
   'm.fmkorea.com',
   'cafe.naver.com',
+  'm.cafe.naver.com',
+  'blog.naver.com',
+  'm.blog.naver.com',
+  'chzzk.naver.com',
+  'sooplive.co.kr',
+  'ch.sooplive.co.kr',
+  'vod.sooplive.co.kr',
+  'www.twitch.tv',
+  'twitch.tv',
+  'm.twitch.tv',
+  'discord.gg',
+  'discord.com',
+  'www.discord.com',
   'www.reddit.com',
   'reddit.com',
   'old.reddit.com',
+  'm.reddit.com',
   'www.youtube.com',
   'youtube.com',
   'm.youtube.com',
   'youtu.be',
 ]);
+
+const TISTORY_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/;
 
 export function isAllowedExternalUrl(raw: string): boolean {
   try {
@@ -153,7 +176,25 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
-    return ALLOWED_POE2_SITE_HOSTS.has(parsed.hostname.toLowerCase());
+    const host = parsed.hostname.toLowerCase();
+    if (
+      (host === 'pathofexile2.com' || host === 'www.pathofexile2.com' || host === 'poe2.kakaogames.com' || host === 'www.poe2.kakaogames.com') &&
+      (parsed.pathname.startsWith('/trade/search/poe2/') || parsed.pathname.startsWith('/trade2/search/poe2/'))
+    ) {
+      return true;
+    }
+    if (
+      host === 'github.com' &&
+      !raw.includes('..') &&
+      !raw.includes('\\') &&
+      !/%2e|%2f|%5c/i.test(raw) &&
+      (parsed.pathname === '/grindinggear/poe2-skilltree-export' ||
+        parsed.pathname.startsWith('/grindinggear/poe2-skilltree-export/'))
+    ) {
+      return true;
+    }
+    if (TISTORY_HOST_RE.test(host)) return true;
+    return ALLOWED_POE2_SITE_HOSTS.has(host);
   } catch {
     return false;
   }

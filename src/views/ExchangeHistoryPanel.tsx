@@ -92,12 +92,21 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
     return () => { active = false; };
   }, [archiveServerUrl, league, serverSyncSeq]);
 
+  const [serverSyncing, setServerSyncing] = useState(false);
+  const [serverSyncError, setServerSyncError] = useState('');
+
   useEffect(() => {
     if (store.marketRates.league !== league) return;
+    let active = true;
     const additions = marketPayloadHistoryPoints(store.marketRates);
     const next = persistMarketHistory(additions);
-    setHistory(next);
-    void persistMarketHistoryAsync(additions).then((rows) => setHistory(rows)).catch(() => {});
+    setHistory((prev) => mergeMarketHistory(prev, next));
+    void persistMarketHistoryAsync(additions)
+      .then((rows) => {
+        if (active) setHistory((prev) => mergeMarketHistory(prev, rows));
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, [league, store.marketRates]);
 
   useEffect(() => {
@@ -119,8 +128,15 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         }
         setLoaded(snapshot);
         const additions = exchangeHourHistoryPoints(snapshot);
-        setHistory(persistMarketHistory(additions));
-        void persistMarketHistoryAsync(additions).then((rows) => setHistory(rows)).catch(() => {});
+        const mergedLocal = persistMarketHistory(additions);
+        setHistory((prev) => mergeMarketHistory(prev, mergedLocal));
+        void persistMarketHistoryAsync(additions)
+          .then((rows) => {
+            if (requestEpoch.current === epoch) {
+              setHistory((prev) => mergeMarketHistory(prev, rows));
+            }
+          })
+          .catch(() => {});
       })
       .catch((reason: unknown) => {
         if (requestEpoch.current !== epoch) return;
@@ -179,6 +195,8 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   useEffect(() => {
     if (!archiveServerUrl || !activeHistoryItemId) return;
     let active = true;
+    setServerSyncing(true);
+    setServerSyncError('');
     const days = historyWindow === '24h' ? 2 : historyWindow === '7d' ? 7 : historyWindow === '30d' ? 30 : 180;
     void fetchServerMarketHistory(archiveServerUrl, league, activeHistoryItemId, days)
       .then((points) => {
@@ -189,7 +207,13 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         }
       })
       .catch(() => {
-        if (active) setServerArchiveCount(0);
+        if (active) {
+          setServerArchiveCount(0);
+          setServerSyncError('서버 시세 이력을 불러오지 못했습니다. 서버 연결을 확인해 주세요.');
+        }
+      })
+      .finally(() => {
+        if (active) setServerSyncing(false);
       });
     return () => { active = false; };
   }, [archiveServerUrl, league, activeHistoryItemId, historyWindow, serverSyncSeq]);
@@ -226,6 +250,8 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
               className="input num"
               type="datetime-local"
               step={3_600}
+              disabled={!desktop}
+              title={!desktop ? 'GGG 시간별 거래 이력은 데스크톱 앱에서 조회할 수 있습니다.' : undefined}
               max={localInputValue(previousUtcHour())}
               aria-label="거래 이력 시간"
               value={localInputValue(hour)}
@@ -325,31 +351,34 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         <section aria-label="로컬 가격 이력" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="panel-header" style={{ padding: 0 }}>
             <div>
-              <h3 className="panel-title">가격 이력 · 로컬 &amp; 서버 SQLite 아카이브</h3>
+              <h3 className="panel-title">가격 추이 기록 (내 PC · 서버 이력)</h3>
               <span className="panel-hint">
-                기기에 누적한 관측 + 연결된 서버의 <code>/api/market/history</code> 장기 이력을 자동 병합 (미관측 구간 보간 없음)
+                기기에 누적된 시세 기록과 연결된 서버의 장기 시세 이력을 자동 병합합니다 (관측값 기준)
               </span>
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               {serverArchiveCount > 0 && (
-                <span className="tag tag-jade">서버 아카이브 {serverArchiveCount}건 병합</span>
+                <span className="tag tag-jade">서버 이력 {serverArchiveCount}건 병합</span>
               )}
               <button
                 type="button"
                 className="btn btn-sm"
+                disabled={!archiveServerUrl || serverSyncing}
+                title={!archiveServerUrl ? '서버 주소가 연결되지 않았습니다.' : '서버 장기 시세 이력 새로고침'}
                 onClick={() => setServerSyncSeq((v) => v + 1)}
               >
-                <RefreshCw size={12} /> 서버 이력 동기화
+                <RefreshCw size={12} className={serverSyncing ? 'spin' : undefined} /> {serverSyncing ? '동기화 중…' : '서버 이력 동기화'}
               </button>
               <span className="tag tag-quiet">{history.filter((point) => point.league === league).length.toLocaleString()}개 관측</span>
             </div>
           </div>
+          {serverSyncError && <div role="alert" className="panel-hint" style={{ color: '#f08080' }}>{serverSyncError}</div>}
           <div className="quiet-toolbar" style={{ padding: 0 }}>
             <select className="select" aria-label="가격 이력 품목" value={activeHistoryItemId}
               onChange={(event) => setHistoryItemId(event.target.value)}>
               {historyItems.length === 0 && <option value="">아직 저장된 관측 없음</option>}
               {historyItems.map((item) => <option key={item.itemId} value={item.itemId}>
-                {item.nameKo ?? item.nameEn} ({item.nameEn})
+                {item.nameKo && item.nameKo !== item.nameEn ? `${item.nameKo} (${item.nameEn})` : (item.nameKo ?? item.nameEn)}
               </option>)}
             </select>
             <div className="underline-tabs" role="tablist" aria-label="가격 이력 기간">
@@ -376,9 +405,9 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
             </div>
             <MarketHistoryChart series={historySeries} />
             <div style={{ overflow: 'auto', maxHeight: 220 }}><table className="data-table compact">
-              <thead><tr><th>UTC 관측 시각</th><th>제공자</th><th className="right">Ex / 1개</th><th className="right">거래량</th><th>원가 사용</th></tr></thead>
+              <thead><tr><th>관측 시각 (내 시간)</th><th>제공자</th><th className="right">엑잘 / 1개</th><th className="right">거래량</th><th>원가 사용</th></tr></thead>
               <tbody>{[...historySeries].reverse().map((point) => <tr key={`${point.provider}-${point.observedAt}`}>
-                <td className="num nowrap">{point.observedAt.slice(0, 16).replace('T', ' ')}</td><td>{point.provider}</td>
+                <td className="num nowrap" title={`UTC: ${point.observedAt}`}>{new Date(point.observedAt).toLocaleString('ko-KR')}</td><td>{point.provider}</td>
                 <td className="right num">{number(point.priceEx)}</td><td className="right num">{point.volume === null ? '미상' : number(point.volume, 0)}</td>
                 <td><span className={`tag ${point.usableForCraftCost ? 'tag-jade' : 'tag-quiet'}`}>{point.usableForCraftCost ? '가능' : '참고만'}</span></td>
               </tr>)}</tbody>

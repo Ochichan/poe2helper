@@ -9,6 +9,7 @@ import {
 } from '../engine/craftSimEngine';
 import { inferCraftTargetsFromItemText } from '../engine/craftProbability';
 import { compareCraftCatalogVersions, filterPatchDifferences, type PatchDifference } from '../engine/craftPatchDiff';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { loadCraftDb, loadFullPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import type { CraftDb, CraftMod } from '../types/craftDb';
@@ -259,9 +260,16 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           </button>)}
         </div>
         <p className="panel-hint">거래 검색은 {store.selectedLeague}의 매물을 가격순으로 엽니다. {base.nameKo ? '베이스와 선택한 옵션으로 검색합니다.' : '카카오 거래소는 한글 베이스명이 없어 장비 종류와 옵션으로 검색합니다.'} 상위 티어 매물 표시는 거래 필터가 있는 T1·T2 그룹에 붙습니다. 수치와 실거래 가격은 매물에서 확인하세요.</p>
-        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) && <div className="craft-db-links">{[true, false].map(ko => <a key={String(ko)} className="btn btn-sm"
-          href={craftTradeUrl(store.selectedLeague, base, targets, ko)}
-          target="_blank" rel="noreferrer">{ko ? '카카오' : '글로벌'} 거래소</a>)}</div>}
+        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) && <div className="craft-db-links">{[true, false].map(ko => (
+          <button
+            type="button"
+            key={String(ko)}
+            className="btn btn-sm"
+            onClick={() => void openAllowedExternalUrl(craftTradeUrl(store.selectedLeague, base, targets, ko))}
+          >
+            {ko ? '카카오' : '글로벌'} 거래소
+          </button>
+        ))}</div>}
         <div className="craft-pools">
           {(['Prefix', 'Suffix'] as const).map(type => {
             const included = groups.filter(group => group[0].type === type);
@@ -270,11 +278,12 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
               {included.map(group => {
                 const first = group[0];
                 const matches = group.flatMap(m => m.stats).flatMap(stat => {
+                  if (!stat.tradeHash) return [];
                   const probe = weights.get('explicit.stat_' + stat.tradeHash);
                   return probe && stat.textEn && statShape(probe.sampleLine) === statShape(stat.textEn) ? [probe] : [];
                 });
                 const probes = [...new Set(matches)];
-                const searchable = first.stats.some(s => s.textEn);
+                const searchable = first.stats.some(s => Boolean(s.tradeHash));
                 const highTier = group.some(m => m.tier !== null && m.tier <= 2);
                 const market = !searchable ? '시세 근거 부족' : highTier ? '상위 티어 매물 비교' : '일반 매물 비교';
                 return <details key={first.group} className="craft-mod-group">
@@ -289,9 +298,16 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                         : '이 그룹에 해당하는 빌드 측정 항목 없음'}</p>
                     )}
                     {isExpert && <p className="panel-hint">{first.modTags.join(' · ')}</p>}
-                    {searchable && <div className="craft-db-links">{[true, false].map(ko =>
-                      <a key={String(ko)} href={craftTradeUrl(store.selectedLeague, base, [first], ko)}
-                        target="_blank" rel="noreferrer">{ko ? '카카오 매물' : '글로벌 매물'}</a>)}</div>}
+                    {searchable && <div className="craft-db-links">{[true, false].map(ko => (
+                      <button
+                        type="button"
+                        key={String(ko)}
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => void openAllowedExternalUrl(craftTradeUrl(store.selectedLeague, base, [first], ko))}
+                      >
+                        {ko ? '카카오 매물' : '글로벌 매물'}
+                      </button>
+                    ))}</div>}
                     {group.map(m => {
                       const selected = targets.includes(m);
                       const full = !targets.some(t => t.group === m.group) && targets.filter(t => t.type === m.type).length >= affixesPerSide(base);

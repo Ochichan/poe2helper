@@ -38,22 +38,30 @@ const DEFAULT_PARTY: PartyMemberSetup[] = [
 
 export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
   const [members, setMembers] = useState<PartyMemberSetup[]>(DEFAULT_PARTY);
-  const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [copiedMsg, setCopiedMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const pobPreciseOutputs = store.pobPrecise?.view?.outputs ?? null;
   const soloStats = useMemo(() => {
     const p = pobPreciseOutputs?.player;
     const r = store.pob2Report;
-    const soloDps =
+    const completeTs = Boolean(r?.calculation.completeDpsAvailable);
+    const liveDps =
+      (typeof p?.FullDPS === 'number' && p.FullDPS > 0 ? p.FullDPS : null) ??
       (typeof p?.CombinedDPS === 'number' && p.CombinedDPS > 0 ? p.CombinedDPS : null) ??
-      (r?.effectiveDps && r.effectiveDps > 0 ? r.effectiveDps : 100_000);
-    const soloEhp =
+      (completeTs && r?.effectiveDps && r.effectiveDps > 0 ? r.effectiveDps : null);
+    const liveEhp =
       (typeof p?.TotalEHP === 'number' && p.TotalEHP > 0 ? p.TotalEHP : null) ??
-      (r?.overallEhp && r.overallEhp > 0 ? r.overallEhp : 25_000);
-    const soloMaxHit =
+      (completeTs && r?.overallEhp && r.overallEhp > 0 ? r.overallEhp : null);
+    const liveMaxHit =
       (typeof p?.PhysicalMaximumHitTaken === 'number' && p.PhysicalMaximumHitTaken > 0 ? p.PhysicalMaximumHitTaken : null) ??
-      (r?.physMaxHit && r.physMaxHit > 0 ? r.physMaxHit : 10_000);
-    return { soloDps: Math.round(soloDps), soloEhp: Math.round(soloEhp), soloMaxHit: Math.round(soloMaxHit) };
+      (completeTs && r?.physMaxHit && r.physMaxHit > 0 ? r.physMaxHit : null);
+    const usingDefaultBaseline = liveDps === null || liveEhp === null || liveMaxHit === null;
+    return {
+      soloDps: Math.round(liveDps ?? 100_000),
+      soloEhp: Math.round(liveEhp ?? 25_000),
+      soloMaxHit: Math.round(liveMaxHit ?? 10_000),
+      usingDefaultBaseline,
+    };
   }, [pobPreciseOutputs, store.pob2Report]);
 
   const sim = useMemo(
@@ -110,11 +118,12 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
   const copyPobCustomMods = async () => {
     const block = sim.pob2CustomModLines.join('\n');
     const ok = await writeClipboard(block);
-    setCopiedMsg(
-      ok
-        ? `PoB2 커스텀 모드 ${sim.pob2CustomModLines.length}줄을 클립보드에 복사했습니다. PoB2 계산 조건(Custom Modifiers)에 붙여넣어 정밀 검증하세요.`
-        : `PoB2 커스텀 모드 ${sim.pob2CustomModLines.length}줄 복사 실패(브라우저 권한 확인).`,
-    );
+    setCopiedMsg({
+      ok,
+      text: ok
+        ? `커스텀 모드 ${sim.pob2CustomModLines.length}줄을 클립보드에 복사했습니다. 계산 조건에 붙여넣어 정밀 검증하세요.`
+        : `커스텀 모드 ${sim.pob2CustomModLines.length}줄 복사 실패(브라우저 클립보드 권한 확인).`,
+    });
   };
 
   return (
@@ -140,36 +149,41 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
       </div>
 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        {soloStats.usingDefaultBaseline && (
+          <div className="panel-hint" role="status">
+            현재 빌드 정밀 수치가 미계산 상태라 <strong>추정 기본값 (공격력 100,000 · 생존력 25,000 · 최대 피격 10,000)</strong> 기준으로 파티 배수만 미리 보여줍니다.
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">솔로 → 파티 DPS (배수 근사)</div>
+            <div className="panel-hint">솔로 → 파티 공격력 (배수 근사)</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--gold)' }}>
               {sim.soloDps.toLocaleString()} → {sim.partyDps.toLocaleString()}
             </div>
             <div className="panel-hint" style={{ color: 'var(--jade)' }}>+{sim.dpsGainPct}%</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">솔로 → 파티 EHP (배수 근사)</div>
+            <div className="panel-hint">솔로 → 파티 생존력 (배수 근사)</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--jade)' }}>
               {sim.soloEhp.toLocaleString()} → {sim.partyEhp.toLocaleString()}
             </div>
             <div className="panel-hint">+{sim.ehpGainPct}%</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">최대 피격 · 저항 · 정신력</div>
+            <div className="panel-hint">최대 피격 · 원소 저항 · 정신력</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>
               {sim.soloMaxHit.toLocaleString()} → {sim.partyMaxHit.toLocaleString()}
             </div>
             <div className="panel-hint">
-              +{sim.maxHitGainPct}% · 원소저항 +{sim.allyEleResBonusPct}% (최대 +{sim.allyMaxResBonusPct}%) · 총 정신력 {sim.totalSpiritReserved}
+              +{sim.maxHitGainPct}% · 화+{sim.allyFireResBonusPct}% / 냉+{sim.allyColdResBonusPct}% / 번+{sim.allyLightningResBonusPct}% (최대 +{sim.allyMaxResBonusPct}%) · 총 정신력 {sim.totalSpiritReserved}
             </div>
           </div>
         </div>
 
         {sim.conflicts.length > 0 && (
           <div className="sub-card" style={{ padding: 10, borderColor: 'var(--crimson)', display: 'grid', gap: 4, fontSize: 12 }}>
-            {sim.conflicts.map((c, idx) => (
-              <div key={idx} style={{ color: c.severity === 'error' ? 'var(--crimson)' : 'var(--gold)' }}>
+            {sim.conflicts.map((c) => (
+              <div key={`${c.kind}:${c.messageKo}`} style={{ color: c.severity === 'error' ? '#f08080' : 'var(--gold)' }}>
                 <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
                 {c.messageKo}
               </div>
@@ -281,7 +295,11 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
           })}
         </div>
 
-        {copiedMsg && <div role="status" className="panel-hint" style={{ color: 'var(--jade)' }}>{copiedMsg}</div>}
+        {copiedMsg && (
+          <div role="status" className="panel-hint" style={{ color: copiedMsg.ok ? 'var(--jade)' : '#f08080' }}>
+            {copiedMsg.text}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -1,5 +1,5 @@
 import { Copy, ExternalLink, Scale, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { tradeCategories } from '../engine/craftCatalog';
 import {
   convertTrade2EntriesToPobListings,
@@ -47,7 +47,7 @@ function extractMinNumericRoll(line: string | undefined): number | undefined {
     const val = Number(range[1]);
     return Number.isFinite(val) ? val : undefined;
   }
-  const single = line.match(/[+-]?(\d+(?:\.\d+)?)/);
+  const single = line.match(/([+-]?\d+(?:\.\d+)?)/);
   if (single) {
     const val = Number(single[1]);
     return Number.isFinite(val) && val > 0 ? val : undefined;
@@ -201,13 +201,18 @@ export function CraftVsBuyCard({
   }, [query]);
   const allTargetsUnmapped = targetMods.length > 0 && mappedStatFilterCount === 0;
 
+  const reqIdRef = useRef(0);
+
   useEffect(() => {
+    reqIdRef.current += 1;
     setLiveBrowserUrl(null);
     setListings([]);
     setTotalFound(null);
     setPriceBand(null);
     setError(null);
     setDesktopNotice(null);
+    setCopiedId(null);
+    setLoading(false);
   }, [queryKey]);
 
   const fallbackBrowserUrl = useMemo(
@@ -230,6 +235,7 @@ export function CraftVsBuyCard({
   );
 
   async function handleCompareLive() {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError(null);
     setDesktopNotice(null);
@@ -238,6 +244,7 @@ export function CraftVsBuyCard({
         realm,
         maxResults: 10,
       });
+      if (reqId !== reqIdRef.current) return;
       setLiveBrowserUrl(res.browserUrl);
       if (!res.ok) {
         if (res.desktopRequired) {
@@ -257,9 +264,9 @@ export function CraftVsBuyCard({
       });
       setListings(converted);
       setTotalFound(res.data.total);
-      setPriceBand(summarizeTrade2PriceBand(converted));
+      setPriceBand(converted.length > 0 ? summarizeTrade2PriceBand(converted) : null);
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   }
 
@@ -301,23 +308,47 @@ export function CraftVsBuyCard({
       </div>
 
       <div className="craft-actions">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={loading || allTargetsUnmapped}
-          onClick={() => void handleCompareLive()}
-        >
-          <Search size={14} />
-          {loading ? '거래소 매물 조회 중…' : '실시간 거래소 구매가 비교'}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void openAllowedExternalUrl(browserUrl)}
-        >
-          <ExternalLink size={14} />
-          공홈 거래소에서 매물 보기
-        </button>
+        {store.isDesktop === false ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void openAllowedExternalUrl(browserUrl)}
+            >
+              <ExternalLink size={14} />
+              공홈 거래소에서 매물 보기
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={loading || allTargetsUnmapped}
+              onClick={() => void handleCompareLive()}
+            >
+              <Search size={14} />
+              {loading ? '거래소 매물 조회 중…' : '실시간 거래소 구매가 비교'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loading || allTargetsUnmapped}
+              onClick={() => void handleCompareLive()}
+            >
+              <Search size={14} />
+              {loading ? '거래소 매물 조회 중…' : '실시간 거래소 구매가 비교'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void openAllowedExternalUrl(browserUrl)}
+            >
+              <ExternalLink size={14} />
+              공홈 거래소에서 매물 보기
+            </button>
+          </>
+        )}
       </div>
 
       {allTargetsUnmapped && (
@@ -327,7 +358,7 @@ export function CraftVsBuyCard({
       )}
       {!allTargetsUnmapped && unmappedTargets.length > 0 && (
         <div className="panel-hint" role="status">
-          목표 옵션 {unmappedTargets.length}개는 거래소 스탯 ID 미매핑으로 필터에서 제외되었습니다({unmappedTargets.map((m) => m.lines[0]).join(', ')}). 실제 완성품 시세는 표시가보다 높을 수 있습니다.
+          목표 옵션 {unmappedTargets.length}개는 거래소 스탯 ID 미매핑으로 필터에서 제외되었습니다({unmappedTargets.map((m) => m.stats.find((s) => s.textKo)?.textKo ?? m.lines[0]).join(', ')}). 실제 완성품 시세는 표시가보다 높을 수 있습니다.
         </div>
       )}
 
@@ -337,6 +368,12 @@ export function CraftVsBuyCard({
         </div>
       )}
       {error && <p role="alert">{error}</p>}
+
+      {totalFound === 0 && !loading && !error && (
+        <div className="panel-hint" role="status">
+          일치하는 거래소 매물이 없습니다 (0건). 즉시 구매 필터를 해제하거나 목표 옵션을 완화해 다시 조회해 보세요.
+        </div>
+      )}
 
       {verdict && priceBand && (
         <div className="craft-section">
@@ -414,8 +451,12 @@ export function CraftVsBuyCard({
                             type="button"
                             className="btn btn-sm"
                             onClick={async () => {
-                              await writeClipboard(l.whisper!);
-                              setCopiedId(l.id);
+                              const ok = await writeClipboard(l.whisper!);
+                              if (ok) {
+                                setCopiedId(l.id);
+                              } else {
+                                store.pushToast('crimson', '귓속말 복사 실패', '브라우저 클립보드 권한을 확인해 주세요.');
+                              }
                             }}
                           >
                             <Copy size={12} />

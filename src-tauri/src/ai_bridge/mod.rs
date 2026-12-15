@@ -77,23 +77,44 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "poeplanner.com",
     "www.poeplanner.com",
     "pathofexile2.wiki.fextralife.com",
+    "poe2wiki.net",
+    "www.poe2wiki.net",
     "filterblade.xyz",
     "www.filterblade.xyz",
     "poe2filter.com",
     "www.poe2filter.com",
     "poe2.inven.co.kr",
+    "www.poe2.inven.co.kr",
+    "inven.co.kr",
     "www.inven.co.kr",
     "m.inven.co.kr",
     "gall.dcinside.com",
     "m.dcinside.com",
+    "dcinside.com",
+    "www.dcinside.com",
     "arca.live",
+    "m.arca.live",
     "fmkorea.com",
     "www.fmkorea.com",
     "m.fmkorea.com",
     "cafe.naver.com",
+    "m.cafe.naver.com",
+    "blog.naver.com",
+    "m.blog.naver.com",
+    "chzzk.naver.com",
+    "sooplive.co.kr",
+    "ch.sooplive.co.kr",
+    "vod.sooplive.co.kr",
+    "www.twitch.tv",
+    "twitch.tv",
+    "m.twitch.tv",
+    "discord.gg",
+    "discord.com",
+    "www.discord.com",
     "www.reddit.com",
     "reddit.com",
     "old.reddit.com",
+    "m.reddit.com",
     "www.youtube.com",
     "youtube.com",
     "m.youtube.com",
@@ -295,8 +316,14 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         "https://pathofexile2.com/community/post/683"
             | "https://poe2.kakaogames.com/community/post/1278"
     );
-    let trade_search = matches!(host.as_str(), "pathofexile2.com" | "poe2.kakaogames.com")
-        && parsed.path().starts_with("/trade/search/poe2/");
+    let trade_search = matches!(
+        host.as_str(),
+        "pathofexile2.com"
+            | "www.pathofexile2.com"
+            | "poe2.kakaogames.com"
+            | "www.poe2.kakaogames.com"
+    ) && (parsed.path().starts_with("/trade/search/poe2/")
+        || parsed.path().starts_with("/trade2/search/poe2/"));
     let raw_lower = raw.to_ascii_lowercase();
     let clean_github_path = !raw.contains("..")
         && !raw.contains('\\')
@@ -306,10 +333,24 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
     let github_releases = clean_github_path
         && host == "github.com"
         && (parsed.path() == "/Ochichan/poe2helper/releases"
-            || parsed.path().starts_with("/Ochichan/poe2helper/releases/"));
+            || parsed.path().starts_with("/Ochichan/poe2helper/releases/")
+            || parsed.path() == "/grindinggear/poe2-skilltree-export"
+            || parsed
+                .path()
+                .starts_with("/grindinggear/poe2-skilltree-export/"));
+    let tistory_host = host.strip_suffix(".tistory.com").is_some_and(|sub| {
+        !sub.is_empty()
+            && sub.len() <= 63
+            && !sub.starts_with('-')
+            && !sub.ends_with('-')
+            && sub
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
     if !patch_notes
         && !trade_search
         && !github_releases
+        && !tistory_host
         && !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str())
     {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));

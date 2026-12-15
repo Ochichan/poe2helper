@@ -43,6 +43,8 @@ function readPreferences(league: string) {
   return defaults;
 }
 
+type ShopPreferences = ReturnType<typeof readPreferences>;
+
 function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare }: {
   useShare: boolean; setUseShare: (value: boolean) => void;
   store: AppStore; row: ShopPlanRow; budget: ShopBudget | null; korean: boolean; share?: ShopBudget;
@@ -93,7 +95,9 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
         <small>빈칸은 검색에서 제외합니다. 결과가 적으면 조건을 하나씩 지워 보세요.</small>
         <div className="shop-inline">
           <label><input type="checkbox" checked={instant} onChange={e => setInstant(e.target.checked)} /> 즉시 구매만</label>
-          {share && <label><input type="checkbox" checked={useShare} onChange={e => setUseShare(e.target.checked)} /> 상위 세 부위에 50 / 30 / 20% 배분</label>}
+          <label title={share ? '상위 3부위에 총예산을 50% / 30% / 20%로 나눠 검색합니다.' : '상위 1~3순위 부위 선택 시 50 / 30 / 20% 배분이 적용됩니다.'}>
+            <input type="checkbox" checked={useShare} onChange={e => setUseShare(e.target.checked)} /> 상위 세 부위에 50 / 30 / 20% 배분
+          </label>
         </div>
         <div className="shop-inline">
           <button className="btn btn-primary" disabled={!url} onClick={() => void open()}>
@@ -109,7 +113,12 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
 
 export function ShopView({ store }: { store: AppStore }) {
   const { selectedLeague, marketRates, pob2State, pob2Bundle, pob2Report } = store;
-  const [prefs, setPrefs] = useState(() => readPreferences(selectedLeague));
+  const [prefsState, setPrefsState] = useState<{ league: string; prefs: ShopPreferences }>(() => ({
+    league: selectedLeague,
+    prefs: readPreferences(selectedLeague),
+  }));
+  const prefs = prefsState.league === selectedLeague ? prefsState.prefs : readPreferences(selectedLeague);
+  const setPrefs = (next: ShopPreferences) => setPrefsState({ league: selectedLeague, prefs: next });
   const { amount, currency, objective, korean } = prefs;
   const [useShare, setUseShare] = useState(false);
   const [floor, setFloor] = useState('');
@@ -146,8 +155,16 @@ export function ShopView({ store }: { store: AppStore }) {
     ? Math.min(pob2Report.fireResPct, pob2Report.coldResPct, pob2Report.lightningResPct) : undefined);
 
   useEffect(() => {
-    try { localStorage.setItem(`wl_shop_v1:${selectedLeague}`, JSON.stringify(prefs)); } catch { /* session only */ }
-  }, [prefs, selectedLeague]);
+    if (prefsState.league !== selectedLeague) {
+      setPrefsState({ league: selectedLeague, prefs: readPreferences(selectedLeague) });
+      return;
+    }
+    try {
+      localStorage.setItem(`wl_shop_v1:${selectedLeague}`, JSON.stringify(prefsState.prefs));
+    } catch {
+      /* session only */
+    }
+  }, [prefsState, selectedLeague]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -161,8 +178,14 @@ export function ShopView({ store }: { store: AppStore }) {
   }, [marketRates, store.refreshMarketRates]);
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || !(event.target instanceof Element)
-        || event.target.closest('input,textarea,select,[contenteditable],[role="dialog"]')) return;
+      if (
+        event.defaultPrevented ||
+        !(event.target instanceof Element) ||
+        event.target.closest('input,textarea,select,[contenteditable],[role="dialog"]') ||
+        document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')
+      ) {
+        return;
+      }
       const text = event.clipboardData?.getData('text/plain') ?? '';
       if (!/^(?:아이템 종류|Item Class)\s*:/im.test(text)) return;
       event.preventDefault();

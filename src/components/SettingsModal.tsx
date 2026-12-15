@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpCircle,
   Check,
@@ -16,6 +16,7 @@ import {
 import type { AgentControl } from '../agent/useAgentControl';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import {
+  APP_SHORTCUTS_CHANGED_EVENT,
   loadAppShortcutConfig,
   saveAppShortcutConfig,
   SHORTCUT_ACTION_LABELS_KO,
@@ -32,6 +33,7 @@ import {
 import type { AppStore } from '../store/useAppStore';
 import type { DisplayPreferences } from '../types/pob2';
 import { useDismiss } from './useDismiss';
+import { useModalFocus } from './useModalFocus';
 
 interface SettingsModalProps {
   store: AppStore;
@@ -67,12 +69,24 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [detecting, setDetecting] = useState(false);
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
+  const modalRef = useRef<HTMLDivElement | null>(null);
   const isDesktop = isTauriRuntime();
   const isMac = isMacPlatform();
   const prefs = store.displayPrefs;
   const uiMode = prefs.uiMode ?? 'simple';
 
   useDismiss(open, onClose, null);
+  useModalFocus(open, modalRef);
+
+  useEffect(() => {
+    if (open) setShortcutCfg(loadAppShortcutConfig());
+  }, [open]);
+
+  useEffect(() => {
+    const sync = () => setShortcutCfg(loadAppShortcutConfig());
+    window.addEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
+  }, []);
 
   if (!open) return null;
 
@@ -120,7 +134,7 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card settings-modal">
+      <div className="modal-card settings-modal" ref={modalRef} tabIndex={-1}>
         <div className="panel-header">
           <h2 className="panel-title">
             <SlidersHorizontal size={15} style={{ color: 'var(--gold)' }} />
@@ -155,6 +169,7 @@ export function SettingsModal({
             <div className="segmented" role="group" aria-label="화면 난이도 모드" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
               <button
                 type="button"
+                aria-pressed={uiMode === 'simple'}
                 className={`segmented-btn ${uiMode === 'simple' ? 'active' : ''}`}
                 onClick={() => store.updateDisplayPrefs({ uiMode: 'simple' })}
               >
@@ -162,6 +177,7 @@ export function SettingsModal({
               </button>
               <button
                 type="button"
+                aria-pressed={uiMode === 'expert'}
                 className={`segmented-btn ${uiMode === 'expert' ? 'active' : ''}`}
                 onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
               >

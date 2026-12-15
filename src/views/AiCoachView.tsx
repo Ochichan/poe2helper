@@ -33,6 +33,7 @@ interface AiCoachViewProps {
 
 export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
   const [threadSearch, setThreadSearch] = useState('');
+  const [confirmDeleteThreadId, setConfirmDeleteThreadId] = useState<string | null>(null);
   const [layout, setLayout] = useState(coachLayout);
   const [threadsOpen, setThreadsOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -265,16 +266,37 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                       <span className="num">{th.messages.length}건</span>
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost ai-thread-del"
-                    aria-label={`${th.titleKo} 대화 삭제`}
-                    onClick={() => {
-                      if (window.confirm(`"${th.titleKo}" 대화를 삭제할까요?`)) store.deleteAiThread(th.id);
-                    }}
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                  {confirmDeleteThreadId === th.id ? (
+                    <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        aria-label={`${th.titleKo} 대화 삭제 확인`}
+                        onClick={() => {
+                          store.deleteAiThread(th.id);
+                          setConfirmDeleteThreadId(null);
+                        }}
+                      >
+                        삭제
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => setConfirmDeleteThreadId(null)}
+                      >
+                        취소
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost ai-thread-del"
+                      aria-label={`${th.titleKo} 대화 삭제`}
+                      onClick={() => setConfirmDeleteThreadId(th.id)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -290,7 +312,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
             <div className="panel-header" style={{ padding: '10px 12px' }}>
               <span className="panel-title">실시간 빌드 · 제안 ({pendingCount})</span>
               <span className="tag tag-quiet">
-                {store.pob2State.patchMode === '1.0' ? '1.0 정복자' : '0.5 기준'}
+                {store.pob2State.patchMode === '1.0' || (store.pob2State.patchMode === undefined && store.pob2State.treeVersion === '1_0') ? '1.0 정복자' : '0.5 기준'}
               </span>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 12 }}>

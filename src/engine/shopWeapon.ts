@@ -78,10 +78,26 @@ function verifiedMetric(calculation: Pob2CalculationRuntimeInfo): {
   return { scope: metric.scope as ShopWeaponRateScope, value: metric.value };
 }
 
+function localizeWeaponUnavailableReason(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes('weapon-only physical dps') || lower.includes('no verified skill-rate')) {
+    return '현재 선택한 주력 스킬은 무기 물리 피해율 비교 지원 대상이 아닙니다 (주문/소환/미검증 스킬).';
+  }
+  if (lower.includes('both hands')) {
+    return '현재 주력 스킬은 양손 무기가 필요합니다 (skill requires both hands).';
+  }
+  if (lower.includes('two-hand') || lower.includes('weapon class')) {
+    return '현재 주력 스킬과 무기 종류가 맞지 않아 비교할 수 없습니다.';
+  }
+  if (lower.includes('outside verified 1.0 coverage')) {
+    return '1.0 검증된 무기 물리 스킬 계산 범위 밖입니다.';
+  }
+  return raw;
+}
+
 function unavailableReason(calculation: Pob2CalculationRuntimeInfo): string {
-  return calculation.scopedDps.reason
-    ?? calculation.limitations.at(-1)
-    ?? '검증된 주 무기 피해율을 계산할 수 없습니다.';
+  const raw = calculation.scopedDps.reason ?? calculation.limitations.at(-1);
+  return raw ? localizeWeaponUnavailableReason(raw) : '검증된 주 무기 피해율을 계산할 수 없습니다.';
 }
 
 function quoteName(rawText: string): string {
