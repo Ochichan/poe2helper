@@ -119,8 +119,13 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
   ];
 }
 
-function estimateGroups(r: Pob2CalcReport, isSimple: boolean): Array<{ titleKo: string; cells: Cell[] }> {
+function estimateGroups(r: Pob2CalcReport, isSimple: boolean, pobAvailable: boolean): Array<{ titleKo: string; cells: Cell[] }> {
   const incomplete = !r.calculation.completeDpsAvailable;
+  const hasVerifiedPhysRate = Boolean(
+    r.calculation.verifiedWeaponPhysicalRate &&
+      r.calculation.primaryPhysicalDpsWithSupports !== null &&
+      r.calculation.weaponAttacksPerSecond !== null,
+  );
   const groups: Array<{ titleKo: string; cells: Cell[] }> = [
     {
       titleKo: incomplete && !isSimple ? '1.0 검증 공격 범위' : '공격',
@@ -128,7 +133,7 @@ function estimateGroups(r: Pob2CalcReport, isSimple: boolean): Array<{ titleKo: 
         {
           key: 'dps',
           labelKo: '전체 DPS',
-          value: incomplete ? (isSimple ? '정밀 계산 대기' : '검증 불가') : fmtCompact(r.effectiveDps),
+          value: incomplete ? (!pobAvailable ? '데스크톱 앱 필요' : isSimple ? '정밀 계산 대기' : '검증 불가') : fmtCompact(r.effectiveDps),
           tone: 'gold',
         },
         {
@@ -143,9 +148,9 @@ function estimateGroups(r: Pob2CalcReport, isSimple: boolean): Array<{ titleKo: 
         },
         {
           key: 'speed',
-          labelKo: incomplete ? '무기 공격 속도' : '초당 사용',
+          labelKo: incomplete ? (hasVerifiedPhysRate ? '무기 물리 DPS' : '무기 공격 속도') : '초당 사용',
           value: incomplete
-            ? r.calculation.verifiedWeaponPhysicalRate && r.calculation.primaryPhysicalDpsWithSupports !== null && r.calculation.weaponAttacksPerSecond !== null
+            ? hasVerifiedPhysRate
               ? `${fmtCompact(r.calculation.primaryPhysicalDpsWithSupports)} DPS @ ${r.calculation.weaponAttacksPerSecond}/s`
               : isSimple
                 ? '—'
@@ -194,7 +199,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
   const isSimple = store.displayPrefs?.uiMode === 'simple';
   const precise = forceEstimate ? null : currentResults(view);
   const facts = precise ? calculationEvidence(store.pob2State, store.pob2Bundle?.tree, view) : null;
-  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report, isSimple) : [];
+  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report, isSimple, view.available) : [];
   if (groups.length === 0) return null;
   if (!report) return null;
 

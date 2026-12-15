@@ -7,6 +7,7 @@ import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2TreeNode } from '../types/pob2';
 import { localizePoe2NodeNameKo, localizePoe2StatKo } from '../utils/pob2Ko';
+import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
 interface IndexedPassiveNode {
@@ -121,18 +122,14 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeOptionRef = useRef<HTMLButtonElement | null>(null);
 
+  useDismiss(open, onClose, null);
   useModalFocus(open, dialogRef, { initialFocusRef: inputRef });
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setCursor(0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.isComposing) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -193,9 +190,9 @@ export function CommandPalette({
             {
               id: 'act-ai-drawer',
               groupKo: 'AI 빌드 코치',
-              titleKo: 'AI 코치 옆창 토글 (Ctrl+L)',
+              titleKo: `AI 코치 옆창 토글 (${store.isDesktop ? 'Ctrl+L' : 'Alt+L'})`,
               subtitleKo: '현재 화면(트리·장비·스킬)을 보면서 옆에서 대화',
-              keywords: 'ai drawer ctrl+l 드로어 옆창 사이드 채팅',
+              keywords: 'ai drawer ctrl+l alt+l 드로어 옆창 사이드 채팅',
               run: () => store.setAiDrawerOpen(!store.aiDrawerOpen),
             },
           ]
@@ -547,7 +544,7 @@ export function CommandPalette({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="빠른 검색 및 커맨드 팔레트"
+        aria-label="빠른 검색"
         style={{
           width: '100%',
           maxWidth: 620,
@@ -560,7 +557,7 @@ export function CommandPalette({
           flexDirection: 'column',
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
             e.preventDefault();
             onClose();
             return;
@@ -600,13 +597,18 @@ export function CommandPalette({
           <input
             ref={inputRef}
             className="input"
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="wl-quick-search-listbox"
+            aria-activedescendant={results[cursor] ? `wl-quick-opt-${results[cursor].id}` : undefined}
+            aria-autocomplete="list"
             style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, fontSize: 14 }}
             placeholder="화면, 빌드, 프리셋, 패시브 노드, 고유 아이템, 동작 검색... (↑↓ 이동 · Enter 실행)"
             aria-label="빠른 검색어 입력"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                 e.preventDefault();
                 execute(results[cursor]);
               }
@@ -618,6 +620,7 @@ export function CommandPalette({
         </div>
 
         <div
+          id="wl-quick-search-listbox"
           role="listbox"
           aria-label="검색 결과"
           style={{ maxHeight: 'min(420px, calc(100dvh - 170px))', overflowY: 'auto', padding: '6px' }}
@@ -632,6 +635,7 @@ export function CommandPalette({
               return (
                 <button
                   key={entry.id}
+                  id={`wl-quick-opt-${entry.id}`}
                   ref={active ? activeOptionRef : null}
                   type="button"
                   role="option"

@@ -33,8 +33,8 @@ export const SHORTCUT_ACTION_LABELS_KO: Record<AppShortcutAction, { labelKo: str
     descKo: '앱 내 감정 입력창으로 즉시 이동합니다 (클립보드 자동 읽기 없음, Ctrl+V 직접 붙여넣기).',
   },
   toggle_compact_hud: {
-    labelKo: '컴팩트 HUD 전환',
-    descKo: '세컨드 모니터·최소 폭 HUD 모드로 전환합니다.',
+    labelKo: '미니 창(오버레이) 전환',
+    descKo: '세컨드 모니터·최소 폭 미니 오버레이 창으로 전환합니다.',
   },
   open_cheatsheet: {
     labelKo: '1.0 치트시트 빠른 열기',

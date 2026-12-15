@@ -146,10 +146,11 @@ export function GuideNotebook({
           ))}
         </>
       )}
-      <label>
+      <label className="calc-field" style={{ marginTop: 8 }}>
         개인 메모 · 이 기기에만 저장
         <textarea
-          className="input"
+          className="textarea"
+          style={{ width: '100%' }}
           rows={3}
           maxLength={5000}
           value={notes.text}

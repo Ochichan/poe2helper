@@ -12,9 +12,10 @@ interface AiCoachDrawerProps {
 
 export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   const [drawerTab, setDrawerTab] = useState<'chat' | 'proposals'>('chat');
-  useDismiss(store.aiDrawerOpen, () => store.setAiDrawerOpen(false), null, { respectModal: true });
+  const open = store.aiDrawerOpen && store.activeView !== 'ai';
+  useDismiss(open, () => store.setAiDrawerOpen(false), null, { respectModal: true });
 
-  if (!store.aiDrawerOpen) return null;
+  if (!open) return null;
 
   const pendingCount = store.aiProposals.filter((p) => p.status === 'pending').length;
 
@@ -31,7 +32,9 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
             <Sparkles size={15} style={{ color: 'var(--gold)', flexShrink: 0 }} />
             <div style={{ minWidth: 0 }}>
               <div className="ai-drawer-title">AI 빌드 코치</div>
-              <div className="ai-drawer-sub">{store.pob2State.buildName} · Ctrl / ⌘ + L</div>
+              <div className="ai-drawer-sub">
+                {store.pob2State.buildName} · {store.isDesktop ? 'Ctrl / ⌘ + L' : 'Alt + L'}
+              </div>
             </div>
           </div>
 

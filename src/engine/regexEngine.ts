@@ -62,7 +62,7 @@ function buildThresholdRegex(value: number): string {
   }
   const tens = Math.floor(clamped / 10);
   const ones = clamped % 10;
-  if (tens === 0) return `[${ones}-9]|\\d{2,}`;
+  if (tens === 0) return `([${ones}-9]|\\d{2,})`;
   if (tens >= 9) return `(9[${ones}-9]|\\d{3})`;
   if (ones === 0) return `([${tens}-9].|\\d{3})`;
   return `(${tens}[${ones}-9]|[${tens + 1}-9].|\\d{3})`;

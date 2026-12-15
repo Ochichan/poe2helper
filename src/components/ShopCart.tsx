@@ -252,7 +252,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       setDraft('');
       setPriceAmount('');
       setErrorKo('');
-      store.pushToast('jade', 'AI 상점 장바구니에 저장', `${GEAR_SLOT_LABELS_KO[slotId]} · 실제 호가 ${convertedPrice.toLocaleString()} Ex`);
+      store.pushToast('jade', '장비 쇼핑 장바구니에 저장', `${GEAR_SLOT_LABELS_KO[slotId]} · 실제 호가 ${convertedPrice.toLocaleString()} 엑잘`);
     } catch (error) {
       setErrorKo(error instanceof Error ? error.message : '매물을 저장하지 못했습니다.');
     }
@@ -291,7 +291,10 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             seeded.push({ picks, costEx, metrics: result.baseline });
           };
           pushCandidate([], 0);
-          for (const combo of partialCombinations ?? []) {
+          const effectivePartials =
+            partialCombinations ??
+            findPartialBudgetCombinations(store.pob2State, priced, { budgetEx, objective });
+          for (const combo of effectivePartials) {
             if (seeded.length >= 8) break;
             pushCandidate(combo.picks, combo.costEx);
           }
@@ -370,8 +373,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
 
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
-    lastAutoOptimizeKey.current = autoOptimizeKey;
     if ((completeBuild || pobNativeAvailable) && budgetEx !== null && priced.length > 0) {
+      lastAutoOptimizeKey.current = autoOptimizeKey;
       void handleBudgetSearch();
     }
   }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);

@@ -581,9 +581,10 @@ function normalizePobbRawUrl(raw) {
   return null;
 }
 
-const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 4 * 1024 * 1024;
+const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 8 * 1024 * 1024;
 const LOCALE_SEG_CI = /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/;
 const SHORT_ID_SEG = /^[A-Za-z0-9_-]{4,32}$/;
+const RENTRY_SLUG_SEG = /^[A-Za-z0-9_-]{2,64}$/;
 
 function canonicalMobalyticsFallbackUrl(raw) {
   try {
@@ -603,8 +604,9 @@ function canonicalMobalyticsFallbackUrl(raw) {
 function normalizeExternalImportUrl(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed || trimmed.length > 2048 || /\s|\\/.test(trimmed)) return null;
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) return null;
+  if (trimmed.toLowerCase().includes('%00')) return null;
+  const pathOnly = trimmed.split('#')[0].split('?')[0].toLowerCase();
+  if (pathOnly.includes('%2e') || pathOnly.includes('%2f') || pathOnly.includes('%5c')) return null;
   let parsed;
   try {
     parsed = new URL(trimmed);
@@ -645,6 +647,11 @@ function normalizeExternalImportUrl(raw) {
     if (segs.length === 4 && f === 'u' && segOk(segs[1]) && segOk(segs[2]) && /^(?:raw|pob|xml)$/i.test(segs[3])) {
       return `https://pobb.in/u/${segs[1]}/${segs[2]}/raw`;
     }
+  } else if (host === 'pob.gg') {
+    allowed =
+      (segs.length === 1 && SHORT_ID_SEG.test(segs[0])) ||
+      (segs.length === 2 && f === 'raw' && SHORT_ID_SEG.test(segs[1])) ||
+      (segs.length === 2 && SHORT_ID_SEG.test(segs[0]) && /^(?:raw|pob|xml)$/i.test(segs[1]));
   } else if (host === 'pob.party') {
     allowed = (f === 'share' || f === 'raw') && segs.length === 2 && SHORT_ID_SEG.test(segs[1]);
   } else if (host === 'pobarchives.com') {
@@ -653,8 +660,15 @@ function normalizeExternalImportUrl(raw) {
     allowed = (segs.length === 1 && SHORT_ID_SEG.test(segs[0])) ||
       (segs.length === 2 && /^(?:poe2|raw|pob)$/i.test(f) && SHORT_ID_SEG.test(segs[1]));
   } else if (host === 'pastebin.com') {
-    allowed = (segs.length === 1 && segs[0].length >= 6 && segs[0].length <= 16) ||
-      (segs.length === 2 && f === 'raw' && segs[1].length >= 6 && segs[1].length <= 16);
+    const id = segs.length === 1 ? segs[0] : segs.length === 2 && f === 'raw' ? segs[1] : null;
+    if (id && /^[A-Za-z0-9]{6,16}$/.test(id)) {
+      return `https://pastebin.com/raw/${id}`;
+    }
+  } else if (host === 'rentry.co' || host === 'rentry.org') {
+    const slug = segs.length === 1 ? segs[0] : segs.length === 2 && segs[1].toLowerCase() === 'raw' ? segs[0] : null;
+    if (slug && RENTRY_SLUG_SEG.test(slug)) {
+      return `https://${host}/${slug}/raw`;
+    }
   } else if (host === 'gist.github.com') {
     const validGistId = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(segs[0]) && /^[a-f0-9]{16,40}$/i.test(segs[1] ?? '');
     if (validGistId && (segs.length === 2 || (segs.length === 3 && segs[2].toLowerCase() === 'raw'))) {
@@ -686,7 +700,7 @@ function normalizeExternalImportUrl(raw) {
     allowed = f === 'poe2' && segs.length >= 2;
   } else if (host === 'icy-veins.com') {
     allowed = f === 'poe-2' && segs.length >= 2;
-  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net') {
+  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net' || host === 'poe2build.com' || host === 'poe2.app') {
     allowed = (f === 'builds' || f === 'build') && segs.length >= 2;
   } else if (host === 'poeplanner.com') {
     allowed = (f === 'poe2' || f === 'b') && segs.length >= 2;
@@ -697,7 +711,7 @@ function normalizeExternalImportUrl(raw) {
     keepQuery = f === 'dataninfo';
   } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
     allowed = f === 'board' && s === 'poe2' && segs.length >= 3;
-  } else if (host === 'pathofexile.com') {
+  } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
     allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
   }
   if (!allowed) return null;

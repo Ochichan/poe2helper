@@ -198,10 +198,13 @@ function AffixPicker({
 export function PobItemEditor({ store, slotId, onClose }: Props) {
   const precise = store.pobPrecise;
   const activeSetIdx = activeGearSet(store.pob2State);
+  const baseSlot = POB_SLOT_OF_GEAR[slotId];
   const pobSlot =
     slotId === 'weapon' || slotId === 'offhand'
-      ? `${POB_SLOT_OF_GEAR[slotId]}${['', ' Swap', ' Set 3'][activeSetIdx - 1] ?? ''}`
-      : POB_SLOT_OF_GEAR[slotId];
+      ? `${baseSlot}${['', ' Swap', ' Set 3'][activeSetIdx - 1] ?? ''}`
+      : baseSlot;
+  const dbQuerySlot = pobSlot.endsWith(' Set 3') ? baseSlot : pobSlot;
+  const draftReqRef = useRef(0);
   useDismiss(true, onClose, '.pobx-modal');
 
   // Focus moves into the dialog, stays inside it while Tab is pressed, and returns to the opener.
@@ -276,7 +279,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     }))
       .then(({ all, equipped }) => {
         if (cancelled) return;
-        const fitting = all.filter((t) => t.slots.includes(pobSlot));
+        const fitting = all.filter((t) => t.slots.includes(pobSlot) || t.slots.includes(baseSlot));
         setTypes(fitting);
         // Default to the currently equipped item type.
         const worn = equipped.find((item) => item.slot === pobSlot)?.type;
@@ -287,7 +290,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [withBuild, pobSlot]);
+  }, [withBuild, pobSlot, baseSlot]);
 
   useEffect(() => {
     if (!itemType) return;
@@ -324,6 +327,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   useEffect(() => {
     if (tab !== 'craft' || !baseName) return;
     let cancelled = false;
+    const reqId = ++draftReqRef.current;
     setBusy(true);
     const timer = setTimeout(() => {
       withBuild((call) =>
@@ -342,12 +346,12 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
         }),
       )
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled || draftReqRef.current !== reqId) return;
           setDraft(res);
           setDraftError(null);
         })
-        .catch((err: unknown) => !cancelled && setDraftError(errorText(err)))
-        .finally(() => !cancelled && setBusy(false));
+        .catch((err: unknown) => !cancelled && draftReqRef.current === reqId && setDraftError(errorText(err)))
+        .finally(() => !cancelled && draftReqRef.current === reqId && setBusy(false));
     }, 120);
     return () => {
       cancelled = true;
@@ -360,17 +364,17 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
     let cancelled = false;
     const job =
       tab === 'unique'
-        ? withBuild((call) => call<{ uniques: PobUniqueEntry[] }>('uniques', { slot: pobSlot, limit: 400 })).then(
+        ? withBuild((call) => call<{ uniques: PobUniqueEntry[] }>('uniques', { slot: dbQuerySlot, limit: 400 })).then(
             (res) => !cancelled && setUniques(res.uniques),
           )
         : withBuild((call) =>
-            call<{ templates: PobRareTemplate[] }>('rareTemplates', { slot: pobSlot, limit: 400 }),
+            call<{ templates: PobRareTemplate[] }>('rareTemplates', { slot: dbQuerySlot, limit: 400 }),
           ).then((res) => !cancelled && setTemplates(res.templates));
     job.catch((err: unknown) => !cancelled && setDraftError(errorText(err)));
     return () => {
       cancelled = true;
     };
-  }, [tab, withBuild, pobSlot]);
+  }, [tab, withBuild, dbQuerySlot]);
 
   const draftRaw = draft?.raw ?? null;
   useEffect(() => {
@@ -396,23 +400,27 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   }, [withBuild, draftRaw, pobSlot, epoch]);
 
   const pickFromDb = (method: 'uniqueItem' | 'rareTemplate', key: string) => {
+    const reqId = ++draftReqRef.current;
     setBusy(true);
     withBuild((call) => call<PobCraftResult>(method, { name: key }))
       .then((res) => {
+        if (draftReqRef.current !== reqId) return;
         setDraft(res);
         setDraftError(null);
       })
-      .catch((err: unknown) => setDraftError(errorText(err)))
-      .finally(() => setBusy(false));
+      .catch((err: unknown) => draftReqRef.current === reqId && setDraftError(errorText(err)))
+      .finally(() => draftReqRef.current === reqId && setBusy(false));
   };
 
   const parsePasted = () => {
     const raw = pasteText.trim();
     if (!raw) return;
+    const reqId = ++draftReqRef.current;
     setBusy(true);
     const normalized = toPob2EnglishItemText(raw);
     withBuild((call) => call<PobCraftResult['parsed']>('parseItem', { raw: normalized }))
       .then((parsed) => {
+        if (draftReqRef.current !== reqId) return;
         if (!parsed.ok) {
           setDraft(null);
           setDraftError(parsed.error ?? 'PoB2가 이 텍스트를 아이템으로 읽지 못했습니다.');
@@ -421,17 +429,21 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
         setDraft({ raw: parsed.raw, parsed });
         setDraftError(null);
       })
-      .catch((err: unknown) => setDraftError(errorText(err)))
-      .finally(() => setBusy(false));
+      .catch((err: unknown) => draftReqRef.current === reqId && setDraftError(errorText(err)))
+      .finally(() => draftReqRef.current === reqId && setBusy(false));
   };
 
   const setRoll = (section: 'implicit' | 'explicit', lineIndex: number, roll: number) => {
     if (!draft) return;
+    const reqId = ++draftReqRef.current;
     withBuild((call) =>
       call<PobCraftResult>('setItemRolls', { raw: draft.raw, rolls: [{ section, lineIndex, roll }] }),
     )
-      .then((res) => setDraft(res))
-      .catch((err: unknown) => setDraftError(errorText(err)));
+      .then((res) => {
+        if (draftReqRef.current !== reqId) return;
+        setDraft(res);
+      })
+      .catch((err: unknown) => draftReqRef.current === reqId && setDraftError(errorText(err)));
   };
 
   const rankUniques = () => {
@@ -511,7 +523,14 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
       >
         <header className="pobx-modal-head">
           <div>
-            <h2 className="pobx-modal-title">PoB2 아이템 편집기 · {pobSlotKo(pobSlot)}</h2>
+            <h2 className="pobx-modal-title">
+              PoB2 아이템 편집기 · {pobSlotKo(pobSlot)}
+              {store.displayPrefs?.uiMode === 'simple' && (
+                <span className="tag tag-quiet" style={{ marginLeft: 8, fontSize: 11, verticalAlign: 1 }}>
+                  영문 고급
+                </span>
+              )}
+            </h2>
             <p className="pobx-muted">PoB2의 아이템 데이터로 만들고, 지금 빌드에 장착했을 때의 변화를 바로 계산합니다.</p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="편집기 닫기">
@@ -532,6 +551,8 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                   onClick={() => {
                     setTab(t.id);
                     setListQuery('');
+                    setDraftError(null);
+                    setSwapError(null);
                   }}
                 >
                   {t.labelKo}

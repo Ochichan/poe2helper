@@ -1,4 +1,6 @@
 import { GuideNotebook } from './GuideNotebook';
+import { currentResults } from '../engine/calculationEvidence';
+import { headlineDps, pobNum } from './build/pobFormat';
 import { guideInfo } from '../engine/guideRank';
 import { starterGoals, type StarterGoal } from '../ai/starterSimulation';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
@@ -111,6 +113,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   const [serverConnected, setServerConnected] = useState<boolean>(false);
   const [loadingServer, setLoadingServer] = useState<boolean>(false);
   const [localVotes, setLocalVotes] = useState<Record<string, boolean>>(loadLocalVotes);
+  const [serverVotedIds, setServerVotedIds] = useState<Record<string, boolean>>({});
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [detailComments, setDetailComments] = useState<CommunityCommentRecord[]>([]);
   const [localComments, setLocalComments] = useState<Record<string, CommunityCommentRecord[]>>(loadLocalComments);
@@ -125,6 +128,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   const [publishBudget, setPublishBudget] = useState<CommunityBudgetTier>('starter');
   const [forkedFromId, setForkedFromId] = useState<string | null>(null);
   const [publishBusy, setPublishBusy] = useState<boolean>(false);
+  const [shareLinkBusy, setShareLinkBusy] = useState<boolean>(false);
   const [lastCreatedShareUrl, setLastCreatedShareUrl] = useState<string | null>(null);
 
   // Creator 1-click publish package state
@@ -221,6 +225,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   );
 
   useEffect(() => {
+    setCommentDraft('');
     if (!selectedEntryId || selectedEntryId.startsWith('curated-')) {
       setDetailComments([]);
       return;
@@ -238,6 +243,30 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
       cancelled = true;
     };
   }, [selectedEntryId, store.serverUrl]);
+
+  useEffect(() => {
+    if (showPublishBox && !forkedFromId && store.pob2State?.buildName) {
+      setPublishTitle(store.pob2State.buildName);
+    }
+  }, [showPublishBox, forkedFromId, store.pob2State?.buildName]);
+
+  const resetAllFilters = () => {
+    setKindFilter('all');
+    setLeagueFilter('all');
+    setClassFilter('all');
+    setBudgetFilter('all');
+    setSearchQuery('');
+    setAuthor('');
+    setPatch('');
+    setDifficulty('');
+    setGoal('');
+  };
+  const hasActiveFilter =
+    kindFilter !== 'all' ||
+    leagueFilter !== 'all' ||
+    classFilter !== 'all' ||
+    budgetFilter !== 'all' ||
+    Boolean(searchQuery.trim() || author.trim() || patch.trim() || difficulty || goal);
 
   const creatorPackage = useMemo(() => {
     if (!store.pob2State || !store.pob2Report) return null;
@@ -271,6 +300,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
       setServerEntries((prev) =>
         prev.map((item) => (item.id === entry.id ? { ...item, votesCount: res.votesCount } : item)),
       );
+      setServerVotedIds((prev) => ({ ...prev, [entry.id]: Boolean(res.voted) }));
       store.pushToast('jade', res.voted ? '추천 반영 완료' : '추천 취소', entry.title);
     } catch (err) {
       store.pushToast('crimson', '추천 실패', err instanceof Error ? err.message : String(err));
@@ -368,6 +398,48 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
         store.pob2State.skills.find((s) => s.id === store.pob2State.activeSkillSetupId) ??
         store.pob2State.skills[0];
 
+      const precise = currentResults(store.pobPrecise?.view);
+      const precisePlayer = precise?.player ?? null;
+      const publishedMetrics = precisePlayer
+        ? {
+            dps: Math.round(headlineDps(precisePlayer, precise?.mainSkill.isMinion ? precise.minion : null).value ?? 0),
+            ehp: Math.round(pobNum(precisePlayer, 'TotalEHP') ?? 0),
+            life: Math.round(pobNum(precisePlayer, 'Life') ?? 0),
+            es: Math.round(pobNum(precisePlayer, 'EnergyShield') ?? 0),
+            eleResPct: Math.round(
+              Math.min(
+                pobNum(precisePlayer, 'FireResist') ?? 0,
+                pobNum(precisePlayer, 'ColdResist') ?? 0,
+                pobNum(precisePlayer, 'LightningResist') ?? 0,
+              ),
+            ),
+            chaosResPct: Math.round(pobNum(precisePlayer, 'ChaosResist') ?? 0),
+            physMaxHit: Math.round(pobNum(precisePlayer, 'PhysicalMaximumHitTaken') ?? 0),
+            eleMaxHit: Math.round(
+              Math.min(
+                pobNum(precisePlayer, 'FireMaximumHitTaken') ?? 0,
+                pobNum(precisePlayer, 'ColdMaximumHitTaken') ?? 0,
+                pobNum(precisePlayer, 'LightningMaximumHitTaken') ?? 0,
+              ),
+            ),
+            spirit: Math.round(pobNum(precisePlayer, 'Spirit') ?? 0),
+            completeDpsAvailable: true,
+          }
+        : store.pob2Report.calculation.completeDpsAvailable
+          ? {
+              dps: store.pob2Report.effectiveDps,
+              ehp: store.pob2Report.overallEhp,
+              life: store.pob2Report.totalLife,
+              es: store.pob2Report.totalEs,
+              eleResPct: store.pob2Report.eleResPct,
+              chaosResPct: store.pob2Report.chaosResPct,
+              physMaxHit: store.pob2Report.physMaxHit,
+              eleMaxHit: store.pob2Report.eleMaxHit,
+              spirit: store.pob2Report.totalSpirit,
+              completeDpsAvailable: true,
+            }
+          : { completeDpsAvailable: false };
+
       const res = await squadApi.createCommunityEntry(
         store.serverUrl,
         {
@@ -384,18 +456,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
           mainSkill: activeSetup?.nameKo ?? '',
           tags,
           budgetTier: publishBudget,
-          metrics: store.pob2Report.calculation.completeDpsAvailable ? {
-            dps: store.pob2Report.effectiveDps,
-            ehp: store.pob2Report.overallEhp,
-            life: store.pob2Report.totalLife,
-            es: store.pob2Report.totalEs,
-            eleResPct: store.pob2Report.eleResPct,
-            chaosResPct: store.pob2Report.chaosResPct,
-            physMaxHit: store.pob2Report.physMaxHit,
-            eleMaxHit: store.pob2Report.eleMaxHit,
-            spirit: store.pob2Report.totalSpirit,
-            completeDpsAvailable: store.pob2Report.calculation.completeDpsAvailable,
-          } : { completeDpsAvailable: false },
+          metrics: publishedMetrics,
           payload: {
             code: wlp2Code,
             pob2Code: pob2Code || wlp2Code,
@@ -422,11 +483,50 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   };
 
   const handleGenerateShareAndPackage = async () => {
-    if (!store.pob2State || !store.pob2Report) return;
+    if (!store.pob2State || !store.pob2Report || shareLinkBusy) return;
+    setShareLinkBusy(true);
+    try {
     const pob2Code = await encodePob2XmlCode(store.pob2State, store.pob2Bundle).catch(() => null);
     if (pob2Code) setPob2XmlSnippet(pob2Code);
     const activeSetup =
       store.pob2State.skills.find((s) => s.id === store.pob2State.activeSkillSetupId) ?? store.pob2State.skills[0];
+    const precise = currentResults(store.pobPrecise?.view);
+    const precisePlayer = precise?.player ?? null;
+    const shortMetrics = precisePlayer
+      ? {
+          dps: Math.round(headlineDps(precisePlayer, precise?.mainSkill.isMinion ? precise.minion : null).value ?? 0),
+          ehp: Math.round(pobNum(precisePlayer, 'TotalEHP') ?? 0),
+          life: Math.round(pobNum(precisePlayer, 'Life') ?? 0),
+          es: Math.round(pobNum(precisePlayer, 'EnergyShield') ?? 0),
+          eleResPct: Math.round(
+            Math.min(
+              pobNum(precisePlayer, 'FireResist') ?? 0,
+              pobNum(precisePlayer, 'ColdResist') ?? 0,
+              pobNum(precisePlayer, 'LightningResist') ?? 0,
+            ),
+          ),
+          chaosResPct: Math.round(pobNum(precisePlayer, 'ChaosResist') ?? 0),
+          maxHit: Math.round(
+            Math.min(
+              pobNum(precisePlayer, 'FireMaximumHitTaken') ?? 0,
+              pobNum(precisePlayer, 'ColdMaximumHitTaken') ?? 0,
+              pobNum(precisePlayer, 'LightningMaximumHitTaken') ?? 0,
+            ),
+          ),
+          completeDpsAvailable: true,
+        }
+      : store.pob2Report.calculation.completeDpsAvailable
+        ? {
+            dps: store.pob2Report.effectiveDps,
+            ehp: store.pob2Report.overallEhp,
+            life: store.pob2Report.totalLife,
+            es: store.pob2Report.totalEs,
+            eleResPct: store.pob2Report.eleResPct,
+            chaosResPct: store.pob2Report.chaosResPct,
+            maxHit: store.pob2Report.eleMaxHit,
+            completeDpsAvailable: true,
+          }
+        : { completeDpsAvailable: false };
     const url = await store.createPublicShortLink(
       'build',
       store.pob2State.buildName,
@@ -441,18 +541,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
         ascendancyId: store.pob2State.ascendancyId,
         ascendancyKo: formatAscendancyKo(store.pob2State.ascendancyId),
         mainSkill: activeSetup?.nameKo ?? '',
-        metrics: store.pob2Report.calculation.completeDpsAvailable
-          ? {
-              dps: store.pob2Report.effectiveDps,
-              ehp: store.pob2Report.overallEhp,
-              life: store.pob2Report.totalLife,
-              es: store.pob2Report.totalEs,
-              eleResPct: store.pob2Report.eleResPct,
-              chaosResPct: store.pob2Report.chaosResPct,
-              maxHit: store.pob2Report.eleMaxHit,
-              completeDpsAvailable: true,
-            }
-          : { completeDpsAvailable: false },
+        metrics: shortMetrics,
         gear: Object.values(store.pob2State.gear)
           .filter((g) => g.nameKo && g.nameKo !== '비움')
           .map((g) => ({
@@ -465,6 +554,9 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
       },
     );
     if (url) setLastCreatedShareUrl(url);
+    } finally {
+      setShareLinkBusy(false);
+    }
   };
 
   const handleCopyMarkdownPackage = async () => {
@@ -656,6 +748,11 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
               <option value="views">조회수순</option>
               <option value="dps">표시 DPS순</option>
             </select>
+            {hasActiveFilter && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={resetAllFilters}>
+                필터 초기화
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -729,10 +826,11 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                 <button
                   type="button"
                   className="btn btn-sm"
+                  disabled={shareLinkBusy}
                   onClick={() => void handleGenerateShareAndPackage()}
                 >
                   <Share2 size={13} />
-                  웹 프리뷰(/b/...) + 패키지 생성
+                  {shareLinkBusy ? '공유 링크 생성 중…' : '웹 프리뷰(/b/...) + 패키지 생성'}
                 </button>
               </div>
               {lastCreatedShareUrl && (
@@ -804,8 +902,13 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
 
           <div>
             {mergedEntries.length === 0 ? (
-              <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-                조건에 맞는 커뮤니티 항목이 없습니다. 필터를 초기화해 보세요.
+              <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, display: 'grid', gap: 10, justifyItems: 'center' }}>
+                <span>조건에 맞는 커뮤니티 항목이 없습니다. 필터를 초기화해 보세요.</span>
+                {hasActiveFilter && (
+                  <button type="button" className="btn btn-sm btn-primary" onClick={resetAllFilters}>
+                    필터 초기화
+                  </button>
+                )}
               </div>
             ) : (
               mergedEntries.map((entry) => {
@@ -879,7 +982,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
                           type="button"
-                          className={`btn btn-sm ${localVotes[entry.id] ? 'btn-primary' : ''}`}
+                          className={`btn btn-sm ${(entry.isCurated ? localVotes[entry.id] : serverVotedIds[entry.id]) ? 'btn-primary' : ''}`}
+                          aria-pressed={Boolean(entry.isCurated ? localVotes[entry.id] : serverVotedIds[entry.id])}
                           onClick={() => void handleVote(entry)}
                           aria-label={`${entry.title} 추천`}
                         >
@@ -1010,6 +1114,12 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                     placeholder="빌드 피드백·질문 댓글 (최대 500자)"
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                        e.preventDefault();
+                        void handleSubmitComment();
+                      }
+                    }}
                   />
                   <button
                     type="button"

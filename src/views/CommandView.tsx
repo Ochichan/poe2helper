@@ -128,7 +128,12 @@ export function CommandView({ store }: CommandViewProps) {
   };
 
   const handleConfirmClaim = (id: string) => {
-    store.claimCommander(id, Number(claimGold) || 0, Number(claimEx) || 0, claimNote.trim() || '파견 전리품 수령');
+    store.claimCommander(
+      id,
+      Math.max(0, Number(claimGold) || 0),
+      Math.max(0, Number(claimEx) || 0),
+      claimNote.trim() || '파견 전리품 수령',
+    );
     setClaimingId(null);
   };
 
@@ -552,7 +557,7 @@ export function CommandView({ store }: CommandViewProps) {
                 onClick={() => store.setActiveView('shop')}
               >
                 <ShoppingBag size={13} />
-                AI 상점
+                장비 쇼핑
               </button>
               <button
                 type="button"
@@ -606,12 +611,13 @@ export function CommandView({ store }: CommandViewProps) {
                     최대 화폐 (엑잘)
                     <input
                       type="number"
+                      min={0}
                       className="input num"
                       value={activeTradePreset.maxExaltPrice}
                       onChange={(e) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          maxExaltPrice: Number(e.target.value) || 0,
+                          maxExaltPrice: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
                     />
@@ -620,12 +626,13 @@ export function CommandView({ store }: CommandViewProps) {
                     최소 가중 합계
                     <input
                       type="number"
+                      min={0}
                       className="input num"
                       value={activeTradePreset.minWeightedSum}
                       onChange={(e) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          minWeightedSum: Number(e.target.value) || 0,
+                          minWeightedSum: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
                     />
@@ -840,7 +847,9 @@ export function CommandView({ store }: CommandViewProps) {
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">시간당 순수익</span>
-                <span className="kpi-value gold num">{tradeLedgerSummary.exPerHour.toLocaleString()} 엑잘/시간</span>
+                <span className={`kpi-value num ${tradeLedgerSummary.exPerHour < 0 ? 'crimson' : 'gold'}`}>
+                  {tradeLedgerSummary.exPerHour.toLocaleString()} 엑잘/시간
+                </span>
                 <span className="kpi-meta">
                   {tradeLedgerSummary.divPerHour !== null ? `${tradeLedgerSummary.divPerHour} 디바인/시간` : `${tradeLedgerSummary.sessionDurationHours}시간`}
                 </span>

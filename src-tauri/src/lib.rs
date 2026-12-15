@@ -788,6 +788,23 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
         })
 }
 
+fn is_pobb_segment(segment: &str) -> bool {
+    (1..=48).contains(&segment.len())
+        && !segment.starts_with('.')
+        && !segment.ends_with('.')
+        && !segment.contains("..")
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+fn is_rentry_slug(segment: &str) -> bool {
+    (2..=64).contains(&segment.len())
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
 fn is_short_id_segment(segment: &str) -> bool {
     (4..=32).contains(&segment.len())
         && segment
@@ -878,22 +895,51 @@ fn guide_url(input: &str) -> Option<url::Url> {
             let ok = matches!(first_lower.as_str(), "builds" | "pob") && segments.len() >= 2;
             (ok, false)
         }
-        "pobb.in" | "www.pobb.in" => {
-            let ok = match segments.len() {
-                1 => true,
-                2 => matches!(second_lower.as_deref(), Some("raw" | "pob" | "xml")),
-                3 => first_lower == "u",
-                4 => {
-                    first_lower == "u"
-                        && matches!(
-                            segments[3].to_ascii_lowercase().as_str(),
-                            "raw" | "pob" | "xml"
-                        )
-                }
-                _ => false,
-            };
-            (ok, false)
-        }
+        "pobb.in" | "www.pobb.in" => match segments.len() {
+            1 if is_pobb_segment(segments[0]) => {
+                return url::Url::parse(&format!("https://pobb.in/{}/raw", segments[0])).ok();
+            }
+            2 if is_pobb_segment(segments[0])
+                && matches!(second_lower.as_deref(), Some("raw" | "pob" | "xml")) =>
+            {
+                return url::Url::parse(&format!("https://pobb.in/{}/raw", segments[0])).ok();
+            }
+            3 if first_lower == "u"
+                && is_pobb_segment(segments[1])
+                && is_pobb_segment(segments[2]) =>
+            {
+                return url::Url::parse(&format!(
+                    "https://pobb.in/u/{}/{}/raw",
+                    segments[1], segments[2]
+                ))
+                .ok();
+            }
+            4 if first_lower == "u"
+                && is_pobb_segment(segments[1])
+                && is_pobb_segment(segments[2])
+                && matches!(
+                    segments[3].to_ascii_lowercase().as_str(),
+                    "raw" | "pob" | "xml"
+                ) =>
+            {
+                return url::Url::parse(&format!(
+                    "https://pobb.in/u/{}/{}/raw",
+                    segments[1], segments[2]
+                ))
+                .ok();
+            }
+            _ => (false, false),
+        },
+        "pob.gg" | "www.pob.gg" => (
+            (segments.len() == 1 && is_short_id_segment(segments[0]))
+                || (segments.len() == 2
+                    && first_lower == "raw"
+                    && is_short_id_segment(segments[1]))
+                || (segments.len() == 2
+                    && is_short_id_segment(segments[0])
+                    && matches!(second_lower.as_deref(), Some("raw" | "pob" | "xml"))),
+            false,
+        ),
         "pob.party" | "www.pob.party" => (
             matches!(first_lower.as_str(), "share" | "raw")
                 && segments.len() == 2
@@ -912,11 +958,29 @@ fn guide_url(input: &str) -> Option<url::Url> {
             false,
         ),
         "pastebin.com" | "www.pastebin.com" => {
-            let ok = (segments.len() == 1 && (6..=16).contains(&segments[0].len()))
-                || (segments.len() == 2
-                    && first_lower == "raw"
-                    && (6..=16).contains(&segments[1].len()));
-            (ok, false)
+            let id = match segments.len() {
+                1 => Some(segments[0]),
+                2 if first_lower == "raw" => Some(segments[1]),
+                _ => None,
+            };
+            if let Some(id) = id.filter(|id| {
+                (6..=16).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+            }) {
+                return url::Url::parse(&format!("https://pastebin.com/raw/{id}")).ok();
+            }
+            (false, false)
+        }
+        "rentry.co" | "www.rentry.co" | "rentry.org" | "www.rentry.org" => {
+            let slug = match segments.len() {
+                1 => Some(segments[0]),
+                2 if second_lower.as_deref() == Some("raw") => Some(segments[0]),
+                _ => None,
+            };
+            if let Some(slug) = slug.filter(|slug| is_rentry_slug(slug)) {
+                let canonical_host = host.strip_prefix("www.").unwrap_or(host.as_str());
+                return url::Url::parse(&format!("https://{canonical_host}/{slug}/raw")).ok();
+            }
+            (false, false)
         }
         "gist.github.com" => {
             if segments.len() >= 2
@@ -983,7 +1047,8 @@ fn guide_url(input: &str) -> Option<url::Url> {
         "icy-veins.com" | "www.icy-veins.com" => {
             (first_lower == "poe-2" && segments.len() >= 2, false)
         }
-        "poe2builds.cc" | "www.poe2builds.cc" | "poe2builds.net" | "www.poe2builds.net" => (
+        "poe2builds.cc" | "www.poe2builds.cc" | "poe2builds.net" | "www.poe2builds.net"
+        | "poe2build.com" | "www.poe2build.com" | "poe2.app" | "www.poe2.app" => (
             matches!(first_lower.as_str(), "builds" | "build") && segments.len() >= 2,
             false,
         ),
@@ -1004,7 +1069,10 @@ fn guide_url(input: &str) -> Option<url::Url> {
                 && segments.len() >= 3,
             false,
         ),
-        "pathofexile.com" | "www.pathofexile.com" => (
+        "pathofexile.com"
+        | "www.pathofexile.com"
+        | "poe.kakaogames.com"
+        | "www.poe.kakaogames.com" => (
             first_lower == "forum"
                 && second_lower.as_deref() == Some("view-thread")
                 && segments.len() >= 3
@@ -1606,6 +1674,38 @@ mod guide_tests {
                 .unwrap()
                 .as_str(),
             "https://maxroll.gg/poe2/api/pob/abc12345"
+        );
+        assert_eq!(
+            guide_url("https://rentry.co/poe2spark").unwrap().as_str(),
+            "https://rentry.co/poe2spark/raw"
+        );
+        assert_eq!(
+            guide_url("https://pob.gg/abc12345").unwrap().as_str(),
+            "https://pob.gg/abc12345"
+        );
+        assert_eq!(
+            guide_url("https://pob.gg/abc12345/raw").unwrap().as_str(),
+            "https://pob.gg/abc12345/raw"
+        );
+        assert_eq!(
+            guide_url("https://pobb.in/AbCd1234").unwrap().as_str(),
+            "https://pobb.in/AbCd1234/raw"
+        );
+        assert_eq!(
+            guide_url("https://poe.kakaogames.com/forum/view-thread/12345")
+                .unwrap()
+                .as_str(),
+            "https://poe.kakaogames.com/forum/view-thread/12345"
+        );
+        assert_eq!(
+            guide_url("https://poe2build.com/builds/spark")
+                .unwrap()
+                .as_str(),
+            "https://poe2build.com/builds/spark"
+        );
+        assert_eq!(
+            guide_url("https://poe2.app/builds/spark").unwrap().as_str(),
+            "https://poe2.app/builds/spark"
         );
         for invalid in [
             "http://maxroll.gg/poe2/test",

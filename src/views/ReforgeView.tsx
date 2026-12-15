@@ -36,8 +36,22 @@ import { CraftProgramBuilder } from '../components/CraftProgramBuilder';
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
 const TITLES = {
-  appraise: '아이템 감정 · 시세 확인', market: '이코노미 시세 · 환산 · 목표가 알림',
+  appraise: '아이템 감정 · 시세 확인', market: '실시간 시세 · 환산 · 목표가 알림',
   bridge: '한-영 용어 사전 · 제작 도감', db: '제작 옵션 도감', craft: '제작 시뮬레이터',
+};
+
+const MISSING_MARKET_LABELS_KO: Record<string, string> = {
+  Forgemarks: '단조 각인',
+  PrecursorTablets: '선구자 석판',
+  Tablets: '석판',
+  UniqueRelics: '고유 유물',
+  Relics: '성역 유물',
+  Alloys: '베리시움 · 합금',
+  UniqueWeapons: '고유 무기',
+  UniqueArmours: '고유 방어구',
+  UniqueAccessories: '고유 장신구',
+  UniqueFlasks: '고유 플라스크',
+  UniqueJewels: '고유 주얼',
 };
 
 interface ReforgeViewProps {
@@ -97,6 +111,9 @@ export function ReforgeView({ store }: ReforgeViewProps) {
   useEffect(() => {
     if (subTab === 'craft') setSimOpened(true);
   }, [subTab]);
+  useEffect(() => {
+    setMarketPage(1);
+  }, [store.selectedLeague, marketSort]);
 
   // GGG 3.30.0 Compliant: Manual 1-click single-shot clipboard read
   const handlePasteFromClipboard = async () => {
@@ -644,7 +661,8 @@ export function ReforgeView({ store }: ReforgeViewProps) {
         <>
           {store.marketRates.missingMarkets?.length ? (
             <p className="panel-hint" role="status">
-              일부 시세를 받지 못했습니다. 추가 시세 조회로 다시 시도하세요. ({store.marketRates.missingMarkets.join(', ')})
+              일부 시세를 받지 못했습니다. 추가 시세 조회로 다시 시도하세요. (
+              {store.marketRates.missingMarkets.map((k) => MISSING_MARKET_LABELS_KO[k] ?? k).join(', ')})
             </p>
           ) : null}
           <div className="quiet-toolbar">
@@ -1002,20 +1020,23 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         style={{ minWidth: 68 }}
                         value={alertTargetEx}
                         aria-label="목표 엑잘 가격"
-                        onChange={(e) => setAlertTargetEx(Number(e.target.value) || 0)}
+                        onChange={(e) => setAlertTargetEx(Math.max(0, Number(e.target.value) || 0))}
                       />
                       <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>엑잘</span>
                     </div>
                     <button
                       type="button"
                       className="btn btn-sm"
+                      disabled={alertTargetEx <= 0}
+                      title={alertTargetEx <= 0 ? '목표 가격은 1 엑잘 이상 입력해 주세요.' : undefined}
                       onClick={() => {
                         const target = store.marketRates.items.find((i) => i.id === alertItemId);
-                        if (target) store.addPriceAlert(target.id, target.nameKo, alertDirection, alertTargetEx);
+                        if (target && alertTargetEx > 0) store.addPriceAlert(target.id, target.nameKo, alertDirection, alertTargetEx);
                       }}
                     >
                       추가

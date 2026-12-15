@@ -247,11 +247,15 @@
   font-size: 13px;
   color: var(--text-secondary);
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .telemetry-pill strong {
   color: var(--text-primary);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .telemetry-pill-btn {
@@ -280,6 +284,7 @@
   align-items: center;
   gap: 8px;
   position: relative;
+  flex-shrink: 0;
 }
 
 .topbar-btn {
@@ -968,7 +973,7 @@
 
 .commander-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -980,6 +985,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .commander-card.ready,
@@ -1690,8 +1696,22 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.modal-card > .panel-header,
+.modal-card > .panel-footer {
+  flex-shrink: 0;
+}
+
+.modal-card > .panel-body,
+.modal-card > form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .popover-card {
@@ -2695,6 +2715,13 @@
 
   .popover-card {
     width: min(360px, calc(100vw - var(--rail-width) - 28px));
+    max-width: calc(100vw - 24px);
+  }
+
+  .popover-card-left {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - var(--rail-width) - 24px);
   }
 }
 
@@ -2716,7 +2743,7 @@
   }
 }
 
-@media (min-width: 901px) and (max-width: 1340px) {
+@media (min-width: 901px) and (max-width: 1480px) {
   .app-topbar {
     gap: 8px;
   }
@@ -2837,8 +2864,27 @@
   }
 
   .topbar-telemetry > .telemetry-divider,
-  .topbar-telemetry > .telemetry-pill.num {
+  .topbar-telemetry > .telemetry-pill.num,
+  .topbar-actions > .telemetry-divider {
     display: none;
+  }
+
+  .topbar-import-btn {
+    padding: 0 8px;
+  }
+
+  .topbar-import-btn > span {
+    display: none;
+  }
+
+  .popover-card,
+  .popover-card-left {
+    position: fixed;
+    top: calc(var(--topbar-height) + 6px);
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: calc(100vw - 20px);
   }
 
   .topbar-btn-quiet {
@@ -3966,6 +4012,7 @@ button.starter-row:hover { background: var(--bg-hover); }
   pointer-events: auto;
   width: min(100vw, clamp(460px, 34vw, 740px));
   height: 100vh;
+  height: 100dvh;
   background: var(--bg-surface);
   border-left: 1px solid var(--gold-border);
   box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
@@ -6343,6 +6390,7 @@ summary.pobx-notice-title {
 .version-pill-left {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
 }
 
 .version-pill-tag {

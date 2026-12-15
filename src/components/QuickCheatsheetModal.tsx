@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { BookOpen, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { BossSurvivalCheatsheetPanel } from './BossSurvivalCheatsheetPanel';
+import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
 interface QuickCheatsheetModalProps {
@@ -22,16 +23,8 @@ const TABS: Array<{ id: QuickTab; labelKo: string }> = [
 export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetModalProps) {
   const [tab, setTab] = useState<QuickTab>('shortcuts');
   const modalRef = useRef<HTMLDivElement | null>(null);
+  useDismiss(open, onClose, null);
   useModalFocus(open, modalRef);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && !ev.isComposing) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -68,7 +61,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
         className="panel"
         style={{
           width: 'min(920px, 96vw)',
-          maxHeight: '86vh',
+          maxHeight: '86dvh',
           display: 'grid',
           gridTemplateRows: 'auto auto 1fr',
           overflow: 'hidden',
@@ -101,13 +94,22 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           role="tablist"
           aria-label="퀵 치트시트 항목"
           style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            e.preventDefault();
+            const idx = TABS.findIndex((t) => t.id === tab);
+            const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % TABS.length : (idx - 1 + TABS.length) % TABS.length;
+            setTab(TABS[nextIdx].id);
+          }}
         >
           {TABS.map((t) => (
             <button
               key={t.id}
+              id={`quick-cheat-tab-${t.id}`}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
+              aria-controls="quick-cheat-tabpanel"
               className={`btn btn-sm ${tab === t.id ? 'btn-primary' : ''}`}
               onClick={() => setTab(t.id)}
             >
@@ -116,7 +118,12 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           ))}
         </div>
 
-        <div style={{ padding: 14, overflowY: 'auto', display: 'grid', gap: 12 }}>
+        <div
+          id="quick-cheat-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`quick-cheat-tab-${tab}`}
+          style={{ padding: 14, overflowY: 'auto', display: 'grid', gap: 12 }}
+        >
           {tab === 'bosses' ? (
             <BossSurvivalCheatsheetPanel store={store} compact />
           ) : sheetForTab ? (

@@ -278,16 +278,20 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
             </span>
           ))}
         </div>
-        {store.deathAnalysis.findings.length > 0 && (
-          <div className="sub-card" style={{ padding: 10 }} role="note" aria-label="현재 빌드와 맵 위험 예고">
-            <strong>입장 전 위험 예고</strong>
-            {store.deathAnalysis.findings.slice(0, 2).map((finding) => (
-              <p key={finding.id} className="panel-hint" style={{ margin: '5px 0 0' }}>
-                {finding.titleKo} · {finding.detailKo}
-              </p>
-            ))}
-          </div>
-        )}
+        {(() => {
+          const activeFindings = store.deathAnalysis.findings.filter((f) => f.id !== 'empty');
+          if (activeFindings.length === 0) return null;
+          return (
+            <div className="sub-card" style={{ padding: 10 }} role="note" aria-label="현재 빌드와 맵 위험 예고">
+              <strong>입장 전 위험 예고</strong>
+              {activeFindings.slice(0, 2).map((finding) => (
+                <p key={finding.id} className="panel-hint" style={{ margin: '5px 0 0' }}>
+                  {finding.titleKo} · {finding.detailKo}
+                </p>
+              ))}
+            </div>
+          );
+        })()}
         {!selected && (
           <div className="empty-state-box">
             <strong>아직 기록된 지도 사냥 회차가 없습니다</strong>
@@ -320,7 +324,11 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   min={1}
                   max={18}
                   value={selected.tier}
-                  onChange={(event) => store.updateMapRun(selected.id, { tier: Number(event.target.value) })}
+                  onChange={(event) =>
+                    store.updateMapRun(selected.id, {
+                      tier: Math.max(1, Math.min(18, Math.trunc(Number(event.target.value)) || 1)),
+                    })
+                  }
                 />
               </label>
               <label className="calc-field">
@@ -331,7 +339,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   min={0}
                   value={selected.durationSec}
                   onChange={(event) =>
-                    store.updateMapRun(selected.id, { durationSec: Number(event.target.value) })
+                    store.updateMapRun(selected.id, { durationSec: Math.max(0, Number(event.target.value) || 0) })
                   }
                 />
               </label>
@@ -343,7 +351,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   min={0}
                   value={selected.hideoutBeforeSec}
                   onChange={(event) =>
-                    store.updateMapRun(selected.id, { hideoutBeforeSec: Number(event.target.value) })
+                    store.updateMapRun(selected.id, { hideoutBeforeSec: Math.max(0, Number(event.target.value) || 0) })
                   }
                 />
               </label>
@@ -354,7 +362,9 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   type="number"
                   min={0}
                   value={selected.deaths}
-                  onChange={(event) => store.updateMapRun(selected.id, { deaths: Number(event.target.value) })}
+                  onChange={(event) =>
+                    store.updateMapRun(selected.id, { deaths: Math.max(0, Math.trunc(Number(event.target.value)) || 0) })
+                  }
                 />
               </label>
               <button
@@ -386,12 +396,20 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">평가 순이익</span>
-                <span className="kpi-value jade">{summary.estimatedNetEx} 엑잘</span>
-                <span className="kpi-meta">준비 포함 시간당 {summary.estimatedPerHourEx ?? '집계 전'} 엑잘</span>
+                <span className={`kpi-value ${summary.estimatedNetEx < 0 ? 'crimson' : 'jade'}`}>
+                  {summary.estimatedNetEx} 엑잘
+                </span>
+                <span className="kpi-meta">
+                  {summary.estimatedPerHourEx !== null
+                    ? `준비 포함 시간당 ${summary.estimatedPerHourEx} 엑잘`
+                    : '사냥 시간 기록 후 집계'}
+                </span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">실현 순이익</span>
-                <span className="kpi-value gold">{summary.realizedNetEx} 엑잘</span>
+                <span className={`kpi-value ${summary.realizedNetEx < 0 ? 'crimson' : 'gold'}`}>
+                  {summary.realizedNetEx} 엑잘
+                </span>
                 <span className="kpi-meta">판매 확정액만 합산</span>
               </div>
               <div className="metric-cell">
@@ -441,7 +459,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                         min={0.01}
                         step="any"
                         value={costQty}
-                        onChange={(event) => setCostQty(Number(event.target.value))}
+                        onChange={(event) => setCostQty(Math.max(0, Number(event.target.value) || 0))}
                         aria-label="투자 수량"
                       />
                     </label>
@@ -453,11 +471,17 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                         min={0}
                         step="any"
                         value={costPrice}
-                        onChange={(event) => setCostPrice(Number(event.target.value))}
+                        onChange={(event) => setCostPrice(Math.max(0, Number(event.target.value) || 0))}
                         aria-label="투자 개당 엑잘"
                       />
                     </label>
-                    <button type="button" className="btn btn-sm" onClick={addCost}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!costName.trim() || costQty <= 0}
+                      title={!costName.trim() ? '투자 항목 이름을 입력해 주세요.' : undefined}
+                      onClick={addCost}
+                    >
                       <Plus size={12} /> 추가
                     </button>
                   </div>
@@ -518,7 +542,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                         min={0.01}
                         step="any"
                         value={lootQty}
-                        onChange={(event) => setLootQty(Number(event.target.value))}
+                        onChange={(event) => setLootQty(Math.max(0, Number(event.target.value) || 0))}
                         aria-label="전리품 수량"
                       />
                     </label>
@@ -531,7 +555,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                         step="any"
                         value={lootPrice ?? ''}
                         onChange={(event) =>
-                          setLootPrice(event.target.value === '' ? null : Number(event.target.value))
+                          setLootPrice(event.target.value === '' ? null : Math.max(0, Number(event.target.value) || 0))
                         }
                         placeholder="선택"
                       />
@@ -545,12 +569,18 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                         step="any"
                         value={lootSale ?? ''}
                         onChange={(event) =>
-                          setLootSale(event.target.value === '' ? null : Number(event.target.value))
+                          setLootSale(event.target.value === '' ? null : Math.max(0, Number(event.target.value) || 0))
                         }
                         placeholder="선택"
                       />
                     </label>
-                    <button type="button" className="btn btn-sm" onClick={addLoot}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!lootName.trim() || lootQty <= 0}
+                      title={!lootName.trim() ? '전리품 이름을 입력해 주세요.' : undefined}
+                      onClick={addLoot}
+                    >
                       <Plus size={12} /> 추가
                     </button>
                   </div>
@@ -604,8 +634,8 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
               {strategySummary.map((row) => (
                 <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <span>{row.label}</span>
-                  <span className="num">
-                    표본 {row.samples}회 · 시간당 {row.perHour ?? '집계 전'} 엑잘
+                  <span className="num" style={{ color: row.perHour !== null && row.perHour < 0 ? 'var(--crimson)' : undefined }}>
+                    표본 {row.samples}회 · {row.perHour !== null ? `시간당 ${row.perHour} 엑잘` : '시간 기록 후 집계'}
                   </span>
                 </div>
               ))}

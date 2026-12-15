@@ -1021,7 +1021,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   return (
                     <div className="empty-state-box" style={{ width: '100%' }}>
                       <strong>정신력 오라 · 버프 스킬이 아직 없습니다</strong>
-                      <span>위 [스킬 추가] 후 &quot;정신력 포함&quot;을 체크하면 오라·전령 스킬을 추가해 빠르게 켜고 끌 수 있습니다.</span>
+                      <span>위 [정신력 버프 추가] 또는 [스킬 그룹 추가] 버튼으로 오라·전령 스킬을 추가해 빠르게 켜고 끌 수 있습니다.</span>
                     </div>
                   );
                 }

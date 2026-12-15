@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Skull, Trash2 } from 'lucide-react';
 import { deathContentLabel, guessDeathContent } from '../engine/cheatsheetEngine';
+import { currentResults } from '../engine/calculationEvidence';
+import { pobNum } from './build/pobFormat';
 import type { AppStore } from '../store/useAppStore';
 import {
   DAMAGE_KINDS,
@@ -25,6 +27,7 @@ const LOG_PAGE_SIZE = 10;
 
 export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
   const [note, setNote] = useState('');
+  const [zoneDraft, setZoneDraft] = useState('');
   const [modIds, setModIds] = useState<string[]>([]);
   const [contentId, setContentId] = useState<string>('auto');
   const [showAll, setShowAll] = useState(false);
@@ -56,6 +59,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
 
   const resetForm = () => {
     setNote('');
+    setZoneDraft('');
     setModIds([]);
     setContentId('auto');
   };
@@ -64,6 +68,7 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
     store.addDeathLog(type, note.trim(), {
       contentId: contentId === 'auto' ? undefined : contentId,
       modIds,
+      zone: zoneDraft.trim() || undefined,
     });
     resetForm();
   };
@@ -118,38 +123,40 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                     <div
                       key={entry.id}
                       className="death-pending-row"
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={isTarget}
                       style={{
-                        cursor: 'pointer',
                         background: isTarget ? 'var(--gold-dim)' : undefined,
                         borderRadius: 5,
                         padding: '4px 6px',
                       }}
-                      onClick={() => setSelectedPendingId(entry.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedPendingId(entry.id);
-                        }
-                      }}
                     >
-                      <span className="mono">{entry.timestamp}</span>
-                      <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {entry.zone}
-                        {isTarget && <span className="tag tag-gold">분류 대상</span>}
-                      </span>
-                      <span className="meta-chip">{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
+                      <button
+                        type="button"
+                        aria-pressed={isTarget}
+                        onClick={() => setSelectedPendingId(entry.id)}
+                        style={{
+                          display: 'contents',
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'inherit',
+                          font: 'inherit',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span className="mono" style={{ cursor: 'pointer' }}>{entry.timestamp}</span>
+                        <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', cursor: 'pointer' }}>
+                          {entry.zone}
+                          {isTarget && <span className="tag tag-gold">분류 대상</span>}
+                        </span>
+                        <span className="meta-chip" style={{ cursor: 'pointer' }}>{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
+                      </button>
                       <button
                         type="button"
                         className="pin-btn"
                         aria-label={`${entry.timestamp} ${entry.zone} 사망 기록 삭제`}
                         title="기록 삭제"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          store.deleteDeathLog(entry.id);
-                        }}
+                        onClick={() => store.deleteDeathLog(entry.id)}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -173,6 +180,17 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                   ))}
                 </select>
               </label>
+              {!activePending && (
+                <label className="calc-field" style={{ flex: '0 0 160px' }}>
+                  구역 (선택)
+                  <input
+                    className="input"
+                    placeholder={store.currentZone === '로그 감시 대기 중' ? '예: T15 균열 보스' : store.currentZone}
+                    value={zoneDraft}
+                    onChange={(e) => setZoneDraft(e.target.value)}
+                  />
+                </label>
+              )}
               <label className="calc-field" style={{ flex: 1 }}>
                 메모
                 <input
@@ -228,9 +246,24 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
           <div className="panel-header">
             <h2 className="panel-title">취약점 진단</h2>
             <span className="panel-hint">
-              {store.pob2Report?.calculation.completeDpsAvailable
-                ? `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`
-                : store.pob2Report ? '현재 1.0 빌드 방어 수치는 검증 범위 외' : '빌드 데이터를 불러오는 중'}
+              {(() => {
+                const precisePlayer = currentResults(store.pobPrecise?.view)?.player;
+                if (precisePlayer) {
+                  const minEle = Math.round(
+                    Math.min(
+                      pobNum(precisePlayer, 'FireResist') ?? 0,
+                      pobNum(precisePlayer, 'ColdResist') ?? 0,
+                      pobNum(precisePlayer, 'LightningResist') ?? 0,
+                    ),
+                  );
+                  const chaos = Math.round(pobNum(precisePlayer, 'ChaosResist') ?? 0);
+                  return `PoB2 정밀 · 원소 저항 ${minEle}% · 카오스 저항 ${chaos}%`;
+                }
+                if (store.pob2Report?.calculation.completeDpsAvailable) {
+                  return `현재 빌드 원소 저항 ${store.pob2Report.eleResPct}% · 카오스 저항 ${store.pob2Report.chaosResPct}%`;
+                }
+                return store.pob2Report ? '1.0 정밀 계산 대기 (PoB2 엔진 연결 시 표시)' : '빌드 데이터를 불러오는 중';
+              })()}
             </span>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

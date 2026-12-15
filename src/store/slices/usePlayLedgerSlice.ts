@@ -51,39 +51,57 @@ export function usePlayLedgerSlice({
   pushToast,
 }: UsePlayLedgerSliceParams) {
   const [commanders, setCommanders] = useState<CommanderSlot[]>(() =>
-    normalizeCommanders(saved.commanders ?? createCleanCommanders(), Date.now()),
+    normalizeCommanders(Array.isArray(saved.commanders) ? saved.commanders : createCleanCommanders(), Date.now()),
   );
-  const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(saved.ledger ?? []);
-  const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(saved.fortressGoldReserve ?? 0);
+  const [ledger, setLedger] = useState<DispatchLedgerEntry[]>(Array.isArray(saved.ledger) ? saved.ledger : []);
+  const [fortressGoldReserve, setFortressGoldReserve] = useState<number>(
+    typeof saved.fortressGoldReserve === 'number' && Number.isFinite(saved.fortressGoldReserve)
+      ? Math.max(0, saved.fortressGoldReserve)
+      : 0,
+  );
   const [troopCounters] = useState(TROOP_COUNTER_MATRIX);
 
   const [campaignSteps, setCampaignSteps] = useState<CampaignRewardStep[]>(
-    mergeCampaignProgress(saved.campaignSteps),
+    mergeCampaignProgress(Array.isArray(saved.campaignSteps) ? saved.campaignSteps : undefined),
   );
-  const [campaignSessions, setCampaignSessions] = useState<CampaignSessionRecord[]>(saved.campaignSessions ?? []);
-  const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(saved.mapRuns ?? []);
+  const [campaignSessions, setCampaignSessions] = useState<CampaignSessionRecord[]>(
+    Array.isArray(saved.campaignSessions) ? saved.campaignSessions : [],
+  );
+  const [mapRuns, setMapRuns] = useState<MapRunRecord[]>(Array.isArray(saved.mapRuns) ? saved.mapRuns : []);
   const [mapRunPlan, setMapRunPlan] = useState<MapRunPlan>(
-    saved.mapRunPlan ?? {
-      id: 'next-run',
-      name: '다음 회차',
-      costs: [],
-      strategyTags: [],
-      note: '',
-      updatedAt: '',
-    },
+    saved.mapRunPlan && typeof saved.mapRunPlan === 'object'
+      ? saved.mapRunPlan
+      : {
+          id: 'next-run',
+          name: '다음 회차',
+          costs: [],
+          strategyTags: [],
+          note: '',
+          updatedAt: '',
+        },
   );
-  const [mapRunPlanPresets, setMapRunPlanPresets] = useState<MapRunPlan[]>(saved.mapRunPlanPresets ?? []);
+  const [mapRunPlanPresets, setMapRunPlanPresets] = useState<MapRunPlan[]>(
+    Array.isArray(saved.mapRunPlanPresets) ? saved.mapRunPlanPresets : [],
+  );
   // Track post-load runs whose deaths are already counted in sessionDeaths.
   const [sessionRunIds, setSessionRunIds] = useState<string[]>([]);
 
   const [cheatSheetId, setCheatSheetIdState] = useState<string>(() => readSheetParam() ?? CHEAT_SHEETS[0].id);
   // Monotonic trigger so views notice repeated opens of the same sheet.
   const [cheatOpenSeq, setCheatOpenSeq] = useState(0);
-  const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(saved.cheatNotes ?? {});
-  const [cheatPins, setCheatPins] = useState<string[]>(saved.cheatPins ?? []);
-  const [buildProfile, setBuildProfile] = useState<BuildTag[]>(saved.buildProfile ?? []);
+  const [cheatNotes, setCheatNotes] = useState<Record<string, string>>(
+    saved.cheatNotes && typeof saved.cheatNotes === 'object' && !Array.isArray(saved.cheatNotes)
+      ? saved.cheatNotes
+      : {},
+  );
+  const [cheatPins, setCheatPins] = useState<string[]>(Array.isArray(saved.cheatPins) ? saved.cheatPins : []);
+  const [buildProfile, setBuildProfile] = useState<BuildTag[]>(
+    Array.isArray(saved.buildProfile) ? saved.buildProfile : [],
+  );
 
-  const [tradePresets, setTradePresets] = useState<TradePreset[]>(saved.tradePresets ?? INITIAL_TRADE_PRESETS);
+  const [tradePresets, setTradePresets] = useState<TradePreset[]>(
+    Array.isArray(saved.tradePresets) ? saved.tradePresets : INITIAL_TRADE_PRESETS,
+  );
   const [selectedTradePresetId, setSelectedTradePresetId] = useState<string>('all');
   const [watchlist, setWatchlist] = useState<TradeWatchItem[]>([]);
   const [tradeLedger, setTradeLedger] = useState<TradeLedgerEntry[]>([]);
@@ -91,10 +109,10 @@ export function usePlayLedgerSlice({
 
   const [regexPresets] = useState(STARTER_REGEX_PRESETS);
   const [savedRegexSlots, setSavedRegexSlots] = useState<SavedRegexSlot[]>(
-    saved.savedRegexSlots ?? INITIAL_SAVED_REGEX_SLOTS,
+    Array.isArray(saved.savedRegexSlots) ? saved.savedRegexSlots : INITIAL_SAVED_REGEX_SLOTS,
   );
   const [launchChecklist, setLaunchChecklist] = useState<LaunchChecklistItem[]>(
-    saved.launchChecklist ?? INITIAL_LAUNCH_CHECKLIST,
+    Array.isArray(saved.launchChecklist) ? saved.launchChecklist : INITIAL_LAUNCH_CHECKLIST,
   );
 
   const commandersRef = useRef(commanders);
@@ -117,7 +135,7 @@ export function usePlayLedgerSlice({
           for (const run of vaultRuns) byId.set(run.id, run);
           for (const run of prev) byId.set(run.id, run);
           return [...byId.values()].sort(
-            (a, b) => Date.parse(b.endedAt || b.startedAt || '') - Date.parse(a.endedAt || a.startedAt || ''),
+            (a, b) => (Date.parse(b.endedAt || b.startedAt || '') || 0) - (Date.parse(a.endedAt || a.startedAt || '') || 0),
           );
         });
       })
@@ -288,7 +306,22 @@ export function usePlayLedgerSlice({
   }, []);
 
   const updateMapRun = useCallback((runId: string, patch: Partial<MapRunRecord>) => {
-    setMapRuns((previous) => previous.map((run) => (run.id === runId ? { ...run, ...patch, id: run.id } : run)));
+    const safePatch: Partial<MapRunRecord> = { ...patch };
+    if (typeof safePatch.tier === 'number') {
+      safePatch.tier = Number.isFinite(safePatch.tier) ? Math.max(1, Math.min(20, Math.round(safePatch.tier))) : 1;
+    }
+    if (typeof safePatch.durationSec === 'number') {
+      safePatch.durationSec = Number.isFinite(safePatch.durationSec) ? Math.max(0, Math.round(safePatch.durationSec)) : 0;
+    }
+    if (typeof safePatch.hideoutBeforeSec === 'number') {
+      safePatch.hideoutBeforeSec = Number.isFinite(safePatch.hideoutBeforeSec)
+        ? Math.max(0, Math.round(safePatch.hideoutBeforeSec))
+        : 0;
+    }
+    if (typeof safePatch.deaths === 'number') {
+      safePatch.deaths = Number.isFinite(safePatch.deaths) ? Math.max(0, Math.round(safePatch.deaths)) : 0;
+    }
+    setMapRuns((previous) => previous.map((run) => (run.id === runId ? { ...run, ...safePatch, id: run.id } : run)));
   }, []);
 
   const addManualMapRun = useCallback(

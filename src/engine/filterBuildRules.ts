@@ -125,6 +125,32 @@ export function injectBuildAwareFilterRules(
 
   const coreLower = new Set(coreBases.map((b) => b.toLowerCase()));
   const injectedIds = new Set(injected.map((r) => r.id));
+  const hasCoreBaseRule = doc.rules.some((r) => r.id === 'build-core-bases');
+  if (!hasCoreBaseRule && coreBases.length > 0) {
+    injected.push({
+      id: 'build-core-bases',
+      section: '빌드 핵심 보호',
+      labelKo: '내 빌드 핵심 베이스 최우선 보호',
+      enabled: true,
+      action: 'Show',
+      protected: true,
+      tierTag: 'build',
+      priority: 10,
+      conditions: {
+        baseTypes: { exact: true, values: coreBases },
+      },
+      style: {
+        textColor: [255, 240, 170, 255],
+        borderColor: [232, 185, 78, 255],
+        backgroundColor: [34, 24, 10, 240],
+        fontSize: 42,
+        alertSound: { id: 3, volume: 220 },
+        minimapIcon: { size: 1, color: 'Yellow', shape: 'Star' },
+        playEffect: { color: 'Yellow' },
+      },
+    });
+    injectedIds.add('build-core-bases');
+  }
   const updatedRules = doc.rules
     .filter((r) => !injectedIds.has(r.id))
     .map((r) => {

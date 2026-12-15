@@ -414,7 +414,6 @@ export function useAiCoachSlice({
     const immediate = mergeClaudeCliReadiness(aiAuthStatusRef.current, claudeCli);
     aiAuthStatusRef.current = immediate;
     setAiAuthStatus(immediate);
-    void refreshAiModels('claude_cli', immediate);
     const merged = mergeClaudeCliReadiness(await fullStatusPromise, claudeCli);
     aiAuthStatusRef.current = merged;
     setAiAuthStatus(merged);
@@ -444,7 +443,7 @@ export function useAiCoachSlice({
       pushToast(
         'gold',
         '구독 공유 권한 미부여',
-        '로그인되었으나 chatgpt.tokens.use.direct 권한이 없습니다. Plus/Pro 구독 확인 또는 API 키 탭을 이용해 주세요.',
+        '로그인되었으나 구독 연동 권한이 없습니다. Plus/Pro 구독 확인 또는 API 키 탭을 이용해 주세요.',
       );
     }
     return status;
@@ -464,8 +463,8 @@ export function useAiCoachSlice({
       });
       pushToast(
         'jade',
-        `${provider === 'openai_api' ? 'OpenAI' : 'Anthropic'} API 키 OS 키체인 저장 완료`,
-        `최신 모델(${topModel}) 동기화 완료 · 키는 Rust 백엔드 키체인에만 보관됩니다.`,
+        `${provider === 'openai_api' ? 'OpenAI' : 'Anthropic'} API 키 보안 저장 완료`,
+        `최신 모델(${topModel}) 동기화 완료 · 키는 이 PC 보안 저장소에만 보관됩니다.`,
       );
       return status;
     },
@@ -475,11 +474,12 @@ export function useAiCoachSlice({
   const disconnectAiProviderAccount = useCallback(
     async (provider: 'openai_siwc' | 'openai_api' | 'anthropic_api') => {
       const status = await disconnectAiProvider(provider);
+      aiAuthStatusRef.current = status;
       setAiAuthStatus(status);
       if (aiSettingsRef.current.provider === provider) {
         updateAiSettings({ provider: 'local_coach', model: 'poe2-local-coach' });
       }
-      pushToast('gold', 'AI 프로바이더 연결 해제', 'OS 키체인에 저장된 인증 정보를 삭제했습니다.');
+      pushToast('gold', 'AI 계정 연결 해제', '이 PC 보안 저장소에 있던 인증 정보를 삭제했습니다.');
       return status;
     },
     [updateAiSettings, pushToast],
@@ -546,7 +546,7 @@ export function useAiCoachSlice({
       const applied = applyBuildProposal(pob2Bundle, pob2StateRef.current, proposal);
       if (!applied.ok || !applied.nextState) {
         if (applied.stale) {
-          pushToast('crimson', '구(stale) AI 제안 거부됨', applied.errorKo ?? '빌드가 변경되어 제안을 적용할 수 없습니다.');
+          pushToast('crimson', '이전 빌드 기준 AI 제안 거부됨', applied.errorKo ?? '빌드가 변경되어 제안을 적용할 수 없습니다.');
         }
         return { ok: false, errorKo: applied.errorKo ?? '제안을 적용할 수 없습니다.' };
       }
@@ -626,7 +626,7 @@ export function useAiCoachSlice({
           );
         } else if (dispatchedSurfaces.length > 0) {
           if (!thread) {
-            threadId = createAiThread('외부 MCP 위젯');
+            threadId = createAiThread('추천 카드');
           }
           const widgetMsg: AiChatMessage = {
             id: `msg-mcp-${now}-${Math.floor(Math.random() * 1000)}`,
@@ -819,7 +819,7 @@ export function useAiCoachSlice({
 
       if (opts?.jumpToAiView) {
         setActiveView('ai');
-      } else if (opts?.openDrawer) {
+      } else if (opts?.openDrawer && liveStore.activeView !== 'ai') {
         setAiDrawerOpen(true);
       }
 
@@ -1137,7 +1137,7 @@ export function useAiCoachSlice({
           return { ok: true, messageKo: '후속 질문을 전송했습니다.' };
         }
         default:
-          return { ok: false, messageKo: '지원하지 않는 A2UI 액션입니다.' };
+          return { ok: false, messageKo: '지원하지 않는 추천 카드 동작입니다.' };
       }
     },
     [

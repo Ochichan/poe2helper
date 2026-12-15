@@ -153,6 +153,74 @@ function BoundedFontSizeInput({
   );
 }
 
+function BoundedSoundIdInput({
+  value,
+  onCommit,
+}: {
+  value: number | undefined;
+  onCommit: (next: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState(value ? String(value) : '');
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(value ? String(value) : '');
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setDraft('');
+      onCommit(undefined);
+      return;
+    }
+    const parsed = Math.trunc(Number(trimmed));
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setDraft('');
+      onCommit(undefined);
+      return;
+    }
+    const clamped = Math.min(16, parsed);
+    setDraft(String(clamped));
+    onCommit(clamped);
+  };
+
+  return (
+    <input
+      className="input num"
+      style={{ width: 52 }}
+      type="number"
+      min={1}
+      max={16}
+      value={draft}
+      placeholder="없음"
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (!raw.trim()) {
+          onCommit(undefined);
+          return;
+        }
+        const parsed = Math.trunc(Number(raw));
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 16) {
+          onCommit(parsed);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit(draft);
+        }
+      }}
+    />
+  );
+}
+
 const FILTER_SECTIONS = ['Item Class Changes', 'New Items', 'Renamed Items', 'Removed Items'] as const;
 
 const SECTION_LABELS: Record<(typeof FILTER_SECTIONS)[number], string> = {
@@ -357,6 +425,10 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   const [previewText, setPreviewText] = useState('');
   const [ruleSearch, setRuleSearch] = useState('');
   const [ruleSectionFilter, setRuleSectionFilter] = useState('all');
+  const [pendingStrictness, setPendingStrictness] = useState<FilterStrictnessId | null>(null);
+  const [hasCustomOrImportedEdits, setHasCustomOrImportedEdits] = useState<boolean>(
+    () => astDoc.rules.some((r) => r.id.startsWith('custom-') || r.id.startsWith('imported-') || r.tierTag === 'custom'),
+  );
 
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
   const astValidation = useMemo(() => validateFilterAst(astDoc), [astDoc]);
@@ -405,35 +477,72 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
     });
   }, [sortedRules, ruleSearch, ruleSectionFilter]);
 
-  const applyAstStrictness = (strictness: FilterStrictnessId) => {
+  const applyAstStrictness = (strictness: FilterStrictnessId, confirmed = false) => {
+    if (!confirmed && hasCustomOrImportedEdits && strictness !== astDoc.strictness) {
+      setPendingStrictness(strictness);
+      return;
+    }
     const cores = coreDraft.split(',').map((v) => v.trim()).filter(Boolean);
     const next = createPoe2FilterPreset(strictness, cores);
     setAstDoc(next);
     setAstFilename(`wraeclast-1.0-${strictness}.filter`);
     setMarketTierPreview(null);
     setImportStatus('');
+    setPendingStrictness(null);
+    setHasCustomOrImportedEdits(false);
   };
 
   const applyCoreBases = () => {
     const bases = [...new Set(coreDraft.split(',').map((v) => v.trim()).filter(Boolean))];
-    setAstDoc((prev) => ({
-      ...prev,
-      coreBaseTypes: bases,
-      updatedAt: new Date().toISOString(),
-      rules: prev.rules.map((r) =>
-        r.id === 'build-core-bases'
-          ? {
-              ...r,
-              enabled: bases.length > 0,
-              conditions: { ...r.conditions, baseTypes: { exact: true, values: bases } },
-            }
-          : r,
-      ),
-    }));
+    setAstDoc((prev) => {
+      const hasCoreRule = prev.rules.some((r) => r.id === 'build-core-bases');
+      const nextRules: FilterRuleNode[] = hasCoreRule
+        ? prev.rules.map((r) =>
+            r.id === 'build-core-bases'
+              ? {
+                  ...r,
+                  enabled: bases.length > 0,
+                  conditions: { ...r.conditions, baseTypes: { exact: true, values: bases } },
+                }
+              : r,
+          )
+        : bases.length > 0
+          ? [
+              {
+                id: 'build-core-bases',
+                section: '빌드 핵심 보호',
+                labelKo: '내 빌드 핵심 베이스 최우선 보호',
+                enabled: true,
+                action: 'Show',
+                protected: true,
+                tierTag: 'build',
+                priority: 10,
+                conditions: { baseTypes: { exact: true, values: bases } },
+                style: {
+                  textColor: [255, 240, 170, 255],
+                  borderColor: [232, 185, 78, 255],
+                  backgroundColor: [34, 24, 10, 240],
+                  fontSize: 42,
+                  alertSound: { id: 3, volume: 220 },
+                  minimapIcon: { size: 1, color: 'Yellow', shape: 'Star' },
+                  playEffect: { color: 'Yellow' },
+                },
+              },
+              ...prev.rules,
+            ]
+          : prev.rules;
+      return {
+        ...prev,
+        coreBaseTypes: bases,
+        updatedAt: new Date().toISOString(),
+        rules: nextRules,
+      };
+    });
     setImportStatus(`빌드 핵심 베이스 ${bases.length}개를 최우선 보호 규칙에 반영했습니다.`);
   };
 
   const updateAstRule = (ruleId: string, updater: (rule: FilterRuleNode) => FilterRuleNode) => {
+    setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
@@ -480,6 +589,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         fontSize: 40,
       },
     };
+    setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
@@ -528,6 +638,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       const diffs = diffFilterDocuments(astDocRef.current, parsed, dropShowcase20);
       setAstDoc(parsed);
       setCoreDraft(parsed.coreBaseTypes.join(', '));
+      setHasCustomOrImportedEdits(true);
       setImportStatus(`${label} 불러오기 완료: 규칙 ${parsed.rules.length}개 · 표본 20종 기준 변경 ${diffs.length}건`);
     } catch (error) {
       setImportStatus(`필터를 읽지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
@@ -651,6 +762,21 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           ))}
           {isExpert && <span className="panel-hint">버전 {astDoc.presetVersion}</span>}
         </div>
+        {pendingStrictness && (
+          <div className="sub-card" role="alert" style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', borderColor: 'var(--gold-border)' }}>
+            <span style={{ fontSize: 12.5 }}>
+              현재 편집·불러온 필터 규칙을 <strong>{STRICTNESS_BUTTON_LABELS[pendingStrictness]}</strong>으로 덮어쓸까요?
+            </span>
+            <div style={{ display: 'inline-flex', gap: 6 }}>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => applyAstStrictness(pendingStrictness, true)}>
+                덮어쓰기
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setPendingStrictness(null)}>
+                취소
+              </button>
+            </div>
+          </div>
+        )}
         <p className="panel-hint" style={{ margin: 0 }}>{FILTER_STRICTNESS_META[astDoc.strictness].summaryKo}</p>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -799,7 +925,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
                     <CommaSeparatedInput
                       values={rule.conditions.classes?.values ?? []}
-                      placeholder="아이템 종류 조건 (쉼표 구분, 예: Bows, Quivers)"
+                      placeholder="아이템 종류 조건 (영문 · 쉼표 구분, 예: Bows, Quivers)"
                       onCommit={(vals) =>
                         updateAstRule(rule.id, (r) => ({
                           ...r,
@@ -809,7 +935,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     />
                     <CommaSeparatedInput
                       values={rule.conditions.baseTypes?.values ?? []}
-                      placeholder="베이스 이름 조건 (쉼표 구분, 예: Gemini Bow, Body Armours)"
+                      placeholder="베이스 이름 조건 (영문 · 쉼표 구분, 예: Gemini Bow, Austere Garb)"
                       onCommit={(vals) =>
                         updateAstRule(rule.id, (r) => ({
                           ...r,
@@ -817,6 +943,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         }))
                       }
                     />
+                  </div>
+                  <div className="panel-hint" style={{ fontSize: 11.5 }}>
+                    PoE 2 `.filter` 파일 규칙은 한글 클라이언트에서도 영문 Class · BaseType 이름을 사용합니다.
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
@@ -846,9 +975,11 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         className="input num"
                         style={{ width: 56 }}
                         type="number"
+                        min={0}
+                        max={100}
                         value={numericMinValue(rule.conditions.itemLevel)}
                         onChange={(e) => {
-                          const v = Number(e.target.value);
+                          const v = Math.max(0, Math.min(100, Math.trunc(Number(e.target.value))));
                           updateAstRule(rule.id, (r) => ({
                             ...r,
                             conditions: { ...r.conditions, itemLevel: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
@@ -862,9 +993,11 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         className="input num"
                         style={{ width: 52 }}
                         type="number"
+                        min={0}
+                        max={16}
                         value={numericMinValue(rule.conditions.waystoneTier)}
                         onChange={(e) => {
-                          const v = Number(e.target.value);
+                          const v = Math.max(0, Math.min(16, Math.trunc(Number(e.target.value))));
                           updateAstRule(rule.id, (r) => ({
                             ...r,
                             conditions: { ...r.conditions, waystoneTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
@@ -878,9 +1011,11 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         className="input num"
                         style={{ width: 52 }}
                         type="number"
+                        min={0}
+                        max={5}
                         value={numericMinValue(rule.conditions.unidentifiedItemTier)}
                         onChange={(e) => {
-                          const v = Number(e.target.value);
+                          const v = Math.max(0, Math.min(5, Math.trunc(Number(e.target.value))));
                           updateAstRule(rule.id, (r) => ({
                             ...r,
                             conditions: { ...r.conditions, unidentifiedItemTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
@@ -906,23 +1041,17 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     </label>
                     <label className="panel-hint">
                       알림음{' '}
-                      <input
-                        className="input num"
-                        style={{ width: 52 }}
-                        type="number"
-                        min={1}
-                        max={16}
-                        value={rule.style.alertSound?.id ?? ''}
-                        onChange={(e) => {
-                          const id = Number(e.target.value);
+                      <BoundedSoundIdInput
+                        value={rule.style.alertSound?.id}
+                        onCommit={(id) =>
                           updateAstRule(rule.id, (r) => ({
                             ...r,
                             style: {
                               ...r.style,
-                              alertSound: e.target.value && id >= 1 && id <= 16 ? { id, volume: r.style.alertSound?.volume ?? 200 } : undefined,
+                              alertSound: id ? { id, volume: r.style.alertSound?.volume ?? 200 } : undefined,
                             },
-                          }));
-                        }}
+                          }))
+                        }
                       />
                     </label>
                     <label className="panel-hint">
@@ -1011,7 +1140,18 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               onChange={(e) => setImportFilterDraft(e.target.value)}
               placeholder={'Show\n  Class == "Stackable Currency"\n  BaseType == "Divine Orb"\n  SetFontSize 45\n  PlayEffect Red'}
             />
-            <button type="button" className="btn btn-sm" onClick={() => handleImportExternalFilter()}>필터 불러오기 & 변경 비교</button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!importFilterDraft.trim()}
+                title={!importFilterDraft.trim() ? '먼저 .filter 내용을 붙여넣거나 파일을 선택해 주세요.' : undefined}
+                onClick={() => handleImportExternalFilter()}
+              >
+                필터 불러오기 & 변경 비교
+              </button>
+              {importStatus && <span role="status" className="panel-hint">{importStatus}</span>}
+            </div>
           </div>
         </details>
 
@@ -1043,7 +1183,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               {isTauriRuntime()
                 ? '① [PoE 2 폴더에 바로 설치] 클릭 → ② 게임 내 Esc → 설정 → 게임 → 아이템 필터 → ③ 새로고침 후 선택.'
                 : '① 아래 버튼으로 .filter 다운로드 → ② 다운로드된 파일을 문서\\My Games\\Path of Exile 2\\ 폴더에 복사 → ③ 게임 내 Esc → 설정 → 게임 → 아이템 필터 새로고침 후 선택.'}
-              {' '}실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 불러오기 후 인게임에서 정상 적용 여부를 확인해 주세요.
+              {' '}실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 적용 후 인게임에서 정상 불러와졌는지 확인해 주세요.
             </p>
             <input className="input" style={{ width: '100%' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="필터 파일명" />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -1056,7 +1196,18 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                 <Download size={14} /> .filter 파일 다운로드
               </button>
             </div>
-            {astExportStatus && <p role="status" className="panel-hint" style={{ marginTop: 6, color: 'var(--jade)' }}>{astExportStatus}</p>}
+            {astExportStatus && (
+              <p
+                role="status"
+                className="panel-hint"
+                style={{
+                  marginTop: 6,
+                  color: /^(?:저장 실패|저장 취소)/.test(astExportStatus) ? 'var(--crimson)' : 'var(--jade)',
+                }}
+              >
+                {astExportStatus}
+              </p>
+            )}
           </div>
         </div>
       </div>

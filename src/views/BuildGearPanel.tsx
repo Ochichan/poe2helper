@@ -104,8 +104,8 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
   const flasks = useMemo(() => pob.flasks ?? createDefaultFlasks(), [pob.flasks]);
   const charms = useMemo(
-    () => pob.charms ?? createDefaultCharms(pob.patchMode === '1.0' ? 6 : 3),
-    [pob.charms, pob.patchMode],
+    () => pob.charms ?? createDefaultCharms(pob.patchMode === '1.0' || pob.treeVersion === '1_0' ? 6 : 3),
+    [pob.charms, pob.patchMode, pob.treeVersion],
   );
   const stash = pob.itemStash ?? [];
   const gearSets = pob.gearSets ?? [];
@@ -261,7 +261,8 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
 
   const handleCraftEquip = (toStash: boolean) => {
     if (!activeCraftBase) return;
-    const crafted = craftGearSlotFromBase(activeCraftBase, selectedGearSlot, craftNameDraft, craftModLines);
+    const cleanedMods = craftModLines.map((line) => line.trim()).filter(Boolean);
+    const crafted = craftGearSlotFromBase(activeCraftBase, selectedGearSlot, craftNameDraft, cleanedMods);
     if (toStash) {
       store.addPob2StashItem(selectedGearSlot, crafted, '베이스 제작');
     } else {
@@ -873,7 +874,50 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                       </div>
                     );
                   })()}
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  {(() => {
+                    const trimmed = gearPasteDraft.trim();
+                    if (trimmed.length < 10) return null;
+                    const detectedSlot = guessGearSlotFromItemText(trimmed);
+                    const isRingPair =
+                      (detectedSlot === 'ring_1' || detectedSlot === 'ring_2') &&
+                      (selectedGearSlot === 'ring_1' || selectedGearSlot === 'ring_2');
+                    if (detectedSlot === selectedGearSlot || isRingPair) return null;
+                    return (
+                      <div
+                        role="status"
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          border: '1px solid var(--gold-border)',
+                          background: 'rgba(212, 168, 83, 0.08)',
+                          fontSize: 12,
+                          color: 'var(--gold-bright)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>
+                          감지된 부위는 <strong>{GEAR_SLOT_LABELS_KO[detectedSlot]}</strong>입니다. (현재 선택: {GEAR_SLOT_LABELS_KO[selectedGearSlot]})
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            store.equipPastedItemToGearSlot(detectedSlot, gearPasteDraft);
+                            setSelectedGearSlot(detectedSlot);
+                            setGearPasteDraft('');
+                            setGearPasteOpen(false);
+                          }}
+                        >
+                          {GEAR_SLOT_LABELS_KO[detectedSlot]}에 장착
+                        </button>
+                      </div>
+                    );
+                  })()}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -884,7 +928,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                         setGearPasteOpen(false);
                       }}
                     >
-                      이 부위에 장착
+                      {GEAR_SLOT_LABELS_KO[selectedGearSlot]}에 장착
                     </button>
                     <button
                       type="button"
@@ -935,46 +979,66 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
-                {selectedGearSlot === 'weapon' ? (
+                {selectedGearSlot === 'weapon' ||
+                (selectedGearSlot === 'offhand' &&
+                  !/(shield|quiver|focus|방패|화살통|집중구)/i.test(activeGear.baseType || '')) ? (
                   <>
                     <label className="calc-field">
                       최소 물리 피해
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         value={activeGear.physMin ?? 48}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { physMin: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            physMin: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       최대 물리 피해
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         value={activeGear.physMax ?? 84}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { physMax: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            physMax: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       초당 공격
                       <input
                         type="number"
+                        min={0.1}
                         step="0.05"
                         className="input num"
                         value={activeGear.attacksPerSec ?? 1.5}
-                        onChange={(e) =>
-                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec: Math.max(0.5, Number(e.target.value) || 1.2) })
-                        }
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          if (!Number.isFinite(raw) || raw <= 0) return;
+                          store.updatePob2GearSlot(selectedGearSlot, { attacksPerSec: Math.max(0.1, raw) });
+                        }}
                       />
                     </label>
                     <label className="calc-field">
                       기본 치확 (%)
                       <input
                         type="number"
+                        min={0}
                         step="0.5"
                         className="input num"
                         value={activeGear.weaponCritPct ?? 10}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { weaponCritPct: Number(e.target.value) || 5 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            weaponCritPct: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                   </>
@@ -984,27 +1048,42 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                       방어도
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         value={activeGear.armour ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { armour: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            armour: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       회피
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         value={activeGear.evasion ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { evasion: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            evasion: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                     <label className="calc-field">
                       에너지 보호막
                       <input
                         type="number"
+                        min={0}
                         className="input num"
                         value={activeGear.energyShield ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { energyShield: Number(e.target.value) || 0 })}
+                        onChange={(e) =>
+                          store.updatePob2GearSlot(selectedGearSlot, {
+                            energyShield: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
                       />
                     </label>
                     {(store.displayPrefs?.uiMode === 'expert' || (activeGear.runicWard ?? 0) > 0) && (
@@ -1012,9 +1091,14 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                         룬 수호
                         <input
                           type="number"
+                          min={0}
                           className="input num"
                           value={activeGear.runicWard ?? 0}
-                          onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { runicWard: Number(e.target.value) || 0 })}
+                          onChange={(e) =>
+                            store.updatePob2GearSlot(selectedGearSlot, {
+                              runicWard: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
                         />
                       </label>
                     )}

@@ -32,7 +32,11 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
   const [scope, setScope] = useState<SampleScope>('shared');
   const [classId, setClass] = useState('');
   const [slot, setSlot] = useState('');
-  const [level, setLevel] = useState(1);
+  const [levelDraft, setLevelDraft] = useState('1');
+  const level = (() => {
+    const v = Math.trunc(Number(levelDraft));
+    return Number.isFinite(v) && v >= 1 ? Math.min(100, v) : 1;
+  })();
   const [selected, setSelected] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,7 +75,7 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
     );
     setSample(data);
     setClass('');
-    setLevel(1);
+    setLevelDraft('1');
     setSelected('');
     setSlot('');
     setMessage('');
@@ -214,11 +218,9 @@ export function MetaSamplePanel({ store, league }: { store: AppStore; league: st
                 type="number"
                 min={1}
                 max={100}
-                value={level}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 1) setLevel(Math.min(100, Math.trunc(v)));
-                }}
+                value={levelDraft}
+                onChange={(e) => setLevelDraft(e.target.value)}
+                onBlur={() => setLevelDraft(String(level))}
               />
             </label>
             <select

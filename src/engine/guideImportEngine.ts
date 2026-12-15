@@ -82,6 +82,16 @@ function visibleText(html: string): string {
 const contentKey = /^(?:title|name|label|class(?:Name)?|ascendan[ct]y(?:Name)?|description|summary|text|body|content|rendered|children|guide|build|post|article|data|props|pageProps|blocks|sections|variants|buildVariants|stages|skillGroups|gemGroups|skills|skill|activeSkill|activeGem|gemSlug|supports|supportGems|gems|passives|passiveTree|passiveSkills|selectedNodes|allocatedNodes|keystones|gear|equipment|equipmentSet|items|stats|affixes|mods|explicitMods|slot|notes|overview|gameplay|leveling|endgame|__APOLLO_STATE__|apolloState|initialApolloState|preloadedState|initialState|dehydratedState|queries|state|widgets|rows|ngfDocument|document|ROOT_QUERY)$/i;
 const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equipment|Guide)[A-Za-z0-9_]*:/i;
 
+export function isDirectEmbeddedBuildLink(url: string): boolean {
+  return /pobb\.in|pob\.gg|\/pob\/|pastebin\.com|rentry\.(?:co|org)\/|pob\.party|pobarchives\.com|pob\.cool|gist\.github(?:usercontent)?\.com|raw\.githubusercontent\.com|github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|raw)\//i.test(
+    url,
+  );
+}
+
+export function isPlannerEmbeddedBuildLink(url: string): boolean {
+  return /maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree)\/|planners\.maxroll\.gg\//i.test(url);
+}
+
 /**
  * Extracts embedded direct PoB2 / Maxroll Planner links from any fetched guide/forum HTML
  * so users who paste a Mobalytics, Maxroll, Inven, or Forum link get exact PoB2 import when linked.
@@ -90,7 +100,7 @@ const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equip
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_-]{4,48}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{4,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|filter|pob|wlp2)|\/raw)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2))/gi;
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]{4,48}(?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{4,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{4,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|filter|pob|wlp2)|\/raw)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2))/gi;
   const scan = (hay: string) => {
     const normalized = hay.replace(/\\\//g, '/');
     for (const m of normalized.matchAll(re)) {

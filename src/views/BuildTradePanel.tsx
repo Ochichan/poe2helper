@@ -105,15 +105,16 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   const buildRegex = useMemo(() => {
     if (!report) return null;
+    if (!report.calculation.completeDpsAvailable && !store.pobPrecise?.view.outputs) return null;
     return buildVendorRegexFromBuild(pob, report, regexLang);
-  }, [pob, report, regexLang]);
+  }, [pob, report, regexLang, store.pobPrecise?.view.outputs]);
 
   if (!bundle || !report) return null;
 
   const shopLinks = (
     <>
       <div className="page-actions">
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => store.setActiveView('shop')}>AI 상점에서 구매 계획 세우기</button>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => store.setActiveView('shop')}>장비 쇼핑에서 구매 계획 세우기</button>
       </div>
       <TradeStatSearch league={store.selectedLeague} />
     </>
@@ -156,9 +157,83 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       }
     };
 
+    const pobSwapDpsKey = pobSwapResult
+      ? (['FullDPS', 'CombinedDPS', 'TotalDPS', 'MinionCombinedDPS'].find(
+          (k) => pobNum(pobSwapResult.with, k) !== null || pobNum(pobSwapResult.base, k) !== null,
+        ) ?? 'CombinedDPS')
+      : 'CombinedDPS';
+
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {shopLinks}
+        <section className="panel panel-body" aria-label="1.0 거래 검색 조건 선택" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>업그레이드 부위 · 목표 · 예산</strong>
+            <div className="segmented" role="group" aria-label="1.0 옵션 가중치 목표">
+              {(
+                [
+                  { id: 'balanced', label: '종합' },
+                  { id: 'dps', label: 'DPS 우선' },
+                  { id: 'ehp', label: 'EHP 우선' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`segmented-btn ${objective === opt.id ? 'active' : ''}`}
+                  style={{ padding: '3px 9px', fontSize: 12 }}
+                  onClick={() => setObjective(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
+            <label className="calc-field" style={{ minWidth: 0 }}>
+              업그레이드 부위
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                aria-label="가중치 계산 대상 부위"
+                value={slotId}
+                onChange={(e) => setSlotId(e.target.value as GearSlotId)}
+              >
+                {GEAR_SLOTS.map((sid) => (
+                  <option key={sid} value={sid}>
+                    {GEAR_SLOT_LABELS_KO[sid]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="calc-field" style={{ minWidth: 0 }}>
+              최대 예산 (엑잘)
+              <input
+                type="number"
+                min={0}
+                step="1"
+                className="input num"
+                style={{ width: '100%' }}
+                aria-label="거래소 최대 예산 엑잘"
+                value={maxExalt}
+                onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
+              />
+            </label>
+            <label className="calc-field" style={{ minWidth: 0 }}>
+              공식 거래소 서버
+              <select
+                className="select"
+                style={{ width: '100%' }}
+                aria-label="거래소 사이트 선택"
+                value={siteLang}
+                onChange={(e) => setSiteLang(e.target.value as 'kr' | 'global')}
+              >
+                <option value="kr">카카오 한글 거래소</option>
+                <option value="global">글로벌 영문 거래소</option>
+              </select>
+            </label>
+          </div>
+        </section>
         <TradeLiveRanker
           store={store}
           slotId={slotId}
@@ -224,10 +299,10 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                 <div className="metric-cell">
                   <span className="kpi-label">대상 · {pobSwapResult.parsed.name || pobSlotName}</span>
                   <span className="kpi-value gold num">
-                    DPS {fmtSigned(pobNum(pobSwapResult.pct, 'CombinedDPS') ?? 0)}%
+                    DPS {fmtSigned(pobNum(pobSwapResult.pct, pobSwapDpsKey) ?? 0)}%
                   </span>
                   <span className="kpi-meta">
-                    변화 {fmtCompact(pobNum(pobSwapResult.deltas, 'CombinedDPS'))} ({fmtCompact(pobNum(pobSwapResult.base, 'CombinedDPS'))} → {fmtCompact(pobNum(pobSwapResult.with, 'CombinedDPS'))})
+                    변화 {fmtCompact(pobNum(pobSwapResult.deltas, pobSwapDpsKey))} ({fmtCompact(pobNum(pobSwapResult.base, pobSwapDpsKey))} → {fmtCompact(pobNum(pobSwapResult.with, pobSwapDpsKey))})
                   </span>
                 </div>
                 <div className="metric-cell">
@@ -741,25 +816,25 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         </section>
       </div>
 
-      <section className="panel" aria-label="PoB2 가중치 공식 Trade2 검색 URL 생성기">
+      <section className="panel" aria-label="PoB2 가중치 공식 거래소 검색 URL 생성기">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <h3 className="panel-title">PoB2 스탯 가중치 → 공식 Trade2 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
+            <h3 className="panel-title">실측 가중치 → 공식 거래소 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
             <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-              활성 빌드의 부족 저항·방어 구조·주력 스킬을 반영해 공식 `weight` 가중합 쿼리를 즉시 생성합니다.
+              활성 빌드의 부족 저항·방어 구조·주력 스킬을 반영해 공식 가중합 검색 링크를 즉시 생성합니다.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.kakaoUrl)}>
-              <ExternalLink size={13} /> 카카오 공식 Trade2 열기
+              <ExternalLink size={13} /> 카카오 공식 거래소 열기
             </button>
             <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(weightedTradeQuery.globalUrl)}>
-              <ExternalLink size={13} /> 글로벌 공식 Trade2 열기
+              <ExternalLink size={13} /> 글로벌 공식 거래소 열기
             </button>
           </div>
         </div>
         <div className="panel-body" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="tag tag-gold">최소 가중합 {weightedTradeQuery.minWeightedSum} · 최대 {weightedTradeQuery.maxExaltPrice} Ex</span>
+          <span className="tag tag-gold">최소 가중합 {weightedTradeQuery.minWeightedSum} · 최대 {weightedTradeQuery.maxExaltPrice} 엑잘</span>
           {weightedTradeQuery.weights.map((w) => (
             <span key={w.statId} className="tag">
               {w.labelKo} ×{w.weight}

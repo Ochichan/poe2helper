@@ -19,6 +19,8 @@ const SLOT_KO: Record<string, string> = {
   'Weapon 2': '보조 무기',
   'Weapon 1 Swap': '무기 세트 2 주 무기',
   'Weapon 2 Swap': '무기 세트 2 보조 무기',
+  'Weapon 1 Set 3': '무기 세트 3 주 무기',
+  'Weapon 2 Set 3': '무기 세트 3 보조 무기',
   Helmet: '투구',
   'Body Armour': '갑옷',
   Gloves: '장갑',

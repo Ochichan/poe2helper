@@ -256,7 +256,12 @@ export async function migrateLegacyLocalStorageKey<T>(input: {
       storage = null;
     }
   }
-  const raw = storage?.getItem(input.legacyKey) ?? null;
+  let raw: string | null = null;
+  try {
+    raw = storage?.getItem(input.legacyKey) ?? null;
+  } catch {
+    raw = null;
+  }
   if (!raw) {
     await vault.set('kv_meta', markerKey, true);
     return { migrated: false, value: null };

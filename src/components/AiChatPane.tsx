@@ -433,17 +433,25 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
               <p className="ai-welcome-sub">
                 <strong>{store.pob2State.buildName}</strong>
                 {(() => {
-                  const pOut = store.pobPrecise?.view.available ? store.pobPrecise.view.outputs?.player : undefined;
+                  const pOut = store.pobPrecise?.view.available ? store.pobPrecise.view.outputs : undefined;
+                  const pActor = pOut?.mainSkill?.isMinion ? pOut.minion : pOut?.player;
                   const pDps = pOut
-                    ? [pOut.FullDPS, pOut.CombinedDPS, pOut.TotalDPS]
+                    ? [
+                        pOut.fullDps?.combinedDPS,
+                        pOut.player?.FullDPS,
+                        pActor?.CombinedDPS,
+                        pActor?.TotalDPS,
+                        pOut.player?.CombinedDPS,
+                        pOut.player?.TotalDPS,
+                      ]
                         .map((v) => Number(v ?? 0))
                         .find((n) => Number.isFinite(n) && n > 0) ?? 0
                     : 0;
-                  const pEhp = pOut ? Number(pOut.TotalEHP ?? 0) : 0;
+                  const pEhp = pOut?.player ? Number(pOut.player.TotalEHP ?? 0) : 0;
                   if (pOut && (pDps > 0 || pEhp > 0)) {
                     return (
                       <span>
-                        {`초당 피해(DPS) ${Math.round(pDps).toLocaleString()} · 생존력 ${Math.round(pEhp).toLocaleString()}`}
+                        {`${pOut.mainSkill?.isMinion ? '소환수 초당 피해(DPS)' : '초당 피해(DPS)'} ${Math.round(pDps).toLocaleString()} · 생존력 ${Math.round(pEhp).toLocaleString()}`}
                       </span>
                     );
                   }
@@ -581,8 +589,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                             surface={surface}
                             proposals={store.aiProposals}
                             completeDpsAvailable={
-                              (store.pob2Report?.calculation.completeDpsAvailable ?? false) ||
-                              Boolean(store.pobPrecise?.view.available)
+                              store.pob2Report?.calculation.completeDpsAvailable ?? false
                             }
                             currentBuildFingerprint={store.currentBuildFingerprint}
                             canUndoProposalId={store.canUndoProposalId}

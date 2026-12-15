@@ -165,6 +165,9 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
       return { item: null, raw: '', error: error instanceof Error ? error.message : String(error) };
     }
   }, [base.id, db, selection.ilvl, selection.targetModIds]);
+  useEffect(() => {
+    setCopied(false);
+  }, [preview.raw]);
   const mods = useMemo(
     () => new Map(eligibleCraftMods(db, base.id, selection.ilvl).map((mod) => [mod.id, mod])),
     [base.id, db, selection.ilvl],
@@ -192,7 +195,7 @@ function ReleaseCraftPlan({ store, db, selection, base }: Props & { base: CraftB
                     {mod?.tier ? `T${mod.tier}` : '동일 레벨 변형'}
                   </strong>{' '}
                   <span>
-                    {mod?.lines.join(' / ') ?? id} · 요구 iLv {mod?.level ?? '?'}
+                    {mod?.stats.find((s) => s.textKo)?.textKo ?? mod?.lines.join(' / ') ?? id} · 요구 아이템 레벨 {mod?.level ?? '?'}
                   </span>
                 </li>
               );
@@ -331,7 +334,17 @@ function CraftSession({
   base,
   onChangeSelection,
   initialSubTab = 'odds',
-}: Props & { base: CraftBase }) {
+  customWeightsText,
+  onCustomWeightsTextChange,
+  planMessage,
+  onPlanMessageChange,
+}: Props & {
+  base: CraftBase;
+  customWeightsText: string;
+  onCustomWeightsTextChange: (next: string) => void;
+  planMessage: string;
+  onPlanMessageChange: (next: string) => void;
+}) {
   const initial = useMemo(() => createCraftItem(base.id, selection.ilvl), [base.id, selection.ilvl]);
   const { session, update } = useCraftWorkbench();
   const { history, imprints, steps, start, trials, seed } = session;
@@ -344,10 +357,8 @@ function CraftSession({
   const [oddsTier, setOddsTier] = useState<CraftCurrencyTier>('normal');
   const [oddsEssenceId, setOddsEssenceId] = useState('');
   const [matchTierOrBetter, setMatchTierOrBetter] = useState(true);
-  const [customWeightsText, setCustomWeightsText] = useState('');
   const [savedPlans, setSavedPlans] = useState<SavedCraftPlan[]>(readCraftPlans);
   const [savedPlanId, setSavedPlanId] = useState('');
-  const [planMessage, setPlanMessage] = useState('');
 
   // Sequential plan state
   const [action, setAction] = useState<CraftStep['action']>('transmute');
@@ -363,7 +374,11 @@ function CraftSession({
   const [comparingStrategies, setComparingStrategies] = useState(false);
   const [compareError, setCompareError] = useState('');
   const [dslPreset, setDslPreset] = useState<'chaos_loop' | 'essence_slam' | 'omen_loop'>('chaos_loop');
-  const [dslMaxIterations, setDslMaxIterations] = useState(50);
+  const [dslMaxIterDraft, setDslMaxIterDraft] = useState('50');
+  const dslMaxIterations = (() => {
+    const n = Math.trunc(Number(dslMaxIterDraft));
+    return Number.isFinite(n) && n >= 1 ? Math.min(250, n) : 50;
+  })();
   const [dslResult, setDslResult] = useState<CraftProgramResult | null>(null);
   const [dslRunning, setDslRunning] = useState(false);
   const [dslError, setDslError] = useState('');
@@ -672,9 +687,9 @@ function CraftSession({
       });
       setSavedPlans(readCraftPlans());
       setSavedPlanId(saved.id);
-      setPlanMessage('제작 계획·목표·시드·시행 횟수를 이 기기에 저장했습니다.');
+      onPlanMessageChange('제작 계획·목표·시드·시행 횟수를 이 기기에 저장했습니다.');
     } catch (error) {
-      setPlanMessage(error instanceof Error ? error.message : String(error));
+      onPlanMessageChange(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -683,13 +698,13 @@ function CraftSession({
     if (!saved) return;
     const expectedVersion = db.releaseSource?.gameVersion ?? db.gameVersion ?? '0.5';
     if (saved.dataVersion !== expectedVersion) {
-      setPlanMessage(`저장본 데이터 ${saved.dataVersion}와 현재 ${expectedVersion}가 달라 불러오지 않았습니다.`);
+      onPlanMessageChange(`저장본 데이터 ${saved.dataVersion}와 현재 ${expectedVersion}가 달라 불러오지 않았습니다.`);
       return;
     }
+    onCustomWeightsTextChange(saved.customWeightsText);
+    onPlanMessageChange(`시드 ${saved.seed} 계획을 불러왔습니다. 같은 데이터·시세 입력으로 다시 실행하면 같은 결과를 재현합니다.`);
     onChangeSelection?.({ baseId: saved.baseId, ilvl: saved.ilvl, targetModIds: [...saved.targetModIds] });
     update({ steps: saved.steps.map((entry) => ({ ...entry })), trials: saved.trials, seed: saved.seed, estimate: null });
-    setCustomWeightsText(saved.customWeightsText);
-    setPlanMessage(`시드 ${saved.seed} 계획을 불러왔습니다. 같은 데이터·시세 입력으로 다시 실행하면 같은 결과를 재현합니다.`);
   }
 
   const isExpert = store.displayPrefs?.uiMode === 'expert';
@@ -746,7 +761,7 @@ function CraftSession({
               const next = deleteCraftPlan(savedPlanId);
               setSavedPlans(next);
               setSavedPlanId('');
-              setPlanMessage('선택한 저장 계획을 삭제했습니다.');
+              onPlanMessageChange('선택한 저장 계획을 삭제했습니다.');
             }}
           >
             삭제
@@ -844,7 +859,7 @@ function CraftSession({
                   aria-label="사용자 가중치 오버라이드"
                   placeholder="예: IncreasedLife=500"
                   value={customWeightsText}
-                  onChange={(e) => setCustomWeightsText(e.target.value)}
+                  onChange={(e) => onCustomWeightsTextChange(e.target.value)}
                 />
               </details>
             )}
@@ -1039,6 +1054,7 @@ function CraftSession({
                 type="button"
                 className="btn btn-primary"
                 disabled={comparingStrategies || !selection.targetModIds.length}
+                title={!selection.targetModIds.length ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
                 onClick={() => void runFourStrategyCompare()}
               >
                 {comparingStrategies ? '4전략 벤치마크 중…' : '4전략 자동 비교 실행'}
@@ -1139,14 +1155,13 @@ function CraftSession({
               <label>
                 최대 반복 횟수
                 <input
-                  className="input"
+                  className="input num"
                   type="number"
                   min={1}
                   max={250}
-                  value={dslMaxIterations}
-                  onChange={(e) =>
-                    setDslMaxIterations(Math.max(1, Math.min(250, Math.trunc(Number(e.target.value) || 1))))
-                  }
+                  value={dslMaxIterDraft}
+                  onChange={(e) => setDslMaxIterDraft(e.target.value)}
+                  onBlur={() => setDslMaxIterDraft(String(dslMaxIterations))}
                 />
               </label>
               <label>
@@ -1174,6 +1189,7 @@ function CraftSession({
                 type="button"
                 className="btn btn-primary"
                 disabled={dslRunning || !selection.targetModIds.length}
+                title={!selection.targetModIds.length ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.' : undefined}
                 onClick={() => void runDslLoopSimulation()}
               >
                 {dslRunning ? '루프 시뮬레이션 실행 중…' : '조건부 루프 시뮬레이션 실행'}
@@ -1225,7 +1241,11 @@ function CraftSession({
                   onChange={(e) => setAction(e.target.value as CraftStep['action'])}
                 >
                   {Object.entries(ACTIONS)
-                    .filter(([key]) => supportedCraftAction(base, key as CraftStep['action']))
+                    .filter(([key]) => {
+                      if (key === 'forgemark') return false;
+                      if (key === 'essence' && essences.length === 0) return false;
+                      return supportedCraftAction(base, key as CraftStep['action']);
+                    })
                     .map(([key, label]) => (
                       <option key={key} value={key}>
                         {label}
@@ -1311,7 +1331,14 @@ function CraftSession({
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={steps.length >= 32}
+                disabled={steps.length >= 32 || (action === 'essence' && !step.essenceId)}
+                title={
+                  steps.length >= 32
+                    ? '순차 계획은 최대 32단계까지 추가할 수 있습니다.'
+                    : action === 'essence' && !step.essenceId
+                      ? '이 베이스에 적용 가능한 에센스가 없습니다.'
+                      : undefined
+                }
                 onClick={() => update({ steps: [...steps, step] })}
               >
                 계획에 추가
@@ -1320,6 +1347,7 @@ function CraftSession({
                 type="button"
                 className="btn btn-sm"
                 disabled={!steps.length}
+                title={!steps.length ? '비울 단계가 없습니다.' : undefined}
                 onClick={() => update({ steps: [] })}
               >
                 계획 비우기
@@ -1328,6 +1356,13 @@ function CraftSession({
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={running || !selection.targetModIds.length || !steps.length}
+                title={
+                  !selection.targetModIds.length
+                    ? '통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.'
+                    : !steps.length
+                      ? '먼저 1개 이상의 제작 단계를 계획에 추가해 주세요.'
+                      : undefined
+                }
                 onClick={() => void simulatePlan()}
               >
                 순차 계획 실행
@@ -1396,12 +1431,22 @@ function CraftSession({
 }
 
 export function CraftSimPanel(props: Props) {
+  const [customWeightsText, setCustomWeightsText] = useState('');
+  const [planMessage, setPlanMessage] = useState('');
   const base = props.db.bases.find((b) => b.id === props.selection.baseId);
   return base ? (
     base.probabilityModel === 'unavailable' ? (
       <ReleaseCraftPlan key={base.id} {...props} base={base} />
     ) : (
-      <CraftSession key={base.id} {...props} base={base} />
+      <CraftSession
+        key={base.id}
+        {...props}
+        base={base}
+        customWeightsText={customWeightsText}
+        onCustomWeightsTextChange={setCustomWeightsText}
+        planMessage={planMessage}
+        onPlanMessageChange={setPlanMessage}
+      />
     )
   ) : (
     <div className="panel panel-body empty-state-box">

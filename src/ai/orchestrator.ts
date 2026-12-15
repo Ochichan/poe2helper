@@ -173,6 +173,23 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   const shopping = shopIntent(userText);
   if (shopping) {
+    if (shopping.amount === undefined) {
+      const slotHint = shopping.slot ? `${shopping.slot === 'weapon' ? '무기' : '장비'}` : '장비';
+      const askBudget = [
+        `어떤 예산으로 **${slotHint} 쇼핑 계획**을 세워 드릴까요?`,
+        '- 예: `"5디바인으로 보스용 장비 맞춰줘"` 또는 `"80엑잘로 무기 바꿔줘"`',
+        '- 좌측 **장비 쇼핑** 탭에서 예산을 입력하면 교체 우선순위와 공식 거래소 검색 링크를 한 번에 확인할 수 있습니다.',
+      ].join('\n');
+      onUpdate({
+        content: askBudget,
+        status: 'done',
+        statusNote: undefined,
+        toolTraces: [...traces],
+        surfaces: [...surfaces],
+        proposalIds: [...proposalIds],
+      });
+      return { content: askBudget, status: 'done', toolTraces: traces, surfaces, proposalIds };
+    }
     const result = await runTool('plan_equipment_shopping', shopping);
     onUpdate({
       content: result.summaryKo,
@@ -478,8 +495,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   const pastedUrlCheck =
     !isItemPasteQuestion &&
     !q.startsWith('[저장 매물 조합]') &&
-    !q.includes('[빌드 상담 선택 조건]') &&
-    /https?:\/\//i.test(userText)
+    !q.includes('[빌드 상담 선택 조건]')
       ? classifyDroppedOrPastedInput({ text: userText })
       : null;
   const isBuildUrlPaste = Boolean(
@@ -666,7 +682,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- **3순위 (방어 세팅):** 원소 저항 75% → 카오스 저항 35%+ → 호신부(빙결·출혈·기절) 순서로 챙기세요.',
       `- _실측 DPS·생존력 변화 비교를 원하시면 채팅창에 **"${budget}엑잘로 무기 맞춰줘"**처럼 입력해 바로 쇼핑 계획을 받아보세요._`,
     ].join('\n');
-  } else if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+  } else if (store.pob2Report?.calculation.completeDpsAvailable === false && !store.pobPrecise?.view.available) {
     if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
       await explainDeaths();
     } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영|세케마|심연|바알|아틀라스|엔드게임|지도/.test(q)) {
@@ -715,7 +731,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           : metric.value !== null ? [scope, '이 값은 전체 캐릭터 DPS가 아닙니다.'].filter(Boolean).join(' ') : '',
       ].filter(Boolean).join('\n\n');
     }
-  } else if (/(?:무기\s*세트\s*(?:i{1,2}|1|2)?|무기\s*(?:i{1,2}|1|2)(?:\b|만|쪽|은|는|을|를)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
+  } else if (/(?:무기\s*세트\s*(?:i{1,2}|1|2)?|무기\s*(?:i{1,2}|1|2)(?!\s*개|[0-9])(?:\b|만|쪽|은|는|을|를)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
     const onlySet2 = /(?:ii|2)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:ii|2)(?:는|을|를)?\s*(?:보스|수정|강화|최적)/i.test(q);
     const onlySet1 = /(?:^|\s)(?:i|1)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:i|1)(?:은|는|을|를)?\s*(?:맵|수정|강화|최적)/i.test(q) && !onlySet2;
     const scope = onlySet2 ? 'set2' : onlySet1 ? 'set1' : 'both';
@@ -1137,6 +1153,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       nameEn: string;
       pathCost: number;
       stats: string[];
+      dpsGainPct: number;
+      ehpGainPct: number;
     } | null = null;
 
     if (bundle) {
@@ -1289,6 +1307,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
               nameEn: rn.name,
               pathCost: best.radiusNodePathLen,
               stats: rn.stats.slice(0, 4).map(localizePoe2StatKo),
+              dpsGainPct: best.dpsGainPct,
+              ehpGainPct: best.ehpGainPct,
             };
           }
         }
@@ -1325,8 +1345,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           nodeId: addedRadiusNode.nodeId,
           nameKo: addedRadiusNode.nameKo,
           nameEn: addedRadiusNode.nameEn,
-          dpsGainPct: 0,
-          ehpGainPct: 0,
+          dpsGainPct: addedRadiusNode.dpsGainPct,
+          ehpGainPct: addedRadiusNode.ehpGainPct,
           pathCost: addedRadiusNode.pathCost,
           stats: addedRadiusNode.stats,
         },
@@ -1364,7 +1384,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         : '- 기존 반경 내 배정 노드의 증폭 효율을 극대화했습니다.',
       '- 아래 **Before/After 비교 카드**에서 유효 DPS·유효 체력(EHP) 변화를 확인하고 적용하세요.',
     ].join('\n');
-  } else if (/4l|5l|6l|링크\s*업|스킬|서포트|젬|링크/.test(q)) {
+  } else if (/4l|5l|6l|링크\s*업|스킬|서포트|보조\s*젬|젬|링크/.test(q)) {
     const skRes = await runTool('evaluate_all_skills', {});
     const supRes = await runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
     const skData = skRes.data as {
@@ -1375,6 +1395,22 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const pob = store.pob2State;
     const activeSetup = pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
 
+    if (store.pob2Report?.calculation.completeDpsAvailable === false && store.pobPrecise?.view.available) {
+      const bdRes = await runTool('get_calcs_breakdown', { section: 'offense' });
+      const activeName =
+        bundle?.gems.activeSkills.find((g) => g.id === activeSetup?.activeSkillId)?.nameKo ??
+        activeSetup?.nameKo ??
+        '주력 스킬';
+      const currentSupNames = (activeSetup?.supportIds ?? [])
+        .map((id) => bundle?.gems.supportGems.find((g) => g.id === id)?.nameKo ?? id);
+      markdown = [
+        `**1.0 스킬 · 보조 젬 점검 (${activeName})**`,
+        `- **PoB2 정밀 기준:** ${bdRes.summaryKo}`,
+        `- **현재 연결된 보조 젬 (${currentSupNames.length}개):** ${currentSupNames.length > 0 ? currentSupNames.join(' · ') : '아직 없음'}`,
+        '- 1.0에서는 좌측 **[내 빌드 > 스킬]** 탭에서 보조 젬을 추가·교체할 때마다 PoB2 정밀 엔진이 실제 DPS 변화를 즉시 계산해 줍니다.',
+        '- 스킬 젬 홈은 **하급 → 상급 → 완벽한 세공사의 오브**로 최대 5보조(6링크)까지 늘릴 수 있습니다.',
+      ].join('\n');
+    } else {
     let finalSupportIds: string[] = [];
     let finalSupportNamesKo: string[] = [];
 
@@ -1495,10 +1531,11 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       ],
     });
     markdown = [
-      `현재 주력 스킬(**${activeSetup?.nameKo ?? '주력 스킬'}**, ${fromLinks}L → **${toLinks}L**, Full DPS **${skData.fullDps.toLocaleString()}**)의 호환 서포트 젬 조합을 실측 평가했습니다.`,
-      `- **추천 서포트 젬 (${finalSupportNamesKo.length}개):** ${finalSupportNamesKo.join(', ')}`,
+      `현재 주력 스킬(**${activeSetup?.nameKo ?? '주력 스킬'}**, ${fromLinks}L → **${toLinks}L**, Full DPS **${skData.fullDps.toLocaleString()}**)의 호환 보조 젬 조합을 실측 평가했습니다.`,
+      `- **추천 보조 젬 (${finalSupportNamesKo.length}개):** ${finalSupportNamesKo.join(', ')}`,
       '- 아래 **Before/After 비교 카드**에서 유효 DPS 상승폭을 확인한 뒤 1클릭으로 적용(및 언제든 실행 취소)하세요.',
     ].join('\n');
+    }
   } else if (/저항|방어|구멍|생존|ehp|생명력|취약|물리\s*최대\s*피격/.test(q)) {
     const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
     const rankRes = await runTool('rank_passive_nodes', { metric: 'ehp', limit: 3 });

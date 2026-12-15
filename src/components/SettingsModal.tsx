@@ -108,7 +108,7 @@ export function SettingsModal({
         store.pushToast(
           'jade',
           '게임 폴더 자동 탐색 완료',
-          [logPath ? 'Client.txt 찾음' : 'Client.txt 미발견', plannerDir ? 'BuildPlanner 찾음' : '']
+          [logPath ? '게임 로그 찾음' : '게임 로그 미발견', plannerDir ? '공식 빌드 폴더 찾음' : '']
             .filter(Boolean)
             .join(' · '),
         );
@@ -145,7 +145,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16, maxHeight: '78vh', overflowY: 'auto' }}>
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* 1. Display & UI Mode */}
           <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -315,7 +315,7 @@ export function SettingsModal({
               </>
             ) : (
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                게임 로그(<code>Client.txt</code>) 자동 추적과 게임 폴더 직접 저장은 <strong>데스크톱 앱(Windows/macOS)</strong>에서 지원됩니다. 웹 브라우저에서도 빌드 링크 가져오기, <code>.build</code>/<code>.filter</code> 파일 드래그 앤 드롭, 아이템 감정, 시세 조회를 그대로 사용할 수 있습니다.
+                게임 로그(<code>Client.txt</code>) 자동 추적, 게임 폴더 직접 저장, 로그인 없는 해외 사이트 URL 직접 가져오기는 <strong>데스크톱 앱(Windows/macOS)</strong>에서 지원됩니다. 웹 브라우저에서도 <code>.build</code>/<code>.filter</code> 파일 드래그 앤 드롭, PoB2 코드·가이드 본문(<code>Ctrl+A</code>) 붙여넣기, 아이템 감정, 시세 조회를 바로 사용할 수 있습니다.
               </p>
             )}
 
@@ -392,12 +392,14 @@ export function SettingsModal({
             </p>
             {shortcutCfg.enabled && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 4 }}>
-                {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[]).map((action) => (
-                  <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                    <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
-                    <kbd className="tag tag-quiet mono">{shortcutCfg.bindings[action]}</kbd>
-                  </div>
-                ))}
+                {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[])
+                  .filter((action) => isDesktop || action !== 'toggle_compact_hud')
+                  .map((action) => (
+                    <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                      <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
+                      <kbd className="tag tag-quiet mono">{shortcutCfg.bindings[action]}</kbd>
+                    </div>
+                  ))}
               </div>
             )}
           </section>

@@ -1,5 +1,6 @@
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import { liveDivineRate, priceListings } from '../engine/shopPlan';
+import { findPartialBudgetCombinations } from '../engine/shopCart';
 import { prepareListingQuotes, searchListings, type ListingMetrics, type ListingSearchOptions } from '../engine/listingSearch';
 import { verifyListingShortlist } from '../engine/listingVerification';
 import { parsePoe2ItemText } from '../engine/itemParser';
@@ -78,8 +79,35 @@ export async function runListingTool(
     const verify = usePrecise && !exportWarnings.length;
     if (verify) {
       opts.onProgress?.('상위 조합을 PoB2로 다시 계산하는 중…');
+      let shortlist = fast.precisionShortlist;
+      if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+        const seenKeys = new Set<string>();
+        const seeded: typeof shortlist = [];
+        const pushCandidate = (picks: typeof shortlist[number]['picks'], costEx: number) => {
+          const key = picks.map((p) => `${p.slotId}:${p.listingId}`).sort().join('|');
+          if (seenKeys.has(key)) return;
+          seenKeys.add(key);
+          seeded.push({ picks, costEx, metrics: fast.baseline });
+        };
+        pushCandidate([], 0);
+        for (const combo of findPartialBudgetCombinations(base, saved, { budgetEx, objective })) {
+          if (seeded.length >= 8) break;
+          pushCandidate(combo.picks, combo.costEx);
+        }
+        for (const item of listings) {
+          if (seeded.length >= 10) break;
+          if (item.priceEx <= budgetEx) {
+            pushCandidate([{ slotId: item.slotId, listingId: item.id }], item.priceEx);
+          }
+        }
+        for (const entry of shortlist) {
+          if (seeded.length >= 12) break;
+          pushCandidate(entry.picks, entry.costEx);
+        }
+        shortlist = seeded;
+      }
       const precise = await verifyListingShortlist(
-        (state, job) => withPobBuildState(state, bundle, job), base, bundle, listings, fast.precisionShortlist, options, opts.signal,
+        (state, job) => withPobBuildState(state, bundle, job), base, bundle, listings, shortlist, options, opts.signal,
       );
       ranked = precise.top;
       baseline = precise.baseline;

@@ -1,7 +1,58 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { campaignActEntries } from '../engine/clientLogParser';
 import type { AppStore } from '../store/useAppStore';
 import { formatDuration } from '../engine/telemetryEngine';
+
+function SplitSecondsInput({
+  value,
+  ariaLabel,
+  onCommit,
+}: {
+  value: number;
+  ariaLabel: string;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const val = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(val) && val >= 0) {
+      const rounded = Math.round(val);
+      setDraft(String(rounded));
+      onCommit(rounded);
+    } else {
+      setDraft(String(value));
+    }
+  };
+
+  return (
+    <input
+      className="input num"
+      type="number"
+      min={0}
+      value={draft}
+      aria-label={ariaLabel}
+      onFocus={() => setFocused(true)}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        const val = Number(raw);
+        if (raw.trim() !== '' && Number.isFinite(val) && val >= 0) {
+          onCommit(Math.round(val));
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+    />
+  );
+}
 
 export function CampaignSessionPanel({ store }: { store: AppStore }) {
   const history = useMemo(() => store.campaignSessions.filter(s => s.league === store.selectedLeague),
@@ -67,18 +118,10 @@ export function CampaignSessionPanel({ store }: { store: AppStore }) {
                     </small>
                   </span>
                   <span className="num">{formatDuration(split.correctedElapsedSec ?? split.elapsedSec)}</span>
-                  <input
-                    className="input num"
-                    type="number"
-                    min={0}
+                  <SplitSecondsInput
                     value={split.correctedElapsedSec ?? split.elapsedSec}
-                    aria-label={`${split.zone} 수동 보정 초`}
-                    onChange={(event) => {
-                      const val = Number(event.target.value);
-                      if (event.target.value !== '' && Number.isFinite(val) && val >= 0) {
-                        store.correctCampaignSessionSplit(session.id, split.id, Math.round(val));
-                      }
-                    }}
+                    ariaLabel={`${split.zone} 수동 보정 초`}
+                    onCommit={(sec) => store.correctCampaignSessionSplit(session.id, split.id, sec)}
                   />
                 </label>
               ))}

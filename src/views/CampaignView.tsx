@@ -125,7 +125,7 @@ export function CampaignView({ store }: CampaignViewProps) {
     zones.find((zone) => zone.id === manualId) ??
     (autoFollow && currentGuide && currentGuide.act === selectedAct ? currentGuide : zones[0]);
   const isSameAsCurrentZone = Boolean(browseGuide && currentGuide && browseGuide.id === currentGuide.id);
-  const showZoneTimer = store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중';
+  const showZoneTimer = store.currentZone !== '로그 감시 대기 중';
   const preview = selectedAct === 5 || selectedAct === 6 ? CAMPAIGN_PREVIEW_NOTES[selectedAct] : null;
 
   function setFollow(next: boolean) {
@@ -140,6 +140,7 @@ export function CampaignView({ store }: CampaignViewProps) {
   function browseAct(act: CampaignRewardStep['act']) {
     setManualAct(act);
     setManualId('');
+    setDraftAct(null);
   }
 
   const visibleSteps = useMemo(
@@ -157,7 +158,7 @@ export function CampaignView({ store }: CampaignViewProps) {
     a.href = url;
     a.download = isDeaths ? 'poe2-death-recap.json' : isAtlas ? 'poe2-atlas-session.json' : 'poe2-campaign-notes.json';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     store.pushToast('jade', '기록 내보내기 완료', '현재 탭 데이터를 JSON 파일로 저장했습니다.');
   };
 
@@ -172,8 +173,9 @@ export function CampaignView({ store }: CampaignViewProps) {
 
   const chartRuns = useMemo(() => store.mapRuns.slice(0, 8).reverse(), [store.mapRuns]);
   const maxCycleSec = Math.max(240, ...chartRuns.map((r) => r.durationSec + r.hideoutBeforeSec));
-  const yMaxSec = Math.max(360, Math.ceil(maxCycleSec / 120) * 120);
-  const yTicks = Array.from({ length: Math.floor(yMaxSec / 120) + 1 }, (_, i) => i * 120);
+  const yStep = maxCycleSec > 2400 ? 600 : maxCycleSec > 1080 ? 300 : maxCycleSec > 540 ? 180 : 120;
+  const yMaxSec = Math.max(yStep * 3, Math.ceil(maxCycleSec / yStep) * yStep);
+  const yTicks = Array.from({ length: Math.floor(yMaxSec / yStep) + 1 }, (_, i) => i * yStep);
 
   return (
     <div className="view-container">
@@ -438,7 +440,13 @@ export function CampaignView({ store }: CampaignViewProps) {
                 value={newPoiNote}
                 onChange={(e) => setNewPoiNote(e.target.value)}
               />
-              <button type="button" className="btn btn-primary" onClick={handleAddPoi}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!newPoiZone.trim() || !newPoiTitle.trim()}
+                title={!newPoiZone.trim() || !newPoiTitle.trim() ? '구역명과 보상/보스명을 모두 입력해 주세요.' : undefined}
+                onClick={handleAddPoi}
+              >
                 저장
               </button>
             </div>

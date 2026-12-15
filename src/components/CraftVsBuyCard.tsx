@@ -321,11 +321,11 @@ export function CraftVsBuyCard({
             <button
               type="button"
               className="btn"
-              disabled={loading || allTargetsUnmapped}
-              onClick={() => void handleCompareLive()}
+              disabled
+              title="실시간 API 자동 비교는 데스크톱 앱 전용입니다. 왼쪽 [공홈 거래소에서 매물 보기]로 바로 확인하세요."
             >
               <Search size={14} />
-              {loading ? '거래소 매물 조회 중…' : '실시간 거래소 구매가 비교'}
+              실시간 거래소 구매가 비교
             </button>
           </>
         ) : (
@@ -333,7 +333,14 @@ export function CraftVsBuyCard({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={loading || allTargetsUnmapped}
+              disabled={loading || targetMods.length === 0 || allTargetsUnmapped}
+              title={
+                targetMods.length === 0
+                  ? '먼저 통합 DB에서 목표 옵션을 1개 이상 선택해 주세요.'
+                  : allTargetsUnmapped
+                    ? '선택한 목표 옵션에 매핑된 거래소 스탯 ID가 없습니다.'
+                    : undefined
+              }
               onClick={() => void handleCompareLive()}
             >
               <Search size={14} />
@@ -350,6 +357,11 @@ export function CraftVsBuyCard({
           </>
         )}
       </div>
+      {store.isDesktop === false && (
+        <div className="panel-hint" role="status">
+          웹 버전에서는 위 [공홈 거래소에서 매물 보기]로 조건이 채워진 공식 거래소를 바로 열 수 있습니다. 자동 가격 분포 비교는 데스크톱 앱에서 지원됩니다.
+        </div>
+      )}
 
       {allTargetsUnmapped && (
         <div className="panel-hint" role="status">
@@ -372,6 +384,11 @@ export function CraftVsBuyCard({
       {totalFound === 0 && !loading && !error && (
         <div className="panel-hint" role="status">
           일치하는 거래소 매물이 없습니다 (0건). 즉시 구매 필터를 해제하거나 목표 옵션을 완화해 다시 조회해 보세요.
+        </div>
+      )}
+      {totalFound !== null && totalFound > 0 && listings.length === 0 && !loading && !error && (
+        <div className="panel-hint" role="status">
+          검색 결과 {totalFound.toLocaleString()}건이 확인되었지만 상세 가격 정보를 불러오지 못했습니다. [공홈 거래소에서 매물 보기]로 직접 확인해 주세요.
         </div>
       )}
 

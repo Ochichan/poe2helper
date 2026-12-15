@@ -5,6 +5,7 @@ import {
   type TradeStatDictionary,
   type TradeStatDictionaryEntry,
 } from '../services/tradeStatDictionary';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import { officialTradeSearchUrl } from '../engine/tradeEngine';
 
 const GROUP_KO: Readonly<Record<string, string>> = {
@@ -60,8 +61,30 @@ export function TradeStatSearchResults({
             ? <span className="panel-hint" style={{ flexShrink: 0 }}>현재 검색 미지원</span>
             : (
               <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
-                <a className="btn btn-sm" href={statTradeUrl(league, entry.id, true)} target="_blank" rel="noreferrer">카카오 검색</a>
-                <a className="btn btn-sm" href={statTradeUrl(league, entry.id, false)} target="_blank" rel="noreferrer">Global</a>
+                <a
+                  className="btn btn-sm"
+                  href={statTradeUrl(league, entry.id, true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void openAllowedExternalUrl(statTradeUrl(league, entry.id, true));
+                  }}
+                >
+                  카카오 검색
+                </a>
+                <a
+                  className="btn btn-sm"
+                  href={statTradeUrl(league, entry.id, false)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void openAllowedExternalUrl(statTradeUrl(league, entry.id, false));
+                  }}
+                >
+                  글로벌 검색
+                </a>
               </div>
             )}
         </div>
@@ -85,7 +108,7 @@ export function TradeStatSearch({ league }: { league: string }) {
   }, []);
   const results = useMemo(() => dictionary ? searchTradeStats(dictionary.entries, query) : [], [dictionary, query]);
   return (
-    <section className="panel" aria-label="공식 Trade2 옵션 사전 검색">
+    <section className="panel" aria-label="공식 거래소 옵션 사전 검색">
       <div className="panel-header">
         <h2 className="panel-title">공식 거래 옵션 검색</h2>
         <span className="panel-hint">{dictionary ? tradeStatCoverageLabel(dictionary) : error ? '' : '사전 불러오는 중'}</span>

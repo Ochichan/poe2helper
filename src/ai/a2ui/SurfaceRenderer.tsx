@@ -1235,6 +1235,11 @@ export function A2uiSurfaceRenderer({
         const slotKo = asString(props.slotKo, '장비 업그레이드');
         const tradeUrlKr = asString(props.tradeUrlKr);
         const tradeUrlGlobal = asString(props.tradeUrlGlobal);
+        const reason = asString(props.reason);
+        const minimums = asString(props.minimums);
+        const minimumChips = minimums
+          ? minimums.split('·').map((s) => s.trim()).filter(Boolean)
+          : [];
         const weights = Array.isArray(props.weights) ? props.weights : [];
         return (
           <div key={node.id} className="a2ui-card">
@@ -1243,6 +1248,20 @@ export function A2uiSurfaceRenderer({
               <span className="tag tag-gold">공식 거래소</span>
             </div>
             <div className="a2ui-card-body">
+              {reason && (
+                <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: minimumChips.length > 0 ? 6 : 8 }}>
+                  {reason}
+                </div>
+              )}
+              {minimumChips.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
+                  {minimumChips.map((chip, idx) => (
+                    <span key={idx} className="tag tag-quiet">
+                      {chip}
+                    </span>
+                  ))}
+                </div>
+              )}
               {weights.length > 0 && (
                 <div className="table-x-scroll">
                   <table className="data-table a2ui-table">

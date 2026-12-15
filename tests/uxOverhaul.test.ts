@@ -23,6 +23,10 @@ import { shopIntent } from '../src/ai/shopTool';
 import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { searchCraftingReference } from '../src/views/CraftingReference';
+import { buildPoe2Regex } from '../src/engine/regexEngine';
+import { injectBuildAwareFilterRules } from '../src/engine/filterBuildRules';
+import { parsePoe2Filter } from '../src/engine/filterParser';
+import { parsePublicShareUrl } from '../src/services/buildUrlImport';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 const data = (name: string) => JSON.parse(readFileSync(`public/data/poe2-${name}.json`, 'utf8'));
@@ -670,5 +674,153 @@ Spark - Arcane Tempo
       onRegisterProposal: () => {},
     });
     expect(ascendResult.content).toContain('세케마');
+  });
+
+  it('v5: enforces payload-over-URL priority, blocks /b/ false positives, supports eN... PoB2 codes, apostrophe URLs, and 15+ new PoE2 sites', () => {
+    // P0-6: .filter and .build payloads with embedded external URLs must stay loot_filter / official_build_json
+    const filterWithSource = '# Source: https://www.filterblade.xyz/\nShow\n  BaseType == "Divine Orb"\n  SetFontSize 45';
+    expect(classifyDroppedOrPastedInput({ text: filterWithSource }).kind).toBe('loot_filter');
+
+    const buildJsonWithLink = JSON.stringify({
+      name: 'Waggle Infiltrator',
+      class: 'Shadow',
+      ascendancy: 'Infiltrator',
+      link: 'https://mobalytics.gg/poe-2/builds/waggle-impale',
+      passives: [],
+    });
+    expect(classifyDroppedOrPastedInput({ text: buildJsonWithLink }).kind).toBe('official_build');
+
+    // P0-7: External hosts containing /b/<id> must NOT be hijacked as Wraeclast public share links
+    expect(parsePublicShareUrl('https://maxroll.gg/poe2/b/abc12345')).toBeNull();
+    expect(parsePublicShareUrl('https://mobalytics.gg/poe-2/b/abc12345')).toBeNull();
+    expect(parsePublicShareUrl('https://wraeclast.example.com/b/abc12345')).toMatchObject({
+      shareId: 'abc12345',
+    });
+
+    // P0-9: zlib-default eN... PoB2 codes and embedded eN... codes are recognized
+    const fakeEnCode = `eN${'A'.repeat(90)}`;
+    expect(classifyDroppedOrPastedInput({ text: fakeEnCode }).kind).toBe('pob2_code_or_xml');
+    expect(classifyDroppedOrPastedInput({ text: `빌드 코드: ${fakeEnCode}` }).kind).toBe('pob2_code_or_xml');
+
+    // P0-10: URLs with internal apostrophes and standalone single-token URLs are preserved cleanly
+    expect(extractFirstUrlFromText("https://www.poe2wiki.net/wiki/Sniper's_Mark")).toBe(
+      "https://www.poe2wiki.net/wiki/Sniper's_Mark",
+    );
+    expect(extractAllUrlsFromText('https://poe2db.tw/kr/Spark')).toEqual(['https://poe2db.tw/kr/Spark']);
+
+    // P0-8 & P1-3 & P1-4: Expanded site allowlists & raw build URLs
+    expect(isAllowedPoe2SiteUrl('https://pathofexile2.com/community/post/1420')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://pathofexile2.com/trade')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://poe2.kakaogames.com/trade')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://raiddex.com/poe2')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://data.exiledata.dev/poe2')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://karuipolska.pl/poe2')).toBe(true);
+    expect(isAllowedExternalUrl('https://pathofexile2.com/api/trade/search/poe2/Standard')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://pathofexile2.com/api/trade/search/poe2/Standard')).toBe(false);
+    expect(isAllowedExternalUrl('https://poe.game.daum.net/trade2/search/poe2/Standard')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://poe.game.daum.net/trade2/search/poe2/Standard')).toBe(false);
+
+    expect(isAllowedPoe2SiteUrl('https://bbs.ruliweb.com/game/86738')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://rentry.co/poe2spark')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://www.craftofexile.com/?game=poe2')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://pob.gg/abc12345')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://poe2build.com/builds/spark')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://poe2.app/builds/spark')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://m.chzzk.naver.com/live/abcdef')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://play.sooplive.co.kr/test/123')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://www.arca.live/b/poe2/12345')).toBe(true);
+
+    expect(normalizeDirectRawBuildUrl('https://rentry.co/poe2spark')?.rawUrl).toBe('https://rentry.co/poe2spark/raw');
+    expect(normalizeDirectRawBuildUrl('https://pob.gg/abc12345')).toMatchObject({
+      rawUrl: 'https://pob.gg/abc12345/raw',
+      fallbackUrl: 'https://pob.gg/abc12345',
+    });
+    expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/pob/abc12345')).toMatchObject({
+      rawUrl: 'https://maxroll.gg/poe2/pob/abc12345',
+      fallbackUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
+    });
+    expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/api/pob/abc12345')).toMatchObject({
+      rawUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
+      fallbackUrl: 'https://maxroll.gg/poe2/pob/abc12345',
+    });
+
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe.kakaogames.com/forum/view-thread/12345' }).kind).toBe('external_guide_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://bbs.ruliweb.com/game/86738/read/9412345' }).kind).toBe('external_community_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe.ninja/poe2/economy/conquerors/currency' }).kind).toBe('external_trade_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe.ninja/poe2/builds/conquerors/character/test/char' }).kind).toBe('external_guide_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://maxroll.gg/poe2/passive-tree/abcd1234' }).kind).toBe('maxroll_planner_url');
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe2build.com/builds/spark-10' }).kind).toBe('external_guide_url');
+
+    // P2-4: Spiritwalker maps to Huntress and UUID slugs are not used as titles
+    const spiritGuide = parseOfficialBuildJsonTolerant(
+      JSON.stringify({ name: 'Spiritwalker Test', class: 'Spiritwalker', ascendancy: 'Amazon', passives: [] }),
+    )!;
+    expect(buildStateFromOfficialBuild(spiritGuide.guide, bundle).state.classId).toBe('Huntress');
+    expect(extractGuideUrlHints('https://mobalytics.gg/poe-2/builds/123e4567-e89b-12d3-a456-426614174000')?.slugTitle).toBeUndefined();
+  });
+
+  it('v5: fixes appraisal withheld verdict, 1-9% threshold regex precedence, external filter core-base injection, slang shopIntent, and per-element max res', () => {
+    // P0-12: Withheld price estimation must NOT be misclassified as reforge_candidate
+    expect(
+      classifyAppraisalVerdict({
+        dpsDeltaPct: 0,
+        ehpDeltaPct: 0,
+        priceBand: {
+          count: 1,
+          pricedCount: 1,
+          securableCount: 0,
+          securableRatio: 0,
+          medianAgeMinutes: 5,
+          minEx: 2,
+          p25Ex: 2,
+          medianEx: 2,
+          p75Ex: 2,
+          confidence: 'withheld',
+        },
+        reforgeEligible: true,
+      }).verdict,
+    ).toBe('pending_price');
+
+    // P0-19: Single-digit threshold regex (1..9%) must wrap alternation in parentheses
+    const rx = buildPoe2Regex({
+      mode: 'waystone',
+      clientLang: 'ko',
+      selectedIds: [],
+      minPackSize: 5,
+      minRarity: 0,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+      compact: true,
+    });
+    expect(rx.regex).toBe('"무리 규모.*([5-9]|\\d{2,})%"');
+    const expr = rx.regex.slice(1, -1);
+    expect(new RegExp(expr, 'i').test('몬스터 무리 규모: +7%')).toBe(true);
+    expect(new RegExp(expr, 'i').test('몬스터 무리 규모: +3%\n아이템 희귀도: +50%')).toBe(false);
+
+    // P0-20: Injecting build-aware rules into an imported external .filter creates build-core-bases
+    const extDoc = parsePoe2Filter('Show\n  BaseType == "Divine Orb"\n  SetFontSize 45', 'NeverSink');
+    const pob2State = createAppStartupPob2State();
+    const injected = injectBuildAwareFilterRules(extDoc, { state: pob2State });
+    const coreRule = injected.rules.find((r) => r.id === 'build-core-bases');
+    expect(coreRule).toBeDefined();
+    expect(coreRule?.action).toBe('Show');
+    expect(coreRule?.enabled).toBe(true);
+    expect(coreRule?.conditions.baseTypes?.values.length).toBeGreaterThan(0);
+
+    // P1-16: Korean trading slang (디바 / 딥 / 엑) recognized in shopIntent
+    expect(shopIntent('3디바로 활 추천해줘')).toMatchObject({ amount: 3, currency: 'Div' });
+    expect(shopIntent('50엑으로 투구 사려는데')).toMatchObject({ amount: 50, currency: 'Ex', slot: 'helmet' });
+
+    // P1-28: Per-element max res exposed accurately
+    const fireOnly = simulatePartySynergy({
+      soloDps: 100000,
+      soloEhp: 25000,
+      soloMaxHit: 8000,
+      members: [{ id: 'm1', name: '오라봇', role: 'aurabot', spiritBudget: 100, buffIds: ['sceptre-purity-fire'] }],
+    });
+    expect(fireOnly.allyFireMaxResBonusPct).toBe(3);
+    expect(fireOnly.allyColdMaxResBonusPct).toBe(0);
+    expect(fireOnly.allyLightningMaxResBonusPct).toBe(0);
   });
 });

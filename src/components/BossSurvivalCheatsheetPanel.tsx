@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
+import { currentResults } from '../engine/calculationEvidence';
 import { evaluateBossSurvival, type BossCombatProfile } from '../engine/bossSurvivalCheck';
 import { formatClassKo } from '../data/curatedCommunityCatalog';
 
@@ -20,17 +21,18 @@ const TIER_TABS: Array<{ id: BossCombatProfile['tier'] | 'all'; labelKo: string 
 export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurvivalCheatsheetPanelProps) {
   const [tier, setTier] = useState<BossCombatProfile['tier'] | 'all'>('pinnacle');
 
+  const preciseOutputs = currentResults(store.pobPrecise?.view);
   const evaluations = useMemo(
     () =>
       evaluateBossSurvival({
         report: store.pob2Report,
-        preciseOutputs: store.pobPrecise.view.outputs,
+        preciseOutputs,
         tierFilter: tier,
       }),
-    [store.pob2Report, store.pobPrecise.view.outputs, tier],
+    [store.pob2Report, preciseOutputs, tier],
   );
 
-  const hasPrecise = Boolean(store.pobPrecise.view.outputs);
+  const hasPrecise = Boolean(preciseOutputs);
   const missing10Precision = !hasPrecise && store.pob2Report?.calculation.completeDpsAvailable === false;
   const sourceLabel = hasPrecise
     ? 'PoB2 정밀 최대 피격'

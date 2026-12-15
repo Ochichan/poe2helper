@@ -6,7 +6,13 @@ import { craftToolDefs } from './craftToolDefs';
 import { BUILD_PRESETS } from '../data/buildPresets';
 import { CHEAT_SHEETS } from '../data/cheatsheetData';
 import { POE2_ATLAS_NODES, summarizeAtlasBonuses } from '../data/poe2AtlasTree';
-import { POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
+import { activeGearSet } from '../engine/activeGear';
+import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText, POE2_ITEM_BASES, POE2_UNIQUE_ITEMS } from '../data/poe2ItemCatalog';
+import { computePob2SlotStatWeights } from '../engine/pob2TradeWeights';
+import { toPob2EnglishItemText } from '../engine/trade2ItemToPob';
+import { buildTrade2BrowserUrl } from '../services/trade2Client';
+import { buildWeightedSumTrade2Query } from '../engine/tradeQueryBuilder';
+import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
 import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
 import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
 import { formatSpellIntrinsicHit, selectedSpellIntrinsic } from '../engine/spellIntrinsics';
@@ -58,7 +64,7 @@ import { optimizeWeaponSetPassivesAsync } from '../engine/weaponSetPlannerWorker
 import { verifyWeaponSetTransition } from '../engine/weaponSetVerification';
 import { effectivePassiveNodeIds, passiveNodeOwner, planPassiveAllocation } from '../engine/buildTreeExtras';
 import { weaponSetScenario } from '../engine/weaponSetScenario';
-import type { PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
+import type { PobItemSwapPower, PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
 import { REGEX_OPTIONS } from '../data/regexData';
 import { adviseRegexForBuild } from '../engine/buildRegexAdvisor';
@@ -2031,7 +2037,227 @@ export async function executeAiToolAsync(
     'optimize_listing_combinations', 'optimize_weapon_set_passives', 'optimize_build_search',
     'audit_build_why', 'discover_unique_synergies',
   ]);
-  const allowedViaNativePob2 = toolName === 'optimize_listing_combinations' && canUsePob2;
+  const allowedViaNativePob2 =
+    canUsePob2 &&
+    (toolName === 'optimize_listing_combinations' ||
+      toolName === 'compare_item_text' ||
+      toolName === 'rank_passive_nodes' ||
+      toolName === 'compute_trade_weights');
+  if (toolName === 'compare_item_text' && canUsePob2 && calculation && !calculation.completeDpsAvailable) {
+    const labelKo = getAiToolLabelKo(toolName);
+    const rawText = String(args.rawText ?? '').trim();
+    if (!rawText) {
+      return { ok: false, labelKo, summaryKo: '비교할 아이템 텍스트가 비어 있습니다.', data: { error: 'empty rawText' } };
+    }
+    const base = currentPob2State();
+    const slotId = typeof args.slotId === 'string'
+      ? (args.slotId as GearSlotId)
+      : guessGearSlotFromItemText(rawText);
+    const pobSlotName =
+      slotId === 'weapon' || slotId === 'offhand'
+        ? GEAR_SLOT_TO_POB_SLOT[slotId] + ['', ' Swap', ' Set 3'][activeGearSet(base) - 1]
+        : GEAR_SLOT_TO_POB_SLOT[slotId];
+    try {
+      opts.onProgress?.(`PoB2 정밀 엔진으로 ${GEAR_SLOT_LABELS_KO[slotId] ?? slotId} 장착 비교 중…`);
+      const englishRaw = toPob2EnglishItemText(rawText);
+      const power = await store.pobPrecise.withBuild((call) =>
+        call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
+      );
+      if (opts.signal?.aborted) return makeAborted();
+      const dpsPct = Math.round(
+        (readNum(power.pct, 'FullDPS') ??
+          readNum(power.pct, 'CombinedDPS') ??
+          readNum(power.pct, 'TotalDPS') ??
+          readNum(power.pct, 'MinionCombinedDPS') ??
+          0) * 10,
+      ) / 10;
+      const ehpPct = Math.round((readNum(power.pct, 'TotalEHP') ?? 0) * 10) / 10;
+      const verdictLabelKo =
+        dpsPct >= 2 || ehpPct >= 3 || dpsPct + ehpPct >= 4
+          ? '업그레이드 추천'
+          : dpsPct <= -2 && ehpPct <= -2
+            ? '현재 장비 유지 권장'
+            : '상황에 따라 선택';
+      return {
+        ok: true,
+        labelKo,
+        summaryKo: `PoB2 정밀 · ${GEAR_SLOT_LABELS_KO[slotId] ?? slotId} ${verdictLabelKo} (DPS ${dpsPct >= 0 ? '+' : ''}${dpsPct}%, EHP ${ehpPct >= 0 ? '+' : ''}${ehpPct}%)`,
+        data: {
+          engineVerified: 'pob2',
+          slotId,
+          verdictLabelKo,
+          dpsDeltaPct: dpsPct,
+          ehpDeltaPct: ehpPct,
+          deltas: power.deltas,
+          pct: power.pct,
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: `PoB2 정밀 아이템 비교 실패: ${err instanceof Error ? err.message : String(err)}`,
+        data: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
+  }
+  if (toolName === 'rank_passive_nodes' && canUsePob2 && calculation && !calculation.completeDpsAvailable && store.pob2Bundle) {
+    const labelKo = getAiToolLabelKo(toolName);
+    const metric = (['dps', 'ehp', 'life', 'es'].includes(String(args.metric)) ? String(args.metric) : 'dps') as
+      | 'dps'
+      | 'ehp'
+      | 'life'
+      | 'es';
+    const limit = Math.max(1, Math.min(15, Math.round(Number(args.limit ?? 5) || 5)));
+    const base = currentPob2State();
+    const tree = store.pob2Bundle.tree;
+    const allocated = new Set(effectivePassiveNodeIds(base, activeGearSet(base)));
+    const adj = new Map<string, string[]>();
+    for (const [a, b] of tree.edges) {
+      let listA = adj.get(a);
+      if (!listA) {
+        listA = [];
+        adj.set(a, listA);
+      }
+      listA.push(b);
+      let listB = adj.get(b);
+      if (!listB) {
+        listB = [];
+        adj.set(b, listB);
+      }
+      listB.push(a);
+    }
+    // BFS outward from allocated nodes to gather up to 24 closest unallocated notables/keystones.
+    const dist = new Map<string, number>();
+    const queue: string[] = [];
+    for (const id of allocated) {
+      if (tree.nodes[id]) {
+        dist.set(id, 0);
+        queue.push(id);
+      }
+    }
+    const candidates: Array<{ nodeId: string; pathCost: number }> = [];
+    for (let head = 0; head < queue.length && candidates.length < 24; head++) {
+      const cur = queue[head];
+      const d = dist.get(cur) ?? 0;
+      if (d >= 6) continue;
+      for (const nextId of adj.get(cur) ?? []) {
+        if (dist.has(nextId)) continue;
+        const nextNode = tree.nodes[nextId];
+        if (!nextNode || nextNode.asc) continue;
+        dist.set(nextId, d + 1);
+        queue.push(nextId);
+        if ((nextNode.kind === 'notable' || nextNode.kind === 'keystone') && Number.isInteger(Number(nextId))) {
+          candidates.push({ nodeId: nextId, pathCost: d + 1 });
+          if (candidates.length >= 24) break;
+        }
+      }
+    }
+    if (candidates.length === 0) {
+      return { ok: true, labelKo, summaryKo: '인접 미할당 주요 노드를 찾지 못했습니다.', data: { metric, engineVerified: 'pob2', nodes: [] } };
+    }
+    try {
+      opts.onProgress?.(`PoB2 정밀 엔진으로 인접 주요 노드 ${candidates.length}개 평가 중…`);
+      const pobRes = await store.pobPrecise.withBuild((call) =>
+        call<PobNodePowerResult>('nodePower', { nodeIds: candidates.map((c) => Number(c.nodeId)), mode: 'add' }),
+      );
+      if (opts.signal?.aborted) return makeAborted();
+      const byId = new Map(pobRes.results.map((r) => [String(r.id), r]));
+      const metricKey =
+        metric === 'ehp' ? 'TotalEHP' : metric === 'life' ? 'Life' : metric === 'es' ? 'EnergyShield' : 'CombinedDPS';
+      const nodes = candidates
+        .map((c) => {
+          const node = tree.nodes[c.nodeId];
+          const row = byId.get(c.nodeId);
+          if (!node || !row) return null;
+          const pathCost = Math.max(1, row.pathDist ?? c.pathCost);
+          return {
+            nodeId: node.id,
+            nameKo: localizePoe2NodeNameKo(node),
+            nameEn: node.name,
+            kind: node.kind,
+            dpsGainPct: Math.round((row.pct.CombinedDPS ?? row.pct.FullDPS ?? 0) * 100) / 100,
+            ehpGainPct: Math.round((row.pct.TotalEHP ?? 0) * 100) / 100,
+            pathCost,
+            stats: node.stats.slice(0, 4).map(localizePoe2StatKo),
+            pob2Delta: row.deltas[metricKey] ?? 0,
+            pob2Verified: true as const,
+          };
+        })
+        .filter((n): n is NonNullable<typeof n> => n !== null)
+        .sort((a, b) => Number(b.pob2Delta) / Math.max(1, b.pathCost) - Number(a.pob2Delta) / Math.max(1, a.pathCost))
+        .slice(0, limit);
+      return {
+        ok: true,
+        labelKo,
+        summaryKo: `PoB2 1.0 정밀 ${metric.toUpperCase()} 기준 상위 ${nodes.length}개 노드 산출`,
+        data: { metric, engineVerified: 'pob2', nodes },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: `PoB2 노드 효율 계산 실패: ${err instanceof Error ? err.message : String(err)}`,
+        data: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
+  }
+  if (toolName === 'compute_trade_weights' && canUsePob2 && calculation && !calculation.completeDpsAvailable && store.pob2Bundle) {
+    const labelKo = getAiToolLabelKo(toolName);
+    const slotId = (typeof args.slotId === 'string' && Object.hasOwn(GEAR_SLOT_LABELS_KO, args.slotId)
+      ? args.slotId
+      : 'weapon') as GearSlotId;
+    const objective = (['dps', 'ehp', 'balanced'].includes(String(args.objective))
+      ? String(args.objective)
+      : 'balanced') as TradeWeightObjective;
+    const maxExalt = Math.max(1, Math.min(100_000, Math.round(Number(args.maxExalt ?? 80) || 80)));
+    const base = currentPob2State();
+    try {
+      opts.onProgress?.(`PoB2 정밀 엔진으로 ${GEAR_SLOT_LABELS_KO[slotId]} 옵션 가중치 계산 중…`);
+      const weightsReport = await computePob2SlotStatWeights({
+        state: base,
+        slotId,
+        objective,
+        buildRevision: fingerprintBuildState(base),
+        bundle: store.pob2Bundle,
+        report: store.pob2Report,
+        runItemSwapPower: (raw, pobSlot) =>
+          store.pobPrecise.withBuild((call) => call<PobItemSwapPower>('itemSwapPower', { raw, slot: pobSlot })),
+      });
+      if (opts.signal?.aborted) return makeAborted();
+      const activeTerms = weightsReport.weights
+        .filter((w) => w.tradeWeight > 0)
+        .slice(0, 6)
+        .map((w) => ({ statId: w.statId, weight: w.tradeWeight }));
+      const query = buildWeightedSumTrade2Query(slotId, activeTerms, {
+        securableOnly: true,
+        maxExaltPrice: maxExalt,
+        minWeightedSum: weightsReport.minWeightedSum,
+      });
+      const tradeUrlKr = buildTrade2BrowserUrl(store.selectedLeague, query, 'kakao');
+      const tradeUrlGlobal = buildTrade2BrowserUrl(store.selectedLeague, query, 'global');
+      return {
+        ok: true,
+        labelKo,
+        summaryKo: `PoB2 1.0 정밀 · ${GEAR_SLOT_LABELS_KO[slotId]} 상위 가중치 ${weightsReport.weights.slice(0, 3).map((w) => w.labelKo).join(', ')}`,
+        data: {
+          engineVerified: 'pob2',
+          slotId,
+          slotKo: GEAR_SLOT_LABELS_KO[slotId],
+          tradeUrlKr,
+          tradeUrlGlobal,
+          weights: weightsReport.weights,
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        labelKo,
+        summaryKo: `PoB2 거래 가중치 계산 실패: ${err instanceof Error ? err.message : String(err)}`,
+        data: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
+  }
   if (toolName === 'propose_build_changes' && canUsePob2 && store.pob2Bundle?.tree.version === '1_0') {
     const labelKo=getAiToolLabelKo(toolName);
     const op=Array.isArray(args.operations) && args.operations.length===1 ? args.operations[0] : null;

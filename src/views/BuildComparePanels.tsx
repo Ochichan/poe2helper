@@ -239,7 +239,12 @@ export function BuildComparePanel({ store }: PanelProps) {
   }, [bundle, reference, store.pob2State]);
   const comparableRows = activePobCompare || numericComparisonAvailable ? rows : [];
   const shownRows = changedOnly ? comparableRows.filter((row) => row.delta !== 0) : comparableRows;
-  const effectiveProposalDraftId = proposalDraftId || store.aiProposals[0]?.id || '';
+  const effectiveProposalDraftId = store.aiProposals.some((p) => p.id === proposalDraftId)
+    ? proposalDraftId
+    : (store.aiProposals[0]?.id ?? '');
+  const effectiveVaultDraftId = store.savedBuilds.some((b) => b.id === vaultDraftId)
+    ? vaultDraftId
+    : (store.savedBuilds[0]?.id ?? '');
 
   const isExpert = store.displayPrefs?.uiMode !== 'simple';
   const [comparingCode, setComparingCode] = useState(false);
@@ -341,14 +346,20 @@ export function BuildComparePanel({ store }: PanelProps) {
                   트리 미리보기
                 </button>
                 {comparedProposal.status === 'pending' && !isComparedProposalStale && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    onClick={() => store.applyAiProposal(comparedProposal.id)}
-                  >
-                    <Check size={12} />
-                    이 제안 적용
-                  </button>
+                  (report?.calculation.completeDpsAvailable || Boolean(comparedProposal.verification)) ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => store.applyAiProposal(comparedProposal.id)}
+                    >
+                      <Check size={12} />
+                      이 제안 적용
+                    </button>
+                  ) : (
+                    <span className="tag tag-gold" title="PoB2 1.0 정밀 검산이 완료된 제안만 바로 적용할 수 있습니다.">
+                      1.0 정밀 검산 전 적용 불가
+                    </span>
+                  )
                 )}
                 {comparedProposal.status === 'pending' && isComparedProposalStale && (
                   <button
@@ -464,7 +475,7 @@ export function BuildComparePanel({ store }: PanelProps) {
                   id="compare-vault"
                   className="select"
                   style={{ minWidth: 0, flex: 1 }}
-                  value={vaultDraftId || store.savedBuilds[0]?.id || ''}
+                  value={effectiveVaultDraftId}
                   onChange={(e) => setVaultDraftId(e.target.value)}
                 >
                   {store.savedBuilds.map((saved) => (
@@ -476,7 +487,8 @@ export function BuildComparePanel({ store }: PanelProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => store.setPob2CompareFromVault(vaultDraftId || store.savedBuilds[0]?.id || '')}
+                  disabled={!effectiveVaultDraftId}
+                  onClick={() => store.setPob2CompareFromVault(effectiveVaultDraftId)}
                 >
                   설정
                 </button>

@@ -219,6 +219,13 @@ export function TradeLiveRanker({
     [store.pob2State.gear, store.pob2State.allocatedNodeIds, store.pob2State.patchMode],
   );
 
+  useEffect(() => {
+    searchGeneration.current += 1;
+    setSearching(false);
+    setRanked([]);
+    setMultiSlotPool(new Map());
+  }, [store.selectedLeague, buildRevision]);
+
   const runSwapPower: Pob2ItemSwapRunner | null = useMemo(() => {
     if (!pobAvailable || !store.pobPrecise?.withBuild) return null;
     return (raw, pobSlot) =>
@@ -318,7 +325,7 @@ export function TradeLiveRanker({
       });
       if (listings.length === 0) {
         setRanked([]);
-        setSearchError('조건에 맞는 라이브 매물이 없습니다. 예산이나 최소 가중 합계를 조정해 보세요.');
+        setSearchError('조건에 맞는 라이브 매물이 없습니다. 예산이나 선택한 옵션 가중치를 조정해 보세요.');
         return;
       }
 
@@ -405,12 +412,30 @@ export function TradeLiveRanker({
       );
       return false;
     }
-    const priceEx = Math.max(1, candidate.listing.priceEx ?? candidate.listing.priceAmount ?? 1);
+    const resolvedPriceEx =
+      candidate.listing.priceEx ??
+      (candidate.listing.priceCurrency === 'exalted' && candidate.listing.priceAmount > 0
+        ? candidate.listing.priceAmount
+        : null);
+    if (!resolvedPriceEx || resolvedPriceEx <= 0) {
+      store.pushToast(
+        'crimson',
+        '환율 확인 필요',
+        '디바인 매물 가격을 엑잘로 환산할 수 없습니다. 상단 시세를 갱신하거나 수동 환율을 입력한 뒤 다시 담아 주세요.',
+      );
+      return false;
+    }
+    const priceEx = Math.max(1, resolvedPriceEx);
+    const priceDivine =
+      candidate.listing.priceCurrency === 'divine' && candidate.listing.priceAmount > 0
+        ? candidate.listing.priceAmount
+        : undefined;
     try {
       store.addListingCandidate({
         slotId: targetSlotId,
         rawText: toPob2EnglishItemText(candidate.listing.pobRawText, dictionary),
         priceEx,
+        ...(priceDivine ? { priceDivine } : {}),
       });
       store.pushToast(
         'jade',
@@ -492,7 +517,7 @@ export function TradeLiveRanker({
               onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
             /><select className="select" aria-label="라이브 랭커 가격 화폐" value={priceCurrency}
               onChange={(e) => setPriceCurrency(e.target.value as 'exalted' | 'divine')}>
-              <option value="exalted">Ex</option><option value="divine">Div</option>
+              <option value="exalted">엑잘</option><option value="divine">디바인</option>
             </select></div>
           </label>
           <label className="calc-field">

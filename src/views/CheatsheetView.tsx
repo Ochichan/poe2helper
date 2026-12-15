@@ -56,6 +56,10 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
   const results = useMemo(() => searchCheatSheets(store.cheatSheets, query), [store.cheatSheets, query]);
   const searching = query.trim().length > 0;
   const craftingHits = useMemo(() => craftingSearchHits(query), [query]);
+  const craftingHitTotal = useMemo(
+    () => craftingHits.reduce((sum, hit) => sum + hit.count, 0),
+    [craftingHits],
+  );
 
   // A sheet opened from outside the list (zone entry, the agent CLI, the zone banner) must show
   // even when the current search filters it out, so the search gives way.
@@ -152,7 +156,11 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
               고정 <strong className="num gold">{store.cheatPins.length}개</strong>
             </span>
             <span className="inline-dot" />
-            <span>구역에 들어가면 해당 치트시트가 자동으로 열립니다</span>
+            <span>
+              {store.isDesktop
+                ? '구역에 들어가면 해당 치트시트가 자동으로 열립니다'
+                : '왼쪽 목록에서 원하는 보스·콘텐츠 공략을 바로 확인하세요'}
+            </span>
           </div>
         </div>
         <div className="page-actions">
@@ -296,17 +304,17 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
             </button>
             {searching && (
               <span className="panel-hint">
-                {hitIds.size > 0 && craftingHits.length > 0 ? (
+                {hitIds.size > 0 && craftingHitTotal > 0 ? (
                   <>
-                    공략 <strong className="num">{hitIds.size}개</strong> · 제작 참고 <strong className="num">{craftingHits.length}개</strong>를 찾았습니다
+                    공략 <strong className="num">{hitIds.size}개</strong> · 제작 참고 <strong className="num">{craftingHitTotal}개</strong>를 찾았습니다
                   </>
                 ) : hitIds.size > 0 ? (
                   <>
                     검색어와 일치하는 항목 <strong className="num">{hitIds.size}개</strong>를 강조했습니다
                   </>
-                ) : craftingHits.length > 0 ? (
+                ) : craftingHitTotal > 0 ? (
                   <>
-                    제작 참고 항목 <strong className="num">{craftingHits.length}개</strong>를 찾았습니다
+                    제작 참고 항목 <strong className="num">{craftingHitTotal}개</strong>를 찾았습니다
                   </>
                 ) : (
                   <>현재 시트에 직접 일치하는 항목이 없습니다 (왼쪽 목록에서 다른 주제를 선택해 보세요)</>
@@ -342,7 +350,9 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
                 <section key={section.id} className={`panel cheat-section kind-${section.kind} ${wide ? 'wide' : ''}`}>
                   <div className="panel-header">
                     <h3 className="panel-title">{section.titleKo}</h3>
-                    {section.entries && <span className="panel-hint num">{section.entries.length}개</span>}
+                    {section.entries && (
+                      <span className="panel-hint num">{pinsOnly ? rows.length : section.entries.length}개</span>
+                    )}
                   </div>
                   {section.table ? (
                     <div className="table-x-scroll">

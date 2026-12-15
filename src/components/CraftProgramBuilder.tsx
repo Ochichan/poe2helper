@@ -8,7 +8,6 @@ import {
 } from '../engine/craftProgramEngine';
 import { runCraftProgramInWorker } from '../engine/craftSimWorker';
 import {
-  applyCraftStep,
   createCraftItem,
   eligibleCraftMods,
   resolveCraftModWeight,
@@ -31,10 +30,18 @@ interface CraftProgramBuilderProps {
 
 type PresetProgramId = 'chaos_loop' | 'omen_whittling_loop' | 'fracture_exalt_branch';
 
+const RARE_START_STEPS: CraftProgramNode[] = [
+  { kind: 'step', step: { action: 'transmute' } },
+  { kind: 'step', step: { action: 'augment' } },
+  { kind: 'step', step: { action: 'regal' } },
+  { kind: 'step', step: { action: 'exalt' } },
+];
+
 function buildPresetNodes(presetId: PresetProgramId, maxIterations: number): CraftProgramNode[] {
   const iters = Math.max(5, Math.min(120, Math.round(maxIterations) || 30));
   if (presetId === 'chaos_loop') {
     return [
+      ...RARE_START_STEPS,
       {
         kind: 'repeat_until',
         condition: { type: 'has_all_targets' },
@@ -45,6 +52,7 @@ function buildPresetNodes(presetId: PresetProgramId, maxIterations: number): Cra
   }
   if (presetId === 'omen_whittling_loop') {
     return [
+      ...RARE_START_STEPS,
       {
         kind: 'repeat_until',
         condition: { type: 'has_all_targets' },
@@ -61,6 +69,7 @@ function buildPresetNodes(presetId: PresetProgramId, maxIterations: number): Cra
     ];
   }
   return [
+    ...RARE_START_STEPS,
     {
       kind: 'if_else',
       condition: { type: 'has_any_target', minCount: 1 },
@@ -85,13 +94,13 @@ function buildPresetNodes(presetId: PresetProgramId, maxIterations: number): Cra
 
 const PROGRAM_META: Record<PresetProgramId, { labelKo: string; descKo: string; defaultMaxIter: number }> = {
   chaos_loop: {
-    labelKo: '카오스 반복 (repeat_until 목표 달성)',
-    descKo: '4모드 희귀 베이스에서 목표 접사가 나올 때까지 카오스 오브를 반복합니다.',
+    labelKo: '카오스 반복 (목표 옵션 나올 때까지)',
+    descKo: '매 시행마다 새 4모드 희귀 베이스에서 시작해 목표 옵션이 나올 때까지 카오스 오브를 반복합니다.',
     defaultMaxIter: 40,
   },
   omen_whittling_loop: {
-    labelKo: '징조(Whittling) 조건 분기 제작',
-    descKo: '빈 접사가 남으면 엑잘, 6모드가 차면 깎아내기 징조(omen: whittling) + 카오스로 최저 레벨 모드를 교체합니다.',
+    labelKo: '징조(깎아내기) 조건 분기 제작',
+    descKo: '빈 옵션이 남으면 엑잘, 6옵션이 차면 깎아내기 징조 + 카오스로 최저 레벨 옵션을 교체합니다.',
     defaultMaxIter: 25,
   },
   fracture_exalt_branch: {
@@ -101,24 +110,13 @@ const PROGRAM_META: Record<PresetProgramId, { labelKo: string; descKo: string; d
   },
 };
 
-function createSeededRareStartItem(db: CraftDb, baseId: string, ilvl: number, seed = 20261214) {
-  let item = createCraftItem(baseId, ilvl);
-  const steps = [
-    { action: 'transmute' as const },
-    { action: 'augment' as const },
-    { action: 'regal' as const },
-    { action: 'exalt' as const },
-  ];
-  for (let i = 0; i < steps.length; i += 1) {
-    const res = applyCraftStep(db, item, steps[i], seed + i * 97);
-    if (res.ok) item = res.item;
-  }
-  return item;
-}
-
 export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, onApplySelection }: CraftProgramBuilderProps) {
   const [presetId, setPresetId] = useState<PresetProgramId>('omen_whittling_loop');
-  const [maxIter, setMaxIter] = useState<number>(PROGRAM_META.omen_whittling_loop.defaultMaxIter);
+  const [maxIterDraft, setMaxIterDraft] = useState<string>(() => String(PROGRAM_META.omen_whittling_loop.defaultMaxIter));
+  const maxIter = (() => {
+    const n = Math.trunc(Number(maxIterDraft));
+    return Number.isFinite(n) && n >= 5 ? Math.min(120, n) : PROGRAM_META[presetId].defaultMaxIter;
+  })();
   const [nodes, setNodes] = useState<CraftProgramNode[]>(() =>
     buildPresetNodes('omen_whittling_loop', PROGRAM_META.omen_whittling_loop.defaultMaxIter),
   );
@@ -142,6 +140,11 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   useEffect(() => () => {
     simAbortRef.current?.abort();
   }, []);
+
+  const targetKey = targetModIds.join(',');
+  useEffect(() => {
+    setSimResult(null);
+  }, [baseId, ilvl, targetKey, presetId]);
 
   // Derive real pool weights from CraftDb so Bayesian calibration stays on the exact [0.09, 1.0] decay scale.
   const derivedPool = useMemo(() => {
@@ -194,7 +197,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   const selectPreset = (pid: PresetProgramId) => {
     const nextIter = PROGRAM_META[pid].defaultMaxIter;
     setPresetId(pid);
-    setMaxIter(nextIter);
+    setMaxIterDraft(String(nextIter));
     setNodes(buildPresetNodes(pid, nextIter));
   };
 
@@ -205,7 +208,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
     setSimRunning(true);
     setStatusMsg('조건부 제작 시뮬레이션을 계산하는 중입니다…');
     try {
-      const item = createSeededRareStartItem(db, baseId, ilvl, 20261214);
+      const item = createCraftItem(baseId, ilvl);
       const clampedTrials = Math.max(100, Math.min(5000, Math.round(trials) || 400));
       const useCalibrated = applyCalibration && (Number(calObsTrials) || 0) > 0 && Boolean(targetModIds[0]);
       const res = await runCraftProgramInWorker(
@@ -226,7 +229,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
       if (controller.signal.aborted) return;
       setSimResult(res);
       setStatusMsg(
-        `${res.trials}회 조건부 제작 시뮬레이션 완료 (4모드 희귀 시작 · 성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%${res.invalidTrials > 0 ? `, 무효 ${res.invalidTrials}회` : ''})`,
+        `${res.trials}회 조건부 제작 시뮬레이션 완료 (독립 4모드 희귀 시작 · 성공 ${res.hits}회, ${(res.hitProbability * 100).toFixed(2)}%${res.invalidTrials > 0 ? `, 무효 ${res.invalidTrials}회` : ''})`,
       );
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -321,16 +324,22 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             <label style={{ fontSize: 12 }}>
               최대 반복{' '}
               <input
-                className="input"
+                className="input num"
                 style={{ width: 64 }}
                 type="number"
                 min={5}
                 max={120}
-                value={maxIter}
+                value={maxIterDraft}
                 onChange={(e) => {
-                  const next = Math.max(5, Math.min(120, Number(e.target.value) || 25));
-                  setMaxIter(next);
-                  setNodes(buildPresetNodes(presetId, next));
+                  setMaxIterDraft(e.target.value);
+                  const n = Math.trunc(Number(e.target.value));
+                  if (Number.isFinite(n) && n >= 5 && n <= 120) {
+                    setNodes(buildPresetNodes(presetId, n));
+                  }
+                }}
+                onBlur={() => {
+                  setMaxIterDraft(String(maxIter));
+                  setNodes(buildPresetNodes(presetId, maxIter));
                 }}
               />
             </label>
@@ -371,7 +380,13 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
               onChange={(e) => setShareInput(e.target.value)}
               placeholder="WLCRAFT1:... 레시피 코드 붙여넣기"
             />
-            <button type="button" className="btn btn-sm" onClick={handleImportShareCode}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!shareInput.trim()}
+              title={!shareInput.trim() ? '먼저 WLCRAFT1: 공유 코드를 붙여넣어 주세요.' : undefined}
+              onClick={handleImportShareCode}
+            >
               <Upload size={13} /> 불러오기
             </button>
           </div>

@@ -38,7 +38,12 @@ export function readGuideProgress(): GuideProgress | null {
 }
 
 export function saveGuideProgress(progress: GuideProgress): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore quota or storage restriction errors
+  }
 }
 
 export function getNextGuideGem(): string | null {

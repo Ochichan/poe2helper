@@ -171,6 +171,16 @@ export function classifyAppraisalVerdict(input: {
     };
   }
 
+  if (input.priceBand?.confidence === 'withheld' && marketRef === null) {
+    return {
+      verdict: 'pending_price',
+      badgeLabelKo: '시세 직접 확인 필요',
+      tagClass: 'tag-gold',
+      recommendedSaleEx: null,
+      summaryKo: '유사 매물이 부족하거나 가격 편차가 커 자동 시세를 보류했습니다. 재련·분해 전에 [공홈 검색 열기]로 직접 시세를 확인하세요.',
+    };
+  }
+
   if (input.priceBand === null && (input.uniqueRefEx ?? null) === null) {
     return {
       verdict: 'pending_price',
@@ -226,7 +236,13 @@ export function summarizeDumpTabQueue(
 }
 
 function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower, level: number): AppraisalBuildDelta {
-  const dpsDeltaPct = Math.round((pobNum(power.pct, 'CombinedDPS') ?? 0) * 10) / 10;
+  const dpsPctRaw =
+    pobNum(power.pct, 'FullDPS') ??
+    pobNum(power.pct, 'CombinedDPS') ??
+    pobNum(power.pct, 'TotalDPS') ??
+    pobNum(power.pct, 'MinionCombinedDPS') ??
+    0;
+  const dpsDeltaPct = Math.round(dpsPctRaw * 10) / 10;
   const ehpDeltaPct = Math.round((pobNum(power.pct, 'TotalEHP') ?? 0) * 10) / 10;
   const fire = pobNum(power.deltas, 'FireResist') ?? 0;
   const cold = pobNum(power.deltas, 'ColdResist') ?? 0;
@@ -235,7 +251,7 @@ function deltaFromSwapPower(slotId: GearSlotId, power: PobItemSwapPower, level: 
   const str = pobNum(power.deltas, 'Str') ?? 0;
   const dex = pobNum(power.deltas, 'Dex') ?? 0;
   const int = pobNum(power.deltas, 'Int') ?? 0;
-  const spirit = pobNum(power.deltas, 'Spirit') ?? 0;
+  const spirit = pobNum(power.deltas, 'SpiritUnreserved') ?? pobNum(power.deltas, 'Spirit') ?? 0;
   const fireFloor = pobNum(power.base, 'FireResist');
   const coldFloor = pobNum(power.base, 'ColdResist');
   const lightningFloor = pobNum(power.base, 'LightningResist');
@@ -358,7 +374,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   }, [slotOverride, rawText]);
 
   const applyItemText = useCallback(
-    (nextText: string, addToDump = false) => {
+    (nextText: string, addToDump = false, emitToast = true) => {
       searchGeneration.current += 1;
       setSearching(false);
       setRawText(nextText);
@@ -369,8 +385,10 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       setOptionPremium(null);
       setSearchError(null);
       setDesktopNoticeUrl(null);
-      if (nextText.trim()) {
+      if (emitToast && nextText.trim()) {
         store.ingestClipboardItem(nextText);
+      } else {
+        store.setActiveItemText(nextText);
       }
       if (addToDump && parsedDraft) {
         setDumpQueue((prev) =>
@@ -501,6 +519,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   // Fetch unique reference snapshot when appraising a Unique item
   useEffect(() => {
+    setUniqueSnapshot(null);
     if (!draft || draft.rarity !== 'Unique') return;
     let active = true;
     void fetchUniqueMarketSnapshot(store.selectedLeague, { serverBaseUrl: store.serverUrl })
@@ -542,7 +561,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   // Patch matching dump queue entry whenever build delta or live price band finishes evaluating.
   useEffect(() => {
     if (!rawText.trim()) return;
-    const estEx = priceBand?.medianEx ?? uniqueRefEx ?? null;
+    const reliableBand = priceBand?.confidence === 'withheld' ? null : priceBand;
+    const estEx = reliableBand?.medianEx ?? uniqueRefEx ?? null;
     const hasDps = buildDelta && !buildDelta.error;
     if (estEx === null && !hasDps) return;
     const divineRate =
@@ -697,7 +717,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const handleAddToDumpQueue = () => {
     if (!draft || !rawText.trim()) return;
-    const estEx = verdict.recommendedSaleEx ?? priceBand?.medianEx ?? priceBand?.minEx ?? uniqueRefEx ?? null;
+    const reliableBand = priceBand?.confidence === 'withheld' ? null : priceBand;
+    const estEx = verdict.recommendedSaleEx ?? reliableBand?.medianEx ?? reliableBand?.minEx ?? uniqueRefEx ?? null;
     const tier = classifyDumpTier(estEx, divineRate);
     const entry: DumpTabQueueItem = {
       id: `dump-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -768,7 +789,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
           aria-label="감정할 아이템 원문 입력"
           placeholder="인게임에서 Ctrl+C로 복사한 아이템 텍스트를 여기에 붙여넣거나 우상단 [클립보드 감정] 버튼을 클릭하세요..."
           value={rawText}
-          onChange={(e) => applyItemText(e.target.value)}
+          onChange={(e) => applyItemText(e.target.value, false, false)}
         />
 
         {!draft && (
@@ -803,7 +824,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     <span className="meta-chip">{draft.baseType}</span>
                   </h3>
                   <span className="panel-hint">
-                    iLvl {draft.ilvl || '—'} · 허용 오차 {draft.rollMarginPct}%
+                    아이템 레벨 {draft.ilvl || '—'} · 허용 오차 {draft.rollMarginPct}%
                   </span>
                 </div>
                 <select

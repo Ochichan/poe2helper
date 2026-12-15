@@ -88,6 +88,8 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.poe2scout.com',
   'pobb.in',
   'www.pobb.in',
+  'pob.gg',
+  'www.pob.gg',
   'pob.party',
   'www.pob.party',
   'pobarchives.com',
@@ -96,6 +98,10 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.pob.cool',
   'pastebin.com',
   'www.pastebin.com',
+  'rentry.co',
+  'www.rentry.co',
+  'rentry.org',
+  'www.rentry.org',
   'gist.githubusercontent.com',
   'raw.githubusercontent.com',
   'gist.github.com',
@@ -107,15 +113,29 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.poe2builds.cc',
   'poe2builds.net',
   'www.poe2builds.net',
+  'poe2build.com',
+  'www.poe2build.com',
+  'poe2.app',
+  'www.poe2.app',
   'poeplanner.com',
   'www.poeplanner.com',
   'pathofexile2.wiki.fextralife.com',
   'poe2wiki.net',
   'www.poe2wiki.net',
+  'craftofexile.com',
+  'www.craftofexile.com',
   'filterblade.xyz',
   'www.filterblade.xyz',
   'poe2filter.com',
   'www.poe2filter.com',
+  'poe2.xyz',
+  'www.poe2.xyz',
+  'raiddex.com',
+  'www.raiddex.com',
+  'data.exiledata.dev',
+  'karuipolska.pl',
+  'www.karuipolska.pl',
+  'www.poe.kakaogames.com',
   'poe2.inven.co.kr',
   'www.poe2.inven.co.kr',
   'inven.co.kr',
@@ -126,18 +146,27 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'dcinside.com',
   'www.dcinside.com',
   'arca.live',
+  'www.arca.live',
   'm.arca.live',
   'fmkorea.com',
   'www.fmkorea.com',
   'm.fmkorea.com',
+  'ruliweb.com',
+  'www.ruliweb.com',
+  'bbs.ruliweb.com',
+  'm.ruliweb.com',
   'cafe.naver.com',
   'm.cafe.naver.com',
   'blog.naver.com',
   'm.blog.naver.com',
   'chzzk.naver.com',
+  'm.chzzk.naver.com',
   'sooplive.co.kr',
+  'www.sooplive.co.kr',
+  'm.sooplive.co.kr',
   'ch.sooplive.co.kr',
   'vod.sooplive.co.kr',
+  'play.sooplive.co.kr',
   'www.twitch.tv',
   'twitch.tv',
   'm.twitch.tv',
@@ -178,8 +207,15 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false;
     const host = parsed.hostname.toLowerCase();
     if (
-      (host === 'pathofexile2.com' || host === 'www.pathofexile2.com' || host === 'poe2.kakaogames.com' || host === 'www.poe2.kakaogames.com') &&
-      (parsed.pathname.startsWith('/trade/search/poe2/') || parsed.pathname.startsWith('/trade2/search/poe2/'))
+      (host === 'pathofexile2.com' ||
+        host === 'www.pathofexile2.com' ||
+        host === 'poe2.kakaogames.com' ||
+        host === 'www.poe2.kakaogames.com') &&
+      (parsed.pathname === '/trade' ||
+        parsed.pathname === '/trade2' ||
+        parsed.pathname.startsWith('/trade/') ||
+        parsed.pathname.startsWith('/trade2/') ||
+        /^\/community\/post\/\d+$/.test(parsed.pathname))
     ) {
       return true;
     }

@@ -266,8 +266,12 @@ export function ShopView({ store }: { store: AppStore }) {
           league: selectedLeague,
         });
         for (const item of fetched) {
-          const priceEx = item.priceEx ?? (item.priceAmount > 0 ? item.priceAmount : null);
+          const priceEx =
+            item.priceEx ??
+            (item.priceCurrency === 'exalted' && item.priceAmount > 0 ? item.priceAmount : null);
           if (!priceEx || priceEx <= 0) continue;
+          const priceDivine =
+            item.priceCurrency === 'divine' && item.priceAmount > 0 ? item.priceAmount : undefined;
           const englishRaw = toPob2EnglishItemText(item.pobRawText, dictionary);
           try {
             validateListing({
@@ -276,12 +280,14 @@ export function ShopView({ store }: { store: AppStore }) {
               slotId: target.slot,
               rawText: englishRaw,
               priceEx,
+              ...(priceDivine ? { priceDivine } : {}),
               observedAt: new Date().toISOString(),
             });
             collected.push({
               slotId: target.slot,
               rawText: englishRaw,
               priceEx,
+              ...(priceDivine ? { priceDivine } : {}),
             });
           } catch {
             // Skip listings whose translated text cannot be validated for the slot.
