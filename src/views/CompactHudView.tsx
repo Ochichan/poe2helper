@@ -52,16 +52,18 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             <button type="button" aria-pressed={guideMode} onClick={() => selectMode(true)}>액트·빌드 가이드</button>
           </div>
           <div className="hud-zone">
-            <div className="hud-label">현재 구역 · 체류</div>
+            <div className="hud-label">현재 구역</div>
             <div className="hud-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MapPin size={13} style={{ color: 'var(--gold)' }} />
-              <span className="hud-zone-name" title={store.currentZone}>{store.currentZone}</span>
-              {(store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중') ? (
-                <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                  <ZoneElapsed enteredAt={store.zoneEnteredAt} />
-                </span>
+              {store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중' ? (
+                <>
+                  <span className="hud-zone-name" title={store.currentZone}>{store.currentZone}</span>
+                  <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                    <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+                  </span>
+                </>
               ) : (
-                <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>미연동</span>
+                <span className="hud-zone-name" style={{ color: 'var(--text-muted)' }}>게임 미연동</span>
               )}
             </div>
           </div>
@@ -85,30 +87,39 @@ export function CompactHudView({ store }: CompactHudViewProps) {
           <>
             <div className="hud-group">
               <Swords size={15} style={{ color: 'var(--gold)' }} />
-              {store.commanders.map((cmd, idx) => (
-                <div key={cmd.id} style={{ display: 'flex', flexDirection: 'column', minWidth: 68 }}>
-                  <span className="hud-label">지휘관 {idx + 1}</span>
-                  <span
-                    className="hud-val mono"
-                    style={{
-                      color:
-                        cmd.status === 'ready_to_claim'
-                          ? 'var(--jade)'
-                          : cmd.status === 'active'
-                            ? 'var(--gold-bright)'
-                            : 'var(--text-muted)',
-                    }}
-                  >
-                    {cmd.status === 'ready_to_claim' ? (
-                      '수령 대기'
-                    ) : cmd.status === 'active' ? (
-                      <CommanderCountdown commander={cmd} />
-                    ) : (
-                      '대기'
-                    )}
+              {store.commanders.every((c) => c.status === 'idle') ? (
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span className="hud-label">지휘관 파견</span>
+                  <span className="hud-val" style={{ color: 'var(--text-muted)' }}>
+                    {store.commanders.length}명 대기 중
                   </span>
                 </div>
-              ))}
+              ) : (
+                store.commanders.map((cmd, idx) => (
+                  <div key={cmd.id} style={{ display: 'flex', flexDirection: 'column', minWidth: 64 }}>
+                    <span className="hud-label">지휘관 {idx + 1}</span>
+                    <span
+                      className="hud-val mono"
+                      style={{
+                        color:
+                          cmd.status === 'ready_to_claim'
+                            ? 'var(--jade)'
+                            : cmd.status === 'active'
+                              ? 'var(--gold-bright)'
+                              : 'var(--text-muted)',
+                      }}
+                    >
+                      {cmd.status === 'ready_to_claim' ? (
+                        '수령 대기'
+                      ) : cmd.status === 'active' ? (
+                        <CommanderCountdown commander={cmd} />
+                      ) : (
+                        '대기'
+                      )}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
 
             <div className="hud-divider" />
@@ -133,19 +144,28 @@ export function CompactHudView({ store }: CompactHudViewProps) {
               <div className="hud-group">
                 <Sparkles size={15} style={{ color: reforge?.eligible ? 'var(--gold)' : 'var(--text-muted)' }} />
                 <div>
-                  <div className="hud-label">최근 클립보드 재련 판정</div>
+                  <div className="hud-label">최근 감정 아이템</div>
                   <div className="hud-val">
-                    {store.parsedItem?.name ?? '없음'}{' '}
-                    <span
-                      className="mono"
-                      style={{
-                        color: reforge?.eligible ? 'var(--amber)' : 'var(--text-muted)',
-                        marginLeft: 4,
-                      }}
-                    >
-                      {reforge?.eligibilityKnown === false ? '판정 보류'
-                        : reforge?.eligible ? `후보 ${reforge.candidates.length}개 · 확률 미확인` : '판정 없음'}
-                    </span>
+                    {store.parsedItem ? (
+                      <>
+                        {store.parsedItem.name}{' '}
+                        <span
+                          className="mono"
+                          style={{
+                            color: reforge?.eligible ? 'var(--amber)' : 'var(--text-muted)',
+                            marginLeft: 4,
+                          }}
+                        >
+                          {reforge?.eligibilityKnown === false
+                            ? '판정 보류'
+                            : reforge?.eligible
+                              ? `재련 후보 ${reforge.candidates.length}개`
+                              : '감정 완료'}
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ color: 'var(--text-muted)' }}>없음</span>
+                    )}
                   </div>
                 </div>
               </div>

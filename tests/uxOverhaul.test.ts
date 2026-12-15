@@ -3,11 +3,16 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
+  extractFirstUrlFromText,
   extractGuideUrlHints,
+  parseMaxrollPlannerJson,
   parseOfficialBuildJsonTolerant,
   safeKoreanFileName,
 } from '../src/engine/universalImport';
-import { parseBuildGuide } from '../src/engine/guideImportEngine';
+import { extractEmbeddedBuildLinks, parseBuildGuide } from '../src/engine/guideImportEngine';
+import { classifyAppraisalVerdict } from '../src/components/TradeAppraisalWorkbench';
+import { normalizeComboFromEvent } from '../src/services/appShortcutManager';
+import { normalizeDirectRawBuildUrl } from '../src/services/buildUrlImport';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 const data = (name: string) => JSON.parse(readFileSync(`public/data/poe2-${name}.json`, 'utf8'));
@@ -153,5 +158,163 @@ Spark - Arcane Tempo
     expect(safeKoreanFileName('번개 화살 데드아이 (1.0)', 'build')).toBe('번개-화살-데드아이-(1.0).build');
     expect(safeKoreanFileName('  내/빌드:테스트*?<>|  ', 'build')).toBe('내-빌드-테스트.build');
     expect(safeKoreanFileName('///', 'wlp2')).toBe('wraeclast-build.wlp2');
+  });
+
+  it('recognizes all 20+ PoE 2 build, planner, PoB, forum, and filter sites including chat-embedded URLs', () => {
+    // Embedded URL extraction from Korean chat, Discord angle brackets, Markdown links
+    expect(
+      extractFirstUrlFromText('형 이거 1.0 스타터 빌드야 <https://mobalytics.gg/ko/poe-2/builds/spark-stormweaver>. 한번 봐봐!'),
+    ).toBe('https://mobalytics.gg/ko/poe-2/builds/spark-stormweaver');
+    expect(
+      extractFirstUrlFromText('[와글 빌드](https://maxroll.gg/poe2/planner/abc12345#2)'),
+    ).toBe('https://maxroll.gg/poe2/planner/abc12345#2');
+
+    // Maxroll Planner direct API URL detection
+    const planner = classifyDroppedOrPastedInput({ text: 'https://maxroll.gg/poe2/planner/zk9a10bc#2' });
+    expect(planner.kind).toBe('maxroll_planner_url');
+    expect(planner.hints?.plannerApiUrl).toBe('https://planners.maxroll.gg/profiles/load/poe2/zk9a10bc');
+
+    // Direct raw build/PoB hosts
+    for (const url of [
+      'https://pobb.in/u/Waggle/AbCdEf12',
+      'https://poe.ninja/poe2/pob/7a8b9c',
+      'https://poe2.ninja/pob/7a8b9c',
+      'https://pastebin.com/AbCdEf12',
+      'https://pob.party/share/AbCdEf12',
+      'https://pobarchives.com/build/AbCdEf12',
+      'https://pob.cool/AbCdEf12',
+      'https://raw.githubusercontent.com/user/repo/main/my.build',
+    ]) {
+      expect(classifyDroppedOrPastedInput({ text: url }).kind, url).toBe('pobb_or_share_url');
+      expect(normalizeDirectRawBuildUrl(url), url).not.toBeNull();
+    }
+
+    // Expanded external guide/forum sites
+    for (const [url, expectedHost] of [
+      ['https://www.poe-vault.com/poe2/sorceress/stormweaver-spark', 'PoE-Vault'],
+      ['https://www.icy-veins.com/poe-2/spark-stormweaver-build', 'Icy Veins'],
+      ['https://poe2builds.cc/builds/spark-1-0', 'PoE2Builds'],
+      ['https://poeplanner.com/poe2/AAAABg', 'PoE Planner'],
+      ['https://poe2.inven.co.kr/dataninfo/skill/1234', 'PoE 2 인벤'],
+      ['https://www.pathofexile.com/forum/view-thread/3612345', 'PoE 공식 포럼'],
+    ] as const) {
+      const hints = extractGuideUrlHints(url);
+      expect(hints, url).not.toBeNull();
+      expect(hints!.hostLabel, url).toBe(expectedHost);
+      expect(classifyDroppedOrPastedInput({ text: url }).kind, url).toBe('external_guide_url');
+    }
+
+    // Filter sites
+    expect(classifyDroppedOrPastedInput({ text: 'https://www.filterblade.xyz/?game=Poe2' }).kind).toBe(
+      'external_filter_site',
+    );
+    expect(classifyDroppedOrPastedInput({ text: 'https://poe2filter.com/filters/strict' }).kind).toBe(
+      'external_filter_site',
+    );
+
+    // Korean item header with BOM & multiline PoB code
+    expect(
+      classifyDroppedOrPastedInput({
+        text: '\uFEFF아이템 희귀도: 희귀\n폭풍 단검\n--------\n물리 피해 80% 증가',
+      }).kind,
+    ).toBe('item_text');
+    expect(
+      classifyDroppedOrPastedInput({
+        text: JSON.stringify({ name: 'TestChar', class: 'Ranger', level: 88, equipment: [], passives: {} }),
+      }).kind,
+    ).toBe('official_character_json');
+  });
+
+  it('extracts embedded PoB2/planner links and parses Mobalytics Apollo/RSC HTML + Korean Shadow guides', () => {
+    const htmlWithEmbedded = `
+      <html><body>
+        <h1>Waggle Impale Infiltrator</h1>
+        <p>PoB2 link: <a href="https://pobb.in/u/Waggle/Impale123">pobb.in</a></p>
+        <p>Planner: https://maxroll.gg/poe2/planner/xyz98765#1</p>
+      </body></html>
+    `;
+    const embedded = extractEmbeddedBuildLinks(htmlWithEmbedded);
+    expect(embedded).toContain('https://pobb.in/u/Waggle/Impale123');
+    expect(embedded).toContain('https://maxroll.gg/poe2/planner/xyz98765#1');
+
+    const apolloHtml = `<html><head><title>Spark Guide</title></head><body><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+      props: {
+        pageProps: {
+          apolloState: {
+            'Poe2Build:1': {
+              title: '섀도우 인필트레이터 스타터',
+              className: 'Shadow',
+              ascendancyName: 'Infiltrator',
+              buildVariants: [
+                {
+                  name: 'Level 1-30',
+                  gemGroups: [{ activeSkill: 'Spark', supportGems: ['Rapid Casting I'] }],
+                },
+              ],
+            },
+          },
+        },
+      },
+    })}</script></body></html>`;
+    const parsedApollo = parseBuildGuide(apolloHtml, bundle, craftDb);
+    expect(parsedApollo.classId).toBe('Shadow');
+    expect(parsedApollo.stages.flatMap((s) => s.gems).length).toBeGreaterThan(0);
+
+    const parsedPlanner = parseMaxrollPlannerJson(
+      JSON.stringify({
+        name: 'Maxroll Spark 1.0',
+        data: JSON.stringify({
+          class: 'Sorceress',
+          ascendancy: 'Stormweaver',
+          level: 85,
+          passiveSelection: Object.keys(bundle.tree.nodes).slice(0, 3),
+        }),
+      }),
+      'Maxroll Fallback',
+    );
+    expect(parsedPlanner).not.toBeNull();
+    expect(parsedPlanner!.guide.name).toBe('Maxroll Spark 1.0');
+    expect(parsedPlanner!.guide.class).toBe('Sorceress');
+    const convertedPlanner = buildStateFromOfficialBuild(parsedPlanner!.guide, bundle);
+    expect(convertedPlanner.state.classId).toBe('Sorceress');
+    expect(convertedPlanner.matchedPassives).toBe(3);
+  });
+
+  it('keeps text-only level_intervals .build guides clean without leaking Sorceress starter skills or gear', () => {
+    const officialRaw = readFileSync('docs/build-guides-1.0/02-smith-white-armour-scarred-forge.build', 'utf8');
+    const parsed = parseOfficialBuildJsonTolerant(officialRaw, '02-smith-white-armour-scarred-forge.build')!;
+    const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
+    expect(converted.isGuideOnly).toBe(true);
+    expect(converted.intervalCount).toBeGreaterThan(0);
+    expect(converted.state.classId).toBe('Warrior');
+    // Must not contain Sorceress starter Spark/Arc skills or Attuned Wand gear
+    expect(converted.state.skills.some((s) => s.activeSkillId === 'SparkPlayer')).toBe(false);
+    expect(converted.state.gear.weapon.baseType).toBe('');
+    expect(converted.state.notes).toContain('1~2막');
+  });
+
+  it('returns pending_price verdict instead of premature salvage when no price lookup has run', () => {
+    const pending = classifyAppraisalVerdict({
+      dpsDeltaPct: -2,
+      ehpDeltaPct: 0,
+      priceBand: null,
+      uniqueRefEx: null,
+      reforgeEligible: true,
+    });
+    expect(pending.verdict).toBe('pending_price');
+    expect(pending.badgeLabelKo).toBe('시세 확인 필요');
+  });
+
+  it('matches focus shortcuts via physical key code on macOS Option+Shift and Korean IME', () => {
+    expect(
+      normalizeComboFromEvent({
+        ctrlKey: false,
+        altKey: true,
+        shiftKey: true,
+        metaKey: false,
+        key: 'Å',
+        code: 'KeyA',
+      }),
+    ).toBe('Alt+Shift+A');
   });
 });

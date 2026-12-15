@@ -97,7 +97,7 @@ export function CraftingReference({ initialMode = 'alloy', initialQuery = '' }: 
       {!initialQuery && (<>
         <p className="panel-hint">적용 부위를 선택하거나 재료명과 효과를 검색하세요. 옵션 문구는 영문 원본입니다.</p>
         <div className="cheat-toolbar">
-          <select aria-label="제작 종류" value={mode} onChange={(event) => {
+          <select className="select" aria-label="제작 종류" value={mode} onChange={(event) => {
             setMode(event.target.value === 'emotion' ? 'emotion' : 'alloy');
             setSlot('');
             setPage(0);
@@ -105,14 +105,14 @@ export function CraftingReference({ initialMode = 'alloy', initialQuery = '' }: 
             <option value="alloy">베리시움 합금</option>
             <option value="emotion">액체 감정 · 주얼</option>
           </select>
-          <select aria-label="적용 부위" value={slot} onChange={(event) => {
+          <select className="select" aria-label="적용 부위" value={slot} onChange={(event) => {
             setSlot(event.target.value);
             setPage(0);
           }}>
             <option value="">모든 적용 부위</option>
             {slotsByMode[mode].map((key) => <option key={key} value={key}>{slotLabels[key]}</option>)}
           </select>
-          <input type="search" aria-label="제작 재료 또는 효과" value={query} placeholder={mode === 'alloy' ? '예: 반지 룬 수호' : '예: 루비 방어도'}
+          <input className="input" type="search" aria-label="제작 재료 또는 효과" value={query} placeholder={mode === 'alloy' ? '예: 반지 룬 수호' : '예: 루비 방어도'}
             onChange={(event) => { setQuery(event.target.value); setPage(0); }} />
         </div>
       </>)}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Compass,
@@ -57,7 +57,19 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
 
   useDismiss(open, finish, null);
 
+  useEffect(() => {
+    if (open) {
+      setStep(1);
+      setDetectNote('');
+    }
+  }, [open]);
+
   if (!open) return null;
+
+  const beginnerStarter =
+    BUILD_PRESETS.find((p) => p.id === 'titan-shield-wall-supercharged-slam') ??
+    BUILD_PRESETS.find((p) => p.id !== 'shaman-empty-charm-reactor') ??
+    BUILD_PRESETS[0];
 
   const handleAutoDetect = async () => {
     setDetecting(true);
@@ -69,10 +81,12 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
       ]);
       if (logPath) {
         store.setClientLogPath(logPath);
-        if (!store.logWatchActive) await store.toggleLogWatcher();
       }
       if (plannerDir) {
         await store.setBuildPlannerDir(plannerDir);
+      }
+      if (logPath && !store.logWatchActive) {
+        await store.toggleLogWatcher();
       }
       if (logPath || plannerDir) {
         setDetectNote(
@@ -115,7 +129,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="onboarding-stepper" aria-hidden="true">
             <span className={step >= 1 ? 'active' : ''}>1. 시작 방법</span>
-            <span className={step >= 2 ? 'active' : ''}>2. 게임 자동 연동</span>
+            <span className={step >= 2 ? 'active' : ''}>{isDesktop ? '2. 게임 자동 연동' : '2. 핵심 사용 팁'}</span>
             <span className={step >= 3 ? 'active' : ''}>3. 화면 난이도</span>
           </div>
 
@@ -138,14 +152,13 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 >
                   <Upload size={20} style={{ color: 'var(--gold)' }} />
                   <strong>해외 빌드 링크 · .build 파일 넣기</strong>
-                  <span>Mobalytics / Maxroll / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.</span>
+                  <span>Mobalytics / Maxroll / poe.ninja / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.</span>
                 </button>
                 <button
                   type="button"
                   className="sub-card onboarding-choice"
                   onClick={() => {
-                    const starter = BUILD_PRESETS[0];
-                    if (starter) store.applyBuildPreset(starter.id);
+                    if (beginnerStarter) store.applyBuildPreset(beginnerStarter.id);
                     store.setBuildSubTab('tree');
                     store.setActiveView('build');
                     setStep(2);
@@ -153,7 +166,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 >
                   <Sparkles size={20} style={{ color: 'var(--jade)' }} />
                   <strong>1.0 추천 스타터로 시작</strong>
-                  <span>검증된 스타터 빌드를 1클릭으로 불러와 육성과 장비를 따라갑니다.</span>
+                  <span>초보 친화적인 1.0 추천 스타터를 1클릭으로 불러와 육성과 장비를 따라갑니다.</span>
                 </button>
                 <button
                   type="button"
@@ -172,21 +185,21 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
           )}
 
           {step === 2 && (
-            <>
-              <div>
-                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>게임과 자동으로 연결할까요? (선택)</h3>
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                  PoE 2가 기록하는 로그 파일만 <strong>읽기 전용</strong>으로 확인해 현재 구역 가이드, 사망 알림, 은신처 복귀 알림을 자동으로 띄워 줍니다.
-                </p>
-              </div>
+            isDesktop ? (
+              <>
+                <div>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>게임과 자동으로 연결할까요? (선택)</h3>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    PoE 2가 기록하는 로그 파일만 <strong>읽기 전용</strong>으로 확인해 현재 구역 가이드, 사망 알림, 은신처 복귀 알림을 자동으로 띄워 줍니다.
+                  </p>
+                </div>
 
-              <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
-                    <CheckCircle2 size={15} style={{ color: store.logWatchActive ? 'var(--jade)' : 'var(--text-muted)' }} />
-                    {store.logWatchActive ? '게임 자동 연동이 켜져 있습니다' : '게임 자동 연동 대기 중'}
-                  </span>
-                  {isDesktop ? (
+                <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600 }}>
+                      <CheckCircle2 size={15} style={{ color: store.logWatchActive ? 'var(--jade)' : 'var(--text-muted)' }} />
+                      {store.logWatchActive ? '게임 자동 연동이 켜져 있습니다' : '게임 자동 연동 대기 중'}
+                    </span>
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -196,17 +209,38 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                       <FolderSearch size={13} />
                       {detecting ? '찾는 중…' : '설치 폴더 자동 찾기 & 켜기'}
                     </button>
-                  ) : (
-                    <span className="tag tag-quiet">데스크톱 앱에서 자동 지원</span>
-                  )}
+                  </div>
+                  {detectNote && <div style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{detectNote}</div>}
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+                    <ShieldCheck size={14} style={{ color: 'var(--jade)', flexShrink: 0, marginTop: 2 }} />
+                    <span>화면 캡처·메모리 읽기·자동 매크로가 전혀 없는 안전한 도우미입니다. 연동하지 않아도 모든 빌드·시세·치트시트 기능을 그대로 쓸 수 있습니다.</span>
+                  </div>
                 </div>
-                {detectNote && <div style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{detectNote}</div>}
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, color: 'var(--text-muted)' }}>
-                  <ShieldCheck size={14} style={{ color: 'var(--jade)', flexShrink: 0, marginTop: 2 }} />
-                  <span>화면 캡처·메모리 읽기·자동 매크로가 전혀 없는 안전한 도우미입니다. 연동하지 않아도 모든 빌드·시세·치트시트 기능을 그대로 쓸 수 있습니다.</span>
+              </>
+            ) : (
+              <>
+                <div>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>알아두면 10배 편한 3가지 사용 팁</h3>
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    별도 설정 없이 지금 웹 화면에서 바로 쓸 수 있는 핵심 기능들입니다.
+                  </p>
                 </div>
-              </div>
-            </>
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                    <strong>① 어디서나 Ctrl+V 또는 파일 드래그</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}>Mobalytics·Maxroll·poe.ninja·pobb.in 링크나 <code>.build</code> / <code>.filter</code> 파일을 창에 놓으면 자동으로 열립니다.</div>
+                  </div>
+                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                    <strong>② 게임 아이템 Ctrl+C → 시세·업그레이드 즉시 확인</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}>게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> 복사한 뒤 <strong>감정 · 제작 · 시세</strong> 탭에 붙여넣으세요.</div>
+                  </div>
+                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                    <strong>③ 구역 자동 추적·원클릭 필터 설치는 데스크톱 앱</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}>데스크톱 앱(Windows/macOS)을 설치하면 게임 구역 자동 연동과 PoE 2 폴더 직접 저장까지 지원됩니다.</div>
+                  </div>
+                </div>
+              </>
+            )
           )}
 
           {step === 3 && (
@@ -217,7 +251,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   언제든 상단 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
                 </p>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
                 <button
                   type="button"
                   className={`sub-card onboarding-choice ${uiMode === 'simple' ? 'is-selected' : ''}`}

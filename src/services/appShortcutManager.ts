@@ -72,20 +72,30 @@ export function saveAppShortcutConfig(config: AppShortcutConfig): void {
   }
 }
 
-export function normalizeComboFromEvent(ev: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'key'>): string {
+export function normalizeComboFromEvent(
+  ev: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'key'> & { code?: string },
+): string {
   const parts: string[] = [];
   if (ev.ctrlKey) parts.push('Ctrl');
   if (ev.altKey) parts.push('Alt');
   if (ev.shiftKey) parts.push('Shift');
   if (ev.metaKey) parts.push('Meta');
-  const k = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+  // Prefer physical key code for ASCII letters/digits so macOS Option+Shift and Korean IME match cleanly.
+  let k: string;
+  if (ev.code && /^Key[A-Z]$/.test(ev.code)) {
+    k = ev.code.slice(3);
+  } else if (ev.code && /^Digit[0-9]$/.test(ev.code)) {
+    k = ev.code.slice(5);
+  } else {
+    k = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+  }
   if (!['Control', 'Alt', 'Shift', 'Meta'].includes(k)) parts.push(k);
   return parts.join('+');
 }
 
 export function matchFocusShortcutAction(
   config: AppShortcutConfig,
-  ev: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'key'>,
+  ev: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'key'> & { code?: string },
 ): AppShortcutAction | null {
   if (!config.enabled) return null;
   const combo = normalizeComboFromEvent(ev);

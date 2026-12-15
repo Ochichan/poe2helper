@@ -341,10 +341,10 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
     lastAutoOptimizeKey.current = autoOptimizeKey;
-    if (completeBuild && budgetEx !== null && priced.length > 0) {
+    if ((completeBuild || pobNativeAvailable) && budgetEx !== null && priced.length > 0) {
       void handleBudgetSearch();
     }
-  }, [autoOptimizeKey, completeBuild, budgetEx, priced.length]);
+  }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);
 
   return (
     <section className="panel" aria-label="AI 상점 장바구니">
@@ -493,19 +493,16 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
               <td className="right num">{combo.rawDeltaScore.toFixed(3)}</td><td className="right num">{combo.positiveRawDeltas}개</td>
             </tr>)}</tbody>
           </table></div>}
-          {!completeBuild && partialCombinations?.length === 0 && (
+          {leagueListings.length === 0 && (
             <div className="empty-state-box">
-              {leagueListings.length === 0 ? (
-                <>
-                  <strong>아직 장바구니에 비교할 매물이 없습니다</strong>
-                  <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, 위 실시간 매물 검색에서 &quot;담기&quot; 버튼을 눌러 후보를 추가하세요.</span>
-                </>
-              ) : (
-                <>
-                  <strong>예산 안에서 현재 장비와 직접 비교 가능한 매물이 없습니다</strong>
-                  <span>위 목록에서 저장한 매물을 클릭하면 상세 옵션을 바로 확인할 수 있습니다.</span>
-                </>
-              )}
+              <strong>아직 장바구니에 비교할 매물이 없습니다</strong>
+              <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, 실시간 매물 검색에서 &quot;담기&quot; 버튼을 눌러 후보를 추가하세요.</span>
+            </div>
+          )}
+          {!completeBuild && leagueListings.length > 0 && partialCombinations?.length === 0 && (
+            <div className="empty-state-box">
+              <strong>예산 안에서 현재 장비와 직접 비교 가능한 매물이 없습니다</strong>
+              <span>위 목록에서 저장한 매물을 클릭하면 상세 옵션을 바로 확인할 수 있습니다.</span>
             </div>
           )}
         </div>

@@ -353,6 +353,8 @@ const GENERIC_BASES: Readonly<Record<string, string>> = {
   '소화 호신부': 'Dousing Charm',
   '석재 호신부': 'Stone Charm',
   '황금 호신부': 'Golden Charm',
+  '숙련된 이중시위 활': 'Gemini Bow',
+  '이중시위 활': 'Dualstring Bow',
 };
 
 const ENGLISH_BASE_FIXES: Readonly<Record<string, string>> = {

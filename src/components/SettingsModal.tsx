@@ -169,7 +169,7 @@ export function SettingsModal({
               </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
               <label className="calc-field">
                 글꼴 크기
                 <select
@@ -231,7 +231,7 @@ export function SettingsModal({
           <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: 13.5 }}>게임 자동 연동 (읽기 전용)</strong>
-              {isDesktop && (
+              {isDesktop ? (
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -241,64 +241,79 @@ export function SettingsModal({
                   <FolderSearch size={13} />
                   {detecting ? '탐색 중…' : '설치 폴더 자동 찾기'}
                 </button>
+              ) : (
+                <span className="tag tag-quiet">데스크톱 앱 전용</span>
               )}
             </div>
 
-            <label className="calc-field">
-              게임 로그 위치 (Client.txt)
-              <input
-                className="input mono"
-                style={{ fontSize: 12 }}
-                value={store.clientLogPath}
-                placeholder="자동 찾기를 누르거나 Client.txt 경로 입력"
-                onChange={(e) => store.setClientLogPath(e.target.value)}
-              />
-            </label>
+            {isDesktop ? (
+              <>
+                <label className="calc-field">
+                  게임 로그 위치 (Client.txt)
+                  <input
+                    className="input mono"
+                    style={{ fontSize: 12 }}
+                    value={store.clientLogPath}
+                    placeholder="자동 찾기를 누르거나 Client.txt 경로 입력"
+                    onChange={(e) => store.setClientLogPath(e.target.value)}
+                  />
+                </label>
 
-            {!isMac && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {WINDOWS_LOG_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => store.setClientLogPath(preset.path)}
-                  >
-                    {preset.label} 경로 채우기
-                  </button>
-                ))}
-              </div>
+                {!isMac && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {WINDOWS_LOG_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => store.setClientLogPath(preset.path)}
+                      >
+                        {preset.label} 경로 채우기
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <label className="calc-field">
+                  인게임 빌드 플래너 폴더 (BuildPlanner)
+                  <input
+                    className="input mono"
+                    style={{ fontSize: 12 }}
+                    value={store.buildPlannerDir}
+                    placeholder="Documents/My Games/Path of Exile 2/BuildPlanner"
+                    onChange={(e) => void store.setBuildPlannerDir(e.target.value)}
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  className={`plain-check ${store.hideoutSoundEnabled ? 'checked' : ''}`}
+                  aria-pressed={store.hideoutSoundEnabled}
+                  onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
+                >
+                  <span className="plain-check-box" aria-hidden="true">
+                    {store.hideoutSoundEnabled && <Check size={10} strokeWidth={3} />}
+                  </span>
+                  은신처 복귀 시 완료 알림음 울리기
+                </button>
+              </>
+            ) : (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                게임 로그(<code>Client.txt</code>) 자동 추적과 게임 폴더 직접 저장은 <strong>데스크톱 앱(Windows/macOS)</strong>에서 지원됩니다. 웹 브라우저에서도 빌드 링크 가져오기, <code>.build</code>/<code>.filter</code> 파일 드래그 앤 드롭, 아이템 감정, 시세 조회를 그대로 사용할 수 있습니다.
+              </p>
             )}
 
-            <label className="calc-field">
-              인게임 빌드 플래너 폴더 (BuildPlanner)
-              <input
-                className="input mono"
-                style={{ fontSize: 12 }}
-                value={store.buildPlannerDir}
-                placeholder="Documents/My Games/Path of Exile 2/BuildPlanner"
-                onChange={(e) => void store.setBuildPlannerDir(e.target.value)}
-              />
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
-              <span>은신처 복귀 시 완료 알림음</span>
-              <input
-                type="checkbox"
-                checked={store.hideoutSoundEnabled}
-                onChange={(e) => store.setHideoutSoundEnabled(e.target.checked)}
-              />
-            </label>
-
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
-                style={{ flex: 1 }}
-                onClick={() => void store.toggleLogWatcher()}
-              >
-                {store.logWatchActive ? '게임 자동 연동 중지' : '게임 자동 연동 시작'}
-              </button>
+              {isDesktop && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
+                  style={{ flex: 1 }}
+                  onClick={() => void store.toggleLogWatcher()}
+                >
+                  {store.logWatchActive ? '게임 자동 연동 중지' : '게임 자동 연동 시작'}
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-sm"
@@ -325,6 +340,24 @@ export function SettingsModal({
             </div>
           </section>
 
+          {/* 2.5 Beginner 3-Step Survival Guide */}
+          <details className="sub-card">
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              초보용 3대 사용법 (Client.txt 찾기 · Ctrl+C 복사 · .build 폴더)
+            </summary>
+            <div style={{ display: 'grid', gap: 8, marginTop: 10, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              <div>
+                <strong>1. 인게임 아이템 복사 (Ctrl+C):</strong> 게임에서 아이템 위에 마우스를 올린 채 <code>Ctrl+C</code>를 누르면 텍스트가 복사됩니다. 이 앱의 <strong>감정 · 제작 · 시세</strong> 또는 <strong>장비</strong> 탭에 그대로 <code>Ctrl+V</code>하세요.
+              </div>
+              <div>
+                <strong>2. .build / .filter 파일 폴더:</strong> Windows 기준 <code>내 문서\My Games\Path of Exile 2\</code> 폴더에 <code>.filter</code> 파일을, 그 안의 <code>BuildPlanner\</code> 폴더에 <code>.build</code> 파일을 넣으면 게임에서 바로 열립니다.
+              </div>
+              <div>
+                <strong>3. 게임 로그(Client.txt) 위치:</strong> Steam 설치 기준 <code>Steam\steamapps\common\Path of Exile 2\logs\Client.txt</code>, 카카오 설치 기준 <code>C:\Daum Games\Path of Exile 2\logs\Client.txt</code>입니다.
+              </div>
+            </div>
+          </details>
+
           {/* 3. App Focus Shortcuts (previously hidden inside Appraisal!) */}
           <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5, fontWeight: 600 }}>
@@ -342,7 +375,7 @@ export function SettingsModal({
               앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · 빠른 치트시트: ?)
             </p>
             {shortcutCfg.enabled && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 4 }}>
                 {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[]).map((action) => (
                   <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12 }}>
                     <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
@@ -447,6 +480,12 @@ export function SettingsModal({
               </p>
             </div>
           </details>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
+              닫기
+            </button>
+          </div>
         </div>
       </div>
     </div>

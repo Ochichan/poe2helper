@@ -45,8 +45,8 @@ interface CommunityHubPanelProps {
 
 const KIND_LABELS: Record<CommunityEntryKind, string> = {
   build: '빌드',
-  craft_recipe: '크래프팅 레시피',
-  regex: '한글 정규식',
+  craft_recipe: '제작 레시피',
+  regex: '상점·창고 검색어',
   cheat_note: '치트시트 메모',
 };
 
@@ -495,16 +495,21 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
         </div>
 
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="road-actions">
-            <input className="input" aria-label="가이드 작성자" placeholder="작성자" value={author} onChange={e=>setAuthor(e.target.value)}/>
-            <input className="input" aria-label="가이드 패치" placeholder="패치 예) 1.0" value={patch} onChange={e=>setPatch(e.target.value)}/>
-            <select className="select" aria-label="가이드 난이도" value={difficulty} onChange={e=>setDifficulty(e.target.value)}>
-              <option value="">모든 난이도</option>{['입문','보통','숙련','미평가'].map(d=><option key={d}>{d}</option>)}
-            </select>
-            <select className="select" aria-label="목표별 티어" value={goal} onChange={e=>setGoal(e.target.value as StarterGoal|'')}>
-              <option value="">목표별 티어 보기</option>{Object.entries(starterGoals).map(([k,v])=><option value={k} key={k}>{v}</option>)}
-            </select>
-          </div>
+          <details open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+              상세 필터 (작성자 · 패치 · 난이도 · 목표별 티어)
+            </summary>
+            <div className="road-actions" style={{ marginTop: 8 }}>
+              <input className="input" aria-label="가이드 작성자" placeholder="작성자" value={author} onChange={e=>setAuthor(e.target.value)}/>
+              <input className="input" aria-label="가이드 패치" placeholder="패치 예) 1.0" value={patch} onChange={e=>setPatch(e.target.value)}/>
+              <select className="select" aria-label="가이드 난이도" value={difficulty} onChange={e=>setDifficulty(e.target.value)}>
+                <option value="">모든 난이도</option>{['입문','보통','숙련','미평가'].map(d=><option key={d}>{d}</option>)}
+              </select>
+              <select className="select" aria-label="목표별 티어" value={goal} onChange={e=>setGoal(e.target.value as StarterGoal|'')}>
+                <option value="">목표별 티어 보기</option>{Object.entries(starterGoals).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+              </select>
+            </div>
+          </details>
           <small>내장 예시의 추천·조회·성능 수치는 편집용 예시입니다. 서버 등록 자료와 구분해 보세요.</small>
           {goal && <p>현행 스타터 편집 점수의 첫 항목 5~1점은 S~D입니다. 동점은 표시된 다음 항목 순으로 정렬합니다. 편의 4점 이상은 입문, 3점은 보통입니다. 실제 승률이나 래더 순위와 무관합니다.</p>}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="커뮤니티 카테고리 필터">

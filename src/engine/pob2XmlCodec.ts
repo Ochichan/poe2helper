@@ -1651,7 +1651,7 @@ export async function importUniversalBuildCode(
   bundle?: LoadedPob2Bundle | null,
   resolveBundle: (version: Pob2CalculationVersion) => Promise<LoadedPob2Bundle> = loadFullPob2Bundle,
 ): Promise<{ format: 'wlp2' | 'pob2_xml' | 'pob2_code'; state: Pob2BuildState; warnings?: string[] } | null> {
-  const trimmed = input.trim();
+  const trimmed = input.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return null;
 
   if (trimmed.startsWith('WLP2:')) {
@@ -1683,7 +1683,7 @@ export async function importUniversalBuildCode(
   }
 
   try {
-    const rawBytes = base64UrlToBytes(trimmed);
+    const rawBytes = base64UrlToBytes(trimmed.replace(/\s+/g, ''));
     const inflated = await decompressZlib(rawBytes);
     const xml = new TextDecoder().decode(inflated);
     const calculationVersion = activePob2XmlCalculationVersion(xml);

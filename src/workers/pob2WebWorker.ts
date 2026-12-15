@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /// <reference lib="webworker" />
 /**
  * Dedicated Web Worker hosting the sandboxed Path of Building 2 Lua 5.4 WASM engine (`wasmoon`).
@@ -5,6 +6,7 @@
  * caches via Cache Storage, and executes all PoB2 bridge methods off the main UI thread.
  */
 import { LuaFactory, type LuaEngine } from 'wasmoon';
+import glueWasmUrl from 'wasmoon/dist/glue.wasm?url';
 
 interface WebBundleManifest {
   version: number;
@@ -129,7 +131,14 @@ async function ensureBooted(baseUrl = ''): Promise<void> {
     const raw = await gunzipBytes(gzBuf);
     const vfs = unpackWLPK1(raw);
 
-    const factory = new LuaFactory();
+    const resolvedWasmUrl = (() => {
+      try {
+        return new URL(glueWasmUrl, self.location.href).href;
+      } catch {
+        return glueWasmUrl;
+      }
+    })();
+    const factory = new LuaFactory(resolvedWasmUrl);
     const lua = await factory.createEngine({ openStandardLibs: true });
 
     lua.global.set('__wl_read_chunk', (p: unknown, idx: number) => {

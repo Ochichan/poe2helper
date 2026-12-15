@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
+  Cloud,
   Compass,
   Filter,
   Flame,
   GitBranch,
   Hammer,
   HelpCircle,
-  LogOut,
+  Layers,
+  Link2,
   MapPin,
   Minimize2,
   NotebookText,
@@ -36,7 +38,7 @@ import { CommanderCountdown, ZoneElapsed } from './LiveClock';
 import { OnboardingModal, shouldAutoOpenOnboarding } from './OnboardingModal';
 import { QuickCheatsheetModal } from './QuickCheatsheetModal';
 import { SettingsModal } from './SettingsModal';
-import { GlobalFileDropZone, UniversalImportModal } from './UniversalImportModal';
+import { GlobalFileDropZone, OPEN_UNIVERSAL_IMPORT_EVENT, UniversalImportModal } from './UniversalImportModal';
 import { UpdateModal } from './UpdateModal';
 import { useDismiss } from './useDismiss';
 
@@ -64,8 +66,17 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickCheatOpen, setQuickCheatOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importInitialText, setImportInitialText] = useState('');
+  const [importInitialError, setImportInitialError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState<boolean>(() => shouldAutoOpenOnboarding());
+  const [quickStartDismissed, setQuickStartDismissed] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem('wl.started.v1')) || Boolean(localStorage.getItem('wl.onboarded.v1'));
+    } catch {
+      return false;
+    }
+  });
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
   const updater = useAppUpdater();
@@ -73,11 +84,45 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const closePopover = () => setOpenPopover(null);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]');
 
+  const dismissQuickStart = () => {
+    try {
+      localStorage.setItem('wl.started.v1', '1');
+    } catch {
+      /* Dismiss for this session. */
+    }
+    setQuickStartDismissed(true);
+  };
+
+  useEffect(() => {
+    const onOpenImport = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string; error?: string | null }>).detail;
+      setOpenPopover(null);
+      setImportInitialText(detail?.text ?? '');
+      setImportInitialError(detail?.error ?? null);
+      setImportModalOpen(true);
+    };
+    window.addEventListener(OPEN_UNIVERSAL_IMPORT_EVENT, onOpenImport);
+    return () => window.removeEventListener(OPEN_UNIVERSAL_IMPORT_EVENT, onOpenImport);
+  }, []);
+
+  useEffect(() => {
+    if (store.savedBuilds.length > 0 && !quickStartDismissed) {
+      dismissQuickStart();
+    }
+  }, [store.savedBuilds.length, quickStartDismissed]);
+
   const uiMode = store.displayPrefs?.uiMode ?? 'simple';
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('dialog[open]')) return;
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')
+      ) {
+        return;
+      }
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
         const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
         const isEditable =
@@ -91,11 +136,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         return;
       }
       if (e.shiftKey) return;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'l') {
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l')) {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen(false);
@@ -235,8 +280,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             title={store.logWatchActive ? '게임 자동 연동 켜짐 · 클릭해 설정 열기' : '게임 자동 연동 대기 · 클릭해 연동 설정'}
             onClick={() => setSettingsOpen(true)}
           >
-            <span>
+            <span className="status-row-left">
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
+              <Link2 size={13} className="status-icon-compact" aria-hidden="true" />
               <span className="status-label">게임 연동</span>
             </span>
             <span className="num status-label">{store.logWatchActive ? '연결됨' : '대기'}</span>
@@ -247,8 +293,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             title={store.squadUser ? '클라우드 동기화 연결됨' : '이 PC에 자동 저장 중 · 클릭해 계정 연결'}
             onClick={() => store.setAuthModalOpen(true)}
           >
-            <span>
+            <span className="status-row-left">
               <span className={`status-dot ${store.squadUser ? 'online' : 'standby'}`} />
+              <Cloud size={13} className="status-icon-compact" aria-hidden="true" />
               <span className="status-label">저장 상태</span>
             </span>
             <span className="num status-label">
@@ -287,12 +334,34 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
       <header className="app-topbar">
         <div className="topbar-telemetry">
-          <span className="telemetry-pill">
+          <button
+            type="button"
+            className="telemetry-pill telemetry-pill-btn"
+            title={
+              store.logWatchActive
+                ? '게임 자동 연동 켜짐 · 클릭해 연동 설정 열기'
+                : '클릭해 게임 자동 연동(Client.txt) 설정 열기'
+            }
+            onClick={() => {
+              setOpenPopover(null);
+              setSettingsOpen(true);
+            }}
+          >
             <MapPin size={14} strokeWidth={1.8} style={{ color: 'var(--gold)' }} />
             <strong>{store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone}</strong>
             {store.isInHideout && <span className="tag tag-jade">은신처</span>}
-            {store.isDemoDataActive && <span className="tag tag-gold">예시 데이터</span>}
-          </span>
+          </button>
+          {store.isDemoDataActive && (
+            <button
+              type="button"
+              className="tag tag-gold"
+              style={{ cursor: 'pointer', border: '1px solid var(--border-gold)' }}
+              title="클릭해 예시 데이터 체험 종료 및 원래 상태 복원"
+              onClick={() => store.clearDemoData()}
+            >
+              예시 데이터 · 종료
+            </button>
+          )}
           {(store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중') && (
             <>
               <span className="telemetry-divider" />
@@ -352,9 +421,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             type="button"
             className="topbar-btn topbar-import-btn"
             aria-label="빌드 · 파일 가져오기"
-            title="Mobalytics · Maxroll · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기"
+            title="Mobalytics · Maxroll · poe.ninja · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기"
             onClick={() => {
               setOpenPopover(null);
+              setImportInitialText('');
+              setImportInitialError(null);
               setImportModalOpen(true);
             }}
           >
@@ -364,13 +435,14 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
           <button
             type="button"
-            className={`topbar-btn-quiet ${uiMode === 'expert' ? 'active' : ''}`}
+            className={`topbar-btn-quiet keep-label ${uiMode === 'expert' ? 'active' : ''}`}
             aria-label={`화면 난이도 전환 (현재 ${uiMode === 'simple' ? '간편 모드' : '전문가 모드'})`}
             title="간편 모드(핵심만 보기)와 전문가 모드(PoB2 전체 도구)를 전환합니다"
             onClick={() =>
               store.updateDisplayPrefs({ uiMode: uiMode === 'simple' ? 'expert' : 'simple' })
             }
           >
+            <Layers size={13} />
             <span>{uiMode === 'simple' ? '간편' : '전문가'}</span>
           </button>
 
@@ -426,13 +498,12 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             <button
               type="button"
               className="topbar-btn-quiet"
-              aria-label={`${store.squadUser.displayName} 로그아웃`}
-              onClick={() => void store.logoutSquad()}
-              title="클릭 시 로그아웃"
+              aria-label={`${store.squadUser.displayName} 계정 관리`}
+              onClick={() => store.setAuthModalOpen(true)}
+              title="클릭해 계정 · 동기화 상태 확인 및 로그아웃"
             >
               <span className="status-dot online" style={{ marginRight: 0 }} />
               <span>{store.squadUser.displayName}</span>
-              <LogOut size={12} style={{ color: 'var(--text-muted)' }} />
             </button>
           ) : (
             <button
@@ -505,7 +576,17 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             기기에 최근 변경 사항을 저장하지 못했습니다. 창을 닫기 전에 빌드 보관함에서 내보내기하고 저장 공간을 확인하세요.
           </p>
         )}
-        <QuickStart store={store} onOpenImport={() => setImportModalOpen(true)} />
+        {!quickStartDismissed && !onboardingOpen && (
+          <QuickStart
+            store={store}
+            onOpenImport={() => {
+              setImportInitialText('');
+              setImportInitialError(null);
+              setImportModalOpen(true);
+            }}
+            onDismiss={dismissQuickStart}
+          />
+        )}
         {children}
       </main>
 
@@ -514,14 +595,28 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       <UniversalImportModal
         store={store}
         open={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
+        initialText={importInitialText}
+        initialError={importInitialError}
+        onClose={() => {
+          setImportModalOpen(false);
+          setImportInitialText('');
+          setImportInitialError(null);
+        }}
       />
 
       <OnboardingModal
         store={store}
         open={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        onOpenImport={() => setImportModalOpen(true)}
+        onClose={() => {
+          setOnboardingOpen(false);
+          dismissQuickStart();
+        }}
+        onOpenImport={() => {
+          dismissQuickStart();
+          setImportInitialText('');
+          setImportInitialError(null);
+          setImportModalOpen(true);
+        }}
       />
 
       <SettingsModal
@@ -546,6 +641,12 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onJumpToTreeNode={onJumpToTreeNode}
+        onOpenImport={() => {
+          setImportInitialText('');
+          setImportInitialError(null);
+          setImportModalOpen(true);
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <QuickCheatsheetModal
@@ -574,23 +675,15 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   );
 }
 
-function QuickStart({ store, onOpenImport }: { store: AppStore; onOpenImport: () => void }) {
-  const [open, setOpen] = useState(() => {
-    try {
-      return !localStorage.getItem('wl.started.v1');
-    } catch {
-      return true;
-    }
-  });
-  const close = () => {
-    try {
-      localStorage.setItem('wl.started.v1', '1');
-    } catch {
-      /* Dismiss for this session. */
-    }
-    setOpen(false);
-  };
-  if (!open) return null;
+function QuickStart({
+  store,
+  onOpenImport,
+  onDismiss,
+}: {
+  store: AppStore;
+  onOpenImport: () => void;
+  onDismiss: () => void;
+}) {
   return (
     <nav className="road-actions road-start" aria-label="처음 시작하기">
       <strong>빠르게 시작하기</strong>
@@ -599,7 +692,7 @@ function QuickStart({ store, onOpenImport }: { store: AppStore; onOpenImport: ()
         className="btn btn-sm btn-primary"
         onClick={() => {
           onOpenImport();
-          close();
+          onDismiss();
         }}
       >
         <Upload size={12} />
@@ -610,7 +703,7 @@ function QuickStart({ store, onOpenImport }: { store: AppStore; onOpenImport: ()
         className="btn btn-sm"
         onClick={() => {
           store.setActiveView('ai');
-          close();
+          onDismiss();
         }}
       >
         새 캐릭터 · 스타터 비교
@@ -621,7 +714,7 @@ function QuickStart({ store, onOpenImport }: { store: AppStore; onOpenImport: ()
         onClick={() => {
           store.setBuildSubTab('guide');
           store.setActiveView('build');
-          close();
+          onDismiss();
         }}
       >
         가이드 따라가기
@@ -631,13 +724,13 @@ function QuickStart({ store, onOpenImport }: { store: AppStore; onOpenImport: ()
         className="btn btn-sm"
         onClick={() => {
           store.setActiveView('shop');
-          close();
+          onDismiss();
         }}
       >
         내 장비 개선
       </button>
-      <span className="panel-hint">어디든 .build 파일 드래그 가능 · Ctrl / ⌘ + K 검색</span>
-      <button type="button" className="btn btn-sm btn-ghost" onClick={close}>
+      <span className="panel-hint">어디든 링크 붙여넣기(Ctrl+V) · .build 파일 드래그 가능 · Ctrl / ⌘ + K 검색</span>
+      <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>
         닫기
       </button>
     </nav>

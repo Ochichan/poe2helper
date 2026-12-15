@@ -11,7 +11,7 @@ import { parseOfficialBuildJson } from './buildCalcEngine';
 import { guideEffectsByItem } from './guideGemIdentity';
 import { resolveLaunchClassTree } from './launchTreeClassOverrides';
 import { emptyGearSlot } from './pobItemText';
-import { normalizePobbInRawUrl, parsePublicShareUrl } from '../services/buildUrlImport';
+import { normalizeDirectRawBuildUrl, normalizePobbInRawUrl, parsePublicShareUrl } from '../services/buildUrlImport';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
 import type { GearSlotId, Pob2BuildState, SkillLinkSetup } from '../types/pob2';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
@@ -23,10 +23,14 @@ export interface GuideUrlHints {
   weaponSet?: 1 | 2 | 3;
   variantId?: string;
   slugTitle?: string;
+  plannerApiUrl?: string;
+  isFilterSite?: boolean;
 }
 
 export type ClassifiedInputKind =
   | 'external_guide_url'
+  | 'maxroll_planner_url'
+  | 'external_filter_site'
   | 'pobb_or_share_url'
   | 'official_build'
   | 'official_character_json'
@@ -39,12 +43,58 @@ export type ClassifiedInputKind =
 export interface ClassifiedInput {
   kind: ClassifiedInputKind;
   labelKo: string;
+  extractedUrl?: string;
   hints?: GuideUrlHints;
 }
 
-const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/;
+const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
+
+const KNOWN_SITE_HOST_RE =
+  /^(?:www\.)?(?:mobalytics\.gg|maxroll\.gg|planners\.maxroll\.gg|poe\.ninja|poe2\.ninja|poe2db\.tw|pobb\.in|pob\.party|pobarchives\.com|pob\.cool|pastebin\.com|gist\.githubusercontent\.com|raw\.githubusercontent\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|pathofexile2\.wiki\.fextralife\.com|poe2\.inven\.co\.kr|pathofexile\.com|filterblade\.xyz|poe2filter\.com)\//i;
+
+/**
+ * Extracts a clean URL even when pasted inside Korean sentences, Discord `<url>`,
+ * Markdown `[label](url)`, or YouTube descriptions with trailing punctuation.
+ */
+export function extractFirstUrlFromText(rawInput: string): string | null {
+  const cleaned = rawInput.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+
+  // Bare single-token known host without scheme
+  if (!/\s/.test(cleaned) && KNOWN_SITE_HOST_RE.test(cleaned)) {
+    return `https://${cleaned}`;
+  }
+
+  // Markdown link [label](https://...)
+  const mdMatch = /\[[^\]]{0,200}\]\((https?:\/\/[^\s)<>]{4,2048})\)/i.exec(cleaned);
+  if (mdMatch?.[1]) {
+    return mdMatch[1].replace(/[),.!?;:'"]+$/, '');
+  }
+
+  // Explicit http(s):// URL anywhere in short text (up to 800 chars, e.g. chat/YouTube snippet)
+  if (cleaned.length <= 800) {
+    const urlMatch = /(?:https?:\/\/|wraeclast:\/\/)[^\s<>()[\]"']{4,2048}/i.exec(cleaned);
+    if (urlMatch?.[0]) {
+      return urlMatch[0].replace(/[),.!?;:'"]+$/, '');
+    }
+    // Bare known host embedded in a sentence ("이 빌드 어때요? pobb.in/AbCd1234")
+    const bareMatch =
+      /\b((?:www\.)?(?:mobalytics\.gg|maxroll\.gg|poe\.ninja|poe2\.ninja|poe2db\.tw|pobb\.in|pob\.party|pobarchives\.com|pob\.cool|pastebin\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|poe2\.inven\.co\.kr|filterblade\.xyz|poe2filter\.com)\/[^\s<>()[\]"']{1,1024})/i.exec(
+        cleaned,
+      );
+    if (bareMatch?.[1]) {
+      return `https://${bareMatch[1].replace(/[),.!?;:'"]+$/, '')}`;
+    }
+  }
+  return null;
+}
 
 function titleFromSlug(slug: string): string {
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    // Keep raw slug if not valid percent encoding.
+  }
   return slug
     .replace(/\.[^.]+$/, '')
     .split(/[-_]+/)
@@ -54,16 +104,19 @@ function titleFromSlug(slug: string): string {
 }
 
 /**
- * Extracts site identity, Mobalytics/Maxroll variant ID, weapon set, and slug title
- * from any pasted external PoE 2 build URL (including localized `/ko/poe-2/...` URLs).
+ * Extracts site identity, Mobalytics/Maxroll variant ID, weapon set, Maxroll planner JSON URL,
+ * and slug title from any pasted external PoE 2 build/guide/planner/filter URL.
  */
 export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
-  const trimmed = rawInput.trim();
-  if (!trimmed || /\s/.test(trimmed) || trimmed.length > 2048) return null;
+  const extracted = extractFirstUrlFromText(rawInput) ?? rawInput.replace(/^\uFEFF/, '').trim();
+  if (!extracted || /\s/.test(extracted) || extracted.length > 2048) return null;
 
-  let candidate = trimmed;
-  if (/^(?:www\.)?(?:mobalytics\.gg|maxroll\.gg|poe\.ninja|poe2\.ninja|poe2db\.tw)\//i.test(candidate)) {
+  let candidate = extracted;
+  if (KNOWN_SITE_HOST_RE.test(candidate)) {
     candidate = `https://${candidate}`;
+  }
+  if (/^http:\/\//i.test(candidate)) {
+    candidate = candidate.replace(/^http:\/\//i, 'https://');
   }
   if (!/^https:\/\//i.test(candidate)) return null;
 
@@ -76,29 +129,71 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   const segments = parsed.pathname.split('/').filter(Boolean);
-  if (segments.length === 0) return null;
+  if (segments.length === 0 && host !== 'filterblade.xyz' && host !== 'poe2filter.com') return null;
+
+  const f = (segments[0] ?? '').toLowerCase();
+  const s = (segments[1] ?? '').toLowerCase();
 
   let hostLabel = '';
   let allowed = false;
-  if (host === 'mobalytics.gg') {
+  let plannerApiUrl: string | undefined;
+  let isFilterSite = false;
+
+  if (host === 'filterblade.xyz' || host === 'poe2filter.com') {
+    hostLabel = host === 'filterblade.xyz' ? 'FilterBlade' : 'PoE2Filter';
+    allowed = true;
+    isFilterSite = true;
+  } else if (host === 'mobalytics.gg') {
     hostLabel = 'Mobalytics';
     allowed =
-      (segments[0] === 'poe-2' && segments.length >= 2) ||
-      (segments.length >= 3 && LOCALE_SEG_RE.test(segments[0]) && segments[1] === 'poe-2');
+      (f === 'poe-2' && segments.length >= 2) ||
+      (segments.length >= 3 && LOCALE_SEG_RE.test(segments[0]) && s === 'poe-2');
   } else if (host === 'maxroll.gg') {
     hostLabel = 'Maxroll';
     allowed =
-      (segments[0] === 'poe2' && segments.length >= 2) ||
-      (segments.length >= 3 && LOCALE_SEG_RE.test(segments[0]) && segments[1] === 'poe2');
+      (f === 'poe2' && segments.length >= 2) ||
+      (segments.length >= 3 && LOCALE_SEG_RE.test(segments[0]) && s === 'poe2');
+    const plannerIdx = segments.findIndex((seg) => seg.toLowerCase() === 'planner');
+    if (allowed && plannerIdx >= 0 && segments[plannerIdx + 1]) {
+      const plannerId = segments[plannerIdx + 1];
+      if (/^[A-Za-z0-9_-]{4,48}$/.test(plannerId)) {
+        plannerApiUrl = `https://planners.maxroll.gg/profiles/load/poe2/${plannerId}`;
+      }
+    }
+  } else if (host === 'planners.maxroll.gg') {
+    hostLabel = 'Maxroll 플래너';
+    allowed = segments.length === 4 && f === 'profiles' && s === 'load' && segments[2].toLowerCase() === 'poe2';
+    if (allowed) plannerApiUrl = `https://planners.maxroll.gg/${segments.join('/')}`;
   } else if (host === 'poe.ninja') {
     hostLabel = 'poe.ninja';
-    allowed = segments[0] === 'poe2' && segments.length >= 2;
+    allowed = (f === 'poe2' || f === 'pob') && segments.length >= 2;
   } else if (host === 'poe2.ninja') {
     hostLabel = 'poe2.ninja';
-    allowed = (segments[0] === 'builds' || segments[0] === 'pob') && segments.length >= 2;
+    allowed = (f === 'builds' || f === 'pob') && segments.length >= 2;
   } else if (host === 'poe2db.tw') {
     hostLabel = 'PoE2DB';
-    allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || segments[0] === 'builds');
+    allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || f === 'builds' || f === 'passive-skill-tree');
+  } else if (host === 'poe-vault.com') {
+    hostLabel = 'PoE-Vault';
+    allowed = f === 'poe2' && segments.length >= 2;
+  } else if (host === 'icy-veins.com') {
+    hostLabel = 'Icy Veins';
+    allowed = f === 'poe-2' && segments.length >= 2;
+  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net') {
+    hostLabel = 'PoE2Builds';
+    allowed = (f === 'builds' || f === 'build') && segments.length >= 2;
+  } else if (host === 'poeplanner.com') {
+    hostLabel = 'PoE Planner';
+    allowed = segments.length >= 1;
+  } else if (host === 'pathofexile2.wiki.fextralife.com') {
+    hostLabel = 'Fextralife';
+    allowed = segments.length >= 1;
+  } else if (host === 'poe2.inven.co.kr') {
+    hostLabel = 'PoE 2 인벤';
+    allowed = (f === 'dataninfo' || f === 'board') && segments.length >= 2;
+  } else if (host === 'pathofexile.com') {
+    hostLabel = 'PoE 공식 포럼';
+    allowed = f === 'forum' && s === 'view-thread' && segments.length >= 3 && /^\d+$/.test(segments[2]);
   }
 
   if (!allowed) return null;
@@ -116,16 +211,19 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
     if (key === 'variant' || key === 'activeVariantId') {
       if (value.trim()) variantId = value.trim();
     } else if (/^ws-/i.test(key) && /activeVariantId/i.test(value)) {
-      // Mobalytics format: activeVariantId,default-variant (URL-encoded as activeVariantId%2Cdefault-variant)
       const parts = value.split(',');
       const idx = parts.findIndex((p) => p.toLowerCase() === 'activevariantid');
       const candidateVariant = idx >= 0 ? parts[idx + 1] : parts[1];
       if (candidateVariant?.trim()) variantId = candidateVariant.trim();
     }
   }
+  if (!variantId && plannerApiUrl && parsed.hash.length > 1) {
+    variantId = parsed.hash.slice(1).trim();
+  }
 
-  const lastSeg = segments[segments.length - 1];
-  const slugTitle = lastSeg && !/^(?:builds|build-guides|poe-2|poe2)$/i.test(lastSeg) ? titleFromSlug(lastSeg) : undefined;
+  const lastSeg = segments[segments.length - 1] ?? '';
+  const slugTitle =
+    lastSeg && !/^(?:builds|build-guides|poe-2|poe2|planner|pob|\d+)$/i.test(lastSeg) ? titleFromSlug(lastSeg) : undefined;
   const normalizedUrl = `${parsed.origin}${parsed.pathname}`;
 
   return {
@@ -135,15 +233,17 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
     ...(weaponSet ? { weaponSet } : {}),
     ...(variantId ? { variantId } : {}),
     ...(slugTitle ? { slugTitle } : {}),
+    ...(plannerApiUrl ? { plannerApiUrl } : {}),
+    ...(isFilterSite ? { isFilterSite: true } : {}),
   };
 }
 
 /**
  * Classifies any dropped file or pasted text/URL so non-technical players
- * never have to pick between .build, XML, WLP2, JSON, pobb.in, Mobalytics, or .filter.
+ * never have to pick between .build, XML, WLP2, JSON, pobb.in, Mobalytics, Maxroll, or .filter.
  */
 export function classifyDroppedOrPastedInput(input: { text: string; fileName?: string }): ClassifiedInput {
-  const trimmed = input.text.trim();
+  const trimmed = input.text.replace(/^\uFEFF/, '').trim();
   const ext = (input.fileName ?? '').toLowerCase().split('.').pop() ?? '';
 
   if (ext === 'filter') {
@@ -152,19 +252,47 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
   if (ext === 'build') {
     return { kind: 'official_build', labelKo: '공식/외부 .build 파일' };
   }
-  if (ext === 'wlp2' || ext === 'xml') {
-    return { kind: 'pob2_code_or_xml', labelKo: ext === 'xml' ? 'PoB2 XML 빌드 파일' : '수첩 빌드 파일 (.wlp2)' };
+  if (ext === 'wlp2' || ext === 'xml' || ext === 'pob') {
+    return { kind: 'pob2_code_or_xml', labelKo: ext === 'xml' ? 'PoB2 XML 빌드 파일' : '수첩/PoB2 빌드 파일' };
   }
 
   if (!trimmed) return { kind: 'unknown', labelKo: '알 수 없는 입력' };
 
-  const guideHints = extractGuideUrlHints(trimmed);
-  if (guideHints) {
-    return { kind: 'external_guide_url', labelKo: `${guideHints.hostLabel} 빌드 링크`, hints: guideHints };
-  }
-
-  if (normalizePobbInRawUrl(trimmed) || parsePublicShareUrl(trimmed)) {
-    return { kind: 'pobb_or_share_url', labelKo: 'pobb.in · 공유 링크' };
+  // Extract a URL even if surrounded by Korean chat text, Discord `<...>`, or Markdown `[...](...)`.
+  const extractedUrl = extractFirstUrlFromText(trimmed);
+  if (extractedUrl) {
+    const directRaw = normalizeDirectRawBuildUrl(extractedUrl);
+    if (directRaw) {
+      return { kind: 'pobb_or_share_url', labelKo: directRaw.sourceLabel, extractedUrl };
+    }
+    if (normalizePobbInRawUrl(extractedUrl) || parsePublicShareUrl(extractedUrl)) {
+      return { kind: 'pobb_or_share_url', labelKo: 'pobb.in · 공유 링크', extractedUrl };
+    }
+    const guideHints = extractGuideUrlHints(extractedUrl);
+    if (guideHints) {
+      if (guideHints.isFilterSite) {
+        return {
+          kind: 'external_filter_site',
+          labelKo: `${guideHints.hostLabel} 아이템 필터 사이트`,
+          extractedUrl,
+          hints: guideHints,
+        };
+      }
+      if (guideHints.plannerApiUrl) {
+        return {
+          kind: 'maxroll_planner_url',
+          labelKo: 'Maxroll PoE 2 플래너 링크',
+          extractedUrl,
+          hints: guideHints,
+        };
+      }
+      return {
+        kind: 'external_guide_url',
+        labelKo: `${guideHints.hostLabel} 빌드 링크`,
+        extractedUrl,
+        hints: guideHints,
+      };
+    }
   }
 
   if (/^WLP2:/i.test(trimmed) || /^<\?xml|^<PathOfBuilding/i.test(trimmed)) {
@@ -173,9 +301,12 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
 
   if (/^\{/.test(trimmed)) {
     try {
-      const parsed = JSON.parse(trimmed.replace(/^\uFEFF/, '')) as Record<string, unknown>;
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
       if (parsed && typeof parsed === 'object') {
-        if ('character' in parsed && parsed.character && typeof parsed.character === 'object') {
+        if (
+          ('character' in parsed && parsed.character && typeof parsed.character === 'object') ||
+          ('equipment' in parsed && Array.isArray(parsed.equipment) && typeof parsed.class === 'string')
+        ) {
           return { kind: 'official_character_json', labelKo: '공식 캐릭터 JSON' };
         }
         if (
@@ -194,7 +325,7 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
   }
 
   if (
-    /(?:^|\n)\s*(?:Item Class:|아이템 종류:|Rarity:|희귀도:)/i.test(trimmed) &&
+    /(?:^|\n)\s*(?:Item Class:|아이템 종류:|Rarity:|아이템 희귀도:|희귀도:)/i.test(trimmed) &&
     trimmed.includes('\n') &&
     trimmed.length < 12000
   ) {
@@ -208,8 +339,9 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
     return { kind: 'loot_filter', labelKo: '아이템 필터 텍스트' };
   }
 
-  // PoB2 base64-encoded zlib code (typically starts with eJz / eJx and is a single long token).
-  if (/^[A-Za-z0-9+/_-]{48,}={0,2}$/.test(trimmed)) {
+  // PoB2 base64-encoded zlib code (supports line-wrapped copies from Discord/Pastebin).
+  const compactToken = trimmed.replace(/\s+/g, '');
+  if (compactToken.length >= 48 && /^[A-Za-z0-9+/_-]{48,}={0,2}$/.test(compactToken) && !trimmed.includes(': ')) {
     return { kind: 'pob2_code_or_xml', labelKo: 'PoB2 공유 코드' };
   }
 
@@ -401,6 +533,36 @@ export function parseOfficialBuildJsonTolerant(
   const ascendancy = typeof parsed.ascendancy === 'string' ? parsed.ascendancy : '';
   const className = typeof parsed.class === 'string' ? parsed.class : '';
 
+  const preservedIntervals: OfficialBuildGuide['level_intervals'] = [];
+  if (Array.isArray(parsed.level_intervals)) {
+    for (const [idx, rawIv] of parsed.level_intervals.entries()) {
+      if (!isRecord(rawIv)) continue;
+      const range = coerceInterval(rawIv.level_interval ?? rawIv.levelInterval);
+      const minL = Array.isArray(range) ? range[0] : typeof range === 'number' ? range : 1;
+      const maxL = Array.isArray(range) ? range[1] : typeof range === 'number' ? range : 100;
+      const skillsObj = isRecord(rawIv.skills) ? rawIv.skills : null;
+      const slotsObj = isRecord(rawIv.inventory_slots) ? rawIv.inventory_slots : null;
+      const slotText = (key: string) => {
+        if (!slotsObj) return '';
+        const slotVal = slotsObj[key];
+        return isRecord(slotVal) && typeof slotVal.additional_text === 'string' ? slotVal.additional_text : '';
+      };
+      preservedIntervals.push({
+        id: typeof rawIv.id === 'string' ? rawIv.id : `iv-imp-${idx}`,
+        min_level: minL,
+        max_level: maxL,
+        title: typeof rawIv.title === 'string' && rawIv.title.trim() ? rawIv.title.trim() : `Lv.${minL}~${maxL}`,
+        skills_note:
+          (typeof rawIv.skills_note === 'string' && rawIv.skills_note) ||
+          (skillsObj && typeof skillsObj.additional_text === 'string' ? skillsObj.additional_text : '') ||
+          '',
+        weapon_note: (typeof rawIv.weapon_note === 'string' && rawIv.weapon_note) || slotText('Weapon') || '',
+        armour_note: (typeof rawIv.armour_note === 'string' && rawIv.armour_note) || slotText('BodyArmour') || '',
+        ring_amulet_note: (typeof rawIv.ring_amulet_note === 'string' && rawIv.ring_amulet_note) || slotText('Ring') || '',
+      });
+    }
+  }
+
   const guide: OfficialBuildGuide = {
     name: rawName,
     sourceFormat: 'ggg-v1',
@@ -413,43 +575,61 @@ export function parseOfficialBuildJsonTolerant(
     passives,
     skills,
     inventory_slots: inventorySlots,
-    level_intervals: [
-      {
-        id: 'iv-imp-0',
-        min_level: 1,
-        max_level: 100,
-        title: rawName,
-        skills_note: description ?? '',
-        weapon_note: inventorySlots
-          .filter((s) => /Weapon|Offhand|Shield|Quiver/i.test(s.inventory_id))
-          .map((s) => s.unique_name || s.additional_text || '')
-          .filter(Boolean)
-          .join('\n'),
-        armour_note: inventorySlots
-          .filter((s) => /Helm|Body|Gloves|Boots/i.test(s.inventory_id))
-          .map((s) => s.unique_name || s.additional_text || '')
-          .filter(Boolean)
-          .join('\n'),
-        ring_amulet_note: inventorySlots
-          .filter((s) => /Ring|Amulet|Belt/i.test(s.inventory_id))
-          .map((s) => s.unique_name || s.additional_text || '')
-          .filter(Boolean)
-          .join('\n'),
-      },
-    ],
+    level_intervals:
+      preservedIntervals.length > 0
+        ? preservedIntervals
+        : [
+            {
+              id: 'iv-imp-0',
+              min_level: 1,
+              max_level: 100,
+              title: rawName,
+              skills_note: description ?? '',
+              weapon_note: inventorySlots
+                .filter((s) => /Weapon|Offhand|Shield|Quiver/i.test(s.inventory_id))
+                .map((s) => s.unique_name || s.additional_text || '')
+                .filter(Boolean)
+                .join('\n'),
+              armour_note: inventorySlots
+                .filter((s) => /Helm|Body|Gloves|Boots/i.test(s.inventory_id))
+                .map((s) => s.unique_name || s.additional_text || '')
+                .filter(Boolean)
+                .join('\n'),
+              ring_amulet_note: inventorySlots
+                .filter((s) => /Ring|Amulet|Belt/i.test(s.inventory_id))
+                .map((s) => s.unique_name || s.additional_text || '')
+                .filter(Boolean)
+                .join('\n'),
+            },
+          ],
   };
 
   return { guide, warnings };
 }
 
+/** Returns true when an imported `.build` targets 1.0 launch classes/data so the 1.0 tree bundle is loaded. */
+export function needsRelease10BundleForOfficialBuild(guide: OfficialBuildGuide): boolean {
+  const joined = `${guide.version ?? ''} ${guide.class ?? ''} ${guide.ascendancy ?? ''}`.toLowerCase();
+  if (/\b1\.0\b/.test(joined)) return true;
+  if (/\b(?:duelist|shadow|assassin|infiltrator|master at arms|knight|druid|shaman|oracle|huntress|amazon|ritualist|spirit walker)\b/i.test(joined)) {
+    return true;
+  }
+  return /^(?:duelist|shadow|druid|huntress)\d/i.test(guide.ascendancy ?? '');
+}
+
 const INVENTORY_TO_GEAR_SLOT: Record<string, GearSlotId> = {
   weapon1: 'weapon',
+  weapon2: 'weapon',
   weapon: 'weapon',
   mainhand: 'weapon',
   offhand1: 'offhand',
+  offhand2: 'offhand',
   offhand: 'offhand',
+  shield: 'offhand',
   shield1: 'offhand',
+  quiver: 'offhand',
   quiver1: 'offhand',
+  helm: 'helmet',
   helm1: 'helmet',
   helmet: 'helmet',
   bodyarmour1: 'body_armour',
@@ -460,6 +640,7 @@ const INVENTORY_TO_GEAR_SLOT: Record<string, GearSlotId> = {
   boots: 'boots',
   amulet1: 'amulet',
   amulet: 'amulet',
+  ring: 'ring_1',
   ring1: 'ring_1',
   ring2: 'ring_2',
   belt1: 'belt',
@@ -471,6 +652,8 @@ export interface OfficialBuildToStateResult {
   matchedPassives: number;
   matchedSkills: number;
   matchedUniques: number;
+  isGuideOnly: boolean;
+  intervalCount: number;
   warnings: string[];
 }
 
@@ -491,6 +674,8 @@ export function buildStateFromOfficialBuild(
       matchedPassives: 0,
       matchedSkills: 0,
       matchedUniques: 0,
+      isGuideOnly: (guide.passives?.length ?? 0) === 0 && (guide.skills?.length ?? 0) === 0 && (guide.level_intervals?.length ?? 0) > 0,
+      intervalCount: guide.level_intervals?.length ?? 0,
       warnings: ['빌드 계산 데이터를 불러오는 중이라 기본 골격만 먼저 열었습니다.'],
     };
   }
@@ -655,10 +840,17 @@ export function buildStateFromOfficialBuild(
     warnings.push(`일부 미지원 스킬 젬 ${unmatchedSkills}개는 계산 목록에서 제외했습니다.`);
   }
 
-  // Prepare gear: clear sample gear if the .build specifies inventory slots, then apply matched uniques.
+  const isGuideOnly =
+    matchedPassives === 0 &&
+    skills.length === 0 &&
+    (guide.passives?.length ?? 0) === 0 &&
+    (guide.skills?.length ?? 0) === 0 &&
+    (guide.level_intervals?.length ?? 0) > 0;
+
+  // Prepare gear: clear sample Sorceress gear whenever the .build specifies inventory slots OR is a different class/guide-only file.
   const gear = { ...base.gear };
   let matchedUniques = 0;
-  if ((guide.inventory_slots?.length ?? 0) > 0) {
+  if ((guide.inventory_slots?.length ?? 0) > 0 || isGuideOnly || cls.id !== base.classId) {
     for (const slot of Object.values(gear)) {
       gear[slot.slotId] = emptyGearSlot(slot.slotId, slot.runeSlotKeys);
     }
@@ -695,7 +887,57 @@ export function buildStateFromOfficialBuild(
     Math.min(100, maxIntervalLevel > 0 ? maxIntervalLevel : matchedPassives > 40 ? 90 : 75),
   );
 
-  const nextSkills = skills.length > 0 ? skills : base.skills;
+  // Never leak Sorceress's default Arc/Spark startup skills into a different class's guide-only `.build`!
+  let nextSkills: SkillLinkSetup[];
+  if (skills.length > 0) {
+    nextSkills = skills;
+  } else if (isGuideOnly || cls.id !== base.classId) {
+    // Prefer the endgame (last) interval's mentioned active skill first so Act 1 leveling spells don't override endgame skills.
+    const intervals = [...(guide.level_intervals ?? [])].reverse();
+    let mentionedActive: (typeof bundle.gems.activeSkills)[number] | undefined;
+    for (const iv of intervals) {
+      const ivText = `${iv.title} ${iv.skills_note}`.toLowerCase();
+      mentionedActive = bundle.gems.activeSkills.find(
+        (g) =>
+          (g.name.length >= 4 && ivText.includes(g.name.toLowerCase())) ||
+          (g.nameKo && g.nameKo.length >= 2 && ivText.includes(g.nameKo.toLowerCase())),
+      );
+      if (mentionedActive) break;
+    }
+    const chosen = mentionedActive ?? bundle.gems.activeSkills.find((g) => g.id !== 'SparkPlayer') ?? bundle.gems.activeSkills[0];
+    nextSkills = chosen
+      ? [
+          {
+            id: `build-skill-0-${chosen.id}`,
+            nameKo: chosen.nameKo || chosen.name,
+            activeSkillId: chosen.id,
+            gemLevel: Math.min(20, Math.max(1, Math.round(inferredLevel / 4.5))),
+            quality: 0,
+            supportIds: [],
+            linkSockets: 4,
+            enabled: true,
+          },
+        ]
+      : base.skills;
+  } else {
+    nextSkills = base.skills;
+  }
+
+  const intervalNotes = (guide.level_intervals ?? [])
+    .map((iv) =>
+      [
+        `[Lv.${iv.min_level}~${iv.max_level}] ${iv.title}`,
+        iv.skills_note ? `스킬: ${iv.skills_note}` : '',
+        iv.weapon_note ? `무기: ${iv.weapon_note}` : '',
+        iv.armour_note ? `방어구: ${iv.armour_note}` : '',
+        iv.ring_amulet_note ? `장신구: ${iv.ring_amulet_note}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .filter(Boolean)
+    .join('\n\n');
+
   const state: Pob2BuildState = {
     ...base,
     buildName: guide.name || '가져온 빌드',
@@ -719,9 +961,10 @@ export function buildStateFromOfficialBuild(
       guide.description,
       guide.author ? `원작자: ${guide.author}` : '',
       guide.link ? `원본 링크: ${guide.link}` : '',
+      intervalNotes,
     ]
       .filter(Boolean)
-      .join('\n'),
+      .join('\n\n'),
   };
 
   return {
@@ -729,8 +972,121 @@ export function buildStateFromOfficialBuild(
     matchedPassives,
     matchedSkills: skills.length,
     matchedUniques,
+    isGuideOnly,
+    intervalCount: guide.level_intervals?.length ?? 0,
     warnings,
   };
+}
+
+/**
+ * Parses a Maxroll PoE 2 Planner JSON response (`planners.maxroll.gg/profiles/load/poe2/<id>`)
+ * into an OfficialBuildGuide so it can be loaded directly into the build workstation.
+ */
+export function parseMaxrollPlannerJson(raw: string, fallbackTitle?: string, variantHint?: string): TolerantBuildParseResult | null {
+  const cleaned = raw.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return null;
+  let root: unknown;
+  try {
+    root = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+  if (!isRecord(root)) return null;
+
+  // Maxroll stores planner data inside `data` (often a JSON-encoded string!)
+  let payload: Record<string, unknown> = root;
+  if (typeof root.data === 'string') {
+    try {
+      const inner = JSON.parse(root.data) as unknown;
+      if (isRecord(inner)) payload = inner;
+    } catch {
+      // Keep outer object.
+    }
+  } else if (isRecord(root.data)) {
+    payload = root.data;
+  }
+
+  // If payload already resembles a GGG `.build` object, delegate directly.
+  const direct = parseOfficialBuildJsonTolerant(JSON.stringify(payload), fallbackTitle);
+  if (direct && ((direct.guide.passives?.length ?? 0) > 0 || (direct.guide.skills?.length ?? 0) > 0)) {
+    return direct;
+  }
+
+  // Extract profiles array (Maxroll PoE2 planner format: { name, profiles: [{ name, class, ascendancy, passives, skills, items }] })
+  const profiles = Array.isArray(payload.profiles) ? payload.profiles.filter(isRecord) : [];
+  const variantNeedle = (variantHint ?? '').toLowerCase().replace(/[-_]+/g, ' ');
+  const activeProfile =
+    (variantNeedle
+      ? profiles.find((p) => String(p.name ?? p.id ?? '').toLowerCase().replace(/[-_]+/g, ' ').includes(variantNeedle))
+      : undefined) ??
+    profiles[0] ??
+    payload;
+
+  const title =
+    (typeof root.name === 'string' && root.name.trim()) ||
+    (typeof payload.name === 'string' && payload.name.trim()) ||
+    (typeof activeProfile.name === 'string' && activeProfile.name.trim()) ||
+    fallbackTitle ||
+    'Maxroll 플래너 빌드';
+
+  const passivesRaw: unknown[] = [];
+  const collectPassives = (src: unknown) => {
+    if (Array.isArray(src)) passivesRaw.push(...src);
+    else if (isRecord(src)) {
+      if (Array.isArray(src.nodes)) passivesRaw.push(...src.nodes);
+      if (Array.isArray(src.allocated)) passivesRaw.push(...src.allocated);
+      if (Array.isArray(src.history)) passivesRaw.push(...src.history);
+    }
+  };
+  collectPassives(activeProfile.passives);
+  collectPassives(activeProfile.passiveSelection);
+  collectPassives(activeProfile.passiveTree);
+  collectPassives(activeProfile.tree);
+
+  const skillsRaw: unknown[] = [];
+  const rawSkillGroups = activeProfile.skills ?? activeProfile.skillGroups ?? activeProfile.gems;
+  if (Array.isArray(rawSkillGroups)) {
+    for (const grp of rawSkillGroups) {
+      if (typeof grp === 'string') {
+        skillsRaw.push(grp);
+      } else if (isRecord(grp)) {
+        const id = grp.id ?? grp.gemId ?? grp.skillId ?? grp.name;
+        const supports = Array.isArray(grp.supports)
+          ? grp.supports
+          : Array.isArray(grp.supportGems)
+            ? grp.supportGems
+            : Array.isArray(grp.support_skills)
+              ? grp.support_skills
+              : [];
+        if (typeof id === 'string' && id.trim()) {
+          skillsRaw.push({
+            id: id.trim(),
+            support_skills: supports
+              .map((sup) => (typeof sup === 'string' ? sup : isRecord(sup) ? sup.id ?? sup.gemId ?? sup.name : null))
+              .filter((x): x is string => typeof x === 'string' && x.trim().length > 0),
+          });
+        }
+      }
+    }
+  }
+
+  return parseOfficialBuildJsonTolerant(
+    JSON.stringify({
+      name: title,
+      version: '1.0.0',
+      class: typeof activeProfile.class === 'string' ? activeProfile.class : typeof payload.class === 'string' ? payload.class : '',
+      ascendancy:
+        typeof activeProfile.ascendancy === 'string'
+          ? activeProfile.ascendancy
+          : typeof payload.ascendancy === 'string'
+            ? payload.ascendancy
+            : '',
+      passives: passivesRaw,
+      skills: skillsRaw,
+      description: typeof root.description === 'string' ? root.description : undefined,
+    }),
+    title,
+  );
 }
 
 /** Generates a clean, OS-safe Korean/English filename from a build title. */

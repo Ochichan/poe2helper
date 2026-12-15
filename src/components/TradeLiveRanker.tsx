@@ -575,7 +575,7 @@ export function TradeLiveRanker({
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className={`btn btn-sm ${store.isDesktop ? 'btn-primary' : ''}`}
             disabled={searching || rateLimit.inCooldown}
             onClick={() => void handleSearchAndRank()}
           >
@@ -593,7 +593,11 @@ export function TradeLiveRanker({
               </>
             )}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => void openAllowedExternalUrl(browserUrl)}>
+          <button
+            type="button"
+            className={`btn btn-sm ${store.isDesktop ? '' : 'btn-primary'}`}
+            onClick={() => void openAllowedExternalUrl(browserUrl)}
+          >
             <ExternalLink size={13} /> 공홈 가중합 검색 열기
           </button>
           <button type="button" className="btn btn-sm" disabled={maxExalt <= 0} onClick={saveCurrentSearch}>

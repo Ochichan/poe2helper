@@ -203,13 +203,17 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const effectId = (id: string) => byItem.get(id) ?? id;
   const calculableActiveIds = new Set(bundle.gems.activeSkills.map((gem) => gem.id));
   const calculableSupportIds = new Set(bundle.gems.supportGems.map((gem) => gem.id));
+  const maxLevel = isLevel(stage.maxLevel) ? stage.maxLevel : 100;
+  const fromLevel = Number.isFinite(stage.minLevel) ? Math.trunc(stage.minLevel!) : 1;
+  const level = Math.max(1, Math.min(maxLevel, fromLevel));
+  const gemLevel = level <= 5 ? 1 : Math.max(1, Math.min(20, Math.round(level / 4.5)));
   const skills: SkillLinkSetup[] = stage.gems
     .filter((g) => g.kind === 'active' && calculableActiveIds.has(effectId(g.id))).map((g) => {
     const supportIds = stage.gems.filter((s) => s.kind === 'support' && s.linkedTo === g.id)
       .map((s) => effectId(s.id)).filter((id) => calculableSupportIds.has(id)).slice(0, 5);
     return {
-      id: g.key, nameKo: g.nameKo, activeSkillId: effectId(g.id), gemLevel: 1, quality: 0, supportIds,
-      supportLevels: supportIds.map(() => 1),
+      id: g.key, nameKo: g.nameKo, activeSkillId: effectId(g.id), gemLevel, quality: 0, supportIds,
+      supportLevels: supportIds.map(() => gemLevel),
       linkSockets: Math.max(2, supportIds.length + 1) as SkillLinkSetup['linkSockets'], enabled: true,
     };
   });
@@ -217,9 +221,6 @@ export function workstationFromGuide(guide: ImportedGuide, stageId: string, clas
   const state = createAppStartupPob2State();
   for (const { slotId, runeSlotKeys } of Object.values(state.gear)) state.gear[slotId] = emptyGearSlot(slotId, runeSlotKeys);
   const asc = cls.ascendancies.find((a) => a.id === guide.ascendancyId);
-  const maxLevel = isLevel(stage.maxLevel) ? stage.maxLevel : 100;
-  const fromLevel = Number.isFinite(stage.minLevel) ? Math.trunc(stage.minLevel!) : 1;
-  const level = Math.max(1, Math.min(maxLevel, fromLevel));
   const tree = bundle.tree.version === '1_0' ? resolveLaunchClassTree(bundle.tree, cls.id, asc?.id) : bundle.tree;
   const guideNodes = guide.passives.filter((passive) => {
     const node = tree.nodes[passive.id];

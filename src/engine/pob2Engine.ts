@@ -2126,9 +2126,9 @@ export function encodePob2BuildCode(state: Pob2BuildState): string {
 
 export function decodePob2BuildCode(code: string): Pob2BuildState | null {
   try {
-    const trimmed = code.trim();
+    const trimmed = code.replace(/^\uFEFF/, '').trim();
     if (!trimmed.startsWith('WLP2:')) return null;
-    const clean = trimmed.slice(5);
+    const clean = trimmed.slice(5).replace(/\s+/g, '');
     if (!clean || clean.length > 2_000_000 || !/^[A-Za-z0-9_-]+={0,2}$/.test(clean) || clean.length % 4 === 1) return null;
     const b64 = clean.replace(/-/g, '+').replace(/_/g, '/');
     const bin = atob(b64 + (b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4))));

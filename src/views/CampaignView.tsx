@@ -105,7 +105,11 @@ export function CampaignView({ store }: CampaignViewProps) {
   const selectedAct = manualId || (currentGuide && manualAct !== currentGuide.act) ? manualAct : autoFollow && currentGuide ? currentGuide.act : manualAct;
   const isPreviewingOtherAct = Boolean(autoFollow && currentGuide && (selectedAct !== currentGuide.act || (manualId && manualId !== currentGuide.id)));
   const zones = useMemo(() => campaignZonesForAct(selectedAct, store.campaignSteps), [selectedAct, store.campaignSteps]);
-  const browseGuide = autoFollow && currentGuide ? currentGuide : zones.find((zone) => zone.id === manualId) ?? zones[0];
+  const browseGuide =
+    zones.find((zone) => zone.id === manualId) ??
+    (autoFollow && currentGuide && currentGuide.act === selectedAct ? currentGuide : zones[0]);
+  const isSameAsCurrentZone = Boolean(browseGuide && currentGuide && browseGuide.id === currentGuide.id);
+  const showZoneTimer = store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중';
   const preview = selectedAct === 5 || selectedAct === 6 ? CAMPAIGN_PREVIEW_NOTES[selectedAct] : null;
 
   function setFollow(next: boolean) {
@@ -277,12 +281,18 @@ export function CampaignView({ store }: CampaignViewProps) {
               <div className="campaign-guide-location">
                 <MapPin size={17} aria-hidden="true" />
                 <div><span className="panel-hint">현재 구역</span>
-                  <h2 className="panel-title">{currentGuide?.zoneKo ?? store.currentZone}</h2>
+                  <h2 className="panel-title">
+                    {currentGuide?.zoneKo ?? (store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone)}
+                  </h2>
                   {currentGuide && currentGuide.zoneEn !== currentGuide.zoneKo && <small lang="en">{currentGuide.zoneEn}</small>}
                 </div>
               </div>
               <div className="campaign-guide-controls">
-                <span className="num"><ZoneElapsed enteredAt={store.zoneEnteredAt} /></span>
+                {showZoneTimer ? (
+                  <span className="num"><ZoneElapsed enteredAt={store.zoneEnteredAt} /></span>
+                ) : (
+                  <span className="panel-hint">대기 중</span>
+                )}
                 <button type="button" className="btn btn-sm" aria-label="현재 구역 자동 따라가기" aria-pressed={autoFollow}
                   onClick={() => {
                     setManualAct(selectedAct);
@@ -296,12 +306,14 @@ export function CampaignView({ store }: CampaignViewProps) {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span className="panel-hint">
                     {!store.logWatchActive
-                      ? '게임 자동 연동이 꺼져 있습니다. 아래에서 막과 구역을 직접 골라 보거나 연동을 켜면 현재 구역이 자동 표시됩니다.'
+                      ? store.isDesktop
+                        ? '게임 자동 연동이 꺼져 있습니다. 아래에서 막과 구역을 직접 골라 보거나 연동을 켜면 현재 구역이 자동 표시됩니다.'
+                        : '웹 모드에서는 아래에서 1~6막과 구역을 직접 골라 동선을 확인할 수 있습니다. 데스크톱 앱에서는 게임 구역이 자동 연동됩니다.'
                       : store.currentZone === '로그 감시 대기 중'
                         ? 'PoE 2에서 구역을 이동하면 이곳에 자동으로 동선과 보상이 표시됩니다.'
                         : '이 구역에 등록된 별도 동선 가이드가 없습니다.'}
                   </span>
-                  {!store.logWatchActive && (
+                  {store.isDesktop && !store.logWatchActive && (
                     <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
                       게임 자동 연동 켜기
                     </button>
@@ -368,7 +380,13 @@ export function CampaignView({ store }: CampaignViewProps) {
                 </button>
               )}
             </div>
-            {browseGuide && <ZoneGuideDetails guide={browseGuide} store={store} />}
+            {browseGuide && (isSameAsCurrentZone ? (
+              <p className="panel-hint" style={{ margin: '8px 0 0' }}>
+                위 <strong>현재 구역 자동 안내</strong>에 표시 중인 구역입니다. 다른 막이나 구역을 선택하면 여기서 바로 미리 볼 수 있습니다.
+              </p>
+            ) : (
+              <ZoneGuideDetails guide={browseGuide} store={store} />
+            ))}
           </section>}
 
           {draftAct && (
@@ -485,7 +503,7 @@ export function CampaignView({ store }: CampaignViewProps) {
             ))}
           </section>
 
-          <CampaignPaceAndLayoutPanel store={store} />
+          <CampaignPaceAndLayoutPanel store={store} act={selectedAct} />
         </>
       )}
 
@@ -507,13 +525,22 @@ export function CampaignView({ store }: CampaignViewProps) {
             <div className="metric-cell">
               <span className="kpi-label">현재 구역 · 체류 시간</span>
               <span className="kpi-value num">
-                <ZoneElapsed enteredAt={store.zoneEnteredAt} />
+                {showZoneTimer ? <ZoneElapsed enteredAt={store.zoneEnteredAt} /> : '—'}
               </span>
-              <span className="kpi-meta">{store.currentZone}</span>
+              <span className="kpi-meta">
+                {store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone}
+              </span>
             </div>
           </section>
 
-          <MapRunLedgerPanel store={store} />
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+            <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+              맵 회차 비용 · 덤프 수익 입력 장부 (선택)
+            </summary>
+            <div style={{ marginTop: 12 }}>
+              <MapRunLedgerPanel store={store} />
+            </div>
+          </details>
 
           <div className="equal-split">
             <section className="panel stretch-panel">
@@ -598,8 +625,12 @@ export function CampaignView({ store }: CampaignViewProps) {
                 {store.mapRuns.length === 0 ? (
                   <div className="empty-state-box">
                     <strong>기록된 맵 사냥 회차가 없습니다.</strong>
-                    <span>게임 자동 연동을 켜고 맵을 돌면 소요 시간과 사망이 자동으로 기록됩니다.</span>
-                    {!store.logWatchActive && (
+                    <span>
+                      {store.isDesktop
+                        ? '게임 자동 연동을 켜고 맵을 돌면 소요 시간과 사망이 자동으로 기록됩니다.'
+                        : '데스크톱 앱에서 게임 자동 연동을 켜고 맵을 돌면 소요 시간과 사망이 자동으로 기록됩니다.'}
+                    </span>
+                    {store.isDesktop && !store.logWatchActive && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => void store.toggleLogWatcher()}>
                         게임 자동 연동 켜기
                       </button>
@@ -667,7 +698,7 @@ export function CampaignView({ store }: CampaignViewProps) {
               <div className="metric-cell">
                 <span className="kpi-label">석판 3슬롯 (6모드 경로석)</span>
                 <span className="kpi-value gold" style={{ fontSize: 16.5 }}>T15+ 풀주스 · 약병 파밍</span>
-                <span className="kpi-meta">정규식 퀵슬롯으로 치명 모드 사전 필터링</span>
+                <span className="kpi-meta">상점·창고 검색어로 치명 모드 사전 필터링</span>
               </div>
             </div>
           </section>

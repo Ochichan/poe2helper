@@ -1035,6 +1035,7 @@ export function usePob2BuildSlice({
         return false;
       }
       const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
+      setActiveSavedBuildId('');
       setPob2State(resolved.state);
       setOfficialBuildGuide(structuredClone(preset.guide));
       pushToast(

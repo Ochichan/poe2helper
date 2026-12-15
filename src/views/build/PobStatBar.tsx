@@ -119,22 +119,37 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
   ];
 }
 
-function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell[] }> {
+function estimateGroups(r: Pob2CalcReport, isSimple: boolean): Array<{ titleKo: string; cells: Cell[] }> {
   const incomplete = !r.calculation.completeDpsAvailable;
   const groups: Array<{ titleKo: string; cells: Cell[] }> = [
     {
-      titleKo: incomplete ? '1.0 검증 공격 범위' : '공격',
+      titleKo: incomplete && !isSimple ? '1.0 검증 공격 범위' : '공격',
       cells: [
-        { key: 'dps', labelKo: '전체 DPS', value: incomplete ? '검증 불가' : fmtCompact(r.effectiveDps), tone: 'gold' },
-        { key: 'avg', labelKo: incomplete ? '주무기 기본 적중' : '평균 피해', value: incomplete ? fmtCompact(r.calculation.primaryWeaponBaseHit) : fmtCompact(r.avgHit) },
-        { key: 'crit', labelKo: incomplete ? '기본 적중 계수' : '치명타', value: incomplete ? fmtPct(r.calculation.verifiedBaseMultiplierPct) : fmtPct(r.effectiveCritChancePct, 1) },
+        {
+          key: 'dps',
+          labelKo: '전체 DPS',
+          value: incomplete ? (isSimple ? '정밀 계산 대기' : '검증 불가') : fmtCompact(r.effectiveDps),
+          tone: 'gold',
+        },
+        {
+          key: 'avg',
+          labelKo: incomplete ? '주무기 기본 적중' : '평균 피해',
+          value: incomplete ? fmtCompact(r.calculation.primaryWeaponBaseHit) : fmtCompact(r.avgHit),
+        },
+        {
+          key: 'crit',
+          labelKo: incomplete ? '기본 적중 계수' : '치명타',
+          value: incomplete ? fmtPct(r.calculation.verifiedBaseMultiplierPct) : fmtPct(r.effectiveCritChancePct, 1),
+        },
         {
           key: 'speed',
-          labelKo: incomplete ? '검증 물리 기본률' : '초당 사용',
+          labelKo: incomplete ? '무기 공격 속도' : '초당 사용',
           value: incomplete
             ? r.calculation.verifiedWeaponPhysicalRate && r.calculation.primaryPhysicalDpsWithSupports !== null && r.calculation.weaponAttacksPerSecond !== null
               ? `${fmtCompact(r.calculation.primaryPhysicalDpsWithSupports)} DPS @ ${r.calculation.weaponAttacksPerSecond}/s`
-              : '검증 범위 외'
+              : isSimple
+                ? '—'
+                : '검증 범위 외'
             : r.actionsPerSec.toLocaleString('ko-KR', { maximumFractionDigits: 2 }),
         },
       ],
@@ -171,14 +186,15 @@ function estimateGroups(r: Pob2CalcReport): Array<{ titleKo: string; cells: Cell
       ],
     },
   ];
-  return incomplete ? groups.slice(0, 1) : groups;
+  return groups;
 }
 
 export function PobStatBar({ store, report, forceEstimate = false, onInspect, onShowNotCounted }: Props) {
   const { view, refresh } = store.pobPrecise;
+  const isSimple = store.displayPrefs?.uiMode === 'simple';
   const precise = forceEstimate ? null : currentResults(view);
   const facts = precise ? calculationEvidence(store.pob2State, store.pob2Bundle?.tree, view) : null;
-  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report) : [];
+  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report, isSimple) : [];
   if (groups.length === 0) return null;
   if (!report) return null;
 
@@ -220,30 +236,40 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
           >
             <span className={`pob-engine-dot ${busy ? 'is-busy' : ''}`} />
             {trustTier === 'pob2_native' ? 'PoB2 1.0 정밀 계산' : 'PoB2 정밀 계산'}
-            <span className="pob-engine-meta num">{runtimeLabelKo ? `${runtimeLabelKo} · ` : ''}{treeLabel} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+            {!isSimple && (
+              <span className="pob-engine-meta num">{runtimeLabelKo ? `${runtimeLabelKo} · ` : ''}{treeLabel} 트리{view.calcMs !== null ? ` · ${view.calcMs}ms` : ''}</span>
+            )}
           </span>
         ) : incomplete ? (
-          <span className="pob-engine-chip" title="1.0.0.1 클라이언트에서 교차 검증한 주 스탯셋 계수 범위입니다.">
+          <span className="pob-engine-chip" title="1.0.0.1 클라이언트 기준 계산 범위입니다.">
             <Cpu size={12} />
-            1.0 부분 검증
-            <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 실패' : busy || view.stale ? '정밀 계산 갱신 중' : '전체 DPS 검증 불가'}</span>
+            {isSimple ? (busy || view.stale ? '상세 수치 계산 중…' : '빌드 요약 수치') : '1.0 부분 검증'}
+            {!isSimple && (
+              <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 재시도 필요' : busy || view.stale ? '정밀 계산 갱신 중' : '전체 DPS 검증 불가'}</span>
+            )}
           </span>
         ) : forceEstimate ? (
           <span className="pob-engine-chip" title="간이 추정 모드가 선택되어 앱 내장 계산기 값을 보여 줍니다.">
             <Cpu size={12} />
             간이 추정
-            <span className="pob-engine-meta">앱 내장 계산기</span>
+            {!isSimple && <span className="pob-engine-meta">앱 내장 계산기</span>}
           </span>
         ) : view.available ? (
           <span className="pob-engine-chip" role="status">
-            <span className={`pob-engine-dot ${view.state === 'error' ? 'is-error' : 'is-busy'}`} />
-            {view.state === 'error' ? 'PoB2 엔진 오류 · 간이 추정 표시 중' : 'PoB2 엔진 준비 중 · 간이 추정 표시 중'}
+            <span className={`pob-engine-dot ${view.state === 'error' && !isSimple ? 'is-error' : 'is-busy'}`} />
+            {view.state === 'error'
+              ? isSimple
+                ? '기본 계산 표시 중'
+                : 'PoB2 엔진 오류 · 간이 추정 표시 중'
+              : isSimple
+                ? '상세 수치 계산 중…'
+                : 'PoB2 엔진 준비 중 · 간이 추정 표시 중'}
           </span>
         ) : (
-          <span className="pob-engine-chip" title="PoB2 정밀 계산은 데스크톱 앱에서 동작합니다. 웹에서는 내장 간이 계산기 값을 보여 줍니다.">
+          <span className="pob-engine-chip" title="앱 내장 계산기 값을 보여 줍니다.">
             <Cpu size={12} />
-            간이 추정
-            <span className="pob-engine-meta">정밀 계산은 데스크톱 앱</span>
+            {isSimple ? '기본 수치 계산' : '간이 추정'}
+            {!isSimple && <span className="pob-engine-meta">정밀 계산은 데스크톱 앱</span>}
           </span>
         )}
 
@@ -253,24 +279,24 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
               합산 Full DPS {fmtCompact(fullDps)}
             </span>
           )}
-          {trustTier === 'scoped_only' && (
+          {!isSimple && trustTier === 'scoped_only' && (
             <span className="meta-chip" title={report.calculation.limitations.join(' · ')}>
               제한 {report.calculation.limitations.length}건
             </span>
           )}
-          {notCounted > 0 && (
+          {!isSimple && notCounted > 0 && (
             <button type="button" className="pob-flag-btn is-amber" onClick={onShowNotCounted}>
               <AlertTriangle size={12} />
               계산 제외 {notCounted}줄
             </button>
           )}
-          {warnings > 0 && (
+          {!isSimple && warnings > 0 && (
             <button type="button" className="pob-flag-btn" onClick={onShowNotCounted}>
               경고 {warnings}건
             </button>
           )}
           {view.state === 'error' && (
-            <button type="button" className="pob-flag-btn is-crimson" onClick={refresh} title={view.error ?? undefined}>
+            <button type="button" className={`pob-flag-btn ${isSimple ? '' : 'is-crimson'}`} onClick={refresh} title={view.error ?? undefined}>
               <RefreshCw size={12} />
               다시 계산
             </button>
@@ -278,7 +304,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
         </div>
       </header>
 
-      {facts && <details className="panel-hint" style={{padding:'4px 12px'}}>
+      {facts && !isSimple && <details className="panel-hint" style={{padding:'4px 12px'}}>
         <summary>계산 조건 · 유효 DPS · 세트 {facts.weaponSet} · {facts.skill ?? '스킬 미선택'}</summary>
         게임 {facts.gameVersion} · PoB2 {facts.engineCommit?.slice(0, 8) ?? '버전 확인 중'} · 빌드 {facts.revision}
         <br />스킬 단계 {facts.part ?? '기본'} · 스탯 세트 {facts.statSet ?? '기본'} · 적 레벨 {facts.enemyLevel} · 보스 {String(facts.boss ?? '기본')}

@@ -2,7 +2,6 @@ import { reviewBuild, useImportReview } from './build/ImportReview';
 import { useState } from 'react';
 import {
   BookOpen,
-  Check,
   Copy,
   Download,
   FolderPlus,
@@ -11,15 +10,15 @@ import {
   Plus,
   Save,
   Share2,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
 import { encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { safeKoreanFileName } from '../engine/universalImport';
+import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
   importOfficialCharacterJson,
@@ -30,7 +29,7 @@ import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { hasPob2Engine } from '../services/pob2Bridge';
 import type { AppStore } from '../store/useAppStore';
-import type { DisplayPreferences, Pob2PatchMode } from '../types/pob2';
+import type { Pob2PatchMode } from '../types/pob2';
 import { buildDpsSummary, CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
 
 interface BuildVaultPanelProps {
@@ -53,6 +52,12 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   const report = store.pob2Report;
   const savedBuilds = store.savedBuilds;
   const prefs = store.displayPrefs;
+  const isExpert = prefs?.uiMode === 'expert';
+  const currentClsKo = bundle?.tree.classes.find((c) => c.id === pob.classId)?.nameKo ?? pob.classId;
+  const currentAscKo =
+    bundle?.tree.classes
+      .find((c) => c.id === pob.classId)
+      ?.ascendancies.find((a) => a.id === pob.ascendancyId)?.nameKo ?? pob.ascendancyId;
   const patchMode: Pob2PatchMode = pob.treeVersion === '1_0' ? '1.0' : pob.patchMode ?? '0.5';
   const releaseCharacterImport = bundle?.gems.version === '1_0' || bundle?.tree.version === '1_0';
   const canImportOfficialCharacter = releaseCharacterImport || isTauriRuntime() || hasPob2Engine();
@@ -86,10 +91,24 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   };
 
   const handleUniversalImport = async (input = universalCodeDraft) => {
-    if (!input.trim()) return;
+    const trimmed = input.trim();
+    if (!trimmed) return;
+    const classified = classifyDroppedOrPastedInput({ text: trimmed });
+    if (
+      classified.kind === 'external_guide_url' ||
+      classified.kind === 'maxroll_planner_url' ||
+      classified.kind === 'official_build' ||
+      classified.kind === 'official_character_json' ||
+      classified.kind === 'external_filter_site' ||
+      classified.kind === 'loot_filter'
+    ) {
+      window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: trimmed } }));
+      setUniversalCodeDraft('');
+      return;
+    }
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(input, store.serverUrl);
+      const resolved = await resolveBuildImportInput(trimmed, store.serverUrl);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
@@ -99,7 +118,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         store.pushToast(
           'crimson',
           '빌드 코드 인식 실패',
-          'pobb.in URL, 공유 링크(/b/...), WLP2:, PoB2 공유 코드, 또는 <PathOfBuilding> XML 형식을 확인해 주세요.',
+          'Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:, PoB2 코드, 또는 <PathOfBuilding> XML을 확인해 주세요.',
         );
         return;
       }
@@ -177,7 +196,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {reviewDialog}
-      {report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view} />}
+      {isExpert && report && <CalculationCoverageNotice report={report} precise={store.pobPrecise?.view} />}
       <div className="equal-split">
         <section className="panel stretch-panel" aria-label="로컬 빌드 보관함">
           <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -339,11 +358,19 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <section className="panel" aria-label="WLP2 및 PoB2 XML 코드 공유 가져오기">
-            <div className="panel-header">
-                <h2 className="panel-title">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="panel-title">
                 <Upload size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                빌드 코드 · pobb.in URL 가져오기 및 내보내기
+                외부 링크 · 빌드 코드 가져오기 및 공유
               </h2>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: {} }))}
+              >
+                <Upload size={12} />
+                통합 가져오기 창 열기
+              </button>
             </div>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -411,7 +438,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                     void store.createPublicShortLink(
                       'build',
                       pob.buildName,
-                      `${pob.classId} · ${pob.ascendancyId} Lv.${pob.level}`,
+                      `${currentClsKo}${currentAscKo ? ` · ${currentAscKo}` : ''} Lv.${pob.level}`,
                       { code: store.exportPob2ShareCode() },
                     )
                   }
@@ -424,7 +451,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
                 className="textarea mono"
                 rows={3}
                 aria-label="통합 빌드 코드 입력"
-                placeholder="https://pobb.in/..., 공유 링크(/b/...), WLP2:... 코드, PoB2 코드(eJz...), 또는 <PathOfBuilding> XML을 붙여넣으세요"
+                placeholder="Mobalytics · Maxroll · poe.ninja · pobb.in · Pastebin 링크, WLP2:/PoB2 코드, .build JSON을 붙여넣으세요"
                 value={universalCodeDraft}
                 onChange={(e) => setUniversalCodeDraft(e.target.value)}
               />
@@ -472,76 +499,10 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
                 {patchMode === '1.0'
-                  ? hasPob2Engine() ? '데스크톱에서 내장 PoB2가 현재 빌드의 계산을 마치면 전체 수치가 표시됩니다. 계산 제외와 경고를 확인하세요.'
-                  : '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 무기와 젬의 검증된 범위에 따라 주 스킬 기본 DPS, 무보조 기본 DPS 또는 무기 자체의 물리 DPS를 표시합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
+                  ? hasPob2Engine() ? '내장 PoB2 엔진이 현재 빌드의 계산을 마치면 전체 수치가 표시됩니다. 계산 제외와 경고를 확인하세요.'
+                  : '1.0.0.1 트리와 전체 출시 젬 목록을 사용합니다. 버전별 패시브 선택을 따로 보관하며 같은 숫자 ID를 다른 트리 노드로 재해석하지 않습니다.'
                   : '저장된 트리·젬·룬 데이터와 0.5 규칙으로 계산합니다.'}
               </p>
-            </div>
-          </details>
-
-          <details className="panel" open={prefs.uiMode === 'expert'} aria-label="화면 표시 설정">
-            <summary className="panel-header" style={{ cursor: 'pointer' }}>
-              <h2 className="panel-title">
-                <SlidersHorizontal size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                화면 표시 설정 (상단 [설정]에서도 변경 가능)
-              </h2>
-            </summary>
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <label className="calc-field">
-                  글꼴 크기
-                  <select
-                    className="select"
-                    aria-label="글꼴 크기 설정"
-                    value={prefs.fontScale}
-                    onChange={(e) =>
-                      store.updateDisplayPrefs({ fontScale: e.target.value as DisplayPreferences['fontScale'] })
-                    }
-                  >
-                    <option value="compact">작게 (92%)</option>
-                    <option value="normal">기본 (100%)</option>
-                    <option value="large">크게 (108%)</option>
-                  </select>
-                </label>
-                <label className="calc-field">
-                  표시 밀도
-                  <select
-                    className="select"
-                    aria-label="화면 표시 밀도 설정"
-                    value={prefs.density}
-                    onChange={(e) =>
-                      store.updateDisplayPrefs({ density: e.target.value as DisplayPreferences['density'] })
-                    }
-                  >
-                    <option value="comfortable">여유롭게</option>
-                    <option value="compact">촘촘하게 (워크스테이션)</option>
-                  </select>
-                </label>
-              </div>
-              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`plain-check ${prefs.showStickyBuildSummary ? 'checked' : ''}`}
-                  aria-pressed={prefs.showStickyBuildSummary}
-                  onClick={() => store.updateDisplayPrefs({ showStickyBuildSummary: !prefs.showStickyBuildSummary })}
-                >
-                  <span className="plain-check-box" aria-hidden="true">
-                    {prefs.showStickyBuildSummary && <Check size={10} strokeWidth={3} />}
-                  </span>
-                  빌드 상단 요약 바 고정 표시
-                </button>
-                <button
-                  type="button"
-                  className={`plain-check ${prefs.showEnglishNames ? 'checked' : ''}`}
-                  aria-pressed={prefs.showEnglishNames}
-                  onClick={() => store.updateDisplayPrefs({ showEnglishNames: !prefs.showEnglishNames })}
-                >
-                  <span className="plain-check-box" aria-hidden="true">
-                    {prefs.showEnglishNames && <Check size={10} strokeWidth={3} />}
-                  </span>
-                  영문 원명 병기
-                </button>
-              </div>
             </div>
           </details>
         </div>

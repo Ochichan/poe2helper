@@ -135,35 +135,35 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             <button
               type="button"
               className={`segmented-btn ${tab === 'openai_siwc' ? 'active' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
                 setTab('openai_siwc');
                 setErrorKo(null);
               }}
             >
-              ChatGPT 계정 연결 (추천)
+              ChatGPT 로그인
             </button>
             <button
               type="button"
               className={`segmented-btn ${tab === 'byok' ? 'active' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
                 setTab('byok');
                 setErrorKo(null);
               }}
             >
-              직접 API 키 입력
+              API 키 입력
             </button>
             <button
               type="button"
               className={`segmented-btn ${tab === 'claude_cli' ? 'active' : ''}`}
-              style={{ flex: 1 }}
+              style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
                 setTab('claude_cli');
                 setErrorKo(null);
               }}
             >
-              Claude (고급·CLI)
+              Claude CLI
             </button>
           </div>
 
@@ -277,7 +277,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
 
               <div className="ai-conn-detail" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
                 <div>
-                  바이너리:{' '}
+                  설치 상태:{' '}
                   <strong>
                     {auth.claudeCli.installed
                       ? `${auth.claudeCli.version ?? '설치됨'} (${auth.claudeCli.binaryPath})`
@@ -314,8 +314,8 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                       store.setAiConnectionModalOpen(false);
                       store.pushToast(
                         'jade',
-                        'Claude CLI 구독 코치 활성화',
-                        `최신 ${topClaude} 별칭 + PoE 2 읽기/시뮬레이션 MCP 샌드박스로 전환했습니다.`,
+                        'Claude 구독 코치 활성화',
+                        `최신 ${topClaude} 모델과 PoE 2 안전 실행 모드로 전환했습니다.`,
                       );
                     }}
                   >
@@ -332,12 +332,12 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                       store.pushToast(
                         'gold',
                         '로그인 명령어 복사 완료',
-                        '터미널에 `claude auth login`을 붙여넣어 로그인한 뒤 [다시 탐지]를 눌러 주세요.',
+                        '터미널에 claude auth login 을 붙여넣어 로그인한 뒤 [다시 탐지]를 눌러 주세요.',
                       );
                     }}
                   >
                     <Copy size={12} />
-                    `claude auth login` 복사
+                    로그인 명령어 복사
                   </button>
                 )}
                 {!auth.claudeCli.installed && (
@@ -461,27 +461,6 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                       삭제
                     </button>
                   )}
-                </div>
-              </div>
-
-              <div className="ai-key-box">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div>
-                    <strong style={{ fontSize: 13 }}>내장 로컬 빌드 코치 (오프라인 무료)</strong>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      외부 계정 없이 실측 PoB2 계산기 + A2UI v1.0 카드/폼 워크플로우를 즉시 실행합니다.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${store.aiSettings.provider === 'local_coach' ? 'btn-jade' : ''}`}
-                    onClick={() => {
-                      store.updateAiSettings({ provider: 'local_coach', model: 'poe2-local-coach' });
-                      store.setAiConnectionModalOpen(false);
-                    }}
-                  >
-                    {store.aiSettings.provider === 'local_coach' ? '사용 중' : '로컬 모드 선택'}
-                  </button>
                 </div>
               </div>
             </div>

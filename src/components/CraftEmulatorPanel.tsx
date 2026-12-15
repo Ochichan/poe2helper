@@ -519,7 +519,7 @@ export function CraftEmulatorPanel({
                 {info?.tier ? ` · T${info.tier}` : ''}
                 {info?.level ? ` (iLv ${info.level})` : ''}
               </span>
-              <span className="craft-mod">{m.lines.join(' / ')}</span>
+              <span className="craft-mod">{info?.labelKo || m.lines.join(' / ')}</span>
             </div>
           );
         })}
@@ -533,7 +533,23 @@ export function CraftEmulatorPanel({
           <strong>누적 소모 화폐</strong>
           <p>
             {spendSummary.entries.length
-              ? spendSummary.entries.map(([name, count]) => `${name} × ${fmtNum(count)}`).join(' · ')
+              ? spendSummary.entries
+                  .map(([name, count]) => {
+                    const low = name.toLowerCase();
+                    const ko =
+                      low === 'exalted orb' || low === 'exalt' ? '엑잘티드 오브'
+                      : low === 'chaos orb' || low === 'chaos' ? '카오스 오브'
+                      : low === 'divine orb' || low === 'divine' ? '신성한 오브'
+                      : low === 'regal orb' || low === 'regal' ? '제왕의 오브'
+                      : low === 'orb of transmutation' || low === 'transmute' ? '진화의 오브'
+                      : low === 'orb of augmentation' || low === 'augment' ? '확장의 오브'
+                      : low === 'orb of annulment' || low === 'annul' ? '소멸의 오브'
+                      : low === 'vaal orb' || low === 'vaal' ? '바알 오브'
+                      : low === 'fracturing orb' || low === 'fracture' ? '분열의 오브'
+                      : name;
+                    return `${ko} × ${fmtNum(count)}`;
+                  })
+                  .join(' · ')
               : '소모 없음'}
           </p>
           {spendSummary.entries.length > 0 && (
@@ -652,7 +668,7 @@ export function CraftEmulatorPanel({
             <>
               <div className="craft-metrics">
                 <div>
-                  <small>{dpsKey}</small>
+                  <small>예상 공격력 (DPS)</small>
                   <strong>
                     {validSwap.base[dpsKey] == null || validSwap.with[dpsKey] == null
                       ? '계산값 없음'

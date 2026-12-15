@@ -12,9 +12,9 @@ interface QuickCheatsheetModalProps {
 type QuickTab = 'shortcuts' | 'bosses' | 'craft' | 'endgame';
 
 const TABS: Array<{ id: QuickTab; labelKo: string }> = [
-  { id: 'shortcuts', labelKo: '단축키 · 워크플로' },
-  { id: 'bosses', labelKo: '내 빌드 보스 MaxHit' },
-  { id: 'craft', labelKo: '1.0 제작 매트릭스' },
+  { id: 'shortcuts', labelKo: '단축키 · 기본 사용법' },
+  { id: 'bosses', labelKo: '내 빌드 보스 생존력' },
+  { id: 'craft', labelKo: '1.0 제작 화폐 가이드' },
   { id: 'endgame', labelKo: '경로석 · 석판 · 세케마' },
 ];
 
@@ -24,7 +24,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
   useEffect(() => {
     if (!open) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') onClose();
+      if (ev.key === 'Escape' && !ev.isComposing) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -49,7 +49,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 80,
+        zIndex: 92,
         background: 'rgba(6, 8, 12, 0.72)',
         display: 'grid',
         placeItems: 'center',
@@ -92,11 +92,17 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
+        <div
+          role="tablist"
+          aria-label="퀵 치트시트 항목"
+          style={{ display: 'flex', gap: 6, padding: '8px 14px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={tab === t.id}
               className={`btn btn-sm ${tab === t.id ? 'btn-primary' : ''}`}
               onClick={() => setTab(t.id)}
             >

@@ -568,17 +568,92 @@ function normalizePobbRawUrl(raw) {
   } catch {
     return null;
   }
-  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'pobb.in') return null;
-  if (parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  if (parsed.protocol !== 'https:' || host !== 'pobb.in') return null;
+  if (parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) return null;
   const parts = parsed.pathname.split('/').filter(Boolean);
-  const segOk = (s) => /^[A-Za-z0-9_-]{1,48}$/.test(s);
-  if (parts.length === 2 && parts[1] === 'raw' && segOk(parts[0])) {
+  const segOk = (s) => /^[A-Za-z0-9_.-]{1,48}$/.test(s) && s !== '.' && s !== '..';
+  if ((parts.length === 1 || (parts.length === 2 && /^(?:raw|pob|xml)$/i.test(parts[1]))) && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
-  if (parts.length === 4 && parts[0] === 'u' && parts[3] === 'raw' && segOk(parts[1]) && segOk(parts[2])) {
+  if (
+    parts[0] === 'u' &&
+    (parts.length === 3 || (parts.length === 4 && /^(?:raw|pob|xml)$/i.test(parts[3]))) &&
+    segOk(parts[1]) &&
+    segOk(parts[2])
+  ) {
     return `https://pobb.in/u/${parts[1]}/${parts[2]}/raw`;
   }
   return null;
+}
+
+const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 6 * 1024 * 1024;
+const LOCALE_SEG_CI = /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/;
+
+function normalizeExternalImportUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.length > 2048 || /\s|\\/.test(trimmed)) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const segs = parsed.pathname.split('/').filter(Boolean);
+  if (segs.length === 0 || segs.some((s) => s === '.' || s === '..')) return null;
+  const f = segs[0].toLowerCase();
+  const s = (segs[1] ?? '').toLowerCase();
+
+  let allowed = false;
+  let keepQuery = false;
+  if (host === 'mobalytics.gg') {
+    allowed = (f === 'poe-2' && segs.length >= 2) || (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && s === 'poe-2');
+  } else if (host === 'maxroll.gg') {
+    allowed = (f === 'poe2' && segs.length >= 2) || (segs.length >= 3 && LOCALE_SEG_CI.test(segs[0]) && s === 'poe2');
+  } else if (host === 'planners.maxroll.gg') {
+    allowed = segs.length === 4 && f === 'profiles' && s === 'load' && segs[2].toLowerCase() === 'poe2';
+  } else if (host === 'poe.ninja') {
+    allowed = (f === 'poe2' || f === 'pob') && segs.length >= 2;
+    keepQuery = f === 'poe2' && s === 'api';
+  } else if (host === 'poe2.ninja') {
+    allowed = ['builds', 'pob'].includes(f) && segs.length >= 2;
+  } else if (host === 'pobb.in') {
+    allowed = Boolean(normalizePobbRawUrl(trimmed));
+  } else if (host === 'pob.party') {
+    allowed = (f === 'share' || f === 'raw') && segs.length >= 2;
+  } else if (host === 'pobarchives.com') {
+    allowed = (f === 'build' || f === 'builds') && segs.length >= 2;
+  } else if (host === 'pob.cool') {
+    allowed = segs.length <= 3;
+  } else if (host === 'pastebin.com') {
+    allowed = (segs.length === 1 && segs[0].length >= 6 && segs[0].length <= 16) ||
+      (segs.length === 2 && f === 'raw' && segs[1].length >= 6 && segs[1].length <= 16);
+  } else if (host === 'gist.githubusercontent.com') {
+    allowed = segs.length >= 4 && segs[2].toLowerCase() === 'raw';
+  } else if (host === 'raw.githubusercontent.com') {
+    allowed = segs.length >= 4 && /\.(?:build|xml|filter|txt|json|pob)$/i.test(segs[segs.length - 1]);
+  } else if (host === 'poe2db.tw') {
+    allowed = segs.length >= 2 && (LOCALE_SEG_CI.test(segs[0]) || f === 'builds' || f === 'passive-skill-tree');
+  } else if (host === 'poe-vault.com') {
+    allowed = f === 'poe2' && segs.length >= 2;
+  } else if (host === 'icy-veins.com') {
+    allowed = f === 'poe-2' && segs.length >= 2;
+  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net') {
+    allowed = (f === 'builds' || f === 'build') && segs.length >= 2;
+  } else if (host === 'poeplanner.com' || host === 'pathofexile2.wiki.fextralife.com') {
+    allowed = segs.length >= 1;
+  } else if (host === 'poe2.inven.co.kr') {
+    allowed = (f === 'dataninfo' || f === 'board') && segs.length >= 2;
+  } else if (host === 'pathofexile.com') {
+    allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
+  }
+  if (!allowed) return null;
+  const cleanOriginPath = `https://${parsed.hostname.toLowerCase()}${parsed.pathname}`;
+  return keepQuery && parsed.search ? `${cleanOriginPath}${parsed.search}` : cleanOriginPath;
 }
 
 function createRateLimiter(disabled) {
@@ -1311,6 +1386,66 @@ export function createSquadServer(options = {}) {
             return;
           }
           sendJson(res, 200, { code: buf.toString('utf8').trim() });
+          return;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      if (pathname === '/api/import/url' && method === 'GET') {
+        if (!checkRateLimit(`import-url:${clientIp}`, 25)) {
+          sendJson(res, 429, { error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
+          return;
+        }
+        const rawTarget = url.searchParams.get('url') || '';
+        const normalized = normalizeExternalImportUrl(rawTarget);
+        if (!normalized) {
+          sendJson(res, 400, { error: '지원하는 PoE 2 빌드·플래너·가이드 주소만 불러올 수 있습니다.' });
+          return;
+        }
+        if (skipExternalFetch) {
+          sendJson(res, 503, { error: '외부 네트워크 조회가 비활성화된 서버입니다.' });
+          return;
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        try {
+          let currentUrl = normalized;
+          let resp = null;
+          for (let hop = 0; hop < 3; hop++) {
+            resp = await fetch(currentUrl, {
+              redirect: 'manual',
+              headers: {
+                Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              },
+              signal: controller.signal,
+            });
+            if (resp.status >= 300 && resp.status < 400) {
+              const loc = resp.headers.get('location');
+              if (!loc) break;
+              const resolvedLoc = new URL(loc, currentUrl).toString();
+              const nextAllowed = normalizeExternalImportUrl(resolvedLoc);
+              if (!nextAllowed) break;
+              currentUrl = nextAllowed;
+              continue;
+            }
+            break;
+          }
+          if (!resp || resp.status < 200 || resp.status >= 300) {
+            sendJson(res, 502, { error: `사이트 응답 오류 (HTTP ${resp?.status ?? 0})` });
+            return;
+          }
+          const buf = await readResponseWithByteLimit(resp, MAX_EXTERNAL_IMPORT_PROXY_BYTES);
+          if (!buf) {
+            sendJson(res, 413, { error: '페이지 크기가 6MB 안전 한도를 초과했습니다.' });
+            return;
+          }
+          sendJson(res, 200, { body: buf.toString('utf8'), finalUrl: currentUrl });
+          return;
+        } catch {
+          sendJson(res, 502, { error: '외부 사이트에 연결하지 못했습니다. 페이지 글을 복사해 붙여넣어 주세요.' });
           return;
         } finally {
           clearTimeout(timeout);

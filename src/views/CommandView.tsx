@@ -89,7 +89,7 @@ export function CommandView({ store }: CommandViewProps) {
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimGold, setClaimGold] = useState<string>('21500');
   const [claimEx, setClaimEx] = useState<string>('36');
-  const [claimNote, setClaimNote] = useState<string>('실제 수령 전리품을 기록하세요');
+  const [claimNote, setClaimNote] = useState<string>('');
   const [tradeEditorOpen, setTradeEditorOpen] = useState<boolean>(false);
   const [manualDirection, setManualDirection] = useState<'incoming' | 'outgoing'>('incoming');
   const [manualItemName, setManualItemName] = useState<string>('');
@@ -123,11 +123,11 @@ export function CommandView({ store }: CommandViewProps) {
     setClaimingId(id);
     setClaimGold(String(Math.round(defaultCost * 1.45)));
     setClaimEx(String(defaultEx));
-    setClaimNote('실제 수령 전리품을 기록하세요');
+    setClaimNote('');
   };
 
   const handleConfirmClaim = (id: string) => {
-    store.claimCommander(id, Number(claimGold) || 0, Number(claimEx) || 0, claimNote);
+    store.claimCommander(id, Number(claimGold) || 0, Number(claimEx) || 0, claimNote.trim() || '파견 전리품 수령');
     setClaimingId(null);
   };
 
@@ -203,13 +203,14 @@ export function CommandView({ store }: CommandViewProps) {
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!store.commanders.some((c) => c.status === 'idle')}
                 onClick={() => {
                   const idle = store.commanders.find((c) => c.status === 'idle');
                   if (idle) store.dispatchCommander(idle.id, DISPATCH_PRESETS[0].id);
                 }}
               >
                 <Play size={14} />
-                대기 지휘관 파견
+                {store.commanders.some((c) => c.status === 'idle') ? '대기 지휘관 파견' : '모든 지휘관 파견 중'}
               </button>
             )
           ) : (
@@ -471,7 +472,12 @@ export function CommandView({ store }: CommandViewProps) {
                 <ul>
                   {CONQUEST_RELEASE_FACTS.verifiedMechanics.slice(1).map(fact => <li key={fact}>{fact}</li>)}
                 </ul>
-                <p className="panel-hint">진영 · {CONQUEST_RELEASE_FACTS.factions.map(faction => faction.nameEn).join(' · ')}</p>
+                <p className="panel-hint">
+                  진영 ·{' '}
+                  {CONQUEST_RELEASE_FACTS.factions
+                    .map((faction) => FACTION_LABEL[faction.id as keyof typeof FACTION_LABEL] ?? faction.nameEn)
+                    .join(' · ')}
+                </p>
                 <p className="panel-hint">캠페인 접점 · {CONQUEST_RELEASE_FACTS.campaignSites.map(([name, level]) => `${name} (${level})`).join(' · ')}</p>
                 <p className="panel-hint">{CONQUEST_RELEASE_FACTS.unknowns}</p>
                 <a href={CONQUEST_RELEASE_FACTS.sourceUrl} target="_blank" rel="noreferrer">GGG 1.0 패치 노트 ↗</a>
@@ -621,7 +627,7 @@ export function CommandView({ store }: CommandViewProps) {
                 {visibleWatchlist.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)' }}>
-                      표시할 매물이 없습니다. 위 프리셋을 고른 뒤 <strong>[공식 거래소 열기]</strong>로 바로 검색하거나, 상단 <strong>[체험]</strong>에서 예시 데이터를 확인할 수 있습니다.
+                      표시할 매물이 없습니다. 위 프리셋을 고른 뒤 <strong>[공식 거래소 열기]</strong>로 바로 검색하거나, 상단 <strong>[설정 &gt; 체험 데이터]</strong>에서 예시 데이터를 확인할 수 있습니다.
                     </td>
                   </tr>
                 ) : (

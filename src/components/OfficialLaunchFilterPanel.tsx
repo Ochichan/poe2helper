@@ -70,8 +70,37 @@ const FILTER_SAMPLES: FilterEvaluationItem[] = [
   { className: 'Stackable Currency', baseType: 'Exalted Orb', rarity: 'Normal', itemLevel: 1, identified: true },
   { className: 'Body Armours', baseType: 'Austere Garb', rarity: 'Rare', itemLevel: 82, identified: true },
   { className: 'Boots', baseType: 'Rawhide Boots', rarity: 'Normal', itemLevel: 12, identified: true },
-  { className: 'Unknown', baseType: 'Future Base', rarity: 'Normal', itemLevel: 1, identified: false },
+  { className: 'Jewels', baseType: 'Ruby', rarity: 'Magic', itemLevel: 65, identified: true },
 ];
+
+const COLOR_LABELS_KO: Record<FilterColorName, string> = {
+  Red: '빨강',
+  Green: '초록',
+  Blue: '파랑',
+  Brown: '갈색',
+  White: '하양',
+  Yellow: '노랑',
+  Cyan: '청록',
+  Grey: '회색',
+  Orange: '주황',
+  Pink: '분홍',
+  Purple: '보라',
+};
+
+const ICON_SHAPE_LABELS_KO: Record<FilterIconShape, string> = {
+  Circle: '원형',
+  Diamond: '마름모',
+  Hexagon: '육각형',
+  Square: '사각형',
+  Star: '별',
+  Triangle: '삼각형',
+  Cross: '십자',
+  Moon: '달',
+  Raindrop: '물방울',
+  Kite: '방패형',
+  Pentagon: '오각형',
+  UpsideDownHouse: '오각 깃발',
+};
 
 const STRICTNESS_ORDER: FilterStrictnessId[] = ['soft', 'regular', 'semi-strict', 'strict', 'uber-strict'];
 
@@ -166,6 +195,7 @@ function numericMinValue(list?: Array<{ op: string; value: number }>): string {
 }
 
 export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilterPanelProps) {
+  const isExpert = store?.displayPrefs?.uiMode !== 'simple';
   const [activeSection, setActiveSection] = useState<(typeof FILTER_SECTIONS)[number]>('Item Class Changes');
   const [query, setQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -470,7 +500,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               {STRICTNESS_BUTTON_LABELS[id]}
             </button>
           ))}
-          <span className="panel-hint">버전 {astDoc.presetVersion}</span>
+          {isExpert && <span className="panel-hint">버전 {astDoc.presetVersion}</span>}
         </div>
         <p className="panel-hint" style={{ margin: 0 }}>{FILTER_STRICTNESS_META[astDoc.strictness].summaryKo}</p>
 
@@ -532,9 +562,13 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           </div>
         )}
 
-        <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
+        <details className="sub-card" open={isExpert} style={{ padding: 10 }}>
+          <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+            개별 필터 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시 · 고급)
+          </summary>
+          <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong style={{ fontSize: 13 }}>개별 필터 규칙 편집기 ({visibleRules.length}/{astDoc.rules.length}개 표시)</strong>
+            <span className="panel-hint">규칙별 색상 · 소리 · 빛기둥 · 조건을 직접 조정합니다.</span>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <select className="select" aria-label="필터 섹션 필터" value={ruleSectionFilter} onChange={(e) => setRuleSectionFilter(e.target.value)}>
                 <option value="all">모든 섹션</option>
@@ -561,7 +595,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     </strong>
                     <span className="panel-hint" style={{ marginLeft: 8 }}>
                       [{rule.section || '일반'}] 우선순위 {rule.priority}
-                      {rule.continue ? ' · Continue' : ''}
+                      {rule.continue ? ' · 계속 검사' : ''}
                       {!rule.enabled ? ' · 비활성' : ''}
                     </span>
                   </span>
@@ -574,9 +608,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                       aria-label={`${rule.labelKo} 동작`}
                       onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, action: e.target.value as FilterAction }))}
                     >
-                      <option value="Show">Show (표시)</option>
-                      <option value="Hide">Hide (숨김)</option>
-                      <option value="Minimal">Minimal (최소)</option>
+                      <option value="Show">표시 (Show)</option>
+                      <option value="Hide">숨김 (Hide)</option>
+                      <option value="Minimal">최소 표시 (Minimal)</option>
                     </select>
                     <input
                       className="input"
@@ -599,7 +633,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                       <input type="checkbox" checked={rule.enabled} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, enabled: e.target.checked }))} /> 사용
                     </label>
                     <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <input type="checkbox" checked={Boolean(rule.continue)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, continue: e.target.checked }))} /> Continue
+                      <input type="checkbox" checked={Boolean(rule.continue)} onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, continue: e.target.checked }))} /> 하위 규칙 계속 검사
                     </label>
                     {!rule.protected && (
                       <button type="button" className="btn btn-sm btn-ghost" aria-label={`${rule.labelKo} 삭제`} onClick={() => deleteAstRule(rule.id)}>
@@ -612,7 +646,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     <input
                       className="input"
                       value={(rule.conditions.classes?.values ?? []).join(', ')}
-                      placeholder="Class 조건 (쉼표 구분)"
+                      placeholder="아이템 종류 조건 (쉼표 구분)"
                       onChange={(e) => {
                         const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
                         updateAstRule(rule.id, (r) => ({
@@ -624,7 +658,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     <input
                       className="input"
                       value={(rule.conditions.baseTypes?.values ?? []).join(', ')}
-                      placeholder="BaseType 조건 (쉼표 구분)"
+                      placeholder="베이스 이름 조건 (쉼표 구분)"
                       onChange={(e) => {
                         const vals = e.target.value.split(',').map((v) => v.trim()).filter(Boolean);
                         updateAstRule(rule.id, (r) => ({
@@ -650,14 +684,14 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         }}
                       >
                         <option value="">전체</option>
-                        <option value="Normal">Normal</option>
-                        <option value="Magic">Magic</option>
-                        <option value="Rare">Rare</option>
-                        <option value="Unique">Unique</option>
+                        <option value="Normal">일반</option>
+                        <option value="Magic">마법</option>
+                        <option value="Rare">희귀</option>
+                        <option value="Unique">고유</option>
                       </select>
                     </label>
                     <label className="panel-hint">
-                      iLvl ≥{' '}
+                      아이템 레벨 ≥{' '}
                       <input
                         className="input num"
                         style={{ width: 56 }}
@@ -689,7 +723,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                       />
                     </label>
                     <label className="panel-hint">
-                      미확인티어 ≥{' '}
+                      미확인 등급 ≥{' '}
                       <input
                         className="input num"
                         style={{ width: 52 }}
@@ -760,7 +794,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         }}
                       >
                         <option value="">없음</option>
-                        {FILTER_COLOR_NAMES.map((c) => <option key={c} value={c}>{c}</option>)}
+                        {FILTER_COLOR_NAMES.map((c) => <option key={c} value={c}>{COLOR_LABELS_KO[c]}</option>)}
                       </select>
                     </label>
                     <label className="panel-hint">
@@ -782,7 +816,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         }}
                       >
                         <option value="">없음</option>
-                        {FILTER_ICON_SHAPES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        {FILTER_ICON_SHAPES.map((s) => <option key={s} value={s}>{ICON_SHAPE_LABELS_KO[s]}</option>)}
                       </select>
                     </label>
                   </div>
@@ -790,7 +824,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               </details>
             ))}
           </div>
-        </div>
+          </div>
+        </details>
 
         {show20Drops && (
           <div className="sub-card" style={{ padding: 12 }}>
@@ -860,8 +895,10 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           <div className="sub-card" style={{ padding: 12 }}>
             <strong>게임에 필터 설치 · 다운로드</strong>
             <p className="panel-hint" style={{ marginTop: 4 }}>
-              ① 아래 버튼으로 저장 → ② 게임 내 <strong>Esc → 설정 → 게임 → 아이템 필터</strong> → ③ 새로고침 후 방금 저장한 이름 선택.
-              실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 불러오기 후 인게임에서 정상 적용 여부를 확인해 주세요.
+              {isTauriRuntime()
+                ? '① [PoE 2 폴더에 바로 설치] 클릭 → ② 게임 내 Esc → 설정 → 게임 → 아이템 필터 → ③ 새로고침 후 선택.'
+                : '① 아래 버튼으로 .filter 다운로드 → ② 다운로드된 파일을 문서\\My Games\\Path of Exile 2\\ 폴더에 복사 → ③ 게임 내 Esc → 설정 → 게임 → 아이템 필터 새로고침 후 선택.'}
+              {' '}실제 1.0 클라이언트 수동 로드는 아직 확인하지 않았으며, 불러오기 후 인게임에서 정상 적용 여부를 확인해 주세요.
             </p>
             <input className="input" style={{ width: '100%' }} value={astFilename} onChange={(e) => setAstFilename(e.target.value)} aria-label="필터 파일명" />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
@@ -880,18 +917,18 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       </div>
     </section>
 
-    <section className="panel" aria-label="정식 출시 아이템 필터 변경사항">
-      <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+    <details className="panel" open={isExpert} aria-label="정식 출시 아이템 필터 변경사항">
+      <summary className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }}>
         <div>
-          <h2 className="panel-title">정식 출시 필터 베이스 사전</h2>
+          <h2 className="panel-title">정식 출시 필터 베이스 사전 (필터 제작자용)</h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
             GGG 공식 발표 기준 · 정확 일치 조건만 복사 · Show/Hide 동작은 포함하지 않음
           </p>
         </div>
-        <a className="btn btn-sm" href={`https://pathofexile2.com/community/post/${officialLaunchData.source.postId}`} target="_blank" rel="noreferrer">
+        <a className="btn btn-sm" href={`https://pathofexile2.com/community/post/${officialLaunchData.source.postId}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
           GGG 원문
         </a>
-      </div>
+      </summary>
 
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -1008,7 +1045,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
           </div>
         )}
       </div>
-    </section>
+    </details>
     </>
   );
 }

@@ -95,7 +95,7 @@ const PROVIDER_BADGE_KO: Record<AiProviderId, string> = {
   openai_api: 'OpenAI API',
   anthropic_api: 'Anthropic API',
   claude_cli: 'Claude CLI',
-  local_coach: '로컬 코치',
+  local_coach: '무료 내장 코치',
 };
 
 export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatPaneProps) {
@@ -306,16 +306,18 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             )}
           </select>
 
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            aria-label="최신 AI 모델 목록 동기화"
-            title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
-            disabled={store.aiModelsLoading}
-            onClick={() => void store.refreshAiModels()}
-          >
-            <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
-          </button>
+          {store.aiSettings.provider !== 'local_coach' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              aria-label="최신 AI 모델 목록 동기화"
+              title="연결된 프로바이더의 최신 모델 목록을 자동으로 가져옵니다"
+              disabled={store.aiModelsLoading}
+              onClick={() => void store.refreshAiModels()}
+            >
+              <RefreshCw size={12} className={store.aiModelsLoading ? 'spin' : ''} />
+            </button>
+          )}
 
           {compact && <button
             type="button"
@@ -328,29 +330,31 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           </button>}
         </div>
 
-        <div className="ai-toolbar-right">
-          {activeSupportsReasoning && (
+        {store.aiSettings.provider !== 'local_coach' && (
+          <div className="ai-toolbar-right">
+            {activeSupportsReasoning && (
+              <button
+                type="button"
+                className="filter-chip active"
+                aria-label="AI 추론 강도 전환"
+                title="GPT-5/6, o-시리즈, Claude CLI 추론 강도(낮음/보통/높음)를 전환합니다"
+                onClick={cycleReasoningEffort}
+              >
+                <Brain size={11} />
+                {reasoningLabel}
+              </button>
+            )}
             <button
               type="button"
-              className="filter-chip active"
-              aria-label="AI 추론 강도 전환"
-              title="GPT-5/6, o-시리즈, Claude CLI 추론 강도(낮음/보통/높음)를 전환합니다"
-              onClick={cycleReasoningEffort}
+              className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
+              aria-label="PoE 2 1.0 웹 검색 모드 전환"
+              onClick={cycleWebSearch}
             >
-              <Brain size={11} />
-              {reasoningLabel}
+              <Globe size={11} />
+              {webSearchLabel}
             </button>
-          )}
-          <button
-            type="button"
-            className={`filter-chip ${store.aiSettings.webSearchMode !== 'off' ? 'active' : ''}`}
-            aria-label="PoE 2 1.0 웹 검색 모드 전환"
-            onClick={cycleWebSearch}
-          >
-            <Globe size={11} />
-            {webSearchLabel}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {customModelOpen && store.aiSettings.provider !== 'local_coach' && (
@@ -384,35 +388,37 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
         </div>
       )}
 
-      <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
-        <span className="ai-context-label">상담에 포함</span>
-        {(
-          [
-            { key: 'buildSummary', label: '현재 빌드' },
-            { key: 'gearAndGaps', label: '장비 · 부족 스탯' },
-            { key: 'recentDeaths', label: '사망 기록' },
-            { key: 'appraisedItem', label: '감정한 아이템' },
-          ] as const
-        ).map((item) => {
-          const on = store.aiSettings.contextSlices[item.key];
-          return (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={on}
-              className={`ai-ctx-chip ${on ? 'active' : ''}`}
-              onClick={() =>
-                store.updateAiSettings({
-                  contextSlices: { ...store.aiSettings.contextSlices, [item.key]: !on },
-                })
-              }
-            >
-              {on && <Check size={10} strokeWidth={3} />}
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      {store.aiSettings.provider !== 'local_coach' && (
+        <div className="ai-context-bar" aria-label="AI 자동 컨텍스트 포함 항목">
+          <span className="ai-context-label">상담에 포함</span>
+          {(
+            [
+              { key: 'buildSummary', label: '현재 빌드' },
+              { key: 'gearAndGaps', label: '장비 · 부족 스탯' },
+              { key: 'recentDeaths', label: '사망 기록' },
+              { key: 'appraisedItem', label: '감정한 아이템' },
+            ] as const
+          ).map((item) => {
+            const on = store.aiSettings.contextSlices[item.key];
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={on}
+                className={`ai-ctx-chip ${on ? 'active' : ''}`}
+                onClick={() =>
+                  store.updateAiSettings({
+                    contextSlices: { ...store.aiSettings.contextSlices, [item.key]: !on },
+                  })
+                }
+              >
+                {on && <Check size={10} strokeWidth={3} />}
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="ai-messages-scroll" ref={scrollRef} aria-label="AI 대화 내용"
         onScroll={event => shouldFollow(event.currentTarget)}
@@ -473,7 +479,9 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                     <span className="ai-msg-author">
                       {isUser ? '나' : `AI 코치 · ${PROVIDER_BADGE_KO[msg.provider ?? store.aiSettings.provider]}`}
                     </span>
-                    {!isUser && msg.model && <span className="tag tag-quiet mono">{msg.model}</span>}
+                    {!isUser && msg.model && msg.model !== 'poe2-local-coach' && (
+                      <span className="tag tag-quiet mono">{msg.model}</span>
+                    )}
                     {msg.status === 'streaming' && (
                       <span className="ai-status-pill" role="status">
                         <Loader2 size={11} className="spin" />
@@ -588,7 +596,11 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           className="ai-composer-input"
           rows={2}
           aria-label="AI 빌드 코치에게 질문 입력"
-          placeholder="빌드, 장비, 스킬에 대해 물어보세요…"
+          placeholder={
+            store.aiSettings.provider === 'local_coach'
+              ? '예: "생존력 진단해 줘", "다음 패시브 추천", "무기 업그레이드 검색"…'
+              : '빌드, 장비, 스킬에 대해 자유롭게 물어보세요…'
+          }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
