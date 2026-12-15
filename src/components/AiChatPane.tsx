@@ -434,7 +434,11 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
                 <strong>{store.pob2State.buildName}</strong>
                 {(() => {
                   const pOut = store.pobPrecise?.view.available ? store.pobPrecise.view.outputs?.player : undefined;
-                  const pDps = pOut ? Number(pOut.FullDPS ?? pOut.CombinedDPS ?? pOut.TotalDPS ?? 0) : 0;
+                  const pDps = pOut
+                    ? [pOut.FullDPS, pOut.CombinedDPS, pOut.TotalDPS]
+                        .map((v) => Number(v ?? 0))
+                        .find((n) => Number.isFinite(n) && n > 0) ?? 0
+                    : 0;
                   const pEhp = pOut ? Number(pOut.TotalEHP ?? 0) : 0;
                   if (pOut && (pDps > 0 || pEhp > 0)) {
                     return (

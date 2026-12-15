@@ -1563,6 +1563,50 @@ mod guide_tests {
             .as_str(),
             "https://mobalytics.gg/poe-2/builds/waggle-impale-daggers-infiltrator"
         );
+        assert_eq!(
+            super::canonical_mobalytics_fallback(
+                &guide_url("https://app.mobalytics.gg/ko/poe-2/builds/spark").unwrap()
+            )
+            .unwrap()
+            .as_str(),
+            "https://app.mobalytics.gg/poe-2/builds/spark"
+        );
+        // v4: GitHub Gist rewrite & typed raw file allowlist + poe2wiki + maxroll api/pob
+        let gist_id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            guide_url(&format!("https://gist.github.com/waggle/{gist_id}"))
+                .unwrap()
+                .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw")
+        );
+        assert_eq!(
+            guide_url(&format!(
+                "https://gist.githubusercontent.com/waggle/{gist_id}/raw"
+            ))
+            .unwrap()
+            .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw")
+        );
+        assert_eq!(
+            guide_url(&format!(
+                "https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/char.build"
+            ))
+            .unwrap()
+            .as_str(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/rev1/char.build")
+        );
+        assert_eq!(
+            guide_url("https://www.poe2wiki.net/wiki/Spirit")
+                .unwrap()
+                .as_str(),
+            "https://www.poe2wiki.net/wiki/Spirit"
+        );
+        assert_eq!(
+            guide_url("https://maxroll.gg/poe2/api/pob/abc12345")
+                .unwrap()
+                .as_str(),
+            "https://maxroll.gg/poe2/api/pob/abc12345"
+        );
         for invalid in [
             "http://maxroll.gg/poe2/test",
             "https://maxroll.gg/poe/test",
@@ -1576,6 +1620,11 @@ mod guide_tests {
             "https://maxroll.gg/poe2/foo\\bar",
             "https://poe2.ninja/api/internal",
             "https://poe2db.tw/admin/status",
+            "https://gist.githubusercontent.com/user/id/raw/file.txt",
+            &format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/file.txt"),
+            &format!("https://gist.github.com/-baduser/{gist_id}"),
+            &format!("https://gist.githubusercontent.com/-baduser/{gist_id}/raw"),
+            "https://gist.github.com/waggle/not-a-hex-gist-id",
         ] {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }

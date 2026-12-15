@@ -196,7 +196,7 @@ export function computeMapRunAnalytics(
         strategyKey,
         runs: group.runs.length,
         totalDurationSec: dur,
-        avgDurationSec: Math.round(dur / Math.max(1, group.runs.length)),
+        avgDurationSec: timedGroup.length > 0 ? Math.round(dur / timedGroup.length) : 0,
         deaths: group.deaths,
         deathsPer10Runs: Number(((group.deaths / Math.max(1, group.runs.length)) * 10).toFixed(1)),
         totalCostEx: cost,

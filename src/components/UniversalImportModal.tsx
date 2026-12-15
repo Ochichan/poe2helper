@@ -56,6 +56,10 @@ export function consumePendingAuthImport(): string | null {
   return next;
 }
 
+export function clearPendingAuthImport(): void {
+  pendingAuthImportText = null;
+}
+
 export function consumePendingFilterImport(): { name: string; content: string } | null {
   if (pendingFilterInMemory) {
     const item = pendingFilterInMemory;
@@ -633,11 +637,15 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
   const dragDepth = useRef(0);
   const importer = useUniversalImporter(store);
   const prevTokenRef = useRef<string | null>(store.squadToken);
+  const prevAuthModalOpenRef = useRef<boolean>(store.authModalOpen);
 
-  // Resume pending URL import automatically right after the user signs in via AuthModal.
+  // Resume pending URL import automatically right after the user signs in via AuthModal,
+  // and clear it if the user closes AuthModal without signing in.
   useEffect(() => {
     const prevToken = prevTokenRef.current;
+    const prevAuthOpen = prevAuthModalOpenRef.current;
     prevTokenRef.current = store.squadToken;
+    prevAuthModalOpenRef.current = store.authModalOpen;
     if (!prevToken && store.squadToken) {
       const pending = consumePendingAuthImport();
       if (pending) {
@@ -650,8 +658,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
           }
         });
       }
+    } else if (prevAuthOpen && !store.authModalOpen && !store.squadToken) {
+      clearPendingAuthImport();
     }
-  }, [importer, store, store.squadToken]);
+  }, [importer, store, store.squadToken, store.authModalOpen]);
 
   useEffect(() => {
     const resetDragState = () => {
@@ -727,7 +737,7 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
       // Don't hijack item pastes while AI coach drawer or dedicated build gear/trade panels are in use.
       if (
         classified.kind === 'item_text' &&
-        (document.querySelector('.ai-drawer.open') ||
+        (document.querySelector('.ai-drawer') ||
           (store.activeView === 'build' && (store.buildSubTab === 'gear' || store.buildSubTab === 'trade')))
       ) {
         return;

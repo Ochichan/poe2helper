@@ -581,6 +581,10 @@ mod tests {
             ))
             .is_ok());
             assert!(validate_external_url(&format!(
+                "https://{host}/trade2/search/poe2/Standard?q=x"
+            ))
+            .is_ok());
+            assert!(validate_external_url(&format!(
                 "https://{host}/api/trade/search/poe2/Standard"
             ))
             .is_err());
@@ -589,6 +593,15 @@ mod tests {
             ))
             .is_err());
         }
+        assert!(validate_external_url(
+            "https://github.com/grindinggear/poe2-skilltree-export/releases"
+        )
+        .is_ok());
+        assert!(validate_external_url("https://github.com/evil/repo/releases").is_err());
+        assert!(validate_external_url("https://poe2guide.tistory.com/42").is_ok());
+        assert!(validate_external_url("https://nested.sub.tistory.com/42").is_err());
+        assert!(validate_external_url("https://-x.tistory.com/42").is_err());
+        assert!(validate_external_url("https://tistory.com/42").is_err());
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());
         assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278").is_ok());

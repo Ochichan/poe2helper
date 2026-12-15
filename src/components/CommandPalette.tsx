@@ -563,6 +563,27 @@ export function CommandPalette({
           if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
             e.preventDefault();
             onClose();
+            return;
+          }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            const target = e.target as HTMLElement | null;
+            const inSearchOrOption =
+              target === inputRef.current || target?.getAttribute('role') === 'option';
+            if (!inSearchOrOption) return;
+            e.preventDefault();
+            if (results.length === 0) {
+              setCursor(0);
+              return;
+            }
+            const nextIdx =
+              e.key === 'ArrowDown'
+                ? Math.min(results.length - 1, cursor + 1)
+                : Math.max(0, cursor - 1);
+            setCursor(nextIdx);
+            if (target?.getAttribute('role') === 'option') {
+              const options = dialogRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]');
+              options?.[nextIdx]?.focus();
+            }
           }
         }}
       >
@@ -585,13 +606,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setCursor((c) => (results.length > 0 ? Math.min(results.length - 1, c + 1) : 0));
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setCursor((c) => (results.length > 0 ? Math.max(0, c - 1) : 0));
-              } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 execute(results[cursor]);
               }

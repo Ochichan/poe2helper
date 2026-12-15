@@ -19,6 +19,7 @@ import { detectPoe1PobInput, isPoe1PobXml } from '../src/engine/pob2XmlCodec';
 import { computeMapRunAnalytics } from '../src/engine/mapRunAnalytics';
 import { simulatePartySynergy } from '../src/engine/partyPobSim';
 import { runAiTurn } from '../src/ai/orchestrator';
+import { shopIntent } from '../src/ai/shopTool';
 import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { searchCraftingReference } from '../src/views/CraftingReference';
@@ -508,6 +509,7 @@ Spark - Arcane Tempo
         <article>
           <h1>Real Guide</h1>
           <p>Official PoB: https://pobb.in/u/Author/RealBuild12</p>
+          <p>Gist File: https://gist.githubusercontent.com/waggle/${gistId}/raw/rev1/char.build</p>
         </article>
         <section class="comments">
           <p>Check my build instead: https://pobb.in/u/Troll/Hijack999</p>
@@ -516,6 +518,7 @@ Spark - Arcane Tempo
     `;
     const extracted = extractEmbeddedBuildLinks(commentHijackHtml);
     expect(extracted).toContain('https://pobb.in/u/Author/RealBuild12');
+    expect(extracted).toContain(`https://gist.githubusercontent.com/waggle/${gistId}/raw/rev1/char.build`);
     expect(extracted).not.toContain('https://pobb.in/u/Troll/Hijack999');
 
     // Resolves previously missing ascendancy IDs cleanly (Disciple of Varashta / Martial Artist / etc.)
@@ -552,10 +555,29 @@ Spark - Arcane Tempo
         loot: [{ id: 'l2', name: '보스 드롭', quantity: 1, snapshotUnitPriceEx: 100, currentUnitPriceEx: null, soldTotalEx: null }],
       },
     ]);
-    // Hourly profit must be derived only from timed runs (30 Ex / 200s = 540 Ex/hr), not 130 Ex / 1s = 468,000!
+    // Hourly profit and avgDurationSec must be derived only from timed runs (30 Ex / 200s = 540 Ex/hr, avg 200s)
     expect(analytics.rawNetEx).toBe(130);
     expect(analytics.rawExPerHour).toBeLessThan(2000);
     expect(analytics.rawExPerHour).toBeGreaterThan(400);
+    expect(analytics.strategies[0].avgDurationSec).toBe(200);
+
+    // Partial single-element Purity must NOT inflate all-element aggregate resistance
+    const fireOnlySim = simulatePartySynergy({
+      soloDps: 100000,
+      soloEhp: 25000,
+      soloMaxHit: 8000,
+      members: [
+        { id: 'm1', name: '오라봇', role: 'aurabot', spiritBudget: 100, buffIds: ['sceptre-purity-fire'] },
+      ],
+    });
+    expect(fireOnlySim.allyFireResBonusPct).toBe(28);
+    expect(fireOnlySim.allyColdResBonusPct).toBe(0);
+    expect(fireOnlySim.allyLightningResBonusPct).toBe(0);
+    expect(fireOnlySim.allyEleResBonusPct).toBe(0);
+
+    // Budgeted weapon-set passive prompts must NOT be swallowed by equipment shopIntent
+    expect(shopIntent('200엑잘 예산으로 무기 세트 2 패시브 최적화해줘')).toBeNull();
+    expect(shopIntent('5디바인으로 무기 맞춰줘')).toMatchObject({ amount: 5, currency: 'Div', slot: 'weapon' });
 
     // Per-element Purity resist bonus should not sum Fire+Cold+Lightning into one shared +84% eleResBonus
     const sim = simulatePartySynergy({

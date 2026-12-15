@@ -433,8 +433,8 @@ export function simulatePartySynergy(input: {
     }
   }
 
-  const resBonus = Math.min(fireResBonus, coldResBonus, lightningResBonus) || Math.max(fireResBonus, coldResBonus, lightningResBonus);
-  const maxResBonus = Math.min(fireMaxResBonus, coldMaxResBonus, lightningMaxResBonus) || Math.max(fireMaxResBonus, coldMaxResBonus, lightningMaxResBonus);
+  const resBonus = Math.min(fireResBonus, coldResBonus, lightningResBonus);
+  const maxResBonus = Math.min(fireMaxResBonus, coldMaxResBonus, lightningMaxResBonus);
 
   const partyDps = Math.round(soloDps * dpsMult);
   const partyEhp = Math.round(soloEhp * ehpMult);
