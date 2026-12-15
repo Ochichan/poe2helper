@@ -443,7 +443,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     }
     setImportingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(raw, store.serverUrl);
+      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;

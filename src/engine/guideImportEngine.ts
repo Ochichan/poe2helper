@@ -39,6 +39,7 @@ export interface ImportedGuide {
   title: string; classId: string | null; ascendancyId: string | null;
   stages: GuideStage[]; passives: GuidePassive[]; options: GuideOption[];
   originalText?: string; body: string; glossary: { en: string; ko: string }[];
+  warnings?: string[];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -147,6 +148,9 @@ function extractNextFlightText(html: string): string {
   return chunks.join('\n');
 }
 
+const GUIDE_SECTION_HINT_RE =
+  /^(?:skills?|skillGroups|gemGroups|passives?|passiveTree|(?:level|lvl|act)\s*\d|levell?ing|end\s*game|gear|equipment|helmet:|weapon:|스킬|패시브|장비)/im;
+
 function readGuide(source: string): string {
   if (source.length > 8 * 1024 * 1024) throw new Error('가이드가 너무 깁니다. 필요한 구간만 붙여넣어 주세요.');
   const raw = source.replace(/^\uFEFF/, '').trim();
@@ -159,13 +163,12 @@ function readGuide(source: string): string {
     if (!/\bid\s*=\s*["']__NEXT_DATA__["']|\btype\s*=\s*["']application\/json["']/i.test(script[1])) continue;
     try {
       const text = structuredText(JSON.parse(script[2]));
-      const hasGuideSections = /^(?:skills?|skillGroups|gemGroups|passives?|passiveTree|(?:level|lvl|act)\s*\d|levell?ing|end\s*game|gear|equipment|helmet:|weapon:|스킬|패시브|장비)/im.test(text);
-      if (hasGuideSections && text.split('\n').filter(Boolean).length >= 3) return text;
+      if (GUIDE_SECTION_HINT_RE.test(text) && text.split('\n').filter(Boolean).length >= 3) return text;
     } catch { /* A malformed payload can still have a usable rendered article. */ }
   }
   if (raw.includes('self.__next_f.push')) {
     const rsc = extractNextFlightText(raw);
-    if (rsc.split('\n').filter(Boolean).length >= 5) return rsc;
+    if (GUIDE_SECTION_HINT_RE.test(rsc) && rsc.split('\n').filter(Boolean).length >= 5) return rsc;
   }
   const article = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(raw);
   return visibleText(article?.[2] ?? raw);
@@ -357,13 +360,25 @@ function stageHeading(s: string) {
 
 export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: CraftDb): ImportedGuide {
   let extracted = readGuide(source).replace(/[’‘]/g, "'").replace(/\u00a0/g, ' ');
+  const warnings: string[] = [];
   if (extracted.length > 600000) {
     throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
   }
-  if (extracted.length > 180000) {
-    extracted = extracted.slice(0, 180000);
+  let truncated = false;
+  if (extracted.length > 250000) {
+    extracted = extracted.slice(0, 250000);
+    truncated = true;
   }
-  const rawLines = extracted.split(/\r?\n/).slice(0, 6000);
+  const splitLines = extracted.split(/\r?\n/);
+  if (splitLines.length > 8000) {
+    truncated = true;
+  }
+  const rawLines = splitLines.slice(0, 8000);
+  if (truncated) {
+    warnings.push(
+      '가이드 본문이 매우 길어 앞부분 일부(최대 250,000자 · 8,000줄)만 분석했습니다. 후반 스킬·장비·패시브 구간이 누락되었다면 해당 구간만 따로 복사해 붙여넣어 주세요.',
+    );
+  }
   if (rawLines.some(line => line.length > 30000)) {
     throw new Error('가이드 본문이 너무 깁니다. 구간을 나누어 붙여넣어 주세요.');
   }
@@ -497,7 +512,8 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   return { dataVersion: bundle.tree.version === '1_0' ? '1_0' : '0_5',
     originalText: lines.join('\n'), title: localized[0].slice(0, 120), classId, ascendancyId, stages,
     passives: [...passives.values()], options: [...options.values()], body: localized.join('\n'),
-    glossary: [...glossary].map(([en, ko]) => ({ en, ko })) };
+    glossary: [...glossary].map(([en, ko]) => ({ en, ko })),
+    ...(warnings.length ? { warnings } : {}) };
 }
 
 export function buildGuideRegex(options: GuideOption[], starredIds: string[], lang: 'ko' | 'en'): string {

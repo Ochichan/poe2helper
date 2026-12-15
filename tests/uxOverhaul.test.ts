@@ -317,4 +317,32 @@ Spark - Arcane Tempo
       }),
     ).toBe('Alt+Shift+A');
   });
+
+  it('does not let unrelated Next.js flight payloads override the rendered guide article', () => {
+    const html = `
+      <html><body>
+        <script>self.__next_f.push([1,"0:{\\"nav\\":{\\"title\\":\\"Site Menu\\",\\"items\\":[\\"Home\\",\\"News\\",\\"Forum\\",\\"Shop\\",\\"Contact\\",\\"Privacy Policy\\"]}}"])</script>
+        <article>
+          <h1>Stormweaver Spark Endgame</h1>
+          <p>Class: Sorceress / Stormweaver</p>
+          <h2>Skills</h2>
+          <p>Spark + Rapid Casting I</p>
+          <h2>Gear</h2>
+          <p>Helmet: Maximum Life</p>
+        </article>
+      </body></html>
+    `;
+    const parsed = parseBuildGuide(html, bundle, craftDb);
+    expect(parsed.title).toContain('스톰위버');
+    expect(parsed.title).not.toContain('Site Menu');
+    expect(parsed.stages.flatMap((s) => s.gems).some((g) => g.nameEn === 'Spark')).toBe(true);
+  });
+
+  it('attaches an explicit warning when a very long guide is truncated', () => {
+    const header = 'Stormweaver Spark Guide\nSkills\nSpark + Rapid Casting I\n';
+    const filler = `${'Note line for long endgame walkthrough section.\n'.repeat(5600)}`;
+    const parsed = parseBuildGuide(header + filler, bundle, craftDb);
+    expect(parsed.warnings?.length).toBeGreaterThan(0);
+    expect(parsed.warnings?.[0]).toContain('앞부분 일부');
+  });
 });

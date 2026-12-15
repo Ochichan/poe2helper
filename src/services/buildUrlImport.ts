@@ -266,6 +266,7 @@ export type ResolvedBuildImport =
 export async function resolveBuildImportInput(
   rawInput: string,
   serverUrl?: string,
+  authToken?: string,
 ): Promise<ResolvedBuildImport> {
   const trimmed = rawInput.trim();
   if (!trimmed) {
@@ -323,7 +324,7 @@ export async function resolveBuildImportInput(
     let lastError = `${directTarget.sourceLabel}에서 빌드 코드를 가져오지 못했습니다.`;
     for (const candidateUrl of tryUrls) {
       try {
-        const payload = await fetchGuidePage(candidateUrl, serverUrl);
+        const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken);
         const extracted = extractCodeFromFetchedPayload(payload);
         if (extracted.length > 10) {
           return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };

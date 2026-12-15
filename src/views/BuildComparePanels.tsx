@@ -252,7 +252,7 @@ export function BuildComparePanel({ store }: PanelProps) {
     }
     setComparingCode(true);
     try {
-      const resolved = await resolveBuildImportInput(raw, store.serverUrl);
+      const resolved = await resolveBuildImportInput(raw, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
         store.pushToast('crimson', '비교 대상 불러오기 실패', resolved.error);
         return;

@@ -294,10 +294,18 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   const isItemPasteQuestion =
     /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|방금 복사한.*아이템|현재 감정 중인)/.test(userText);
+  const trimmedUser = userText.trim();
+  const hasDomainIntent =
+    /dps|ehp|생존|저항|방어|생명력|보호막|정신력|패시브|노드|트리|스킬|보조\s*젬|링크|장비|무기|방어구|거래소|시세|업그레이드|사망|죽|데스|보스|기믹|정규식|필터|제작|크래프팅|비교|분석|진단|추천|최적화|치명타|화염|냉기|번개|카오스|\b(?:resist|passive|skill|gem|gear|weapon|trade|boss|death|craft|filter|node)\b/i.test(
+      trimmedUser,
+    );
   const isGreetingOrGeneralHelp =
     !isItemPasteQuestion &&
-    userText.trim().length <= 40 &&
-    /^(?:안녕|하이|헬로|ㅎㅇ|도와줘|도움|뭐\s*할\s*수|사용법|초보|시작|뭐부터|어떻게\s*써|help|hi|hello)/i.test(userText.trim());
+    !hasDomainIntent &&
+    trimmedUser.length <= 40 &&
+    /^(?:안녕(?:하세요|하십니까)?|하이|헬로|ㅎㅇ|도와줘|도움(?:\s*좀)?|뭐\s*할\s*수|사용법|초보(?:인데|야|예요|에요)?|어디서부터|뭐부터|어떻게\s*(?:써|쓰|시작)|(?:hi|hello|hey|help)\b)/i.test(
+      trimmedUser,
+    );
 
   if (isItemPasteQuestion) {
     const firstNonMetaLine = userText

@@ -51,27 +51,55 @@ const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.pob,.txt,.filter,.htm
 
 export type ImportOutcome = { ok: true } | { ok: false; error: string };
 
+interface SharedImportState {
+  busy: boolean;
+  statusText: string;
+}
+
+const sharedImportState: SharedImportState = { busy: false, statusText: '' };
+const sharedImportListeners = new Set<(state: SharedImportState) => void>();
+
+function updateSharedImportState(patch: Partial<SharedImportState>) {
+  if (patch.busy !== undefined) sharedImportState.busy = patch.busy;
+  if (patch.statusText !== undefined) sharedImportState.statusText = patch.statusText;
+  const snapshot: SharedImportState = { busy: sharedImportState.busy, statusText: sharedImportState.statusText };
+  for (const listener of sharedImportListeners) {
+    listener(snapshot);
+  }
+}
+
 export function useUniversalImporter(store: AppStore) {
-  const [busy, setBusy] = useState(false);
-  const [statusText, setStatusText] = useState<string>('');
+  const [busy, setBusy] = useState(sharedImportState.busy);
+  const [statusText, setStatusText] = useState<string>(sharedImportState.statusText);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = (next: SharedImportState) => {
+      setBusy(next.busy);
+      setStatusText(next.statusText);
+    };
+    sharedImportListeners.add(sync);
+    sync({ busy: sharedImportState.busy, statusText: sharedImportState.statusText });
+    return () => {
+      sharedImportListeners.delete(sync);
+    };
+  }, []);
 
   const fail = useCallback((message: string): ImportOutcome => {
     setErrorText(message);
     return { ok: false, error: message };
   }, []);
 
-  const runImport = useCallback(
+  const executeImport = useCallback(
     async (rawText: string, fileName?: string): Promise<ImportOutcome> => {
       const text = rawText.trim();
       if (!text) {
         return fail('붙여넣은 내용이나 파일이 비어 있습니다.');
       }
-      setBusy(true);
       setErrorText(null);
       try {
         const classified = classifyDroppedOrPastedInput({ text, fileName });
-        setStatusText(`${classified.labelKo} 인식됨 — 변환하는 중…`);
+        updateSharedImportState({ statusText: `${classified.labelKo} 인식됨 — 변환하는 중…` });
 
         const version = calculationVersionForPatchMode(
           store.pob2State.patchMode,
@@ -172,10 +200,10 @@ export function useUniversalImporter(store: AppStore) {
 
         // 4.8. Maxroll PoE 2 Planner URL -> fetch JSON API directly!
         if (classified.kind === 'maxroll_planner_url' && classified.hints?.plannerApiUrl) {
-          setStatusText('Maxroll PoE 2 플래너 데이터를 불러오는 중…');
+          updateSharedImportState({ statusText: 'Maxroll PoE 2 플래너 데이터를 불러오는 중…' });
           let rawJson: string;
           try {
-            rawJson = await fetchGuidePage(classified.hints.plannerApiUrl, store.serverUrl);
+            rawJson = await fetchGuidePage(classified.hints.plannerApiUrl, store.serverUrl, store.squadToken);
           } catch (err) {
             return fail(
               err instanceof Error
@@ -209,10 +237,10 @@ export function useUniversalImporter(store: AppStore) {
         if (classified.kind === 'external_guide_url') {
           const targetUrl = classified.extractedUrl ?? text;
           const hints = classified.hints;
-          setStatusText(`${hints?.hostLabel ?? '빌드 사이트'}에서 페이지를 읽는 중…`);
+          updateSharedImportState({ statusText: `${hints?.hostLabel ?? '빌드 사이트'}에서 페이지를 읽는 중…` });
           let html: string;
           try {
-            html = await fetchGuidePage(targetUrl, store.serverUrl);
+            html = await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             return fail(msg);
@@ -222,8 +250,8 @@ export function useUniversalImporter(store: AppStore) {
           const embeddedLinks = extractEmbeddedBuildLinks(html);
           const directEmbedded = embeddedLinks.find((lnk) => /pobb\.in|\/pob\//i.test(lnk));
           if (directEmbedded) {
-            setStatusText('가이드 본문에서 PoB2 링크를 발견해 정밀 빌드를 불러오는 중…');
-            const resolved = await resolveBuildImportInput(directEmbedded, store.serverUrl);
+            updateSharedImportState({ statusText: '가이드 본문에서 PoB2 링크를 발견해 정밀 빌드를 불러오는 중…' });
+            const resolved = await resolveBuildImportInput(directEmbedded, store.serverUrl, store.squadToken);
             if (resolved.ok) {
               const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle('1_0'));
               const imported = await importUniversalBuildCode(resolved.codeText, bundle);
@@ -277,15 +305,18 @@ export function useUniversalImporter(store: AppStore) {
           store.setOfficialBuildGuide(official);
 
           const wsState = matchedStage ? workstationFromGuide(guide, matchedStage.id, resolvedClassId, bundle) : null;
+          const truncateNote = guide.warnings?.[0];
           if (wsState) {
             const withWeaponSet = hints?.weaponSet ? { ...wsState, activeWeaponSet: hints.weaponSet } : wsState;
             store.createBlankBuildInVault(withWeaponSet.buildName, withWeaponSet);
             store.setBuildSubTab('tree');
             store.setActiveView('build');
             store.pushToast(
-              'jade',
+              truncateNote ? 'gold' : 'jade',
               `${hints?.hostLabel ?? '해외'} 빌드 가져오기 완료 · ${guide.title}`,
-              `${matchedStage?.title ?? '전체 구간'}${hints?.weaponSet ? ` · 무기 세트 ${hints.weaponSet}` : ''} 기준으로 내 빌드에 열었습니다.`,
+              truncateNote
+                ? `${matchedStage?.title ?? '전체 구간'} 반영 완료 (주의: ${truncateNote})`
+                : `${matchedStage?.title ?? '전체 구간'}${hints?.weaponSet ? ` · 무기 세트 ${hints.weaponSet}` : ''} 기준으로 내 빌드에 열었습니다.`,
             );
           } else {
             store.setBuildSubTab('guide');
@@ -293,7 +324,7 @@ export function useUniversalImporter(store: AppStore) {
             store.pushToast(
               'gold',
               `${hints?.hostLabel ?? '해외'} 가이드 분석 완료 · ${guide.title}`,
-              '가이드 탭에서 스킬과 패시브 체크리스트를 바로 따라갈 수 있습니다.',
+              truncateNote ?? '가이드 탭에서 스킬과 패시브 체크리스트를 바로 따라갈 수 있습니다.',
             );
           }
           return { ok: true };
@@ -302,14 +333,14 @@ export function useUniversalImporter(store: AppStore) {
         // 6. pobb.in / poe.ninja PoB / Pastebin / pob.party / Gist / Raw GitHub / short link / PoB2 XML / WLP2 code
         if (classified.kind === 'pobb_or_share_url' || classified.kind === 'pob2_code_or_xml') {
           const targetInput = classified.extractedUrl ?? text;
-          const resolved = await resolveBuildImportInput(targetInput, store.serverUrl);
+          const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
           if (!resolved.ok) {
             return fail(resolved.error);
           }
           // If a raw GitHub/Gist file turned out to be a `.build` JSON or `.filter`, re-route seamlessly!
           const fetchedClassified = classifyDroppedOrPastedInput({ text: resolved.codeText });
           if (fetchedClassified.kind === 'official_build' || fetchedClassified.kind === 'loot_filter') {
-            return runImport(resolved.codeText, fileName);
+            return executeImport(resolved.codeText, fileName);
           }
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
           const imported = await importUniversalBuildCode(resolved.codeText, bundle);
@@ -348,13 +379,22 @@ export function useUniversalImporter(store: AppStore) {
           store.setOfficialBuildGuide(officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds));
           const stage = guide.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide.stages[0];
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
+          const truncateNote = guide.warnings?.[0];
           if (wsState) {
             store.createBlankBuildInVault(wsState.buildName, wsState);
             store.setBuildSubTab('tree');
-            store.pushToast('jade', `가이드 분석 완료 · ${guide.title}`, '빌드와 가이드 체크리스트에 반영했습니다.');
+            store.pushToast(
+              truncateNote ? 'gold' : 'jade',
+              `가이드 분석 완료 · ${guide.title}`,
+              truncateNote ? `빌드에 반영했습니다. (${truncateNote})` : '빌드와 가이드 체크리스트에 반영했습니다.',
+            );
           } else {
             store.setBuildSubTab('guide');
-            store.pushToast('gold', `가이드 본문 분석 완료 · ${guide.title}`, '가이드 탭에서 스킬과 장비 옵션을 확인할 수 있습니다.');
+            store.pushToast(
+              'gold',
+              `가이드 본문 분석 완료 · ${guide.title}`,
+              truncateNote ?? '가이드 탭에서 스킬과 장비 옵션을 확인할 수 있습니다.',
+            );
           }
           store.setActiveView('build');
           return { ok: true };
@@ -365,43 +405,76 @@ export function useUniversalImporter(store: AppStore) {
         );
       } catch (err) {
         return fail(err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.');
-      } finally {
-        setBusy(false);
-        setStatusText('');
       }
     },
     [fail, store],
   );
 
+  const runImport = useCallback(
+    async (rawText: string, fileName?: string): Promise<ImportOutcome> => {
+      if (sharedImportState.busy) {
+        return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
+      }
+      updateSharedImportState({ busy: true, statusText: '형식을 인식하는 중…' });
+      try {
+        return await executeImport(rawText, fileName);
+      } finally {
+        updateSharedImportState({ busy: false, statusText: '' });
+      }
+    },
+    [executeImport, fail],
+  );
+
   const importFile = useCallback(
     async (file: File): Promise<ImportOutcome> => {
+      if (sharedImportState.busy) {
+        return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
+      }
       if (file.size > 5 * 1024 * 1024) {
         return fail('5MB 이하의 파일만 불러올 수 있습니다.');
       }
-      const text = await file.text();
-      return runImport(text, file.name);
+      updateSharedImportState({ busy: true, statusText: `${file.name} 읽는 중…` });
+      try {
+        const text = await file.text();
+        return await executeImport(text, file.name);
+      } finally {
+        updateSharedImportState({ busy: false, statusText: '' });
+      }
     },
-    [fail, runImport],
+    [executeImport, fail],
   );
 
   const importFiles = useCallback(
     async (files: FileList | File[]): Promise<ImportOutcome> => {
+      if (sharedImportState.busy) {
+        return fail('이미 다른 빌드·파일을 가져오는 중입니다. 잠시 후 다시 시도해 주세요.');
+      }
       const list = Array.from(files).slice(0, 12);
       if (list.length === 0) return fail('선택된 파일이 없습니다.');
-      let lastOutcome: ImportOutcome = { ok: false, error: '파일을 읽지 못했습니다.' };
-      let succeeded = 0;
-      for (const file of list) {
-        const res = await importFile(file);
-        if (res.ok) succeeded += 1;
-        lastOutcome = res;
+      updateSharedImportState({ busy: true, statusText: `파일 ${list.length}개 불러오는 중…` });
+      try {
+        let lastOutcome: ImportOutcome = { ok: false, error: '파일을 읽지 못했습니다.' };
+        let succeeded = 0;
+        for (const file of list) {
+          if (file.size > 5 * 1024 * 1024) {
+            lastOutcome = fail('5MB 이하의 파일만 불러올 수 있습니다.');
+            continue;
+          }
+          const text = await file.text();
+          const res = await executeImport(text, file.name);
+          if (res.ok) succeeded += 1;
+          lastOutcome = res;
+        }
+        if (list.length > 1 && succeeded > 0) {
+          store.pushToast('jade', `파일 ${succeeded}/${list.length}개 불러오기 완료`, '드래그한 빌드·필터 파일을 모두 반영했습니다.');
+          return { ok: true };
+        }
+        return lastOutcome;
+      } finally {
+        updateSharedImportState({ busy: false, statusText: '' });
       }
-      if (list.length > 1 && succeeded > 0) {
-        store.pushToast('jade', `파일 ${succeeded}/${list.length}개 불러오기 완료`, '드래그한 빌드·필터 파일을 모두 반영했습니다.');
-        return { ok: true };
-      }
-      return lastOutcome;
     },
-    [fail, importFile, store],
+    [executeImport, fail, store],
   );
 
   return { busy, statusText, errorText, setErrorText, runImport, importFile, importFiles };
@@ -449,6 +522,12 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
         resetDragState();
         return;
       }
+      if (sharedImportState.busy) {
+        e.preventDefault();
+        resetDragState();
+        store.pushToast('gold', '다른 가져오기가 진행 중입니다', '현재 진행 중인 작업이 끝난 뒤 다시 시도해 주세요.');
+        return;
+      }
       if (e.dataTransfer?.files?.length) {
         e.preventDefault();
         resetDragState();
@@ -482,6 +561,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
       const classified = classifyDroppedOrPastedInput({ text: pasted });
       if (classified.kind === 'unknown' || classified.kind === 'guide_text') return;
       e.preventDefault();
+      if (sharedImportState.busy) {
+        store.pushToast('gold', '다른 가져오기가 진행 중입니다', '현재 진행 중인 작업이 끝난 뒤 다시 붙여넣어 주세요.');
+        return;
+      }
       void importer.runImport(pasted).then((outcome) => {
         if (!outcome.ok) {
           window.dispatchEvent(

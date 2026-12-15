@@ -125,9 +125,12 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     void run(fromUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
       const hints = fromUrl ? extractGuideUrlHints(url) : null;
       const targetUrl = hints?.plannerApiUrl ?? hints?.normalizedUrl ?? url;
-      const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl) : draft;
+      const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken) : draft;
       const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
+      if (parsedGuide.warnings?.length) {
+        store.pushToast('gold', '긴 가이드 일부 생략 안내', parsedGuide.warnings[0]);
+      }
       if (hints?.slugTitle && (!parsedGuide.title || parsedGuide.title.length < 3)) {
         parsedGuide.title = hints.slugTitle;
       }

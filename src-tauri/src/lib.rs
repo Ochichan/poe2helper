@@ -774,13 +774,15 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
     segments.len() >= 4
         && segments.last().is_some_and(|last| {
             let lower = last.to_ascii_lowercase();
-            lower.ends_with(".build")
-                || lower.ends_with(".xml")
-                || lower.ends_with(".filter")
-                || lower.ends_with(".txt")
-                || lower.ends_with(".json")
-                || lower.ends_with(".pob")
+            lower.ends_with(".build") || lower.ends_with(".filter") || lower.ends_with(".pob")
         })
+}
+
+fn is_short_id_segment(segment: &str) -> bool {
+    (4..=32).contains(&segment.len())
+        && segment
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 fn is_safe_query_string(query: &str) -> bool {
@@ -883,14 +885,22 @@ fn guide_url(input: &str) -> Option<url::Url> {
             (ok, false)
         }
         "pob.party" | "www.pob.party" => (
-            matches!(first_lower.as_str(), "share" | "raw") && segments.len() >= 2,
+            matches!(first_lower.as_str(), "share" | "raw")
+                && segments.len() == 2
+                && is_short_id_segment(segments[1]),
             false,
         ),
         "pobarchives.com" | "www.pobarchives.com" => (
-            matches!(first_lower.as_str(), "build" | "builds") && segments.len() >= 2,
+            matches!(first_lower.as_str(), "build" | "builds") && (2..=3).contains(&segments.len()),
             false,
         ),
-        "pob.cool" | "www.pob.cool" => (segments.len() <= 3, false),
+        "pob.cool" | "www.pob.cool" => (
+            (segments.len() == 1 && is_short_id_segment(segments[0]))
+                || (segments.len() == 2
+                    && matches!(first_lower.as_str(), "poe2" | "raw" | "pob")
+                    && is_short_id_segment(segments[1])),
+            false,
+        ),
         "pastebin.com" | "www.pastebin.com" => {
             let ok = (segments.len() == 1 && (6..=16).contains(&segments[0].len()))
                 || (segments.len() == 2
@@ -919,8 +929,13 @@ fn guide_url(input: &str) -> Option<url::Url> {
             matches!(first_lower.as_str(), "builds" | "build") && segments.len() >= 2,
             false,
         ),
-        "poeplanner.com" | "www.poeplanner.com" => (!segments.is_empty(), false),
-        "pathofexile2.wiki.fextralife.com" => (!segments.is_empty(), false),
+        "poeplanner.com" | "www.poeplanner.com" => (
+            matches!(first_lower.as_str(), "poe2" | "b") && segments.len() >= 2,
+            false,
+        ),
+        "pathofexile2.wiki.fextralife.com" => {
+            (segments.len() == 1 && first_lower.contains("build"), false)
+        }
         "poe2.inven.co.kr" => (
             matches!(first_lower.as_str(), "dataninfo" | "board") && segments.len() >= 2,
             false,
@@ -979,7 +994,7 @@ fn guide_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .redirect(policy)
         .timeout(Duration::from_secs(18))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .user_agent("WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)")
         .build()
         .map_err(|error| error.to_string())
 }
@@ -1440,6 +1455,28 @@ mod guide_tests {
             "https://raw.githubusercontent.com/user/repo/main/my.build"
         );
         assert!(guide_url("https://raw.githubusercontent.com/user/repo/main/evil.exe").is_none());
+        assert!(guide_url("https://raw.githubusercontent.com/user/repo/main/data.json").is_none());
+        assert_eq!(
+            guide_url("https://poeplanner.com/poe2/abc123")
+                .unwrap()
+                .as_str(),
+            "https://poeplanner.com/poe2/abc123"
+        );
+        assert!(guide_url("https://poeplanner.com/other").is_none());
+        assert_eq!(
+            guide_url("https://pathofexile2.wiki.fextralife.com/Monk+Builds")
+                .unwrap()
+                .as_str(),
+            "https://pathofexile2.wiki.fextralife.com/Monk+Builds"
+        );
+        assert!(guide_url("https://pathofexile2.wiki.fextralife.com/About").is_none());
+        assert_eq!(
+            guide_url("https://pob.cool/poe2/AbCd1234")
+                .unwrap()
+                .as_str(),
+            "https://pob.cool/poe2/AbCd1234"
+        );
+        assert!(guide_url("https://pob.cool/a/b/c").is_none());
         assert_eq!(
             super::canonical_mobalytics_fallback(
                 &guide_url(

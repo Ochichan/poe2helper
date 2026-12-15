@@ -568,27 +568,22 @@ function normalizePobbRawUrl(raw) {
   } catch {
     return null;
   }
-  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
-  if (parsed.protocol !== 'https:' || host !== 'pobb.in') return null;
-  if (parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) return null;
+  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'pobb.in') return null;
+  if (parsed.search || parsed.hash || parsed.username || parsed.password || parsed.port) return null;
   const parts = parsed.pathname.split('/').filter(Boolean);
-  const segOk = (s) => /^[A-Za-z0-9_.-]{1,48}$/.test(s) && s !== '.' && s !== '..';
-  if ((parts.length === 1 || (parts.length === 2 && /^(?:raw|pob|xml)$/i.test(parts[1]))) && segOk(parts[0])) {
+  const segOk = (s) => /^[A-Za-z0-9_-]{1,48}$/.test(s);
+  if (parts.length === 2 && parts[1] === 'raw' && segOk(parts[0])) {
     return `https://pobb.in/${parts[0]}/raw`;
   }
-  if (
-    parts[0] === 'u' &&
-    (parts.length === 3 || (parts.length === 4 && /^(?:raw|pob|xml)$/i.test(parts[3]))) &&
-    segOk(parts[1]) &&
-    segOk(parts[2])
-  ) {
+  if (parts.length === 4 && parts[0] === 'u' && parts[3] === 'raw' && segOk(parts[1]) && segOk(parts[2])) {
     return `https://pobb.in/u/${parts[1]}/${parts[2]}/raw`;
   }
   return null;
 }
 
-const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 6 * 1024 * 1024;
+const MAX_EXTERNAL_IMPORT_PROXY_BYTES = 3 * 1024 * 1024;
 const LOCALE_SEG_CI = /^[A-Za-z]{2}(?:-[A-Za-z]{2})?$/;
+const SHORT_ID_SEG = /^[A-Za-z0-9_-]{4,32}$/;
 
 function normalizeExternalImportUrl(raw) {
   const trimmed = String(raw || '').trim();
@@ -624,18 +619,15 @@ function normalizeExternalImportUrl(raw) {
   } else if (host === 'pobb.in') {
     allowed = Boolean(normalizePobbRawUrl(trimmed));
   } else if (host === 'pob.party') {
-    allowed = (f === 'share' || f === 'raw') && segs.length >= 2;
+    allowed = (f === 'share' || f === 'raw') && segs.length === 2 && SHORT_ID_SEG.test(segs[1]);
   } else if (host === 'pobarchives.com') {
-    allowed = (f === 'build' || f === 'builds') && segs.length >= 2;
+    allowed = (f === 'build' || f === 'builds') && segs.length >= 2 && segs.length <= 3;
   } else if (host === 'pob.cool') {
-    allowed = segs.length <= 3;
+    allowed = (segs.length === 1 && SHORT_ID_SEG.test(segs[0])) ||
+      (segs.length === 2 && /^(?:poe2|raw|pob)$/i.test(f) && SHORT_ID_SEG.test(segs[1]));
   } else if (host === 'pastebin.com') {
     allowed = (segs.length === 1 && segs[0].length >= 6 && segs[0].length <= 16) ||
       (segs.length === 2 && f === 'raw' && segs[1].length >= 6 && segs[1].length <= 16);
-  } else if (host === 'gist.githubusercontent.com') {
-    allowed = segs.length >= 4 && segs[2].toLowerCase() === 'raw';
-  } else if (host === 'raw.githubusercontent.com') {
-    allowed = segs.length >= 4 && /\.(?:build|xml|filter|txt|json|pob)$/i.test(segs[segs.length - 1]);
   } else if (host === 'poe2db.tw') {
     allowed = segs.length >= 2 && (LOCALE_SEG_CI.test(segs[0]) || f === 'builds' || f === 'passive-skill-tree');
   } else if (host === 'poe-vault.com') {
@@ -644,8 +636,10 @@ function normalizeExternalImportUrl(raw) {
     allowed = f === 'poe-2' && segs.length >= 2;
   } else if (host === 'poe2builds.cc' || host === 'poe2builds.net') {
     allowed = (f === 'builds' || f === 'build') && segs.length >= 2;
-  } else if (host === 'poeplanner.com' || host === 'pathofexile2.wiki.fextralife.com') {
-    allowed = segs.length >= 1;
+  } else if (host === 'poeplanner.com') {
+    allowed = (f === 'poe2' || f === 'b') && segs.length >= 2;
+  } else if (host === 'pathofexile2.wiki.fextralife.com') {
+    allowed = segs.length === 1 && /build/i.test(segs[0]);
   } else if (host === 'poe2.inven.co.kr') {
     allowed = (f === 'dataninfo' || f === 'board') && segs.length >= 2;
   } else if (host === 'pathofexile.com') {
@@ -1393,7 +1387,12 @@ export function createSquadServer(options = {}) {
       }
 
       if (pathname === '/api/import/url' && method === 'GET') {
-        if (!checkRateLimit(`import-url:${clientIp}`, 25)) {
+        const authedUser = store.getUserByToken(getBearerToken(req));
+        if (!authedUser) {
+          sendJson(res, 401, { error: '외부 사이트 프록시 불러오기는 로그인 후 이용할 수 있습니다.' });
+          return;
+        }
+        if (!checkRateLimit(`import-url:${authedUser.id}`, 15)) {
           sendJson(res, 429, { error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.' });
           return;
         }
@@ -1418,7 +1417,7 @@ export function createSquadServer(options = {}) {
               headers: {
                 Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.8',
                 'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                'User-Agent': 'WraeclastLedger/1.0 (+https://github.com/Ochichan/poe2helper)',
               },
               signal: controller.signal,
             });
@@ -1439,7 +1438,7 @@ export function createSquadServer(options = {}) {
           }
           const buf = await readResponseWithByteLimit(resp, MAX_EXTERNAL_IMPORT_PROXY_BYTES);
           if (!buf) {
-            sendJson(res, 413, { error: '페이지 크기가 6MB 안전 한도를 초과했습니다.' });
+            sendJson(res, 413, { error: '페이지 크기가 3MB 안전 한도를 초과했습니다.' });
             return;
           }
           sendJson(res, 200, { body: buf.toString('utf8'), finalUrl: currentUrl });
