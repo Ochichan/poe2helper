@@ -221,6 +221,7 @@ export function useAppStore() {
     sharedItems: SquadSharedItem[];
     priceAlerts: MarketPriceAlert[];
     currentZone: string;
+    isInHideout: boolean;
     zoneEnteredAt: number;
     sessionDeaths: number;
   } | null>(null);
@@ -278,13 +279,20 @@ export function useAppStore() {
     }
   }, []);
 
-  const toggleCompactHud = useCallback(async () => {
+  const toggleCompactHud = useCallback(async (returnToView?: ViewId) => {
     const next = !isCompactHud;
     setIsCompactHud(next);
     if (next && activeView !== 'hud') {
       prevViewBeforeHudRef.current = activeView;
     }
-    setActiveViewState(next ? 'hud' : prevViewBeforeHudRef.current || 'build');
+    const targetView: ViewId = next ? 'hud' : (returnToView ?? prevViewBeforeHudRef.current ?? 'build');
+    setActiveViewState(targetView);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', targetView);
+      url.searchParams.delete('tab');
+      window.history.replaceState({}, '', url.toString());
+    }
     await setCompactHudWindow(next);
   }, [activeView, isCompactHud]);
 
@@ -510,6 +518,7 @@ export function useAppStore() {
         sharedItems: squad.sharedItems,
         priceAlerts: market.priceAlerts,
         currentZone,
+        isInHideout,
         zoneEnteredAt,
         sessionDeaths,
       };
@@ -534,6 +543,7 @@ export function useAppStore() {
     }
     market.setPriceAlerts(INITIAL_PRICE_ALERTS);
     setCurrentZone('오리아스 사원 구역');
+    setIsInHideout(false);
     setZoneEnteredAt(Date.now() - 142_000);
     pushToast(
       'gold',
@@ -548,6 +558,7 @@ export function useAppStore() {
     squad,
     market,
     currentZone,
+    isInHideout,
     zoneEnteredAt,
     sessionDeaths,
     pushToast,
@@ -579,6 +590,7 @@ export function useAppStore() {
       market.setPriceAlerts(backup.priceAlerts);
       if (!logWatchActive) {
         setCurrentZone(backup.currentZone);
+        setIsInHideout(backup.isInHideout);
         setZoneEnteredAt(backup.zoneEnteredAt);
       }
       setSessionDeaths(backup.sessionDeaths);
@@ -992,13 +1004,16 @@ export function useAppStore() {
     return raw;
   }, []);
 
-  const toggleLogWatcher = useCallback(async () => {
+  const toggleLogWatcher = useCallback(async (pathOverride?: string) => {
     if (logWatchActive) {
       await stopLogWatcher();
       setLogWatchActive(false);
       return;
     }
-    let targetPath = clientLogPath.trim();
+    let targetPath = (pathOverride ?? clientLogPath).trim();
+    if (pathOverride && pathOverride.trim() && pathOverride.trim() !== clientLogPath) {
+      setClientLogPath(pathOverride.trim());
+    }
     let res = targetPath ? await startLogWatcher(targetPath) : { ok: false, error: '' };
     if (!res.ok && isDesktop) {
       const detected = await detectClientLogPath();

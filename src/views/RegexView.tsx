@@ -143,18 +143,26 @@ export function RegexView({ store }: RegexViewProps) {
         if (!expr) continue;
         const re = new RegExp(expr, 'i');
         const hit = re.test(sample);
-        if (isNeg && hit) return { matched: false, reason: `제외 조건("${expr}")에 걸려 숨겨집니다.` };
-        if (!isNeg && !hit) return { matched: false, reason: `포함 조건("${expr}")이 문구에 없습니다.` };
+        const matchingOption = REGEX_OPTIONS.find(
+          (o) => o.mode === mode && (o.token === expr || o.tokenKo === expr),
+        );
+        const label = matchingOption ? `${matchingOption.labelKo}` : expr;
+        if (isNeg && hit) return { matched: false, reason: `제외 조건(${label})에 걸려 숨겨집니다.` };
+        if (!isNeg && !hit) return { matched: false, reason: `포함 조건(${label})이 문구에 없습니다.` };
       }
       return { matched: true, reason: '인게임 검색창에서 이 아이템이 강조 표시됩니다!' };
     } catch {
       return null;
     }
-  }, [result.regex, testSample]);
+  }, [mode, result.regex, testSample]);
 
   const copyString = async (text: string, id: string) => {
     if (!text) return;
-    await writeClipboard(text);
+    const ok = await writeClipboard(text);
+    if (!ok) {
+      store.pushToast('crimson', '검색어 복사 실패', '브라우저 클립보드 권한을 확인하거나 위 검색어를 직접 선택해 복사하세요.');
+      return;
+    }
     setCopiedId(id);
     store.pushToast('jade', '검색어 복사 완료', '인게임 창고 · 상인 검색창(Ctrl+F)에 그대로 붙여넣으세요.');
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
@@ -291,7 +299,7 @@ export function RegexView({ store }: RegexViewProps) {
               className={`tag num ${
                 result.overLimit
                   ? 'tag-crimson'
-                  : result.charCount > 50
+                  : result.charCount > 200
                     ? 'tag-gold'
                     : 'tag-jade'
               }`}
@@ -348,9 +356,9 @@ export function RegexView({ store }: RegexViewProps) {
             <button
               type="button"
               className="btn btn-sm"
-              disabled={!result.regex || result.overLimit}
+              disabled={!result.regex || result.overLimit || result.omittedTokens.length > 0}
               onClick={() =>
-                result.regex && !result.overLimit &&
+                result.regex && !result.overLimit && result.omittedTokens.length === 0 &&
                 void store.publishSharedItem(
                   'regex',
                   slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${MODE_LABELS[mode]} 검색어 (${result.charCount}자)`,

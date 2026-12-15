@@ -3,14 +3,31 @@ import { runAiStreamRequest } from './aiBridge';
 import { isTauriRuntime } from './nativeBridge';
 
 const BOT_BLOCK_RE =
-  /cf-chl-|<title>\s*Just a moment|challenge-platform|Attention Required!\s*\|\s*Cloudflare|cf-browser-verification|Enable JavaScript and cookies to continue/i;
+  /cf-chl-|<title>\s*Just a moment|challenge-platform|Attention Required!\s*\|\s*Cloudflare|Sorry, you have been blocked|Error\s*1020|Checking if the site connection is secure|cf-browser-verification|Enable JavaScript and cookies to continue|DataDome|Vercel Security Checkpoint|<title>\s*Access Denied/i;
+
+const DIRECT_BROWSER_CORS_HOSTS = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
 
 export async function fetchGuidePage(url: string, serverUrl?: string, authToken?: string): Promise<string> {
   const trimmed = url.trim().replace(/^http:\/\//i, 'https://');
   if (!isTauriRuntime()) {
+    // Public static CORS-enabled raw hosts (GitHub raw / Gist raw) can be read directly without any server proxy.
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' && DIRECT_BROWSER_CORS_HOSTS.has(parsed.hostname.toLowerCase())) {
+        const directResp = await fetch(trimmed);
+        if (directResp.ok) {
+          const text = await directResp.text();
+          if (text.trim()) return text;
+        }
+      }
+    } catch {
+      // Fall through to authenticated server proxy or guidance message.
+    }
+
     const base = (serverUrl || '').replace(/\/+$/, '');
     const token = (authToken || '').trim();
     if (base && token) {
+      let serverErrMsg: string | null = null;
       try {
         const resp = await fetch(`${base}/api/import/url?url=${encodeURIComponent(trimmed)}`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -22,14 +39,20 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
           }
           return json.body;
         }
+        if (typeof json.error === 'string' && json.error.trim()) {
+          serverErrMsg = json.error.trim();
+        }
       } catch (err) {
         if (err instanceof Error && err.message.includes('붙여넣으세요')) throw err;
+      }
+      if (serverErrMsg) {
+        throw new Error(serverErrMsg);
       }
     }
     throw new Error(
       token
         ? '웹 미리보기에서 외부 페이지를 불러오지 못했습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.'
-        : '웹 미리보기에서는 로그인 후 서버로 불러오거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+        : '웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다. 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
     );
   }
   const { invoke } = await import('@tauri-apps/api/core');

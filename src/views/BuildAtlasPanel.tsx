@@ -34,9 +34,17 @@ export function BuildAtlasPanel({ store }: BuildAtlasPanelProps) {
   const branchDef = ATLAS_TREE_BRANCHES.find((entry) => entry.id === branch) ?? ATLAS_TREE_BRANCHES[0];
   const branchNodes = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return POE2_ATLAS_NODES.filter((node) =>
-      node.branch === branch
-      && (!needle || node.nameEn.toLowerCase().includes(needle) || node.gameId.toLowerCase().includes(needle) || node.id === needle),
+    return POE2_ATLAS_NODES.filter(
+      (node) =>
+        node.branch === branch &&
+        (!needle ||
+          node.nameEn.toLowerCase().includes(needle) ||
+          node.nameKo.toLowerCase().includes(needle) ||
+          node.gameId.toLowerCase().includes(needle) ||
+          node.id === needle ||
+          node.stats.some(
+            (s) => s.toLowerCase().includes(needle) || localizePoe2StatKo(s).toLowerCase().includes(needle),
+          )),
     );
   }, [branch, query]);
 

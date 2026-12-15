@@ -41,6 +41,37 @@ const COLOR_LABELS_KO: Record<FilterColorName, string> = {
   Purple: '보라',
 };
 
+const RARITY_LABELS_KO: Record<string, string> = {
+  Normal: '일반',
+  Magic: '마법',
+  Rare: '희귀',
+  Unique: '고유',
+};
+
+const CLASS_LABELS_KO: Record<string, string> = {
+  'Stackable Currency': '화폐',
+  Currency: '화폐',
+  Waystones: '경로석',
+  Bows: '활',
+  Crossbows: '석궁',
+  Daggers: '단검',
+  'One Hand Swords': '한손 검',
+  'Two Hand Swords': '양손 검',
+  Staves: '지팡이',
+  Wands: '마법봉',
+  Sceptres: '셉터',
+  'Body Armours': '갑옷',
+  Helmets: '투구',
+  Gloves: '장갑',
+  Boots: '장화',
+  Rings: '반지',
+  Amulets: '목걸이',
+  Belts: '허리띠',
+  Jewels: '주얼',
+  'Skill Gems': '스킬 젬',
+  'Support Gems': '보조 젬',
+};
+
 const SHAPE_LABELS_KO: Record<string, string> = {
   Circle: '원형',
   Diamond: '마름모',
@@ -139,8 +170,8 @@ export function FilterDropPreview({ document, items }: FilterDropPreviewProps) {
                     }}
                   >
                     {item.baseType}
-                    {item.waystoneTier ? ` (T${item.waystoneTier})` : ''}
-                    {item.stackSize && item.stackSize > 1 ? ` x${item.stackSize}` : ''}
+                    {item.waystoneTier ? ` (${item.waystoneTier}티어)` : ''}
+                    {item.stackSize && item.stackSize > 1 ? ` ×${item.stackSize}` : ''}
                   </span>
                   {iconColor && decision.style.minimapIcon && (
                     <span className="tag" style={{ fontSize: 10.5, borderColor: iconColor, color: iconColor }}>
@@ -154,7 +185,7 @@ export function FilterDropPreview({ document, items }: FilterDropPreviewProps) {
                   )}
                 </div>
                 <div className="panel-hint" style={{ fontSize: 11.5 }}>
-                  {isHidden ? '숨김' : '표시'} · {decision.ruleLabelKo} · {item.className} · {item.rarity} · iLv {item.itemLevel}
+                  {isHidden ? '숨김' : '표시'} · {decision.ruleLabelKo} · {CLASS_LABELS_KO[item.className] ?? item.className} · {RARITY_LABELS_KO[item.rarity] ?? item.rarity} · 아이템 레벨 {item.itemLevel}
                   {decision.protected ? ' · 보호' : ''}
                 </div>
               </div>

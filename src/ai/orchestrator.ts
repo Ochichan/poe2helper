@@ -191,16 +191,53 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   async function explainDeaths() {
     const deathRes = await runTool('search_poe2_knowledge', { topic: 'deaths' });
     const bdRes = await runTool('get_calcs_breakdown', { section: 'defense' });
+    const deathData = deathRes.data as {
+      totalDeaths: number;
+      recent: Array<{ zone: string; damageType: string; killer?: string; modIds?: string[] }>;
+    };
+
+    if (deathData.totalDeaths === 0) {
+      const env: A2uiEnvelope = {
+        protocolVersion: '1.0',
+        agent_to_renderer: {
+          type: 'createSurface',
+          surfaceId: `death-survival-${Date.now()}`,
+          supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+          components: [
+            {
+              id: 'root',
+              '@catalogId': 'wraeclast-poe2',
+              componentType: 'CheatsheetAlertCard',
+              properties: {
+                title: '보스 · 한방 사망 예방 생존 점검',
+                sheetId: 'survival',
+                tips: [
+                  '1순위: 화염·냉기·번개 원소 저항 75% 캡을 먼저 맞추세요. 75% → 60%만 떨어져도 원소 피해가 60% 더 아픕니다.',
+                  '2순위: 엔드게임 보스/균열/의식에서는 카오스 저항 최소 35~60%와 호신부(출혈/빙결/기절) 세팅이 핵심입니다.',
+                  `현재 빌드 방어 지표(${bdRes.summaryKo})를 확인하고, [캠페인 · 맵핑 · 사망] 탭에서 사망 원인을 기록하면 맞춤형 위험 모드 제외 검색어를 자동 생성합니다.`,
+                ],
+              },
+            },
+          ],
+        },
+      };
+      await runTool('render_a2ui_surface', { envelopes: [env] });
+      markdown = [
+        '아직 기록된 사망 로그는 없지만, **보스·맵핑 한방 사망 예방 핵심 점검**을 정리해 드립니다.',
+        `- **현재 방어 현황:** ${bdRes.summaryKo}`,
+        '- **원소 저항 75% 필수:** 저항이 15%만 비어도 받는 원소 피해가 1.6배로 급증합니다.',
+        '- **호신부 & 카오스 저항:** 빙결·기절·출혈 호신부와 카오스 저항을 챙겨야 보스 연속 피격을 버팁니다.',
+        '- 아래 **생존 치트시트 카드**를 눌러 보스별 최대 피격·기믹 대처법을 바로 확인해 보세요.',
+      ].join('\n');
+      return;
+    }
+
     const regexRes = await runTool('generate_vendor_regex', { lang: 'ko', mode: 'waystone_exclude' });
     const regexData = regexRes.data as {
       regex: string;
       charCount?: number;
       selectedIds?: string[];
       reasonsKo?: string[];
-    };
-    const deathData = deathRes.data as {
-      totalDeaths: number;
-      recent: Array<{ zone: string; damageType: string; killer?: string; modIds?: string[] }>;
     };
     const topZone = deathData.recent[0]?.zone ?? '현재 맵핑 구간';
     const topKind = deathData.recent[0]?.damageType ?? '원소/카오스 피해';
@@ -226,7 +263,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             componentType: 'CheatsheetAlertCard',
             properties: {
               title: `사망 취약점 분석 (${deathData.totalDeaths}건 기반)`,
-              sheetId: 'pinnacle-bosses',
+              sheetId: 'survival',
               tips: [
                 `주요 위험 구간: ${topZone} · 피해 유형: ${topKind}`,
                 `제외 대상 경로석 모드: ${reasonSummary}`,
@@ -239,7 +276,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             '@catalogId': 'wraeclast-poe2',
             componentType: 'RegexCopyCard',
             properties: {
-              title: `사망 로그 기반 경로석 제외 정규식 (${charCount}/250자)`,
+              title: `사망 로그 기반 경로석 제외 검색어·정규식 (${charCount}/250자)`,
               regex: regexData.regex || '"!관통|최대 원소 저항"',
               mode: 'waystone',
               clientLang: 'ko',
@@ -250,17 +287,31 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     };
     await runTool('render_a2ui_surface', { envelopes: [env] });
     markdown = [
-      `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 정규식**을 생성했습니다.`,
+      `최근 사망 로그 **${deathData.totalDeaths}건**과 현재 빌드 방어 계산을 교차 분석해 **경로석 제외 검색어(정규식)**를 생성했습니다.`,
       `- **주요 위험 패턴:** ${topZone} (${topKind})`,
       `- **제외 대상 위험 모드:** ${reasonSummary}`,
-      `- **방어 현황:** ${bdRes.summaryKo} (원소 저항 · 카오스 저항 · 유효 체력 기준)`,
+      `- **방어 현황:** ${bdRes.summaryKo} (원소 저항 · 카오스 저항 · 실질 체력 기준)`,
       `- **경로석 제외 정규식 (${charCount}/250자):** \`${regexData.regex}\``,
-      '- 아래 **정규식 복사 카드**를 바로 복사해 지도 보관함 필터에 붙여넣으세요.',
+      '- 아래 **검색어 복사 카드**를 바로 복사해 지도 보관함 검색창(Ctrl+F)에 붙여넣으세요.',
     ].join('\n');
   }
 
   async function explainCheatsheet() {
-    const kRes = await runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: '' });
+    const topicKeyword =
+      /균열|breach/i.test(q) ? '균열'
+      : /의식|ritual/i.test(q) ? '의식'
+      : /환영|delirium/i.test(q) ? '환영'
+      : /탐험|expedition/i.test(q) ? '탐험'
+      : /심연|abyss/i.test(q) ? '심연'
+      : /바알|사원|vaal/i.test(q) ? '바알'
+      : /세케마|sekhema/i.test(q) ? '세케마'
+      : /카오스\s*시련|울티마툼/i.test(q) ? '카오스'
+      : /아틀라스|atlas/i.test(q) ? '아틀라스'
+      : /생존|방어|저항/i.test(q) ? '생존'
+      : /제작|화폐|크래프트/i.test(q) ? '제작'
+      : /정복자|conqueror|보스|기믹/i.test(q) ? '정복자'
+      : '';
+    const kRes = await runTool('search_poe2_knowledge', { topic: 'cheatsheets', query: topicKeyword });
     const kData = kRes.data as {
       sheets: Array<{ id: string; titleKo: string; subtitleKo: string; entries: Array<{ titleKo: string; counterplayKo: string }> }>;
     };
@@ -280,8 +331,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             '@catalogId': 'wraeclast-poe2',
             componentType: 'CheatsheetAlertCard',
             properties: {
-              title: first?.titleKo ?? 'PoE 2 1.0 콘텐츠 핵심 요약',
-              sheetId: first?.id ?? 'basics',
+              title: first?.titleKo ?? 'PoE 2 1.0 정복자 핵심 요약',
+              sheetId: first?.id ?? 'conquerors',
               tips,
             },
           },
@@ -289,14 +340,114 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       },
     };
     await runTool('render_a2ui_surface', { envelopes: [env] });
-    markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 인터랙티브 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 치트시트 상세 탭으로 바로 이동할 수 있습니다.`;
+    markdown = `PoE 2 1.0 내장 치트시트에서 핵심 기믹 및 대처법을 조회했습니다.\n\n**${first?.titleKo ?? '1.0 가이드'}** 핵심 요약을 아래 카드로 정리해 드립니다. 필요하면 오른쪽 버튼으로 공략 치트시트 탭으로 바로 이동할 수 있습니다.`;
+  }
+
+  async function openConsultForm() {
+    const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
+    const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];
+    const formEnv: A2uiEnvelope = {
+      protocolVersion: '1.0',
+      agent_to_renderer: {
+        type: 'createSurface',
+        surfaceId: `consult-form-${Date.now()}`,
+        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+        dataModel: {
+          goal: '매핑+보스 밸런스',
+          defense: '에너지 보호막 + 회피',
+          budgetEx: 80,
+          playstyle: '원거리 주문/투사체',
+        },
+        components: [
+          {
+            id: 'root',
+            componentType: 'Card',
+            properties: {
+              title: 'PoE 2 1.0 맞춤 빌드 상담 폼',
+              subtitle: '조건을 선택하면 실측 계산기 기반으로 패시브·장비·스킬 변경안을 제안합니다.',
+              badge: '맞춤 상담',
+              tone: 'gold',
+            },
+            children: ['form_col'],
+          },
+          {
+            id: 'form_col',
+            componentType: 'Column',
+            properties: { gap: 10 },
+            children: ['goal_chips', 'def_chips', 'budget_slider', 'submit_row'],
+          },
+          {
+            id: 'goal_chips',
+            componentType: 'ChoiceChips',
+            properties: {
+              label: '주력 콘텐츠 목표',
+              value: '@path:/goal',
+              options: ['고속 맵핑', '매핑+보스 밸런스', '피나클 보스 특화', '1.0 정복자 요새 파밍'],
+            },
+          },
+          {
+            id: 'def_chips',
+            componentType: 'ChoiceChips',
+            properties: {
+              label: '선호 방어 계층',
+              value: '@path:/defense',
+              options: ['생명력 + 방어도', '에너지 보호막 + 회피', 'CI (카오스 면역 ES)', '룬 수호 + 굴절'],
+            },
+          },
+          {
+            id: 'budget_slider',
+            componentType: 'Slider',
+            properties: {
+              label: '예상 장비 예산 (엑잘)',
+              value: '@path:/budgetEx',
+              min: 10,
+              max: 500,
+              step: 10,
+              unit: ' 엑잘',
+            },
+          },
+          {
+            id: 'submit_row',
+            componentType: 'Row',
+            properties: { gap: 8, justify: 'flex-end' },
+            children: ['submit_btn'],
+          },
+          {
+            id: 'submit_btn',
+            componentType: 'Button',
+            properties: {
+              label: '이 조건으로 맞춤 빌드 제안 받기',
+              variant: 'primary',
+              '@call': {
+                function: 'submitFormReply',
+                arguments: {
+                  goal: '@path:/goal',
+                  defense: '@path:/defense',
+                  budgetEx: '@path:/budgetEx',
+                },
+              },
+            },
+          },
+        ],
+      },
+    };
+    await runTool('render_a2ui_surface', { envelopes: [formEnv] });
+    markdown = [
+      `현재 앱에 내장된 1.0 스타터 프리셋 **${presets.length}종**과 실시간 계산기를 바탕으로 맞춤 빌드를 설계할 수 있습니다.`,
+      '아래 **맞춤 빌드 상담 카드**에서 목표·방어 스타일·예산을 선택한 뒤 버튼을 눌러 주세요.',
+      presets.length > 0
+        ? `- **추천 내장 프리셋:** ${presets.slice(0, 4).map((p) => p.nameKo).join(' · ')}`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   const isItemPasteQuestion =
-    /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|방금 복사한.*아이템|현재 감정 중인)/.test(userText);
+    /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:|방금 복사한.*아이템|현재 감정 중인)/.test(userText);
   const trimmedUser = userText.trim();
   const hasDomainIntent =
-    /dps|ehp|생존|저항|방어|생명력|보호막|정신력|패시브|노드|트리|스킬|보조\s*젬|링크|장비|무기|방어구|거래소|시세|업그레이드|사망|죽|데스|보스|기믹|정규식|필터|제작|크래프팅|비교|분석|진단|추천|최적화|치명타|화염|냉기|번개|카오스|\b(?:resist|passive|skill|gem|gear|weapon|trade|boss|death|craft|filter|node)\b/i.test(
+    /dps|ehp|생존|저항|방어|생명력|보호막|정신력|마나|돈|화폐|파밍|수익|패시브|노드|트리|스킬|보조\s*젬|링크|장비|무기|방어구|거래소|시세|업그레이드|사망|죽|데스|보스|기믹|정규식|필터|검색어|제작|크래프팅|비교|분석|진단|추천|최적화|치명타|화염|냉기|번개|카오스|레벨업|캠페인|액트|육성|상담|\b(?:resist|passive|skill|gem|gear|weapon|trade|boss|death|craft|filter|node|mana|crit)\b/i.test(
       trimmedUser,
     );
   const isGreetingOrGeneralHelp =
@@ -308,16 +459,24 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     );
 
   if (isItemPasteQuestion) {
+    const hasRawItemBlock = /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:)/i.test(userText);
     const firstNonMetaLine = userText
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .find((l) => l && !/^(?:방금 복사한|Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|---+)/i.test(l));
-    markdown = [
-      `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 확인했습니다.`,
-      '- 무료 내장 코치는 패시브·스킬·저항·사망 분석과 거래소 가중치 계산을 담당합니다.',
-      '- 이 아이템의 **장착 전후 DPS·생존 변화**와 **거래소 시세**를 바로 확인하려면 좌측 메뉴 **감정 · 제작 · 시세** 탭에 그대로 붙여넣어(Ctrl+V) 보세요.',
-      '- 자유로운 대화형 아이템 평가는 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결하면 바로 이용할 수 있습니다.',
-    ].join('\n');
+      .find((l) => l && !/^(?:방금 복사한|Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:|---+)/i.test(l));
+    if (hasRawItemBlock) {
+      const cmpRes = await runTool('compare_item_text', { itemText: userText });
+      markdown = [
+        `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 현재 빌드와 비교했습니다.`,
+        `- **장착 비교 결과:** ${cmpRes.summaryKo}`,
+        '- 거래소 시세 분포와 옵션별 가격 비교는 좌측 **감정 · 제작 · 시세** 탭에서 바로 조회할 수 있습니다.',
+      ].join('\n');
+    } else {
+      markdown = [
+        `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 확인했습니다.`,
+        '- 게임에서 아이템 위에 마우스를 올린 채 **Ctrl+C**로 복사한 원문을 여기에 붙여넣거나, 좌측 **감정 · 제작 · 시세** 탭에 붙여넣으면 **장착 전후 공격력·생존력 변화**와 **거래소 시세**를 바로 확인할 수 있습니다.',
+      ].join('\n');
+    }
   } else if (isGreetingOrGeneralHelp) {
     markdown = [
       `안녕하세요! 현재 **무료 내장 코치**가 활성화되어 있습니다. (**${store.pob2State.buildName}** 기준)`,
@@ -332,11 +491,64 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '',
       '_자유로운 한국어 대화를 원하시면 상단 **구독 · API 연결** 버튼에서 ChatGPT 또는 Claude를 연결해 보세요._',
     ].join('\n');
+  } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
+    await explainDeaths();
+  } else if (!q.includes('[빌드 상담 선택 조건]') && /새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
+    await openConsultForm();
+  } else if (/필터|상점\s*검색어|창고\s*검색어/.test(q) && !/경로석\s*제외|사망/.test(q)) {
+    markdown = [
+      '**아이템 필터 · 상점 검색어**는 좌측 **필터 · 상점 검색어** 탭에서 1클릭으로 만들 수 있습니다.',
+      '- **아이템 필터 만들기 (.filter):** 입문~초엄격 5단계 프리셋을 고른 뒤, 내 빌드 핵심 무기/장비 베이스를 자동으로 보호해 바로 설치할 수 있습니다.',
+      '- **상점 · 창고 검색어:** 원하는 옵션을 체크해 복사한 뒤, 게임 내 상인/창고 검색창(`Ctrl+F`)에 그대로 붙여넣으면 일치하는 아이템만 반짝입니다.',
+    ].join('\n');
+  } else if (/마나|mana/i.test(q) && !/정신력|spirit/i.test(q) && !/dps|패시브\s*노드/i.test(q)) {
+    markdown = [
+      '**마나 부족 해결 체크리스트 (PoE 2)**',
+      '1. **반지 · 목걸이 마나 재생 / 처치 시 마나 획득:** 초반~맵핑에서 가장 체감이 큰 옵션입니다.',
+      '2. **보조 젬 배율 점검:** 보조 젬이 많을수록 스킬 마나 소모 배율이 커집니다. **영감(Inspiration)** 보조 젬이나 마나 소모 감소 패시브를 고려해 보세요.',
+      '3. **정신력 버프(명상/명료함 등) & 마나 플라스크:** [내 빌드 > 장비] 탭에서 마나 플라스크 접두/접미를 "즉시 회복" 또는 "충전량 증가"로 맞추면 보스전에서 안정적입니다.',
+    ].join('\n');
+  } else if (/돈|화폐|파밍|수익|어떻게\s*벌|돈\s*벌/i.test(q) && !/거래소\s*검색|가중치/.test(q)) {
+    const mRes = await runTool('search_poe2_knowledge', { topic: 'market' });
+    markdown = [
+      '**초보 · 중급자 PoE 2 화폐(엑잘/디바인) 파밍 가이드**',
+      `- **현재 시세 요약:** ${mRes.summaryKo}`,
+      '1. **감정 습관화:** 맵에서 주운 높은 아이템 레벨 희귀 무기·장신구는 게임에서 `Ctrl+C` 후 좌측 **감정 · 제작 · 시세** 탭에 붙여넣어 시세부터 확인하세요.',
+      '2. **지휘관 파견 & 맵핑 기록:** [지휘관 · 거래 장부]와 [캠페인 · 맵핑 · 사망] 탭에서 시간당 수익이 잘 나오는 콘텐츠(균열·의식·정복자)를 집중 파밍하세요.',
+      '3. **아이템 필터 단계 올리기:** 맵핑 속도가 붙으면 [필터 · 상점 검색어]에서 준엄격/엄격 프리셋으로 잡템을 줄이는 것이 수익 상승에 가장 효과적입니다.',
+    ].join('\n');
+  } else if (/레벨업|액트|캠페인|육성|초반\s*진행/.test(q) && !/dps|패시브\s*노드/.test(q)) {
+    markdown = [
+      '**캠페인 1~6막 빠른 육성 핵심 가이드**',
+      '- 좌측 **캠페인 · 맵핑 · 사망** 탭에서 1~6막별 **영구 보상(패시브 포인트 · 정신력 · 영구 저항)**을 체크하면서 진행하세요.',
+      '- Mobalytics·Maxroll에서 가져온 육성 가이드가 있다면 [내 빌드 > 가이드 · 가져오기] 탭에서 구간별 스킬·장비 체크리스트를 바로 볼 수 있습니다.',
+      '- 막이 넘어갈 때마다 저항 페널티가 커지므로, 상인에게 이동 속도 장화와 저항 반지를 수시로 확인하세요.',
+    ].join('\n');
+  } else if (/치명타|치확|치피|\bcrit\b/i.test(q) && !/패시브\s*노드|보조\s*젬/.test(q)) {
+    markdown = [
+      '**치명타 확률 · 피해 올리는 핵심 순서**',
+      '1. **무기 기본 치명타 확률이 1순위:** 무기에 붙은 `+X% 치명타 명중 확률`은 합연산으로 기본 치확을 올려줘 모든 치확 증가의 곱연산 기준이 됩니다.',
+      '2. **치명타 확률 증가 + 치명타 피해 보너스 균형:** 투구·목걸이·반지·주얼에서 치확과 치피를 함께 챙기세요.',
+      '3. **보조 젬 활용:** `초임계 치명타`·`불가피한 치명타` 등 치명타 보조 젬을 [내 빌드 > 스킬]에서 비교해 보세요.',
+    ].join('\n');
   } else if (store.pob2Report?.calculation.completeDpsAvailable === false) {
     if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
       await explainDeaths();
-    } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영/.test(q)) {
+    } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영|세케마|심연|바알/.test(q)) {
       await explainCheatsheet();
+    } else if (/정신력|spirit/i.test(q)) {
+      const bd = await runTool('get_calcs_breakdown', { section: 'all' });
+      markdown = [
+        `**정신력 점검 (${store.pob2State.buildName})**`,
+        `- ${bd.summaryKo}`,
+        '- 1막·3막 캠페인 영구 정신력 보상을 모두 챙겼는지 [캠페인 · 맵핑 · 사망] 탭에서 확인하고, 갑옷·목걸이·셉터의 `+정신력` 옵션을 우선 확보하세요.',
+      ].join('\n');
+    } else if (/무기|장비|갑옷|투구|장갑|신발|반지|목걸이|허리띠/.test(q) && /추천|써야|업그레이드|교체|바꾸/.test(q)) {
+      markdown = [
+        '**장비 · 무기 업그레이드 추천 안내**',
+        '- 좌측 **장비 쇼핑** 탭에서 예산을 입력하면 현재 빌드 기준으로 가장 효율 좋은 교체 부위와 **공식 거래소 바로가기 검색 링크**를 자동으로 만들어 줍니다.',
+        '- 원하는 예산과 함께 `"5디바인으로 무기 맞춰줘"`처럼 물어보시면 바로 맞춤 검색 링크를 뽑아 드립니다.',
+      ].join('\n');
     } else if (/생명력|저항|\blife\b|resist/i.test(q) && !/방어도|회피|보호막|룬\s*수호/.test(q)) {
       markdown = (await runTool('get_calcs_breakdown', { section: /저항|resist/i.test(q) ? 'resists' : 'life' })).summaryKo;
     } else if (/방어|방어도|회피|보호막|룬\s*수호|최대\s*피격|생존|ehp|defen[cs]e/i.test(q)) {
@@ -360,7 +572,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       const scope = unlinked ? '연결된 보조 젬 효과를 제외했습니다.'
         : metric.scope === 'raw_weapon_physical_dps' ? '스킬 계수와 보조 젬 효과를 제외했습니다.' : '';
       markdown = [
-        result.summaryKo + (usedBrutality ? ' (Brutality I 적용)' : ''),
+        result.summaryKo + (usedBrutality ? ' (잔혹 I 적용)' : ''),
         split,
         base !== null ? `활성 스킬의 검증된 기본 적중 계수는 ${base}%입니다.` : '',
         result.data && typeof result.data === 'object' && 'spellIntrinsic' in result.data && result.data.spellIntrinsic
@@ -381,7 +593,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
     markdown = result.summaryKo;
     if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
-  } else if (/(?:무기\s*(?:i{1,2}|1|2)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
+  } else if (/(?:무기\s*세트\s*(?:i{1,2}|1|2)?|무기\s*(?:i{1,2}|1|2)(?:\b|만|쪽|은|는|을|를)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
     const onlySet2 = /(?:ii|2)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:ii|2)(?:는|을|를)?\s*(?:보스|수정|강화|최적)/i.test(q);
     const onlySet1 = /(?:^|\s)(?:i|1)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:i|1)(?:은|는|을|를)?\s*(?:맵|수정|강화|최적)/i.test(q) && !onlySet2;
     const scope = onlySet2 ? 'set2' : onlySet1 ? 'set1' : 'both';
@@ -650,96 +862,6 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
             '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
           ].join('\n');
-  } else if (/새\s*빌드|빌드\s*상담|상담\s*폼|추천\s*빌드\s*고르|스타터\s*추천/.test(q)) {
-    const presetRes = await runTool('search_gems_and_gear', { kind: 'preset', query: '', limit: 6 });
-    const presets = Array.isArray(presetRes.data) ? (presetRes.data as Array<{ id: string; nameKo: string }>) : [];
-    const formEnv: A2uiEnvelope = {
-      protocolVersion: '1.0',
-      agent_to_renderer: {
-        type: 'createSurface',
-        surfaceId: `consult-form-${Date.now()}`,
-        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
-        dataModel: {
-          goal: '매핑+보스 밸런스',
-          defense: '에너지 보호막 + 회피',
-          budgetEx: 80,
-          playstyle: '원거리 주문/투사체',
-        },
-        components: [
-          {
-            id: 'root',
-            componentType: 'Card',
-            properties: {
-              title: 'PoE 2 1.0 맞춤 빌드 상담 폼',
-              subtitle: '조건을 선택하면 실측 계산기 기반으로 패시브·장비·스킬 변경안을 제안합니다.',
-              badge: 'A2UI v1.0',
-              tone: 'gold',
-            },
-            children: ['form_col'],
-          },
-          {
-            id: 'form_col',
-            componentType: 'Column',
-            properties: { gap: 10 },
-            children: ['goal_chips', 'def_chips', 'budget_slider', 'submit_row'],
-          },
-          {
-            id: 'goal_chips',
-            componentType: 'ChoiceChips',
-            properties: {
-              label: '주력 콘텐츠 목표',
-              value: '@path:/goal',
-              options: ['고속 맵핑', '매핑+보스 밸런스', '피나클 보스 특화', '1.0 정복자 요새 파밍'],
-            },
-          },
-          {
-            id: 'def_chips',
-            componentType: 'ChoiceChips',
-            properties: {
-              label: '선호 방어 계층',
-              value: '@path:/defense',
-              options: ['생명력 + 방어도', '에너지 보호막 + 회피', 'CI (카오스 면역 ES)', '룬 수호 + 굴절'],
-            },
-          },
-          {
-            id: 'budget_slider',
-            componentType: 'Slider',
-            properties: {
-              label: '목표 예산 (엑잘티드 오브)',
-              value: '@path:/budgetEx',
-              min: 10,
-              max: 500,
-              step: 10,
-              unit: ' Ex',
-            },
-          },
-          {
-            id: 'submit_row',
-            componentType: 'Row',
-            properties: { gap: 8, justify: 'flex-end' },
-            children: ['submit_btn'],
-          },
-          {
-            id: 'submit_btn',
-            componentType: 'Button',
-            properties: {
-              label: '이 조건으로 빌드 제안 받기',
-              variant: 'primary',
-              '@call': {
-                function: 'submitFormReply',
-                arguments: {
-                  goal: '@path:/goal',
-                  defense: '@path:/defense',
-                  budgetEx: '@path:/budgetEx',
-                },
-              },
-            },
-          },
-        ],
-      },
-    };
-    await runTool('render_a2ui_surface', { envelopes: [formEnv] });
-    markdown = `현재 앱에 내장된 1.0 스타터 프리셋 **${presets.length}종**과 실시간 계산기를 바탕으로 맞춤 빌드를 설계할 수 있습니다.\n\n아래 **A2UI 상담 카드**에서 목표·방어 계층·예산을 선택한 뒤 버튼을 누르면, 해당 조건에 맞춘 패시브·장비 제안을 바로 시뮬레이션해 드립니다.`;
   } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
     await explainDeaths();
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
@@ -1405,7 +1527,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       `- **보강 내역:** ${repairNotesKo.join(' · ') || '핵심 생존 노드 보강'}`,
       '- 아래 **Before/After 비교 카드**에서 원소 저항·물리 최대 피격·EHP 상승치를 확인한 뒤 적용하세요.',
     ].join('\n');
-  } else if (/거래|매물|업그레이드|trade|가중치|장비\s*추천/.test(q)) {
+  } else if (/거래|매물|업그레이드|trade|가중치|장비\s*추천|(?:무기|갑옷|투구|장갑|신발|반지|목걸이|허리띠).*(?:추천|써야|고르)/.test(q)) {
     const slotId = /무기|weapon|지팡이|마법봉|활/.test(q)
       ? 'weapon'
       : /갑옷|body|갑주/.test(q)

@@ -188,8 +188,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             type="button"
             className="btn btn-sm"
             onClick={() => {
-              store.setActiveView('cheatsheet');
-              void store.toggleCompactHud();
+              void store.toggleCompactHud('cheatsheet');
             }}
           >
             <NotebookText size={13} />

@@ -494,8 +494,12 @@ export function CraftEmulatorPanel({
             type="button"
             className="btn btn-sm"
             onClick={async () => {
-              await writeClipboard(raw);
-              setCopied(true);
+              const ok = await writeClipboard(raw);
+              if (ok) {
+                setCopied(true);
+              } else {
+                store.pushToast('crimson', '클립보드 복사 실패', '아래 PoB2 아이템 원문 상자에서 직접 선택해 복사하세요.');
+              }
             }}
           >
             {copied ? '원문 복사됨' : '아이템 원문 복사'}
@@ -605,8 +609,8 @@ export function CraftEmulatorPanel({
                     <strong>{imp.label}</strong>
                     <small>
                       {RARITY_KO[imp.item.rarity]} · 옵션 {imp.item.mods.length}개 · 누적{' '}
-                      {fmtNum(impSpend.totalEx)} Ex
-                      {impSpend.divineCount !== null ? ` (${fmtNum(impSpend.divineCount)} Div)` : ''}
+                      {fmtNum(impSpend.totalEx)} 엑잘
+                      {impSpend.divineCount !== null ? ` (${fmtNum(impSpend.divineCount)} 디바인)` : ''}
                     </small>
                     {modBrief && <small className="craft-mod">{modBrief}</small>}
                   </div>

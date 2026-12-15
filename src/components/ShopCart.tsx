@@ -327,7 +327,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         paretoBundle,
       } : null);
       setSearchSummary(best
-        ? `${pobNativeAvailable ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} Ex` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
+        ? `${pobNativeAvailable ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} 엑잘` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
         : `예산과 조건을 만족하는 조합이 없습니다. ${result.evaluated.toLocaleString()}개 조합 확인.`);
     } catch (error) {
       if (generation !== searchGeneration.current) return;
@@ -347,10 +347,10 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
   }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);
 
   return (
-    <section className="panel" aria-label="AI 상점 장바구니">
+    <section className="panel" aria-label="장비 쇼핑 장바구니">
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <h2 className="panel-title"><ShoppingCart size={15} style={{ marginRight: 6, verticalAlign: -3 }} />AI 상점 장바구니</h2>
+          <h2 className="panel-title"><ShoppingCart size={15} style={{ marginRight: 6, verticalAlign: -3 }} />장비 쇼핑 장바구니</h2>
           <div style={{ marginTop: 3, fontSize: 11.5, color: 'var(--text-muted)' }}>
             {store.selectedLeague} 실제 호가 · {store.pob2State?.patchMode === '1.0' ? '1.0' : store.pob2State?.patchMode ?? '현재'} 장비 슬롯 기준
           </div>
@@ -389,17 +389,17 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
           </label>
           <label className="calc-field">가격 단위
             <select className="select" value={currency} aria-label="장바구니 가격 단위" onChange={(event) => setCurrency(event.target.value as ShopCartCurrency)}>
-              <option value="ex">Exalted</option><option value="divine">Divine</option>
+              <option value="ex">엑잘</option><option value="divine">디바인</option>
             </select>
           </label>
           <button type="button" className="btn btn-primary" onClick={handleSave}>실제 매물 저장</button>
         </div>
         {currency === 'divine' && convertedPrice !== null && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-          호가 환산 · {priceAmount || 0} Divine × {effectiveRate?.toLocaleString()} = {convertedPrice.toLocaleString()} Ex
+          호가 환산 · {priceAmount || 0} 디바인 × {effectiveRate?.toLocaleString()} = {convertedPrice.toLocaleString()} 엑잘
         </div>}
         {errorKo && <div role="alert" style={{ color: '#f39595', fontSize: 12 }}>{errorKo}</div>}
 
-        {priced.length !== leagueListings.length && <p role="status">환산할 수 없는 Div 매물은 조합에서 제외됩니다. 위에서 환율을 입력하세요.</p>}
+        {priced.length !== leagueListings.length && <p role="status">환산할 수 없는 디바인 매물은 조합에서 제외됩니다. 위에서 환율을 입력하세요.</p>}
         {leagueListings.length > 0 && <div className="table-x-scroll">
           <table className="data-table compact">
             <thead><tr><th>실제 매물</th><th>부위</th><th className="right">호가</th><th aria-label="삭제" /></tr></thead>
@@ -407,8 +407,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
               <td className="cell-strong"><button className="btn btn-sm btn-ghost" type="button" onClick={() => setSelectedId(listing.id)}>{itemName(listing.rawText)}</button>{selected?.id === listing.id && <span className="tag tag-jade" style={{ marginLeft: 6 }}>비교 중</span>}</td>
               <td>{GEAR_SLOT_LABELS_KO[listing.slotId]}</td>
               <td className="right num nowrap">
-                {listing.priceDivine && <small>{listing.priceDivine} Div · </small>}
-                {priced.find(item => item.id === listing.id)?.priceEx.toLocaleString() ?? '—'} Ex
+                {listing.priceDivine && <small>{listing.priceDivine} 디바인 · </small>}
+                {priced.find(item => item.id === listing.id)?.priceEx.toLocaleString() ?? '—'} 엑잘
               </td>
               <td className="right"><button type="button" className="btn btn-sm" aria-label={`${itemName(listing.rawText)} 삭제`} onClick={(event) => {
                 event.stopPropagation();
@@ -445,9 +445,9 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div>
-              <div className="cell-strong">예산 조합 · {budgetEx === null ? '예산 미지정' : `${budgetEx.toLocaleString()} Ex`} · {OBJECTIVE_KO[objective]}</div>
+              <div className="cell-strong">예산 조합 · {budgetEx === null ? '예산 미지정' : `${budgetEx.toLocaleString()} 엑잘`} · {OBJECTIVE_KO[objective]}</div>
               <div style={{ marginTop: 3, color: 'var(--text-muted)', fontSize: 11.5 }}>
-                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '표시 옵션 점수는 현재 장비와 비교해 각 옵션의 증감 폭을 로그로 환산한 뒤 합한 값입니다. DPS/EHP로 환산하지 않습니다. 장착 가능 여부와 저항 충족은 직접 확인하세요.'}
+                {completeBuild ? '0.5 간이 추정 · 장비를 그대로 유지하는 경우도 비교합니다.' : '현재 장비와 비교해 높아진 옵션 수치를 합산한 참고 점수입니다. DPS/EHP로 환산하지 않습니다. 장착 가능 여부와 저항 충족은 직접 확인하세요.'}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -464,7 +464,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             <div className="table-x-scroll"><table className="data-table compact">
               <thead><tr><th>{completeResult.engine} 1순위</th><th className="right">현재</th><th className="right">조합 후</th><th className="right">차이</th></tr></thead>
               <tbody>
-                <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} Ex</td><td /><td /><td /></tr>
+                <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} 엑잘</td><td /><td /><td /></tr>
                 {([
                   ['dps', 'DPS', ''],
                   ['ehp', 'EHP', ''],
@@ -479,7 +479,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             </table></div>
             {completeResult.paretoBundle && completeResult.paretoBundle.items.length > 0 && (
               <div className="sub-card" style={{ padding: 8, fontSize: 12 }}>
-                <strong>예산 맞춤 추천 조합</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} Ex · 잔여 {completeResult.paretoBundle.remainingBudgetEx} Ex):{' '}
+                <strong>예산 맞춤 추천 조합</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} 엑잘 · 잔여 {completeResult.paretoBundle.remainingBudgetEx} 엑잘):{' '}
                 {completeResult.paretoBundle.items.map((item) => `${GEAR_SLOT_LABELS_KO[item.slotId]} ${item.nameKo}`).join(' + ')}
               </div>
             )}
@@ -489,14 +489,14 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             <thead><tr><th>부분 빌드 후보</th><th>실제 매물</th><th className="right">합계</th><th className="right">표시 옵션 점수</th><th className="right">증가한 수치</th></tr></thead>
             <tbody>{partialCombinations.map((combo, index) => <tr key={combo.picks.map((pick) => pick.listingId).join('|')}>
               <td className="cell-strong">#{index + 1}</td><td>{combo.picks.map((pick) => itemName(leagueListings.find((row) => row.id === pick.listingId)?.rawText ?? '')).join(' + ')}</td>
-              <td className="right num nowrap">{combo.costEx.toLocaleString()} Ex</td>
+              <td className="right num nowrap">{combo.costEx.toLocaleString()} 엑잘</td>
               <td className="right num">{combo.rawDeltaScore.toFixed(3)}</td><td className="right num">{combo.positiveRawDeltas}개</td>
             </tr>)}</tbody>
           </table></div>}
           {leagueListings.length === 0 && (
             <div className="empty-state-box">
               <strong>아직 장바구니에 비교할 매물이 없습니다</strong>
-              <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, 실시간 매물 검색에서 &quot;담기&quot; 버튼을 눌러 후보를 추가하세요.</span>
+              <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, [빌드 → 거래 · 업그레이드]의 실시간 매물 검색에서 &quot;담기&quot; 버튼으로 후보를 추가하세요.</span>
             </div>
           )}
           {!completeBuild && leagueListings.length > 0 && partialCombinations?.length === 0 && (

@@ -31,6 +31,8 @@ export type ClassifiedInputKind =
   | 'external_guide_url'
   | 'maxroll_planner_url'
   | 'external_filter_site'
+  | 'external_community_url'
+  | 'external_trade_url'
   | 'pobb_or_share_url'
   | 'official_build'
   | 'official_character_json'
@@ -45,48 +47,156 @@ export interface ClassifiedInput {
   labelKo: string;
   extractedUrl?: string;
   hints?: GuideUrlHints;
+  actionGuideKo?: string;
 }
 
 const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 
-const KNOWN_SITE_HOST_RE =
-  /^(?:www\.)?(?:mobalytics\.gg|maxroll\.gg|planners\.maxroll\.gg|poe\.ninja|poe2\.ninja|poe2db\.tw|pobb\.in|pob\.party|pobarchives\.com|pob\.cool|pastebin\.com|gist\.githubusercontent\.com|raw\.githubusercontent\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|pathofexile2\.wiki\.fextralife\.com|poe2\.inven\.co\.kr|pathofexile\.com|filterblade\.xyz|poe2filter\.com)\//i;
+const KNOWN_SITE_HOSTS_PATTERN =
+  '(?:www\\.|m\\.|app\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|pobb\\.in|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|filterblade\\.xyz|poe2filter\\.com)';
+
+const KNOWN_SITE_HOST_RE = new RegExp(`^${KNOWN_SITE_HOSTS_PATTERN}(?:/|$)`, 'i');
+
+const ASCII_SLUG_HOST_RE =
+  /^https?:\/\/(?:www\.|app\.)?(?:pobb\.in|maxroll\.gg|planners\.maxroll\.gg|mobalytics\.gg|poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pob\.cool|pobarchives\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|filterblade\.xyz|poe2filter\.com)\b/i;
+
+function trimExtractedUrl(raw: string): string {
+  let url = raw.trim();
+  // Strip glued Korean particles/text after ASCII-only slug hosts (e.g. "https://pobb.in/AbCd12링크입니다")
+  if (ASCII_SLUG_HOST_RE.test(url)) {
+    const koIdx = url.search(/[\uAC00-\uD7A3\u3131-\u318E]/);
+    if (koIdx > 0) url = url.slice(0, koIdx);
+  }
+  // Strip trailing sentence punctuation & CJK brackets while preserving balanced (...) in URLs like Spark_(Support)
+  url = url.replace(/[,.!?;:'"」』】》〉〕”’。、…<>]+$/, '');
+  while (url.endsWith(')')) {
+    const opens = (url.match(/\(/g) ?? []).length;
+    const closes = (url.match(/\)/g) ?? []).length;
+    if (closes > opens) {
+      url = url.slice(0, -1).replace(/[,.!?;:'"」』】》〉〕”’。、…<>]+$/, '');
+    } else {
+      break;
+    }
+  }
+  return url;
+}
 
 /**
- * Extracts a clean URL even when pasted inside Korean sentences, Discord `<url>`,
- * Markdown `[label](url)`, or YouTube descriptions with trailing punctuation.
+ * Extracts all candidate URLs from chat text, Discord `<url>`, Markdown `[label](url)`,
+ * or full YouTube descriptions (up to 6,000 chars).
  */
-export function extractFirstUrlFromText(rawInput: string): string | null {
+export function extractAllUrlsFromText(rawInput: string, maxChars = 6000): string[] {
   const cleaned = rawInput.replace(/^\uFEFF/, '').trim();
-  if (!cleaned) return null;
+  if (!cleaned) return [];
 
-  // Bare single-token known host without scheme
+  const found: string[] = [];
+  const add = (candidate: string) => {
+    const u = trimExtractedUrl(candidate);
+    if (u.length >= 8 && !found.includes(u)) found.push(u);
+  };
+
   if (!/\s/.test(cleaned) && KNOWN_SITE_HOST_RE.test(cleaned)) {
-    return `https://${cleaned}`;
+    add(`https://${cleaned}`);
+    return found;
   }
 
-  // Markdown link [label](https://...)
-  const mdMatch = /\[[^\]]{0,200}\]\((https?:\/\/[^\s)<>]{4,2048})\)/i.exec(cleaned);
-  if (mdMatch?.[1]) {
-    return mdMatch[1].replace(/[),.!?;:'"]+$/, '');
+  const slice = cleaned.slice(0, maxChars);
+
+  // Markdown links [label](https://...) — supports 1 level of balanced parens inside URL
+  for (const m of slice.matchAll(/\[[^\]]{0,200}\]\((https?:\/\/(?:[^\s()<>]+|\([^\s()<>]*\)){4,2048})\)/gi)) {
+    if (m[1]) add(m[1]);
   }
 
-  // Explicit http(s):// URL anywhere in short text (up to 800 chars, e.g. chat/YouTube snippet)
-  if (cleaned.length <= 800) {
-    const urlMatch = /(?:https?:\/\/|wraeclast:\/\/)[^\s<>()[\]"']{4,2048}/i.exec(cleaned);
-    if (urlMatch?.[0]) {
-      return urlMatch[0].replace(/[),.!?;:'"]+$/, '');
-    }
-    // Bare known host embedded in a sentence ("이 빌드 어때요? pobb.in/AbCd1234")
-    const bareMatch =
-      /\b((?:www\.)?(?:mobalytics\.gg|maxroll\.gg|poe\.ninja|poe2\.ninja|poe2db\.tw|pobb\.in|pob\.party|pobarchives\.com|pob\.cool|pastebin\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poeplanner\.com|poe2\.inven\.co\.kr|filterblade\.xyz|poe2filter\.com)\/[^\s<>()[\]"']{1,1024})/i.exec(
-        cleaned,
-      );
-    if (bareMatch?.[1]) {
-      return `https://${bareMatch[1].replace(/[),.!?;:'"]+$/, '')}`;
-    }
+  // Explicit http(s):// or wraeclast:// URLs (keeps balanced parens like poe2db.tw/us/Spark_(Support))
+  for (const m of slice.matchAll(/(?:https?:\/\/|wraeclast:\/\/)(?:[^\s<>()[\]"'」』】》〉〕”’。、]+|\([^\s<>()[\]"']*\)){4,2048}/gi)) {
+    if (m[0]) add(m[0]);
+  }
+
+  // Bare known host embedded in a sentence ("이 빌드 어때요? pobb.in/AbCd1234")
+  const bareRe = new RegExp(`\\b(${KNOWN_SITE_HOSTS_PATTERN}\\/[^\\s<>()[\\]"'」』】》〉〕”’。、]{1,1024})`, 'gi');
+  for (const m of slice.matchAll(bareRe)) {
+    if (m[1]) add(`https://${m[1]}`);
+  }
+
+  return found;
+}
+
+function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.replace(/^http:\/\//i, 'https://'));
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|old)\./, '');
+  const pathLower = parsed.pathname.toLowerCase();
+
+  if (host === 'youtube.com' || host === 'youtu.be') {
+    return {
+      kind: 'external_community_url',
+      labelKo: '유튜브 영상 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '유튜브 영상의 "더보기(설명란)" 글 전체를 복사해 여기에 붙여넣으면, 안에 들어 있는 Mobalytics · Maxroll · pobb.in 빌드 링크를 자동으로 꺼내 열어드립니다.',
+    };
+  }
+  if (
+    host === 'gall.dcinside.com' ||
+    host === 'dcinside.com' ||
+    host === 'arca.live' ||
+    host === 'fmkorea.com' ||
+    host === 'reddit.com' ||
+    host === 'cafe.naver.com'
+  ) {
+    const labelMap: Record<string, string> = {
+      'gall.dcinside.com': '디시인사이드 게시글',
+      'dcinside.com': '디시인사이드 게시글',
+      'arca.live': '아카라이브 게시글',
+      'fmkorea.com': '에펨코리아 게시글',
+      'reddit.com': 'Reddit 게시글',
+      'cafe.naver.com': '네이버 카페 게시글',
+    };
+    return {
+      kind: 'external_community_url',
+      labelKo: labelMap[host] ?? '커뮤니티 게시글 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '커뮤니티 게시글은 자동 수집이 제한되어 있습니다. 글 본문에서 Ctrl+A → Ctrl+C 후 붙여넣거나, 글 안의 Mobalytics·Maxroll·pobb.in 주소를 복사해 넣어 주세요.',
+    };
+  }
+  if (
+    host === 'poe2scout.com' ||
+    host === 'poe.game.daum.net' ||
+    ((host === 'pathofexile.com' || host === 'poe.kakaogames.com') && pathLower.includes('trade')) ||
+    ((host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') && pathLower.includes('trade'))
+  ) {
+    return {
+      kind: 'external_trade_url',
+      labelKo: host === 'poe2scout.com' ? 'PoE2Scout 시세 링크' : 'PoE 2 공식 거래소 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '거래소·시세 페이지는 브라우저에서 바로 열 수 있습니다. 인게임 아이템 비교는 게임에서 Ctrl+C 복사 후 여기에 Ctrl+V 하시면 됩니다.',
+    };
   }
   return null;
+}
+
+/**
+ * Extracts the best PoE 2 build/guide/planner/filter URL from text (even when preceded by YouTube/Twitch/sponsor links).
+ */
+export function extractFirstUrlFromText(rawInput: string): string | null {
+  const urls = extractAllUrlsFromText(rawInput);
+  if (urls.length === 0) return null;
+  if (urls.length === 1) return urls[0];
+
+  // Prioritize actionable PoE 2 direct PoB / Maxroll planner / guide / filter URLs over YouTube/social links
+  for (const u of urls) {
+    if (normalizeDirectRawBuildUrl(u) || normalizePobbInRawUrl(u) || parsePublicShareUrl(u)) return u;
+  }
+  for (const u of urls) {
+    if (extractGuideUrlHintsDirect(u)) return u;
+  }
+  return urls[0];
 }
 
 function titleFromSlug(slug: string): string {
@@ -103,12 +213,7 @@ function titleFromSlug(slug: string): string {
     .join(' ');
 }
 
-/**
- * Extracts site identity, Mobalytics/Maxroll variant ID, weapon set, Maxroll planner JSON URL,
- * and slug title from any pasted external PoE 2 build/guide/planner/filter URL.
- */
-export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
-  const extracted = extractFirstUrlFromText(rawInput) ?? rawInput.replace(/^\uFEFF/, '').trim();
+function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
   if (!extracted || /\s/.test(extracted) || extracted.length > 2048) return null;
 
   let candidate = extracted;
@@ -143,7 +248,7 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
     hostLabel = host === 'filterblade.xyz' ? 'FilterBlade' : 'PoE2Filter';
     allowed = true;
     isFilterSite = true;
-  } else if (host === 'mobalytics.gg') {
+  } else if (host === 'mobalytics.gg' || host === 'app.mobalytics.gg') {
     hostLabel = 'Mobalytics';
     allowed =
       (f === 'poe-2' && segments.length >= 2) ||
@@ -170,7 +275,7 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
   } else if (host === 'poe2.ninja') {
     hostLabel = 'poe2.ninja';
     allowed = (f === 'builds' || f === 'pob') && segments.length >= 2;
-  } else if (host === 'poe2db.tw') {
+  } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     hostLabel = 'PoE2DB';
     allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || f === 'builds' || f === 'passive-skill-tree');
   } else if (host === 'poe-vault.com') {
@@ -184,13 +289,16 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
     allowed = (f === 'builds' || f === 'build') && segments.length >= 2;
   } else if (host === 'poeplanner.com') {
     hostLabel = 'PoE Planner';
-    allowed = segments.length >= 1;
+    allowed = (f === 'poe2' || f === 'b') && segments.length >= 2;
   } else if (host === 'pathofexile2.wiki.fextralife.com') {
     hostLabel = 'Fextralife';
-    allowed = segments.length >= 1;
+    allowed = segments.length === 1 && /build/i.test(segments[0]);
   } else if (host === 'poe2.inven.co.kr') {
     hostLabel = 'PoE 2 인벤';
     allowed = (f === 'dataninfo' || f === 'board') && segments.length >= 2;
+  } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
+    hostLabel = 'PoE 2 인벤';
+    allowed = f === 'board' && s === 'poe2' && segments.length >= 3;
   } else if (host === 'pathofexile.com') {
     hostLabel = 'PoE 공식 포럼';
     allowed = f === 'forum' && s === 'view-thread' && segments.length >= 3 && /^\d+$/.test(segments[2]);
@@ -224,7 +332,8 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
   const lastSeg = segments[segments.length - 1] ?? '';
   const slugTitle =
     lastSeg && !/^(?:builds|build-guides|poe-2|poe2|planner|pob|\d+)$/i.test(lastSeg) ? titleFromSlug(lastSeg) : undefined;
-  const normalizedUrl = `${parsed.origin}${parsed.pathname}`;
+  const keepInvenQuery = host === 'poe2.inven.co.kr' && f === 'dataninfo' && parsed.search;
+  const normalizedUrl = keepInvenQuery ? `${parsed.origin}${parsed.pathname}${parsed.search}` : `${parsed.origin}${parsed.pathname}`;
 
   return {
     isSupportedGuideUrl: true,
@@ -239,12 +348,22 @@ export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
 }
 
 /**
+ * Extracts site identity, Mobalytics/Maxroll variant ID, weapon set, Maxroll planner JSON URL,
+ * and slug title from any pasted external PoE 2 build/guide/planner/filter URL.
+ */
+export function extractGuideUrlHints(rawInput: string): GuideUrlHints | null {
+  const extracted = extractFirstUrlFromText(rawInput) ?? rawInput.replace(/^\uFEFF/, '').trim();
+  return extractGuideUrlHintsDirect(extracted);
+}
+
+/**
  * Classifies any dropped file or pasted text/URL so non-technical players
  * never have to pick between .build, XML, WLP2, JSON, pobb.in, Mobalytics, Maxroll, or .filter.
  */
 export function classifyDroppedOrPastedInput(input: { text: string; fileName?: string }): ClassifiedInput {
   const trimmed = input.text.replace(/^\uFEFF/, '').trim();
-  const ext = (input.fileName ?? '').toLowerCase().split('.').pop() ?? '';
+  const rawName = (input.fileName ?? '').trim().toLowerCase();
+  const ext = rawName.includes('.') ? rawName.split('.').pop() ?? '' : '';
 
   if (ext === 'filter') {
     return { kind: 'loot_filter', labelKo: '아이템 필터 (.filter)' };
@@ -258,7 +377,7 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
 
   if (!trimmed) return { kind: 'unknown', labelKo: '알 수 없는 입력' };
 
-  // Extract a URL even if surrounded by Korean chat text, Discord `<...>`, or Markdown `[...](...)`.
+  // Extract a URL even if surrounded by Korean chat text, Discord `<...>`, Markdown `[...](...)`, or YouTube descriptions.
   const extractedUrl = extractFirstUrlFromText(trimmed);
   if (extractedUrl) {
     const directRaw = normalizeDirectRawBuildUrl(extractedUrl);
@@ -268,7 +387,7 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
     if (normalizePobbInRawUrl(extractedUrl) || parsePublicShareUrl(extractedUrl)) {
       return { kind: 'pobb_or_share_url', labelKo: 'pobb.in · 공유 링크', extractedUrl };
     }
-    const guideHints = extractGuideUrlHints(extractedUrl);
+    const guideHints = extractGuideUrlHintsDirect(extractedUrl);
     if (guideHints) {
       if (guideHints.isFilterSite) {
         return {
@@ -292,6 +411,11 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
         extractedUrl,
         hints: guideHints,
       };
+    }
+    // Single-line / short community or trade URLs get actionable Korean guidance instead of dead `unknown`
+    if (trimmed.length <= 400) {
+      const communityOrTrade = classifyCommunityOrTradeUrl(extractedUrl);
+      if (communityOrTrade) return communityOrTrade;
     }
   }
 
@@ -333,16 +457,22 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
   }
 
   if (
-    /(?:^|\n)\s*(?:Show|Hide)\s*(?:\n|$)/.test(trimmed) &&
+    /(?:^|\n)\s*(?:Show|Hide|Minimal)\s*(?:#[^\n]*)?(?:\r?\n|$)/.test(trimmed) &&
     /(?:Class|BaseType|Rarity|ItemLevel)\b/.test(trimmed)
   ) {
     return { kind: 'loot_filter', labelKo: '아이템 필터 텍스트' };
   }
 
-  // PoB2 base64-encoded zlib code (supports line-wrapped copies from Discord/Pastebin).
+  // PoB2 base64-encoded zlib code (supports line-wrapped copies and short notes like "와글 빌드\neJzt...")
   const compactToken = trimmed.replace(/\s+/g, '');
   if (compactToken.length >= 48 && /^[A-Za-z0-9+/_-]{48,}={0,2}$/.test(compactToken) && !trimmed.includes(': ')) {
     return { kind: 'pob2_code_or_xml', labelKo: 'PoB2 공유 코드' };
+  }
+  if (trimmed.length <= 60000) {
+    const embeddedCode = /\b(?:WLP2:[A-Za-z0-9+/=_-]{40,}|eJ[A-Za-z0-9+/_-]{60,}={0,2})\b/i.exec(trimmed);
+    if (embeddedCode?.[0]) {
+      return { kind: 'pob2_code_or_xml', labelKo: 'PoB2 공유 코드', extractedUrl: embeddedCode[0] };
+    }
   }
 
   if (trimmed.length >= 40 && (trimmed.includes('\n') || /<html|<body|<article|__NEXT_DATA__/i.test(trimmed))) {
@@ -350,6 +480,24 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
   }
 
   return { kind: 'unknown', labelKo: '알 수 없는 형식' };
+}
+
+const ASCENDANCY_TO_CLASS: Record<string, string> = {
+  stormweaver: 'Sorceress', chronomancer: 'Sorceress',
+  bloodmage: 'Witch', infernalist: 'Witch', lich: 'Witch',
+  deadeye: 'Ranger', pathfinder: 'Ranger',
+  amazon: 'Huntress', ritualist: 'Huntress',
+  invoker: 'Monk', acolyteofchayula: 'Monk',
+  witchhunter: 'Mercenary', gemlinglegionnaire: 'Mercenary', tactician: 'Mercenary',
+  titan: 'Warrior', warbringer: 'Warrior', smithofkitava: 'Warrior',
+  shaman: 'Druid', oracle: 'Druid',
+  infiltrator: 'Shadow', assassin: 'Shadow',
+  masteratarms: 'Duelist', knight: 'Duelist',
+};
+
+function inferClassFromAscendancy(ascendancy: string): string {
+  const key = ascendancy.toLowerCase().replace(/[^a-z]/g, '');
+  return ASCENDANCY_TO_CLASS[key] ?? '';
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -531,7 +679,7 @@ export function parseOfficialBuildJsonTolerant(
   const author = typeof parsed.author === 'string' ? parsed.author : undefined;
   const link = typeof parsed.link === 'string' ? parsed.link : undefined;
   const ascendancy = typeof parsed.ascendancy === 'string' ? parsed.ascendancy : '';
-  const className = typeof parsed.class === 'string' ? parsed.class : '';
+  const className = (typeof parsed.class === 'string' && parsed.class.trim()) || inferClassFromAscendancy(ascendancy);
 
   const preservedIntervals: OfficialBuildGuide['level_intervals'] = [];
   if (Array.isArray(parsed.level_intervals)) {
@@ -619,11 +767,9 @@ export function needsRelease10BundleForOfficialBuild(guide: OfficialBuildGuide):
 
 const INVENTORY_TO_GEAR_SLOT: Record<string, GearSlotId> = {
   weapon1: 'weapon',
-  weapon2: 'weapon',
   weapon: 'weapon',
   mainhand: 'weapon',
   offhand1: 'offhand',
-  offhand2: 'offhand',
   offhand: 'offhand',
   shield: 'offhand',
   shield1: 'offhand',
@@ -1006,16 +1152,23 @@ export function parseMaxrollPlannerJson(raw: string, fallbackTitle?: string, var
     payload = root.data;
   }
 
-  // If payload already resembles a GGG `.build` object, delegate directly.
-  const direct = parseOfficialBuildJsonTolerant(JSON.stringify(payload), fallbackTitle);
-  if (direct && ((direct.guide.passives?.length ?? 0) > 0 || (direct.guide.skills?.length ?? 0) > 0)) {
-    return direct;
+  // Extract profiles array FIRST when present (Maxroll PoE2 planner format: { name, profiles: [{ name, class, ascendancy, passives, skills, items }] })
+  const profiles = Array.isArray(payload.profiles) ? payload.profiles.filter(isRecord) : [];
+  if (profiles.length === 0) {
+    const direct = parseOfficialBuildJsonTolerant(JSON.stringify(payload), fallbackTitle);
+    if (direct && ((direct.guide.passives?.length ?? 0) > 0 || (direct.guide.skills?.length ?? 0) > 0)) {
+      return direct;
+    }
   }
 
-  // Extract profiles array (Maxroll PoE2 planner format: { name, profiles: [{ name, class, ascendancy, passives, skills, items }] })
-  const profiles = Array.isArray(payload.profiles) ? payload.profiles.filter(isRecord) : [];
-  const variantNeedle = (variantHint ?? '').toLowerCase().replace(/[-_]+/g, ' ');
+  const trimmedVariant = (variantHint ?? '').trim();
+  const variantNeedle = trimmedVariant.toLowerCase().replace(/[-_]+/g, ' ');
+  const numericProfile =
+    /^\d+$/.test(trimmedVariant) && Number(trimmedVariant) >= 1 && Number(trimmedVariant) <= profiles.length
+      ? profiles[Number(trimmedVariant) - 1]
+      : undefined;
   const activeProfile =
+    numericProfile ??
     (variantNeedle
       ? profiles.find((p) => String(p.name ?? p.id ?? '').toLowerCase().replace(/[-_]+/g, ' ').includes(variantNeedle))
       : undefined) ??
@@ -1070,6 +1223,22 @@ export function parseMaxrollPlannerJson(raw: string, fallbackTitle?: string, var
     }
   }
 
+  const inventorySlotsRaw: OfficialBuildInventorySlot[] = [];
+  const rawItems = activeProfile.items ?? payload.items;
+  if (isRecord(rawItems)) {
+    for (const [slotKey, val] of Object.entries(rawItems)) {
+      if (!isRecord(val)) continue;
+      const uniqueName = typeof val.uniqueName === 'string' ? val.uniqueName : typeof val.name === 'string' ? val.name : undefined;
+      const baseName = typeof val.baseType === 'string' ? val.baseType : typeof val.base === 'string' ? val.base : undefined;
+      const modLines = Array.isArray(val.mods) ? val.mods.filter((m): m is string => typeof m === 'string') : [];
+      inventorySlotsRaw.push({
+        inventory_id: slotKey,
+        ...(uniqueName ? { unique_name: uniqueName } : {}),
+        ...(baseName || modLines.length ? { additional_text: [baseName, ...modLines].filter(Boolean).join('\n') } : {}),
+      });
+    }
+  }
+
   return parseOfficialBuildJsonTolerant(
     JSON.stringify({
       name: title,
@@ -1083,6 +1252,7 @@ export function parseMaxrollPlannerJson(raw: string, fallbackTitle?: string, var
             : '',
       passives: passivesRaw,
       skills: skillsRaw,
+      ...(inventorySlotsRaw.length ? { inventory_slots: inventorySlotsRaw } : {}),
       description: typeof root.description === 'string' ? root.description : undefined,
     }),
     title,

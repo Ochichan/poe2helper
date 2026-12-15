@@ -97,7 +97,7 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
         </div>
         <div className="shop-inline">
           <button className="btn btn-primary" disabled={!url} onClick={() => void open()}>
-            <ExternalLink size={15} /> {korean ? '카카오' : '글로벌'} 거래소 열기{price && ` · 최대 ${price.amount} ${price.currency}`}
+            <ExternalLink size={15} /> {korean ? '카카오' : '글로벌'} 거래소 열기{price && ` · 최대 ${price.amount} ${price.currency === 'Ex' ? '엑잘' : '디바인'}`}
           </button>
           <button className="btn" disabled={!url} onClick={() => void copy()}><Copy size={14} /> 링크 복사</button>
         </div>
@@ -348,7 +348,7 @@ export function ShopView({ store }: { store: AppStore }) {
             </div>
           </details>
           {!budget && <span role="alert">{!validFloor ? '최소 원소 저항은 0~90%입니다.' : !validChaosFloor ? '최소 카오스 저항은 -60~90%입니다.' : '총예산을 0보다 크게 입력하세요. 최대 10억까지 가능합니다.'}</span>}
-          {currency === 'Div' && !divineRate && <span role="status">Div 검색은 가능합니다. 장바구니와 가이드 견적에는 환율이 필요합니다.</span>}
+          {currency === 'Div' && !divineRate && <span role="status">디바인 검색은 가능합니다. 장바구니와 가이드 견적에는 환율이 필요합니다.</span>}
         </div>
       </section>
       <nav className="page-tabbar" aria-label="상점 메뉴">
@@ -372,13 +372,19 @@ export function ShopView({ store }: { store: AppStore }) {
           ) : (
             <button
               type="button"
-              className="btn btn-sm"
-              disabled={!row || autoCollecting}
-              title="자동 매물 수집은 데스크톱 앱에서 지원됩니다. 웹에서는 아래 [거래소 열기]로 매물을 찾은 뒤 Ctrl+V로 장바구니에 담아 비교할 수 있습니다."
-              onClick={() => void handleAutoCollectTopThree()}
+              className="btn btn-sm btn-primary"
+              disabled={!row || !budget}
+              onClick={() => {
+                if (!row || !budget) return;
+                const targetPrice = useShare && share ? share : budget;
+                const tradeUrl = shopTradeUrl(selectedLeague, row, targetPrice, korean, true);
+                void openAllowedExternalUrl(tradeUrl).then((res) => {
+                  if (!res.ok) store.pushToast('crimson', '거래소 열기 실패', res.error ?? '브라우저에서 공홈 거래소를 열어 주세요.');
+                });
+              }}
             >
-              <Sparkles size={13} />
-              핵심 3부위 자동 수집 (데스크톱 앱)
+              <ExternalLink size={13} />
+              {korean ? '카카오' : '글로벌'} 공홈 거래소 열기
             </button>
           )}
           <button className="btn btn-sm btn-ghost" onClick={() => { store.setBuildSubTab('trade'); store.setActiveView('build'); }}>실시간 매물 순위 · 상세 비교</button>
@@ -407,7 +413,7 @@ export function ShopView({ store }: { store: AppStore }) {
                   <span className="num">{String(index + 1).padStart(2, '0')}</span>
                   <strong>{GEAR_SLOT_LABELS_KO[item.slot]}</strong>
                   <span>{useShare && shares.length === 3 && shares[index]
-                    ? <strong className="gold">{shares[index].amount} {currency} · </strong> : null}{item.reason}</span>
+                    ? <strong className="gold">{shares[index].amount} {currency === 'Ex' ? '엑잘' : '디바인'} · </strong> : null}{item.reason}</span>
                 </button>)}
               </div>
             </section>

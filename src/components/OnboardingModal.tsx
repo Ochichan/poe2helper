@@ -86,7 +86,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
         await store.setBuildPlannerDir(plannerDir);
       }
       if (logPath && !store.logWatchActive) {
-        await store.toggleLogWatcher();
+        await store.toggleLogWatcher(logPath);
       }
       if (logPath || plannerDir) {
         setDetectNote(

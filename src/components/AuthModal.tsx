@@ -216,7 +216,7 @@ export function AuthModal({ store }: AuthModalProps) {
               </>
             )}
 
-            <details className="sub-card" style={{ padding: '8px 10px' }}>
+            <details className="sub-card" open={isLocalDefaultServer} style={{ padding: '8px 10px' }}>
               <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <Server size={12} /> 파티 서버 주소 설정 ({isLocalDefaultServer ? '서버 주소 입력 필요' : serverInput.replace(/^https?:\/\//, '')})
               </summary>

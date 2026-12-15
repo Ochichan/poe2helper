@@ -1,3 +1,4 @@
+import { formatClassKo } from '../data/curatedCommunityCatalog';
 import type { RegexMode } from '../data/regexData';
 import type { Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
@@ -84,7 +85,7 @@ export function adviseRegexForBuild(input: {
       mode,
       recommendedIds: reasons.map((r) => r.optionId),
       reasons,
-      summaryKo: `${state.buildName || state.classId} 방어 구조(${esDominant ? 'ES 중심' : armourDominant ? '방어 중심' : evasionDominant ? '회피 중심' : '균형'}) 기반 ${reasons.length}개 자동 선별`,
+      summaryKo: `${state.buildName || formatClassKo(state.classId)} 방어 구조(${esDominant ? 'ES 중심' : armourDominant ? '방어 중심' : evasionDominant ? '회피 중심' : '균형'}) 기반 ${reasons.length}개 자동 선별`,
     };
   }
 
@@ -116,7 +117,7 @@ export function adviseRegexForBuild(input: {
       mode,
       recommendedIds: reasons.map((r) => r.optionId),
       reasons,
-      summaryKo: `${state.classId} 주력 스킬·무기 기반 상인 탐색 ${reasons.length}개 자동 선별`,
+      summaryKo: `${formatClassKo(state.classId)} 주력 스킬·무기 기반 상인 탐색 ${reasons.length}개 자동 선별`,
     };
   }
 

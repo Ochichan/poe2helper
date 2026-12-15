@@ -1,5 +1,5 @@
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Check,
@@ -79,6 +79,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
   const [craftBaseId, setCraftBaseId] = useState<string>(POE2_ITEM_BASES[0].id);
   const [craftNameDraft, setCraftNameDraft] = useState<string>('');
   const [craftModLines, setCraftModLines] = useState<string[]>([]);
+
+  useEffect(() => {
+    setCraftModLines([]);
+    setCraftNameDraft('');
+  }, [selectedGearSlot]);
 
   const [uniqueSearch, setUniqueSearch] = useState<string>('');
   const [uniqueSlotFilter, setUniqueSlotFilter] = useState<'all' | GearSlotId>('all');
@@ -686,6 +691,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             value={fl.modLines.join('\n')}
                             onChange={(e) =>
                               store.updatePob2Flask(fl.id, {
+                                modLines: e.target.value.split('\n'),
+                              })
+                            }
+                            onBlur={(e) =>
+                              store.updatePob2Flask(fl.id, {
                                 modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                               })
                             }
@@ -755,6 +765,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                             value={ch.modLines.join('\n')}
                             onChange={(e) =>
                               store.updatePob2Charm(ch.id, {
+                                modLines: e.target.value.split('\n'),
+                              })
+                            }
+                            onBlur={(e) =>
+                              store.updatePob2Charm(ch.id, {
                                 modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                               })
                             }
@@ -812,7 +827,12 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     value={gearPasteDraft}
                     onChange={(e) => setGearPasteDraft(e.target.value)}
                   />
-                  {gearPasteDraft.trim().length >= 10 && (() => {
+                  {gearPasteDraft.trim().length >= 10 && !report.calculation.completeDpsAvailable && (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      1.0 모드에서는 장착 후 바로 PoB2 정밀 계산 또는 [아이템 감정] 탭에서 업그레이드 효과를 확인하세요.
+                    </div>
+                  )}
+                  {gearPasteDraft.trim().length >= 10 && report.calculation.completeDpsAvailable && (() => {
                     const preview = comparePastedItemAgainstSlot(
                       bundle.tree,
                       bundle.gems,
@@ -958,7 +978,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                       />
                     </label>
                   </>
-                ) : (
+                ) : !['amulet', 'ring_1', 'ring_2', 'belt'].includes(selectedGearSlot) ? (
                   <>
                     <label className="calc-field">
                       방어도
@@ -987,17 +1007,19 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                         onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { energyShield: Number(e.target.value) || 0 })}
                       />
                     </label>
-                    <label className="calc-field">
-                      룬 수호
-                      <input
-                        type="number"
-                        className="input num"
-                        value={activeGear.runicWard ?? 0}
-                        onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { runicWard: Number(e.target.value) || 0 })}
-                      />
-                    </label>
+                    {(store.displayPrefs?.uiMode === 'expert' || (activeGear.runicWard ?? 0) > 0) && (
+                      <label className="calc-field">
+                        룬 수호
+                        <input
+                          type="number"
+                          className="input num"
+                          value={activeGear.runicWard ?? 0}
+                          onChange={(e) => store.updatePob2GearSlot(selectedGearSlot, { runicWard: Number(e.target.value) || 0 })}
+                        />
+                      </label>
+                    )}
                   </>
-                )}
+                ) : null}
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1088,6 +1110,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                   aria-label="현재 장착 옵션"
                   value={activeGear.modLines.join('\n')}
                   onChange={(e) =>
+                    store.updatePob2GearSlot(selectedGearSlot, {
+                      modLines: e.target.value.split('\n'),
+                    })
+                  }
+                  onBlur={(e) =>
                     store.updatePob2GearSlot(selectedGearSlot, {
                       modLines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
                     })

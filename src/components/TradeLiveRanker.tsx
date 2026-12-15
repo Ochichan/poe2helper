@@ -143,12 +143,25 @@ export function TradeLiveRanker({
     return () => window.clearInterval(timer);
   }, [rateLimit.inCooldown, realm]);
 
+  const divineRate = useMemo(
+    () => store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null,
+    [store.marketRates.items],
+  );
+
+  const effectiveMaxBudgetEx = useMemo(() => {
+    if (maxExalt <= 0) return null;
+    if (priceCurrency === 'divine') {
+      return divineRate && divineRate > 0 ? Math.round(maxExalt * divineRate) : null;
+    }
+    return maxExalt;
+  }, [maxExalt, priceCurrency, divineRate]);
+
   useEffect(() => {
     if (ranked.length === 0) return;
     setMultiSlotPool((prev) => {
       const next = new Map(prev);
       for (const cand of ranked) {
-        if (cand.eligibilityStatus !== 'satisfied' || cand.listing.priceEx === null || cand.listing.priceEx <= 0) continue;
+        if (cand.eligibilityStatus === 'violated' || cand.listing.priceEx === null || cand.listing.priceEx <= 0) continue;
         const candidate: GearUpgradeCandidate = {
           id: cand.listing.id,
           slotId,
@@ -182,18 +195,18 @@ export function TradeLiveRanker({
         resGapFixCount: c.eleResDeltaPct > 0 ? 1 : 0,
         verifiedByPob2: c.evalSource === 'pob2',
       }));
-    const shortlist = extractParetoShortlist(candidates, { maxShortlist: 24, maxBudgetEx: maxExalt > 0 ? maxExalt : null });
+    const shortlist = extractParetoShortlist(candidates, { maxShortlist: 24, maxBudgetEx: effectiveMaxBudgetEx });
     return new Map(shortlist.map((entry) => [entry.id, entry]));
-  }, [ranked, slotId, maxExalt]);
+  }, [ranked, slotId, effectiveMaxBudgetEx]);
 
   const multiSlotParetoBundle = useMemo(() => {
     const allCandidates = [...multiSlotPool.values()].map((v) => v.candidate);
     if (allCandidates.length === 0) return null;
-    const shortlist = extractParetoShortlist(allCandidates, { maxShortlist: 24, maxBudgetEx: maxExalt > 0 ? maxExalt : null });
+    const shortlist = extractParetoShortlist(allCandidates, { maxShortlist: 24, maxBudgetEx: effectiveMaxBudgetEx });
     if (shortlist.length === 0) return null;
     const paretoObj = objective === 'ehp' ? 'defense' : objective === 'dps' ? 'dps' : 'balanced';
-    return buildOptimalMultiSlotBundle(shortlist, maxExalt > 0 ? maxExalt : 200, paretoObj);
-  }, [multiSlotPool, maxExalt, objective]);
+    return buildOptimalMultiSlotBundle(shortlist, effectiveMaxBudgetEx ?? 200, paretoObj);
+  }, [multiSlotPool, effectiveMaxBudgetEx, objective]);
 
   const displayedRanked = useMemo(
     () => (paretoOnly ? ranked.filter((c) => paretoInfoById.get(c.listing.id)?.paretoRank === 1) : ranked),
@@ -276,11 +289,6 @@ export function TradeLiveRanker({
   const browserUrl = useMemo(
     () => buildTrade2BrowserUrl(store.selectedLeague, weightedQuery, realm),
     [store.selectedLeague, weightedQuery, realm],
-  );
-
-  const divineRate = useMemo(
-    () => store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null,
-    [store.marketRates.items],
   );
 
   const handleSearchAndRank = async () => {
@@ -732,8 +740,14 @@ export function TradeLiveRanker({
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"
-                          title={cand.eligibilityStatus !== 'satisfied' ? (cand.requirementNote ?? '능력치 요구가 부족합니다') : '장바구니에 담기'}
-                          disabled={cand.eligibilityStatus !== 'satisfied'}
+                          title={
+                            cand.eligibilityStatus === 'violated'
+                              ? (cand.requirementNote ?? '능력치 요구가 부족합니다')
+                              : cand.eligibilityStatus === 'unknown'
+                                ? '장바구니에 담기 (착용 조건 직접 확인)'
+                                : '장바구니에 담기'
+                          }
+                          disabled={cand.eligibilityStatus === 'violated'}
                           onClick={() => handleAddCandidateToCart(cand)}
                         >
                           <ShoppingCart size={12} /> 담기

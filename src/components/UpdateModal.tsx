@@ -16,6 +16,7 @@ import {
   type AppUpdaterController,
 } from '../services/appUpdater';
 import { openAllowedExternalUrl } from '../services/aiBridge';
+import { isTauriRuntime } from '../services/nativeBridge';
 import { AiMarkdown } from './AiMarkdown';
 import { useDismiss } from './useDismiss';
 
@@ -44,6 +45,8 @@ export function UpdateModal({ updater }: UpdateModalProps) {
   const releasesHref = result?.releaseUrl || GITHUB_RELEASES_LATEST_URL;
   const isWindows =
     result?.installMode === 'windows_nsis' || result?.installMode === 'windows_portable';
+  const isDesktop = isTauriRuntime();
+  const showWebInfoOnly = !isDesktop && !result && !updater.checking && !updater.installing && !updater.installResult;
 
   return (
     <div
@@ -61,7 +64,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
         <div className="panel-header">
           <h2 className="panel-title">
             <Download size={15} style={{ color: 'var(--gold)' }} />
-            앱 업데이트 확인 · 자동 설치
+            {showWebInfoOnly ? '버전 안내 · 데스크톱 앱 다운로드' : '앱 업데이트 확인 · 자동 설치'}
           </h2>
           <button
             type="button"
@@ -74,6 +77,35 @@ export function UpdateModal({ updater }: UpdateModalProps) {
           </button>
         </div>
 
+        {showWebInfoOnly ? (
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="update-version-row">
+              <div className="update-version-badges">
+                <span className="tag tag-jade mono">웹 최신 버전 v{updater.currentVersion}</span>
+                <span className="tag tag-quiet">브라우저 자동 반영</span>
+              </div>
+            </div>
+            <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
+              <strong style={{ color: 'var(--text-primary)' }}>웹 버전은 새로고침만으로 항상 최신 버전을 사용합니다</strong>
+              <div>
+                게임 로그(<code>Client.txt</code>) 자동 구역 추적, PoE 2 폴더 원클릭 필터·<code>.build</code> 설치, 미니 오버레이 창, ChatGPT 구독 연결은 Windows/macOS 데스크톱 앱에서 사용할 수 있습니다.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void openAllowedExternalUrl(releasesHref)}
+              >
+                <ExternalLink size={14} />
+                데스크톱 앱 받기 (GitHub 릴리스)
+              </button>
+              <button type="button" className="btn" onClick={updater.closeModal}>
+                닫기
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
           <div className="update-version-row">
             <div className="update-version-badges">
@@ -307,6 +339,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
             </label>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

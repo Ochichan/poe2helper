@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
+  extractAllUrlsFromText,
   extractFirstUrlFromText,
   extractGuideUrlHints,
   parseMaxrollPlannerJson,
@@ -12,7 +13,9 @@ import {
 import { extractEmbeddedBuildLinks, parseBuildGuide } from '../src/engine/guideImportEngine';
 import { classifyAppraisalVerdict } from '../src/components/TradeAppraisalWorkbench';
 import { normalizeComboFromEvent } from '../src/services/appShortcutManager';
+import { isAllowedExternalUrl, isAllowedPoe2SiteUrl } from '../src/services/aiBridge';
 import { normalizeDirectRawBuildUrl } from '../src/services/buildUrlImport';
+import { searchCraftingReference } from '../src/views/CraftingReference';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 const data = (name: string) => JSON.parse(readFileSync(`public/data/poe2-${name}.json`, 'utf8'));
@@ -344,5 +347,102 @@ Spark - Arcane Tempo
     const parsed = parseBuildGuide(header + filler, bundle, craftDb);
     expect(parsed.warnings?.length).toBeGreaterThan(0);
     expect(parsed.warnings?.[0]).toContain('앞부분 일부');
+  });
+
+  it('v3: prioritizes PoE 2 build URLs over YouTube/sponsor links, strips Korean particles, and preserves balanced parentheses', () => {
+    const ytDescription =
+      '스폰서: https://sponsor.example.com/deal 영상: https://youtu.be/abc12345 빌드 링크: https://pobb.in/u/Mr.Waggle/AbCd1234는 꼭 보세요!';
+    const all = extractAllUrlsFromText(ytDescription);
+    expect(all.length).toBeGreaterThanOrEqual(3);
+    expect(extractFirstUrlFromText(ytDescription)).toBe('https://pobb.in/u/Mr.Waggle/AbCd1234');
+    expect(classifyDroppedOrPastedInput({ text: ytDescription }).kind).toBe('pobb_or_share_url');
+    expect(normalizeDirectRawBuildUrl('https://pobb.in/u/Mr.Waggle/AbCd1234?utm=1')?.rawUrl).toBe(
+      'https://pobb.in/u/Mr.Waggle/AbCd1234/raw',
+    );
+    expect(normalizeDirectRawBuildUrl('https://maxroll.gg/ko/poe2/pob/AbCd1234')?.rawUrl).toBe(
+      'https://maxroll.gg/poe2/pob/AbCd1234',
+    );
+    expect(normalizeDirectRawBuildUrl('https://github.com/user/repo/blob/main/my.build')?.rawUrl).toBe(
+      'https://raw.githubusercontent.com/user/repo/main/my.build',
+    );
+
+    // Preserves balanced parentheses in wiki/db URLs while stripping trailing CJK punctuation
+    expect(extractFirstUrlFromText('보조 젬: https://poe2db.tw/us/Spark_(Support)。')).toBe(
+      'https://poe2db.tw/us/Spark_(Support)',
+    );
+  });
+
+  it('v3: classifies community & trade URLs with actionable Korean guides and supports new Inven/Mobalytics/PoEDB hosts', () => {
+    for (const url of [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://gall.dcinside.com/mgallery/board/view/?id=poe2&no=12345',
+      'https://arca.live/b/poe2/12345678',
+      'https://www.fmkorea.com/12345678',
+      'https://www.reddit.com/r/PathOfExile2/comments/abc123/spark_guide/',
+      'https://cafe.naver.com/poekorea/12345',
+    ]) {
+      const cls = classifyDroppedOrPastedInput({ text: url });
+      expect(cls.kind, url).toBe('external_community_url');
+      expect(cls.actionGuideKo, url).toBeTruthy();
+    }
+
+    for (const url of [
+      'https://www.pathofexile.com/trade2/search/poe2/Standard',
+      'https://poe2.kakaogames.com/trade/search/poe2/Standard',
+      'https://poe2scout.com/economy/currency',
+    ]) {
+      const cls = classifyDroppedOrPastedInput({ text: url });
+      expect(cls.kind, url).toBe('external_trade_url');
+      expect(cls.actionGuideKo, url).toBeTruthy();
+    }
+
+    for (const url of [
+      'https://app.mobalytics.gg/poe-2/builds/spark-stormweaver',
+      'https://poe2.poedb.tw/kr/Spark',
+      'https://www.inven.co.kr/board/poe2/6255/1234',
+      'https://m.inven.co.kr/board/poe2/6255/1234',
+    ]) {
+      expect(classifyDroppedOrPastedInput({ text: url }).kind, url).toBe('external_guide_url');
+    }
+
+    // NeverSink comment-header .filter & short 희귀도: item header
+    expect(
+      classifyDroppedOrPastedInput({ text: 'Show # Tier 1 Currency\n\tClass == "Stackable Currency"\n\tSetFontSize 45' }).kind,
+    ).toBe('loot_filter');
+    expect(
+      classifyDroppedOrPastedInput({ text: '희귀도: 희귀\n폭풍 단검\n--------\n물리 피해 80% 증가' }).kind,
+    ).toBe('item_text');
+  });
+
+  it('v3: selects Maxroll Planner 1-based #2 profile and enforces strict vs community external URL boundaries', () => {
+    const multiPlanner = parseMaxrollPlannerJson(
+      JSON.stringify({
+        name: 'Maxroll Multi Profile',
+        data: JSON.stringify({
+          profiles: [
+            { name: 'Leveling', class: 'Sorceress', ascendancy: 'Stormweaver', level: 40, passiveSelection: [] },
+            { name: 'Endgame', class: 'Shadow', ascendancy: 'Infiltrator', level: 92, passiveSelection: [] },
+          ],
+        }),
+      }),
+      'Fallback',
+      '2',
+    );
+    expect(multiPlanner).not.toBeNull();
+    expect(multiPlanner!.guide.class).toBe('Shadow');
+    expect(multiPlanner!.guide.ascendancy).toBe('Infiltrator');
+
+    // Strict AI/A2UI allowlist stays locked down while explicit PoE 2 site opener accepts PoE 2 community hosts
+    expect(isAllowedExternalUrl('https://mobalytics.gg/ko/poe-2/builds/spark')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://mobalytics.gg/ko/poe-2/builds/spark')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://www.inven.co.kr/board/poe2/6255/1234')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://evil.example.com/poe2')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://poe.game.daum.net/trade2')).toBe(false);
+
+    // CraftingReference Korean alias search finds results across alloy (정신력/소환수) & emotion (이동 속도/쿨다운)
+    expect(searchCraftingReference('alloy', '', '정신력').length).toBeGreaterThan(0);
+    expect(searchCraftingReference('alloy', '', '소환수').length).toBeGreaterThan(0);
+    expect(searchCraftingReference('emotion', '', '이동 속도').length).toBeGreaterThan(0);
+    expect(searchCraftingReference('emotion', '', '쿨다운').length).toBeGreaterThan(0);
   });
 });

@@ -325,6 +325,19 @@
   color: var(--text-primary);
 }
 
+.topbar-btn-quiet.active {
+  background: var(--gold-dim);
+  border-color: var(--gold-border);
+  color: var(--gold-bright);
+}
+
+.topbar-dataset-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .app-main {
   grid-row: 2;
   grid-column: 2;
@@ -526,6 +539,41 @@
   border-color: var(--jade);
 }
 
+.btn-jade {
+  background: var(--jade);
+  border-color: var(--jade);
+  color: var(--text-on-jade);
+}
+
+.btn-jade:hover {
+  background: #5ad7a4;
+  border-color: #5ad7a4;
+  color: var(--text-on-jade);
+}
+
+.btn-danger {
+  background: var(--crimson-dim);
+  border-color: var(--crimson-border);
+  color: #f7a6a6;
+}
+
+.btn-danger:hover {
+  background: rgba(224, 102, 102, 0.28);
+  border-color: var(--crimson);
+  color: #ffd3d3;
+}
+
+.btn-crimson-outline {
+  background: transparent;
+  border-color: var(--crimson-border);
+  color: #f59c9c;
+}
+
+.btn-crimson-outline:hover {
+  background: var(--crimson-dim);
+  border-color: var(--crimson);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: transparent;
@@ -565,8 +613,8 @@
 
 .input::placeholder,
 .textarea::placeholder {
-  color: #c2cde0;
-  opacity: 1;
+  color: var(--text-muted);
+  opacity: 0.72;
 }
 
 .input:focus,
@@ -1655,11 +1703,16 @@
   gap: 12px;
 }
 
+.popover-card-left {
+  left: 0;
+  right: auto;
+}
+
 .toast-banner {
   position: fixed;
   right: 20px;
-  top: calc(var(--topbar-height) + 10px);
-  bottom: auto;
+  bottom: 18px;
+  top: auto;
   max-width: min(420px, calc(100vw - 32px));
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
@@ -1670,8 +1723,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  z-index: 55;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  z-index: 110;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
 }
 
 .toast-banner.jade {
@@ -2680,6 +2733,16 @@
   .topbar-telemetry {
     overflow: hidden;
     gap: 6px;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1160px) {
+  .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
+    display: none;
+  }
+
+  .topbar-btn-quiet:not(.keep-label) {
+    padding-inline: 8px;
   }
 }
 
@@ -6378,16 +6441,6 @@ summary.pobx-notice-title {
   align-items: center;
 }
 
-@keyframes wl-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.spin {
-  animation: wl-spin 0.9s linear infinite;
-}
-
 .status-row-btn {
   background: transparent;
   border: none;
@@ -6585,8 +6638,5 @@ summary.pobx-notice-title {
 @media (max-width: 900px) {
   .calc-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .panel-body {
-    overflow-x: auto;
   }
 }

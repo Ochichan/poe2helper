@@ -139,7 +139,7 @@ export function classifyAppraisalVerdict(input: {
 }): AppraisalVerdict {
   const dps = input.dpsDeltaPct ?? 0;
   const ehp = input.ehpDeltaPct ?? 0;
-  const isUpgrade = input.eligibilityStatus !== 'violated' && input.eligibilityStatus !== 'unknown' &&
+  const isUpgrade = input.eligibilityStatus !== 'violated' &&
     input.dpsDeltaPct !== null &&
     input.ehpDeltaPct !== null &&
     ((dps >= 2 && ehp >= -5) || (ehp >= 3 && dps >= -3) || dps + ehp >= 4);
@@ -620,6 +620,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const handleAddToShopCart = () => {
     if (!draft || !rawText.trim()) return;
+    const hasPrice = verdict.recommendedSaleEx !== null || priceBand?.minEx !== undefined || uniqueRefEx !== null;
     const priceEx = Math.max(1, verdict.recommendedSaleEx ?? priceBand?.minEx ?? uniqueRefEx ?? 1);
     try {
       store.addListingCandidate({
@@ -628,9 +629,11 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         priceEx,
       });
       store.pushToast(
-        'jade',
+        hasPrice ? 'jade' : 'gold',
         '상점 장바구니 담기 완료',
-        `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 기준가 ${priceEx.toLocaleString()} Ex`,
+        hasPrice
+          ? `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 기준가 ${priceEx.toLocaleString()} 엑잘`
+          : `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 임시 1 엑잘로 담았습니다 (장비 쇼핑에서 실제 가격 수정 가능)`,
       );
     } catch (err) {
       store.pushToast('crimson', '장바구니 담기 실패', err instanceof Error ? err.message : String(err));

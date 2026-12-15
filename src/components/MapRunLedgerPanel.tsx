@@ -288,12 +288,18 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
             ))}
           </div>
         )}
+        {!selected && (
+          <div className="empty-state-box">
+            <strong>아직 기록된 지도 사냥 회차가 없습니다</strong>
+            <span>위 입력창에 지도명을 적고 &quot;수동 회차&quot;를 누르거나, 데스크톱 앱에서 게임 자동 연동을 켜면 회차가 자동으로 쌓입니다.</span>
+          </div>
+        )}
         {selected && summary && (
           <>
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '2fr repeat(4, minmax(90px, 1fr)) auto',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
                 gap: 8,
                 alignItems: 'end',
               }}
@@ -384,16 +390,16 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
             <div className="metric-strip" style={{ border: 0 }}>
               <div className="metric-cell">
                 <span className="kpi-label">투자비</span>
-                <span className="kpi-value">{summary.costEx} Ex</span>
+                <span className="kpi-value">{summary.costEx} 엑잘</span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">평가 순이익</span>
-                <span className="kpi-value jade">{summary.estimatedNetEx} Ex</span>
-                <span className="kpi-meta">준비 포함 시간당 {summary.estimatedPerHourEx ?? '집계 전'} Ex</span>
+                <span className="kpi-value jade">{summary.estimatedNetEx} 엑잘</span>
+                <span className="kpi-meta">준비 포함 시간당 {summary.estimatedPerHourEx ?? '집계 전'} 엑잘</span>
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">실현 순이익</span>
-                <span className="kpi-value gold">{summary.realizedNetEx} Ex</span>
+                <span className="kpi-value gold">{summary.realizedNetEx} 엑잘</span>
                 <span className="kpi-meta">판매 확정액만 합산</span>
               </div>
               <div className="metric-cell">
@@ -434,33 +440,39 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                     onChange={(event) => setCostName(event.target.value)}
                     placeholder="경로석·석판·재료"
                   />
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      className="input num"
-                      type="number"
-                      min={0.01}
-                      step="any"
-                      value={costQty}
-                      onChange={(event) => setCostQty(Number(event.target.value))}
-                      aria-label="투자 수량"
-                    />
-                    <input
-                      className="input num"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={costPrice}
-                      onChange={(event) => setCostPrice(Number(event.target.value))}
-                      aria-label="투자 개당 Ex"
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 6, alignItems: 'end' }}>
+                    <label className="calc-field">
+                      수량
+                      <input
+                        className="input num"
+                        type="number"
+                        min={0.01}
+                        step="any"
+                        value={costQty}
+                        onChange={(event) => setCostQty(Number(event.target.value))}
+                        aria-label="투자 수량"
+                      />
+                    </label>
+                    <label className="calc-field">
+                      개당 엑잘
+                      <input
+                        className="input num"
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={costPrice}
+                        onChange={(event) => setCostPrice(Number(event.target.value))}
+                        aria-label="투자 개당 엑잘"
+                      />
+                    </label>
                     <button type="button" className="btn btn-sm" onClick={addCost}>
-                      <Plus size={12} />
+                      <Plus size={12} /> 추가
                     </button>
                   </div>
                   {(selected.costs ?? []).map((item) => (
                     <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                       <span>
-                        {item.name} · {item.quantity} × {item.unitPriceEx} Ex{' '}
+                        {item.name} · {item.quantity} × {item.unitPriceEx} 엑잘{' '}
                         <small>{item.priceSource === 'market' ? '시세 스냅샷' : '직접 입력'}</small>
                       </span>
                       <button
@@ -505,40 +517,49 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                     onChange={(event) => setLootName(event.target.value)}
                     placeholder="전리품 이름"
                   />
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr) auto', gap: 6 }}>
-                    <input
-                      className="input num"
-                      type="number"
-                      min={0.01}
-                      step="any"
-                      value={lootQty}
-                      onChange={(event) => setLootQty(Number(event.target.value))}
-                      aria-label="전리품 수량"
-                    />
-                    <input
-                      className="input num"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={lootPrice ?? ''}
-                      onChange={(event) =>
-                        setLootPrice(event.target.value === '' ? null : Number(event.target.value))
-                      }
-                      placeholder="당시 개당 Ex"
-                    />
-                    <input
-                      className="input num"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={lootSale ?? ''}
-                      onChange={(event) =>
-                        setLootSale(event.target.value === '' ? null : Number(event.target.value))
-                      }
-                      placeholder="판매 총액"
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(92px, 1fr))', gap: 6, alignItems: 'end' }}>
+                    <label className="calc-field">
+                      수량
+                      <input
+                        className="input num"
+                        type="number"
+                        min={0.01}
+                        step="any"
+                        value={lootQty}
+                        onChange={(event) => setLootQty(Number(event.target.value))}
+                        aria-label="전리품 수량"
+                      />
+                    </label>
+                    <label className="calc-field">
+                      개당 엑잘
+                      <input
+                        className="input num"
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={lootPrice ?? ''}
+                        onChange={(event) =>
+                          setLootPrice(event.target.value === '' ? null : Number(event.target.value))
+                        }
+                        placeholder="선택"
+                      />
+                    </label>
+                    <label className="calc-field">
+                      판매 총액
+                      <input
+                        className="input num"
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={lootSale ?? ''}
+                        onChange={(event) =>
+                          setLootSale(event.target.value === '' ? null : Number(event.target.value))
+                        }
+                        placeholder="선택"
+                      />
+                    </label>
                     <button type="button" className="btn btn-sm" onClick={addLoot}>
-                      <Plus size={12} />
+                      <Plus size={12} /> 추가
                     </button>
                   </div>
                   <textarea
@@ -546,7 +567,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                     value={bulkLoot}
                     onChange={(event) => setBulkLoot(event.target.value)}
                     placeholder={
-                      '일괄 붙여넣기: 이름, 수량, 당시 개당 Ex, 판매 총액(선택)\n예: 신성한 오브, 1, 112'
+                      '일괄 붙여넣기: 이름, 수량, 당시 개당 엑잘, 판매 총액(선택)\n예: 신성한 오브, 1, 112'
                     }
                   />
                   <button type="button" className="btn btn-sm" onClick={addBulkLoot} disabled={!bulkLoot.trim()}>
@@ -562,8 +583,8 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                       <span>
                         {item.name} · {item.quantity}개 ·{' '}
                         {item.soldTotalEx !== null
-                          ? `판매 ${item.soldTotalEx} Ex`
-                          : `당시 ${item.snapshotUnitPriceEx ?? '미상'} / 현재 ${item.currentUnitPriceEx ?? '미상'} Ex`}
+                          ? `판매 ${item.soldTotalEx} 엑잘`
+                          : `당시 ${item.snapshotUnitPriceEx ?? '미상'} / 현재 ${item.currentUnitPriceEx ?? '미상'} 엑잘`}
                       </span>
                       <button
                         type="button"
@@ -592,7 +613,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                 <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <span>{row.label}</span>
                   <span className="num">
-                    표본 {row.samples}회 · 시간당 {row.perHour ?? '집계 전'} Ex
+                    표본 {row.samples}회 · 시간당 {row.perHour ?? '집계 전'} 엑잘
                   </span>
                 </div>
               ))}

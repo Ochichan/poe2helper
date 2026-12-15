@@ -7,11 +7,11 @@ local M = wl.methods
 
 local STATS = {
 	"CombinedDPS", "TotalDPS", "FullDPS", "TotalDot", "AverageDamage", "Speed", "CritChance",
-	"CritMultiplier", "Life", "EnergyShield", "Mana", "Spirit", "Armour", "Evasion", "TotalEHP",
-	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
-	"LightningMaximumHitTaken", "ChaosMaximumHitTaken", "FireResist", "ColdResist",
-	"LightningResist", "ChaosResist", "Str", "Dex", "Int", "LifeRegenRecovery",
-	"LifeLeechGainRate", "EffectiveMovementSpeedMod",
+	"CritMultiplier", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "Armour",
+	"Evasion", "TotalEHP", "PhysicalMaximumHitTaken", "FireMaximumHitTaken",
+	"ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken", "FireResist",
+	"ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex",
+	"ReqInt", "LifeRegenRecovery", "LifeLeechGainRate", "EffectiveMovementSpeedMod",
 }
 
 local MAX_NODE_IDS = 1000
@@ -48,12 +48,24 @@ local function read_stats(b, output, withFullDps)
 	local out = obj()
 	for _, name in ipairs(STATS) do
 		if name ~= "FullDPS" or (withFullDps and output.FullDPS ~= nil) then
-			local present = output[name] ~= nil
-				or (is_damage_stat(name) and type(output.Minion) == "table" and output.Minion[name] ~= nil)
-			if present then
-				local v = b.data.powerStatList.GetFromOutput(output, { stat = name })
+			if is_damage_stat(name) then
+				local present = output[name] ~= nil
+					or (type(output.Minion) == "table" and output.Minion[name] ~= nil)
+				if present then
+					local v = b.data.powerStatList.GetFromOutput(output, { stat = name })
+					if finite(v) then
+						out[name] = v
+					end
+				end
+			else
+				local v = output[name]
 				if finite(v) then
 					out[name] = v
+				elseif b.data and b.data.powerStatList and b.data.powerStatList.GetFromOutput then
+					local ok, pv = pcall(b.data.powerStatList.GetFromOutput, output, { stat = name })
+					if ok and finite(pv) then
+						out[name] = pv
+					end
 				end
 			end
 		end

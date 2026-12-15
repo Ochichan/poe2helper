@@ -41,6 +41,30 @@ import type {
 
 interface CommunityHubPanelProps {
   store: AppStore;
+  initialSearchQuery?: string;
+}
+
+const LOCAL_VOTES_STORAGE_KEY = 'wl.community.localVotes.v1';
+const LOCAL_COMMENTS_STORAGE_KEY = 'wl.community.localComments.v1';
+
+function loadLocalVotes(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_VOTES_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadLocalComments(): Record<string, CommunityCommentRecord[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_COMMENTS_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, CommunityCommentRecord[]>) : {};
+  } catch {
+    return {};
+  }
 }
 
 const KIND_LABELS: Record<CommunityEntryKind, string> = {
@@ -62,7 +86,7 @@ function fmtNum(val: number | null | undefined): string {
   return Math.round(val).toLocaleString('ko-KR');
 }
 
-export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
+export function CommunityHubPanel({ store, initialSearchQuery = '' }: CommunityHubPanelProps) {
   const {requestReview,reviewDialog}=useImportReview();
   const generation=useRef(0);
   const [author,setAuthor]=useState('');
@@ -74,15 +98,19 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
   const [classFilter, setClassFilter] = useState<string>('all');
   const [budgetFilter, setBudgetFilter] = useState<CommunityBudgetTier | 'all'>('all');
   const [sortBy, setSortBy] = useState<'popular' | 'newest' | 'views' | 'dps'>('popular');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(initialSearchQuery);
+
+  useEffect(() => {
+    if (initialSearchQuery) setSearchQuery(initialSearchQuery);
+  }, [initialSearchQuery]);
 
   const [serverEntries, setServerEntries] = useState<CommunityEntryRecord[]>([]);
   const [serverConnected, setServerConnected] = useState<boolean>(false);
   const [loadingServer, setLoadingServer] = useState<boolean>(false);
-  const [localVotes, setLocalVotes] = useState<Record<string, boolean>>({});
+  const [localVotes, setLocalVotes] = useState<Record<string, boolean>>(loadLocalVotes);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [detailComments, setDetailComments] = useState<CommunityCommentRecord[]>([]);
-  const [localComments, setLocalComments] = useState<Record<string, CommunityCommentRecord[]>>({});
+  const [localComments, setLocalComments] = useState<Record<string, CommunityCommentRecord[]>>(loadLocalComments);
   const [commentDraft, setCommentDraft] = useState<string>('');
   const [commentBusy, setCommentBusy] = useState<boolean>(false);
 
@@ -228,7 +256,11 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
 
   const handleVote = async (entry: CommunityEntryRecord) => {
     if (entry.isCurated) {
-      setLocalVotes((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }));
+      setLocalVotes((prev) => {
+        const next = { ...prev, [entry.id]: !prev[entry.id] };
+        try { window.localStorage.setItem(LOCAL_VOTES_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
       return;
     }
     try {
@@ -421,7 +453,11 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
 
   const handleCopyMarkdownPackage = async () => {
     if (!creatorPackage) return;
-    await writeClipboard(creatorPackage.markdown);
+    const ok = await writeClipboard(creatorPackage.markdown);
+    if (!ok) {
+      store.pushToast('crimson', '마크다운 복사 실패', '위 텍스트 영역에서 직접 선택해 복사하세요.');
+      return;
+    }
     setCopiedPkg(true);
     store.pushToast('jade', '공략 마크다운 복사 완료', '디시·인벤·유튜브에 바로 붙여넣을 수 있습니다.');
     window.setTimeout(() => setCopiedPkg(false), 1800);
@@ -435,14 +471,18 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
       const localCmt: CommunityCommentRecord = {
         id: `cc-local-${Date.now()}`,
         entryId: selectedEntry.id,
-        authorName: store.squadUser?.displayName || '나 (로컬)',
+        authorName: store.squadUser?.displayName || '나 (이 기기 메모)',
         body: body.slice(0, 500),
         createdAt: new Date().toISOString(),
       };
-      setLocalComments((prev) => ({
-        ...prev,
-        [selectedEntry.id]: [...(prev[selectedEntry.id] ?? []), localCmt],
-      }));
+      setLocalComments((prev) => {
+        const next = {
+          ...prev,
+          [selectedEntry.id]: [...(prev[selectedEntry.id] ?? []), localCmt],
+        };
+        try { window.localStorage.setItem(LOCAL_COMMENTS_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
       setCommentDraft('');
       return;
     }
@@ -840,14 +880,16 @@ export function CommunityHubPanel({ store }: CommunityHubPanelProps) {
                         </button>
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => handleStartFork(entry)}
-                        >
-                          <GitFork size={12} />
-                          포크
-                        </button>
+                        {entry.kind === 'build' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => handleStartFork(entry)}
+                          >
+                            <GitFork size={12} />
+                            포크
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"

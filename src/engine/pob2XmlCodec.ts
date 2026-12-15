@@ -1654,8 +1654,8 @@ export async function importUniversalBuildCode(
   const trimmed = input.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return null;
 
-  if (trimmed.startsWith('WLP2:')) {
-    const decoded = decodePob2BuildCode(trimmed);
+  if (/^WLP2:/i.test(trimmed)) {
+    const decoded = decodePob2BuildCode(`WLP2:${trimmed.slice(5)}`);
     if (!isCompleteBuildState(decoded)) return null;
     const version = decoded.treeVersion === '1_0' || decoded.patchMode === '1.0' ? '1_0' : '0_5';
     const imported = bundle && bundle.tree.version !== version ? await resolveBundle(version) : bundle;

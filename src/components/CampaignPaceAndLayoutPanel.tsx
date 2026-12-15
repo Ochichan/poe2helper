@@ -90,6 +90,20 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
       </div>
 
       <div className="panel-body" style={{ display: 'grid', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: 'var(--text-secondary)' }} aria-label="도식 기호 범례">
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: NODE_COLORS.start }} /> 입구
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: NODE_COLORS.landmark }} /> 주요 거점
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: NODE_COLORS.boss }} /> 보스
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: NODE_COLORS.exit }} /> 출구
+          </span>
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
           {hints.map((hint) => (
             <div key={hint.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
@@ -114,14 +128,19 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
                     />
                   );
                 })}
-                {hint.nodes.map((node, idx) => (
-                  <g key={idx}>
-                    <circle cx={node.x} cy={node.y} r="6" fill={NODE_COLORS[node.kind]} />
-                    <text x={node.x} y={node.y > 75 ? node.y - 10 : node.y + 16} fill="#e2e8f0" fontSize="8.5" textAnchor="middle">
-                      {node.label}
-                    </text>
-                  </g>
-                ))}
+                {hint.nodes.map((node, idx) => {
+                  const anchor = node.x < 34 ? 'start' : node.x > 166 ? 'end' : 'middle';
+                  const textX = anchor === 'start' ? Math.max(8, node.x - 4) : anchor === 'end' ? Math.min(192, node.x + 4) : node.x;
+                  const textY = node.y > 75 ? node.y - 10 : node.y + 16;
+                  return (
+                    <g key={idx}>
+                      <circle cx={node.x} cy={node.y} r="6" fill={NODE_COLORS[node.kind]} />
+                      <text x={textX} y={textY} fill="#e2e8f0" fontSize="8.5" textAnchor={anchor}>
+                        {node.label}
+                      </text>
+                    </g>
+                  );
+                })}
               </svg>
               {hint.tipsKo.map((tip, i) => (
                 <div key={i} className="panel-hint" style={{ fontSize: 11.5 }}>

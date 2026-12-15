@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ExternalLink, MapPin, Pin, Search, Share2 } from 'lucide-react';
 import { entryMatchesProfile, searchCheatSheets } from '../engine/cheatsheetEngine';
+import { openAllowedExternalUrl } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
 import { CraftingReference, craftingSearchHits } from './CraftingReference';
 import { BossSurvivalCheatsheetPanel } from '../components/BossSurvivalCheatsheetPanel';
@@ -392,7 +393,7 @@ export function CheatsheetView({ store }: CheatsheetViewProps) {
                     key={source.url}
                     type="button"
                     className="link-btn"
-                    onClick={() => window.open(source.url, '_blank', 'noopener,noreferrer')}
+                    onClick={() => void openAllowedExternalUrl(source.url)}
                   >
                     {source.label}
                     <ExternalLink size={11} />

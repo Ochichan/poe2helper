@@ -392,7 +392,7 @@ export function usePob2BuildSlice({
         return {
           ...prev,
           skills: [...prev.skills, setup],
-          activeSkillSetupId: sk?.spiritCost && !extra?.grantedBySlot ? prev.activeSkillSetupId : newId,
+          activeSkillSetupId: newId,
         };
       });
       pushToast('jade', `스킬 추가 · ${newSetup.nameKo}`, '링크 확장과 보조 젬을 자유롭게 구성하세요.');
@@ -1025,29 +1025,51 @@ export function usePob2BuildSlice({
     (presetId: string) => {
       const preset = BUILD_PRESETS.find((p) => p.id === presetId);
       if (!preset) return false;
-      if (!pob2Bundle) {
-        pushToast('crimson', '프리셋 적용 실패', '트리 데이터를 불러온 뒤 다시 시도해 주세요.');
-        return false;
+
+      const applyWithBundle = (targetBundle: NonNullable<typeof pob2Bundle>) => {
+        const resolved = resolveBuildPreset(targetBundle.tree, preset);
+        if (!resolved.classFound) {
+          pushToast('crimson', '프리셋 적용 실패', `트리 데이터에 ${preset.classId} 클래스가 없습니다.`);
+          return false;
+        }
+        const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
+        setActiveSavedBuildId('');
+        setPob2State(resolved.state);
+        setOfficialBuildGuide(structuredClone(preset.guide));
+        pushToast(
+          'jade',
+          `빌드 프리셋 적용 · ${preset.nameKo}`,
+          missingCount > 0
+            ? `패시브 ${resolved.mainPointCount}점과 전직 ${resolved.ascendancyPointCount}점을 찍었습니다. 1.0 신규 노드 ${missingCount}개는 트리 데이터가 갱신된 뒤 프리셋을 다시 적용하면 찍힙니다.`
+            : `패시브 ${resolved.mainPointCount}점, 전직 ${resolved.ascendancyPointCount}점, 장비 10부위, 스킬 ${preset.skills.length}개, 레벨링 가이드를 적용했습니다.`,
+        );
+        return true;
+      };
+
+      const currentHasClass = Boolean(pob2Bundle?.tree.classes.some((c) => c.id === preset.classId));
+      if (pob2Bundle && currentHasClass) {
+        return applyWithBundle(pob2Bundle);
       }
-      const resolved = resolveBuildPreset(pob2Bundle.tree, preset);
-      if (!resolved.classFound) {
-        pushToast('crimson', '프리셋 적용 실패', `트리 데이터에 ${preset.classId} 클래스가 없습니다.`);
-        return false;
+
+      const fallbackVersion = !currentHasClass ? '1_0' : calculationVersionForPatchMode(pob2State.patchMode, pob2State.treeVersion);
+      const cachedBundle = loadedPob2Bundles[fallbackVersion];
+      if (cachedBundle) {
+        return applyWithBundle(cachedBundle);
       }
-      const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
-      setActiveSavedBuildId('');
-      setPob2State(resolved.state);
-      setOfficialBuildGuide(structuredClone(preset.guide));
-      pushToast(
-        'jade',
-        `빌드 프리셋 적용 · ${preset.nameKo}`,
-        missingCount > 0
-          ? `패시브 ${resolved.mainPointCount}점과 전직 ${resolved.ascendancyPointCount}점을 찍었습니다. 1.0 신규 노드 ${missingCount}개는 트리 데이터가 갱신된 뒤 프리셋을 다시 적용하면 찍힙니다.`
-          : `패시브 ${resolved.mainPointCount}점, 전직 ${resolved.ascendancyPointCount}점, 장비 10부위, 스킬 ${preset.skills.length}개, 레벨링 가이드를 적용했습니다.`,
-      );
+
+      pushToast('gold', `${preset.nameKo} 불러오는 중…`, `${fallbackVersion.replace('_', '.')} 패시브 트리를 준비해 바로 적용합니다.`);
+      void loadFullPob2Bundle(fallbackVersion)
+        .then((loaded) => {
+          setPob2Bundles((prev) => (prev[fallbackVersion] === loaded ? prev : { ...prev, [fallbackVersion]: loaded }));
+          applyWithBundle(loaded);
+        })
+        .catch(() => {
+          if (pob2Bundle) applyWithBundle(pob2Bundle);
+          else pushToast('crimson', '프리셋 적용 실패', '트리 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        });
       return true;
     },
-    [pob2Bundle, pushToast, setOfficialBuildGuide, setPob2State],
+    [loadedPob2Bundles, pob2Bundle, pob2State.patchMode, pob2State.treeVersion, pushToast, setOfficialBuildGuide, setPob2State],
   );
 
   const setPob2CompareFromCode = useCallback(

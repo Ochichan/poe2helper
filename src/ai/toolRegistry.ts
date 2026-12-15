@@ -691,6 +691,33 @@ export function executeAiTool(
         const out = currentResults(store.pobPrecise?.view);
         if (out) {
           const metrics = preciseSummary(store.pobPrecise.view)!;
+          const fallbackBd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
+          const spiritTotal = readNum(out.player, 'Spirit') ?? fallbackBd.spirit.pool.final;
+          const spiritUnres = readNum(out.player, 'SpiritUnreserved') ?? fallbackBd.spirit.free;
+          const spiritReserved = Math.max(0, Math.round(spiritTotal - spiritUnres));
+          const normalizedSpirit = {
+            ...fallbackBd.spirit,
+            pool: { ...fallbackBd.spirit.pool, final: Math.round(spiritTotal) },
+            reserved: spiritReserved,
+            free: Math.round(spiritUnres),
+          };
+          const fireVal = readNum(out.player, 'FireResist');
+          const coldVal = readNum(out.player, 'ColdResist');
+          const lightVal = readNum(out.player, 'LightningResist');
+          const chaosVal = readNum(out.player, 'ChaosResist');
+          const normalizedResistances = {
+            ...fallbackBd.resistances,
+            fire: fireVal !== null ? { ...fallbackBd.resistances.fire, rawPct: Math.round(fireVal), effectivePct: Math.min(fallbackBd.resistances.fire.capPct, Math.round(fireVal)) } : fallbackBd.resistances.fire,
+            cold: coldVal !== null ? { ...fallbackBd.resistances.cold, rawPct: Math.round(coldVal), effectivePct: Math.min(fallbackBd.resistances.cold.capPct, Math.round(coldVal)) } : fallbackBd.resistances.cold,
+            lightning: lightVal !== null ? { ...fallbackBd.resistances.lightning, rawPct: Math.round(lightVal), effectivePct: Math.min(fallbackBd.resistances.lightning.capPct, Math.round(lightVal)) } : fallbackBd.resistances.lightning,
+            chaos: chaosVal !== null ? { ...fallbackBd.resistances.chaos, rawPct: Math.round(chaosVal), effectivePct: Math.min(fallbackBd.resistances.chaos.capPct, Math.round(chaosVal)) } : fallbackBd.resistances.chaos,
+          };
+          const normalizedPools = {
+            life: Math.round(readNum(out.player, 'Life') ?? fallbackBd.pools.life.final),
+            es: Math.round(readNum(out.player, 'EnergyShield') ?? fallbackBd.pools.es.final),
+            armour: Math.round(readNum(out.player, 'Armour') ?? fallbackBd.pools.armour.final),
+            evasion: Math.round(readNum(out.player, 'Evasion') ?? fallbackBd.pools.evasion.final),
+          };
           return {
             ok: true,
             labelKo,
@@ -704,6 +731,9 @@ export function executeAiTool(
               mainSkill: out.mainSkill,
               fullDps: out.fullDps,
               notCounted: out.notCounted,
+              pools: normalizedPools,
+              spirit: normalizedSpirit,
+              resistances: normalizedResistances,
               fullCharacterMetricsAvailable: true,
             },
           };
@@ -2379,7 +2409,11 @@ export async function executeAiToolAsync(
 
   try {
     if (toolName === 'get_calcs_breakdown') {
-      opts.onProgress?.('임베디드 PoB2 정밀 수치 동기화 중…');
+      // If the WASM/native engine is still cold-booting or calculating, don't stall chat for 10+ seconds — use immediate baseResult.
+      if (store.pobPrecise.view.state !== 'ready') {
+        return baseResult;
+      }
+      opts.onProgress?.('정밀 빌드 수치 확인 중…');
       const requested = currentPob2State();
       const outputs = await store.pobPrecise.withBuild((call) => call<PobOutputs>('outputs'));
       if (opts.signal?.aborted || fingerprintBuildState(requested) !== fingerprintBuildState(currentPob2State())) return makeAborted();

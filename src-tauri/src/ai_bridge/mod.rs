@@ -37,6 +37,67 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "docs.anthropic.com",
     "poe.kakaogames.com",
     "www.pathofexile.com",
+    "pathofexile.com",
+    "mobalytics.gg",
+    "www.mobalytics.gg",
+    "app.mobalytics.gg",
+    "maxroll.gg",
+    "www.maxroll.gg",
+    "planners.maxroll.gg",
+    "poe.ninja",
+    "www.poe.ninja",
+    "poe2.ninja",
+    "www.poe2.ninja",
+    "poe2db.tw",
+    "www.poe2db.tw",
+    "poe2.poedb.tw",
+    "poe2scout.com",
+    "www.poe2scout.com",
+    "pobb.in",
+    "www.pobb.in",
+    "pob.party",
+    "www.pob.party",
+    "pobarchives.com",
+    "www.pobarchives.com",
+    "pob.cool",
+    "www.pob.cool",
+    "pastebin.com",
+    "www.pastebin.com",
+    "gist.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "gist.github.com",
+    "poe-vault.com",
+    "www.poe-vault.com",
+    "icy-veins.com",
+    "www.icy-veins.com",
+    "poe2builds.cc",
+    "www.poe2builds.cc",
+    "poe2builds.net",
+    "www.poe2builds.net",
+    "poeplanner.com",
+    "www.poeplanner.com",
+    "pathofexile2.wiki.fextralife.com",
+    "filterblade.xyz",
+    "www.filterblade.xyz",
+    "poe2filter.com",
+    "www.poe2filter.com",
+    "poe2.inven.co.kr",
+    "www.inven.co.kr",
+    "m.inven.co.kr",
+    "gall.dcinside.com",
+    "m.dcinside.com",
+    "arca.live",
+    "fmkorea.com",
+    "www.fmkorea.com",
+    "m.fmkorea.com",
+    "cafe.naver.com",
+    "www.reddit.com",
+    "reddit.com",
+    "old.reddit.com",
+    "www.youtube.com",
+    "youtube.com",
+    "m.youtube.com",
+    "youtu.be",
 ];
 
 pub struct AiBridgeState {
@@ -225,16 +286,16 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
     if parsed.scheme() != "https" {
         return Err("외부 링크는 HTTPS 주소만 열 수 있습니다.".to_string());
     }
-    let host = parsed.host_str().unwrap_or("");
+    if parsed.port().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("외부 링크에 포트나 계정 정보를 포함할 수 없습니다.".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
     let patch_notes = matches!(
         raw,
         "https://pathofexile2.com/community/post/683"
             | "https://poe2.kakaogames.com/community/post/1278"
     );
-    let trade_search = matches!(host, "pathofexile2.com" | "poe2.kakaogames.com")
-        && parsed.port().is_none()
-        && parsed.username().is_empty()
-        && parsed.password().is_none()
+    let trade_search = matches!(host.as_str(), "pathofexile2.com" | "poe2.kakaogames.com")
         && parsed.path().starts_with("/trade/search/poe2/");
     let raw_lower = raw.to_ascii_lowercase();
     let clean_github_path = !raw.contains("..")
@@ -244,12 +305,12 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         && !raw_lower.contains("%5c");
     let github_releases = clean_github_path
         && host == "github.com"
-        && parsed.port().is_none()
-        && parsed.username().is_empty()
-        && parsed.password().is_none()
         && (parsed.path() == "/Ochichan/poe2helper/releases"
             || parsed.path().starts_with("/Ochichan/poe2helper/releases/"));
-    if !patch_notes && !trade_search && !github_releases && !ALLOWED_EXTERNAL_HOSTS.contains(&host)
+    if !patch_notes
+        && !trade_search
+        && !github_releases
+        && !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str())
     {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
     }

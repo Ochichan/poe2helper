@@ -21,6 +21,8 @@
 }
 
 :root {
+  color-scheme: dark;
+  accent-color: var(--gold);
   --bg-ground: #0d0f13;
   --bg-rail: #11141a;
   --bg-surface: #151921;
@@ -113,6 +115,12 @@ select,
 textarea {
   font-family: inherit;
   color: inherit;
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 button:focus-visible,

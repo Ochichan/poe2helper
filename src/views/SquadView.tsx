@@ -44,6 +44,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
   const [roomActionBusy, setRoomActionBusy] = useState<boolean>(false);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState<boolean>(false);
+  const [hubStarterQuery, setHubStarterQuery] = useState<string>('');
 
   const sharedItems = store.sharedItems ?? [];
   const squadMembers = store.squadMembers ?? [];
@@ -80,7 +81,11 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
 
   const handleCopyInvite = async () => {
     if (!activeInviteCode) return;
-    await writeClipboard(activeInviteCode);
+    const ok = await writeClipboard(activeInviteCode);
+    if (!ok) {
+      store.pushToast('crimson', '초대코드 복사 실패', `초대코드(${activeInviteCode})를 직접 선택해 복사해 주세요.`);
+      return;
+    }
     setCopiedInvite(true);
     store.pushToast('jade', '파티 초대코드 복사 완료', `친구에게 초대코드(${activeInviteCode})와 서버 주소를 전달하세요.`);
     window.setTimeout(() => setCopiedInvite(false), 1800);
@@ -229,7 +234,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
       </nav>
 
       {subTab === 'hub' ? (
-        <CommunityHubPanel store={store} />
+        <CommunityHubPanel store={store} initialSearchQuery={hubStarterQuery} />
       ) : subTab === 'meta' ? (
         <MetaDemandPanel store={store} />
       ) : subTab === 'squad' ? (
@@ -242,18 +247,20 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     <h2 className="panel-title">파티원 스타터 및 진행 현황</h2>
                     <span className="panel-hint">{activeRoom ? activeRoom.name : '파티 방 기반 격리 동기화'}</span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={syncBusy}
-                    onClick={() => void handleSyncProgress()}
-                    title="Client.txt 감지로 파악된 현재 구역/액트/레벨을 파티원 목록에 옵트인 동기화합니다"
-                  >
-                    <RefreshCw size={12} />
-                    {syncBusy ? '동기화 중...' : '현재 액트/구역/레벨 동기화'}
-                  </button>
+                  {store.isDesktop !== false && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={syncBusy}
+                      onClick={() => void handleSyncProgress()}
+                      title="게임 자동 연동으로 파악된 현재 구역/액트/레벨을 파티원 목록에 동기화합니다"
+                    >
+                      <RefreshCw size={12} />
+                      {syncBusy ? '동기화 중...' : '현재 액트/구역/레벨 동기화'}
+                    </button>
+                  )}
                 </div>
-                {store.currentZone && (
+                {store.isDesktop !== false && store.currentZone && (
                   <div
                     style={{
                       padding: '6px 16px',
@@ -264,7 +271,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       justifyContent: 'space-between',
                     }}
                   >
-                    <span>현재 Client.txt 구역: <strong>{store.currentZone}</strong></span>
+                    <span>현재 게임 구역: <strong>{store.currentZone === '로그 감시 대기 중' ? '게임 미연동' : store.currentZone}</strong></span>
                     <span className="num">Lv.{store.characterLevel ?? store.pob2State?.level ?? 1}</span>
                   </div>
                 )}
@@ -488,7 +495,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
             </section>
           </div>
 
-          <details className="sub-card" open={store.displayPrefs?.uiMode !== 'simple'}>
+          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
             <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
               파티 정신력 · 오라 분담 계획 (선택)
             </summary>
@@ -615,6 +622,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                       type="button"
                       className="btn btn-sm"
                       onClick={() => {
+                        setHubStarterQuery(st.classKo.split('·')[0].trim());
                         setSubTab('hub');
                       }}
                     >

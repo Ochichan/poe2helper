@@ -328,11 +328,13 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     type="button"
                     className="btn btn-primary"
                     onClick={async () => {
-                      await writeClipboard('claude auth login');
+                      const ok = await writeClipboard('claude auth login');
                       store.pushToast(
-                        'gold',
-                        '로그인 명령어 복사 완료',
-                        '터미널에 claude auth login 을 붙여넣어 로그인한 뒤 [다시 탐지]를 눌러 주세요.',
+                        ok ? 'gold' : 'crimson',
+                        ok ? '로그인 명령어 복사 완료' : '명령어 복사 실패',
+                        ok
+                          ? '터미널에 claude auth login 을 붙여넣어 로그인한 뒤 [다시 탐지]를 눌러 주세요.'
+                          : '터미널에 claude auth login 을 직접 입력해 주세요.',
                       );
                     }}
                   >
@@ -353,7 +355,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                 <button
                   type="button"
                   className="btn"
-                  disabled={busy !== null}
+                  disabled={busy !== null || !auth.desktopRuntime}
                   onClick={() => void handleProbe()}
                 >
                   {busy === 'probe' ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
@@ -393,7 +395,8 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     type="password"
                     className="input mono"
                     style={{ flex: 1, fontSize: 12 }}
-                    placeholder="sk-proj-..."
+                    placeholder={auth.desktopRuntime ? 'sk-proj-...' : '데스크톱 앱에서 안전하게 저장'}
+                    disabled={!auth.desktopRuntime}
                     value={openaiKeyDraft}
                     onChange={(e) => setOpenaiKeyDraft(e.target.value)}
                   />
@@ -439,7 +442,8 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     type="password"
                     className="input mono"
                     style={{ flex: 1, fontSize: 12 }}
-                    placeholder="sk-ant-..."
+                    placeholder={auth.desktopRuntime ? 'sk-ant-...' : '데스크톱 앱에서 안전하게 저장'}
+                    disabled={!auth.desktopRuntime}
                     value={anthropicKeyDraft}
                     onChange={(e) => setAnthropicKeyDraft(e.target.value)}
                   />

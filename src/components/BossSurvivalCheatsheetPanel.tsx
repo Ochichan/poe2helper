@@ -32,18 +32,18 @@ export function BossSurvivalCheatsheetPanel({ store, compact = false }: BossSurv
   const hasPrecise = Boolean(store.pobPrecise.view.outputs);
   const missing10Precision = !hasPrecise && store.pob2Report?.calculation.completeDpsAvailable === false;
   const sourceLabel = hasPrecise
-    ? 'PoB2 정밀 MaxHit'
+    ? 'PoB2 정밀 최대 피격'
     : missing10Precision
       ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
-      : '내장 추정 MaxHit';
+      : '내장 추정 최대 피격';
 
   return (
-    <section className="panel" aria-label="내 빌드 보스 MaxHit 생존 교차 진단">
+    <section className="panel" aria-label="내 빌드 보스 생존 교차 진단">
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h3 className="panel-title">
             <ShieldCheck size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            내 빌드 보스 MaxHit · 저항 교차 진단 ({store.pob2State.buildName || store.pob2State.classId})
+            내 빌드 보스 생존 · 저항 교차 진단 ({store.pob2State.buildName || store.pob2State.classId})
           </h3>
           <p className="panel-hint" style={{ margin: '3px 0 0' }}>
             현재 활성 빌드의 {sourceLabel}과 4대 저항을 보스별 피해 속성·관통·권장 컷과 실시간 대조합니다.

@@ -7,10 +7,12 @@ import { buildGuideRegex, parseBuildGuide } from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import {
   buildStateFromOfficialBuild,
+  classifyDroppedOrPastedInput,
   extractGuideUrlHints,
   parseOfficialBuildJsonTolerant,
   safeKoreanFileName,
 } from '../engine/universalImport';
+import { useUniversalImporter } from '../components/UniversalImportModal';
 import { fetchGuidePage, translateGuideText } from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
 import {
@@ -28,7 +30,8 @@ interface Props {
   onEdit: (guide: OfficialBuildGuide) => void;
 }
 
-const needsReleaseTree = (id: string | null | undefined) => id === 'Duelist' || id === 'Shadow';
+const needsReleaseTree = (id: string | null | undefined) =>
+  id === 'Duelist' || id === 'Shadow' || id === 'Druid' || id === 'Huntress';
 
 async function readGuideWithData(source: string, version: Pob2CalculationVersion, selectedClass?: string) {
   let [bundle, db] = await Promise.all([loadFullPob2Bundle(version), loadCraftDb(version)]);
@@ -121,7 +124,25 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     }
   }
 
+  const universalImporter = useUniversalImporter(store);
+
   function importText(fromUrl: boolean) {
+    if (fromUrl) {
+      const classified = classifyDroppedOrPastedInput({ text: url });
+      if (
+        classified.kind === 'pobb_or_share_url' ||
+        classified.kind === 'maxroll_planner_url' ||
+        classified.kind === 'external_filter_site' ||
+        classified.kind === 'external_community_url' ||
+        classified.kind === 'external_trade_url'
+      ) {
+        void run('링크 읽는 중', async () => {
+          const outcome = await universalImporter.runImport(url);
+          if (!outcome.ok) throw new Error(outcome.error);
+        });
+        return;
+      }
+    }
     void run(fromUrl ? '링크 읽는 중' : '본문 분석 중', async (signal) => {
       const hints = fromUrl ? extractGuideUrlHints(url) : null;
       const targetUrl = hints?.plannerApiUrl ?? hints?.normalizedUrl ?? url;
@@ -148,6 +169,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   }
 
   async function importDroppedBuildFile(file: File) {
+    const ext = file.name.includes('.') ? file.name.toLowerCase().split('.').pop() ?? '' : '';
+    if (ext && ext !== 'build' && ext !== 'html' && ext !== 'htm' && ext !== 'md' && ext !== 'txt') {
+      void run('파일 읽는 중', async () => {
+        const outcome = await universalImporter.importFile(file);
+        if (!outcome.ok) throw new Error(outcome.error);
+      });
+      return;
+    }
     void run('.build 파일 읽는 중', async (signal) => {
       const text = await file.text();
       if (signal.aborted) return;
@@ -166,7 +195,6 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         if (signal.aborted) return;
         const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
         onEdit(tolerant.guide);
-        store.createBlankBuildInVault(converted.state.buildName, converted.state);
         if (converted.isGuideOnly) {
           store.pushToast(
             'jade',
@@ -174,6 +202,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             `${converted.intervalCount}개 레벨 구간 가이드를 편집기에 불러왔습니다.`,
           );
         } else {
+          store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.pushToast(
             'jade',
             `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
