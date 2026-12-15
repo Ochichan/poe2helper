@@ -463,14 +463,28 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const firstNonMetaLine = userText
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .find((l) => l && !/^(?:방금 복사한|Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:|---+)/i.test(l));
+      .find(
+        (l) =>
+          l &&
+          !/^(?:\[복사 아이템 질문\]|방금 복사한|현재 감정 중인|Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:|```|---+)/i.test(
+            l,
+          ),
+      );
     if (hasRawItemBlock) {
-      const cmpRes = await runTool('compare_item_text', { itemText: userText });
-      markdown = [
-        `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 현재 빌드와 비교했습니다.`,
-        `- **장착 비교 결과:** ${cmpRes.summaryKo}`,
-        '- 거래소 시세 분포와 옵션별 가격 비교는 좌측 **감정 · 제작 · 시세** 탭에서 바로 조회할 수 있습니다.',
-      ].join('\n');
+      const cmpRes = await runTool('compare_item_text', { rawText: userText });
+      if (cmpRes.ok) {
+        markdown = [
+          `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 현재 빌드와 비교했습니다.`,
+          `- **장착 비교 결과:** ${cmpRes.summaryKo}`,
+          '- 거래소 시세 분포와 옵션별 가격 비교는 좌측 **감정 · 제작 · 시세** 탭에서 바로 조회할 수 있습니다.',
+        ].join('\n');
+      } else {
+        markdown = [
+          `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 현재 빌드와 자동 비교하지 못했습니다.`,
+          `- **사유:** ${cmpRes.summaryKo}`,
+          '- 좌측 **감정 · 제작 · 시세** 탭에 붙여넣으면 옵션별 시세 분포와 PoB2 정밀 장착 비교를 직접 확인할 수 있습니다.',
+        ].join('\n');
+      }
     } else {
       markdown = [
         `복사하신 아이템(**${firstNonMetaLine ?? '아이템'}**)을 확인했습니다.`,

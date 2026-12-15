@@ -947,5 +947,32 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     });
     expect(zeroDeath.content).toContain('아직 기록된 사망 로그는 없지만');
     expect(zeroDeath.surfaces.length).toBeGreaterThan(0);
+
+    // Bugbot fix: pasted item passes rawText and honestly distinguishes ok vs failed comparison
+    const okStore = makeMinimalStore();
+    const okItemTurn = await runAiTurn({
+      store: okStore,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: `방금 복사한 아이템 비교해줘\n${SAMPLE_CLIPBOARD_ITEMS[0].text}`,
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(okItemTurn.toolTraces[0]?.name).toBe('compare_item_text');
+    expect(okItemTurn.toolTraces[0]?.status).toBe('ok');
+    expect(okItemTurn.content).toContain('현재 빌드와 비교했습니다');
+
+    const partialItemTurn = await runAiTurn({
+      store,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: `방금 복사한 아이템 비교해줘\n${SAMPLE_CLIPBOARD_ITEMS[0].text}`,
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(partialItemTurn.toolTraces[0]?.name).toBe('compare_item_text');
+    expect(partialItemTurn.toolTraces[0]?.status).toBe('error');
+    expect(partialItemTurn.content).toContain('자동 비교하지 못했습니다');
+    expect(partialItemTurn.content).not.toContain('현재 빌드와 비교했습니다');
   });
 });
