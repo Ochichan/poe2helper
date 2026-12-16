@@ -1,5 +1,5 @@
 import { openAllowedExternalUrl } from '../services/aiBridge';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, ClipboardPaste, Copy, ExternalLink, Filter, Scale } from 'lucide-react';
 import { NumericInput } from '../components/NumericInput';
 import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
@@ -67,6 +67,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
   const [pobSwapLoading, setPobSwapLoading] = useState(false);
   const [pobSwapError, setPobSwapError] = useState<string | null>(null);
   const [pobSwapResult, setPobSwapResult] = useState<PobItemSwapPower | null>(null);
+  const swapRequestIdRef = useRef(0);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -122,9 +123,18 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       : GEAR_SLOT_TO_POB_SLOT[currentEffectiveSlot];
 
   useEffect(() => {
+    swapRequestIdRef.current += 1;
+    setPobSwapLoading(false);
     setPobSwapResult(null);
     setPobSwapError(null);
-  }, [pasteDraft, compareSlotOverride, currentPobSlotName, store.activeSavedBuildId, pob.buildName]);
+  }, [pasteDraft, compareSlotOverride, currentPobSlotName, store.activeSavedBuildId, pob.buildName, store.currentBuildFingerprint]);
+
+  useEffect(
+    () => () => {
+      swapRequestIdRef.current += 1;
+    },
+    [],
+  );
 
   if (!bundle || !report) return null;
 
@@ -155,6 +165,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     const pobSlotName = currentPobSlotName;
     const runPobSwapCompare = async () => {
       if (!pasteDraft.trim() || !pobAvailable) return;
+      const reqId = ++swapRequestIdRef.current;
       setPobSwapLoading(true);
       setPobSwapError(null);
       try {
@@ -162,12 +173,16 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         const res = await store.pobPrecise.withBuild((call) =>
           call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
         );
+        if (swapRequestIdRef.current !== reqId) return;
         setPobSwapResult(res);
       } catch (err) {
+        if (swapRequestIdRef.current !== reqId) return;
         setPobSwapResult(null);
         setPobSwapError(err instanceof Error ? err.message : String(err));
       } finally {
-        setPobSwapLoading(false);
+        if (swapRequestIdRef.current === reqId) {
+          setPobSwapLoading(false);
+        }
       }
     };
 
@@ -230,7 +245,10 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
-                onClick={() => setPasteDraft(SAMPLE_LISTING_TEXT)}
+                onClick={() => {
+                  setPasteDraft(SAMPLE_LISTING_TEXT);
+                  setCompareSlotOverride('weapon');
+                }}
               >
                 예시 마법봉 넣기
               </button>
@@ -373,6 +391,10 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         objective={objective}
         maxExaltPrice={maxExalt}
         realm={siteLang === 'kr' ? 'kakao' : 'global'}
+        onSlotChange={setSlotId}
+        onObjectiveChange={setObjective}
+        onMaxExaltChange={setMaxExalt}
+        onRealmChange={(nextRealm) => setSiteLang(nextRealm === 'kakao' ? 'kr' : 'global')}
       />
       <div className="equal-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

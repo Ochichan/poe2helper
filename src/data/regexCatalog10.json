@@ -1865,8 +1865,8 @@
       "kind": "include",
       "labelKo": "아이템 레벨 82+ (최고 티어 베이스)",
       "labelEn": "Item Level 82+",
-      "token": "item level: (8[2-9]|9|100)",
-      "tokenKo": "아이템 레벨: (8[2-9]|9|100)",
+      "token": "item level: (8[2-9]|9\\d|100)",
+      "tokenKo": "아이템 레벨: (8[2-9]|9\\d|100)",
       "severity": "value",
       "sampleEn": "Item Level: 82",
       "sampleKo": "아이템 레벨: 82"
@@ -1877,8 +1877,8 @@
       "kind": "include",
       "labelKo": "아이템 레벨 80+",
       "labelEn": "Item Level 80+",
-      "token": "item level: (8|9|100)",
-      "tokenKo": "아이템 레벨: (8|9|100)",
+      "token": "item level: ([89]\\d|100)",
+      "tokenKo": "아이템 레벨: ([89]\\d|100)",
       "severity": "value",
       "sampleEn": "Item Level: 80",
       "sampleKo": "아이템 레벨: 80"

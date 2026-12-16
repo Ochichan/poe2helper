@@ -17,6 +17,7 @@ import { AiChatPane } from '../components/AiChatPane';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import { completeDpsText, scopedDpsLabel } from './build/CalculationCoverageNotice';
 import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './build/pobFormat';
 
@@ -110,7 +111,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
 
   return (
     <div className="view-container ai-view-wrap" onKeyDown={event => {
-      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+      if (event.key === 'Escape' && !isImeComposing(event)) {
         if (comparing) setShowCompareMatrix(false);
         else setSide(null);
       }

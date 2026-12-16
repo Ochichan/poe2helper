@@ -88,6 +88,129 @@ function escapeRegexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const REGEX_META_CHAR_RE = /[.*+?^${}()|[\]\\]/;
+
+function hasClosingSlash(raw: string, startIdx: number): boolean {
+  let inClass = false;
+  for (let j = startIdx + 1; j < raw.length; j += 1) {
+    const ch = raw[j];
+    if (ch === '\\' && j + 1 < raw.length) {
+      j += 1;
+      continue;
+    }
+    if (ch === '[') inClass = true;
+    else if (ch === ']' && inClass) inClass = false;
+    else if (ch === '/' && !inClass && /^\s*(?:,|$)/.test(raw.slice(j + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Splits a comma-separated custom keyword list while respecting character classes `[...]`,
+ * quantifier braces `{2,}`, backslash escapes, and explicit `/pattern,with,comma/` regex literals.
+ */
+export function splitCustomKeywords(raw: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let inSlashRegex = false;
+
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\' && i + 1 < raw.length) {
+      current += ch + raw[i + 1];
+      i += 1;
+      continue;
+    }
+    if (bracketDepth > 0) {
+      if (ch === ']') bracketDepth -= 1;
+      current += ch;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+      current += ch;
+      continue;
+    }
+    if (!inSlashRegex && ch === '/' && braceDepth === 0 && current.trim() === '' && hasClosingSlash(raw, i)) {
+      inSlashRegex = true;
+      current += ch;
+      continue;
+    }
+    if (inSlashRegex && ch === '/' && /^\s*(?:,|$)/.test(raw.slice(i + 1))) {
+      inSlashRegex = false;
+      current += ch;
+      continue;
+    }
+    if (!inSlashRegex) {
+      if (ch === '{') {
+        braceDepth += 1;
+        current += ch;
+        continue;
+      }
+      if (ch === '}' && braceDepth > 0) {
+        braceDepth -= 1;
+        current += ch;
+        continue;
+      }
+      if (ch === ',' && braceDepth === 0) {
+        const trimmed = current.trim();
+        if (trimmed) parts.push(trimmed);
+        current = '';
+        continue;
+      }
+    }
+    current += ch;
+  }
+
+  const trimmed = current.trim();
+  if (trimmed) parts.push(trimmed);
+  return parts;
+}
+
+/**
+ * Formats an imported regex token for the comma-separated customInclude/customExclude fields:
+ * unescapes pure literal tokens (`\+30%` -> `+30%`) and wraps genuine regex patterns or tokens
+ * containing commas in `/.../` so re-importing never double-escapes literals or splits quantifiers.
+ */
+export function formatImportedCustomToken(rawToken: string): string {
+  const token = rawToken.trim();
+  if (!token) return '';
+
+  let isPureLiteral = true;
+  let unescaped = '';
+  for (let i = 0; i < token.length; i += 1) {
+    const ch = token[i];
+    if (ch === '\\') {
+      if (i + 1 < token.length && REGEX_META_CHAR_RE.test(token[i + 1])) {
+        unescaped += token[i + 1];
+        i += 1;
+        continue;
+      }
+      isPureLiteral = false;
+      break;
+    }
+    if (REGEX_META_CHAR_RE.test(ch)) {
+      isPureLiteral = false;
+      break;
+    }
+    unescaped += ch;
+  }
+
+  if (
+    isPureLiteral &&
+    !unescaped.includes(',') &&
+    !unescaped.startsWith('!') &&
+    !(unescaped.length >= 3 && unescaped.startsWith('/') && unescaped.endsWith('/'))
+  ) {
+    return unescaped;
+  }
+  return `/${token}/`;
+}
+
 function sanitizeCustomRegexToken(raw: string, allowRawRegex = false): string {
   // Strip quotes, control chars, and leading '!' (PoE 2's block-level negation prefix).
   const cleaned = raw.replace(/["\r\n\t]/g, '').trim().replace(/^!+/, '').trim();
@@ -185,7 +308,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     if (o.kind === 'exclude') excludeSet.add(getToken(o));
   }
   if (input.customExclude.trim()) {
-    for (const part of input.customExclude.split(',')) {
+    for (const part of splitCustomKeywords(input.customExclude)) {
       const safe = sanitizeCustomRegexToken(part, input.rawCustomRegex);
       if (safe) excludeSet.add(safe);
     }
@@ -197,7 +320,7 @@ export function buildPoe2Regex(input: RegexBuildInput): RegexBuildResult {
     if (o.kind === 'include') includeSet.add(getToken(o));
   }
   if (input.customInclude.trim()) {
-    for (const part of input.customInclude.split(',')) {
+    for (const part of splitCustomKeywords(input.customInclude)) {
       const safe = sanitizeCustomRegexToken(part, input.rawCustomRegex);
       if (safe) includeSet.add(safe);
     }

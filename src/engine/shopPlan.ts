@@ -106,16 +106,23 @@ function categoryFor(item: EquippedGearSlot, bundle: LoadedPob2Bundle) {
 }
 
 export interface ShopNativeResists {
+  /** Uncapped total resistance (`Resist + max(0, ResistOverCap)`) so overcap lowers replacement minimums. */
   fireResPct?: number | null;
   coldResPct?: number | null;
   lightningResPct?: number | null;
   chaosResPct?: number | null;
+  /** Optional capped resistance (`Resist`) used as the default preservation target when no explicit floor is set. */
+  fireResCappedPct?: number | null;
+  coldResCappedPct?: number | null;
+  lightningResCappedPct?: number | null;
+  chaosResCappedPct?: number | null;
 }
 
 export function createShopPlan(
   bundle: LoadedPob2Bundle, state: Pob2BuildState, report: Pob2CalcReport,
   objective: TradeWeightObjective, minEleResPct?: number,
   nativeResists?: ShopNativeResists | null,
+  minChaosResPct?: number,
 ): ShopPlanRow[] {
   const gear = resolveEffectiveGear(state);
   const complete = report.calculation.completeDpsAvailable && bundle.tree.version !== '1_0' && state.patchMode !== '1.0';
@@ -140,6 +147,11 @@ export function createShopPlan(
         const field = `${key}ResPct` as const;
         requireMin(key, (minEleResPct ?? report[field]) - stripped[field]);
       }
+      if (minChaosResPct !== undefined) {
+        requireMin('chaos', minChaosResPct - stripped.chaosResPct);
+      } else {
+        requireMin('chaos', mods.chaos);
+      }
       requireMin('str', Math.min(report.reqStr, report.str) - stripped.str);
       requireMin('dex', Math.min(report.reqDex, report.dex) - stripped.dex);
       requireMin('int', Math.min(report.reqInt, report.int) - stripped.int);
@@ -147,15 +159,29 @@ export function createShopPlan(
       for (const key of elements) {
         const cur = nativeResists?.[`${key}ResPct`];
         if (typeof cur === 'number' && Number.isFinite(cur)) {
-          const target = minEleResPct ?? cur;
+          const capped = nativeResists?.[`${key}ResCappedPct`];
+          const defaultTarget = typeof capped === 'number' && Number.isFinite(capped) ? capped : Math.min(cur, 75);
+          const target = minEleResPct ?? defaultTarget;
           requireMin(key, mods[key] + (target - cur));
         } else {
           requireMin(key, mods[key]);
         }
       }
+      const curChaos = nativeResists?.chaosResPct;
+      if (typeof curChaos === 'number' && Number.isFinite(curChaos)) {
+        if (minChaosResPct !== undefined) {
+          requireMin('chaos', mods.chaos + (minChaosResPct - curChaos));
+        } else {
+          const cappedChaos = nativeResists?.chaosResCappedPct;
+          const defaultTarget =
+            typeof cappedChaos === 'number' && Number.isFinite(cappedChaos) ? cappedChaos : Math.min(curChaos, 75);
+          requireMin('chaos', mods.chaos + (defaultTarget - curChaos));
+        }
+      } else {
+        requireMin('chaos', mods.chaos);
+      }
       for (const key of attributes) requireMin(key, mods[key]);
     }
-    requireMin('chaos', mods.chaos);
 
     const category = categoryFor(item, bundle);
     const offensive = slot === 'weapon' || (attack && (slot === 'gloves' || category === 'armour.quiver'))

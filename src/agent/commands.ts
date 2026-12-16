@@ -3172,10 +3172,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       } else {
         throw new AgentError('missing_argument', `squad.publish --kind ${sharedKind} needs --payload.`);
       }
+      let published = false;
       try {
-        await store.publishSharedItem(sharedKind, title, subtitle ?? '', body);
+        published = (await store.publishSharedItem(sharedKind, title, subtitle ?? '', body)) !== false;
       } catch (err) {
         throw new AgentError('failed', `Could not publish: ${errorText(err)}`);
+      }
+      if (!published) {
+        throw new AgentError('failed', 'Could not publish shared item to the squad server.');
       }
       const { payload: _payload, ...item } = (await settled(ctx)).sharedItems[0];
       return item;
@@ -3766,6 +3770,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   applyBuildPreset: 'build.preset.apply',
   saveCurrentBuildToVault: 'build.vault.save',
   overwriteSavedBuild: 'build.vault.overwrite',
+  canCreateBuildInVault: { notExposed: 'UI preflight helper checking vault capacity before exiting demo mode' },
   createBlankBuildInVault: 'build.vault.new',
   loadSavedBuildFromVault: 'build.vault.load',
   duplicateSavedBuildInVault: 'build.vault.duplicate',

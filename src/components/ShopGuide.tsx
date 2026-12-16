@@ -9,6 +9,7 @@ import {
 } from '../engine/shopGuide';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
+import { isUnconfiguredDefaultLocalServer } from '../services/serverReachability';
 import type { AppStore } from '../store/useAppStore';
 
 export interface ShopGuideProps {
@@ -35,34 +36,64 @@ const AFFORDABILITY_LABEL = {
 } as const;
 
 export function ShopGuide({ store, budgetEx, korean, browse, active = true }: ShopGuideProps) {
-  const [market, setMarket] = useState<UniqueMarketSnapshot | null>(null);
+  const [market, setMarket] = useState<UniqueMarketSnapshot | null>(() =>
+    store.uniqueMarketSnapshot && isUsableUniqueMarketSnapshot(store.uniqueMarketSnapshot, store.selectedLeague)
+      ? store.uniqueMarketSnapshot
+      : null,
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [marketNotice, setMarketNotice] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const effectiveMarket = useMemo(() => {
+    if (market && isUsableUniqueMarketSnapshot(market, store.selectedLeague, nowMs)) return market;
+    if (store.uniqueMarketSnapshot && isUsableUniqueMarketSnapshot(store.uniqueMarketSnapshot, store.selectedLeague, nowMs)) {
+      return store.uniqueMarketSnapshot;
+    }
+    return market;
+  }, [market, store.uniqueMarketSnapshot, store.selectedLeague, nowMs]);
   const result = useMemo(() => buildShopGuide({
     guide: store.officialBuildGuide,
     state: store.pob2State,
     league: store.selectedLeague,
     budgetEx,
-    market,
+    market: effectiveMarket,
     nowMs,
-  }), [store.officialBuildGuide, store.pob2State, store.selectedLeague, budgetEx, market, nowMs]);
+  }), [store.officialBuildGuide, store.pob2State, store.selectedLeague, budgetEx, effectiveMarket, nowMs]);
 
   useEffect(() => {
-    if (!market || !isUsableUniqueMarketSnapshot(market, store.selectedLeague)) return;
-    const expiresAt = Date.parse(market.updatedAt) + SHOP_GUIDE_PRICE_MAX_AGE_MS;
+    if (!effectiveMarket || !isUsableUniqueMarketSnapshot(effectiveMarket, store.selectedLeague)) return;
+    const expiresAt = Date.parse(effectiveMarket.updatedAt) + SHOP_GUIDE_PRICE_MAX_AGE_MS;
     const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, expiresAt - Date.now() + 25));
     return () => window.clearTimeout(timer);
-  }, [market, store.selectedLeague]);
+  }, [effectiveMarket, store.selectedLeague]);
 
   const pending = useRef<symbol | null>(null);
   const refreshPrices = useCallback(async (force: boolean) => {
     if (pending.current) return;
+    const requestedLeague = store.selectedLeague;
+    if (
+      !force &&
+      store.uniqueMarketSnapshot &&
+      isUsableUniqueMarketSnapshot(store.uniqueMarketSnapshot, requestedLeague)
+    ) {
+      setNowMs(Date.now());
+      setMarket(store.uniqueMarketSnapshot);
+      setMarketNotice('');
+      return;
+    }
+    if (!store.isDesktop && isUnconfiguredDefaultLocalServer(store.serverUrl ?? '')) {
+      setMarket(null);
+      setMarketNotice(
+        force
+          ? '시세 서버 주소가 설정되지 않아 고유 장비 참고가를 조회할 수 없습니다. 공홈 거래소에서 직접 확인해 주세요.'
+          : '웹 모드에서는 원격 시세 서버가 설정되지 않아 고유 참고가 자동 조회를 건너뛰었습니다. 공홈 거래소에서 직접 확인하세요.',
+      );
+      return;
+    }
     const request = Symbol();
     pending.current = request;
     setRefreshing(true);
     setMarketNotice('');
-    const requestedLeague = store.selectedLeague;
     try {
       const next = await fetchUniqueMarketSnapshot(requestedLeague, {
         force,
@@ -87,7 +118,7 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
         setRefreshing(false);
       }
     }
-  }, [store.selectedLeague, store.serverUrl]);
+  }, [store.selectedLeague, store.serverUrl, store.isDesktop, store.uniqueMarketSnapshot]);
 
   useEffect(() => {
     if (!active) return;
@@ -120,7 +151,7 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
   };
 
   if (browse) {
-    const candidates = affordableUniques(market, store.selectedLeague, browse.category, budgetEx, korean, nowMs);
+    const candidates = affordableUniques(effectiveMarket, store.selectedLeague, browse.category, budgetEx, korean, nowMs);
     return (
       <section className="panel" aria-label="예산 내 고유 장비">
         <div className="panel-header">
@@ -182,7 +213,7 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
         <p className="panel-hint" role="status">
           {marketNotice || (result.marketFresh
             ? `${result.marketSource} · 갱신 ${new Date(result.marketUpdatedAt!).toLocaleString('ko-KR')}`
-            : market
+            : effectiveMarket
               ? '시세 유효기간이 만료되었거나 리그가 바뀌었습니다. 새로고침 후 가격을 사용합니다.'
               : '현재 리그의 고유 장비 참고가를 조회합니다.')}
         </p>

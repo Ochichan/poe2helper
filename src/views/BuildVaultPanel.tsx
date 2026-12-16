@@ -607,7 +607,12 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
               </span>
             </summary>
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="segmented" role="group" aria-label="패치 모드 선택" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+              <div
+                className="segmented"
+                role="group"
+                aria-label="패치 모드 선택"
+                style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))' }}
+              >
                 <button
                   type="button"
                   className={`segmented-btn ${patchMode === '0.5' ? 'active' : ''}`}

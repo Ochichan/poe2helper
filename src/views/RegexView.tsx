@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, BookmarkPlus, Check, Copy, Filter, RotateCcw, Search, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { REGEX_CATALOG_META, REGEX_OPTIONS, STARTER_REGEX_PRESETS, type RegexMode } from '../data/regexData';
-import { buildPoe2Regex, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
+import { buildPoe2Regex, formatImportedCustomToken, POE2_REGEX_MAX_CHARS } from '../engine/regexEngine';
 import { compressOptionTokens, importExternalRegex, splitTopLevelPipes } from '../engine/regexCompressor';
 import { adviseRegexForBuild, type BuildRegexAdvice } from '../engine/buildRegexAdvisor';
 import { currentResults } from '../engine/calculationEvidence';
@@ -30,7 +30,7 @@ export function RegexView({ store }: RegexViewProps) {
   );
   const [mode, setMode] = useState<RegexMode>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
-  const [compact, setCompact] = useState<boolean>(true);
+  const [compact, setCompact] = useState<boolean>(false);
   const [optionFilter, setOptionFilter] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<string[]>(STARTER_REGEX_PRESETS[0].selectedIds);
   const [minPackSize, setMinPackSize] = useState<number>(25);
@@ -148,8 +148,8 @@ export function RegexView({ store }: RegexViewProps) {
     setMinPackSize(parsed.minPackSize > 0 ? parsed.minPackSize : 0);
     setMinRarity(parsed.minRarity > 0 ? parsed.minRarity : 0);
     setMinWaystoneDrop(parsed.minWaystoneDrop > 0 ? parsed.minWaystoneDrop : 0);
-    setCustomInclude(parsed.unmatchedIncludes.join(', '));
-    setCustomExclude(parsed.unmatchedExcludes.join(', '));
+    setCustomInclude(parsed.unmatchedIncludes.map(formatImportedCustomToken).filter(Boolean).join(', '));
+    setCustomExclude(parsed.unmatchedExcludes.map(formatImportedCustomToken).filter(Boolean).join(', '));
     const targetLang = flipLanguage ? (parsed.detectedLang === 'en' ? 'ko' : 'en') : parsed.detectedLang;
     setClientLang(targetLang);
     setImportNote(

@@ -561,6 +561,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                       min={1}
                       max={100}
                       emptyFallback={1}
+                      commitOnChange={false}
                       value={itemLevel}
                       onChangeValue={setItemLevel}
                     />

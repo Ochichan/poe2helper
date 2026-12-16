@@ -9,27 +9,13 @@ import {
   type UniqueMarketSnapshot,
 } from '../../services/marketRates';
 import { isTauriRuntime } from '../../services/nativeBridge';
+import { isUnconfiguredDefaultLocalServer } from '../../services/serverReachability';
 import { squadApi } from '../../services/squadApi';
 import type { MarketPriceAlert, MarketRatesPayload } from '../../types/poe2';
 import { useListingCollection } from '../useListingCollection';
 import { FALLBACK_MARKET, type PushToastFn } from './storePersistence';
 
 const SERVER_OFFLINE_COOLDOWN_MS = 5 * 60 * 1000;
-const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
-
-function isUnconfiguredDefaultLocalServer(serverUrl: string): boolean {
-  if (typeof window === 'undefined') return false;
-  const clean = serverUrl.trim().replace(/\/+$/, '');
-  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
-  const origin = window.location.origin.replace(/\/+$/, '');
-  if (origin === clean) return false;
-  try {
-    if (window.localStorage.getItem('wraeclast_server_url')) return false;
-  } catch {
-    // Restricted storage -> treat as unconfigured default
-  }
-  return true;
-}
 
 export interface UseMarketSliceParams {
   savedPriceAlerts: MarketPriceAlert[] | undefined;
@@ -65,7 +51,7 @@ export function useMarketSlice({
     (url: string): boolean => {
       if (isDesktop) return false;
       const clean = url.trim().replace(/\/+$/, '');
-      if (!clean || isUnconfiguredDefaultLocalServer(clean)) return true;
+      if (!clean || (typeof window !== 'undefined' && isUnconfiguredDefaultLocalServer(clean, false))) return true;
       const blockedUntil = serverFailureCooldownRef.current.get(clean) ?? 0;
       return blockedUntil > Date.now();
     },
@@ -101,6 +87,30 @@ export function useMarketSlice({
 
       let data: MarketRatesPayload;
       const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
+      const unconfiguredWebServer =
+        !isDesktop && (!cleanUrl || (typeof window !== 'undefined' && isUnconfiguredDefaultLocalServer(cleanUrl, false)));
+      if (unconfiguredWebServer || (silent && isAutoServerFetchBlocked(serverUrl))) {
+        if (requestSeq !== marketRequestSeqRef.current) return;
+        const offlineSource = `오프라인 참고 스냅샷 (${targetLeague} · 동기화 서버 미설정)`;
+        if (direct?.awaitingQuotes) {
+          setMarketRates(direct);
+        } else {
+          setMarketRates((prev) => ({
+            ...(prev.league === targetLeague && !prev.awaitingQuotes ? prev : FALLBACK_MARKET),
+            league: targetLeague,
+            isLive: false,
+            source: offlineSource,
+          }));
+        }
+        if (!silent) {
+          pushToast(
+            'gold',
+            '오프라인 참고 스냅샷 유지',
+            `${targetLeague} · 실시간 시세는 데스크톱 앱 또는 파티 서버 연결 시 자동 갱신됩니다.`,
+          );
+        }
+        return;
+      }
       if (!silent) {
         serverFailureCooldownRef.current.delete(cleanUrl);
       }
@@ -128,7 +138,7 @@ export function useMarketSlice({
       const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
       if (!silent) pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
     },
-    [serverUrl, selectedLeague, pushToast, noteServerFailure],
+    [isDesktop, serverUrl, selectedLeague, pushToast, isAutoServerFetchBlocked, noteServerFailure],
   );
 
   // Load cached/live unique price snapshot for the active league (used by filter tiering, dump loot & stash diff).

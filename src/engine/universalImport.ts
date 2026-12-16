@@ -53,7 +53,7 @@ export interface ClassifiedInput {
 const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 
 const KNOWN_SITE_HOSTS_PATTERN =
-  '(?:(?:www\\.|m\\.|app\\.|bbs\\.|ch\\.|vod\\.|play\\.|gall\\.|mini\\.|old\\.|clips\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|poe2wiki\\.net|pobb\\.in|pob\\.gg|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|rentry\\.co|rentry\\.org|gist\\.github\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poe2build\\.com|poe2\\.app|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|ruliweb\\.com|dcinside\\.com|arca\\.live|fmkorea\\.com|youtu\\.be|youtube\\.com|chzzk\\.naver\\.com|cafe\\.naver\\.com|blog\\.naver\\.com|game\\.naver\\.com|sooplive\\.co\\.kr|twitch\\.tv|discord\\.gg|discord\\.com|cdn\\.discordapp\\.com|media\\.discordapp\\.net|reddit\\.com|docs\\.google\\.com|notion\\.so|notion\\.site|poe2\\.re|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|craftofexile\\.com|filterblade\\.xyz|poe2filter\\.com|poe2\\.xyz)|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:tistory\\.com|notion\\.site))';
+  '(?:(?:www\\.|m\\.|app\\.|bbs\\.|ch\\.|vod\\.|play\\.|gall\\.|mini\\.|old\\.|clips\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|poe2wiki\\.net|pobb\\.in|pob\\.gg|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|rentry\\.co|rentry\\.org|gist\\.github\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poe2build\\.com|poe2\\.app|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|ruliweb\\.com|dcinside\\.com|arca\\.live|fmkorea\\.com|youtu\\.be|youtube\\.com|chzzk\\.naver\\.com|cafe\\.naver\\.com|blog\\.naver\\.com|game\\.naver\\.com|sooplive\\.co\\.kr|twitch\\.tv|discord\\.gg|discord\\.com|cdn\\.discordapp\\.com|media\\.discordapp\\.net|reddit\\.com|docs\\.google\\.com|notion\\.so|notion\\.site|poe2\\.re|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|craftofexile\\.com|filterblade\\.xyz|poe2filter\\.com|poe2\\.xyz|x\\.com|twitter\\.com|bilibili\\.com|b23\\.tv)|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:tistory\\.com|notion\\.site))';
 
 const KNOWN_SITE_HOST_RE = new RegExp(`^${KNOWN_SITE_HOSTS_PATTERN}(?:/|$)`, 'i');
 const RELATIVE_SHARE_PATH_RE = /^\/b\/[A-Za-z0-9_-]{4,32}\/?$/;
@@ -73,14 +73,17 @@ function unwrapYoutubeRedirectUrl(rawUrl: string): string | null {
   }
 }
 
-// Keep only strict ASCII-ID hosts here so UTF-8 Korean character/slug paths on poe.ninja or mobalytics.gg aren't truncated.
+// Keep only strict ASCII-ID hosts/paths here so UTF-8 Korean character/slug paths on poe.ninja, poe2db.tw, or mobalytics.gg aren't truncated.
 const ASCII_SLUG_HOST_RE =
   /^https?:\/\/(?:www\.|app\.)?(?:pobb\.in|pob\.gg|maxroll\.gg|planners\.maxroll\.gg|pastebin\.com|rentry\.co|rentry\.org|pob\.party|pob\.cool|pobarchives\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poe2build\.com|poe2\.app|poeplanner\.com|craftofexile\.com|filterblade\.xyz|poe2filter\.com|poe2\.xyz)\b/i;
 
+const ASCII_SLUG_PATH_RE =
+  /^https?:\/\/(?:(?:www\.)?(?:poe\.ninja|poe2\.ninja)\/(?:poe2\/)?pob\/|(?:www\.)?gist\.github(?:usercontent)?\.com\/|(?:www\.)?(?:pathofexile\.com|poe\.kakaogames\.com)\/forum\/view-thread\/\d+|(?:www\.)?(?:pathofexile2\.com|poe2\.kakaogames\.com)\/community\/post\/\d+)/i;
+
 function trimExtractedUrl(raw: string): string {
   let url = raw.trim();
-  // Strip glued Korean particles/text after ASCII-only slug hosts (e.g. "https://pobb.in/AbCd12링크입니다")
-  if (ASCII_SLUG_HOST_RE.test(url)) {
+  // Strip glued Korean particles/text after ASCII-only slug hosts or ID paths (e.g. "https://pobb.in/AbCd12링크입니다")
+  if (ASCII_SLUG_HOST_RE.test(url) || ASCII_SLUG_PATH_RE.test(url)) {
     const koIdx = url.search(/[\uAC00-\uD7A3\u3131-\u318E]/);
     if (koIdx > 0) url = url.slice(0, koIdx);
   }
@@ -106,50 +109,70 @@ export function extractAllUrlsFromText(rawInput: string, maxChars = 6000): strin
   const cleaned = rawInput.replace(/^\uFEFF/, '').trim();
   if (!cleaned) return [];
 
-  const found: string[] = [];
-  const add = (candidate: string) => {
-    if (!candidate || candidate.length > 4096) return;
+  const normalizeCandidate = (candidate: string): string | null => {
+    if (!candidate || candidate.length > 4096) return null;
     let u = trimExtractedUrl(candidate);
     const unwrappedYt = unwrapYoutubeRedirectUrl(u);
     if (unwrappedYt) {
       u = trimExtractedUrl(unwrappedYt);
     }
-    if (u.length < 8 || u.length > 2048) return;
-    if (/^(?:https?|wraeclast):\/\//i.test(u) && u.replace(/^(?:https?|wraeclast):\/\//i, '').length < 4) return;
-    if (!found.includes(u)) found.push(u);
+    if (u.length < 8 || u.length > 2048) return null;
+    if (/^(?:https?|wraeclast):\/\//i.test(u) && u.replace(/^(?:https?|wraeclast):\/\//i, '').length < 4) return null;
+    return u;
   };
 
   if (!/\s/.test(cleaned)) {
     const unwrapped = cleaned.replace(/^<(.+)>$/, '$1');
     if (RELATIVE_SHARE_PATH_RE.test(unwrapped)) {
-      const normalizedRel = unwrapped.replace(/\/+$/, '');
-      if (!found.includes(normalizedRel)) found.push(normalizedRel);
-      return found;
+      return [unwrapped.replace(/\/+$/, '')];
     }
     if (/^(?:https?:\/\/|wraeclast:\/\/)/i.test(unwrapped)) {
-      add(unwrapped);
-      return found;
+      const normalized = normalizeCandidate(unwrapped);
+      return normalized ? [normalized] : [];
     }
     if (KNOWN_SITE_HOST_RE.test(unwrapped)) {
-      add(`https://${unwrapped}`);
-      return found;
+      const normalized = normalizeCandidate(`https://${unwrapped}`);
+      return normalized ? [normalized] : [];
     }
   }
 
   const slice = cleaned.slice(0, maxChars);
+  const entries: Array<{ index: number; order: number; url: string; isBare?: boolean }> = [];
+  const coveredSpans: Array<[number, number]> = [];
+  const nonBareUrls: string[] = [];
+  const insideCoveredSpan = (pos: number) => coveredSpans.some(([start, end]) => pos >= start && pos < end);
 
   // Markdown links [label](https://...) — strictly linear non-overlapping pattern (supports balanced parens + optional title)
   for (const m of slice.matchAll(
     /\[[^\]]{0,200}\]\((https?:\/\/[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)(?:\s+[^)\r\n]{0,200})?\)/gi,
   )) {
-    if (m[1]) add(m[1]);
+    if (m[1]) {
+      const start = m.index ?? 0;
+      const urlOffset = m[0].indexOf(m[1]);
+      if (urlOffset >= 0) {
+        coveredSpans.push([start + urlOffset, start + urlOffset + m[1].length]);
+      }
+      const normalized = normalizeCandidate(m[1]);
+      if (normalized) {
+        entries.push({ index: start, order: 0, url: normalized });
+        nonBareUrls.push(normalized);
+      }
+    }
   }
 
   // Explicit http(s):// or wraeclast:// URLs — strictly linear non-overlapping pattern
   for (const m of slice.matchAll(
     /(?:https?:\/\/|wraeclast:\/\/)[^\s<>()[\]"」』】》〉〕”’。、]+(?:\([^\s<>()[\]"]*\)[^\s<>()[\]"」』】》〉〕”’。、]*)*/gi,
   )) {
-    if (m[0]) add(m[0]);
+    if (m[0]) {
+      const start = m.index ?? 0;
+      coveredSpans.push([start, start + m[0].length]);
+      const normalized = normalizeCandidate(m[0]);
+      if (normalized) {
+        entries.push({ index: start, order: 1, url: normalized });
+        nonBareUrls.push(normalized);
+      }
+    }
   }
 
   // Bare known host embedded in a sentence ("이 빌드 어때요? pobb.in/AbCd1234" or "poe2db.tw/us/Spark_(Support)")
@@ -158,10 +181,12 @@ export function extractAllUrlsFromText(rawInput: string, maxChars = 6000): strin
     'gi',
   );
   for (const m of slice.matchAll(bareRe)) {
-    if (m[1] && m[1].length <= 2048) {
-      const candidate = `https://${trimExtractedUrl(m[1])}`;
-      if (!found.some((existing) => existing === candidate || existing.startsWith(candidate))) {
-        add(candidate);
+    const start = m.index ?? 0;
+    if (m[1] && m[1].length <= 2048 && !insideCoveredSpan(start)) {
+      const normalized = normalizeCandidate(`https://${m[1]}`);
+      if (normalized) {
+        coveredSpans.push([start, start + m[1].length]);
+        entries.push({ index: start, order: 2, url: normalized, isBare: true });
       }
     }
   }
@@ -170,9 +195,31 @@ export function extractAllUrlsFromText(rawInput: string, maxChars = 6000): strin
   for (const m of slice.matchAll(
     /(?:^|[\s<(["'「『【])(\/b\/[A-Za-z0-9_-]{4,32})\/?(?=$|[\s>)\]"'」』】,.;!?。、])/g,
   )) {
-    if (m[1] && !found.includes(m[1])) {
-      found.push(m[1]);
+    if (m[1]) {
+      const pathStart = (m.index ?? 0) + m[0].indexOf(m[1]);
+      if (!insideCoveredSpan(pathStart)) {
+        entries.push({ index: pathStart, order: 3, url: m[1] });
+      }
     }
+  }
+
+  entries.sort((a, b) => a.index - b.index || a.order - b.order);
+
+  const found: string[] = [];
+  for (const entry of entries) {
+    if (
+      entry.isBare &&
+      nonBareUrls.some(
+        (existing) =>
+          existing === entry.url ||
+          existing.startsWith(`${entry.url}?`) ||
+          existing.startsWith(`${entry.url}#`) ||
+          existing.startsWith(`${entry.url}/`),
+      )
+    ) {
+      continue;
+    }
+    if (!found.includes(entry.url)) found.push(entry.url);
   }
 
   return found;
@@ -267,6 +314,33 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
         '방송/디스코드 안의 빌드 링크(Mobalytics · Maxroll · pobb.in · .build 파일)를 복사하거나 설명란 텍스트 전체를 붙여넣으면 자동으로 인식해 열어드립니다.',
     };
   }
+  if (host === 'x.com' || host === 'twitter.com') {
+    return {
+      kind: 'external_community_url',
+      labelKo: 'X (트위터) 게시물 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        'X(트위터) 게시물은 로그인 제한으로 직접 불러올 수 없습니다. 글 안의 Mobalytics · Maxroll · pobb.in 빌드 주소를 복사하거나 본문을 붙여넣어 주세요.',
+    };
+  }
+  if (host === 'bilibili.com' || host === 'b23.tv') {
+    return {
+      kind: 'external_community_url',
+      labelKo: 'Bilibili 영상 · 게시물 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        'Bilibili 영상·게시물은 직접 수집이 제한됩니다. 설명란이나 고정 댓글의 pobb.in · Maxroll · Mobalytics 빌드 링크나 코드를 복사해 붙여넣어 주세요.',
+    };
+  }
+  if (host === 'inven.co.kr' || host === 'poe2.inven.co.kr') {
+    return {
+      kind: 'external_community_url',
+      labelKo: 'PoE 2 인벤 페이지',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '인벤 메인·뉴스·게시판 목록 링크는 바로 빌드 분석할 수 없습니다. 개별 공략 게시글 주소(/board/poe2/게시판번호/글번호)를 붙여넣거나 본문을 Ctrl+A → Ctrl+C 후 붙여넣어 주세요.',
+    };
+  }
   if (
     host === 'gall.dcinside.com' ||
     host === 'mini.dcinside.com' ||
@@ -356,6 +430,17 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
   return null;
 }
 
+const WIKI_OR_DB_HOST_RE = /^(?:www\.)?(?:poe2db\.tw|poe2\.poedb\.tw|poe2wiki\.net|pathofexile2\.wiki\.fextralife\.com)$/i;
+
+function isWikiOrDbGuideUrl(rawUrl: string): boolean {
+  try {
+    const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    return WIKI_OR_DB_HOST_RE.test(new URL(candidate).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Extracts the best PoE 2 build/guide/planner/filter URL from text (even when preceded by YouTube/Twitch/sponsor links).
  */
@@ -364,16 +449,39 @@ export function extractFirstUrlFromText(rawInput: string): string | null {
   if (urls.length === 0) return null;
   if (urls.length === 1) return urls[0];
 
-  // Prioritize actionable PoE 2 direct PoB / Maxroll planner / guide / custom share URLs over YouTube/social links
+  // Strictly rank actionable PoE 2 URLs while preserving document order within each tier:
+  // (1) direct raw PoB/build URLs
   for (const u of urls) {
     if (normalizeDirectRawBuildUrl(u) || normalizePobbInRawUrl(u)) return u;
   }
-  for (const u of urls) {
-    if (extractGuideUrlHintsDirect(u)) return u;
+
+  const guideEntries = urls.map((u) => ({ url: u, hints: extractGuideUrlHintsDirect(u) }));
+
+  // (2) Maxroll Planner API-backed URLs
+  for (const { url, hints } of guideEntries) {
+    if (hints?.plannerApiUrl) return url;
   }
+
+  // (3) Dedicated build guide sites (non-filter, non-wiki/DB)
+  for (const { url, hints } of guideEntries) {
+    if (hints && !hints.isFilterSite && !isWikiOrDbGuideUrl(url)) return url;
+  }
+
+  // (4) Wiki / database reference pages (poe2db.tw, poe2.poedb.tw, poe2wiki.net, fextralife)
+  for (const { url, hints } of guideEntries) {
+    if (hints && !hints.isFilterSite && isWikiOrDbGuideUrl(url)) return url;
+  }
+
+  // (5) Public short share links (/b/<id> or wraeclast://open?share=<id>)
   for (const u of urls) {
     if (parsePublicShareUrl(u) || RELATIVE_SHARE_PATH_RE.test(u)) return u;
   }
+
+  // (6) Loot filter sites (FilterBlade / PoE2Filter / PoE2.xyz)
+  for (const { url, hints } of guideEntries) {
+    if (hints?.isFilterSite) return url;
+  }
+
   return urls[0];
 }
 
@@ -479,7 +587,7 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
     allowed = (f === 'dataninfo' || f === 'board') && segments.length >= 2;
   } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
     hostLabel = 'PoE 2 인벤';
-    allowed = f === 'board' && s === 'poe2' && segments.length >= 3;
+    allowed = f === 'board' && s === 'poe2' && segments.length >= 4;
   } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
     hostLabel = host === 'poe.kakaogames.com' ? 'PoE 2 카카오 공식 포럼' : 'PoE 공식 포럼';
     allowed = f === 'forum' && s === 'view-thread' && segments.length >= 3 && /^\d+$/.test(segments[2]);
@@ -960,8 +1068,22 @@ export function parseOfficialBuildJsonTolerant(
     for (const [idx, rawIv] of parsed.level_intervals.entries()) {
       if (!isRecord(rawIv)) continue;
       const range = coerceInterval(rawIv.level_interval ?? rawIv.levelInterval);
-      const minL = Array.isArray(range) ? range[0] : typeof range === 'number' ? range : 1;
-      const maxL = Array.isArray(range) ? range[1] : typeof range === 'number' ? range : 100;
+      const rawMin = Number(rawIv.min_level ?? rawIv.minLevel);
+      const rawMax = Number(rawIv.max_level ?? rawIv.maxLevel);
+      const minL = Array.isArray(range)
+        ? range[0]
+        : typeof range === 'number'
+          ? range
+          : Number.isFinite(rawMin) && rawMin >= 1
+            ? Math.min(100, Math.trunc(rawMin))
+            : 1;
+      const maxL = Array.isArray(range)
+        ? range[1]
+        : typeof range === 'number'
+          ? range
+          : Number.isFinite(rawMax) && rawMax >= minL
+            ? Math.min(100, Math.trunc(rawMax))
+            : Math.max(minL, 100);
       const skillsObj = isRecord(rawIv.skills) ? rawIv.skills : null;
       const slotsObj = isRecord(rawIv.inventory_slots) ? rawIv.inventory_slots : null;
       const slotText = (key: string) => {
@@ -970,7 +1092,7 @@ export function parseOfficialBuildJsonTolerant(
         return isRecord(slotVal) && typeof slotVal.additional_text === 'string' ? slotVal.additional_text : '';
       };
       preservedIntervals.push({
-        id: typeof rawIv.id === 'string' ? rawIv.id : `iv-imp-${idx}`,
+        id: typeof rawIv.id === 'string' && rawIv.id.trim() ? rawIv.id.trim() : `iv-imp-${idx}`,
         min_level: minL,
         max_level: maxL,
         title: typeof rawIv.title === 'string' && rawIv.title.trim() ? rawIv.title.trim() : `Lv.${minL}~${maxL}`,
@@ -1013,12 +1135,12 @@ export function parseOfficialBuildJsonTolerant(
                 .filter(Boolean)
                 .join('\n'),
               armour_note: inventorySlots
-                .filter((s) => /Helm|Body|Gloves|Boots/i.test(s.inventory_id))
+                .filter((s) => /Helm|Head|Body|Chest|Gloves|Hands|Boots|Feet/i.test(s.inventory_id))
                 .map((s) => s.unique_name || s.additional_text || '')
                 .filter(Boolean)
                 .join('\n'),
               ring_amulet_note: inventorySlots
-                .filter((s) => /Ring|Amulet|Belt/i.test(s.inventory_id))
+                .filter((s) => /Ring|Finger|Amulet|Neck|Belt|Waist/i.test(s.inventory_id))
                 .map((s) => s.unique_name || s.additional_text || '')
                 .filter(Boolean)
                 .join('\n'),
@@ -1049,19 +1171,39 @@ const INVENTORY_TO_GEAR_SLOT: Record<string, GearSlotId> = {
   helm: 'helmet',
   helm1: 'helmet',
   helmet: 'helmet',
+  head: 'helmet',
+  head1: 'helmet',
   bodyarmour1: 'body_armour',
   bodyarmour: 'body_armour',
+  bodyarmor: 'body_armour',
+  bodyarmor1: 'body_armour',
+  chest: 'body_armour',
+  chest1: 'body_armour',
   gloves1: 'gloves',
   gloves: 'gloves',
+  hands: 'gloves',
+  hands1: 'gloves',
   boots1: 'boots',
   boots: 'boots',
+  feet: 'boots',
+  feet1: 'boots',
   amulet1: 'amulet',
   amulet: 'amulet',
+  neck: 'amulet',
+  neck1: 'amulet',
   ring: 'ring_1',
   ring1: 'ring_1',
+  leftring: 'ring_1',
+  ringleft: 'ring_1',
+  finger1: 'ring_1',
   ring2: 'ring_2',
+  rightring: 'ring_2',
+  ringright: 'ring_2',
+  finger2: 'ring_2',
   belt1: 'belt',
   belt: 'belt',
+  waist: 'belt',
+  waist1: 'belt',
 };
 
 export interface OfficialBuildToStateResult {

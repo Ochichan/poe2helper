@@ -362,14 +362,24 @@ function M.statBreakdown(args)
 		error("statBreakdown needs a stat string such as 'Life'", 0)
 	end
 	local stat = args.stat
+	local actor = (args.actor == "minion" and calcsTab.mainEnv and calcsTab.mainEnv.minion) and "minion" or "player"
+	local statList = actor == "minion" and (b.minionDisplayStats or b.displayStats) or b.displayStats
 	local statData
-	for _, s in ipairs(b.displayStats) do
+	for _, s in ipairs(statList) do
 		if s.stat == stat and not s.childStat then
 			statData = s
 			break
 		end
 	end
-	local key = statData and b:GetStatBreakdownKey(statData, "player") or stat
+	if not statData and actor == "minion" then
+		for _, s in ipairs(b.displayStats) do
+			if s.stat == stat and not s.childStat then
+				statData = s
+				break
+			end
+		end
+	end
+	local key = statData and b:GetStatBreakdownKey(statData, actor) or stat
 	local ignored
 	if statData and statData.ignoredSections then
 		ignored = {}
@@ -380,8 +390,8 @@ function M.statBreakdown(args)
 	local control = b.controls.breakdown
 	local result = { found = false }
 	local ok, err = pcall(function()
-		local display = b:GetSidebarBreakdown(key, statData and statData.modNames, ignored, "player")
-		if build_breakdown(control, display, false, "player") then
+		local display = b:GetSidebarBreakdown(key, statData and statData.modNames, ignored, actor)
+		if build_breakdown(control, display, false, actor) then
 			result = read_breakdown(control, statData and plain(statData.label or stat) or stat)
 			result.found = true
 		end

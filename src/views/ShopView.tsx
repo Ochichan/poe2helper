@@ -1,5 +1,6 @@
 import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { fingerprintBuildState } from '../ai/proposalEngine';
 import { ShopCart } from '../components/ShopCart';
 import { ShopGuide } from '../components/ShopGuide';
 import { ShopWeapon } from '../components/ShopWeapon';
@@ -143,21 +144,37 @@ export function ShopView({ store }: { store: AppStore }) {
       const v = precisePlayer[k];
       return typeof v === 'number' && Number.isFinite(v) ? v : null;
     };
-    const fireResPct = num('FireResist');
-    const coldResPct = num('ColdResist');
-    const lightningResPct = num('LightningResist');
-    const chaosResPct = num('ChaosResist');
-    if (fireResPct === null && coldResPct === null && lightningResPct === null) return null;
-    return { fireResPct, coldResPct, lightningResPct, chaosResPct };
+    const uncapped = (k: string) => {
+      const base = num(k);
+      if (base === null) return null;
+      const over = num(`${k}OverCap`);
+      return base + (over !== null && over > 0 ? over : 0);
+    };
+    const fireResPct = uncapped('FireResist');
+    const coldResPct = uncapped('ColdResist');
+    const lightningResPct = uncapped('LightningResist');
+    const chaosResPct = uncapped('ChaosResist');
+    if (fireResPct === null && coldResPct === null && lightningResPct === null && chaosResPct === null) return null;
+    return {
+      fireResPct,
+      coldResPct,
+      lightningResPct,
+      chaosResPct,
+      fireResCappedPct: num('FireResist'),
+      coldResCappedPct: num('ColdResist'),
+      lightningResCappedPct: num('LightningResist'),
+      chaosResCappedPct: num('ChaosResist'),
+    };
   }, [precisePlayer]);
+  const buildFingerprint = useMemo(() => fingerprintBuildState(pob2State), [pob2State]);
   const canConfigureFit = Boolean(complete || preciseAvailable);
   const validFloor = !canConfigureFit || !floor || (Number(floor) >= 0 && Number(floor) <= 90);
   const validChaosFloor = !canConfigureFit || !chaosFloor || (Number(chaosFloor) >= -60 && Number(chaosFloor) <= 90);
   const minEleResPct = canConfigureFit && floor && validFloor ? Number(floor) : undefined;
   const minChaosResPct = canConfigureFit && chaosFloor && validChaosFloor ? Number(chaosFloor) : undefined;
   const plan = useMemo(() => pob2Bundle && pob2Report
-    ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists) : [],
-  [pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists]);
+    ? createShopPlan(pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists, minChaosResPct) : [],
+  [pob2Bundle, pob2State, pob2Report, objective, minEleResPct, nativeResists, minChaosResPct]);
   const row = plan.find(item => item.slot === selected) ?? plan[0];
   const budget = Number(amount) > 0 && Number(amount) <= 1e9 && validFloor && validChaosFloor ? { amount: Number(amount), currency } : null;
   const liveRate = liveDivineRate(marketRates, selectedLeague, Math.max(now, Date.now()));
@@ -167,10 +184,10 @@ export function ShopView({ store }: { store: AppStore }) {
   const share = shares.length === 3 ? shares[plan.indexOf(row)] : undefined;
   const nativeMinEleRes =
     nativeResists &&
-    nativeResists.fireResPct !== null &&
-    nativeResists.coldResPct !== null &&
-    nativeResists.lightningResPct !== null
-      ? Math.min(nativeResists.fireResPct, nativeResists.coldResPct, nativeResists.lightningResPct)
+    nativeResists.fireResCappedPct !== null &&
+    nativeResists.coldResCappedPct !== null &&
+    nativeResists.lightningResCappedPct !== null
+      ? Math.min(nativeResists.fireResCappedPct, nativeResists.coldResCappedPct, nativeResists.lightningResCappedPct)
       : undefined;
   const cartFloor =
     minEleResPct ??
@@ -255,6 +272,7 @@ export function ShopView({ store }: { store: AppStore }) {
           bundle: pob2Bundle,
           report: pob2Report,
           runItemSwapPower: runSwap,
+          buildRevision: buildFingerprint,
         });
         const activeTerms = weightsReport.weights
           .filter((w) => w.tradeWeight > 0)
@@ -335,8 +353,12 @@ export function ShopView({ store }: { store: AppStore }) {
         }
         setAutoCollectStatus(`상위 ${targets.length}개 부위에서 ${collected.length}개 라이브 후보를 수집했습니다.`);
         setTab('cart');
-        setAutoOptimizeKey((k) => k + 1);
-        store.pushToast('jade', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담아 전역 최적화를 실행합니다.`);
+        if (budgetEx !== null) {
+          setAutoOptimizeKey((k) => k + 1);
+          store.pushToast('jade', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담아 전역 최적화를 실행합니다.`);
+        } else {
+          store.pushToast('gold', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담았습니다. 디바인 환율을 입력한 뒤 전역 최적화를 실행하세요.`);
+        }
       } else if (!blockedByDesktop) {
         setAutoCollectStatus('예산 내 수집 가능한 라이브 매물을 찾지 못했습니다.');
       }
@@ -461,7 +483,15 @@ export function ShopView({ store }: { store: AppStore }) {
           <div className="shop-plan">
             <section className="panel">
               <div className="panel-header"><h2 className="panel-title"><ShoppingBag size={16} /> 교체 우선순위</h2>
-                <span className="panel-hint">{complete ? '부위별 간이 추정' : '1.0 표시 옵션 기준'}</span>
+                <span className="panel-hint">
+                  {complete
+                    ? '부위별 간이 추정'
+                    : nativeResists
+                      ? 'PoB2 1.0 정밀 저항 반영'
+                      : preciseAvailable
+                        ? 'PoB2 정밀 계산 중'
+                        : '1.0 표시 옵션 기준'}
+                </span>
               </div>
               <div className="shop-slots">
                 {plan.map((item, index) => <button key={item.slot} className="shop-slot" aria-pressed={row.slot === item.slot}
@@ -473,12 +503,14 @@ export function ShopView({ store }: { store: AppStore }) {
                 </button>)}
               </div>
             </section>
-            <SearchEditor key={`${row.slot}:${objective}:${floor}`} store={store} row={row}
+            <SearchEditor key={`${selectedLeague}:${buildFingerprint}:${row.slot}:${objective}:${floor}:${chaosFloor}`} store={store} row={row}
               budget={budget} korean={korean} useShare={useShare} setUseShare={setUseShare} share={share} />
           </div>
           <small>{complete
             ? '장비를 한 부위씩 뺀 상태에서 저항과 기존 능력치 유지에 필요한 수치를 추정합니다. 이미 부족한 능력치는 별도로 확인하세요. 여러 부위를 바꿀 때는 장바구니에서 다시 계산하세요.'
-            : '1.0은 현재 장비에서 읽은 저항과 능력치를 검색에 반영합니다. 룬·조건부 효과와 최종 캐릭터 저항은 직접 확인하세요.'}
+            : nativeResists
+              ? 'PoB2 1.0 정밀 엔진의 현재 저항(오버캡 포함)과 장착 옵션 기준으로 교체 시 필요한 최소 저항을 계산합니다. 룬·조건부 효과와 동시 교체 결과는 장바구니에서 다시 검증하세요.'
+              : '1.0 웹 모드에서는 현재 장비에서 읽은 저항과 능력치를 검색에 반영합니다. 룬·조건부 효과와 최종 캐릭터 저항은 직접 확인하세요.'}
             {' '}순서는 빈 부위와 목표에 따른 추천입니다. 실제 가격·재고는 공홈에서 확인하세요.</small>
         </>}
         <div hidden={tab !== 'cart'}>

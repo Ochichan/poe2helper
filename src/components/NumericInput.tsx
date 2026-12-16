@@ -4,7 +4,7 @@ import { isImeComposing } from '../utils/ime';
 export interface NumericInputProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode'> {
   value: number | null;
-  onChangeValue: (next: number) => void;
+  onChangeValue?: (next: number) => void;
   onChangeNullable?: (next: number | null) => void;
   min?: number;
   max?: number;
@@ -55,14 +55,23 @@ export function NumericInput({
     return Object.is(out, -0) ? 0 : out;
   };
 
+  const emitValue = (next: number | null) => {
+    if (onChangeNullable) {
+      onChangeNullable(next);
+    } else if (next !== null) {
+      onChangeValue?.(next);
+    }
+  };
+
   const commitText = (raw: string, isBlur: boolean) => {
     const cleaned = raw.replace(/,/g, '').trim();
     if (cleaned === '') {
       if (allowEmpty && onChangeNullable) {
-        onChangeNullable(null);
+        if (value !== null) onChangeNullable(null);
+        if (isBlur) setDraft('');
       } else if (isBlur) {
         const fb = clampAndNormalize(emptyFallback);
-        onChangeValue(fb);
+        if (!Object.is(fb, value)) emitValue(fb);
         setDraft(String(fb));
       }
       return;
@@ -70,11 +79,11 @@ export function NumericInput({
     if (cleaned === '-' || cleaned === '.' || cleaned === '-.' || (!isBlur && cleaned.endsWith('.'))) {
       if (isBlur) {
         if (allowEmpty && onChangeNullable) {
-          onChangeNullable(null);
+          if (value !== null) onChangeNullable(null);
           setDraft('');
         } else {
           const fb = clampAndNormalize(value ?? emptyFallback);
-          onChangeValue(fb);
+          if (!Object.is(fb, value)) emitValue(fb);
           setDraft(String(fb));
         }
       }
@@ -85,9 +94,16 @@ export function NumericInput({
       if (isBlur) setDraft(formatNumberDraft(value));
       return;
     }
+    if (!isBlur) {
+      if (integer && !Number.isInteger(parsed)) return;
+      if ((min !== undefined && parsed < min) || (max !== undefined && parsed > max)) {
+        return;
+      }
+    }
     const normalized = clampAndNormalize(parsed);
-    if (onChangeNullable) onChangeNullable(normalized);
-    onChangeValue(normalized);
+    if (!Object.is(normalized, value)) {
+      emitValue(normalized);
+    }
     if (isBlur) setDraft(String(normalized));
   };
 
@@ -115,7 +131,6 @@ export function NumericInput({
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !isImeComposing(e)) {
-          commitText(draft, true);
           e.currentTarget.blur();
         }
         onKeyDown?.(e);

@@ -108,11 +108,12 @@ export function isPlannerEmbeddedBuildLink(url: string): boolean {
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]{4,48}(?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{3,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{3,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{3,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|pob|wlp2|txt)|\/raw(?:\/[a-f0-9]{16,40})?)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2))/gi;
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_-](?:[A-Za-z0-9_.-]{0,46}[A-Za-z0-9_-])?\/)?[A-Za-z0-9_-][A-Za-z0-9_.-]{2,46}[A-Za-z0-9_-](?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{3,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{3,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{3,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|pob|wlp2|txt)|\/raw(?:\/[a-f0-9]{16,40})?)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2))/gi;
   const scan = (hay: string) => {
     const normalized = hay.replace(/\\\//g, '/');
     for (const m of normalized.matchAll(re)) {
-      found.add(m[0].replace(/^http:\/\//i, 'https://'));
+      const cleaned = m[0].replace(/^http:\/\//i, 'https://').replace(/\.+$/, '');
+      if (cleaned) found.add(cleaned);
       if (found.size >= 8) break;
     }
   };
@@ -178,15 +179,29 @@ function structuredText(value: unknown): string {
           (typeof record.slug === 'string' && record.slug.trim()) ||
           '';
         if (variantLabel && !/^https?:\/\//i.test(variantLabel)) {
-          const cleanLabel = visibleText(variantLabel).replace(/\s+/g, ' ').trim();
-          const safeId = rawVariantId && /^[A-Za-z0-9_.:-]{2,80}$/.test(rawVariantId) ? rawVariantId : '';
-          lines.push(safeId ? `VARIANT[${safeId}]: ${cleanLabel}` : `VARIANT: ${cleanLabel}`);
+          const cleanLabel = visibleText(variantLabel).replace(/\s+/g, ' ').trim().slice(0, 120).trim();
+          if (cleanLabel) {
+            const safeId = rawVariantId && /^[A-Za-z0-9_.:-]{2,80}$/.test(rawVariantId) ? rawVariantId : '';
+            lines.push(safeId ? `VARIANT[${safeId}]: ${cleanLabel}` : `VARIANT: ${cleanLabel}`);
+          }
         }
       }
       // Preserve group relationships even when the serialized object's fields are unordered.
+      // For Apollo cache roots, walk ROOT_QUERY (and primary build records) first and skip any
+      // normalized entity already visited via __ref so variant/stage gems never double-walk into Stage 0 or the last variant.
       const preferred = ['title', 'name', 'label', 'class', 'className', 'ascendancy', 'slot', 'activeSkill', 'activeGem', 'gemSlug', 'skill', 'supports', 'supportGems'];
-      const keys = [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
+      const keys =
+        record === apolloRoot
+          ? [
+              ...Object.keys(record).filter((k) => k === 'ROOT_QUERY'),
+              ...Object.keys(record).filter((k) => k !== 'ROOT_QUERY' && /^(?:Poe2Build|Build|Guide|NgfDocument):/i.test(k)),
+              ...Object.keys(record).filter((k) => k !== 'ROOT_QUERY' && !/^(?:Poe2Build|Build|Guide|NgfDocument):/i.test(k)),
+            ]
+          : [...new Set([...preferred.filter(k => Object.hasOwn(record, k)), ...Object.keys(record)])];
       for (const key of keys) {
+        if (record === apolloRoot && visitedRefs.has(key)) {
+          continue;
+        }
         const slot = Object.hasOwn(SLOT_ALIAS, fold(key)) ? SLOT_ALIAS[fold(key)] : undefined;
         if (slot && /^(?:gear|equipment|equipmentSet|items)$/i.test(field)) {
           lines.push(slot + ':');
@@ -201,6 +216,7 @@ function structuredText(value: unknown): string {
         } else if (/^(?:endgame|leveling)$/i.test(key)) {
           lines.push(key);
         }
+        if (record === apolloRoot) visitedRefs.add(key);
         walk(record[key], depth + 1, key);
       }
     }

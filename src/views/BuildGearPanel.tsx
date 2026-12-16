@@ -987,7 +987,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 78px', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 8 }}>
                 <label className="calc-field">
                   아이템 이름
                   <input
@@ -1020,7 +1020,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 8 }}>
                 {selectedGearSlot === 'weapon' ||
                 (selectedGearSlot === 'offhand' &&
                   !/(shield|quiver|focus|방패|화살통|집중구)/i.test(activeGear.baseType || '')) ? (
@@ -1054,6 +1054,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                       <NumericInput
                         min={0.1}
                         emptyFallback={1.5}
+                        commitOnChange={false}
                         className="input num"
                         value={activeGear.attacksPerSec ?? 1.5}
                         onChangeValue={(attacksPerSec) =>
@@ -1244,7 +1245,7 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
                     <strong style={{ color: 'var(--text-primary)' }}>이 부위 + 소켓 합산 기여</strong>
                     <span className="panel-hint">실시간 엔진 파싱 결과</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 125px), 1fr))', gap: 8 }}>
                     {activeGearSummary.map((st) => (
                       <div
                         key={st.label}
@@ -1272,7 +1273,11 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               <span className="num">
                 {precisePlayer
                   ? `PoB2 정밀 DPS ${fmtCompact(headlineDps(precisePlayer, store.pobPrecise.view.outputs?.minion ?? null).value)}`
-                  : `전체 DPS ${completeDpsText(report)}`}
+                  : store.pobPrecise?.view.available &&
+                      !report.calculation.completeDpsAvailable &&
+                      store.pobPrecise.view.state !== 'error'
+                    ? 'PoB2 정밀 계산 중'
+                    : `전체 DPS ${completeDpsText(report)}`}
               </span>
             </div>
           </section>

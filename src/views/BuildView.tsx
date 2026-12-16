@@ -502,6 +502,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       const targetInput = classified.extractedUrl ?? raw;
       const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
       if (!resolved.ok) {
+        if (resolved.requiresAuth) {
+          window.dispatchEvent(
+            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, {
+              detail: { text: raw, error: resolved.error, requiresAuth: true },
+            }),
+          );
+          setShareCodeDraft('');
+          setShareModalOpen(false);
+          return;
+        }
         store.pushToast('crimson', '빌드 가져오기 실패', resolved.error);
         return;
       }
@@ -784,6 +794,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   min={1}
                   max={100}
                   emptyFallback={1}
+                  commitOnChange={false}
                   className="input num"
                   aria-label="캐릭터 레벨"
                   style={{ width: 56, height: 24, padding: '2px 6px', fontSize: 12 }}
@@ -914,7 +925,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             store={store}
             report={report}
             forceEstimate={forceEstimateCalcs}
-            onInspect={(stat, titleKo) => setStatTarget({ kind: 'stat', stat, titleKo })}
+            onInspect={(stat, titleKo, actor) => setStatTarget({ kind: 'stat', stat, titleKo, actor })}
             onShowNotCounted={() => {
               setCalcsEngine('pob2');
               store.setBuildSubTab('calcs');
@@ -1162,7 +1173,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               }}
             />
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 10 }}>
               {store.aiProposals.slice(0, 6).map((prop) => (
                 <AiProposalCard
                   key={prop.id}

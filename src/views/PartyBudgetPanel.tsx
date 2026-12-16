@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppStore } from '../store/useAppStore';
 import {
   amount,
@@ -30,7 +30,21 @@ const blank = (i: number): SpiritPlan => ({
 
 const wrapRows = (plans: SpiritPlan[]): PartyMemberRow[] => plans.map((plan) => ({ uid: makeUid(), plan }));
 
-export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storageId: string }) {
+interface SharedPartyPlanEntry {
+  id: string;
+  label: string;
+  plans: SpiritPlan[];
+}
+
+export function PartyBudgetPanel({
+  store,
+  storageId,
+  incomingShareTrigger,
+}: {
+  store: AppStore;
+  storageId: string;
+  incomingShareTrigger?: { itemId: string; seq: number } | null;
+}) {
   const [before, setBefore] = useState<PartyMemberRow[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(storageId) ?? 'null');
@@ -43,8 +57,9 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
   });
   const [rows, setRows] = useState<PartyMemberRow[]>(before);
   const [pendingSetChange, setPendingSetChange] = useState<{ uid: string; nextSet: SpiritPlan['set'] } | null>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<{ tone: 'jade' | 'gold' | 'crimson' | 'neutral'; text: string } | null>(null);
   const [includeSkills, setIncludeSkills] = useState(false);
+  const lastHandledShareSeqRef = useRef<number>(0);
   const members = useMemo(() => rows.map((r) => r.plan), [rows]);
   const current = partySummary(members);
   const saved = useMemo(() => partySummary(before.map((r) => r.plan)), [before]);
@@ -53,6 +68,27 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
     before.forEach((r, idx) => map.set(r.uid, saved.balances[idx] ?? null));
     return map;
   }, [before, saved.balances]);
+  const sharedPartyPlans = useMemo(() => {
+    const list: SharedPartyPlanEntry[] = [];
+    for (const item of [...(store.sharedItems ?? [])].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+    )) {
+      if (item.kind !== 'snapshot' || !item.payload) continue;
+      const rawPlans = item.payload.partyPlans;
+      if (!Array.isArray(rawPlans) || rawPlans.length === 0) continue;
+      const validPlans = rawPlans
+        .slice(0, 6)
+        .map((entry) => readMember(entry))
+        .filter((entry): entry is SpiritPlan => entry !== null);
+      if (validPlans.length === 0) continue;
+      list.push({
+        id: item.id,
+        label: `${item.title || '정신력 편성'} (${item.authorName} · ${validPlans.length}명)`,
+        plans: validPlans,
+      });
+    }
+    return list;
+  }, [store.sharedItems]);
   const available = useMemo(() => {
     const options = new Map<string, SpiritPlan>();
     if (isCompleteBuildState(store.pob2State))
@@ -64,12 +100,57 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
       const key = 'snapshot-' + item.authorId;
       if (options.has(key)) continue;
       const data = readMember(item.payload.spiritPlan);
-      if (data) options.set(key, { ...data, name: item.authorName });
-      else if (isCompleteBuildState(item.payload.pob2State))
+      if (data) options.set(key, { ...data, name: data.name || item.authorName });
+      else if (Array.isArray(item.payload.partyPlans)) {
+        const firstPlan = item.payload.partyPlans.map((entry) => readMember(entry)).find((p): p is SpiritPlan => p !== null);
+        if (firstPlan) options.set(key, { ...firstPlan, name: firstPlan.name || item.authorName });
+      } else if (isCompleteBuildState(item.payload.pob2State))
         options.set(key, fromCharacter(item.authorName, item.payload.pob2State));
     }
     return options;
   }, [store.sharedItems, store.pob2State, store.pobPrecise?.view]);
+  const loadSharedPartyPlan = useCallback((entry: SharedPartyPlanEntry) => {
+    setPendingSetChange(null);
+    setRows(wrapRows(entry.plans));
+    setMessage({
+      tone: 'jade',
+      text: `${entry.label} 전체 편성을 불러왔습니다. [편성 저장]을 눌러 이 기기에 보관할 수 있습니다.`,
+    });
+  }, []);
+  useEffect(() => {
+    if (!incomingShareTrigger || incomingShareTrigger.seq === lastHandledShareSeqRef.current) return;
+    lastHandledShareSeqRef.current = incomingShareTrigger.seq;
+    const matchedParty = sharedPartyPlans.find((entry) => entry.id === incomingShareTrigger.itemId);
+    if (matchedParty) {
+      loadSharedPartyPlan(matchedParty);
+      return;
+    }
+    const rawItem = (store.sharedItems ?? []).find((it) => it.id === incomingShareTrigger.itemId);
+    const singlePlan = rawItem?.payload ? readMember(rawItem.payload.spiritPlan) : null;
+    if (singlePlan) {
+      const normalized = { ...singlePlan, name: singlePlan.name || rawItem?.authorName || '공유 멤버' };
+      setPendingSetChange(null);
+      setRows((old) => {
+        if (
+          old.length === 1 &&
+          old[0].plan.total === null &&
+          old[0].plan.reserved === null &&
+          !old[0].plan.effects.trim() &&
+          !old[0].plan.role
+        ) {
+          return [{ uid: old[0].uid, plan: normalized }];
+        }
+        if (old.length < 6) {
+          return [...old, { uid: makeUid(), plan: normalized }];
+        }
+        return old;
+      });
+      setMessage({
+        tone: 'jade',
+        text: `${normalized.name} 정신력 편성을 불러왔습니다.`,
+      });
+    }
+  }, [incomingShareTrigger, sharedPartyPlans, store.sharedItems, loadSharedPartyPlan]);
   const update = (uid: string, patch: Partial<SpiritPlan>) =>
     setRows((old) => old.map((r) => (r.uid === uid ? { ...r, plan: { ...r.plan, ...patch } } : r)));
   const show = (n: number | null) => (n === null ? '미확인' : n);
@@ -77,9 +158,9 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
     try {
       localStorage.setItem(storageId, JSON.stringify(members));
       setBefore(rows);
-      setMessage('이 기기에 편성안을 저장했습니다.');
+      setMessage({ tone: 'jade', text: '이 기기에 편성안을 저장했습니다.' });
     } catch {
-      setMessage('저장 공간을 확인하세요.');
+      setMessage({ tone: 'crimson', text: '저장 공간을 확인하세요.' });
     }
   };
   return (
@@ -89,6 +170,29 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
         빈칸은 미확인입니다. 세트를 바꾸면 해당 멤버의 정신력과 효과를 다시 입력하세요. 다른 사람의 원본은 변경되지
         않습니다.
       </p>
+      {sharedPartyPlans.length > 0 && (
+        <div className="road-actions" style={{ marginBottom: 8 }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12.5 }}>
+            <span>공유된 전체 파티 편성 불러오기</span>
+            <select
+              className="select"
+              aria-label="공유된 전체 파티 편성 불러오기"
+              value=""
+              onChange={(e) => {
+                const picked = sharedPartyPlans.find((entry) => entry.id === e.target.value);
+                if (picked) loadSharedPartyPlan(picked);
+              }}
+            >
+              <option value="">전체 파티 편성 선택 (2~6인)</option>
+              {sharedPartyPlans.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {rows.map((row, i) => {
         const m = row.plan;
         const savedBal = savedBalanceByUid.get(row.uid) ?? null;
@@ -278,7 +382,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
                 ]
               : [];
             try {
-              await store.publishSharedItem(
+              const ok = await store.publishSharedItem(
                 'snapshot',
                 `정신력 편성 (${sharedPlans.length}명)`,
                 summaryLine,
@@ -288,16 +392,41 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
                   skills: combinedSkills,
                 },
               );
-              setMessage(`파티 보드에 전체 ${sharedPlans.length}명 편성을 공유했습니다.`);
+              if (ok) {
+                setMessage({
+                  tone: store.squadUser ? 'jade' : 'gold',
+                  text: store.squadUser
+                    ? `파티 보드에 전체 ${sharedPlans.length}명 편성을 공유했습니다.`
+                    : `세션 미리보기 보드에 전체 ${sharedPlans.length}명 편성을 임시 등록했습니다. 서버에 로그인하면 파티원과 동기화됩니다.`,
+                });
+              } else {
+                setMessage({ tone: 'crimson', text: '공유에 실패했습니다. 연결 상태를 확인하세요.' });
+              }
             } catch {
-              setMessage('공유에 실패했습니다. 연결 상태를 확인하세요.');
+              setMessage({ tone: 'crimson', text: '공유에 실패했습니다. 연결 상태를 확인하세요.' });
             }
           }}
         >
           전체 {rows.length}명 편성 공유{includeSkills ? ' (+효과)' : ''}
         </button>
       </div>
-      <span role="status">{message}</span>
+      {message && (
+        <span
+          role="status"
+          style={{
+            color:
+              message.tone === 'crimson'
+                ? '#f08080'
+                : message.tone === 'jade'
+                  ? 'var(--jade)'
+                  : message.tone === 'gold'
+                    ? 'var(--gold)'
+                    : undefined,
+          }}
+        >
+          {message.text}
+        </span>
+      )}
     </section>
   );
 }

@@ -166,6 +166,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       const isCtrlK = !e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k');
       const isQuestion =
         !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '?' || (e.shiftKey && e.code === 'Slash'));
+      const isAiDrawerShortcut =
+        !e.shiftKey &&
+        (store.isDesktop
+          ? (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l')
+          : e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l'));
       if (isCtrlK && paletteOpen) {
         e.preventDefault();
         setPaletteOpen(false);
@@ -178,6 +183,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       }
 
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) {
+        return;
+      }
+      if (isAiDrawerShortcut && store.aiDrawerOpen && store.activeView !== 'ai') {
+        e.preventDefault();
+        store.setAiDrawerOpen(false);
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
@@ -196,12 +206,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         e.preventDefault();
         closeShellModals();
         setPaletteOpen((v) => !v);
-      } else if (
-        !isEditable &&
-        (store.isDesktop
-          ? (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l')
-          : e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyL' || e.key.toLowerCase() === 'l'))
-      ) {
+      } else if (!isEditable && isAiDrawerShortcut) {
         e.preventDefault();
         setOpenPopover(null);
         setPaletteOpen(false);

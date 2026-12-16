@@ -2,6 +2,7 @@ import { NINJA_EXTRA_MARKETS, parseNinjaMarketRows, marketReadFailed } from './n
 import type { LeagueOption, MarketRateEntry, MarketRatesPayload } from '../types/poe2';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 import { marketPayloadHistoryPoints, persistMarketHistory } from './marketHistory';
+import { isUnconfiguredDefaultLocalServer } from './serverReachability';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const OFFLINE_CACHE_TTL_MS = 60 * 1000;
@@ -977,17 +978,6 @@ export function clearUniqueMarketCache(): void {
   inFlightUniqueByLeague.clear();
 }
 
-function canUseBrowserOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  const origin = window.location?.origin;
-  if (typeof origin !== 'string' || !origin.startsWith('http')) return false;
-  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return false;
-  if (typeof process !== 'undefined' && (process.env?.VITEST || process.env?.NODE_ENV === 'test')) {
-    return false;
-  }
-  return true;
-}
-
 function sanitizePositiveMap(raw: unknown): Record<string, number> | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const out: Record<string, number> = {};
@@ -1164,13 +1154,9 @@ export async function fetchUniqueMarketSnapshot(
         return snapshot;
       }
 
-      let baseUrl = '';
-      if (typeof options?.serverBaseUrl === 'string' && options.serverBaseUrl.trim()) {
-        baseUrl = options.serverBaseUrl.trim().replace(/\/+$/, '');
-      } else if (canUseBrowserOrigin()) {
-        baseUrl = window.location.origin.replace(/\/+$/, '');
-      }
-      if (!baseUrl) {
+      const baseUrl =
+        typeof options?.serverBaseUrl === 'string' ? options.serverBaseUrl.trim().replace(/\/+$/, '') : '';
+      if (!baseUrl || (typeof window !== 'undefined' && isUnconfiguredDefaultLocalServer(baseUrl, false))) {
         return buildOfflineSnapshot();
       }
 

@@ -1,20 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, Lock, LogOut, RefreshCw, Server, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, Lock, LogOut, RefreshCw, RotateCcw, Server, Trash2, UserPlus, X } from 'lucide-react';
+import { isUnconfiguredDefaultLocalServer } from '../services/serverReachability';
 import type { AppStore } from '../store/useAppStore';
+import { hasPendingAuthImport } from './UniversalImportModal';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
-
-function isUnconfiguredLocalDefault(url: string, isDesktop: boolean): boolean {
-  if (isDesktop) return false;
-  const clean = url.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\/(127\.0\.0\.1|localhost):8787$/i.test(clean)) return false;
-  if (typeof window !== 'undefined' && window.location.origin.replace(/\/+$/, '') === clean) return false;
-  try {
-    return !window.localStorage.getItem('wraeclast_server_url');
-  } catch {
-    return true;
-  }
-}
 
 interface AuthModalProps {
   store: AppStore;
@@ -39,7 +29,7 @@ export function AuthModal({ store }: AuthModalProps) {
 
   useEffect(() => {
     if (store.authModalOpen) {
-      const unconfigured = isUnconfiguredLocalDefault(store.serverUrl, store.isDesktop);
+      const unconfigured = isUnconfiguredDefaultLocalServer(store.serverUrl, store.isDesktop);
       setServerInput(unconfigured ? '' : store.serverUrl);
       setServerSectionOpen(unconfigured || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
       setError(null);
@@ -50,6 +40,56 @@ export function AuthModal({ store }: AuthModalProps) {
   if (!store.authModalOpen) return null;
 
   const isLocalDefaultServer = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(serverInput.trim());
+  const backupMeta = store.squadSession?.preLoginBackupMeta ?? null;
+  const backupSavedLabel = (() => {
+    if (!backupMeta?.savedAt) return '';
+    const ts = Date.parse(backupMeta.savedAt);
+    return Number.isFinite(ts) ? new Date(ts).toLocaleString('ko-KR') : '';
+  })();
+
+  const preLoginBackupBanner = backupMeta ? (
+    <div
+      className="sub-card"
+      role="status"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        borderColor: 'var(--gold-border)',
+      }}
+    >
+      <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--gold-bright)' }}>
+        로그인 전 로컬 백업이 보관되어 있습니다
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+        {backupMeta.buildName} · 보관함 {backupMeta.savedBuildCount}개
+        {backupMeta.mapRunCount > 0 ? ` · 맵 런 ${backupMeta.mapRunCount}건` : ''}
+        {backupSavedLabel ? ` (${backupSavedLabel})` : ''}
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn btn-sm btn-gold-outline"
+          onClick={() => {
+            if (store.squadSession?.restorePreLoginBackup()) {
+              store.setAuthModalOpen(false);
+            }
+          }}
+        >
+          <RotateCcw size={12} />
+          로그인 전 로컬 백업 복원
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          onClick={() => store.squadSession?.clearPreLoginBackup()}
+        >
+          <Trash2 size={12} />
+          백업 삭제
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   const handleRetryConnection = async () => {
     setReconnecting(true);
@@ -139,13 +179,33 @@ export function AuthModal({ store }: AuthModalProps) {
                 연결된 서버: <span className="mono">{store.serverUrl}</span>
               </div>
             </div>
+            {store.datasets.length > 0 && (
+              <label className="calc-field">
+                활성 프로필 전환
+                <select
+                  className="select"
+                  aria-label="계정 프로필 전환"
+                  value={store.activeDatasetId}
+                  onChange={(e) => store.switchDataset(e.target.value)}
+                >
+                  {store.datasets.map((ds) => (
+                    <option key={ds.id} value={ds.id}>
+                      프로필: {ds.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {preLoginBackupBanner}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="btn btn-danger"
                 onClick={() => {
                   void store.logoutSquad();
-                  store.setAuthModalOpen(false);
+                  if (!hasPendingAuthImport()) {
+                    store.setAuthModalOpen(false);
+                  }
                 }}
               >
                 <LogOut size={13} />
@@ -161,6 +221,7 @@ export function AuthModal({ store }: AuthModalProps) {
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
               로그인 없이도 모든 빌드·시세·감정 기능은 <strong>내 PC에 자동 저장</strong>됩니다. 친구와 파티 보드를 공유하거나 여러 PC에서 동기화할 때만 로그인하세요.
             </p>
+            {preLoginBackupBanner}
 
             {store.squadToken && !store.squadUser && (
               <div

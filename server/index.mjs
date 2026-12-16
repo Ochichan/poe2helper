@@ -559,6 +559,46 @@ async function readResponseWithByteLimit(resp, maxBytes) {
   return Buffer.concat(chunks, total);
 }
 
+const KOREAN_LEGACY_CHARSETS = new Set(['euc-kr', 'cp949', 'ks_c_5601-1987', 'ms949', 'x-windows-949']);
+
+function decodeResponseBytes(buf, contentType) {
+  if (buf.length >= 2) {
+    if (buf[0] === 0xff && buf[1] === 0xfe) {
+      return new TextDecoder('utf-16le').decode(buf.subarray(2));
+    }
+    if (buf[0] === 0xfe && buf[1] === 0xff) {
+      return new TextDecoder('utf-16be').decode(buf.subarray(2));
+    }
+    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+      return new TextDecoder('utf-8').decode(buf.subarray(3));
+    }
+  }
+  const charsetMatch = /charset\s*=\s*["']?([a-z0-9._-]+)["']?/i.exec(String(contentType || ''));
+  const declared = charsetMatch?.[1]?.toLowerCase() ?? '';
+  if (KOREAN_LEGACY_CHARSETS.has(declared)) {
+    try {
+      return new TextDecoder('euc-kr').decode(buf);
+    } catch {
+      // Fall through to UTF-8 fallback.
+    }
+  } else if (declared === 'utf-16le' || declared === 'utf-16be') {
+    try {
+      return new TextDecoder(declared).decode(buf);
+    } catch {
+      // Fall through to UTF-8 fallback.
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    try {
+      return new TextDecoder('euc-kr').decode(buf);
+    } catch {
+      return new TextDecoder('utf-8').decode(buf);
+    }
+  }
+}
+
 function normalizePobbRawUrl(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed || /(?:^|\/)\.\.(?:\/|$)|[%\s\\]/.test(trimmed)) return null;
@@ -715,7 +755,7 @@ function normalizeExternalImportUrl(raw) {
     allowed = (f === 'dataninfo' || f === 'board') && segs.length >= 2;
     keepQuery = f === 'dataninfo';
   } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
-    allowed = f === 'board' && s === 'poe2' && segs.length >= 3;
+    allowed = f === 'board' && s === 'poe2' && segs.length >= 4;
   } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
     allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
   } else if (host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') {
@@ -1460,12 +1500,14 @@ export function createSquadServer(options = {}) {
               }
               const nextAllowed = normalizePobbRawUrl(resolvedLoc);
               if (!nextAllowed) break;
+              await resp.body?.cancel().catch(() => {});
               currentTarget = nextAllowed;
               continue;
             }
             break;
           }
           if (!resp || resp.status < 200 || resp.status >= 300) {
+            await resp?.body?.cancel().catch(() => {});
             sendJson(res, 502, { error: `pobb.in 응답 오류 (HTTP ${resp?.status ?? 0})` });
             return;
           }
@@ -1474,7 +1516,15 @@ export function createSquadServer(options = {}) {
             sendJson(res, 413, { error: 'pobb.in 응답 크기가 1MB 제한을 초과했습니다.' });
             return;
           }
-          sendJson(res, 200, { code: buf.toString('utf8').trim() });
+          sendJson(res, 200, { code: decodeResponseBytes(buf, resp.headers?.get?.('content-type')).trim() });
+          return;
+        } catch (err) {
+          const isTimeout = controller.signal.aborted || err?.name === 'AbortError';
+          sendJson(res, 502, {
+            error: isTimeout
+              ? 'pobb.in 응답 시간이 초과되었습니다. 잠시 후 다시 시도하거나 코드를 직접 복사해 붙여넣어 주세요.'
+              : 'pobb.in 서버에 연결하지 못했습니다. 코드를 직접 복사해 붙여넣어 주세요.',
+          });
           return;
         } finally {
           clearTimeout(timeout);
@@ -1528,6 +1578,7 @@ export function createSquadServer(options = {}) {
                 }
                 const nextAllowed = normalizeExternalImportUrl(resolvedLoc);
                 if (!nextAllowed) break;
+                await lastResp.body?.cancel().catch(() => {});
                 target = nextAllowed;
                 continue;
               }
@@ -1543,14 +1594,18 @@ export function createSquadServer(options = {}) {
           if (!resp || resp.status < 200 || resp.status >= 300) {
             const fallbackUrl = canonicalMobalyticsFallbackUrl(currentUrl);
             if (fallbackUrl) {
+              await resp?.body?.cancel().catch(() => {});
               const alt = await fetchWithAllowlistedRedirects(fallbackUrl, 'en-US,en;q=0.9');
               if (alt.resp && alt.resp.status >= 200 && alt.resp.status < 300) {
                 resp = alt.resp;
                 currentUrl = alt.finalUrl;
+              } else {
+                await alt.resp?.body?.cancel().catch(() => {});
               }
             }
           }
           if (!resp || resp.status < 200 || resp.status >= 300) {
+            await resp?.body?.cancel().catch(() => {});
             sendJson(res, 502, { error: `사이트 응답 오류 (HTTP ${resp?.status ?? 0})` });
             return;
           }
@@ -1559,10 +1614,18 @@ export function createSquadServer(options = {}) {
             sendJson(res, 413, { error: '페이지 크기가 8MB 안전 한도를 초과했습니다.' });
             return;
           }
-          sendJson(res, 200, { body: buf.toString('utf8'), finalUrl: currentUrl });
+          sendJson(res, 200, {
+            body: decodeResponseBytes(buf, resp.headers?.get?.('content-type')),
+            finalUrl: currentUrl,
+          });
           return;
-        } catch {
-          sendJson(res, 502, { error: '외부 사이트에 연결하지 못했습니다. 페이지 글을 복사해 붙여넣어 주세요.' });
+        } catch (err) {
+          const isTimeout = controller.signal.aborted || err?.name === 'AbortError';
+          sendJson(res, 502, {
+            error: isTimeout
+              ? '외부 사이트 응답 시간이 초과되었습니다. 페이지 글을 복사해 붙여넣어 주세요.'
+              : '외부 사이트에 연결하지 못했습니다. 페이지 글을 복사해 붙여넣어 주세요.',
+          });
           return;
         } finally {
           clearTimeout(timeout);

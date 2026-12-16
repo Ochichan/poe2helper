@@ -79,6 +79,10 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'filterblade.xyz',
   'poe2filter.com',
   'poe2.xyz',
+  'x.com',
+  'twitter.com',
+  'bilibili.com',
+  'b23.tv',
 ]);
 
 /**
@@ -223,12 +227,8 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
       const id = isDirectPob ? parts[offset + 2] : isApiPob ? parts[offset + 3] : undefined;
       if (id && SHARE_ID_RE.test(id)) {
         return {
-          rawUrl: isApiPob
-            ? `https://maxroll.gg/poe2/api/pob/${id}`
-            : `https://maxroll.gg/poe2/pob/${id}`,
-          fallbackUrl: isApiPob
-            ? `https://maxroll.gg/poe2/pob/${id}`
-            : `https://maxroll.gg/poe2/api/pob/${id}`,
+          rawUrl: `https://maxroll.gg/poe2/api/pob/${id}`,
+          fallbackUrl: `https://maxroll.gg/poe2/pob/${id}`,
           sourceLabel: 'Maxroll PoB 링크',
         };
       }
@@ -381,6 +381,7 @@ export function extractCodeFromFetchedPayload(body: string): string {
   }
   const pobToken = /(?<![A-Za-z0-9+/_=-])((?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{60,}={0,2})(?![A-Za-z0-9+/_=-])/.exec(trimmed);
   if (pobToken?.[1]) return pobToken[1];
+  if (/^<!doctype\s+html|^<html\b/i.test(trimmed)) return '';
   return trimmed;
 }
 
@@ -466,8 +467,14 @@ export async function resolveBuildImportInput(
           if (signal?.aborted) {
             return { ok: false, error: '가져오기를 취소했습니다.' };
           }
-          if (resp.status >= 200 && resp.status < 300 && resp.body.trim().length > 10) {
-            return { ok: true, codeText: extractCodeFromFetchedPayload(resp.body), sourceLabel: directTarget.sourceLabel };
+          const extracted = extractCodeFromFetchedPayload(resp.body);
+          if (
+            resp.status >= 200 &&
+            resp.status < 300 &&
+            extracted.length > 10 &&
+            !/^<!doctype\s+html|^<html\b/i.test(extracted)
+          ) {
+            return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
           }
           return {
             ok: false,
@@ -498,7 +505,14 @@ export async function resolveBuildImportInput(
             error: `pobb.in 링크를 서버에서 가져오지 못했습니다${serverReason}. 데스크톱 앱을 쓰거나 pobb.in에서 코드를 복사해 붙여넣어 주세요.`,
           };
         }
-        return { ok: true, codeText: extractCodeFromFetchedPayload(json.code), sourceLabel: directTarget.sourceLabel };
+        const extracted = extractCodeFromFetchedPayload(json.code);
+        if (extracted.length <= 10 || /^<!doctype\s+html|^<html\b/i.test(extracted)) {
+          return {
+            ok: false,
+            error: 'pobb.in 페이지에서 PoB2 빌드 코드를 추출하지 못했습니다. pobb.in에서 코드를 복사해 붙여넣어 주세요.',
+          };
+        }
+        return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
       } catch {
         if (signal?.aborted) {
           return { ok: false, error: '가져오기를 취소했습니다.' };
@@ -521,14 +535,19 @@ export async function resolveBuildImportInput(
       try {
         const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken, signal);
         const extracted = extractCodeFromFetchedPayload(payload);
-        if (extracted.length > 10) {
+        if (extracted.length > 10 && !/^<!doctype\s+html|^<html\b/i.test(extracted)) {
           return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
         }
+        lastError = `${directTarget.sourceLabel} 페이지에서 PoB2 빌드 코드를 찾지 못했습니다. 사이트에서 코드를 직접 복사해 붙여넣어 주세요.`;
       } catch (err) {
         if (signal?.aborted) {
           return { ok: false, error: '가져오기를 취소했습니다.' };
         }
-        if (isGuideAuthRequiredError(err)) requiresAuth = true;
+        if (isGuideAuthRequiredError(err)) {
+          requiresAuth = true;
+          lastError = err instanceof Error ? err.message : lastError;
+          break;
+        }
         lastError = err instanceof Error ? err.message : lastError;
       }
     }

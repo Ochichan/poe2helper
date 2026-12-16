@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { currentResults } from '../engine/calculationEvidence';
@@ -22,6 +22,25 @@ export function BossSurvivalCheatsheetPanel({ store }: BossSurvivalCheatsheetPan
   const [tier, setTier] = useState<BossCombatProfile['tier'] | 'all'>('pinnacle');
 
   const preciseOutputs = currentResults(store.pobPrecise?.view);
+  const preciseAvailable = Boolean(store.pobPrecise?.view.available);
+  const preciseState = store.pobPrecise?.view.state;
+  const preciseRefresh = store.pobPrecise?.refresh;
+  const triggeredRefreshForStateRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    if (
+      preciseAvailable &&
+      !preciseOutputs &&
+      preciseState !== 'calculating' &&
+      preciseState !== 'error' &&
+      preciseRefresh &&
+      triggeredRefreshForStateRef.current !== store.pob2State
+    ) {
+      triggeredRefreshForStateRef.current = store.pob2State;
+      preciseRefresh();
+    }
+  }, [preciseAvailable, preciseOutputs, preciseState, preciseRefresh, store.pob2State]);
+
   const evaluations = useMemo(
     () =>
       evaluateBossSurvival({
@@ -33,17 +52,20 @@ export function BossSurvivalCheatsheetPanel({ store }: BossSurvivalCheatsheetPan
   );
 
   const hasPrecise = Boolean(preciseOutputs);
+  const calculatingPrecise = !hasPrecise && preciseAvailable && preciseState === 'calculating';
   const awaitingReport = !hasPrecise && !store.pob2Report;
   const missingPrecision =
     !hasPrecise &&
     (!store.pob2Report || store.pob2Report.calculation.completeDpsAvailable === false);
   const sourceLabel = hasPrecise
     ? 'PoB2 정밀 최대 피격'
-    : awaitingReport
-      ? '빌드 방어 수치 계산 대기'
-      : missingPrecision
-        ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
-        : '내장 추정 최대 피격';
+    : calculatingPrecise
+      ? 'PoB2 1.0 정밀 계산 중'
+      : awaitingReport
+        ? '빌드 방어 수치 계산 대기'
+        : missingPrecision
+          ? '1.0 정밀 계산 대기 (PoB2 엔진 필요)'
+          : '내장 추정 최대 피격';
 
   return (
     <section className="panel" aria-label="내 빌드 보스 생존 교차 진단">
@@ -75,9 +97,11 @@ export function BossSurvivalCheatsheetPanel({ store }: BossSurvivalCheatsheetPan
         {missingPrecision && (
           <div className="sub-card" role="status" style={{ padding: 10, borderColor: 'var(--gold)', fontSize: 12 }}>
             <AlertTriangle size={13} style={{ verticalAlign: 'middle', marginRight: 5, color: 'var(--gold)' }} />
-            {awaitingReport
-              ? '현재 빌드 방어 수치 계산을 불러오는 중입니다. 먼저 보스별 핵심 패턴과 권장 저항을 참고해 주세요.'
-              : '1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 빌드 탭에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.'}
+            {calculatingPrecise
+              ? '내장 PoB2 엔진으로 현재 빌드의 1.0 정밀 방어 수치를 계산하는 중입니다. 완료 즉시 보스별 생존 판정이 표시됩니다.'
+              : awaitingReport
+                ? '현재 빌드 방어 수치 계산을 불러오는 중입니다. 먼저 보스별 핵심 패턴과 권장 저항을 참고해 주세요.'
+                : '1.0 정밀 계산 준비 전이라 아래 보스별 핵심 패턴과 권장 저항을 먼저 안내합니다. 빌드 탭에서 PoB2 정밀 계산이 끝나면 생존 판정도 자동으로 표시됩니다.'}
           </div>
         )}
         {evaluations.map((ev) => {

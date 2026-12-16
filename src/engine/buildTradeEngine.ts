@@ -142,7 +142,7 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-ward',
-    statId: 'explicit.stat_210067635',
+    statId: 'explicit.stat_3336230913',
     labelKo: '룬 수호 (+180 기준)',
     labelEn: '+Runic Ward',
     sampleLine: '+180 to Runic Ward',
@@ -169,7 +169,7 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-max-res',
-    statId: 'explicit.stat_3372524247',
+    statId: 'explicit.stat_1978899297',
     labelKo: '최대 원소 저항 (+2% 기준)',
     labelEn: '+maximum Elemental Resistances',
     sampleLine: '+2% to maximum Elemental Resistances',
@@ -196,7 +196,7 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-extra-ele',
-    statId: 'explicit.stat_1509134228',
+    statId: 'explicit.stat_3015669065',
     labelKo: '추가 원소 피해 (+20% 기준)',
     labelEn: 'Gain % as Extra Elemental',
     sampleLine: 'Gain 20% of Damage as Extra Elemental Damage',

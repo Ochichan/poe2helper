@@ -24,14 +24,20 @@ import { shopIntent } from '../src/ai/shopTool';
 import { DEFAULT_AI_SETTINGS } from '../src/types/ai';
 import { createAppStartupPob2State } from '../src/data/pob2Defaults';
 import { searchCraftingReference } from '../src/views/CraftingReference';
-import { buildPoe2Regex } from '../src/engine/regexEngine';
-import { importExternalRegex } from '../src/engine/regexCompressor';
+import { buildPoe2Regex, formatImportedCustomToken } from '../src/engine/regexEngine';
+import { compressOptionTokens, importExternalRegex } from '../src/engine/regexCompressor';
+import { REGEX_OPTIONS } from '../src/data/regexData';
+import { STAT_WEIGHT_PROBES } from '../src/engine/buildTradeEngine';
+import { inferCraftTargetsFromItemText } from '../src/engine/craftProbability';
+import { calculatePob2Build } from '../src/engine/pob2Engine';
 import { injectBuildAwareFilterRules } from '../src/engine/filterBuildRules';
 import { applyMarketTiering } from '../src/engine/filterMarketTiering';
 import { createPoe2FilterPreset } from '../src/engine/filterPresets10';
 import { extractCodeFromFetchedPayload } from '../src/services/buildUrlImport';
-import { parsePoe2Filter } from '../src/engine/filterParser';
+import { parsePoe2Filter, serializePoe2Filter } from '../src/engine/filterParser';
 import { parsePublicShareUrl } from '../src/services/buildUrlImport';
+import { isUnconfiguredDefaultLocalServer } from '../src/services/serverReachability';
+import { buildCreatorPublishPackage } from '../src/engine/guidePublishPackage';
 import type { LoadedPob2Bundle } from '../src/services/pob2DataLoader';
 
 const data = (name: string) => JSON.parse(readFileSync(`public/data/poe2-${name}.json`, 'utf8'));
@@ -376,7 +382,7 @@ Spark - Arcane Tempo
       'https://pobb.in/u/Mr.Waggle/AbCd1234/raw',
     );
     expect(normalizeDirectRawBuildUrl('https://maxroll.gg/ko/poe2/pob/AbCd1234')?.rawUrl).toBe(
-      'https://maxroll.gg/poe2/pob/AbCd1234',
+      'https://maxroll.gg/poe2/api/pob/AbCd1234',
     );
     expect(normalizeDirectRawBuildUrl('https://github.com/user/repo/blob/main/my.build')?.rawUrl).toBe(
       'https://raw.githubusercontent.com/user/repo/main/my.build',
@@ -741,8 +747,8 @@ Spark - Arcane Tempo
       fallbackUrl: 'https://pob.gg/abc12345',
     });
     expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/pob/abc12345')).toMatchObject({
-      rawUrl: 'https://maxroll.gg/poe2/pob/abc12345',
-      fallbackUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
+      rawUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
+      fallbackUrl: 'https://maxroll.gg/poe2/pob/abc12345',
     });
     expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/api/pob/abc12345')).toMatchObject({
       rawUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
@@ -1023,5 +1029,208 @@ Spark - Arcane Tempo
       members: [{ id: 'a1', name: '오라봇', role: 'aurabot', spiritBudget: 100, auraEffectPct: 100, buffIds: ['sceptre-purity-fire'] }],
     });
     expect(scaledParty.pob2CustomModLines.some((line) => line.includes('+56%') || line.includes('+6%'))).toBe(true);
+  });
+
+  it('v7: fixes Maxroll API priority, Trade2 stat IDs, regex compressor safety, iLv 80/82 regex, multi-link priority, and craft/filter/map regressions', () => {
+    // P0-1: Maxroll /poe2/pob/<id> prefers /api/pob/ with HTML /pob/ as fallback, and HTML shell does not look like a build code
+    expect(normalizeDirectRawBuildUrl('https://maxroll.gg/poe2/pob/abc12345')).toMatchObject({
+      rawUrl: 'https://maxroll.gg/poe2/api/pob/abc12345',
+      fallbackUrl: 'https://maxroll.gg/poe2/pob/abc12345',
+    });
+    expect(extractCodeFromFetchedPayload('<!doctype html><html><body>SPA shell</body></html>')).toBe('');
+    expect(extractCodeFromFetchedPayload('{"class":"Witch","passives":[]}')).toBe('{"class":"Witch","passives":[]}');
+
+    // P0-3: Every STAT_WEIGHT_PROBES Trade2 statId exists in official Kakao PoE 2 stats and maps semantically
+    const kakaoStatsRaw = JSON.parse(readFileSync('public/data/poe2-kakao-stats-ko-current.json', 'utf8')) as {
+      pairs: Array<{ id: string; textKo: string; textEn: string }>;
+    };
+    const statTextById = new Map<string, string>();
+    for (const entry of kakaoStatsRaw.pairs) {
+      statTextById.set(entry.id, entry.textKo);
+    }
+    for (const probe of STAT_WEIGHT_PROBES) {
+      expect(statTextById.has(probe.statId), `missing statId ${probe.statId} for ${probe.id}`).toBe(true);
+    }
+    expect(statTextById.get(STAT_WEIGHT_PROBES.find((p) => p.id === 'w-ward')!.statId)).toContain('룬 수호');
+    expect(statTextById.get(STAT_WEIGHT_PROBES.find((p) => p.id === 'w-max-res')!.statId)).toContain('최대치');
+    expect(statTextById.get(STAT_WEIGHT_PROBES.find((p) => p.id === 'w-extra-ele')!.statId)).toContain('추가');
+
+    // P0-9: Regex compressor never produces corrupted tokens from sample text or boilerplate
+    const optById = (id: string) => REGEX_OPTIONS.find((o) => o.id === id)!;
+    expect(compressOptionTokens('stash', [optById('st-skills')], 'ko').get('st-skills')).not.toContain('번개');
+    expect(compressOptionTokens('stash', [optById('st-skills')], 'en').get('st-skills')).not.toBe('lig');
+    expect(compressOptionTokens('relic', [optById('rl-no-boons')], 'ko').get('rl-no-boons')).not.toBe('은혜');
+    expect(compressOptionTokens('relic', [optById('rl-relic-quant')], 'en').get('rl-relic-quant')).not.toBe('ics');
+    expect(compressOptionTokens('waystone', [optById('ws-inc-rare')], 'ko').get('ws-inc-rare')).not.toBe('도에 희');
+
+    // P1-39: iLv 80+ and 82+ regexes reject iLv 8/9 and match 80/82/99/100
+    const ilvl80 = buildPoe2Regex({
+      mode: 'stash',
+      clientLang: 'en',
+      selectedIds: ['st-ilvl80'],
+      minPackSize: 0,
+      minRarity: 0,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+      compact: false,
+    });
+    const ilvl82 = buildPoe2Regex({
+      mode: 'stash',
+      clientLang: 'ko',
+      selectedIds: ['st-ilvl82'],
+      minPackSize: 0,
+      minRarity: 0,
+      minWaystoneDrop: 0,
+      customInclude: '',
+      customExclude: '',
+      compact: false,
+    });
+    const re80 = new RegExp(ilvl80.regex.replace(/^"|"$/g, ''), 'i');
+    const re82 = new RegExp(ilvl82.regex.replace(/^"|"$/g, ''), 'i');
+    expect(re80.test('Item Level: 8')).toBe(false);
+    expect(re80.test('Item Level: 9')).toBe(false);
+    expect(re80.test('Item Level: 80')).toBe(true);
+    expect(re80.test('Item Level: 99')).toBe(true);
+    expect(re80.test('Item Level: 100')).toBe(true);
+    expect(re82.test('아이템 레벨: 81')).toBe(false);
+    expect(re82.test('아이템 레벨: 9')).toBe(false);
+    expect(re82.test('아이템 레벨: 82')).toBe(true);
+    expect(re82.test('아이템 레벨: 100')).toBe(true);
+
+    // P1-38: Comma inside {2,} quantifiers or /pattern,with,comma/ survives custom keywords & import
+    const customRegex = buildPoe2Regex({
+      mode: 'stash',
+      clientLang: 'en',
+      selectedIds: [],
+      minPackSize: 0,
+      minRarity: 0,
+      minWaystoneDrop: 0,
+      customInclude: '/\\d{2,3}/, /foo,bar/',
+      customExclude: '',
+      compact: false,
+    });
+    expect(customRegex.regex).toContain('\\d{2,3}');
+    expect(customRegex.regex).toContain('foo,bar');
+    const importedRegex = importExternalRegex('"\\+30%|\\d{2,}"', 'stash');
+    const formattedCustom = importedRegex.unmatchedIncludes.map(formatImportedCustomToken);
+    expect(formattedCustom).toContain('+30%');
+    expect(formattedCustom).toContain('/\\d{2,}/');
+
+    // P1-2: Multi-link text ranks Planner/Build guides above FilterBlade, and preserves document order
+    const multiLinkText =
+      '필터: [네버싱크](https://www.filterblade.xyz/?game=Poe2) · 빌드: https://mobalytics.gg/poe-2/builds/spark-stormweaver · 플래너: https://maxroll.gg/poe2/planner/abc12345';
+    expect(extractAllUrlsFromText(multiLinkText)).toEqual([
+      'https://www.filterblade.xyz/?game=Poe2',
+      'https://mobalytics.gg/poe-2/builds/spark-stormweaver',
+      'https://maxroll.gg/poe2/planner/abc12345',
+    ]);
+    expect(extractFirstUrlFromText(multiLinkText)).toBe('https://maxroll.gg/poe2/planner/abc12345');
+
+    // P1-11: Maxroll American-English gear slot keys map cleanly to Wraeclast slots
+    const americanGuide = parseMaxrollPlannerJson(
+      JSON.stringify({
+        name: 'Maxroll US Slots',
+        data: {
+          profiles: [
+            {
+              name: 'Endgame',
+              class: 'Witch',
+              ascendancy: 'Stormweaver',
+              passives: [],
+              items: {
+                bodyArmor: { name: 'Vaal Regalia', baseType: 'Vaal Regalia', mods: ['+100 to maximum Energy Shield'] },
+                head: { name: 'Hubris Circlet', baseType: 'Hubris Circlet', mods: ['+80 to maximum Energy Shield'] },
+                hands: { name: 'Sorcerer Gloves', baseType: 'Sorcerer Gloves', mods: ['+30% to Fire Resistance'] },
+                feet: { name: 'Sorcerer Boots', baseType: 'Sorcerer Boots', mods: ['30% increased Movement Speed'] },
+                waist: { name: 'Heavy Belt', baseType: 'Heavy Belt', mods: ['+80 to maximum Life'] },
+                neck: { name: 'Gold Amulet', baseType: 'Gold Amulet', mods: ['+2 to Level of all Spell Skills'] },
+                leftRing: { name: 'Breach Ring', baseType: 'Breach Ring', mods: ['+40% to Cold Resistance'] },
+                rightRing: { name: 'Prismatic Ring', baseType: 'Prismatic Ring', mods: ['+40% to Lightning Resistance'] },
+              },
+            },
+          ],
+        },
+      }),
+    )!;
+    const mappedUs = buildStateFromOfficialBuild(americanGuide.guide, bundle).state;
+    expect(mappedUs.gear.body_armour.nameKo).toBe('Vaal Regalia');
+    expect(mappedUs.gear.helmet.nameKo).toBe('Hubris Circlet');
+    expect(mappedUs.gear.gloves.nameKo).toBe('Sorcerer Gloves');
+    expect(mappedUs.gear.boots.nameKo).toBe('Sorcerer Boots');
+    expect(mappedUs.gear.belt.nameKo).toBe('Heavy Belt');
+    expect(mappedUs.gear.amulet.nameKo).toBe('Gold Amulet');
+    expect(mappedUs.gear.ring_1.nameKo).toBe('Breach Ring');
+    expect(mappedUs.gear.ring_2.nameKo).toBe('Prismatic Ring');
+
+    // P1-40: Korean (특정) local mod lines match craftDb targets
+    const koLocalItem = [
+      '희귀도: 희귀',
+      '테스트 지팡이',
+      'Siphoning Wand',
+      '--------',
+      '아이템 레벨: 82',
+      '--------',
+      '시전 속도 24% 증가',
+      '최대 마나 +110',
+    ].join('\n');
+    const inferred = inferCraftTargetsFromItemText(craftDb, koLocalItem);
+    expect(inferred.baseId).not.toBeNull();
+    expect(inferred.extractedItemLevel).toBe(82);
+
+    // P1-44: Fractional map loot quantity does not clamp up to 1 or trigger false jackpots
+    const fractionalAnalytics = computeMapRunAnalytics(
+      [
+        {
+          id: 'r-frac',
+          startedAt: '2026-12-16T00:00:00Z',
+          endedAt: '2026-12-16T00:05:00Z',
+          durationSec: 300,
+          hideoutBeforeSec: 0,
+          completed: true,
+          zone: 'Savannah',
+          tier: 15,
+          strategyTags: ['Breach'],
+          costs: [],
+          loot: [{ id: 'l1', name: '신성한 오브', quantity: 0.5, snapshotUnitPriceEx: 200, currentUnitPriceEx: null, soldTotalEx: null }],
+          deaths: 0,
+        },
+      ],
+      { divineExRate: 100 },
+    );
+    expect(fractionalAnalytics.rawRevenueEx).toBeCloseTo(100, 1);
+
+    // P2-13: Korean "검은 심연 철퇴" (Blackened Mace) must NOT match One Hand Swords
+    const blackenedMaceState = {
+      ...createAppStartupPob2State(),
+      gear: {
+        ...createAppStartupPob2State().gear,
+        weapon: { ...createAppStartupPob2State().gear.weapon, baseType: 'Blackened Mace', nameKo: '검은 심연 철퇴' },
+      },
+    };
+    const injectedMace = injectBuildAwareFilterRules(createPoe2FilterPreset('semi-strict'), { state: blackenedMaceState });
+    const maceRule = injectedMace.rules.find((r) => r.id === 'build-weapon-upgrades');
+    expect(maceRule?.conditions.classes?.values).toContain('One Hand Maces');
+    expect(maceRule?.conditions.classes?.values).not.toContain('One Hand Swords');
+
+    // P2-14: Filter parse → serialize round-trip does not duplicate `# === ... ===` section headers
+    const presetSerialized1 = serializePoe2Filter(createPoe2FilterPreset('strict'));
+    const roundTripped = serializePoe2Filter(parsePoe2Filter(presetSerialized1, 'strict'));
+    const sectionHeaders1 = (presetSerialized1.match(/^# === .+ ===$/gm) ?? []).length;
+    const sectionHeaders2 = (roundTripped.match(/^# === .+ ===$/gm) ?? []).length;
+    expect(sectionHeaders2).toBe(sectionHeaders1);
+
+    // P2-15: Guide publish package does not duplicate active skill setup name
+    const startupState = createAppStartupPob2State();
+    const startupReport = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, startupState);
+    const pkg = buildCreatorPublishPackage(startupState, startupReport, { bundle });
+    for (const line of pkg.skillLines) {
+      expect(line).not.toMatch(/^(\[주력\] )?([^(\n]+)\s*\(\2/);
+    }
+
+    // P1-1 / P1-20: Shared reachability helper guards unconfigured localhost on Web while permitting explicit Desktop
+    expect(isUnconfiguredDefaultLocalServer('http://127.0.0.1:8787', false)).toBe(true);
+    expect(isUnconfiguredDefaultLocalServer('http://127.0.0.1:8787', true)).toBe(false);
+    expect(isUnconfiguredDefaultLocalServer('https://squad.example.com', false)).toBe(false);
   });
 });

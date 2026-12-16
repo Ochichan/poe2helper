@@ -146,6 +146,13 @@ function firstRepeatMaxIterations(nodes: readonly CraftProgramNode[]): number | 
 
 const fmtSignedFixed = (v: number, digits = 3) => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
 
+function parseNumericDraft(raw: string): number | null {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, onApplySelection }: CraftProgramBuilderProps) {
   const [presetId, setPresetId] = useState<PresetProgramId>('omen_whittling_loop');
   const [importedRecipeTitle, setImportedRecipeTitle] = useState<string | null>(null);
@@ -207,10 +214,10 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
   }, [derivedPool.priorWeight, derivedPool.poolWeight]);
 
   const calibrationCheck = useMemo(() => {
-    const rawPrior = Number(calPriorWeight);
-    const rawPool = Number(calPoolWeight);
-    const rawHits = Number(calObsHits);
-    const rawTrials = Number(calObsTrials);
+    const rawPrior = Number(calPriorWeight.replace(/,/g, '').trim());
+    const rawPool = Number(calPoolWeight.replace(/,/g, '').trim());
+    const rawHits = Number(calObsHits.replace(/,/g, '').trim());
+    const rawTrials = Number(calObsTrials.replace(/,/g, '').trim());
     const warnings: string[] = [];
     const priorWeight = Number.isFinite(rawPrior) && rawPrior > 0 ? rawPrior : derivedPool.priorWeight;
     if (calPriorWeight.trim() !== '' && (!Number.isFinite(rawPrior) || rawPrior <= 0)) {
@@ -258,8 +265,8 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
         craftExpectedEx: simResult?.expectedCostEx ?? null,
         craftP50Ex: simResult?.p50CostEx ?? null,
         craftP90Ex: simResult?.p90CostEx ?? null,
-        buyMarketEx: Number(buyMarketEx) || null,
-        pobDpsGainPct: Number(dpsGainPct) || null,
+        buyMarketEx: parseNumericDraft(buyMarketEx),
+        pobDpsGainPct: parseNumericDraft(dpsGainPct),
       }),
     [simResult, buyMarketEx, dpsGainPct],
   );
@@ -485,8 +492,8 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
           ) : null}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
-          <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
+          <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6, minWidth: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>
                 <Sliders size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
@@ -535,7 +542,7 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             )}
           </div>
 
-          <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
+          <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6, minWidth: 0 }}>
             <div style={{ fontSize: 12.5, fontWeight: 600 }}>
               <Scale size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
               제작(기대/P50/P90) vs 거래소 구매 손익 판정
@@ -543,11 +550,23 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
               <label>
                 거래소 매물가(엑잘){' '}
-                <input className="input" style={{ width: 76 }} value={buyMarketEx} onChange={(e) => setBuyMarketEx(e.target.value)} />
+                <input
+                  className="input num"
+                  inputMode="decimal"
+                  style={{ width: 76 }}
+                  value={buyMarketEx}
+                  onChange={(e) => setBuyMarketEx(e.target.value)}
+                />
               </label>
               <label>
                 PoB2 DPS 상승(%){' '}
-                <input className="input" style={{ width: 64 }} value={dpsGainPct} onChange={(e) => setDpsGainPct(e.target.value)} />
+                <input
+                  className="input num"
+                  inputMode="decimal"
+                  style={{ width: 64 }}
+                  value={dpsGainPct}
+                  onChange={(e) => setDpsGainPct(e.target.value)}
+                />
               </label>
             </div>
             <div style={{ fontSize: 12, fontWeight: 600, color: craftVsBuy.verdict === 'craft_clear' ? 'var(--jade)' : craftVsBuy.verdict === 'buy_clear' ? '#f08080' : 'var(--gold)' }}>

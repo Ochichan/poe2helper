@@ -71,11 +71,13 @@ describe('describeBuildChange', () => {
     const skillEdit = (patch: Partial<typeof setup>) => edit(prev, { skills: [{ ...setup, ...patch }, ...prev.skills.slice(1)] });
     expect(describeBuildChange(prev, skillEdit({ gemLevel: setup.gemLevel + 1 }))?.mergeKey).toBe(`skill:${setup.id}:gemLevel`);
     expect(describeBuildChange(prev, skillEdit({ quality: setup.quality + 1 }))?.mergeKey).toBe(`skill:${setup.id}:quality`);
+    expect(describeBuildChange(prev, skillEdit({ dpsCount: 3 }))?.mergeKey).toBe(`skill:${setup.id}:dpsCount`);
     expect(describeBuildChange(prev, skillEdit({ activeSkillId: 'OtherSkill' }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, skillEdit({ gemLevel: setup.gemLevel + 1, supportIds: ['x'] }))?.mergeKey).toBeNull();
+    expect(describeBuildChange(prev, edit(prev, { level: 80 }))?.mergeKey).toBe('level');
+    expect(describeBuildChange(prev, edit(prev, { pobConfig: { enemyLevel: 82 } }))?.mergeKey).toBe('pobConfig:enemyLevel');
     // These are set by a button, a preset or an agent command, one whole value at a time.
     expect(describeBuildChange(prev, edit(prev, { buildName: 'x' }))?.mergeKey).toBeNull();
-    expect(describeBuildChange(prev, edit(prev, { level: 80 }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, edit(prev, { enemyLevel: 80 }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, edit(prev, { allocatedNodeIds: ['a'] }))?.mergeKey).toBeNull();
     expect(describeBuildChange(prev, edit(prev, { classId: 'other' }))?.mergeKey).toBeNull();

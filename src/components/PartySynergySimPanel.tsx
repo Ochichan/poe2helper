@@ -262,7 +262,7 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
             현재 빌드 정밀 수치가 미계산 상태라 <strong>추정 기본값 (공격력 100,000 · 생존력 25,000 · 최대 피격 10,000)</strong> 기준으로 파티 배수만 미리 보여줍니다.
           </div>
         )}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 8 }}>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">솔로 → 파티 공격력 (배수 근사)</div>
             <div className="mono" style={{ fontSize: 16, fontWeight: 700, color: 'var(--gold)' }}>
@@ -299,11 +299,11 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 10 }}>
           {members.map((m) => {
             const spiritInfo = spiritByMember.get(m.id);
             return (
-            <div key={m.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
+            <div key={m.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 8, minWidth: 0 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flex: '1 1 130px', minWidth: 0 }}>
                   <Shield size={13} aria-hidden="true" style={{ flexShrink: 0 }} />

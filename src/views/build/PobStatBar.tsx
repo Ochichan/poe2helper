@@ -13,7 +13,7 @@ interface Props {
   /** Forces the built-in estimate (e.g. when the Calcs tab switches to estimate mode). */
   forceEstimate?: boolean;
   /** Opens the breakdown of one stat. Absent while the Calcs data is not available. */
-  onInspect?: (stat: string, labelKo: string) => void;
+  onInspect?: (stat: string, labelKo: string, actor?: 'player' | 'minion') => void;
   onShowNotCounted?: () => void;
 }
 
@@ -24,6 +24,7 @@ interface Cell {
   tone?: 'gold' | 'jade' | 'crimson' | 'fire' | 'cold' | 'lightning' | 'chaos';
   hint?: string;
   stat?: string;
+  actor?: 'player' | 'minion';
 }
 
 function resistCell(
@@ -48,7 +49,10 @@ function preciseGroups(outputs: PobOutputs): Array<{ titleKo: string; cells: Cel
   const p = outputs.player;
   const minion = outputs.mainSkill?.isMinion ? outputs.minion : null;
   const off = offenceOutput(outputs) ?? p;
+  const offActor: 'player' | 'minion' = minion ? 'minion' : 'player';
   const dps = headlineDps(p, minion);
+  const dpsStat = dps.stat ?? (minion ? (pobNum(minion, 'CombinedDPS') ? 'CombinedDPS' : 'TotalDPS') : undefined);
+  const dpsActor: 'player' | 'minion' = dps.stat === 'FullDPS' ? 'player' : offActor;
   const fullDps = pobNum(p, 'FullDPS');
   const combinedDps = pobNum(off, 'CombinedDPS');
   const dpsHint = fullDps && fullDps > 0 && combinedDps && combinedDps > 0
@@ -65,10 +69,10 @@ function preciseGroups(outputs: PobOutputs): Array<{ titleKo: string; cells: Cel
     {
       titleKo: '공격',
       cells: [
-        { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', hint: dpsHint, stat: dps.stat },
-        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(off, 'AverageDamage')), stat: 'AverageDamage' },
-        { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(off, 'CritChance'), 1), stat: 'CritChance' },
-        { key: 'speed', labelKo: '초당 사용', value: speed === null ? '—' : speed.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), stat: 'Speed' },
+        { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', hint: dpsHint, stat: dpsStat, actor: dpsActor },
+        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(off, 'AverageDamage')), stat: 'AverageDamage', actor: offActor },
+        { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(off, 'CritChance'), 1), stat: 'CritChance', actor: offActor },
+        { key: 'speed', labelKo: '초당 사용', value: speed === null ? '—' : speed.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), stat: 'Speed', actor: offActor },
       ],
     },
     {
@@ -122,7 +126,7 @@ function preciseGroups(outputs: PobOutputs): Array<{ titleKo: string; cells: Cel
   ];
 }
 
-function estimateGroups(r: Pob2CalcReport, isSimple: boolean, pobAvailable: boolean): Array<{ titleKo: string; cells: Cell[] }> {
+function estimateGroups(r: Pob2CalcReport, isSimple: boolean, pobAvailable: boolean, pobPending: boolean): Array<{ titleKo: string; cells: Cell[] }> {
   const incomplete = !r.calculation.completeDpsAvailable;
   const hasVerifiedPhysRate = Boolean(
     r.calculation.verifiedWeaponPhysicalRate &&
@@ -136,7 +140,9 @@ function estimateGroups(r: Pob2CalcReport, isSimple: boolean, pobAvailable: bool
         {
           key: 'dps',
           labelKo: '전체 DPS',
-          value: incomplete ? (!pobAvailable ? '데스크톱 앱 필요' : isSimple ? '정밀 계산 대기' : '검증 불가') : fmtCompact(r.effectiveDps),
+          value: incomplete
+            ? (!pobAvailable ? '데스크톱 앱 필요' : pobPending ? 'PoB2 정밀 계산 중' : isSimple ? '정밀 계산 대기' : '검증 불가')
+            : fmtCompact(r.effectiveDps),
           tone: 'gold',
         },
         {
@@ -201,8 +207,9 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
   const { view, refresh } = store.pobPrecise;
   const isSimple = store.displayPrefs?.uiMode === 'simple';
   const precise = forceEstimate ? null : currentResults(view);
+  const pobPending = Boolean(view.available && !forceEstimate && !precise && view.state !== 'error');
   const facts = precise ? calculationEvidence(store.pob2State, store.pob2Bundle?.tree, view) : null;
-  const groups = precise ? preciseGroups(precise) : report ? estimateGroups(report, isSimple, view.available) : [];
+  const groups = precise ? preciseGroups(precise) : report ? estimateGroups(report, isSimple, view.available, pobPending) : [];
   if (groups.length === 0) return null;
   if (!report) return null;
 
@@ -253,7 +260,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
             <Cpu size={12} />
             {isSimple ? (busy || view.stale ? '상세 수치 계산 중…' : '빌드 요약 수치') : '1.0 부분 검증'}
             {!isSimple && (
-              <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 재시도 필요' : busy || view.stale ? '정밀 계산 갱신 중' : '전체 DPS 검증 불가'}</span>
+              <span className="pob-engine-meta">{forceEstimate ? '간이 추정 선택' : view.state === 'error' ? '정밀 계산 재시도 필요' : busy || view.stale || pobPending ? 'PoB2 정밀 계산 중' : '전체 DPS 검증 불가'}</span>
             )}
           </span>
         ) : forceEstimate ? (
@@ -339,7 +346,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
                     type="button"
                     className="pob-stat-cell is-clickable"
                     title={cell.hint ? `${cell.hint} · 눌러서 계산 내역 보기` : '눌러서 계산 내역 보기'}
-                    onClick={() => onInspect?.(cell.stat as string, cell.labelKo)}
+                    onClick={() => onInspect?.(cell.stat as string, cell.labelKo, cell.actor)}
                   >
                     {body}
                   </button>

@@ -11,7 +11,18 @@ import { usePobQuery } from './usePobQuery';
 
 export type PobBreakdownTarget =
   | { kind: 'cell'; id: string; titleKo: string; coordinate: Omit<SheetTarget,'skill'|'activeSkill'> }
-  | { kind: 'stat'; stat: string; titleKo: string };
+  | { kind: 'stat'; stat: string; titleKo: string; actor?: 'player' | 'minion' };
+
+const MINION_OFFENSIVE_STATS = new Set([
+  'CombinedDPS',
+  'TotalDPS',
+  'AverageDamage',
+  'CritChance',
+  'Speed',
+  'HitSpeed',
+  'TotalDot',
+  'WithDotDPS',
+]);
 
 export interface PobCalcsContext {
   mode: PobCalcMode;
@@ -71,18 +82,51 @@ function modUnit(mod: PobBreakdownMod): string {
 export function PobBreakdownDrawer({ store, target, calcContext, pinSkill, onClose, onJumpNode }: Props) {
   useDismiss(target !== null, onClose, '.pobx-drawer, .pobx-cell-btn, .pob-stat-cell', { respectModal: true });
   const drawerRef = useRef<HTMLElement>(null);
+  const focusInsideRef = useRef(false);
   const open = target !== null;
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    drawerRef.current?.focus();
+    const drawer = drawerRef.current;
+    drawer?.focus();
+    focusInsideRef.current = true;
+    const onFocusIn = (event: FocusEvent) => {
+      const node = event.target;
+      focusInsideRef.current = Boolean(drawer && node instanceof Node && drawer.contains(node));
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const node = event.target;
+      if (!(drawer && node instanceof Node && drawer.contains(node))) {
+        focusInsideRef.current = false;
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
-      opener?.focus();
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      const active = document.activeElement;
+      const stillInsideOrReset =
+        active === null || active === document.body || (drawer !== null && drawer.contains(active));
+      if (focusInsideRef.current && stillInsideOrReset && opener?.isConnected) {
+        opener.focus();
+      }
     };
   }, [open]);
 
   const contextKey = calcContext ? `${calcContext.mode}|${JSON.stringify(calcContext.selection)}` : '';
-  const key = target ? (target.kind === 'cell' ? `cell:${target.id}|${contextKey}` : `stat:${target.stat}`) : 'none';
+  const statActor: 'player' | 'minion' | undefined =
+    target?.kind === 'stat'
+      ? (target.actor ??
+          (store.pobPrecise.view.outputs?.mainSkill?.isMinion && MINION_OFFENSIVE_STATS.has(target.stat)
+            ? 'minion'
+            : undefined))
+      : undefined;
+  const key = target
+    ? target.kind === 'cell'
+      ? `cell:${target.id}|${contextKey}`
+      : `stat:${target.stat}|${statActor ?? 'player'}`
+    : 'none';
   const query = usePobQuery<PobBreakdown>(
     store.pobPrecise,
     key,
@@ -100,7 +144,10 @@ export function PobBreakdownDrawer({ store, target, calcContext, pinSkill, onClo
         }
         return call<PobBreakdown>('calcsBreakdown', { id: target.id });
       }
-      return call<PobBreakdown>('statBreakdown', { stat: target?.kind === 'stat' ? target.stat : '' });
+      return call<PobBreakdown>('statBreakdown', {
+        stat: target?.kind === 'stat' ? target.stat : '',
+        ...(statActor ? { actor: statActor } : {}),
+      });
     },
     target !== null,
   );

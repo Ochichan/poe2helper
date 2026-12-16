@@ -115,6 +115,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
     ).length;
   }, [bundle]);
 
+  useEffect(() => {
+    if (dpsSupportTotalCount === 0 && supportFilterMode === 'dps') {
+      setSupportFilterMode('all');
+    }
+  }, [dpsSupportTotalCount, supportFilterMode]);
+
   const filteredActiveSkills = useMemo(() => {
     if (!bundle) return [];
     const q = activeSkillQuery.trim().toLowerCase();
@@ -128,26 +134,28 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const filteredSupports = useMemo(() => {
     if (!bundle) return [];
     const q = supportSearch.trim().toLowerCase();
+    const effectiveDpsFilter = supportFilterMode === 'dps' && dpsSupportTotalCount > 0;
     return bundle.gems.supportGems
       .filter((g) => {
         if (g.name.startsWith('[DNT-UNUSED]')) return false;
-        if (supportFilterMode === 'dps') {
+        if (effectiveDpsFilter) {
           const hasStat =
-            g.moreDmgPct !== 0 ||
-            g.incDmgPct !== 0 ||
-            g.moreSpeedPct !== 0 ||
-            g.incSpeedPct !== 0 ||
-            g.critChancePct !== 0 ||
-            g.critMultiPct !== 0 ||
-            g.penPct !== 0 ||
-            g.extraDmgPct !== 0;
+            g.calculationAvailable !== false &&
+            (g.moreDmgPct !== 0 ||
+              g.incDmgPct !== 0 ||
+              g.moreSpeedPct !== 0 ||
+              g.incSpeedPct !== 0 ||
+              g.critChancePct !== 0 ||
+              g.critMultiPct !== 0 ||
+              g.penPct !== 0 ||
+              g.extraDmgPct !== 0);
           if (!hasStat) return false;
         }
         if (!q) return true;
         return g.nameKo.toLowerCase().includes(q) || g.name.toLowerCase().includes(q) || g.tagString.toLowerCase().includes(q);
       })
       .slice(0, 120);
-  }, [bundle, supportFilterMode, supportSearch]);
+  }, [bundle, supportFilterMode, dpsSupportTotalCount, supportSearch]);
 
   if (!bundle || !report || !activeSetup || !skillsSummary) return null;
 
@@ -438,6 +446,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                               min={1}
                               max={fullDpsCountLimit}
                               emptyFallback={1}
+                              commitOnChange={false}
                               className="input num"
                               style={{ width: 52, height: 24, padding: '0 6px', fontSize: 12 }}
                               aria-label={`${row.skillNameKo} 개수`}
@@ -779,13 +788,13 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   </div>
                 )}
               </div>
-              <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}>
+              <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 72px), 1fr))', width: '100%' }}>
                 {LINK_TIERS.map((lt) => (
                   <button
                     key={lt.links}
                     type="button"
                     className={`segmented-btn ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
-                    style={{ height: 38, padding: '2px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                    style={{ minHeight: 38, padding: '3px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
                     onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
                   >
                     <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
@@ -795,25 +804,27 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 2 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
               <input
                 className="input"
-                style={{ height: 32, flex: 1 }}
+                style={{ height: 32, flex: '1 1 180px', minWidth: 0 }}
                 placeholder={`보조 젬 ${bundle.gems.supportGems.length}종 검색 (예: 집중, 신속, 초임계, 관통)`}
                 value={supportSearch}
                 onChange={(e) => setSupportSearch(e.target.value)}
               />
-              <button
-                type="button"
-                className={`plain-check ${supportFilterMode === 'dps' ? 'checked' : ''}`}
-                aria-pressed={supportFilterMode === 'dps'}
-                onClick={() => setSupportFilterMode((m) => (m === 'dps' ? 'all' : 'dps'))}
-              >
-                <span className="plain-check-box" aria-hidden="true">
-                  {supportFilterMode === 'dps' && <Check size={10} strokeWidth={3} />}
-                </span>
-                {supportFilterMode === 'dps' ? `화력 보조만 (${dpsSupportTotalCount})` : `전체 보조 (${bundle.gems.supportGems.length})`}
-              </button>
+              {dpsSupportTotalCount > 0 && (
+                <button
+                  type="button"
+                  className={`plain-check ${supportFilterMode === 'dps' ? 'checked' : ''}`}
+                  aria-pressed={supportFilterMode === 'dps'}
+                  onClick={() => setSupportFilterMode((m) => (m === 'dps' ? 'all' : 'dps'))}
+                >
+                  <span className="plain-check-box" aria-hidden="true">
+                    {supportFilterMode === 'dps' && <Check size={10} strokeWidth={3} />}
+                  </span>
+                  {supportFilterMode === 'dps' ? `화력 보조만 (${dpsSupportTotalCount})` : `전체 보조 (${bundle.gems.supportGems.length})`}
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -824,24 +835,26 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 const statSummary = chosenGem
                   ? isDisabled
                     ? '비활성화됨'
-                    : [
-                        chosenGem.moreDmgPct ? `증폭 ${chosenGem.moreDmgPct > 0 ? '+' : ''}${chosenGem.moreDmgPct}%` : '',
-                        chosenGem.moreSpeedPct ? `속증 ${chosenGem.moreSpeedPct > 0 ? '+' : ''}${chosenGem.moreSpeedPct}%` : '',
-                        chosenGem.incSpeedPct ? `속도 +${chosenGem.incSpeedPct}%` : '',
-                        chosenGem.critMultiPct ? `치배 +${chosenGem.critMultiPct}%` : '',
-                        chosenGem.penPct ? `관통 ${chosenGem.penPct}%` : '',
-                        chosenGem.extraDmgPct ? `추가 ${chosenGem.extraDmgPct}%` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || '유틸 보조'
+                    : chosenGem.calculationAvailable === false
+                      ? (chosenGem.tagString?.trim() || '1.0 보조 젬 · PoB2 정밀 반영')
+                      : [
+                          chosenGem.moreDmgPct ? `증폭 ${chosenGem.moreDmgPct > 0 ? '+' : ''}${chosenGem.moreDmgPct}%` : '',
+                          chosenGem.moreSpeedPct ? `속증 ${chosenGem.moreSpeedPct > 0 ? '+' : ''}${chosenGem.moreSpeedPct}%` : '',
+                          chosenGem.incSpeedPct ? `속도 +${chosenGem.incSpeedPct}%` : '',
+                          chosenGem.critMultiPct ? `치배 +${chosenGem.critMultiPct}%` : '',
+                          chosenGem.penPct ? `관통 ${chosenGem.penPct}%` : '',
+                          chosenGem.extraDmgPct ? `추가 ${chosenGem.extraDmgPct}%` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || '유틸 보조'
                   : '빈 소켓';
 
                 return (
                   <div
                     key={idx}
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: '26px 52px minmax(0, 1fr) 88px',
+                      display: 'flex',
+                      flexWrap: 'wrap',
                       gap: 8,
                       alignItems: 'center',
                       opacity: isDisabled ? 0.55 : 1,
@@ -862,7 +875,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     <span className="meta-chip num">홈 #{idx + 1}</span>
                     <select
                       className="select"
-                      style={{ width: '100%', height: 32 }}
+                      style={{ flex: '1 1 160px', minWidth: 0, height: 32 }}
                       aria-label={`보조 젬 ${idx + 1}번 슬롯`}
                       value={currentSupId}
                       onChange={(e) => {
@@ -885,7 +898,18 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         </option>
                       ))}
                     </select>
-                    <span className="num nowrap" style={{ fontSize: 12, color: isDisabled ? 'var(--text-muted)' : 'var(--text-secondary)', textAlign: 'right' }}>
+                    <span
+                      className="num"
+                      title={statSummary}
+                      style={{
+                        fontSize: 12,
+                        color: isDisabled ? 'var(--text-muted)' : 'var(--text-secondary)',
+                        textAlign: 'right',
+                        marginLeft: 'auto',
+                        maxWidth: '100%',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
                       {statSummary}
                     </span>
                   </div>
@@ -900,6 +924,20 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <span>간이 추정 · 누적 곱연산 ×{report.totalMoreMult} · 증가 합산 +{report.totalIncDmgPct}% · 관통 {report.totalPenPct}%</span>
                 <span className="num">마나 {report.manaCostPerCast}/회</span>
               </>
+            ) : preciseOutputs ? (
+              <>
+                <span>
+                  PoB2 정밀 계산 · 주력 유효 DPS {fmtCompact(pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS'))}
+                  {pobNum(precisePlayer, 'FullDPS') ? ` · 합산 Full DPS ${fmtCompact(pobNum(precisePlayer, 'FullDPS'))}` : ''}
+                </span>
+                <span className="num">
+                  {pobNum(precisePlayer, 'ManaCost') !== null
+                    ? `마나 ${fmtInt(pobNum(precisePlayer, 'ManaCost'))}/회`
+                    : 'PoB2 정밀 반영'}
+                </span>
+              </>
+            ) : preciseAvailable ? (
+              <span>PoB2 정밀 계산 중 · 완료되면 주력 유효 DPS와 자원 소모가 바로 반영됩니다.</span>
             ) : (
               <span>1.0 웹 모드에서는 전체 DPS·자원 소모를 계산하지 않습니다(1.0 데스크톱 PoB2 필요). 표의 값은 현재 링크 검증률, 무보조 기본률 또는 무기 물리 DPS 중 가능한 범위만 표시합니다.</span>
             )}
