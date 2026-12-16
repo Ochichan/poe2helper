@@ -728,23 +728,58 @@ async fn bounded_response_text(resp: reqwest::Response) -> Result<String, String
     bounded_response_text_with_limit(resp, MAX_TRADE_API_RESPONSE_BYTES, "2 MiB").await
 }
 
-fn decode_response_bytes(bytes: &[u8]) -> String {
+fn extract_charset_label(content_type: Option<&str>) -> Option<&str> {
+    let ct = content_type?;
+    for part in ct.split(';').skip(1) {
+        let trimmed = part.trim();
+        if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("charset=") {
+            let value = trimmed[8..].trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn decode_response_bytes(bytes: &[u8], content_type: Option<&str>) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
-        return String::from_utf16_lossy(&u16s);
+        return encoding_rs::UTF_16LE
+            .decode_without_bom_handling(&bytes[2..])
+            .0
+            .into_owned();
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
-            .collect();
-        return String::from_utf16_lossy(&u16s);
+        return encoding_rs::UTF_16BE
+            .decode_without_bom_handling(&bytes[2..])
+            .0
+            .into_owned();
     }
-    let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    String::from_utf8_lossy(slice).into_owned()
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return String::from_utf8_lossy(&bytes[3..]).into_owned();
+    }
+    if let Some(label) = extract_charset_label(content_type) {
+        if let Some(enc) = encoding_rs::Encoding::for_label(label.as_bytes()) {
+            if enc != encoding_rs::UTF_8 {
+                return enc.decode_without_bom_handling(bytes).0.into_owned();
+            }
+        }
+    }
+    if let Ok(valid_utf8) = std::str::from_utf8(bytes) {
+        return valid_utf8.to_owned();
+    }
+    let (euc_kr, euc_kr_had_errors) = encoding_rs::EUC_KR.decode_without_bom_handling(bytes);
+    if !euc_kr_had_errors {
+        return euc_kr.into_owned();
+    }
+    let utf8_lossy = String::from_utf8_lossy(bytes);
+    let euc_replacements = euc_kr.chars().filter(|&c| c == '\u{FFFD}').count();
+    let utf8_replacements = utf8_lossy.chars().filter(|&c| c == '\u{FFFD}').count();
+    if euc_replacements < utf8_replacements {
+        euc_kr.into_owned()
+    } else {
+        utf8_lossy.into_owned()
+    }
 }
 
 async fn bounded_response_text_with_limit(
@@ -752,6 +787,11 @@ async fn bounded_response_text_with_limit(
     limit: usize,
     limit_label: &str,
 ) -> Result<String, String> {
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     if let Some(declared) = resp.content_length() {
         if declared > limit as u64 {
             return Err(format!("Response exceeded {limit_label} safety limit."));
@@ -764,7 +804,7 @@ async fn bounded_response_text_with_limit(
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(decode_response_bytes(&bytes))
+    Ok(decode_response_bytes(&bytes, content_type.as_deref()))
 }
 
 fn is_locale_segment(seg: &str) -> bool {
@@ -1868,17 +1908,28 @@ mod guide_tests {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }
         assert_eq!(
-            super::decode_response_bytes(&[0xFF, 0xFE, b'A', 0x00, b'B', 0x00]),
+            super::decode_response_bytes(&[0xFF, 0xFE, b'A', 0x00, b'B', 0x00], None),
             "AB"
         );
         assert_eq!(
-            super::decode_response_bytes(&[0xFE, 0xFF, 0x00, b'A', 0x00, b'B']),
+            super::decode_response_bytes(&[0xFF, 0xFE, b'A', 0x00, 0x42], None),
+            "A\u{FFFD}"
+        );
+        assert_eq!(
+            super::decode_response_bytes(&[0xFE, 0xFF, 0x00, b'A', 0x00, b'B'], None),
             "AB"
         );
         assert_eq!(
-            super::decode_response_bytes(&[0xEF, 0xBB, 0xBF, b'O', b'K']),
+            super::decode_response_bytes(&[0xEF, 0xBB, 0xBF, b'O', b'K'], None),
             "OK"
         );
+        // EUC-KR ("가나다") via Content-Type charset and via BOM-less UTF-8 fallback
+        let euc_kr_korean = [0xB0, 0xA1, 0xB3, 0xAA, 0xB4, 0xD9];
+        assert_eq!(
+            super::decode_response_bytes(&euc_kr_korean, Some("text/html; charset=euc-kr")),
+            "가나다"
+        );
+        assert_eq!(super::decode_response_bytes(&euc_kr_korean, None), "가나다");
         assert!(super::pick_existing_dir([std::path::PathBuf::from(
             "/nonexistent-poe2-dir-check"
         )])

@@ -27,6 +27,7 @@ url = "2"
 wraeclast-ctl = { path = "cli" }
 mlua = { version = "0.12", features = ["luajit", "vendored"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+encoding_rs = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }

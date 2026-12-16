@@ -329,8 +329,8 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             : await loadFullPob2Bundle(targetVer);
         if (signal.aborted) return;
         const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
-        if (store.isDemoDataActive) store.clearDemoData();
         if (converted.isGuideOnly) {
+          if (store.isDemoDataActive) store.clearDemoData();
           onEdit(tolerant.guide);
           store.pushToast(
             'jade',
@@ -338,6 +338,10 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             `${converted.intervalCount}개 레벨 구간 가이드를 편집기에 불러왔습니다.`,
           );
         } else {
+          if (!store.canCreateBuildInVault()) {
+            throw new Error(VAULT_FULL_ERROR);
+          }
+          if (store.isDemoDataActive) store.clearDemoData();
           const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
           if (!slotId) {
             throw new Error(VAULT_FULL_ERROR);
@@ -768,8 +772,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                   if (!stage || !guideBundle) return;
                   const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
                   const output = asOfficial();
-                  if (store.isDemoDataActive) store.clearDemoData();
                   if (state) {
+                    if (!store.canCreateBuildInVault()) {
+                      setError(VAULT_FULL_ERROR);
+                      setErrorRequiresAuth(false);
+                      return;
+                    }
+                    if (store.isDemoDataActive) store.clearDemoData();
                     const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;
                     const slotId = store.createBlankBuildInVault(withWs.buildName, withWs);
                     if (!slotId) {
@@ -780,6 +789,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                     if (output) onEdit(output);
                     store.setBuildSubTab('tree');
                   } else if (output) {
+                    if (store.isDemoDataActive) store.clearDemoData();
                     onEdit(output);
                   }
                 }}

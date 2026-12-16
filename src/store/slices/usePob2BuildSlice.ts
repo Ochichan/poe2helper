@@ -998,6 +998,11 @@ export function usePob2BuildSlice({
     return !isUnmodifiedStartup && !isDeletedActive && !alreadySaved;
   }, []);
 
+  const canCreateBuildInVault = useCallback((): boolean => {
+    const needsBackupSlot = shouldAutoBackupUnlinked();
+    return savedBuildsRef.current.length + (needsBackupSlot ? 2 : 1) <= 50;
+  }, [shouldAutoBackupUnlinked]);
+
   /** Auto-saves dirty edits into the outgoing vault slot or stashes an auto-backup before switching/overwriting. */
   const preserveOutgoingBuildEdits = useCallback(
     (
@@ -1451,6 +1456,7 @@ export function usePob2BuildSlice({
     setActiveSavedBuildId,
     saveCurrentBuildToVault,
     overwriteSavedBuild,
+    canCreateBuildInVault,
     createBlankBuildInVault,
     loadSavedBuildFromVault,
     duplicateSavedBuildInVault,

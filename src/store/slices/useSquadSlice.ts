@@ -322,14 +322,38 @@ export function useSquadSlice({
   pushToastRef.current = pushToast;
 
   const savePreLoginBackup = useCallback(
-    (payload: DatasetPayload) => {
-      if (!hasNonDefaultLocalData(payload, startupDefaultJsonRef?.current)) return;
-      const record = { savedAt: new Date().toISOString(), payload };
+    (payload: DatasetPayload): boolean => {
+      if (!hasNonDefaultLocalData(payload, startupDefaultJsonRef?.current)) return true;
+      const savedAt = new Date().toISOString();
+      const record = { savedAt, payload };
       try {
         window.localStorage.setItem(PRE_LOGIN_BACKUP_KEY, JSON.stringify(record));
         setPreLoginBackupMeta(extractBackupMeta(record));
+        return true;
       } catch {
-        // Ignore storage quota errors during recovery snapshot
+        // Retry without heavy map run logs so builds/filters still fit inside localStorage quota
+        try {
+          const compactPayload: DatasetPayload = {
+            ...payload,
+            mapRuns: [],
+          };
+          const compactRecord = { savedAt, payload: compactPayload };
+          window.localStorage.setItem(PRE_LOGIN_BACKUP_KEY, JSON.stringify(compactRecord));
+          setPreLoginBackupMeta(extractBackupMeta(compactRecord));
+          pushToastRef.current(
+            'gold',
+            '로그인 전 빌드 백업 저장(지도 기록 제외)',
+            '브라우저 저장 공간 제한으로 지도 파밍 기록을 제외한 빌드·필터 백업을 저장했습니다.',
+          );
+          return true;
+        } catch {
+          pushToastRef.current(
+            'crimson',
+            '로그인 전 로컬 백업 저장 실패',
+            '브라우저 저장 공간이 부족해 기존 로컬 작업을 백업하지 못했습니다. 데이터 보호를 위해 서버 덮어쓰기를 건너뛰었습니다.',
+          );
+          return false;
+        }
       }
     },
     [startupDefaultJsonRef],
@@ -450,7 +474,11 @@ export function useSquadSlice({
           const remotePayload = target.payload as Partial<DatasetPayload>;
           const localBefore = options?.localBeforeSnapshot ?? getRealSnapshotPayloadRef.current();
           if (!options?.skipBackupSnapshot && wouldRemoteOverwriteLocal(localBefore, remotePayload)) {
-            savePreLoginBackup(localBefore);
+            const backedUp = savePreLoginBackup(localBefore);
+            if (!backedUp) {
+              setSyncStatus('error');
+              return { mergedLocalBuildCount: 0, truncatedLocalBuildCount: 0 };
+            }
           }
           const localBuilds = options?.localBuildsToMerge ?? [];
           if (localBuilds.length > 0) {
@@ -499,7 +527,13 @@ export function useSquadSlice({
                   ),
                 );
               } catch {
+                if (syncSessionGenRef.current !== sessionGen) {
+                  return { mergedLocalBuildCount: 0, truncatedLocalBuildCount: 0 };
+                }
                 persisted = false;
+              }
+              if (syncSessionGenRef.current !== sessionGen) {
+                return { mergedLocalBuildCount: 0, truncatedLocalBuildCount: 0 };
               }
               applyDatasetPayload(mergedPayload, { skipHydrationSuppress: !persisted });
               setSyncStatus(persisted ? 'saved' : 'error');

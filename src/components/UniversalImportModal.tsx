@@ -267,6 +267,11 @@ export function useUniversalImporter(store: AppStore) {
         const exitDemoBeforeRealImport = () => {
           if (store.isDemoDataActive) store.clearDemoData();
         };
+        const saveImportedBuildToVault = (nameKo: string, state: Parameters<typeof store.createBlankBuildInVault>[1]) => {
+          if (!store.canCreateBuildInVault()) return null;
+          exitDemoBeforeRealImport();
+          return store.createBlankBuildInVault(nameKo, state);
+        };
 
         const version = calculationVersionForPatchMode(
           store.pob2State.patchMode,
@@ -321,8 +326,7 @@ export function useUniversalImporter(store: AppStore) {
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
           const allWarnings = [...parsed.warnings, ...converted.warnings];
-          exitDemoBeforeRealImport();
-          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsed.guide);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
@@ -364,8 +368,7 @@ export function useUniversalImporter(store: AppStore) {
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const result = await importOfficialCharacterJson(text, bundle);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
-          exitDemoBeforeRealImport();
-          const slotId = store.createBlankBuildInVault(result.source.name, result.state);
+          const slotId = saveImportedBuildToVault(result.source.name, result.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -441,8 +444,7 @@ export function useUniversalImporter(store: AppStore) {
               : await loadFullPob2Bundle(targetVersion);
           if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsedPlanner.guide, bundle);
-          exitDemoBeforeRealImport();
-          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          const slotId = saveImportedBuildToVault(converted.state.buildName, converted.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsedPlanner.guide);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
@@ -501,8 +503,7 @@ export function useUniversalImporter(store: AppStore) {
             const imported = await importUniversalBuildCode(resolved.codeText, bundle);
             if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             if (imported) {
-              exitDemoBeforeRealImport();
-              const slotId = store.createBlankBuildInVault(imported.state.buildName, imported.state);
+              const slotId = saveImportedBuildToVault(imported.state.buildName, imported.state);
               if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
               store.setBuildSubTab('tree');
               store.setActiveView('build');
@@ -591,8 +592,7 @@ export function useUniversalImporter(store: AppStore) {
           const truncateNote = guide.warnings?.[0];
           if (wsState) {
             const withWeaponSet = hints?.weaponSet ? { ...wsState, activeWeaponSet: hints.weaponSet } : wsState;
-            exitDemoBeforeRealImport();
-            const slotId = store.createBlankBuildInVault(withWeaponSet.buildName, withWeaponSet);
+            const slotId = saveImportedBuildToVault(withWeaponSet.buildName, withWeaponSet);
             if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
             store.setOfficialBuildGuide(official);
             store.setBuildSubTab('tree');
@@ -653,8 +653,7 @@ export function useUniversalImporter(store: AppStore) {
             }
             return fail('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.', false, retryHint);
           }
-          exitDemoBeforeRealImport();
-          const slotId = store.createBlankBuildInVault(imported.state.buildName, imported.state);
+          const slotId = saveImportedBuildToVault(imported.state.buildName, imported.state);
           if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -700,8 +699,7 @@ export function useUniversalImporter(store: AppStore) {
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
           if (wsState) {
-            exitDemoBeforeRealImport();
-            const slotId = store.createBlankBuildInVault(wsState.buildName, wsState);
+            const slotId = saveImportedBuildToVault(wsState.buildName, wsState);
             if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
             store.setOfficialBuildGuide(official);
             store.setBuildSubTab('tree');

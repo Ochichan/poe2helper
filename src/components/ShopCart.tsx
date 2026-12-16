@@ -367,8 +367,13 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
 
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
-    lastAutoOptimizeKey.current = autoOptimizeKey;
-    if ((completeBuild || pobNativeAvailable) && budgetEx !== null && priced.length > 0) {
+    if (budgetEx === null) {
+      // Consume immediately when budget/rate is unavailable so a later manual rate edit does not trigger a stale auto-run.
+      lastAutoOptimizeKey.current = autoOptimizeKey;
+      return;
+    }
+    if ((completeBuild || pobNativeAvailable) && priced.length > 0) {
+      lastAutoOptimizeKey.current = autoOptimizeKey;
       void handleBudgetSearch();
     }
   }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);

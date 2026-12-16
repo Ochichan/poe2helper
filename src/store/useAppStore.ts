@@ -649,6 +649,16 @@ export function useAppStore() {
     pushToast('jade', '예시 데이터 초기화 완료', '모든 체험용 가상 기록을 비웠습니다.');
   }, [applyDatasetPayload, playLedger, squad, market, logWatchActive, pushToast]);
 
+  const canCreateBuildInVault = useCallback((): boolean => {
+    if (!isDemoDataActiveRef.current) return pob2.canCreateBuildInVault();
+    const bp = demoBackupRef.current?.payload;
+    const realBuilds = Array.isArray(bp?.savedBuilds) ? bp.savedBuilds : [];
+    const bpJson = bp?.pob2State ? JSON.stringify(bp.pob2State) : '';
+    const linked = Boolean(bp?.activeSavedBuildId && realBuilds.some((e) => e.id === bp.activeSavedBuildId));
+    const unlinked = Boolean(bpJson) && !linked && bpJson !== pob2.startupDefaultJsonRef.current && !realBuilds.some((e) => JSON.stringify(e.state) === bpJson);
+    return realBuilds.length + (unlinked ? 2 : 1) <= 50;
+  }, [pob2]);
+
   // Defence snapshot & death analytics (computed in usePob2BuildSlice with 1.0 PoB2 priority)
   const defenceNow = pob2.defenceNow;
   defenceRef.current = defenceNow
@@ -1251,6 +1261,7 @@ export function useAppStore() {
     activeSavedBuildId: pob2.activeSavedBuildId,
     saveCurrentBuildToVault: pob2.saveCurrentBuildToVault,
     overwriteSavedBuild: pob2.overwriteSavedBuild,
+    canCreateBuildInVault,
     createBlankBuildInVault: pob2.createBlankBuildInVault,
     loadSavedBuildFromVault: pob2.loadSavedBuildFromVault,
     duplicateSavedBuildInVault: pob2.duplicateSavedBuildInVault,

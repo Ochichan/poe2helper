@@ -3770,6 +3770,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   applyBuildPreset: 'build.preset.apply',
   saveCurrentBuildToVault: 'build.vault.save',
   overwriteSavedBuild: 'build.vault.overwrite',
+  canCreateBuildInVault: { notExposed: 'UI preflight helper checking vault capacity before exiting demo mode' },
   createBlankBuildInVault: 'build.vault.new',
   loadSavedBuildFromVault: 'build.vault.load',
   duplicateSavedBuildInVault: 'build.vault.duplicate',
