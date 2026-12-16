@@ -8,7 +8,7 @@ import { currentResults } from '../engine/calculationEvidence';
 import { writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import { OfficialLaunchFilterPanel } from '../components/OfficialLaunchFilterPanel';
-import { IMPORTED_FILTER_EVENT } from '../components/UniversalImportModal';
+import { hasPendingFilterImport, IMPORTED_FILTER_EVENT } from '../components/UniversalImportModal';
 
 interface RegexViewProps {
   store: AppStore;
@@ -25,13 +25,9 @@ const MODE_LABELS: Record<RegexMode, string> = {
 const MODE_ORDER: RegexMode[] = ['waystone', 'vendor', 'tablet', 'relic', 'stash'];
 
 export function RegexView({ store }: RegexViewProps) {
-  const [workspaceTab, setWorkspaceTab] = useState<'search' | 'filter'>(() => {
-    try {
-      return window.sessionStorage.getItem('wl.pendingFilterImport') ? 'filter' : 'search';
-    } catch {
-      return 'search';
-    }
-  });
+  const [workspaceTab, setWorkspaceTab] = useState<'search' | 'filter'>(() =>
+    hasPendingFilterImport() ? 'filter' : 'search',
+  );
   const [mode, setMode] = useState<RegexMode>('waystone');
   const [clientLang, setClientLang] = useState<'ko' | 'en'>('ko');
   const [compact, setCompact] = useState<boolean>(true);
@@ -158,7 +154,15 @@ export function RegexView({ store }: RegexViewProps) {
         const matchedOpt = matchedPart
           ? REGEX_OPTIONS.find((o) => o.mode === mode && (o.token === matchedPart || o.tokenKo === matchedPart))
           : undefined;
-        const label = matchedOpt ? matchedOpt.labelKo : partLabels.slice(0, 3).join(' · ');
+        const thresholdLabel =
+          /^무리 규모\.\*|k siz\.\*/i.test(expr)
+            ? `무리 규모 최소치 (${minPackSize}%+)`
+            : /^희귀도\.\*|rar\.\*/i.test(expr)
+              ? `아이템 희귀도 최소치 (${minRarity}%+)`
+              : /^경로석\.\*|ne d\.\*/i.test(expr)
+                ? `경로석 드랍 최소치 (${minWaystoneDrop}%+)`
+                : null;
+        const label = thresholdLabel ?? (matchedOpt ? matchedOpt.labelKo : partLabels.slice(0, 3).join(' · '));
         if (isNeg && hit) return { matched: false, reason: `제외 조건(${label})에 걸려 숨겨집니다.` };
         if (!isNeg && !hit) return { matched: false, reason: `포함 조건(${label})이 문구에 없습니다.` };
       }
@@ -166,7 +170,7 @@ export function RegexView({ store }: RegexViewProps) {
     } catch {
       return null;
     }
-  }, [mode, result.regex, testSample]);
+  }, [mode, result.regex, testSample, minPackSize, minRarity, minWaystoneDrop]);
 
   const copyString = async (text: string, id: string) => {
     if (!text) return;
@@ -295,7 +299,14 @@ export function RegexView({ store }: RegexViewProps) {
               role="tab"
               aria-selected={mode === m}
               className={`underline-tab ${mode === m ? 'active' : ''}`}
-              onClick={() => { setMode(m); setBuildAdvice(null); }}
+              onClick={() => {
+                if (mode !== m) {
+                  setMode(m);
+                  setCustomInclude('');
+                  setCustomExclude('');
+                  setBuildAdvice(null);
+                }
+              }}
             >
               {MODE_LABELS[m]} <span className="panel-hint num" style={{ marginLeft: 4 }}>({REGEX_CATALOG_META.countsByMode[m]})</span>
             </button>
@@ -458,8 +469,24 @@ export function RegexView({ store }: RegexViewProps) {
               onChange={(e) => setExternalDraft(e.target.value)}
               placeholder='외부 사이트에서 복사한 검색어 붙여넣기'
             />
-            <button type="button" className="btn btn-sm" onClick={() => handleImportExternal(false)}>그대로 불러오기</button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => handleImportExternal(true)}>한↔영 번역해 불러오기</button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!externalDraft.trim()}
+              title={!externalDraft.trim() ? '먼저 외부 검색어를 붙여넣어 주세요.' : undefined}
+              onClick={() => handleImportExternal(false)}
+            >
+              그대로 불러오기
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!externalDraft.trim()}
+              title={!externalDraft.trim() ? '먼저 외부 검색어를 붙여넣어 주세요.' : undefined}
+              onClick={() => handleImportExternal(true)}
+            >
+              한↔영 번역해 불러오기
+            </button>
             {importNote && <span role="status" className="panel-hint">{importNote}</span>}
           </div>
         </details>
@@ -492,7 +519,13 @@ export function RegexView({ store }: RegexViewProps) {
               value={slotNameDraft}
               onChange={(e) => setSlotNameDraft(e.target.value)}
             />
-            <button type="button" className="btn btn-sm" onClick={handleSaveSlot}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!result.regex}
+              title={!result.regex ? '옵션을 1개 이상 선택해 검색어를 먼저 만들어 주세요.' : undefined}
+              onClick={handleSaveSlot}
+            >
               <BookmarkPlus size={13} />
               슬롯 저장
             </button>
@@ -606,7 +639,7 @@ export function RegexView({ store }: RegexViewProps) {
                     max={200}
                     className="input num"
                     value={minPackSize}
-                    onChange={(e) => setMinPackSize(Number(e.target.value) || 0)}
+                    onChange={(e) => setMinPackSize(Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)) || 0)))}
                   />
                 </label>
                 <label className="calc-field">
@@ -617,7 +650,7 @@ export function RegexView({ store }: RegexViewProps) {
                     max={400}
                     className="input num"
                     value={minRarity}
-                    onChange={(e) => setMinRarity(Number(e.target.value) || 0)}
+                    onChange={(e) => setMinRarity(Math.max(0, Math.min(400, Math.trunc(Number(e.target.value)) || 0)))}
                   />
                 </label>
                 <label className="calc-field">
@@ -628,7 +661,7 @@ export function RegexView({ store }: RegexViewProps) {
                     max={500}
                     className="input num"
                     value={minWaystoneDrop}
-                    onChange={(e) => setMinWaystoneDrop(Number(e.target.value) || 0)}
+                    onChange={(e) => setMinWaystoneDrop(Math.max(0, Math.min(500, Math.trunc(Number(e.target.value)) || 0)))}
                   />
                 </label>
               </div>

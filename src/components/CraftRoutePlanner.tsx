@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   findCheapestCraftRoute,
   parseCraftRecipeGraph,
@@ -17,8 +17,12 @@ function strategyRowsText(rows: readonly CraftStrategyComparisonRow[]): string {
 }
 
 export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyComparisonRow[] }) {
+  const rowsText = useMemo(() => strategyRowsText(rows), [rows]);
   const [draft, setText] = useState<string | null>(null);
-  const text = draft ?? strategyRowsText(rows);
+  useEffect(() => {
+    setText(null);
+  }, [rowsText]);
+  const text = draft ?? rowsText;
   const [start, setStart] = useState('시작');
   const [target, setTarget] = useState('완성');
   const [budget, setBudget] = useState('');
@@ -72,7 +76,7 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
           <input className="input mono" value={target} onChange={(event) => setTarget(event.target.value)} />
         </label>
         <label>
-          예산 (Ex)
+          예산 (엑잘)
           <input
             className="input num"
             type="number"
@@ -130,7 +134,7 @@ export function CraftRoutePlanner({ rows }: { rows: readonly CraftStrategyCompar
         </div>
         <div>
           <small>기대 비용</small>
-          <strong>{route.expectedCostEx === null ? '산정 불가' : `${number(route.expectedCostEx)} Ex`}</strong>
+          <strong>{route.expectedCostEx === null ? '산정 불가' : `${number(route.expectedCostEx)} 엑잘`}</strong>
           <span>
             {route.missingPriceEdgeIds.length
               ? `가격 누락: ${route.missingPriceEdgeIds.join(', ')}`

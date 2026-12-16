@@ -19,7 +19,7 @@ export function useDismiss(
     if (!active) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       // Escape during IME composition cancels the composition, not the dialog.
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
       if (respectModal && document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) {
         return;
       }

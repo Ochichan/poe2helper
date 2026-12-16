@@ -3,8 +3,10 @@ import { useEffect, type RefObject } from 'react';
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
+const activeModalStack: Array<RefObject<HTMLElement | null>> = [];
+
 /**
- * Moves focus into an open modal dialog, traps Tab / Shift+Tab inside it,
+ * Moves focus into an open modal dialog, traps Tab / Shift+Tab inside the topmost modal only,
  * and returns focus to the triggering element when the modal closes.
  */
 export function useModalFocus(
@@ -16,8 +18,10 @@ export function useModalFocus(
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    activeModalStack.push(dialogRef);
 
     const raf = window.requestAnimationFrame(() => {
+      if (activeModalStack[activeModalStack.length - 1] !== dialogRef) return;
       const preferred = initialFocusRef?.current;
       if (preferred && preferred.isConnected) {
         preferred.focus();
@@ -28,6 +32,7 @@ export function useModalFocus(
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !dialogRef.current) return;
+      if (activeModalStack[activeModalStack.length - 1] !== dialogRef) return;
       const container = dialogRef.current;
       const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
         (el) => el.offsetParent !== null || el === document.activeElement,
@@ -56,9 +61,11 @@ export function useModalFocus(
 
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      const idx = activeModalStack.lastIndexOf(dialogRef);
+      if (idx >= 0) activeModalStack.splice(idx, 1);
       window.cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKeyDown);
-      if (opener && opener.isConnected) {
+      if (activeModalStack.length === 0 && opener && opener.isConnected) {
         opener.focus();
       }
     };

@@ -1,8 +1,67 @@
-import { fetchGuidePage } from './guidePage';
+import { fetchGuidePage, isGuideAuthRequiredError } from './guidePage';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
 const POBB_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,48}$/;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
+const RENTRY_SLUG_RE = /^[A-Za-z0-9_-]{2,64}$/;
+
+const EXTERNAL_NON_SHARE_HOSTS = new Set([
+  'poeplanner.com',
+  'arca.live',
+  'reddit.com',
+  'mobalytics.gg',
+  'app.mobalytics.gg',
+  'maxroll.gg',
+  'planners.maxroll.gg',
+  'poe.ninja',
+  'poe2.ninja',
+  'poe2db.tw',
+  'poe2.poedb.tw',
+  'poe2wiki.net',
+  'poe-vault.com',
+  'icy-veins.com',
+  'poe2builds.cc',
+  'poe2builds.net',
+  'poe2build.com',
+  'poe2.app',
+  'pobb.in',
+  'pob.gg',
+  'pob.party',
+  'pobarchives.com',
+  'pob.cool',
+  'pastebin.com',
+  'rentry.co',
+  'rentry.org',
+  'github.com',
+  'gist.github.com',
+  'raw.githubusercontent.com',
+  'gist.githubusercontent.com',
+  'inven.co.kr',
+  'poe2.inven.co.kr',
+  'dcinside.com',
+  'gall.dcinside.com',
+  'fmkorea.com',
+  'ruliweb.com',
+  'bbs.ruliweb.com',
+  'cafe.naver.com',
+  'blog.naver.com',
+  'youtube.com',
+  'youtu.be',
+  'twitch.tv',
+  'chzzk.naver.com',
+  'sooplive.co.kr',
+  'discord.com',
+  'discord.gg',
+  'pathofexile.com',
+  'pathofexile2.com',
+  'poe.kakaogames.com',
+  'poe2.kakaogames.com',
+  'poe2scout.com',
+  'craftofexile.com',
+  'filterblade.xyz',
+  'poe2filter.com',
+  'poe2.xyz',
+]);
 
 /**
  * Normalizes a `pobb.in` share URL into its canonical HTTPS `/raw` endpoint.
@@ -80,7 +139,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
 
   let candidate = trimmed;
   if (
-    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.github\.com|gist\.githubusercontent\.com|raw\.githubusercontent\.com|github\.com)\//i.test(
+    /^(?:www\.)?(?:poe\.ninja|poe2\.ninja|pastebin\.com|rentry\.co|rentry\.org|pob\.gg|pob\.party|pobarchives\.com|pob\.cool|maxroll\.gg|gist\.github\.com|gist\.githubusercontent\.com|raw\.githubusercontent\.com|github\.com)\//i.test(
       candidate,
     )
   ) {
@@ -148,7 +207,9 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
           rawUrl: isApiPob
             ? `https://maxroll.gg/poe2/api/pob/${id}`
             : `https://maxroll.gg/poe2/pob/${id}`,
-          fallbackUrl: isApiPob ? `https://maxroll.gg/poe2/pob/${id}` : undefined,
+          fallbackUrl: isApiPob
+            ? `https://maxroll.gg/poe2/pob/${id}`
+            : `https://maxroll.gg/poe2/api/pob/${id}`,
           sourceLabel: 'Maxroll PoB 링크',
         };
       }
@@ -161,6 +222,39 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
       return {
         rawUrl: `https://pastebin.com/raw/${id}`,
         sourceLabel: 'Pastebin 링크',
+      };
+    }
+  }
+
+  if (host === 'rentry.co' || host === 'rentry.org') {
+    const slug =
+      parts.length === 1
+        ? parts[0]
+        : parts.length === 2 && parts[1].toLowerCase() === 'raw'
+          ? parts[0]
+          : null;
+    if (slug && RENTRY_SLUG_RE.test(slug)) {
+      return {
+        rawUrl: `https://${host}/${slug}/raw`,
+        sourceLabel: 'Rentry 링크',
+      };
+    }
+  }
+
+  if (host === 'pob.gg') {
+    const id =
+      parts.length === 1
+        ? parts[0]
+        : parts.length === 2 && parts[0].toLowerCase() === 'raw'
+          ? parts[1]
+          : parts.length === 2 && /^(?:raw|pob|xml)$/i.test(parts[1])
+            ? parts[0]
+            : null;
+    if (id && SHARE_ID_RE.test(id)) {
+      return {
+        rawUrl: `https://pob.gg/${id}/raw`,
+        fallbackUrl: `https://pob.gg/${id}`,
+        sourceLabel: 'pob.gg 링크',
       };
     }
   }
@@ -225,11 +319,11 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
-  // Auto-convert github.com/<owner>/<repo>/blob/<ref>/<path>.(build|filter|pob|xml|wlp2) to raw.githubusercontent.com!
+  // Auto-convert github.com/<owner>/<repo>/(blob|raw)/<ref>/<path>.(build|filter|pob|xml|wlp2) to raw.githubusercontent.com!
   if (
     host === 'github.com' &&
     parts.length >= 5 &&
-    parts[2].toLowerCase() === 'blob' &&
+    (parts[2].toLowerCase() === 'blob' || parts[2].toLowerCase() === 'raw') &&
     /\.(?:build|xml|filter|pob|wlp2)$/i.test(parts[parts.length - 1])
   ) {
     return {
@@ -265,7 +359,7 @@ function extractCodeFromFetchedPayload(body: string): string {
     const inner = textareaMatch[1].trim();
     if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(inner)) return inner.replace(/\s+/g, '');
   }
-  const pobToken = /\b(eJ[A-Za-z0-9+/_-]{60,}={0,2})\b/.exec(trimmed);
+  const pobToken = /\b((?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{60,}={0,2})\b/.exec(trimmed);
   if (pobToken?.[1]) return pobToken[1];
   return trimmed;
 }
@@ -304,6 +398,10 @@ export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): 
   } catch {
     return null;
   }
+  const normalizedHost = parsed.hostname.toLowerCase().replace(/^(?:www|m|old)\./, '');
+  if (EXTERNAL_NON_SHARE_HOSTS.has(normalizedHost) || normalizedHost.endsWith('.tistory.com')) {
+    return null;
+  }
   const parts = parsed.pathname.split('/').filter(Boolean);
   if (parts.length === 2 && parts[0] === 'b' && SHARE_ID_RE.test(parts[1])) {
     return { origin: parsed.origin, shareId: parts[1] };
@@ -313,7 +411,7 @@ export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): 
 
 export type ResolvedBuildImport =
   | { ok: true; codeText: string; sourceLabel: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; requiresAuth?: boolean };
 
 /**
  * Resolves a user-pasted build input:
@@ -377,9 +475,10 @@ export async function resolveBuildImportInput(
       }
     }
 
-    // Non-pobb.in raw build/paste hosts (poe.ninja/poe2/pob, pastebin, pob.party, gist, raw github, etc.)
+    // Non-pobb.in raw build/paste hosts (poe.ninja/poe2/pob, pastebin, rentry, pob.gg, pob.party, gist, raw github, etc.)
     const tryUrls = [directTarget.rawUrl, ...(directTarget.fallbackUrl ? [directTarget.fallbackUrl] : [])];
     let lastError = `${directTarget.sourceLabel}에서 빌드 코드를 가져오지 못했습니다.`;
+    let requiresAuth = false;
     for (const candidateUrl of tryUrls) {
       try {
         const payload = await fetchGuidePage(candidateUrl, serverUrl, authToken);
@@ -388,10 +487,11 @@ export async function resolveBuildImportInput(
           return { ok: true, codeText: extracted, sourceLabel: directTarget.sourceLabel };
         }
       } catch (err) {
+        if (isGuideAuthRequiredError(err)) requiresAuth = true;
         lastError = err instanceof Error ? err.message : lastError;
       }
     }
-    return { ok: false, error: lastError };
+    return { ok: false, error: lastError, ...(requiresAuth ? { requiresAuth: true } : {}) };
   }
 
   const shareTarget = parsePublicShareUrl(trimmed, serverUrl);

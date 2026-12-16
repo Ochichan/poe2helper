@@ -3,7 +3,7 @@ import { fromCharacter } from '../engine/partyBudget';
 import { fingerprintOf } from '../store/usePobPrecise';
 import { useImportReview, reviewBuild } from './build/ImportReview';
 import { isCompleteBuildState } from '../engine/buildStateGuard';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, Copy, Download, Plus, RefreshCw, Server, Share2, Users } from 'lucide-react';
 import { STARTER_SCORECARD } from '../data/squadData';
 import { formatAscendancyKo, formatClassKo } from '../data/curatedCommunityCatalog';
@@ -38,6 +38,11 @@ const PAGE_TITLES: Record<SquadSubTab, string> = {
 
 export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
   const [subTab, setSubTab] = useState<SquadSubTab>(initialSubTab);
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+  const [spiritPanelOpen, setSpiritPanelOpen] = useState<boolean>(store.displayPrefs?.uiMode === 'expert');
+  const spiritPanelRef = useRef<HTMLDetailsElement>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [newRoomName, setNewRoomName] = useState<string>('');
@@ -256,9 +261,13 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      disabled={syncBusy}
+                      disabled={syncBusy || !isConnected}
                       onClick={() => void handleSyncProgress()}
-                      title="게임 자동 연동으로 파악된 현재 구역/액트/레벨을 파티원 목록에 동기화합니다"
+                      title={
+                        !isConnected
+                          ? '먼저 서버에 로그인해 파티 방에 접속해 주세요.'
+                          : '게임 자동 연동으로 파악된 현재 구역/액트/레벨을 파티원 목록에 동기화합니다'
+                      }
                     >
                       <RefreshCw size={12} />
                       {syncBusy ? '동기화 중...' : '현재 액트/구역/레벨 동기화'}
@@ -294,7 +303,15 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                     {squadMembers.length === 0 ? (
                       <tr>
                         <td colSpan={isConnected ? 4 : 3} style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--text-muted)' }}>
-                          아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 동기화 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
+                          {isConnected ? (
+                            <>
+                              현재 파티 방에 합류한 다른 멤버가 아직 없습니다. 위 <strong>[파티 초대코드 복사]</strong>로 친구를 초대하거나 아래에서 기존 파티 방에 합류해 보세요.
+                            </>
+                          ) : (
+                            <>
+                              아직 파티 서버에 연결되지 않았습니다. 아래 <strong>[서버 로그인]</strong>으로 동기화 서버에 접속하거나, 단독 로컬 모드로 모든 빌드·정규식·치트시트 기능을 바로 쓸 수 있습니다.
+                            </>
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -478,7 +495,18 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         </div>
                       </div>
 
-                      {item.kind === 'snapshot' && item.payload?.spiritPlan && !item.payload.pob2State ? <span>정신력 편성에서 불러오기</span> : <button
+                      {item.kind === 'snapshot' && item.payload?.spiritPlan && !item.payload.pob2State ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setSpiritPanelOpen(true);
+                            window.setTimeout(() => spiritPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+                          }}
+                        >
+                          정신력 편성에서 불러오기
+                        </button>
+                      ) : <button
                         type="button"
                         className="btn btn-sm"
                         onClick={async () => {
@@ -502,7 +530,12 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
             </section>
           </div>
 
-          <details className="sub-card" open={store.displayPrefs?.uiMode === 'expert'}>
+          <details
+            ref={spiritPanelRef}
+            className="sub-card"
+            open={spiritPanelOpen}
+            onToggle={(e) => setSpiritPanelOpen(e.currentTarget.open)}
+          >
             <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
               파티 정신력 · 오라 분담 계획 (선택)
             </summary>

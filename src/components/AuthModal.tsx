@@ -18,6 +18,7 @@ export function AuthModal({ store }: AuthModalProps) {
   const [starterBuild, setStarterBuild] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [serverSectionOpen, setServerSectionOpen] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   useDismiss(store.authModalOpen, () => store.setAuthModalOpen(false), null);
@@ -26,6 +27,7 @@ export function AuthModal({ store }: AuthModalProps) {
   useEffect(() => {
     if (store.authModalOpen) {
       setServerInput(store.serverUrl);
+      setServerSectionOpen(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
       setError(null);
       setPassword('');
     }
@@ -135,9 +137,37 @@ export function AuthModal({ store }: AuthModalProps) {
               로그인 없이도 모든 빌드·시세·감정 기능은 <strong>내 PC에 자동 저장</strong>됩니다. 친구와 파티 보드를 공유하거나 여러 PC에서 동기화할 때만 로그인하세요.
             </p>
 
-            <div className="segmented" style={{ width: '100%' }}>
+            {store.squadToken && !store.squadUser && (
+              <div
+                className="sub-card"
+                role="status"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  fontSize: 12,
+                  color: 'var(--gold-bright)',
+                }}
+              >
+                <span>저장된 로그인 세션이 있지만 서버({store.serverUrl})에 연결하지 못했습니다.</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => void store.logoutSquad()}
+                >
+                  <LogOut size={12} />
+                  저장된 세션 초기화
+                </button>
+              </div>
+            )}
+
+            <div className="segmented" role="tablist" aria-label="계정 로그인 또는 가입 선택" style={{ width: '100%' }}>
               <button
                 type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
                 className={`segmented-btn ${mode === 'login' ? 'active' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => {
@@ -149,6 +179,8 @@ export function AuthModal({ store }: AuthModalProps) {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
                 className={`segmented-btn ${mode === 'register' ? 'active' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => {
@@ -219,9 +251,14 @@ export function AuthModal({ store }: AuthModalProps) {
               </>
             )}
 
-            <details className="sub-card" open={isLocalDefaultServer} style={{ padding: '8px 10px' }}>
+            <details
+              className="sub-card"
+              open={serverSectionOpen}
+              onToggle={(e) => setServerSectionOpen(e.currentTarget.open)}
+              style={{ padding: '8px 10px' }}
+            >
               <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Server size={12} /> 파티 서버 주소 설정 ({isLocalDefaultServer ? '서버 주소 입력 필요' : serverInput.replace(/^https?:\/\//, '')})
+                <Server size={12} /> 파티 서버 주소 설정 ({isLocalDefaultServer || !serverInput.trim() ? '서버 주소 입력 필요' : serverInput.replace(/^https?:\/\//, '')})
               </summary>
               <label className="calc-field" style={{ marginTop: 8 }}>
                 파티 · 동기화 서버 주소
@@ -241,8 +278,8 @@ export function AuthModal({ store }: AuthModalProps) {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-              <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={loading}>
+            <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1, minWidth: 140 }} disabled={loading}>
                 {loading ? '연결 중…' : mode === 'login' ? '로그인' : '계정 만들고 시작'}
               </button>
               <button type="button" className="btn" onClick={() => store.setAuthModalOpen(false)}>

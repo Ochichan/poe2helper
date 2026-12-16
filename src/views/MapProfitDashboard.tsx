@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BarChart3, Check, Coins, FileText, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
+import { currentResults } from '../engine/calculationEvidence';
 import { parseDumpLootText } from '../engine/dumpLootParser';
 import { buildAmortizedMapCost, parseWaystoneOrTablet } from '../engine/waystoneTabletParser';
 import { computeMapRunAnalytics, saveMapRunsToVault } from '../engine/mapRunAnalytics';
@@ -39,16 +40,17 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
     [dumpText, store.marketRates, store.uniqueMarketSnapshot],
   );
 
+  const preciseOutputs = currentResults(store.pobPrecise?.view);
   const waystonePreview = useMemo(
     () =>
       waystoneText.trim()
         ? parseWaystoneOrTablet(waystoneText, {
             state: store.pob2State,
             report: store.pob2Report,
-            preciseOutputs: store.pobPrecise.view.outputs,
+            preciseOutputs,
           })
         : null,
-    [waystoneText, store.pob2State, store.pob2Report, store.pobPrecise.view.outputs],
+    [waystoneText, store.pob2State, store.pob2Report, preciseOutputs],
   );
 
   const targetRun = store.mapRuns.find((r) => r.id === targetRunId) ?? store.mapRuns[0] ?? null;
@@ -113,7 +115,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             맵 파밍 수익 대시보드 (잭팟 분리 · 원-페이스트 정산)
           </h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-            1 Div({divineExRate} Ex) 이상 잭팟 드롭을 분리해 실제 안정 Ex/hr·Div/hr와 전략 A/B 효율을 비교합니다.
+            1 디바인({divineExRate} 엑잘) 이상 잭팟 드롭을 분리해 실제 안정 시간당 수익과 전략 A/B 효율을 비교합니다.
           </p>
         </div>
         <span className="tag tag-gold">
@@ -125,29 +127,29 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">안정 수익 (잭팟 제외)</div>
-            <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: 'var(--jade)' }}>
-              {analytics.trimmedExPerHour.toFixed(1)} Ex/hr
+            <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: analytics.trimmedExPerHour < 0 ? 'var(--crimson)' : 'var(--jade)' }}>
+              {analytics.trimmedExPerHour.toFixed(1)} 엑잘/시간
             </div>
-            <div className="panel-hint">{analytics.trimmedDivPerHour.toFixed(2)} Div/hr · 순이익 {analytics.trimmedNetEx} Ex</div>
+            <div className="panel-hint">{analytics.trimmedDivPerHour.toFixed(2)} 디바인/시간 · 순이익 {analytics.trimmedNetEx} 엑잘</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">전체 수익 (잭팟 포함)</div>
-            <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: 'var(--gold)' }}>
-              {analytics.rawExPerHour.toFixed(1)} Ex/hr
+            <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: analytics.rawExPerHour < 0 ? 'var(--crimson)' : 'var(--gold)' }}>
+              {analytics.rawExPerHour.toFixed(1)} 엑잘/시간
             </div>
-            <div className="panel-hint">{analytics.rawDivPerHour.toFixed(2)} Div/hr · 순이익 {analytics.rawNetEx} Ex</div>
+            <div className="panel-hint">{analytics.rawDivPerHour.toFixed(2)} 디바인/시간 · 순이익 {analytics.rawNetEx} 엑잘</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
-            <div className="panel-hint">분리된 잭팟 (≥1 Div)</div>
+            <div className="panel-hint">분리된 잭팟 (≥1 디바인)</div>
             <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-              {analytics.jackpotTotalEx} Ex
+              {analytics.jackpotTotalEx} 엑잘
             </div>
             <div className="panel-hint">{analytics.jackpotDropCount}개 팅크 분리</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">총 투자 비용 / 사망</div>
             <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
-              {analytics.totalCostEx} Ex
+              {analytics.totalCostEx} 엑잘
             </div>
             <div className="panel-hint">사망 {analytics.totalDeaths}회</div>
           </div>
@@ -190,10 +192,10 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
                   <tr key={s.strategyKey} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                     <td style={{ padding: '5px 6px', fontWeight: 600 }}>{s.strategyKey}</td>
                     <td style={{ padding: '5px 6px' }} className="mono">{s.runs}</td>
-                    <td style={{ padding: '5px 6px', color: 'var(--jade)' }} className="mono">{s.trimmedExPerHour}</td>
-                    <td style={{ padding: '5px 6px', color: 'var(--gold)' }} className="mono">{s.rawExPerHour}</td>
-                    <td style={{ padding: '5px 6px' }} className="mono">{s.trimmedDivPerHour}</td>
-                    <td style={{ padding: '5px 6px' }} className="mono">{s.roiPct}%</td>
+                    <td style={{ padding: '5px 6px', color: s.trimmedExPerHour < 0 ? 'var(--crimson)' : 'var(--jade)' }} className="mono">{s.trimmedExPerHour}</td>
+                    <td style={{ padding: '5px 6px', color: s.rawExPerHour < 0 ? 'var(--crimson)' : 'var(--gold)' }} className="mono">{s.rawExPerHour}</td>
+                    <td style={{ padding: '5px 6px', color: s.trimmedDivPerHour < 0 ? 'var(--crimson)' : undefined }} className="mono">{s.trimmedDivPerHour}</td>
+                    <td style={{ padding: '5px 6px', color: s.roiPct < 0 ? 'var(--crimson)' : undefined }} className="mono">{s.roiPct}%</td>
                     <td style={{ padding: '5px 6px' }} className="mono">{s.deathsPer10Runs}</td>
                   </tr>
                 ))}
@@ -287,12 +289,18 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
               placeholder={'Divine Orb x2\n엑잘티드 오브 15\n또는 여러 아이템 Ctrl+C 블록을 한 번에 붙여넣으세요.'}
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-sm btn-primary" disabled={!dumpPreview || dumpPreview.items.length === 0} onClick={handleAttachDumpLoot}>
-                <Check size={13} /> 최근 런 루트로 저장
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!dumpPreview || dumpPreview.items.length === 0}
+                title={!dumpPreview || dumpPreview.items.length === 0 ? '먼저 전리품 텍스트를 입력해 주세요.' : undefined}
+                onClick={handleAttachDumpLoot}
+              >
+                <Check size={13} /> 선택한 런 전리품으로 저장
               </button>
               {dumpPreview && (
                 <span className="panel-hint">
-                  합계 <strong className="mono">{dumpPreview.totalEx} Ex ({dumpPreview.totalDiv} Div)</strong> · 시세 일치 {dumpPreview.matchedCount}종
+                  합계 <strong className="mono">{dumpPreview.totalEx} 엑잘 ({dumpPreview.totalDiv} 디바인)</strong> · 시세 일치 {dumpPreview.matchedCount}종
                   {dumpPreview.duplicateBlockCount > 0 ? ` · 중복 제외 ${dumpPreview.duplicateBlockCount}건` : ''}
                 </span>
               )}

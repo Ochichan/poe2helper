@@ -55,6 +55,8 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.poe2scout.com",
     "pobb.in",
     "www.pobb.in",
+    "pob.gg",
+    "www.pob.gg",
     "pob.party",
     "www.pob.party",
     "pobarchives.com",
@@ -63,6 +65,10 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.pob.cool",
     "pastebin.com",
     "www.pastebin.com",
+    "rentry.co",
+    "www.rentry.co",
+    "rentry.org",
+    "www.rentry.org",
     "gist.githubusercontent.com",
     "raw.githubusercontent.com",
     "gist.github.com",
@@ -74,15 +80,29 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.poe2builds.cc",
     "poe2builds.net",
     "www.poe2builds.net",
+    "poe2build.com",
+    "www.poe2build.com",
+    "poe2.app",
+    "www.poe2.app",
     "poeplanner.com",
     "www.poeplanner.com",
     "pathofexile2.wiki.fextralife.com",
     "poe2wiki.net",
     "www.poe2wiki.net",
+    "craftofexile.com",
+    "www.craftofexile.com",
     "filterblade.xyz",
     "www.filterblade.xyz",
     "poe2filter.com",
     "www.poe2filter.com",
+    "poe2.xyz",
+    "www.poe2.xyz",
+    "raiddex.com",
+    "www.raiddex.com",
+    "data.exiledata.dev",
+    "karuipolska.pl",
+    "www.karuipolska.pl",
+    "www.poe.kakaogames.com",
     "poe2.inven.co.kr",
     "www.poe2.inven.co.kr",
     "inven.co.kr",
@@ -93,18 +113,27 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "dcinside.com",
     "www.dcinside.com",
     "arca.live",
+    "www.arca.live",
     "m.arca.live",
     "fmkorea.com",
     "www.fmkorea.com",
     "m.fmkorea.com",
+    "ruliweb.com",
+    "www.ruliweb.com",
+    "bbs.ruliweb.com",
+    "m.ruliweb.com",
     "cafe.naver.com",
     "m.cafe.naver.com",
     "blog.naver.com",
     "m.blog.naver.com",
     "chzzk.naver.com",
+    "m.chzzk.naver.com",
     "sooplive.co.kr",
+    "www.sooplive.co.kr",
+    "m.sooplive.co.kr",
     "ch.sooplive.co.kr",
     "vod.sooplive.co.kr",
+    "play.sooplive.co.kr",
     "www.twitch.tv",
     "twitch.tv",
     "m.twitch.tv",
@@ -311,19 +340,23 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         return Err("외부 링크에 포트나 계정 정보를 포함할 수 없습니다.".to_string());
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    let patch_notes = matches!(
-        raw,
-        "https://pathofexile2.com/community/post/683"
-            | "https://poe2.kakaogames.com/community/post/1278"
-    );
-    let trade_search = matches!(
+    let poe2_official_host = matches!(
         host.as_str(),
         "pathofexile2.com"
             | "www.pathofexile2.com"
             | "poe2.kakaogames.com"
             | "www.poe2.kakaogames.com"
-    ) && (parsed.path().starts_with("/trade/search/poe2/")
-        || parsed.path().starts_with("/trade2/search/poe2/"));
+    );
+    let community_post = poe2_official_host
+        && parsed
+            .path()
+            .strip_prefix("/community/post/")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
+    let trade_search = poe2_official_host
+        && (parsed.path() == "/trade"
+            || parsed.path() == "/trade2"
+            || parsed.path().starts_with("/trade/")
+            || parsed.path().starts_with("/trade2/"));
     let raw_lower = raw.to_ascii_lowercase();
     let clean_github_path = !raw.contains("..")
         && !raw.contains('\\')
@@ -347,7 +380,7 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     });
-    if !patch_notes
+    if !community_post
         && !trade_search
         && !github_releases
         && !tistory_host
@@ -604,7 +637,22 @@ mod tests {
         assert!(validate_external_url("https://tistory.com/42").is_err());
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());
+        assert!(validate_external_url("https://pathofexile2.com/community/post/1420").is_ok());
+        assert!(validate_external_url("https://pathofexile2.com/trade").is_ok());
+        assert!(validate_external_url("https://poe2.kakaogames.com/trade").is_ok());
         assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278").is_ok());
+        assert!(validate_external_url("https://raiddex.com/poe2").is_ok());
+        assert!(validate_external_url("https://data.exiledata.dev/poe2").is_ok());
+        assert!(validate_external_url("https://karuipolska.pl/poe2").is_ok());
+        assert!(validate_external_url("https://bbs.ruliweb.com/game/86738").is_ok());
+        assert!(validate_external_url("https://rentry.co/poe2spark").is_ok());
+        assert!(validate_external_url("https://www.craftofexile.com/?game=poe2").is_ok());
+        assert!(validate_external_url("https://pob.gg/abc12345").is_ok());
+        assert!(validate_external_url("https://poe2build.com/builds/spark").is_ok());
+        assert!(validate_external_url("https://poe2.app/builds/spark").is_ok());
+        assert!(validate_external_url("https://m.chzzk.naver.com/live/abc").is_ok());
+        assert!(validate_external_url("https://play.sooplive.co.kr/test/123").is_ok());
+        assert!(validate_external_url("https://www.arca.live/b/poe2/123").is_ok());
         assert!(validate_external_url("https://auth.openai.com/api/accounts/authorize").is_ok());
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
         assert!(validate_external_url("javascript:alert(1)").is_err());

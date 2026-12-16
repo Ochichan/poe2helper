@@ -39,12 +39,12 @@ import {
   getAnointRecipeForNode,
   normalizeWeaponSetNodes,
   passiveNodeOwner,
+  planPassiveAllocation,
   WEAPON_SET_PASSIVE_CAP,
 } from '../engine/buildTreeExtras';
 import {
   computeFullTreeNodeHeatmap,
   findAllocatedNodesInRadius,
-  findShortestPassivePath,
 } from '../engine/pob2Engine';
 import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
@@ -308,8 +308,34 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   }, [bundle, completeDpsAvailable, store.pobPrecise.view.available, showNodePower, store.buildSubTab, treeFocus, pob, nodePowerMetric]);
 
   const nodePower = usePobNodePower(store.pobPrecise, bundle?.tree ?? null, treeHeatmap, nodePowerMetric, 5);
-  const shownHeatmap = nodePower.heatmap ?? treeHeatmap;
-  const nodePowerList = nodePower.fresh ? nodePower.top : (treeHeatmap?.topNodes ?? []);
+  const pendingNodePowerRunRef = useRef(false);
+  useEffect(() => {
+    if (
+      !pendingNodePowerRunRef.current ||
+      !showNodePower ||
+      !treeHeatmap ||
+      store.pobPrecise.view.state !== 'ready' ||
+      store.pobPrecise.view.stale
+    ) {
+      return;
+    }
+    pendingNodePowerRunRef.current = false;
+    nodePower.run();
+  }, [showNodePower, treeHeatmap, store.pobPrecise.view.state, store.pobPrecise.view.stale, nodePower]);
+  const triggerPreciseNodePower = () => {
+    if (!showNodePower) {
+      pendingNodePowerRunRef.current = true;
+      setShowNodePower(true);
+      return;
+    }
+    if (treeHeatmap && store.pobPrecise.view.state === 'ready' && !store.pobPrecise.view.stale) {
+      nodePower.run();
+    } else {
+      pendingNodePowerRunRef.current = true;
+    }
+  };
+  const shownHeatmap = completeDpsAvailable ? (nodePower.heatmap ?? treeHeatmap) : nodePower.heatmap;
+  const nodePowerList = nodePower.fresh ? nodePower.top : (completeDpsAvailable ? (treeHeatmap?.topNodes ?? []) : []);
 
   const powerHighlightIds = useMemo(
     () => new Set(nodePowerList.map((n) => n.nodeId)),
@@ -1797,17 +1823,23 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       {activePreviewProposal.status === 'pending' && !proposalTreePreview.isStale && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          onClick={() => {
-                            const res = store.applyAiProposal(activePreviewProposal.id);
-                            if (res.ok) store.setPreviewAiProposalId(null);
-                          }}
-                        >
-                          <Check size={12} />
-                          이 제안 적용
-                        </button>
+                        (completeDpsAvailable || Boolean(activePreviewProposal.verification)) ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => {
+                              const res = store.applyAiProposal(activePreviewProposal.id);
+                              if (res.ok) store.setPreviewAiProposalId(null);
+                            }}
+                          >
+                            <Check size={12} />
+                            이 제안 적용
+                          </button>
+                        ) : (
+                          <span className="tag tag-gold" title="PoB2 1.0 정밀 검산이 완료된 제안만 바로 적용할 수 있습니다.">
+                            1.0 정밀 검산 전 적용 불가
+                          </span>
+                        )
                       )}
                       {activePreviewProposal.status === 'pending' && proposalTreePreview.isStale && (
                         <button
@@ -1841,9 +1873,17 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     </div>
                   </div>
 
-                  {proposalTreePreview.deltas.length > 0 && (
+                  {(() => {
+                    const shownDeltas =
+                      proposalTreePreview.deltas.length > 0
+                        ? proposalTreePreview.deltas
+                        : activePreviewProposal.verification
+                          ? activePreviewProposal.deltas
+                          : [];
+                    if (shownDeltas.length === 0) return null;
+                    return (
                     <div className="a2ui-delta-strip">
-                      {proposalTreePreview.deltas.slice(0, 5).map((d) => {
+                      {shownDeltas.slice(0, 5).map((d) => {
                         const sign = d.delta > 0 ? '+' : '';
                         const cls = d.delta > 0 ? 'jade' : d.delta < 0 ? 'crimson' : '';
                         return (
@@ -1864,7 +1904,8 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         );
                       })}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {switchableAiProposals.length > 1 && (
                     <div className="build-proposal-switch-row">
@@ -1928,7 +1969,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   proposalMovedIds={proposalMovedNodeSet}
                   proposalRentTempIds={proposalRentTempNodeSet}
                   heatmap={shownHeatmap}
-                  heatmapSourceLabel={store.pobPrecise.view.available ? (nodePower.fresh ? 'PoB2 정밀' : '간이 추정') : undefined}
+                  heatmapSourceLabel={nodePower.fresh ? 'PoB2 정밀' : completeDpsAvailable ? '간이 추정' : undefined}
                   onSelectNode={(id) => setSelectedNodeId(id)}
                   onAllocatePath={store.allocatePob2PassivePath}
                   onUnallocateNode={store.unallocatePob2PassiveNode}
@@ -2052,8 +2093,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         onClick={() => {
                           const curIdx = activeNode ? allocatedJewelSockets.indexOf(activeNode.id) : -1;
                           const nextId = allocatedJewelSockets[(curIdx + 1) % allocatedJewelSockets.length];
-                          setSelectedNodeId(nextId);
-                          setFocusNode((prev) => ({ id: nextId, nonce: (prev?.nonce ?? 0) + 1 }));
+                          jumpToTreeNode(nextId);
                         }}
                       >
                         주얼 소켓 ({allocatedJewelSockets.length})
@@ -2204,14 +2244,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                     if (allocatedSet.has(activeNode.id)) {
                                       store.unallocatePob2PassiveNode(activeNode.id);
                                     } else {
-                                      const path = findShortestPassivePath(
-                                        bundle.tree,
-                                        allocatedSet,
-                                        activeNode.id,
-                                        currentClass.startNodeId,
-                                        currentAsc?.startNodeId ?? null,
-                                      );
-                                      store.allocatePob2PassivePath(path);
+                                      const plan = planPassiveAllocation(bundle.tree, pob, {
+                                        scope: 'shared',
+                                        targetNodeId: activeNode.id,
+                                      });
+                                      if (plan.ok && plan.path.length > 0) {
+                                        store.allocatePob2PassivePath(plan.path);
+                                      } else if (!plan.ok && plan.errorKo) {
+                                        store.pushToast('crimson', '패시브 배정 불가', plan.errorKo);
+                                      }
                                     }
                                   }}
                                 >
@@ -2265,7 +2306,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           style={{ padding: '2px 7px', fontSize: 11 }}
                           onClick={() => setNodePowerMetric(m.id)}
                           disabled={!completeDpsAvailable && !store.pobPrecise.view.available}
-                          title={!completeDpsAvailable && !store.pobPrecise.view.available ? '1.0 전체 계산 의미론이 없어 투자 효율 순위를 만들지 않습니다.' : undefined}
+                          title={!completeDpsAvailable && !store.pobPrecise.view.available ? '1.0 정밀 엔진 계산 전이라 다음 투자 효율 순위를 표시할 수 없습니다.' : undefined}
                         >
                           {m.label}
                         </button>
@@ -2280,7 +2321,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                           ? `PoB2 계산 중 ${nodePower.state.done.toLocaleString()} / ${nodePower.state.total.toLocaleString()}`
                           : nodePower.fresh
                             ? `PoB2 정밀 · 노드 ${nodePower.state.total.toLocaleString()}개 · ${(nodePower.state.ms / 1000).toFixed(1)}초`
-                            : '간이 추정'}
+                            : completeDpsAvailable
+                              ? '간이 추정'
+                              : 'PoB2 정밀 계산 대기'}
                       </span>
                       {nodePower.state.status === 'running' ? (
                         <button type="button" className="btn btn-sm btn-ghost" onClick={nodePower.cancel}>
@@ -2310,7 +2353,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   {nodePower.state.error && <p className="pobx-error" style={{ margin: '8px 14px' }}>{nodePower.state.error}</p>}
                   {!completeDpsAvailable && !store.pobPrecise.view.available && (
                     <p role="status" style={{ margin: '10px 14px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      1.0 패시브·보조 젬·완전 DPS 의미론이 없어 다음 투자 효율 순위와 자동 배정을 비활성화했습니다.
+                      1.0 정밀 엔진 계산 전이라 다음 투자 효율 순위를 표시할 수 없습니다. 데스크톱 앱에서 PoB2 엔진으로 계산해 보세요.
                     </p>
                   )}
                   <table className="data-table compact">
@@ -2331,10 +2374,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                   color: 'var(--text-primary)',
                                 }}
                                 title="클릭해 트리에서 위치 미리보기"
-                                onClick={() => {
-                                  setSelectedNodeId(np.nodeId);
-                                  setFocusNode((prev) => ({ id: np.nodeId, nonce: (prev?.nonce ?? 0) + 1 }));
-                                }}
+                                onClick={() => jumpToTreeNode(np.nodeId)}
                               >
                                 <div className="cell-strong" style={{ fontSize: 12.5 }}>{np.name}</div>
                                 <div className="num" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -2348,16 +2388,26 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                                 className="btn btn-sm"
                                 onClick={() => {
                                   if (!currentClass) return;
-                                  setSelectedNodeId(np.nodeId);
-                                  setFocusNode((prev) => ({ id: np.nodeId, nonce: (prev?.nonce ?? 0) + 1 }));
-                                  const path = findShortestPassivePath(
-                                    bundle.tree,
-                                    allocatedSet,
-                                    np.nodeId,
-                                    currentClass.startNodeId,
-                                    currentAsc?.startNodeId ?? null,
-                                  );
-                                  store.allocatePob2PassivePath(path);
+                                  jumpToTreeNode(np.nodeId);
+                                  if (treeEditMode !== 'main') {
+                                    const setNum: 1 | 2 | 3 = treeEditMode === 'ws1' ? 1 : treeEditMode === 'ws2' ? 2 : 3;
+                                    const plan = planPassiveAllocation(bundle.tree, pob, {
+                                      scope: setNum === 1 ? 'set1' : setNum === 2 ? 'set2' : 'set3',
+                                      targetNodeId: np.nodeId,
+                                    });
+                                    if (plan.ok) store.allocatePob2WeaponSetNode(setNum, np.nodeId);
+                                    else if (plan.errorKo) store.pushToast('crimson', '패시브 배정 불가', plan.errorKo);
+                                    return;
+                                  }
+                                  const plan = planPassiveAllocation(bundle.tree, pob, {
+                                    scope: 'shared',
+                                    targetNodeId: np.nodeId,
+                                  });
+                                  if (plan.ok && plan.path.length > 0) {
+                                    store.allocatePob2PassivePath(plan.path);
+                                  } else if (!plan.ok && plan.errorKo) {
+                                    store.pushToast('crimson', '패시브 배정 불가', plan.errorKo);
+                                  }
                                 }}
                               >
                                 배정
@@ -2368,11 +2418,23 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       ) : (
                         <tr>
                           <td style={{ color: 'var(--text-muted)', fontSize: 12.5, padding: '10px 15px' }}>
-                            {completeDpsAvailable
-                              ? '상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.'
-                              : store.pobPrecise.view.available
-                                ? '상단 [추천 노드 표시]를 켠 뒤 [PoB2로 정밀 계산]을 누르면 PoB2 1.0 효율 순위를 계산합니다.'
-                                : '1.0 부분 검증 모드에서는 PoB2 엔진 없이 효율 추천을 제공하지 않습니다.'}
+                            {completeDpsAvailable ? (
+                              '상단 [추천 노드 표시]를 켜면 인접 주요 노드 효율을 자동 계산합니다.'
+                            ) : store.pobPrecise.view.available ? (
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                                <span>버튼을 누르면 PoB2 1.0 정밀 엔진으로 다음 투자 효율 순위를 계산합니다.</span>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  disabled={nodePower.state.status === 'running' || store.pobPrecise.view.state !== 'ready' || store.pobPrecise.view.stale}
+                                  onClick={triggerPreciseNodePower}
+                                >
+                                  {nodePower.state.status === 'running' ? '계산 중…' : 'PoB2로 정밀 계산'}
+                                </button>
+                              </div>
+                            ) : (
+                              '1.0 정밀 엔진 계산 전이라 다음 투자 효율 순위를 표시할 수 없습니다.'
+                            )}
                           </td>
                         </tr>
                       )}

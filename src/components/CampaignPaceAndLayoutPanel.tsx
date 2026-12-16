@@ -56,10 +56,12 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
   }, [leagueSessions, effectivePb]);
 
   const handleSaveCurrentAsPb = () => {
-    const next: CampaignPbByAct = { ...savedPb };
+    const next: CampaignPbByAct = { ...effectivePb };
+    let completedCount = 0;
     let updated = 0;
     for (const row of pace.rows) {
       if (row.currentSec !== null && row.currentSec > 0) {
+        completedCount += 1;
         if (next[row.act] === undefined || row.currentSec < next[row.act]!) {
           next[row.act] = row.currentSec;
           updated += 1;
@@ -69,7 +71,9 @@ export function CampaignPaceAndLayoutPanel({ store, act }: CampaignPaceAndLayout
     if (updated > 0) {
       saveCampaignPbSplits(next);
       setSavedPb(next);
-      setPbNotice({ text: `막별 최고 기록(PB) ${updated}개 구간을 저장했습니다.`, tone: 'jade' });
+      setPbNotice({ text: `막별 최고 기록(PB) ${updated}개 구간을 갱신·저장했습니다.`, tone: 'jade' });
+    } else if (completedCount > 0) {
+      setPbNotice({ text: '현재 완료된 모든 구간이 이미 저장된 개인 최고 기록(PB)보다 느리거나 같아 갱신할 항목이 없습니다.', tone: 'gold' });
     } else {
       setPbNotice({ text: '갱신할 완료 구간이 아직 없습니다. 위 캠페인 세션에 막 완료 시간을 먼저 기록해 주세요.', tone: 'gold' });
     }

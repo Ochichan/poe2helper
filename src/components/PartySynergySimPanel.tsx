@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Copy, Plus, Shield, Sparkles, Trash2, Users } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
+import { currentResults } from '../engine/calculationEvidence';
+import { headlineDps } from '../views/build/pobFormat';
 import { writeClipboard } from '../services/nativeBridge';
 import {
   PARTY_BUFF_CATALOG_10,
@@ -36,18 +38,76 @@ const DEFAULT_PARTY: PartyMemberSetup[] = [
   },
 ];
 
+function DraftNumberInput({
+  value,
+  min,
+  max,
+  fallback,
+  width,
+  ariaLabel,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  fallback: number;
+  width: number;
+  ariaLabel: string;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
+  const commit = (raw: string) => {
+    const n = Math.trunc(Number(raw));
+    const clamped = raw.trim() !== '' && Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+    setDraft(String(clamped));
+    onCommit(clamped);
+  };
+
+  return (
+    <input
+      className="input mono"
+      type="number"
+      min={min}
+      max={max}
+      style={{ width }}
+      aria-label={ariaLabel}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const n = Math.trunc(Number(raw));
+        if (raw.trim() !== '' && Number.isFinite(n) && n >= min && n <= max) {
+          onCommit(n);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commit(draft);
+      }}
+    />
+  );
+}
+
 export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
   const [members, setMembers] = useState<PartyMemberSetup[]>(DEFAULT_PARTY);
   const [copiedMsg, setCopiedMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const pobPreciseOutputs = store.pobPrecise?.view?.outputs ?? null;
+  const pobPreciseOutputs = currentResults(store.pobPrecise?.view);
   const soloStats = useMemo(() => {
     const p = pobPreciseOutputs?.player;
+    const minion = pobPreciseOutputs?.mainSkill.isMinion ? pobPreciseOutputs.minion : null;
     const r = store.pob2Report;
     const completeTs = Boolean(r?.calculation.completeDpsAvailable);
+    const preciseHeadline = p ? headlineDps(p, minion).value : null;
     const liveDps =
-      (typeof p?.FullDPS === 'number' && p.FullDPS > 0 ? p.FullDPS : null) ??
-      (typeof p?.CombinedDPS === 'number' && p.CombinedDPS > 0 ? p.CombinedDPS : null) ??
+      (preciseHeadline !== null && preciseHeadline > 0 ? preciseHeadline : null) ??
       (completeTs && r?.effectiveDps && r.effectiveDps > 0 ? r.effectiveDps : null);
     const liveEhp =
       (typeof p?.TotalEHP === 'number' && p.TotalEHP > 0 ? p.TotalEHP : null) ??
@@ -142,7 +202,13 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
           <button type="button" className="btn btn-sm" disabled={members.length >= 6} onClick={addMember}>
             <Plus size={13} /> 파티원 추가 ({members.length}/6)
           </button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => void copyPobCustomMods()}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={sim.pob2CustomModLines.length === 0}
+            title={sim.pob2CustomModLines.length === 0 ? '파티원 버프를 1개 이상 선택해야 복사할 수 있습니다.' : undefined}
+            onClick={() => void copyPobCustomMods()}
+          >
             <Copy size={13} /> PoB2 커스텀 모드 복사 ({sim.pob2CustomModLines.length}줄)
           </button>
         </div>
@@ -175,7 +241,7 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
               {sim.soloMaxHit.toLocaleString()} → {sim.partyMaxHit.toLocaleString()}
             </div>
             <div className="panel-hint">
-              +{sim.maxHitGainPct}% · 화+{sim.allyFireResBonusPct}% / 냉+{sim.allyColdResBonusPct}% / 번+{sim.allyLightningResBonusPct}% (최대 +{sim.allyMaxResBonusPct}%) · 총 정신력 {sim.totalSpiritReserved}
+              +{sim.maxHitGainPct}% · 화+{sim.allyFireResBonusPct}%{sim.allyFireMaxResBonusPct > 0 ? `(최대+${sim.allyFireMaxResBonusPct}%)` : ''} / 냉+{sim.allyColdResBonusPct}%{sim.allyColdMaxResBonusPct > 0 ? `(최대+${sim.allyColdMaxResBonusPct}%)` : ''} / 번+{sim.allyLightningResBonusPct}%{sim.allyLightningMaxResBonusPct > 0 ? `(최대+${sim.allyLightningMaxResBonusPct}%)` : ''} · 총 정신력 {sim.totalSpiritReserved}
             </div>
           </div>
         </div>
@@ -230,41 +296,38 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5 }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   오라 효과(%)
-                  <input
-                    className="input mono"
-                    type="number"
+                  <DraftNumberInput
+                    value={m.auraEffectPct ?? 0}
                     min={0}
                     max={200}
-                    style={{ width: 58 }}
-                    aria-label={`${m.name} 오라 효과`}
-                    value={m.auraEffectPct ?? 0}
-                    onChange={(e) => updateMember(m.id, { auraEffectPct: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+                    fallback={0}
+                    width={58}
+                    ariaLabel={`${m.name} 오라 효과`}
+                    onCommit={(auraEffectPct) => updateMember(m.id, { auraEffectPct })}
                   />
                 </label>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   저주 상한
-                  <input
-                    className="input mono"
-                    type="number"
+                  <DraftNumberInput
+                    value={m.curseLimit ?? 1}
                     min={1}
                     max={5}
-                    style={{ width: 48 }}
-                    aria-label={`${m.name} 저주 상한`}
-                    value={m.curseLimit ?? 1}
-                    onChange={(e) => updateMember(m.id, { curseLimit: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })}
+                    fallback={1}
+                    width={48}
+                    ariaLabel={`${m.name} 저주 상한`}
+                    onCommit={(curseLimit) => updateMember(m.id, { curseLimit })}
                   />
                 </label>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   정신력
-                  <input
-                    className="input mono"
-                    type="number"
+                  <DraftNumberInput
+                    value={m.spiritBudget ?? 160}
                     min={0}
                     max={1000}
-                    style={{ width: 60 }}
-                    aria-label={`${m.name} 가용 정신력`}
-                    value={m.spiritBudget ?? 160}
-                    onChange={(e) => updateMember(m.id, { spiritBudget: Math.max(0, Number(e.target.value) || 0) })}
+                    fallback={160}
+                    width={60}
+                    ariaLabel={`${m.name} 가용 정신력`}
+                    onCommit={(spiritBudget) => updateMember(m.id, { spiritBudget })}
                   />
                 </label>
                 {spiritInfo && (

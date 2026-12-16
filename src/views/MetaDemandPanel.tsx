@@ -7,7 +7,14 @@ import {
   formatAscendancyKo,
   formatClassKo,
 } from '../data/curatedCommunityCatalog';
-import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
+import {
+  fetchStandaloneDesktopMarketRates,
+  fetchUniqueMarketSnapshot,
+  type UniqueMarketSnapshot,
+} from '../services/marketRates';
+import { currentResults } from '../engine/calculationEvidence';
+import { headlineDps, pobNum } from './build/pobFormat';
+import { isTauriRuntime } from '../services/nativeBridge';
 import {
   META_DEMAND_CATEGORY_LABELS,
   analyzeEconomyMetaDemand,
@@ -15,7 +22,7 @@ import {
 } from '../services/metaDemand';
 import { squadApi } from '../services/squadApi';
 import type { AppStore } from '../store/useAppStore';
-import type { CommunityMetaSummary } from '../types/poe2';
+import type { CommunityMetaSummary, MarketRatesPayload } from '../types/poe2';
 
 interface MetaDemandPanelProps {
   store: AppStore;
@@ -52,6 +59,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
   const [leagueFilter, setLeagueFilter] = useState<string>(() => store.selectedLeague ?? 'Conquerors of Wraeclast');
   const [serverMeta, setServerMeta] = useState<CommunityMetaSummary | null>(null);
   const [uniqueSnapshot, setUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
+  const [localLeagueMarket, setLocalLeagueMarket] = useState<MarketRatesPayload | null>(null);
   const [demandCategory, setDemandCategory] = useState<MetaDemandCategory | 'all'>('all');
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -83,20 +91,48 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
   }, [store.serverUrl, leagueFilter]);
 
   const marketSequence = useRef(0);
-  const {serverUrl,refreshMarketRates} = store;
+  const { serverUrl, refreshMarketRates, selectedLeague, marketRates } = store;
   const loadMarketData = useCallback(async (force = false) => {
     const request = ++marketSequence.current;
     setRefreshing(true);
     try {
-      const [snap] = await Promise.all([
+      const sameLeague = leagueFilter === selectedLeague;
+      const fetchLeagueRates = async (): Promise<MarketRatesPayload | null> => {
+        if (sameLeague) {
+          if (force && refreshMarketRates) {
+            await refreshMarketRates(leagueFilter, { silent: true });
+          }
+          return null;
+        }
+        const fallbackBase: MarketRatesPayload = {
+          league: leagueFilter,
+          source: '오프라인 참고 시세',
+          updatedAt: '',
+          isLive: false,
+          items: marketRates?.items ?? [],
+        };
+        if (isTauriRuntime()) {
+          const direct = await fetchStandaloneDesktopMarketRates(leagueFilter, fallbackBase, { force }).catch(() => null);
+          if (direct?.isLive) return direct;
+        }
+        if (serverUrl) {
+          const serverRates = await squadApi.marketRates(serverUrl, leagueFilter, false).catch(() => null);
+          if (serverRates) return serverRates;
+        }
+        return null;
+      };
+      const [snap, leagueRates] = await Promise.all([
         fetchUniqueMarketSnapshot(leagueFilter, { force, serverBaseUrl: serverUrl }).catch(() => null),
-        force && refreshMarketRates ? refreshMarketRates(leagueFilter, { silent: true }) : Promise.resolve(),
+        fetchLeagueRates(),
       ]);
-      if (request === marketSequence.current) setUniqueSnapshot(snap?.isLive && snap.league === leagueFilter ? snap : null);
+      if (request === marketSequence.current) {
+        setUniqueSnapshot(snap?.isLive && snap.league === leagueFilter ? snap : null);
+        setLocalLeagueMarket(sameLeague ? null : leagueRates);
+      }
     } finally {
       if (request === marketSequence.current) setRefreshing(false);
     }
-  }, [leagueFilter, serverUrl, refreshMarketRates]);
+  }, [leagueFilter, selectedLeague, serverUrl, refreshMarketRates, marketRates]);
 
   useEffect(() => {
     void loadMarketData(false);
@@ -127,22 +163,28 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     };
   }, [myPob, activeMeta]);
 
-  const leagueMatchesMarket = store.marketRates?.league === leagueFilter;
+  const leagueMatchesMarket =
+    store.marketRates?.league === leagueFilter || localLeagueMarket?.league === leagueFilter;
   const fallbackMarket = useMemo(
     () =>
-      leagueMatchesMarket
-        ? store.marketRates
-        : store.marketRates?.items?.length
-          ? { ...store.marketRates, isLive: false }
-          : {
-              league: leagueFilter,
-              source: '오프라인 참고 시세',
-              updatedAt: '',
-              isLive: false,
-              items: [],
-            },
-    [leagueMatchesMarket, store.marketRates, leagueFilter],
+      localLeagueMarket && localLeagueMarket.league === leagueFilter
+        ? localLeagueMarket
+        : store.marketRates?.league === leagueFilter
+          ? store.marketRates
+          : store.marketRates?.items?.length
+            ? { ...store.marketRates, isLive: false }
+            : {
+                league: leagueFilter,
+                source: '오프라인 참고 시세',
+                updatedAt: '',
+                isLive: false,
+                items: [],
+              },
+    [localLeagueMarket, store.marketRates, leagueFilter],
   );
+  const preciseOutputs = currentResults(store.pobPrecise?.view);
+  const precisePlayer = preciseOutputs?.player ?? null;
+  const hasVerifiedMetrics = Boolean(precisePlayer || myReport?.calculation.completeDpsAvailable);
   const isExpert = store.displayPrefs?.uiMode === 'expert';
   const leagueLabelKo =
     store.availableLeagues.find((l) => l.slug === leagueFilter)?.labelKo ?? leagueFilter;
@@ -286,11 +328,13 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
             <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                 현재 빌드: <strong style={{ color: 'var(--text-primary)' }}>{myPob.buildName}</strong>
-                {!myReport.calculation.completeDpsAvailable && (
+                {precisePlayer ? (
+                  <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--jade)' }}>(PoB2 정밀 수치 기준)</span>
+                ) : !myReport.calculation.completeDpsAvailable ? (
                   <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--gold)' }}>
-                    (간이 계산은 전체 수치 미검증)
+                    (1.0 정밀 계산 대기 · 전체 수치 미검증)
                   </span>
-                )}
+                ) : null}
               </div>
 
               <div className="table-x-scroll">
@@ -304,44 +348,51 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {[
-                    {
-                      label: myReport.calculation.completeDpsAvailable ? '표시 공격력(DPS)' : '표시 공격력 (정밀 계산 대기)',
-                      mine: myReport.effectiveDps,
-                      median: benchmarkRow.median.dps,
-                      unit: '',
-                      needsFullCalc: true,
-                    },
-                    {
-                      label: '생존력(실질 체력)',
-                      mine: myReport.overallEhp,
-                      median: benchmarkRow.median.ehp,
-                      unit: '',
-                      needsFullCalc: true,
-                    },
-                    {
-                      label: '최대 생명력',
-                      mine: myReport.totalLife,
-                      median: benchmarkRow.median.life,
-                      unit: '',
-                      needsFullCalc: false,
-                    },
-                    {
-                      label: '에너지 보호막',
-                      mine: myReport.totalEs,
-                      median: benchmarkRow.median.es,
-                      unit: '',
-                      needsFullCalc: false,
-                    },
-                    {
-                      label: '원소 저항',
-                      mine: myReport.eleResPct,
-                      median: benchmarkRow.median.eleResPct,
-                      unit: '%',
-                      needsFullCalc: false,
-                    },
-                  ].map((row) => {
-                    const mine = myReport.calculation.completeDpsAvailable || !row.needsFullCalc ? row.mine : null;
+                  {(() => {
+                    const preciseDps = precisePlayer
+                      ? headlineDps(precisePlayer, preciseOutputs?.mainSkill.isMinion ? preciseOutputs.minion : null).value
+                      : null;
+                    const preciseEleRes = precisePlayer
+                      ? Math.min(
+                          pobNum(precisePlayer, 'FireResist') ?? 0,
+                          pobNum(precisePlayer, 'ColdResist') ?? 0,
+                          pobNum(precisePlayer, 'LightningResist') ?? 0,
+                        )
+                      : null;
+                    return [
+                      {
+                        label: hasVerifiedMetrics ? '표시 공격력(DPS)' : '표시 공격력 (정밀 계산 대기)',
+                        mine: precisePlayer ? preciseDps : myReport.effectiveDps,
+                        median: benchmarkRow.median.dps,
+                        unit: '',
+                      },
+                      {
+                        label: '생존력(실질 체력)',
+                        mine: precisePlayer ? pobNum(precisePlayer, 'TotalEHP') : myReport.overallEhp,
+                        median: benchmarkRow.median.ehp,
+                        unit: '',
+                      },
+                      {
+                        label: '최대 생명력',
+                        mine: precisePlayer ? pobNum(precisePlayer, 'Life') : myReport.totalLife,
+                        median: benchmarkRow.median.life,
+                        unit: '',
+                      },
+                      {
+                        label: '에너지 보호막',
+                        mine: precisePlayer ? pobNum(precisePlayer, 'EnergyShield') : myReport.totalEs,
+                        median: benchmarkRow.median.es,
+                        unit: '',
+                      },
+                      {
+                        label: '원소 저항',
+                        mine: precisePlayer ? preciseEleRes : myReport.eleResPct,
+                        median: benchmarkRow.median.eleResPct,
+                        unit: '%',
+                      },
+                    ];
+                  })().map((row) => {
+                    const mine = hasVerifiedMetrics ? row.mine : null;
                     const delta = formatDelta(mine, row.median, row.unit);
                     return (
                       <tr key={row.label}>

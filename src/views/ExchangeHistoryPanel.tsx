@@ -80,6 +80,9 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   // Load server-archived item index from GET /api/market/history when a squad/self-host server is available.
   useEffect(() => {
+    setServerArchivedItems([]);
+    setServerArchiveCount(0);
+    setServerSyncError('');
     if (!archiveServerUrl) return;
     let active = true;
     void fetchServerArchivedItems(archiveServerUrl, league)
@@ -94,6 +97,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   const [serverSyncing, setServerSyncing] = useState(false);
   const [serverSyncError, setServerSyncError] = useState('');
+  const [hourNotice, setHourNotice] = useState('');
 
   useEffect(() => {
     if (store.marketRates.league !== league) return;
@@ -259,7 +263,13 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
                 const parsedMs = Date.parse(event.target.value);
                 if (!Number.isFinite(parsedMs)) return;
                 const snapped = Math.floor(parsedMs / 3_600_000) * 3_600;
-                if (snapped > 0 && snapped <= previousUtcHour()) {
+                const latestHour = previousUtcHour();
+                if (snapped > latestHour) {
+                  setHourNotice(`아직 마감되지 않은 시간대입니다. 최근 완료된 정시(${formatLocalHour(latestHour)}) 이전만 조회할 수 있습니다.`);
+                  return;
+                }
+                if (snapped > 0) {
+                  setHourNotice('');
                   setHour(snapped);
                 }
               }}
@@ -286,6 +296,11 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
           </div>
         </div>
 
+        {hourNotice && (
+          <div role="status" className="panel-hint" style={{ color: 'var(--gold)' }}>
+            {hourNotice}
+          </div>
+        )}
         {!desktop && (
           <div role="status" className="panel-hint">
             GGG 거래 이력은 데스크톱 앱에서 조회할 수 있습니다. 웹에서는 기존 시세 제공자를 계속 사용합니다.
@@ -393,10 +408,10 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
           </div> : <>
             <div className="metric-strip" style={{ borderRadius: 6 }}>
               <div className="metric-cell"><span className="kpi-label">첫 관측</span>
-                <strong className="kpi-value num">{number(historyFirst!.priceEx)} Ex</strong>
+                <strong className="kpi-value num">{number(historyFirst!.priceEx)} 엑잘</strong>
                 <span className="kpi-meta">{new Date(historyFirst!.observedAt).toLocaleString('ko-KR')}</span></div>
               <div className="metric-cell"><span className="kpi-label">최근 관측</span>
-                <strong className="kpi-value num">{number(historyLast!.priceEx)} Ex</strong>
+                <strong className="kpi-value num">{number(historyLast!.priceEx)} 엑잘</strong>
                 <span className="kpi-meta">{historyLast!.provider}</span></div>
               <div className="metric-cell"><span className="kpi-label">기간 변화</span>
                 <strong className={`kpi-value num ${(historyChange ?? 0) >= 0 ? 'jade' : 'crimson'}`}>

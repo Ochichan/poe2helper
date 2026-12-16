@@ -7,6 +7,21 @@ const BOT_BLOCK_RE =
 
 const DIRECT_BROWSER_CORS_HOSTS = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
 
+export class GuideFetchAuthRequiredError extends Error {
+  readonly requiresAuth = true;
+  constructor(message: string) {
+    super(message);
+    this.name = 'GuideFetchAuthRequiredError';
+  }
+}
+
+export function isGuideAuthRequiredError(err: unknown): boolean {
+  return (
+    err instanceof GuideFetchAuthRequiredError ||
+    (typeof err === 'object' && err !== null && (err as { requiresAuth?: unknown }).requiresAuth === true)
+  );
+}
+
 export async function fetchGuidePage(url: string, serverUrl?: string, authToken?: string): Promise<string> {
   const trimmed = url.trim().replace(/^http:\/\//i, 'https://');
   if (!isTauriRuntime()) {
@@ -49,10 +64,13 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
         throw new Error(serverErrMsg);
       }
     }
+    if (!token) {
+      throw new GuideFetchAuthRequiredError(
+        '웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다. 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+      );
+    }
     throw new Error(
-      token
-        ? '웹 미리보기에서 외부 페이지를 불러오지 못했습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.'
-        : '웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다. 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+      '웹 미리보기에서 외부 페이지를 불러오지 못했습니다. 데스크톱 앱을 사용하거나 가이드 본문을 복사해 붙여넣으세요.',
     );
   }
   const { invoke } = await import('@tauri-apps/api/core');

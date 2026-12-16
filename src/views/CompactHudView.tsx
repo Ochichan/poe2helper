@@ -56,7 +56,7 @@ export function CompactHudView({ store }: CompactHudViewProps) {
             <div className="hud-label">현재 구역</div>
             <div className="hud-val" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <MapPin size={13} style={{ color: 'var(--gold)' }} />
-              {store.logWatchActive || store.isDemoDataActive || store.currentZone !== '로그 감시 대기 중' ? (
+              {store.currentZone !== '로그 감시 대기 중' ? (
                 <>
                   <span className="hud-zone-name" title={store.currentZone}>{store.currentZone}</span>
                   <span className="mono" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
@@ -64,7 +64,9 @@ export function CompactHudView({ store }: CompactHudViewProps) {
                   </span>
                 </>
               ) : (
-                <span className="hud-zone-name" style={{ color: 'var(--text-muted)' }}>게임 미연동</span>
+                <span className="hud-zone-name" style={{ color: 'var(--text-muted)' }}>
+                  {store.logWatchActive ? '구역 진입 대기 중' : '게임 미연동'}
+                </span>
               )}
             </div>
           </div>
@@ -197,15 +199,17 @@ export function CompactHudView({ store }: CompactHudViewProps) {
         )}
 
         <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            title={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
-            aria-label={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
-            onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
-          >
-            {store.hideoutSoundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-          </button>
+          {store.isDesktop && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              title={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
+              aria-label={store.hideoutSoundEnabled ? '은신처 알림음 끄기' : '은신처 알림음 켜기'}
+              onClick={() => store.setHideoutSoundEnabled(!store.hideoutSoundEnabled)}
+            >
+              {store.hideoutSoundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm"

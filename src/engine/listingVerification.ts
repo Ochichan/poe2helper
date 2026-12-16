@@ -88,6 +88,72 @@ interface EngineItemDescription {
 const MAX_POB_ITEM_BYTES = 65_536;
 const MAX_PRECISE_CANDIDATES = 6;
 
+/**
+ * Builds a balanced shortlist within MAX_PRECISE_CANDIDATES for incomplete (1.0) builds where
+ * fast TS DPS is unavailable. Filters out excluded listings and empty baseline (which
+ * verifyListingShortlist evaluates automatically), then interleaves partial raw-stat combos,
+ * affordable single-item upgrades, and original solver picks so none starve the others.
+ */
+export function buildIncompleteBuildShortlist(params: {
+  preparedListings: ReadonlyArray<ListingCandidate>;
+  partialCombinations: ReadonlyArray<{ picks: ListingBuild['picks']; costEx: number }>;
+  originalShortlist: ReadonlyArray<ListingBuild>;
+  baseline: ListingMetrics;
+  budgetEx: number;
+  limit?: number;
+}): ListingBuild[] {
+  const {
+    preparedListings,
+    partialCombinations,
+    originalShortlist,
+    baseline,
+    budgetEx,
+    limit = MAX_PRECISE_CANDIDATES,
+  } = params;
+  const preparedIds = new Set(preparedListings.map((item) => item.id));
+  const seenKeys = new Set<string>();
+  const seeded: ListingBuild[] = [];
+
+  const pushCandidate = (picks: ListingBuild['picks'], costEx: number): boolean => {
+    if (seeded.length >= limit || picks.length === 0 || costEx > budgetEx) return false;
+    if (!picks.every((p) => preparedIds.has(p.listingId))) return false;
+    const key = picks.map((p) => `${p.slotId}:${p.listingId}`).sort().join('|');
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    seeded.push({ picks, costEx, metrics: baseline });
+    return true;
+  };
+
+  const partialQueue = partialCombinations
+    .filter((combo) => combo.picks.length > 0 && combo.costEx <= budgetEx && combo.picks.every((p) => preparedIds.has(p.listingId)))
+    .map((combo) => ({ picks: combo.picks, costEx: combo.costEx }));
+  const singleQueue = preparedListings
+    .filter((item) => item.priceEx <= budgetEx)
+    .map((item) => ({ picks: [{ slotId: item.slotId, listingId: item.id }], costEx: item.priceEx }));
+  const originalQueue = originalShortlist
+    .filter((entry) => entry.picks.length > 0 && entry.costEx <= budgetEx && entry.picks.every((p) => preparedIds.has(p.listingId)))
+    .map((entry) => ({ picks: entry.picks, costEx: entry.costEx }));
+
+  const queues = [partialQueue, singleQueue, originalQueue];
+  const cursors = [0, 0, 0];
+  while (seeded.length < limit) {
+    let progressed = false;
+    for (let qIdx = 0; qIdx < queues.length && seeded.length < limit; qIdx += 1) {
+      const queue = queues[qIdx];
+      while (cursors[qIdx] < queue.length) {
+        const next = queue[cursors[qIdx]++];
+        if (pushCandidate(next.picks, next.costEx)) {
+          progressed = true;
+          break;
+        }
+      }
+    }
+    if (!progressed) break;
+  }
+
+  return seeded;
+}
+
 function verificationError(detail: string): Error {
   return new Error(`거래 후보를 PoB2로 검증할 수 없습니다: ${detail}`);
 }

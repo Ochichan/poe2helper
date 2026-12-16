@@ -47,8 +47,15 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
   const [onlyMyBuild, setOnlyMyBuild] = useState(false);
   const catalog = useMemo(() => craftCatalog(db, store.pob2Bundle), [db, store.pob2Bundle]);
   const results = useMemo(() => searchCraftCatalog(catalog, query, kind || undefined), [catalog, kind, query]);
-  const quotes = useMemo(() => getCraftPrices(store.marketRates, store.selectedLeague), [store.marketRates, store.selectedLeague]);
-  const quote = detail && detail.kind !== 'area' && detail.kind !== 'coin' && quotes[detail.nameEn.toLowerCase()];
+  const quotes = useMemo(
+    () => getCraftPrices(store.marketRates, store.selectedLeague, store.craftExchange),
+    [store.marketRates, store.selectedLeague, store.craftExchange],
+  );
+  const quoteAvailable =
+    Boolean(store.craftExchange?.league === store.selectedLeague) ||
+    (store.marketRates.league === store.selectedLeague && !store.marketRates.awaitingQuotes);
+  const quote =
+    quoteAvailable && detail && detail.kind !== 'area' && detail.kind !== 'coin' && quotes[detail.nameEn.toLowerCase()];
   const base = db.bases.find(b => b.id === selection.baseId);
   const sourceVersion = db.releaseSource?.gameVersion ?? db.gameVersion ?? base?.dataVersion ?? '1.0';
   const pool = useMemo(() => base && isCraftBase(base) ? eligibleCraftMods(db, base.id, selection.ilvl) : [],
@@ -141,7 +148,12 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           <summary>0.5 → 1.0 데이터 차이와 내 빌드 영향</summary>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
             {!patchDiff && !patchError && <p role="status">두 버전의 베이스·옵션·젬 데이터를 필요할 때만 읽고 있습니다.</p>}
-            {patchError && <p role="alert">마지막 정상 제작 DB를 유지합니다. 비교 데이터 로드 실패: {patchError}</p>}
+            {patchError && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <p role="alert" style={{ margin: 0 }}>마지막 정상 제작 DB를 유지합니다. 비교 데이터 로드 실패: {patchError}</p>
+                <button type="button" className="btn btn-sm" onClick={() => setPatchError('')}>다시 시도</button>
+              </div>
+            )}
             {patchDiff && <>
               <div className="quiet-toolbar" style={{ padding: 0 }}>
                 <input className="input" type="search" aria-label="패치 차이 검색" placeholder="한글·영문 이름, 효과, 상태 검색"
@@ -181,7 +193,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           </div>
         </> : <p role="status">검색 결과가 없습니다.</p>}
         {detail && <article className="craft-hit-detail" aria-label="선택한 검색 결과">
-          <strong>{label(detail)}</strong><small>{detail.nameEn}</small>
+          <strong>{label(detail)}</strong>{label(detail) !== detail.nameEn && <small>{detail.nameEn}</small>}
           {quote && <p className="craft-quote">
             {store.marketRates.isLive ? '최근 시세' : '참고 스냅샷'} · {quote.toLocaleString()} 엑잘
             <small>{store.selectedLeague} · {store.marketRates.source}</small>
@@ -260,7 +272,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           </button>)}
         </div>
         <p className="panel-hint">거래 검색은 {store.selectedLeague}의 매물을 가격순으로 엽니다. {base.nameKo ? '베이스와 선택한 옵션으로 검색합니다.' : '카카오 거래소는 한글 베이스명이 없어 장비 종류와 옵션으로 검색합니다.'} 상위 티어 매물 표시는 거래 필터가 있는 T1·T2 그룹에 붙습니다. 수치와 실거래 가격은 매물에서 확인하세요.</p>
-        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) && <div className="craft-db-links">{[true, false].map(ko => (
+        {(!targets.length || targets.every(t => t.stats.some(s => s.tradeHash))) ? <div className="craft-db-links">{[true, false].map(ko => (
           <button
             type="button"
             key={String(ko)}
@@ -269,7 +281,11 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
           >
             {ko ? '카카오' : '글로벌'} 거래소
           </button>
-        ))}</div>}
+        ))}</div> : (
+          <p className="panel-hint" role="status">
+            선택한 목표 옵션 중 공식 거래소 스탯 ID가 매핑되지 않은 항목이 있어 바로 검색 버튼을 숨겼습니다. 개별 옵션 카드의 [카카오 매물 / 글로벌 매물] 버튼을 이용하세요.
+          </p>
+        )}
         <div className="craft-pools">
           {(['Prefix', 'Suffix'] as const).map(type => {
             const included = groups.filter(group => group[0].type === type);
@@ -314,7 +330,7 @@ export function CraftDbPanel({ store, db, selection, onChange, onSimulate }: Pro
                       const koLine = m.stats.map(s => s.textKo).filter(Boolean).join(' / ');
                       return <label key={m.id} className="craft-mod-tier">
                         <input type="checkbox" checked={selected} disabled={full}
-                          aria-label={m.id + ' 목표 옵션'} onChange={() => toggleTarget(m)} />
+                          aria-label={(koLine || m.lines.join(' / ')) + ' 목표 옵션'} onChange={() => toggleTarget(m)} />
                         <span><b>{m.tier ? 'T' + m.tier : '티어 미확정'}</b> · iLv {m.level}
                           <small>{koLine || m.lines.join(' / ')}</small></span>
                       </label>;

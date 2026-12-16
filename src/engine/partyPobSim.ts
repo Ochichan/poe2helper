@@ -63,6 +63,9 @@ export interface PartySimulationResult {
   allyColdResBonusPct: number;
   allyLightningResBonusPct: number;
   allyMaxResBonusPct: number;
+  allyFireMaxResBonusPct: number;
+  allyColdMaxResBonusPct: number;
+  allyLightningMaxResBonusPct: number;
   totalSpiritReserved: number;
   memberSpiritSummaries: PartyMemberSpiritSummary[];
   activeBuffs: PartyBuffDef[];
@@ -456,6 +459,9 @@ export function simulatePartySynergy(input: {
     allyColdResBonusPct: coldResBonus,
     allyLightningResBonusPct: lightningResBonus,
     allyMaxResBonusPct: maxResBonus,
+    allyFireMaxResBonusPct: fireMaxResBonus,
+    allyColdMaxResBonusPct: coldMaxResBonus,
+    allyLightningMaxResBonusPct: lightningMaxResBonus,
     totalSpiritReserved,
     memberSpiritSummaries,
     activeBuffs,

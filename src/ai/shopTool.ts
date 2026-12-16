@@ -5,16 +5,16 @@ import type { AiToolExecutionResult } from './toolRegistry';
 
 export function shopIntent(text: string) {
   if (/저장|비교함|장바구니|가중치|후보\s*매물|정규식|검색어|필터|무기\s*세트|스왑\s*세트|패시브\s*(?:트리|노드|최적화)/.test(text)) return null;
-  const budget = text.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(div(?:ine)?(?![a-z])|디바인|신성한\s*오브|ex(?:alted)?(?![a-z])|엑잘)/i);
+  const budget = text.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(div(?:ine)?(?![a-z])|디바인|디바(?=$|[\s,.?!~]|로|에|짜리|정도|이하|까지|만|쯤|씩)|딥(?=$|[\s,.?!~]|으로|에|짜리|정도|이하|까지|만|쯤|씩)|신성한\s*오브|ex(?:alted)?(?![a-z])|엑잘|엑(?=$|[\s,.?!~]|으로|에|짜리|정도|이하|까지|만|쯤|씩))/i);
   if (!/쇼핑|상점|구매|장비\s*(?:교체|바꿔|바꾸|맞춰)|뭘\s*사/.test(text)
-    && !(budget && /장비|거래소|업그레이드|무기|보조|투구|갑옷|장갑|장화|신발|목걸이|반지|허리띠|맞춰|바꿔|교체/.test(text))) return null;
+    && !(budget && /장비|거래소|업그레이드|무기|보조|투구|갑옷|장갑|장화|신발|목걸이|반지|허리띠|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴|맞춰|바꿔|교체|사려|사고/.test(text))) return null;
   const floor = text.match(/(?:원소\s*)?저항\s*(?:최소|유지|은|을)?\s*(\d+)\s*%/);
   const goal = /생존|방어|덜\s*죽|ehp/i.test(text) ? 'ehp' : /딜|공격|화력|보스|dps/i.test(text) ? 'dps' : 'balanced';
   const slot = Object.entries(GEAR_SLOT_LABELS_KO).find(([, name]) => text.includes(name))?.[0]
-    ?? (text.includes('무기') ? 'weapon' : text.includes('신발') ? 'boots' : text.includes('반지') ? 'ring_1' : undefined);
+    ?? (/(?:무기|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴)/.test(text) ? 'weapon' : text.includes('신발') ? 'boots' : text.includes('반지') ? 'ring_1' : undefined);
   return {
     amount: budget ? Number(budget[1].replaceAll(',', '')) : undefined,
-    currency: budget && /^(?:div|디바인|신성)/i.test(budget[2]) ? 'Div' : 'Ex',
+    currency: budget && /^(?:div|디바|딥|신성)/i.test(budget[2]) ? 'Div' : 'Ex',
     objective: goal, slot, minEleResPct: floor ? Number(floor[1]) : undefined,
   };
 }

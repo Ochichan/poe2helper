@@ -81,7 +81,11 @@ export function usePob2BuildSlice({
   pushToast,
 }: UsePob2BuildSliceParams) {
   const [loadedPob2Bundles, setPob2Bundles] = useState<Pob2RuntimeBundles>({});
-  const initialPob2State = useMemo(() => saved.pob2State ?? createAppStartupPob2State(), [saved]);
+  const initialPob2State = useMemo(
+    () => (isCompleteBuildState(saved.pob2State) ? saved.pob2State : createAppStartupPob2State()),
+    [saved],
+  );
+  const presetApplyGenRef = useRef(0);
   const [pob2State, setRawPob2State] = useState<Pob2BuildState>(initialPob2State);
   const setPob2State = useCallback((update: React.SetStateAction<Pob2BuildState>) => {
     setRawPob2State((previous) => {
@@ -1047,6 +1051,7 @@ export function usePob2BuildSlice({
       };
 
       const currentHasClass = Boolean(pob2Bundle?.tree.classes.some((c) => c.id === preset.classId));
+      const applyGen = ++presetApplyGenRef.current;
       if (pob2Bundle && currentHasClass) {
         return applyWithBundle(pob2Bundle);
       }
@@ -1061,9 +1066,11 @@ export function usePob2BuildSlice({
       void loadFullPob2Bundle(fallbackVersion)
         .then((loaded) => {
           setPob2Bundles((prev) => (prev[fallbackVersion] === loaded ? prev : { ...prev, [fallbackVersion]: loaded }));
+          if (presetApplyGenRef.current !== applyGen) return;
           applyWithBundle(loaded);
         })
         .catch(() => {
+          if (presetApplyGenRef.current !== applyGen) return;
           if (pob2Bundle) applyWithBundle(pob2Bundle);
           else pushToast('crimson', '프리셋 적용 실패', '트리 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
         });

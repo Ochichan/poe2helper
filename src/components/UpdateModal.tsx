@@ -170,7 +170,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
           {updater.checking && (
             <div className="update-checking-box">
               <RefreshCw size={14} className="spin" />
-              <span>GitHub Releases에서 최신 버전과 SHA-256 해시를 확인하는 중입니다...</span>
+              <span>GitHub에서 최신 버전과 보안 무결성을 확인하는 중입니다...</span>
             </div>
           )}
 
@@ -283,7 +283,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
                   <AiMarkdown content={result.releaseNotes} />
                 ) : (
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    요약 매니페스트 모드이거나 별도 릴리스 노트가 비어 있습니다. 전체 변경 사항은
+                    별도 릴리스 노트가 비어 있습니다. 전체 변경 사항은
                     GitHub 릴리스 페이지에서 확인할 수 있습니다.
                   </p>
                 )}

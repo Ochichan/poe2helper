@@ -201,11 +201,13 @@ describe('roadmap 11 appraisal evidence', () => {
     expect(sparse.confidence).toBe('withheld');
     expect(sparse.pricedCount).toBe(1);
     expect(sparse.unpricedCount).toBe(3);
-    expect(classifyAppraisalVerdict({
+    const verdict = classifyAppraisalVerdict({
       dpsDeltaPct: -1,
       ehpDeltaPct: -1,
       priceBand: sparse,
-    }).verdict).toBe('reforge_candidate');
+    });
+    expect(verdict.verdict).toBe('pending_price');
+    expect(verdict.recommendedSaleEx).toBeNull();
   });
 
   it('reports an option median premium only when both matched samples are sufficient', () => {

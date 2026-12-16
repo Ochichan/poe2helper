@@ -101,6 +101,7 @@ export function useSquadSlice({
   const [sharedItems, setSharedItems] = useState<SquadSharedItem[]>([]);
   const [activePublicShare, setActivePublicShare] = useState<PublicShareRecord | null>(null);
   const publicShareLoadedRef = useRef<boolean>(false);
+  const lastLoadedSessionRef = useRef<string>('');
 
   // Debounced cloud dataset sync when signed in to a squad server.
   useEffect(() => {
@@ -177,8 +178,17 @@ export function useSquadSlice({
   );
 
   useEffect(() => {
-    if (!squadToken) return;
+    if (!squadToken) {
+      lastLoadedSessionRef.current = '';
+      return;
+    }
+    const sessionKey = `${serverUrl}|${squadToken}`;
+    if (lastLoadedSessionRef.current === sessionKey) return;
+    lastLoadedSessionRef.current = sessionKey;
     void refreshSquadData(serverUrl, squadToken).catch(() => {
+      if (lastLoadedSessionRef.current === sessionKey) {
+        lastLoadedSessionRef.current = '';
+      }
       setSyncStatus('offline');
     });
   }, [squadToken, serverUrl, refreshSquadData]);
@@ -252,10 +262,11 @@ export function useSquadSlice({
       } catch {
         // Session token stays in memory if storage is blocked
       }
+      lastLoadedSessionRef.current = `${targetUrl}|${res.token}`;
       setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
-      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '개인 데이터셋을 서버에서 불러왔습니다.');
+      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '저장된 프로필을 서버에서 불러왔습니다.');
     },
     [serverUrl, setServerUrlState, refreshSquadData, pushToast],
   );
@@ -277,15 +288,16 @@ export function useSquadSlice({
       } catch {
         // Session token stays in memory if storage is blocked
       }
-      setSquadToken(res.token);
       await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
         starterBuild: payload.starterBuild,
         payload: snapshotPayload() as unknown as Record<string, unknown>,
       });
+      lastLoadedSessionRef.current = `${targetUrl}|${res.token}`;
+      setSquadToken(res.token);
       await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
-      pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '파티 서버에 개인 데이터셋이 생성되었습니다.');
+      pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '파티 서버에 내 프로필이 생성되었습니다.');
     },
     [serverUrl, setServerUrlState, snapshotPayload, refreshSquadData, pushToast],
   );
@@ -299,6 +311,7 @@ export function useSquadSlice({
     } catch {
       // Ignore restricted storage
     }
+    lastLoadedSessionRef.current = '';
     setSquadToken('');
     setSquadUser(null);
     setSquadRoom(null);
@@ -456,7 +469,7 @@ export function useSquadSlice({
       setActiveDatasetId(found.id);
       const nextPayload = (found.payload ?? {}) as Partial<DatasetPayload>;
       applyDatasetPayload(nextPayload, { resetEmpty: Object.keys(nextPayload).length === 0 });
-      pushToast('gold', `데이터셋 전환 · ${found.name}`, '저장된 개인 설정을 불러왔습니다.');
+      pushToast('gold', `프로필 전환 · ${found.name}`, '저장된 개인 설정을 불러왔습니다.');
     },
     [
       datasets,
@@ -477,7 +490,7 @@ export function useSquadSlice({
   const createNewDataset = useCallback(
     async (name: string): Promise<boolean> => {
       if (!squadToken) {
-        pushToast('gold', '로그인 필요', '개인 데이터셋을 여러 개 저장하려면 먼저 파티 서버에 로그인하세요.');
+        pushToast('gold', '로그인 필요', '프로필을 여러 개 저장하려면 먼저 파티 서버에 로그인하세요.');
         setAuthModalOpen(true);
         return false;
       }
@@ -489,7 +502,7 @@ export function useSquadSlice({
         });
         setDatasets((prev) => [res.dataset, ...prev]);
         setActiveDatasetId(res.dataset.id);
-        pushToast('jade', `새 데이터셋 생성 · ${res.dataset.name}`, '현재 상태가 새 데이터셋으로 저장되었습니다.');
+        pushToast('jade', `새 프로필 생성 · ${res.dataset.name}`, '현재 상태가 새 프로필로 저장되었습니다.');
         return true;
       } catch (err) {
         pushToast(
@@ -562,7 +575,7 @@ export function useSquadSlice({
         };
         if (slot.regex) {
           setSavedRegexSlots((prev) => [slot, ...prev]);
-          pushToast('jade', '파티 정규식 퀵슬롯 저장', slot.nameKo);
+          pushToast('jade', '파티 상점·창고 검색어 저장', slot.nameKo);
         }
       } else if (item.kind === 'snapshot') {
         const sharedPob = item.payload.pob2State;

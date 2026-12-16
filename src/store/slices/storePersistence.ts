@@ -412,7 +412,11 @@ export function loadPersisted(): Partial<
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Partial<DatasetPayload & { clientLogPath: string; buildPlannerDir: string; hideoutSoundEnabled: boolean }>)
+      : {};
   } catch {
     return {};
   }

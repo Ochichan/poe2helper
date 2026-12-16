@@ -3,7 +3,13 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from '
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
 import { CheckCircle2, Download, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
-import { buildGuideRegex, extractEmbeddedBuildLinks, parseBuildGuide } from '../engine/guideImportEngine';
+import {
+  buildGuideRegex,
+  extractEmbeddedBuildLinks,
+  isDirectEmbeddedBuildLink,
+  isPlannerEmbeddedBuildLink,
+  parseBuildGuide,
+} from '../engine/guideImportEngine';
 import { guideStageHasCalculableSkill, officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import {
   buildStateFromOfficialBuild,
@@ -15,7 +21,7 @@ import {
   safeKoreanFileName,
 } from '../engine/universalImport';
 import { stashPendingAuthImport, useUniversalImporter } from '../components/UniversalImportModal';
-import { fetchGuidePage, translateGuideText } from '../services/guidePage';
+import { fetchGuidePage, isGuideAuthRequiredError, translateGuideText } from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress, type GuideProgress } from '../services/guideProgress';
 import {
   calculationVersionForPatchMode,
@@ -68,6 +74,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const [language, setLanguage] = useState<'ko' | 'en'>('ko');
   const [stageChoice, setStageChoice] = useState('');
   const [error, setError] = useState('');
+  const [errorRequiresAuth, setErrorRequiresAuth] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [busy, setBusy] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -109,12 +116,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     const task = new AbortController();
     request.current = task;
     setError('');
+    setErrorRequiresAuth(false);
     setBusy(label);
     try {
       await action(task.signal);
     } catch (e) {
       if (!task.signal.aborted) {
         setError(e instanceof Error ? e.message : '가이드를 읽지 못했습니다.');
+        setErrorRequiresAuth(isGuideAuthRequiredError(e));
         if (label === '링크 읽는 중') {
           setPasteOpen(true);
           window.setTimeout(() => paste.current?.focus(), 40);
@@ -145,8 +154,18 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       ) {
         void run('링크 읽는 중', async () => {
           const outcome = await universalImporter.runImport(url);
-          if (!outcome.ok) throw new Error(outcome.error);
+          if (!outcome.ok) {
+            const err = new Error(outcome.error) as Error & { requiresAuth?: boolean };
+            if (outcome.requiresAuth) err.requiresAuth = true;
+            throw err;
+          }
         });
+        return;
+      }
+      if (classified.kind === 'unknown') {
+        setError('지원하지 않는 사이트 주소입니다. Mobalytics · Maxroll · poe.ninja · pobb.in · Rentry · 인벤 · 공식 포럼 링크를 넣거나 본문을 복사해 붙여넣어 주세요.');
+        setErrorRequiresAuth(false);
+        setPasteOpen(true);
         return;
       }
     }
@@ -156,11 +175,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       const source = fromUrl ? await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken) : draft;
       if (fromUrl) {
         const embedded = extractEmbeddedBuildLinks(source);
-        const directLink = embedded.find((lnk) =>
-          /pobb\.in|\/pob\/|pastebin\.com|pob\.party|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/|planners\.maxroll\.gg\//i.test(
-            lnk,
-          ),
-        );
+        const directLink = embedded.find((lnk) => isDirectEmbeddedBuildLink(lnk) || isPlannerEmbeddedBuildLink(lnk));
         if (directLink) {
           const outcome = await universalImporter.runImport(directLink);
           if (outcome.ok) return;
@@ -168,6 +183,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       }
       const parsedGuide = await readGuideWithData(source, currentVersion);
       if (signal.aborted) return;
+      const totalGems = parsedGuide.stages.reduce((sum, s) => sum + s.gems.length, 0);
+      if (fromUrl && totalGems === 0 && parsedGuide.passives.length === 0 && parsedGuide.options.length === 0) {
+        throw new Error(
+          /poe2?\.ninja|poeplanner\.com/i.test(targetUrl)
+            ? "이 페이지는 동적 렌더링 화면이라 스킬·패시브가 비어 있습니다. 사이트에서 'Copy PoB' 코드를 복사하거나 Ctrl+A → Ctrl+C로 본문을 붙여넣어 주세요."
+            : '이 페이지에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. 브라우저에서 본문 전체(Ctrl+A → Ctrl+C)를 복사해 아래에 붙여넣어 주세요.',
+        );
+      }
       if (parsedGuide.warnings?.length) {
         store.pushToast('gold', '긴 가이드 일부 생략 안내', parsedGuide.warnings[0]);
       }
@@ -339,7 +362,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".build,.json,.txt,.html,.md"
+          accept=".build,.xml,.json,.wlp2,.pob,.txt,.filter,.html,.htm,.md"
           style={{ display: 'none' }}
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
@@ -372,6 +395,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
             type="button"
             className="btn btn-primary"
             disabled={!!busy || !url.trim()}
+            title={!url.trim() ? '먼저 빌드 링크를 입력해 주세요.' : undefined}
             onClick={() => importText(true)}
           >
             <Upload size={13} />
@@ -426,7 +450,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         {error && (
           <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <p style={{ color: '#f08080', fontSize: 12.5, margin: 0 }}>{error}</p>
-            {!store.squadToken && error.includes('로그인') && (
+            {!store.squadToken && errorRequiresAuth && (
               <div>
                 <button
                   type="button"
@@ -532,6 +556,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                     type="button"
                     className="btn btn-sm"
                     disabled={!regex || !!busy}
+                    title={!regex ? '먼저 원하는 옵션의 별표를 눌러 상점 검색어를 만들어 주세요.' : undefined}
                     onClick={() =>
                       store.saveRegexQuickslot({
                         nameKo: guide.title,
@@ -640,6 +665,7 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                 type="button"
                 className="btn"
                 disabled={!!busy || !classId || !guideBundle}
+                title={!classId ? '먼저 위에서 직업을 선택해 주세요.' : undefined}
                 onClick={() => {
                   const output = asOfficial();
                   if (output) {

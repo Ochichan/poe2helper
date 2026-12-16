@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
   Cloud,
@@ -80,30 +80,71 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
   const mainRef = useRef<HTMLElement | null>(null);
   const updater = useAppUpdater();
-  const togglePopover = (id: 'dataset') => setOpenPopover((prev) => (prev === id ? null : id));
-  const closePopover = () => setOpenPopover(null);
+  const togglePopover = useCallback((id: 'dataset') => setOpenPopover((prev) => (prev === id ? null : id)), []);
+  const closePopover = useCallback(() => setOpenPopover(null), []);
+  const closeShellModals = useCallback(() => {
+    setOpenPopover(null);
+    setPaletteOpen(false);
+    setQuickCheatOpen(false);
+    setSettingsOpen(false);
+    setOnboardingOpen(false);
+  }, []);
+  const openImportModal = useCallback(
+    (text = '', error: string | null = null) => {
+      closeShellModals();
+      setImportInitialText(text);
+      setImportInitialError(error);
+      setImportModalOpen(true);
+    },
+    [closeShellModals],
+  );
+  const closeImportModal = useCallback(() => {
+    setImportModalOpen(false);
+    setImportInitialText('');
+    setImportInitialError(null);
+  }, []);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const closeQuickCheat = useCallback(() => setQuickCheatOpen(false), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const openSettings = useCallback(() => {
+    closeShellModals();
+    setImportModalOpen(false);
+    setSettingsOpen(true);
+  }, [closeShellModals]);
+  const openOnboarding = useCallback(() => {
+    closeShellModals();
+    setImportModalOpen(false);
+    setOnboardingOpen(true);
+  }, [closeShellModals]);
   useDismiss(openPopover !== null, closePopover, '.popover-card, [data-popover-trigger]', { respectModal: true });
 
-  const dismissQuickStart = () => {
+  const dismissQuickStart = useCallback(() => {
     try {
       localStorage.setItem('wl.started.v1', '1');
     } catch {
       /* Dismiss for this session. */
     }
     setQuickStartDismissed(true);
-  };
+  }, []);
+
+  const closeOnboarding = useCallback(() => {
+    setOnboardingOpen(false);
+    dismissQuickStart();
+  }, [dismissQuickStart]);
+
+  const openImportFromOnboarding = useCallback(() => {
+    dismissQuickStart();
+    openImportModal();
+  }, [dismissQuickStart, openImportModal]);
 
   useEffect(() => {
     const onOpenImport = (ev: Event) => {
       const detail = (ev as CustomEvent<{ text?: string; error?: string | null }>).detail;
-      setOpenPopover(null);
-      setImportInitialText(detail?.text ?? '');
-      setImportInitialError(detail?.error ?? null);
-      setImportModalOpen(true);
+      openImportModal(detail?.text ?? '', detail?.error ?? null);
     };
     window.addEventListener(OPEN_UNIVERSAL_IMPORT_EVENT, onOpenImport);
     return () => window.removeEventListener(OPEN_UNIVERSAL_IMPORT_EVENT, onOpenImport);
-  }, []);
+  }, [openImportModal]);
 
   useEffect(() => {
     if (store.savedBuilds.length > 0 && !quickStartDismissed) {
@@ -310,7 +351,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   : '게임 자동 연동 대기 · 클릭해 연동 설정'
                 : '화면·단축키 설정 열기 (게임 자동 연동은 데스크톱 앱 지원)'
             }
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => openSettings()}
           >
             <span className="status-row-left">
               <span className={`status-dot ${store.logWatchActive ? 'online' : 'standby'}`} />
@@ -329,8 +370,18 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   ? '클라우드 동기화 연결됨 · 계정 관리 열기'
                   : '이 PC에 자동 저장 중 · 계정 연결 열기'
             }
-            title={store.squadUser ? '클라우드 동기화 연결됨' : '이 PC에 자동 저장 중 · 클릭해 계정 연결'}
-            onClick={() => store.setAuthModalOpen(true)}
+            title={
+              store.squadUser
+                ? '클라우드 동기화 연결됨'
+                : store.squadToken
+                  ? '저장된 로그인 세션이 있지만 서버에 연결되지 않음 · 클릭해 확인'
+                  : '이 PC에 자동 저장 중 · 클릭해 계정 연결'
+            }
+            onClick={() => {
+              closeShellModals();
+              setImportModalOpen(false);
+              store.setAuthModalOpen(true);
+            }}
           >
             <span className="status-row-left">
               <span
@@ -339,7 +390,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                     ? 'crimson'
                     : store.squadUser
                       ? 'online'
-                      : 'standby'
+                      : store.squadToken
+                        ? 'gold'
+                        : 'standby'
                 }`}
               />
               <Cloud size={13} className="status-icon-compact" aria-hidden="true" />
@@ -352,7 +405,9 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   ? '동기화됨'
                   : store.syncStatus === 'syncing'
                     ? '저장 중'
-                    : '내 PC'}
+                    : store.squadToken && !store.squadUser
+                      ? '오프라인'
+                      : '내 PC'}
             </span>
           </button>
           {agent.supported && agent.enabled && <AgentStatusRow agent={agent} />}
@@ -393,10 +448,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                   : '클릭해 게임 자동 연동(Client.txt) 설정 열기'
                 : '클릭해 화면 · 단축키 · 데스크톱 연동 설정 열기'
             }
-            onClick={() => {
-              setOpenPopover(null);
-              setSettingsOpen(true);
-            }}
+            onClick={() => openSettings()}
           >
             <MapPin size={14} strokeWidth={1.8} style={{ color: 'var(--gold)' }} />
             <strong>
@@ -505,12 +557,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             className="topbar-btn topbar-import-btn"
             aria-label="빌드 · 파일 가져오기"
             title="Mobalytics · Maxroll · poe.ninja · pobb.in 링크 또는 .build · PoB2 파일 끌어넣기"
-            onClick={() => {
-              setOpenPopover(null);
-              setImportInitialText('');
-              setImportInitialError(null);
-              setImportModalOpen(true);
-            }}
+            onClick={() => openImportModal()}
           >
             <Upload size={13} />
             <span>빌드 가져오기</span>
@@ -582,7 +629,11 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               type="button"
               className="topbar-btn-quiet"
               aria-label={`${store.squadUser.displayName} 계정 관리`}
-              onClick={() => store.setAuthModalOpen(true)}
+              onClick={() => {
+                closeShellModals();
+                setImportModalOpen(false);
+                store.setAuthModalOpen(true);
+              }}
               title="클릭해 계정 · 동기화 상태 확인 및 로그아웃"
             >
               <span className="status-dot online" style={{ marginRight: 0 }} />
@@ -594,11 +645,20 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
               type="button"
               className="topbar-btn-quiet"
               aria-label="클라우드 · 파티 계정"
-              title="파티 공유 및 기기 간 동기화 (선택)"
-              onClick={() => store.setAuthModalOpen(true)}
+              title={
+                store.squadToken
+                  ? '저장된 로그인 세션이 오프라인 상태입니다 · 클릭해 재연결 또는 초기화'
+                  : '파티 공유 및 기기 간 동기화 (선택)'
+              }
+              onClick={() => {
+                closeShellModals();
+                setImportModalOpen(false);
+                store.setAuthModalOpen(true);
+              }}
             >
+              {store.squadToken && <span className="status-dot gold" style={{ marginRight: 0 }} />}
               <User size={13} />
-              <span>파티 · 동기화</span>
+              <span>{store.squadToken ? '동기화 오프라인' : '파티 · 동기화'}</span>
             </button>
           )}
 
@@ -607,10 +667,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             className="topbar-btn-quiet"
             aria-label="설정 및 게임 연동"
             title="화면 모드 · 글꼴 · 게임 자동 연동 · 단축키 설정"
-            onClick={() => {
-              setOpenPopover(null);
-              setSettingsOpen(true);
-            }}
+            onClick={() => openSettings()}
           >
             <SlidersHorizontal size={13} />
             <span>설정</span>
@@ -632,6 +689,34 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       </header>
 
       <main className="app-main" ref={mainRef}>
+        {store.isDemoDataActive && (
+          <div
+            className="panel panel-body"
+            role="status"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 12,
+              borderColor: 'var(--gold-border)',
+              background: 'rgba(212, 168, 83, 0.08)',
+              padding: '10px 14px',
+            }}
+          >
+            <span style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>
+              <strong>예시 데이터 체험 중</strong> — 지금 수정한 내용은 저장되지 않으며, 원래 데이터는 안전하게 보관 중입니다.
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => store.clearDemoData()}
+            >
+              체험 종료하고 원래 상태 복원
+            </button>
+          </div>
+        )}
         {store.saveFailed && (
           <p className="panel panel-body" role="alert">
             기기에 최근 변경 사항을 저장하지 못했습니다. 창을 닫기 전에 빌드 보관함에서 내보내기하고 저장 공간을 확인하세요.
@@ -640,11 +725,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         {!quickStartDismissed && !onboardingOpen && (
           <QuickStart
             store={store}
-            onOpenImport={() => {
-              setImportInitialText('');
-              setImportInitialError(null);
-              setImportModalOpen(true);
-            }}
+            onOpenImport={openImportModal}
             onDismiss={dismissQuickStart}
           />
         )}
@@ -658,26 +739,14 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         open={importModalOpen}
         initialText={importInitialText}
         initialError={importInitialError}
-        onClose={() => {
-          setImportModalOpen(false);
-          setImportInitialText('');
-          setImportInitialError(null);
-        }}
+        onClose={closeImportModal}
       />
 
       <OnboardingModal
         store={store}
         open={onboardingOpen}
-        onClose={() => {
-          setOnboardingOpen(false);
-          dismissQuickStart();
-        }}
-        onOpenImport={() => {
-          dismissQuickStart();
-          setImportInitialText('');
-          setImportInitialError(null);
-          setImportModalOpen(true);
-        }}
+        onClose={closeOnboarding}
+        onOpenImport={openImportFromOnboarding}
       />
 
       <SettingsModal
@@ -685,8 +754,8 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
         agent={agent}
         updater={updater}
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onOpenOnboarding={() => setOnboardingOpen(true)}
+        onClose={closeSettings}
+        onOpenOnboarding={openOnboarding}
       />
 
       <AuthModal store={store} />
@@ -700,20 +769,16 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
       <CommandPalette
         store={store}
         open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
+        onClose={closePalette}
         onJumpToTreeNode={onJumpToTreeNode}
-        onOpenImport={() => {
-          setImportInitialText('');
-          setImportInitialError(null);
-          setImportModalOpen(true);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenImport={openImportModal}
+        onOpenSettings={openSettings}
       />
 
       <QuickCheatsheetModal
         store={store}
         open={quickCheatOpen}
-        onClose={() => setQuickCheatOpen(false)}
+        onClose={closeQuickCheat}
       />
 
       {store.toastMessage && (

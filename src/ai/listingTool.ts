@@ -1,7 +1,8 @@
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import { liveDivineRate, priceListings } from '../engine/shopPlan';
+import { findPartialBudgetCombinations } from '../engine/shopCart';
 import { prepareListingQuotes, searchListings, type ListingMetrics, type ListingSearchOptions } from '../engine/listingSearch';
-import { verifyListingShortlist } from '../engine/listingVerification';
+import { buildIncompleteBuildShortlist, verifyListingShortlist } from '../engine/listingVerification';
 import { parsePoe2ItemText } from '../engine/itemParser';
 import { exportPob2XmlDetailed } from '../engine/pob2XmlCodec';
 import { isNonFatalPobExportWarning, withPobBuildState } from '../store/usePobPrecise';
@@ -78,8 +79,20 @@ export async function runListingTool(
     const verify = usePrecise && !exportWarnings.length;
     if (verify) {
       opts.onProgress?.('상위 조합을 PoB2로 다시 계산하는 중…');
+      let shortlist = fast.precisionShortlist;
+      if (store.pob2Report?.calculation.completeDpsAvailable === false) {
+        const preparedIds = new Set(listings.map((item) => item.id));
+        const preparedSaved = saved.filter((item) => preparedIds.has(item.id));
+        shortlist = buildIncompleteBuildShortlist({
+          preparedListings: listings,
+          partialCombinations: findPartialBudgetCombinations(base, preparedSaved, { budgetEx, objective }),
+          originalShortlist: shortlist,
+          baseline: fast.baseline,
+          budgetEx,
+        });
+      }
       const precise = await verifyListingShortlist(
-        (state, job) => withPobBuildState(state, bundle, job), base, bundle, listings, fast.precisionShortlist, options, opts.signal,
+        (state, job) => withPobBuildState(state, bundle, job), base, bundle, listings, shortlist, options, opts.signal,
       );
       ranked = precise.top;
       baseline = precise.baseline;

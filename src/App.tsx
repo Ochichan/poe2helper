@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useAgentControl } from './agent/useAgentControl';
 import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
@@ -52,6 +52,9 @@ function Workspace() {
     document.documentElement.dataset.density = store.displayPrefs.density;
   }, [store.displayPrefs.fontScale, store.displayPrefs.density]);
 
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -63,25 +66,27 @@ function Workspace() {
       const cfg = loadAppShortcutConfig();
       const action = matchFocusShortcutAction(cfg, ev);
       if (!action) return;
+      const currentStore = storeRef.current;
+      if (action === 'toggle_compact_hud' && !currentStore.isDesktop) return;
       ev.preventDefault();
       if (action === 'focus_appraisal') {
-        if (store.isCompactHud) store.toggleCompactHud();
-        store.setActiveView('reforge');
-        store.setReforgeSubTab('appraise');
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        currentStore.setActiveView('reforge');
+        currentStore.setReforgeSubTab('appraise');
       } else if (action === 'toggle_compact_hud') {
-        store.toggleCompactHud();
+        void currentStore.toggleCompactHud();
       } else if (action === 'open_cheatsheet') {
-        if (store.isCompactHud) store.toggleCompactHud();
-        store.setActiveView('cheatsheet');
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        currentStore.setActiveView('cheatsheet');
       } else if (action === 'focus_map_ledger') {
-        if (store.isCompactHud) store.toggleCompactHud();
-        store.setActiveView('campaign');
-        store.setCampaignSubTab('atlas');
+        if (currentStore.isCompactHud) void currentStore.toggleCompactHud();
+        currentStore.setActiveView('campaign');
+        currentStore.setCampaignSubTab('atlas');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [store]);
+  }, []);
 
   const handleJumpToTreeNode = (id: string) =>
     setJumpNode((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));

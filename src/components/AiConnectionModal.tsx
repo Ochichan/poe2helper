@@ -142,9 +142,11 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             </button>
           </div>
 
-          <div className="segmented" style={{ width: '100%' }}>
+          <div className="segmented" role="tablist" aria-label="AI 연결 방식 선택" style={{ width: '100%', flexWrap: 'wrap' }}>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'openai_siwc'}
               className={`segmented-btn ${tab === 'openai_siwc' ? 'active' : ''}`}
               style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
@@ -156,6 +158,8 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'byok'}
               className={`segmented-btn ${tab === 'byok' ? 'active' : ''}`}
               style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
@@ -167,6 +171,8 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'claude_cli'}
               className={`segmented-btn ${tab === 'claude_cli' ? 'active' : ''}`}
               style={{ flex: 1, whiteSpace: 'nowrap' }}
               onClick={() => {
@@ -377,7 +383,7 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                   className="btn btn-ghost"
                   onClick={() => setTab('byok')}
                 >
-                  Anthropic API 키 탭
+                  API 키 입력 탭
                 </button>
               </div>
             </div>
@@ -401,12 +407,12 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     </span>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <input
                     type="password"
                     aria-label="OpenAI API 키"
                     className="input mono"
-                    style={{ flex: 1, fontSize: 12 }}
+                    style={{ flex: '1 1 180px', minWidth: 0, fontSize: 12 }}
                     placeholder={auth.desktopRuntime ? 'sk-proj-...' : '데스크톱 앱에서 안전하게 저장'}
                     disabled={!auth.desktopRuntime}
                     value={openaiKeyDraft}
@@ -449,12 +455,12 @@ export function AiConnectionModal({ store }: AiConnectionModalProps) {
                     </span>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <input
                     type="password"
                     aria-label="Anthropic Claude API 키"
                     className="input mono"
-                    style={{ flex: 1, fontSize: 12 }}
+                    style={{ flex: '1 1 180px', minWidth: 0, fontSize: 12 }}
                     placeholder={auth.desktopRuntime ? 'sk-ant-...' : '데스크톱 앱에서 안전하게 저장'}
                     disabled={!auth.desktopRuntime}
                     value={anthropicKeyDraft}

@@ -260,13 +260,13 @@ export function ListingCollectionPanel({
               value={priceCurrency}
               onChange={(event) => setPriceCurrency(event.target.value as 'ex' | 'divine')}
             >
-              <option value="ex">Exalted</option>
-              <option value="divine">Divine</option>
+              <option value="ex">엑잘티드 (Ex)</option>
+              <option value="divine">디바인 (Divine)</option>
             </select>
           </label>
           {showDivineRate && (
             <label className="calc-field">
-              1 Divine당 Ex (직접 지정 가능)
+              1 디바인당 엑잘 (직접 지정 가능)
               <input
                 className="input num"
                 type="number"
@@ -283,20 +283,26 @@ export function ListingCollectionPanel({
               />
             </label>
           )}
-          <button type="button" className="btn btn-primary" onClick={handleStage} disabled={!stagingSlotId || !stagingRawText.trim()}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleStage}
+            disabled={!stagingSlotId || !stagingRawText.trim()}
+            title={!stagingSlotId || !stagingRawText.trim() ? '먼저 위 비교 입력창에 아이템 원문을 붙여넣어 주세요.' : undefined}
+          >
             현재 매물 비교함에 추가
           </button>
         </div>
 
         {showDivineRate && divineRate !== null && (
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-            명시 환산: 1 Divine = {divineRate.toLocaleString()} Ex · {explicitManualRate !== null ? '직접 입력한 환율' : store.marketRates.source}
-            {convertedPriceEx !== null ? ` · 저장 가격 ${convertedPriceEx.toLocaleString()} Ex` : ''}
+            명시 환산: 1 디바인 = {divineRate.toLocaleString()} 엑잘 · {explicitManualRate !== null ? '직접 입력한 환율' : store.marketRates.source}
+            {convertedPriceEx !== null ? ` · 저장 가격 ${convertedPriceEx.toLocaleString()} 엑잘` : ''}
           </div>
         )}
         {showDivineRate && divineRate === null && (
           <div style={{ fontSize: 11.5, color: '#f0ba68' }}>
-            현재 리그의 24시간 이내 실시간 Divine 환율이 없습니다. 환율을 직접 입력하거나 Exalted 단위를 사용하세요.
+            현재 리그의 24시간 이내 실시간 디바인 환율이 없습니다. 환율을 직접 입력하거나 엑잘 단위를 사용하세요.
           </div>
         )}
         {errorKo && <div role="alert" style={{ fontSize: 12, color: '#f39595' }}>{errorKo}</div>}
@@ -347,8 +353,22 @@ export function ListingCollectionPanel({
             </>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
-            <button type="button" className="btn btn-sm" disabled={!bulkDraft.trim()} onClick={handleBulkPreview}>전체 미리보기</button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={!bulkPreview} onClick={handleBulkImport}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!bulkDraft.trim()}
+              title={!bulkDraft.trim() ? '일괄 입력창에 @가격과 아이템 원문을 먼저 붙여넣어 주세요.' : undefined}
+              onClick={handleBulkPreview}
+            >
+              전체 미리보기
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!bulkPreview}
+              title={!bulkPreview ? '먼저 [전체 미리보기]로 형식을 검증해 주세요.' : undefined}
+              onClick={handleBulkImport}
+            >
               {bulkPreview ? `${bulkPreview.length}개 모두 저장` : '미리보기 후 저장'}
             </button>
           </div>
@@ -371,7 +391,7 @@ export function ListingCollectionPanel({
                   <tr key={candidate.id}>
                     <td className="cell-strong">{listingName(candidate.rawText)}</td>
                     <td>{GEAR_SLOT_LABELS_KO[candidate.slotId]}</td>
-                    <td className="right num nowrap">{candidate.priceDivine ? `${candidate.priceDivine} Div` : `${candidate.priceEx.toLocaleString()} Ex`}</td>
+                    <td className="right num nowrap">{candidate.priceDivine ? `${candidate.priceDivine} 디바인` : `${candidate.priceEx.toLocaleString()} 엑잘`}</td>
                     <td className="nowrap" style={{ color: 'var(--text-muted)', fontSize: 12 }}>{observedLabel(candidate.observedAt)}</td>
                     <td className="right">
                       <button
@@ -413,9 +433,15 @@ export function ListingCollectionPanel({
               onChange={(event) => setMinEleResPct(event.target.value)}
             />
           </label>
-          <button type="button" className="btn btn-jade" disabled={store.listingCandidates.length === 0} onClick={handleOptimize}>
+          <button
+            type="button"
+            className="btn btn-jade"
+            disabled={store.listingCandidates.length === 0}
+            title={store.listingCandidates.length === 0 ? '비교함에 매물을 1개 이상 추가한 뒤 조합 비교를 실행할 수 있습니다.' : undefined}
+            onClick={handleOptimize}
+          >
             <Sparkles size={13} />
-            AI로 {store.listingCandidates.length}개 조합 비교 · {budgetEx} Ex · {OBJECTIVE_LABELS[objective]}
+            AI로 {store.listingCandidates.length}개 조합 비교 · {budgetEx} 엑잘 · {OBJECTIVE_LABELS[objective]}
           </button>
         </div>
       </div>

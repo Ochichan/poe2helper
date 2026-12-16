@@ -974,5 +974,27 @@ describe('AI Build Coach Context, Tools, Proposal Simulation, and Multi-Turn Orc
     expect(partialItemTurn.toolTraces[0]?.status).toBe('error');
     expect(partialItemTurn.content).toContain('자동 비교하지 못했습니다');
     expect(partialItemTurn.content).not.toContain('현재 빌드와 비교했습니다');
+
+    // PR #88 Bugbot fix: mentioning a bare URL in a normal question must NOT hijack into build import guidance
+    const bareMentionTurn = await runAiTurn({
+      store: okStore,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: 'poe.ninja/poe2/economy에서 요즘 화폐 시세랑 파밍 어떻게 봐?',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(bareMentionTurn.content).not.toContain('상단 **빌드 가져오기** 버튼을 눌러');
+
+    // Standalone bare build link paste still triggers import guidance
+    const standaloneBareTurn = await runAiTurn({
+      store: okStore,
+      settings: { ...DEFAULT_AI_SETTINGS, provider: 'local_coach' },
+      history: [],
+      userText: 'pobb.in/AbCd1234',
+      onUpdate: () => {},
+      onRegisterProposal: () => {},
+    });
+    expect(standaloneBareTurn.content).toContain('빌드 가져오기');
   });
 });

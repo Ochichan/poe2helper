@@ -72,6 +72,10 @@ export function saveTradeSearchPreset(
   const next = [preset, ...loadTradeSearchPresets(storage).filter((row) => row.id !== preset.id)]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, MAX_TRADE_SEARCH_PRESETS);
-  storage.setItem(TRADE_SEARCH_PRESETS_KEY, JSON.stringify(next));
+  try {
+    storage.setItem(TRADE_SEARCH_PRESETS_KEY, JSON.stringify(next));
+  } catch {
+    throw new Error('브라우저 저장 공간이 부족해 거래 검색 조건을 저장하지 못했습니다.');
+  }
   return next;
 }

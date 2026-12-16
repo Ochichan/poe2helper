@@ -12,7 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { BUILD_PRESETS } from '../data/buildPresets';
-import { extractEmbeddedBuildLinks, parseBuildGuide } from '../engine/guideImportEngine';
+import {
+  extractEmbeddedBuildLinks,
+  isDirectEmbeddedBuildLink,
+  isPlannerEmbeddedBuildLink,
+  parseBuildGuide,
+} from '../engine/guideImportEngine';
 import { officialGuideFromImport, workstationFromGuide } from '../engine/guideExport';
 import { importOfficialCharacterJson } from '../engine/officialCharacterImport';
 import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
@@ -26,7 +31,7 @@ import {
   readDroppedTextFile,
 } from '../engine/universalImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { fetchGuidePage } from '../services/guidePage';
+import { fetchGuidePage, isGuideAuthRequiredError } from '../services/guidePage';
 import { reviseGuide, readGuideProgress, saveGuideProgress } from '../services/guideProgress';
 import { isAllowedPoe2SiteUrl, openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
@@ -58,6 +63,15 @@ export function consumePendingAuthImport(): string | null {
 
 export function clearPendingAuthImport(): void {
   pendingAuthImportText = null;
+}
+
+export function hasPendingFilterImport(): boolean {
+  if (pendingFilterInMemory) return true;
+  try {
+    return Boolean(window.sessionStorage.getItem('wl.pendingFilterImport'));
+  } catch {
+    return false;
+  }
 }
 
 export function consumePendingFilterImport(): { name: string; content: string } | null {
@@ -105,7 +119,7 @@ interface UniversalImportModalProps {
 
 const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.pob,.txt,.filter,.html,.htm,.md';
 
-export type ImportOutcome = { ok: true } | { ok: false; error: string };
+export type ImportOutcome = { ok: true } | { ok: false; error: string; requiresAuth?: boolean };
 
 interface SharedImportState {
   busy: boolean;
@@ -128,6 +142,7 @@ export function useUniversalImporter(store: AppStore) {
   const [busy, setBusy] = useState(sharedImportState.busy);
   const [statusText, setStatusText] = useState<string>(sharedImportState.statusText);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [requiresAuth, setRequiresAuth] = useState<boolean>(false);
 
   useEffect(() => {
     const sync = (next: SharedImportState) => {
@@ -141,9 +156,10 @@ export function useUniversalImporter(store: AppStore) {
     };
   }, []);
 
-  const fail = useCallback((message: string): ImportOutcome => {
+  const fail = useCallback((message: string, authRequired = false): ImportOutcome => {
     setErrorText(message);
-    return { ok: false, error: message };
+    setRequiresAuth(authRequired);
+    return { ok: false, error: message, ...(authRequired ? { requiresAuth: true } : {}) };
   }, []);
 
   const executeImport = useCallback(
@@ -156,9 +172,15 @@ export function useUniversalImporter(store: AppStore) {
         return fail('붙여넣은 내용이나 파일이 비어 있습니다.');
       }
       setErrorText(null);
+      setRequiresAuth(false);
       try {
         const classified = classifyDroppedOrPastedInput({ text, fileName });
         updateSharedImportState({ statusText: `${classified.labelKo} 인식됨 — 변환하는 중…` });
+
+        // Exit demo preview before saving a real imported build/character/guide/filter so edits persist cleanly.
+        const exitDemoBeforeRealImport = () => {
+          if (store.isDemoDataActive) store.clearDemoData();
+        };
 
         const version = calculationVersionForPatchMode(
           store.pob2State.patchMode,
@@ -205,6 +227,7 @@ export function useUniversalImporter(store: AppStore) {
               : await loadFullPob2Bundle(targetVersion);
           const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
           const allWarnings = [...parsed.warnings, ...converted.warnings];
+          exitDemoBeforeRealImport();
           store.setOfficialBuildGuide(parsed.guide);
           store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
@@ -244,6 +267,7 @@ export function useUniversalImporter(store: AppStore) {
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
           const result = await importOfficialCharacterJson(text, bundle);
+          exitDemoBeforeRealImport();
           store.createBlankBuildInVault(result.source.name, result.state);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -294,6 +318,7 @@ export function useUniversalImporter(store: AppStore) {
               err instanceof Error
                 ? err.message
                 : 'Maxroll 플래너를 불러오지 못했습니다. Maxroll에서 "Export Build Planner (GGG)" .build 파일을 내려받아 끌어다 놓아 주세요.',
+              isGuideAuthRequiredError(err),
             );
           }
           const parsedPlanner = parseMaxrollPlannerJson(rawJson, classified.hints.slugTitle, classified.hints.variantId);
@@ -306,6 +331,7 @@ export function useUniversalImporter(store: AppStore) {
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
           const converted = buildStateFromOfficialBuild(parsedPlanner.guide, bundle);
+          exitDemoBeforeRealImport();
           store.setOfficialBuildGuide(parsedPlanner.guide);
           store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
@@ -322,29 +348,37 @@ export function useUniversalImporter(store: AppStore) {
         if (classified.kind === 'external_guide_url') {
           const targetUrl = classified.extractedUrl ?? text;
           const hints = classified.hints;
+          const fetchUrl = hints?.normalizedUrl ?? targetUrl;
           updateSharedImportState({ statusText: `${hints?.hostLabel ?? '빌드 사이트'}에서 페이지를 읽는 중…` });
           let html: string;
           try {
-            html = await fetchGuidePage(targetUrl, store.serverUrl, store.squadToken);
+            html = await fetchGuidePage(fetchUrl, store.serverUrl, store.squadToken);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            return fail(msg);
+            return fail(msg, isGuideAuthRequiredError(err));
           }
 
-          // Prefer exact embedded PoB2/pobb.in/Pastebin/pob.party or Maxroll Planner link if the guide directly links one!
+          // Prefer exact embedded PoB2/pobb.in/Pastebin/Rentry/pob.party/GitHub or Maxroll Planner link if the guide directly links one!
           const embeddedLinks = extractEmbeddedBuildLinks(html);
-          const directEmbedded = embeddedLinks.find((lnk) =>
-            /pobb\.in|\/pob\/|pastebin\.com|pob\.party|pobarchives\.com|pob\.cool|gist\.github\.com|raw\.githubusercontent\.com/i.test(
-              lnk,
-            ),
-          );
+          const directEmbedded = embeddedLinks.find(isDirectEmbeddedBuildLink);
           if (directEmbedded) {
             updateSharedImportState({ statusText: '가이드 본문에서 PoB2 링크를 발견해 정밀 빌드를 불러오는 중…' });
             const resolved = await resolveBuildImportInput(directEmbedded, store.serverUrl, store.squadToken);
             if (resolved.ok) {
+              const fetchedEmbedded = classifyDroppedOrPastedInput({ text: resolved.codeText });
+              if (
+                fetchedEmbedded.kind === 'official_build' ||
+                fetchedEmbedded.kind === 'loot_filter' ||
+                fetchedEmbedded.kind === 'official_character_json'
+              ) {
+                const derivedName = decodeURIComponent(directEmbedded.split(/[?#]/)[0].split('/').pop() ?? '') || undefined;
+                const routed = await executeImport(resolved.codeText, derivedName, depth + 1);
+                if (routed.ok) return routed;
+              }
               const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle('1_0'));
               const imported = await importUniversalBuildCode(resolved.codeText, bundle);
               if (imported) {
+                exitDemoBeforeRealImport();
                 store.createBlankBuildInVault(imported.state.buildName, imported.state);
                 store.setBuildSubTab('tree');
                 store.setActiveView('build');
@@ -357,7 +391,7 @@ export function useUniversalImporter(store: AppStore) {
               }
             }
           }
-          const plannerEmbedded = embeddedLinks.find((lnk) => /maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/planner\/|planners\.maxroll\.gg\//i.test(lnk));
+          const plannerEmbedded = embeddedLinks.find(isPlannerEmbeddedBuildLink);
           if (plannerEmbedded && depth === 0) {
             const plannerOutcome = await executeImport(plannerEmbedded, undefined, depth + 1);
             if (plannerOutcome.ok) return plannerOutcome;
@@ -372,12 +406,20 @@ export function useUniversalImporter(store: AppStore) {
           try {
             guide = parseBuildGuide(html, bundle, db);
           } catch (parseErr) {
-            if (/poe2?\.ninja/i.test(targetUrl)) {
+            if (/poe2?\.ninja|poeplanner\.com/i.test(targetUrl)) {
               return fail(
-                "poe.ninja 캐릭터 화면은 동적 렌더링 페이지라 본문을 직접 읽을 수 없습니다. poe.ninja 페이지에서 'Copy PoB' 버튼으로 코드를 복사해 여기에 붙여넣어 주세요.",
+                "이 페이지는 브라우저 동적 렌더링 화면이라 본문을 직접 읽을 수 없습니다. 해당 사이트에서 'Copy PoB' 코드를 복사하거나 Ctrl+A → Ctrl+C로 본문을 붙여넣어 주세요.",
               );
             }
             throw parseErr;
+          }
+          const totalGems = guide.stages.reduce((sum, s) => sum + s.gems.length, 0);
+          if (totalGems === 0 && guide.passives.length === 0 && guide.options.length === 0) {
+            return fail(
+              /poe2?\.ninja|poeplanner\.com/i.test(targetUrl)
+                ? "이 페이지는 동적 렌더링 화면이라 스킬·패시브가 비어 있습니다. 사이트에서 'Copy PoB' 코드를 복사하거나 Ctrl+A → Ctrl+C로 본문을 붙여넣어 주세요."
+                : '이 페이지에서 PoE 2 스킬·패시브·장비 정보를 찾지 못했습니다. 브라우저에서 페이지를 연 뒤 본문 전체(Ctrl+A → Ctrl+C)를 복사해 붙여넣어 주세요.',
+            );
           }
           if (hints?.slugTitle && (!guide.title || guide.title.length < 3)) {
             guide.title = hints.slugTitle;
@@ -404,6 +446,7 @@ export function useUniversalImporter(store: AppStore) {
 
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
+          exitDemoBeforeRealImport();
           store.setOfficialBuildGuide(official);
 
           const wsState = matchedStage ? workstationFromGuide(guide, matchedStage.id, resolvedClassId, bundle) : null;
@@ -437,7 +480,7 @@ export function useUniversalImporter(store: AppStore) {
           const targetInput = classified.extractedUrl ?? text;
           const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken);
           if (!resolved.ok) {
-            return fail(resolved.error);
+            return fail(resolved.error, Boolean(resolved.requiresAuth));
           }
           // If a raw GitHub/Gist file turned out to be `.build`, `.filter`, or character JSON, re-route safely without keeping a misleading `.pob` filename!
           const fetchedClassified = classifyDroppedOrPastedInput({ text: resolved.codeText });
@@ -459,6 +502,7 @@ export function useUniversalImporter(store: AppStore) {
             }
             return fail('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.');
           }
+          exitDemoBeforeRealImport();
           store.createBlankBuildInVault(imported.state.buildName, imported.state);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
@@ -490,6 +534,7 @@ export function useUniversalImporter(store: AppStore) {
             // Session only.
           }
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
+          exitDemoBeforeRealImport();
           store.setOfficialBuildGuide(officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds));
           const stage = guide.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide.stages[0];
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
@@ -518,7 +563,10 @@ export function useUniversalImporter(store: AppStore) {
           '인식할 수 없는 형식입니다. Mobalytics/Maxroll/pobb.in 링크, .build 파일, PoB2 코드, 아이템 복사 원문, 또는 .filter 파일을 넣어 주세요.',
         );
       } catch (err) {
-        return fail(err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.');
+        return fail(
+          err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.',
+          isGuideAuthRequiredError(err),
+        );
       }
     },
     [fail, store],
@@ -621,7 +669,7 @@ export function useUniversalImporter(store: AppStore) {
     [executeImport, fail, store],
   );
 
-  return { busy, statusText, errorText, setErrorText, runImport, importFile, importFiles };
+  return { busy, statusText, errorText, requiresAuth, setErrorText, setRequiresAuth, runImport, importFile, importFiles };
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -831,6 +879,7 @@ export function UniversalImportModal({
     if (open) {
       setDraft(initialText);
       importer.setErrorText(initialError ?? null);
+      importer.setRequiresAuth(Boolean(initialError && /웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다/.test(initialError)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialText, initialError]);
@@ -1009,7 +1058,7 @@ export function UniversalImportModal({
             <div className="a2ui-alert a2ui-alert-crimson" role="alert" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span>{importer.errorText}</span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                {!store.squadToken && importer.errorText.includes('로그인') && (
+                {!store.squadToken && importer.requiresAuth && (
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"

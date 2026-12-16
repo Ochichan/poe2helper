@@ -21,6 +21,7 @@ import type { CraftBase, CraftDb } from '../types/craftDb';
 import type { GearSlotId, Pob2BuildState } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
 import { POB_SLOT_OF_GEAR, pobSlotKo } from '../views/build/pobSlots';
+import { localizePoe2StatKo } from '../utils/pob2Ko';
 
 export interface CraftEmulatorPanelProps {
   store: AppStore;
@@ -465,6 +466,7 @@ export function CraftEmulatorPanel({
             type="button"
             className="btn btn-sm"
             disabled={!history.length}
+            title={!history.length ? '되돌릴 제작 이력이 없습니다.' : undefined}
             onClick={() => {
               setError('');
               onUpdateHistory(history.slice(0, -1));
@@ -476,6 +478,7 @@ export function CraftEmulatorPanel({
             type="button"
             className="btn btn-sm"
             disabled={!history.length}
+            title={!history.length ? '이미 초기 빈 베이스 상태입니다.' : undefined}
             onClick={() => {
               setError('');
               onUpdateHistory([]);
@@ -488,6 +491,13 @@ export function CraftEmulatorPanel({
               type="button"
               className="btn btn-sm"
               disabled={!history.length || history.length > 32}
+              title={
+                !history.length
+                  ? '먼저 화폐를 1회 이상 적용해 이력을 만들어 주세요.'
+                  : history.length > 32
+                    ? '순차 계획은 최대 32단계까지만 복사할 수 있습니다.'
+                    : undefined
+              }
               onClick={() => onCopyHistoryToPlan(history.map((h) => h.step))}
             >
               이력으로 계획 만들기
@@ -514,8 +524,14 @@ export function CraftEmulatorPanel({
         <div className="craft-item-summary">
           <strong>{RARITY_KO[item.rarity]}</strong>
           <span>옵션 {item.mods.length}개</span>
-          {item.corrupted && <span className="tag tag-crimson">타락 · {item.corruption}</span>}
+          {item.corrupted && <span className="tag tag-crimson">타락 · {item.corruption ? localizePoe2StatKo(item.corruption) : '타락됨'}</span>}
         </div>
+        {item.enchant.length > 0 && item.enchant.map((line, idx) => (
+          <div key={`ench-${idx}`} className="craft-mod-row">
+            <span className="tag tag-gold">바알 인챈트</span>
+            <span className="craft-mod">{localizePoe2StatKo(line)}</span>
+          </div>
+        ))}
         {item.mods.length === 0 && <p className="panel-hint">일반(Normal) 빈 베이스입니다. 위 화폐 버튼으로 제작을 시작하세요.</p>}
         {item.mods.map((m, idx) => {
           const info = modInfoMap.get(m.modId);
@@ -661,6 +677,11 @@ export function CraftEmulatorPanel({
               type="button"
               className="btn btn-primary"
               disabled={busySwap || !store.pobPrecise?.view?.available || !store.pob2Bundle}
+              title={
+                !store.pobPrecise?.view?.available
+                  ? '데스크톱 앱의 PoB2 정밀 엔진이 연결되면 비교할 수 있습니다.'
+                  : undefined
+              }
               onClick={() => void runPobSwap()}
             >
               내 캐릭터에 장착해 보기

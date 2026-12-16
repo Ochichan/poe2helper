@@ -14,11 +14,16 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
+import { OPEN_UNIVERSAL_IMPORT_EVENT, useUniversalImporter } from '../components/UniversalImportModal';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { applyPob2PatchModeTransition, legacyModeUnavailable } from '../data/poe2ItemCatalog';
 import { detectPoe1PobInput, encodePob2XmlCode, importUniversalBuildCode } from '../engine/pob2XmlCodec';
-import { classifyDroppedOrPastedInput, safeKoreanFileName } from '../engine/universalImport';
+import {
+  classifyDroppedOrPastedInput,
+  needsRelease10BundleForText,
+  readDroppedTextFile,
+  safeKoreanFileName,
+} from '../engine/universalImport';
 import { calculatePob2Build } from '../engine/pob2Engine';
 import {
   importOfficialCharacterJson,
@@ -28,6 +33,7 @@ import {
 import { resolveBuildImportInput } from '../services/buildUrlImport';
 import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { hasPob2Engine } from '../services/pob2Bridge';
+import { loadFullPob2Bundle } from '../services/pob2DataLoader';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2PatchMode } from '../types/pob2';
 import { buildDpsSummary, CalculationCoverageNotice, completeDpsText } from './build/CalculationCoverageNotice';
@@ -48,6 +54,7 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
   } | null>(null);
   const [confirmOverwriteActive, setConfirmOverwriteActive] = useState(false);
   const [confirmDeleteBuildId, setConfirmDeleteBuildId] = useState<string | null>(null);
+  const universalImporter = useUniversalImporter(store);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -108,8 +115,19 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       classified.kind === 'item_text' ||
       classified.kind === 'guide_text'
     ) {
-      window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: trimmed } }));
-      setUniversalCodeDraft('');
+      setImportingCode(true);
+      try {
+        const outcome = await universalImporter.runImport(trimmed);
+        if (outcome.ok) {
+          setUniversalCodeDraft('');
+        } else {
+          window.dispatchEvent(
+            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: trimmed, error: outcome.error } }),
+          );
+        }
+      } finally {
+        setImportingCode(false);
+      }
       return;
     }
     setImportingCode(true);
@@ -122,8 +140,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       }
       const fetchedKind = classifyDroppedOrPastedInput({ text: resolved.codeText }).kind;
       if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
-        window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: resolved.codeText } }));
-        setUniversalCodeDraft('');
+        const outcome = await universalImporter.runImport(resolved.codeText);
+        if (outcome.ok) {
+          setUniversalCodeDraft('');
+        } else {
+          window.dispatchEvent(
+            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: resolved.codeText, error: outcome.error } }),
+          );
+        }
         return;
       }
       const res = await importUniversalBuildCode(resolved.codeText, bundle);
@@ -178,8 +202,13 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
     setImportingCharacter(true);
     setCharacterImportReport(null);
     try {
-      const result = await importOfficialCharacterJson(await file.text(), bundle);
-      const draft = await reviewBuild('캐릭터 JSON', result.state, [...result.warnings, ...result.limitations], bundle);
+      const rawText = await readDroppedTextFile(file);
+      const targetBundle =
+        bundle.tree.version !== '1_0' && needsRelease10BundleForText(rawText.slice(0, 12000))
+          ? await loadFullPob2Bundle('1_0')
+          : bundle;
+      const result = await importOfficialCharacterJson(rawText, targetBundle);
+      const draft = await reviewBuild('캐릭터 JSON', result.state, [...result.warnings, ...result.limitations], targetBundle);
       requestReview(draft.review, () => {
         if (!store.createBlankBuildInVault(result.source.name, draft.state)) return;
         setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });

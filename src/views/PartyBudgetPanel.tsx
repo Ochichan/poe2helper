@@ -189,7 +189,7 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
           </button>
           {confirmSet !== null && (
             <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--gold)' }}>
-              <span>세트 {confirmSet}로 바꾸면 입력한 정신력과 효과 목록이 초기화됩니다. 계속할까요?</span>
+              <span>세트 {confirmSet}{confirmSet === 3 ? '으로' : '로'} 바꾸면 입력한 정신력과 효과 목록이 초기화됩니다. 계속할까요?</span>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
@@ -254,7 +254,12 @@ export function PartyBudgetPanel({ store, storageId }: { store: AppStore; storag
                 'snapshot',
                 '정신력 편성',
                 '세트 ' + plan.set + ' · 총량 ' + show(plan.total) + ' · 예약 ' + show(plan.reserved),
-                { spiritPlan: plan, skills: includeSkills ? plan.effects.split(',') : [] },
+                {
+                  spiritPlan: plan,
+                  skills: includeSkills
+                    ? plan.effects.split(',').map((s) => s.trim()).filter(Boolean)
+                    : [],
+                },
               );
               setMessage('파티 보드에 공유했습니다.');
             } catch {

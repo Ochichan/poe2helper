@@ -26,8 +26,9 @@ interface OnboardingModalProps {
 
 export function shouldAutoOpenOnboarding(): boolean {
   if (typeof window === 'undefined') return false;
-  // Never block deep links or automated tests specifying ?view=...
+  // Never block deep links, public share links (/b/<id>), or automated tests specifying ?view=...
   if (new URLSearchParams(window.location.search).has('view')) return false;
+  if (/^\/b\/[A-Za-z0-9_-]{4,32}\/?$/.test(window.location.pathname)) return false;
   try {
     return !window.localStorage.getItem(ONBOARDING_DONE_KEY);
   } catch {
@@ -46,33 +47,44 @@ export function markOnboardingDone(): void {
 
 export function OnboardingModal({ store, open, onClose, onOpenImport }: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selectedStart, setSelectedStart] = useState<'starter' | 'cheatsheet' | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [detectNote, setDetectNote] = useState<string>('');
   const modalRef = useRef<HTMLDivElement | null>(null);
   const isDesktop = isTauriRuntime();
   const uiMode = store.displayPrefs?.uiMode ?? 'simple';
 
-  const finish = () => {
+  const beginnerStarter =
+    BUILD_PRESETS.find((p) => p.id === 'titan-shield-wall-supercharged-slam') ??
+    BUILD_PRESETS.find((p) => p.id !== 'shaman-empty-charm-reactor') ??
+    BUILD_PRESETS[0];
+
+  const finish = (applyChoice = false) => {
+    if (applyChoice) {
+      if (selectedStart === 'starter' && beginnerStarter && !store.activePublicShare) {
+        store.applyBuildPreset(beginnerStarter.id);
+        store.setBuildSubTab('tree');
+        store.setActiveView('build');
+      } else if (selectedStart === 'cheatsheet') {
+        store.setActiveView('cheatsheet');
+      }
+    }
     markOnboardingDone();
     onClose();
   };
 
-  useDismiss(open, finish, null);
+  useDismiss(open, () => finish(false), null);
   useModalFocus(open, modalRef);
 
   useEffect(() => {
     if (open) {
       setStep(1);
+      setSelectedStart(null);
       setDetectNote('');
     }
   }, [open]);
 
   if (!open) return null;
-
-  const beginnerStarter =
-    BUILD_PRESETS.find((p) => p.id === 'titan-shield-wall-supercharged-slam') ??
-    BUILD_PRESETS.find((p) => p.id !== 'shaman-empty-charm-reactor') ??
-    BUILD_PRESETS[0];
 
   const handleAutoDetect = async () => {
     setDetecting(true);
@@ -120,7 +132,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
       aria-modal="true"
       aria-label="레이클라스트 수첩 처음 시작 안내"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) finish();
+        if (e.target === e.currentTarget) finish(false);
       }}
     >
       <div className="modal-card onboarding-modal" ref={modalRef} tabIndex={-1}>
@@ -129,7 +141,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
             <Sparkles size={15} style={{ color: 'var(--gold)' }} />
             레이클라스트 수첩 빠른 시작 ({step} / 3)
           </h2>
-          <button type="button" className="btn btn-sm btn-ghost" aria-label="안내 닫기" onClick={finish}>
+          <button type="button" className="btn btn-sm btn-ghost" aria-label="안내 닫기" onClick={() => finish(false)}>
             <X size={15} />
           </button>
         </div>
@@ -154,33 +166,37 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   type="button"
                   className="sub-card onboarding-choice"
                   onClick={() => {
-                    finish();
+                    finish(false);
                     onOpenImport();
                   }}
                 >
                   <Upload size={20} style={{ color: 'var(--gold)' }} />
                   <strong>해외 빌드 링크 · .build 파일 넣기</strong>
-                  <span>Mobalytics / Maxroll / poe.ninja / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.</span>
+                  <span>
+                    {isDesktop
+                      ? 'Mobalytics / Maxroll / poe.ninja / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.'
+                      : '내 .build · .filter 파일, PoB2 코드, 가이드 복사 본문(Ctrl+A)을 바로 불러옵니다.'}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  className="sub-card onboarding-choice"
+                  aria-pressed={selectedStart === 'starter'}
+                  className={`sub-card onboarding-choice ${selectedStart === 'starter' ? 'is-selected' : ''}`}
                   onClick={() => {
-                    if (beginnerStarter) store.applyBuildPreset(beginnerStarter.id);
-                    store.setBuildSubTab('tree');
-                    store.setActiveView('build');
+                    setSelectedStart('starter');
                     setStep(2);
                   }}
                 >
                   <Sparkles size={20} style={{ color: 'var(--jade)' }} />
                   <strong>1.0 추천 스타터로 시작</strong>
-                  <span>초보 친화적인 1.0 추천 스타터를 1클릭으로 불러와 육성과 장비를 따라갑니다.</span>
+                  <span>초보 친화적인 1.0 추천 스타터를 골라두고 마지막에 [시작하기]를 누르면 바로 적용합니다.</span>
                 </button>
                 <button
                   type="button"
-                  className="sub-card onboarding-choice"
+                  aria-pressed={selectedStart === 'cheatsheet'}
+                  className={`sub-card onboarding-choice ${selectedStart === 'cheatsheet' ? 'is-selected' : ''}`}
                   onClick={() => {
-                    store.setActiveView('cheatsheet');
+                    setSelectedStart('cheatsheet');
                     setStep(2);
                   }}
                 >
@@ -235,8 +251,8 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 </div>
                 <div style={{ display: 'grid', gap: 8 }}>
                   <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                    <strong>① 어디서나 Ctrl+V 또는 파일 드래그</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}>Mobalytics·Maxroll·poe.ninja·pobb.in 링크나 <code>.build</code> / <code>.filter</code> 파일을 창에 놓으면 자동으로 열립니다.</div>
+                    <strong>① 어디서나 파일 드래그 · Ctrl+V 붙여넣기</strong>
+                    <div style={{ color: 'var(--text-secondary)' }}><code>.build</code> · <code>.filter</code> 파일, PoB2 코드, 또는 해외 가이드 페이지 전체 복사(<code>Ctrl+A → Ctrl+C</code>)를 창에 붙여넣으면 바로 열립니다. (외부 URL 원클릭 불러오기는 데스크톱 앱 또는 파티 서버 로그인 시 지원)</div>
                   </div>
                   <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
                     <strong>② 게임 아이템 Ctrl+C → 시세·업그레이드 즉시 확인</strong>
@@ -256,7 +272,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
               <div>
                 <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>원하는 화면 복잡도를 골라 주세요</h3>
                 <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                  언제든 상단 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
+                  언제든 화면 오른쪽 위의 <strong>[간편 / 전문가]</strong> 버튼이나 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
                 </p>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
@@ -285,7 +301,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={finish}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => finish(false)}>
               건너뛰기
             </button>
             <div style={{ display: 'flex', gap: 8 }}>
@@ -299,7 +315,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   다음
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-sm" onClick={finish}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => finish(true)}>
                   시작하기
                 </button>
               )}

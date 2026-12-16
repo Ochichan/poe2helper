@@ -27,7 +27,7 @@ import {
   type MultiSlotBundleResult,
   type ParetoCandidateResult,
 } from '../engine/paretoGearOptimizer';
-import { verifyListingShortlist } from '../engine/listingVerification';
+import { buildIncompleteBuildShortlist, verifyListingShortlist } from '../engine/listingVerification';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -252,7 +252,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       setDraft('');
       setPriceAmount('');
       setErrorKo('');
-      store.pushToast('jade', 'AI 상점 장바구니에 저장', `${GEAR_SLOT_LABELS_KO[slotId]} · 실제 호가 ${convertedPrice.toLocaleString()} Ex`);
+      store.pushToast('jade', '장비 쇼핑 장바구니에 저장', `${GEAR_SLOT_LABELS_KO[slotId]} · 실제 호가 ${convertedPrice.toLocaleString()} 엑잘`);
     } catch (error) {
       setErrorKo(error instanceof Error ? error.message : '매물을 저장하지 못했습니다.');
     }
@@ -282,30 +282,15 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         // In 1.0 mode TS DPS is 0, so also seed shortlist from raw-stat partial combinations & single-slot picks.
         let shortlist = result.precisionShortlist;
         if (!completeBuild) {
-          const seenKeys = new Set<string>();
-          const seeded: typeof shortlist = [];
-          const pushCandidate = (picks: typeof shortlist[number]['picks'], costEx: number) => {
-            const key = picks.map((p) => `${p.slotId}:${p.listingId}`).sort().join('|');
-            if (seenKeys.has(key)) return;
-            seenKeys.add(key);
-            seeded.push({ picks, costEx, metrics: result.baseline });
-          };
-          pushCandidate([], 0);
-          for (const combo of partialCombinations ?? []) {
-            if (seeded.length >= 8) break;
-            pushCandidate(combo.picks, combo.costEx);
-          }
-          for (const item of prepared.listings) {
-            if (seeded.length >= 10) break;
-            if (item.priceEx <= budgetEx) {
-              pushCandidate([{ slotId: item.slotId, listingId: item.id }], item.priceEx);
-            }
-          }
-          for (const entry of shortlist) {
-            if (seeded.length >= 12) break;
-            pushCandidate(entry.picks, entry.costEx);
-          }
-          shortlist = seeded;
+          const preparedIds = new Set(prepared.listings.map((item) => item.id));
+          const preparedPriced = priced.filter((item) => preparedIds.has(item.id));
+          shortlist = buildIncompleteBuildShortlist({
+            preparedListings: prepared.listings,
+            partialCombinations: findPartialBudgetCombinations(store.pob2State, preparedPriced, { budgetEx, objective }),
+            originalShortlist: shortlist,
+            baseline: result.baseline,
+            budgetEx,
+          });
         }
         if (shortlist.length > 0) {
           const precise = await verifyListingShortlist(
@@ -370,8 +355,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
 
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
-    lastAutoOptimizeKey.current = autoOptimizeKey;
     if ((completeBuild || pobNativeAvailable) && budgetEx !== null && priced.length > 0) {
+      lastAutoOptimizeKey.current = autoOptimizeKey;
       void handleBudgetSearch();
     }
   }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);
