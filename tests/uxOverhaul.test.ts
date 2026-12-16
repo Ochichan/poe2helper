@@ -935,6 +935,10 @@ Spark - Arcane Tempo
     expect(normalizeDirectRawBuildUrl('https://gist.githubusercontent.com/user/0123456789abcdef/raw/deadbeef/gistfile1.txt')).not.toBeNull();
     expect(isAllowedPoe2SiteUrl('https://poe2.re/')).toBe(true);
     expect(isAllowedPoe2SiteUrl('https://docs.google.com/spreadsheets/d/abc123')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://docs.google.com/document/d/abc123')).toBe(true);
+    expect(isAllowedPoe2SiteUrl('https://docs.google.com/forms/d/e/phishing')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://www.auth.openai.com/')).toBe(false);
+    expect(isAllowedPoe2SiteUrl('https://www.poe2.poedb.tw/us/Spark')).toBe(true);
     expect(isAllowedPoe2SiteUrl('https://game.naver.com/lounge/Path_of_Exile_2')).toBe(true);
     expect(isAllowedPoe2SiteUrl('https://github.com/user/repo/blob/main/my.build')).toBe(true);
     expect(extractEmbeddedBuildLinks('Filter: https://github.com/NeverSinkDev/Filter/blob/main/Strict.filter')).toEqual([]);

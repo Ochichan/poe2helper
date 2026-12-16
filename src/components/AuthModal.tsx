@@ -4,7 +4,8 @@ import type { AppStore } from '../store/useAppStore';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
 
-function isUnconfiguredLocalDefault(url: string): boolean {
+function isUnconfiguredLocalDefault(url: string, isDesktop: boolean): boolean {
+  if (isDesktop) return false;
   const clean = url.trim().replace(/\/+$/, '');
   if (!/^https?:\/\/(127\.0\.0\.1|localhost):8787$/i.test(clean)) return false;
   if (typeof window !== 'undefined' && window.location.origin.replace(/\/+$/, '') === clean) return false;
@@ -38,13 +39,13 @@ export function AuthModal({ store }: AuthModalProps) {
 
   useEffect(() => {
     if (store.authModalOpen) {
-      const unconfigured = isUnconfiguredLocalDefault(store.serverUrl);
+      const unconfigured = isUnconfiguredLocalDefault(store.serverUrl, store.isDesktop);
       setServerInput(unconfigured ? '' : store.serverUrl);
       setServerSectionOpen(unconfigured || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
       setError(null);
       setPassword('');
     }
-  }, [store.authModalOpen, store.serverUrl]);
+  }, [store.authModalOpen, store.serverUrl, store.isDesktop]);
 
   if (!store.authModalOpen) return null;
 

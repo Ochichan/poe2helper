@@ -450,7 +450,16 @@ export async function runLocalBuildAuthoring(
   const hasGear = gearActions.length > 0;
   const hasBuildConfig = Object.keys(buildPatch).length > 0;
   const hasConcreteEdit = hasSkill || hasGear || hasBuildConfig || Boolean(configPatch);
+  const hasExplicitScalarField =
+    skillLevelMentioned ||
+    qualityMentioned ||
+    activeSkillMentioned ||
+    supportsExplicitIdMentioned ||
+    enemyLevelMentioned ||
+    enemyResistanceMentioned ||
+    enemyHitMentioned;
   const looksLikeAdviceQuery =
+    !hasExplicitScalarField &&
     /(?:추천|올려|올리|부족|어떻게|뭐\s*써|뭘\s*써|최적화|진단|개선)/.test(q) &&
     !/(?:Item Class:|Rarity:|아이템 종류:|희귀도:)/i.test(userText);
   if (!hasConcreteEdit && !wantsExport && looksLikeAdviceQuery) return null;

@@ -64,7 +64,12 @@ export function campaignPbStorageKey(league?: string): string {
 export function loadCampaignPbSplits(league?: string): CampaignPbByAct {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(campaignPbStorageKey(league));
+    const leagueKey = campaignPbStorageKey(league);
+    let raw = window.localStorage.getItem(leagueKey);
+    // Migrate/fallback from legacy global PB key when a league key has not been written or explicitly reset yet.
+    if (raw === null && leagueKey !== CAMPAIGN_PB_STORAGE_KEY) {
+      raw = window.localStorage.getItem(CAMPAIGN_PB_STORAGE_KEY);
+    }
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: CampaignPbByAct = {};
@@ -90,7 +95,13 @@ export function saveCampaignPbSplits(pb: CampaignPbByAct, league?: string): void
 export function resetCampaignPbSplits(league?: string): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(campaignPbStorageKey(league));
+    const leagueKey = campaignPbStorageKey(league);
+    if (leagueKey !== CAMPAIGN_PB_STORAGE_KEY) {
+      // Persist an explicit empty object so the league stays cleared instead of falling back to legacy global PBs.
+      window.localStorage.setItem(leagueKey, '{}');
+    } else {
+      window.localStorage.removeItem(leagueKey);
+    }
   } catch {
     // Private browsing: non-fatal.
   }

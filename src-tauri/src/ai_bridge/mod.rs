@@ -41,9 +41,11 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "mobalytics.gg",
     "www.mobalytics.gg",
     "app.mobalytics.gg",
+    "www.app.mobalytics.gg",
     "maxroll.gg",
     "www.maxroll.gg",
     "planners.maxroll.gg",
+    "www.planners.maxroll.gg",
     "poe.ninja",
     "www.poe.ninja",
     "poe2.ninja",
@@ -51,6 +53,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "poe2db.tw",
     "www.poe2db.tw",
     "poe2.poedb.tw",
+    "www.poe2.poedb.tw",
     "poe2scout.com",
     "www.poe2scout.com",
     "pobb.in",
@@ -72,6 +75,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "gist.githubusercontent.com",
     "raw.githubusercontent.com",
     "gist.github.com",
+    "www.gist.github.com",
     "poe-vault.com",
     "www.poe-vault.com",
     "icy-veins.com",
@@ -144,7 +148,6 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "discord.gg",
     "discord.com",
     "www.discord.com",
-    "docs.google.com",
     "notion.so",
     "www.notion.so",
     "notion.site",
@@ -405,6 +408,9 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
                 || lower_path.ends_with(".wlp2")
                 || lower_path.ends_with(".txt")
         };
+    let google_docs_sheet = clean_path
+        && host == "docs.google.com"
+        && (parsed.path().starts_with("/spreadsheets/") || parsed.path().starts_with("/document/"));
     let is_single_label_sub = |suffix: &str| {
         host.strip_suffix(suffix).is_some_and(|sub| {
             !sub.is_empty()
@@ -424,10 +430,10 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         && !github_releases
         && !github_build_file
         && !discord_attachment
+        && !google_docs_sheet
         && !tistory_host
         && !notion_site_host
         && !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str())
-        && !ALLOWED_EXTERNAL_HOSTS.contains(&bare_host)
     {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
     }
@@ -711,6 +717,9 @@ mod tests {
             validate_external_url("https://github.com/user/repo/blob/main/malware.exe").is_err()
         );
         assert!(validate_external_url("https://docs.google.com/spreadsheets/d/abc").is_ok());
+        assert!(validate_external_url("https://docs.google.com/document/d/abc").is_ok());
+        assert!(validate_external_url("https://docs.google.com/forms/d/e/phishing").is_err());
+        assert!(validate_external_url("https://www.auth.openai.com/").is_err());
         assert!(validate_external_url("https://www.notion.so/poe2-starter-guide").is_ok());
         assert!(validate_external_url("https://waggle.notion.site/PoE2-Guide").is_ok());
         assert!(validate_external_url("https://nested.sub.notion.site/PoE2-Guide").is_err());

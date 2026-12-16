@@ -25,7 +25,10 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
       const raf = window.requestAnimationFrame(() => {
         const container = drawerRef.current;
         if (!container) return;
-        const preferred = container.querySelector<HTMLElement>('textarea, input, button:not([disabled])');
+        const preferred =
+          container.querySelector<HTMLElement>('textarea:not([disabled])') ??
+          container.querySelector<HTMLElement>('input:not([disabled])') ??
+          container.querySelector<HTMLElement>('button:not([disabled])');
         if (preferred) preferred.focus();
         else container.focus();
       });

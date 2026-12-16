@@ -548,15 +548,19 @@ fn no_redirect_client() -> Result<&'static reqwest::Client, String> {
     Ok(CLIENT.get_or_init(|| client))
 }
 
+fn pobb_redirect_allows(previous_len: usize, target_url: &str) -> bool {
+    // reqwest's `attempt.previous()` includes the original request URL,
+    // so `previous_len <= 3` allows up to 3 redirect hops (matching `server/index.mjs`).
+    previous_len <= 3 && is_allowed_pobb_in_raw_url(target_url)
+}
+
 fn pobb_redirect_client() -> Result<&'static reqwest::Client, String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {
         return Ok(client);
     }
     let policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 3 {
-            attempt.stop()
-        } else if is_allowed_pobb_in_raw_url(attempt.url().as_str()) {
+        if pobb_redirect_allows(attempt.previous().len(), attempt.url().as_str()) {
             attempt.follow()
         } else {
             attempt.stop()
@@ -1386,6 +1390,16 @@ mod trade_allowlist_tests {
         assert!(is_allowed_trade_or_market_url(
             "https://pobb.in/abc123/raw",
             "GET"
+        ));
+
+        // 3-hop pobb.in redirect chain matches server/index.mjs (previous() includes initial URL).
+        assert!(super::pobb_redirect_allows(1, "https://pobb.in/hop1/raw"));
+        assert!(super::pobb_redirect_allows(2, "https://pobb.in/hop2/raw"));
+        assert!(super::pobb_redirect_allows(3, "https://pobb.in/hop3/raw"));
+        assert!(!super::pobb_redirect_allows(4, "https://pobb.in/hop4/raw"));
+        assert!(!super::pobb_redirect_allows(
+            1,
+            "https://evil.example.com/raw"
         ));
 
         // Must reject POST, non-raw, query strings, fragments, traversal, and spoofed hosts.

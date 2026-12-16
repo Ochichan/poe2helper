@@ -74,9 +74,11 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'mobalytics.gg',
   'www.mobalytics.gg',
   'app.mobalytics.gg',
+  'www.app.mobalytics.gg',
   'maxroll.gg',
   'www.maxroll.gg',
   'planners.maxroll.gg',
+  'www.planners.maxroll.gg',
   'poe.ninja',
   'www.poe.ninja',
   'poe2.ninja',
@@ -84,6 +86,7 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'poe2db.tw',
   'www.poe2db.tw',
   'poe2.poedb.tw',
+  'www.poe2.poedb.tw',
   'poe2scout.com',
   'www.poe2scout.com',
   'pobb.in',
@@ -105,6 +108,7 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'gist.githubusercontent.com',
   'raw.githubusercontent.com',
   'gist.github.com',
+  'www.gist.github.com',
   'poe-vault.com',
   'www.poe-vault.com',
   'icy-veins.com',
@@ -177,7 +181,6 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'discord.gg',
   'discord.com',
   'www.discord.com',
-  'docs.google.com',
   'notion.so',
   'www.notion.so',
   'notion.site',
@@ -255,8 +258,15 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
     ) {
       return true;
     }
+    if (
+      host === 'docs.google.com' &&
+      cleanPath &&
+      (parsed.pathname.startsWith('/spreadsheets/') || parsed.pathname.startsWith('/document/'))
+    ) {
+      return true;
+    }
     if (TISTORY_HOST_RE.test(host) || NOTION_SITE_HOST_RE.test(host)) return true;
-    return ALLOWED_POE2_SITE_HOSTS.has(host) || ALLOWED_POE2_SITE_HOSTS.has(bareHost);
+    return ALLOWED_POE2_SITE_HOSTS.has(host);
   } catch {
     return false;
   }
