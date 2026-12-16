@@ -1,13 +1,38 @@
-import { fetchGuidePage, isGuideAuthRequiredError } from './guidePage';
+import { fetchGuidePage, hasConfiguredSquadServer, isGuideAuthRequiredError } from './guidePage';
 import { fetchOfficialTradeApi, isTauriRuntime } from './nativeBridge';
 
 const POBB_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,48}$/;
 const SHARE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
+const MAXROLL_ID_RE = /^[A-Za-z0-9_-]{4,48}$/;
 const POB_SHORT_ID_RE = /^[A-Za-z0-9_-]{3,32}$/;
 const RENTRY_SLUG_RE = /^[A-Za-z0-9_-]{2,64}$/;
 const GIST_USER_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GIST_HEX_RE = /^[a-f0-9]{16,40}$/i;
-const GIST_RAW_FILE_RE = /\.(?:build|xml|filter|pob|wlp2|txt)$/i;
+const GIST_REV_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const GIST_RAW_FILE_RE = /^[A-Za-z0-9._-]{1,120}$/;
+const BANNED_GIST_EXT_RE =
+  /\.(?:exe|dll|so|dylib|dmg|pkg|msi|zip|tar|gz|tgz|bz2|xz|7z|rar|png|jpg|jpeg|gif|webp|bmp|ico|svg|pdf|mp4|mov|avi|mkv|mp3|wav|bin|apk|jar|wasm|iso|bat|cmd|scr|ps1|vbs)$/i;
+
+function isSafeGistRawFilename(name: string): boolean {
+  return (
+    GIST_RAW_FILE_RE.test(name) &&
+    !name.startsWith('.') &&
+    !name.endsWith('.') &&
+    !name.includes('..') &&
+    !BANNED_GIST_EXT_RE.test(name)
+  );
+}
+
+function isSafeGistRawTail(parts: string[]): boolean {
+  if (parts.length === 3) return true;
+  if (parts.length === 4) {
+    return GIST_HEX_RE.test(parts[3]) || isSafeGistRawFilename(parts[3]);
+  }
+  if (parts.length === 5) {
+    return GIST_REV_RE.test(parts[3]) && isSafeGistRawFilename(parts[4]);
+  }
+  return false;
+}
 
 const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'poeplanner.com',
@@ -42,6 +67,7 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'gist.githubusercontent.com',
   'inven.co.kr',
   'poe2.inven.co.kr',
+  'webzine.inven.co.kr',
   'dcinside.com',
   'gall.dcinside.com',
   'mini.dcinside.com',
@@ -51,6 +77,8 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'cafe.naver.com',
   'blog.naver.com',
   'game.naver.com',
+  'post.naver.com',
+  'cafe.daum.net',
   'youtube.com',
   'youtu.be',
   'twitch.tv',
@@ -60,17 +88,32 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'ch.sooplive.co.kr',
   'vod.sooplive.co.kr',
   'play.sooplive.co.kr',
+  'sooplive.com',
+  'ch.sooplive.com',
+  'vod.sooplive.com',
+  'play.sooplive.com',
   'discord.com',
   'discord.gg',
   'cdn.discordapp.com',
   'media.discordapp.net',
   'docs.google.com',
+  'google.com',
+  'google.co.kr',
   'notion.so',
   'notion.site',
   'trello.com',
   'poe2.re',
   'poe.game.daum.net',
   'pathofexile.com',
+  'kr.pathofexile.com',
+  'jp.pathofexile.com',
+  'tw.pathofexile.com',
+  'de.pathofexile.com',
+  'fr.pathofexile.com',
+  'ru.pathofexile.com',
+  'br.pathofexile.com',
+  'es.pathofexile.com',
+  'th.pathofexile.com',
   'pathofexile2.com',
   'poe.kakaogames.com',
   'poe2.kakaogames.com',
@@ -83,6 +126,13 @@ const EXTERNAL_NON_SHARE_HOSTS = new Set([
   'twitter.com',
   'bilibili.com',
   'b23.tv',
+  'bit.ly',
+  'tinyurl.com',
+  't.co',
+  'linktr.ee',
+  'naver.me',
+  'han.gl',
+  'url.kr',
 ]);
 
 /**
@@ -206,14 +256,26 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     }
   }
 
-  if (host === 'poe2.ninja' && parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
-    const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
-    if (id && POB_SHORT_ID_RE.test(id)) {
-      return {
-        rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
-        fallbackUrl: `https://poe2.ninja/pob/${id}`,
-        sourceLabel: 'poe2.ninja PoB 링크',
-      };
+  if (host === 'poe2.ninja') {
+    if (parts[0].toLowerCase() === 'pob' && parts.length >= 2) {
+      const id = parts[1].toLowerCase() === 'raw' ? parts[2] : parts[1];
+      if (id && POB_SHORT_ID_RE.test(id)) {
+        return {
+          rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
+          fallbackUrl: `https://poe2.ninja/pob/${id}`,
+          sourceLabel: 'poe2.ninja PoB 링크',
+        };
+      }
+    }
+    if (parts[0].toLowerCase() === 'poe2' && parts[1]?.toLowerCase() === 'pob' && parts.length >= 3) {
+      const id = parts[2].toLowerCase() === 'raw' ? parts[3] : parts[2];
+      if (id && POB_SHORT_ID_RE.test(id)) {
+        return {
+          rawUrl: `https://poe.ninja/poe2/pob/raw/${id}`,
+          fallbackUrl: `https://poe2.ninja/poe2/pob/${id}`,
+          sourceLabel: 'poe2.ninja PoB 링크',
+        };
+      }
     }
   }
 
@@ -225,7 +287,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
       const isApiPob =
         parts[offset + 1]?.toLowerCase() === 'api' && parts[offset + 2]?.toLowerCase() === 'pob';
       const id = isDirectPob ? parts[offset + 2] : isApiPob ? parts[offset + 3] : undefined;
-      if (id && SHARE_ID_RE.test(id)) {
+      if (id && MAXROLL_ID_RE.test(id)) {
         return {
           rawUrl: `https://maxroll.gg/poe2/api/pob/${id}`,
           fallbackUrl: `https://maxroll.gg/poe2/pob/${id}`,
@@ -286,7 +348,11 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
-  if (host === 'pobarchives.com' && parts.length >= 2 && parts.length <= 3 && /^(?:build|builds)$/i.test(parts[0])) {
+  if (
+    host === 'pobarchives.com' &&
+    ((parts.length >= 2 && parts.length <= 3 && /^(?:build|builds)$/i.test(parts[0])) ||
+      (parts.length >= 2 && parts.length <= 4 && parts[0].toLowerCase() === 'poe2'))
+  ) {
     return {
       rawUrl: `https://pobarchives.com/${parts.join('/')}`,
       sourceLabel: 'PoB Archives 링크',
@@ -310,10 +376,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     parts.length >= 2 &&
     GIST_USER_RE.test(parts[0]) &&
     GIST_HEX_RE.test(parts[1]) &&
-    (parts.length === 2 ||
-      (parts.length === 3 && parts[2].toLowerCase() === 'raw') ||
-      (parts.length === 4 && parts[2].toLowerCase() === 'raw' && GIST_HEX_RE.test(parts[3])) ||
-      (parts.length >= 4 && parts[2].toLowerCase() === 'raw' && GIST_RAW_FILE_RE.test(parts[parts.length - 1])))
+    (parts.length === 2 || (parts[2].toLowerCase() === 'raw' && isSafeGistRawTail(parts)))
   ) {
     const rawSuffix =
       parts.length >= 3 && parts[2].toLowerCase() === 'raw' ? parts.slice(2).join('/') : 'raw';
@@ -329,9 +392,7 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     GIST_USER_RE.test(parts[0]) &&
     GIST_HEX_RE.test(parts[1]) &&
     parts[2].toLowerCase() === 'raw' &&
-    (parts.length === 3 ||
-      (parts.length === 4 && GIST_HEX_RE.test(parts[3])) ||
-      GIST_RAW_FILE_RE.test(parts[parts.length - 1]))
+    isSafeGistRawTail(parts)
   ) {
     return {
       rawUrl: `https://gist.githubusercontent.com/${parts.join('/')}`,
@@ -352,6 +413,20 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
     };
   }
 
+  // Support GitHub Release asset downloads for .filter and .build files
+  if (
+    host === 'github.com' &&
+    parts.length >= 6 &&
+    parts[2].toLowerCase() === 'releases' &&
+    parts[3].toLowerCase() === 'download' &&
+    /\.(?:filter|build)$/i.test(parts[parts.length - 1])
+  ) {
+    return {
+      rawUrl: `https://github.com/${parts.join('/')}`,
+      sourceLabel: 'GitHub 릴리스 파일',
+    };
+  }
+
   if (
     host === 'raw.githubusercontent.com' &&
     parts.length >= 4 &&
@@ -366,19 +441,110 @@ export function normalizeDirectRawBuildUrl(input: string): DirectRawBuildTarget 
   return null;
 }
 
-/** Extracts an embedded PoB2 base64 code or XML from an HTML page returned by PoB-sharing hosts. */
-export function extractCodeFromFetchedPayload(body: string): string {
+function isBuildOrPlannerJsonObject(obj: Record<string, unknown>): boolean {
+  if (
+    'passives' in obj ||
+    'skills' in obj ||
+    'level_intervals' in obj ||
+    'inventory_slots' in obj ||
+    'ascendancy' in obj ||
+    ('character' in obj && Boolean(obj.character) && typeof obj.character === 'object') ||
+    ('equipment' in obj && Array.isArray(obj.equipment)) ||
+    ('profiles' in obj && Array.isArray(obj.profiles))
+  ) {
+    return true;
+  }
+  const dataVal = obj.data;
+  if (dataVal && typeof dataVal === 'object' && !Array.isArray(dataVal)) {
+    const inner = dataVal as Record<string, unknown>;
+    if (
+      'profiles' in inner ||
+      'passives' in inner ||
+      'passiveSelection' in inner ||
+      'skills' in inner ||
+      'level_intervals' in inner ||
+      'inventory_slots' in inner ||
+      'ascendancy' in inner
+    ) {
+      return true;
+    }
+  } else if (typeof dataVal === 'string' && dataVal.trim().startsWith('{')) {
+    try {
+      const inner = JSON.parse(dataVal) as unknown;
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        return isBuildOrPlannerJsonObject(inner as Record<string, unknown>);
+      }
+    } catch {
+      // Ignore malformed nested data string.
+    }
+  }
+  return false;
+}
+
+function isLineWrappedPobBase64(text: string, minLength: number): string | null {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length === 0) return null;
+  if (!lines.every((line) => /^[A-Za-z0-9+/_-]+=*$/.test(line))) return null;
+  const compact = lines.join('');
+  if (compact.length < minLength) return null;
+  if (!/^(?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) return null;
+  return compact;
+}
+
+/** Extracts an embedded PoB2 base64 code, WLP2 code, XML, or build JSON from a fetched payload. */
+export function extractCodeFromFetchedPayload(body: string, depth = 0): string {
   const trimmed = body.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return '';
-  if (/^(?:<PathOfBuilding|<\?xml|WLP2:|\{)/i.test(trimmed)) return trimmed;
-  if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(trimmed) && !/<html|<body/i.test(trimmed)) {
-    return trimmed.replace(/\s+/g, '');
+  const xmlProbe = trimmed.replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
+  if (/^(?:<PathOfBuilding|<\?xml)/i.test(xmlProbe)) return xmlProbe;
+  if (/^WLP2:/i.test(trimmed)) return `WLP2:${trimmed.slice(5)}`;
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      try {
+        parsed = JSON.parse(trimmed.replace(/,\s*([}\]])/g, '$1'));
+      } catch {
+        parsed = null;
+      }
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = parsed as Record<string, unknown>;
+      if (isBuildOrPlannerJsonObject(rec)) return trimmed;
+      if (depth < 2) {
+        for (const key of ['code', 'pob', 'pob2', 'xml', 'export', 'data'] as const) {
+          const val = rec[key];
+          if (typeof val !== 'string') continue;
+          const candidate = val.trim();
+          if (candidate.length <= 20) continue;
+          const innerXml = candidate.replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
+          const looksLikeCodeOrXml =
+            /^(?:<PathOfBuilding|<\?xml|WLP2:)/i.test(innerXml) ||
+            Boolean(isLineWrappedPobBase64(candidate, 21));
+          if (looksLikeCodeOrXml) {
+            const unwrapped = extractCodeFromFetchedPayload(candidate, depth + 1);
+            if (unwrapped) return unwrapped;
+          }
+        }
+      }
+      return '';
+    }
+    return '';
   }
-  const textareaMatch = /<textarea[^>]*>([\s\S]{48,}?)<\/textarea>/i.exec(trimmed);
+  const pureBase64 = isLineWrappedPobBase64(trimmed, 48);
+  if (pureBase64 && !/<html|<body/i.test(trimmed)) {
+    return pureBase64;
+  }
+  const textareaMatch = /<textarea[^>]*>([\s\S]{30,}?)<\/textarea>/i.exec(trimmed);
   if (textareaMatch?.[1]) {
     const inner = textareaMatch[1].trim();
-    if (/^[A-Za-z0-9+/_=\s-]{48,}$/.test(inner)) return inner.replace(/\s+/g, '');
+    if (/^(?:WLP2:|<PathOfBuilding|<\?xml)/i.test(inner)) return inner;
+    const textareaBase64 = isLineWrappedPobBase64(inner, 48);
+    if (textareaBase64) return textareaBase64;
   }
+  const wlp2Token = /(?<![A-Za-z0-9+/_=-])(WLP2:[A-Za-z0-9+/_=-]{30,})(?![A-Za-z0-9+/_=-])/i.exec(trimmed);
+  if (wlp2Token?.[1]) return `WLP2:${wlp2Token[1].slice(5)}`;
   const pobToken = /(?<![A-Za-z0-9+/_=-])((?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{60,}={0,2})(?![A-Za-z0-9+/_=-])/.exec(trimmed);
   if (pobToken?.[1]) return pobToken[1];
   if (/^<!doctype\s+html|^<html\b/i.test(trimmed)) return '';
@@ -391,7 +557,7 @@ export interface ParsedPublicShareUrl {
 }
 
 /**
- * Parses a Wraeclast Ledger public short share link (`https://<host>/b/<id>`, `/b/<id>`, or `wraeclast://open?share=<id>`).
+ * Parses a Wraeclast Ledger public short share link (`https://<host>/b/<id>`, `https://<host>/?share=<id>`, `/b/<id>`, or `wraeclast://open?share=<id>`).
  */
 export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): ParsedPublicShareUrl | null {
   const trimmed = input.trim();
@@ -412,14 +578,17 @@ export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): 
   }
 
   if (!/^https?:\/\//i.test(trimmed)) return null;
-  if (/(?:^|\/)\.\.(?:\/|$)|[%\s\\]/.test(trimmed)) return null;
+  if (/[\s\\]/.test(trimmed)) return null;
+  const pathPart = trimmed.split('#')[0].split('?')[0];
+  if (/(?:^|\/)\.\.(?:\/|$)|%/.test(pathPart)) return null;
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
     return null;
   }
-  const normalizedHost = parsed.hostname.toLowerCase().replace(/^(?:www|m|old)\./, '');
+  if (parsed.username || parsed.password) return null;
+  const normalizedHost = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, '');
   if (
     EXTERNAL_NON_SHARE_HOSTS.has(normalizedHost) ||
     normalizedHost.endsWith('.tistory.com') ||
@@ -430,6 +599,12 @@ export function parsePublicShareUrl(input: string, fallbackServerUrl?: string): 
   const parts = parsed.pathname.split('/').filter(Boolean);
   if (parts.length === 2 && parts[0] === 'b' && SHARE_ID_RE.test(parts[1])) {
     return { origin: parsed.origin, shareId: parts[1] };
+  }
+  if (parts.length === 0) {
+    const shareParam = parsed.searchParams.get('share')?.trim() ?? '';
+    if (SHARE_ID_RE.test(shareParam)) {
+      return { origin: parsed.origin, shareId: shareParam };
+    }
   }
   return null;
 }
@@ -489,7 +664,7 @@ export async function resolveBuildImportInput(
       }
 
       const base = (serverUrl || '').replace(/\/+$/, '');
-      if (!base) {
+      if (!base || !hasConfiguredSquadServer(base)) {
         return {
           ok: false,
           error: '웹 미리보기에서는 pobb.in 원문 코드를 복사해 붙여넣거나 데스크톱 앱을 사용해 주세요.',

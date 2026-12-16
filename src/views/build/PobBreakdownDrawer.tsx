@@ -189,7 +189,10 @@ export function PobBreakdownDrawer({ store, target, calcContext, pinSkill, onClo
               const pin = {
                 title: target.titleKo,
                 mode: calcContext?.mode ?? 'EFFECTIVE',
-                target: target.kind === 'stat' ? {stat:target.stat} : {...target.coordinate,...pinSkill!},
+                target:
+                  target.kind === 'stat'
+                    ? { stat: target.stat, ...(statActor ? { actor: statActor } : {}) }
+                    : { ...target.coordinate, ...pinSkill! },
               };
               const ok = savePins([pin,...loadPins().filter(p=>JSON.stringify(p)!==JSON.stringify(pin))]);
               store.pushToast(ok ? 'jade' : 'crimson', ok ? '계산 근거 고정' : '고정 실패', ok ? '비교 탭에서 최근 8개 항목을 양쪽 빌드로 계산할 수 있습니다.' : '저장 공간을 확인하세요.');

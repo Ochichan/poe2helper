@@ -38,6 +38,15 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "poe.kakaogames.com",
     "www.pathofexile.com",
     "pathofexile.com",
+    "kr.pathofexile.com",
+    "jp.pathofexile.com",
+    "tw.pathofexile.com",
+    "de.pathofexile.com",
+    "fr.pathofexile.com",
+    "ru.pathofexile.com",
+    "br.pathofexile.com",
+    "es.pathofexile.com",
+    "th.pathofexile.com",
     "mobalytics.gg",
     "www.mobalytics.gg",
     "app.mobalytics.gg",
@@ -109,6 +118,10 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.poe.kakaogames.com",
     "poe2.inven.co.kr",
     "www.poe2.inven.co.kr",
+    "m.poe2.inven.co.kr",
+    "webzine.inven.co.kr",
+    "www.webzine.inven.co.kr",
+    "m.webzine.inven.co.kr",
     "inven.co.kr",
     "www.inven.co.kr",
     "m.inven.co.kr",
@@ -133,6 +146,10 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "m.blog.naver.com",
     "game.naver.com",
     "m.game.naver.com",
+    "post.naver.com",
+    "m.post.naver.com",
+    "cafe.daum.net",
+    "m.cafe.daum.net",
     "chzzk.naver.com",
     "m.chzzk.naver.com",
     "sooplive.co.kr",
@@ -141,6 +158,12 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "ch.sooplive.co.kr",
     "vod.sooplive.co.kr",
     "play.sooplive.co.kr",
+    "sooplive.com",
+    "www.sooplive.com",
+    "m.sooplive.com",
+    "ch.sooplive.com",
+    "vod.sooplive.com",
+    "play.sooplive.com",
     "www.twitch.tv",
     "twitch.tv",
     "m.twitch.tv",
@@ -161,6 +184,16 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "youtube.com",
     "m.youtube.com",
     "youtu.be",
+    "x.com",
+    "www.x.com",
+    "mobile.x.com",
+    "twitter.com",
+    "www.twitter.com",
+    "mobile.twitter.com",
+    "bilibili.com",
+    "www.bilibili.com",
+    "m.bilibili.com",
+    "b23.tv",
 ];
 
 pub struct AiBridgeState {
@@ -368,12 +401,15 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
             || parsed.path().starts_with("/trade2/"));
     let account_profile = poe2_official_host
         && (parsed.path() == "/account" || parsed.path().starts_with("/account/"));
-    let raw_lower = raw.to_ascii_lowercase();
-    let clean_path = !raw.contains("..")
-        && !raw.contains('\\')
-        && !raw_lower.contains("%2e")
-        && !raw_lower.contains("%2f")
-        && !raw_lower.contains("%5c");
+    let raw_path_slice = raw.split(['?', '#']).next().unwrap_or(raw);
+    let raw_path_lower = raw_path_slice.to_ascii_lowercase();
+    let clean_path = !raw_path_slice.contains("..")
+        && !raw_path_slice.contains('\\')
+        && !raw_path_lower.contains("%2e")
+        && !raw_path_lower.contains("%2f")
+        && !raw_path_lower.contains("%5c")
+        && !parsed.path().contains("..")
+        && !parsed.path().contains('\\');
     let github_releases = clean_path
         && ((host == "github.com"
             && (parsed.path() == "/Ochichan/poe2helper/releases"
@@ -386,17 +422,24 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
     let github_segments: Vec<&str> = parsed.path().split('/').filter(|s| !s.is_empty()).collect();
     let github_build_file = clean_path
         && bare_host == "github.com"
-        && github_segments.len() >= 5
-        && (github_segments[2].eq_ignore_ascii_case("blob")
-            || github_segments[2].eq_ignore_ascii_case("raw"))
-        && github_segments.last().is_some_and(|last| {
-            let lower = last.to_ascii_lowercase();
-            lower.ends_with(".build")
-                || lower.ends_with(".filter")
-                || lower.ends_with(".xml")
-                || lower.ends_with(".pob")
-                || lower.ends_with(".wlp2")
-        });
+        && ((github_segments.len() >= 5
+            && (github_segments[2].eq_ignore_ascii_case("blob")
+                || github_segments[2].eq_ignore_ascii_case("raw"))
+            && github_segments.last().is_some_and(|last| {
+                let lower = last.to_ascii_lowercase();
+                lower.ends_with(".build")
+                    || lower.ends_with(".filter")
+                    || lower.ends_with(".xml")
+                    || lower.ends_with(".pob")
+                    || lower.ends_with(".wlp2")
+            }))
+            || (github_segments.len() >= 6
+                && github_segments[2].eq_ignore_ascii_case("releases")
+                && github_segments[3].eq_ignore_ascii_case("download")
+                && github_segments.last().is_some_and(|last| {
+                    let lower = last.to_ascii_lowercase();
+                    lower.ends_with(".build") || lower.ends_with(".filter")
+                })));
     let discord_attachment = clean_path
         && matches!(host.as_str(), "cdn.discordapp.com" | "media.discordapp.net")
         && parsed.path().starts_with("/attachments/")
@@ -741,6 +784,28 @@ mod tests {
             validate_external_url("https://cdn.discordapp.com/attachments/1/2/payload.exe")
                 .is_err()
         );
+        // v8: encoded query params do not trip clean_path; x/twitter/bilibili/inven/localized forum/github release parity
+        assert!(validate_external_url(
+            "https://cdn.discordapp.com/attachments/1/2/my.build?ex=abc&hm=123%2F456"
+        )
+        .is_ok());
+        assert!(validate_external_url(
+            "https://docs.google.com/spreadsheets/d/abc/edit?usp=sharing&ref=%2Fhome"
+        )
+        .is_ok());
+        assert!(validate_external_url("https://x.com/waggle/status/12345").is_ok());
+        assert!(validate_external_url("https://mobile.twitter.com/waggle/status/12345").is_ok());
+        assert!(validate_external_url("https://www.bilibili.com/video/BV1xx").is_ok());
+        assert!(validate_external_url("https://b23.tv/abc123").is_ok());
+        assert!(validate_external_url("https://m.poe2.inven.co.kr/board/poe2/6255/1234").is_ok());
+        assert!(validate_external_url("https://webzine.inven.co.kr/board/poe2/6255/1234").is_ok());
+        assert!(
+            validate_external_url("https://kr.pathofexile.com/forum/view-thread/3612345").is_ok()
+        );
+        assert!(validate_external_url(
+            "https://github.com/NeverSinkDev/Filter/releases/download/v1.0/strict.filter"
+        )
+        .is_ok());
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
         assert!(validate_external_url("javascript:alert(1)").is_err());
         assert!(validate_external_url("https://evil.example.com/phish").is_err());

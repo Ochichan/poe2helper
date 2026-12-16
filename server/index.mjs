@@ -559,7 +559,29 @@ async function readResponseWithByteLimit(resp, maxBytes) {
   return Buffer.concat(chunks, total);
 }
 
-const KOREAN_LEGACY_CHARSETS = new Set(['euc-kr', 'cp949', 'ks_c_5601-1987', 'ms949', 'x-windows-949']);
+const KOREAN_LEGACY_CHARSETS = new Set([
+  'euc-kr',
+  'cp949',
+  'ks_c_5601-1987',
+  'ks_c_5601-1989',
+  'ms949',
+  'x-windows-949',
+  'windows-949',
+  'ksc5601',
+  'ksc_5601',
+  'korean',
+  'cseuckr',
+]);
+
+const UTF8_CHARSETS = new Set(['utf-8', 'utf8', 'unicode-1-1-utf-8']);
+
+function countReplacementChars(text) {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 0xfffd) count += 1;
+  }
+  return count;
+}
 
 function decodeResponseBytes(buf, contentType) {
   if (buf.length >= 2) {
@@ -591,10 +613,32 @@ function decodeResponseBytes(buf, contentType) {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(buf);
   } catch {
+    const utf8Lossy = new TextDecoder('utf-8').decode(buf);
+    const utf8Repl = countReplacementChars(utf8Lossy);
+    if (UTF8_CHARSETS.has(declared)) {
+      const massiveUtf8Failure =
+        (utf8Repl >= 8 && (utf8Repl * 20 >= utf8Lossy.length || utf8Repl >= 32)) ||
+        (utf8Repl >= 4 && utf8Repl * 4 >= utf8Lossy.length);
+      if (massiveUtf8Failure) {
+        try {
+          return new TextDecoder('euc-kr', { fatal: true }).decode(buf);
+        } catch {
+          // Keep declared UTF-8 decoding when fatal EUC-KR also fails.
+        }
+      }
+      return utf8Lossy;
+    }
     try {
-      return new TextDecoder('euc-kr').decode(buf);
+      return new TextDecoder('euc-kr', { fatal: true }).decode(buf);
     } catch {
-      return new TextDecoder('utf-8').decode(buf);
+      // Compare non-fatal replacement counts before switching away from UTF-8.
+    }
+    try {
+      const eucLossy = new TextDecoder('euc-kr').decode(buf);
+      const eucRepl = countReplacementChars(eucLossy);
+      return eucRepl < utf8Repl ? eucLossy : utf8Lossy;
+    } catch {
+      return utf8Lossy;
     }
   }
 }
@@ -627,7 +671,43 @@ const SHORT_ID_SEG = /^[A-Za-z0-9_-]{3,32}$/;
 const RENTRY_SLUG_SEG = /^[A-Za-z0-9_-]{2,64}$/;
 const GIST_USER_SEG = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const GIST_HEX_SEG = /^[a-f0-9]{16,40}$/i;
-const GIST_RAW_FILE_RE = /\.(?:build|xml|filter|pob|wlp2|txt)$/i;
+const GIST_REV_SEG = /^[A-Za-z0-9_-]{1,64}$/;
+const GIST_RAW_FILE_RE = /^[A-Za-z0-9._-]{1,120}$/;
+const BANNED_GIST_EXT_RE =
+  /\.(?:exe|dll|so|dylib|dmg|pkg|msi|zip|tar|gz|tgz|bz2|xz|7z|rar|png|jpg|jpeg|gif|webp|bmp|ico|svg|pdf|mp4|mov|avi|mkv|mp3|wav|bin|apk|jar|wasm|iso|bat|cmd|scr|ps1|vbs)$/i;
+const LOCALIZED_POE_FORUM_HOSTS = new Set([
+  'pathofexile.com',
+  'kr.pathofexile.com',
+  'jp.pathofexile.com',
+  'tw.pathofexile.com',
+  'de.pathofexile.com',
+  'fr.pathofexile.com',
+  'ru.pathofexile.com',
+  'br.pathofexile.com',
+  'es.pathofexile.com',
+  'th.pathofexile.com',
+]);
+
+function isSafeGistRawFilename(name) {
+  return (
+    GIST_RAW_FILE_RE.test(name) &&
+    !name.startsWith('.') &&
+    !name.endsWith('.') &&
+    !name.includes('..') &&
+    !BANNED_GIST_EXT_RE.test(name)
+  );
+}
+
+function isSafeGistRawTail(segs) {
+  if (segs.length === 3) return true;
+  if (segs.length === 4) {
+    return GIST_HEX_SEG.test(segs[3]) || isSafeGistRawFilename(segs[3]);
+  }
+  if (segs.length === 5) {
+    return GIST_REV_SEG.test(segs[3]) && isSafeGistRawFilename(segs[4]);
+  }
+  return false;
+}
 
 function canonicalMobalyticsFallbackUrl(raw) {
   try {
@@ -676,7 +756,9 @@ function normalizeExternalImportUrl(raw) {
     allowed = (f === 'poe2' || f === 'pob') && segs.length >= 2;
     keepQuery = f === 'poe2' && s === 'api';
   } else if (host === 'poe2.ninja') {
-    allowed = ['builds', 'pob'].includes(f) && segs.length >= 2;
+    allowed =
+      (['builds', 'pob'].includes(f) && segs.length >= 2) ||
+      (f === 'poe2' && ['builds', 'pob'].includes(s) && segs.length >= 3);
   } else if (host === 'pobb.in') {
     const segOk = (seg) => /^[A-Za-z0-9_.-]{1,48}$/.test(seg) && !seg.startsWith('.') && !seg.endsWith('.') && !seg.includes('..');
     if (segs.length === 1 && segOk(segs[0])) {
@@ -699,7 +781,9 @@ function normalizeExternalImportUrl(raw) {
   } else if (host === 'pob.party') {
     allowed = (f === 'share' || f === 'raw') && segs.length === 2 && SHORT_ID_SEG.test(segs[1]);
   } else if (host === 'pobarchives.com') {
-    allowed = (f === 'build' || f === 'builds') && segs.length >= 2 && segs.length <= 3;
+    allowed =
+      ((f === 'build' || f === 'builds') && segs.length >= 2 && segs.length <= 3) ||
+      (f === 'poe2' && segs.length >= 2 && segs.length <= 4);
   } else if (host === 'pob.cool') {
     allowed = (segs.length === 1 && SHORT_ID_SEG.test(segs[0])) ||
       (segs.length === 2 && /^(?:poe2|raw|pob)$/i.test(f) && SHORT_ID_SEG.test(segs[1]));
@@ -718,25 +802,20 @@ function normalizeExternalImportUrl(raw) {
     if (validGistId && (segs.length === 2 || (segs.length === 3 && segs[2].toLowerCase() === 'raw'))) {
       return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/raw`;
     }
-    if (
-      validGistId &&
-      segs.length >= 4 &&
-      segs[2].toLowerCase() === 'raw' &&
-      ((segs.length === 4 && GIST_HEX_SEG.test(segs[3])) || GIST_RAW_FILE_RE.test(segs[segs.length - 1]))
-    ) {
+    if (validGistId && segs.length >= 4 && segs[2].toLowerCase() === 'raw' && isSafeGistRawTail(segs)) {
       return `https://gist.githubusercontent.com/${segs[0]}/${segs[1]}/${segs.slice(2).join('/')}`;
     }
   } else if (host === 'gist.githubusercontent.com') {
     const validGistId = GIST_USER_SEG.test(segs[0]) && GIST_HEX_SEG.test(segs[1] ?? '');
-    const isLatestRaw = segs.length === 3 && segs[2].toLowerCase() === 'raw';
-    const isRevOnlyRaw = segs.length === 4 && segs[2].toLowerCase() === 'raw' && GIST_HEX_SEG.test(segs[3]);
-    const isTypedFileRaw =
-      segs.length >= 4 &&
-      segs[2].toLowerCase() === 'raw' &&
-      GIST_RAW_FILE_RE.test(segs[segs.length - 1]);
-    allowed = validGistId && (isLatestRaw || isRevOnlyRaw || isTypedFileRaw);
+    allowed = validGistId && segs.length >= 3 && segs[2].toLowerCase() === 'raw' && isSafeGistRawTail(segs);
   } else if (host === 'raw.githubusercontent.com') {
     allowed = segs.length >= 4 && /\.(?:build|xml|filter|pob|wlp2)$/i.test(segs[segs.length - 1]);
+  } else if (host === 'github.com') {
+    allowed =
+      segs.length >= 6 &&
+      segs[2].toLowerCase() === 'releases' &&
+      segs[3].toLowerCase() === 'download' &&
+      /\.(?:filter|build)$/i.test(segs[segs.length - 1]);
   } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     allowed = segs.length >= 2 && (LOCALE_SEG_CI.test(segs[0]) || f === 'builds' || f === 'passive-skill-tree');
   } else if (host === 'poe2wiki.net') {
@@ -745,18 +824,29 @@ function normalizeExternalImportUrl(raw) {
     allowed = f === 'poe2' && segs.length >= 2;
   } else if (host === 'icy-veins.com') {
     allowed = f === 'poe-2' && segs.length >= 2;
-  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net' || host === 'poe2build.com' || host === 'poe2.app') {
+  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net' || host === 'poe2build.com') {
     allowed = (f === 'builds' || f === 'build') && segs.length >= 2;
+  } else if (host === 'poe2.app') {
+    allowed = (f === 'builds' || f === 'build' || f === 'planner') && segs.length >= 2;
   } else if (host === 'poeplanner.com') {
     allowed = (f === 'poe2' || f === 'b') && segs.length >= 2;
   } else if (host === 'pathofexile2.wiki.fextralife.com') {
     allowed = segs.length === 1 && /build/i.test(segs[0]);
-  } else if (host === 'poe2.inven.co.kr') {
-    allowed = (f === 'dataninfo' || f === 'board') && segs.length >= 2;
+  } else if (host === 'poe2.inven.co.kr' || host === 'm.poe2.inven.co.kr') {
+    allowed = (f === 'dataninfo' && segs.length >= 2) || (f === 'board' && s === 'poe2' && segs.length >= 4);
     keepQuery = f === 'dataninfo';
-  } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
+  } else if (
+    host === 'inven.co.kr' ||
+    host === 'm.inven.co.kr' ||
+    host === 'webzine.inven.co.kr' ||
+    host === 'm.webzine.inven.co.kr'
+  ) {
     allowed = f === 'board' && s === 'poe2' && segs.length >= 4;
-  } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
+  } else if (host === 'poe.game.daum.net') {
+    if (f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2])) {
+      return `https://poe.kakaogames.com${parsed.pathname}`;
+    }
+  } else if (LOCALIZED_POE_FORUM_HOSTS.has(host) || host === 'poe.kakaogames.com') {
     allowed = f === 'forum' && s === 'view-thread' && segs.length >= 3 && /^\d+$/.test(segs[2]);
   } else if (host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') {
     allowed = f === 'community' && s === 'post' && segs.length === 3 && /^\d+$/.test(segs[2]);

@@ -193,7 +193,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
       query.type = item.baseType;
     }
     if (item && item.itemLevel >= 65) {
-      query.filters = { type_filters: { filters: { ilvl: { min: Math.max(1, item.itemLevel - 3) } } } };
+      query.filters = { misc_filters: { filters: { ilvl: { min: Math.max(1, item.itemLevel - 3) } } } };
     }
     const qParam = encodeURIComponent(JSON.stringify({ query }));
     const url = `https://poe2.kakaogames.com/trade/search/poe2/${encodeURIComponent(store.selectedLeague)}?q=${qParam}`;

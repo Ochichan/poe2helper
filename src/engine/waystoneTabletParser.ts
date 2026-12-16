@@ -83,13 +83,14 @@ export function parseWaystoneOrTablet(
   const name = headerLines.join(' · ') || (kind === 'tablet' ? 'Precursor Tablet' : 'Waystone');
 
   const tierMatch =
-    trimmed.match(/^(?:Waystone Tier|경로석 티어):\s*(\d+)/mi) ??
+    trimmed.match(/^(?:Waystone Tier|경로석\s*(?:티어|등급)):\s*(\d+)/mi) ??
     trimmed.match(/Waystone\s*\(Tier\s*(\d+)\)/i) ??
-    trimmed.match(/경로석\s*\((\d+)티어\)/i);
+    trimmed.match(/경로석\s*\((\d+)\s*(?:티어|등급)\)/i);
   const tier = tierMatch ? Number(tierMatch[1]) : null;
 
   const usesMatch =
     trimmed.match(/(\d+)\s+Maps?\s+in\s+Range/i) ??
+    trimmed.match(/(\d+)\s+uses?\s+remaining/i) ??
     trimmed.match(/Remaining Uses:\s*(\d+)/i) ??
     trimmed.match(/범위 내 지도\s*(\d+)개/i) ??
     trimmed.match(/남은 사용 횟수:\s*(\d+)/i);
@@ -127,7 +128,7 @@ export function parseWaystoneOrTablet(
     .filter(
       (l) =>
         l.length > 3 &&
-        !/^(?:Item Level|아이템 레벨|Waystone Tier|경로석 티어|Monster Pack Size|몬스터 무리 규모|Item Rarity|아이템 희귀도|Item Quantity|아이템 수량|Waystone Drop Chance|경로석 발견 확률|Corrupted|타락|Mirrored|복제됨|Can be used|사용 가능)/i.test(
+        !/^(?:Item Level|아이템 레벨|Waystone Tier|경로석\s*(?:티어|등급)|Monster Pack Size|몬스터 무리 규모|Item Rarity|아이템 희귀도|Item Quantity|아이템 수량|Waystone Drop Chance|경로석 발견 확률|Corrupted|타락|Mirrored|복제됨|Can be used|사용 가능)/i.test(
           l,
         ),
     );

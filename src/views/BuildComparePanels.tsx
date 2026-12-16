@@ -27,7 +27,7 @@ import {
   parseOfficialBuildJsonTolerant,
 } from '../engine/universalImport';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
-import { fetchGuidePage, isGuideAuthRequiredError } from '../services/guidePage';
+import { fetchGuidePage, hasConfiguredSquadServer, isGuideAuthRequiredError } from '../services/guidePage';
 import { isImeComposing } from '../utils/ime';
 import { localizePoe2NodeNameKo } from '../utils/pob2Ko';
 import { CalculationCoverageNotice } from './build/CalculationCoverageNotice';
@@ -257,6 +257,7 @@ export function BuildComparePanel({ store }: PanelProps) {
     : (store.savedBuilds[0]?.id ?? '');
 
   const isExpert = store.displayPrefs?.uiMode !== 'simple';
+  const hasRemoteServer = hasConfiguredSquadServer(store.serverUrl);
   const [comparingCode, setComparingCode] = useState(false);
   const [compareAuthHint, setCompareAuthHint] = useState<string | null>(null);
 
@@ -302,6 +303,14 @@ export function BuildComparePanel({ store }: PanelProps) {
     }
 
     const classified = classifyDroppedOrPastedInput({ text: raw });
+    if (classified.kind === 'external_guide_url') {
+      store.pushToast(
+        'gold',
+        '외부 가이드는 먼저 보관함으로 가져와 주세요',
+        '비교 입력란에는 PoB2 코드 · pobb.in · Maxroll 플래너 · .build를 넣거나, 먼저 가이드를 보관함으로 가져온 뒤 [보관함 빌드와 비교]를 선택해 주세요.',
+      );
+      return;
+    }
     setComparingCode(true);
     try {
       const resolveBundleForGuide = async (guideNeeds10: boolean) => {
@@ -335,7 +344,7 @@ export function BuildComparePanel({ store }: PanelProps) {
           const msg = err instanceof Error ? err.message : 'Maxroll 플래너를 불러오지 못했습니다.';
           if (isGuideAuthRequiredError(err)) {
             setCompareAuthHint(msg);
-            store.pushToast('gold', '파티 로그인 필요', msg);
+            store.pushToast('gold', hasRemoteServer ? '파티 로그인 필요' : '웹 미리보기 제한', msg);
           } else {
             store.pushToast('crimson', 'Maxroll 비교 불러오기 실패', msg);
           }
@@ -361,7 +370,7 @@ export function BuildComparePanel({ store }: PanelProps) {
       if (!resolved.ok) {
         if (resolved.requiresAuth) {
           setCompareAuthHint(resolved.error);
-          store.pushToast('gold', '파티 로그인 필요', resolved.error);
+          store.pushToast('gold', hasRemoteServer ? '파티 로그인 필요' : '웹 미리보기 제한', resolved.error);
         } else {
           store.pushToast('crimson', '비교 대상 불러오기 실패', resolved.error);
         }
@@ -569,8 +578,24 @@ export function BuildComparePanel({ store }: PanelProps) {
               </button>
             </div>
             {compareAuthHint && (
-              <div style={{ fontSize: 11.5, color: 'var(--gold-bright)', lineHeight: 1.45 }}>
-                {compareAuthHint} (상단 계정 메뉴에서 로그인하거나 PoB2/.build 원문을 직접 붙여넣으세요.)
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5, color: 'var(--gold-bright)', lineHeight: 1.45 }}>
+                <span>
+                  {compareAuthHint}{' '}
+                  {hasRemoteServer
+                    ? '(파티 로그인 후 다시 시도하거나 PoB2/.build 원문을 직접 붙여넣으세요.)'
+                    : '(데스크톱 앱을 사용하거나 PoB2/.build 원문을 직접 붙여넣으세요.)'}
+                </span>
+                {hasRemoteServer && (
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => store.setAuthModalOpen(true)}
+                    >
+                      {store.squadToken ? '다시 로그인' : '파티 로그인 열기'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

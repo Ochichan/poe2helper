@@ -37,8 +37,8 @@ export const SHORTCUT_ACTION_LABELS_KO: Record<AppShortcutAction, { labelKo: str
     descKo: '세컨드 모니터·최소 폭 미니 오버레이 창으로 전환합니다.',
   },
   open_cheatsheet: {
-    labelKo: '1.0 치트시트 빠른 열기',
-    descKo: '단축키·보스 최대 피격·제작 화폐 퀵 레퍼런스를 엽니다.',
+    labelKo: '공략 치트시트 화면 열기',
+    descKo: '공략 치트시트(보스 최대 피격·제작 참고) 화면 열기',
   },
   focus_map_ledger: {
     labelKo: '맵 파밍 장부·수익 대시보드',

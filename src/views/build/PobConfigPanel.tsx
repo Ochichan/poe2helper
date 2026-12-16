@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCcw, Search } from 'lucide-react';
 import { POB_CONFIG_TOOLTIP_KO, pobChoiceKo, pobConfigLabelKo, pobSectionKo } from '../../data/pobLabelsKo';
 import type { AppStore } from '../../store/useAppStore';
@@ -112,11 +112,15 @@ function OptionControl({
         style={{ width: 160 }}
         value={draft}
         onFocus={() => setFocused(true)}
-        onBlur={() => {
+        onBlur={(e) => {
           setFocused(false);
-          if (draft === externalDraft) return;
-          const next = draft === '' ? null : draft;
-          if (next === null && !hasOverride) return;
+          const current = e.currentTarget.value;
+          if (current === externalDraft) return;
+          const next = current === '' ? null : current;
+          if (next === null && !hasOverride) {
+            setDraft(externalDraft);
+            return;
+          }
           onChange(next);
         }}
         onKeyDown={(e) => {
@@ -125,36 +129,30 @@ function OptionControl({
           }
         }}
         onChange={(e) => {
-          const next = e.target.value;
-          setDraft(next);
-          if (next !== '' && next !== externalDraft) {
-            onChange(next);
-          }
+          setDraft(e.target.value);
         }}
       />
     );
   }
   const nonNegative = option.type === 'count' || option.type === 'countAllowZero';
-  const commitNumeric = (raw: string, isBlur: boolean) => {
+  const commitNumeric = (raw: string) => {
     const cleaned = raw.replace(/,/g, '').trim();
     if (cleaned === '') {
-      if (!isBlur) return;
-      if (hasOverride || externalDraft !== '') {
+      if (hasOverride) {
         onChange(null);
+        setDraft('');
+      } else {
+        setDraft(externalDraft);
       }
-      setDraft('');
       return;
     }
-    if (cleaned === '-' || cleaned === '.' || cleaned === '-.' || (!isBlur && cleaned.endsWith('.'))) {
-      if (isBlur) setDraft(externalDraft);
+    if (cleaned === '-' || cleaned === '.' || cleaned === '-.') {
+      setDraft(externalDraft);
       return;
     }
     const parsed = Number(cleaned);
     if (!Number.isFinite(parsed)) {
-      if (isBlur) setDraft(externalDraft);
-      return;
-    }
-    if (!isBlur && nonNegative && parsed < 0) {
+      setDraft(externalDraft);
       return;
     }
     let normalized = option.type === 'float' ? parsed : Math.trunc(parsed);
@@ -163,21 +161,22 @@ function OptionControl({
     if (!isUnchanged) {
       onChange(normalized);
     }
-    if (isBlur) setDraft(String(normalized));
+    setDraft(String(normalized));
   };
   return (
     <input
       className="input num pobx-config-number"
       aria-label={labelKo}
       type="text"
-      inputMode={option.type === 'float' ? 'decimal' : 'numeric'}
+      inputMode={nonNegative ? 'numeric' : 'text'}
       value={draft}
       placeholder={typeof option.default === 'number' && option.default !== 0 ? String(option.default) : '—'}
       onFocus={() => setFocused(true)}
-      onBlur={() => {
+      onBlur={(e) => {
         setFocused(false);
-        if (draft === externalDraft) return;
-        commitNumeric(draft, true);
+        const current = e.currentTarget.value;
+        if (current === externalDraft) return;
+        commitNumeric(current);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !isImeComposing(e)) {
@@ -185,9 +184,7 @@ function OptionControl({
         }
       }}
       onChange={(e) => {
-        const text = e.target.value;
-        setDraft(text);
-        commitNumeric(text, false);
+        setDraft(e.target.value);
       }}
     />
   );
@@ -201,13 +198,22 @@ export function PobConfigPanel({ store }: Props) {
   const overrides = useMemo(() => store.pob2State.pobConfig ?? {}, [store.pob2State.pobConfig]);
   const overrideCount = Object.keys(overrides).length;
 
-  const query = usePobQuery<PobConfigOption[]>(precise, showAll ? 'all' : 'relevant', (call) =>
-    call<PobConfigOption[]>('configOptions', { showAll }),
+  const query = usePobQuery<PobConfigOption[]>(
+    precise,
+    showAll ? 'all' : 'relevant',
+    (call) => call<PobConfigOption[]>('configOptions', { showAll }),
+    true,
+    { keepPreviousData: true },
   );
 
+  const stale = precise.view.stale;
+  const lastSettledDataRef = useRef<PobConfigOption[] | null>(null);
   useEffect(() => {
-    setOptimistic({});
-  }, [query.data]);
+    if (query.data && !stale && query.data !== lastSettledDataRef.current) {
+      lastSettledDataRef.current = query.data;
+      setOptimistic({});
+    }
+  }, [query.data, stale]);
 
   const needle = search.trim().toLowerCase();
   const sections = useMemo(() => {

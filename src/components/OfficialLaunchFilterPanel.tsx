@@ -307,9 +307,19 @@ const KO_FILTER_CLASS_MAP: Record<string, string> = {
   '단검': 'Daggers',
   '한손 검': 'One Hand Swords',
   '양손 검': 'Two Hand Swords',
+  '한손 철퇴': 'One Hand Maces',
+  '양손 철퇴': 'Two Hand Maces',
+  '한손 도끼': 'One Hand Axes',
+  '양손 도끼': 'Two Hand Axes',
+  '육척봉': 'Quarterstaves',
+  '창': 'Spears',
   '지팡이': 'Staves',
   '마법봉': 'Wands',
   '셉터': 'Sceptres',
+  '방패': 'Shields',
+  '버클러': 'Bucklers',
+  '집중구': 'Foci',
+  '화살통': 'Quivers',
   '갑옷': 'Body Armours',
   '투구': 'Helmets',
   '장갑': 'Gloves',
@@ -318,8 +328,15 @@ const KO_FILTER_CLASS_MAP: Record<string, string> = {
   '목걸이': 'Amulets',
   '허리띠': 'Belts',
   '주얼': 'Jewels',
+  '석판': 'Tablets',
+  '유물': 'Relics',
+  '징조': 'Omen',
   '스킬 젬': 'Skill Gems',
   '보조 젬': 'Support Gems',
+  '미가공 스킬 젬': 'Uncut Skill Gems',
+  '미가공 정신력 젬': 'Uncut Spirit Gems',
+  '미가공 보조 젬': 'Uncut Support Gems',
+  '홈 장착 가능': 'Socketable',
 };
 
 const KO_FILTER_BASE_MAP: Record<string, string> = {
@@ -356,10 +373,17 @@ function parseAstPreviewItem(raw: string): FilterEvaluationItem | null {
     : (nameLines[0] ?? '');
   const baseType = KO_FILTER_BASE_MAP[rawBaseType] ?? rawBaseType;
   if (!className && !baseType) return null;
-  const wsTier = Number(raw.match(/^(?:Waystone Tier|경로석 티어):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
+  const wsTier =
+    Number(
+      raw.match(/^(?:Waystone Tier|경로석\s*(?:티어|등급)):\s*(\d+)/mi)?.[1] ??
+      raw.match(/Waystone\s*\(Tier\s*(\d+)\)/i)?.[1] ??
+      raw.match(/경로석\s*\((\d+)\s*(?:티어|등급)\)/i)?.[1] ??
+      0,
+    ) || undefined;
   const unidTier = Number(raw.match(/^(?:Unidentified Item Tier|미확인 등급):\s*(\d+)/mi)?.[1] ?? 0) || undefined;
   const quality = Number(raw.match(/^(?:Quality|퀄리티):\s*\+?(\d+)%/mi)?.[1] ?? 0) || undefined;
-  const stack = Number(raw.match(/^(?:Stack Size|스택 크기):\s*(\d+)/mi)?.[1] ?? 1) || 1;
+  const stackRaw = raw.match(/^(?:Stack Size|스택 크기|중첩 크기):\s*([\d,]+)/mi)?.[1];
+  const stack = stackRaw ? Math.max(1, Number(stackRaw.replace(/,/g, '')) || 1) : 1;
   const socketsMatch = raw.match(/^(?:Sockets|홈):\s*(.+)$/mi)?.[1];
   const sockets = socketsMatch ? socketsMatch.trim().split(/\s+/).filter(Boolean).length : undefined;
   return {
@@ -874,7 +898,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             className="input"
-            style={{ flex: '1 1 280px' }}
+            style={{ flex: '1 1 280px', minWidth: 0, maxWidth: '100%' }}
             value={coreDraft}
             onChange={(e) => setCoreDraft(e.target.value)}
             placeholder="빌드 핵심 베이스 (쉼표 구분 · 예: Gemini Bow, Austere Garb)"
@@ -957,7 +981,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               </select>
               <input
                 className="input"
-                style={{ width: 190 }}
+                style={{ width: 190, maxWidth: '100%', minWidth: 0 }}
                 aria-label="필터 규칙 검색"
                 placeholder="규칙명·베이스 검색"
                 value={ruleSearch}
@@ -1026,7 +1050,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     )}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 8 }}>
                     <CommaSeparatedInput
                       values={rule.conditions.classes?.values ?? []}
                       placeholder="아이템 종류 조건 (영문 · 쉼표 구분, 예: Bows, Quivers)"
@@ -1224,7 +1248,11 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                           const color = e.target.value as FilterColorName | '';
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            style: { ...r.style, playEffect: color ? { color, temp: r.style.playEffect?.temp } : undefined },
+                            style: {
+                              ...r.style,
+                              playEffect: color ? { color, temp: r.style.playEffect?.temp } : undefined,
+                              ...(color ? { playEffectNone: undefined } : {}),
+                            },
                           }));
                         }}
                       >
@@ -1246,6 +1274,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                               minimapIcon: shape
                                 ? { size: r.style.minimapIcon?.size ?? 1, color: r.style.minimapIcon?.color ?? 'Yellow', shape }
                                 : undefined,
+                              ...(shape ? { minimapIconDisabled: undefined } : {}),
                             },
                           }));
                         }}
@@ -1386,9 +1415,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       </div>
     </section>
 
-    <section className="panel" aria-label="정식 출시 아이템 필터 변경사항">
+    <section className="panel" aria-label="정식 출시 아이템 필터 변경사항" style={{ minWidth: 0, maxWidth: '100%' }}>
       <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <h2 className="panel-title">정식 출시 필터 베이스 사전 (필터 제작자용)</h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
             GGG 공식 발표 기준 · 정확 일치 조건만 복사 · Show/Hide 동작은 포함하지 않음
@@ -1405,13 +1434,13 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         </button>
       </div>
 
-      <details open={isExpert}>
+      <details open={isExpert} style={{ minWidth: 0, maxWidth: '100%' }}>
         <summary style={{ cursor: 'pointer', padding: '8px 16px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
           공식 1.0 베이스 변경 목록 펼치기 / 접기
         </summary>
-        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <div className="segmented" role="tablist" aria-label="출시 변경 종류">
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, maxWidth: '100%' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
+          <div className="segmented" role="tablist" aria-label="출시 변경 종류" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
             {FILTER_SECTIONS.map((section) => (
               <button
                 key={section}
@@ -1425,7 +1454,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
               </button>
             ))}
           </div>
-          <label style={{ position: 'relative', minWidth: 220, flex: '0 1 320px' }}>
+          <label style={{ position: 'relative', minWidth: 0, flex: '1 1 220px', maxWidth: '100%' }}>
             <span className="sr-only">베이스 이름 검색</span>
             <Search
               size={14}
@@ -1454,14 +1483,14 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         )}
 
         {groups.length > 0 ? (
-          <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, minWidth: 0, maxWidth: '100%' }}>
             {groups.map((group) => {
               const groupCondition = buildOfficialLaunchFilterCondition(group);
               const groupKey = `group:${group.id}`;
               return (
-                <article key={group.id} className="sub-card" style={{ padding: '10px 12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
-                    <div>
+                <article key={group.id} className="sub-card" style={{ padding: '10px 12px', minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+                    <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                       <strong style={{ fontSize: 13.5 }}>{group.category}</strong>
                       <span className="panel-hint num" style={{ marginLeft: 8 }}>{group.entries.length}개</span>
                     </div>
@@ -1469,6 +1498,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                       <button
                         type="button"
                         className="btn btn-sm"
+                        style={{ maxWidth: '100%' }}
                         onClick={() => void copyCondition(groupCondition, groupKey, group.category)}
                       >
                         {copiedKey === groupKey ? <Check size={12} /> : <Copy size={12} />}
@@ -1479,20 +1509,20 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     )}
                   </div>
                   {groupCondition && (
-                    <code className="mono" style={{ display: 'block', marginTop: 7, fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <code className="mono" style={{ display: 'block', marginTop: 7, fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
                       {groupCondition}
                     </code>
                   )}
-                  <details open={normalizedQuery.length > 0} style={{ marginTop: 8 }}>
+                  <details open={normalizedQuery.length > 0} style={{ marginTop: 8, minWidth: 0, maxWidth: '100%' }}>
                     <summary className="panel-hint" style={{ cursor: 'pointer' }}>개별 항목 보기</summary>
-                    <div style={{ display: 'grid', gap: 5, marginTop: 8 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 5, marginTop: 8, minWidth: 0 }}>
                       {group.entries.map((entry, entryIndex) => {
                         const entryCondition = buildOfficialLaunchFilterCondition(group, entry);
                         const entryKey = `${group.id}:${entryIndex}:${entry.id}`;
                         return (
                           <div
                             key={entryKey}
-                            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, minWidth: 0, maxWidth: '100%' }}
                             title={entry.literal}
                           >
                             <span style={{ minWidth: 0, fontSize: 12.5, overflowWrap: 'anywhere' }}>

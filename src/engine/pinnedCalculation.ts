@@ -5,7 +5,7 @@ export interface CalculationPin {
   title: string;
   mode: PobCalcMode;
   target:
-    | { stat: string }
+    | { stat: string; actor?: 'player' | 'minion' }
     | {
         section: string;
         sub: string;
@@ -29,7 +29,9 @@ export function loadPins(): CalculationPin[] {
               p.target &&
               typeof p.target === 'object' &&
               ['UNBUFFED', 'BUFFED', 'COMBAT', 'EFFECTIVE'].includes(p.mode) &&
-              (typeof p.target.stat === 'string' || (typeof p.target.row === 'string' && p.target.skill)),
+              (typeof p.target.stat === 'string'
+                ? p.target.actor === undefined || p.target.actor === 'player' || p.target.actor === 'minion'
+                : typeof p.target.row === 'string' && p.target.skill),
           )
           .slice(0, 8)
       : [];
@@ -70,9 +72,14 @@ export function evaluatePin(pin: CalculationPin): PobEngineJob<PinnedValue> {
     const t = pin.target;
     if ('stat' in t) {
       const out = await call<PobOutputs>('outputs');
-      const value = out.player[t.stat];
+      const actor = t.actor ?? 'player';
+      const bag = actor === 'minion' ? out.minion : out.player;
+      const value = bag?.[t.stat];
       if (typeof value !== 'number') throw new Error('해당 수치 없음');
-      const detail = await call<PobBreakdown>('statBreakdown', { stat: t.stat });
+      const detail = await call<PobBreakdown>('statBreakdown', {
+        stat: t.stat,
+        ...(t.actor ? { actor: t.actor } : {}),
+      });
       return {
         value: value.toLocaleString('ko-KR'),
         detail: detail.found === false ? null : detail,

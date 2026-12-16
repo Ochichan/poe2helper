@@ -56,6 +56,8 @@ export function PartyBudgetPanel({
     return wrapRows([blank(1)]);
   });
   const [rows, setRows] = useState<PartyMemberRow[]>(before);
+  const rowsRef = useRef<PartyMemberRow[]>(rows);
+  rowsRef.current = rows;
   const [pendingSetChange, setPendingSetChange] = useState<{ uid: string; nextSet: SpiritPlan['set'] } | null>(null);
   const [message, setMessage] = useState<{ tone: 'jade' | 'gold' | 'crimson' | 'neutral'; text: string } | null>(null);
   const [includeSkills, setIncludeSkills] = useState(false);
@@ -129,6 +131,13 @@ export function PartyBudgetPanel({
     const singlePlan = rawItem?.payload ? readMember(rawItem.payload.spiritPlan) : null;
     if (singlePlan) {
       const normalized = { ...singlePlan, name: singlePlan.name || rawItem?.authorName || '공유 멤버' };
+      if (rowsRef.current.length >= 6) {
+        setMessage({
+          tone: 'gold',
+          text: '파티 정원(6명)이 가득 차 추가하지 못했습니다.',
+        });
+        return;
+      }
       setPendingSetChange(null);
       setRows((old) => {
         if (

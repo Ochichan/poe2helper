@@ -53,6 +53,8 @@ export interface CurrencyConversionContext {
   divineExRate?: number | null;
   marketRates?: MarketRatesPayload | null;
   league?: string;
+  /** When false, never fall back to the hardcoded 110 Ex divine rate or stale/unlinked market snapshots. */
+  allowDefaultDivineFallback?: boolean;
 }
 
 export interface Trade2PriceBandOptions {
@@ -197,6 +199,17 @@ export function resolveCurrencyRateEx(currency: string, ctx: CurrencyConversionC
   if (key === 'divine' || key === 'div' || key === 'divine orb') {
     if (ctx.divineExRate && Number.isFinite(ctx.divineExRate) && ctx.divineExRate > 0) {
       return ctx.divineExRate;
+    }
+    if (ctx.allowDefaultDivineFallback === false) {
+      const marketUsable =
+        Boolean(ctx.marketRates?.isLive) &&
+        !ctx.marketRates?.awaitingQuotes &&
+        (!ctx.league || ctx.marketRates?.league === ctx.league);
+      if (marketUsable) {
+        const marketDiv = ctx.marketRates?.items.find((i) => i.id === 'divine')?.priceEx;
+        if (marketDiv && Number.isFinite(marketDiv) && marketDiv > 0) return marketDiv;
+      }
+      return null;
     }
     const marketDiv = ctx.marketRates?.items.find((i) => i.id === 'divine')?.priceEx;
     if (marketDiv && Number.isFinite(marketDiv) && marketDiv > 0) return marketDiv;

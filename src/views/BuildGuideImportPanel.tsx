@@ -1,7 +1,7 @@
 import { resolveLaunchClassTree } from '../engine/launchTreeClassOverrides';
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { recommendedGuideSupports } from '../engine/guideRecommendations';
-import { CheckCircle2, Download, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, FolderOpen, Sparkles, Star, Upload } from 'lucide-react';
 import type { OfficialBuildGuide } from '../data/buildData';
 import {
   buildGuideRegex,
@@ -22,10 +22,12 @@ import {
   safeKoreanFileName,
 } from '../engine/universalImport';
 import {
+  GUIDE_PROGRESS_UPDATED_EVENT,
   stashPendingAuthImport,
   useUniversalImporter,
   type ImportOutcome,
 } from '../components/UniversalImportModal';
+import { isAllowedPoe2SiteUrl, openAllowedExternalUrl } from '../services/aiBridge';
 import {
   fetchGuidePage,
   hasConfiguredSquadServer,
@@ -127,9 +129,31 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
   const [busy, setBusy] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const delegatedRef = useRef<boolean>(false);
   const paste = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  const universalImporter = useUniversalImporter(store);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      if (delegatedRef.current) {
+        delegatedRef.current = false;
+        universalImporter.cancelImport();
+      }
+    },
+    [universalImporter.cancelImport],
+  );
+  useEffect(() => {
+    const onGuideUpdated = () => {
+      const next = readGuideProgress();
+      setProgress(next);
+      if (next?.sourceUrl) setUrl(next.sourceUrl);
+      setError('');
+      setErrorRequiresAuth(false);
+    };
+    window.addEventListener(GUIDE_PROGRESS_UPDATED_EVENT, onGuideUpdated);
+    return () => window.removeEventListener(GUIDE_PROGRESS_UPDATED_EVENT, onGuideUpdated);
+  }, []);
   useEffect(() => {
     if (!guide || guideBundle) return;
     let cancelled = false;
@@ -164,10 +188,21 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
 
   const [pasteOpen, setPasteOpen] = useState(false);
 
-  async function run(label: string, action: (signal: AbortSignal) => Promise<void>) {
+  const cancelRequest = () => {
+    request.current?.abort();
+    request.current = null;
+    if (delegatedRef.current) {
+      delegatedRef.current = false;
+      universalImporter.cancelImport();
+    }
+    setBusy('');
+  };
+
+  async function run(label: string, action: (signal: AbortSignal) => Promise<void>, delegated = false) {
     if (request.current) return;
     const task = new AbortController();
     request.current = task;
+    delegatedRef.current = delegated;
     setError('');
     setErrorRequiresAuth(false);
     setBusy(label);
@@ -177,20 +212,22 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       const wasCancelled =
         typeof e === 'object' && e !== null && (e as { cancelled?: unknown }).cancelled === true;
       if (!task.signal.aborted && !wasCancelled) {
+        const authRequired = isGuideAuthRequiredError(e);
         setError(e instanceof Error ? e.message : '가이드를 읽지 못했습니다.');
-        setErrorRequiresAuth(isGuideAuthRequiredError(e));
-        if (label === '링크 읽는 중') {
+        setErrorRequiresAuth(authRequired);
+        if (label === '링크 읽는 중' && !authRequired) {
           setPasteOpen(true);
           window.setTimeout(() => paste.current?.focus(), 40);
         }
       }
     } finally {
-      request.current = null;
+      if (request.current === task) {
+        request.current = null;
+      }
+      delegatedRef.current = false;
       if (!task.signal.aborted) setBusy('');
     }
   }
-
-  const universalImporter = useUniversalImporter(store);
 
   function importText(fromUrl: boolean) {
     let treatAsUrl = fromUrl;
@@ -208,10 +245,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         classified.kind === 'loot_filter' ||
         classified.kind === 'item_text'
       ) {
-        void run('링크 읽는 중', async () => {
-          const outcome = await universalImporter.runImport(url);
-          if (!outcome.ok) throwOutcomeError(outcome);
-        });
+        void run(
+          '링크 읽는 중',
+          async () => {
+            const outcome = await universalImporter.runImport(url);
+            if (!outcome.ok) throwOutcomeError(outcome);
+          },
+          true,
+        );
         return;
       }
       if (classified.kind === 'guide_text') {
@@ -239,7 +280,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         ];
         for (const candidateLink of candidates) {
           if (signal.aborted) return;
+          delegatedRef.current = true;
           const outcome = await universalImporter.runImport(candidateLink, undefined, { disallowLootFilter: true });
+          delegatedRef.current = false;
           if (outcome.ok) return;
           if (outcome.cancelled) return;
           if (outcome.error === VAULT_FULL_ERROR) throwOutcomeError(outcome);
@@ -286,13 +329,17 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     }
     const ext = file.name.includes('.') ? file.name.toLowerCase().split('.').pop() ?? '' : '';
     if (ext && ext !== 'build' && ext !== 'html' && ext !== 'htm' && ext !== 'md' && ext !== 'txt') {
-      void run('파일 읽는 중', async () => {
-        const outcome = await universalImporter.importFile(file);
-        if (!outcome.ok) {
-          if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
-          throwOutcomeError(outcome);
-        }
-      });
+      void run(
+        '파일 읽는 중',
+        async () => {
+          const outcome = await universalImporter.importFile(file);
+          if (!outcome.ok) {
+            if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
+            throwOutcomeError(outcome);
+          }
+        },
+        true,
+      );
       return;
     }
     void run('.build 파일 읽는 중', async (signal) => {
@@ -311,7 +358,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         classified.kind === 'external_community_url' ||
         classified.kind === 'external_trade_url'
       ) {
+        delegatedRef.current = true;
         const outcome = await universalImporter.runImport(text, file.name);
+        delegatedRef.current = false;
         if (!outcome.ok) {
           if (outcome.requiresAuth && (classified.extractedUrl || outcome.retryText)) {
             setUrl(classified.extractedUrl ?? outcome.retryText ?? '');
@@ -378,13 +427,17 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     const files = e.dataTransfer.files;
     if (files && files.length > 1) {
       const picked = Array.from(files);
-      void run(`파일 ${picked.length}개 읽는 중`, async () => {
-        const outcome = await universalImporter.importFiles(picked);
-        if (!outcome.ok) {
-          if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
-          throwOutcomeError(outcome);
-        }
-      });
+      void run(
+        `파일 ${picked.length}개 읽는 중`,
+        async () => {
+          const outcome = await universalImporter.importFiles(picked);
+          if (!outcome.ok) {
+            if (outcome.requiresAuth && outcome.retryText) setUrl(outcome.retryText);
+            throwOutcomeError(outcome);
+          }
+        },
+        true,
+      );
       return;
     }
     const file = files?.[0];
@@ -399,10 +452,14 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
       .find((l) => l && !l.startsWith('#') && /^https?:\/\//i.test(l));
     if (droppedUrl) {
       setUrl(droppedUrl);
-      void run('링크 읽는 중', async () => {
-        const outcome = await universalImporter.runImport(droppedUrl);
-        if (!outcome.ok) throwOutcomeError(outcome);
-      });
+      void run(
+        '링크 읽는 중',
+        async () => {
+          const outcome = await universalImporter.runImport(droppedUrl);
+          if (!outcome.ok) throwOutcomeError(outcome);
+        },
+        true,
+      );
     }
   }
 
@@ -438,6 +495,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     const aName = asc?.nameKo ?? guide.ascendancyId ?? '';
     return [cName, aName].filter(Boolean).join(' · ');
   }, [guide, guideBundle]);
+
+  const openableErrorUrl = useMemo(() => {
+    const candidate = urlClassification?.extractedUrl;
+    if (!candidate || !/^https?:\/\//i.test(candidate)) return null;
+    const httpsUrl = candidate.replace(/^http:\/\//i, 'https://');
+    return isAllowedPoe2SiteUrl(httpsUrl) ? httpsUrl : null;
+  }, [urlClassification?.extractedUrl]);
 
   const canOpenAsBuild = Boolean(!busy && guideBundle?.tree.classes.some((c) => c.id === classId) && guideStageHasCalculableSkill(stage, guideBundle));
 
@@ -564,27 +628,50 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           </div>
         </details>
 
-        {busy && <span role="status" style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{busy}…</span>}
+        {busy && (
+          <div role="status" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--gold-bright)' }}>{busy}…</span>
+            <button type="button" className="btn btn-sm" onClick={cancelRequest}>
+              요청 취소
+            </button>
+          </div>
+        )}
         {error && (
           <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <p style={{ color: '#f08080', fontSize: 12.5, margin: 0 }}>{error}</p>
-            {errorRequiresAuth && hasRemoteServer && (
-              <div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => {
-                    void (async () => {
-                      if (url.trim()) stashPendingAuthImport(url.trim());
-                      if (store.squadUser) {
-                        await store.logoutSquad();
-                      }
-                      store.setAuthModalOpen(true);
-                    })();
-                  }}
-                >
-                  {store.squadToken ? '다시 로그인하고 바로 가져오기' : '파티 로그인하고 바로 가져오기'}
-                </button>
+            {((errorRequiresAuth && hasRemoteServer) || openableErrorUrl) && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {errorRequiresAuth && hasRemoteServer && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      void (async () => {
+                        if (url.trim()) stashPendingAuthImport(url.trim());
+                        if (store.squadUser) {
+                          await store.logoutSquad();
+                        }
+                        store.setAuthModalOpen(true);
+                      })();
+                    }}
+                  >
+                    {store.squadToken ? '다시 로그인하고 바로 가져오기' : '파티 로그인하고 바로 가져오기'}
+                  </button>
+                )}
+                {openableErrorUrl && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      void openAllowedExternalUrl(openableErrorUrl).then((res) => {
+                        if (!res.ok) store.pushToast('crimson', '브라우저 열기 실패', res.error ?? '허용되지 않은 주소입니다.');
+                      })
+                    }
+                  >
+                    <ExternalLink size={12} />
+                    브라우저에서 페이지 열기
+                  </button>
+                )}
               </div>
             )}
           </div>

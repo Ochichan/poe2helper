@@ -49,6 +49,7 @@ export const shopStats = {
   spell: ['주문 피해 %', 'explicit.stat_2974417149'],
   physical: ['물리 피해 증가 %', 'explicit.stat_1509134228'],
   attack: ['공격 속도 %', 'explicit.stat_681332047'],
+  attackLocal: ['공격 속도 % (무기)', 'explicit.stat_210067635'],
   cast: ['시전 속도 %', 'explicit.stat_2891184298'],
 } as const;
 export type ShopStat = keyof typeof shopStats;
@@ -95,14 +96,50 @@ export interface ShopPlanRow {
   unique: boolean;
 }
 
-function categoryFor(item: EquippedGearSlot, bundle: LoadedPob2Bundle) {
+function categoryFor(item: EquippedGearSlot, bundle?: LoadedPob2Bundle | null) {
   const base = item.baseType.trim().toLowerCase();
-  const kind = bundle.gems.releaseWeaponClasses?.[base] ?? bundle.gems.weaponTypesByBase?.[base] ?? item.itemClass ?? '';
+  const kind = bundle?.gems.releaseWeaponClasses?.[base] ?? bundle?.gems.weaponTypesByBase?.[base] ?? item.itemClass ?? '';
   if (kind === 'Warstaff') return 'weapon.warstaff';
   if (kind === 'Buckler') return 'armour.buckler';
   if (kind === 'TowerShield' || kind === 'Targe' || kind === 'CrestShield') return 'armour.shield';
   if (Object.hasOwn(tradeCategories, kind)) return tradeCategories[kind];
+  const probe = `${kind} ${item.baseType} ${item.rawText ?? ''}`;
+  if (item.slotId === 'offhand') {
+    if (/\bquivers?\b|화살통/i.test(probe)) return 'armour.quiver';
+    if (/\bfocus\b|\bfoci\b|집중구/i.test(probe)) return 'armour.focus';
+    if (/\bbuckler\b|버클러/i.test(probe)) return 'armour.buckler';
+    if (/\bshields?\b|방패/i.test(probe)) return 'armour.shield';
+  }
+  if (item.slotId === 'weapon') {
+    if (/\bquartersta(?:ff|ves)\b|\bwarstaff\b|육척봉/i.test(probe)) return 'weapon.warstaff';
+    if (/\bcrossbows?\b|석궁|쇠뇌/i.test(probe)) return 'weapon.crossbow';
+    if (/\bbows?\b|활/i.test(probe)) return 'weapon.bow';
+    if (/\bwands?\b|마법봉/i.test(probe)) return 'weapon.wand';
+    if (/\bsceptres?\b|셉터/i.test(probe)) return 'weapon.sceptre';
+    if (/\bstaves\b|\bstaff\b|지팡이/i.test(probe)) return 'weapon.staff';
+    if (/\bspears?\b|창/i.test(probe)) return 'weapon.spear';
+    if (/\bdaggers?\b|단검/i.test(probe)) return 'weapon.dagger';
+    if (/\bclaws?\b|클로/i.test(probe)) return 'weapon.claw';
+    if (/\bflails?\b|도리깨/i.test(probe)) return 'weapon.flail';
+    if (/\btalismans?\b|부적/i.test(probe)) return 'weapon.talisman';
+    if (/two[ -]?hand(?:ed)?\s+mace|양손\s*철퇴/i.test(probe)) return 'weapon.twomace';
+    if (/one[ -]?hand(?:ed)?\s+mace|\bmaces?\b|철퇴/i.test(probe)) return 'weapon.onemace';
+    if (/two[ -]?hand(?:ed)?\s+sword|양손\s*검/i.test(probe)) return 'weapon.twosword';
+    if (/one[ -]?hand(?:ed)?\s+sword|\bswords?\b|검/i.test(probe)) return 'weapon.onesword';
+    if (/two[ -]?hand(?:ed)?\s+axe|양손\s*도끼/i.test(probe)) return 'weapon.twoaxe';
+    if (/one[ -]?hand(?:ed)?\s+axe|\baxes?\b|도끼/i.test(probe)) return 'weapon.oneaxe';
+  }
   return SLOT_TO_TRADE_CATEGORY[item.slotId];
+}
+
+export function inferSlotTradeCategory(
+  slotId: GearSlotId,
+  state: Pob2BuildState,
+  bundle?: LoadedPob2Bundle | null,
+): string {
+  const item = resolveEffectiveGear(state)[slotId];
+  if (!item || isEmptyGearSlot(item)) return SLOT_TO_TRADE_CATEGORY[slotId];
+  return categoryFor(item, bundle);
 }
 
 export interface ShopNativeResists {
@@ -199,7 +236,7 @@ export function createShopPlan(
       priority += objective === 'dps' ? 36 : 15;
       if (slot === 'weapon') priority += 8;
       if (attack) {
-        requireMin('attack', Math.max(10, mods.attack));
+        requireMin(slot === 'weapon' ? 'attackLocal' : 'attack', Math.max(10, mods.attack));
         if (slot === 'weapon') requireMin('physical', mods.physical);
         reasons.push('공격 속도 우선');
       } else if (attack === false && (mods.spell > 0 || /wand|staff|focus/.test(category))) {
@@ -235,7 +272,13 @@ export function shopTradeUrl(
   league: string, row: Pick<ShopPlanRow, 'category' | 'minimums'>, budget: ShopBudget, korean: boolean, instant = true,
 ): string {
   if (!(budget.amount > 0 && Number.isFinite(budget.amount))) throw new Error('검색 예산을 확인하세요.');
+  const useEquipmentEsFilter = row.category.startsWith('armour.') && row.category !== 'armour.quiver';
+  const equipmentEsMin =
+    useEquipmentEsFilter && row.minimums.es && row.minimums.es > 0 && Number.isFinite(row.minimums.es)
+      ? row.minimums.es
+      : null;
   const filters = (Object.keys(shopStats) as ShopStat[]).flatMap(key => {
+    if (key === 'es' && equipmentEsMin !== null) return [];
     const min = row.minimums[key];
     return min && min > 0 && Number.isFinite(min) ? [{ id: shopStats[key][1], value: { min }, disabled: false }] : [];
   });
@@ -245,6 +288,7 @@ export function shopTradeUrl(
       stats: [{ type: 'and', filters }],
       filters: {
         type_filters: { filters: { category: { option: row.category } } },
+        ...(equipmentEsMin !== null ? { equipment_filters: { filters: { es: { min: equipmentEsMin } } } } : {}),
         trade_filters: { filters: { price: { max: budget.amount, option: budget.currency === 'Div' ? 'divine' : 'exalted' } } },
       },
     },

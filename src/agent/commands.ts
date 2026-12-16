@@ -560,14 +560,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
   command({
     name: 'ui.prefs.get',
     group: 'view',
-    summary: 'Read display preferences (fontScale, density, showStickyBuildSummary, showEnglishNames).',
+    summary: 'Read display preferences (fontScale, density, uiMode, showStickyBuildSummary, showEnglishNames).',
     args: [],
     run: (_args, ctx) => ctx.store().displayPrefs,
   }),
   command({
     name: 'ui.prefs.set',
     group: 'view',
-    summary: 'Update display preferences (fontScale: compact|normal|large, density: comfortable|compact, showStickyBuildSummary, showEnglishNames).',
+    summary: 'Update display preferences (fontScale: compact|normal|large, density: comfortable|compact, uiMode: simple|expert, showStickyBuildSummary, showEnglishNames).',
     args: [{ name: 'patch', type: 'json', required: true }],
     mutates: true,
     run: async ({ patch }, ctx) => {
@@ -576,6 +576,7 @@ export const AGENT_COMMANDS: AgentCommand[] = [
         {
           fontScale: 'string',
           density: 'string',
+          uiMode: 'string',
           showStickyBuildSummary: 'boolean',
           showEnglishNames: 'boolean',
         },
@@ -586,6 +587,9 @@ export const AGENT_COMMANDS: AgentCommand[] = [
       }
       if (changes.density !== undefined && !['comfortable', 'compact'].includes(changes.density)) {
         throw new AgentError('bad_argument', '--patch.density must be comfortable or compact.');
+      }
+      if (changes.uiMode !== undefined && !['simple', 'expert'].includes(changes.uiMode)) {
+        throw new AgentError('bad_argument', '--patch.uiMode must be simple or expert.');
       }
       ctx.store().updateDisplayPrefs(changes);
       return (await settled(ctx)).displayPrefs;
@@ -3139,10 +3143,14 @@ export const AGENT_COMMANDS: AgentCommand[] = [
     run: async ({ name }, ctx) => {
       const store = ctx.store();
       if (!store.squadUser) throw new AgentError('bad_state', 'Sign in first (squad.auth.open or squad.login).');
+      let created: boolean | undefined;
       try {
-        await store.createNewDataset(name);
+        created = await store.createNewDataset(name);
       } catch (err) {
         throw new AgentError('failed', `Could not create the dataset: ${errorText(err)}`);
+      }
+      if (created === false) {
+        throw new AgentError('failed', 'Could not create the dataset.');
       }
       const next = await settled(ctx);
       return { activeDatasetId: next.activeDatasetId, datasets: next.datasets.map((d) => ({ id: d.id, name: d.name })) };
@@ -3679,6 +3687,7 @@ export const STORE_ACTION_COMMANDS: Record<StoreActionName, string | { notExpose
   createPublicShortLink: { notExposed: 'User-initiated UI button publishing a public /b/<id> share snapshot.' },
   switchDataset: 'squad.dataset.switch',
   createNewDataset: 'squad.dataset.create',
+  deleteDataset: { notExposed: 'Destructive UI cloud profile deletion requires explicit confirmation in AuthModal.' },
   publishSharedItem: 'squad.publish',
   importSharedItem: 'squad.import',
   setClientLogPath: 'log.path.set',

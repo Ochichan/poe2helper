@@ -1,6 +1,7 @@
 import { Copy, ExternalLink, RefreshCw, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fingerprintBuildState } from '../ai/proposalEngine';
+import { NumericInput } from '../components/NumericInput';
 import { ShopCart } from '../components/ShopCart';
 import { ShopGuide } from '../components/ShopGuide';
 import { ShopWeapon } from '../components/ShopWeapon';
@@ -53,10 +54,15 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
   const [edits, setEdits] = useState<ShopMinimums>({});
   const [instant, setInstant] = useState(true);
   const [expanded, setExpanded] = useState(false);
-  const minimums = { ...row.minimums, ...edits };
+  const minimums: ShopMinimums = {};
+  for (const [k, v] of Object.entries({ ...row.minimums, ...edits }) as Array<[ShopStat, number | undefined]>) {
+    if (v !== undefined && Number.isFinite(v) && v > 0) minimums[k] = v;
+  }
   const price = useShare && share ? share : budget;
   const url = price ? shopTradeUrl(store.selectedLeague, { ...row, minimums }, price, korean, instant) : null;
-  const stats = Object.keys(shopStats) as ShopStat[];
+  const stats = (Object.keys(shopStats) as ShopStat[]).filter(
+    (key) => key !== (row.slot === 'weapon' ? 'attack' : 'attackLocal') || key in row.minimums || key in minimums,
+  );
   const open = async () => {
     if (!url) return;
     const result = await openAllowedExternalUrl(url);
@@ -86,11 +92,32 @@ function SearchEditor({ store, row, budget, korean, share, useShare, setUseShare
           </button>
         </div>
         <div className="shop-stat-grid">
-          {stats.filter(key => expanded || key in minimums).map(key =>
+          {stats.filter(key => expanded || key in row.minimums || key in minimums).map(key =>
             <label className="calc-field" key={key}>
               {shopStats[key][0]}
-              <input type="number" className="input num" min="0" step="1" placeholder="제한 없음"
-                value={minimums[key] || ''} onChange={event => setEdits({ ...edits, [key]: Math.max(0, Number(event.target.value)) })} />
+              <NumericInput
+                integer
+                min={0}
+                allowEmpty
+                className="input num"
+                placeholder="제한 없음"
+                value={minimums[key] ?? null}
+                onChangeNullable={(next) => {
+                  setEdits((prev) => {
+                    const copy: ShopMinimums = { ...prev };
+                    if (next === null || next <= 0) {
+                      if (Object.prototype.hasOwnProperty.call(row.minimums, key)) {
+                        copy[key] = undefined;
+                      } else {
+                        delete copy[key];
+                      }
+                    } else {
+                      copy[key] = next;
+                    }
+                    return copy;
+                  });
+                }}
+              />
             </label>)}
         </div>
         <small>빈칸은 검색에서 제외합니다. 결과가 적으면 조건을 하나씩 지워 보세요.</small>
@@ -257,12 +284,14 @@ export function ShopView({ store }: { store: AppStore }) {
           : null;
 
       const collected: NewListingCandidate[] = [];
+      let skippedUnpricedDivine = 0;
       let blockedByDesktop = false;
 
       for (let i = 0; i < targets.length; i += 1) {
         const target = targets[i];
         const shareBudget = useShare ? (shares[i] ?? budget) : budget;
         const slotBudgetEx = shareBudget ? convertedBudget(shareBudget, divineRate) : budgetEx;
+        const useNativeDivineCap = shareBudget?.currency === 'Div' && slotBudgetEx === null;
         setAutoCollectStatus(`${i + 1}/${targets.length} ${GEAR_SLOT_LABELS_KO[target.slot]} 가중치·라이브 매물 수집 중…`);
 
         const weightsReport = await computePob2SlotStatWeights({
@@ -282,7 +311,12 @@ export function ShopView({ store }: { store: AppStore }) {
         const query = buildWeightedSumTrade2Query(target.slot, activeTerms, {
           category: target.category,
           securableOnly: true,
-          maxExaltPrice: slotBudgetEx && slotBudgetEx > 0 ? slotBudgetEx : undefined,
+          maxExaltPrice: useNativeDivineCap
+            ? shareBudget.amount
+            : slotBudgetEx && slotBudgetEx > 0
+              ? slotBudgetEx
+              : undefined,
+          priceCurrency: useNativeDivineCap ? 'divine' : 'exalted',
           minWeightedSum: weightsReport.minWeightedSum,
           anonymousSafe: true,
         });
@@ -308,14 +342,18 @@ export function ShopView({ store }: { store: AppStore }) {
           divineExRate: divineRate,
           marketRates,
           league: selectedLeague,
+          allowDefaultDivineFallback: false,
         });
         for (const item of fetched) {
+          const priceDivine =
+            item.priceCurrency === 'divine' && item.priceAmount > 0 ? item.priceAmount : undefined;
           const priceEx =
             item.priceEx ??
             (item.priceCurrency === 'exalted' && item.priceAmount > 0 ? item.priceAmount : null);
-          if (!priceEx || priceEx <= 0) continue;
-          const priceDivine =
-            item.priceCurrency === 'divine' && item.priceAmount > 0 ? item.priceAmount : undefined;
+          if (!priceEx || priceEx <= 0) {
+            if (priceDivine) skippedUnpricedDivine += 1;
+            continue;
+          }
           const englishRaw = toPob2EnglishItemText(item.pobRawText, dictionary);
           try {
             validateListing({
@@ -351,16 +389,24 @@ export function ShopView({ store }: { store: AppStore }) {
             }
           }
         }
-        setAutoCollectStatus(`상위 ${targets.length}개 부위에서 ${collected.length}개 라이브 후보를 수집했습니다.`);
+        const divSkipNote =
+          skippedUnpricedDivine > 0
+            ? ` (디바인 환율 미연동으로 디바인 호가 ${skippedUnpricedDivine}건 제외)`
+            : '';
+        setAutoCollectStatus(`상위 ${targets.length}개 부위에서 ${collected.length}개 라이브 후보를 수집했습니다.${divSkipNote}`);
         setTab('cart');
         if (budgetEx !== null) {
           setAutoOptimizeKey((k) => k + 1);
-          store.pushToast('jade', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담아 전역 최적화를 실행합니다.`);
+          store.pushToast('jade', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담아 전역 최적화를 실행합니다.${divSkipNote}`);
         } else {
-          store.pushToast('gold', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담았습니다. 디바인 환율을 입력한 뒤 전역 최적화를 실행하세요.`);
+          store.pushToast('gold', '라이브 후보 자동 수집 완료', `${collected.length}개 매물을 장바구니에 담았습니다. 디바인 환율을 입력한 뒤 전역 최적화를 실행하세요.${divSkipNote}`);
         }
       } else if (!blockedByDesktop) {
-        setAutoCollectStatus('예산 내 수집 가능한 라이브 매물을 찾지 못했습니다.');
+        setAutoCollectStatus(
+          skippedUnpricedDivine > 0
+            ? `디바인 환율이 연동되지 않아 디바인 호가 매물 ${skippedUnpricedDivine}건을 엑잘로 환산할 수 없습니다. 상단에서 시세를 갱신하거나 수동 환율을 입력한 뒤 다시 시도하세요.`
+            : '예산 내 수집 가능한 라이브 매물을 찾지 못했습니다.',
+        );
       }
     } finally {
       setAutoCollecting(false);
@@ -388,8 +434,15 @@ export function ShopView({ store }: { store: AppStore }) {
         <div className="panel-body shop-stack">
           <div className="shop-inline">
             <strong>총예산</strong>
-            <input aria-label="상점 총예산" type="number" min="0.01" step="0.01" className="input num shop-amount"
-              value={amount} onChange={e => setPrefs({ ...prefs, amount: e.target.value })} />
+            <NumericInput
+              aria-label="상점 총예산"
+              min={0}
+              max={1e9}
+              allowEmpty
+              className="input num shop-amount"
+              value={amount === '' ? null : Number(amount)}
+              onChangeNullable={(next) => setPrefs({ ...prefs, amount: next === null ? '' : String(next) })}
+            />
             <select className="select" aria-label="예산 화폐" value={currency}
               onChange={e => setPrefs({ ...prefs, currency: e.target.value as ShopCurrency })}>
               <option value="Ex">엑잘</option>
@@ -415,11 +468,11 @@ export function ShopView({ store }: { store: AppStore }) {
                 setRefreshing(true);
                 try { await store.refreshMarketRates(); } finally { setRefreshing(false); }
               }}><RefreshCw size={13} /> {refreshing ? '조회 중' : '시세 갱신'}</button>
-              <label>수동 환율 <input className="input num" type="number" placeholder="엑잘 / 디바인" min="0" value={manualRate} onChange={e => setManualRate(e.target.value)} /></label>
-              {canConfigureFit && <label>최소 원소 저항 % <input type="number" className="input num" min="0" max="90" placeholder="유지"
-                value={floor} onChange={e => setFloor(e.target.value)} /></label>}
-              {canConfigureFit && <label>최소 카오스 저항 % <input type="number" className="input num" min="-60" max="90" placeholder="선택 안 함"
-                value={chaosFloor} onChange={e => setChaosFloor(e.target.value)} /></label>}
+              <label>수동 환율 <NumericInput className="input num" placeholder="엑잘 / 디바인" min={0} allowEmpty value={manualRate === '' ? null : Number(manualRate)} onChangeNullable={(next) => setManualRate(next === null ? '' : String(next))} /></label>
+              {canConfigureFit && <label>최소 원소 저항 % <NumericInput integer className="input num" min={0} max={90} allowEmpty placeholder="유지"
+                value={floor === '' ? null : Number(floor)} onChangeNullable={(next) => setFloor(next === null ? '' : String(next))} /></label>}
+              {canConfigureFit && <label>최소 카오스 저항 % <NumericInput integer className="input num" min={-60} max={90} allowEmpty placeholder="선택 안 함"
+                value={chaosFloor === '' ? null : Number(chaosFloor)} onChangeNullable={(next) => setChaosFloor(next === null ? '' : String(next))} /></label>}
               {canConfigureFit && <label><input type="checkbox" checked={requireSpirit} onChange={e => setRequireSpirit(e.target.checked)} /> 예약 후 정신력 0 이상 확인</label>}
               {currency === 'Div' && budgetEx && <strong className="gold">총 {budgetEx.toLocaleString()} 엑잘</strong>}
             </div>

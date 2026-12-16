@@ -171,6 +171,8 @@ export function useAppStore() {
     [refreshLocalBuildFiles],
   );
   const [logWatchActive, setLogWatchActive] = useState<boolean>(false);
+  const logWatchActiveRef = useRef(logWatchActive);
+  logWatchActiveRef.current = logWatchActive;
   const [hideoutSoundEnabled, setHideoutSoundEnabled] = useState<boolean>(saved.hideoutSoundEnabled ?? true);
 
   const [currentZone, setCurrentZone] = useState<string>('로그 감시 대기 중');
@@ -215,6 +217,13 @@ export function useAppStore() {
   currentZoneRef.current = currentZone;
   const isInHideoutRef = useRef(isInHideout);
   isInHideoutRef.current = isInHideout;
+  const syncZoneTelemetry = useCallback((zone: string, hideout: boolean, enteredAt: number) => {
+    currentZoneRef.current = zone;
+    isInHideoutRef.current = hideout;
+    setCurrentZone(zone);
+    setIsInHideout(hideout);
+    setZoneEnteredAt(enteredAt);
+  }, []);
   const observedZoneEntry = useRef<{ at: number; timestamp: string } | null>(null);
   const hideoutSoundRef = useRef(hideoutSoundEnabled);
   hideoutSoundRef.current = hideoutSoundEnabled;
@@ -431,9 +440,17 @@ export function useAppStore() {
       const { market: m, playLedger: pl, pob2: p2 } = slicesRef.current;
       const gen = ++hydratingGenRef.current;
       hydratingRef.current = !options?.skipHydrationSuppress;
+      const prevDemoBackup = demoBackupRef.current;
       isDemoDataActiveRef.current = false;
       setIsDemoDataActive(false);
       demoBackupRef.current = null;
+      if (prevDemoBackup) {
+        pl.setWatchlist(prevDemoBackup.watchlist);
+        if (!logWatchActiveRef.current) {
+          syncZoneTelemetry(prevDemoBackup.currentZone, prevDemoBackup.isInHideout, prevDemoBackup.zoneEnteredAt);
+        }
+        setSessionDeaths(prevDemoBackup.sessionDeaths);
+      }
       p2.presetApplyGenRef.current += 1;
       const p: Partial<DatasetPayload> =
         options?.resetEmpty && Object.keys(rawPayload).length === 0 ? createEmptyDatasetPayload() : rawPayload;
@@ -492,7 +509,7 @@ export function useAppStore() {
         }, 300);
       }
     },
-    [],
+    [syncZoneTelemetry],
   );
 
   const [saveFailed, setSaveFailed] = useState(false);
@@ -531,6 +548,8 @@ export function useAppStore() {
     pob2Bundle: pob2.pob2Bundle,
     startupDefaultJsonRef: pob2.startupDefaultJsonRef,
     createBlankBuildInVault: pob2.createBlankBuildInVault,
+    loadExternalBuildIntoWorkspace: pob2.loadExternalBuildIntoWorkspace,
+    exitDemoMode: () => storeSelfRef.current?.clearDemoData(),
     cheatNotes: playLedger.cheatNotes,
     setCampaignSteps: playLedger.setCampaignSteps,
     setSavedRegexSlots: playLedger.setSavedRegexSlots,
@@ -580,24 +599,16 @@ export function useAppStore() {
       squad.setSharedItems(DEMO_SHARED_ITEMS);
     }
     market.setPriceAlerts(INITIAL_PRICE_ALERTS);
-    currentZoneRef.current = '오리아스 사원 구역';
-    isInHideoutRef.current = false;
-    setCurrentZone('오리아스 사원 구역');
-    setIsInHideout(false);
-    setZoneEnteredAt(Date.now() - 142_000);
+    syncZoneTelemetry('오리아스 사원 구역', false, Date.now() - 142_000);
     pushToast(
       'gold',
       '예시 데이터 불러옴 (저장 일시 중지)',
       '기존 진행도는 보관되며 예시 데이터는 저장되지 않습니다. 상단 [예시 데이터 · 종료] 또는 [설정]에서 언제든 원래 상태로 복원할 수 있습니다.',
     );
-  }, [snapshotPayload, playLedger, squad, market, currentZone, isInHideout, zoneEnteredAt, sessionDeaths, pushToast]);
+  }, [snapshotPayload, playLedger, squad, market, currentZone, isInHideout, zoneEnteredAt, sessionDeaths, syncZoneTelemetry, pushToast]);
 
   const clearDemoData = useCallback(() => {
     const backup = demoBackupRef.current;
-    demoBackupRef.current = null;
-    isDemoDataActiveRef.current = false;
-    setIsDemoDataActive(false);
-
     setRecentEvents([]);
     observedZoneEntry.current = null;
     pendingHideoutSecRef.current = 0;
@@ -605,23 +616,16 @@ export function useAppStore() {
 
     if (backup) {
       applyDatasetPayload(backup.payload, { skipHydrationSuppress: true, isLocalRestore: true });
-      playLedger.setWatchlist(backup.watchlist);
       if (!squad.squadUser) {
         squad.setSquadMembers(backup.squadMembers);
         squad.setSharedItems(backup.sharedItems);
       }
-      if (!logWatchActive) {
-        currentZoneRef.current = backup.currentZone;
-        isInHideoutRef.current = backup.isInHideout;
-        setCurrentZone(backup.currentZone);
-        setIsInHideout(backup.isInHideout);
-        setZoneEnteredAt(backup.zoneEnteredAt);
-      }
-      setSessionDeaths(backup.sessionDeaths);
       pushToast('jade', '예시 데이터 종료 · 기존 진행도 복원', '체험 전 저장되어 있던 상태로 복원했습니다.');
       return;
     }
 
+    isDemoDataActiveRef.current = false;
+    setIsDemoDataActive(false);
     const cleanCmds = createCleanCommanders();
     playLedger.commandersRef.current = cleanCmds;
     playLedger.setCommanders(cleanCmds);
@@ -638,26 +642,15 @@ export function useAppStore() {
       squad.setSharedItems([]);
     }
     market.setPriceAlerts([]);
-    if (!logWatchActive) {
-      currentZoneRef.current = '로그 감시 대기 중';
-      isInHideoutRef.current = false;
-      setCurrentZone('로그 감시 대기 중');
-      setIsInHideout(false);
-      setZoneEnteredAt(Date.now());
-    }
+    if (!logWatchActive) syncZoneTelemetry('로그 감시 대기 중', false, Date.now());
     setSessionDeaths(0);
     pushToast('jade', '예시 데이터 초기화 완료', '모든 체험용 가상 기록을 비웠습니다.');
-  }, [applyDatasetPayload, playLedger, squad, market, logWatchActive, pushToast]);
+  }, [applyDatasetPayload, playLedger, squad, market, logWatchActive, syncZoneTelemetry, pushToast]);
 
-  const canCreateBuildInVault = useCallback((): boolean => {
-    if (!isDemoDataActiveRef.current) return pob2.canCreateBuildInVault();
-    const bp = demoBackupRef.current?.payload;
-    const realBuilds = Array.isArray(bp?.savedBuilds) ? bp.savedBuilds : [];
-    const bpJson = bp?.pob2State ? JSON.stringify(bp.pob2State) : '';
-    const linked = Boolean(bp?.activeSavedBuildId && realBuilds.some((e) => e.id === bp.activeSavedBuildId));
-    const unlinked = Boolean(bpJson) && !linked && bpJson !== pob2.startupDefaultJsonRef.current && !realBuilds.some((e) => JSON.stringify(e.state) === bpJson);
-    return realBuilds.length + (unlinked ? 2 : 1) <= 50;
-  }, [pob2]);
+  const canCreateBuildInVault = useCallback(
+    (): boolean => pob2.canCreateBuildInVaultForPayload(isDemoDataActiveRef.current ? (demoBackupRef.current?.payload ?? {}) : null),
+    [pob2],
+  );
 
   // Defence snapshot & death analytics (computed in usePob2BuildSlice with 1.0 PoB2 priority)
   const defenceNow = pob2.defenceNow;
@@ -931,7 +924,7 @@ export function useAppStore() {
     (id: string, patch: Partial<Pick<DeathLogEntry, 'damageType' | 'contentId' | 'modIds' | 'mapModNote'>>) => {
       setDeathLogs((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
     },
-    [],
+    [syncZoneTelemetry],
   );
 
   const deleteDeathLog = useCallback(
@@ -1100,6 +1093,7 @@ export function useAppStore() {
     createPublicShortLink: squad.createPublicShortLink,
     switchDataset: squad.switchDataset,
     createNewDataset: squad.createNewDataset,
+    deleteDataset: squad.deleteDataset,
     squadMembers: squad.squadMembers,
     sharedItems: squad.sharedItems,
     isDemoDataActive,

@@ -40,6 +40,7 @@ export function useMarketSlice({
   const [priceAlerts, setPriceAlerts] = useState<MarketPriceAlert[]>(savedPriceAlerts ?? []);
 
   const marketRequestSeqRef = useRef<number>(0);
+  const lastAutoFetchedKeyRef = useRef<string>('');
   const expandedMarketLeague = useRef<string | null>(null);
   const serverFailureCooldownRef = useRef<Map<string, number>>(new Map());
   const marketRatesRef = useRef(marketRates);
@@ -80,6 +81,7 @@ export function useMarketSlice({
         : null;
       if (requestSeq !== marketRequestSeqRef.current) return;
       if (direct?.isLive) {
+        lastAutoFetchedKeyRef.current = `desktop|${targetLeague}`;
         setMarketRates(direct);
         if (!silent) pushToast('jade', `실시간 시세 갱신 완료 (${direct.league})`, direct.source);
         return;
@@ -117,6 +119,7 @@ export function useMarketSlice({
       try {
         const serverRates = await squadApi.marketRates(serverUrl, targetLeague, includeExtras);
         serverFailureCooldownRef.current.delete(cleanUrl);
+        lastAutoFetchedKeyRef.current = `${isDesktop ? 'desktop' : cleanUrl}|${targetLeague}`;
         data = !serverRates.isLive && direct?.awaitingQuotes ? direct : serverRates;
       } catch {
         noteServerFailure(cleanUrl);
@@ -187,12 +190,15 @@ export function useMarketSlice({
     };
   }, [isDesktop, serverUrl, isAutoServerFetchBlocked, noteServerFailure]);
 
-  // A later manual refresh or league switch owns the visible result.
+  // Auto-fetch live rates once per (serverUrl, selectedLeague) pair while letting newer manual refreshes win races.
   useEffect(() => {
     if (!isDesktop && isAutoServerFetchBlocked(serverUrl)) return;
+    const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
+    const autoKey = `${isDesktop ? 'desktop' : cleanUrl}|${selectedLeague}`;
+    if (lastAutoFetchedKeyRef.current === autoKey) return;
+    lastAutoFetchedKeyRef.current = autoKey;
     let cancelled = false;
     const requestSeq = marketRequestSeqRef.current;
-    if (requestSeq !== 0) return;
     const initialRates = isDesktop
       ? fetchStandaloneDesktopMarketRates(selectedLeague, FALLBACK_MARKET)
       : squadApi.marketRates(serverUrl, selectedLeague);
@@ -204,6 +210,9 @@ export function useMarketSlice({
       })
       .catch(() => {
         /* The offline snapshot is already visible. */
+        if (lastAutoFetchedKeyRef.current === autoKey) {
+          lastAutoFetchedKeyRef.current = '';
+        }
         if (!isDesktop) noteServerFailure(serverUrl);
       });
     return () => {

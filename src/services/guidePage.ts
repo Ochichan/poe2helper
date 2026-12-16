@@ -11,7 +11,29 @@ const BOT_BLOCK_RE =
 const DIRECT_BROWSER_CORS_HOSTS = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
 const MAX_DIRECT_CORS_BYTES = 8 * 1024 * 1024;
 
-const KOREAN_LEGACY_CHARSETS = new Set(['euc-kr', 'cp949', 'ks_c_5601-1987', 'ms949', 'x-windows-949']);
+const KOREAN_LEGACY_CHARSETS = new Set([
+  'euc-kr',
+  'cp949',
+  'ks_c_5601-1987',
+  'ks_c_5601-1989',
+  'ms949',
+  'x-windows-949',
+  'windows-949',
+  'ksc5601',
+  'ksc_5601',
+  'korean',
+  'cseuckr',
+]);
+
+const UTF8_CHARSETS = new Set(['utf-8', 'utf8', 'unicode-1-1-utf-8']);
+
+function countReplacementChars(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 0xfffd) count += 1;
+  }
+  return count;
+}
 
 function decodeResponseBytes(bytes: Uint8Array, contentType?: string | null): string {
   if (bytes.length >= 2) {
@@ -43,10 +65,32 @@ function decodeResponseBytes(bytes: Uint8Array, contentType?: string | null): st
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
+    const utf8Lossy = new TextDecoder('utf-8').decode(bytes);
+    const utf8Repl = countReplacementChars(utf8Lossy);
+    if (UTF8_CHARSETS.has(declared)) {
+      const massiveUtf8Failure =
+        (utf8Repl >= 8 && (utf8Repl * 20 >= utf8Lossy.length || utf8Repl >= 32)) ||
+        (utf8Repl >= 4 && utf8Repl * 4 >= utf8Lossy.length);
+      if (massiveUtf8Failure) {
+        try {
+          return new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
+        } catch {
+          // Keep declared UTF-8 decoding when fatal EUC-KR also fails.
+        }
+      }
+      return utf8Lossy;
+    }
     try {
-      return new TextDecoder('euc-kr').decode(bytes);
+      return new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
     } catch {
-      return new TextDecoder('utf-8').decode(bytes);
+      // Compare non-fatal replacement counts before switching away from UTF-8.
+    }
+    try {
+      const eucLossy = new TextDecoder('euc-kr').decode(bytes);
+      const eucRepl = countReplacementChars(eucLossy);
+      return eucRepl < utf8Repl ? eucLossy : utf8Lossy;
+    } catch {
+      return utf8Lossy;
     }
   }
 }

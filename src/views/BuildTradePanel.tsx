@@ -220,7 +220,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
               </button>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <label className="calc-field" style={{ flex: '0 0 180px' }}>
+              <label className="calc-field" style={{ flex: '1 1 160px', minWidth: 0, maxWidth: '100%' }}>
                 비교 부위
                 <select
                   className="select"
@@ -273,7 +273,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                     변화 {fmtCompact(pobNum(pobSwapResult.deltas, pobSwapDpsKey))} ({fmtCompact(pobNum(pobSwapResult.base, pobSwapDpsKey))} → {fmtCompact(pobNum(pobSwapResult.with, pobSwapDpsKey))})
                   </span>
                 </div>
-                <div className="metric-cell">
+                <div className="metric-cell" title="실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">
                   <span className="kpi-label">유효 생명력 (EHP)</span>
                   <span className="kpi-value jade num">
                     EHP {fmtSigned(pobNum(pobSwapResult.pct, 'TotalEHP') ?? 0)}%
@@ -398,10 +398,10 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
       />
       <div className="equal-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색">
+          <section className="panel" aria-label="부위별 옵션 DPS EHP 기여 순위 및 거래소 검색" style={{ minWidth: 0, maxWidth: '100%' }}>
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
               <h2 className="panel-title">부위별 옵션 기여 순위 (간이 추정) · 가중합 거래 검색</h2>
-              <div className="segmented" role="group" aria-label="옵션 가중치 목표">
+              <div className="segmented" role="group" aria-label="옵션 가중치 목표" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
                 {(
                   [
                     { id: 'balanced', label: '종합' },
@@ -422,8 +422,8 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
               </div>
             </div>
 
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: 8 }}>
                 <label className="calc-field" style={{ minWidth: 0 }}>
                   업그레이드 부위
                   <select
@@ -473,7 +473,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                     <tr>
                       <th>옵션 (기준 수치)</th>
                       <th className="right">DPS 변화</th>
-                      <th className="right">EHP 변화</th>
+                      <th className="right" title="실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">EHP 변화</th>
                       <th className="right">가중치</th>
                     </tr>
                   </thead>
@@ -534,13 +534,13 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
           </section>
 
           {buildRegex && (
-            <section className="panel" aria-label="빌드 기반 상인 및 창고 정규식 생성">
-              <div className="panel-header" style={{ padding: '10px 16px' }}>
+            <section className="panel" aria-label="빌드 기반 상인 및 창고 정규식 생성" style={{ minWidth: 0, maxWidth: '100%' }}>
+              <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
                 <h2 className="panel-title">
                   <Filter size={13} style={{ marginRight: 6, verticalAlign: -2 }} />
                   빌드 맞춤 상인 · 창고 정규식
                 </h2>
-                <div className="segmented" role="group" aria-label="정규식 클라이언트 언어">
+                <div className="segmented" role="group" aria-label="정규식 클라이언트 언어" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
                   <button
                     type="button"
                     className={`segmented-btn ${regexLang === 'ko' ? 'active' : ''}`}
@@ -623,7 +623,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
               <Scale size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
               붙여넣은 매물 즉시 비교{store.pobPrecise.view.available ? ' (간이 추정)' : ''}
             </h2>
-            <div style={{ display: 'inline-flex', gap: 6 }}>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -700,7 +700,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                       비교 기준: {comparison.currentItemNameKo}
                     </div>
                   </div>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span
                       className={`tag ${
                         comparison.verdict === 'upgrade'
@@ -715,7 +715,7 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                     <span className="num" style={{ fontWeight: 700, color: comparison.dpsDeltaPct >= 0 ? 'var(--gold-bright)' : '#f39595' }}>
                       DPS {comparison.dpsDeltaPct >= 0 ? '+' : ''}{comparison.dpsDeltaPct}%
                     </span>
-                    <span className="num" style={{ fontWeight: 700, color: comparison.ehpDeltaPct >= 0 ? 'var(--jade)' : '#f39595' }}>
+                    <span className="num" title="실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해" style={{ fontWeight: 700, color: comparison.ehpDeltaPct >= 0 ? 'var(--jade)' : '#f39595' }}>
                       EHP {comparison.ehpDeltaPct >= 0 ? '+' : ''}{comparison.ehpDeltaPct}%
                     </span>
                   </div>

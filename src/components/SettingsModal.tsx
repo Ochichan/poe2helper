@@ -20,6 +20,7 @@ import type { AgentControl } from '../agent/useAgentControl';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import {
   APP_SHORTCUTS_CHANGED_EVENT,
+  DEFAULT_APP_SHORTCUT_CONFIG,
   loadAppShortcutConfig,
   saveAppShortcutConfig,
   SHORTCUT_ACTION_LABELS_KO,
@@ -62,6 +63,13 @@ const WINDOWS_LOG_PRESETS = [
   },
 ];
 
+const CTRL_ALT_SHORTCUT_BINDINGS: Record<AppShortcutAction, string> = {
+  focus_appraisal: 'Ctrl+Alt+A',
+  toggle_compact_hud: 'Ctrl+Alt+H',
+  open_cheatsheet: 'Ctrl+Alt+C',
+  focus_map_ledger: 'Ctrl+Alt+M',
+};
+
 let lastDemoLogMs = 0;
 
 function nextMonotonicLogTimestamp(floorMs = 0): string {
@@ -84,6 +92,10 @@ export function SettingsModal({
   const [watchedPath, setWatchedPath] = useState<string>(() => (store.logWatchActive ? store.clientLogPath.trim() : ''));
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const prevOpenRef = useRef(open);
+  const prevLogWatchActiveRef = useRef(store.logWatchActive);
+  const clientLogPathRef = useRef(store.clientLogPath);
+  clientLogPathRef.current = store.clientLogPath;
   const isDesktop = isTauriRuntime();
   const isMac = isMacPlatform();
   const prefs = store.displayPrefs;
@@ -93,11 +105,17 @@ export function SettingsModal({
   useModalFocus(open, modalRef);
 
   useEffect(() => {
-    if (open) {
+    const justOpened = !prevOpenRef.current && open;
+    const watchFlipped = prevLogWatchActiveRef.current !== store.logWatchActive;
+    prevOpenRef.current = open;
+    prevLogWatchActiveRef.current = store.logWatchActive;
+    if (justOpened) {
       setShortcutCfg(loadAppShortcutConfig());
+    }
+    if (justOpened || watchFlipped) {
       setWatchedPath(store.logWatchActive ? store.clientLogPath.trim() : '');
     }
-  }, [open, store.logWatchActive]);
+  }, [open, store.logWatchActive, store.clientLogPath]);
 
   useEffect(() => {
     const sync = () => setShortcutCfg(loadAppShortcutConfig());
@@ -351,7 +369,7 @@ export function SettingsModal({
                   onClick={() => {
                     const nextPath = store.clientLogPath.trim();
                     void store.toggleLogWatcher(nextPath).then((ok) => {
-                      if (ok) setWatchedPath(nextPath);
+                      if (ok) setWatchedPath(clientLogPathRef.current.trim());
                     });
                   }}
                 >
@@ -365,10 +383,9 @@ export function SettingsModal({
                   className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
                   style={{ flex: 1 }}
                   onClick={() => {
-                    const nextPath = store.clientLogPath.trim();
                     const wasActive = store.logWatchActive;
                     void store.toggleLogWatcher().then((ok) => {
-                      if (ok) setWatchedPath(wasActive ? '' : nextPath);
+                      if (ok) setWatchedPath(wasActive ? '' : clientLogPathRef.current.trim());
                     });
                   }}
                 >
@@ -408,9 +425,9 @@ export function SettingsModal({
               style={{ display: 'flex', flexDirection: 'column', gap: 8, borderColor: 'var(--gold-border)' }}
             >
               <strong style={{ fontSize: 13.5, color: 'var(--gold-bright)' }}>로그인 전 로컬 백업 복원</strong>
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <p style={{ margin: 0, fontSize: 'calc(12.5px * var(--font-scale, 1))', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                 {backupMeta.buildName} · 보관함 {backupMeta.savedBuildCount}개
-                {backupMeta.mapRunCount > 0 ? ` · 맵 런 ${backupMeta.mapRunCount}건` : ''}
+                {backupMeta.mapRunCount > 0 ? ` · 지도 파밍 기록 ${backupMeta.mapRunCount}건` : ''}
                 {backupSavedLabel ? ` (${backupSavedLabel})` : ''}
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -469,20 +486,47 @@ export function SettingsModal({
                 onChange={(e) => updateShortcuts({ ...shortcutCfg, enabled: e.target.checked })}
               />
             </label>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+            <p style={{ margin: 0, fontSize: 'calc(12px * var(--font-scale, 1))', color: 'var(--text-muted)' }}>
               앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · AI 코치: {isDesktop ? 'Ctrl/⌘+L' : 'Alt+L'} · 빠른 치트시트: ?)
             </p>
             {shortcutCfg.enabled && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 4 }}>
-                {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[])
-                  .filter((action) => isDesktop || action !== 'toggle_compact_hud')
-                  .map((action) => (
-                    <div key={action} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
-                      <kbd className="tag tag-quiet mono">{shortcutCfg.bindings[action]}</kbd>
-                    </div>
-                  ))}
-              </div>
+              <>
+                <p style={{ margin: 0, fontSize: 'calc(11.5px * var(--font-scale, 1))', color: 'var(--gold-bright)', lineHeight: 1.45 }}>
+                  Windows 한글 입력기(IME) 사용 시 <code>Alt+Shift</code>가 입력 언어 전환과 겹칠 수 있습니다. 불편하면 아래 <code>Ctrl+Alt</code> 프리셋으로 전환하세요.
+                </p>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${shortcutCfg.bindings.focus_appraisal === CTRL_ALT_SHORTCUT_BINDINGS.focus_appraisal ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={() => updateShortcuts({ ...shortcutCfg, bindings: { ...CTRL_ALT_SHORTCUT_BINDINGS } })}
+                  >
+                    Windows 한글 IME 안전 프리셋 (Ctrl+Alt)
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${shortcutCfg.bindings.focus_appraisal === DEFAULT_APP_SHORTCUT_CONFIG.bindings.focus_appraisal ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={() =>
+                      updateShortcuts({ ...shortcutCfg, bindings: { ...DEFAULT_APP_SHORTCUT_CONFIG.bindings } })
+                    }
+                  >
+                    기본값 복원 (Alt+Shift)
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 4 }}>
+                  {(Object.keys(SHORTCUT_ACTION_LABELS_KO) as AppShortcutAction[])
+                    .filter((action) => isDesktop || action !== 'toggle_compact_hud')
+                    .map((action) => (
+                      <div
+                        key={action}
+                        title={SHORTCUT_ACTION_LABELS_KO[action].descKo}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 'calc(12px * var(--font-scale, 1))' }}
+                      >
+                        <span>{SHORTCUT_ACTION_LABELS_KO[action].labelKo}</span>
+                        <kbd className="tag tag-quiet mono">{shortcutCfg.bindings[action]}</kbd>
+                      </div>
+                    ))}
+                </div>
+              </>
             )}
           </section>
 

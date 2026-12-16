@@ -79,6 +79,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
     }
   });
   const [datasetNameDraft, setDatasetNameDraft] = useState('');
+  const [creatingDataset, setCreatingDataset] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const updater = useAppUpdater();
   const { setAuthModalOpen, setAiConnectionModalOpen } = store;
@@ -225,11 +226,16 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
 
   const submitNewDataset = async () => {
     const name = datasetNameDraft.trim();
-    if (!name) return;
-    const ok = await store.createNewDataset(name);
-    if (ok) {
-      setDatasetNameDraft('');
-      closePopover();
+    if (!name || creatingDataset) return;
+    setCreatingDataset(true);
+    try {
+      const ok = await store.createNewDataset(name);
+      if (ok) {
+        setDatasetNameDraft('');
+        closePopover();
+      }
+    } finally {
+      setCreatingDataset(false);
     }
   };
 
@@ -536,6 +542,7 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                       className="input"
                       placeholder="예: 2호기 쉐도우 침투자"
                       value={datasetNameDraft}
+                      disabled={creatingDataset}
                       autoFocus
                       aria-label="새 프로필 이름"
                       onChange={(e) => setDatasetNameDraft(e.target.value)}
@@ -543,8 +550,13 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
                         if (e.key === 'Enter' && !isImeComposing(e)) void submitNewDataset();
                       }}
                     />
-                    <button type="button" className="btn btn-primary btn-sm" onClick={submitNewDataset}>
-                      생성 및 저장
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={creatingDataset || !datasetNameDraft.trim()}
+                      onClick={() => void submitNewDataset()}
+                    >
+                      {creatingDataset ? '생성 중…' : '생성 및 저장'}
                     </button>
                   </div>
                 )}
@@ -591,9 +603,17 @@ export function AppShell({ store, agent, onJumpToTreeNode, children }: AppShellP
             className={`topbar-btn-quiet keep-label topbar-mode-btn ${uiMode === 'expert' ? 'active' : ''}`}
             aria-label={`화면 난이도 전환 (현재 ${uiMode === 'simple' ? '간편 모드' : '전문가 모드'})`}
             title="간편 모드(핵심만 보기)와 전문가 모드(PoB2 전체 도구)를 전환합니다"
-            onClick={() =>
-              store.updateDisplayPrefs({ uiMode: uiMode === 'simple' ? 'expert' : 'simple' })
-            }
+            onClick={() => {
+              const nextMode = uiMode === 'simple' ? 'expert' : 'simple';
+              store.updateDisplayPrefs({ uiMode: nextMode });
+              store.pushToast(
+                nextMode === 'expert' ? 'gold' : 'jade',
+                nextMode === 'expert' ? '전문가 모드로 전환' : '간편 모드로 전환',
+                nextMode === 'expert'
+                  ? '상세 수식표, 고급 제작 시뮬레이터, 필터 코드 편집이 표시됩니다.'
+                  : '복잡한 수식·고급 옵션을 숨기고 핵심 기능만 깔끔하게 보여줍니다.',
+              );
+            }}
           >
             <Layers size={13} />
             <span>{uiMode === 'simple' ? '간편' : '전문가'}</span>

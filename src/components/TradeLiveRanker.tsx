@@ -8,9 +8,11 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fingerprintBuildState } from '../ai/proposalEngine';
 import { NumericInput } from './NumericInput';
 import { GEAR_SLOT_LABELS_KO } from '../data/poe2ItemCatalog';
 import type { TradeWeightObjective } from '../engine/buildTradeEngine';
+import { inferSlotTradeCategory } from '../engine/shopPlan';
 import {
   buildOptimalMultiSlotBundle,
   extractParetoShortlist,
@@ -42,7 +44,6 @@ import {
 } from '../services/trade2Client';
 import type { TradeStatDictionaryEntry } from '../services/tradeStatDictionary';
 import type { AppStore } from '../store/useAppStore';
-import { fingerprintOf } from '../store/usePobPrecise';
 import type { GearSlotId } from '../types/pob2';
 import type { PobItemSwapPower } from '../types/pobPrecise';
 import { fmtSigned } from '../views/build/pobFormat';
@@ -209,12 +210,13 @@ export function TradeLiveRanker({
   }, [ranked, slotId, effectiveMaxBudgetEx]);
 
   const multiSlotParetoBundle = useMemo(() => {
+    if (effectiveMaxBudgetEx === null || effectiveMaxBudgetEx <= 0) return null;
     const allCandidates = [...multiSlotPool.values()].map((v) => v.candidate);
     if (allCandidates.length === 0) return null;
     const shortlist = extractParetoShortlist(allCandidates, { maxShortlist: 24, maxBudgetEx: effectiveMaxBudgetEx });
     if (shortlist.length === 0) return null;
     const paretoObj = objective === 'ehp' ? 'defense' : objective === 'dps' ? 'dps' : 'balanced';
-    return buildOptimalMultiSlotBundle(shortlist, effectiveMaxBudgetEx ?? 200, paretoObj);
+    return buildOptimalMultiSlotBundle(shortlist, effectiveMaxBudgetEx, paretoObj);
   }, [multiSlotPool, effectiveMaxBudgetEx, objective]);
 
   const displayedRanked = useMemo(
@@ -223,9 +225,10 @@ export function TradeLiveRanker({
   );
 
   const pobAvailable = Boolean(store.pobPrecise?.view.available && store.pobPrecise?.withBuild);
-  const buildRevision = useMemo(
-    () => fingerprintOf(JSON.stringify({ gear: store.pob2State.gear, nodes: store.pob2State.allocatedNodeIds, patch: store.pob2State.patchMode })),
-    [store.pob2State.gear, store.pob2State.allocatedNodeIds, store.pob2State.patchMode],
+  const buildRevision = useMemo(() => fingerprintBuildState(store.pob2State), [store.pob2State]);
+  const slotCategory = useMemo(
+    () => inferSlotTradeCategory(slotId, store.pob2State, store.pob2Bundle),
+    [slotId, store.pob2State, store.pob2Bundle],
   );
 
   useEffect(() => {
@@ -282,12 +285,13 @@ export function TradeLiveRanker({
       .slice(0, 8)
       .map((w) => ({ statId: w.statId, weight: w.weight }));
     return buildWeightedSumTrade2Query(slotId, activeTerms, {
+      category: slotCategory,
       securableOnly,
       maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
       priceCurrency,
       minWeightedSum: weightsReport?.minWeightedSum ?? 30,
     });
-  }, [effectiveWeights, slotId, securableOnly, maxExalt, priceCurrency, weightsReport?.minWeightedSum]);
+  }, [effectiveWeights, slotId, slotCategory, securableOnly, maxExalt, priceCurrency, weightsReport?.minWeightedSum]);
 
   const liveApiQuery = useMemo(() => {
     const activeTerms = effectiveWeights
@@ -295,12 +299,13 @@ export function TradeLiveRanker({
       .slice(0, 5)
       .map((w) => ({ statId: w.statId, weight: w.weight }));
     return buildWeightedSumTrade2Query(slotId, activeTerms, {
+      category: slotCategory,
       securableOnly,
       maxExaltPrice: maxExalt > 0 ? maxExalt : undefined,
       priceCurrency,
       anonymousSafe: true,
     });
-  }, [effectiveWeights, slotId, securableOnly, maxExalt, priceCurrency]);
+  }, [effectiveWeights, slotId, slotCategory, securableOnly, maxExalt, priceCurrency]);
 
   const browserUrl = useMemo(
     () => buildTrade2BrowserUrl(store.selectedLeague, weightedQuery, realm),
@@ -461,9 +466,9 @@ export function TradeLiveRanker({
   };
 
   return (
-    <section className="panel" aria-label="PoB2 네이티브 스탯 가중치 · 실시간 매물 업그레이드 순위">
+    <section className="panel" aria-label="PoB2 네이티브 스탯 가중치 · 실시간 매물 업그레이드 순위" style={{ minWidth: 0, maxWidth: '100%' }}>
       <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <h2 className="panel-title">
             <Sparkles size={15} style={{ marginRight: 6, verticalAlign: -3, color: 'var(--gold)' }} />
             실시간 매물 업그레이드 순위
@@ -477,7 +482,7 @@ export function TradeLiveRanker({
           </span>
         </div>
 
-        <div className="segmented" role="group" aria-label="라이브 랭커 목표">
+        <div className="segmented" role="group" aria-label="라이브 랭커 목표" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {(
             [
               { id: 'balanced', label: '종합' },
@@ -501,12 +506,13 @@ export function TradeLiveRanker({
         </div>
       </div>
 
-      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, alignItems: 'end' }}>
-          <label className="calc-field">
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 8, alignItems: 'end' }}>
+          <label className="calc-field" style={{ minWidth: 0 }}>
             대상 부위
             <select
               className="select"
+              style={{ width: '100%', minWidth: 0 }}
               aria-label="라이브 랭커 대상 부위"
               value={slotId}
               onChange={(e) => {
@@ -522,13 +528,14 @@ export function TradeLiveRanker({
               ))}
             </select>
           </label>
-          <label className="calc-field">
+          <label className="calc-field" style={{ minWidth: 0 }}>
             최대 가격
-            <div style={{ display: 'flex', gap: 5 }}><NumericInput
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', minWidth: 0 }}><NumericInput
               min={0}
               allowEmpty
               emptyFallback={0}
               className="input num"
+              style={{ flex: '1 1 70px', minWidth: 0 }}
               aria-label="라이브 랭커 최대 예산"
               value={maxExalt > 0 ? maxExalt : null}
               onChangeNullable={(v) => {
@@ -536,15 +543,16 @@ export function TradeLiveRanker({
                 setMaxExalt(next);
                 if (priceCurrency === 'exalted') onMaxExaltChange?.(next);
               }}
-            /><select className="select" aria-label="라이브 랭커 가격 화폐" value={priceCurrency}
+            /><select className="select" style={{ flex: '0 1 auto', minWidth: 0, maxWidth: '100%' }} aria-label="라이브 랭커 가격 화폐" value={priceCurrency}
               onChange={(e) => setPriceCurrency(e.target.value as 'exalted' | 'divine')}>
               <option value="exalted">엑잘</option><option value="divine">디바인</option>
             </select></div>
           </label>
-          <label className="calc-field">
+          <label className="calc-field" style={{ minWidth: 0 }}>
             거래소 서버
             <select
               className="select"
+              style={{ width: '100%', minWidth: 0 }}
               aria-label="라이브 랭커 거래소 서버"
               value={realm}
               onChange={(e) => {
@@ -571,7 +579,7 @@ export function TradeLiveRanker({
         {computingWeights && !weightsReport ? (
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>내 빌드에 맞는 부위별 옵션 효율을 계산하는 중…</div>
         ) : (
-          <details open={store.displayPrefs?.uiMode === 'expert'}>
+          <details open={store.displayPrefs?.uiMode === 'expert'} style={{ minWidth: 0, maxWidth: '100%' }}>
             <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
               세부 옵션별 가중치 미세 조정 ({effectiveWeights.filter((r) => r.enabled).length}개 옵션 자동 선택됨 · 선택)
             </summary>
@@ -637,6 +645,7 @@ export function TradeLiveRanker({
           <button
             type="button"
             className={`btn btn-sm ${store.isDesktop ? 'btn-primary' : ''}`}
+            style={{ whiteSpace: 'normal', maxWidth: '100%', textAlign: 'left', height: 'auto' }}
             disabled={searching || rateLimit.inCooldown}
             title={
               !store.isDesktop
@@ -669,7 +678,7 @@ export function TradeLiveRanker({
           <button type="button" className="btn btn-sm" disabled={maxExalt <= 0} onClick={saveCurrentSearch}>
             현재 조건 저장
           </button>
-          <select className="select" aria-label="저장한 거래 검색 조건" value=""
+          <select className="select" style={{ maxWidth: '100%', minWidth: 0 }} aria-label="저장한 거래 검색 조건" value=""
             onChange={(e) => {
               const preset = savedSearches.find((row) => row.id === e.target.value);
               if (preset) applySavedSearch(preset);
@@ -713,11 +722,11 @@ export function TradeLiveRanker({
         {ranked.length > 0 && (
           <div style={{ display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span className="panel-hint">
-                최적 추천 후보 (공격·생존·저항·가성비 종합 상위):{' '}
+              <span className="panel-hint" title="파레토 최적: 같은 예산 안에서 더 나은 대안이 없는 최고 효율 후보">
+                최적 추천 후보 (파레토 · 공격·생존·저항·가성비 종합 상위):{' '}
                 <strong>{[...paretoInfoById.values()].filter((p) => p.paretoRank === 1).length}건</strong> / 전체 {ranked.length}건
               </span>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }} title="같은 예산 안에서 더 나은 대안이 없는 최고 효율 후보만 표시">
                 <input type="checkbox" checked={paretoOnly} onChange={(e) => setParetoOnly(e.target.checked)} />
                 핵심 추천 매물만 보기
               </label>
@@ -729,7 +738,7 @@ export function TradeLiveRanker({
                     <th>순위 · 매물</th>
                     <th className="right">가격</th>
                     <th className="right">공격 변화</th>
-                    <th className="right">생존 변화</th>
+                    <th className="right" title="실질 생존 체력(EHP) — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">생존 변화</th>
                     <th className="right">가성비 (딜%/엑잘)</th>
                     <th>착용 조건</th>
                     <th className="right">작업</th>
@@ -820,6 +829,13 @@ export function TradeLiveRanker({
                 </tbody>
               </table>
             </div>
+            {multiSlotPool.size > 0 && (effectiveMaxBudgetEx === null || effectiveMaxBudgetEx <= 0) && (
+              <div className="sub-card" role="status" style={{ padding: 10, fontSize: 12, color: 'var(--text-secondary)' }}>
+                {priceCurrency === 'divine' && (!divineRate || divineRate <= 0)
+                  ? '디바인 환율이 연동되지 않아 다부위 예산 조합 계산을 건너뛰었습니다. 상단 시세를 갱신하거나 엑잘 예산을 입력해 주세요.'
+                  : '다부위 추천 조합을 계산하려면 위 최대 가격(예산)을 0보다 크게 입력해 주세요.'}
+              </div>
+            )}
             {multiSlotParetoBundle && multiSlotParetoBundle.items.length > 0 && (
               <div className="sub-card" style={{ padding: 10, display: 'grid', gap: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>

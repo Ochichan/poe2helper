@@ -44,6 +44,98 @@ const LINK_TIERS: Array<{ links: 2 | 3 | 4 | 5 | 6; shortKo: string; orbKo: stri
   { links: 6, shortKo: '6링크', orbKo: '완벽한 세공사의 오브' },
 ];
 
+function localizeSkillOptionKo(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || /[가-힣]/.test(trimmed)) return trimmed;
+  const exactMap: Record<string, string> = {
+    default: '기본',
+    average: '평균',
+    'all projectiles': '모든 투사체',
+    'single projectile': '단일 투사체',
+    projectile: '투사체',
+    projectiles: '투사체',
+    explosion: '폭발',
+    hit: '적중',
+    'initial hit': '초기 적중',
+    'melee hit': '근접 적중',
+    aftershock: '여진',
+    'final wave': '마지막 파동',
+    wave: '파동',
+    beam: '광선',
+    melee: '근접',
+    strike: '타격',
+    slam: '강타',
+    bolt: '볼트',
+    grenade: '유탄',
+    shrapnel: '파편',
+    detonation: '기폭',
+    nova: '폭발 파동',
+    channel: '집중 유지',
+    channeling: '집중 유지',
+    release: '방출',
+    'max stages': '최대 단계',
+    'minimum stages': '최소 단계',
+    impact: '충격',
+    area: '범위',
+    'main hand': '주 무기',
+    'off hand': '보조 무기',
+    minion: '소환수',
+    command: '명령',
+    totem: '토템',
+    hazard: '위험 지대',
+    ground: '지대',
+    'close range': '근거리',
+    'long range': '원거리',
+    empowered: '강화됨',
+    unempowered: '비강화',
+    ignite: '점화',
+    poison: '중독',
+    bleed: '출혈',
+    shock: '감전',
+  };
+  const exact = exactMap[trimmed.toLowerCase()];
+  if (exact) return exact;
+  let translated = trimmed;
+  const phrases: ReadonlyArray<readonly [RegExp, string]> = [
+    [/\bAll Projectiles\b/gi, '모든 투사체'],
+    [/\bSingle Projectile\b/gi, '단일 투사체'],
+    [/\bInitial Hit\b/gi, '초기 적중'],
+    [/\bMelee Hit\b/gi, '근접 적중'],
+    [/\bFinal Wave\b/gi, '마지막 파동'],
+    [/\bMax(?:imum)? Stages?\b/gi, '최대 단계'],
+    [/\bClose Range\b/gi, '근거리'],
+    [/\bLong Range\b/gi, '원거리'],
+    [/\bMain Hand\b/gi, '주 무기'],
+    [/\bOff Hand\b/gi, '보조 무기'],
+    [/\bProjectile\b/gi, '투사체'],
+    [/\bExplosion\b/gi, '폭발'],
+    [/\bAftershock\b/gi, '여진'],
+    [/\bDetonation\b/gi, '기폭'],
+    [/\bShrapnel\b/gi, '파편'],
+    [/\bGrenade\b/gi, '유탄'],
+    [/\bChannel(?:ing)?\b/gi, '집중 유지'],
+    [/\bRelease\b/gi, '방출'],
+    [/\bStages?\b/gi, '단계'],
+    [/\bImpact\b/gi, '충격'],
+    [/\bWave\b/gi, '파동'],
+    [/\bBeam\b/gi, '광선'],
+    [/\bSlam\b/gi, '강타'],
+    [/\bStrike\b/gi, '타격'],
+    [/\bMelee\b/gi, '근접'],
+    [/\bHit\b/gi, '적중'],
+    [/\bArea\b/gi, '범위'],
+    [/\bMinion\b/gi, '소환수'],
+    [/\bTotem\b/gi, '토템'],
+    [/\bEmpowered\b/gi, '강화됨'],
+    [/\bDefault\b/gi, '기본'],
+    [/\bAverage\b/gi, '평균'],
+  ];
+  for (const [rx, ko] of phrases) {
+    translated = translated.replace(rx, ko);
+  }
+  return translated;
+}
+
 function scopedDpsShortLabel(scope: string, model?: string | null): string {
   if (scope === 'verified_linked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '주 투사체 무기 기원' : '현재 링크 무기 기원';
   if (scope === 'verified_unlinked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '무보조 주 투사체 무기 기원' : '무보조 무기 기원';
@@ -198,7 +290,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               {(pobNum(preciseOffence, 'CritChance') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%
             </span>
           </div>
-          <div className="metric-cell">
+          <div className="metric-cell" title="활성화된 모든 주력 스킬의 합산 초당 피해">
             <span className="kpi-label">
               합산 Full DPS (
               {(() => {
@@ -250,7 +342,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               {activeRow && activeRow.estimatedDotDps > 0 && ` · 추정 ${activeRow.dotKindKo} +${activeRow.estimatedDotDps.toLocaleString()}`}
             </span>
           </div>
-          <div className="metric-cell">
+          <div className="metric-cell" title="활성화된 모든 주력 스킬의 합산 초당 피해">
             <span className="kpi-label">
               합산 Full DPS ({skillsSummary.fullDpsSkillCount > 0 ? `${skillsSummary.fullDpsSkillCount}개 스킬 합산` : '포함 체크 시 집계'})
             </span>
@@ -303,7 +395,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <th>활성</th>
                 <th>그룹 · 스킬</th>
                 <th>무기 세트</th>
-                <th>{isSimple ? '총합 DPS' : 'Full DPS'}</th>
+                <th title="활성화된 모든 주력 스킬의 합산 초당 피해">{isSimple ? '총합 DPS' : 'Full DPS'}</th>
                 <th className="right">링크/보조</th>
                 <th className="right">{preciseOutputs ? 'PoB2 정밀 / 범위 DPS' : completeDpsAvailable ? '간이 추정 DPS' : '범위 제한 DPS'}</th>
                 <th className="right">정렬/삭제</th>
@@ -381,7 +473,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                           >
                             {groupParts.map((part) => (
                               <option key={part.index} value={part.index}>
-                                {part.name}
+                                {localizeSkillOptionKo(part.name)}
                               </option>
                             ))}
                           </select>
@@ -401,7 +493,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                           >
                             {groupStatSets.map((setInfo) => (
                               <option key={setInfo.index} value={setInfo.index}>
-                                {setInfo.label}
+                                {localizeSkillOptionKo(setInfo.label)}
                               </option>
                             ))}
                           </select>
@@ -595,10 +687,10 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
       </section>
 
       <div className="equal-split">
-        <section className="panel stretch-panel" aria-label="스킬 및 링크 소켓 편집">
+        <section className="panel stretch-panel" aria-label="스킬 및 링크 소켓 편집" style={{ minWidth: 0, maxWidth: '100%' }}>
           <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
             <h2 className="panel-title">선택 스킬 상세 · 링크 소켓</h2>
-            <div className="segmented" role="group" aria-label="스킬 무기 세트 지정">
+            <div className="segmented" role="group" aria-label="스킬 무기 세트 지정" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
               {(['both', 1, 2, 3] as const).filter(ws => ws !== 3 || hasThirdWeaponSet(pob)).map((ws) => (
                 <button
                   key={String(ws)}
@@ -616,9 +708,9 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             </div>
           </div>
 
-          <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 11 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
-              <label className="calc-field">
+          <div className="panel-body panel-grow" style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 11, minWidth: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 8 }}>
+              <label className="calc-field" style={{ minWidth: 0 }}>
                 그룹 분류
                 <input
                   className="input"
@@ -628,7 +720,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   onChange={(e) => store.updatePob2SkillSetup(activeSetup.id, { groupName: e.target.value })}
                 />
               </label>
-              <label className="calc-field">
+              <label className="calc-field" style={{ minWidth: 0 }}>
                 액티브 스킬 검색
                 <input
                   className="input"
@@ -637,8 +729,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   onChange={(e) => setActiveSkillQuery(e.target.value)}
                 />
               </label>
-              <label className="calc-field">
-                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="calc-field" style={{ minWidth: 0 }}>
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
                   <span>사용할 스킬 선택</span>
                   <button
                     type="button"
@@ -655,7 +747,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 </span>
                 <select
                   className="select"
-                  style={{ width: '100%' }}
+                  style={{ width: '100%', minWidth: 0 }}
                   aria-label="사용할 주력 스킬 선택"
                   value={activeSetup.activeSkillId}
                   onChange={(e) =>
@@ -676,8 +768,8 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               </label>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-              <label className="calc-field">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 10 }}>
+              <label className="calc-field" style={{ minWidth: 0 }}>
                 {completeDpsAvailable ? `기본 젬 레벨 (유효 ${report.effectiveGemLevel})` : '기본 젬 레벨'}
                 {activeSetup.corruptLevel ? ` · 타락 ${activeSetup.corruptLevel > 0 ? '+' : ''}${activeSetup.corruptLevel}` : ''}
                 <NumericInput
@@ -692,7 +784,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   }
                 />
               </label>
-              <label className="calc-field">
+              <label className="calc-field" style={{ minWidth: 0 }}>
                 젬 퀄리티 (%)
                 <NumericInput
                   integer
@@ -706,7 +798,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   }
                 />
               </label>
-              <label className="calc-field">
+              <label className="calc-field" style={{ minWidth: 0 }}>
                 보스 기본 저항 (%)
                 <NumericInput
                   integer
@@ -762,7 +854,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   세공사의 오브 홈 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
                 </span>
                 {!isSimple && (
-                  <div style={{ display: 'inline-flex', gap: 10 }}>
+                  <div style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap', maxWidth: '100%' }}>
                     <button
                       type="button"
                       className={`plain-check ${pob.rule10ZeroTreeCrit ? 'checked' : ''}`}
@@ -788,13 +880,13 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   </div>
                 )}
               </div>
-              <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 72px), 1fr))', width: '100%' }}>
+              <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 64px), 1fr))', width: '100%', maxWidth: '100%' }}>
                 {LINK_TIERS.map((lt) => (
                   <button
                     key={lt.links}
                     type="button"
                     className={`segmented-btn ${activeSetup.linkSockets === lt.links ? 'active' : ''}`}
-                    style={{ minHeight: 38, padding: '3px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
+                    style={{ minWidth: 0, minHeight: 38, padding: '3px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.2 }}
                     onClick={() => store.updatePob2SkillSetup(activeSetup.id, { linkSockets: lt.links })}
                   >
                     <span style={{ fontSize: 13 }}>{lt.shortKo}</span>
@@ -875,7 +967,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     <span className="meta-chip num">홈 #{idx + 1}</span>
                     <select
                       className="select"
-                      style={{ flex: '1 1 160px', minWidth: 0, height: 32 }}
+                      style={{ flex: '1 1 140px', minWidth: 0, maxWidth: '100%', height: 32 }}
                       aria-label={`보조 젬 ${idx + 1}번 슬롯`}
                       value={currentSupId}
                       onChange={(e) => {
@@ -1099,7 +1191,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                   );
                 }
                 return (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10, width: '100%' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))', gap: 10, width: '100%' }}>
                     {spiritSkills.map((s) => {
                       const act = bundle.gems.activeSkills.find((g) => g.id === s.activeSkillId)!;
                       return (

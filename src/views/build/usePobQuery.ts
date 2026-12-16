@@ -8,20 +8,34 @@ export interface PobQuery<T> {
   reload: () => void;
 }
 
+export interface PobQueryOptions {
+  keepPreviousData?: boolean;
+}
+
 /**
  * Runs `job` against the build on screen, and again each time the engine finishes a new build or
  * `key` changes. A slower earlier answer never replaces a newer one.
  */
-export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngineJob<T>, enabled = true): PobQuery<T> {
+export function usePobQuery<T>(
+  precise: PobPreciseApi,
+  key: string,
+  job: PobEngineJob<T>,
+  enabled = true,
+  options?: PobQueryOptions,
+): PobQuery<T> {
+  const keepPreviousData = options?.keepPreviousData === true;
   const [data, setData] = useState<T | null>(null);
+  const [dataKey, setDataKey] = useState<string>(key);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const jobRef = useRef(job);
   jobRef.current = job;
   const { withBuild } = precise;
-  const { epoch } = precise.view;
-  const available = precise.view.available && !precise.view.stale && precise.view.state === 'ready';
+  const { epoch, stale, state } = precise.view;
+  const engineAvailable = precise.view.available;
+  const available = engineAvailable && !stale && state === 'ready';
+  const canKeepStale = keepPreviousData && enabled && engineAvailable && stale && epoch > 0;
 
   const prevKeyRef = useRef(key);
 
@@ -29,12 +43,15 @@ export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngi
     if (prevKeyRef.current !== key) {
       prevKeyRef.current = key;
       setData(null);
+      setDataKey(key);
       setError(null);
     }
     if (!enabled || !available || epoch === 0) {
       setLoading(false);
-      setData(null);
-      setError(null);
+      if (!canKeepStale) {
+        setData(null);
+        setError(null);
+      }
       return;
     }
     let cancelled = false;
@@ -43,6 +60,7 @@ export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngi
       .then((result) => {
         if (cancelled) return;
         setData(result);
+        setDataKey(key);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -55,8 +73,9 @@ export function usePobQuery<T>(precise: PobPreciseApi, key: string, job: PobEngi
     return () => {
       cancelled = true;
     };
-  }, [enabled, available, epoch, key, nonce, withBuild]);
+  }, [enabled, available, canKeepStale, epoch, key, nonce, withBuild]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { data: available && prevKeyRef.current === key ? data : null, loading, error, reload };
+  const canShowData = (available || canKeepStale) && prevKeyRef.current === key && dataKey === key;
+  return { data: canShowData ? data : null, loading, error, reload };
 }

@@ -55,7 +55,7 @@ import {
   readDroppedTextFile,
   safeKoreanFileName,
 } from '../engine/universalImport';
-import { OPEN_UNIVERSAL_IMPORT_EVENT } from '../components/UniversalImportModal';
+import { OPEN_UNIVERSAL_IMPORT_EVENT, useUniversalImporter } from '../components/UniversalImportModal';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { reviewBuild, reviewGuide, useImportReview } from './build/ImportReview';
 import { resolveBuildImportInput } from '../services/buildUrlImport';
@@ -97,6 +97,7 @@ const SUMMARY_TABS = new Set(['tree', 'skills', 'gear', 'config', 'calcs', 'trad
 
 export function BuildView({ store, jumpNode }: BuildViewProps) {
   const { requestReview, reviewDialog } = useImportReview();
+  const universalImporter = useUniversalImporter(store);
   const [previousGuide,setPreviousGuide] = useState<typeof store.officialBuildGuide | null>(null);
   const [treeFocus, setTreeFocus] = useState<'main' | 'ascendancy' | 'atlas'>('main');
   const [treeEditMode, setTreeEditMode] = useState<'main' | 'ws1' | 'ws2' | 'ws3'>('main');
@@ -141,6 +142,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [confirmResetTree, setConfirmResetTree] = useState<boolean>(false);
   const [confirmClearWsNodes, setConfirmClearWsNodes] = useState<boolean>(false);
   const [confirmDeleteSpecId, setConfirmDeleteSpecId] = useState<string | null>(null);
+  const [questPointsCleared, setQuestPointsCleared] = useState<boolean>(false);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -153,7 +155,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const precisePlayer = preciseOutputs?.player ?? null;
   const headline = useMemo(() => {
     if (precisePlayer) {
-      const dps = headlineDps(precisePlayer, preciseOutputs?.minion ?? null);
+      const dps = headlineDps(
+        precisePlayer,
+        preciseOutputs?.mainSkill?.isMinion ? (preciseOutputs.minion ?? null) : null,
+      );
       return {
         dpsLabel: dps.labelKo,
         ehpLabel: '유효 생명력',
@@ -195,6 +200,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     setConfirmResetTree(false);
     setConfirmClearWsNodes(false);
     setSelectedNodeId(null);
+    setQuestPointsCleared(false);
     if (importedNowRef.current) {
       importedNowRef.current = false;
       return;
@@ -478,7 +484,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const handleUniversalImport = async () => {
     const raw = shareCodeDraft.trim();
     const importTree = bundle?.tree;
-    if (!raw || importingCode || !importTree) return;
+    if (!raw || importingCode || universalImporter.busy || !importTree) return;
     const classified = classifyDroppedOrPastedInput({ text: raw });
     if (
       classified.kind === 'external_guide_url' ||
@@ -492,9 +498,25 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       classified.kind === 'item_text' ||
       classified.kind === 'guide_text'
     ) {
-      window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: raw } }));
-      setShareCodeDraft('');
-      setShareModalOpen(false);
+      const outcome = await universalImporter.runImport(raw);
+      if (outcome.ok) {
+        setShareCodeDraft('');
+        setShareModalOpen(false);
+        return;
+      }
+      if (!outcome.cancelled) {
+        window.dispatchEvent(
+          new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, {
+            detail: {
+              text: outcome.retryText ?? raw,
+              error: outcome.error,
+              requiresAuth: Boolean(outcome.requiresAuth),
+            },
+          }),
+        );
+        setShareCodeDraft('');
+        setShareModalOpen(false);
+      }
       return;
     }
     setImportingCode(true);
@@ -518,9 +540,25 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       const codeText = resolved.codeText;
       const fetchedKind = classifyDroppedOrPastedInput({ text: codeText }).kind;
       if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
-        window.dispatchEvent(new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, { detail: { text: codeText } }));
-        setShareCodeDraft('');
-        setShareModalOpen(false);
+        const outcome = await universalImporter.runImport(codeText);
+        if (outcome.ok) {
+          setShareCodeDraft('');
+          setShareModalOpen(false);
+          return;
+        }
+        if (!outcome.cancelled) {
+          window.dispatchEvent(
+            new CustomEvent(OPEN_UNIVERSAL_IMPORT_EVENT, {
+              detail: {
+                text: raw,
+                error: outcome.error,
+                requiresAuth: Boolean(outcome.requiresAuth),
+              },
+            }),
+          );
+          setShareCodeDraft('');
+          setShareModalOpen(false);
+        }
         return;
       }
       let res: Awaited<ReturnType<typeof importUniversalBuildCode>>;
@@ -543,6 +581,15 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       }
       const draft = await reviewBuild(resolved.sourceLabel + ' · ' + res.format, res.state, res.warnings ?? [], bundle);
       requestReview(draft.review, () => {
+        if (store.canCreateBuildInVault && !store.canCreateBuildInVault()) {
+          store.pushToast(
+            'crimson',
+            '보관함이 가득 찼습니다',
+            '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.',
+          );
+          return;
+        }
+        if (store.isDemoDataActive) store.clearDemoData();
         if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) return;
         importedNowRef.current = true;
         setShareCodeDraft('');
@@ -584,6 +631,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       return;
     }
     requestReview(reviewGuide(parsed), () => {
+      if (store.isDemoDataActive) store.clearDemoData();
       setPreviousGuide(guide);
       store.setOfficialBuildGuide(parsed);
       setSelectedIntervalIdx(0);
@@ -594,6 +642,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
 
   const handleUploadLocalBuildFile = async (file: File | null) => {
     if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      store.pushToast('crimson', '파일 크기 초과', '8MB 이하의 .build 파일만 불러올 수 있습니다.');
+      return;
+    }
     let text: string;
     try {
       text = await readDroppedTextFile(file);
@@ -607,6 +659,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       return;
     }
     requestReview(reviewGuide(parsed), () => {
+      if (store.isDemoDataActive) store.clearDemoData();
       setPreviousGuide(guide);
       store.setOfficialBuildGuide(parsed);
       setSelectedIntervalIdx(0);
@@ -642,6 +695,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
       return;
     }
     requestReview(reviewGuide(parsed), () => {
+      if (store.isDemoDataActive) store.clearDemoData();
       setPreviousGuide(guide);
       store.setOfficialBuildGuide(parsed);
       setSelectedIntervalIdx(0);
@@ -763,7 +817,9 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !isImeComposing(e)) {
                     (e.currentTarget as HTMLInputElement).blur();
-                  } else if (e.key === 'Escape') {
+                  } else if (e.key === 'Escape' && !isImeComposing(e)) {
+                    e.preventDefault();
+                    e.stopPropagation();
                     setBuildNameDraft(pob.buildName);
                     setEditingBuildName(false);
                   }
@@ -826,11 +882,11 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
             {report && !showStatBar && store.buildSubTab !== 'skills' && (
               <>
                 <span className="inline-dot" />
-                <span>
+                <span title="활성화된 모든 주력 스킬의 합산 초당 피해 또는 주력 스킬 DPS">
                   {headline.dpsLabel} <strong className="num gold">{headline.dps}</strong>
                 </span>
                 <span className="inline-dot" />
-                <span>
+                <span title="실질 생존 체력(EHP) — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">
                   {headline.ehpLabel} <strong className="num jade">{headline.ehp}</strong>
                 </span>
               </>
@@ -1628,22 +1684,35 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     allowEmpty
                     style={{ width: 62, height: 30, fontSize: 12 }}
                     aria-label="실제 획득 무기 세트 퀘스트 포인트"
-                    value={pob.passivePointBudget?.questPassivePoints ?? null}
+                    value={questPointsCleared || !pob.passivePointBudget ? null : pob.passivePointBudget.questPassivePoints}
                     placeholder="미입력"
                     onChangeValue={() => {}}
                     onChangeNullable={(questPassivePoints) => {
-                      store.setPob2State((prev) =>
-                        questPassivePoints === null
-                          ? { ...prev, passivePointBudget: undefined }
-                          : {
-                              ...prev,
-                              passivePointBudget: {
-                                questPassivePoints,
-                                ordinaryPoints: prev.passivePointBudget?.ordinaryPoints,
-                                source: 'manual',
+                      if (questPassivePoints === null) {
+                        setQuestPointsCleared(true);
+                        store.setPob2State((prev) =>
+                          prev.passivePointBudget?.ordinaryPoints === undefined
+                            ? { ...prev, passivePointBudget: undefined }
+                            : {
+                                ...prev,
+                                passivePointBudget: {
+                                  questPassivePoints: 0,
+                                  ordinaryPoints: prev.passivePointBudget.ordinaryPoints,
+                                  source: 'manual',
+                                },
                               },
-                            },
-                      );
+                        );
+                      } else {
+                        setQuestPointsCleared(false);
+                        store.setPob2State((prev) => ({
+                          ...prev,
+                          passivePointBudget: {
+                            questPassivePoints,
+                            ordinaryPoints: prev.passivePointBudget?.ordinaryPoints,
+                            source: 'manual',
+                          },
+                        }));
+                      }
                     }}
                   />
                 </label>
@@ -1658,27 +1727,48 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                     style={{ width: 68, height: 30, fontSize: 12 }}
                     aria-label="실제 획득 일반 패시브 총점"
                     value={pob.passivePointBudget?.ordinaryPoints ?? null}
-                    placeholder={pob.passivePointBudget ? String(Math.max(0, pob.level - 1) + pob.passivePointBudget.questPassivePoints) : '미입력'}
+                    placeholder={pob.passivePointBudget && !questPointsCleared ? String(Math.max(0, pob.level - 1) + pob.passivePointBudget.questPassivePoints) : '미입력'}
                     onChangeValue={() => {}}
                     onChangeNullable={(ordinaryPoints) => {
-                      store.setPob2State((prev) => ({
-                        ...prev,
-                        passivePointBudget: {
-                          questPassivePoints: prev.passivePointBudget?.questPassivePoints ?? 0,
-                          ordinaryPoints: ordinaryPoints === null ? undefined : ordinaryPoints,
-                          source: 'manual',
-                        },
-                      }));
+                      if (ordinaryPoints === null) {
+                        store.setPob2State((prev) =>
+                          !prev.passivePointBudget || questPointsCleared
+                            ? { ...prev, passivePointBudget: undefined }
+                            : {
+                                ...prev,
+                                passivePointBudget: {
+                                  questPassivePoints: prev.passivePointBudget.questPassivePoints,
+                                  ordinaryPoints: undefined,
+                                  source: 'manual',
+                                },
+                              },
+                        );
+                      } else {
+                        store.setPob2State((prev) => {
+                          if (!prev.passivePointBudget) setQuestPointsCleared(true);
+                          return {
+                            ...prev,
+                            passivePointBudget: {
+                              questPassivePoints: prev.passivePointBudget?.questPassivePoints ?? 0,
+                              ordinaryPoints,
+                              source: 'manual',
+                            },
+                          };
+                        });
+                      }
                     }}
                   />
                 </label>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
-                  onClick={() => store.setPob2State((prev) => ({
-                    ...prev,
-                    passivePointBudget: { questPassivePoints: 24, source: 'assumed_endgame' },
-                  }))}
+                  onClick={() => {
+                    setQuestPointsCleared(false);
+                    store.setPob2State((prev) => ({
+                      ...prev,
+                      passivePointBudget: { questPassivePoints: 24, source: 'assumed_endgame' },
+                    }));
+                  }}
                 >
                   완주 24P 가정
                 </button>
@@ -1848,10 +1938,10 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  disabled={importingCode || !shareCodeDraft.trim()}
+                  disabled={importingCode || universalImporter.busy || !shareCodeDraft.trim()}
                   onClick={() => void handleUniversalImport()}
                 >
-                  {importingCode ? '가져오는 중...' : '불러오기'}
+                  {importingCode || universalImporter.busy ? '가져오는 중...' : '불러오기'}
                 </button>
               </div>
             </section>

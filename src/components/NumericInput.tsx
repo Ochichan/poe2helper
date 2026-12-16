@@ -111,7 +111,7 @@ export function NumericInput({
     <input
       {...rest}
       type="text"
-      inputMode={integer ? 'numeric' : 'decimal'}
+      inputMode={min !== undefined && min < 0 ? 'text' : integer ? 'numeric' : 'decimal'}
       value={draft}
       onFocus={(e) => {
         setFocused(true);
@@ -126,7 +126,7 @@ export function NumericInput({
       }}
       onBlur={(e) => {
         setFocused(false);
-        commitText(draft, true);
+        commitText(e.currentTarget.value, true);
         onBlur?.(e);
       }}
       onKeyDown={(e) => {

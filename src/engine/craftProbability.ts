@@ -218,7 +218,7 @@ export function inferCraftTargetsFromItemText(
   const unmatchedLines: string[] = [];
   const ambiguousLines: string[] = [];
   const ignored =
-    /^(?:item class|rarity|item level|quality|sockets|requirements|level|str|dex|int|armour|evasion|energy shield|block|physical damage|elemental damage|chaos damage|critical|attacks per second|weapon range|corrupted|mirrored|unidentified|split|note|--------)|^(?:아이템 종류|아이템 희귀도|희귀도|아이템 레벨|퀄리티|홈|요구사항|요구 사항|레벨|힘|민첩|지능|방어도|회피|에너지 보호막|막기|물리 피해|원소 피해|카오스 피해|치명타|초당 공격 횟수|무기 범위|타락함|복제됨|미확인|분할됨|고정 속성|인챈트|메모)(?:\s*:|$)/i;
+    /^(?:item class|rarity|item level|quality|sockets|requirements|level|str|dex|int|armour|evasion(?:\s+rating)?|energy shield|block|chance to block|physical damage|elemental damage|chaos damage|critical(?:\s+(?:hit|strike)\s+chance)?|attacks per second|weapon range|note)\s*:|^(?:corrupted|mirrored|unidentified|split|fractured item|requirements)\s*$|^(?:아이템 종류|아이템 희귀도|희귀도|아이템 레벨|퀄리티|홈|요구사항|요구 사항|레벨|힘|민첩|지능|방어도|회피|에너지 보호막|막기|물리 피해|원소 피해|카오스 피해|치명타(?:\s*(?:명중\s*)?확률)?|초당 공격 횟수|무기 범위|타락함|타락|복제됨|미확인|분할됨|분열됨|고정 속성|인챈트|메모)(?:\s*:|$)|^-{4,}$/i;
   const nonExplicitSuffix = /\((?:implicit|enchant|고정 속성|인챈트)\)\s*$/i;
 
   for (let idx = 0; idx < lines.length; idx += 1) {
@@ -447,6 +447,7 @@ function computeUnitCurrencyCost(
   targetCount: number,
   essenceNameEn: string | undefined,
   prices: Readonly<Record<string, number>> | undefined,
+  essenceExaltCount?: number,
 ): { unitCostEx: number | null; missingPrices: string[] } {
   const missing: string[] = [];
   const lookup = (name: string): number | null => {
@@ -460,7 +461,7 @@ function computeUnitCurrencyCost(
   const currencies: Array<{ name: string; count: number }> = [];
   switch (method) {
     case 'chaos':
-      currencies.push({ name: `${prefix}Chaos Orb`, count: 1 });
+      currencies.push({ name: `${prefix}Chaos Orb`, count: Math.max(1, targetCount) });
       break;
     case 'exalt':
       currencies.push({ name: `${prefix}Exalted Orb`, count: Math.max(1, targetCount) });
@@ -470,18 +471,18 @@ function computeUnitCurrencyCost(
       break;
     case 'transmute_augment':
       currencies.push({ name: `${prefix}Orb of Transmutation`, count: 1 });
-      if (targetCount >= 2) {
-        currencies.push({ name: `${prefix}Orb of Augmentation`, count: 1 });
-      }
+      currencies.push({ name: `${prefix}Orb of Augmentation`, count: 1 });
       break;
-    case 'essence':
+    case 'essence': {
       if (essenceNameEn) {
         currencies.push({ name: essenceNameEn, count: 1 });
       }
-      if (targetCount > 1) {
-        currencies.push({ name: 'Exalted Orb', count: targetCount - 1 });
+      const exaltsNeeded = essenceExaltCount ?? Math.max(0, targetCount - 1);
+      if (exaltsNeeded > 0) {
+        currencies.push({ name: 'Exalted Orb', count: exaltsNeeded });
       }
       break;
+    }
     case 'omen_prefix':
       currencies.push({ name: `${prefix}Exalted Orb`, count: Math.max(1, targetCount) });
       currencies.push({ name: 'Omen of Sinistral Exaltation', count: Math.max(1, targetCount) });
@@ -508,6 +509,7 @@ function resolveSelectedEssence(
   base: CraftBase,
   essenceId: string | undefined,
   targetMods: readonly CraftMod[],
+  matchTierOrBetter = false,
 ) {
   const essences = availableEssences(db, base);
   if (essenceId) {
@@ -515,10 +517,11 @@ function resolveSelectedEssence(
     if (!found) throw new Error('지원하지 않는 에센스입니다.');
     return found;
   }
-  const targetIdSet = new Set(targetMods.map((m) => m.id));
-  const matching = essences.find((e) =>
-    resolveEssenceChoices(db, base, e).some((m) => targetIdSet.has(m.id)),
-  );
+  const hasExactPool = Boolean(base.poolModIds);
+  const matching = essences.find((e) => {
+    const choices = resolveEssenceChoices(db, base, e);
+    return targetMods.some((t) => acceptableModsForTarget(t, choices, hasExactPool, matchTierOrBetter).length > 0);
+  });
   return matching ?? essences[0] ?? null;
 }
 
@@ -571,12 +574,13 @@ export function calculateDeterministicCraftOdds(
   const hasExactPool = Boolean(base.poolModIds);
 
   const selectedEssence =
-    method === 'essence' ? resolveSelectedEssence(db, base, essenceId, targetMods) : null;
+    method === 'essence' ? resolveSelectedEssence(db, base, essenceId, targetMods, matchTierOrBetter) : null;
   const essenceMods = selectedEssence ? resolveEssenceChoices(db, base, selectedEssence) : [];
-  const essenceModIdSet = new Set(essenceMods.map((m) => m.id));
 
   for (const mod of targetMods) {
-    if (!maxPoolIds.has(mod.id) && !essenceModIdSet.has(mod.id)) {
+    const matchedByEssence =
+      acceptableModsForTarget(mod, essenceMods, hasExactPool, matchTierOrBetter).length > 0;
+    if (!maxPoolIds.has(mod.id) && !matchedByEssence) {
       throw new Error(`이 베이스·공정에서 생성할 수 없는 목표 옵션: ${mod.id}`);
     }
   }
@@ -601,6 +605,7 @@ export function calculateDeterministicCraftOdds(
 
   let singleAttemptProbability = 0;
   let targetPoolWeight = 0;
+  let essenceExaltCount: number | undefined;
   const perTarget: TargetRollBreakdown[] = [];
 
   if (method === 'transmute_augment') {
@@ -646,11 +651,24 @@ export function calculateDeterministicCraftOdds(
       }
       singleAttemptProbability = 0;
     } else {
-      const essenceGroup = essenceMods[0]?.group;
-      const guaranteedTarget = targetMods.find((t) => essenceModIdSet.has(t.id));
-      const essenceHitProb = guaranteedTarget ? 1 / essenceMods.length : 0;
+      const essenceGroupSet = new Set(essenceMods.map((m) => m.group));
+      let guaranteedTarget: CraftMod | undefined;
+      let matchedEssenceChoices: CraftMod[] = [];
+      for (const t of targetMods) {
+        const matched = acceptableModsForTarget(t, essenceMods, hasExactPool, matchTierOrBetter);
+        if (matched.length > 0) {
+          guaranteedTarget = t;
+          matchedEssenceChoices = matched;
+          break;
+        }
+      }
+      const essenceHitProb =
+        guaranteedTarget && essenceMods.length > 0
+          ? matchedEssenceChoices.length / essenceMods.length
+          : 0;
       const remainingTargets = targetMods.filter((t) => t.id !== guaranteedTarget?.id);
-      const remainingPool = activePool.filter((m) => m.group !== essenceGroup);
+      essenceExaltCount = remainingTargets.length;
+      const remainingPool = activePool.filter((m) => !essenceGroupSet.has(m.group));
       const remainingPoolWeight = remainingPool.reduce((s, m) => s + modWeight(m, customWeights), 0);
       const remainingGroupTotals = new Map<string, number>();
       for (const m of remainingPool) {
@@ -670,7 +688,7 @@ export function calculateDeterministicCraftOdds(
           });
           continue;
         }
-        if (target.group === essenceGroup) {
+        if (essenceGroupSet.has(target.group)) {
           blockedByEssenceGroup = true;
         }
         const acceptable = acceptableModsForTarget(target, remainingPool, hasExactPool, matchTierOrBetter);
@@ -703,14 +721,17 @@ export function calculateDeterministicCraftOdds(
               );
         singleAttemptProbability = essenceHitProb * remProb;
       } else {
-        // Essence adds 1 non-target mod; remaining targets must fit in remaining slots
-        const remSlots = Math.min(2 * limit - 1, Math.max(remainingTargets.length, 3));
-        singleAttemptProbability = sequentialExactHitProbability(
-          dpTargets,
-          remainingPoolWeight,
-          remSlots,
-          [...remainingGroupTotals.keys()].filter((g) => !targetGroupSet.has(g)).length,
-        );
+        // Essence adds 1 non-target mod; align remaining rolls strictly with remainingTargets.length (no free extra slams).
+        const maxRemainingSlots = Math.max(0, 2 * limit - 1);
+        singleAttemptProbability =
+          remainingTargets.length > maxRemainingSlots
+            ? 0
+            : sequentialExactHitProbability(
+                dpTargets,
+                remainingPoolWeight,
+                remainingTargets.length,
+                [...remainingGroupTotals.keys()].filter((g) => !targetGroupSet.has(g)).length,
+              );
       }
     }
   } else {
@@ -746,16 +767,11 @@ export function calculateDeterministicCraftOdds(
       singleAttemptProbability =
         targetMods.length === 1 && totalPoolWeight > 0 ? perTarget[0].singleRollProb : 0;
     } else if (method === 'chaos') {
-      const slots =
-        targetMods.length === 1
-          ? 1
-          : Math.min(2 * limit, Math.max(4, targetMods.length));
-      singleAttemptProbability = sequentialExactHitProbability(
-        dpTargets,
-        totalPoolWeight,
-        slots,
-        nonTargetGroupCount,
-      );
+      // PoE 2 Chaos replaces 1 modifier per orb: compound sequential 1-mod attainment keeps P(k) monotonically non-increasing.
+      singleAttemptProbability =
+        totalPoolWeight > 0 && perTarget.length > 0
+          ? perTarget.reduce((acc, entry) => acc * entry.singleRollProb, 1)
+          : 0;
     } else {
       // exalt, omen_prefix, omen_suffix: k sequential slams
       singleAttemptProbability = sequentialExactHitProbability(
@@ -780,6 +796,7 @@ export function calculateDeterministicCraftOdds(
     targetMods.length,
     selectedEssence?.nameEn,
     prices,
+    essenceExaltCount,
   );
   const expectedCostEx =
     expectedAttempts !== null && unitCostEx !== null ? expectedAttempts * unitCostEx : null;
@@ -824,19 +841,22 @@ export function findOptimalCraftIlvl(
     throw new Error('특수 베이스(플라스크·부적·주얼·경로석)에서는 상급/완벽한 화폐 등급을 지원하지 않습니다.');
   }
   const floor = currencyFloor(method, tier);
+  const hasExactPoolForOptimal = Boolean(base.poolModIds);
   const selectedEssence =
-    method === 'essence' ? resolveSelectedEssence(db, base, options.essenceId, targetMods) : null;
-  const essenceModIdSet = new Set(
-    selectedEssence ? resolveEssenceChoices(db, base, selectedEssence).map((m) => m.id) : [],
-  );
+    method === 'essence' ? resolveSelectedEssence(db, base, options.essenceId, targetMods, matchTierOrBetter) : null;
+  const essenceMods = selectedEssence ? resolveEssenceChoices(db, base, selectedEssence) : [];
 
   for (const mod of targetMods) {
-    if (!maxPoolIds.has(mod.id) && !essenceModIdSet.has(mod.id)) {
+    const matchedByEssence =
+      acceptableModsForTarget(mod, essenceMods, hasExactPoolForOptimal, matchTierOrBetter).length > 0;
+    if (!maxPoolIds.has(mod.id) && !matchedByEssence) {
       throw new Error(`이 베이스·공정에서 생성할 수 없는 목표 옵션: ${mod.id}`);
     }
   }
 
-  const requiredLevels = targetMods.map((m) => (essenceModIdSet.has(m.id) ? 1 : m.level));
+  const requiredLevels = targetMods.map((m) =>
+    acceptableModsForTarget(m, essenceMods, hasExactPoolForOptimal, matchTierOrBetter).length > 0 ? 1 : m.level,
+  );
   const minRequiredIlvl = Math.max(1, floor, ...requiredLevels);
   const currentIlvl = options.currentIlvl ?? Math.max(82, minRequiredIlvl);
 

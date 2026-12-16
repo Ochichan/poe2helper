@@ -211,18 +211,70 @@ export function RegexView({ store }: RegexViewProps) {
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
   };
 
+  const modeSelectedIds = useMemo(
+    () => selectedIds.filter((id) => REGEX_OPTIONS.some((o) => o.id === id && o.mode === mode)),
+    [selectedIds, mode],
+  );
+  const exportedPackSize = mode === 'waystone' ? minPackSize : 0;
+  const exportedRarity = mode === 'waystone' ? minRarity : 0;
+  const exportedWaystoneDrop = mode === 'waystone' ? minWaystoneDrop : 0;
+
   const handleSaveSlot = () => {
     if (isSingleBlockBlocked) return;
     const title = slotNameDraft.trim() || `${MODE_LABELS[mode]} 커스텀 (${result.charCount}자)`;
     store.saveRegexQuickslot({
-      nameKo: title, mode, clientLang, regex: result.regex, selectedIds,
-      minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
+      nameKo: title,
+      mode,
+      clientLang,
+      regex: result.regex,
+      selectedIds: modeSelectedIds,
+      minPackSize: exportedPackSize,
+      minRarity: exportedRarity,
+      minWaystoneDrop: exportedWaystoneDrop,
+      customInclude,
+      customExclude,
     });
     setSlotNameDraft('');
   };
 
   return (
     <div className="view-container">
+      {store.activePublicShare?.kind === 'regex' && (
+        <section
+          className="panel panel-body"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            borderColor: 'var(--gold-border)',
+            background: 'rgba(212, 168, 83, 0.08)',
+          }}
+        >
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', minWidth: 0, overflowWrap: 'anywhere' }}>
+            <span className="tag tag-gold" style={{ marginRight: 8 }}>공유 링크 열람 중</span>
+            <strong style={{ color: 'var(--text-primary)' }}>{store.activePublicShare.title}</strong>
+            {' · '}
+            {store.activePublicShare.authorName} · 조회 {store.activePublicShare.views}회
+          </div>
+          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            {typeof store.activePublicShare.payload?.regex === 'string' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => void copyString(String(store.activePublicShare?.payload?.regex ?? ''), 'public-share')}
+              >
+                {copiedId === 'public-share' ? <Check size={12} /> : <Copy size={12} />}
+                {copiedId === 'public-share' ? '복사됨' : '검색어 복사'}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={store.dismissPublicShare}>
+              닫기
+            </button>
+          </div>
+        </section>
+      )}
       <div className="page-header">
         <div className="page-title-block">
           <h1 className="page-title">
@@ -254,7 +306,17 @@ export function RegexView({ store }: RegexViewProps) {
                     'regex',
                     slotNameDraft.trim() || `${MODE_LABELS[mode]} 검색어 (${clientLang === 'ko' ? '한글' : '영문'})`,
                     `${result.charCount}자 · ${clientLang === 'ko' ? '카카오 한글 클라' : '글로벌 영문 클라'}`,
-                    { mode, clientLang, regex: result.regex, selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude },
+                    {
+                      mode,
+                      clientLang,
+                      regex: result.regex,
+                      selectedIds: modeSelectedIds,
+                      minPackSize: exportedPackSize,
+                      minRarity: exportedRarity,
+                      minWaystoneDrop: exportedWaystoneDrop,
+                      customInclude,
+                      customExclude,
+                    },
                   )
                 }
               >
@@ -420,8 +482,16 @@ export function RegexView({ store }: RegexViewProps) {
                   slotNameDraft.trim() || `${clientLang === 'ko' ? '한글' : '영문'} ${MODE_LABELS[mode]} 검색어 (${result.charCount}자)`,
                   result.regex,
                   {
-                    nameKo: slotNameDraft.trim() || '파티 공유 검색어', mode, clientLang, regex: result.regex,
-                    selectedIds, minPackSize, minRarity, minWaystoneDrop, customInclude, customExclude,
+                    nameKo: slotNameDraft.trim() || '파티 공유 검색어',
+                    mode,
+                    clientLang,
+                    regex: result.regex,
+                    selectedIds: modeSelectedIds,
+                    minPackSize: exportedPackSize,
+                    minRarity: exportedRarity,
+                    minWaystoneDrop: exportedWaystoneDrop,
+                    customInclude,
+                    customExclude,
                   },
                 )
               }
@@ -447,7 +517,7 @@ export function RegexView({ store }: RegexViewProps) {
             <textarea
               rows={3}
               className="input"
-              style={{ flex: '1 1 260px', fontSize: 12.5, resize: 'vertical', lineHeight: 1.45 }}
+              style={{ flex: '1 1 260px', minWidth: 0, maxWidth: '100%', fontSize: 12.5, resize: 'vertical', lineHeight: 1.45 }}
               aria-label="검색어 작동 테스트 입력"
               placeholder="인게임 경로석/아이템 문구를 그대로 붙여넣어 강조 여부를 바로 확인해 보세요 (줄바꿈 유지)"
               value={testSample}
@@ -498,7 +568,7 @@ export function RegexView({ store }: RegexViewProps) {
           <div style={{ paddingTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               className="input mono"
-              style={{ flex: '1 1 280px', fontSize: 12 }}
+              style={{ flex: '1 1 280px', minWidth: 0, maxWidth: '100%', fontSize: 12 }}
               value={externalDraft}
               onChange={(e) => setExternalDraft(e.target.value)}
               placeholder='외부 사이트에서 복사한 검색어 문자열 (URL 말고 !"..." 형태)'
@@ -573,8 +643,8 @@ export function RegexView({ store }: RegexViewProps) {
         </div>
       </section>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <label style={{ position: 'relative', flex: '1 1 280px', maxWidth: 420 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <label style={{ position: 'relative', flex: '1 1 240px', minWidth: 0, maxWidth: 420 }}>
           <span className="sr-only">옵션 검색</span>
           <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 10, top: 9, color: 'var(--text-muted)' }} />
           <input
@@ -585,7 +655,7 @@ export function RegexView({ store }: RegexViewProps) {
             placeholder={`${MODE_LABELS[mode]} 옵션 검색 (한글 · 영문)`}
           />
         </label>
-        <span className="panel-hint">표시 중 {modeOptions.length}개 · 선택 {selectedIds.filter((id) => REGEX_OPTIONS.some((o) => o.id === id && o.mode === mode)).length}개</span>
+        <span className="panel-hint">표시 중 {modeOptions.length}개 · 선택 {modeSelectedIds.length}개</span>
       </div>
 
       <div className="equal-split">
@@ -670,7 +740,7 @@ export function RegexView({ store }: RegexViewProps) {
             </div>
 
             {mode === 'waystone' && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 110px), 1fr))', gap: 10 }}>
                 <label className="calc-field">
                   최소 무리 규모 (%)
                   <input

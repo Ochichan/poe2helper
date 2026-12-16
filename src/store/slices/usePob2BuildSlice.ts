@@ -324,6 +324,7 @@ export function usePob2BuildSlice({
       if (!result) return false;
       restoredStateRef.current = result.state;
       pob2HistoryRef.current = result.history;
+      pob2StateRef.current = result.state;
       setPob2HistoryState(result.history);
       setPob2State(result.state);
       return true;
@@ -984,24 +985,59 @@ export function usePob2BuildSlice({
     [pushToast],
   );
 
-  const shouldAutoBackupUnlinked = useCallback((excludeSlotId?: string): boolean => {
-    const current = pob2StateRef.current;
-    const currentJson = JSON.stringify(current);
-    const outgoingId = activeSavedBuildIdRef.current;
-    if (outgoingId && outgoingId === excludeSlotId) return false;
-    if (outgoingId && savedBuildsRef.current.some((entry) => entry.id === outgoingId)) return false;
-    const isUnmodifiedStartup =
-      currentJson === startupDefaultJsonRef.current ||
-      currentJson === JSON.stringify(createAppStartupPob2State());
-    const isDeletedActive = deletedActiveJsonRef.current !== null && currentJson === deletedActiveJsonRef.current;
-    const alreadySaved = savedBuildsRef.current.some((entry) => JSON.stringify(entry.state) === currentJson);
-    return !isUnmodifiedStartup && !isDeletedActive && !alreadySaved;
-  }, []);
+  const shouldAutoBackupUnlinkedFor = useCallback(
+    (
+      state: Pob2BuildState | undefined,
+      activeId: string | undefined,
+      builds: ReadonlyArray<SavedBuildEntry>,
+      excludeSlotId?: string,
+    ): boolean => {
+      if (!state) return false;
+      const currentJson = JSON.stringify(state);
+      if (activeId && activeId === excludeSlotId) return false;
+      if (activeId && builds.some((entry) => entry.id === activeId)) return false;
+      const isUnmodifiedStartup =
+        currentJson === startupDefaultJsonRef.current ||
+        currentJson === JSON.stringify(createAppStartupPob2State());
+      const isDeletedActive = deletedActiveJsonRef.current !== null && currentJson === deletedActiveJsonRef.current;
+      const alreadySaved = builds.some((entry) => JSON.stringify(entry.state) === currentJson);
+      return !isUnmodifiedStartup && !isDeletedActive && !alreadySaved;
+    },
+    [],
+  );
 
-  const canCreateBuildInVault = useCallback((): boolean => {
-    const needsBackupSlot = shouldAutoBackupUnlinked();
-    return savedBuildsRef.current.length + (needsBackupSlot ? 2 : 1) <= 50;
-  }, [shouldAutoBackupUnlinked]);
+  const shouldAutoBackupUnlinked = useCallback(
+    (excludeSlotId?: string): boolean =>
+      shouldAutoBackupUnlinkedFor(
+        pob2StateRef.current,
+        activeSavedBuildIdRef.current,
+        savedBuildsRef.current,
+        excludeSlotId,
+      ),
+    [shouldAutoBackupUnlinkedFor],
+  );
+
+  const canCreateBuildInVaultForPayload = useCallback(
+    (payload?: Partial<DatasetPayload> | null): boolean => {
+      if (!payload) {
+        const needsBackupSlot = shouldAutoBackupUnlinked();
+        return savedBuildsRef.current.length + (needsBackupSlot ? 2 : 1) <= 50;
+      }
+      const realBuilds = Array.isArray(payload.savedBuilds) ? payload.savedBuilds : [];
+      const needsBackupSlot = shouldAutoBackupUnlinkedFor(
+        payload.pob2State,
+        payload.activeSavedBuildId,
+        realBuilds,
+      );
+      return realBuilds.length + (needsBackupSlot ? 2 : 1) <= 50;
+    },
+    [shouldAutoBackupUnlinked, shouldAutoBackupUnlinkedFor],
+  );
+
+  const canCreateBuildInVault = useCallback(
+    (): boolean => canCreateBuildInVaultForPayload(null),
+    [canCreateBuildInVaultForPayload],
+  );
 
   /** Auto-saves dirty edits into the outgoing vault slot or stashes an auto-backup before switching/overwriting. */
   const preserveOutgoingBuildEdits = useCallback(
@@ -1015,15 +1051,16 @@ export function usePob2BuildSlice({
       if (outgoingId && outgoingId !== excludeSlotId) {
         const outgoing = savedBuildsRef.current.find((entry) => entry.id === outgoingId);
         if (outgoing) {
-          if (JSON.stringify(outgoing.state) !== currentJson) {
+          const nextName = current.buildName.trim() || outgoing.nameKo;
+          if (JSON.stringify(outgoing.state) !== currentJson || outgoing.nameKo !== nextName) {
             setSavedBuilds((prev) =>
               prev.map((entry) =>
                 entry.id === outgoingId
-                  ? { ...entry, updatedAt: Date.now(), state: structuredClone(current) }
+                  ? { ...entry, nameKo: nextName, updatedAt: Date.now(), state: structuredClone(current) }
                   : entry,
               ),
             );
-            return { savedSlotName: outgoing.nameKo, backupSlotName: null, skippedAtCap: false };
+            return { savedSlotName: nextName, backupSlotName: null, skippedAtCap: false };
           }
           return { savedSlotName: null, backupSlotName: null, skippedAtCap: false };
         }
@@ -1046,6 +1083,23 @@ export function usePob2BuildSlice({
       return { savedSlotName: null, backupSlotName: null, skippedAtCap: false };
     },
     [setSavedBuilds, shouldAutoBackupUnlinked],
+  );
+
+  /** Loads an external/shared build directly into the workspace without allocating a duplicate vault slot. */
+  const loadExternalBuildIntoWorkspace = useCallback(
+    (importedState: Pob2BuildState, backupTag = '공유 링크 열람 전 백업') => {
+      presetApplyGenRef.current += 1;
+      const preserved = preserveOutgoingBuildEdits(backupTag);
+      const importedBundle = pob2BundleForState(importedState);
+      const cloned = structuredClone(importedState);
+      const nextState = importedBundle ? normalizePassiveVariantChoices(importedBundle.tree, cloned) : cloned;
+      setActiveSavedBuildId('');
+      baselineNextRef.current = true;
+      pob2StateRef.current = nextState;
+      setPob2State(nextState);
+      return preserved;
+    },
+    [pob2BundleForState, preserveOutgoingBuildEdits, setActiveSavedBuildId, setPob2State],
   );
 
   const importPob2ShareCode = useCallback(
@@ -1112,10 +1166,12 @@ export function usePob2BuildSlice({
 
   const overwriteSavedBuild = useCallback(
     (buildId: string) => {
+      const current = pob2StateRef.current;
+      const trimmedName = current.buildName.trim();
       setSavedBuilds((prev) =>
         prev.map((entry) =>
           entry.id === buildId
-            ? { ...entry, updatedAt: Date.now(), state: structuredClone(pob2StateRef.current) }
+            ? { ...entry, nameKo: trimmedName || entry.nameKo, updatedAt: Date.now(), state: structuredClone(current) }
             : entry,
         ),
       );
@@ -1457,6 +1513,8 @@ export function usePob2BuildSlice({
     saveCurrentBuildToVault,
     overwriteSavedBuild,
     canCreateBuildInVault,
+    canCreateBuildInVaultForPayload,
+    loadExternalBuildIntoWorkspace,
     createBlankBuildInVault,
     loadSavedBuildFromVault,
     duplicateSavedBuildInVault,

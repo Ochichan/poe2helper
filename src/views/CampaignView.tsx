@@ -15,6 +15,7 @@ import { CampaignSessionPanel } from '../components/CampaignSessionPanel';
 import { MapRunLedgerPanel } from '../components/MapRunLedgerPanel';
 import { MapProfitDashboard } from './MapProfitDashboard';
 import { CampaignPaceAndLayoutPanel } from '../components/CampaignPaceAndLayoutPanel';
+import { isImeComposing } from '../utils/ime';
 
 interface CampaignViewProps {
   store: AppStore;
@@ -498,12 +499,23 @@ export function CampaignView({ store }: CampaignViewProps) {
                     <div className="step-note">메모 · {step.userNote}</div>
                   )}
                   {editingNoteId === step.id && (
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                       <input
                         className="input"
-                        style={{ flex: 1 }}
+                        style={{ flex: '1 1 180px', minWidth: 0 }}
                         value={noteDraft}
                         onChange={(e) => setNoteDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (isImeComposing(e)) return;
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            store.updateCampaignNote(step.id, noteDraft);
+                            setEditingNoteId(null);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingNoteId(null);
+                          }
+                        }}
                         placeholder="동선·보스 위치 메모 입력"
                       />
                       <button
@@ -515,6 +527,13 @@ export function CampaignView({ store }: CampaignViewProps) {
                         }}
                       >
                         저장
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setEditingNoteId(null)}
+                      >
+                        취소
                       </button>
                     </div>
                   )}

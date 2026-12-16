@@ -47,6 +47,7 @@ import { useModalFocus } from './useModalFocus';
 
 export const IMPORTED_FILTER_EVENT = 'wl:imported-filter';
 export const OPEN_UNIVERSAL_IMPORT_EVENT = 'wl:open-universal-import';
+export const GUIDE_PROGRESS_UPDATED_EVENT = 'wl:guide-progress-updated';
 
 export interface PendingFilterImport {
   importId?: string;
@@ -569,6 +570,9 @@ export function useUniversalImporter(store: AppStore) {
           } catch {
             // Keep session-only.
           }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
+          }
 
           // Auto-select variant stage if URL carried a variant hint (e.g. Mobalytics activeVariantId UUID)
           const rawVariantId = hints?.variantId?.trim().toLowerCase() ?? '';
@@ -626,17 +630,40 @@ export function useUniversalImporter(store: AppStore) {
           if (!resolved.ok) {
             return fail(resolved.error, Boolean(resolved.requiresAuth), targetInput);
           }
-          // If a raw GitHub/Gist file turned out to be `.build`, `.filter`, or character JSON, re-route safely without keeping a misleading `.pob` filename!
+          // If a raw GitHub/Gist/Rentry/Pastebin payload turned out to be `.build`, `.filter`, character JSON,
+          // guide text, or an embedded planner/guide/share link, re-route cleanly without keeping a conflicting filename.
           const fetchedClassified = classifyDroppedOrPastedInput({ text: resolved.codeText });
-          if (
+          const shouldReroute =
             fetchedClassified.kind === 'official_build' ||
             fetchedClassified.kind === 'loot_filter' ||
-            fetchedClassified.kind === 'official_character_json'
-          ) {
+            fetchedClassified.kind === 'official_character_json' ||
+            (classified.kind === 'pobb_or_share_url' &&
+              (fetchedClassified.kind === 'guide_text' ||
+                fetchedClassified.kind === 'maxroll_planner_url' ||
+                fetchedClassified.kind === 'external_guide_url' ||
+                (fetchedClassified.kind === 'pobb_or_share_url' &&
+                  Boolean(fetchedClassified.extractedUrl) &&
+                  fetchedClassified.extractedUrl !== targetInput)));
+          if (shouldReroute) {
             if (options?.disallowLootFilter && fetchedClassified.kind === 'loot_filter') {
               return { ok: false, error: '빌드 가이드 안의 아이템 필터 링크는 건너뜁니다.' };
             }
-            const derivedName = safeFileNameFromUrl(targetInput);
+            const rawDerived = safeFileNameFromUrl(targetInput);
+            const derivedExt = rawDerived?.includes('.') ? rawDerived.toLowerCase().split('.').pop() ?? '' : '';
+            const conflictingExt =
+              derivedExt === 'pob' ||
+              derivedExt === 'xml' ||
+              derivedExt === 'wlp2' ||
+              (derivedExt === 'filter' && fetchedClassified.kind !== 'loot_filter') ||
+              (derivedExt === 'build' && fetchedClassified.kind !== 'official_build');
+            const derivedName =
+              fetchedClassified.kind === 'official_build' ||
+              fetchedClassified.kind === 'loot_filter' ||
+              fetchedClassified.kind === 'official_character_json'
+                ? conflictingExt
+                  ? undefined
+                  : rawDerived
+                : undefined;
             return executeImport(resolved.codeText, derivedName, depth + 1, options, signal);
           }
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
@@ -692,6 +719,9 @@ export function useUniversalImporter(store: AppStore) {
             saveGuideProgress(nextProgress);
           } catch {
             // Session only.
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(GUIDE_PROGRESS_UPDATED_EVENT));
           }
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
@@ -808,6 +838,7 @@ export function useUniversalImporter(store: AppStore) {
         let succeeded = 0;
         let anyRequiresAuth = false;
         let authRetryText: string | undefined;
+        let firstRetryText: string | undefined;
         const failures: Array<{ name: string; error: string }> = [];
         for (const file of list) {
           if (controller.signal.aborted) {
@@ -838,6 +869,7 @@ export function useUniversalImporter(store: AppStore) {
           if (res.ok) succeeded += 1;
           else {
             failures.push({ name: file.name, error: res.error });
+            if (!firstRetryText && res.retryText) firstRetryText = res.retryText;
             if (res.requiresAuth) {
               anyRequiresAuth = true;
               if (!authRetryText && res.retryText) authRetryText = res.retryText;
@@ -858,7 +890,7 @@ export function useUniversalImporter(store: AppStore) {
           const firstFail = failures[0];
           const partialMsg = `${succeeded}개 성공 · ${failures.length}개 실패 (${firstFail.name}: ${firstFail.error})${capNote}`;
           store.pushToast('gold', `파일 ${succeeded}/${list.length}개 부분 반영`, partialMsg);
-          return fail(partialMsg, anyRequiresAuth, authRetryText);
+          return fail(partialMsg, anyRequiresAuth, authRetryText ?? firstRetryText);
         }
         return lastOutcome;
       } finally {
@@ -902,7 +934,7 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
   const tokenAtAuthOpenRef = useRef<string>(store.squadToken);
   const hydratedAtAuthOpenRef = useRef<boolean>(Boolean(store.squadToken && store.squadUser));
 
-  useDismiss(importer.busy && !dragging, importer.cancelImport, null);
+  useDismiss(importer.busy && !dragging, importer.cancelImport, null, { respectModal: true });
 
   // Resume pending URL import ONLY AFTER login + cloud dataset hydration completes
   // (`squadToken && squadUser && !authModalOpen`), so `refreshSquadData` cannot overwrite the imported build.
@@ -1055,7 +1087,16 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
       const pasted = e.clipboardData?.getData('text/plain')?.trim();
       if (!pasted || pasted.length < 8) return;
       const classified = classifyDroppedOrPastedInput({ text: pasted });
-      if (classified.kind === 'unknown' || classified.kind === 'guide_text') return;
+      if (classified.kind === 'unknown') return;
+      if (classified.kind === 'guide_text') {
+        const looksLikePoe2Guide =
+          /<(?:html|body|main|article|section|h[1-6]|div|p|script)\b/i.test(pasted) ||
+          (pasted.length >= 200 &&
+            /(?:스킬|패시브|장비|육성|어센던시|전직|보조\s*젬|skills?|passives?|ascendancy|gem|support|poe\s*2|path of exile\s*2)/i.test(
+              pasted,
+            ));
+        if (!looksLikePoe2Guide) return;
+      }
       // Don't hijack item pastes while AI coach view/drawer or dedicated build gear/trade panels are in use.
       if (
         classified.kind === 'item_text' &&
@@ -1087,7 +1128,7 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
           window.dispatchEvent(
             new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
               detail: {
-                text: pasted,
+                text: pasted.length <= 20000 ? pasted : pasted.slice(0, 20000),
                 error: outcome.error,
                 requiresAuth: Boolean(outcome.requiresAuth),
               },
@@ -1207,6 +1248,7 @@ export function UniversalImportModal({
     if (e.dataTransfer.files?.length) {
       void importer.importFiles(e.dataTransfer.files).then((outcome) => {
         if (outcome.ok) onClose();
+        else if (!outcome.cancelled && outcome.retryText) setDraft(outcome.retryText);
       });
       return;
     }
@@ -1215,6 +1257,7 @@ export function UniversalImportModal({
       setDraft(droppedUri);
       void importer.runImport(droppedUri).then((outcome) => {
         if (outcome.ok) onClose();
+        else if (!outcome.cancelled && outcome.retryText) setDraft(outcome.retryText);
       });
     }
   };
@@ -1330,6 +1373,7 @@ export function UniversalImportModal({
                   e.currentTarget.value = '';
                   void importer.importFiles(picked).then((outcome) => {
                     if (outcome.ok) onClose();
+                    else if (!outcome.cancelled && outcome.retryText) setDraft(outcome.retryText);
                   });
                 } else {
                   e.currentTarget.value = '';

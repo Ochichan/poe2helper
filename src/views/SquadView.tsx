@@ -497,8 +497,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                 ) : (
                   filteredShared.map((item) => (
                     <div key={item.id} className="step-row" style={{ gridTemplateColumns: '1fr auto', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span className={`meta-chip ${item.kind === 'poi' ? 'meta-chip-gold' : item.kind === 'regex' ? 'meta-chip-jade' : ''}`}>
                             {SHARED_KIND_LABEL[item.kind]}
                           </span>
@@ -506,8 +506,8 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                             공유자: {item.authorName}
                           </span>
                         </div>
-                        <div className="step-title">{item.title}</div>
-                        <div className="step-detail" style={{ marginTop: 0 }}>
+                        <div className="step-title" style={{ overflowWrap: 'anywhere' }}>{item.title}</div>
+                        <div className="step-detail" style={{ marginTop: 0, overflowWrap: 'anywhere' }}>
                           {item.subtitle}
                         </div>
                       </div>
@@ -531,7 +531,14 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                           if (item.kind !== 'snapshot' || !isCompleteBuildState(item.payload.pob2State)) return store.importSharedItem(item);
                           try {
                             const draft = await reviewBuild('파티 공유', item.payload.pob2State, [], store.pob2Bundle);
-                            requestReview(draft.review, () => store.createBlankBuildInVault(draft.state.buildName, draft.state));
+                            requestReview(draft.review, () => {
+                              if (store.canCreateBuildInVault && !store.canCreateBuildInVault()) {
+                                store.pushToast('gold', '보관함이 가득 찼습니다 (최대 50개)', '기존 빌드를 삭제한 뒤 다시 시도해 주세요.');
+                                return;
+                              }
+                              if (store.isDemoDataActive) store.clearDemoData();
+                              store.createBlankBuildInVault(draft.state.buildName, draft.state);
+                            });
                           } catch { store.pushToast('gold','스냅샷 확인 실패','트리 버전과 데이터 형식을 확인하세요.'); }
                         }}
                       >

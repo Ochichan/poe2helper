@@ -265,7 +265,7 @@ export function CommandView({ store }: CommandViewProps) {
                 disabled={!store.commanders.some((c) => c.status === 'idle')}
                 onClick={() => {
                   const idle = store.commanders.find((c) => c.status === 'idle');
-                  if (idle) store.dispatchCommander(idle.id, DISPATCH_PRESETS[0].id);
+                  if (idle) store.dispatchCommander(idle.id, selectedPresets[idle.id] ?? DISPATCH_PRESETS[0].id);
                 }}
               >
                 <Play size={14} />

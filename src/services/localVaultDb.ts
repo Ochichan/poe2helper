@@ -123,6 +123,22 @@ function openIdb(name: string, version: number, onInvalidate: () => void): Promi
 }
 
 const IDB_RETRY_BACKOFF_MS = 30_000;
+const FATAL_IDB_ERROR_NAMES = new Set([
+  'InvalidStateError',
+  'TransactionInactiveError',
+  'UnknownError',
+  'AbortError',
+  'VersionError',
+]);
+
+function isFatalIdbError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = 'name' in err && typeof (err as { name: unknown }).name === 'string' ? (err as { name: string }).name : '';
+  if (FATAL_IDB_ERROR_NAMES.has(name)) return true;
+  // Some browsers fire tx.onabort with tx.error === null when the connection dies.
+  if (err instanceof Error && /\baborted\b/i.test(err.message)) return true;
+  return false;
+}
 
 function createIndexedDbBackend(dbName = LOCAL_VAULT_DB_NAME): LocalVaultBackend {
   let dbPromise: Promise<IDBDatabase> | null = null;
@@ -172,7 +188,11 @@ function createIndexedDbBackend(dbName = LOCAL_VAULT_DB_NAME): LocalVaultBackend
         const result = await execute(db);
         fallbackUntil = 0;
         return result;
-      } catch {
+      } catch (err) {
+        if (!isFatalIdbError(err)) {
+          // Keep the healthy IDBDatabase connection open for non-fatal per-op failures (e.g. QuotaExceededError, DataCloneError).
+          return fallbackExec();
+        }
         try {
           db.close();
         } catch {

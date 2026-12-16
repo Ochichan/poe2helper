@@ -221,20 +221,24 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
 
   const wantsListingSearch = /매물/.test(q) && /조합|시뮬|최적|비교|추천/.test(q)
     && /저장|수집|후보|비교함|모아\s*둔|모은|담아\s*둔|담은/.test(q);
-  const quotedEx = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
+  const explicitRate = q.match(/환율\s*1\s*(?:div(?:ine)?|디바인?|딥)\s*=\s*([\d.,]+)\s*(?:ex(?:alted)?|엑잘|엑)(?=$|[\s·,.)\]~?!])/i);
+  const explicitRateValue = (() => {
+    if (!explicitRate) return null;
+    const parsedRate = Number(explicitRate[1].replaceAll(',', ''));
+    return Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : null;
+  })();
+  const promptForBudget = explicitRate ? q.replace(explicitRate[0], ' ') : q;
+  const quotedEx = promptForBudget.match(
+    /(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?(?![a-z])|엑잘|엑(?=$|[\s,.?!~)]|으로|에|짜리|정도|이하|까지|만|쯤|씩))/i,
+  );
   const quotedDiv = quotedEx
     ? null
-    : q.match(/(?<!환율\s*)(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:div(?:ine)?(?![a-z])|디바인|디바(?=$|[\s,.?!~]|로|에|짜리|정도|이하|까지|만|쯤|씩)|신성한\s*오브)/i);
-  const explicitRate = q.match(/환율\s*1\s*div\s*=\s*([\d.]+)\s*ex(?:\s|$|·)/i);
+    : promptForBudget.match(
+        /(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:div(?:ine)?(?![a-z])|디바인|디바(?=$|[\s,.?!~)]|로|에|짜리|정도|이하|까지|만|쯤|씩)|딥(?=$|[\s,.?!~)]|으로|에|짜리|정도|이하|까지|만|쯤|씩)|신성한\s*오브)/i,
+      );
   const activeDivineRate = (() => {
-    if (explicitRate) {
-      const parsedRate = Number(explicitRate[1]);
-      if (Number.isFinite(parsedRate) && parsedRate > 0) return parsedRate;
-    }
-    const live = liveDivineRate(store.marketRates, store.selectedLeague);
-    if (live !== null) return live;
-    const itemRate = store.marketRates?.items?.find((item) => item.id === 'divine')?.priceEx;
-    return typeof itemRate === 'number' && Number.isFinite(itemRate) && itemRate > 0 ? itemRate : null;
+    if (explicitRateValue !== null) return explicitRateValue;
+    return liveDivineRate(store.marketRates, store.selectedLeague);
   })();
   const budgetEx = quotedEx
     ? Number(quotedEx[1].replaceAll(',', ''))
@@ -444,7 +448,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             properties: {
               label: '선호 방어 계층',
               value: '@path:/defense',
-              options: ['생명력 + 방어도', '에너지 보호막 + 회피', 'CI (카오스 면역 ES)', '룬 수호 + 굴절'],
+              options: ['생명력 + 방어도', '에너지 보호막 + 회피', 'CI (카오스 면역 — 생명력 1 대신 에너지 보호막)', '룬 수호 + 굴절'],
             },
           },
           {
@@ -709,6 +713,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '2. **치명타 확률 증가 + 치명타 피해 보너스 균형:** 투구·목걸이·반지·주얼에서 치확과 치피를 함께 챙기세요.',
       '3. **보조 젬 활용:** `초임계 치명타`·`불가피한 치명타` 등 치명타 보조 젬을 [내 빌드 > 스킬]에서 비교해 보세요.',
     ].join('\n');
+  } else if (wantsListingSearch && quotedDiv && activeDivineRate === null) {
+    markdown = [
+      '현재 리그의 실시간 디바인 환율이 연동되지 않아 디바인 예산을 엑잘로 환산할 수 없습니다.',
+      '- 채팅에 **`환율 1 div = 200 ex`**처럼 환율을 함께 적어 다시 요청해 주세요. (예: `"저장한 매물 3디바인으로 조합해줘 (환율 1 div = 200 ex)"`)',
+      '- 또는 좌측 **[장비 쇼핑]** / **[감정 · 제작 · 시세]** 탭에서 **시세 갱신**을 눌러 최신 리그 환율을 먼저 연동해 주세요.',
+    ].join('\n');
   } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
     const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
       ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
@@ -720,9 +730,8 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ? true
         : undefined;
     const objective = listingObjective(q);
-    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex(?:\s|$|·)/) : null;
     const result = await runTool('optimize_listing_combinations', {
-      ...(rate ? { divineRate: Number(rate[1]) } : {}),
+      ...(explicitRateValue !== null ? { divineRate: explicitRateValue } : {}),
       budgetEx, objective,
       ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
       ...(chaosFloor ? { minChaosResPct: Number(chaosFloor[1]) } : {}),
@@ -762,6 +771,29 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         '**장비 · 무기 업그레이드 추천 안내**',
         '- 좌측 **장비 쇼핑** 탭에서 예산을 입력하면 현재 빌드 기준으로 가장 효율 좋은 교체 부위와 **공식 거래소 바로가기 검색 링크**를 자동으로 만들어 줍니다.',
         '- 원하는 예산과 함께 `"5디바인으로 무기 맞춰줘"`처럼 물어보시면 바로 맞춤 검색 링크를 뽑아 드립니다.',
+      ].join('\n');
+    } else if (/(?:스킬|서포트\s*젬|보조\s*젬|링크).*(?:평가|최적화|추천|제안|비교|구성)|서포트\s*젬\s*링크/.test(q)) {
+      const activeSetup = store.pob2State.skills.find((s) => s.id === store.pob2State.activeSkillSetupId) ?? store.pob2State.skills[0];
+      const activeSkill = store.pob2Bundle?.gems.activeSkills.find((g) => g.id === activeSetup?.activeSkillId);
+      const linkedSupports = (activeSetup?.supportIds ?? [])
+        .map((id, idx) =>
+          id && !activeSetup?.disabledSupportIndices?.includes(idx)
+            ? store.pob2Bundle?.gems.supportGems.find((g) => g.id === id)?.nameKo
+            : null,
+        )
+        .filter(Boolean);
+      markdown = [
+        `**1.0 스킬 · 보조 젬 링크 점검 (${activeSkill?.nameKo ?? activeSetup?.nameKo ?? '주력 스킬'})**`,
+        `- **현재 연결 구성:** ${activeSetup ? `${activeSetup.linkSockets}링크 (${linkedSupports.length > 0 ? linkedSupports.join(' · ') : '연결된 보조 젬 없음'})` : '스킬 구성 없음'}`,
+        '- **1.0 웹 모드 안내:** 1.0 보조 젬 전체 배율과 최종 DPS 비교는 **데스크톱 앱의 PoB2 1.0 정밀 엔진**에서 실측 계산됩니다.',
+        '- 좌측 **[내 빌드 > 스킬]** 탭에서 검증된 주문 기본 적중·세공사의 오브 홈 단계와 보조 젬 구성을 직접 편집할 수 있으며, 데스크톱 앱에서는 보조 젬 교체별 실제 DPS 증감을 바로 확인할 수 있습니다.',
+      ].join('\n');
+    } else if (/(?:패시브|노드|트리).*(?:추천|찾아|경로|효율|최적화|제안|다음)|다음\s*패시브/.test(q)) {
+      markdown = [
+        `**1.0 다음 패시브 노드 · 경로 안내 (${store.pob2State.buildName})**`,
+        `- **현재 배정된 패시브:** 총 **${store.pob2State.allocatedNodeIds.length}개** 노드 (Lv.${store.pob2State.level})`,
+        '- **1.0 웹 모드 안내:** 노드별 포인트당 DPS/EHP 실측 효율 순위와 자동 경로 제안은 **데스크톱 앱의 PoB2 1.0 정밀 엔진**이 필요합니다.',
+        '- 웹에서는 **[내 빌드 > 패시브 트리]**에서 직접 경로를 시뮬레이션하거나, 채팅 하단 **스타터 자동 비교**로 검증된 1.0 스타터 패시브 경로를 바로 비교해 보세요.',
       ].join('\n');
     } else if (/생명력|저항|\blife\b|resist/i.test(q) && !/방어도|회피|보호막|룬\s*수호/.test(q)) {
       markdown = (await runTool('get_calcs_breakdown', { section: /저항|resist/i.test(q) ? 'resists' : 'life' })).summaryKo;
@@ -888,14 +920,23 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       weights: Array<{ labelKo: string; tradeWeight: number; dpsGainPct: number; ehpGainPct: number }>;
     };
 
-    const topNode = ranked[0];
-    const propRes = topNode
-      ? await runTool('propose_build_changes', {
-          titleKo: `${chosenGoal} · ${chosenDefense} 맞춤 패시브 제안`,
-          summaryKo: `선택하신 목표(${chosenGoal})·방어(${chosenDefense})·예산(${budgetEx} Ex) 기준으로 효율 1위 "${topNode.nameKo}" 경로를 시뮬레이션했습니다.`,
-          operations: [{ kind: 'allocate_node_path', nodeId: topNode.nodeId }],
-        })
-      : null;
+    let topNode = ranked[0];
+    let propRes: Awaited<ReturnType<typeof runTool>> | null = null;
+    let lastRejectReason = '';
+    for (const candidate of ranked) {
+      const attempt = await runTool('propose_build_changes', {
+        titleKo: `${chosenGoal} · ${chosenDefense} 맞춤 패시브 제안`,
+        summaryKo: `선택하신 목표(${chosenGoal})·방어(${chosenDefense})·예산(${budgetEx} Ex) 기준으로 "${candidate.nameKo}" 경로를 시뮬레이션했습니다.`,
+        operations: [{ kind: 'allocate_node_path', nodeId: candidate.nodeId }],
+      });
+      if (attempt.ok && attempt.createdProposal) {
+        topNode = candidate;
+        propRes = attempt;
+        break;
+      }
+      if (attempt.summaryKo) lastRejectReason = attempt.summaryKo;
+      propRes = attempt;
+    }
 
     const childIds: string[] = [];
     const components: Array<Record<string, unknown>> = [];
@@ -974,7 +1015,9 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         : `- **장비 탐색:** 좌측 **[장비 쇼핑]** 탭에서 예산 ${budgetEx} Ex 기준 공식 거래소 링크를 바로 열 수 있습니다.`,
       propRes?.ok && propRes.createdProposal
         ? '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.'
-        : '',
+        : propRes && !propRes.ok
+          ? `- **패시브 자동 적용 보류:** ${lastRejectReason || propRes.summaryKo}`
+          : '',
     ].filter(Boolean).join('\n');
   } else if (/괴물|외계인|극효율|반메타|반\(반\)메타|슈타이너|임시\s*임대|예산\s*계층/.test(q)) {
     if (!isTsComplete) {

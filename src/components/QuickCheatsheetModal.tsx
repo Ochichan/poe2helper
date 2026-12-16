@@ -167,6 +167,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
               id={`quick-cheat-tab-${t.id}`}
               type="button"
               role="tab"
+              tabIndex={tab === t.id ? 0 : -1}
               aria-selected={tab === t.id}
               aria-controls="quick-cheat-tabpanel"
               className={`btn btn-sm ${tab === t.id ? 'btn-primary' : ''}`}
@@ -196,7 +197,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
               </div>
               {sheetForTab.sections.map((sec) => (
                 <div key={sec.id} className="sub-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>{sec.titleKo}</strong>
+                  <strong style={{ fontSize: 'calc(13px * var(--font-scale, 1))' }}>{sec.titleKo}</strong>
                   {sec.table && (
                     <div style={{ overflowX: 'auto' }}>
                       <table className="data-table compact" style={{ width: '100%' }}>
@@ -222,7 +223,7 @@ export function QuickCheatsheetModal({ open, onClose, store }: QuickCheatsheetMo
                     </div>
                   )}
                   {sec.entries && (
-                    <div style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+                    <div style={{ display: 'grid', gap: 6, fontSize: 'calc(12.5px * var(--font-scale, 1))' }}>
                       {sec.entries.map((entry) => (
                         <div key={entry.id}>
                           <strong>{entry.nameKo}</strong> — {entry.text}

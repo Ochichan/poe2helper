@@ -2,8 +2,91 @@
  * Bayesian Affix Weight Calibration, Shareable Craft Program Codec, and
  * Craft Expected/P50/P90 vs Buy Decision Evaluator (WP-19 & WP-20).
  */
-import type { CraftProgramNode } from './craftProgramEngine';
+import type { CraftCondition, CraftProgramNode } from './craftProgramEngine';
+import type { CraftAction, CraftStep } from './craftSimEngine';
 import { binomialWilsonInterval, type ProbabilityInterval } from './craftStatistics';
+
+const VALID_CRAFT_ACTIONS = new Set<CraftAction>([
+  'transmute',
+  'augment',
+  'regal',
+  'exalt',
+  'chaos',
+  'annul',
+  'divine',
+  'vaal',
+  'essence',
+  'forgemark',
+  'fracture',
+]);
+const VALID_CRAFT_TIERS = new Set(['normal', 'greater', 'perfect']);
+const VALID_CRAFT_OMENS = new Set(['prefix', 'suffix', 'whittling']);
+const VALID_BLOODVIALS = new Set(['none', 'komaki', 'eldra', 'rithva', 'sevira']);
+const VALID_CRAFT_RARITIES = new Set(['Normal', 'Magic', 'Rare']);
+const MAX_PROGRAM_DEPTH = 12;
+
+function isValidCraftStep(raw: unknown): raw is CraftStep {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const step = raw as Record<string, unknown>;
+  if (typeof step.action !== 'string' || !VALID_CRAFT_ACTIONS.has(step.action as CraftAction)) return false;
+  if (step.tier !== undefined && (typeof step.tier !== 'string' || !VALID_CRAFT_TIERS.has(step.tier))) return false;
+  if (step.omen !== undefined && (typeof step.omen !== 'string' || !VALID_CRAFT_OMENS.has(step.omen))) return false;
+  if (step.essenceId !== undefined && typeof step.essenceId !== 'string') return false;
+  if (step.vial !== undefined && (typeof step.vial !== 'string' || !VALID_BLOODVIALS.has(step.vial))) return false;
+  if (step.markedModId !== undefined && typeof step.markedModId !== 'string') return false;
+  return true;
+}
+
+function isValidCraftCondition(raw: unknown): raw is CraftCondition {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const cond = raw as Record<string, unknown>;
+  switch (cond.type) {
+    case 'has_all_targets':
+    case 'has_fractured_target':
+      return true;
+    case 'has_any_target':
+      return typeof cond.minCount === 'number' && Number.isFinite(cond.minCount) && cond.minCount >= 0;
+    case 'has_mod':
+      return typeof cond.modId === 'string' && cond.modId.trim().length > 0;
+    case 'rarity_is':
+      return typeof cond.rarity === 'string' && VALID_CRAFT_RARITIES.has(cond.rarity);
+    case 'prefix_count_lt':
+    case 'suffix_count_lt':
+    case 'mod_count_lt':
+      return typeof cond.count === 'number' && Number.isFinite(cond.count) && cond.count >= 0;
+    default:
+      return false;
+  }
+}
+
+function isValidCraftProgramNode(raw: unknown, depth = 0): raw is CraftProgramNode {
+  if (depth > MAX_PROGRAM_DEPTH || !raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const node = raw as Record<string, unknown>;
+  if (node.kind === 'step') {
+    return isValidCraftStep(node.step);
+  }
+  if (node.kind === 'repeat_until') {
+    return (
+      isValidCraftCondition(node.condition) &&
+      typeof node.maxIterations === 'number' &&
+      Number.isFinite(node.maxIterations) &&
+      node.maxIterations >= 0 &&
+      Array.isArray(node.body) &&
+      node.body.every((child) => isValidCraftProgramNode(child, depth + 1))
+    );
+  }
+  if (node.kind === 'if_else') {
+    return (
+      isValidCraftCondition(node.condition) &&
+      Array.isArray(node.thenBody) &&
+      node.thenBody.every((child) => isValidCraftProgramNode(child, depth + 1)) &&
+      (node.elseBody === undefined ||
+        (Array.isArray(node.elseBody) &&
+          node.elseBody.every((child) => isValidCraftProgramNode(child, depth + 1))))
+    );
+  }
+  return false;
+}
 
 export interface AffixCalibrationInput {
   modId: string;
@@ -109,6 +192,8 @@ export function decodeCraftProgramCode(code: string): CraftProgramSharePayload |
       typeof parsed.baseId !== 'string' ||
       !parsed.baseId.trim() ||
       !Array.isArray(parsed.program) ||
+      parsed.program.length === 0 ||
+      !parsed.program.every((node) => isValidCraftProgramNode(node, 0)) ||
       !Array.isArray(parsed.targetModIds) ||
       !parsed.targetModIds.every((id): id is string => typeof id === 'string') ||
       typeof parsed.ilvl !== 'number' ||
@@ -183,9 +268,15 @@ export function evaluateCraftVsBuyDecision(input: {
     };
   }
   if (expectedSavingsEx > 0) {
+    const p90Detail =
+      p90OverrunEx === null
+        ? 'P90 분산 정보 미확인'
+        : p90OverrunEx <= 0
+          ? `P90 최악 시에도 매물가보다 ${Math.abs(Math.round(p90OverrunEx))} Ex 저렴`
+          : `P90 최악 시 매물가 대비 +${p90OverrunEx} Ex 초과 위험`;
     return {
       verdict: 'craft_risky',
-      headlineKo: `평균은 제작이 ${expectedSavingsEx} Ex 저렴하나, P90 최악 시 매물가 대비 +${p90OverrunEx ?? 0} Ex 초과 위험`,
+      headlineKo: `평균은 제작이 ${expectedSavingsEx} Ex 저렴하나, ${p90Detail}`,
       expectedSavingsEx,
       p90OverrunEx,
       dpsGainPerExCraft,

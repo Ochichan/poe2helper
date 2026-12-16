@@ -38,10 +38,19 @@ export function defaultMarketThresholds(divineExRate?: number | null): MarketTie
   const divEx = divineExRate && divineExRate > 15 ? divineExRate : 80;
   return {
     tierSEx: Math.max(60, Math.round(divEx * 0.9)),
-    tierAEx: 20,
-    tierBEx: 3,
+    tierAEx: 10,
+    tierBEx: 0.5,
   };
 }
+
+/** Core floor currencies that must never be demoted into Tier C (which is Hide in semi-strict/strict/uber-strict). */
+const CORE_FLOOR_CURRENCIES = new Set([
+  'exalted orb',
+  'chaos orb',
+  'vaal orb',
+  'orb of alchemy',
+  'regal orb',
+]);
 
 export function classifyPriceTier(priceEx: number, thresholds: MarketTierThresholds): MarketFilterTier {
   if (priceEx >= thresholds.tierSEx) return 'S';
@@ -131,7 +140,19 @@ export function applyMarketTiering(
       const isCurrencyLike = Boolean(prevTier) || /\b(Orb|Mirror|Lock|Prism|Bauble|Scrap|Whetstone|Etcher|Shard|Scroll)\b/i.test(nameEn);
       if (!isCurrencyLike) continue;
 
-      const nextTier = classifyPriceTier(item.priceEx, thresholds);
+      let nextTier = classifyPriceTier(item.priceEx, thresholds);
+      const lowerName = nameEn.toLowerCase();
+      if (nextTier === 'C' && (CORE_FLOOR_CURRENCIES.has(lowerName) || item.priceEx >= 1)) {
+        nextTier = 'B';
+      }
+      if (
+        lowerName === 'exalted orb' &&
+        nextTier === 'B' &&
+        availableCurrencyTiers.has('A') &&
+        doc.rules.find((r) => r.id === CURRENCY_RULE_IDS.B)?.action === 'Hide'
+      ) {
+        nextTier = 'A';
+      }
       if (!availableCurrencyTiers.has(nextTier)) continue;
       if (prevTier !== nextTier) {
         if (prevTier) {

@@ -53,17 +53,34 @@ export interface ClassifiedInput {
 const LOCALE_SEG_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 
 const KNOWN_SITE_HOSTS_PATTERN =
-  '(?:(?:www\\.|m\\.|app\\.|bbs\\.|ch\\.|vod\\.|play\\.|gall\\.|mini\\.|old\\.|clips\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|poe2wiki\\.net|pobb\\.in|pob\\.gg|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|rentry\\.co|rentry\\.org|gist\\.github\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poe2build\\.com|poe2\\.app|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|inven\\.co\\.kr|ruliweb\\.com|dcinside\\.com|arca\\.live|fmkorea\\.com|youtu\\.be|youtube\\.com|chzzk\\.naver\\.com|cafe\\.naver\\.com|blog\\.naver\\.com|game\\.naver\\.com|sooplive\\.co\\.kr|twitch\\.tv|discord\\.gg|discord\\.com|cdn\\.discordapp\\.com|media\\.discordapp\\.net|reddit\\.com|docs\\.google\\.com|notion\\.so|notion\\.site|poe2\\.re|pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|craftofexile\\.com|filterblade\\.xyz|poe2filter\\.com|poe2\\.xyz|x\\.com|twitter\\.com|bilibili\\.com|b23\\.tv)|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:tistory\\.com|notion\\.site))';
+  '(?:(?:www\\.|m\\.|mobile\\.|app\\.|bbs\\.|ch\\.|vod\\.|play\\.|gall\\.|mini\\.|old\\.|clips\\.)?(?:mobalytics\\.gg|maxroll\\.gg|planners\\.maxroll\\.gg|poe\\.ninja|poe2\\.ninja|poe2db\\.tw|poe2\\.poedb\\.tw|poe2wiki\\.net|pobb\\.in|pob\\.gg|pob\\.party|pobarchives\\.com|pob\\.cool|pastebin\\.com|rentry\\.co|rentry\\.org|gist\\.github\\.com|gist\\.githubusercontent\\.com|raw\\.githubusercontent\\.com|github\\.com|poe-vault\\.com|icy-veins\\.com|poe2builds\\.cc|poe2builds\\.net|poe2build\\.com|poe2\\.app|poeplanner\\.com|pathofexile2\\.wiki\\.fextralife\\.com|poe2\\.inven\\.co\\.kr|webzine\\.inven\\.co\\.kr|inven\\.co\\.kr|ruliweb\\.com|dcinside\\.com|arca\\.live|fmkorea\\.com|youtu\\.be|youtube\\.com|chzzk\\.naver\\.com|cafe\\.naver\\.com|blog\\.naver\\.com|game\\.naver\\.com|post\\.naver\\.com|cafe\\.daum\\.net|sooplive\\.co\\.kr|sooplive\\.com|twitch\\.tv|discord\\.gg|discord\\.com|cdn\\.discordapp\\.com|media\\.discordapp\\.net|reddit\\.com|docs\\.google\\.com|notion\\.so|notion\\.site|poe2\\.re|(?:(?:kr|jp|tw|de|fr|ru|br|es|th)\\.)?pathofexile\\.com|pathofexile2\\.com|poe2\\.kakaogames\\.com|poe\\.kakaogames\\.com|poe\\.game\\.daum\\.net|poe2scout\\.com|craftofexile\\.com|filterblade\\.xyz|poe2filter\\.com|poe2\\.xyz|x\\.com|twitter\\.com|bilibili\\.com|b23\\.tv|bit\\.ly|tinyurl\\.com|t\\.co|linktr\\.ee|naver\\.me|han\\.gl|url\\.kr)|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.(?:tistory\\.com|notion\\.site))';
 
 const KNOWN_SITE_HOST_RE = new RegExp(`^${KNOWN_SITE_HOSTS_PATTERN}(?:/|$)`, 'i');
 const RELATIVE_SHARE_PATH_RE = /^\/b\/[A-Za-z0-9_-]{4,32}\/?$/;
+const DEEP_LINK_SHARE_RE = /^wraeclast:\/\/open\?share=[A-Za-z0-9_-]{4,32}$/i;
 
-function unwrapYoutubeRedirectUrl(rawUrl: string): string | null {
+const LOCALIZED_POE_FORUM_HOSTS = new Set([
+  'pathofexile.com',
+  'kr.pathofexile.com',
+  'jp.pathofexile.com',
+  'tw.pathofexile.com',
+  'de.pathofexile.com',
+  'fr.pathofexile.com',
+  'ru.pathofexile.com',
+  'br.pathofexile.com',
+  'es.pathofexile.com',
+  'th.pathofexile.com',
+]);
+
+function unwrapRedirectUrl(rawUrl: string): string | null {
   try {
     const parsed = new URL(rawUrl.replace(/^http:\/\//i, 'https://'));
-    const host = parsed.hostname.toLowerCase().replace(/^(?:www|m)\./, '');
-    if (host !== 'youtube.com' || parsed.pathname.toLowerCase() !== '/redirect') return null;
-    const q = parsed.searchParams.get('q')?.trim();
+    const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile)\./, '');
+    const pathLower = parsed.pathname.toLowerCase();
+    const isYoutubeRedirect = host === 'youtube.com' && pathLower === '/redirect';
+    const isGoogleRedirect = (host === 'google.com' || host === 'google.co.kr') && pathLower === '/url';
+    if (!isYoutubeRedirect && !isGoogleRedirect) return null;
+    const q = (parsed.searchParams.get('q') ?? (isGoogleRedirect ? parsed.searchParams.get('url') : null))?.trim();
     if (!q) return null;
     if (/^https?:\/\//i.test(q)) return q;
     if (KNOWN_SITE_HOST_RE.test(q)) return `https://${q}`;
@@ -78,14 +95,19 @@ const ASCII_SLUG_HOST_RE =
   /^https?:\/\/(?:www\.|app\.)?(?:pobb\.in|pob\.gg|maxroll\.gg|planners\.maxroll\.gg|pastebin\.com|rentry\.co|rentry\.org|pob\.party|pob\.cool|pobarchives\.com|poe-vault\.com|icy-veins\.com|poe2builds\.cc|poe2builds\.net|poe2build\.com|poe2\.app|poeplanner\.com|craftofexile\.com|filterblade\.xyz|poe2filter\.com|poe2\.xyz)\b/i;
 
 const ASCII_SLUG_PATH_RE =
-  /^https?:\/\/(?:(?:www\.)?(?:poe\.ninja|poe2\.ninja)\/(?:poe2\/)?pob\/|(?:www\.)?gist\.github(?:usercontent)?\.com\/|(?:www\.)?(?:pathofexile\.com|poe\.kakaogames\.com)\/forum\/view-thread\/\d+|(?:www\.)?(?:pathofexile2\.com|poe2\.kakaogames\.com)\/community\/post\/\d+)/i;
+  /^https?:\/\/(?:(?:www\.)?(?:poe\.ninja|poe2\.ninja)\/(?:poe2\/)?pob\/|(?:www\.)?gist\.github(?:usercontent)?\.com\/|(?:www\.)?(?:(?:kr|jp|tw|de|fr|ru|br|es|th)\.)?pathofexile\.com\/forum\/view-thread\/\d+|(?:www\.)?(?:poe\.kakaogames\.com|poe\.game\.daum\.net)\/forum\/view-thread\/\d+|(?:www\.)?(?:pathofexile2\.com|poe2\.kakaogames\.com)\/community\/post\/\d+)/i;
+
+const GIST_RAW_PATH_RE = /^https?:\/\/(?:www\.)?gist\.github(?:usercontent)?\.com\/[^/]+\/[^/]+\/raw\//i;
 
 function trimExtractedUrl(raw: string): string {
   let url = raw.trim();
-  // Strip glued Korean particles/text after ASCII-only slug hosts or ID paths (e.g. "https://pobb.in/AbCd12링크입니다")
-  if (ASCII_SLUG_HOST_RE.test(url) || ASCII_SLUG_PATH_RE.test(url)) {
-    const koIdx = url.search(/[\uAC00-\uD7A3\u3131-\u318E]/);
-    if (koIdx > 0) url = url.slice(0, koIdx);
+  // Strip glued Korean particles/text after ASCII-only slug hosts or ID paths (e.g. "https://pobb.in/AbCd12링크입니다"),
+  // while preserving Korean filenames inside Gist /raw/ paths and Korean #hash fragments.
+  if ((ASCII_SLUG_HOST_RE.test(url) || ASCII_SLUG_PATH_RE.test(url)) && !GIST_RAW_PATH_RE.test(url)) {
+    const hashIdx = url.indexOf('#');
+    const preHash = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+    const koIdx = preHash.search(/[\uAC00-\uD7A3\u3131-\u318E]/);
+    if (koIdx > 0) url = preHash.slice(0, koIdx);
   }
   // Strip trailing sentence punctuation & CJK brackets while preserving balanced (...) in URLs like Spark_(Support)
   url = url.replace(/[,.!?;:'"」』】》〉〕”’。、…<>]+$/, '');
@@ -112,9 +134,9 @@ export function extractAllUrlsFromText(rawInput: string, maxChars = 6000): strin
   const normalizeCandidate = (candidate: string): string | null => {
     if (!candidate || candidate.length > 4096) return null;
     let u = trimExtractedUrl(candidate);
-    const unwrappedYt = unwrapYoutubeRedirectUrl(u);
-    if (unwrappedYt) {
-      u = trimExtractedUrl(unwrappedYt);
+    const unwrappedRedirect = unwrapRedirectUrl(u);
+    if (unwrappedRedirect) {
+      u = trimExtractedUrl(unwrappedRedirect);
     }
     if (u.length < 8 || u.length > 2048) return null;
     if (/^(?:https?|wraeclast):\/\//i.test(u) && u.replace(/^(?:https?|wraeclast):\/\//i, '').length < 4) return null;
@@ -232,8 +254,26 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
   } catch {
     return null;
   }
-  const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|old)\./, '');
+  const host = parsed.hostname.toLowerCase().replace(/^(?:www|m|mobile|old)\./, '');
   const pathLower = parsed.pathname.toLowerCase();
+
+  if (
+    host === 'bit.ly' ||
+    host === 'tinyurl.com' ||
+    host === 't.co' ||
+    host === 'linktr.ee' ||
+    host === 'naver.me' ||
+    host === 'han.gl' ||
+    host === 'url.kr'
+  ) {
+    return {
+      kind: 'external_community_url',
+      labelKo: '단축 URL 링크',
+      extractedUrl: rawUrl,
+      actionGuideKo:
+        '단축 주소(bit.ly · tinyurl · t.co · linktr.ee · naver.me 등)는 보안상 자동 추적하지 않습니다. 브라우저에서 링크를 열어 실제 Mobalytics · Maxroll · pobb.in 주소를 복사해 붙여넣어 주세요.',
+    };
+  }
 
   if (host === 'youtube.com' || host === 'youtu.be') {
     return {
@@ -290,6 +330,10 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
     host === 'ch.sooplive.co.kr' ||
     host === 'vod.sooplive.co.kr' ||
     host === 'play.sooplive.co.kr' ||
+    host === 'sooplive.com' ||
+    host === 'ch.sooplive.com' ||
+    host === 'vod.sooplive.com' ||
+    host === 'play.sooplive.com' ||
     host === 'twitch.tv' ||
     host === 'clips.twitch.tv' ||
     host === 'discord.gg' ||
@@ -301,6 +345,10 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
       'ch.sooplive.co.kr': 'SOOP 방송 · 영상 링크',
       'vod.sooplive.co.kr': 'SOOP 방송 · 영상 링크',
       'play.sooplive.co.kr': 'SOOP 방송 · 영상 링크',
+      'sooplive.com': 'SOOP 방송 · 영상 링크',
+      'ch.sooplive.com': 'SOOP 방송 · 영상 링크',
+      'vod.sooplive.com': 'SOOP 방송 · 영상 링크',
+      'play.sooplive.com': 'SOOP 방송 · 영상 링크',
       'twitch.tv': '트위치 방송 · 영상 링크',
       'clips.twitch.tv': '트위치 클립 링크',
       'discord.gg': '디스코드 링크',
@@ -332,7 +380,7 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
         'Bilibili 영상·게시물은 직접 수집이 제한됩니다. 설명란이나 고정 댓글의 pobb.in · Maxroll · Mobalytics 빌드 링크나 코드를 복사해 붙여넣어 주세요.',
     };
   }
-  if (host === 'inven.co.kr' || host === 'poe2.inven.co.kr') {
+  if (host === 'inven.co.kr' || host === 'poe2.inven.co.kr' || host === 'webzine.inven.co.kr') {
     return {
       kind: 'external_community_url',
       labelKo: 'PoE 2 인벤 페이지',
@@ -353,6 +401,8 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
     host === 'cafe.naver.com' ||
     host === 'blog.naver.com' ||
     host === 'game.naver.com' ||
+    host === 'post.naver.com' ||
+    host === 'cafe.daum.net' ||
     /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/.test(host)
   ) {
     const labelMap: Record<string, string> = {
@@ -367,6 +417,8 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
       'cafe.naver.com': '네이버 카페 게시글',
       'blog.naver.com': '네이버 블로그 공략글',
       'game.naver.com': '네이버 게임 라운지 게시글',
+      'post.naver.com': '네이버 포스트 공략글',
+      'cafe.daum.net': '다음 카페 게시글',
     };
     return {
       kind: 'external_community_url',
@@ -377,7 +429,7 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
     };
   }
   if (
-    (host === 'pathofexile.com' ||
+    (LOCALIZED_POE_FORUM_HOSTS.has(host) ||
       host === 'pathofexile2.com' ||
       host === 'poe.kakaogames.com' ||
       host === 'poe2.kakaogames.com') &&
@@ -405,8 +457,8 @@ function classifyCommunityOrTradeUrl(rawUrl: string): ClassifiedInput | null {
     host === 'poe2scout.com' ||
     host === 'craftofexile.com' ||
     (host === 'poe.ninja' && pathLower.startsWith('/poe2/economy')) ||
-    (host === 'poe2.ninja' && pathLower.startsWith('/economy')) ||
-    ((host === 'pathofexile.com' || host === 'poe.kakaogames.com') && pathLower.includes('trade')) ||
+    (host === 'poe2.ninja' && (pathLower.startsWith('/economy') || pathLower.startsWith('/poe2/economy'))) ||
+    ((LOCALIZED_POE_FORUM_HOSTS.has(host) || host === 'poe.kakaogames.com') && pathLower.includes('trade')) ||
     ((host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') && pathLower.includes('trade'))
   ) {
     const tradeLabel =
@@ -435,7 +487,13 @@ const WIKI_OR_DB_HOST_RE = /^(?:www\.)?(?:poe2db\.tw|poe2\.poedb\.tw|poe2wiki\.n
 function isWikiOrDbGuideUrl(rawUrl: string): boolean {
   try {
     const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-    return WIKI_OR_DB_HOST_RE.test(new URL(candidate).hostname);
+    const parsed = new URL(candidate);
+    if (WIKI_OR_DB_HOST_RE.test(parsed.hostname)) return true;
+    const bare = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (bare === 'maxroll.gg' && /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/resources(?:\/|$)/i.test(parsed.pathname)) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -472,9 +530,9 @@ export function extractFirstUrlFromText(rawInput: string): string | null {
     if (hints && !hints.isFilterSite && isWikiOrDbGuideUrl(url)) return url;
   }
 
-  // (5) Public short share links (/b/<id> or wraeclast://open?share=<id>)
+  // (5) Public short share links (/b/<id>, ?share=<id>, or wraeclast://open?share=<id>)
   for (const u of urls) {
-    if (parsePublicShareUrl(u) || RELATIVE_SHARE_PATH_RE.test(u)) return u;
+    if (parsePublicShareUrl(u) || RELATIVE_SHARE_PATH_RE.test(u) || DEEP_LINK_SHARE_RE.test(u)) return u;
   }
 
   // (6) Loot filter sites (FilterBlade / PoE2Filter / PoE2.xyz)
@@ -560,7 +618,9 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
     allowed = ((f === 'poe2' && s !== 'economy') || f === 'pob') && segments.length >= 2;
   } else if (host === 'poe2.ninja') {
     hostLabel = 'poe2.ninja';
-    allowed = (f === 'builds' || f === 'pob') && segments.length >= 2;
+    allowed =
+      ((f === 'builds' || f === 'pob') && segments.length >= 2) ||
+      (f === 'poe2' && (s === 'builds' || s === 'pob') && segments.length >= 3);
   } else if (host === 'poe2db.tw' || host === 'poe2.poedb.tw') {
     hostLabel = 'PoE2DB';
     allowed = segments.length >= 2 && (LOCALE_SEG_RE.test(segments[0]) || f === 'builds' || f === 'passive-skill-tree');
@@ -573,23 +633,33 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
   } else if (host === 'icy-veins.com') {
     hostLabel = 'Icy Veins';
     allowed = f === 'poe-2' && segments.length >= 2;
-  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net' || host === 'poe2build.com' || host === 'poe2.app') {
-    hostLabel = host === 'poe2build.com' ? 'PoE2Build' : host === 'poe2.app' ? 'PoE2.app' : 'PoE2Builds';
+  } else if (host === 'poe2builds.cc' || host === 'poe2builds.net' || host === 'poe2build.com') {
+    hostLabel = host === 'poe2build.com' ? 'PoE2Build' : 'PoE2Builds';
     allowed = (f === 'builds' || f === 'build') && segments.length >= 2;
+  } else if (host === 'poe2.app') {
+    hostLabel = 'PoE2.app';
+    allowed = (f === 'builds' || f === 'build' || f === 'planner') && segments.length >= 2;
   } else if (host === 'poeplanner.com') {
     hostLabel = 'PoE Planner';
     allowed = (f === 'poe2' || f === 'b') && segments.length >= 2;
   } else if (host === 'pathofexile2.wiki.fextralife.com') {
     hostLabel = 'Fextralife';
     allowed = segments.length === 1 && /build/i.test(segments[0]);
-  } else if (host === 'poe2.inven.co.kr') {
+  } else if (host === 'poe2.inven.co.kr' || host === 'm.poe2.inven.co.kr') {
     hostLabel = 'PoE 2 인벤';
-    allowed = (f === 'dataninfo' || f === 'board') && segments.length >= 2;
-  } else if (host === 'inven.co.kr' || host === 'm.inven.co.kr') {
+    allowed =
+      (f === 'dataninfo' && segments.length >= 2) ||
+      (f === 'board' && s === 'poe2' && segments.length >= 4);
+  } else if (
+    host === 'inven.co.kr' ||
+    host === 'm.inven.co.kr' ||
+    host === 'webzine.inven.co.kr' ||
+    host === 'm.webzine.inven.co.kr'
+  ) {
     hostLabel = 'PoE 2 인벤';
     allowed = f === 'board' && s === 'poe2' && segments.length >= 4;
-  } else if (host === 'pathofexile.com' || host === 'poe.kakaogames.com') {
-    hostLabel = host === 'poe.kakaogames.com' ? 'PoE 2 카카오 공식 포럼' : 'PoE 공식 포럼';
+  } else if (LOCALIZED_POE_FORUM_HOSTS.has(host) || host === 'poe.kakaogames.com' || host === 'poe.game.daum.net') {
+    hostLabel = host === 'poe.kakaogames.com' || host === 'poe.game.daum.net' ? 'PoE 2 카카오 공식 포럼' : 'PoE 공식 포럼';
     allowed = f === 'forum' && s === 'view-thread' && segments.length >= 3 && /^\d+$/.test(segments[2]);
   } else if (host === 'pathofexile2.com' || host === 'poe2.kakaogames.com') {
     hostLabel = host === 'poe2.kakaogames.com' ? 'PoE 2 카카오 공식 공지' : 'PoE 2 공식 공지';
@@ -627,8 +697,10 @@ function extractGuideUrlHintsDirect(extracted: string): GuideUrlHints | null {
   const slugTitle = candidateSlug ? titleFromSlug(candidateSlug) : undefined;
   const keepQuery =
     Boolean(parsed.search) &&
-    ((host === 'poe2.inven.co.kr' && f === 'dataninfo') || (host === 'poe.ninja' && f === 'poe2' && s === 'api'));
-  const normalizedUrl = keepQuery ? `${parsed.origin}${parsed.pathname}${parsed.search}` : `${parsed.origin}${parsed.pathname}`;
+    (((host === 'poe2.inven.co.kr' || host === 'm.poe2.inven.co.kr') && f === 'dataninfo') ||
+      (host === 'poe.ninja' && f === 'poe2' && s === 'api'));
+  const normalizedOrigin = host === 'poe.game.daum.net' ? 'https://poe.kakaogames.com' : parsed.origin;
+  const normalizedUrl = keepQuery ? `${normalizedOrigin}${parsed.pathname}${parsed.search}` : `${normalizedOrigin}${parsed.pathname}`;
 
   return {
     isSupportedGuideUrl: true,
@@ -674,8 +746,9 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
 
   // 1. Structured payloads MUST be classified before URL extraction so embedded website/link comments
   // inside `.filter`, `.build` JSON, PoB2 XML `<Notes>`, or full HTML never hijack the pasted payload.
-  if (/^WLP2:/i.test(trimmed) || /^<\?xml|^<PathOfBuilding/i.test(trimmed)) {
-    return { kind: 'pob2_code_or_xml', labelKo: trimmed.startsWith('<') ? 'PoB2 XML 코드' : '빌드 공유 코드' };
+  const xmlProbe = trimmed.replace(/^(?:<!--[\s\S]*?-->\s*)+/, '');
+  if (/^WLP2:/i.test(trimmed) || /^<\?xml|^<PathOfBuilding/i.test(xmlProbe)) {
+    return { kind: 'pob2_code_or_xml', labelKo: xmlProbe.startsWith('<') ? 'PoB2 XML 코드' : '빌드 공유 코드' };
   }
 
   if (/^\{/.test(trimmed)) {
@@ -710,6 +783,21 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
       ) {
         return { kind: 'official_build', labelKo: '.build 빌드 JSON' };
       }
+      const maxrollData =
+        typeof parsed.data === 'string' && parsed.data.trim().startsWith('{')
+          ? tryParseJsonObject(parsed.data.trim())
+          : parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+            ? (parsed.data as Record<string, unknown>)
+            : null;
+      if (
+        (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) ||
+        (maxrollData &&
+          (Array.isArray(maxrollData.profiles) ||
+            'passiveSelection' in maxrollData ||
+            'passives' in maxrollData))
+      ) {
+        return { kind: 'official_build', labelKo: 'Maxroll 플래너 JSON' };
+      }
     }
   }
 
@@ -729,7 +817,9 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
 
   if (
     /(?:^|\n)\s*(?:Show|Hide|Minimal)\s*(?:#[^\n]*)?(?:\r?\n|$)/.test(trimmed) &&
-    /(?:Class|BaseType|Rarity|ItemLevel)\b/.test(trimmed)
+    /(?:Class|BaseType|Rarity|ItemLevel|AreaLevel|WaystoneTier|DropLevel|SetFontSize|PlayAlertSound|PlayEffect|MinimapIcon)\b/.test(
+      trimmed,
+    )
   ) {
     return { kind: 'loot_filter', labelKo: '아이템 필터 텍스트' };
   }
@@ -738,18 +828,25 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
     return { kind: 'guide_text', labelKo: '해외 빌드 가이드 본문' };
   }
 
-  // Pure PoB2 base64-encoded zlib code (supports line-wrapped copies)
-  const compactToken = trimmed.replace(/\s+/g, '');
-  if (compactToken.length >= 48 && /^[A-Za-z0-9+/_-]{48,}={0,2}$/.test(compactToken) && !trimmed.includes(': ')) {
+  // Pure PoB2 base64-encoded zlib code (supports line-wrapped copies, rejects multi-word prose)
+  const base64Lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const compactToken = base64Lines.join('');
+  if (
+    compactToken.length >= 48 &&
+    base64Lines.every((line) => /^[A-Za-z0-9+/_-]+=*$/.test(line)) &&
+    /^(?:eJ|eN|eF|eA)[A-Za-z0-9+/_-]{46,}={0,2}$/.test(compactToken)
+  ) {
     return { kind: 'pob2_code_or_xml', labelKo: 'PoB2 공유 코드' };
   }
 
+  const GUIDE_PROSE_HEADING_RE =
+    /^\s*(?:#{1,3}\s*)?(?:(?:skills?|passives?|gear|equipment|leveling|endgame)\b|스킬|패시브|장비|육성|엔드게임)/i;
   const isLongGuideProse =
     trimmed.length > 600 &&
     trimmed.includes('\n') &&
-    /(?:^|\n)\s*(?:#{1,3}\s*)?(?:(?:skills?|passives?|gear|equipment|leveling|endgame)\b|스킬|패시브|장비|육성|엔드게임)/im.test(
-      trimmed,
-    );
+    trimmed
+      .split(/\r?\n/)
+      .some((line) => !/https?:\/\//i.test(line) && GUIDE_PROSE_HEADING_RE.test(line));
 
   // 2. Extract a URL even if surrounded by Korean chat text, Discord `<...>`, Markdown `[...](...)`, or YouTube descriptions.
   const extractedUrl = extractFirstUrlFromText(trimmed);
@@ -764,7 +861,7 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
     const guideHints = extractGuideUrlHintsDirect(extractedUrl);
     if (guideHints) {
       const isReferenceOnlyInLongGuide =
-        isLongGuideProse && (guideHints.isFilterSite || !guideHints.plannerApiUrl);
+        isLongGuideProse && (guideHints.isFilterSite || isWikiOrDbGuideUrl(extractedUrl));
       if (!isReferenceOnlyInLongGuide) {
         if (guideHints.isFilterSite) {
           return {
@@ -782,10 +879,13 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
             hints: guideHints,
           };
         }
+        const resolvedExtractedUrl = /^https?:\/\/(?:www\.|m\.)?poe\.game\.daum\.net\//i.test(extractedUrl)
+          ? guideHints.normalizedUrl
+          : extractedUrl;
         return {
           kind: 'external_guide_url',
           labelKo: `${guideHints.hostLabel} 빌드 링크`,
-          extractedUrl,
+          extractedUrl: resolvedExtractedUrl,
           hints: guideHints,
         };
       }
@@ -794,8 +894,12 @@ export function classifyDroppedOrPastedInput(input: { text: string; fileName?: s
       const communityOrTrade = classifyCommunityOrTradeUrl(extractedUrl);
       if (communityOrTrade) return communityOrTrade;
     }
-    if (parsePublicShareUrl(extractedUrl) || RELATIVE_SHARE_PATH_RE.test(extractedUrl)) {
-      return { kind: 'pobb_or_share_url', labelKo: 'pobb.in · 공유 링크', extractedUrl };
+    if (
+      parsePublicShareUrl(extractedUrl) ||
+      RELATIVE_SHARE_PATH_RE.test(extractedUrl) ||
+      DEEP_LINK_SHARE_RE.test(extractedUrl)
+    ) {
+      return { kind: 'pobb_or_share_url', labelKo: '레이클라스트 수첩 공유 링크', extractedUrl };
     }
   }
 
@@ -856,6 +960,14 @@ export function needsRelease10BundleForText(text: string): boolean {
   return /\b(?:duelist|shadow|druid|huntress)\d/i.test(text);
 }
 
+function countReplacementChars(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 0xfffd) count += 1;
+  }
+  return count;
+}
+
 /** Reads a dropped or selected file safely with UTF-16LE/BE BOM and Korean CP949/EUC-KR fallback. */
 export async function readDroppedTextFile(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -875,9 +987,18 @@ export async function readDroppedTextFile(file: File): Promise<string> {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
     try {
-      return new TextDecoder('euc-kr').decode(bytes);
+      return new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
     } catch {
-      return new TextDecoder('utf-8').decode(bytes);
+      // Compare replacement character counts before switching away from UTF-8.
+    }
+    const utf8Lossy = new TextDecoder('utf-8').decode(bytes);
+    const utf8Repl = countReplacementChars(utf8Lossy);
+    try {
+      const eucLossy = new TextDecoder('euc-kr').decode(bytes);
+      const eucRepl = countReplacementChars(eucLossy);
+      return eucRepl < utf8Repl ? eucLossy : utf8Lossy;
+    } catch {
+      return utf8Lossy;
     }
   }
 }
@@ -912,9 +1033,6 @@ export function parseOfficialBuildJsonTolerant(
   raw: string,
   fallbackFileName?: string,
 ): TolerantBuildParseResult | null {
-  const strict = parseOfficialBuildJson(raw);
-  if (strict) return { guide: strict, warnings: [] };
-
   const cleaned = raw.replace(/^\uFEFF/, '').trim();
   if (!cleaned) return null;
 
@@ -938,7 +1056,40 @@ export function parseOfficialBuildJsonTolerant(
     Array.isArray(parsed.level_intervals) ||
     typeof parsed.ascendancy === 'string' ||
     typeof parsed.class === 'string';
-  if (!hasBuildShape) return null;
+
+  // Detect downloaded Maxroll planner JSON (`{ name, data: { profiles } }` or `{ profiles }`) BEFORE `parseOfficialBuildJson`
+  // so a `{ name, data }` object is not mistakenly treated as an empty GGG `.build` shell!
+  if (!hasBuildShape) {
+    const maybeMaxrollData =
+      typeof parsed.data === 'string' && parsed.data.trim().startsWith('{')
+        ? (() => {
+            try {
+              const inner = JSON.parse(parsed.data) as unknown;
+              return isRecord(inner) ? inner : null;
+            } catch {
+              return null;
+            }
+          })()
+        : isRecord(parsed.data)
+          ? parsed.data
+          : null;
+    if (
+      Array.isArray(parsed.profiles) ||
+      (maybeMaxrollData &&
+        (Array.isArray(maybeMaxrollData.profiles) ||
+          'passiveSelection' in maybeMaxrollData ||
+          'passives' in maybeMaxrollData))
+    ) {
+      const fallbackTitle = fallbackFileName
+        ? fallbackFileName.replace(/\.(?:build|json)$/i, '').trim() || undefined
+        : undefined;
+      return parseMaxrollPlannerJson(cleaned, fallbackTitle);
+    }
+    return null;
+  }
+
+  const strict = parseOfficialBuildJson(raw);
+  if (strict) return { guide: strict, warnings: [] };
 
   const warnings: string[] = [];
   const rawName =

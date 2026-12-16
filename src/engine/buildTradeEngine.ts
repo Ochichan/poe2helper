@@ -29,6 +29,7 @@ export interface StatWeightProbe {
   sampleLine: string;
   unitDivisor: number;
   slots: GearSlotId[] | 'all';
+  archetype?: 'spell' | 'attack' | 'attack_proj' | 'attack_melee' | 'minion';
 }
 
 export interface StatWeightResult {
@@ -107,20 +108,38 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   {
     id: 'w-es',
     statId: 'explicit.stat_4052037485',
-    labelKo: '최대 에너지 보호막 (+120 기준)',
-    labelEn: '+maximum Energy Shield',
+    labelKo: '최대 에너지 보호막 (+120 기준 · 방어구)',
+    labelEn: '+maximum Energy Shield (Local)',
     sampleLine: '+120 to maximum Energy Shield',
     unitDivisor: 120,
-    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand', 'amulet', 'ring_1', 'ring_2'],
+    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand'],
+  },
+  {
+    id: 'w-es-global',
+    statId: 'explicit.stat_3489782002',
+    labelKo: '최대 에너지 보호막 (+60 기준 · 장신구)',
+    labelEn: '+maximum Energy Shield',
+    sampleLine: '+60 to maximum Energy Shield',
+    unitDivisor: 60,
+    slots: ['amulet', 'ring_1', 'ring_2'],
   },
   {
     id: 'w-armour',
     statId: 'explicit.stat_3484657501',
-    labelKo: '방어도 (+400 기준)',
-    labelEn: '+Armour',
+    labelKo: '방어도 (+400 기준 · 방어구)',
+    labelEn: '+Armour (Local)',
     sampleLine: '+400 to Armour',
     unitDivisor: 400,
-    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand', 'belt'],
+    slots: ['helmet', 'body_armour', 'gloves', 'boots', 'offhand'],
+  },
+  {
+    id: 'w-armour-global',
+    statId: 'explicit.stat_809229260',
+    labelKo: '방어도 (+300 기준 · 허리띠)',
+    labelEn: '+Armour',
+    sampleLine: '+300 to Armour',
+    unitDivisor: 300,
+    slots: ['belt'],
   },
   {
     id: 'w-evasion',
@@ -133,11 +152,11 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   },
   {
     id: 'w-deflect',
-    statId: 'explicit.stat_2482852589',
-    labelKo: '굴절 확률 (+15% 기준)',
-    labelEn: '+chance to Deflect',
-    sampleLine: '+15% chance to Deflect',
-    unitDivisor: 15,
+    statId: 'explicit.stat_3033371881',
+    labelKo: '회피 기반 굴절 평점 (+20% 기준)',
+    labelEn: 'Gain Deflection Rating equal to % of Evasion Rating',
+    sampleLine: 'Gain Deflection Rating equal to 20% of Evasion Rating',
+    unitDivisor: 20,
     slots: ['body_armour', 'gloves', 'boots', 'offhand'],
   },
   {
@@ -179,38 +198,131 @@ export const STAT_WEIGHT_PROBES: StatWeightProbe[] = [
   {
     id: 'w-skill-lvl',
     statId: 'explicit.stat_124131830',
-    labelKo: '스킬 레벨 (+2 기준)',
-    labelEn: '+Level of Skills',
-    sampleLine: '+2 to Level of all Skills',
+    labelKo: '모든 주문 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Spell Skills',
+    sampleLine: '+2 to Level of all Spell Skills',
     unitDivisor: 2,
-    slots: ['weapon', 'offhand', 'amulet', 'gloves'],
+    slots: ['weapon', 'offhand', 'amulet'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-proj-lvl',
+    statId: 'explicit.stat_1202301673',
+    labelKo: '모든 투사체 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Projectile Skills',
+    sampleLine: '+2 to Level of all Projectile Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'offhand', 'amulet'],
+    archetype: 'attack_proj',
+  },
+  {
+    id: 'w-melee-lvl',
+    statId: 'explicit.stat_9187492',
+    labelKo: '모든 근접 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Melee Skills',
+    sampleLine: '+2 to Level of all Melee Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'gloves', 'amulet'],
+    archetype: 'attack_melee',
+  },
+  {
+    id: 'w-minion-lvl',
+    statId: 'explicit.stat_2162097452',
+    labelKo: '모든 소환수 스킬 레벨 (+2 기준)',
+    labelEn: '+Level of all Minion Skills',
+    sampleLine: '+2 to Level of all Minion Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'offhand', 'helmet', 'amulet'],
+    archetype: 'minion',
   },
   {
     id: 'w-inc-dmg',
     statId: 'explicit.stat_2974417149',
-    labelKo: '피해 증가 (+60% 기준)',
-    labelEn: '% increased Damage',
-    sampleLine: '60% increased Damage',
+    labelKo: '주문 피해 증가 (+60% 기준)',
+    labelEn: '% increased Spell Damage',
+    sampleLine: '60% increased Spell Damage',
     unitDivisor: 60,
     slots: ['weapon', 'offhand', 'amulet', 'ring_1', 'ring_2', 'gloves'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-phys-dmg',
+    statId: 'explicit.stat_1509134228',
+    labelKo: '무기 물리 피해 증가 (+60% 기준)',
+    labelEn: '% increased Physical Damage',
+    sampleLine: '60% increased Physical Damage',
+    unitDivisor: 60,
+    slots: ['weapon'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-attack-dmg',
+    statId: 'explicit.stat_2843214518',
+    labelKo: '공격 피해 증가 (+40% 기준)',
+    labelEn: '% increased Attack Damage',
+    sampleLine: '40% increased Attack Damage',
+    unitDivisor: 40,
+    slots: ['offhand', 'amulet', 'ring_1', 'ring_2', 'gloves'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-minion-dmg',
+    statId: 'explicit.stat_1589917703',
+    labelKo: '소환수 피해 증가 (+60% 기준)',
+    labelEn: 'Minions deal % increased Damage',
+    sampleLine: 'Minions deal 60% increased Damage',
+    unitDivisor: 60,
+    slots: ['weapon', 'offhand', 'amulet', 'ring_1', 'ring_2', 'helmet'],
+    archetype: 'minion',
   },
   {
     id: 'w-extra-ele',
     statId: 'explicit.stat_3015669065',
-    labelKo: '추가 원소 피해 (+20% 기준)',
-    labelEn: 'Gain % as Extra Elemental',
-    sampleLine: 'Gain 20% of Damage as Extra Elemental Damage',
+    labelKo: '추가 화염 피해 (+20% 기준)',
+    labelEn: 'Gain % as Extra Fire Damage',
+    sampleLine: 'Gain 20% of Damage as Extra Fire Damage',
     unitDivisor: 20,
     slots: ['weapon', 'offhand', 'amulet'],
   },
   {
     id: 'w-speed',
     statId: 'explicit.stat_2891184298',
-    labelKo: '공격/시전 속도 (+16% 기준)',
-    labelEn: '% increased Attack/Cast Speed',
-    sampleLine: '16% increased Attack and Cast Speed',
+    labelKo: '시전 속도 (+16% 기준)',
+    labelEn: '% increased Cast Speed',
+    sampleLine: '16% increased Cast Speed',
     unitDivisor: 16,
     slots: ['weapon', 'offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'spell',
+  },
+  {
+    id: 'w-attack-speed-local',
+    statId: 'explicit.stat_210067635',
+    labelKo: '무기 공격 속도 (+16% 기준)',
+    labelEn: '% increased Attack Speed (Local)',
+    sampleLine: '16% increased Attack Speed',
+    unitDivisor: 16,
+    slots: ['weapon'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-attack-speed',
+    statId: 'explicit.stat_681332047',
+    labelKo: '공격 속도 (+12% 기준)',
+    labelEn: '% increased Attack Speed',
+    sampleLine: '12% increased Attack Speed',
+    unitDivisor: 12,
+    slots: ['offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'attack',
+  },
+  {
+    id: 'w-minion-speed',
+    statId: 'explicit.stat_3091578504',
+    labelKo: '소환수 공격/시전 속도 (+16% 기준)',
+    labelEn: 'Minions have % increased Attack and Cast Speed',
+    sampleLine: 'Minions have 16% increased Attack and Cast Speed',
+    unitDivisor: 16,
+    slots: ['weapon', 'offhand', 'gloves', 'ring_1', 'ring_2', 'amulet'],
+    archetype: 'minion',
   },
   {
     id: 'w-crit-chance',
@@ -270,7 +382,24 @@ export function computeSlotStatWeights(
   league = 'Conquerors of Wraeclast',
 ): SlotTradeWeightsReport {
   const base = calculatePob2Build(tree, gemsData, socketablesData, state);
-  const applicable = STAT_WEIGHT_PROBES.filter((p) => p.slots === 'all' || p.slots.includes(slotId));
+  const skillTagText = `${base.activeSkill?.name ?? ''} ${base.activeSkill?.nameKo ?? ''} ${base.activeSkill?.tagString ?? ''} ${(base.activeSkill?.tags ?? []).join(' ')}`.toLowerCase();
+  const isMinion =
+    Boolean(base.activeSkill?.tags?.some((t) => t.toLowerCase() === 'minion')) ||
+    /\bminion\b|소환수|스켈레톤|좀비|레이징|해골/.test(skillTagText);
+  const isAttack = !isMinion && Boolean(base.activeSkill?.isAttack);
+  const isProj = isAttack && /\bprojectile\b|\bbow\b|\bcrossbow\b|\bspear\b|\bgrenade\b|투사체|활|화살|석궁|창|수류탄/.test(skillTagText);
+  const applicable = STAT_WEIGHT_PROBES.filter((p) => {
+    if (p.slots !== 'all' && !p.slots.includes(slotId)) return false;
+    if (!p.archetype) return true;
+    if (isMinion) return p.archetype === 'minion';
+    if (isAttack) {
+      if (p.archetype === 'attack') return true;
+      if (p.archetype === 'attack_proj') return isProj;
+      if (p.archetype === 'attack_melee') return !isProj;
+      return false;
+    }
+    return p.archetype === 'spell';
+  });
 
   const raw: Array<Omit<StatWeightResult, 'tradeWeight'>> = [];
   for (const probe of applicable) {

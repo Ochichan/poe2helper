@@ -12,6 +12,7 @@ import { computePob2SlotStatWeights } from '../engine/pob2TradeWeights';
 import { toPob2EnglishItemText } from '../engine/trade2ItemToPob';
 import { buildTrade2BrowserUrl } from '../services/trade2Client';
 import { buildWeightedSumTrade2Query } from '../engine/tradeQueryBuilder';
+import { inferSlotTradeCategory } from '../engine/shopPlan';
 import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
 import { calculatePob2Breakdown } from '../engine/buildCalcBreakdown';
 import { displayedEquipmentDefences } from '../engine/displayedEquipmentDefences';
@@ -260,6 +261,7 @@ export const AI_TOOL_DEFS: AiToolDef[] = [
       currency: { type: 'string', enum: ['Ex', 'Div'] },
       objective: { type: 'string', enum: ['balanced', 'dps', 'ehp'] },
       minEleResPct: { type: 'number', minimum: 0, maximum: 90 },
+      minChaosResPct: { type: 'number', minimum: -60, maximum: 90 },
       slot: { type: 'string', enum: ['weapon', 'offhand', 'helmet', 'body_armour', 'gloves', 'boots', 'amulet', 'ring_1', 'ring_2', 'belt'] },
     } },
   },
@@ -2327,6 +2329,7 @@ export async function executeAiToolAsync(
         .slice(0, 6)
         .map((w) => ({ statId: w.statId, weight: w.tradeWeight }));
       const query = buildWeightedSumTrade2Query(slotId, activeTerms, {
+        category: inferSlotTradeCategory(slotId, base, store.pob2Bundle),
         securableOnly: true,
         maxExaltPrice: maxExalt,
         minWeightedSum: weightsReport.minWeightedSum,

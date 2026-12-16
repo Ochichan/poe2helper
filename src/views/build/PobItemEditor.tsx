@@ -242,6 +242,7 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   const rankRun = useRef(0);
 
   const [pasteText, setPasteText] = useState('');
+  const [rollDrafts, setRollDrafts] = useState<Record<string, number>>({});
 
   const { withBuild } = precise;
   const epoch = precise.view.epoch;
@@ -352,6 +353,9 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
   }, [tab, withBuild, dbQuerySlot]);
 
   const draftRaw = draft?.raw ?? null;
+  useEffect(() => {
+    setRollDrafts({});
+  }, [draftRaw]);
   useEffect(() => {
     if (!draftRaw) {
       setSwap(null);
@@ -762,20 +766,53 @@ export function PobItemEditor({ store, slotId, onClose }: Props) {
                 {rollLines.length > 0 && (
                   <section className="pobx-rolls" aria-label="수치 조정">
                     <h3 className="pobx-drawer-h">수치 조정</h3>
-                    {rollLines.map((entry) => (
-                      <label key={`${draftRaw ?? ''}-${entry.section}-${entry.index}`} className="pobx-roll-row">
-                        <span className="pobx-roll-text">{entry.line.rangeLine}</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.01}
-                          defaultValue={entry.line.range ?? 0.5}
-                          onPointerUp={(e) => setRoll(entry.section, entry.index, Number(e.currentTarget.value))}
-                          onKeyUp={(e) => setRoll(entry.section, entry.index, Number(e.currentTarget.value))}
-                        />
-                      </label>
-                    ))}
+                    {rollLines.map((entry) => {
+                      const rollKey = `${entry.section}-${entry.index}`;
+                      const committedRoll = entry.line.range ?? 0.5;
+                      const currentRoll = rollDrafts[rollKey] ?? committedRoll;
+                      const previewText = (entry.line.rangeLine ?? '').replace(
+                        /\((-?\d+(?:\.\d+)?)\s*[-–]\s*(-?\d+(?:\.\d+)?)\)/g,
+                        (_, loStr: string, hiStr: string) => {
+                          const lo = Number(loStr);
+                          const hi = Number(hiStr);
+                          if (!Number.isFinite(lo) || !Number.isFinite(hi)) return `(${loStr}-${hiStr})`;
+                          const isDecimal = loStr.includes('.') || hiStr.includes('.');
+                          const val = lo + (hi - lo) * currentRoll;
+                          return isDecimal ? val.toFixed(1) : String(Math.round(val));
+                        },
+                      );
+                      const commitRoll = (next: number) => {
+                        if (Math.abs(next - committedRoll) > 1e-6) {
+                          setRoll(entry.section, entry.index, next);
+                        }
+                      };
+                      return (
+                        <label key={`${draftRaw ?? ''}-${entry.section}-${entry.index}`} className="pobx-roll-row">
+                          <span className="pobx-roll-text" title={entry.line.rangeLine ?? undefined}>
+                            {previewText}
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              value={currentRoll}
+                              onChange={(e) => {
+                                const next = Number(e.target.value);
+                                setRollDrafts((prev) => ({ ...prev, [rollKey]: next }));
+                              }}
+                              onPointerUp={(e) => commitRoll(Number(e.currentTarget.value))}
+                              onKeyUp={(e) => commitRoll(Number(e.currentTarget.value))}
+                              onBlur={(e) => commitRoll(Number(e.currentTarget.value))}
+                            />
+                            <span className="pobx-affix-roll num" style={{ minWidth: 36, textAlign: 'right' }}>
+                              {Math.round(currentRoll * 100)}%
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
                   </section>
                 )}
 

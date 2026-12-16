@@ -26,8 +26,8 @@ export function getDefaultServerUrl(): string {
     // Restricted storage (e.g. private browsing / sandboxed WebView)
   }
   if (!isTauriRuntime() && window.location.protocol.startsWith('http')) {
-    // When served directly by the Node server, use same origin automatically
-    if (!['5173', '1420'].includes(window.location.port) && !window.location.hostname.startsWith('127.0.0.1')) {
+    // When served directly by the Node server (including 127.0.0.1 on custom non-dev ports), use same origin automatically
+    if (!['5173', '1420'].includes(window.location.port)) {
       return window.location.origin;
     }
   }
@@ -46,22 +46,55 @@ export function setSavedServerUrl(url: string): string {
   return clean;
 }
 
+const API_REQUEST_TIMEOUT_MS = 12_000;
+
 async function apiRequest<T>(
   serverUrl: string,
   path: string,
-  options: { method?: string; token?: string; body?: unknown } = {},
+  options: { method?: string; token?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T> {
   const base = serverUrl.replace(/\/+$/, '');
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
-  const resp = await fetch(`${base}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-  const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutMs = options.timeoutMs ?? API_REQUEST_TIMEOUT_MS;
+  const onCallerAbort = () => controller.abort(options.signal?.reason);
+  if (options.signal) {
+    if (options.signal.aborted) {
+      controller.abort(options.signal.reason);
+    } else {
+      options.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+  let resp: Response;
+  let json: Record<string, unknown>;
+  try {
+    resp = await fetch(`${base}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+    json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('서버 응답 시간이 초과되었습니다 (12초). 서버 주소와 네트워크 상태를 확인해 주세요.');
+    }
+    throw err;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    if (options.signal) options.signal.removeEventListener('abort', onCallerAbort);
+  }
   if (!resp.ok) {
     throw new Error(String(json.error ?? `서버 오류 (${resp.status})`));
   }

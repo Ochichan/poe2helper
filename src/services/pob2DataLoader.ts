@@ -30,12 +30,17 @@ async function fetchJson<T>(url: string): Promise<T> {
 export function loadPob2TreeData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2TreeData> {
   const cached = treePromises.get(version);
   if (cached) return cached;
-  const pending = version === '1_0'
-    ? Promise.all([
-        fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json')),
-        fetchJson<Record<string, string>>('/data/poe2-launch-node-names-ko.json'),
-      ]).then(([tree, names]) => withLaunchNames(tree, names))
-    : fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json'));
+  const pending = (
+    version === '1_0'
+      ? Promise.all([
+          fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json')),
+          fetchJson<Record<string, string>>('/data/poe2-launch-node-names-ko.json'),
+        ]).then(([tree, names]) => withLaunchNames(tree, names))
+      : fetchJson<Pob2TreeData>(runtimeUrl(version, 'poe2-tree.json'))
+  ).catch((error) => {
+    if (treePromises.get(version) === pending) treePromises.delete(version);
+    throw error;
+  });
   treePromises.set(version, pending);
   return pending;
 }
@@ -57,7 +62,10 @@ export function loadPob2LaunchTreeData(): Promise<Pob2TreeData> {
 export function loadPob2GemsData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2GemsData> {
   const cached = gemsPromises.get(version);
   if (cached) return cached;
-  const pending = fetchJson<Pob2GemsData>(runtimeUrl(version, 'poe2-gems.json'));
+  const pending = fetchJson<Pob2GemsData>(runtimeUrl(version, 'poe2-gems.json')).catch((error) => {
+    if (gemsPromises.get(version) === pending) gemsPromises.delete(version);
+    throw error;
+  });
   gemsPromises.set(version, pending);
   return pending;
 }
@@ -65,7 +73,10 @@ export function loadPob2GemsData(version: Pob2CalculationVersion = '0_5'): Promi
 export function loadPob2SocketablesData(version: Pob2CalculationVersion = '0_5'): Promise<Pob2SocketablesData> {
   const cached = socketablesPromises.get(version);
   if (cached) return cached;
-  const pending = fetchJson<Pob2SocketablesData>(runtimeUrl(version, 'poe2-socketables.json'));
+  const pending = fetchJson<Pob2SocketablesData>(runtimeUrl(version, 'poe2-socketables.json')).catch((error) => {
+    if (socketablesPromises.get(version) === pending) socketablesPromises.delete(version);
+    throw error;
+  });
   socketablesPromises.set(version, pending);
   return pending;
 }

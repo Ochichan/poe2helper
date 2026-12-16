@@ -244,6 +244,7 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
+  overflow: hidden;
   flex: 1 1 auto;
 }
 
@@ -1675,12 +1676,13 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 28px;
-  padding: 0 4px;
+  min-height: 28px;
+  height: auto;
+  padding: 3px 4px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--font-scale, 1));
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -1732,6 +1734,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  font-size: calc(13px * var(--font-scale, 1));
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
@@ -1798,14 +1801,16 @@
   border-left-color: var(--crimson);
 }
 
-/* Keep toasts clear of the open AI Coach side-drawer composer. */
+/* Keep toasts clear of the open AI Coach side-drawer composer without clipping off the left viewport edge. */
 .app-shell:has(.ai-drawer) .toast-banner {
   right: calc(min(100vw, clamp(460px, 34vw, 740px)) + 16px);
+  max-width: min(420px, calc(100vw - min(100vw, clamp(460px, 34vw, 740px)) - 32px));
 }
 
-@media (max-width: 820px) {
+@media (max-width: 960px) {
   .app-shell:has(.ai-drawer) .toast-banner {
     right: 16px;
+    max-width: min(420px, calc(100vw - 32px));
     bottom: auto;
     top: calc(var(--topbar-height) + 10px);
   }
@@ -2831,7 +2836,7 @@
   }
 }
 
-@media (min-width: 901px) and (max-width: 1420px) {
+@media (min-width: 901px) and (max-width: 1560px) {
   :root[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot),
   .app-shell[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
     display: none;
@@ -3099,14 +3104,6 @@
     display: none;
   }
 
-  .pob-stat-cells {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .pob-stat-group {
-    padding: 8px;
-  }
-
   .modal-backdrop {
     padding: 10px;
   }
@@ -3132,15 +3129,27 @@
   }
 }
 
+:root[data-font-scale='compact'] {
+  --font-scale: 0.92;
+}
+
 :root[data-font-scale='compact'] .app-shell,
 .app-shell[data-font-scale='compact'] {
   --font-scale: 0.92;
   font-size: calc(13.5px * 0.92);
 }
 
+:root[data-font-scale='normal'] {
+  --font-scale: 1;
+}
+
 :root[data-font-scale='normal'] .app-shell,
 .app-shell[data-font-scale='normal'] {
   --font-scale: 1;
+}
+
+:root[data-font-scale='large'] {
+  --font-scale: 1.1;
 }
 
 :root[data-font-scale='large'] .app-shell,
@@ -3201,6 +3210,13 @@
   .app-shell[data-font-scale='compact'] .nav-item,
   .app-shell[data-font-scale='large'] .nav-item {
     font-size: calc(12.5px * var(--font-scale));
+  }
+}
+
+@media (min-width: 1200px) {
+  :root[data-font-scale='large'] .app-shell,
+  .app-shell[data-font-scale='large'] {
+    --rail-width: 232px;
   }
 }
 
@@ -6045,16 +6061,18 @@ summary.pobx-notice-title {
 
 .pobx-config-number {
   width: 84px;
-  height: 26px;
-  padding: 0 8px;
+  min-height: 28px;
+  height: auto;
+  padding: 3px 8px;
   text-align: right;
 }
 
 .pobx-config-select {
   max-width: 210px;
-  height: 26px;
-  padding-top: 0;
-  padding-bottom: 0;
+  min-height: 28px;
+  height: auto;
+  padding-top: 3px;
+  padding-bottom: 3px;
 }
 
 .pobx-switch {
@@ -6290,10 +6308,11 @@ summary.pobx-notice-title {
 }
 
 .pobx-affix-tier {
-  height: 26px;
-  padding-top: 0;
-  padding-bottom: 0;
-  font-size: 12px;
+  min-height: 28px;
+  height: auto;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .pobx-affix-roll {
@@ -6915,7 +6934,7 @@ summary.pobx-notice-title {
 }
 
 .onboarding-stepper > span {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   text-align: center;
   padding: 6px 8px;
   border-radius: var(--radius-sm);
@@ -6949,11 +6968,11 @@ summary.pobx-notice-title {
 }
 
 .onboarding-choice strong {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale, 1));
 }
 
 .onboarding-choice span {
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--text-muted);
   line-height: 1.45;
 }
@@ -6991,6 +7010,11 @@ summary.pobx-notice-title {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .pobx-config-row {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
   .version-pill-row {
     justify-content: center;
     padding: 4px 6px;
@@ -7003,6 +7027,14 @@ summary.pobx-notice-title {
   .pobx-craft-grid,
   .settings-mode-segmented {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pob-stat-cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pob-stat-group {
+    padding: 8px;
   }
 
   .version-pill-row {
