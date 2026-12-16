@@ -86,6 +86,10 @@ export function stashPendingAuthImport(text: string): void {
   pendingAuthImportText = trimmed || null;
 }
 
+export function hasPendingAuthImport(): boolean {
+  return Boolean(pendingAuthImportText);
+}
+
 export function consumePendingAuthImport(): string | null {
   const next = pendingAuthImportText;
   pendingAuthImportText = null;
@@ -159,7 +163,16 @@ const ACCEPTED_FILE_EXTENSIONS = '.build,.xml,.json,.wlp2,.pob,.txt,.filter,.htm
 
 export type ImportOutcome =
   | { ok: true }
-  | { ok: false; error: string; requiresAuth?: boolean; retryText?: string };
+  | { ok: false; error: string; requiresAuth?: boolean; retryText?: string; cancelled?: true };
+
+const CANCELLED_IMPORT_OUTCOME: ImportOutcome = {
+  ok: false,
+  error: '가져오기를 취소했습니다.',
+  cancelled: true,
+};
+
+const VAULT_FULL_IMPORT_ERROR =
+  '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.';
 
 export interface ImportRunOptions {
   disallowLootFilter?: boolean;
@@ -220,7 +233,7 @@ export function useUniversalImporter(store: AppStore) {
       activeImportController = null;
     }
     updateSharedImportState({ busy: false, statusText: '' });
-    setErrorText('가져오기를 취소했습니다.');
+    setErrorText(null);
     setRequiresAuth(false);
   }, []);
 
@@ -233,7 +246,7 @@ export function useUniversalImporter(store: AppStore) {
       signal?: AbortSignal,
     ): Promise<ImportOutcome> => {
       if (signal?.aborted) {
-        return { ok: false, error: '가져오기를 취소했습니다.' };
+        return CANCELLED_IMPORT_OUTCOME;
       }
       if (depth > 2) {
         return fail('중첩된 가져오기 요청을 처리할 수 없습니다. 원본 파일이나 코드를 직접 붙여넣어 주세요.');
@@ -305,12 +318,13 @@ export function useUniversalImporter(store: AppStore) {
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsed.guide, bundle);
           const allWarnings = [...parsed.warnings, ...converted.warnings];
           exitDemoBeforeRealImport();
+          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsed.guide);
-          store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
           store.setActiveView('build');
           if (converted.isGuideOnly) {
@@ -347,11 +361,12 @@ export function useUniversalImporter(store: AppStore) {
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const result = await importOfficialCharacterJson(text, bundle);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           exitDemoBeforeRealImport();
-          store.createBlankBuildInVault(result.source.name, result.state);
+          const slotId = store.createBlankBuildInVault(result.source.name, result.state);
+          if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
           store.pushToast(
@@ -401,7 +416,7 @@ export function useUniversalImporter(store: AppStore) {
           try {
             rawJson = await fetchGuidePage(classified.hints.plannerApiUrl, store.serverUrl, store.squadToken, signal);
           } catch (err) {
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             return fail(
               err instanceof Error
                 ? err.message
@@ -410,7 +425,7 @@ export function useUniversalImporter(store: AppStore) {
               retryHint,
             );
           }
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const parsedPlanner = parseMaxrollPlannerJson(rawJson, classified.hints.slugTitle, classified.hints.variantId);
           if (!parsedPlanner) {
             return fail(
@@ -424,11 +439,12 @@ export function useUniversalImporter(store: AppStore) {
             store.pob2Bundle && store.pob2Bundle.tree.version === targetVersion
               ? store.pob2Bundle
               : await loadFullPob2Bundle(targetVersion);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const converted = buildStateFromOfficialBuild(parsedPlanner.guide, bundle);
           exitDemoBeforeRealImport();
+          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setOfficialBuildGuide(parsedPlanner.guide);
-          store.createBlankBuildInVault(converted.state.buildName, converted.state);
           store.setBuildSubTab(converted.isGuideOnly ? 'guide' : 'tree');
           store.setActiveView('build');
           store.pushToast(
@@ -449,20 +465,20 @@ export function useUniversalImporter(store: AppStore) {
           try {
             html = await fetchGuidePage(fetchUrl, store.serverUrl, store.squadToken, signal);
           } catch (err) {
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             const msg = err instanceof Error ? err.message : String(err);
             return fail(msg, isGuideAuthRequiredError(err), targetUrl);
           }
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
 
           // Prefer exact embedded PoB2/pobb.in/Pastebin/Rentry/pob.party/GitHub or Maxroll Planner link if the guide directly links one!
           // Never allow loot_filter links inside a build guide to hijack the user into the filter editor.
           const embeddedLinks = extractEmbeddedBuildLinks(html);
           for (const directEmbedded of embeddedLinks.filter(isDirectEmbeddedBuildLink)) {
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             updateSharedImportState({ statusText: '가이드 본문에서 PoB2 링크를 발견해 정밀 빌드를 불러오는 중…' });
             const resolved = await resolveBuildImportInput(directEmbedded, store.serverUrl, store.squadToken, signal);
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             if (!resolved.ok) continue;
             const fetchedEmbedded = classifyDroppedOrPastedInput({ text: resolved.codeText });
             if (fetchedEmbedded.kind === 'loot_filter') {
@@ -477,16 +493,17 @@ export function useUniversalImporter(store: AppStore) {
                 { disallowLootFilter: true },
                 signal,
               );
-              if (routed.ok) return routed;
+              if (routed.ok || routed.cancelled || routed.error === VAULT_FULL_IMPORT_ERROR) return routed;
               continue;
             }
             const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle('1_0'));
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             const imported = await importUniversalBuildCode(resolved.codeText, bundle);
-            if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+            if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
             if (imported) {
               exitDemoBeforeRealImport();
-              store.createBlankBuildInVault(imported.state.buildName, imported.state);
+              const slotId = store.createBlankBuildInVault(imported.state.buildName, imported.state);
+              if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
               store.setBuildSubTab('tree');
               store.setActiveView('build');
               store.pushToast(
@@ -499,7 +516,7 @@ export function useUniversalImporter(store: AppStore) {
           }
           if (depth === 0) {
             for (const plannerEmbedded of embeddedLinks.filter(isPlannerEmbeddedBuildLink)) {
-              if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+              if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
               const plannerOutcome = await executeImport(
                 plannerEmbedded,
                 undefined,
@@ -507,7 +524,9 @@ export function useUniversalImporter(store: AppStore) {
                 { disallowLootFilter: true },
                 signal,
               );
-              if (plannerOutcome.ok) return plannerOutcome;
+              if (plannerOutcome.ok || plannerOutcome.cancelled || plannerOutcome.error === VAULT_FULL_IMPORT_ERROR) {
+                return plannerOutcome;
+              }
             }
           }
 
@@ -516,7 +535,7 @@ export function useUniversalImporter(store: AppStore) {
               ? '1_0'
               : version;
           const [bundle, db] = await Promise.all([loadFullPob2Bundle(targetVersion), loadCraftDb(targetVersion)]);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           let guide: ReturnType<typeof parseBuildGuide>;
           try {
             guide = parseBuildGuide(html, bundle, db);
@@ -568,14 +587,14 @@ export function useUniversalImporter(store: AppStore) {
 
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
           const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
-          exitDemoBeforeRealImport();
-          store.setOfficialBuildGuide(official);
-
           const wsState = matchedStage ? workstationFromGuide(guide, matchedStage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
           if (wsState) {
             const withWeaponSet = hints?.weaponSet ? { ...wsState, activeWeaponSet: hints.weaponSet } : wsState;
-            store.createBlankBuildInVault(withWeaponSet.buildName, withWeaponSet);
+            exitDemoBeforeRealImport();
+            const slotId = store.createBlankBuildInVault(withWeaponSet.buildName, withWeaponSet);
+            if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
+            store.setOfficialBuildGuide(official);
             store.setBuildSubTab('tree');
             store.setActiveView('build');
             store.pushToast(
@@ -586,6 +605,8 @@ export function useUniversalImporter(store: AppStore) {
                 : `${matchedStage?.title ?? '전체 구간'}${hints?.weaponSet ? ` · 무기 세트 ${hints.weaponSet}` : ''} 기준으로 내 빌드에 열었습니다.`,
             );
           } else {
+            exitDemoBeforeRealImport();
+            store.setOfficialBuildGuide(official);
             store.setBuildSubTab('guide');
             store.setActiveView('build');
             store.pushToast(
@@ -601,7 +622,7 @@ export function useUniversalImporter(store: AppStore) {
         if (classified.kind === 'pobb_or_share_url' || classified.kind === 'pob2_code_or_xml') {
           const targetInput = classified.extractedUrl ?? text;
           const resolved = await resolveBuildImportInput(targetInput, store.serverUrl, store.squadToken, signal);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           if (!resolved.ok) {
             return fail(resolved.error, Boolean(resolved.requiresAuth), targetInput);
           }
@@ -619,9 +640,9 @@ export function useUniversalImporter(store: AppStore) {
             return executeImport(resolved.codeText, derivedName, depth + 1, options, signal);
           }
           const bundle = store.pob2Bundle ?? (await loadFullPob2Bundle(version));
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const imported = await importUniversalBuildCode(resolved.codeText, bundle);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           if (!imported) {
             if (await detectPoe1PobInput(resolved.codeText)) {
               return fail(
@@ -633,7 +654,8 @@ export function useUniversalImporter(store: AppStore) {
             return fail('빌드 코드를 읽지 못했습니다. 코드 전체가 복사되었는지 확인해 주세요.', false, retryHint);
           }
           exitDemoBeforeRealImport();
-          store.createBlankBuildInVault(imported.state.buildName, imported.state);
+          const slotId = store.createBlankBuildInVault(imported.state.buildName, imported.state);
+          if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
           store.setBuildSubTab('tree');
           store.setActiveView('build');
           const warnList = imported.warnings ?? [];
@@ -656,7 +678,7 @@ export function useUniversalImporter(store: AppStore) {
               ? '1_0'
               : version;
           const [bundle, db] = await Promise.all([loadFullPob2Bundle(targetVersion), loadCraftDb(targetVersion)]);
-          if (signal?.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+          if (signal?.aborted) return CANCELLED_IMPORT_OUTCOME;
           const guide = parseBuildGuide(text, bundle, db);
           const totalGems = guide.stages.reduce((sum, s) => sum + s.gems.length, 0);
           if (totalGems === 0 && guide.passives.length === 0 && guide.options.length === 0) {
@@ -673,13 +695,15 @@ export function useUniversalImporter(store: AppStore) {
             // Session only.
           }
           const resolvedClassId = guide.classId ?? store.pob2State.classId;
-          exitDemoBeforeRealImport();
-          store.setOfficialBuildGuide(officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds));
+          const official = officialGuideFromImport(guide, resolvedClassId, '', bundle.gems.guideGemIds);
           const stage = guide.stages.find((s) => s.gems.some((g) => g.kind === 'active')) ?? guide.stages[0];
           const wsState = stage ? workstationFromGuide(guide, stage.id, resolvedClassId, bundle) : null;
           const truncateNote = guide.warnings?.[0];
           if (wsState) {
-            store.createBlankBuildInVault(wsState.buildName, wsState);
+            exitDemoBeforeRealImport();
+            const slotId = store.createBlankBuildInVault(wsState.buildName, wsState);
+            if (!slotId) return fail(VAULT_FULL_IMPORT_ERROR);
+            store.setOfficialBuildGuide(official);
             store.setBuildSubTab('tree');
             store.pushToast(
               truncateNote ? 'gold' : 'jade',
@@ -687,6 +711,8 @@ export function useUniversalImporter(store: AppStore) {
               truncateNote ? `빌드에 반영했습니다. (${truncateNote})` : '빌드와 가이드 체크리스트에 반영했습니다.',
             );
           } else {
+            exitDemoBeforeRealImport();
+            store.setOfficialBuildGuide(official);
             store.setBuildSubTab('guide');
             store.pushToast(
               'gold',
@@ -705,7 +731,7 @@ export function useUniversalImporter(store: AppStore) {
         );
       } catch (err) {
         if (signal?.aborted) {
-          return { ok: false, error: '가져오기를 취소했습니다.' };
+          return CANCELLED_IMPORT_OUTCOME;
         }
         return fail(
           err instanceof Error ? err.message : '파일이나 링크를 읽는 중 문제가 생겼습니다.',
@@ -755,7 +781,7 @@ export function useUniversalImporter(store: AppStore) {
         } catch {
           return fail(`'${file.name}' 파일을 읽을 수 없습니다. 폴더가 아닌 개별 파일(.build · .filter · .xml · .wlp2 · .json)을 선택해 주세요.`);
         }
-        if (controller.signal.aborted) return { ok: false, error: '가져오기를 취소했습니다.' };
+        if (controller.signal.aborted) return CANCELLED_IMPORT_OUTCOME;
         return await executeImport(text, file.name, 0, undefined, controller.signal);
       } finally {
         if (activeImportController === controller) {
@@ -787,7 +813,7 @@ export function useUniversalImporter(store: AppStore) {
         const failures: Array<{ name: string; error: string }> = [];
         for (const file of list) {
           if (controller.signal.aborted) {
-            return { ok: false, error: '가져오기를 취소했습니다.' };
+            return CANCELLED_IMPORT_OUTCOME;
           }
           if (file.size > 8 * 1024 * 1024) {
             const msg = '8MB 이하의 파일만 불러올 수 있습니다.';
@@ -805,9 +831,12 @@ export function useUniversalImporter(store: AppStore) {
             continue;
           }
           if (controller.signal.aborted) {
-            return { ok: false, error: '가져오기를 취소했습니다.' };
+            return CANCELLED_IMPORT_OUTCOME;
           }
           const res = await executeImport(text, file.name, 0, undefined, controller.signal);
+          if (!res.ok && res.cancelled) {
+            return res;
+          }
           if (res.ok) succeeded += 1;
           else {
             failures.push({ name: file.name, error: res.error });
@@ -873,6 +902,9 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
   const prevAuthModalOpenRef = useRef<boolean>(store.authModalOpen);
   const prevHydratedRef = useRef<boolean>(Boolean(store.squadToken && store.squadUser));
   const tokenAtAuthOpenRef = useRef<string>(store.squadToken);
+  const hydratedAtAuthOpenRef = useRef<boolean>(Boolean(store.squadToken && store.squadUser));
+
+  useDismiss(importer.busy && !dragging, importer.cancelImport, null);
 
   // Resume pending URL import ONLY AFTER login + cloud dataset hydration completes
   // (`squadToken && squadUser && !authModalOpen`), so `refreshSquadData` cannot overwrite the imported build.
@@ -883,6 +915,9 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
 
     if (!prevAuthOpen && store.authModalOpen) {
       tokenAtAuthOpenRef.current = store.squadToken;
+      hydratedAtAuthOpenRef.current = isHydrated;
+    } else if (store.authModalOpen && !isHydrated) {
+      hydratedAtAuthOpenRef.current = false;
     }
 
     prevAuthModalOpenRef.current = store.authModalOpen;
@@ -891,13 +926,19 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
     if (isHydrated && !store.authModalOpen) {
       const tokenChanged = store.squadToken !== tokenAtAuthOpenRef.current;
       const newlyHydrated = !prevHydrated;
-      if (tokenChanged || newlyHydrated) {
+      const becameHydratedSinceOpen = !hydratedAtAuthOpenRef.current;
+      if (tokenChanged || becameHydratedSinceOpen || newlyHydrated) {
         tokenAtAuthOpenRef.current = store.squadToken;
+        hydratedAtAuthOpenRef.current = true;
         const pending = consumePendingAuthImport();
         if (pending) {
           store.pushToast('jade', '로그인 완료 · 링크 불러오기 재개', '아까 입력한 빌드 링크를 자동으로 불러옵니다.');
           void importer.runImport(pending).then((outcome) => {
             if (!outcome.ok) {
+              if (outcome.cancelled) {
+                store.pushToast('gold', '가져오기 취소됨', '진행 중이던 불러오기 요청을 취소했습니다.');
+                return;
+              }
               window.dispatchEvent(
                 new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
                   detail: {
@@ -964,6 +1005,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
         const droppedFiles = Array.from(e.dataTransfer.files);
         void importer.importFiles(droppedFiles).then((outcome) => {
           if (!outcome.ok) {
+            if (outcome.cancelled) {
+              store.pushToast('gold', '가져오기 취소됨', '진행 중이던 불러오기 요청을 취소했습니다.');
+              return;
+            }
             if (droppedFiles.length === 1 || outcome.requiresAuth) {
               window.dispatchEvent(
                 new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
@@ -987,6 +1032,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
         resetDragState();
         void importer.runImport(droppedUri).then((outcome) => {
           if (!outcome.ok) {
+            if (outcome.cancelled) {
+              store.pushToast('gold', '가져오기 취소됨', '진행 중이던 불러오기 요청을 취소했습니다.');
+              return;
+            }
             window.dispatchEvent(
               new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
                 detail: {
@@ -1033,6 +1082,10 @@ export function GlobalFileDropZone({ store }: { store: AppStore }) {
       }
       void importer.runImport(pasted).then((outcome) => {
         if (!outcome.ok) {
+          if (outcome.cancelled) {
+            store.pushToast('gold', '가져오기 취소됨', '진행 중이던 불러오기 요청을 취소했습니다.');
+            return;
+          }
           window.dispatchEvent(
             new CustomEvent<OpenUniversalImportDetail>(OPEN_UNIVERSAL_IMPORT_EVENT, {
               detail: {
@@ -1152,6 +1205,7 @@ export function UniversalImportModal({
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
+    if (importer.busy) return;
     if (e.dataTransfer.files?.length) {
       void importer.importFiles(e.dataTransfer.files).then((outcome) => {
         if (outcome.ok) onClose();
@@ -1231,10 +1285,11 @@ export function UniversalImportModal({
           </p>
 
           <div
-            className={`dropzone-box ${dragOver ? 'is-over' : ''}`}
+            className={`dropzone-box ${dragOver && !importer.busy ? 'is-over' : ''}`}
+            style={importer.busy ? { opacity: 0.55, pointerEvents: 'none' } : undefined}
             onDragOver={(e) => {
               e.preventDefault();
-              setDragOver(true);
+              if (!importer.busy) setDragOver(true);
             }}
             onDragLeave={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -1242,12 +1297,15 @@ export function UniversalImportModal({
               }
             }}
             onDrop={handleDropInside}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!importer.busy) fileInputRef.current?.click();
+            }}
             role="button"
-            tabIndex={0}
+            tabIndex={importer.busy ? -1 : 0}
+            aria-disabled={importer.busy}
             aria-label="빌드 또는 필터 파일 선택하거나 끌어다 놓기"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (!importer.busy && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 fileInputRef.current?.click();
               }
@@ -1264,6 +1322,7 @@ export function UniversalImportModal({
               ref={fileInputRef}
               type="file"
               multiple
+              disabled={importer.busy}
               accept={ACCEPTED_FILE_EXTENSIONS}
               style={{ display: 'none' }}
               onChange={(e) => {
@@ -1342,9 +1401,14 @@ export function UniversalImportModal({
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => {
-                      stashPendingAuthImport(draft);
-                      onClose();
-                      store.setAuthModalOpen(true);
+                      void (async () => {
+                        stashPendingAuthImport(draft);
+                        onClose();
+                        if (store.squadUser) {
+                          await store.logoutSquad();
+                        }
+                        store.setAuthModalOpen(true);
+                      })();
                     }}
                   >
                     {store.squadToken ? '다시 로그인하고 바로 가져오기' : '파티 로그인하고 바로 가져오기'}
@@ -1431,7 +1495,9 @@ export function UniversalImportModal({
                   key={preset.id}
                   type="button"
                   className="sub-card starter-pick-card"
+                  disabled={importer.busy}
                   onClick={() => {
+                    if (importer.busy) importer.cancelImport();
                     if (store.isDemoDataActive) store.clearDemoData();
                     if (store.applyBuildPreset(preset.id)) {
                       store.setBuildSubTab('tree');

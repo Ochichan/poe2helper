@@ -53,8 +53,9 @@ export async function runListingTool(
     if (minChaosResPct !== undefined && (typeof minChaosResPct !== 'number' || !Number.isFinite(minChaosResPct))) {
       throw new Error('최소 카오스 저항을 숫자로 입력해 주세요.');
     }
+    const requireSpiritNonNegative = args.requireSpiritNonNegative !== false;
     const options: ListingSearchOptions = {
-      budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative: true,
+      budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative,
     };
     const base = store.pob2State;
     const originalById = new Map(saved.map(item => [item.id, item]));
@@ -150,7 +151,7 @@ export async function runListingTool(
     const failed = rejected.length ? `정밀 검증 제외 ${rejected.length}조합 · ${rejected.map(row => row.reason).join(' · ')}` : '';
     const summaryKo = [decision, evidence, limitation, skipped, failed, best && `${engine} · DPS ${baseline.dps.toLocaleString()} → ${best.metrics.dps.toLocaleString()} · EHP ${baseline.ehp.toLocaleString()} → ${best.metrics.ehp.toLocaleString()} · 최저 원소 저항 ${baseline.eleResPct}% → ${best.metrics.eleResPct}%`].filter(Boolean).join('\n\n');
     return { ok: true, labelKo, summaryKo, createdProposal,
-      data: { league, budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative: true,
+      data: { league, budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative,
         engine, evaluated: fast.evaluated, complete: fast.complete,
         listingCount: listings.length, excluded, attempted, verified, rejected, exportWarnings, baseline, alternatives, summaryKo, proposalId: createdProposal?.id } };
   } catch (error) {

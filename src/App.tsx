@@ -4,6 +4,7 @@ import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
 import { loadAppShortcutConfig, matchFocusShortcutAction } from './services/appShortcutManager';
+import { isImeComposing } from './utils/ime';
 
 const AiCoachView = lazy(() => import('./views/AiCoachView').then((m) => ({ default: m.AiCoachView })));
 const BuildView = lazy(() => import('./views/BuildView').then((m) => ({ default: m.BuildView })));
@@ -58,7 +59,7 @@ function Workspace() {
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.defaultPrevented || ev.isComposing || ev.repeat) return;
+      if (ev.defaultPrevented || isImeComposing(ev) || ev.repeat) return;
       const target = ev.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;

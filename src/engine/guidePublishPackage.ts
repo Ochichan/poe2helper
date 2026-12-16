@@ -117,9 +117,14 @@ export function buildCreatorPublishPackage(
       const activeText = formatGemLabel(setup.activeSkillId, 'active', options.bundle);
       const supportsText = setup.supportIds.map((supId) => formatGemLabel(supId, 'support', options.bundle));
       const prefix = setup.id === activeSetup?.id ? '[주력] ' : '';
+      const setupName = setup.nameKo?.trim();
+      const head =
+        !setupName || activeText.startsWith(setupName)
+          ? activeText
+          : `${setupName} (${activeText})`;
       return supportsText.length > 0
-        ? `${prefix}${setup.nameKo || activeText} (${activeText}) ─ ${supportsText.join(' + ')}`
-        : `${prefix}${setup.nameKo || activeText} (${activeText})`;
+        ? `${prefix}${head} ─ ${supportsText.join(' + ')}`
+        : `${prefix}${head}`;
     });
 
   const keystones: string[] = [];

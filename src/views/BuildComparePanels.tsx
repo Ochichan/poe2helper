@@ -16,8 +16,8 @@ import { PinnedCalculations } from './build/PinnedCalculations';
 import { loadFullPob2Bundle, calculationVersionForPatchMode } from '../services/pob2DataLoader';
 import { withPobBuildState } from '../store/usePobPrecise';
 import type { PobOutputs } from '../types/pobPrecise';
-import { encodePob2BuildCode } from '../engine/pob2Engine';
-import { detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
+import { decodePob2BuildCode, encodePob2BuildCode } from '../engine/pob2Engine';
+import { activePob2XmlCalculationVersion, detectPoe1PobInput, importUniversalBuildCode } from '../engine/pob2XmlCodec';
 import {
   buildStateFromOfficialBuild,
   classifyDroppedOrPastedInput,
@@ -265,10 +265,39 @@ export function BuildComparePanel({ store }: PanelProps) {
     if (!raw || comparingCode) return;
     setCompareAuthHint(null);
 
+    const decodeUniversalWithTargetBundle = async (codeText: string) => {
+      const trimmed = codeText.trim();
+      let targetBundle = bundle;
+      if (/^wlp2:/i.test(trimmed)) {
+        const decoded = decodePob2BuildCode(`WLP2:${trimmed.slice(5)}`);
+        if (decoded) {
+          const targetVersion = calculationVersionForPatchMode(decoded.patchMode, decoded.treeVersion);
+          if (targetBundle?.tree.version !== targetVersion) {
+            targetBundle = await loadFullPob2Bundle(targetVersion);
+          }
+        }
+      } else if (trimmed.startsWith('<')) {
+        const xmlVersion = activePob2XmlCalculationVersion(trimmed);
+        if (xmlVersion && targetBundle?.tree.version !== xmlVersion) {
+          targetBundle = await loadFullPob2Bundle(xmlVersion);
+        }
+      }
+      return importUniversalBuildCode(trimmed, targetBundle, loadFullPob2Bundle);
+    };
+
     const wlp2Match = raw.match(/wlp2:[A-Za-z0-9+/_=-]+/i);
     if (wlp2Match) {
       const normalizedWlp2 = `WLP2:${wlp2Match[0].slice(5)}`;
-      if (store.setPob2CompareFromCode(normalizedWlp2)) setCodeDraft('');
+      setComparingCode(true);
+      try {
+        const imported = await decodeUniversalWithTargetBundle(normalizedWlp2);
+        const codeToCompare = imported ? encodePob2BuildCode(imported.state) : normalizedWlp2;
+        if (store.setPob2CompareFromCode(codeToCompare)) setCodeDraft('');
+      } catch {
+        if (store.setPob2CompareFromCode(normalizedWlp2)) setCodeDraft('');
+      } finally {
+        setComparingCode(false);
+      }
       return;
     }
 
@@ -340,7 +369,9 @@ export function BuildComparePanel({ store }: PanelProps) {
       }
       if (/^wlp2:/i.test(resolved.codeText.trim())) {
         const normalized = `WLP2:${resolved.codeText.trim().slice(5)}`;
-        if (store.setPob2CompareFromCode(normalized)) setCodeDraft('');
+        const imported = await decodeUniversalWithTargetBundle(normalized);
+        const codeToCompare = imported ? encodePob2BuildCode(imported.state) : normalized;
+        if (store.setPob2CompareFromCode(codeToCompare)) setCodeDraft('');
         return;
       }
       const parsedOfficial = parseOfficialBuildJsonTolerant(resolved.codeText);
@@ -353,7 +384,7 @@ export function BuildComparePanel({ store }: PanelProps) {
         }
         return;
       }
-      const imported = await importUniversalBuildCode(resolved.codeText, bundle);
+      const imported = await decodeUniversalWithTargetBundle(resolved.codeText);
       if (!imported) {
         if (await detectPoe1PobInput(resolved.codeText)) {
           store.pushToast('crimson', 'PoE 1(PoB1) 빌드 코드', 'Path of Exile 1 코드입니다. Path of Exile 2(PoB2) 코드나 링크를 넣어 주세요.');
@@ -436,7 +467,12 @@ export function BuildComparePanel({ store }: PanelProps) {
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
-                      onClick={() => store.applyAiProposal(comparedProposal.id)}
+                      onClick={() => {
+                        const res = store.applyAiProposal(comparedProposal.id);
+                        if (!res.ok) {
+                          store.pushToast('crimson', 'AI 제안 적용 실패', res.errorKo ?? '제안을 적용할 수 없습니다.');
+                        }
+                      }}
                     >
                       <Check size={12} />
                       이 제안 적용
@@ -453,7 +489,11 @@ export function BuildComparePanel({ store }: PanelProps) {
                     className="btn btn-sm btn-primary"
                     onClick={async () => {
                       const res = await store.rebaseAiProposal(comparedProposal.id);
-                      if (res.ok) store.setPob2CompareFromProposal(comparedProposal.id);
+                      if (res.ok) {
+                        store.setPob2CompareFromProposal(comparedProposal.id);
+                      } else {
+                        store.pushToast('crimson', 'AI 제안 재계산 실패', res.errorKo ?? '제안을 재계산할 수 없습니다.');
+                      }
                     }}
                   >
                     <RefreshCw size={12} />
@@ -471,7 +511,7 @@ export function BuildComparePanel({ store }: PanelProps) {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
           {store.aiProposals.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <label htmlFor="compare-proposal" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -789,7 +829,7 @@ export function BuildComparePanel({ store }: PanelProps) {
                   두 빌드는 설정 탭의 계산 설정이 다릅니다. 위 수치 차이에는 저항 페널티, 전투 조건, 적 능력치 차이가 섞여 있습니다.
                 </p>
               )}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 14 }}>
                 <NameList
                   titleKo={isProposalCompare ? '제안에서 추가되는 패시브' : '지금 빌드에만 있는 패시브'}
                   names={isProposalCompare ? structure.passivesOnlyReference : structure.passivesOnlyCurrent}
@@ -864,7 +904,7 @@ export function BuildHistoryPanel({ store }: PanelProps) {
   const newestFirst = useMemo(() => [...history].reverse(), [history]);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14, alignItems: 'start' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14, alignItems: 'start' }}>
       <section className="panel" aria-label="변경 기록">
         <div className="panel-header" style={{ padding: '10px 16px' }}>
           <h2 className="panel-title">변경 기록</h2>

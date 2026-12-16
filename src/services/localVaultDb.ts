@@ -122,35 +122,44 @@ function openIdb(name: string, version: number, onInvalidate: () => void): Promi
   });
 }
 
+const IDB_RETRY_BACKOFF_MS = 30_000;
+
 function createIndexedDbBackend(dbName = LOCAL_VAULT_DB_NAME): LocalVaultBackend {
   let dbPromise: Promise<IDBDatabase> | null = null;
   const fallback = createMemoryVaultBackend();
-  let useFallback = false;
+  let fallbackUntil = 0;
+
+  const isFallbackActive = (): boolean => !idbAvailable() || Date.now() < fallbackUntil;
+
+  const enterFallback = () => {
+    fallbackUntil = Date.now() + IDB_RETRY_BACKOFF_MS;
+    dbPromise = null;
+  };
 
   const invalidateDb = () => {
     dbPromise = null;
   };
 
   const getDb = async (): Promise<IDBDatabase | null> => {
-    if (useFallback || !idbAvailable()) {
-      useFallback = true;
+    if (isFallbackActive()) {
       return null;
     }
     if (!dbPromise) {
       dbPromise = openIdb(dbName, LOCAL_VAULT_DB_VERSION, invalidateDb);
     }
     try {
-      return await dbPromise;
+      const db = await dbPromise;
+      fallbackUntil = 0;
+      return db;
     } catch {
-      useFallback = true;
-      dbPromise = null;
+      enterFallback();
       return null;
     }
   };
 
   /**
-   * Executes an IndexedDB transaction, retrying once after invalidating a stale/closed
-   * connection (common in WKWebView/Safari after suspend) and degrading cleanly to memory fallback.
+   * Executes an IndexedDB transaction, retrying once after closing and invalidating a stale/closed
+   * connection (common in WKWebView/Safari after suspend) and degrading cleanly to a timed memory fallback.
    */
   const runIdb = async <T>(
     execute: (db: IDBDatabase) => Promise<T>,
@@ -160,11 +169,18 @@ function createIndexedDbBackend(dbName = LOCAL_VAULT_DB_NAME): LocalVaultBackend
       const db = await getDb();
       if (!db) return fallbackExec();
       try {
-        return await execute(db);
+        const result = await execute(db);
+        fallbackUntil = 0;
+        return result;
       } catch {
+        try {
+          db.close();
+        } catch {
+          // Ignore close error on already-closing connection
+        }
         dbPromise = null;
         if (attempt === 1) {
-          useFallback = true;
+          enterFallback();
           return fallbackExec();
         }
       }
@@ -173,7 +189,9 @@ function createIndexedDbBackend(dbName = LOCAL_VAULT_DB_NAME): LocalVaultBackend
   };
 
   return {
-    kind: 'indexeddb',
+    get kind(): 'indexeddb' | 'memory' {
+      return isFallbackActive() ? 'memory' : 'indexeddb';
+    },
     async get<T>(store: LocalVaultStoreName, key: string): Promise<T | null> {
       return runIdb(
         (db) =>

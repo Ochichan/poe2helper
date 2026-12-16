@@ -46,6 +46,7 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
     setSpiritPanelOpen(store.displayPrefs?.uiMode === 'expert');
   }, [store.displayPrefs?.uiMode]);
   const spiritPanelRef = useRef<HTMLDetailsElement>(null);
+  const [incomingSpiritShare, setIncomingSpiritShare] = useState<{ itemId: string; seq: number } | null>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'poi' | 'regex' | 'build' | 'snapshot' | 'cheat'>('all');
   const [copiedInvite, setCopiedInvite] = useState<boolean>(false);
   const [newRoomName, setNewRoomName] = useState<string>('');
@@ -511,12 +512,13 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
                         </div>
                       </div>
 
-                      {item.kind === 'snapshot' && item.payload?.spiritPlan && !item.payload.pob2State ? (
+                      {item.kind === 'snapshot' && (Boolean(item.payload?.spiritPlan) || Array.isArray(item.payload?.partyPlans)) && !item.payload.pob2State ? (
                         <button
                           type="button"
                           className="btn btn-sm"
                           onClick={() => {
                             setSpiritPanelOpen(true);
+                            setIncomingSpiritShare((prev) => ({ itemId: item.id, seq: (prev?.seq ?? 0) + 1 }));
                             window.setTimeout(() => spiritPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
                           }}
                         >
@@ -556,7 +558,12 @@ export function SquadView({ store, initialSubTab = 'squad' }: SquadViewProps) {
               파티 정신력 · 오라 분담 계획 (선택)
             </summary>
             <div style={{ marginTop: 12 }}>
-              <PartyBudgetPanel key={storageId} storageId={storageId} store={store}/>
+              <PartyBudgetPanel
+                key={storageId}
+                storageId={storageId}
+                store={store}
+                incomingShareTrigger={incomingSpiritShare}
+              />
             </div>
           </details>
           <section className="panel" aria-label="파티 시너지 및 중복 진단">

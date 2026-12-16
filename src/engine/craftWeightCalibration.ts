@@ -99,9 +99,33 @@ export function decodeCraftProgramCode(code: string): CraftProgramSharePayload |
   const trimmed = code.trim();
   if (!trimmed.startsWith('WLCRAFT1:')) return null;
   try {
-    const parsed = JSON.parse(fromBase64Url(trimmed.slice('WLCRAFT1:'.length))) as CraftProgramSharePayload;
-    if (parsed.v !== 1 || !parsed.baseId || !Array.isArray(parsed.program)) return null;
-    return parsed;
+    const parsed = JSON.parse(
+      fromBase64Url(trimmed.slice('WLCRAFT1:'.length)),
+    ) as Partial<CraftProgramSharePayload> | null;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      parsed.v !== 1 ||
+      typeof parsed.baseId !== 'string' ||
+      !parsed.baseId.trim() ||
+      !Array.isArray(parsed.program) ||
+      !Array.isArray(parsed.targetModIds) ||
+      !parsed.targetModIds.every((id): id is string => typeof id === 'string') ||
+      typeof parsed.ilvl !== 'number' ||
+      !Number.isFinite(parsed.ilvl) ||
+      parsed.ilvl < 1 ||
+      parsed.ilvl > 100
+    ) {
+      return null;
+    }
+    return {
+      v: 1,
+      titleKo: typeof parsed.titleKo === 'string' ? parsed.titleKo : '',
+      baseId: parsed.baseId,
+      ilvl: Math.trunc(parsed.ilvl),
+      targetModIds: parsed.targetModIds,
+      program: parsed.program,
+    };
   } catch {
     return null;
   }

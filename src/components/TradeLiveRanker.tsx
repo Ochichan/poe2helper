@@ -531,10 +531,6 @@ export function TradeLiveRanker({
               className="input num"
               aria-label="라이브 랭커 최대 예산"
               value={maxExalt > 0 ? maxExalt : null}
-              onChangeValue={(v) => {
-                setMaxExalt(v);
-                if (priceCurrency === 'exalted') onMaxExaltChange?.(v);
-              }}
               onChangeNullable={(v) => {
                 const next = v ?? 0;
                 setMaxExalt(next);

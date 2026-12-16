@@ -1,21 +1,58 @@
 import type { AiSettings } from '../types/ai';
 import { runAiStreamRequest } from './aiBridge';
 import { isTauriRuntime } from './nativeBridge';
+import { hasConfiguredSquadServer } from './serverReachability';
+
+export { hasConfiguredSquadServer };
 
 const BOT_BLOCK_RE =
   /cf-chl-|<title>\s*Just a moment|challenge-platform|Attention Required!\s*\|\s*Cloudflare|Sorry, you have been blocked|Error\s*1020|Checking if the site connection is secure|cf-browser-verification|Enable JavaScript and cookies to continue|DataDome|Vercel Security Checkpoint|<title>\s*Access Denied/i;
 
 const DIRECT_BROWSER_CORS_HOSTS = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
 const MAX_DIRECT_CORS_BYTES = 8 * 1024 * 1024;
-const LOCALHOST_DEFAULT_SERVER_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/i;
 
-export function hasConfiguredSquadServer(serverUrl?: string): boolean {
-  const trimmed = (serverUrl ?? '').trim();
-  if (!trimmed) return false;
-  return !LOCALHOST_DEFAULT_SERVER_RE.test(trimmed);
+const KOREAN_LEGACY_CHARSETS = new Set(['euc-kr', 'cp949', 'ks_c_5601-1987', 'ms949', 'x-windows-949']);
+
+function decodeResponseBytes(bytes: Uint8Array, contentType?: string | null): string {
+  if (bytes.length >= 2) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return new TextDecoder('utf-8').decode(bytes.subarray(3));
+    }
+  }
+  const charsetMatch = /charset\s*=\s*["']?([a-z0-9._-]+)["']?/i.exec(contentType ?? '');
+  const declared = charsetMatch?.[1]?.toLowerCase() ?? '';
+  if (KOREAN_LEGACY_CHARSETS.has(declared)) {
+    try {
+      return new TextDecoder('euc-kr').decode(bytes);
+    } catch {
+      // Fall through to UTF-8 fallback.
+    }
+  } else if (declared === 'utf-16le' || declared === 'utf-16be') {
+    try {
+      return new TextDecoder(declared).decode(bytes);
+    } catch {
+      // Fall through to UTF-8 fallback.
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      return new TextDecoder('euc-kr').decode(bytes);
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+  }
 }
 
 async function readResponseTextBounded(resp: Response, maxBytes: number): Promise<string> {
+  const contentType = resp.headers.get('content-type');
   const declared = Number(resp.headers.get('content-length') || 0);
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new Error('파일 크기가 8MB 안전 한도를 초과했습니다. 필요한 구간만 복사해 붙여넣으세요.');
@@ -25,7 +62,7 @@ async function readResponseTextBounded(resp: Response, maxBytes: number): Promis
     if (buf.byteLength > maxBytes) {
       throw new Error('파일 크기가 8MB 안전 한도를 초과했습니다. 필요한 구간만 복사해 붙여넣으세요.');
     }
-    return new TextDecoder('utf-8').decode(buf);
+    return decodeResponseBytes(new Uint8Array(buf), contentType);
   }
   const reader = resp.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -50,7 +87,7 @@ async function readResponseTextBounded(resp: Response, maxBytes: number): Promis
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder('utf-8').decode(merged);
+  return decodeResponseBytes(merged, contentType);
 }
 
 export class GuideFetchAuthRequiredError extends Error {

@@ -6,6 +6,7 @@ import { BLOODVIALS } from '../data/reforgeData';
 import {
   calculateDeterministicCraftOdds,
   findOptimalCraftIlvl,
+  isSupportedDeterministicCraftMethod,
   type CraftCurrencyTier,
   type DeterministicCraftMethod,
 } from '../engine/craftProbability';
@@ -365,13 +366,39 @@ function CraftSession({
 
   const [subTab, setSubTab] = useState<CraftSimSubTab>(initialSubTab);
 
+  const isMagicOnlyBase = affixesPerSide(base) === 1;
+  const special = specialCraftBase(base);
+  const supportedMethods = useMemo(
+    () =>
+      (Object.keys(METHOD_LABELS) as DeterministicCraftMethod[]).filter((m) =>
+        isSupportedDeterministicCraftMethod(base, m),
+      ),
+    [base],
+  );
+
   // Deterministic odds + Optimal iLvl state
-  const [method, setMethod] = useState<DeterministicCraftMethod>('chaos');
+  const [method, setMethod] = useState<DeterministicCraftMethod>(() =>
+    isMagicOnlyBase ? 'transmute_augment' : 'chaos',
+  );
   const [oddsTier, setOddsTier] = useState<CraftCurrencyTier>('normal');
   const [oddsEssenceId, setOddsEssenceId] = useState('');
   const [matchTierOrBetter, setMatchTierOrBetter] = useState(true);
   const [savedPlans, setSavedPlans] = useState<SavedCraftPlan[]>(readCraftPlans);
   const [savedPlanId, setSavedPlanId] = useState('');
+
+  const effectiveMethod: DeterministicCraftMethod = supportedMethods.includes(method)
+    ? method
+    : (isMagicOnlyBase ? 'transmute_augment' : (supportedMethods[0] ?? 'chaos'));
+  const effectiveOddsTier: CraftCurrencyTier = special ? 'normal' : oddsTier;
+
+  useEffect(() => {
+    if (!supportedMethods.includes(method)) {
+      setMethod(isMagicOnlyBase ? 'transmute_augment' : (supportedMethods[0] ?? 'chaos'));
+    }
+    if (special && oddsTier !== 'normal') {
+      setOddsTier('normal');
+    }
+  }, [base.id, isMagicOnlyBase, special, supportedMethods, method, oddsTier]);
 
   // Sequential plan state
   const [action, setAction] = useState<CraftStep['action']>('transmute');
@@ -459,9 +486,9 @@ function CraftSession({
           baseId: base.id,
           ilvl: selection.ilvl,
           targetModIds: selection.targetModIds,
-          method,
-          tier: oddsTier,
-          essenceId: method === 'essence' ? activeOddsEssenceId : undefined,
+          method: effectiveMethod,
+          tier: effectiveOddsTier,
+          essenceId: effectiveMethod === 'essence' ? activeOddsEssenceId : undefined,
           matchTierOrBetter,
           customWeights,
           prices,
@@ -477,8 +504,8 @@ function CraftSession({
     customWeights,
     db,
     matchTierOrBetter,
-    method,
-    oddsTier,
+    effectiveMethod,
+    effectiveOddsTier,
     prices,
     selection.ilvl,
     selection.targetModIds,
@@ -489,9 +516,9 @@ function CraftSession({
     try {
       return findOptimalCraftIlvl(db, base.id, selection.targetModIds, {
         currentIlvl: selection.ilvl,
-        method,
-        tier: oddsTier,
-        essenceId: method === 'essence' ? activeOddsEssenceId : undefined,
+        method: effectiveMethod,
+        tier: effectiveOddsTier,
+        essenceId: effectiveMethod === 'essence' ? activeOddsEssenceId : undefined,
         matchTierOrBetter,
         customWeights,
       });
@@ -504,8 +531,8 @@ function CraftSession({
     customWeights,
     db,
     matchTierOrBetter,
-    method,
-    oddsTier,
+    effectiveMethod,
+    effectiveOddsTier,
     selection.ilvl,
     selection.targetModIds,
   ]);
@@ -514,10 +541,9 @@ function CraftSession({
     () => essences.find((e) => e.id === activeOddsEssenceId),
     [essences, activeOddsEssenceId],
   );
-  const isMagicOnlyBase = affixesPerSide(base) === 1;
   const effectiveDslPreset: 'chaos_loop' | 'essence_slam' | 'omen_loop' | 'magic_loop' = isMagicOnlyBase
     ? 'magic_loop'
-    : specialCraftBase(base)
+    : special
       ? 'chaos_loop'
       : dslPreset;
   const dslProgram = useMemo(() => {
@@ -527,6 +553,7 @@ function CraftSession({
       n.kind === 'repeat_until' ? { ...n, maxIterations: dslMaxIterations } : n,
     );
   }, [activeOddsEssence, base, dslMaxIterations, effectiveDslPreset, targetMods]);
+  const dslProgramKey = useMemo(() => JSON.stringify(dslProgram), [dslProgram]);
 
   const startItem = start === 'current' ? item : initial;
   const inputKey = useMemo(
@@ -559,17 +586,27 @@ function CraftSession({
   );
 
   useEffect(() => {
+    strategyAbort.current?.abort();
+    strategyAbort.current = null;
+    setComparingStrategies(false);
     setStrategyRows(null);
     setCompareError('');
+    return () => {
+      strategyAbort.current?.abort();
+    };
+  }, [base.id, selection.ilvl, selection.targetModIds, priceWeightKey, trials, seed]);
+
+  useEffect(() => {
+    dslAbort.current?.abort();
+    dslAbort.current = null;
+    setDslRunning(false);
     setDslResult(null);
     setDslError('');
     return () => {
-      strategyAbort.current?.abort();
       dslAbort.current?.abort();
     };
-  }, [base.id, selection.ilvl, selection.targetModIds, priceWeightKey]);
+  }, [base.id, selection.ilvl, selection.targetModIds, priceWeightKey, dslProgramKey, trials, seed]);
 
-  const special = specialCraftBase(base);
   const tiered = !special && ['transmute', 'augment', 'regal', 'exalt', 'chaos'].includes(action);
   const omenable = !special && ['exalt', 'chaos', 'annul'].includes(action);
   const step: CraftStep = {
@@ -742,7 +779,7 @@ function CraftSession({
             >
               베이스 · 목표 옵션 고르기
             </button>
-            <span className="tag tag-gold">
+            <span className="tag tag-gold" style={{ whiteSpace: 'normal', maxWidth: '100%', lineHeight: 1.35 }}>
               {base.probabilityModel === 'pob2-level-model'
                 ? CRAFT_PROVENANCE_BADGE_KO
                 : '0.5 레거시 감쇠 가중치 모델'}
@@ -788,7 +825,7 @@ function CraftSession({
         </div>
         {planMessage && <p className="panel-hint" role="status">{planMessage}</p>}
 
-        <div className="underline-tabs" role="tablist" aria-label="제작 시뮬레이터 기능 전환">
+        <div className="underline-tabs" role="tablist" aria-label="제작 시뮬레이터 기능 전환" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           {SUB_TABS.map((t) => (
             <button
               key={t.id}
@@ -814,23 +851,23 @@ function CraftSession({
                 <select
                   className="select"
                   aria-label="확률 계산 방식"
-                  value={method}
+                  value={effectiveMethod}
                   onChange={(e) => setMethod(e.target.value as DeterministicCraftMethod)}
                 >
-                  {Object.entries(METHOD_LABELS).map(([k, label]) => (
+                  {supportedMethods.map((k) => (
                     <option key={k} value={k}>
-                      {label}
+                      {METHOD_LABELS[k]}
                     </option>
                   ))}
                 </select>
               </label>
-              {method !== 'essence' && (
+              {!special && effectiveMethod !== 'essence' && (
                 <label>
                   화폐 등급
                   <select
                     className="select"
                     aria-label="화폐 등급 선택"
-                    value={oddsTier}
+                    value={effectiveOddsTier}
                     onChange={(e) => setOddsTier(e.target.value as CraftCurrencyTier)}
                   >
                     {Object.entries(TIERS).map(([k, label]) => (
@@ -841,7 +878,7 @@ function CraftSession({
                   </select>
                 </label>
               )}
-              {method === 'essence' && (
+              {effectiveMethod === 'essence' && (
                 <label>
                   에센스
                   <select
@@ -1480,7 +1517,10 @@ function CraftSession({
           base={base}
           ilvl={selection.ilvl}
           targetMods={targetMods}
-          bestStrategyNameKo={bestStrategy?.nameKo ?? METHOD_LABELS[method]}
+          bestStrategyNameKo={
+            bestStrategy?.nameKo ??
+            (dslResult?.expectedCostEx != null ? '조건부 루프 (DSL)' : METHOD_LABELS[effectiveMethod])
+          }
           expectedCostEx={vsBuyExpectedEx}
           p90CostEx={vsBuyP90Ex}
         />

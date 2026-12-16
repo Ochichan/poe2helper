@@ -2,6 +2,7 @@ import type { EquippedGearSlot, GearSlotId, Pob2BuildState, Pob2CalcReport, Pob2
 import type { PobOutputs } from '../types/pobPrecise';
 import { resolveBuildConfig, sameBuildConfig } from './buildConfigEngine';
 import { BUILD_NOTES_MAX_CHARS } from './buildStateGuard';
+import { offenceOutput } from '../views/build/pobFormat';
 
 export const BUILD_HISTORY_LIMIT = 50;
 export const BUILD_NOTES_LIMIT = BUILD_NOTES_MAX_CHARS;
@@ -94,21 +95,32 @@ export function describeBuildChange(
   if (!same(prev.skills, next.skills)) {
     labels.push('스킬 변경');
     if (prev.skills.length === next.skills.length) {
-      const typed = (['gemLevel', 'quality'] as const).flatMap((field) =>
-        next.skills.flatMap((setup, i) => {
-          const before = prev.skills[i];
-          return before.id === setup.id && before[field] !== setup[field] ? [`skill:${setup.id}:${field}`] : [];
-        }),
-      );
+      const typed: string[] = [];
+      for (let i = 0; i < next.skills.length; i++) {
+        const before = prev.skills[i];
+        const setup = next.skills[i];
+        if (before.id !== setup.id) continue;
+        if (before.gemLevel !== setup.gemLevel) typed.push(`skill:${setup.id}:gemLevel`);
+        if (before.quality !== setup.quality) typed.push(`skill:${setup.id}:quality`);
+        if (before.dpsCount !== setup.dpsCount || before.count !== setup.count) {
+          typed.push(`skill:${setup.id}:dpsCount`);
+        }
+      }
       const restSame = next.skills.every((setup, i) =>
-        same({ ...prev.skills[i], gemLevel: 0, quality: 0 }, { ...setup, gemLevel: 0, quality: 0 }),
+        same(
+          { ...prev.skills[i], gemLevel: 0, quality: 0, dpsCount: 0, count: 0 },
+          { ...setup, gemLevel: 0, quality: 0, dpsCount: 0, count: 0 },
+        ),
       );
       if (restSame && typed.length === 1) mergeKey = typed[0];
     }
   }
   if (prev.activeSkillSetupId !== next.activeSkillSetupId) labels.push('주력 스킬 변경');
 
-  if (prev.level !== next.level) labels.push(`레벨 ${next.level}`);
+  if (prev.level !== next.level) {
+    labels.push(`레벨 ${next.level}`);
+    mergeKey = 'level';
+  }
   if (prev.enemyResPct !== next.enemyResPct || prev.enemyLevel !== next.enemyLevel) {
     labels.push('적 설정 변경');
     if (prev.enemyLevel === next.enemyLevel) mergeKey = 'enemyResPct';
@@ -149,6 +161,17 @@ export function describeBuildChange(
   }
   if (!same(prev.atlasNodeIds, next.atlasNodeIds)) {
     labels.push('아틀라스 트리 변경');
+  }
+  if (!same(prev.attributeNodeChoices ?? {}, next.attributeNodeChoices ?? {})) {
+    labels.push('능력치 노드 변경');
+  }
+  if (!same(prev.pobConfig ?? {}, next.pobConfig ?? {})) {
+    labels.push('PoB2 설정 변경');
+    const beforePob = prev.pobConfig ?? {};
+    const afterPob = next.pobConfig ?? {};
+    const keys = [...new Set([...Object.keys(beforePob), ...Object.keys(afterPob)])];
+    const differing = keys.filter((key) => !same(beforePob[key], afterPob[key]));
+    if (differing.length === 1) mergeKey = `pobConfig:${differing[0]}`;
   }
   if (!sameBuildConfig(prev.config, next.config)) {
     labels.push('설정 변경');
@@ -317,14 +340,16 @@ export function compareBuildReports(current: Pob2CalcReport, reference: Pob2Calc
 
 interface PobStatSpec {
   stat: string;
+  fallbackStat?: string;
   labelKo: string;
   group: BuildStatRow['group'];
   unit?: BuildStatRow['unit'];
   scale?: number;
+  offence?: boolean;
 }
 
 const POB_COMPARE_SPECS: PobStatSpec[] = [
-  { stat: 'CombinedDPS', labelKo: '주력 유효 DPS', group: '공격' },
+  { stat: 'CombinedDPS', fallbackStat: 'TotalDPS', labelKo: '주력 유효 DPS', group: '공격', offence: true },
   { stat: 'FullDPS', labelKo: '합산 Full DPS', group: '공격' },
   { stat: 'TotalEHP', labelKo: '유효 생명력 (EHP)', group: '방어' },
   { stat: 'Armour', labelKo: '방어도', group: '방어' },
@@ -346,10 +371,18 @@ const POB_COMPARE_SPECS: PobStatSpec[] = [
   { stat: 'EffectiveMovementSpeedMod', labelKo: '이동 속도', group: '자원', unit: '%', scale: 100 },
 ];
 
-function readPobStat(outputs: PobOutputs, stat: string, scale = 1): number {
-  const raw = outputs.player[stat];
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
-  return raw * scale;
+function readPobStat(outputs: PobOutputs, spec: PobStatSpec): number {
+  const map = spec.offence ? (offenceOutput(outputs) ?? outputs.player) : outputs.player;
+  const scale = spec.scale ?? 1;
+  const raw = map[spec.stat];
+  if (typeof raw === 'number' && Number.isFinite(raw) && (raw !== 0 || !spec.fallbackStat)) {
+    return raw * scale;
+  }
+  if (spec.fallbackStat) {
+    const fallback = map[spec.fallbackStat];
+    if (typeof fallback === 'number' && Number.isFinite(fallback)) return fallback * scale;
+  }
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw * scale : 0;
 }
 
 /** Builds a 20-metric PoB2-native precise comparison table between two evaluated PobOutputs. */
@@ -359,8 +392,8 @@ export function comparePobPreciseOutputs(current: PobOutputs, reference: PobOutp
       spec.stat,
       spec.labelKo,
       spec.group,
-      readPobStat(current, spec.stat, spec.scale),
-      readPobStat(reference, spec.stat, spec.scale),
+      readPobStat(current, spec),
+      readPobStat(reference, spec),
       spec.unit ?? '',
       true,
     ),
@@ -443,6 +476,6 @@ export function compareBuildStructure(
     gear,
     skillsOnlyCurrent: [...curSkills].filter((id) => !refSkills.has(id)).map(skillName),
     skillsOnlyReference: [...refSkills].filter((id) => !curSkills.has(id)).map(skillName),
-    configDiffers: !sameBuildConfig(current.config, reference.config),
+    configDiffers: !sameBuildConfig(current.config, reference.config) || !same(current.pobConfig ?? {}, reference.pobConfig ?? {}),
   };
 }

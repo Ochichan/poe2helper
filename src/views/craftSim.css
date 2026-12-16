@@ -1,11 +1,23 @@
-.craft-session { display: grid; gap: 12px; }
+.craft-session { display: grid; gap: 12px; min-width: 0; }
 .craft-section { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.craft-section > * { min-width: 0; max-width: 100%; }
 .craft-section p, .craft-section ol { margin: 0; }
 .craft-section small { color: var(--text-secondary); }
 .craft-section h2 small, .craft-section h3 small { font-size: .8em; font-weight: normal; }
-.craft-item-summary, .craft-actions, .craft-inputs, .craft-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.craft-inputs label { display: grid; gap: 4px; color: var(--text-secondary); }
-.craft-inputs :is(input,select) { max-width: 100%; }
+.craft-item-summary, .craft-actions, .craft-inputs, .craft-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.craft-actions > *, .craft-inputs > * { min-width: 0; max-width: 100%; }
+.craft-inputs label { display: grid; gap: 4px; color: var(--text-secondary); min-width: 0; max-width: 100%; }
+.craft-inputs :is(input,select) { min-width: 0; max-width: 100%; }
+.craft-section .tag,
+.craft-actions .tag {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 22px;
+  padding-block: 3px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .craft-section details summary { cursor: pointer; }
 .craft-mod { color: var(--text-secondary); overflow-wrap: anywhere; }
 .craft-mod-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -18,3 +30,12 @@
 .craft-imprint-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 6px; }
 .craft-imprint-row small { display: block; }
 .craft-curve-box { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 6px; }
+
+@media (max-width: 600px) {
+  .craft-inputs label,
+  .craft-inputs :is(input, select),
+  .craft-section select.select {
+    width: 100%;
+    max-width: 100%;
+  }
+}

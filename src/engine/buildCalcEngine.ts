@@ -367,22 +367,38 @@ export function parseOfficialBuildJson(raw: string): OfficialBuildGuide | null {
     const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')) as unknown;
     if (!isRecord(parsed) || typeof parsed.name !== 'string' || !parsed.name) return null;
     const rawIntervals = Array.isArray(parsed.level_intervals) ? parsed.level_intervals : [];
-    const intervals = rawIntervals.map((item, idx) => {
-      const obj = item as Record<string, unknown>;
-      const pair = Array.isArray(obj.level_interval) ? obj.level_interval : [1, 90];
-      const skills = (obj.skills ?? {}) as Record<string, unknown>;
-      const slots = (obj.inventory_slots ?? {}) as Record<string, Record<string, unknown>>;
-      return {
-        id: `iv-imp-${idx}`,
-        min_level: Number(pair[0] ?? 1),
-        max_level: Number(pair[1] ?? 90),
-        title: String(obj.title ?? `구간 ${idx + 1}`),
-        skills_note: String(skills.additional_text ?? ''),
-        weapon_note: String(slots.Weapon?.additional_text ?? ''),
-        armour_note: String(slots.BodyArmour?.additional_text ?? ''),
-        ring_amulet_note: String(slots.Ring?.additional_text ?? ''),
-      };
-    });
+    const intervals = rawIntervals
+      .filter(isRecord)
+      .map((obj, idx) => {
+        const pair = Array.isArray(obj.level_interval)
+          ? obj.level_interval
+          : typeof obj.level_interval === 'number' && Number.isFinite(obj.level_interval)
+            ? [obj.level_interval, obj.level_interval]
+            : null;
+        const rawMin = pair ? Number(pair[0]) : Number(obj.min_level ?? obj.minLevel);
+        const rawMax = pair ? Number(pair[1]) : Number(obj.max_level ?? obj.maxLevel);
+        const min_level = Number.isFinite(rawMin) && rawMin >= 1 ? Math.min(100, Math.trunc(rawMin)) : 1;
+        const max_level =
+          Number.isFinite(rawMax) && rawMax >= min_level ? Math.min(100, Math.trunc(rawMax)) : Math.max(min_level, 90);
+        const skills = isRecord(obj.skills) ? obj.skills : {};
+        const slots = isRecord(obj.inventory_slots) ? (obj.inventory_slots as Record<string, unknown>) : {};
+        const slotNote = (key: string) => {
+          const entry = slots[key];
+          return isRecord(entry) && typeof entry.additional_text === 'string' ? entry.additional_text : '';
+        };
+        return {
+          id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : `iv-imp-${idx}`,
+          min_level,
+          max_level,
+          title: typeof obj.title === 'string' && obj.title.trim() ? obj.title : `구간 ${idx + 1}`,
+          skills_note:
+            (typeof obj.skills_note === 'string' && obj.skills_note) ||
+            (typeof skills.additional_text === 'string' ? skills.additional_text : ''),
+          weapon_note: (typeof obj.weapon_note === 'string' && obj.weapon_note) || slotNote('Weapon'),
+          armour_note: (typeof obj.armour_note === 'string' && obj.armour_note) || slotNote('BodyArmour'),
+          ring_amulet_note: (typeof obj.ring_amulet_note === 'string' && obj.ring_amulet_note) || slotNote('Ring'),
+        };
+      });
 
     const rawPassives = parsed.passives === undefined ? [] : parsed.passives;
     const rawSkills = parsed.skills === undefined ? [] : parsed.skills;

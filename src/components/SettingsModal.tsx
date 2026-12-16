@@ -9,8 +9,10 @@ import {
   Keyboard,
   Play,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Wrench,
   X,
 } from 'lucide-react';
@@ -104,6 +106,13 @@ export function SettingsModal({
   }, []);
 
   if (!open) return null;
+
+  const backupMeta = store.squadSession?.preLoginBackupMeta ?? null;
+  const backupSavedLabel = (() => {
+    if (!backupMeta?.savedAt) return '';
+    const ts = Date.parse(backupMeta.savedAt);
+    return Number.isFinite(ts) ? new Date(ts).toLocaleString('ko-KR') : '';
+  })();
 
   const updateShortcuts = (next: AppShortcutConfig) => {
     setShortcutCfg(next);
@@ -391,6 +400,43 @@ export function SettingsModal({
               </button>
             </div>
           </section>
+
+          {backupMeta && (
+            <section
+              className="sub-card"
+              role="status"
+              style={{ display: 'flex', flexDirection: 'column', gap: 8, borderColor: 'var(--gold-border)' }}
+            >
+              <strong style={{ fontSize: 13.5, color: 'var(--gold-bright)' }}>로그인 전 로컬 백업 복원</strong>
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                {backupMeta.buildName} · 보관함 {backupMeta.savedBuildCount}개
+                {backupMeta.mapRunCount > 0 ? ` · 맵 런 ${backupMeta.mapRunCount}건` : ''}
+                {backupSavedLabel ? ` (${backupSavedLabel})` : ''}
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-gold-outline"
+                  onClick={() => {
+                    if (store.squadSession?.restorePreLoginBackup()) {
+                      onClose();
+                    }
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  로그인 전 로컬 백업 복원
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => store.squadSession?.clearPreLoginBackup()}
+                >
+                  <Trash2 size={13} />
+                  백업 삭제
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* 2.5 Beginner 3-Step Survival Guide */}
           <details className="sub-card">

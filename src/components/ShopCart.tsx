@@ -367,8 +367,8 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
 
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
+    lastAutoOptimizeKey.current = autoOptimizeKey;
     if ((completeBuild || pobNativeAvailable) && budgetEx !== null && priced.length > 0) {
-      lastAutoOptimizeKey.current = autoOptimizeKey;
       void handleBudgetSearch();
     }
   }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);

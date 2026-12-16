@@ -62,7 +62,7 @@ import { isPobEngineCompatible } from '../store/usePobPrecise';
 import { optimizeWeaponSetPassives, type WeaponSetPlanOptions } from '../engine/weaponSetPlanner';
 import { optimizeWeaponSetPassivesAsync } from '../engine/weaponSetPlannerWorker';
 import { verifyWeaponSetTransition } from '../engine/weaponSetVerification';
-import { effectivePassiveNodeIds, passiveNodeOwner, planPassiveAllocation } from '../engine/buildTreeExtras';
+import { calculatePassivePointUsage, effectivePassiveNodeIds, passiveNodeOwner, planPassiveAllocation } from '../engine/buildTreeExtras';
 import { weaponSetScenario } from '../engine/weaponSetScenario';
 import type { PobItemSwapPower, PobNodePowerResult, PobOutputs } from '../types/pobPrecise';
 import { buildPoe2Regex } from '../engine/regexEngine';
@@ -698,32 +698,60 @@ export function executeAiTool(
         const out = currentResults(store.pobPrecise?.view);
         if (out) {
           const metrics = preciseSummary(store.pobPrecise.view)!;
-          const fallbackBd = calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob);
-          const spiritTotal = readNum(out.player, 'Spirit') ?? fallbackBd.spirit.pool.final;
-          const spiritUnres = readNum(out.player, 'SpiritUnreserved') ?? fallbackBd.spirit.free;
-          const spiritReserved = Math.max(0, Math.round(spiritTotal - spiritUnres));
-          const normalizedSpirit = {
-            ...fallbackBd.spirit,
-            pool: { ...fallbackBd.spirit.pool, final: Math.round(spiritTotal) },
-            reserved: spiritReserved,
-            free: Math.round(spiritUnres),
+          const isTsCompleteMode = calculation?.completeDpsAvailable !== false;
+          const fallbackBd = isTsCompleteMode
+            ? calculatePob2Breakdown(bundle.tree, bundle.gems, bundle.socketables, pob)
+            : null;
+          const spiritTotalRaw = readNum(out.player, 'Spirit') ?? fallbackBd?.spirit.pool.final ?? null;
+          const spiritUnresRaw = readNum(out.player, 'SpiritUnreserved') ?? fallbackBd?.spirit.free ?? null;
+          const spiritReserved =
+            spiritTotalRaw !== null && spiritUnresRaw !== null
+              ? Math.max(0, Math.round(spiritTotalRaw - spiritUnresRaw))
+              : null;
+          const normalizedSpirit = fallbackBd
+            ? {
+                ...fallbackBd.spirit,
+                pool: { ...fallbackBd.spirit.pool, final: Math.round(spiritTotalRaw ?? fallbackBd.spirit.pool.final) },
+                reserved: spiritReserved ?? fallbackBd.spirit.reserved,
+                free: Math.round(spiritUnresRaw ?? fallbackBd.spirit.free),
+              }
+            : {
+                pool: { final: spiritTotalRaw !== null ? Math.round(spiritTotalRaw) : null },
+                reserved: spiritReserved,
+                free: spiritUnresRaw !== null ? Math.round(spiritUnresRaw) : null,
+              };
+          const buildResist = (
+            key: 'FireResist' | 'ColdResist' | 'LightningResist' | 'ChaosResist',
+            fallbackEntry: { rawPct: number; capPct: number; effectivePct: number; immune?: boolean } | null,
+          ) => {
+            const val = readNum(out.player, key);
+            if (val === null) return fallbackEntry;
+            const maxVal = readNum(out.player, `${key}Max`);
+            const overCap = readNum(out.player, `${key}OverCap`);
+            const capPct = Math.round(maxVal ?? fallbackEntry?.capPct ?? 75);
+            const effectivePct = Math.min(capPct, Math.round(val));
+            const rawPct = Math.round(val + (overCap !== null && overCap > 0 ? overCap : 0));
+            return {
+              ...(fallbackEntry ?? {}),
+              rawPct,
+              capPct,
+              effectivePct,
+              ...(key === 'ChaosResist' ? { immune: effectivePct >= 100 && (readNum(out.player, 'Life') ?? 2) <= 1 } : {}),
+            };
           };
-          const fireVal = readNum(out.player, 'FireResist');
-          const coldVal = readNum(out.player, 'ColdResist');
-          const lightVal = readNum(out.player, 'LightningResist');
-          const chaosVal = readNum(out.player, 'ChaosResist');
           const normalizedResistances = {
-            ...fallbackBd.resistances,
-            fire: fireVal !== null ? { ...fallbackBd.resistances.fire, rawPct: Math.round(fireVal), effectivePct: Math.min(fallbackBd.resistances.fire.capPct, Math.round(fireVal)) } : fallbackBd.resistances.fire,
-            cold: coldVal !== null ? { ...fallbackBd.resistances.cold, rawPct: Math.round(coldVal), effectivePct: Math.min(fallbackBd.resistances.cold.capPct, Math.round(coldVal)) } : fallbackBd.resistances.cold,
-            lightning: lightVal !== null ? { ...fallbackBd.resistances.lightning, rawPct: Math.round(lightVal), effectivePct: Math.min(fallbackBd.resistances.lightning.capPct, Math.round(lightVal)) } : fallbackBd.resistances.lightning,
-            chaos: chaosVal !== null ? { ...fallbackBd.resistances.chaos, rawPct: Math.round(chaosVal), effectivePct: Math.min(fallbackBd.resistances.chaos.capPct, Math.round(chaosVal)) } : fallbackBd.resistances.chaos,
+            ...(fallbackBd?.resistances ?? {}),
+            fire: buildResist('FireResist', fallbackBd?.resistances.fire ?? null),
+            cold: buildResist('ColdResist', fallbackBd?.resistances.cold ?? null),
+            lightning: buildResist('LightningResist', fallbackBd?.resistances.lightning ?? null),
+            chaos: buildResist('ChaosResist', fallbackBd?.resistances.chaos ?? null),
           };
+          const roundOrNull = (v: number | null) => (v !== null ? Math.round(v) : null);
           const normalizedPools = {
-            life: Math.round(readNum(out.player, 'Life') ?? fallbackBd.pools.life.final),
-            es: Math.round(readNum(out.player, 'EnergyShield') ?? fallbackBd.pools.es.final),
-            armour: Math.round(readNum(out.player, 'Armour') ?? fallbackBd.pools.armour.final),
-            evasion: Math.round(readNum(out.player, 'Evasion') ?? fallbackBd.pools.evasion.final),
+            life: roundOrNull(readNum(out.player, 'Life') ?? fallbackBd?.pools.life.final ?? null),
+            es: roundOrNull(readNum(out.player, 'EnergyShield') ?? fallbackBd?.pools.es.final ?? null),
+            armour: roundOrNull(readNum(out.player, 'Armour') ?? fallbackBd?.pools.armour.final ?? null),
+            evasion: roundOrNull(readNum(out.player, 'Evasion') ?? fallbackBd?.pools.evasion.final ?? null),
           };
           return {
             ok: true,
@@ -2172,7 +2200,12 @@ export async function executeAiToolAsync(
       | 'es';
     const limit = Math.max(1, Math.min(15, Math.round(Number(args.limit ?? 5) || 5)));
     const tree = store.pob2Bundle.tree;
-    const allocated = new Set(effectivePassiveNodeIds(base, activeGearSet(base)));
+    const allocated = new Set(base.allocatedNodeIds);
+    const pointUsage = calculatePassivePointUsage(tree, base);
+    const maxPathSteps =
+      pointUsage.ordinaryBudget !== null
+        ? Math.min(5, Math.max(0, pointUsage.ordinaryBudget - pointUsage.ordinarySpent))
+        : 5;
     const adj = new Map<string, string[]>();
     for (const [a, b] of tree.edges) {
       let listA = adj.get(a);
@@ -2188,7 +2221,7 @@ export async function executeAiToolAsync(
       }
       listB.push(a);
     }
-    // BFS outward from allocated nodes to gather up to 24 closest unallocated notables/keystones.
+    // BFS outward from shared-tree allocated nodes within verifiedPath's ordinary budget and 5-step cap.
     const dist = new Map<string, number>();
     const queue: string[] = [];
     for (const id of allocated) {
@@ -2201,7 +2234,7 @@ export async function executeAiToolAsync(
     for (let head = 0; head < queue.length && candidates.length < 24; head++) {
       const cur = queue[head];
       const d = dist.get(cur) ?? 0;
-      if (d >= 6) continue;
+      if (d >= maxPathSteps) continue;
       for (const nextId of adj.get(cur) ?? []) {
         if (dist.has(nextId)) continue;
         const nextNode = tree.nodes[nextId];
@@ -2442,6 +2475,7 @@ export async function executeAiToolAsync(
       const req = parseOptimizerRequestArgs(args, store);
       const market = await fetchUniqueMarketSnapshot(store.selectedLeague || 'Conquerors of Wraeclast', {
         divineExRate: req.divineExRate,
+        serverBaseUrl: store.serverUrl,
       });
       if (market.isLive) {
         req.uniquePriceExByName = { ...market.priceExByName, ...(req.uniquePriceExByName ?? {}) };
@@ -2585,6 +2619,7 @@ export async function executeAiToolAsync(
       const parsed = parseSynergyScanArgs(args, store);
       const market = await fetchUniqueMarketSnapshot(store.selectedLeague || 'Conquerors of Wraeclast', {
         divineExRate: parsed.divineExRate,
+        serverBaseUrl: store.serverUrl,
       });
       if (opts.signal?.aborted) {
         return { ok: false, labelKo, summaryKo: '사용자가 도구 실행을 취소했습니다.', data: { error: 'aborted' } };

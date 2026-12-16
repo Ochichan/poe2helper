@@ -716,7 +716,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             <select
               className="input"
               aria-label="리그 필터"
-              style={{ width: 'auto', fontSize: 12.5 }}
+              style={{ width: 'auto', maxWidth: '100%', fontSize: 12.5 }}
               value={leagueFilter}
               onChange={(e) => setLeagueFilter(e.target.value)}
             >
@@ -731,7 +731,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             <select
               className="input"
               aria-label="직업 필터"
-              style={{ width: 'auto', fontSize: 12.5 }}
+              style={{ width: 'auto', maxWidth: '100%', fontSize: 12.5 }}
               value={classFilter}
               onChange={(e) => setClassFilter(e.target.value)}
             >
@@ -746,7 +746,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             <select
               className="input"
               aria-label="예산 티어 필터"
-              style={{ width: 'auto', fontSize: 12.5 }}
+              style={{ width: 'auto', maxWidth: '100%', fontSize: 12.5 }}
               value={budgetFilter}
               onChange={(e) => setBudgetFilter(e.target.value as CommunityBudgetTier | 'all')}
             >
@@ -761,7 +761,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             <select
               className="input"
               aria-label="정렬 기준"
-              style={{ width: 'auto', fontSize: 12.5 }}
+              style={{ width: 'auto', maxWidth: '100%', fontSize: 12.5 }}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'popular' | 'newest' | 'views' | 'dps')}
             >
@@ -811,8 +811,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                   placeholder="핵심 메커닉이나 운영 팁을 적으세요"
                 />
               </label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <label className="calc-field" style={{ flex: 1 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <label className="calc-field" style={{ flex: '1 1 180px', minWidth: 0 }}>
                   태그 (쉼표 구분)
                   <input
                     className="input"
@@ -820,7 +820,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                     onChange={(e) => setPublishTagsDraft(e.target.value)}
                   />
                 </label>
-                <label className="calc-field">
+                <label className="calc-field" style={{ minWidth: 0 }}>
                   예산 티어
                   <select
                     className="input"
@@ -870,10 +870,10 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
             </div>
           </section>
 
-          <section className="panel">
-            <div className="panel-header">
+          <section className="panel" style={{ minWidth: 0, maxWidth: '100%' }}>
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
               <h3 className="panel-title">1클릭 공략 발행 패키지 (디시 · 인벤 · 유튜브)</h3>
-              <div style={{ display: 'flex', gap: 4 }}>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 {(['inven', 'dcinside', 'youtube'] as const).map((aud) => (
                   <button
                     key={aud}
@@ -896,8 +896,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                     aria-label="공략 발행 패키지 마크다운"
                     value={creatorPackage.markdown}
                   />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)', minWidth: 0, overflowWrap: 'anywhere' }}>
                       {creatorPackage.headline}
                     </span>
                     <button
@@ -920,16 +920,16 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
         </div>
       )}
 
-      <div className={selectedEntry ? 'two-col-split' : undefined}>
-        <section className="panel">
-          <div className="panel-header">
+      <div className={selectedEntry ? 'two-col-split' : undefined} style={{ minWidth: 0, maxWidth: '100%' }}>
+        <section className="panel" style={{ minWidth: 0, maxWidth: '100%' }}>
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
             <h3 className="panel-title">
               등록 목록 ({mergedEntries.length}건)
             </h3>
             {loadingServer && <span className="panel-hint">서버 동기화 중...</span>}
           </div>
 
-          <div>
+          <div style={{ minWidth: 0, maxWidth: '100%' }}>
             {mergedEntries.length === 0 ? (
               <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, display: 'grid', gap: 10, justifyItems: 'center' }}>
                 <span>조건에 맞는 커뮤니티 항목이 없습니다. 필터를 초기화해 보세요.</span>
@@ -948,13 +948,18 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                     key={entry.id}
                     className="step-row"
                     style={{
-                      gridTemplateColumns: '1fr auto',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
                       alignItems: 'center',
+                      gap: 10,
+                      minWidth: 0,
+                      maxWidth: '100%',
                       background: isSelected ? 'var(--gold-dim)' : undefined,
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 240px', minWidth: 0, maxWidth: '100%' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', minWidth: 0, maxWidth: '100%' }}>
                         <span className={`meta-chip ${entry.kind === 'build' ? 'meta-chip-gold' : entry.kind === 'regex' ? 'meta-chip-jade' : ''}`}>
                           {KIND_LABELS[entry.kind]}
                         </span>
@@ -966,15 +971,15 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                         )}
                         {entry.isCurated && <span className="tag tag-jade">1.0 큐레이션</span>}
                         {entry.forkedFromId && <span className="tag tag-quiet">포크</span>}
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                           {entry.authorName} · 조회 {entry.views}
                         </span>
                       </div>
 
-                      <div className="step-title">{entry.title}</div>
+                      <div className="step-title" style={{ overflowWrap: 'anywhere' }}>{entry.title}</div>
                       {goal && <small>{guideInfo(entry,goal).tier} · {guideInfo(entry,goal).reason} · {guideInfo(entry,goal).difficulty}</small>}
                       {entry.subtitle && (
-                        <div className="step-detail" style={{ marginTop: 0 }}>
+                        <div className="step-detail" style={{ marginTop: 0, overflowWrap: 'anywhere' }}>
                           {entry.subtitle}
                         </div>
                       )}
@@ -1007,8 +1012,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end', maxWidth: '100%' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
                           className={`btn btn-sm ${(entry.isCurated ? localVotes[entry.id] : serverVotedIds[entry.id]) ? 'btn-primary' : ''}`}
@@ -1028,7 +1033,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                           상세
                         </button>
                       </div>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         {entry.kind === 'build' && (
                           <button
                             type="button"
@@ -1057,7 +1062,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
         </section>
 
         {selectedEntry && (
-          <section className="panel">
+          <section className="panel" style={{ minWidth: 0, maxWidth: '100%' }}>
             <div className="panel-header">
               <h3 className="panel-title">{selectedEntry.title}</h3>
               <button type="button" className="btn btn-sm" onClick={() => setSelectedEntryId(null)}>

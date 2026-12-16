@@ -288,7 +288,7 @@ ${cleanOrigin ? `<meta property="og:url" content="${escapeHtml(shareUrl)}">` : '
         </button>
         ${guideJson ? `<button type="button" class="btn btn-jade" id="btn-download-build">.build 파일 다운로드</button>` : ''}
         <button type="button" class="btn" id="btn-copy-share-url" data-share-url="${escapeHtml(shareUrl)}">공유 링크 복사 (앱에서 붙여넣기)</button>
-        ${cleanOrigin ? `<a class="btn" href="${escapeHtml(`${cleanOrigin}/`)}">웹에서 열기</a>` : ''}
+        ${cleanOrigin ? `<a class="btn" href="${escapeHtml(`${cleanOrigin}/?share=${encodeURIComponent(String(share.id || ''))}`)}">웹에서 열기</a>` : ''}
         <span class="status-msg" id="copy-status" aria-live="polite"></span>
       </div>
     </section>

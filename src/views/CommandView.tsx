@@ -507,10 +507,10 @@ export function CommandView({ store }: CommandViewProps) {
                         </td>
                       </tr>
                     ) : (
-                      (showAllDispatchLedger ? store.ledger : store.ledger.slice(0, 7)).map((row) => {
+                      (showAllDispatchLedger ? store.ledger : store.ledger.slice(0, 7)).map((row, idx) => {
                         const net = row.goldReturned - row.goldSpent;
                         return (
-                          <tr key={row.id}>
+                          <tr key={`${row.id}-${idx}`}>
                             <td className="num nowrap">{row.timestamp}</td>
                             <td className="cell-strong nowrap">{row.commanderName}</td>
                             <td className="nowrap">

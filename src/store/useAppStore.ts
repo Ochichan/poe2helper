@@ -328,6 +328,8 @@ export function useAppStore() {
     saved,
     activeView,
     aiDrawerOpen,
+    logWatchActive,
+    isCompactHud,
     selectedBuild,
     aiProposalsRef,
     setOfficialBuildGuide,
@@ -422,7 +424,10 @@ export function useAppStore() {
   slicesRef.current = { market, playLedger, pob2 };
 
   const applyDatasetPayload = useCallback(
-    (rawPayload: Partial<DatasetPayload>, options?: { resetEmpty?: boolean; skipHydrationSuppress?: boolean }) => {
+    (
+      rawPayload: Partial<DatasetPayload>,
+      options?: { resetEmpty?: boolean; skipHydrationSuppress?: boolean; isLocalRestore?: boolean },
+    ) => {
       const { market: m, playLedger: pl, pob2: p2 } = slicesRef.current;
       const gen = ++hydratingGenRef.current;
       hydratingRef.current = !options?.skipHydrationSuppress;
@@ -444,7 +449,7 @@ export function useAppStore() {
         pl.campaignSessionsRef.current = p.campaignSessions;
         pl.setCampaignSessions(p.campaignSessions);
       }
-      if (Array.isArray(p.mapRuns)) pl.replaceMapRunsFromCloud(p.mapRuns);
+      if (Array.isArray(p.mapRuns)) pl.replaceMapRunsFromCloud(p.mapRuns, { isLocalRestore: options?.isLocalRestore });
       if (p.mapRunPlan && typeof p.mapRunPlan === 'object') pl.setMapRunPlan(p.mapRunPlan);
       if (Array.isArray(p.mapRunPlanPresets)) pl.setMapRunPlanPresets(p.mapRunPlanPresets);
       if (Array.isArray(p.deathLogs)) setDeathLogs(migrateDeathLogs(p.deathLogs));
@@ -465,8 +470,16 @@ export function useAppStore() {
         p2.pob2StateRef.current = p.pob2State;
         p2.setPob2State(p.pob2State);
       }
-      if (Array.isArray(p.savedBuilds)) p2.setSavedBuilds(p.savedBuilds);
-      if (typeof p.activeSavedBuildId === 'string') p2.setActiveSavedBuildId(p.activeSavedBuildId);
+      if (Array.isArray(p.savedBuilds)) {
+        p2.setSavedBuilds(p.savedBuilds);
+        const nextActiveId =
+          typeof p.activeSavedBuildId === 'string' && p.savedBuilds.some((b) => b.id === p.activeSavedBuildId)
+            ? p.activeSavedBuildId
+            : '';
+        p2.setActiveSavedBuildId(nextActiveId);
+      } else if (typeof p.activeSavedBuildId === 'string') {
+        p2.setActiveSavedBuildId(p.activeSavedBuildId);
+      }
       if (p.displayPrefs && typeof p.displayPrefs === 'object') {
         p2.setDisplayPrefs({ ...DEFAULT_DISPLAY_PREFS, ...p.displayPrefs });
       }
@@ -516,6 +529,7 @@ export function useAppStore() {
     characterLevel,
     pob2State: pob2.pob2State,
     pob2Bundle: pob2.pob2Bundle,
+    startupDefaultJsonRef: pob2.startupDefaultJsonRef,
     createBlankBuildInVault: pob2.createBlankBuildInVault,
     cheatNotes: playLedger.cheatNotes,
     setCampaignSteps: playLedger.setCampaignSteps,
@@ -590,7 +604,7 @@ export function useAppStore() {
     setPendingHideoutSec(0);
 
     if (backup) {
-      applyDatasetPayload(backup.payload, { skipHydrationSuppress: true });
+      applyDatasetPayload(backup.payload, { skipHydrationSuppress: true, isLocalRestore: true });
       playLedger.setWatchlist(backup.watchlist);
       if (!squad.squadUser) {
         squad.setSquadMembers(backup.squadMembers);
@@ -1067,7 +1081,7 @@ export function useAppStore() {
     loginSquad: squad.loginSquad,
     registerSquad: squad.registerSquad,
     logoutSquad: squad.logoutSquad,
-    squadSession: { refreshSquadData: squad.refreshSquadData },
+    squadSession: squad.squadSession,
     squadRoom: squad.squadRoom,
     createSquadRoom: squad.createSquadRoom,
     joinSquadRoom: squad.joinSquadRoom,

@@ -137,6 +137,7 @@ export function parsePoe2Filter(text: string, sourceLabel = '가져온 필터'):
       if (/^={3,}/.test(textBody)) {
         const sec = textBody.replace(/=/g, '').trim();
         if (sec) activeSection = sec;
+        continue;
       }
       if (current) {
         if (!current.labelKo || current.labelKo.startsWith('규칙 #')) {

@@ -21,7 +21,7 @@ export function shopIntent(text: string) {
 }
 
 export function runShopTool(args: Record<string, unknown>, store: AppStore): AiToolExecutionResult {
-  const { amount, currency = 'Ex', objective = 'balanced', slot, minEleResPct } = args;
+  const { amount, currency = 'Ex', objective = 'balanced', slot, minEleResPct, minChaosResPct } = args;
   const labelKo = 'AI 상점 구매 계획';
   const fail = (summaryKo: string) => ({ ok: false, labelKo, summaryKo, data: { error: summaryKo } });
   if (!store.pob2Bundle || !store.pob2Report) return fail('빌드 데이터를 불러온 뒤 다시 시도하세요.');
@@ -30,16 +30,47 @@ export function runShopTool(args: Record<string, unknown>, store: AppStore): AiT
   if (objective !== 'balanced' && objective !== 'dps' && objective !== 'ehp') return fail('구매 목표를 확인하세요.');
   if (minEleResPct !== undefined && (typeof minEleResPct !== 'number' || !Number.isFinite(minEleResPct)
     || minEleResPct < 0 || minEleResPct > 90)) return fail('최소 원소 저항은 0~90%로 입력하세요.');
+  if (minChaosResPct !== undefined && (typeof minChaosResPct !== 'number' || !Number.isFinite(minChaosResPct)
+    || minChaosResPct < -60 || minChaosResPct > 90)) return fail('최소 카오스 저항은 -60~90%로 입력하세요.');
   const pOut = store.pobPrecise?.view.outputs?.player;
+  const readNum = (k: string) => {
+    const v = pOut?.[k];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  const uncapped = (k: string) => {
+    const base = readNum(k);
+    if (base === null) return null;
+    const over = readNum(`${k}OverCap`);
+    return base + (over !== null && over > 0 ? over : 0);
+  };
   const nativeResists = pOut
     ? {
-        fireResPct: typeof pOut.FireResist === 'number' ? pOut.FireResist : null,
-        coldResPct: typeof pOut.ColdResist === 'number' ? pOut.ColdResist : null,
-        lightningResPct: typeof pOut.LightningResist === 'number' ? pOut.LightningResist : null,
-        chaosResPct: typeof pOut.ChaosResist === 'number' ? pOut.ChaosResist : null,
+        fireResPct: uncapped('FireResist'),
+        coldResPct: uncapped('ColdResist'),
+        lightningResPct: uncapped('LightningResist'),
+        chaosResPct: uncapped('ChaosResist'),
+        fireResCappedPct: readNum('FireResist'),
+        coldResCappedPct: readNum('ColdResist'),
+        lightningResCappedPct: readNum('LightningResist'),
+        chaosResCappedPct: readNum('ChaosResist'),
       }
     : null;
-  const plan = createShopPlan(store.pob2Bundle, store.pob2State, store.pob2Report, objective, minEleResPct, nativeResists);
+  const hasNativeResists = Boolean(
+    nativeResists &&
+      (nativeResists.fireResPct !== null ||
+        nativeResists.coldResPct !== null ||
+        nativeResists.lightningResPct !== null ||
+        nativeResists.chaosResPct !== null),
+  );
+  const plan = createShopPlan(
+    store.pob2Bundle,
+    store.pob2State,
+    store.pob2Report,
+    objective,
+    minEleResPct,
+    hasNativeResists ? nativeResists : null,
+    minChaosResPct,
+  );
   const budgets = slot ? [{ amount, currency } as const] : splitShopBudget({ amount, currency });
   const rows = plan.filter(row => slot === undefined ? !row.unique : row.slot === slot).slice(0, budgets.length);
   if (!rows.length) return fail('교체할 부위를 지정하세요. 고유 장비는 핵심 효과를 직접 확인해야 합니다.');
@@ -57,7 +88,9 @@ export function runShopTool(args: Record<string, unknown>, store: AppStore): AiT
     ...searches.map((row, i) => `${i + 1}. **${row.slotKo}** · ${row.reason}\n   ${row.minimums || '부위와 가격으로 검색'}`),
     store.pob2Report.calculation.completeDpsAvailable
       ? '각 부위를 하나씩 비운 간이 계산입니다. 함께 교체할 때는 장비 쇼핑의 장바구니에서 다시 비교하세요.'
-      : '1.0은 장비에 표시된 옵션 기준입니다. 캐릭터 최종 저항과 전체 DPS는 검증되지 않아 보장할 수 없습니다.',
+      : hasNativeResists
+        ? 'PoB2 1.0 정밀 엔진의 현재 저항(오버캡 포함)과 장착 옵션 기준으로 계산했습니다. 함께 교체할 때는 장비 쇼핑의 장바구니에서 다시 검증하세요.'
+        : '1.0은 장비에 표시된 옵션 기준입니다. 캐릭터 최종 저항과 전체 DPS는 검증되지 않아 보장할 수 없습니다.',
   ].join('\n\n');
   return { ok: true, labelKo, summaryKo, data: { searches, summaryKo },
     a2uiEnvelopes: [{ protocolVersion: '1.0', agent_to_renderer: {

@@ -26,7 +26,7 @@ const WEAPON_CLASS_MAP: ReadonlyArray<{ re: RegExp; filterClass: string; labelKo
   { re: /\bspear|장창|투창|미늘창|(?:^|\s)창(?:\s|$)/i, filterClass: 'Spears', labelKo: '창' },
   { re: /\bdagger|단검|비수/i, filterClass: 'Daggers', labelKo: '단검' },
   { re: /greatsword|two[- ]?hand(?:ed)?\s*sword|claymore|bastard\s*sword|양손\s*검|대검/i, filterClass: 'Two Hand Swords', labelKo: '양손 검' },
-  { re: /(?<!great)sword|rapier|sabre|cutlass|한손\s*검|레이피어|(?<!단)(?<!대)검/i, filterClass: 'One Hand Swords', labelKo: '한손 검' },
+  { re: /(?<!great)sword|rapier|sabre|cutlass|한손\s*검|레이피어|(?<!단)(?<!대)검(?![은붉투])/i, filterClass: 'One Hand Swords', labelKo: '한손 검' },
   { re: /two[- ]?hand(?:ed)?\s*mace|greathammer|greatclub|maul|warhammer|양손\s*철퇴|양손\s*망치|대형\s*망치|대형\s*철퇴/i, filterClass: 'Two Hand Maces', labelKo: '양손 철퇴' },
   { re: /\bmace|hammer|club|철퇴|망치|곤봉/i, filterClass: 'One Hand Maces', labelKo: '한손 철퇴' },
   { re: /greataxe|two[- ]?hand(?:ed)?\s*axe|halberd|양손\s*도끼|대형\s*도끼/i, filterClass: 'Two Hand Axes', labelKo: '양손 도끼' },
@@ -58,13 +58,13 @@ function matchWeaponSlot(slotText: string): { filterClass: string; labelKo: stri
 }
 
 export function detectBuildWeaponClasses(state: Pob2BuildState): Array<{ filterClass: string; labelKo: string }> {
-  const slotTexts = [
-    [state.gear.weapon?.baseType, state.gear.weapon?.nameKo].filter(Boolean).join(' '),
-    [state.gear.offhand?.baseType, state.gear.offhand?.nameKo].filter(Boolean).join(' '),
-  ];
+  const slots = [state.gear.weapon, state.gear.offhand];
   const found: Array<{ filterClass: string; labelKo: string }> = [];
-  for (const slotText of slotTexts) {
-    const match = matchWeaponSlot(slotText);
+  for (const slot of slots) {
+    if (!slot) continue;
+    const match =
+      (slot.baseType ? matchWeaponSlot(slot.baseType) : null) ??
+      (slot.nameKo ? matchWeaponSlot(slot.nameKo) : null);
     if (match && !found.some((f) => f.filterClass === match.filterClass)) {
       found.push(match);
     }

@@ -68,9 +68,13 @@ function localizeGuideSlot(slot: string): string {
   return GUIDE_SLOT_KO[slot] ?? slot;
 }
 
+const VAULT_FULL_ERROR =
+  '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.';
+
 function throwOutcomeError(outcome: Extract<ImportOutcome, { ok: false }>): never {
-  const err = new Error(outcome.error) as Error & { requiresAuth?: boolean };
+  const err = new Error(outcome.error) as Error & { requiresAuth?: boolean; cancelled?: boolean };
   if (outcome.requiresAuth) err.requiresAuth = true;
+  if (outcome.cancelled) err.cancelled = true;
   throw err;
 }
 
@@ -170,7 +174,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
     try {
       await action(task.signal);
     } catch (e) {
-      if (!task.signal.aborted) {
+      const wasCancelled =
+        typeof e === 'object' && e !== null && (e as { cancelled?: unknown }).cancelled === true;
+      if (!task.signal.aborted && !wasCancelled) {
         setError(e instanceof Error ? e.message : '가이드를 읽지 못했습니다.');
         setErrorRequiresAuth(isGuideAuthRequiredError(e));
         if (label === '링크 읽는 중') {
@@ -235,6 +241,8 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           if (signal.aborted) return;
           const outcome = await universalImporter.runImport(candidateLink, undefined, { disallowLootFilter: true });
           if (outcome.ok) return;
+          if (outcome.cancelled) return;
+          if (outcome.error === VAULT_FULL_ERROR) throwOutcomeError(outcome);
         }
       }
       const parsedGuide = await readGuideWithData(source, currentVersion);
@@ -322,15 +330,19 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
         if (signal.aborted) return;
         const converted = buildStateFromOfficialBuild(tolerant.guide, bundle);
         if (store.isDemoDataActive) store.clearDemoData();
-        onEdit(tolerant.guide);
         if (converted.isGuideOnly) {
+          onEdit(tolerant.guide);
           store.pushToast(
             'jade',
             `육성 가이드 .build 열기 완료 · ${tolerant.guide.name}`,
             `${converted.intervalCount}개 레벨 구간 가이드를 편집기에 불러왔습니다.`,
           );
         } else {
-          store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          const slotId = store.createBlankBuildInVault(converted.state.buildName, converted.state);
+          if (!slotId) {
+            throw new Error(VAULT_FULL_ERROR);
+          }
+          onEdit(tolerant.guide);
           store.pushToast(
             'jade',
             `.build 파일 바로 불러오기 완료 · ${tolerant.guide.name}`,
@@ -338,6 +350,9 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
           );
         }
         return;
+      }
+      if (ext === 'build') {
+        throw new Error('이 .build 파일에서 빌드 구성을 찾지 못했습니다. 올바른 JSON 형식인지 확인해 주세요.');
       }
       const parsedGuide = await readGuideWithData(text, currentVersion);
       if (signal.aborted) return;
@@ -555,8 +570,13 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                   type="button"
                   className="btn btn-primary btn-sm"
                   onClick={() => {
-                    if (url.trim()) stashPendingAuthImport(url.trim());
-                    store.setAuthModalOpen(true);
+                    void (async () => {
+                      if (url.trim()) stashPendingAuthImport(url.trim());
+                      if (store.squadUser) {
+                        await store.logoutSquad();
+                      }
+                      store.setAuthModalOpen(true);
+                    })();
                   }}
                 >
                   {store.squadToken ? '다시 로그인하고 바로 가져오기' : '파티 로그인하고 바로 가져오기'}
@@ -749,12 +769,18 @@ export function BuildGuideImportPanel({ store, onEdit }: Props) {
                   const state = workstationFromGuide(guide, stage.id, classId, guideBundle);
                   const output = asOfficial();
                   if (store.isDemoDataActive) store.clearDemoData();
-                  if (output) onEdit(output);
                   if (state) {
                     const withWs = urlHints?.weaponSet ? { ...state, activeWeaponSet: urlHints.weaponSet } : state;
-                    if (store.createBlankBuildInVault(withWs.buildName, withWs)) {
-                      store.setBuildSubTab('tree');
+                    const slotId = store.createBlankBuildInVault(withWs.buildName, withWs);
+                    if (!slotId) {
+                      setError(VAULT_FULL_ERROR);
+                      setErrorRequiresAuth(false);
+                      return;
                     }
+                    if (output) onEdit(output);
+                    store.setBuildSubTab('tree');
+                  } else if (output) {
+                    onEdit(output);
                   }
                 }}
               >

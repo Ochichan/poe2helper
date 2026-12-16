@@ -3,6 +3,7 @@ import { Loader2, RotateCcw, Search } from 'lucide-react';
 import { POB_CONFIG_TOOLTIP_KO, pobChoiceKo, pobConfigLabelKo, pobSectionKo } from '../../data/pobLabelsKo';
 import type { AppStore } from '../../store/useAppStore';
 import type { PobConfigOption, PobScalar } from '../../types/pobPrecise';
+import { isImeComposing } from '../../utils/ime';
 import { usePobQuery } from './usePobQuery';
 
 interface Props {
@@ -10,6 +11,8 @@ interface Props {
 }
 
 type ConfigValue = number | boolean | string | null;
+const RESET_SENTINEL = Symbol('pobConfigReset');
+type OptimisticConfigValue = ConfigValue | typeof RESET_SENTINEL;
 
 function currentValue(option: PobConfigOption): PobScalar {
   return option.value ?? option.default ?? null;
@@ -23,28 +26,40 @@ function tooltipOf(option: PobConfigOption): string | undefined {
 function OptionControl({
   option,
   overrideValue,
+  optimisticValue,
   hasOverride,
   labelKo,
   onChange,
 }: {
   option: PobConfigOption;
   overrideValue?: ConfigValue;
+  optimisticValue?: OptimisticConfigValue;
   hasOverride: boolean;
   labelKo: string;
   onChange: (value: ConfigValue) => void;
 }) {
-  const value: PobScalar =
-    hasOverride && overrideValue !== undefined && overrideValue !== null
+  const isResetPending = optimisticValue === RESET_SENTINEL;
+  const value: PobScalar = isResetPending
+    ? (option.default ?? null)
+    : hasOverride && overrideValue !== undefined && overrideValue !== null
       ? overrideValue
-      : currentValue(option);
+      : optimisticValue !== undefined && optimisticValue !== null
+        ? optimisticValue
+        : currentValue(option);
   const allowZero = option.type === 'countAllowZero' || option.type === 'integer' || option.type === 'float';
   const externalDraft = useMemo(() => {
     if (option.type === 'text') return typeof value === 'string' ? value : '';
+    if (isResetPending) {
+      if (typeof option.default === 'number' && (allowZero || option.default !== 0)) {
+        return String(option.default);
+      }
+      return '';
+    }
     if (typeof value === 'number' && (allowZero || value !== 0 || option.value !== null || hasOverride)) {
       return String(value);
     }
     return '';
-  }, [option.type, option.value, value, allowZero, hasOverride]);
+  }, [option.type, option.value, option.default, value, allowZero, hasOverride, isResetPending]);
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState(externalDraft);
 
@@ -78,7 +93,7 @@ function OptionControl({
         value={index < 0 ? 0 : index}
         onChange={(e) => {
           const picked = option.list?.[Number(e.target.value)];
-          if (picked) onChange(picked.val as ConfigValue);
+          if (picked && picked.val !== value) onChange(picked.val as ConfigValue);
         }}
       >
         {option.list.map((entry, i) => (
@@ -97,11 +112,24 @@ function OptionControl({
         style={{ width: 160 }}
         value={draft}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={() => {
+          setFocused(false);
+          if (draft === externalDraft) return;
+          const next = draft === '' ? null : draft;
+          if (next === null && !hasOverride) return;
+          onChange(next);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !isImeComposing(e)) {
+            e.currentTarget.blur();
+          }
+        }}
         onChange={(e) => {
           const next = e.target.value;
           setDraft(next);
-          onChange(next === '' ? null : next);
+          if (next !== '' && next !== externalDraft) {
+            onChange(next);
+          }
         }}
       />
     );
@@ -110,8 +138,11 @@ function OptionControl({
   const commitNumeric = (raw: string, isBlur: boolean) => {
     const cleaned = raw.replace(/,/g, '').trim();
     if (cleaned === '') {
-      onChange(null);
-      if (isBlur) setDraft('');
+      if (!isBlur) return;
+      if (hasOverride || externalDraft !== '') {
+        onChange(null);
+      }
+      setDraft('');
       return;
     }
     if (cleaned === '-' || cleaned === '.' || cleaned === '-.' || (!isBlur && cleaned.endsWith('.'))) {
@@ -123,9 +154,15 @@ function OptionControl({
       if (isBlur) setDraft(externalDraft);
       return;
     }
+    if (!isBlur && nonNegative && parsed < 0) {
+      return;
+    }
     let normalized = option.type === 'float' ? parsed : Math.trunc(parsed);
     if (nonNegative && normalized < 0) normalized = 0;
-    onChange(normalized);
+    const isUnchanged = normalized === value && String(normalized) === externalDraft;
+    if (!isUnchanged) {
+      onChange(normalized);
+    }
     if (isBlur) setDraft(String(normalized));
   };
   return (
@@ -139,7 +176,13 @@ function OptionControl({
       onFocus={() => setFocused(true)}
       onBlur={() => {
         setFocused(false);
+        if (draft === externalDraft) return;
         commitNumeric(draft, true);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !isImeComposing(e)) {
+          e.currentTarget.blur();
+        }
       }}
       onChange={(e) => {
         const text = e.target.value;
@@ -154,12 +197,17 @@ export function PobConfigPanel({ store }: Props) {
   const precise = store.pobPrecise;
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
+  const [optimistic, setOptimistic] = useState<Record<string, OptimisticConfigValue>>({});
   const overrides = useMemo(() => store.pob2State.pobConfig ?? {}, [store.pob2State.pobConfig]);
   const overrideCount = Object.keys(overrides).length;
 
   const query = usePobQuery<PobConfigOption[]>(precise, showAll ? 'all' : 'relevant', (call) =>
     call<PobConfigOption[]>('configOptions', { showAll }),
   );
+
+  useEffect(() => {
+    setOptimistic({});
+  }, [query.data]);
 
   const needle = search.trim().toLowerCase();
   const sections = useMemo(() => {
@@ -183,6 +231,7 @@ export function PobConfigPanel({ store }: Props) {
   // A value the player sets is kept even when it equals the PoB2 default, because the app's own
   // settings can also feed this option and the player's choice has to win. The reset button removes it.
   const setValue = (option: PobConfigOption, value: ConfigValue) => {
+    setOptimistic((prev) => ({ ...prev, [option.var]: value === null ? RESET_SENTINEL : value }));
     store.setPobConfigValues({ [option.var]: value });
   };
 
@@ -226,7 +275,14 @@ export function PobConfigPanel({ store }: Props) {
             type="button"
             className="btn btn-ghost btn-sm"
             disabled={overrideCount === 0}
-            onClick={() => store.setPobConfigValues(Object.fromEntries(Object.keys(overrides).map((key) => [key, null])))}
+            onClick={() => {
+              const keys = Object.keys(overrides);
+              setOptimistic((prev) => ({
+                ...prev,
+                ...Object.fromEntries(keys.map((key) => [key, RESET_SENTINEL])),
+              }));
+              store.setPobConfigValues(Object.fromEntries(keys.map((key) => [key, null])));
+            }}
           >
             <RotateCcw size={12} /> 바꾼 값 모두 되돌리기
           </button>
@@ -260,7 +316,10 @@ export function PobConfigPanel({ store }: Props) {
                             className="pobx-config-reset"
                             aria-label={`${labelKo} 기본값으로`}
                             title="기본값으로"
-                            onClick={() => store.setPobConfigValues({ [option.var]: null })}
+                            onClick={() => {
+                              setOptimistic((prev) => ({ ...prev, [option.var]: RESET_SENTINEL }));
+                              store.setPobConfigValues({ [option.var]: null });
+                            }}
                           >
                             <RotateCcw size={11} />
                           </button>
@@ -269,6 +328,7 @@ export function PobConfigPanel({ store }: Props) {
                           option={option}
                           hasOverride={changed}
                           overrideValue={changed ? overrides[option.var] : undefined}
+                          optimisticValue={optimistic[option.var]}
                           labelKo={labelKo}
                           onChange={(value) => setValue(option, value)}
                         />

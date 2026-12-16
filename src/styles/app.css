@@ -109,6 +109,12 @@
   min-width: 0;
 }
 
+.nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .nav-item.active .nav-icon {
   color: var(--gold);
 }
@@ -293,8 +299,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 11px;
+  min-height: 30px;
+  padding: 4px 11px;
   border-radius: var(--radius-md);
   font-size: 12.5px;
   font-weight: 600;
@@ -317,8 +323,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 4px 10px;
   border-radius: var(--radius-md);
   font-size: 12.5px;
   font-weight: 600;
@@ -501,8 +507,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 13px;
+  min-height: 34px;
+  padding: 5px 13px;
   border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 600;
@@ -609,8 +615,8 @@
 }
 
 .btn-sm {
-  height: 30px;
-  padding: 0 11px;
+  min-height: 30px;
+  padding: 4px 11px;
   font-size: 12.5px;
 }
 
@@ -676,8 +682,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 8px;
+  min-height: 22px;
+  padding: 2px 8px;
   border-radius: 5px;
   font-size: 12px;
   font-weight: 600;
@@ -713,8 +719,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 8px;
+  min-height: 22px;
+  padding: 2px 8px;
   border-radius: 5px;
   font-size: 12px;
   font-weight: 600;
@@ -735,8 +741,10 @@
 
 .underline-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  gap: 4px 18px;
+  max-width: 100%;
 }
 
 .underline-tab {
@@ -1375,11 +1383,15 @@
 
 .step-row {
   display: grid;
-  grid-template-columns: 22px 1fr auto;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: start;
   padding: 13px 18px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.step-row > * {
+  min-width: 0;
 }
 
 .step-row:last-child {
@@ -1584,8 +1596,12 @@
 }
 
 .filter-chip {
-  height: 30px;
-  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px;
   border-radius: var(--radius-md);
   font-size: 12.5px;
   font-weight: 600;
@@ -2795,7 +2811,7 @@
   }
 }
 
-@media (min-width: 1221px) and (max-width: 1480px) {
+@media (min-width: 1361px) and (max-width: 1480px) {
   .app-topbar {
     gap: 10px;
   }
@@ -2815,7 +2831,19 @@
   }
 }
 
-@media (min-width: 901px) and (max-width: 1220px) {
+@media (min-width: 901px) and (max-width: 1420px) {
+  :root[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot),
+  .app-shell[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label) > span:not(.status-dot) {
+    display: none;
+  }
+
+  :root[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label),
+  .app-shell[data-font-scale='large'] .topbar-btn-quiet:not(.keep-label) {
+    padding-inline: 8px;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1360px) {
   .app-topbar {
     gap: 8px;
   }
@@ -2948,12 +2976,13 @@
 
   .topbar-telemetry > .telemetry-divider,
   .topbar-telemetry > .telemetry-pill.num,
-  .topbar-actions > .telemetry-divider {
+  .topbar-actions > .telemetry-divider,
+  .topbar-dataset-wrap {
     display: none;
   }
 
   .topbar-import-btn {
-    padding: 0 7px;
+    padding: 4px 7px;
   }
 
   .topbar-import-btn > span {
@@ -2961,7 +2990,7 @@
   }
 
   .update-pill-btn {
-    padding: 0 6px;
+    padding: 4px 6px;
     gap: 3px;
   }
 
@@ -2973,12 +3002,12 @@
   }
 
   .topbar-btn-quiet {
-    padding: 0 6px;
+    padding: 4px 6px;
     min-height: 36px;
   }
 
   .topbar-btn-quiet.keep-label {
-    padding: 0 6px;
+    padding: 4px 6px;
     gap: 3px;
     font-size: 11px;
   }
@@ -3014,6 +3043,55 @@
 
   .view-container :is(.input, .select) {
     min-width: 0;
+    max-width: 100%;
+  }
+
+  .quiet-toolbar > *,
+  .panel-body > :not(.data-table) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .panel-body .tag,
+  .panel-body .meta-chip,
+  .step-row .tag,
+  .step-row .meta-chip {
+    white-space: normal;
+    max-width: 100%;
+    height: auto;
+    min-height: 22px;
+    padding-block: 3px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .step-row {
+    grid-template-columns: 22px minmax(0, 1fr);
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .step-row[style*='grid-template-columns'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .step-row > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .step-row:has(> .step-checkbox) > :nth-child(3) {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+
+  .step-row[style*='grid-template-columns'] > :last-child {
+    align-items: flex-start !important;
+    flex-wrap: wrap;
+  }
+
+  .step-row > :last-child > div {
+    flex-wrap: wrap;
     max-width: 100%;
   }
 
@@ -3108,6 +3186,22 @@
 .app-shell[data-font-scale='compact'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .segmented-btn, .data-table td, .data-table th, .panel-body, .sub-card, .pobx-modal-body),
 .app-shell[data-font-scale='large'] :is(.nav-item, .btn, .input, .select, .textarea, .underline-tab, .segmented-btn, .data-table td, .data-table th, .panel-body, .sub-card, .pobx-modal-body) {
   font-size: calc(13px * var(--font-scale));
+}
+
+@media (min-width: 901px) and (max-width: 1199px) {
+  :root[data-font-scale='compact'] .app-shell,
+  .app-shell[data-font-scale='compact'],
+  :root[data-font-scale='large'] .app-shell,
+  .app-shell[data-font-scale='large'] {
+    --rail-width: clamp(176px, calc(186px * var(--font-scale)), 208px);
+  }
+
+  :root[data-font-scale='compact'] .nav-item,
+  :root[data-font-scale='large'] .nav-item,
+  .app-shell[data-font-scale='compact'] .nav-item,
+  .app-shell[data-font-scale='large'] .nav-item {
+    font-size: calc(12.5px * var(--font-scale));
+  }
 }
 
 :root[data-font-scale='compact'] .btn-sm,
@@ -6758,6 +6852,7 @@ summary.pobx-notice-title {
   align-items: center;
   text-align: center;
   gap: 10px;
+  pointer-events: auto;
 }
 
 .dropzone-box {

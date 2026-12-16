@@ -728,6 +728,25 @@ async fn bounded_response_text(resp: reqwest::Response) -> Result<String, String
     bounded_response_text_with_limit(resp, MAX_TRADE_API_RESPONSE_BYTES, "2 MiB").await
 }
 
+fn decode_response_bytes(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    String::from_utf8_lossy(slice).into_owned()
+}
+
 async fn bounded_response_text_with_limit(
     mut resp: reqwest::Response,
     limit: usize,
@@ -745,7 +764,7 @@ async fn bounded_response_text_with_limit(
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(decode_response_bytes(&bytes))
 }
 
 fn is_locale_segment(seg: &str) -> bool {
@@ -1113,7 +1132,7 @@ fn guide_url(input: &str) -> Option<url::Url> {
         "inven.co.kr" | "m.inven.co.kr" => (
             first_lower == "board"
                 && second_lower.as_deref() == Some("poe2")
-                && segments.len() >= 3,
+                && segments.len() >= 4,
             false,
         ),
         "pathofexile.com" | "poe.kakaogames.com" => (
@@ -1167,7 +1186,7 @@ fn canonical_mobalytics_fallback(target: &url::Url) -> Option<url::Url> {
 
 fn guide_client() -> Result<reqwest::Client, String> {
     let policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= 3 {
+        if attempt.previous().len() > 3 {
             attempt.stop()
         } else if guide_url(attempt.url().as_str()).is_some() {
             attempt.follow()
@@ -1844,9 +1863,22 @@ mod guide_tests {
             &format!("https://gist.githubusercontent.com/-baduser/{gist_id}/raw"),
             "https://gist.github.com/waggle/not-a-hex-gist-id",
             "https://pathofexile2.com/community/post/not-digits",
+            "https://m.inven.co.kr/board/poe2/6211",
         ] {
             assert!(guide_url(invalid).is_none(), "{invalid}");
         }
+        assert_eq!(
+            super::decode_response_bytes(&[0xFF, 0xFE, b'A', 0x00, b'B', 0x00]),
+            "AB"
+        );
+        assert_eq!(
+            super::decode_response_bytes(&[0xFE, 0xFF, 0x00, b'A', 0x00, b'B']),
+            "AB"
+        );
+        assert_eq!(
+            super::decode_response_bytes(&[0xEF, 0xBB, 0xBF, b'O', b'K']),
+            "OK"
+        );
         assert!(super::pick_existing_dir([std::path::PathBuf::from(
             "/nonexistent-poe2-dir-check"
         )])

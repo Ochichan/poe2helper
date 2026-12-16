@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, BarChart3, Check, Coins, FileText, ShieldCheck, Sparkles, TrendingUp } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { currentResults } from '../engine/calculationEvidence';
 import { parseDumpLootText } from '../engine/dumpLootParser';
 import { buildAmortizedMapCost, parseWaystoneOrTablet } from '../engine/waystoneTabletParser';
-import { computeMapRunAnalytics, saveMapRunsToVault } from '../engine/mapRunAnalytics';
+import { computeMapRunAnalytics } from '../engine/mapRunAnalytics';
 import { formatDuration } from '../engine/telemetryEngine';
 
 interface MapProfitDashboardProps {
@@ -29,13 +29,6 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
     () => computeMapRunAnalytics(store.mapRuns, { divineExRate }),
     [store.mapRuns, divineExRate],
   );
-
-  // Sync map runs into IndexedDB vault asynchronously whenever real (non-demo) mapRuns changes
-  useEffect(() => {
-    if (!store.isDemoDataActive && store.mapRuns.length > 0) {
-      void saveMapRunsToVault(store.mapRuns).catch(() => undefined);
-    }
-  }, [store.mapRuns, store.isDemoDataActive]);
 
   const dumpPreview = useMemo(
     () => (dumpText.trim() ? parseDumpLootText(dumpText, store.marketRates, store.uniqueMarketSnapshot ?? undefined) : null),
@@ -130,7 +123,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
       </div>
 
       <div className="panel-body" style={{ display: 'grid', gap: 14 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 165px), 1fr))', gap: 10 }}>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">안정 수익 (잭팟 제외)</div>
             <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: analytics.trimmedExPerHour < 0 ? 'var(--crimson)' : 'var(--jade)' }}>
@@ -231,8 +224,8 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 12 }}>
-          <div className="sub-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: 12 }}>
+          <div className="sub-card" style={{ padding: 12, display: 'grid', gap: 8, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               <FileText size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
               경로석 · 석판 붙여넣기 정산 (위험 감지 & 분할 상각)
@@ -299,7 +292,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             )}
           </div>
 
-          <div className="sub-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+          <div className="sub-card" style={{ padding: 12, display: 'grid', gap: 8, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>
               <Coins size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
               덤프 루트 일괄 붙여넣기 정산 (Ctrl+C 다중 블록 / 텍스트)

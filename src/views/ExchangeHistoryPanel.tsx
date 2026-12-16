@@ -17,6 +17,7 @@ import {
   type ServerArchivedItemEntry,
 } from '../services/marketHistory';
 import { isTauriRuntime } from '../services/nativeBridge';
+import { hasConfiguredSquadServer } from '../services/serverReachability';
 import type { AppStore } from '../store/useAppStore';
 import { MarketHistoryChart } from '../components/MarketHistoryChart';
 
@@ -52,24 +53,6 @@ function browserUtcOffset() {
   return `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
 }
 
-const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
-
-function isUnconfiguredDefaultLocalServer(serverUrl: string | undefined): boolean {
-  if (!serverUrl) return true;
-  if (typeof window === 'undefined') return false;
-  const clean = serverUrl.trim().replace(/\/+$/, '');
-  if (!clean) return true;
-  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
-  const origin = window.location.origin.replace(/\/+$/, '');
-  if (origin === clean) return false;
-  try {
-    if (window.localStorage.getItem('wraeclast_server_url')) return false;
-  } catch {
-    // Restricted storage -> treat as unconfigured default
-  }
-  return true;
-}
-
 export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPanelProps) {
   const [hour, setHour] = useState(previousUtcHour);
   const [retry, setRetry] = useState(0);
@@ -88,7 +71,8 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
   const desktop = isTauriRuntime();
   const archiveServerUrl = store.serverUrl;
   const canAutoArchiveFetch = Boolean(
-    archiveServerUrl && (desktop || store.squadToken || !isUnconfiguredDefaultLocalServer(archiveServerUrl)),
+    archiveServerUrl &&
+      (store.squadToken || hasConfiguredSquadServer(archiveServerUrl, store.isDesktop ?? desktop)),
   );
 
   useEffect(() => {
@@ -106,7 +90,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
     setServerArchivedItems([]);
     setServerArchiveCount(0);
     setServerSyncError('');
-    if (!archiveServerUrl || (!canAutoArchiveFetch && serverSyncSeq === 0)) return;
+    if (!canAutoArchiveFetch) return;
     let active = true;
     void fetchServerArchivedItems(archiveServerUrl, league)
       .then((items) => {
@@ -220,7 +204,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   // Merge long-term hourly history from GET /api/market/history for the selected item & window.
   useEffect(() => {
-    if (!archiveServerUrl || !activeHistoryItemId || (!canAutoArchiveFetch && serverSyncSeq === 0)) return;
+    if (!canAutoArchiveFetch || !activeHistoryItemId) return;
     let active = true;
     setServerSyncing(true);
     setServerSyncError('');
@@ -243,7 +227,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         if (active) setServerSyncing(false);
       });
     return () => { active = false; };
-  }, [archiveServerUrl, league, activeHistoryItemId, historyWindow, serverSyncSeq]);
+  }, [archiveServerUrl, league, activeHistoryItemId, historyWindow, serverSyncSeq, canAutoArchiveFetch]);
   const historySeries = useMemo(() => selectMarketHistory(history, {
     league,
     itemId: activeHistoryItemId,
@@ -257,7 +241,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
   return (
     <section className="panel" aria-label="GGG 화폐 거래 시간별 이력">
-      <div className="panel-header" style={{ padding: '10px 16px', alignItems: 'flex-start' }}>
+      <div className="panel-header" style={{ padding: '10px 16px', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h2 className="panel-title">화폐 시세 시간별 이력</h2>
           <div className="panel-hint" style={{ marginTop: 3 }}>
@@ -271,7 +255,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
 
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="quiet-toolbar" style={{ padding: 0 }}>
-          <label className="calc-field" style={{ minWidth: 270 }}>
+          <label className="calc-field" style={{ minWidth: 'min(100%, 270px)', maxWidth: '100%' }}>
             조회 시간 (정시 단위)
             <input
               className="input num"
@@ -399,7 +383,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
         )}
 
         <section aria-label="로컬 가격 이력" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="panel-header" style={{ padding: 0 }}>
+          <div className="panel-header" style={{ padding: 0, flexWrap: 'wrap', gap: 8 }}>
             <div>
               <h3 className="panel-title">가격 추이 기록 (내 PC · 서버 이력)</h3>
               <span className="panel-hint">
@@ -413,8 +397,12 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={!archiveServerUrl || serverSyncing}
-                title={!archiveServerUrl ? '서버 주소가 연결되지 않았습니다.' : '서버 장기 시세 이력 새로고침'}
+                disabled={!canAutoArchiveFetch || serverSyncing}
+                title={
+                  !canAutoArchiveFetch
+                    ? '연결된 파티·아카이브 서버가 없어 장기 이력을 동기화할 수 없습니다. 상단 [서버 로그인]에서 서버 주소를 설정하세요.'
+                    : '서버 장기 시세 이력 새로고침'
+                }
                 onClick={() => setServerSyncSeq((v) => v + 1)}
               >
                 <RefreshCw size={12} className={serverSyncing ? 'spin' : undefined} /> {serverSyncing ? '동기화 중…' : '서버 이력 동기화'}
@@ -424,7 +412,7 @@ export function ExchangeHistoryPanel({ store, leagueLabel }: ExchangeHistoryPane
           </div>
           {serverSyncError && <div role="alert" className="panel-hint" style={{ color: '#f08080' }}>{serverSyncError}</div>}
           <div className="quiet-toolbar" style={{ padding: 0 }}>
-            <select className="select" aria-label="가격 이력 품목" value={activeHistoryItemId}
+            <select className="select" style={{ maxWidth: '100%', minWidth: 0 }} aria-label="가격 이력 품목" value={activeHistoryItemId}
               onChange={(event) => setHistoryItemId(event.target.value)}>
               {historyItems.length === 0 && <option value="">아직 저장된 관측 없음</option>}
               {historyItems.map((item) => <option key={item.itemId} value={item.itemId}>

@@ -229,7 +229,7 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
         parsed.pathname.startsWith('/trade2/') ||
         parsed.pathname === '/account' ||
         parsed.pathname.startsWith('/account/') ||
-        /^\/community\/post\/\d+$/.test(parsed.pathname))
+        /^\/community\/post\/\d+\/?$/.test(parsed.pathname))
     ) {
       return true;
     }

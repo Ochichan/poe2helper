@@ -78,9 +78,10 @@ export function lootItemTotalEx(item: MapRunLoot): number {
   if (typeof item.soldTotalEx === 'number' && Number.isFinite(item.soldTotalEx)) {
     return Math.max(0, item.soldTotalEx);
   }
+  if (!Number.isFinite(item.quantity) || item.quantity <= 0) return 0;
   const unit = item.currentUnitPriceEx ?? item.snapshotUnitPriceEx ?? 0;
   if (!Number.isFinite(unit) || unit <= 0) return 0;
-  return Number((unit * Math.max(1, item.quantity)).toFixed(2));
+  return Number((unit * Math.max(0, item.quantity)).toFixed(2));
 }
 
 export function computeMapRunAnalytics(
@@ -118,11 +119,13 @@ export function computeMapRunAnalytics(
     for (const loot of rec.loot ?? []) {
       const val = lootItemTotalEx(loot);
       runRaw += val;
+      if (val <= 0) continue;
       // Separate single high-value drops / stacks whose unit value >= jackpotThresholdEx (e.g. >= 1 Div tink)
-      const unitVal = loot.quantity > 0 ? val / loot.quantity : val;
+      const qty = Number.isFinite(loot.quantity) && loot.quantity > 0 ? loot.quantity : 0;
+      const unitVal = qty > 0 ? val / qty : val;
       if (unitVal >= jackpotThresholdEx) {
         runJackpot += val;
-        jackpotDropCount += loot.quantity;
+        jackpotDropCount += qty > 0 ? qty : 1;
         jackpotItems.push({ name: loot.name, totalEx: val });
       }
     }

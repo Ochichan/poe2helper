@@ -16,11 +16,13 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   const drawerRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
+  const focusInsideRef = useRef(false);
   useDismiss(open, () => store.setAiDrawerOpen(false), null, { respectModal: true });
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       wasOpenRef.current = true;
+      focusInsideRef.current = true;
       openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const raf = window.requestAnimationFrame(() => {
         const container = drawerRef.current;
@@ -31,16 +33,40 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
           container.querySelector<HTMLElement>('button:not([disabled])');
         if (preferred) preferred.focus();
         else container.focus();
+        focusInsideRef.current = true;
       });
-      return () => window.cancelAnimationFrame(raf);
+      const onFocusIn = (event: FocusEvent) => {
+        const container = drawerRef.current;
+        const node = event.target;
+        focusInsideRef.current = Boolean(container && node instanceof Node && container.contains(node));
+      };
+      const onPointerDown = (event: PointerEvent) => {
+        const container = drawerRef.current;
+        const node = event.target;
+        if (!(container && node instanceof Node && container.contains(node))) {
+          focusInsideRef.current = false;
+        }
+      };
+      document.addEventListener('focusin', onFocusIn);
+      document.addEventListener('pointerdown', onPointerDown, true);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        document.removeEventListener('focusin', onFocusIn);
+        document.removeEventListener('pointerdown', onPointerDown, true);
+      };
     }
     if (!open && wasOpenRef.current) {
       wasOpenRef.current = false;
       const opener = openerRef.current;
       openerRef.current = null;
-      if (opener && opener.isConnected) {
+      const active = document.activeElement;
+      const container = drawerRef.current;
+      const stillInsideOrReset =
+        active === null || active === document.body || (container !== null && container.contains(active));
+      if (focusInsideRef.current && stillInsideOrReset && opener && opener.isConnected) {
         opener.focus();
       }
+      focusInsideRef.current = false;
     }
   }, [open]);
 
@@ -88,6 +114,7 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
               title="AI 빌드 코치 전체 화면으로 열기"
               aria-label="AI 전체 탭으로 열기"
               onClick={() => {
+                focusInsideRef.current = false;
                 store.setAiDrawerOpen(false);
                 store.setActiveView('ai');
               }}
@@ -135,6 +162,7 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
               className="btn btn-sm"
               title="빌드 비교 탭에서 모든 AI 제안을 표로 비교합니다"
               onClick={() => {
+                focusInsideRef.current = false;
                 store.setBuildSubTab('compare');
                 store.setActiveView('build');
                 store.setAiDrawerOpen(false);

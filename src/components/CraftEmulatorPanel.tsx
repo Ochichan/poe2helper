@@ -259,8 +259,35 @@ export function CraftEmulatorPanel({
 
   const essences = useMemo(() => availableEssences(db, base), [db, base]);
   const activeEssenceId = essences.some((e) => e.id === essenceId) ? essenceId : (essences[0]?.id ?? '');
+  const activeEssence = useMemo(
+    () => essences.find((e) => e.id === activeEssenceId) ?? null,
+    [essences, activeEssenceId],
+  );
   const markable = item.mods.filter((m) => !m.fractured);
   const activeMarkedId = markable.some((m) => m.modId === markedModId) ? markedModId : (markable[0]?.modId ?? '');
+
+  const essenceDisabledReason = useMemo(() => {
+    if (item.corrupted) return '타락한 아이템에는 사용할 수 없습니다.';
+    if (!activeEssence) return '이 베이스에 사용할 수 있는 에센스가 없습니다.';
+    const isRareEssence =
+      activeEssence.nameEn.startsWith('Perfect ') || activeEssence.id.includes('CorruptedEssence');
+    const requiredRarity = isRareEssence ? 'Rare' : 'Magic';
+    if (item.rarity !== requiredRarity) {
+      return isRareEssence
+        ? '완벽한·타락 에센스는 희귀(노란색) 아이템에만 사용할 수 있습니다.'
+        : '일반·상급 에센스는 마법(파란색) 아이템에만 사용할 수 있습니다.';
+    }
+    return null;
+  }, [item.corrupted, item.rarity, activeEssence]);
+
+  const forgemarkDisabledReason = useMemo(() => {
+    if (item.corrupted) return '타락한 아이템에는 사용할 수 없습니다.';
+    if (item.rarity !== 'Rare') return '각인 재련은 희귀(노란색) 아이템에만 사용할 수 있습니다.';
+    if (item.mods.some((m) => m.fractured)) return '이미 분열 고정된 옵션이 있는 아이템은 각인 재련할 수 없습니다.';
+    if (item.ilvl > 64) return '기본 각인 재료는 아이템 레벨 64 이하에서만 사용할 수 있습니다.';
+    if (!activeMarkedId) return '교체할 옵션을 먼저 선택해 주세요.';
+    return null;
+  }, [item.corrupted, item.rarity, item.mods, item.ilvl, activeMarkedId]);
 
   const modInfoMap = useMemo(
     () =>
@@ -404,7 +431,9 @@ export function CraftEmulatorPanel({
             {base.nameKo ?? base.nameEn} <small>iLv {ilvl} · {RARITY_KO[item.rarity]}</small>
           </h3>
           {base.probabilityModel === 'pob2-level-model' && (
-            <span className="tag tag-gold">{CRAFT_PROVENANCE_BADGE_KO}</span>
+            <span className="tag tag-gold" style={{ whiteSpace: 'normal', maxWidth: '100%', lineHeight: 1.35 }}>
+              {CRAFT_PROVENANCE_BADGE_KO}
+            </span>
           )}
         </div>
 
@@ -485,8 +514,8 @@ export function CraftEmulatorPanel({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={!activeEssenceId || item.corrupted}
-                  title={item.corrupted ? '타락한 아이템에는 사용할 수 없습니다.' : undefined}
+                  disabled={Boolean(essenceDisabledReason)}
+                  title={essenceDisabledReason ?? '선택한 에센스 적용'}
                   onClick={() => applyOrb('essence')}
                 >
                   에센스 적용
@@ -501,7 +530,7 @@ export function CraftEmulatorPanel({
                   <select
                     className="select"
                     aria-label="각인 재련 옵션"
-                    disabled={item.corrupted}
+                    disabled={item.corrupted || item.rarity !== 'Rare' || item.mods.some((m) => m.fractured) || item.ilvl > 64}
                     value={activeMarkedId}
                     onChange={(e) => setMarkedModId(e.target.value)}
                   >
@@ -516,8 +545,8 @@ export function CraftEmulatorPanel({
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={!activeMarkedId || item.corrupted}
-                  title={item.corrupted ? '타락한 아이템에는 사용할 수 없습니다.' : undefined}
+                  disabled={Boolean(forgemarkDisabledReason)}
+                  title={forgemarkDisabledReason ?? '선택한 옵션을 각인 재련으로 교체'}
                   onClick={() => applyOrb('forgemark')}
                 >
                   각인 재련

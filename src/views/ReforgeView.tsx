@@ -405,7 +405,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
               <select
                 className="select"
                 aria-label="샘플 아이템 선택"
-                defaultValue=""
+                value=""
                 onChange={(e) => {
                   const found = SAMPLE_CLIPBOARD_ITEMS.find((s) => s.id === e.target.value);
                   if (found) store.ingestClipboardItem(found.text);
@@ -932,7 +932,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                   <span className="panel-hint num">1 디바 = {divineRate ?? '—'} 엑잘</span>
                 </div>
                 <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 8 }}>
                     <label className="calc-field">
                       기준 품목
                       <select
@@ -961,7 +961,7 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </label>
                   </div>
 
-                  <div className="metric-strip" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                  <div className="metric-strip" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))' }}>
                     <div className="metric-cell">
                       <span className="kpi-label">엑잘티드 환산</span>
                       <span className="kpi-value" style={{ fontSize: 19 }}>

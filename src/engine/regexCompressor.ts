@@ -14,10 +14,65 @@ function defaultTokenOf(option: RegexOption, lang: 'ko' | 'en'): string {
   return lang === 'ko' ? (option.tokenKo ?? option.token) : option.token;
 }
 
+const REGEX_META_RE = /[.*+?^${}()|[\]\\]/;
+
+const TOOLTIP_BOILERPLATE_EN: readonly string[] = [
+  'item', 'items', 'level', 'relic', 'relics', 'increased', 'reduced', 'more', 'less',
+  'cannot', 'has', 'have', 'monsters', 'monster', 'rare', 'magic', 'normal', 'unique',
+  'rarity', 'area', 'map', 'maps', 'players', 'damage', 'chance', 'found', 'quantity',
+  'honour', 'spirit', 'speed', 'resistance', 'resistances', 'skills', 'skill',
+  'to', 'of', 'in', 'the', 'and', 'all', 'for', 'on', 'with', 'are', 'is', 'an', 'at',
+];
+
+const TOOLTIP_BOILERPLATE_KO: readonly string[] = [
+  '아이템', '지도', '은혜', '불가', '몬스터', '증가', '감소', '감폭', '증폭',
+  '회복', '확률', '유물', '희귀', '마법', '일반', '고유', '지역', '플레이어',
+  '피해', '레벨', '효과', '획득', '속성', '저항', '속도', '스킬', '수량', '추가',
+  '명예', '최대', '모든', '정신력', '없음',
+];
+
+const TOOLTIP_BOILERPLATE_EN_SET = new Set(TOOLTIP_BOILERPLATE_EN);
+const TOOLTIP_BOILERPLATE_KO_SET = new Set(TOOLTIP_BOILERPLATE_KO);
+const NEGATION_RE_EN = /\b(?:cannot|less|reduced|zero)\b/i;
+const NEGATION_RE_KO = /불가|없음|감폭|감소/;
+
+function isOnlyBoilerplate(sub: string, lang: 'ko' | 'en'): boolean {
+  const words = sub.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const set = lang === 'ko' ? TOOLTIP_BOILERPLATE_KO_SET : TOOLTIP_BOILERPLATE_EN_SET;
+  return words.every((word) => {
+    if (set.has(word)) return true;
+    if (lang === 'ko') {
+      const stem = word.replace(/(?:의|에|이|가|을|를|은|는|도|와|과|로|으로)$/, '');
+      if (stem && set.has(stem)) return true;
+    }
+    return false;
+  });
+}
+
+function isWordSafeCandidate(target: string, start: number, len: number, lang: 'ko' | 'en'): boolean {
+  const sub = target.slice(start, start + len);
+  // Skip leading/trailing spaces, digits, punctuation, or pure numbers.
+  if (/^\s|\s$|\d|[%+\-:.,'"\\/]/.test(sub)) return false;
+  // Candidate must start on a word boundary inside the curated fallback token.
+  if (start > 0 && target[start - 1] !== ' ') return false;
+  // Avoid cutting right after a space with a 1-char trailing stub (e.g. "to l", "스킬 레").
+  if (/\s\S$/.test(sub)) return false;
+  if (lang === 'ko') {
+    const end = start + len;
+    if (end < target.length && target[end] !== ' ') return false;
+    if (!/[가-힣]{3,}/.test(sub.replace(/\s+/g, ''))) return false;
+  } else {
+    if (!/[a-z]{3,}/.test(sub.replace(/\s+/g, ''))) return false;
+  }
+  return true;
+}
+
 /**
- * Finds the shortest literal substring of `option`'s sample text that matches `option`
- * and collides with ZERO unselected options in the same mode (poe2.re-style compression).
- * Falls back to the option's curated token when shorter or when regex alternation is required.
+ * Finds the shortest safe literal substring within `option`'s curated fallback token
+ * (`tokenKo`/`token`) that collides with ZERO unselected/opposite-kind options and
+ * ZERO common PoE 2 tooltip/header boilerplate words.
+ * Never mines sample-specific words from `sampleKo`/`sampleEn`.
  */
 export function computeMinimalDistinguishingToken(
   option: RegexOption,
@@ -25,22 +80,31 @@ export function computeMinimalDistinguishingToken(
   lang: 'ko' | 'en',
 ): string {
   const fallback = defaultTokenOf(option, lang);
-  // Multi-branch regexes (e.g. `bow|sbo|spear`, `출혈|중독`) represent multiple variants; keep intact.
-  if (/[|[\]()]/.test(fallback)) return fallback;
+  // Preserve any curated regex token containing regex metacharacters intact.
+  if (REGEX_META_RE.test(fallback)) return fallback;
 
-  const target = sampleTextOf(option, lang).toLowerCase();
-  const negatives = unselectedCorpus.map((other) => sampleTextOf(other, lang).toLowerCase());
-  const minLen = lang === 'ko' ? 2 : 3;
+  const target = fallback.toLowerCase();
+  const boilerplate = lang === 'ko' ? TOOLTIP_BOILERPLATE_KO : TOOLTIP_BOILERPLATE_EN;
+  const negatives: string[] = [...boilerplate];
+  for (const other of unselectedCorpus) {
+    negatives.push(sampleTextOf(other, lang).toLowerCase());
+    negatives.push(defaultTokenOf(other, lang).toLowerCase());
+  }
+
+  const minLen = lang === 'ko' ? 3 : 4;
   const maxLen = Math.min(fallback.length - 1, 14);
   if (maxLen < minLen) return fallback;
 
+  const requiresNegation = lang === 'ko' ? NEGATION_RE_KO.test(target) : NEGATION_RE_EN.test(target);
+
   for (let len = minLen; len <= maxLen; len += 1) {
     for (let start = 0; start <= target.length - len; start += 1) {
+      if (!isWordSafeCandidate(target, start, len, lang)) continue;
       const sub = target.slice(start, start + len);
-      // Skip leading/trailing spaces, digits, punctuation, or pure numbers.
-      if (/^\s|\s$|\d|[%+\-:.,'"\\/]/.test(sub)) continue;
-      if (lang === 'en' && !/[a-z]{2,}/.test(sub)) continue;
-      if (lang === 'ko' && !/[가-힣]{2,}/.test(sub)) continue;
+      if (requiresNegation && !(lang === 'ko' ? NEGATION_RE_KO.test(sub) : NEGATION_RE_EN.test(sub))) {
+        continue;
+      }
+      if (isOnlyBoilerplate(sub, lang)) continue;
       const escaped = escapeLiteral(sub);
       if (escaped.length >= fallback.length) continue;
       const collides = negatives.some((neg) => neg.includes(sub));
@@ -61,7 +125,11 @@ export function compressOptionTokens(
   const unselected = REGEX_OPTIONS.filter((o) => o.mode === mode && !selectedIds.has(o.id));
   const result = new Map<string, string>();
   for (const option of selectedOptions) {
-    result.set(option.id, computeMinimalDistinguishingToken(option, unselected, lang));
+    const oppositeKindSelected = selectedOptions.filter((o) => o.kind !== option.kind);
+    result.set(
+      option.id,
+      computeMinimalDistinguishingToken(option, [...unselected, ...oppositeKindSelected], lang),
+    );
   }
   return result;
 }

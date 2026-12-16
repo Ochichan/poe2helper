@@ -359,6 +359,7 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         && parsed
             .path()
             .strip_prefix("/community/post/")
+            .map(|rest| rest.strip_suffix('/').unwrap_or(rest))
             .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
     let trade_search = poe2_official_host
         && (parsed.path() == "/trade"
@@ -687,9 +688,13 @@ mod tests {
         assert!(validate_external_url("https://chatgpt.com/settings/usage").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/683").is_ok());
         assert!(validate_external_url("https://pathofexile2.com/community/post/1420").is_ok());
+        assert!(validate_external_url("https://pathofexile2.com/community/post/1420/").is_ok());
+        assert!(validate_external_url("https://pathofexile2.com/community/post/1420//").is_err());
+        assert!(validate_external_url("https://pathofexile2.com/community/post/").is_err());
         assert!(validate_external_url("https://pathofexile2.com/trade").is_ok());
         assert!(validate_external_url("https://poe2.kakaogames.com/trade").is_ok());
         assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278").is_ok());
+        assert!(validate_external_url("https://poe2.kakaogames.com/community/post/1278/").is_ok());
         assert!(validate_external_url("https://raiddex.com/poe2").is_ok());
         assert!(validate_external_url("https://data.exiledata.dev/poe2").is_ok());
         assert!(validate_external_url("https://karuipolska.pl/poe2").is_ok());

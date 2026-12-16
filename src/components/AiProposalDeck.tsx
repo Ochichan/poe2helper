@@ -265,7 +265,12 @@ export function AiProposalCard({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            onClick={() => store.applyAiProposal(proposal.id)}
+            onClick={() => {
+              const res = store.applyAiProposal(proposal.id);
+              if (!res.ok) {
+                store.pushToast('crimson', 'AI 제안 적용 실패', res.errorKo ?? '제안을 적용할 수 없습니다.');
+              }
+            }}
           >
             <Check size={11} />
             적용
@@ -275,7 +280,12 @@ export function AiProposalCard({
           <button
             type="button"
             className="btn btn-sm btn-primary"
-            onClick={() => store.rebaseAiProposal(proposal.id)}
+            onClick={async () => {
+              const res = await store.rebaseAiProposal(proposal.id);
+              if (!res.ok) {
+                store.pushToast('crimson', 'AI 제안 재계산 실패', res.errorKo ?? '제안을 재계산할 수 없습니다.');
+              }
+            }}
           >
             <RefreshCw size={11} />
             현재 빌드로 재계산
@@ -632,7 +642,12 @@ export function AiProposalCompareMatrix({
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"
-                            onClick={() => store.applyAiProposal(proposal.id)}
+                            onClick={() => {
+                              const res = store.applyAiProposal(proposal.id);
+                              if (!res.ok) {
+                                store.pushToast('crimson', 'AI 제안 적용 실패', res.errorKo ?? '제안을 적용할 수 없습니다.');
+                              }
+                            }}
                           >
                             <Check size={11} />
                             적용
@@ -642,7 +657,12 @@ export function AiProposalCompareMatrix({
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"
-                            onClick={() => store.rebaseAiProposal(proposal.id)}
+                            onClick={async () => {
+                              const res = await store.rebaseAiProposal(proposal.id);
+                              if (!res.ok) {
+                                store.pushToast('crimson', 'AI 제안 재계산 실패', res.errorKo ?? '제안을 재계산할 수 없습니다.');
+                              }
+                            }}
                           >
                             <RefreshCw size={11} />
                             재계산

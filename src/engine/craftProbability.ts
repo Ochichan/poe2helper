@@ -11,6 +11,7 @@ import {
   resolveCraftModWeight,
   resolveEssenceChoices,
   specialCraftBase,
+  supportedCraftAction,
 } from './craftSimEngine';
 
 export type DeterministicCraftMethod =
@@ -88,15 +89,16 @@ export interface ReverseCraftTargetResult {
 
 function stripModTrailingTag(line: string): string {
   return line
-    .replace(/\s*\((?:fractured|crafted|augmented|unmet|분열됨|제작됨|강화됨)\)\s*$/i, '')
+    .replace(/(?:\s*\((?:fractured|crafted|augmented|unmet|local|분열됨|제작됨|강화됨|특정)\))+\s*$/i, '')
     .trim();
 }
 
 function craftLineShape(line: string): string {
   return stripModTrailingTag(line)
     .toLowerCase()
-    .replace(/[+-]?\([^)]*\)/g, '#')
+    .replace(/[+-]?\(-?\d+(?:\.\d+)?\s*(?:-|~|–|to)\s*-?\d+(?:\.\d+)?\)/g, '#')
     .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
+    .replace(/\+#/g, '#')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -115,8 +117,7 @@ function extractNumericRangesFromTemplate(templateLine: string): Array<[number, 
     } else if (match[3] !== undefined) {
       const n = Number(match[3]);
       if (Number.isFinite(n)) {
-        const abs = Math.abs(n);
-        ranges.push([Math.min(n, abs), Math.max(n, abs)]);
+        ranges.push([n, n]);
       }
     }
   }
@@ -521,6 +522,28 @@ function resolveSelectedEssence(
   return matching ?? essences[0] ?? null;
 }
 
+export function isSupportedDeterministicCraftMethod(
+  base: CraftBase,
+  method: DeterministicCraftMethod,
+): boolean {
+  if (base.probabilityModel === 'unavailable') return false;
+  switch (method) {
+    case 'transmute_augment':
+      return supportedCraftAction(base, 'transmute') && supportedCraftAction(base, 'augment');
+    case 'chaos':
+      return supportedCraftAction(base, 'chaos');
+    case 'exalt':
+      return supportedCraftAction(base, 'exalt');
+    case 'regal':
+      return supportedCraftAction(base, 'regal');
+    case 'essence':
+      return !specialCraftBase(base) && supportedCraftAction(base, 'essence');
+    case 'omen_prefix':
+    case 'omen_suffix':
+      return !specialCraftBase(base) && supportedCraftAction(base, 'exalt');
+  }
+}
+
 export function calculateDeterministicCraftOdds(
   db: CraftDb,
   input: DeterministicCraftOddsInput,
@@ -538,6 +561,12 @@ export function calculateDeterministicCraftOdds(
   } = input;
 
   const { base, maxPoolIds, limit, targetMods } = resolveValidatedContext(db, baseId, ilvl, targetModIds);
+  if (!isSupportedDeterministicCraftMethod(base, method)) {
+    throw new Error('선택한 베이스에서 지원하지 않는 제작 방식입니다.');
+  }
+  if (specialCraftBase(base) && tier !== 'normal') {
+    throw new Error('특수 베이스(플라스크·부적·주얼·경로석)에서는 상급/완벽한 화폐 등급을 지원하지 않습니다.');
+  }
   const floor = currencyFloor(method, tier);
   const hasExactPool = Boolean(base.poolModIds);
 
@@ -783,12 +812,18 @@ export function findOptimalCraftIlvl(
   targetModIds: readonly string[],
   options: FindOptimalIlvlOptions = {},
 ): OptimalIlvlAdvice {
-  const method = options.method ?? 'chaos';
   const tier = options.tier ?? 'normal';
   const matchTierOrBetter = options.matchTierOrBetter ?? false;
-  const floor = currencyFloor(method, tier);
 
   const { base, maxPoolIds, targetMods } = resolveValidatedContext(db, baseId, 100, targetModIds);
+  const method = options.method ?? (affixesPerSide(base) === 1 ? 'transmute_augment' : 'chaos');
+  if (!isSupportedDeterministicCraftMethod(base, method)) {
+    throw new Error('선택한 베이스에서 지원하지 않는 제작 방식입니다.');
+  }
+  if (specialCraftBase(base) && tier !== 'normal') {
+    throw new Error('특수 베이스(플라스크·부적·주얼·경로석)에서는 상급/완벽한 화폐 등급을 지원하지 않습니다.');
+  }
+  const floor = currencyFloor(method, tier);
   const selectedEssence =
     method === 'essence' ? resolveSelectedEssence(db, base, options.essenceId, targetMods) : null;
   const essenceModIdSet = new Set(

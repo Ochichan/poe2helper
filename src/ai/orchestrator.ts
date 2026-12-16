@@ -4,6 +4,7 @@ import {
   findAllocatedNodesInRadius,
   findShortestPassivePath,
 } from '../engine/pob2Engine';
+import { liveDivineRate } from '../engine/shopPlan';
 import { classifyDroppedOrPastedInput } from '../engine/universalImport';
 import { runAiStreamRequest } from '../services/aiBridge';
 import type { AppStore } from '../store/useAppStore';
@@ -221,7 +222,25 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   const wantsListingSearch = /매물/.test(q) && /조합|시뮬|최적|비교|추천/.test(q)
     && /저장|수집|후보|비교함|모아\s*둔|모은|담아\s*둔|담은/.test(q);
   const quotedEx = q.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:ex(?:alted)?\b|엑잘)/i);
-  const budgetEx = quotedEx ? Number(quotedEx[1].replaceAll(',', '')) : undefined;
+  const quotedDiv = quotedEx
+    ? null
+    : q.match(/(?<!환율\s*)(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(?:div(?:ine)?(?![a-z])|디바인|디바(?=$|[\s,.?!~]|로|에|짜리|정도|이하|까지|만|쯤|씩)|신성한\s*오브)/i);
+  const explicitRate = q.match(/환율\s*1\s*div\s*=\s*([\d.]+)\s*ex(?:\s|$|·)/i);
+  const activeDivineRate = (() => {
+    if (explicitRate) {
+      const parsedRate = Number(explicitRate[1]);
+      if (Number.isFinite(parsedRate) && parsedRate > 0) return parsedRate;
+    }
+    const live = liveDivineRate(store.marketRates, store.selectedLeague);
+    if (live !== null) return live;
+    const itemRate = store.marketRates?.items?.find((item) => item.id === 'divine')?.priceEx;
+    return typeof itemRate === 'number' && Number.isFinite(itemRate) && itemRate > 0 ? itemRate : null;
+  })();
+  const budgetEx = quotedEx
+    ? Number(quotedEx[1].replaceAll(',', ''))
+    : quotedDiv && activeDivineRate !== null
+      ? Number((Number(quotedDiv[1].replaceAll(',', '')) * activeDivineRate).toFixed(2))
+      : undefined;
   async function explainDeaths() {
     const deathRes = await runTool('search_poe2_knowledge', { topic: 'deaths' });
     const bdRes = await runTool('get_calcs_breakdown', { section: 'defense' });
@@ -838,12 +857,13 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const chosenDefense = defenseMatch?.[1]?.trim() || '균형 방어';
     const budgetEx = Math.max(10, Math.min(5000, Number(budgetMatch?.[1] ?? 80) || 80));
 
-    const metric: 'dps' | 'ehp' | 'life' | 'es' = /에너지\s*보호막|ci|es/i.test(chosenDefense)
-      ? 'es'
-      : /생명력|방어도|룬\s*수호/i.test(chosenDefense)
-        ? 'ehp'
-        : /보스|고속\s*맵핑/i.test(chosenGoal)
-          ? 'dps'
+    const isOffenseGoal = /피나클\s*보스|고속\s*맵핑/.test(chosenGoal);
+    const metric: 'dps' | 'ehp' | 'life' | 'es' = isOffenseGoal
+      ? 'dps'
+      : /에너지\s*보호막|ci|es/i.test(chosenDefense)
+        ? 'es'
+        : /생명력|방어도|룬\s*수호/i.test(chosenDefense)
+          ? 'ehp'
           : 'ehp';
     const tradeObjective: 'balanced' | 'dps' | 'ehp' =
       metric === 'dps' ? 'dps' : /밸런스/i.test(chosenGoal) ? 'balanced' : 'ehp';
@@ -1082,23 +1102,34 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
     if (!isTsComplete) {
       const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
-      const precise = (bdRes.data as { pob2Precise?: { spirit?: number | null; spiritUnreserved?: number | null } })?.pob2Precise;
-      const pOut = store.pobPrecise?.view.outputs?.player;
-      const totalSpirit = precise?.spirit ?? (typeof pOut?.Spirit === 'number' ? pOut.Spirit : null);
-      const freeSpirit = precise?.spiritUnreserved ?? (typeof pOut?.SpiritUnreserved === 'number' ? pOut.SpiritUnreserved : null);
+      const bdData = bdRes.data as {
+        pob2Precise?: { spirit?: number | null; spiritUnreserved?: number | null };
+        player?: Record<string, unknown>;
+      } | undefined;
+      const precise = bdData?.pob2Precise;
+      const pOut = bdData?.player ?? store.pobPrecise?.view.outputs?.player;
+      const totalSpirit =
+        precise?.spirit ?? (typeof pOut?.Spirit === 'number' && Number.isFinite(pOut.Spirit) ? pOut.Spirit : null);
+      const freeSpirit =
+        precise?.spiritUnreserved ??
+        (typeof pOut?.SpiritUnreserved === 'number' && Number.isFinite(pOut.SpiritUnreserved)
+          ? pOut.SpiritUnreserved
+          : null);
       const reservedSpirit =
         totalSpirit !== null && freeSpirit !== null ? Math.max(0, Math.round(totalSpirit - freeSpirit)) : null;
       const spiritLine =
         totalSpirit !== null && freeSpirit !== null
           ? `총 **${Math.round(totalSpirit)}** · 점유 **${reservedSpirit}** · 잔여 **${Math.round(freeSpirit)}** (PoB2 정밀 실측)`
-          : bdRes.summaryKo;
+          : 'PoB2 정밀 계산 대기/오류 상태여서 저항·정신력을 아직 확인하지 못했습니다.';
       const shortage = freeSpirit !== null && freeSpirit < 0;
       markdown = [
         `**1.0 정신력(Spirit) 점검 (${store.pob2State.buildName})**`,
         `- **현재 정신력 현황:** ${spiritLine}`,
-        shortage
-          ? `- **주의:** 잔여 정신력이 **${Math.round(freeSpirit!)}**로 부족합니다. **[내 빌드 > 스킬]**에서 우선순위가 낮은 정신력 버프를 끄거나, 갑옷·목걸이·셉터의 \`+정신력\` 옵션을 보강하세요.`
-          : '- 현재 잔여 정신력이 확보되어 있습니다. 추가 오라·버프를 켤 때는 **[내 빌드 > 스킬]**에서 활성화하면 PoB2 정밀 수치가 즉시 갱신됩니다.',
+        freeSpirit === null
+          ? '- **안내:** PoB2 정밀 계산 대기/오류 상태여서 저항·정신력을 아직 확인하지 못했습니다. 계산 완료 후 다시 질문하거나 **[내 빌드 > 스킬]**에서 정신력 점유를 확인해 주세요.'
+          : shortage
+            ? `- **주의:** 잔여 정신력이 **${Math.round(freeSpirit)}**로 부족합니다. **[내 빌드 > 스킬]**에서 우선순위가 낮은 정신력 버프를 끄거나, 갑옷·목걸이·셉터의 \`+정신력\` 옵션을 보강하세요.`
+            : '- 현재 잔여 정신력이 확보되어 있습니다. 추가 오라·버프를 켤 때는 **[내 빌드 > 스킬]**에서 활성화하면 PoB2 정밀 수치가 즉시 갱신됩니다.',
         '- 1막·3막 캠페인 영구 정신력 보상을 모두 챙겼는지 **[캠페인 · 맵핑 · 사망]** 탭에서도 확인해 보세요.',
       ].join('\n');
     } else {
@@ -1671,7 +1702,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const pob = store.pob2State;
 
     if (!isTsComplete) {
-      const precise = (bdRes.data as {
+      const bdData = bdRes.data as {
         pob2Precise?: {
           fireResist?: number | null;
           coldResist?: number | null;
@@ -1682,13 +1713,21 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           totalEhp?: number | null;
           physMaxHit?: number | null;
         };
-      })?.pob2Precise;
-      const pOut = store.pobPrecise?.view.outputs?.player;
-      const fire = precise?.fireResist ?? (typeof pOut?.FireResist === 'number' ? pOut.FireResist : null);
-      const cold = precise?.coldResist ?? (typeof pOut?.ColdResist === 'number' ? pOut.ColdResist : null);
-      const light = precise?.lightningResist ?? (typeof pOut?.LightningResist === 'number' ? pOut.LightningResist : null);
-      const chaos = precise?.chaosResist ?? (typeof pOut?.ChaosResist === 'number' ? pOut.ChaosResist : null);
-      const life = precise?.life ?? (typeof pOut?.Life === 'number' ? pOut.Life : null);
+        player?: Record<string, unknown>;
+      } | undefined;
+      const precise = bdData?.pob2Precise;
+      const pOut = bdData?.player ?? store.pobPrecise?.view.outputs?.player;
+      const readRes = (preciseVal: number | null | undefined, playerKey: string): number | null => {
+        if (typeof preciseVal === 'number' && Number.isFinite(preciseVal)) return preciseVal;
+        const raw = pOut?.[playerKey];
+        return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+      };
+      const fire = readRes(precise?.fireResist, 'FireResist');
+      const cold = readRes(precise?.coldResist, 'ColdResist');
+      const light = readRes(precise?.lightningResist, 'LightningResist');
+      const chaos = readRes(precise?.chaosResist, 'ChaosResist');
+      const life = readRes(precise?.life, 'Life');
+      const hasRes = fire !== null || cold !== null || light !== null;
       const isCI = life !== null && life <= 1 && (chaos ?? 0) >= 100;
 
       const gapsKo: string[] = [];
@@ -1756,16 +1795,20 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       }
 
       const resistSummary =
-        fire !== null || cold !== null || light !== null || chaos !== null
+        hasRes || chaos !== null
           ? `화염 ${fire !== null ? `${Math.round(fire)}%` : '—'} / 냉기 ${cold !== null ? `${Math.round(cold)}%` : '—'} / 번개 ${light !== null ? `${Math.round(light)}%` : '—'} / 카오스 ${isCI ? '면역(CI)' : chaos !== null ? `${Math.round(chaos)}%` : '—'}`
           : null;
 
       markdown = [
-        `현재 빌드(**${pob.buildName}**, ${bdRes.summaryKo})의 **1.0 PoB2 정밀 방어·저항**을 진단했습니다.`,
+        hasRes
+          ? `현재 빌드(**${pob.buildName}**, ${bdRes.summaryKo})의 **1.0 PoB2 정밀 방어·저항**을 진단했습니다.`
+          : `현재 빌드(**${pob.buildName}**)는 **PoB2 정밀 계산 대기/오류 상태여서 저항·정신력을 아직 확인하지 못했습니다.** (${bdRes.summaryKo})`,
         resistSummary ? `- **현재 저항(PoB2 실측):** ${resistSummary}` : '',
-        gapsKo.length > 0
-          ? `- **우선 보강 구멍:** ${gapsKo.join(' · ')} → 좌측 **[장비 쇼핑]**에서 저항 유지 조건으로 교체 매물을 바로 찾을 수 있습니다.`
-          : '- **저항 점검:** 주요 원소 저항이 안정 구간입니다. 최대 피격(물리·카오스) 및 호신부 구성을 함께 점검하세요.',
+        !hasRes
+          ? '- **저항 점검:** PoB2 정밀 계산 대기/오류 상태여서 저항·정신력을 아직 확인하지 못했습니다. 상단 정밀 계산이 완료된 뒤 다시 진단해 주세요.'
+          : gapsKo.length > 0
+            ? `- **우선 보강 구멍:** ${gapsKo.join(' · ')} → 좌측 **[장비 쇼핑]**에서 저항 유지 조건으로 교체 매물을 바로 찾을 수 있습니다.`
+            : '- **저항 점검:** 주요 원소 저항이 안정 구간입니다. 최대 피격(물리·카오스) 및 호신부 구성을 함께 점검하세요.',
         topEhpNode
           ? `- **PoB2 실측 1순위 생존 노드:** **${topEhpNode.nameKo}** (+${topEhpNode.pathCost}P, EHP ${topEhpNode.ehpGainPct >= 0 ? '+' : ''}${topEhpNode.ehpGainPct.toFixed(1)}%)`
           : '',

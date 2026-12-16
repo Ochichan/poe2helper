@@ -46,6 +46,7 @@ import {
 } from '../engine/tradeQueryBuilder';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { fetchUniqueMarketSnapshot, type UniqueMarketSnapshot } from '../services/marketRates';
+import { isUnconfiguredDefaultLocalServer } from '../services/serverReachability';
 import { readClipboard } from '../services/nativeBridge';
 import {
   buildAppraisalQueue,
@@ -379,6 +380,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     (nextText: string, addToDump = false, emitToast = true) => {
       searchGeneration.current += 1;
       setSearching(false);
+      setSlotOverride('auto');
       setRawText(nextText);
       const parsedDraft = parseItemForTradeQuery(nextText, { dictionary });
       setDraft(parsedDraft);
@@ -400,7 +402,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
               id: `dump-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               name: parsedDraft.itemName || parsedDraft.baseType,
               baseType: parsedDraft.baseType,
-              slotId: slotOverride === 'auto' ? guessGearSlotFromItemText(nextText) : slotOverride,
+              slotId: guessGearSlotFromItemText(nextText),
               rawText: nextText,
               estimatedEx: null,
               tier: 'vendor',
@@ -414,7 +416,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         );
       }
     },
-    [dictionary, slotOverride, store],
+    [dictionary, store],
   );
 
   // Hydrate Trade2 stat IDs once dictionary loads asynchronously WITHOUT wiping user-edited draft filters.
@@ -524,6 +526,11 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   useEffect(() => {
     setUniqueSnapshot(null);
     if (!draft || draft.rarity !== 'Unique') return;
+    if (store.uniqueMarketSnapshot?.isLive && store.uniqueMarketSnapshot.league === store.selectedLeague) {
+      setUniqueSnapshot(store.uniqueMarketSnapshot);
+      return;
+    }
+    if (!store.isDesktop && isUnconfiguredDefaultLocalServer(store.serverUrl ?? '')) return;
     let active = true;
     void fetchUniqueMarketSnapshot(store.selectedLeague, { serverBaseUrl: store.serverUrl })
       .then((snap) => {
@@ -535,7 +542,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
     return () => {
       active = false;
     };
-  }, [draft?.rarity, store.selectedLeague, store.serverUrl]);
+  }, [draft?.rarity, store.selectedLeague, store.serverUrl, store.isDesktop, store.uniqueMarketSnapshot]);
 
   const uniqueRefEx = useMemo(() => {
     if (!draft || draft.rarity !== 'Unique') return null;
@@ -924,7 +931,6 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                       className="input num"
                       value={draft.ilvlMin > 0 ? draft.ilvlMin : null}
                       placeholder="제한 없음"
-                      onChangeValue={(ilvlMin) => setDraft((prev) => (prev ? { ...prev, ilvlMin } : prev))}
                       onChangeNullable={(ilvlMin) => setDraft((prev) => (prev ? { ...prev, ilvlMin: ilvlMin ?? 0 } : prev))}
                     />
                   </label>
@@ -1027,15 +1033,14 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>자동 인식 안 된 옵션</div>
                         )}
                       </div>
-                      <input
-                        type="number"
+                      <NumericInput
+                        allowEmpty
                         className="input num"
                         style={{ padding: '3px 6px', fontSize: 12 }}
                         disabled={!mod.enabled || mod.rawValue === null}
-                        value={mod.minValue ?? ''}
+                        value={mod.minValue}
                         aria-label={`${mod.text} 최소값`}
-                        onChange={(e) => {
-                          const v = e.target.value === '' ? null : Number(e.target.value);
+                        onChangeNullable={(v) => {
                           setDraft((prev) =>
                             prev
                               ? {
@@ -1333,9 +1338,12 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                   </thead>
                   <tbody>
                     {dumpQueue.map((entry) => {
-                      const isPending = entry.estimatedEx === null && entry.dpsDeltaPct === null;
-                      const tierMeta = isPending
-                        ? { labelKo: '감정 대기', tagClass: 'tag-quiet' }
+                      const isPendingPrice = entry.estimatedEx === null;
+                      const tierMeta = isPendingPrice
+                        ? {
+                            labelKo: entry.dpsDeltaPct === null ? '감정 대기' : '시세 미조회',
+                            tagClass: 'tag-quiet',
+                          }
                         : DUMP_TIER_LABELS[entry.tier];
                       return (
                         <tr key={entry.id}>
@@ -1395,6 +1403,7 @@ function BulkTriageAndShortcutBar({
   onLoadItem: (raw: string) => void;
 }) {
   const [bulkDumpDraft, setBulkDumpDraft] = useState('');
+  const [bulkUniqueSnapshot, setBulkUniqueSnapshot] = useState<UniqueMarketSnapshot | null>(null);
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
 
   useEffect(() => {
@@ -1402,6 +1411,43 @@ function BulkTriageAndShortcutBar({
     window.addEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
     return () => window.removeEventListener(APP_SHORTCUTS_CHANGED_EVENT, sync);
   }, []);
+
+  const hasBulkUnique = useMemo(
+    () => /(?:^|\n)\s*(?:Rarity|아이템 희귀도|희귀도)\s*:\s*(?:Unique|고유)\b/i.test(bulkDumpDraft),
+    [bulkDumpDraft],
+  );
+
+  const reusableSnapshot = useMemo(() => {
+    if (uniqueSnapshot?.isLive && uniqueSnapshot.league === store.selectedLeague) return uniqueSnapshot;
+    if (store.uniqueMarketSnapshot?.isLive && store.uniqueMarketSnapshot.league === store.selectedLeague) {
+      return store.uniqueMarketSnapshot;
+    }
+    return null;
+  }, [uniqueSnapshot, store.uniqueMarketSnapshot, store.selectedLeague]);
+
+  useEffect(() => {
+    setBulkUniqueSnapshot(null);
+  }, [store.selectedLeague]);
+
+  useEffect(() => {
+    if (!hasBulkUnique) return;
+    if (reusableSnapshot) return;
+    if (bulkUniqueSnapshot?.isLive && bulkUniqueSnapshot.league === store.selectedLeague) return;
+    if (!store.isDesktop && isUnconfiguredDefaultLocalServer(store.serverUrl ?? '')) return;
+    let active = true;
+    void fetchUniqueMarketSnapshot(store.selectedLeague, { serverBaseUrl: store.serverUrl })
+      .then((snap) => {
+        if (active && snap.isLive) setBulkUniqueSnapshot(snap);
+      })
+      .catch(() => {
+        // Optional unique market snapshot for bulk triage.
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasBulkUnique, reusableSnapshot, bulkUniqueSnapshot, store.selectedLeague, store.serverUrl, store.isDesktop]);
+
+  const effectiveUniqueSnapshot = reusableSnapshot ?? bulkUniqueSnapshot;
 
   const coreBases = useMemo(
     () =>
@@ -1414,9 +1460,9 @@ function BulkTriageAndShortcutBar({
   const triage: AppraisalQueueSummary | null = useMemo(
     () =>
       bulkDumpDraft.trim()
-        ? buildAppraisalQueue(bulkDumpDraft, store.marketRates, uniqueSnapshot, { buildCoreBases: coreBases })
+        ? buildAppraisalQueue(bulkDumpDraft, store.marketRates, effectiveUniqueSnapshot, { buildCoreBases: coreBases })
         : null,
-    [bulkDumpDraft, store.marketRates, uniqueSnapshot, coreBases],
+    [bulkDumpDraft, store.marketRates, effectiveUniqueSnapshot, coreBases],
   );
 
   const toggleShortcuts = () => {

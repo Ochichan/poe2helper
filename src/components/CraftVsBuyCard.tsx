@@ -42,10 +42,24 @@ const fmtEx = (n: number | null) =>
 
 function extractMinNumericRoll(line: string | undefined): number | undefined {
   if (!line) return undefined;
-  const range = line.match(/\((-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\)/);
-  if (range) {
-    const val = Number(range[1]);
-    return Number.isFinite(val) ? val : undefined;
+  const ranges = [...line.matchAll(/\((-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\)/g)];
+  if (ranges.length >= 2) {
+    const a1 = Number(ranges[0][1]);
+    const b1 = Number(ranges[0][2]);
+    const a2 = Number(ranges[1][1]);
+    const b2 = Number(ranges[1][2]);
+    if ([a1, b1, a2, b2].every(Number.isFinite)) {
+      const lowMin = Math.min(a1, b1);
+      const highMin = Math.min(a2, b2);
+      return Number(((lowMin + highMin) / 2).toFixed(2));
+    }
+  }
+  if (ranges.length === 1) {
+    const a = Number(ranges[0][1]);
+    const b = Number(ranges[0][2]);
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      return Math.min(a, b);
+    }
   }
   const single = line.match(/([+-]?\d+(?:\.\d+)?)/);
   if (single) {

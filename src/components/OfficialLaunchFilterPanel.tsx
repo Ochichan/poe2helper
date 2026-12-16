@@ -422,7 +422,15 @@ function upsertNumericBound(
 }
 
 function isAstModifiedFromCleanPreset(doc: FilterDocumentAst): boolean {
-  if (doc.sourceLabel && !doc.sourceLabel.startsWith('Wraeclast')) return true;
+  const clean = createPoe2FilterPreset(doc.strictness, doc.coreBaseTypes);
+  if (
+    doc.sourceLabel &&
+    doc.sourceLabel !== clean.sourceLabel &&
+    !doc.sourceLabel.startsWith('레이클라스트 수첩') &&
+    !doc.sourceLabel.startsWith('Wraeclast')
+  ) {
+    return true;
+  }
   if (
     doc.rules.some(
       (r) =>
@@ -434,7 +442,6 @@ function isAstModifiedFromCleanPreset(doc: FilterDocumentAst): boolean {
   ) {
     return true;
   }
-  const clean = createPoe2FilterPreset(doc.strictness, doc.coreBaseTypes);
   return JSON.stringify(doc.rules) !== JSON.stringify(clean.rules);
 }
 
@@ -530,19 +537,37 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   const applyCoreBases = () => {
     const bases = [...new Set(coreDraft.split(',').map((v) => v.trim()).filter(Boolean))];
+    const coreLower = new Set(bases.map((b) => b.toLowerCase()));
     setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => {
+      const stripHiddenCoreBases = (rule: FilterRuleNode): FilterRuleNode => {
+        if (rule.action === 'Hide' && rule.conditions.baseTypes?.values.length && coreLower.size > 0) {
+          const filtered = rule.conditions.baseTypes.values.filter((b) => !coreLower.has(b.toLowerCase()));
+          if (filtered.length !== rule.conditions.baseTypes.values.length) {
+            return {
+              ...rule,
+              enabled: filtered.length > 0 ? rule.enabled : false,
+              conditions: {
+                ...rule.conditions,
+                baseTypes: { ...rule.conditions.baseTypes, values: filtered },
+              },
+            };
+          }
+        }
+        return rule;
+      };
       const hasCoreRule = prev.rules.some((r) => r.id === 'build-core-bases');
+      const updatedExisting = prev.rules.map((r) =>
+        r.id === 'build-core-bases'
+          ? {
+              ...r,
+              enabled: bases.length > 0,
+              conditions: { ...r.conditions, baseTypes: { exact: true, values: bases } },
+            }
+          : stripHiddenCoreBases(r),
+      );
       const nextRules: FilterRuleNode[] = hasCoreRule
-        ? prev.rules.map((r) =>
-            r.id === 'build-core-bases'
-              ? {
-                  ...r,
-                  enabled: bases.length > 0,
-                  conditions: { ...r.conditions, baseTypes: { exact: true, values: bases } },
-                }
-              : r,
-          )
+        ? updatedExisting
         : bases.length > 0
           ? [
               {
@@ -565,9 +590,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                   playEffect: { color: 'Yellow' },
                 },
               },
-              ...prev.rules,
+              ...updatedExisting,
             ]
-          : prev.rules;
+          : updatedExisting;
       return {
         ...prev,
         coreBaseTypes: bases,
@@ -1046,6 +1071,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                             }));
                           }}
                         >
+                          <option value="==">==</option>
                           <option value="=">=</option>
                           <option value=">=">≥</option>
                           <option value="<=">≤</option>
