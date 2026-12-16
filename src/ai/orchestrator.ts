@@ -542,6 +542,10 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       ].includes(pastedUrlCheck.kind),
   );
 
+  const isTsComplete = store.pob2Report?.calculation.completeDpsAvailable === true;
+  const isWeb10 =
+    store.pob2Report?.calculation.completeDpsAvailable === false && !store.pobPrecise?.view.available;
+
   if (isItemPasteQuestion) {
     const hasRawItemBlock = /(?:Item Class:|Rarity:|아이템 종류:|아이템 희귀도:|희귀도:)/i.test(userText);
     const activeItemFallback =
@@ -689,17 +693,26 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
   } else if (q.startsWith('[저장 매물 조합]') || (wantsListingSearch && budgetEx !== undefined)) {
     const floor = q.match(/(?:최[소저]\s*원소\s*저항(?:은|을)?|원소\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
       ?? q.match(/원소\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
+    const chaosFloor = q.match(/(?:최[소저]\s*카오스\s*저항(?:은|을)?|카오스\s*저항(?:은|을)?\s*최소)\s*(-?\d+(?:\.\d+)?)\s*%/)
+      ?? q.match(/카오스\s*저항(?:을|은)?\s*(-?\d+(?:\.\d+)?)\s*%\s*(?:유지|이상(?=\s*(?:$|[,.;·]|(?:으로\s*)?유지)))/);
+    const spiritConstraint = /정신력\s*초과\s*허용/.test(q)
+      ? false
+      : /정신력\s*(?:여유\s*필수|부족\s*금지|≥\s*0|>=\s*0|유지)/.test(q)
+        ? true
+        : undefined;
     const objective = listingObjective(q);
-    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex$/) : null;
+    const rate = q.startsWith('[저장 매물 조합]') ? q.match(/환율 1 div = ([\d.]+) ex(?:\s|$|·)/) : null;
     const result = await runTool('optimize_listing_combinations', {
       ...(rate ? { divineRate: Number(rate[1]) } : {}),
       budgetEx, objective,
       ...(floor ? { minEleResPct: Number(floor[1]) } : {}),
+      ...(chaosFloor ? { minChaosResPct: Number(chaosFloor[1]) } : {}),
+      ...(spiritConstraint !== undefined ? { requireSpiritNonNegative: spiritConstraint } : {}),
     });
     if (signal?.aborted) return { content: '', status: 'cancelled', toolTraces: traces, surfaces: [], proposalIds: [] };
     markdown = result.summaryKo;
     if (result.createdProposal) surfaces = ensureProposalDiffSurfaces(surfaces, [result.createdProposal]);
-  } else if (q.includes('[빌드 상담 선택 조건]') && store.pob2Report?.calculation.completeDpsAvailable === false && !store.pobPrecise?.view.available) {
+  } else if (q.includes('[빌드 상담 선택 조건]') && isWeb10) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
     const budgetMatch = userText.match(/budgetEx:\s*(\d+)/i);
@@ -713,7 +726,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       '- **3순위 (방어 세팅):** 원소 저항 75% → 카오스 저항 35%+ → 호신부(빙결·출혈·기절) 순서로 챙기세요.',
       `- _실측 DPS·생존력 변화 비교를 원하시면 채팅창에 **"${budget}엑잘로 무기 맞춰줘"**처럼 입력해 바로 쇼핑 계획을 받아보세요._`,
     ].join('\n');
-  } else if (store.pob2Report?.calculation.completeDpsAvailable === false && !store.pobPrecise?.view.available) {
+  } else if (isWeb10 && store.pob2Report) {
     if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
       await explainDeaths();
     } else if (/치트|보스\s*기믹|정복자|콘텐츠|컨텐츠|균열|의식|탐험|환영|세케마|심연|바알|아틀라스|엔드게임|지도/.test(q)) {
@@ -763,6 +776,15 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       ].filter(Boolean).join('\n\n');
     }
   } else if (/(?:무기\s*세트\s*(?:i{1,2}|1|2)?|무기\s*(?:i{1,2}|1|2)(?!\s*개|[0-9])(?:\b|만|쪽|은|는|을|를)|세트\s*(?:i{1,2}|1|2)|양쪽\s*무기|두\s*세트|weapon\s*set)/i.test(q)) {
+    if (!isTsComplete) {
+      const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+      markdown = [
+        '**1.0 무기 세트 I/II 패시브 안내**',
+        `- **현재 활성 무기 세트 기준(PoB2 정밀):** ${bdRes.summaryKo}`,
+        '- 1.0 모드에서는 무기 세트 I/II 자동 분할 탐색이 지원되지 않으며, 현재 활성 세트의 공용 패시브만 정밀 검산합니다.',
+        '- 좌측 **[내 빌드 > 패시브 트리]**에서 무기 세트 I/II를 전환하며 직접 노드를 배치하면 각 세트의 PoB2 정밀 DPS·EHP를 바로 비교할 수 있습니다.',
+      ].join('\n');
+    } else {
     const onlySet2 = /(?:ii|2)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:ii|2)(?:는|을|를)?\s*(?:보스|수정|강화|최적)/i.test(q);
     const onlySet1 = /(?:^|\s)(?:i|1)\s*(?:만|쪽만)|(?:무기|세트)\s*(?:i|1)(?:은|는|을|를)?\s*(?:맵|수정|강화|최적)/i.test(q) && !onlySet2;
     const scope = onlySet2 ? 'set2' : onlySet1 ? 'set1' : 'both';
@@ -800,11 +822,14 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
           `- **무기 I:** ${best.set1?.skill ?? '현재 스킬'} · DPS ${(best.set1?.dps ?? 0).toLocaleString()} · EHP ${(best.set1?.ehp ?? 0).toLocaleString()}`,
           `- **무기 II:** ${best.set2?.skill ?? '현재 스킬'} · DPS ${(best.set2?.dps ?? 0).toLocaleString()} · EHP ${(best.set2?.ehp ?? 0).toLocaleString()}`,
           `- **탐색 범위:** ${data.evaluations ?? 0}회 평가${partial ? ' · 제한 도달(부분 탐색)' : ''}. 두 세트 DPS는 합산하지 않았습니다.`,
-          '- 아래 Before/After 카드에서 공용/I/II 소속, 일반 추가 지출, 환불, 양쪽 수치를 확인한 뒤 한 번에 적용하세요.',
-        ].join('\n')
+          result.ok && result.createdProposal
+            ? '- 아래 Before/After 카드에서 공용/I/II 소속, 일반 추가 지출, 환불, 양쪽 수치를 확인한 뒤 한 번에 적용하세요.'
+            : '',
+        ].filter(Boolean).join('\n')
       : partial
         ? `${result.summaryKo}\n\n부분 탐색에서 확인한 후보만 비교했습니다. 아직 평가하지 않은 경로에 개선안이 있을 수 있습니다.`
         : result.summaryKo;
+    }
   } else if (q.includes('[빌드 상담 선택 조건]')) {
     const goalMatch = userText.match(/goal:\s*([^·—\n]+)/i);
     const defenseMatch = userText.match(/defense:\s*([^·—\n]+)/i);
@@ -880,7 +905,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         },
       });
     }
-    if (tradeData?.weights?.length) {
+    if (tradeRes.ok && Array.isArray(tradeData?.weights) && tradeData.weights.length > 0) {
       childIds.push('trade_card');
       components.push({
         id: 'trade_card',
@@ -924,10 +949,30 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       topNode
         ? `- **1순위 패시브 제안:** **${topNode.nameKo}** (${topNode.pathCost}P, DPS ${topNode.dpsGainPct >= 0 ? '+' : ''}${topNode.dpsGainPct.toFixed(1)}% · EHP ${topNode.ehpGainPct >= 0 ? '+' : ''}${topNode.ehpGainPct.toFixed(1)}%)`
         : '- 현재 트리 기준 핵심 보강 노드를 확인했습니다.',
-      `- **예산 ${budgetEx} Ex 맞춤 거래 가중치:** **${tradeData?.slotKo ?? '핵심 부위'}** 공식 거래소 필터를 함께 생성했습니다.`,
-      '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.',
-    ].join('\n');
+      tradeRes.ok && Array.isArray(tradeData?.weights) && tradeData.weights.length > 0
+        ? `- **예산 ${budgetEx} Ex 맞춤 거래 가중치:** **${tradeData.slotKo ?? '핵심 부위'}** 공식 거래소 필터를 함께 생성했습니다.`
+        : `- **장비 탐색:** 좌측 **[장비 쇼핑]** 탭에서 예산 ${budgetEx} Ex 기준 공식 거래소 링크를 바로 열 수 있습니다.`,
+      propRes?.ok && propRes.createdProposal
+        ? '- 아래 **Before/After 비교 카드**에서 수치를 확인하고 **[변경 사항 적용]**으로 즉시 반영하세요.'
+        : '',
+    ].filter(Boolean).join('\n');
   } else if (/괴물|외계인|극효율|반메타|반\(반\)메타|슈타이너|임시\s*임대|예산\s*계층/.test(q)) {
+    if (!isTsComplete) {
+      const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+      const metric = /생존|탱|방어|ehp|최대\s*피격|원샷/i.test(q) ? 'ehp' : 'dps';
+      const rankRes = await runTool('rank_passive_nodes', { metric, limit: 3 });
+      const ranked = ((rankRes.data as { nodes?: Array<{ nameKo: string; pathCost: number; dpsGainPct: number; ehpGainPct: number }> })?.nodes ?? []);
+      markdown = [
+        '**1.0 정밀 모드 최적화 안내**',
+        `- **현재 빌드(PoB2 정밀):** ${bdRes.summaryKo}`,
+        '- 8대 하드 Floor 다중 변경 자동 탐색(외계인/반메타 최적화기)은 0.5 TS 계산기 전용이며, 1.0 모드에서는 PoB2 정밀 검산이 보장되는 **공용 패시브 효율 순위**와 **부위별 거래 가중치**를 제공합니다.',
+        ...ranked.slice(0, 3).map(
+          (n, i) =>
+            `- **PoB2 실측 ${i + 1}순위 노드:** **${n.nameKo}** (+${n.pathCost}P, DPS ${n.dpsGainPct >= 0 ? '+' : ''}${n.dpsGainPct.toFixed(1)}% · EHP ${n.ehpGainPct >= 0 ? '+' : ''}${n.ehpGainPct.toFixed(1)}%)`,
+        ),
+        '- 다중 장비 조합 비교는 좌측 **[장비 쇼핑]** 또는 **[내 빌드 > 거래 · 매물]**에서 PoB2 정밀 비교를 사용해 주세요.',
+      ].join('\n');
+    } else {
     const objective = /생존|탱|방어|ehp/i.test(q)
       ? 'ehp'
       : /최대\s*피격|원샷|max\s*hit/i.test(q)
@@ -1031,9 +1076,32 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
             `- **병목 하한선:** ${(optData.bottlenecksKo ?? []).slice(0, 4).join(' · ') || '장비 저항·최대 피격·마나 수지 부족'}`,
             '- 예산 계층을 올리거나 리스펙 허용치·장비 보강 후 다시 탐색해 보세요.',
           ].join('\n');
+    }
   } else if (/사망|죽|데스|death|제외\s*정규식|경로석\s*제외/.test(q)) {
     await explainDeaths();
   } else if (/정신력|spirit|예약\s*초과/.test(q)) {
+    if (!isTsComplete) {
+      const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+      const precise = (bdRes.data as { pob2Precise?: { spirit?: number | null; spiritUnreserved?: number | null } })?.pob2Precise;
+      const pOut = store.pobPrecise?.view.outputs?.player;
+      const totalSpirit = precise?.spirit ?? (typeof pOut?.Spirit === 'number' ? pOut.Spirit : null);
+      const freeSpirit = precise?.spiritUnreserved ?? (typeof pOut?.SpiritUnreserved === 'number' ? pOut.SpiritUnreserved : null);
+      const reservedSpirit =
+        totalSpirit !== null && freeSpirit !== null ? Math.max(0, Math.round(totalSpirit - freeSpirit)) : null;
+      const spiritLine =
+        totalSpirit !== null && freeSpirit !== null
+          ? `총 **${Math.round(totalSpirit)}** · 점유 **${reservedSpirit}** · 잔여 **${Math.round(freeSpirit)}** (PoB2 정밀 실측)`
+          : bdRes.summaryKo;
+      const shortage = freeSpirit !== null && freeSpirit < 0;
+      markdown = [
+        `**1.0 정신력(Spirit) 점검 (${store.pob2State.buildName})**`,
+        `- **현재 정신력 현황:** ${spiritLine}`,
+        shortage
+          ? `- **주의:** 잔여 정신력이 **${Math.round(freeSpirit!)}**로 부족합니다. **[내 빌드 > 스킬]**에서 우선순위가 낮은 정신력 버프를 끄거나, 갑옷·목걸이·셉터의 \`+정신력\` 옵션을 보강하세요.`
+          : '- 현재 잔여 정신력이 확보되어 있습니다. 추가 오라·버프를 켤 때는 **[내 빌드 > 스킬]**에서 활성화하면 PoB2 정밀 수치가 즉시 갱신됩니다.',
+        '- 1막·3막 캠페인 영구 정신력 보상을 모두 챙겼는지 **[캠페인 · 맵핑 · 사망]** 탭에서도 확인해 보세요.',
+      ].join('\n');
+    } else {
     const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
     const skRes = await runTool('evaluate_all_skills', {});
     const bdData = bdRes.data as {
@@ -1044,6 +1112,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     const ops: ProposalOp[] = [];
     const actionsKo: string[] = [];
 
+    let propRes: Awaited<ReturnType<typeof runTool>> | null = null;
     if (bundle) {
       let working = structuredClone(pob);
       let rep = calculatePob2Build(bundle.tree, bundle.gems, bundle.socketables, working);
@@ -1111,7 +1180,7 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         actionsKo.push('목걸이에 "정신력 +35" 여유분 확보');
       }
 
-      const propRes =
+      propRes =
         ops.length > 0
           ? await runTool('propose_build_changes', {
               titleKo: beforeFree < 0 ? '정신력 초과 해결 및 점유 균형 제안' : '정신력 여유 확보 제안',
@@ -1168,9 +1237,24 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     markdown = [
       `현재 빌드의 **정신력** 수지(총 **${sp?.pool.final ?? 0}** · 점유 **${sp?.reserved ?? 0}** · 잔여 **${sp?.free ?? 0}**, 스킬 평가: ${skRes.summaryKo})를 분석했습니다.`,
       `- **조정 내역:** ${actionsKo.join(', ') || '잔여 정신력 안정화 완료'}`,
-      '- **잔여 정신력 ≥ 0**을 보장하는 시뮬레이션 결과를 아래 **Before/After 비교 카드**에서 확인한 뒤 적용하세요.',
-    ].join('\n');
+      propRes?.ok && propRes.createdProposal
+        ? '- **잔여 정신력 ≥ 0**을 보장하는 시뮬레이션 결과를 아래 **Before/After 비교 카드**에서 확인한 뒤 적용하세요.'
+        : '',
+    ].filter(Boolean).join('\n');
+    }
   } else if (/시간\s*상실|주얼|time-?lost|jewel|반경\s*최적화/.test(q)) {
+    if (!isTsComplete) {
+      const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+      const allocCount = store.pob2Bundle
+        ? store.pob2Bundle.tree.jewelSocketIds.filter((id) => store.pob2State.allocatedNodeIds.includes(id)).length
+        : 0;
+      markdown = [
+        `**1.0 주얼 · 시간 상실 주얼 배치 안내 (${store.pob2State.buildName})**`,
+        `- **현재 빌드(PoB2 정밀):** ${bdRes.summaryKo} · 현재 할당된 주얼 소켓 **${allocCount}개**`,
+        '- 1.0 모드에서는 시간 상실 주얼 반경 자동 스캔·자동 장착 제안이 지원되지 않습니다.',
+        '- 좌측 **[내 빌드 > 패시브 트리]**에서 주얼 소켓을 선택해 주얼을 직접 장착하면, PoB2 정밀 엔진이 실제 DPS·생존력 변화를 즉시 계산해 줍니다.',
+      ].join('\n');
+    } else {
     const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
     const bundle = store.pob2Bundle;
     const pob = store.pob2State;
@@ -1413,20 +1497,17 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       addedRadiusNode
         ? `- **반경 추가 시너지 노드:** **${addedRadiusNode.nameKo}** (+${addedRadiusNode.pathCost}P)`
         : '- 기존 반경 내 배정 노드의 증폭 효율을 극대화했습니다.',
-      '- 아래 **Before/After 비교 카드**에서 유효 DPS·유효 체력(EHP) 변화를 확인하고 적용하세요.',
-    ].join('\n');
+      propRes?.ok && propRes.createdProposal
+        ? '- 아래 **Before/After 비교 카드**에서 유효 DPS·유효 체력(EHP) 변화를 확인하고 적용하세요.'
+        : '',
+    ].filter(Boolean).join('\n');
+    }
   } else if (/4l|5l|6l|링크\s*업|스킬|서포트|보조\s*젬|젬|링크/.test(q)) {
-    const skRes = await runTool('evaluate_all_skills', {});
-    const supRes = await runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
-    const skData = skRes.data as {
-      fullDps: number;
-      rows: Array<{ setupId: string; nameKo: string; skillNameKo: string; effectiveDps: number }>;
-    };
     const bundle = store.pob2Bundle;
     const pob = store.pob2State;
     const activeSetup = pob.skills.find((s) => s.id === pob.activeSkillSetupId) ?? pob.skills[0];
 
-    if (store.pob2Report?.calculation.completeDpsAvailable === false && store.pobPrecise?.view.available) {
+    if (!isTsComplete) {
       const bdRes = await runTool('get_calcs_breakdown', { section: 'offense' });
       const activeName =
         bundle?.gems.activeSkills.find((g) => g.id === activeSetup?.activeSkillId)?.nameKo ??
@@ -1442,6 +1523,12 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         '- 스킬 젬 홈은 **하급 → 상급 → 완벽한 세공사의 오브**로 최대 5보조(6링크)까지 늘릴 수 있습니다.',
       ].join('\n');
     } else {
+    const skRes = await runTool('evaluate_all_skills', {});
+    const supRes = await runTool('search_gems_and_gear', { kind: 'support', query: '', limit: 10 });
+    const skData = skRes.data as {
+      fullDps: number;
+      rows: Array<{ setupId: string; nameKo: string; skillNameKo: string; effectiveDps: number }>;
+    };
     let finalSupportIds: string[] = [];
     let finalSupportNamesKo: string[] = [];
 
@@ -1564,11 +1651,13 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
     markdown = [
       `현재 주력 스킬(**${activeSetup?.nameKo ?? '주력 스킬'}**, ${fromLinks}L → **${toLinks}L**, Full DPS **${skData.fullDps.toLocaleString()}**)의 호환 보조 젬 조합을 실측 평가했습니다.`,
       `- **추천 보조 젬 (${finalSupportNamesKo.length}개):** ${finalSupportNamesKo.join(', ')}`,
-      '- 아래 **Before/After 비교 카드**에서 유효 DPS 상승폭을 확인한 뒤 1클릭으로 적용(및 언제든 실행 취소)하세요.',
-    ].join('\n');
+      propRes?.ok && propRes.createdProposal
+        ? '- 아래 **Before/After 비교 카드**에서 유효 DPS 상승폭을 확인한 뒤 1클릭으로 적용(및 언제든 실행 취소)하세요.'
+        : '',
+    ].filter(Boolean).join('\n');
     }
   } else if (/저항|방어|구멍|생존|ehp|생명력|취약|물리\s*최대\s*피격/.test(q)) {
-    const bdRes = await runTool('get_calcs_breakdown', { section: 'all' });
+    const bdRes = await runTool('get_calcs_breakdown', { section: isTsComplete ? 'all' : 'defense' });
     const rankRes = await runTool('rank_passive_nodes', { metric: 'ehp', limit: 3 });
     const ranked = ((rankRes.data as { nodes?: Array<Record<string, unknown>> })?.nodes ?? []) as Array<{
       nodeId: string;
@@ -1579,12 +1668,117 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       pathCost: number;
       stats: string[];
     }>;
+    const pob = store.pob2State;
+
+    if (!isTsComplete) {
+      const precise = (bdRes.data as {
+        pob2Precise?: {
+          fireResist?: number | null;
+          coldResist?: number | null;
+          lightningResist?: number | null;
+          chaosResist?: number | null;
+          life?: number | null;
+          energyShield?: number | null;
+          totalEhp?: number | null;
+          physMaxHit?: number | null;
+        };
+      })?.pob2Precise;
+      const pOut = store.pobPrecise?.view.outputs?.player;
+      const fire = precise?.fireResist ?? (typeof pOut?.FireResist === 'number' ? pOut.FireResist : null);
+      const cold = precise?.coldResist ?? (typeof pOut?.ColdResist === 'number' ? pOut.ColdResist : null);
+      const light = precise?.lightningResist ?? (typeof pOut?.LightningResist === 'number' ? pOut.LightningResist : null);
+      const chaos = precise?.chaosResist ?? (typeof pOut?.ChaosResist === 'number' ? pOut.ChaosResist : null);
+      const life = precise?.life ?? (typeof pOut?.Life === 'number' ? pOut.Life : null);
+      const isCI = life !== null && life <= 1 && (chaos ?? 0) >= 100;
+
+      const gapsKo: string[] = [];
+      if (fire !== null && fire < 75) gapsKo.push(`화염 저항 +${Math.ceil(75 - fire)}% 필요 (현재 ${Math.round(fire)}%)`);
+      if (cold !== null && cold < 75) gapsKo.push(`냉기 저항 +${Math.ceil(75 - cold)}% 필요 (현재 ${Math.round(cold)}%)`);
+      if (light !== null && light < 75) gapsKo.push(`번개 저항 +${Math.ceil(75 - light)}% 필요 (현재 ${Math.round(light)}%)`);
+      if (!isCI && chaos !== null && chaos < 35) gapsKo.push(`카오스 저항 보강 권장 (현재 ${Math.round(chaos)}%)`);
+
+      const topEhpNode = ranked[0];
+      const propRes =
+        topEhpNode && topEhpNode.ehpGainPct > 0
+          ? await runTool('propose_build_changes', {
+              titleKo: `생존력(EHP) 보강 패시브 제안 (${topEhpNode.nameKo})`,
+              summaryKo: `PoB2 1.0 정밀 검산 1순위 생존 노드 "${topEhpNode.nameKo}" (+${topEhpNode.pathCost}P, EHP ${topEhpNode.ehpGainPct >= 0 ? '+' : ''}${topEhpNode.ehpGainPct.toFixed(1)}%) 경로입니다.`,
+              operations: [{ kind: 'allocate_node_path', nodeId: topEhpNode.nodeId }],
+            })
+          : null;
+
+      const childIds: string[] = [];
+      const components: Array<Record<string, unknown>> = [];
+      if (propRes?.ok && propRes.createdProposal) {
+        childIds.push('diff_card');
+        components.push({
+          id: 'diff_card',
+          '@catalogId': 'wraeclast-poe2',
+          componentType: 'BuildDiffCard',
+          properties: { proposalId: propRes.createdProposal.id },
+        });
+      }
+      ranked.slice(0, 2).forEach((n, idx) => {
+        const cid = `pnode_def_${idx}`;
+        childIds.push(cid);
+        components.push({
+          id: cid,
+          '@catalogId': 'wraeclast-poe2',
+          componentType: 'PassiveNodeCard',
+          properties: {
+            nodeId: n.nodeId,
+            nameKo: n.nameKo,
+            nameEn: n.nameEn,
+            dpsGainPct: n.dpsGainPct,
+            ehpGainPct: n.ehpGainPct,
+            pathCost: n.pathCost,
+            stats: n.stats,
+          },
+        });
+      });
+      if (childIds.length > 0) {
+        await runTool('render_a2ui_surface', {
+          envelopes: [
+            {
+              protocolVersion: '1.0',
+              agent_to_renderer: {
+                type: 'createSurface',
+                surfaceId: `def-10-${Date.now()}`,
+                supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+                components: [
+                  { id: 'root', componentType: 'Column', properties: { gap: 10 }, children: childIds },
+                  ...components,
+                ] as never,
+              },
+            },
+          ],
+        });
+      }
+
+      const resistSummary =
+        fire !== null || cold !== null || light !== null || chaos !== null
+          ? `화염 ${fire !== null ? `${Math.round(fire)}%` : '—'} / 냉기 ${cold !== null ? `${Math.round(cold)}%` : '—'} / 번개 ${light !== null ? `${Math.round(light)}%` : '—'} / 카오스 ${isCI ? '면역(CI)' : chaos !== null ? `${Math.round(chaos)}%` : '—'}`
+          : null;
+
+      markdown = [
+        `현재 빌드(**${pob.buildName}**, ${bdRes.summaryKo})의 **1.0 PoB2 정밀 방어·저항**을 진단했습니다.`,
+        resistSummary ? `- **현재 저항(PoB2 실측):** ${resistSummary}` : '',
+        gapsKo.length > 0
+          ? `- **우선 보강 구멍:** ${gapsKo.join(' · ')} → 좌측 **[장비 쇼핑]**에서 저항 유지 조건으로 교체 매물을 바로 찾을 수 있습니다.`
+          : '- **저항 점검:** 주요 원소 저항이 안정 구간입니다. 최대 피격(물리·카오스) 및 호신부 구성을 함께 점검하세요.',
+        topEhpNode
+          ? `- **PoB2 실측 1순위 생존 노드:** **${topEhpNode.nameKo}** (+${topEhpNode.pathCost}P, EHP ${topEhpNode.ehpGainPct >= 0 ? '+' : ''}${topEhpNode.ehpGainPct.toFixed(1)}%)`
+          : '',
+        propRes?.ok && propRes.createdProposal
+          ? '- 아래 **Before/After 비교 카드**에서 PoB2 정밀 검산 결과를 확인한 뒤 적용하세요.'
+          : '',
+      ].filter(Boolean).join('\n');
+    } else {
     const bdData = bdRes.data as {
       pools?: { life: number; es: number; armour: number; evasion: number };
       resistances?: Pob2CalcBreakdown['resistances'];
     };
 
-    const pob = store.pob2State;
     const ops: ProposalOp[] = [];
     const repairNotesKo: string[] = [];
 
@@ -1715,48 +1909,71 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
         ? `- **현재 저항:** 화염 ${res.fire.effectivePct}% / 냉기 ${res.cold.effectivePct}% / 번개 ${res.lightning.effectivePct}% / 카오스 ${res.chaos.immune ? '면역(CI)' : `${res.chaos.effectivePct}%`}`
         : '- 현재 방어 지표를 분석했습니다.',
       `- **보강 내역:** ${repairNotesKo.join(' · ') || '핵심 생존 노드 보강'}`,
-      '- 아래 **Before/After 비교 카드**에서 원소 저항·물리 최대 피격·EHP 상승치를 확인한 뒤 적용하세요.',
-    ].join('\n');
-  } else if (/거래|매물|업그레이드|trade|가중치|장비\s*추천|(?:무기|갑옷|투구|장갑|신발|반지|목걸이|허리띠).*(?:추천|써야|고르)/.test(q)) {
-    const slotId = /무기|weapon|지팡이|마법봉|활/.test(q)
-      ? 'weapon'
-      : /갑옷|body|갑주/.test(q)
-        ? 'body_armour'
-        : /목걸이|amulet/.test(q)
-          ? 'amulet'
-          : /반지|ring/.test(q)
-            ? 'ring_1'
-            : 'weapon';
+      propRes?.ok && propRes.createdProposal
+        ? '- 아래 **Before/After 비교 카드**에서 원소 저항·물리 최대 피격·EHP 상승치를 확인한 뒤 적용하세요.'
+        : '',
+    ].filter(Boolean).join('\n');
+    }
+  } else if (/거래|매물|업그레이드|trade|가중치|장비\s*추천|(?:무기|갑옷|투구|장갑|신발|반지|목걸이|허리띠|방패|화살통|집중구|보조\s*무기).*(?:추천|써야|고르)/.test(q)) {
+    const slotId: GearSlotId = /보조\s*무기|오프핸드|offhand|방패|화살통|집중구|shield|quiver|focus/i.test(q)
+      ? 'offhand'
+      : /투구|헬멧|helmet|머리/i.test(q)
+        ? 'helmet'
+        : /갑옷|body|갑주|흉갑|로브/i.test(q)
+          ? 'body_armour'
+          : /장갑|글러브|gloves/i.test(q)
+            ? 'gloves'
+            : /신발|장화|부츠|boots/i.test(q)
+              ? 'boots'
+              : /허리띠|벨트|belt/i.test(q)
+                ? 'belt'
+                : /목걸이|아뮬렛|amulet/i.test(q)
+                  ? 'amulet'
+                  : /(?:두\s*번째|2번|오른쪽)\s*반지|ring\s*2|ring_2/i.test(q)
+                    ? 'ring_2'
+                    : /반지|링|ring/i.test(q)
+                      ? 'ring_1'
+                      : /무기|weapon|지팡이|마법봉|활|석궁|철퇴|단검|육척봉|셉터|검|도끼|창/i.test(q)
+                        ? 'weapon'
+                        : 'weapon';
     const wRes = await runTool('compute_trade_weights', { slotId, objective: 'balanced', maxExalt: budgetEx ?? 80 });
-    const wData = wRes.data as {
-      slotKo: string;
-      tradeUrlKr: string;
-      tradeUrlGlobal: string;
-      weights: Array<{ labelKo: string; tradeWeight: number; dpsGainPct: number; ehpGainPct: number }>;
-    };
-    const env: A2uiEnvelope = {
-      protocolVersion: '1.0',
-      agent_to_renderer: {
-        type: 'createSurface',
-        surfaceId: `trade-weights-${Date.now()}`,
-        supportedCatalogIds: ['basic', 'wraeclast-poe2'],
-        components: [
-          {
-            id: 'root',
-            '@catalogId': 'wraeclast-poe2',
-            componentType: 'TradeSearchCard',
-            properties: {
-              slotKo: wData.slotKo,
-              tradeUrlKr: wData.tradeUrlKr,
-              tradeUrlGlobal: wData.tradeUrlGlobal,
-              weights: wData.weights.slice(0, 5),
+    const wData = (wRes.data && typeof wRes.data === 'object' ? wRes.data : null) as {
+      slotKo?: string;
+      tradeUrlKr?: string;
+      tradeUrlGlobal?: string;
+      weights?: Array<{ labelKo: string; tradeWeight: number; dpsGainPct: number; ehpGainPct: number }>;
+    } | null;
+    if (!wRes.ok || !Array.isArray(wData?.weights)) {
+      markdown = [
+        '거래 가중치를 계산하지 못했습니다.',
+        `- **사유:** ${wRes.summaryKo || '해당 부위의 옵션 가중치를 산출할 수 없습니다.'}`,
+        '- 좌측 **[장비 쇼핑]** 탭에서 예산을 입력하면 공식 거래소 바로가기 검색 링크를 바로 열 수 있습니다.',
+      ].join('\n');
+    } else {
+      const env: A2uiEnvelope = {
+        protocolVersion: '1.0',
+        agent_to_renderer: {
+          type: 'createSurface',
+          surfaceId: `trade-weights-${Date.now()}`,
+          supportedCatalogIds: ['basic', 'wraeclast-poe2'],
+          components: [
+            {
+              id: 'root',
+              '@catalogId': 'wraeclast-poe2',
+              componentType: 'TradeSearchCard',
+              properties: {
+                slotKo: wData.slotKo ?? slotId,
+                tradeUrlKr: wData.tradeUrlKr ?? '',
+                tradeUrlGlobal: wData.tradeUrlGlobal ?? '',
+                weights: wData.weights.slice(0, 5),
+              },
             },
-          },
-        ],
-      },
-    };
-    await runTool('render_a2ui_surface', { envelopes: [env] });
-    markdown = `현재 빌드 기준으로 **${wData.slotKo}** 부위의 옵션별 실측 DPS·EHP 가중치를 산출했습니다.\n\n가장 효율이 높은 옵션은 **${wData.weights[0]?.labelKo ?? '핵심 옵션'}**입니다. 아래 카드에서 공식 거래소 링크를 클릭하면 가중합 필터가 적용된 검색 페이지가 안전하게 열립니다.`;
+          ],
+        },
+      };
+      await runTool('render_a2ui_surface', { envelopes: [env] });
+      markdown = `현재 빌드 기준으로 **${wData.slotKo ?? slotId}** 부위의 옵션별 실측 DPS·EHP 가중치를 산출했습니다.\n\n가장 효율이 높은 옵션은 **${wData.weights[0]?.labelKo ?? '핵심 옵션'}**입니다. 아래 카드에서 공식 거래소 링크를 클릭하면 가중합 필터가 적용된 검색 페이지가 안전하게 열립니다.`;
+    }
   } else if (/치트|보스|기믹|정복자|1\.0|컨텐츠|콘텐츠|균열|의식|탐험|환영|아틀라스|엔드게임|지도|세케마|시련|바알|심연/.test(q)) {
     await explainCheatsheet();
   } else {
@@ -1841,9 +2058,11 @@ async function runLocalOfflineCoach(params: RunAiTurnParams): Promise<RunAiTurnR
       topNode
         ? `- **추천 1순위 노드:** **${topNode.nameKo}** (${topNode.nameEn}) — DPS ${topNode.dpsGainPct >= 0 ? '+' : ''}${topNode.dpsGainPct.toFixed(1)}% · EHP ${topNode.ehpGainPct >= 0 ? '+' : ''}${topNode.ehpGainPct.toFixed(1)}% (경로 ${topNode.pathCost}P)`
         : '- 현재 할당 가능한 상위 효율 노드를 확인했습니다.',
-      '- 아래 **비교 카드**에서 변경 전/후 수치를 확인하고 **변경 사항 적용** 버튼을 누르면 즉시 반영되며, 언제든 **실행 취소**로 되돌릴 수 있습니다.',
+      propRes?.ok && propRes.createdProposal
+        ? '- 아래 **비교 카드**에서 변경 전/후 수치를 확인하고 **변경 사항 적용** 버튼을 누르면 즉시 반영되며, 언제든 **실행 취소**로 되돌릴 수 있습니다.'
+        : '',
       '\n_더 자유로운 PoE 2 1.0 심층 상담은 상단 **구독 · API 연결** 버튼에서 ChatGPT 계정 또는 API 키를 연결해 사용해 보세요._',
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   onUpdate({

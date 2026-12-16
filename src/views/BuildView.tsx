@@ -28,8 +28,10 @@ import {
 } from 'lucide-react';
 import { previewProposalOnState } from '../ai/proposalEngine';
 import { AiProposalCard, AiProposalCompareMatrix } from '../components/AiProposalDeck';
+import { NumericInput } from '../components/NumericInput';
 import { LaunchTreeChoiceEffects, PatchTreePreview } from '../components/PatchTreePreview';
 import { PassiveTreeCanvas } from '../components/PassiveTreeCanvas';
+import { isImeComposing } from '../utils/ime';
 import { BUILD_PRESETS, BUILD_RATING_LABELS } from '../data/buildPresets';
 import { prepareBuildDownloads } from '../engine/buildGuideDownloads';
 import { isStructuredGuide, parseOfficialBuildJson, parsePoe2RichText, serializeOfficialBuildJson } from '../engine/buildCalcEngine';
@@ -138,6 +140,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const [proposalTrayMode, setProposalTrayMode] = useState<'matrix' | 'cards'>('matrix');
   const [confirmResetTree, setConfirmResetTree] = useState<boolean>(false);
   const [confirmClearWsNodes, setConfirmClearWsNodes] = useState<boolean>(false);
+  const [confirmDeleteSpecId, setConfirmDeleteSpecId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
@@ -182,15 +185,28 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
     if (!thirdWeaponSetAvailable && treeViewFilter === 'set3') setTreeViewFilter('all');
   }, [thirdWeaponSetAvailable, treeEditMode, treeViewFilter]);
 
-  // Clear import warnings when switching to another build unless this render is the import itself.
+  // Clear import warnings and transient local drafts when switching to another build.
   const importedNowRef = useRef(false);
   useEffect(() => {
+    setEditingBuildName(false);
+    setBuildNameDraft(pob.buildName);
+    setTreeSpecDraft('');
+    setConfirmDeleteSpecId(null);
+    setConfirmResetTree(false);
+    setConfirmClearWsNodes(false);
+    setSelectedNodeId(null);
     if (importedNowRef.current) {
       importedNowRef.current = false;
       return;
     }
     setImportWarnings([]);
   }, [store.activeSavedBuildId, pob.buildName]);
+
+  useEffect(() => {
+    setConfirmDeleteSpecId(null);
+    setConfirmResetTree(false);
+    setConfirmClearWsNodes(false);
+  }, [store.buildSubTab]);
 
   useEffect(() => {
     if (!jumpNode || !bundle) return;
@@ -412,18 +428,20 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
   const canRedo = pob2RedoCount > 0;
   const lastChangeLabel = pob2History[pob2History.length - 1]?.labelKo ?? '';
 
-  // Global build undo/redo; skip editable inputs and open dialogs.
+  // Global build undo/redo; skip editable inputs and modal dialogs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (isImeComposing(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key !== 'z' && key !== 'y') return;
+      const isZ = event.code === 'KeyZ' || key === 'z';
+      const isY = event.code === 'KeyY' || key === 'y';
+      if (!isZ && !isY) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
         return;
       }
-      if (document.querySelector('[role="dialog"], dialog[open]')) return;
-      const redo = key === 'y' || event.shiftKey;
+      if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
+      const redo = isY || event.shiftKey;
       event.preventDefault();
       if (redo) {
         if (redoPob2Build()) pushToast('gold', '다시 실행', '되돌렸던 빌드 변경을 다시 적용했습니다.');
@@ -733,7 +751,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   setEditingBuildName(false);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  if (e.key === 'Enter' && !isImeComposing(e)) {
                     (e.currentTarget as HTMLInputElement).blur();
                   } else if (e.key === 'Escape') {
                     setBuildNameDraft(pob.buildName);
@@ -761,16 +779,16 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <strong>{currentClass?.nameKo ?? '소서리스'}</strong> · {currentAsc?.nameKo ?? '스톰위버'}
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 4 }}>
                 Lv.
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={1}
                   max={100}
+                  emptyFallback={1}
                   className="input num"
                   aria-label="캐릭터 레벨"
                   style={{ width: 56, height: 24, padding: '2px 6px', fontSize: 12 }}
                   value={pob.level}
-                  onChange={(e) => {
-                    const lv = Math.max(1, Math.min(100, Math.floor(Number(e.target.value) || 1)));
+                  onChangeValue={(lv) => {
                     store.setPob2State((prev) => ({ ...prev, level: lv }));
                   }}
                 />
@@ -979,7 +997,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
               <span className="num">
                 {completeDpsAvailable
                   ? <>원소 <strong>{report.eleResPct}%</strong> · 카오스 <strong>{report.chaosResPct}%</strong> · 물리 최대피격 <strong>{report.physMaxHit.toLocaleString()}</strong> · 잔여 정신력 <strong>{report.freeSpirit}</strong></>
-                  : '저항 · 최대 피격 · 자원은 1.0 전체 의미론 검증 범위 외'}
+                  : '저항 · 최대 피격 · 자원은 1.0 데스크톱 PoB2 필요'}
               </span>
             </>
           )}
@@ -1370,7 +1388,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                       value={treeSearch}
                       onChange={(e) => setTreeSearch(e.target.value)}
                       onKeyDown={(e) => {
-                        if (!e.nativeEvent.isComposing && e.key === 'Enter' && treeSearchMatches.length > 0) {
+                        if (!isImeComposing(e) && e.key === 'Enter' && treeSearchMatches.length > 0) {
                           jumpToSearchMatch(searchMatchIdx);
                         }
                       }}
@@ -1591,48 +1609,52 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                 <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>포인트 예산</span>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   퀘스트
-                  <input
+                  <NumericInput
                     className="input num"
-                    type="number"
+                    integer
                     min={0}
                     max={24}
+                    allowEmpty
                     style={{ width: 62, height: 30, fontSize: 12 }}
                     aria-label="실제 획득 무기 세트 퀘스트 포인트"
-                    value={pob.passivePointBudget?.questPassivePoints ?? ''}
+                    value={pob.passivePointBudget?.questPassivePoints ?? null}
                     placeholder="미입력"
-                    onChange={(event) => {
-                      const raw = event.target.value;
-                      store.setPob2State((prev) => raw === ''
-                        ? { ...prev, passivePointBudget: undefined }
-                        : {
-                            ...prev,
-                            passivePointBudget: {
-                              questPassivePoints: Math.max(0, Math.min(24, Math.floor(Number(raw) || 0))),
-                              ordinaryPoints: prev.passivePointBudget?.ordinaryPoints,
-                              source: 'manual',
+                    onChangeValue={() => {}}
+                    onChangeNullable={(questPassivePoints) => {
+                      store.setPob2State((prev) =>
+                        questPassivePoints === null
+                          ? { ...prev, passivePointBudget: undefined }
+                          : {
+                              ...prev,
+                              passivePointBudget: {
+                                questPassivePoints,
+                                ordinaryPoints: prev.passivePointBudget?.ordinaryPoints,
+                                source: 'manual',
+                              },
                             },
-                          });
+                      );
                     }}
                   />
                 </label>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: 'var(--text-secondary)' }}>
                   일반 총점
-                  <input
+                  <NumericInput
                     className="input num"
-                    type="number"
+                    integer
                     min={0}
                     max={300}
+                    allowEmpty
                     style={{ width: 68, height: 30, fontSize: 12 }}
                     aria-label="실제 획득 일반 패시브 총점"
-                    value={pob.passivePointBudget?.ordinaryPoints ?? ''}
+                    value={pob.passivePointBudget?.ordinaryPoints ?? null}
                     placeholder={pob.passivePointBudget ? String(Math.max(0, pob.level - 1) + pob.passivePointBudget.questPassivePoints) : '미입력'}
-                    onChange={(event) => {
-                      const raw = event.target.value;
+                    onChangeValue={() => {}}
+                    onChangeNullable={(ordinaryPoints) => {
                       store.setPob2State((prev) => ({
                         ...prev,
                         passivePointBudget: {
                           questPassivePoints: prev.passivePointBudget?.questPassivePoints ?? 0,
-                          ordinaryPoints: raw === '' ? undefined : Math.max(0, Math.min(300, Math.floor(Number(raw) || 0))),
+                          ordinaryPoints: ordinaryPoints === null ? undefined : ordinaryPoints,
                           source: 'manual',
                         },
                       }));
@@ -1650,12 +1672,25 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   완주 24P 가정
                 </button>
                 <label style={{ fontSize: 11 }}>
-                  전직 획득 <input type="number" min={0} max={8} className="input num" style={{ width: 55 }}
-                    aria-label="획득한 전직 포인트" placeholder="최대 8" value={pob.ascendancyPointBudget ?? ''}
-                    onChange={event => {
-                      const raw = event.currentTarget.value;
-                      store.setPob2State(prev => ({ ...prev, ascendancyPointBudget: raw === '' ? undefined : Math.min(8, Math.max(0, Math.floor(Number(raw)))) }));
-                    }} />
+                  전직 획득{' '}
+                  <NumericInput
+                    integer
+                    min={0}
+                    max={8}
+                    allowEmpty
+                    className="input num"
+                    style={{ width: 55 }}
+                    aria-label="획득한 전직 포인트"
+                    placeholder="최대 8"
+                    value={pob.ascendancyPointBudget ?? null}
+                    onChangeValue={() => {}}
+                    onChangeNullable={(ascendancyPointBudget) => {
+                      store.setPob2State((prev) => ({
+                        ...prev,
+                        ascendancyPointBudget: ascendancyPointBudget === null ? undefined : ascendancyPointBudget,
+                      }));
+                    }}
+                  />
                 </label>
                 <span className="meta-chip num" title="일반 지출 = 공용 + max(I, II)">
                   지출 {passivePointUsage?.ordinarySpent ?? 0}P / {passivePointUsage?.ordinaryBudget ?? '미확정'}P
@@ -1691,7 +1726,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   value={treeSpecDraft}
                   onChange={(e) => setTreeSpecDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    if (e.key === 'Enter' && !isImeComposing(e)) {
                       store.savePob2TreeSpec(treeSpecDraft.trim() || `스펙 ${treeSpecs.length + 1}`);
                       setTreeSpecDraft('');
                     }
@@ -1709,14 +1744,38 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   스펙 저장
                 </button>
                 {pob.activeTreeSpecId && treeSpecs.some((s) => s.id === pob.activeTreeSpecId) && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    aria-label="선택 트리 스펙 삭제"
-                    onClick={() => store.deletePob2TreeSpec(pob.activeTreeSpecId!)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                  confirmDeleteSpecId === pob.activeTreeSpecId ? (
+                    <span style={{ display: 'inline-flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        aria-label="선택 트리 스펙 삭제 확인"
+                        onClick={() => {
+                          const targetId = pob.activeTreeSpecId!;
+                          setConfirmDeleteSpecId(null);
+                          store.deletePob2TreeSpec(targetId);
+                        }}
+                      >
+                        스펙 삭제 확인
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => setConfirmDeleteSpecId(null)}
+                      >
+                        취소
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      aria-label="선택 트리 스펙 삭제"
+                      onClick={() => setConfirmDeleteSpecId(pob.activeTreeSpecId!)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )
                 )}
               </div>
 
@@ -1772,7 +1831,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                   value={shareCodeDraft}
                   onChange={(e) => setShareCodeDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleUniversalImport();
+                    if (e.key === 'Enter' && !isImeComposing(e)) void handleUniversalImport();
                   }}
                 />
                 <button
@@ -2020,7 +2079,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                         생존 {report.survivalGrade}
                       </span>
                     ) : (
-                      <span className="tag tag-quiet">전체 수치 검증 범위 외</span>
+                      <span className="tag tag-quiet">1.0 데스크톱 PoB2 필요</span>
                     ))}
                   </div>
                   {isExpert && (
@@ -2378,7 +2437,7 @@ export function BuildView({ store, jumpNode }: BuildViewProps) {
                               >
                                 <div className="cell-strong" style={{ fontSize: 12.5 }}>{np.name}</div>
                                 <div className="num" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                                  {np.pathLen}포인트 · DPS +{np.dpsGainPct}% · EHP +{np.ehpGainPct}%
+                                  {np.pathLen}포인트 · DPS {np.dpsGainPct >= 0 ? '+' : ''}{np.dpsGainPct}% · EHP {np.ehpGainPct >= 0 ? '+' : ''}{np.ehpGainPct}%
                                 </div>
                               </button>
                             </td>

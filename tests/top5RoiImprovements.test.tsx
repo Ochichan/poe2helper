@@ -282,7 +282,7 @@ describe('TOP 5 ROI Improvements — End-to-End Verification Proof', () => {
       const statIds = query.weights.map((w) => w.statId);
       expect(statIds).toContain('explicit.stat_1202301673');
       expect(statIds).not.toContain('explicit.stat_709508406');
-      expect(query.kakaoUrl).toMatch(/^https:\/\/poe\.kakaogames\.com\/trade2\/search\/poe2\//);
+      expect(query.kakaoUrl).toMatch(/^https:\/\/poe2\.kakaogames\.com\/trade\/search\/poe2\//);
       expect(query.kakaoUrl).not.toContain('poe.game.daum.net');
     });
 

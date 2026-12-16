@@ -14,6 +14,7 @@ import type {
   Pob2TreeData,
 } from '../types/pob2';
 import type { TradePreset } from '../types/poe2';
+import type { PobOutputs } from '../types/pobPrecise';
 import { parsePoe2ItemText } from './itemParser';
 import { calculatePob2Build, resolveEffectiveGear } from './pob2Engine';
 import { buildOfficialTradeUrl } from './tradeEngine';
@@ -437,10 +438,36 @@ export function buildVendorRegexFromBuild(
   state: Pob2BuildState,
   report: Pob2CalcReport,
   clientLang: 'ko' | 'en' = 'ko',
+  preciseOutputs?: PobOutputs | null,
 ): { regex: string; charCount: number; reasonsKo: string[] } {
   const tokens: string[] = [];
   const reasonsKo: string[] = [];
   const isKo = clientLang === 'ko';
+
+  const p = preciseOutputs?.player;
+  const readN = (key: string): number | null => {
+    const v = p?.[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  const fireRes = readN('FireResist');
+  const coldRes = readN('ColdResist');
+  const lightRes = readN('LightningResist');
+  const hasNativeEleRes = fireRes !== null && coldRes !== null && lightRes !== null;
+  const eleResPct = hasNativeEleRes ? Math.round(Math.min(fireRes, coldRes, lightRes)) : report.eleResPct;
+  const maxEleResPct = hasNativeEleRes
+    ? Math.round(
+        Math.min(
+          readN('FireResistMax') ?? 75,
+          readN('ColdResistMax') ?? 75,
+          readN('LightningResistMax') ?? 75,
+        ),
+      )
+    : report.maxEleResPct;
+  const chaosResPct = Math.round(readN('ChaosResist') ?? report.chaosResPct);
+  const totalLife = readN('Life') ?? report.totalLife;
+  const totalEs = readN('EnergyShield') ?? report.totalEs;
+  const freeSpirit = Math.round(readN('SpiritUnreserved') ?? report.freeSpirit);
+  const isCI = totalLife <= 1 && chaosResPct >= 100;
 
   if (report.activeSkill?.isAttack) {
     tokens.push(isKo ? '물리 피해|공격 속도|공격 스킬' : 'physical dam|attack spe|level of.*attack');
@@ -450,24 +477,24 @@ export function buildVendorRegexFromBuild(
     reasonsKo.push('주문 스킬 주력');
   }
 
-  if (report.eleResPct < report.maxEleResPct) {
+  if (eleResPct < maxEleResPct) {
     tokens.push(isKo ? '원소 저항|화염 저항|냉기 저항|번개 저항' : 'elemental res|fire res|cold res|lightning res');
-    reasonsKo.push(`원소 저항 부족 (${report.eleResPct}%/${report.maxEleResPct}%)`);
+    reasonsKo.push(`원소 저항 부족 (${eleResPct}%/${maxEleResPct}%)`);
   }
-  if (report.chaosResPct < 40) {
+  if (!isCI && chaosResPct < 40) {
     tokens.push(isKo ? '카오스 저항' : 'chaos res');
-    reasonsKo.push(`카오스 저항 보강 (${report.chaosResPct}%)`);
+    reasonsKo.push(`카오스 저항 보강 (${chaosResPct}%)`);
   }
-  if (report.totalEs > report.totalLife * 0.7) {
+  if (isCI || totalEs > totalLife * 0.7) {
     tokens.push(isKo ? '에너지 보호막' : 'energy shield');
     reasonsKo.push('에너지 보호막 기반');
   } else {
     tokens.push(isKo ? '최대 생명력' : 'maximum life');
     reasonsKo.push('생명력 기반');
   }
-  if (report.freeSpirit < 20) {
+  if (freeSpirit < 20) {
     tokens.push(isKo ? '정신력' : 'spirit');
-    reasonsKo.push(`정신력 여유 부족 (${report.freeSpirit})`);
+    reasonsKo.push(`정신력 여유 부족 (${freeSpirit})`);
   }
   const hasHighMsBoots = state.gear.boots.modLines.some((m) => /(?:3[0-9]|4\d)%\s+increased\s+movement|이동\s*속도\s*(?:3[0-9]|4\d)%/i.test(m));
   if (!hasHighMsBoots) {

@@ -65,7 +65,12 @@ export function useModalFocus(
       if (idx >= 0) activeModalStack.splice(idx, 1);
       window.cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKeyDown);
-      if (activeModalStack.length === 0 && opener && opener.isConnected) {
+      if (activeModalStack.length > 0) {
+        const nextTop = activeModalStack[activeModalStack.length - 1]?.current;
+        if (nextTop && nextTop.isConnected) {
+          nextTop.focus();
+        }
+      } else if (opener && opener.isConnected) {
         opener.focus();
       }
     };

@@ -11,7 +11,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
+import { NumericInput } from './NumericInput';
+import { GEAR_SLOT_LABELS_KO, POE2_UNIQUE_ITEMS, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
 import { SAMPLE_CLIPBOARD_ITEMS } from '../data/reforgeData';
 import { activeGearSet } from '../engine/activeGear';
 import { comparePastedItemAgainstSlot } from '../engine/buildTradeEngine';
@@ -320,6 +321,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const [rateLimit, setRateLimit] = useState<Trade2RateLimitStatus>(() => getTrade2RateLimitStatus(realm));
   const [dumpQueue, setDumpQueue] = useState<DumpTabQueueItem[]>([]);
+  const [confirmClearQueue, setConfirmClearQueue] = useState(false);
   const [autoQueueOnAppraise, setAutoQueueOnAppraise] = useState(false);
 
   useEffect(() => {
@@ -388,7 +390,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
       if (emitToast && nextText.trim()) {
         store.ingestClipboardItem(nextText);
       } else {
-        store.setActiveItemText(nextText);
+        store.setActiveItemText?.(nextText);
+        store.setMarkedModId?.(null);
       }
       if (addToDump && parsedDraft) {
         setDumpQueue((prev) =>
@@ -536,14 +539,47 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const uniqueRefEx = useMemo(() => {
     if (!draft || draft.rarity !== 'Unique') return null;
-    const key = draft.itemName.trim().toLowerCase();
-    const fromSnap = uniqueSnapshot?.priceExByName[key];
-    if (fromSnap && fromSnap > 0) return fromSnap;
+    const candidates = new Set<string>();
+    const addName = (name?: string | null) => {
+      const trimmed = (name ?? '').trim().toLowerCase();
+      if (trimmed) candidates.add(trimmed);
+    };
+    addName(draft.itemName);
+    const lowerItem = draft.itemName.trim().toLowerCase();
+    const catalogHit = POE2_UNIQUE_ITEMS.find(
+      (u) => u.nameKo.trim().toLowerCase() === lowerItem || u.nameEn.trim().toLowerCase() === lowerItem,
+    );
+    if (catalogHit) {
+      addName(catalogHit.nameEn);
+      addName(catalogHit.nameKo);
+    }
+    if (rawText.trim()) {
+      const translated = toPob2EnglishItemText(rawText, dictionary);
+      const tLines = translated
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^-{4,}$/.test(l));
+      const rarityIdx = tLines.findIndex((l) => /^Rarity:/i.test(l));
+      if (rarityIdx >= 0 && tLines[rarityIdx + 1]) {
+        addName(tLines[rarityIdx + 1]);
+      }
+    }
+    if (uniqueSnapshot) {
+      for (const key of candidates) {
+        const direct = uniqueSnapshot.priceExByName[key];
+        if (direct && direct > 0) return direct;
+      }
+      for (const [snapName, price] of Object.entries(uniqueSnapshot.priceExByName)) {
+        if (price > 0 && candidates.has(snapName.trim().toLowerCase())) return price;
+      }
+    }
     const fromRates = store.marketRates.items.find(
-      (i) => (i.nameEn ?? '').trim().toLowerCase() === key || i.nameKo.trim().toLowerCase() === key,
+      (i) =>
+        candidates.has((i.nameEn ?? '').trim().toLowerCase()) ||
+        candidates.has(i.nameKo.trim().toLowerCase()),
     )?.priceEx;
     return fromRates && fromRates > 0 ? fromRates : null;
-  }, [draft, uniqueSnapshot, store.marketRates.items]);
+  }, [draft, rawText, dictionary, uniqueSnapshot, store.marketRates.items]);
 
   const verdict = useMemo(
     () =>
@@ -789,6 +825,13 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
           aria-label="감정할 아이템 원문 입력"
           placeholder="인게임에서 Ctrl+C로 복사한 아이템 텍스트를 여기에 붙여넣거나 우상단 [클립보드 감정] 버튼을 클릭하세요..."
           value={rawText}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text/plain');
+            if (pasted && pasted.trim().length > 10) {
+              e.preventDefault();
+              applyItemText(pasted, autoQueueOnAppraise, false);
+            }
+          }}
           onChange={(e) => applyItemText(e.target.value, false, false)}
         />
 
@@ -871,17 +914,18 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
                   <label className="calc-field">
-                    최소 iLvl
-                    <input
-                      type="number"
+                    최소 아이템 레벨
+                    <NumericInput
+                      integer
                       min={0}
                       max={100}
+                      allowEmpty
+                      emptyFallback={0}
                       className="input num"
-                      value={draft.ilvlMin || ''}
+                      value={draft.ilvlMin > 0 ? draft.ilvlMin : null}
                       placeholder="제한 없음"
-                      onChange={(e) =>
-                        setDraft((prev) => (prev ? { ...prev, ilvlMin: Math.max(0, Number(e.target.value) || 0) } : prev))
-                      }
+                      onChangeValue={(ilvlMin) => setDraft((prev) => (prev ? { ...prev, ilvlMin } : prev))}
+                      onChangeNullable={(ilvlMin) => setDraft((prev) => (prev ? { ...prev, ilvlMin: ilvlMin ?? 0 } : prev))}
                     />
                   </label>
                   <label className="calc-field">
@@ -980,7 +1024,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                           {mod.text}
                         </div>
                         {!mod.matched && (
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>공식 Trade2 사전 미매칭</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>자동 인식 안 된 옵션</div>
                         )}
                       </div>
                       <input
@@ -1057,7 +1101,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     <span className={`tag ${verdict.tagClass}`}>{verdict.badgeLabelKo}</span>
                     {verdict.recommendedSaleEx !== null && (
                       <span className="num gold" style={{ fontWeight: 700 }}>
-                        추천 {verdict.recommendedSaleEx.toLocaleString()} Ex
+                        추천 {verdict.recommendedSaleEx.toLocaleString()} 엑잘
                       </span>
                     )}
                   </div>
@@ -1066,7 +1110,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                       <ShoppingCart size={13} /> 상점 장바구니 담기
                     </button>
                     <button type="button" className="btn btn-sm" onClick={handleAddToDumpQueue}>
-                      <Plus size={13} /> 덤프 큐 담기
+                      <Plus size={13} /> 감정 목록 담기
                     </button>
                   </div>
                 </div>
@@ -1103,12 +1147,12 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                       <div className="metric-strip">
                         <div className="metric-cell">
                           <span className="kpi-label">최저가</span>
-                          <span className="kpi-value gold num">{priceBand.minEx?.toLocaleString() ?? '—'} Ex</span>
+                          <span className="kpi-value gold num">{priceBand.minEx?.toLocaleString() ?? '—'} 엑잘</span>
                         </div>
                         <div className="metric-cell">
-                          <span className="kpi-label">P25 / 중앙값</span>
+                          <span className="kpi-label">하위 25% / 중앙 시세</span>
                           <span className="kpi-value num">
-                            {priceBand.p25Ex?.toLocaleString() ?? '—'} / {priceBand.medianEx?.toLocaleString() ?? '—'} Ex
+                            {priceBand.p25Ex?.toLocaleString() ?? '—'} / {priceBand.medianEx?.toLocaleString() ?? '—'} 엑잘
                           </span>
                         </div>
                         <div className="metric-cell">
@@ -1134,8 +1178,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                     ) : (
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         {uniqueRefEx !== null
-                          ? `고유 아이템 참고가(poe.ninja/poe2scout): 약 ${uniqueRefEx.toLocaleString()} Ex · 정확한 롤 시세는 [실시간 시세 검색]을 눌러 확인하세요.`
-                          : '[실시간 시세 검색]을 누르면 공식 거래소 최저가·P25·중앙값·즉시구매 비율을 조회합니다.'}
+                          ? `고유 아이템 참고가(poe.ninja/poe2scout): 약 ${uniqueRefEx.toLocaleString()} 엑잘 · 정확한 롤 시세는 [실시간 시세 검색]을 눌러 확인하세요.`
+                          : '[실시간 시세 검색]을 누르면 공식 거래소 최저가·하위 25%·중앙 시세·즉시구매 비율을 조회합니다.'}
                       </div>
                     )}
 
@@ -1155,10 +1199,10 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                               <tr key={l.id}>
                                 <td>
                                   <span className="cell-strong">{l.name}</span>{' '}
-                                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>iLvl {l.ilvl}</span>
+                                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>아이템 레벨 {l.ilvl}</span>
                                 </td>
                                 <td className="right num">
-                                  {l.priceEx !== null ? `${l.priceEx.toLocaleString()} Ex` : `${l.priceAmount} ${l.priceCurrency}`}
+                                  {l.priceEx !== null ? `${l.priceEx.toLocaleString()} 엑잘` : `${l.priceAmount} ${l.priceCurrency}`}
                                 </td>
                                 <td className="right">
                                   <span className={`tag ${l.securable ? 'tag-jade' : 'tag-quiet'}`}>
@@ -1220,98 +1264,122 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                   </div>
                 </div>
               </section>
-
-              {/* 3. Dump-Tab Appraisal Queue */}
-              <details
-                className="panel"
-                open={store.displayPrefs?.uiMode !== 'simple' || dumpQueue.length > 0}
-                aria-label="덤프 탭 연속 감정 큐"
-              >
-                <summary className="panel-header" style={{ flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}>
-                  <div>
-                    <h3 className="panel-title" style={{ fontSize: 13.5 }}>
-                      <Layers size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-                      덤프 탭 연속 감정 큐 ({dumpSummary.count}건)
-                    </h3>
-                    <span className="panel-hint num">
-                      추정 총액 {dumpSummary.totalEx.toLocaleString()} 엑잘
-                      {dumpSummary.totalDiv !== null ? ` (약 ${dumpSummary.totalDiv} 디바인)` : ''}
-                    </span>
-                  </div>
-                  {dumpQueue.length > 0 && (
-                    <button type="button" className="btn btn-sm" onClick={(e) => { e.preventDefault(); setDumpQueue([]); }}>
-                      큐 비우기
-                    </button>
-                  )}
-                </summary>
-
-                {dumpQueue.length === 0 ? (
-                  <div className="panel-body" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    감정한 아이템을 [덤프 큐 담기]로 누적하면 추정 가치 등급(신성급/고가/중가/상점행)별로 자동 정렬합니다.
-                  </div>
-                ) : (
-                  <div className="table-x-scroll">
-                    <table className="data-table compact">
-                      <thead>
-                        <tr>
-                          <th>등급</th>
-                          <th>아이템</th>
-                          <th className="right">DPS / EHP</th>
-                          <th className="right">추정가</th>
-                          <th aria-label="삭제" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {dumpQueue.map((entry) => {
-                          const isPending = entry.estimatedEx === null && entry.dpsDeltaPct === null;
-                          const tierMeta = isPending
-                            ? { labelKo: '감정 대기', tagClass: 'tag-quiet' }
-                            : DUMP_TIER_LABELS[entry.tier];
-                          return (
-                            <tr key={entry.id}>
-                              <td>
-                                <span className={`tag ${tierMeta.tagClass}`}>{tierMeta.labelKo}</span>
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-ghost"
-                                  onClick={() => applyItemText(entry.rawText)}
-                                >
-                                  {entry.name}
-                                </button>
-                              </td>
-                              <td className="right num">
-                                {entry.dpsDeltaPct !== null ? `${fmtSigned(entry.dpsDeltaPct)}%` : '—'} /{' '}
-                                {entry.ehpDeltaPct !== null ? `${fmtSigned(entry.ehpDeltaPct)}%` : '—'}
-                              </td>
-                              <td className="right num">
-                                {entry.estimatedEx !== null ? `${entry.estimatedEx.toLocaleString()} 엑잘` : '—'}
-                              </td>
-                              <td className="right">
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-ghost"
-                                  aria-label={`${entry.name} 큐에서 제거`}
-                                  onClick={() => setDumpQueue((prev) => prev.filter((item) => item.id !== entry.id))}
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border-subtle)' }}>
-                  <BulkTriageAndShortcutBar store={store} uniqueSnapshot={uniqueSnapshot} onLoadItem={applyItemText} />
-                </div>
-              </details>
             </div>
           </div>
         )}
+
+        {/* 3. Dump-Tab Appraisal Queue & Focus Shortcuts (always visible even before pasting an item) */}
+        <details
+          className="panel"
+          open={store.displayPrefs?.uiMode !== 'simple' || dumpQueue.length > 0}
+          aria-label="덤프 탭 연속 감정 큐"
+        >
+          <summary className="panel-header" style={{ flexWrap: 'wrap', gap: 8, cursor: 'pointer' }}>
+            <div>
+              <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                <Layers size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
+                창고 연속 감정 목록 ({dumpSummary.count}건)
+              </h3>
+              <span className="panel-hint num">
+                추정 총액 {dumpSummary.totalEx.toLocaleString()} 엑잘
+                {dumpSummary.totalDiv !== null ? ` (약 ${dumpSummary.totalDiv} 디바인)` : ''}
+              </span>
+            </div>
+          </summary>
+
+          {dumpQueue.length === 0 ? (
+            <div className="panel-body" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              감정한 아이템을 [감정 목록 담기]로 누적하면 추정 가치 등급(신성급/고가/중가/상점행)별로 자동 정렬합니다.
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px 0', gap: 6 }}>
+                {confirmClearQueue ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      onClick={() => {
+                        setDumpQueue([]);
+                        setConfirmClearQueue(false);
+                      }}
+                    >
+                      목록 전체 비우기 확인
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setConfirmClearQueue(false)}
+                    >
+                      취소
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="btn btn-sm" onClick={() => setConfirmClearQueue(true)}>
+                    목록 비우기
+                  </button>
+                )}
+              </div>
+              <div className="table-x-scroll">
+                <table className="data-table compact">
+                  <thead>
+                    <tr>
+                      <th>등급</th>
+                      <th>아이템</th>
+                      <th className="right">DPS / EHP</th>
+                      <th className="right">추정가</th>
+                      <th aria-label="삭제" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dumpQueue.map((entry) => {
+                      const isPending = entry.estimatedEx === null && entry.dpsDeltaPct === null;
+                      const tierMeta = isPending
+                        ? { labelKo: '감정 대기', tagClass: 'tag-quiet' }
+                        : DUMP_TIER_LABELS[entry.tier];
+                      return (
+                        <tr key={entry.id}>
+                          <td>
+                            <span className={`tag ${tierMeta.tagClass}`}>{tierMeta.labelKo}</span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => applyItemText(entry.rawText)}
+                            >
+                              {entry.name}
+                            </button>
+                          </td>
+                          <td className="right num">
+                            {entry.dpsDeltaPct !== null ? `${fmtSigned(entry.dpsDeltaPct)}%` : '—'} /{' '}
+                            {entry.ehpDeltaPct !== null ? `${fmtSigned(entry.ehpDeltaPct)}%` : '—'}
+                          </td>
+                          <td className="right num">
+                            {entry.estimatedEx !== null ? `${entry.estimatedEx.toLocaleString()} 엑잘` : '—'}
+                          </td>
+                          <td className="right">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              aria-label={`${entry.name} 큐에서 제거`}
+                              onClick={() => setDumpQueue((prev) => prev.filter((item) => item.id !== entry.id))}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <div className="panel-body" style={{ display: 'grid', gap: 10, borderTop: '1px solid var(--border-subtle)' }}>
+            <BulkTriageAndShortcutBar store={store} uniqueSnapshot={uniqueSnapshot} onLoadItem={applyItemText} />
+          </div>
+        </details>
       </div>
     </section>
   );
@@ -1361,7 +1429,7 @@ function BulkTriageAndShortcutBar({
     <div style={{ display: 'grid', gap: 8 }}>
       <details className="sub-card">
         <summary style={{ cursor: 'pointer', padding: '7px 10px', fontSize: 12, fontWeight: 600 }}>
-          덤프 탭 6단계 자동 분류 큐 (신성급·고가·중가·업그레이드·재련·상점행)
+          창고 연속 감정 6단계 자동 분류 (신성급·고가·중가·업그레이드·재련·상점행)
         </summary>
         <div style={{ padding: '0 10px 10px', display: 'grid', gap: 8 }}>
           <textarea
@@ -1379,7 +1447,7 @@ function BulkTriageAndShortcutBar({
                     {TRIAGE_BUCKET_META[b].labelKo}: <strong>{triage.countsByBucket[b]}</strong>
                   </span>
                 ))}
-                <span className="panel-hint">권장 조회 간격 {triage.recommendedDelayMs}ms (Trade2 429 방지)</span>
+                <span className="panel-hint">권장 조회 간격 {triage.recommendedDelayMs}ms (거래소 요청 속도 제한 보호)</span>
               </div>
               <div style={{ display: 'grid', gap: 4, maxHeight: 150, overflowY: 'auto', fontSize: 12 }}>
                 {triage.entries.slice(0, 20).map((e) => (

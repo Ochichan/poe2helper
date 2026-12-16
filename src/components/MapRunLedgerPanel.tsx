@@ -6,6 +6,8 @@ import {
   exportMapRunsJson,
   parseLootBulkText,
 } from '../engine/mapRunLedger';
+import { isImeComposing } from '../utils/ime';
+import { NumericInput } from './NumericInput';
 import type { AppStore } from '../store/useAppStore';
 import type { MapRunCost, MapRunLoot } from '../types/poe2';
 
@@ -15,7 +17,7 @@ function downloadText(filename: string, body: string, type: string) {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function MapRunLedgerPanel({ store }: { store: AppStore }) {
@@ -34,6 +36,7 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
   const [bulkLoot, setBulkLoot] = useState('');
   const [bulkErrors, setBulkErrors] = useState<string[]>([]);
   const [planName, setPlanName] = useState('');
+  const [useCurrentValuation, setUseCurrentValuation] = useState(false);
   const selected = store.mapRuns.find((run) => run.id === selectedId) ?? store.mapRuns[0] ?? null;
   const summary = useMemo(() => (selected ? calculateMapRunProfit(selected) : null), [selected]);
   const strategySummary = useMemo(() => {
@@ -116,14 +119,28 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
 
   const refreshCurrentPrices = () => {
     if (!selected) return;
-    store.updateMapRun(selected.id, {
-      loot: (selected.loot ?? []).map((item) => {
-        const rate = store.marketRates.items.find((entry) => entry.id === item.marketItemId);
-        return rate
-          ? { ...item, currentUnitPriceEx: rate.priceEx, priceUpdatedAt: store.marketRates.updatedAt }
-          : item;
-      }),
+    let updatedCount = 0;
+    const nextLoot = (selected.loot ?? []).map((item) => {
+      const rate = store.marketRates.items.find((entry) => entry.id === item.marketItemId);
+      if (!rate) return item;
+      updatedCount += 1;
+      return { ...item, currentUnitPriceEx: rate.priceEx, priceUpdatedAt: store.marketRates.updatedAt };
     });
+    store.updateMapRun(selected.id, { loot: nextLoot });
+    if (updatedCount > 0) {
+      setUseCurrentValuation(true);
+      store.pushToast(
+        'jade',
+        '전리품 현재가 갱신 완료',
+        `시세 연동 전리품 ${updatedCount}건의 현재가를 최신 시세(${store.marketRates.league})로 반영했습니다.`,
+      );
+    } else {
+      store.pushToast(
+        'gold',
+        '현재가 갱신 대상 없음',
+        '시세 드롭다운에서 선택한 전리품만 현재가로 자동 갱신할 수 있습니다.',
+      );
+    }
   };
 
   const addBulkLoot = () => {
@@ -161,7 +178,10 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
           <button
             type="button"
             className="btn btn-sm"
+            disabled={store.mapRuns.length === 0}
+            title={store.mapRuns.length === 0 ? '내보낼 지도 사냥 회차가 아직 없습니다.' : undefined}
             onClick={() =>
+              store.mapRuns.length > 0 &&
               downloadText('poe2-map-runs.csv', exportMapRunsCsv(store.mapRuns), 'text/csv;charset=utf-8')
             }
           >
@@ -170,7 +190,10 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
           <button
             type="button"
             className="btn btn-sm"
+            disabled={store.mapRuns.length === 0}
+            title={store.mapRuns.length === 0 ? '내보낼 지도 사냥 회차가 아직 없습니다.' : undefined}
             onClick={() =>
+              store.mapRuns.length > 0 &&
               downloadText('poe2-map-runs.json', exportMapRunsJson(store.mapRuns), 'application/json')
             }
           >
@@ -318,53 +341,44 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
               </label>
               <label className="calc-field">
                 티어
-                <input
+                <NumericInput
                   className="input num"
-                  type="number"
+                  integer
                   min={1}
                   max={18}
+                  emptyFallback={1}
                   value={selected.tier}
-                  onChange={(event) =>
-                    store.updateMapRun(selected.id, {
-                      tier: Math.max(1, Math.min(18, Math.trunc(Number(event.target.value)) || 1)),
-                    })
-                  }
+                  onChangeValue={(tier) => store.updateMapRun(selected.id, { tier })}
                 />
               </label>
               <label className="calc-field">
                 사냥 초
-                <input
+                <NumericInput
                   className="input num"
-                  type="number"
+                  integer
                   min={0}
                   value={selected.durationSec}
-                  onChange={(event) =>
-                    store.updateMapRun(selected.id, { durationSec: Math.max(0, Number(event.target.value) || 0) })
-                  }
+                  onChangeValue={(durationSec) => store.updateMapRun(selected.id, { durationSec })}
                 />
               </label>
               <label className="calc-field">
                 준비 초
-                <input
+                <NumericInput
                   className="input num"
-                  type="number"
+                  integer
                   min={0}
                   value={selected.hideoutBeforeSec}
-                  onChange={(event) =>
-                    store.updateMapRun(selected.id, { hideoutBeforeSec: Math.max(0, Number(event.target.value) || 0) })
-                  }
+                  onChangeValue={(hideoutBeforeSec) => store.updateMapRun(selected.id, { hideoutBeforeSec })}
                 />
               </label>
               <label className="calc-field">
                 사망
-                <input
+                <NumericInput
                   className="input num"
-                  type="number"
+                  integer
                   min={0}
                   value={selected.deaths}
-                  onChange={(event) =>
-                    store.updateMapRun(selected.id, { deaths: Math.max(0, Math.trunc(Number(event.target.value)) || 0) })
-                  }
+                  onChangeValue={(deaths) => store.updateMapRun(selected.id, { deaths })}
                 />
               </label>
               <button
@@ -389,21 +403,53 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
               tags={selected.strategyTags ?? []}
               onCommit={(strategyTags) => store.updateMapRun(selected.id, { strategyTags })}
             />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
+              <span className="panel-hint">순이익 평가 기준</span>
+              <div className="segmented" role="group" aria-label="순이익 평가 기준 전환">
+                <button
+                  type="button"
+                  className={`segmented-btn ${!useCurrentValuation ? 'active' : ''}`}
+                  style={{ padding: '2px 8px', fontSize: 11.5 }}
+                  onClick={() => setUseCurrentValuation(false)}
+                >
+                  당시 스냅샷
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${useCurrentValuation ? 'active' : ''}`}
+                  style={{ padding: '2px 8px', fontSize: 11.5 }}
+                  onClick={() => setUseCurrentValuation(true)}
+                >
+                  현재가 기준
+                </button>
+              </div>
+            </div>
             <div className="metric-strip" style={{ border: 0 }}>
               <div className="metric-cell">
                 <span className="kpi-label">투자비</span>
                 <span className="kpi-value">{summary.costEx} 엑잘</span>
               </div>
               <div className="metric-cell">
-                <span className="kpi-label">평가 순이익</span>
-                <span className={`kpi-value ${summary.estimatedNetEx < 0 ? 'crimson' : 'jade'}`}>
-                  {summary.estimatedNetEx} 엑잘
-                </span>
-                <span className="kpi-meta">
-                  {summary.estimatedPerHourEx !== null
-                    ? `준비 포함 시간당 ${summary.estimatedPerHourEx} 엑잘`
-                    : '사냥 시간 기록 후 집계'}
-                </span>
+                <span className="kpi-label">{useCurrentValuation ? '현재가 순이익' : '평가 순이익'}</span>
+                {(() => {
+                  const activeNet = useCurrentValuation ? summary.currentNetEx : summary.estimatedNetEx;
+                  const activePerHour = useCurrentValuation ? summary.currentPerHourEx : summary.estimatedPerHourEx;
+                  const altLabel = useCurrentValuation
+                    ? `스냅샷 ${summary.estimatedNetEx} 엑잘`
+                    : `현재가 ${summary.currentNetEx} 엑잘`;
+                  return (
+                    <>
+                      <span className={`kpi-value ${activeNet < 0 ? 'crimson' : 'jade'}`}>
+                        {activeNet} 엑잘
+                      </span>
+                      <span className="kpi-meta">
+                        {activePerHour !== null
+                          ? `시간당 ${activePerHour} 엑잘 · ${altLabel}`
+                          : `사냥 시간 기록 후 집계 · ${altLabel}`}
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
               <div className="metric-cell">
                 <span className="kpi-label">실현 순이익</span>
@@ -453,25 +499,22 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 6, alignItems: 'end' }}>
                     <label className="calc-field">
                       수량
-                      <input
+                      <NumericInput
                         className="input num"
-                        type="number"
-                        min={0.01}
-                        step="any"
+                        min={0}
+                        emptyFallback={1}
                         value={costQty}
-                        onChange={(event) => setCostQty(Math.max(0, Number(event.target.value) || 0))}
+                        onChangeValue={setCostQty}
                         aria-label="투자 수량"
                       />
                     </label>
                     <label className="calc-field">
                       개당 엑잘
-                      <input
+                      <NumericInput
                         className="input num"
-                        type="number"
                         min={0}
-                        step="any"
                         value={costPrice}
-                        onChange={(event) => setCostPrice(Math.max(0, Number(event.target.value) || 0))}
+                        onChangeValue={setCostPrice}
                         aria-label="투자 개당 엑잘"
                       />
                     </label>
@@ -536,41 +579,36 @@ export function MapRunLedgerPanel({ store }: { store: AppStore }) {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(92px, 1fr))', gap: 6, alignItems: 'end' }}>
                     <label className="calc-field">
                       수량
-                      <input
+                      <NumericInput
                         className="input num"
-                        type="number"
-                        min={0.01}
-                        step="any"
+                        min={0}
+                        emptyFallback={1}
                         value={lootQty}
-                        onChange={(event) => setLootQty(Math.max(0, Number(event.target.value) || 0))}
+                        onChangeValue={setLootQty}
                         aria-label="전리품 수량"
                       />
                     </label>
                     <label className="calc-field">
                       개당 엑잘
-                      <input
+                      <NumericInput
                         className="input num"
-                        type="number"
                         min={0}
-                        step="any"
-                        value={lootPrice ?? ''}
-                        onChange={(event) =>
-                          setLootPrice(event.target.value === '' ? null : Math.max(0, Number(event.target.value) || 0))
-                        }
+                        allowEmpty
+                        value={lootPrice}
+                        onChangeValue={() => {}}
+                        onChangeNullable={setLootPrice}
                         placeholder="선택"
                       />
                     </label>
                     <label className="calc-field">
                       판매 총액
-                      <input
+                      <NumericInput
                         className="input num"
-                        type="number"
                         min={0}
-                        step="any"
-                        value={lootSale ?? ''}
-                        onChange={(event) =>
-                          setLootSale(event.target.value === '' ? null : Math.max(0, Number(event.target.value) || 0))
-                        }
+                        allowEmpty
+                        value={lootSale}
+                        onChangeValue={() => {}}
+                        onChangeNullable={setLootSale}
                         placeholder="선택"
                       />
                     </label>
@@ -680,7 +718,7 @@ function StrategyTagsInput({
         commit(draft);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && !isImeComposing(e)) {
           e.preventDefault();
           commit(draft);
           (e.currentTarget as HTMLInputElement).blur();

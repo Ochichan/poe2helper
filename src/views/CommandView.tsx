@@ -1,5 +1,5 @@
 import { openAllowedExternalUrl } from '../services/aiBridge';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { CommanderCountdown, useCommanderProgressPct } from '../components/LiveClock';
 import { EconomySnapshotPanel } from '../components/EconomySnapshotPanel';
+import { NumericInput } from '../components/NumericInput';
 import { StashDiffPanel } from '../components/StashDiffPanel';
 import { CONQUEST_RELEASE_FACTS, DISPATCH_PRESETS } from '../data/conquestData';
 import { buildOfficialTradeUrl, evaluateGoldImpact } from '../engine/tradeEngine';
@@ -39,6 +40,14 @@ const FACTION_LABEL = {
   ezomyte: '에조미어',
   maraketh: '마라케스',
 } as const;
+
+function parseNonNegativeNumericText(raw: string): number | null {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (cleaned === '') return 0;
+  const parsed = Number(cleaned);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
+}
 
 function CommanderTimer({ commander }: { commander: CommanderSlot }) {
   const progressPct = useCommanderProgressPct(commander);
@@ -96,15 +105,31 @@ export function CommandView({ store }: CommandViewProps) {
   const [manualPriceAmount, setManualPriceAmount] = useState<string>('');
   const [manualPriceCurrency, setManualPriceCurrency] = useState<TradeWhisperCurrency>('exalted');
   const [confirmClearLedger, setConfirmClearLedger] = useState<boolean>(false);
+  const [showAllDispatchLedger, setShowAllDispatchLedger] = useState<boolean>(false);
+
+  const hasConfirmedTradeLedger = useMemo(
+    () => store.tradeLedger.some((entry) => entry.status === 'confirmed'),
+    [store.tradeLedger],
+  );
+  const [ledgerNowMs, setLedgerNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!hasConfirmedTradeLedger) return;
+    setLedgerNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setLedgerNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [hasConfirmedTradeLedger]);
 
   const divineRate = store.marketRates.items.find((i) => i.id === 'divine')?.priceEx ?? null;
   const tradeLedgerSummary = useMemo(
     () =>
       summarizeTradeLedger(store.tradeLedger, {
         sessionStartedAtMs: store.tradeSessionStartedAt,
+        nowMs: Math.max(ledgerNowMs, Date.now()),
         divineExRate: divineRate,
       }),
-    [store.tradeLedger, store.tradeSessionStartedAt, divineRate],
+    [store.tradeLedger, store.tradeSessionStartedAt, divineRate, ledgerNowMs],
   );
 
   const activeTradePreset = useMemo(
@@ -127,11 +152,25 @@ export function CommandView({ store }: CommandViewProps) {
     setClaimNote('');
   };
 
+  const parsedClaimGold = parseNonNegativeNumericText(claimGold);
+  const parsedClaimEx = parseNonNegativeNumericText(claimEx);
+  const claimInputInvalid = parsedClaimGold === null || parsedClaimEx === null;
+
   const handleConfirmClaim = (id: string) => {
+    const gold = parseNonNegativeNumericText(claimGold);
+    const ex = parseNonNegativeNumericText(claimEx);
+    if (gold === null || ex === null) {
+      store.pushToast(
+        'crimson',
+        '보상 수치 확인 필요',
+        '회수 골드와 환산 엑잘은 0 이상의 숫자(쉼표 허용)로 입력해 주세요.',
+      );
+      return;
+    }
     store.claimCommander(
       id,
-      Math.max(0, Number(claimGold) || 0),
-      Math.max(0, Number(claimEx) || 0),
+      Math.round(gold),
+      ex,
       claimNote.trim() || '파견 전리품 수령',
     );
     setClaimingId(null);
@@ -326,19 +365,28 @@ export function CommandView({ store }: CommandViewProps) {
                       <div className="calc-grid">
                         <input
                           className="input num"
+                          inputMode="numeric"
                           value={claimGold}
                           onChange={(e) => setClaimGold(e.target.value)}
-                          placeholder="회수 골드"
+                          placeholder="회수 골드 (예: 21,500)"
                           aria-label="회수 골드"
+                          aria-invalid={parsedClaimGold === null}
                         />
                         <input
                           className="input num"
+                          inputMode="decimal"
                           value={claimEx}
                           onChange={(e) => setClaimEx(e.target.value)}
-                          placeholder="환산 엑잘"
+                          placeholder="환산 엑잘 (예: 36)"
                           aria-label="환산 엑잘"
+                          aria-invalid={parsedClaimEx === null}
                         />
                       </div>
+                      {claimInputInvalid && (
+                        <span style={{ fontSize: 11.5, color: '#f39595' }}>
+                          0 이상의 숫자만 입력해 주세요 (쉼표는 자동 제거됩니다).
+                        </span>
+                      )}
                       <input
                         className="input"
                         value={claimNote}
@@ -351,6 +399,7 @@ export function CommandView({ store }: CommandViewProps) {
                           type="button"
                           className="btn btn-jade-outline btn-sm"
                           style={{ flex: 1 }}
+                          disabled={claimInputInvalid}
                           onClick={() => handleConfirmClaim(cmd.id)}
                         >
                           기록 확정
@@ -458,7 +507,7 @@ export function CommandView({ store }: CommandViewProps) {
                         </td>
                       </tr>
                     ) : (
-                      store.ledger.slice(0, 7).map((row) => {
+                      (showAllDispatchLedger ? store.ledger : store.ledger.slice(0, 7)).map((row) => {
                         const net = row.goldReturned - row.goldSpent;
                         return (
                           <tr key={row.id}>
@@ -485,6 +534,26 @@ export function CommandView({ store }: CommandViewProps) {
                     )}
                   </tbody>
                 </table>
+                {store.ledger.length > 7 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'center',
+                      padding: '8px 12px',
+                      borderTop: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setShowAllDispatchLedger((v) => !v)}
+                    >
+                      {showAllDispatchLedger
+                        ? '최근 7건만 보기'
+                        : `전체 보기 (${store.ledger.length}건)`}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="panel-body">
@@ -609,30 +678,28 @@ export function CommandView({ store }: CommandViewProps) {
                 <div className="trade-inputs-row">
                   <label className="calc-field">
                     최대 화폐 (엑잘)
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       className="input num"
                       value={activeTradePreset.maxExaltPrice}
-                      onChange={(e) =>
+                      onChangeValue={(next) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          maxExaltPrice: Math.max(0, Number(e.target.value) || 0),
+                          maxExaltPrice: next,
                         })
                       }
                     />
                   </label>
                   <label className="calc-field">
                     최소 가중 합계
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       className="input num"
                       value={activeTradePreset.minWeightedSum}
-                      onChange={(e) =>
+                      onChangeValue={(next) =>
                         store.updateTradePreset({
                           ...activeTradePreset,
-                          minWeightedSum: Math.max(0, Number(e.target.value) || 0),
+                          minWeightedSum: next,
                         })
                       }
                     />
@@ -647,14 +714,12 @@ export function CommandView({ store }: CommandViewProps) {
                 {activeTradePreset.terms.map((term) => (
                   <div key={term.id} className="weight-row">
                     <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>{term.labelKo}</span>
-                    <input
-                      type="number"
-                      step="0.5"
+                    <NumericInput
                       className="input num"
                       style={{ padding: '5px 8px' }}
                       value={term.weight}
                       aria-label={`${term.labelKo} 가중치`}
-                      onChange={(e) => updateTermWeight(term.id, Number(e.target.value) || 0)}
+                      onChangeValue={(next) => updateTermWeight(term.id, next)}
                     />
                     <span className="num" style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'right' }}>
                       {term.minValue !== undefined ? `≥ ${term.minValue}` : '자유'}
@@ -775,6 +840,12 @@ export function CommandView({ store }: CommandViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
+                  disabled={store.tradeLedger.length === 0}
+                  title={
+                    store.tradeLedger.length === 0
+                      ? '기록된 거래 내역이 없어 요약 복사할 수 없습니다'
+                      : '거래 장부 요약을 클립보드에 복사합니다'
+                  }
                   onClick={async () => {
                     const ok = await writeClipboard(formatTradeLedgerSummaryText(tradeLedgerSummary));
                     store.pushToast(
@@ -789,6 +860,12 @@ export function CommandView({ store }: CommandViewProps) {
                 <button
                   type="button"
                   className="btn btn-sm"
+                  disabled={store.tradeLedger.length === 0}
+                  title={
+                    store.tradeLedger.length === 0
+                      ? '기록된 거래 내역이 없어 CSV 복사할 수 없습니다'
+                      : '거래 장부 전체를 CSV 형식으로 복사합니다'
+                  }
                   onClick={async () => {
                     const ok = await writeClipboard(exportTradeLedgerCsv(store.tradeLedger));
                     store.pushToast(
@@ -889,11 +966,11 @@ export function CommandView({ store }: CommandViewProps) {
                 />
                 <input
                   type="number"
-                  min={0.1}
-                  step="0.5"
+                  min={0}
+                  step="any"
                   className="input num"
                   style={{ width: 92 }}
-                  aria-label="수동 거래 수량"
+                  aria-label="수동 거래 가격"
                   placeholder="가격"
                   value={manualPriceAmount}
                   onChange={(e) => setManualPriceAmount(e.target.value)}

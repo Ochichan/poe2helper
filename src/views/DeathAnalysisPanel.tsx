@@ -134,22 +134,28 @@ export function DeathAnalysisPanel({ store }: DeathAnalysisPanelProps) {
                         aria-pressed={isTarget}
                         onClick={() => setSelectedPendingId(entry.id)}
                         style={{
-                          display: 'contents',
+                          gridColumn: '1 / 4',
+                          display: 'grid',
+                          gridTemplateColumns: '44px minmax(0, 1fr) auto',
+                          alignItems: 'center',
+                          gap: 10,
+                          width: '100%',
                           background: 'none',
                           border: 'none',
-                          padding: 0,
+                          borderRadius: 4,
+                          padding: '2px 0',
                           color: 'inherit',
                           font: 'inherit',
                           cursor: 'pointer',
                           textAlign: 'left',
                         }}
                       >
-                        <span className="mono" style={{ cursor: 'pointer' }}>{entry.timestamp}</span>
-                        <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', cursor: 'pointer' }}>
+                        <span className="mono">{entry.timestamp}</span>
+                        <span className="cell-strong" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           {entry.zone}
                           {isTarget && <span className="tag tag-gold">분류 대상</span>}
                         </span>
-                        <span className="meta-chip" style={{ cursor: 'pointer' }}>{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
+                        <span className="meta-chip">{deathContentLabel(store.cheatSheets, entry.contentId)}</span>
                       </button>
                       <button
                         type="button"

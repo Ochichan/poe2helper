@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BuildCalculatorState, OfficialBuildGuide } from '../../data/buildData';
+import {
+  INITIAL_OFFICIAL_BUILD_GUIDE,
+  type BuildCalculatorState,
+  type OfficialBuildGuide,
+} from '../../data/buildData';
 import { INITIAL_CAMPAIGN_STEPS } from '../../data/campaignData';
 import { CHEAT_SHEETS } from '../../data/cheatsheetData';
+import { createAppStartupPob2State } from '../../data/pob2Defaults';
+import { INITIAL_LAUNCH_CHECKLIST } from '../../data/squadData';
+import { INITIAL_TRADE_PRESETS } from '../../data/tradeData';
 import { isCompleteBuildState } from '../../engine/buildStateGuard';
 import { importUniversalBuildCode } from '../../engine/pob2XmlCodec';
 import type { LoadedPob2Bundle } from '../../services/pob2DataLoader';
 import { writeClipboard } from '../../services/nativeBridge';
 import { setSavedServerUrl, squadApi } from '../../services/squadApi';
 import { CHEAT_NOTE_MAX } from '../../types/cheatsheet';
-import type { Pob2BuildState } from '../../types/pob2';
+import type { Pob2BuildState, SavedBuildEntry } from '../../types/pob2';
 import type {
   CampaignRewardStep,
   PublicShareRecord,
@@ -20,17 +27,97 @@ import type {
   ViewId,
 } from '../../types/poe2';
 import {
+  createCleanCampaignSteps,
+  createCleanCommanders,
+  INITIAL_SAVED_REGEX_SLOTS,
   SHARED_CHEAT_NOTE_MAX,
   TOKEN_KEY,
   type DatasetPayload,
   type PushToastFn,
 } from './storePersistence';
 
+export const PRE_LOGIN_BACKUP_KEY = 'wl.preLoginBackup.v1';
+
+const VALID_REGEX_MODES: ReadonlyArray<SavedRegexSlot['mode']> = ['waystone', 'vendor', 'tablet', 'relic', 'stash'];
+
+function normalizeRegexMode(raw: unknown): SavedRegexSlot['mode'] {
+  return typeof raw === 'string' && (VALID_REGEX_MODES as readonly string[]).includes(raw)
+    ? (raw as SavedRegexSlot['mode'])
+    : 'waystone';
+}
+
+function extractRegexSlotFields(payload: Record<string, unknown>): Partial<SavedRegexSlot> {
+  return {
+    ...(Array.isArray(payload.selectedIds)
+      ? { selectedIds: payload.selectedIds.filter((v): v is string => typeof v === 'string') }
+      : {}),
+    ...(typeof payload.minPackSize === 'number' && Number.isFinite(payload.minPackSize)
+      ? { minPackSize: payload.minPackSize }
+      : {}),
+    ...(typeof payload.minRarity === 'number' && Number.isFinite(payload.minRarity)
+      ? { minRarity: payload.minRarity }
+      : {}),
+    ...(typeof payload.minWaystoneDrop === 'number' && Number.isFinite(payload.minWaystoneDrop)
+      ? { minWaystoneDrop: payload.minWaystoneDrop }
+      : {}),
+    ...(typeof payload.customInclude === 'string' ? { customInclude: payload.customInclude } : {}),
+    ...(typeof payload.customExclude === 'string' ? { customExclude: payload.customExclude } : {}),
+  };
+}
+
+function isPublicSharePath(): boolean {
+  return typeof window !== 'undefined' && /^\/b\/([A-Za-z0-9_-]{4,32})\/?$/.test(window.location.pathname);
+}
+
+function hasNonDefaultLocalData(payload: DatasetPayload): boolean {
+  if ((payload.savedBuilds?.length ?? 0) > 0) return true;
+  if (payload.deathLogs.length > 0 || payload.mapRuns.length > 0 || payload.campaignSessions.length > 0) return true;
+  if (payload.ledger.length > 0 || payload.fortressGoldReserve > 0) return true;
+  if (payload.campaignSteps.some((s) => s.completed || Boolean(s.userNote))) return true;
+  if (payload.activeItemText.trim().length > 0) return true;
+  if (payload.cheatNotes && Object.keys(payload.cheatNotes).length > 0) return true;
+  if (payload.pob2State && JSON.stringify(payload.pob2State) !== JSON.stringify(createAppStartupPob2State())) {
+    return true;
+  }
+  return false;
+}
+
+export function createEmptyDatasetPayload(): Partial<DatasetPayload> {
+  return {
+    commanders: createCleanCommanders(),
+    ledger: [],
+    fortressGoldReserve: 0,
+    campaignSteps: createCleanCampaignSteps(),
+    campaignSessions: [],
+    mapRuns: [],
+    mapRunPlan: { id: 'next-run', name: '다음 회차', costs: [], strategyTags: [], note: '', updatedAt: '' },
+    mapRunPlanPresets: [],
+    deathLogs: [],
+    tradePresets: structuredClone(INITIAL_TRADE_PRESETS),
+    activeItemText: '',
+    markedModId: null,
+    officialBuildGuide: structuredClone(INITIAL_OFFICIAL_BUILD_GUIDE),
+    savedRegexSlots: structuredClone(INITIAL_SAVED_REGEX_SLOTS),
+    launchChecklist: structuredClone(INITIAL_LAUNCH_CHECKLIST),
+    priceAlerts: [],
+    pob2State: createAppStartupPob2State(),
+    savedBuilds: [],
+    activeSavedBuildId: '',
+    cheatNotes: {},
+    cheatPins: [],
+    buildProfile: [],
+  };
+}
+
 export interface UseSquadSliceParams {
   serverUrl: string;
   setServerUrlState: React.Dispatch<React.SetStateAction<string>>;
   snapshotPayload: () => DatasetPayload;
-  applyDatasetPayload: (p: Partial<DatasetPayload>, options?: { resetEmpty?: boolean }) => void;
+  getRealSnapshotPayload: () => DatasetPayload;
+  applyDatasetPayload: (
+    p: Partial<DatasetPayload>,
+    options?: { resetEmpty?: boolean; skipHydrationSuppress?: boolean },
+  ) => void;
   hydratingRef: React.MutableRefObject<boolean>;
   isDemoDataActive: boolean;
   isDemoDataActiveRef: React.MutableRefObject<boolean>;
@@ -38,8 +125,6 @@ export interface UseSquadSliceParams {
   characterLevel: number;
   pob2State: Pob2BuildState;
   pob2Bundle: LoadedPob2Bundle | null;
-  setPob2State: (update: React.SetStateAction<Pob2BuildState>) => void;
-  baselineNextRef: React.MutableRefObject<boolean>;
   createBlankBuildInVault: (nameKo?: string, imported?: Pob2BuildState) => string | null;
   cheatNotes: Record<string, string>;
   setCampaignSteps: React.Dispatch<React.SetStateAction<CampaignRewardStep[]>>;
@@ -61,6 +146,7 @@ export function useSquadSlice({
   serverUrl,
   setServerUrlState,
   snapshotPayload,
+  getRealSnapshotPayload,
   applyDatasetPayload,
   hydratingRef,
   isDemoDataActive,
@@ -69,8 +155,6 @@ export function useSquadSlice({
   characterLevel,
   pob2State,
   pob2Bundle,
-  setPob2State,
-  baselineNextRef,
   createBlankBuildInVault,
   cheatNotes,
   setCampaignSteps,
@@ -102,6 +186,7 @@ export function useSquadSlice({
   const [activePublicShare, setActivePublicShare] = useState<PublicShareRecord | null>(null);
   const publicShareLoadedRef = useRef<boolean>(false);
   const lastLoadedSessionRef = useRef<string>('');
+  const syncSessionGenRef = useRef<number>(0);
 
   // Debounced cloud dataset sync when signed in to a squad server.
   useEffect(() => {
@@ -115,8 +200,10 @@ export function useSquadSlice({
     ) {
       return;
     }
+    const sessionGen = syncSessionGenRef.current;
     setSyncStatus('syncing');
     const timer = window.setTimeout(() => {
+      if (syncSessionGenRef.current !== sessionGen || isDemoDataActiveRef.current) return;
       void (async () => {
         try {
           const payload = snapshotPayload();
@@ -125,6 +212,7 @@ export function useSquadSlice({
             starterBuild: pob2State.buildName,
             payload: serialized,
           });
+          if (syncSessionGenRef.current !== sessionGen) return;
           setDatasets((prev) =>
             prev.map((d) =>
               d.id === activeDatasetId
@@ -134,6 +222,7 @@ export function useSquadSlice({
           );
           setSyncStatus('saved');
         } catch {
+          if (syncSessionGenRef.current !== sessionGen) return;
           setSyncStatus('error');
         }
       })();
@@ -151,31 +240,73 @@ export function useSquadSlice({
     isDemoDataActiveRef,
   ]);
 
-  const refreshSquadData = useCallback(
-    async (url: string, token: string, options?: { reloadDataset?: boolean }) => {
+  const fetchSquadSession = useCallback(
+    async (
+      url: string,
+      token: string,
+      options?: { reloadDataset?: boolean; localBuildsToMerge?: SavedBuildEntry[] },
+    ): Promise<{ mergedLocalBuildCount: number }> => {
       const reloadDataset = options?.reloadDataset ?? true;
+      const sessionGen = syncSessionGenRef.current;
       const [meRes, dsRes, memRes, shRes] = await Promise.all([
         squadApi.me(url, token),
         squadApi.listDatasets(url, token),
         squadApi.listMembers(url, token),
         squadApi.listShared(url, token),
       ]);
+      if (syncSessionGenRef.current !== sessionGen) return { mergedLocalBuildCount: 0 };
       setSquadUser(meRes.user);
       setSquadRoom(memRes.squad ?? meRes.squad ?? null);
       setDatasets(dsRes.datasets);
       setSquadMembers(memRes.members);
       setSharedItems(shRes.items);
+      let mergedLocalBuildCount = 0;
       if (reloadDataset && dsRes.datasets.length > 0) {
         const first = dsRes.datasets[0];
         setActiveDatasetId(first.id);
         if (first.payload && Object.keys(first.payload).length > 0) {
-          applyDatasetPayload(first.payload as Partial<DatasetPayload>);
+          const remotePayload = first.payload as Partial<DatasetPayload>;
+          const localBuilds = options?.localBuildsToMerge ?? [];
+          if (localBuilds.length > 0) {
+            const remoteBuilds = Array.isArray(remotePayload.savedBuilds) ? remotePayload.savedBuilds : [];
+            const remoteIds = new Set(remoteBuilds.map((entry) => entry.id));
+            const uniqueLocal = localBuilds.filter((entry) => !remoteIds.has(entry.id));
+            if (uniqueLocal.length > 0) {
+              mergedLocalBuildCount = uniqueLocal.length;
+              applyDatasetPayload({
+                ...remotePayload,
+                savedBuilds: [...remoteBuilds, ...uniqueLocal].slice(0, 50),
+              });
+            } else {
+              applyDatasetPayload(remotePayload);
+            }
+          } else {
+            applyDatasetPayload(remotePayload);
+          }
         }
       }
       setSyncStatus('saved');
+      return { mergedLocalBuildCount };
     },
     [applyDatasetPayload],
   );
+
+  const refreshSquadData = useCallback(async (): Promise<boolean> => {
+    if (!squadToken) return false;
+    try {
+      await fetchSquadSession(serverUrl, squadToken, { reloadDataset: !isPublicSharePath() });
+      pushToast('jade', '파티 서버 다시 연결 완료', `${serverUrl} 동기화가 복구되었습니다.`);
+      return true;
+    } catch (err) {
+      setSyncStatus('offline');
+      pushToast(
+        'crimson',
+        '파티 서버 연결 실패',
+        err instanceof Error ? err.message : `${serverUrl} 서버에 연결하지 못했습니다.`,
+      );
+      return false;
+    }
+  }, [fetchSquadSession, serverUrl, squadToken, pushToast]);
 
   useEffect(() => {
     if (!squadToken) {
@@ -185,13 +316,13 @@ export function useSquadSlice({
     const sessionKey = `${serverUrl}|${squadToken}`;
     if (lastLoadedSessionRef.current === sessionKey) return;
     lastLoadedSessionRef.current = sessionKey;
-    void refreshSquadData(serverUrl, squadToken).catch(() => {
+    void fetchSquadSession(serverUrl, squadToken, { reloadDataset: !isPublicSharePath() }).catch(() => {
       if (lastLoadedSessionRef.current === sessionKey) {
         lastLoadedSessionRef.current = '';
       }
       setSyncStatus('offline');
     });
-  }, [squadToken, serverUrl, refreshSquadData]);
+  }, [squadToken, serverUrl, fetchSquadSession]);
 
   // Auto-open a public short share link (`/b/<id>`) when accessed directly in a web browser.
   useEffect(() => {
@@ -208,27 +339,38 @@ export function useSquadSlice({
         if (cancelled || !res.share) return;
         const share = res.share;
         setActivePublicShare(share);
-        if (share.kind === 'build' && typeof share.payload?.code === 'string') {
-          const code = share.payload.code.trim();
-          const imported = await importUniversalBuildCode(code, pob2Bundle).catch(() => null);
+        const rawCode =
+          typeof share.payload?.code === 'string'
+            ? share.payload.code
+            : typeof share.payload?.pob2Code === 'string'
+              ? share.payload.pob2Code
+              : '';
+        if (share.kind === 'build' && rawCode.trim()) {
+          const imported = await importUniversalBuildCode(rawCode.trim(), pob2Bundle).catch(() => null);
           if (cancelled) return;
           if (imported) {
-            baselineNextRef.current = true;
-            setPob2State(imported.state);
-            setActiveView('build');
-            setBuildSubTab('tree');
-            pushToast('jade', `공유 빌드 불러오기 · ${share.title}`, `${share.authorName}님의 빌드를 열었습니다.`);
+            const slotId = createBlankBuildInVault(share.title, imported.state);
+            if (slotId) {
+              setActiveView('build');
+              setBuildSubTab('tree');
+              pushToast(
+                'jade',
+                `공유 빌드 불러오기 · ${share.title}`,
+                `${share.authorName}님의 빌드를 새 보관함 슬롯으로 열었습니다. 기존 작업은 보관함에 보존됩니다.`,
+              );
+            }
           }
         } else if (share.kind === 'regex' && typeof share.payload?.regex === 'string') {
           const regexStr = share.payload.regex;
-          const modeVal =
-            share.payload.mode === 'vendor' || share.payload.mode === 'tablet' || share.payload.mode === 'relic'
-              ? share.payload.mode
-              : 'waystone';
+          const modeVal = normalizeRegexMode(share.payload.mode);
           const langVal = share.payload.clientLang === 'en' ? 'en' : 'ko';
+          const extraFields = extractRegexSlotFields(share.payload);
           setSavedRegexSlots((prev) => {
             if (prev.some((s) => s.regex === regexStr)) return prev;
-            return [{ id: `rx-pub-${share.id}`, nameKo: share.title, mode: modeVal, clientLang: langVal, regex: regexStr }, ...prev];
+            return [
+              { id: `rx-pub-${share.id}`, nameKo: share.title, mode: modeVal, clientLang: langVal, regex: regexStr, ...extraFields },
+              ...prev,
+            ];
           });
           setActiveView('regex');
           pushToast('jade', `공유 정규식 불러오기 · ${share.title}`, '개인 퀵슬롯 맨 위에 추가했습니다.');
@@ -242,7 +384,7 @@ export function useSquadSlice({
     return () => {
       cancelled = true;
     };
-  }, [pob2Bundle, baselineNextRef, setPob2State, setActiveView, setBuildSubTab, setSavedRegexSlots, pushToast]);
+  }, [pob2Bundle, createBlankBuildInVault, setActiveView, setBuildSubTab, setSavedRegexSlots, pushToast]);
 
   const setServerUrl = useCallback(
     (url: string) => {
@@ -254,21 +396,43 @@ export function useSquadSlice({
 
   const loginSquad = useCallback(
     async (username: string, password: string, urlOverride?: string) => {
-      const targetUrl = urlOverride ? setSavedServerUrl(urlOverride) : serverUrl;
-      if (urlOverride) setServerUrlState(targetUrl);
+      const targetUrl = urlOverride ? urlOverride.trim().replace(/\/+$/, '') : serverUrl;
       const res = await squadApi.login(targetUrl, { username, password });
+      const localBeforeLogin = getRealSnapshotPayload();
+      if (hasNonDefaultLocalData(localBeforeLogin)) {
+        try {
+          window.localStorage.setItem(
+            PRE_LOGIN_BACKUP_KEY,
+            JSON.stringify({ savedAt: new Date().toISOString(), payload: localBeforeLogin }),
+          );
+        } catch {
+          // Ignore storage quota errors during recovery snapshot
+        }
+      }
+      const cleanUrl = urlOverride ? setSavedServerUrl(targetUrl) : targetUrl;
+      if (urlOverride) setServerUrlState(cleanUrl);
       try {
         window.localStorage.setItem(TOKEN_KEY, res.token);
       } catch {
         // Session token stays in memory if storage is blocked
       }
-      lastLoadedSessionRef.current = `${targetUrl}|${res.token}`;
+      syncSessionGenRef.current += 1;
+      lastLoadedSessionRef.current = `${cleanUrl}|${res.token}`;
+      const { mergedLocalBuildCount } = await fetchSquadSession(cleanUrl, res.token, {
+        reloadDataset: true,
+        localBuildsToMerge: localBeforeLogin.savedBuilds ?? [],
+      });
       setSquadToken(res.token);
-      await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
-      pushToast('jade', `로그인 완료 · ${res.user.displayName}`, '저장된 프로필을 서버에서 불러왔습니다.');
+      pushToast(
+        'jade',
+        `로그인 완료 · ${res.user.displayName}`,
+        mergedLocalBuildCount > 0
+          ? `서버 프로필을 불러왔고, 오프라인 로컬 빌드 ${mergedLocalBuildCount}개를 보관함에 함께 보존했습니다.`
+          : '저장된 프로필을 서버에서 불러왔습니다.',
+      );
     },
-    [serverUrl, setServerUrlState, refreshSquadData, pushToast],
+    [serverUrl, getRealSnapshotPayload, setServerUrlState, fetchSquadSession, pushToast],
   );
 
   const registerSquad = useCallback(
@@ -280,29 +444,33 @@ export function useSquadSlice({
       starterBuild: string;
       serverUrlOverride?: string;
     }) => {
-      const targetUrl = payload.serverUrlOverride ? setSavedServerUrl(payload.serverUrlOverride) : serverUrl;
-      if (payload.serverUrlOverride) setServerUrlState(targetUrl);
+      const targetUrl = payload.serverUrlOverride ? payload.serverUrlOverride.trim().replace(/\/+$/, '') : serverUrl;
       const res = await squadApi.register(targetUrl, payload);
+      const realPayload = getRealSnapshotPayload();
+      const cleanUrl = payload.serverUrlOverride ? setSavedServerUrl(targetUrl) : targetUrl;
+      if (payload.serverUrlOverride) setServerUrlState(cleanUrl);
       try {
         window.localStorage.setItem(TOKEN_KEY, res.token);
       } catch {
         // Session token stays in memory if storage is blocked
       }
-      await squadApi.saveDataset(targetUrl, res.token, res.defaultDatasetId, {
+      await squadApi.saveDataset(cleanUrl, res.token, res.defaultDatasetId, {
         name: '1호기 스타터',
         starterBuild: payload.starterBuild,
-        payload: snapshotPayload() as unknown as Record<string, unknown>,
+        payload: realPayload as unknown as Record<string, unknown>,
       });
-      lastLoadedSessionRef.current = `${targetUrl}|${res.token}`;
+      syncSessionGenRef.current += 1;
+      lastLoadedSessionRef.current = `${cleanUrl}|${res.token}`;
+      await fetchSquadSession(cleanUrl, res.token);
       setSquadToken(res.token);
-      await refreshSquadData(targetUrl, res.token);
       setAuthModalOpen(false);
       pushToast('jade', `계정 생성 완료 · ${res.user.displayName}`, '파티 서버에 내 프로필이 생성되었습니다.');
     },
-    [serverUrl, setServerUrlState, snapshotPayload, refreshSquadData, pushToast],
+    [serverUrl, getRealSnapshotPayload, setServerUrlState, fetchSquadSession, pushToast],
   );
 
   const logoutSquad = useCallback(async () => {
+    syncSessionGenRef.current += 1;
     if (squadToken) {
       await squadApi.logout(serverUrl, squadToken).catch(() => {});
     }
@@ -315,6 +483,8 @@ export function useSquadSlice({
     setSquadToken('');
     setSquadUser(null);
     setSquadRoom(null);
+    setSquadMembers([]);
+    setSharedItems([]);
     setDatasets([]);
     setActiveDatasetId('');
     setSyncStatus('offline');
@@ -333,7 +503,7 @@ export function useSquadSlice({
         maxMembers,
         inviteCode: customInviteCode,
       });
-      await refreshSquadData(serverUrl, squadToken, { reloadDataset: false });
+      await fetchSquadSession(serverUrl, squadToken, { reloadDataset: false });
       await writeClipboard(res.squad.inviteCode).catch(() => false);
       pushToast(
         'jade',
@@ -342,7 +512,7 @@ export function useSquadSlice({
       );
       return res.squad;
     },
-    [squadToken, serverUrl, refreshSquadData, pushToast],
+    [squadToken, serverUrl, fetchSquadSession, pushToast],
   );
 
   const syncSquadProgressFromClient = useCallback(async () => {
@@ -389,11 +559,11 @@ export function useSquadSlice({
         return null;
       }
       const res = await squadApi.joinSquadRoom(serverUrl, squadToken, inviteCodeInput.trim());
-      await refreshSquadData(serverUrl, squadToken, { reloadDataset: false });
+      await fetchSquadSession(serverUrl, squadToken, { reloadDataset: false });
       pushToast('jade', `파티 합류 완료 · ${res.squad.name}`, `현재 파티원 ${res.squad.memberCount}명과 연결되었습니다.`);
       return res.squad;
     },
-    [squadToken, serverUrl, refreshSquadData, pushToast],
+    [squadToken, serverUrl, fetchSquadSession, pushToast],
   );
 
   const createPublicShortLink = useCallback(
@@ -452,6 +622,7 @@ export function useSquadSlice({
         const outgoingId = activeDatasetId;
         const outgoingPayload = snapshotPayload() as unknown as Record<string, unknown>;
         const outgoingBuild = pob2State.buildName;
+        const flushGen = syncSessionGenRef.current;
         setDatasets((prev) =>
           prev.map((d) =>
             d.id === outgoingId
@@ -464,7 +635,9 @@ export function useSquadSlice({
             starterBuild: outgoingBuild,
             payload: outgoingPayload,
           })
-          .catch(() => setSyncStatus('error'));
+          .catch(() => {
+            if (syncSessionGenRef.current === flushGen) setSyncStatus('error');
+          });
       }
       setActiveDatasetId(found.id);
       const nextPayload = (found.payload ?? {}) as Partial<DatasetPayload>;
@@ -489,6 +662,14 @@ export function useSquadSlice({
 
   const createNewDataset = useCallback(
     async (name: string): Promise<boolean> => {
+      if (isDemoDataActive || isDemoDataActiveRef.current) {
+        pushToast(
+          'gold',
+          '예시 데이터 체험 중에는 새 프로필을 만들 수 없습니다',
+          '상단 [예시 데이터 · 종료]를 눌러 원래 상태로 복원한 뒤 새 프로필을 만들어 주세요.',
+        );
+        return false;
+      }
       if (!squadToken) {
         pushToast('gold', '로그인 필요', '프로필을 여러 개 저장하려면 먼저 파티 서버에 로그인하세요.');
         setAuthModalOpen(true);
@@ -498,7 +679,7 @@ export function useSquadSlice({
         const res = await squadApi.createDataset(serverUrl, squadToken, {
           name,
           starterBuild: pob2State.buildName,
-          payload: snapshotPayload() as unknown as Record<string, unknown>,
+          payload: getRealSnapshotPayload() as unknown as Record<string, unknown>,
         });
         setDatasets((prev) => [res.dataset, ...prev]);
         setActiveDatasetId(res.dataset.id);
@@ -513,7 +694,7 @@ export function useSquadSlice({
         return false;
       }
     },
-    [squadToken, serverUrl, pob2State.buildName, snapshotPayload, pushToast],
+    [squadToken, serverUrl, pob2State.buildName, getRealSnapshotPayload, isDemoDataActive, isDemoDataActiveRef, pushToast],
   );
 
   const publishSharedItem = useCallback(
@@ -533,9 +714,17 @@ export function useSquadSlice({
         pushToast('gold', '로컬 공유 보드에 등록됨', '파티 서버에 로그인하면 같은 파티 방 멤버 전체와 동기화됩니다.');
         return;
       }
-      const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload });
-      setSharedItems((prev) => [res.item, ...prev]);
-      pushToast('jade', '파티 공유 보드 등록 완료', `${title} 항목을 파티원들과 공유했습니다.`);
+      try {
+        const res = await squadApi.publishShared(serverUrl, squadToken, { kind, title, subtitle, payload });
+        setSharedItems((prev) => [res.item, ...prev]);
+        pushToast('jade', '파티 공유 보드 등록 완료', `${title} 항목을 파티원들과 공유했습니다.`);
+      } catch (err) {
+        pushToast(
+          'crimson',
+          '파티 공유 등록 실패',
+          err instanceof Error ? err.message : '서버에 공유 항목을 등록하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+        );
+      }
     },
     [squadToken, squadUser, serverUrl, pushToast],
   );
@@ -569,9 +758,10 @@ export function useSquadSlice({
         const slot: SavedRegexSlot = {
           id: `slot-${Date.now()}`,
           nameKo: String(item.payload.nameKo ?? item.title),
-          mode: (item.payload.mode as SavedRegexSlot['mode']) ?? 'waystone',
-          clientLang: (item.payload.clientLang as 'ko' | 'en') ?? 'ko',
+          mode: normalizeRegexMode(item.payload.mode),
+          clientLang: item.payload.clientLang === 'en' ? 'en' : 'ko',
           regex: String(item.payload.regex ?? ''),
+          ...extractRegexSlotFields(item.payload),
         };
         if (slot.regex) {
           setSavedRegexSlots((prev) => [slot, ...prev]);
@@ -642,6 +832,7 @@ export function useSquadSlice({
     loginSquad,
     registerSquad,
     logoutSquad,
+    refreshSquadData,
     squadRoom,
     createSquadRoom,
     joinSquadRoom,

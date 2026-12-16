@@ -8,6 +8,7 @@ import {
   FolderSearch,
   Keyboard,
   Play,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Wrench,
@@ -59,6 +60,16 @@ const WINDOWS_LOG_PRESETS = [
   },
 ];
 
+let lastDemoLogMs = 0;
+
+function nextMonotonicLogTimestamp(floorMs = 0): string {
+  const ms = Math.max(Date.now(), floorMs + 1000, lastDemoLogMs + 1000);
+  lastDemoLogMs = ms;
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 export function SettingsModal({
   store,
   agent,
@@ -68,6 +79,7 @@ export function SettingsModal({
   onOpenOnboarding,
 }: SettingsModalProps) {
   const [detecting, setDetecting] = useState(false);
+  const [watchedPath, setWatchedPath] = useState<string>(() => (store.logWatchActive ? store.clientLogPath.trim() : ''));
   const [shortcutCfg, setShortcutCfg] = useState<AppShortcutConfig>(() => loadAppShortcutConfig());
   const modalRef = useRef<HTMLDivElement | null>(null);
   const isDesktop = isTauriRuntime();
@@ -79,8 +91,11 @@ export function SettingsModal({
   useModalFocus(open, modalRef);
 
   useEffect(() => {
-    if (open) setShortcutCfg(loadAppShortcutConfig());
-  }, [open]);
+    if (open) {
+      setShortcutCfg(loadAppShortcutConfig());
+      setWatchedPath(store.logWatchActive ? store.clientLogPath.trim() : '');
+    }
+  }, [open, store.logWatchActive]);
 
   useEffect(() => {
     const sync = () => setShortcutCfg(loadAppShortcutConfig());
@@ -148,7 +163,7 @@ export function SettingsModal({
         <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* 1. Display & UI Mode */}
           <section className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Sparkles size={14} style={{ color: 'var(--gold)' }} />
                 화면 보기 설정
@@ -166,7 +181,7 @@ export function SettingsModal({
               </button>
             </div>
 
-            <div className="segmented" role="group" aria-label="화면 난이도 모드" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+            <div className="segmented settings-mode-segmented" role="group" aria-label="화면 난이도 모드" style={{ width: '100%' }}>
               <button
                 type="button"
                 aria-pressed={uiMode === 'simple'}
@@ -320,12 +335,33 @@ export function SettingsModal({
             )}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {isDesktop && store.logWatchActive && store.clientLogPath.trim() && store.clientLogPath.trim() !== watchedPath && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    const nextPath = store.clientLogPath.trim();
+                    void store.toggleLogWatcher(nextPath).then((ok) => {
+                      if (ok) setWatchedPath(nextPath);
+                    });
+                  }}
+                >
+                  <RefreshCw size={13} />
+                  새 경로로 재연결
+                </button>
+              )}
               {isDesktop && (
                 <button
                   type="button"
                   className={`btn btn-sm ${store.logWatchActive ? 'btn-jade-outline' : 'btn-primary'}`}
                   style={{ flex: 1 }}
-                  onClick={() => void store.toggleLogWatcher()}
+                  onClick={() => {
+                    const nextPath = store.clientLogPath.trim();
+                    const wasActive = store.logWatchActive;
+                    void store.toggleLogWatcher().then((ok) => {
+                      if (ok) setWatchedPath(wasActive ? '' : nextPath);
+                    });
+                  }}
                 >
                   {store.logWatchActive ? '게임 자동 연동 중지' : '게임 자동 연동 시작'}
                 </button>
@@ -388,7 +424,7 @@ export function SettingsModal({
               />
             </label>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · 빠른 치트시트: ?)
+              앱 창을 보고 있을 때만 동작하며 게임에는 어떠한 입력도 보내지 않습니다. (빠른 검색: Ctrl/⌘+K · AI 코치: {isDesktop ? 'Ctrl/⌘+L' : 'Alt+L'} · 빠른 치트시트: ?)
             </p>
             {shortcutCfg.enabled && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 6, marginTop: 4 }}>
@@ -415,13 +451,13 @@ export function SettingsModal({
                 {store.isDemoDataActive ? (
                   <button
                     type="button"
-                    className="btn btn-sm btn-crimson-outline"
+                    className="btn btn-sm btn-gold-outline"
                     onClick={() => {
                       store.clearDemoData();
                       onClose();
                     }}
                   >
-                    예시 데이터 비우기 (초기화)
+                    체험 종료하고 원래 상태 복원
                   </button>
                 ) : (
                   <button
@@ -441,7 +477,8 @@ export function SettingsModal({
                   className="btn btn-sm"
                   onClick={() => {
                     if (!store.isDemoDataActive) store.loadDemoData();
-                    store.ingestLogLine('2026/12/12 15:01:10 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.');
+                    const ts = nextMonotonicLogTimestamp(store.zoneEnteredAt);
+                    store.ingestLogLine(`${ts} 12345 [INFO Client 1] : 해안 은신처에 입장했습니다.`);
                     onClose();
                   }}
                 >
@@ -452,7 +489,8 @@ export function SettingsModal({
                   className="btn btn-sm"
                   onClick={() => {
                     if (!store.isDemoDataActive) store.loadDemoData();
-                    store.ingestLogLine('2026/12/12 15:05:00 12345 [INFO Client 1] : 세케마의 시련에 입장했습니다.');
+                    const ts = nextMonotonicLogTimestamp(store.zoneEnteredAt);
+                    store.ingestLogLine(`${ts} 12345 [INFO Client 1] : 세케마의 시련에 입장했습니다.`);
                     store.setActiveView('cheatsheet');
                     onClose();
                   }}

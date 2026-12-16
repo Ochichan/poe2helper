@@ -329,9 +329,21 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         });
       const paretoShortlist = extractParetoShortlist(singleSlotParetoInputs, { maxShortlist: 24, maxBudgetEx: budgetEx });
       const paretoObj = objective === 'ehp' ? 'defense' : objective === 'dps' ? 'dps' : 'balanced';
-      const paretoBundle = paretoShortlist.length > 0 && budgetEx !== null
+      const rawParetoBundle = paretoShortlist.length > 0 && budgetEx !== null
         ? buildOptimalMultiSlotBundle(paretoShortlist, budgetEx, paretoObj)
         : null;
+      const bestPickIds = new Set(best?.picks.map((pick) => pick.listingId) ?? []);
+      const paretoIds = rawParetoBundle?.items.map((item) => item.id) ?? [];
+      const paretoDuplicatesBest =
+        paretoIds.length === bestPickIds.size && paretoIds.every((id) => bestPickIds.has(id));
+      const suppressPareto =
+        !best ||
+        best.picks.length === 0 ||
+        (pobNativeAvailable && best.picks.length > 1) ||
+        !rawParetoBundle ||
+        rawParetoBundle.items.length === 0 ||
+        paretoDuplicatesBest;
+      const paretoBundle = suppressPareto ? null : rawParetoBundle;
       setCompleteResult(best ? {
         names: best.picks.map((pick) => itemName(leagueListings.find((listing) => listing.id === pick.listingId)?.rawText ?? '')),
         costEx: best.costEx,
@@ -474,7 +486,18 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
                 {searching ? '조합 계산 중…' : '예산 조합 찾기'}
               </button>}
               {(completeBuild || pobNativeAvailable) && <button type="button" className="btn btn-jade-outline btn-sm" disabled={budgetEx === null || priced.length === 0} onClick={() => {
-                if (budgetEx !== null) void store.sendAiMessage(buildListingComparisonPrompt(budgetEx, objective, minEleResPct === undefined ? '' : String(minEleResPct), effectiveRate), { openDrawer: true });
+                if (budgetEx !== null) {
+                  void store.sendAiMessage(
+                    buildListingComparisonPrompt(
+                      budgetEx,
+                      objective,
+                      minEleResPct === undefined ? '' : String(minEleResPct),
+                      effectiveRate,
+                      { minChaosResPct, requireSpiritNonNegative },
+                    ),
+                    { openDrawer: true },
+                  );
+                }
               }}><Sparkles size={13} /> AI에 비교 요청</button>}
             </div>
           </div>
@@ -498,7 +521,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             </table></div>
             {completeResult.paretoBundle && completeResult.paretoBundle.items.length > 0 && (
               <div className="sub-card" style={{ padding: 8, fontSize: 12 }}>
-                <strong>예산 맞춤 추천 조합</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} 엑잘 · 잔여 {completeResult.paretoBundle.remainingBudgetEx} 엑잘):{' '}
+                <strong>단일 부위 가성비 대안</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} 엑잘 · 잔여 {completeResult.paretoBundle.remainingBudgetEx} 엑잘):{' '}
                 {completeResult.paretoBundle.items.map((item) => `${GEAR_SLOT_LABELS_KO[item.slotId]} ${item.nameKo}`).join(' + ')}
               </div>
             )}

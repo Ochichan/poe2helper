@@ -1275,12 +1275,14 @@ export function A2uiSurfaceRenderer({
                     <tbody>
                       {weights.slice(0, 6).map((w, idx) => {
                         if (!isRecord(w)) return null;
+                        const dpsGain = asNumber(w.dpsGainPct, 0);
+                        const ehpGain = asNumber(w.ehpGainPct, 0);
                         return (
                           <tr key={idx}>
                             <td>{asString(w.labelKo)}</td>
                             <td className="num">{asString(w.tradeWeight)}</td>
                             <td className="num jade">
-                              DPS +{asNumber(w.dpsGainPct, 0).toFixed(1)}% · EHP +{asNumber(w.ehpGainPct, 0).toFixed(1)}%
+                              DPS {dpsGain >= 0 ? '+' : ''}{dpsGain.toFixed(1)}% · EHP {ehpGain >= 0 ? '+' : ''}{ehpGain.toFixed(1)}%
                             </td>
                           </tr>
                         );

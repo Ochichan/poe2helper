@@ -45,19 +45,31 @@ const ACT_END_ZONE_HINTS: Record<1 | 2 | 3 | 4 | 5 | 6, RegExp> = {
   1: /ogham manor|오검 저택|vastiri outskirts|바스티리 외곽/i,
   2: /dreadnought|드레드노트|ziggurat encampment|지구라트 야영지/i,
   3: /black chambers|검은 방|kingsmarch|킹스마치/i,
-  4: /heart of the tribe|부족의 심장부|act 4|4막|ngamakanui|응아마카누이|karui/i,
-  5: /square of the saviour|구원자의 광장|act 5|5막|oriath|오리아스/i,
-  6: /all that remains|남겨진 모든 것|corrupted expanse|타락한 광야|ziggurat refuge|지구라트 피난처|act 6|6막|atlas|아틀라스/i,
+  4: /heart of the tribe|부족의 심장부|oriath docks|오리아스 부두/i,
+  5: /square of the saviour|구원자의 광장|all that remains|남겨진 모든 것/i,
+  6: /corrupted expanse|타락한 광야|ziggurat refuge|지구라트 피난처|atlas|아틀라스/i,
 };
 
 export const CAMPAIGN_PB_STORAGE_KEY = 'wraeclast-ledger.campaign-pb.v1';
 
 export type CampaignPbByAct = Partial<Record<1 | 2 | 3 | 4 | 5 | 6, number>>;
 
-export function loadCampaignPbSplits(): CampaignPbByAct {
+export function campaignPbStorageKey(league?: string): string {
+  const clean = league?.trim();
+  return clean
+    ? `${CAMPAIGN_PB_STORAGE_KEY}.${clean.toLowerCase().replace(/[^a-z0-9가-힣_-]+/gi, '_')}`
+    : CAMPAIGN_PB_STORAGE_KEY;
+}
+
+export function loadCampaignPbSplits(league?: string): CampaignPbByAct {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.localStorage.getItem(CAMPAIGN_PB_STORAGE_KEY);
+    const leagueKey = campaignPbStorageKey(league);
+    let raw = window.localStorage.getItem(leagueKey);
+    // Migrate/fallback from legacy global PB key when a league key has not been written or explicitly reset yet.
+    if (raw === null && leagueKey !== CAMPAIGN_PB_STORAGE_KEY) {
+      raw = window.localStorage.getItem(CAMPAIGN_PB_STORAGE_KEY);
+    }
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: CampaignPbByAct = {};
@@ -71,12 +83,27 @@ export function loadCampaignPbSplits(): CampaignPbByAct {
   }
 }
 
-export function saveCampaignPbSplits(pb: CampaignPbByAct): void {
+export function saveCampaignPbSplits(pb: CampaignPbByAct, league?: string): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(CAMPAIGN_PB_STORAGE_KEY, JSON.stringify(pb));
+    window.localStorage.setItem(campaignPbStorageKey(league), JSON.stringify(pb));
   } catch {
     // Private browsing / quota exhausted: non-fatal.
+  }
+}
+
+export function resetCampaignPbSplits(league?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const leagueKey = campaignPbStorageKey(league);
+    if (leagueKey !== CAMPAIGN_PB_STORAGE_KEY) {
+      // Persist an explicit empty object so the league stays cleared instead of falling back to legacy global PBs.
+      window.localStorage.setItem(leagueKey, '{}');
+    } else {
+      window.localStorage.removeItem(leagueKey);
+    }
+  } catch {
+    // Private browsing: non-fatal.
   }
 }
 
@@ -111,6 +138,7 @@ export function computeCampaignSplitPace(input: {
   const completedAtByAct = new Map<number, number>();
   for (const s of input.splits) {
     runningTotal += Math.max(0, s.correctedElapsedSec ?? s.elapsedSec);
+    if (s.kind === 'hideout') continue;
     for (const act of [1, 2, 3, 4, 5, 6] as const) {
       if (!completedAtByAct.has(act) && ACT_END_ZONE_HINTS[act].test(s.zone)) {
         completedAtByAct.set(act, runningTotal);

@@ -28,6 +28,8 @@ import {
   planPassiveAllocation,
   planPassiveUnallocation,
 } from '../../engine/buildTreeExtras';
+import { currentResults } from '../../engine/calculationEvidence';
+import type { DeathDefenceNow } from '../../engine/deathAnalysisEngine';
 import { parsePoe2ItemText } from '../../engine/itemParser';
 import { normalizePassiveVariantChoices, selectPassiveClassAscendancy, setPassiveVariantChoice } from '../../engine/passiveVariantChoices';
 import {
@@ -59,7 +61,12 @@ import type {
 } from '../../types/pob2';
 import type { BuildReforgePreset, ViewId } from '../../types/poe2';
 import { usePobPrecise } from '../usePobPrecise';
-import { DEFAULT_DISPLAY_PREFS, type DatasetPayload, type PushToastFn } from './storePersistence';
+import { CHAOS_RES_CAP_PCT, DEFAULT_DISPLAY_PREFS, type DatasetPayload, type PushToastFn } from './storePersistence';
+
+function finitePobNum(map: Record<string, number | boolean | string | null>, key: string): number | null {
+  const v = map[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
 
 export interface UsePob2BuildSliceParams {
   saved: Partial<DatasetPayload>;
@@ -103,9 +110,16 @@ export function usePob2BuildSlice({
     savedBuildsRef.current = next;
     setRawSavedBuilds(next);
   }, []);
-  const [activeSavedBuildId, setActiveSavedBuildId] = useState<string>(() =>
+  const [activeSavedBuildId, setRawActiveSavedBuildId] = useState<string>(() =>
     typeof saved.activeSavedBuildId === 'string' ? saved.activeSavedBuildId : '',
   );
+  const activeSavedBuildIdRef = useRef(activeSavedBuildId);
+  const setActiveSavedBuildId = useCallback((update: React.SetStateAction<string>) => {
+    const next = typeof update === 'function' ? update(activeSavedBuildIdRef.current) : update;
+    activeSavedBuildIdRef.current = next;
+    setRawActiveSavedBuildId(next);
+  }, []);
+  const startupDefaultJsonRef = useRef<string>(JSON.stringify(initialPob2State));
   const [displayPrefs, setDisplayPrefs] = useState<DisplayPreferences>(() => ({
     ...DEFAULT_DISPLAY_PREFS,
     ...(saved.displayPrefs ?? {}),
@@ -138,7 +152,7 @@ export function usePob2BuildSlice({
   const pobPrecise = usePobPrecise(
     pob2State,
     pob2Bundle,
-    aiDrawerOpen || ['build', 'ai', 'shop', 'reforge', 'squad'].includes(activeView),
+    aiDrawerOpen || ['build', 'ai', 'shop', 'reforge', 'squad', 'campaign'].includes(activeView),
   );
 
   useEffect(() => {
@@ -166,11 +180,13 @@ export function usePob2BuildSlice({
           }
           // The first tree fill is the starting point, so undo must not return to an empty tree.
           baselineNextRef.current = true;
-          return {
+          const filled = {
             ...prev,
             allocatedNodeIds: init.allocatedNodeIds,
             socketedJewels: nextJewels,
           };
+          startupDefaultJsonRef.current = JSON.stringify(filled);
+          return filled;
         });
       })
       .catch(() => {
@@ -209,6 +225,51 @@ export function usePob2BuildSlice({
         : null,
     [pob2Bundle, pob2State],
   );
+
+  // Defence snapshot for Death Analysis: prefer 1.0 native PoB2 player outputs when ready, falling back to TS report only when complete.
+  const defenceNow = useMemo<DeathDefenceNow | null>(() => {
+    const precisePlayer = currentResults(pobPrecise.view)?.player;
+    if (precisePlayer) {
+      const fireRes = finitePobNum(precisePlayer, 'FireResist');
+      const coldRes = finitePobNum(precisePlayer, 'ColdResist');
+      const lightRes = finitePobNum(precisePlayer, 'LightningResist');
+      const eleResList = [fireRes, coldRes, lightRes].filter((v): v is number => v !== null);
+      const eleCapList = [
+        finitePobNum(precisePlayer, 'FireResistMax'),
+        finitePobNum(precisePlayer, 'ColdResistMax'),
+        finitePobNum(precisePlayer, 'LightningResistMax'),
+      ].filter((v): v is number => v !== null);
+      const eleHitList = [
+        finitePobNum(precisePlayer, 'FireMaximumHitTaken'),
+        finitePobNum(precisePlayer, 'ColdMaximumHitTaken'),
+        finitePobNum(precisePlayer, 'LightningMaximumHitTaken'),
+      ].filter((v): v is number => v !== null);
+      return {
+        eleResPct: Math.round(eleResList.length > 0 ? Math.min(...eleResList) : 0),
+        eleResCapPct: Math.round(eleCapList.length > 0 ? Math.min(...eleCapList) : 75),
+        chaosResPct: Math.round(finitePobNum(precisePlayer, 'ChaosResist') ?? 0),
+        chaosResCapPct: Math.round(finitePobNum(precisePlayer, 'ChaosResistMax') ?? CHAOS_RES_CAP_PCT),
+        physMitigationPct: Math.round(finitePobNum(precisePlayer, 'PhysicalDamageReduction') ?? 0),
+        physMaxHit: Math.round(finitePobNum(precisePlayer, 'PhysicalMaximumHitTaken') ?? 0),
+        eleMaxHit: Math.round(eleHitList.length > 0 ? Math.min(...eleHitList) : 0),
+        life: Math.round(finitePobNum(precisePlayer, 'Life') ?? 0),
+        es: Math.round(finitePobNum(precisePlayer, 'EnergyShield') ?? 0),
+      };
+    }
+    return pob2Report?.calculation.completeDpsAvailable
+      ? {
+          eleResPct: pob2Report.eleResPct,
+          eleResCapPct: pob2Report.maxEleResPct,
+          chaosResPct: pob2Report.chaosResPct,
+          chaosResCapPct: CHAOS_RES_CAP_PCT,
+          physMitigationPct: Math.round(pob2Report.physMitigationPct),
+          physMaxHit: pob2Report.physMaxHit,
+          eleMaxHit: pob2Report.eleMaxHit,
+          life: pob2Report.totalLife,
+          es: pob2Report.totalEs,
+        }
+      : null;
+  }, [pobPrecise.view, pob2Report]);
 
   // Skip initial run, hydration, and initial tree fill when recording edits.
   useEffect(() => {
@@ -567,7 +628,17 @@ export function usePob2BuildSlice({
   const updatePob2Charm = useCallback(
     (charmId: string, patch: Partial<Pob2CharmSlot>) => {
       setPob2State((prev) => {
-        const base = prev.charms ?? createDefaultCharms(prev.patchMode === '1.0' ? 6 : 3);
+        const charmCount = prev.patchMode === '1.0' || prev.treeVersion === '1_0' ? 6 : 3;
+        const existing = prev.charms ?? createDefaultCharms(charmCount);
+        const base =
+          existing.length < charmCount
+            ? [
+                ...existing,
+                ...createDefaultCharms(charmCount).filter(
+                  (slot) => !existing.some((cur) => cur.id === slot.id),
+                ),
+              ]
+            : existing;
         return {
           ...prev,
           charms: base.map((ch) => (ch.id === charmId ? { ...ch, ...patch } : ch)),
@@ -885,8 +956,11 @@ export function usePob2BuildSlice({
         pushToast('crimson', '빌드 코드 오류', 'WLP2: 로 시작하는 완전한 빌드 공유 코드를 입력해 주세요.');
         return false;
       }
+      presetApplyGenRef.current += 1;
       const importedBundle = pob2BundleForState(decoded);
-      setPob2State(importedBundle ? normalizePassiveVariantChoices(importedBundle.tree, decoded) : decoded);
+      const nextState = importedBundle ? normalizePassiveVariantChoices(importedBundle.tree, decoded) : decoded;
+      pob2StateRef.current = nextState;
+      setPob2State(nextState);
       pushToast('jade', `빌드 불러오기 완료 · ${decoded.buildName}`, '패시브 트리, 주얼, 장비, 스킬 링크가 모두 복원되었습니다.');
       return true;
     },
@@ -900,6 +974,48 @@ export function usePob2BuildSlice({
       return false;
     },
     [pushToast],
+  );
+
+  /** Auto-saves dirty edits into the outgoing vault slot or stashes an auto-backup before switching/overwriting. */
+  const preserveOutgoingBuildEdits = useCallback(
+    (backupTag: string, excludeSlotId?: string): { savedSlotName: string | null; backupSlotName: string | null } => {
+      const current = pob2StateRef.current;
+      const currentJson = JSON.stringify(current);
+      const outgoingId = activeSavedBuildIdRef.current;
+      if (outgoingId && outgoingId !== excludeSlotId) {
+        const outgoing = savedBuildsRef.current.find((entry) => entry.id === outgoingId);
+        if (outgoing && JSON.stringify(outgoing.state) !== currentJson) {
+          setSavedBuilds((prev) =>
+            prev.map((entry) =>
+              entry.id === outgoingId
+                ? { ...entry, updatedAt: Date.now(), state: structuredClone(current) }
+                : entry,
+            ),
+          );
+          return { savedSlotName: outgoing.nameKo, backupSlotName: null };
+        }
+        return { savedSlotName: null, backupSlotName: null };
+      }
+      if (!outgoingId) {
+        const isUnmodifiedStartup =
+          currentJson === startupDefaultJsonRef.current ||
+          currentJson === JSON.stringify(createAppStartupPob2State());
+        const alreadySaved = savedBuildsRef.current.some((entry) => JSON.stringify(entry.state) === currentJson);
+        if (!isUnmodifiedStartup && !alreadySaved && savedBuildsRef.current.length < 50) {
+          const backupEntry: SavedBuildEntry = {
+            id: crypto.randomUUID(),
+            nameKo: `${current.buildName || '편집 중이던 빌드'} (자동 백업)`,
+            tags: [backupTag],
+            updatedAt: Date.now(),
+            state: structuredClone(current),
+          };
+          setSavedBuilds((prev) => [...prev, backupEntry]);
+          return { savedSlotName: null, backupSlotName: backupEntry.nameKo };
+        }
+      }
+      return { savedSlotName: null, backupSlotName: null };
+    },
+    [setSavedBuilds],
   );
 
   const saveCurrentBuildToVault = useCallback(
@@ -965,27 +1081,38 @@ export function usePob2BuildSlice({
         updatedAt: Date.now(),
         state: structuredClone(fresh),
       };
+      presetApplyGenRef.current += 1;
       setSavedBuilds((prev) => [entry, ...(backup ? [backup] : []), ...prev]);
       setActiveSavedBuildId(id);
       baselineNextRef.current = true;
+      pob2StateRef.current = fresh;
       setPob2State(fresh);
       pushToast('gold', `새 빌드 생성 · ${fresh.buildName}`, '보관함에 새 슬롯을 만들고 전환했습니다.');
       return id;
     },
-    [pob2Bundle, pushToast, setPob2State, setSavedBuilds, vaultHasRoom],
+    [pob2Bundle, pushToast, setActiveSavedBuildId, setPob2State, setSavedBuilds, vaultHasRoom],
   );
 
   const loadSavedBuildFromVault = useCallback(
     (buildId: string) => {
       const found = savedBuildsRef.current.find((b) => b.id === buildId);
       if (!found) return false;
+      presetApplyGenRef.current += 1;
+      const preserved = preserveOutgoingBuildEdits('전환 전 백업', found.id);
+      const nextState = structuredClone(found.state);
       setActiveSavedBuildId(found.id);
       baselineNextRef.current = true;
-      setPob2State(structuredClone(found.state));
-      pushToast('gold', `빌드 전환 · ${found.nameKo}`, '보관함에 저장된 빌드를 불러왔습니다.');
+      pob2StateRef.current = nextState;
+      setPob2State(nextState);
+      const detail = preserved.savedSlotName
+        ? `보관함에서 불러왔고, 편집 중이던 "${preserved.savedSlotName}" 변경 사항을 자동 저장했습니다.`
+        : preserved.backupSlotName
+          ? `보관함에서 불러왔고, 미저장 작업을 "${preserved.backupSlotName}"에 백업했습니다.`
+          : '보관함에 저장된 빌드를 불러왔습니다.';
+      pushToast('gold', `빌드 전환 · ${found.nameKo}`, detail);
       return true;
     },
-    [pushToast, setPob2State],
+    [preserveOutgoingBuildEdits, pushToast, setActiveSavedBuildId, setPob2State],
   );
 
   const duplicateSavedBuildInVault = useCallback(
@@ -1037,15 +1164,23 @@ export function usePob2BuildSlice({
           return false;
         }
         const missingCount = resolved.missingPassives.length + resolved.missingAscendancy.length;
+        const preserved = preserveOutgoingBuildEdits('프리셋 적용 전 백업');
         setActiveSavedBuildId('');
+        pob2StateRef.current = resolved.state;
         setPob2State(resolved.state);
         setOfficialBuildGuide(structuredClone(preset.guide));
+        const backupNote = preserved.savedSlotName
+          ? ` (이전 "${preserved.savedSlotName}" 자동 저장됨)`
+          : preserved.backupSlotName
+            ? ` (이전 작업 "${preserved.backupSlotName}" 백업됨)`
+            : '';
         pushToast(
           'jade',
           `빌드 프리셋 적용 · ${preset.nameKo}`,
-          missingCount > 0
+          (missingCount > 0
             ? `패시브 ${resolved.mainPointCount}점과 전직 ${resolved.ascendancyPointCount}점을 찍었습니다. 1.0 신규 노드 ${missingCount}개는 트리 데이터가 갱신된 뒤 프리셋을 다시 적용하면 찍힙니다.`
-            : `패시브 ${resolved.mainPointCount}점, 전직 ${resolved.ascendancyPointCount}점, 장비 10부위, 스킬 ${preset.skills.length}개, 레벨링 가이드를 적용했습니다.`,
+            : `패시브 ${resolved.mainPointCount}점, 전직 ${resolved.ascendancyPointCount}점, 장비 10부위, 스킬 ${preset.skills.length}개, 레벨링 가이드를 적용했습니다.`) +
+            backupNote,
         );
         return true;
       };
@@ -1076,7 +1211,17 @@ export function usePob2BuildSlice({
         });
       return true;
     },
-    [loadedPob2Bundles, pob2Bundle, pob2State.patchMode, pob2State.treeVersion, pushToast, setOfficialBuildGuide, setPob2State],
+    [
+      loadedPob2Bundles,
+      pob2Bundle,
+      pob2State.patchMode,
+      pob2State.treeVersion,
+      preserveOutgoingBuildEdits,
+      pushToast,
+      setActiveSavedBuildId,
+      setOfficialBuildGuide,
+      setPob2State,
+    ],
   );
 
   const setPob2CompareFromCode = useCallback(
@@ -1170,10 +1315,12 @@ export function usePob2BuildSlice({
     pob2StateRef,
     setPob2State,
     pob2Report,
+    defenceNow,
     pobPrecise,
     pob2HistoryState,
     pob2HistoryRef,
     baselineNextRef,
+    presetApplyGenRef,
     undoPob2Build,
     redoPob2Build,
     restorePob2History,

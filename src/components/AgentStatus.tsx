@@ -1,3 +1,4 @@
+import { Terminal } from 'lucide-react';
 import { useAgentActivity } from '../agent/activity';
 import type { AgentControl } from '../agent/useAgentControl';
 import { useNowSec } from '../services/clock';
@@ -18,8 +19,9 @@ export function AgentStatusRow({ agent }: { agent: AgentControl }) {
 
   return (
     <div className="status-row" title={title}>
-      <span>
+      <span className="status-row-left">
         <span className={`status-dot ${active ? 'online' : 'standby'}`} />
+        <Terminal size={13} className="status-icon-compact" aria-hidden="true" />
         <span className="status-label">AI 에이전트</span>
       </span>
       <span className="num status-label">{label}</span>

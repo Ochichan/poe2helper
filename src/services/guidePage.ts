@@ -6,6 +6,52 @@ const BOT_BLOCK_RE =
   /cf-chl-|<title>\s*Just a moment|challenge-platform|Attention Required!\s*\|\s*Cloudflare|Sorry, you have been blocked|Error\s*1020|Checking if the site connection is secure|cf-browser-verification|Enable JavaScript and cookies to continue|DataDome|Vercel Security Checkpoint|<title>\s*Access Denied/i;
 
 const DIRECT_BROWSER_CORS_HOSTS = new Set(['raw.githubusercontent.com', 'gist.githubusercontent.com']);
+const MAX_DIRECT_CORS_BYTES = 8 * 1024 * 1024;
+const LOCALHOST_DEFAULT_SERVER_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/i;
+
+export function hasConfiguredSquadServer(serverUrl?: string): boolean {
+  const trimmed = (serverUrl ?? '').trim();
+  if (!trimmed) return false;
+  return !LOCALHOST_DEFAULT_SERVER_RE.test(trimmed);
+}
+
+async function readResponseTextBounded(resp: Response, maxBytes: number): Promise<string> {
+  const declared = Number(resp.headers.get('content-length') || 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error('파일 크기가 8MB 안전 한도를 초과했습니다. 필요한 구간만 복사해 붙여넣으세요.');
+  }
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    const buf = await resp.arrayBuffer();
+    if (buf.byteLength > maxBytes) {
+      throw new Error('파일 크기가 8MB 안전 한도를 초과했습니다. 필요한 구간만 복사해 붙여넣으세요.');
+    }
+    return new TextDecoder('utf-8').decode(buf);
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('파일 크기가 8MB 안전 한도를 초과했습니다. 필요한 구간만 복사해 붙여넣으세요.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8').decode(merged);
+}
 
 export class GuideFetchAuthRequiredError extends Error {
   readonly requiresAuth = true;
@@ -22,21 +68,50 @@ export function isGuideAuthRequiredError(err: unknown): boolean {
   );
 }
 
-export async function fetchGuidePage(url: string, serverUrl?: string, authToken?: string): Promise<string> {
+export async function fetchGuidePage(
+  url: string,
+  serverUrl?: string,
+  authToken?: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const trimmed = url.trim().replace(/^http:\/\//i, 'https://');
+  if (signal?.aborted) {
+    throw new Error('가져오기를 취소했습니다.');
+  }
   if (!isTauriRuntime()) {
     // Public static CORS-enabled raw hosts (GitHub raw / Gist raw) can be read directly without any server proxy.
+    let parsedDirect: URL | null = null;
     try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol === 'https:' && DIRECT_BROWSER_CORS_HOSTS.has(parsed.hostname.toLowerCase())) {
-        const directResp = await fetch(trimmed);
+      parsedDirect = new URL(trimmed);
+    } catch {
+      parsedDirect = null;
+    }
+    if (
+      parsedDirect &&
+      parsedDirect.protocol === 'https:' &&
+      DIRECT_BROWSER_CORS_HOSTS.has(parsedDirect.hostname.toLowerCase())
+    ) {
+      let directResp: Response | null = null;
+      try {
+        directResp = await fetch(trimmed, { signal });
+      } catch {
+        if (signal?.aborted) throw new Error('가져오기를 취소했습니다.');
+        // Network/CORS failure falls through to authenticated server proxy or guidance message.
+      }
+      if (directResp) {
         if (directResp.ok) {
-          const text = await directResp.text();
+          const text = await readResponseTextBounded(directResp, MAX_DIRECT_CORS_BYTES);
           if (text.trim()) return text;
+        } else if (directResp.status === 404 || directResp.status === 410) {
+          throw new Error(
+            `GitHub/Gist 원본 파일을 찾을 수 없습니다 (HTTP ${directResp.status}). 주소가 맞는지 확인하거나 내용을 복사해 붙여넣으세요.`,
+          );
+        } else if (directResp.status === 403 || directResp.status === 401) {
+          throw new Error(
+            `GitHub/Gist 원본 파일이 비공개이거나 접근이 제한되었습니다 (HTTP ${directResp.status}). 공개 파일인지 확인하거나 내용을 복사해 붙여넣으세요.`,
+          );
         }
       }
-    } catch {
-      // Fall through to authenticated server proxy or guidance message.
     }
 
     const base = (serverUrl || '').replace(/\/+$/, '');
@@ -46,8 +121,14 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
       try {
         const resp = await fetch(`${base}/api/import/url?url=${encodeURIComponent(trimmed)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          signal,
         });
         const json = (await resp.json().catch(() => ({}))) as { body?: string; error?: string };
+        if (resp.status === 401) {
+          throw new GuideFetchAuthRequiredError(
+            '로그인 세션이 만료되었거나 인증이 필요합니다. 다시 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+          );
+        }
         if (resp.ok && typeof json.body === 'string' && json.body.trim()) {
           if (BOT_BLOCK_RE.test(json.body)) {
             throw new Error('사이트에서 자동 수집을 제한했습니다. 페이지 본문을 복사해 붙여넣으세요.');
@@ -58,6 +139,8 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
           serverErrMsg = json.error.trim();
         }
       } catch (err) {
+        if (signal?.aborted) throw new Error('가져오기를 취소했습니다.');
+        if (isGuideAuthRequiredError(err)) throw err;
         if (err instanceof Error && err.message.includes('붙여넣으세요')) throw err;
       }
       if (serverErrMsg) {
@@ -66,7 +149,9 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
     }
     if (!token) {
       throw new GuideFetchAuthRequiredError(
-        '웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다. 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.',
+        hasConfiguredSquadServer(base)
+          ? '웹 모드에서 외부 사이트 링크를 바로 불러오려면 로그인이 필요합니다. 로그인하거나, 데스크톱 앱을 사용하거나, 가이드 본문을 복사해 붙여넣으세요.'
+          : '웹 미리보기에서는 외부 사이트 링크를 바로 불러올 수 없습니다. 데스크톱 앱을 사용하거나 가이드 페이지 본문을 복사(Ctrl+A → Ctrl+C)해 붙여넣으세요.',
       );
     }
     throw new Error(
@@ -75,6 +160,9 @@ export async function fetchGuidePage(url: string, serverUrl?: string, authToken?
   }
   const { invoke } = await import('@tauri-apps/api/core');
   const html = await invoke<string>('fetch_guide_page', { url: trimmed });
+  if (signal?.aborted) {
+    throw new Error('가져오기를 취소했습니다.');
+  }
   if (!html.trim() || BOT_BLOCK_RE.test(html)) {
     throw new Error('사이트에서 자동 수집을 제한했습니다. 페이지 본문을 복사해 붙여넣으세요.');
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GitCompareArrows, Maximize2, MessageSquarePlus, Sparkles, X } from 'lucide-react';
 import type { AppStore } from '../store/useAppStore';
 import { AiChatPane } from './AiChatPane';
@@ -13,7 +13,36 @@ interface AiCoachDrawerProps {
 export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   const [drawerTab, setDrawerTab] = useState<'chat' | 'proposals'>('chat');
   const open = store.aiDrawerOpen && store.activeView !== 'ai';
+  const drawerRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
   useDismiss(open, () => store.setAiDrawerOpen(false), null, { respectModal: true });
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const raf = window.requestAnimationFrame(() => {
+        const container = drawerRef.current;
+        if (!container) return;
+        const preferred =
+          container.querySelector<HTMLElement>('textarea:not([disabled])') ??
+          container.querySelector<HTMLElement>('input:not([disabled])') ??
+          container.querySelector<HTMLElement>('button:not([disabled])');
+        if (preferred) preferred.focus();
+        else container.focus();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener && opener.isConnected) {
+        opener.focus();
+      }
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -22,6 +51,8 @@ export function AiCoachDrawer({ store, onJumpToTreeNode }: AiCoachDrawerProps) {
   return (
     <div className="ai-drawer-backdrop" aria-hidden="false">
       <aside
+        ref={drawerRef}
+        tabIndex={-1}
         className="ai-drawer"
         role="dialog"
         aria-modal="false"

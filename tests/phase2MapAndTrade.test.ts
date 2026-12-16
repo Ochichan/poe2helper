@@ -322,7 +322,7 @@ describe('2-Stage Pareto Gear Optimizer & PoB2 Weighted Trade2 Query (WP-16)', (
     });
 
     expect(query.globalUrl).toContain('https://www.pathofexile.com/trade2/search/poe2/');
-    expect(query.kakaoUrl).toContain('https://poe.kakaogames.com/trade2/search/poe2/');
+    expect(query.kakaoUrl).toContain('https://poe2.kakaogames.com/trade/search/poe2/');
 
     const bowQuery = buildPob2WeightedTradeQuery({
       slotId: 'weapon',

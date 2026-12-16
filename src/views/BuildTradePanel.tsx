@@ -1,6 +1,7 @@
 import { openAllowedExternalUrl } from '../services/aiBridge';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Archive, Check, ClipboardPaste, Copy, ExternalLink, Filter, Scale } from 'lucide-react';
+import { NumericInput } from '../components/NumericInput';
 import { GEAR_SLOT_LABELS_KO, guessGearSlotFromItemText } from '../data/poe2ItemCatalog';
 import { activeGearSet } from '../engine/activeGear';
 import {
@@ -10,6 +11,7 @@ import {
   type TradeWeightObjective,
 } from '../engine/buildTradeEngine';
 import { GEAR_SLOT_TO_POB_SLOT } from '../engine/pob2SynergyBridge';
+import { toPob2EnglishItemText } from '../engine/trade2ItemToPob';
 import { readClipboard, writeClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
 import type { GearSlotId } from '../types/pob2';
@@ -106,8 +108,23 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
   const buildRegex = useMemo(() => {
     if (!report) return null;
     if (!report.calculation.completeDpsAvailable && !store.pobPrecise?.view.outputs) return null;
-    return buildVendorRegexFromBuild(pob, report, regexLang);
+    return buildVendorRegexFromBuild(pob, report, regexLang, store.pobPrecise?.view.outputs);
   }, [pob, report, regexLang, store.pobPrecise?.view.outputs]);
+
+  const currentGearSetIdx = activeGearSet(pob);
+  const currentEffectiveSlot =
+    compareSlotOverride === 'auto'
+      ? (pasteDraft.trim() ? guessGearSlotFromItemText(pasteDraft) : slotId)
+      : compareSlotOverride;
+  const currentPobSlotName =
+    currentEffectiveSlot === 'weapon' || currentEffectiveSlot === 'offhand'
+      ? GEAR_SLOT_TO_POB_SLOT[currentEffectiveSlot] + ['', ' Swap', ' Set 3'][currentGearSetIdx - 1]
+      : GEAR_SLOT_TO_POB_SLOT[currentEffectiveSlot];
+
+  useEffect(() => {
+    setPobSwapResult(null);
+    setPobSwapError(null);
+  }, [pasteDraft, compareSlotOverride, currentPobSlotName, store.activeSavedBuildId, pob.buildName]);
 
   if (!bundle || !report) return null;
 
@@ -134,19 +151,16 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
 
   if (!report.calculation.completeDpsAvailable) {
     const pobAvailable = Boolean(store.pobPrecise?.view.available);
-    const effectiveSlot = compareSlotOverride === 'auto'
-      ? (pasteDraft.trim() ? guessGearSlotFromItemText(pasteDraft) : slotId)
-      : compareSlotOverride;
-    const pobSlotName = (effectiveSlot === 'weapon' || effectiveSlot === 'offhand')
-      ? GEAR_SLOT_TO_POB_SLOT[effectiveSlot] + ['', ' Swap', ' Set 3'][activeGearSet(pob) - 1]
-      : GEAR_SLOT_TO_POB_SLOT[effectiveSlot];
+    const effectiveSlot = currentEffectiveSlot;
+    const pobSlotName = currentPobSlotName;
     const runPobSwapCompare = async () => {
       if (!pasteDraft.trim() || !pobAvailable) return;
       setPobSwapLoading(true);
       setPobSwapError(null);
       try {
+        const englishRaw = toPob2EnglishItemText(pasteDraft);
         const res = await store.pobPrecise.withBuild((call) =>
-          call<PobItemSwapPower>('itemSwapPower', { raw: pasteDraft, slot: pobSlotName }),
+          call<PobItemSwapPower>('itemSwapPower', { raw: englishRaw, slot: pobSlotName }),
         );
         setPobSwapResult(res);
       } catch (err) {
@@ -166,80 +180,16 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {shopLinks}
-        <section className="panel panel-body" aria-label="1.0 거래 검색 조건 선택" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <strong style={{ fontSize: 13 }}>업그레이드 부위 · 목표 · 예산</strong>
-            <div className="segmented" role="group" aria-label="1.0 옵션 가중치 목표">
-              {(
-                [
-                  { id: 'balanced', label: '종합' },
-                  { id: 'dps', label: 'DPS 우선' },
-                  { id: 'ehp', label: 'EHP 우선' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`segmented-btn ${objective === opt.id ? 'active' : ''}`}
-                  style={{ padding: '3px 9px', fontSize: 12 }}
-                  onClick={() => setObjective(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 8 }}>
-            <label className="calc-field" style={{ minWidth: 0 }}>
-              업그레이드 부위
-              <select
-                className="select"
-                style={{ width: '100%' }}
-                aria-label="가중치 계산 대상 부위"
-                value={slotId}
-                onChange={(e) => setSlotId(e.target.value as GearSlotId)}
-              >
-                {GEAR_SLOTS.map((sid) => (
-                  <option key={sid} value={sid}>
-                    {GEAR_SLOT_LABELS_KO[sid]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="calc-field" style={{ minWidth: 0 }}>
-              최대 예산 (엑잘)
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="input num"
-                style={{ width: '100%' }}
-                aria-label="거래소 최대 예산 엑잘"
-                value={maxExalt}
-                onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
-              />
-            </label>
-            <label className="calc-field" style={{ minWidth: 0 }}>
-              공식 거래소 서버
-              <select
-                className="select"
-                style={{ width: '100%' }}
-                aria-label="거래소 사이트 선택"
-                value={siteLang}
-                onChange={(e) => setSiteLang(e.target.value as 'kr' | 'global')}
-              >
-                <option value="kr">카카오 한글 거래소</option>
-                <option value="global">글로벌 영문 거래소</option>
-              </select>
-            </label>
-          </div>
-        </section>
         <TradeLiveRanker
           store={store}
           slotId={slotId}
           objective={objective}
           maxExaltPrice={maxExalt}
           realm={siteLang === 'kr' ? 'kakao' : 'global'}
+          onSlotChange={setSlotId}
+          onObjectiveChange={setObjective}
+          onMaxExaltChange={setMaxExalt}
+          onRealmChange={(nextRealm) => setSiteLang(nextRealm === 'kakao' ? 'kr' : 'global')}
         />
         {pobAvailable ? (
           <section className="panel panel-body" aria-label="PoB2 1.0 매물 비교" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -328,12 +278,12 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         )}
 
         {pobAvailable && (
-          <section className="panel" aria-label="PoB2 가중치 공식 거래소 검색 URL 생성기">
+          <section className="panel" aria-label="기본 추천 가중치 공식 거래소 검색 URL 생성기">
             <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
               <div>
-                <h3 className="panel-title">실측 가중치 → 공식 거래소 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
+                <h3 className="panel-title">기본 추천 가중치 → 공식 거래소 직행 검색 ({GEAR_SLOT_LABELS_KO[slotId]})</h3>
                 <p className="panel-hint" style={{ margin: '4px 0 0' }}>
-                  활성 빌드의 부족 저항·방어 구조·주력 스킬을 반영해 공식 가중합 쿼리를 즉시 생성합니다.
+                  활성 빌드의 부족 저항·방어 구조·주력 스킬 유형에 맞춘 기본 추천 가중치로 공식 거래소 링크를 생성합니다.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -397,8 +347,11 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
         <ListingCollectionPanel
           key={store.selectedLeague}
           store={store}
-          stagingRawText={pasteDraft}
-          stagingSlotId={effectiveSlot}
+          stagingRawText={pobAvailable ? pasteDraft : ''}
+          stagingSlotId={pobAvailable ? effectiveSlot : null}
+          stagingUnavailableReason={
+            pobAvailable ? undefined : '1.0 단일 매물 붙여넣기 비교 및 비교함 조합 분석은 데스크톱 PoB2 앱에서 지원됩니다.'
+          }
           budgetEx={maxExalt}
           objective={objective}
           onStaged={() => setPasteDraft('')}
@@ -430,8 +383,8 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                 {(
                   [
                     { id: 'balanced', label: '종합' },
-                    { id: 'dps', label: 'DPS 우선' },
-                    { id: 'ehp', label: 'EHP 우선' },
+                    { id: 'dps', label: '화력 우선' },
+                    { id: 'ehp', label: '생존 우선' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -467,15 +420,14 @@ export function BuildTradePanel({ store }: BuildTradePanelProps) {
                 </label>
                 <label className="calc-field" style={{ minWidth: 0 }}>
                   최대 예산 (엑잘)
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
-                    step="0.01"
+                    emptyFallback={0}
                     className="input num"
                     style={{ width: '100%' }}
                     aria-label="거래소 최대 예산 엑잘"
                     value={maxExalt}
-                    onChange={(e) => setMaxExalt(Math.max(0, Number(e.target.value) || 0))}
+                    onChangeValue={setMaxExalt}
                   />
                 </label>
                 <label className="calc-field" style={{ minWidth: 0 }}>

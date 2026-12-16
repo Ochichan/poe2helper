@@ -41,9 +41,11 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "mobalytics.gg",
     "www.mobalytics.gg",
     "app.mobalytics.gg",
+    "www.app.mobalytics.gg",
     "maxroll.gg",
     "www.maxroll.gg",
     "planners.maxroll.gg",
+    "www.planners.maxroll.gg",
     "poe.ninja",
     "www.poe.ninja",
     "poe2.ninja",
@@ -51,6 +53,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "poe2db.tw",
     "www.poe2db.tw",
     "poe2.poedb.tw",
+    "www.poe2.poedb.tw",
     "poe2scout.com",
     "www.poe2scout.com",
     "pobb.in",
@@ -72,6 +75,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "gist.githubusercontent.com",
     "raw.githubusercontent.com",
     "gist.github.com",
+    "www.gist.github.com",
     "poe-vault.com",
     "www.poe-vault.com",
     "icy-veins.com",
@@ -109,6 +113,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.inven.co.kr",
     "m.inven.co.kr",
     "gall.dcinside.com",
+    "mini.dcinside.com",
     "m.dcinside.com",
     "dcinside.com",
     "www.dcinside.com",
@@ -126,6 +131,8 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "m.cafe.naver.com",
     "blog.naver.com",
     "m.blog.naver.com",
+    "game.naver.com",
+    "m.game.naver.com",
     "chzzk.naver.com",
     "m.chzzk.naver.com",
     "sooplive.co.kr",
@@ -137,9 +144,15 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "www.twitch.tv",
     "twitch.tv",
     "m.twitch.tv",
+    "clips.twitch.tv",
     "discord.gg",
     "discord.com",
     "www.discord.com",
+    "notion.so",
+    "www.notion.so",
+    "notion.site",
+    "poe2.re",
+    "www.poe2.re",
     "www.reddit.com",
     "reddit.com",
     "old.reddit.com",
@@ -340,13 +353,8 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
         return Err("외부 링크에 포트나 계정 정보를 포함할 수 없습니다.".to_string());
     }
     let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    let poe2_official_host = matches!(
-        host.as_str(),
-        "pathofexile2.com"
-            | "www.pathofexile2.com"
-            | "poe2.kakaogames.com"
-            | "www.poe2.kakaogames.com"
-    );
+    let bare_host = host.strip_prefix("www.").unwrap_or(host.as_str());
+    let poe2_official_host = matches!(bare_host, "pathofexile2.com" | "poe2.kakaogames.com");
     let community_post = poe2_official_host
         && parsed
             .path()
@@ -357,33 +365,74 @@ pub fn validate_external_url(raw: &str) -> Result<Url, String> {
             || parsed.path() == "/trade2"
             || parsed.path().starts_with("/trade/")
             || parsed.path().starts_with("/trade2/"));
+    let account_profile = poe2_official_host
+        && (parsed.path() == "/account" || parsed.path().starts_with("/account/"));
     let raw_lower = raw.to_ascii_lowercase();
-    let clean_github_path = !raw.contains("..")
+    let clean_path = !raw.contains("..")
         && !raw.contains('\\')
         && !raw_lower.contains("%2e")
         && !raw_lower.contains("%2f")
         && !raw_lower.contains("%5c");
-    let github_releases = clean_github_path
-        && host == "github.com"
-        && (parsed.path() == "/Ochichan/poe2helper/releases"
-            || parsed.path().starts_with("/Ochichan/poe2helper/releases/")
-            || parsed.path() == "/grindinggear/poe2-skilltree-export"
-            || parsed
-                .path()
-                .starts_with("/grindinggear/poe2-skilltree-export/"));
-    let tistory_host = host.strip_suffix(".tistory.com").is_some_and(|sub| {
-        !sub.is_empty()
-            && sub.len() <= 63
-            && !sub.starts_with('-')
-            && !sub.ends_with('-')
-            && sub
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    });
+    let github_releases = clean_path
+        && ((host == "github.com"
+            && (parsed.path() == "/Ochichan/poe2helper/releases"
+                || parsed.path().starts_with("/Ochichan/poe2helper/releases/")))
+            || (bare_host == "github.com"
+                && (parsed.path() == "/grindinggear/poe2-skilltree-export"
+                    || parsed
+                        .path()
+                        .starts_with("/grindinggear/poe2-skilltree-export/"))));
+    let github_segments: Vec<&str> = parsed.path().split('/').filter(|s| !s.is_empty()).collect();
+    let github_build_file = clean_path
+        && bare_host == "github.com"
+        && github_segments.len() >= 5
+        && (github_segments[2].eq_ignore_ascii_case("blob")
+            || github_segments[2].eq_ignore_ascii_case("raw"))
+        && github_segments.last().is_some_and(|last| {
+            let lower = last.to_ascii_lowercase();
+            lower.ends_with(".build")
+                || lower.ends_with(".filter")
+                || lower.ends_with(".xml")
+                || lower.ends_with(".pob")
+                || lower.ends_with(".wlp2")
+        });
+    let discord_attachment = clean_path
+        && matches!(host.as_str(), "cdn.discordapp.com" | "media.discordapp.net")
+        && parsed.path().starts_with("/attachments/")
+        && {
+            let lower_path = parsed.path().to_ascii_lowercase();
+            lower_path.ends_with(".build")
+                || lower_path.ends_with(".filter")
+                || lower_path.ends_with(".xml")
+                || lower_path.ends_with(".pob")
+                || lower_path.ends_with(".wlp2")
+                || lower_path.ends_with(".txt")
+        };
+    let google_docs_sheet = clean_path
+        && host == "docs.google.com"
+        && (parsed.path().starts_with("/spreadsheets/") || parsed.path().starts_with("/document/"));
+    let is_single_label_sub = |suffix: &str| {
+        host.strip_suffix(suffix).is_some_and(|sub| {
+            !sub.is_empty()
+                && sub.len() <= 63
+                && !sub.starts_with('-')
+                && !sub.ends_with('-')
+                && sub
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+    };
+    let tistory_host = is_single_label_sub(".tistory.com");
+    let notion_site_host = is_single_label_sub(".notion.site");
     if !community_post
         && !trade_search
+        && !account_profile
         && !github_releases
+        && !github_build_file
+        && !discord_attachment
+        && !google_docs_sheet
         && !tistory_host
+        && !notion_site_host
         && !ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str())
     {
         return Err(format!("허용되지 않은 외부 도메인입니다: {host}"));
@@ -654,6 +703,39 @@ mod tests {
         assert!(validate_external_url("https://play.sooplive.co.kr/test/123").is_ok());
         assert!(validate_external_url("https://www.arca.live/b/poe2/123").is_ok());
         assert!(validate_external_url("https://auth.openai.com/api/accounts/authorize").is_ok());
+        // v6: www. normalization, account profiles, GitHub typed files, new PoE 2 community/tool hosts
+        assert!(validate_external_url("https://www.poe2.poedb.tw/kr/Spark").is_ok());
+        assert!(validate_external_url("https://www.gist.github.com/waggle/abc").is_ok());
+        assert!(
+            validate_external_url("https://pathofexile2.com/account/view-profile/Exile").is_ok()
+        );
+        assert!(validate_external_url("https://github.com/user/repo/blob/main/my.build").is_ok());
+        assert!(
+            validate_external_url("https://github.com/user/repo/raw/main/strict.filter").is_ok()
+        );
+        assert!(
+            validate_external_url("https://github.com/user/repo/blob/main/malware.exe").is_err()
+        );
+        assert!(validate_external_url("https://docs.google.com/spreadsheets/d/abc").is_ok());
+        assert!(validate_external_url("https://docs.google.com/document/d/abc").is_ok());
+        assert!(validate_external_url("https://docs.google.com/forms/d/e/phishing").is_err());
+        assert!(validate_external_url("https://www.auth.openai.com/").is_err());
+        assert!(validate_external_url("https://www.notion.so/poe2-starter-guide").is_ok());
+        assert!(validate_external_url("https://waggle.notion.site/PoE2-Guide").is_ok());
+        assert!(validate_external_url("https://nested.sub.notion.site/PoE2-Guide").is_err());
+        assert!(validate_external_url("https://poe2.re/").is_ok());
+        assert!(
+            validate_external_url("https://game.naver.com/lounge/Path_of_Exile_2/home").is_ok()
+        );
+        assert!(validate_external_url("https://clips.twitch.tv/ExampleClip").is_ok());
+        assert!(validate_external_url("https://mini.dcinside.com/board/view/?id=poe2").is_ok());
+        assert!(
+            validate_external_url("https://cdn.discordapp.com/attachments/1/2/my.build").is_ok()
+        );
+        assert!(
+            validate_external_url("https://cdn.discordapp.com/attachments/1/2/payload.exe")
+                .is_err()
+        );
         assert!(validate_external_url("http://chatgpt.com/settings/usage").is_err());
         assert!(validate_external_url("javascript:alert(1)").is_err());
         assert!(validate_external_url("https://evil.example.com/phish").is_err());

@@ -55,6 +55,24 @@ function formatDelta(mine: number | null | undefined, median: number | null | un
   };
 }
 
+const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
+
+function isUnconfiguredDefaultLocalServer(serverUrl: string | undefined): boolean {
+  if (!serverUrl) return true;
+  if (typeof window === 'undefined') return false;
+  const clean = serverUrl.trim().replace(/\/+$/, '');
+  if (!clean) return true;
+  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
+  const origin = window.location.origin.replace(/\/+$/, '');
+  if (origin === clean) return false;
+  try {
+    if (window.localStorage.getItem('wraeclast_server_url')) return false;
+  } catch {
+    // Restricted storage -> treat as unconfigured default
+  }
+  return true;
+}
+
 export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
   const [leagueFilter, setLeagueFilter] = useState<string>(() => store.selectedLeague ?? 'Conquerors of Wraeclast');
   const [serverMeta, setServerMeta] = useState<CommunityMetaSummary | null>(null);
@@ -69,11 +87,14 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
   );
 
   const [observed, setObserved] = useState('');
+  const canAutoCallServer = Boolean(
+    store.serverUrl && (store.squadToken || isTauriRuntime() || !isUnconfiguredDefaultLocalServer(store.serverUrl)),
+  );
   useEffect(() => {
     setServerMeta(null);
     setObserved('');
     let cancelled = false;
-    if (!store.serverUrl) return;
+    if (!canAutoCallServer) return;
     void squadApi
       .getCommunityMeta(store.serverUrl, leagueFilter)
       .then((res) => {
@@ -88,15 +109,20 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [store.serverUrl, leagueFilter]);
+  }, [store.serverUrl, leagueFilter, canAutoCallServer]);
 
   const marketSequence = useRef(0);
-  const { serverUrl, refreshMarketRates, selectedLeague, marketRates } = store;
+  const marketRatesRef = useRef(store.marketRates);
+  marketRatesRef.current = store.marketRates;
+  const { serverUrl, refreshMarketRates, selectedLeague } = store;
   const loadMarketData = useCallback(async (force = false) => {
     const request = ++marketSequence.current;
     setRefreshing(true);
     try {
       const sameLeague = leagueFilter === selectedLeague;
+      const allowServerCall = Boolean(
+        serverUrl && (force || canAutoCallServer),
+      );
       const fetchLeagueRates = async (): Promise<MarketRatesPayload | null> => {
         if (sameLeague) {
           if (force && refreshMarketRates) {
@@ -109,20 +135,25 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
           source: '오프라인 참고 시세',
           updatedAt: '',
           isLive: false,
-          items: marketRates?.items ?? [],
+          items: marketRatesRef.current?.items ?? [],
         };
         if (isTauriRuntime()) {
           const direct = await fetchStandaloneDesktopMarketRates(leagueFilter, fallbackBase, { force }).catch(() => null);
           if (direct?.isLive) return direct;
         }
-        if (serverUrl) {
+        if (allowServerCall) {
           const serverRates = await squadApi.marketRates(serverUrl, leagueFilter, false).catch(() => null);
           if (serverRates) return serverRates;
         }
         return null;
       };
       const [snap, leagueRates] = await Promise.all([
-        fetchUniqueMarketSnapshot(leagueFilter, { force, serverBaseUrl: serverUrl }).catch(() => null),
+        (isTauriRuntime() || allowServerCall)
+          ? fetchUniqueMarketSnapshot(leagueFilter, {
+              force,
+              serverBaseUrl: allowServerCall ? serverUrl : undefined,
+            }).catch(() => null)
+          : Promise.resolve(null),
         fetchLeagueRates(),
       ]);
       if (request === marketSequence.current) {
@@ -132,7 +163,7 @@ export function MetaDemandPanel({ store }: MetaDemandPanelProps) {
     } finally {
       if (request === marketSequence.current) setRefreshing(false);
     }
-  }, [leagueFilter, selectedLeague, serverUrl, refreshMarketRates, marketRates]);
+  }, [leagueFilter, selectedLeague, serverUrl, refreshMarketRates, canAutoCallServer]);
 
   useEffect(() => {
     void loadMarketData(false);

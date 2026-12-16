@@ -78,7 +78,17 @@ export function CompactHudView({ store }: CompactHudViewProps) {
           <>
             <div className="hud-guide-route hud-notice-text" role="group" aria-label="현재 구역 가이드">
               <div className="hud-label">{zone ? `${zone.act}막 · ${zone.zoneKo}` : '현재 구역 가이드'}</div>
-              <div className="hud-val" title={zone?.route}>{zone?.route ?? '이 구역에 등록된 동선이 없습니다.'}</div>
+              {(() => {
+                const disconnected = store.currentZone === '로그 감시 대기 중';
+                const routeText = zone?.route ?? (
+                  disconnected
+                    ? store.logWatchActive
+                      ? '게임에서 구역에 입장하면 동선 가이드가 자동으로 표시됩니다.'
+                      : '게임 자동 연동을 켜면 현재 구역 동선이 자동 표시됩니다.'
+                    : '이 구역에 등록된 동선이 없습니다.'
+                );
+                return <div className="hud-val" title={routeText}>{routeText}</div>;
+              })()}
               {zone?.boss && <div className="hud-boss" title={zone.boss}>{zone.boss}</div>}
             </div>
             <div className="hud-guide-gem hud-notice-text" role="group" aria-label="다음 장착 젬">

@@ -105,9 +105,17 @@ function categoryFor(item: EquippedGearSlot, bundle: LoadedPob2Bundle) {
   return SLOT_TO_TRADE_CATEGORY[item.slotId];
 }
 
+export interface ShopNativeResists {
+  fireResPct?: number | null;
+  coldResPct?: number | null;
+  lightningResPct?: number | null;
+  chaosResPct?: number | null;
+}
+
 export function createShopPlan(
   bundle: LoadedPob2Bundle, state: Pob2BuildState, report: Pob2CalcReport,
   objective: TradeWeightObjective, minEleResPct?: number,
+  nativeResists?: ShopNativeResists | null,
 ): ShopPlanRow[] {
   const gear = resolveEffectiveGear(state);
   const complete = report.calculation.completeDpsAvailable && bundle.tree.version !== '1_0' && state.patchMode !== '1.0';
@@ -136,7 +144,16 @@ export function createShopPlan(
       requireMin('dex', Math.min(report.reqDex, report.dex) - stripped.dex);
       requireMin('int', Math.min(report.reqInt, report.int) - stripped.int);
     } else {
-      for (const key of [...elements, ...attributes]) requireMin(key, mods[key]);
+      for (const key of elements) {
+        const cur = nativeResists?.[`${key}ResPct`];
+        if (typeof cur === 'number' && Number.isFinite(cur)) {
+          const target = minEleResPct ?? cur;
+          requireMin(key, mods[key] + (target - cur));
+        } else {
+          requireMin(key, mods[key]);
+        }
+      }
+      for (const key of attributes) requireMin(key, mods[key]);
     }
     requireMin('chaos', mods.chaos);
 

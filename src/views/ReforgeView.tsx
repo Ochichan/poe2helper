@@ -32,6 +32,7 @@ import { ExchangeHistoryPanel } from './ExchangeHistoryPanel';
 import { CraftingReference } from './CraftingReference';
 import { TradeAppraisalWorkbench } from '../components/TradeAppraisalWorkbench';
 import { CraftProgramBuilder } from '../components/CraftProgramBuilder';
+import { NumericInput } from '../components/NumericInput';
 
 const CraftDbPanel = lazy(() => import('./CraftDbPanel').then(m => ({ default: m.CraftDbPanel })));
 const CraftSimPanel = lazy(() => import('./CraftSimPanel').then(m => ({ default: m.CraftSimPanel })));
@@ -950,13 +951,12 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                     </label>
                     <label className="calc-field">
                       수량
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
-                        step="0.5"
+                        emptyFallback={0}
                         className="input num"
                         value={convQty}
-                        onChange={(e) => setConvQty(Number(e.target.value) || 0)}
+                        onChangeValue={setConvQty}
                       />
                     </label>
                   </div>
@@ -1018,14 +1018,14 @@ export function ReforgeView({ store }: ReforgeViewProps) {
                       <option value="above">이상</option>
                     </select>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <input
-                        type="number"
+                      <NumericInput
                         min={0}
+                        emptyFallback={0}
                         className="input num"
                         style={{ minWidth: 68 }}
                         value={alertTargetEx}
                         aria-label="목표 엑잘 가격"
-                        onChange={(e) => setAlertTargetEx(Math.max(0, Number(e.target.value) || 0))}
+                        onChangeValue={setAlertTargetEx}
                       />
                       <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>엑잘</span>
                     </div>

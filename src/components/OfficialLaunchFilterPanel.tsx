@@ -21,9 +21,11 @@ import {
   type FilterDocumentAst,
   type FilterEvaluationItem,
   type FilterIconShape,
+  type FilterOperator,
   type FilterRarity,
   type FilterRuleNode,
   type FilterStrictnessId,
+  type NumericComparison,
 } from '../engine/filterAst';
 import { diffFilterDocuments, parsePoe2Filter, serializePoe2Filter } from '../engine/filterParser';
 import {
@@ -33,6 +35,9 @@ import {
 } from '../engine/filterPresets10';
 import { applyMarketTiering, type MarketTieringResult } from '../engine/filterMarketTiering';
 import { injectBuildAwareFilterRules } from '../engine/filterBuildRules';
+import { readDroppedTextFile } from '../engine/universalImport';
+import { isImeComposing } from '../utils/ime';
+import { NumericInput } from './NumericInput';
 import { FilterDropPreview } from './FilterDropPreview';
 
 interface CatalogEntry extends OfficialLaunchFilterEntry {
@@ -91,7 +96,7 @@ function CommaSeparatedInput({
         commit(draft);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && !isImeComposing(e)) {
           e.preventDefault();
           commit(draft);
           (e.currentTarget as HTMLInputElement).blur();
@@ -144,7 +149,7 @@ function BoundedFontSizeInput({
         commit(draft);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !isImeComposing(e)) {
           e.preventDefault();
           commit(draft);
         }
@@ -212,7 +217,7 @@ function BoundedSoundIdInput({
         commit(draft);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !isImeComposing(e)) {
           e.preventDefault();
           commit(draft);
         }
@@ -401,10 +406,39 @@ function statusLabel(entry: CatalogEntry): string {
   return '신규';
 }
 
-function numericMinValue(list?: Array<{ op: string; value: number }>): string {
-  const hit = list?.find((c) => c.op === '>=' || c.op === '=' || c.op === '==');
-  return hit ? String(hit.value) : '';
+function numericBoundValue(list: NumericComparison[] | undefined, op: '>=' | '<='): number | null {
+  const hit = list?.find((c) => c.op === op);
+  return hit ? hit.value : null;
 }
+
+function upsertNumericBound(
+  list: NumericComparison[] | undefined,
+  op: '>=' | '<=',
+  nextValue: number | null,
+): NumericComparison[] | undefined {
+  const others = (list ?? []).filter((c) => c.op !== op);
+  const combined = nextValue === null ? others : [...others, { op, value: nextValue }];
+  return combined.length > 0 ? combined : undefined;
+}
+
+function isAstModifiedFromCleanPreset(doc: FilterDocumentAst): boolean {
+  if (doc.sourceLabel && !doc.sourceLabel.startsWith('Wraeclast')) return true;
+  if (
+    doc.rules.some(
+      (r) =>
+        r.id.startsWith('custom-') ||
+        r.id.startsWith('imported-') ||
+        r.id.startsWith('rule-') ||
+        r.tierTag === 'custom',
+    )
+  ) {
+    return true;
+  }
+  const clean = createPoe2FilterPreset(doc.strictness, doc.coreBaseTypes);
+  return JSON.stringify(doc.rules) !== JSON.stringify(clean.rules);
+}
+
+const MAX_LOCAL_FILTER_FILE_BYTES = 8 * 1024 * 1024;
 
 export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilterPanelProps) {
   const isExpert = store?.displayPrefs?.uiMode === 'expert';
@@ -427,8 +461,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   const [ruleSectionFilter, setRuleSectionFilter] = useState('all');
   const [pendingStrictness, setPendingStrictness] = useState<FilterStrictnessId | null>(null);
   const [hasCustomOrImportedEdits, setHasCustomOrImportedEdits] = useState<boolean>(
-    () => astDoc.rules.some((r) => r.id.startsWith('custom-') || r.id.startsWith('imported-') || r.tierTag === 'custom'),
+    () => isAstModifiedFromCleanPreset(astDoc),
   );
+  const lastAppliedImportRef = useRef<{ importId?: string; signature: string; at: number } | null>(null);
 
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
   const astValidation = useMemo(() => validateFilterAst(astDoc), [astDoc]);
@@ -478,7 +513,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   }, [sortedRules, ruleSearch, ruleSectionFilter]);
 
   const applyAstStrictness = (strictness: FilterStrictnessId, confirmed = false) => {
-    if (!confirmed && hasCustomOrImportedEdits && strictness !== astDoc.strictness) {
+    const dirty = hasCustomOrImportedEdits || isAstModifiedFromCleanPreset(astDoc);
+    if (!confirmed && dirty) {
       setPendingStrictness(strictness);
       return;
     }
@@ -494,6 +530,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
 
   const applyCoreBases = () => {
     const bases = [...new Set(coreDraft.split(',').map((v) => v.trim()).filter(Boolean))];
+    setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => {
       const hasCoreRule = prev.rules.some((r) => r.id === 'build-core-bases');
       const nextRules: FilterRuleNode[] = hasCoreRule
@@ -551,21 +588,40 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   };
 
   const moveAstRule = (ruleId: string, delta: -1 | 1) => {
+    const visibleIds = visibleRules.map((r) => r.id);
+    const visIdx = visibleIds.indexOf(ruleId);
+    const targetVisIdx = visIdx + delta;
+    if (visIdx < 0 || targetVisIdx < 0 || targetVisIdx >= visibleIds.length) return;
+    const targetId = visibleIds[targetVisIdx];
+    setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => {
       const ordered = [...prev.rules].sort((a, b) => a.priority - b.priority);
-      const idx = ordered.findIndex((r) => r.id === ruleId);
-      const swapIdx = idx + delta;
-      if (idx < 0 || swapIdx < 0 || swapIdx >= ordered.length) return prev;
-      const a = ordered[idx];
-      const b = ordered[swapIdx];
-      const pA = a.priority;
-      const pB = b.priority === pA ? pA + delta : b.priority;
+      const idxA = ordered.findIndex((r) => r.id === ruleId);
+      const idxB = ordered.findIndex((r) => r.id === targetId);
+      if (idxA < 0 || idxB < 0) return prev;
+      const a = ordered[idxA];
+      const b = ordered[idxB];
+      const hasPriorityTie = ordered.some(
+        (r, i) => i > 0 && ordered[i - 1].priority === r.priority,
+      );
+      if (!hasPriorityTie && a.priority !== b.priority) {
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          rules: prev.rules.map((r) =>
+            r.id === a.id ? { ...r, priority: b.priority } : r.id === b.id ? { ...r, priority: a.priority } : r,
+          ),
+        };
+      }
+      // Tied priorities: swap exact visual positions and normalize monotonically so nothing jumps past ties.
+      const reordered = [...ordered];
+      reordered[idxA] = b;
+      reordered[idxB] = a;
+      const prioById = new Map<string, number>(reordered.map((r, i) => [r.id, (i + 1) * 10]));
       return {
         ...prev,
         updatedAt: new Date().toISOString(),
-        rules: prev.rules.map((r) =>
-          r.id === a.id ? { ...r, priority: pB } : r.id === b.id ? { ...r, priority: pA } : r,
-        ),
+        rules: prev.rules.map((r) => ({ ...r, priority: prioById.get(r.id) ?? r.priority })),
       };
     });
   };
@@ -600,6 +656,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   };
 
   const deleteAstRule = (ruleId: string) => {
+    setHasCustomOrImportedEdits(true);
     setAstDoc((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
@@ -610,6 +667,7 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   const handleInjectBuildRules = () => {
     if (!store?.pob2State) return;
     const next = injectBuildAwareFilterRules(astDoc, { state: store.pob2State });
+    setHasCustomOrImportedEdits(true);
     setAstDoc(next);
     setCoreDraft(next.coreBaseTypes.join(', '));
     setImportStatus(`내 빌드(${store.pob2State.buildName || store.pob2State.classId}) 핵심 베이스 ${next.coreBaseTypes.length}개·주력 무기 규칙을 반영했습니다.`);
@@ -625,7 +683,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   };
 
   const handleApplyMarketTiering = () => {
-    if (!marketTierPreview) return;
+    if (!marketTierPreview || marketTierPreview.unsupportedReasonKo) return;
+    setHasCustomOrImportedEdits(true);
     setAstDoc(marketTierPreview.document);
     setImportStatus(`시세 티어링 적용 완료 (${marketTierPreview.league} · 변경 ${marketTierPreview.changes.length}건)`);
     setMarketTierPreview(null);
@@ -649,25 +708,32 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
   astDocRef.current = astDoc;
 
   useEffect(() => {
-    const consumePending = (detail?: { name?: string; content?: string }) => {
+    type ImportDetail = { importId?: string; name?: string; content?: string };
+    const consumePending = (detail?: ImportDetail) => {
       try {
-        if (detail?.content) {
-          consumePendingFilterImport();
-          setImportFilterDraft(detail.content);
-          handleImportExternalFilter(detail.content, detail.name ?? '드래그한 필터');
+        const pending = consumePendingFilterImport() as ImportDetail | null;
+        const item: ImportDetail | null = detail?.content ? detail : pending;
+        if (!item?.content) return;
+        const importId = item.importId ?? pending?.importId;
+        const now = Date.now();
+        const signature = `${item.name ?? ''}::${item.content.length}::${item.content.slice(0, 128)}::${item.content.slice(-128)}`;
+        const prev = lastAppliedImportRef.current;
+        if (
+          prev &&
+          ((importId && prev.importId === importId) ||
+            ((!importId || !prev.importId) && prev.signature === signature && now - prev.at < 250))
+        ) {
           return;
         }
-        const pending = consumePendingFilterImport();
-        if (pending?.content) {
-          setImportFilterDraft(pending.content);
-          handleImportExternalFilter(pending.content, pending.name ?? '드래그한 필터');
-        }
+        lastAppliedImportRef.current = { importId, signature, at: now };
+        setImportFilterDraft(item.content);
+        handleImportExternalFilter(item.content, item.name ?? '드래그한 필터');
       } catch {
         // Ignore storage error.
       }
     };
     consumePending();
-    const handler = (ev: Event) => consumePending((ev as CustomEvent<{ name?: string; content?: string }>).detail);
+    const handler = (ev: Event) => consumePending((ev as CustomEvent<ImportDetail>).detail);
     window.addEventListener(IMPORTED_FILTER_EVENT, handler);
     return () => window.removeEventListener(IMPORTED_FILTER_EVENT, handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -765,7 +831,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         {pendingStrictness && (
           <div className="sub-card" role="alert" style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', borderColor: 'var(--gold-border)' }}>
             <span style={{ fontSize: 12.5 }}>
-              현재 편집·불러온 필터 규칙을 <strong>{STRICTNESS_BUTTON_LABELS[pendingStrictness]}</strong>으로 덮어쓸까요?
+              현재 편집·불러온 필터 규칙을 <strong>{STRICTNESS_BUTTON_LABELS[pendingStrictness]}</strong>
+              {pendingStrictness === astDoc.strictness ? ' 기본값으로 초기화할까요?' : '으로 덮어쓸까요?'}
             </span>
             <div style={{ display: 'inline-flex', gap: 6 }}>
               <button type="button" className="btn btn-sm btn-primary" onClick={() => applyAstStrictness(pendingStrictness, true)}>
@@ -811,11 +878,20 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <strong>시세 자동 티어링 변경 미리보기 ({marketTierPreview.league} · S ≥ {marketTierPreview.thresholds.tierSEx}Ex / A ≥ {marketTierPreview.thresholds.tierAEx}Ex / B ≥ {marketTierPreview.thresholds.tierBEx}Ex)</strong>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn btn-sm btn-primary" onClick={handleApplyMarketTiering}>변경 {marketTierPreview.changes.length}건 적용</button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={Boolean(marketTierPreview.unsupportedReasonKo) || marketTierPreview.changes.length === 0}
+                  onClick={handleApplyMarketTiering}
+                >
+                  변경 {marketTierPreview.changes.length}건 적용
+                </button>
                 <button type="button" className="btn btn-sm" onClick={() => setMarketTierPreview(null)}>취소</button>
               </div>
             </div>
-            {marketTierPreview.changes.length === 0 ? (
+            {marketTierPreview.unsupportedReasonKo ? (
+              <span className="panel-hint" style={{ color: 'var(--gold)' }}>{marketTierPreview.unsupportedReasonKo}</span>
+            ) : marketTierPreview.changes.length === 0 ? (
               <span className="panel-hint">현재 프리셋과 시세 티어가 이미 일치합니다.</span>
             ) : (
               <div style={{ display: 'grid', gap: 4, maxHeight: 140, overflowY: 'auto', fontSize: 12 }}>
@@ -899,13 +975,16 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                       aria-label="규칙 이름"
                       onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, labelKo: e.target.value }))}
                     />
-                    <input
+                    <NumericInput
                       className="input num"
                       style={{ width: 72 }}
-                      type="number"
                       aria-label="우선순위"
                       value={rule.priority}
-                      onChange={(e) => updateAstRule(rule.id, (r) => ({ ...r, priority: Number(e.target.value) || 0 }))}
+                      integer
+                      min={0}
+                      max={9999}
+                      commitOnChange={false}
+                      onChangeValue={(priority) => updateAstRule(rule.id, (r) => ({ ...r, priority }))}
                     />
                     <button type="button" className="btn btn-sm" title="위로" onClick={() => moveAstRule(rule.id, -1)}><ArrowUp size={12} /></button>
                     <button type="button" className="btn btn-sm" title="아래로" onClick={() => moveAstRule(rule.id, 1)}><ArrowDown size={12} /></button>
@@ -949,8 +1028,32 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }}>
-                    <label className="panel-hint">
-                      희귀도{' '}
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      희귀도
+                      {rule.conditions.rarity && (
+                        <select
+                          className="select"
+                          aria-label={`${rule.labelKo} 희귀도 비교 연산자`}
+                          value={rule.conditions.rarity.op}
+                          onChange={(e) => {
+                            const op = e.target.value as FilterOperator;
+                            updateAstRule(rule.id, (r) => ({
+                              ...r,
+                              conditions: {
+                                ...r.conditions,
+                                rarity: r.conditions.rarity ? { ...r.conditions.rarity, op } : undefined,
+                              },
+                            }));
+                          }}
+                        >
+                          <option value="=">=</option>
+                          <option value=">=">≥</option>
+                          <option value="<=">≤</option>
+                          <option value="!=">≠</option>
+                          <option value=">">&gt;</option>
+                          <option value="<">&lt;</option>
+                        </select>
+                      )}
                       <select
                         className="select"
                         value={rule.conditions.rarity?.values[0] ?? ''}
@@ -958,7 +1061,10 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                           const v = e.target.value as FilterRarity | '';
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            conditions: { ...r.conditions, rarity: v ? { op: '=', values: [v] } : undefined },
+                            conditions: {
+                              ...r.conditions,
+                              rarity: v ? { op: r.conditions.rarity?.op ?? '=', values: [v] } : undefined,
+                            },
                           }));
                         }}
                       >
@@ -969,58 +1075,87 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                         <option value="Unique">고유</option>
                       </select>
                     </label>
-                    <label className="panel-hint">
-                      아이템 레벨 ≥{' '}
-                      <input
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      아이템 레벨 ≥
+                      <NumericInput
                         className="input num"
-                        style={{ width: 56 }}
-                        type="number"
+                        style={{ width: 52 }}
+                        aria-label={`${rule.labelKo} 아이템 레벨 최소`}
+                        value={numericBoundValue(rule.conditions.itemLevel, '>=')}
+                        integer
+                        allowEmpty
                         min={0}
                         max={100}
-                        value={numericMinValue(rule.conditions.itemLevel)}
-                        onChange={(e) => {
-                          const v = Math.max(0, Math.min(100, Math.trunc(Number(e.target.value))));
+                        onChangeValue={() => {}}
+                        onChangeNullable={(v) =>
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            conditions: { ...r.conditions, itemLevel: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
-                          }));
-                        }}
+                            conditions: { ...r.conditions, itemLevel: upsertNumericBound(r.conditions.itemLevel, '>=', v) },
+                          }))
+                        }
                       />
                     </label>
-                    <label className="panel-hint">
-                      경로석 ≥{' '}
-                      <input
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      ≤
+                      <NumericInput
                         className="input num"
                         style={{ width: 52 }}
-                        type="number"
+                        aria-label={`${rule.labelKo} 아이템 레벨 최대`}
+                        value={numericBoundValue(rule.conditions.itemLevel, '<=')}
+                        integer
+                        allowEmpty
+                        min={0}
+                        max={100}
+                        onChangeValue={() => {}}
+                        onChangeNullable={(v) =>
+                          updateAstRule(rule.id, (r) => ({
+                            ...r,
+                            conditions: { ...r.conditions, itemLevel: upsertNumericBound(r.conditions.itemLevel, '<=', v) },
+                          }))
+                        }
+                      />
+                    </label>
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      경로석 ≥
+                      <NumericInput
+                        className="input num"
+                        style={{ width: 48 }}
+                        aria-label={`${rule.labelKo} 경로석 티어 최소`}
+                        value={numericBoundValue(rule.conditions.waystoneTier, '>=')}
+                        integer
+                        allowEmpty
                         min={0}
                         max={16}
-                        value={numericMinValue(rule.conditions.waystoneTier)}
-                        onChange={(e) => {
-                          const v = Math.max(0, Math.min(16, Math.trunc(Number(e.target.value))));
+                        onChangeValue={() => {}}
+                        onChangeNullable={(v) =>
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            conditions: { ...r.conditions, waystoneTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
-                          }));
-                        }}
+                            conditions: { ...r.conditions, waystoneTier: upsertNumericBound(r.conditions.waystoneTier, '>=', v) },
+                          }))
+                        }
                       />
                     </label>
-                    <label className="panel-hint">
-                      미확인 등급 ≥{' '}
-                      <input
+                    <label className="panel-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      미확인 등급 ≥
+                      <NumericInput
                         className="input num"
-                        style={{ width: 52 }}
-                        type="number"
+                        style={{ width: 48 }}
+                        aria-label={`${rule.labelKo} 미확인 등급 최소`}
+                        value={numericBoundValue(rule.conditions.unidentifiedItemTier, '>=')}
+                        integer
+                        allowEmpty
                         min={0}
                         max={5}
-                        value={numericMinValue(rule.conditions.unidentifiedItemTier)}
-                        onChange={(e) => {
-                          const v = Math.max(0, Math.min(5, Math.trunc(Number(e.target.value))));
+                        onChangeValue={() => {}}
+                        onChangeNullable={(v) =>
                           updateAstRule(rule.id, (r) => ({
                             ...r,
-                            conditions: { ...r.conditions, unidentifiedItemTier: e.target.value && Number.isFinite(v) ? [{ op: '>=', value: v }] : undefined },
-                          }));
-                        }}
+                            conditions: {
+                              ...r.conditions,
+                              unidentifiedItemTier: upsertNumericBound(r.conditions.unidentifiedItemTier, '>=', v),
+                            },
+                          }))
+                        }
                       />
                     </label>
                     <label className="panel-hint">
@@ -1125,9 +1260,21 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
                     const file = e.currentTarget.files?.[0];
                     e.currentTarget.value = '';
                     if (!file) return;
-                    const text = await file.text();
-                    setImportFilterDraft(text);
-                    handleImportExternalFilter(text, file.name);
+                    if (file.size > MAX_LOCAL_FILTER_FILE_BYTES) {
+                      const msg = `필터 파일이 8MB 안전 한도를 초과했습니다 (${(file.size / (1024 * 1024)).toFixed(1)}MB).`;
+                      setImportStatus(msg);
+                      store?.pushToast('crimson', '필터 파일 크기 초과', msg);
+                      return;
+                    }
+                    try {
+                      const text = await readDroppedTextFile(file);
+                      setImportFilterDraft(text);
+                      handleImportExternalFilter(text, file.name);
+                    } catch (err) {
+                      const msg = `필터 파일을 읽지 못했습니다: ${err instanceof Error ? err.message : String(err)}`;
+                      setImportStatus(msg);
+                      store?.pushToast('crimson', '필터 파일 읽기 실패', msg);
+                    }
                   }}
                 />
               </label>
@@ -1213,8 +1360,8 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
       </div>
     </section>
 
-    <details className="panel" open={isExpert} aria-label="정식 출시 아이템 필터 변경사항">
-      <summary className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }}>
+    <section className="panel" aria-label="정식 출시 아이템 필터 변경사항">
+      <div className="panel-header" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h2 className="panel-title">정식 출시 필터 베이스 사전 (필터 제작자용)</h2>
           <p className="panel-hint" style={{ margin: '4px 0 0' }}>
@@ -1224,16 +1371,19 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
         <button
           type="button"
           className="btn btn-sm"
-          onClick={(e) => {
-            e.stopPropagation();
+          onClick={() => {
             void openAllowedExternalUrl(`https://pathofexile2.com/community/post/${officialLaunchData.source.postId}`);
           }}
         >
           GGG 원문
         </button>
-      </summary>
+      </div>
 
-      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <details open={isExpert}>
+        <summary style={{ cursor: 'pointer', padding: '8px 16px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          공식 1.0 베이스 변경 목록 펼치기 / 접기
+        </summary>
+        <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="segmented" role="tablist" aria-label="출시 변경 종류">
             {FILTER_SECTIONS.map((section) => (
@@ -1347,8 +1497,9 @@ export function OfficialLaunchFilterPanel({ onCopy, store }: OfficialLaunchFilte
             일치하는 공식 베이스 이름이 없습니다.
           </div>
         )}
-      </div>
-    </details>
+        </div>
+      </details>
+    </section>
     </>
   );
 }

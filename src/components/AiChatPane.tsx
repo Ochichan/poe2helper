@@ -27,6 +27,7 @@ import { A2uiSurfaceRenderer } from '../ai/a2ui/SurfaceRenderer';
 import { AiProposalCard } from './AiProposalDeck';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import {
   isValidModelId,
   supportsReasoningModel,
@@ -367,7 +368,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
             value={customModelDraft}
             onChange={(e) => setCustomModelDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
+              if (isImeComposing(e)) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 applyCustomModel();
@@ -638,7 +639,7 @@ export function AiChatPane({ store, compact = false, onJumpToTreeNode }: AiChatP
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
               e.preventDefault();
               void handleSubmit();
             }

@@ -90,15 +90,22 @@ export function useImportReview() {
   const reviewDialog = pending && (
     <dialog
       ref={ref}
-      className="panel"
+      className="panel import-review-dialog"
       aria-label="가져오기 미리보기"
       style={{
         width: 'min(540px,92vw)',
         color: 'var(--text-primary)',
         padding: 20,
-        maxHeight: '80vh',
+        maxHeight: '80dvh',
         overflow: 'auto',
         overflowWrap: 'anywhere',
+      }}
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+          ref.current?.close();
+        }
       }}
       onClose={() => setPending(null)}
     >
@@ -114,7 +121,7 @@ export function useImportReview() {
           ))}
         </ul>
       )}
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'end' }}>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'end', flexWrap: 'wrap' }}>
         <button type="button" className="btn" onClick={() => ref.current?.close()}>
           취소
         </button>
@@ -122,8 +129,10 @@ export function useImportReview() {
           type="button"
           className="btn btn-primary"
           onClick={() => {
+            const accept = pending.accept;
+            setPending(null);
             ref.current?.close();
-            pending.accept();
+            accept();
           }}
         >
           {pending.item.guide ? '가이드 열기' : '새 슬롯에서 열기'}

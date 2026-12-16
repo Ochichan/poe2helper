@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { activeGearSet } from '../engine/activeGear';
 import {
   CRAFT_PROVENANCE_BADGE_KO,
+  affixesPerSide,
   applyCraftStep,
   availableEssences,
   craftGearSlot,
@@ -52,25 +53,85 @@ const ORB_BUTTONS: ReadonlyArray<{ action: CraftAction; labelKo: string }> = [
 const TIERS = { normal: '일반', greater: '상급', perfect: '완벽한' } as const;
 const RARITY_KO: Record<CraftItem['rarity'], string> = { Normal: '일반', Magic: '마법', Rare: '희귀' };
 
-function orbDisabledReason(item: CraftItem, action: CraftAction): string | null {
+function orbDisabledReason(item: CraftItem, base: CraftBase, action: CraftAction): string | null {
   if (item.corrupted) return '타락한 아이템에는 화폐를 사용할 수 없습니다.';
+  const maxMods = affixesPerSide(base) * 2;
   if (action === 'transmute' && item.rarity !== 'Normal') return '일반(흰색) 아이템에만 사용할 수 있습니다.';
   if (action === 'augment') {
     if (item.rarity !== 'Magic') return '마법(파란색) 아이템에만 사용할 수 있습니다.';
     if (item.mods.length >= 2) return '마법 아이템은 옵션이 최대 2개까지 붙습니다.';
   }
   if (action === 'regal' && item.rarity !== 'Magic') return '마법(파란색) 아이템에만 사용할 수 있습니다.';
-  if (action === 'exalt' && item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
-  if (action === 'chaos' && item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+  if (action === 'exalt') {
+    if (item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+    if (item.mods.length >= maxMods) return `옵션이 최대(${maxMods}개)로 가득 차 엑잘티드 오브를 사용할 수 없습니다.`;
+  }
+  if (action === 'chaos') {
+    if (item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
+    if (item.mods.length > 0 && item.mods.every((m) => m.fractured)) {
+      return '모든 옵션이 분열 고정되어 카오스 오브로 교체할 수 없습니다.';
+    }
+  }
   if (action === 'fracture') {
     if (item.rarity !== 'Rare') return '희귀(노란색) 아이템에만 사용할 수 있습니다.';
     if (item.mods.some((m) => m.fractured)) return '이미 분열 고정된 옵션이 있습니다.';
     if (item.mods.length < 4) return '옵션이 4개 이상인 희귀 아이템에 분열을 사용할 수 있습니다.';
   }
-  if ((action === 'annul' || action === 'divine') && item.mods.length === 0) {
+  if (action === 'annul') {
+    if (item.mods.length === 0) return '옵션이 1개 이상 있어야 사용할 수 있습니다.';
+    if (item.mods.every((m) => m.fractured)) return '모든 옵션이 분열 고정되어 소멸의 오브를 사용할 수 없습니다.';
+  }
+  if (action === 'divine' && item.mods.length === 0) {
     return '옵션이 1개 이상 있어야 사용할 수 있습니다.';
   }
   return null;
+}
+
+const CORE_CURRENCY_KO: Readonly<Record<string, string>> = {
+  'exalted orb': '엑잘티드 오브',
+  exalt: '엑잘티드 오브',
+  'chaos orb': '카오스 오브',
+  chaos: '카오스 오브',
+  'divine orb': '신성한 오브',
+  divine: '신성한 오브',
+  'regal orb': '제왕의 오브',
+  regal: '제왕의 오브',
+  'orb of transmutation': '진화의 오브',
+  transmute: '진화의 오브',
+  'orb of augmentation': '확장의 오브',
+  augment: '확장의 오브',
+  'orb of annulment': '소멸의 오브',
+  annul: '소멸의 오브',
+  'orb of alchemy': '연금술의 오브',
+  'orb of chance': '기회의 오브',
+  'vaal orb': '바알 오브',
+  vaal: '바알 오브',
+  'fracturing orb': '분열의 오브',
+  fracture: '분열의 오브',
+  'omen of sinistral exaltation': '좌측 고귀의 징조 (접두 엑잘)',
+  'omen of dextral exaltation': '우측 고귀의 징조 (접미 엑잘)',
+  'omen of sinistral annulment': '좌측 소멸의 징조 (접두 소멸)',
+  'omen of dextral annulment': '우측 소멸의 징조 (접미 소멸)',
+  'omen of sinistral erasure': '좌측 소멸의 징조 (접두 카오스)',
+  'omen of dextral erasure': '우측 소멸의 징조 (접미 카오스)',
+  'omen of whittling': '깎아내기 징조',
+  'crimson iron': '진홍철 (무기 각인)',
+  'scarlet hide': '진홍 가죽 (방어구 각인)',
+  'vermilion gold': '주홍 금 (장신구 각인)',
+};
+
+function localizeCraftCurrencyKo(rawName: string, db: CraftDb): string {
+  const low = rawName.trim().toLowerCase();
+  if (CORE_CURRENCY_KO[low]) return CORE_CURRENCY_KO[low];
+  const essence = db.essences.find((e) => e.nameEn.toLowerCase() === low);
+  if (essence?.nameKo) return essence.nameKo;
+  const tierMatch = low.match(/^(greater|perfect|lesser)\s+(.+)$/);
+  if (tierMatch) {
+    const prefix = tierMatch[1] === 'greater' ? '상급 ' : tierMatch[1] === 'perfect' ? '완벽한 ' : '하급 ';
+    const rest = CORE_CURRENCY_KO[tierMatch[2]];
+    if (rest) return `${prefix}${rest}`;
+  }
+  return rawName;
 }
 
 const ACTION_LABELS_KO: Record<CraftAction, string> = {
@@ -137,22 +198,29 @@ export function createImprintSnapshot(
   };
 }
 
-function stepLabelKo(step: CraftStep, db: CraftDb): string {
+function stepLabelKo(
+  step: CraftStep,
+  db: CraftDb,
+  modLabelLookup?: ReadonlyMap<string, { labelKo: string }>,
+): string {
   const essence = db.essences.find((e) => e.id === step.essenceId);
   const omenText =
     step.omen === 'prefix'
-      ? '접두 대상'
+      ? '접두 징조'
       : step.omen === 'suffix'
-        ? '접미 대상'
+        ? '접미 징조'
         : step.omen === 'whittling'
-          ? '깎아내기(Whittling)'
+          ? '깎아내기 징조'
           : '';
+  const markedLabel = step.markedModId
+    ? (modLabelLookup?.get(step.markedModId)?.labelKo ?? step.markedModId)
+    : '';
   return [
     step.tier && step.tier !== 'normal' ? TIERS[step.tier] : '',
     ACTION_LABELS_KO[step.action],
     omenText,
     essence?.nameKo || essence?.nameEn,
-    step.markedModId,
+    markedLabel,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -378,7 +446,7 @@ export function CraftEmulatorPanel({
 
         <div className="craft-orb-bar" role="group" aria-label="1-클릭 화폐 제작 바">
           {ORB_BUTTONS.filter((b) => supportedCraftAction(base, b.action)).map((b) => {
-            const disabledReason = orbDisabledReason(item, b.action);
+            const disabledReason = orbDisabledReason(item, base, b.action);
             return (
               <button
                 key={b.action}
@@ -557,21 +625,7 @@ export function CraftEmulatorPanel({
           <p>
             {spendSummary.entries.length
               ? spendSummary.entries
-                  .map(([name, count]) => {
-                    const low = name.toLowerCase();
-                    const ko =
-                      low === 'exalted orb' || low === 'exalt' ? '엑잘티드 오브'
-                      : low === 'chaos orb' || low === 'chaos' ? '카오스 오브'
-                      : low === 'divine orb' || low === 'divine' ? '신성한 오브'
-                      : low === 'regal orb' || low === 'regal' ? '제왕의 오브'
-                      : low === 'orb of transmutation' || low === 'transmute' ? '진화의 오브'
-                      : low === 'orb of augmentation' || low === 'augment' ? '확장의 오브'
-                      : low === 'orb of annulment' || low === 'annul' ? '소멸의 오브'
-                      : low === 'vaal orb' || low === 'vaal' ? '바알 오브'
-                      : low === 'fracturing orb' || low === 'fracture' ? '분열의 오브'
-                      : name;
-                    return `${ko} × ${fmtNum(count)}`;
-                  })
+                  .map(([name, count]) => `${localizeCraftCurrencyKo(name, db)} × ${fmtNum(count)}`)
                   .join(' · ')
               : '소모 없음'}
           </p>
@@ -580,7 +634,8 @@ export function CraftEmulatorPanel({
               {spendSummary.missing.length ? '시세 확인분 ' : '총 소모 '}
               {fmtNum(spendSummary.totalEx)} 엑잘
               {spendSummary.divineCount !== null && ` (${fmtNum(spendSummary.divineCount)} 디바인)`}
-              {spendSummary.missing.length > 0 && ` · 시세 미확인: ${spendSummary.missing.join(', ')}`}
+              {spendSummary.missing.length > 0 &&
+                ` · 시세 미확인: ${spendSummary.missing.map((n) => localizeCraftCurrencyKo(n, db)).join(', ')}`}
             </small>
           )}
         </div>
@@ -590,7 +645,7 @@ export function CraftEmulatorPanel({
             <summary>제작 이력 ({history.length})</summary>
             <ol>
               {history.map((h, i) => (
-                <li key={i}>{stepLabelKo(h.step, db)}</li>
+                <li key={i}>{stepLabelKo(h.step, db, modInfoMap)}</li>
               ))}
             </ol>
           </details>

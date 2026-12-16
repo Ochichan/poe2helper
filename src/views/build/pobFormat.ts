@@ -1,4 +1,11 @@
-import type { PobOutputMap, PobScalar } from '../../types/pobPrecise';
+import type { PobOutputMap, PobOutputs, PobScalar } from '../../types/pobPrecise';
+
+export function offenceOutput(
+  outputs: Pick<PobOutputs, 'player' | 'minion' | 'mainSkill'> | null | undefined,
+): PobOutputMap | null {
+  if (!outputs) return null;
+  return outputs.mainSkill?.isMinion && outputs.minion ? outputs.minion : outputs.player;
+}
 
 export function pobNum(map: PobOutputMap | null | undefined, key: string): number | null {
   const v: PobScalar | undefined = map?.[key];

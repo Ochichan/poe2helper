@@ -95,9 +95,51 @@ function DraftNumberInput({
   );
 }
 
+const PARTY_SYNERGY_STORAGE_KEY = 'wraeclast.party-synergy-members.v1';
+
+const VALID_ROLES = new Set<PartyRoleId>(['carry', 'aurabot', 'cursebot', 'tank_banner', 'culler', 'boss_killer']);
+
+function loadSavedPartyMembers(): PartyMemberSetup[] {
+  if (typeof window === 'undefined') return DEFAULT_PARTY;
+  try {
+    const raw = window.localStorage.getItem(PARTY_SYNERGY_STORAGE_KEY);
+    if (!raw) return DEFAULT_PARTY;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 6) return DEFAULT_PARTY;
+    const sanitized: PartyMemberSetup[] = [];
+    for (let i = 0; i < parsed.length; i += 1) {
+      const row = parsed[i] as Record<string, unknown> | null;
+      if (!row || typeof row !== 'object') return DEFAULT_PARTY;
+      const role = typeof row.role === 'string' && VALID_ROLES.has(row.role as PartyRoleId)
+        ? (row.role as PartyRoleId)
+        : 'carry';
+      sanitized.push({
+        id: typeof row.id === 'string' && row.id ? row.id : `m-${i + 1}`,
+        name: typeof row.name === 'string' ? row.name.slice(0, 60) : `파티원 ${i + 1}`,
+        role,
+        buffIds: Array.isArray(row.buffIds) ? row.buffIds.filter((b): b is string => typeof b === 'string') : [],
+        curseLimit: typeof row.curseLimit === 'number' && Number.isFinite(row.curseLimit) ? Math.max(1, Math.min(5, Math.trunc(row.curseLimit))) : 1,
+        auraEffectPct: typeof row.auraEffectPct === 'number' && Number.isFinite(row.auraEffectPct) ? Math.max(0, Math.min(200, Math.trunc(row.auraEffectPct))) : 0,
+        spiritBudget: typeof row.spiritBudget === 'number' && Number.isFinite(row.spiritBudget) ? Math.max(0, Math.min(1000, Math.trunc(row.spiritBudget))) : 160,
+      });
+    }
+    return sanitized;
+  } catch {
+    return DEFAULT_PARTY;
+  }
+}
+
 export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
-  const [members, setMembers] = useState<PartyMemberSetup[]>(DEFAULT_PARTY);
+  const [members, setMembers] = useState<PartyMemberSetup[]>(loadSavedPartyMembers);
   const [copiedMsg, setCopiedMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PARTY_SYNERGY_STORAGE_KEY, JSON.stringify(members));
+    } catch {
+      // Private browsing / quota exhausted: keep in-memory edits.
+    }
+  }, [members]);
 
   const pobPreciseOutputs = currentResults(store.pobPrecise?.view);
   const soloStats = useMemo(() => {
@@ -262,11 +304,19 @@ export function PartySynergySimPanel({ store }: PartySynergySimPanelProps) {
             const spiritInfo = spiritByMember.get(m.id);
             return (
             <div key={m.id} className="sub-card" style={{ padding: 10, display: 'grid', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <strong style={{ fontSize: 13 }}>
-                  <Shield size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  {m.name}
-                </strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flex: '1 1 130px', minWidth: 0 }}>
+                  <Shield size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
+                  <input
+                    className="input"
+                    style={{ fontSize: 12.5, fontWeight: 600, padding: '3px 7px', width: '100%' }}
+                    aria-label={`${m.name || '파티원'} 이름`}
+                    maxLength={60}
+                    value={m.name}
+                    placeholder="파티원 이름"
+                    onChange={(e) => updateMember(m.id, { name: e.target.value })}
+                  />
+                </label>
                 <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                   <select
                     className="select"

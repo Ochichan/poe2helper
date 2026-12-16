@@ -14,6 +14,23 @@ import type { MarketPriceAlert, MarketRatesPayload } from '../../types/poe2';
 import { useListingCollection } from '../useListingCollection';
 import { FALLBACK_MARKET, type PushToastFn } from './storePersistence';
 
+const SERVER_OFFLINE_COOLDOWN_MS = 5 * 60 * 1000;
+const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
+
+function isUnconfiguredDefaultLocalServer(serverUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const clean = serverUrl.trim().replace(/\/+$/, '');
+  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
+  const origin = window.location.origin.replace(/\/+$/, '');
+  if (origin === clean) return false;
+  try {
+    if (window.localStorage.getItem('wraeclast_server_url')) return false;
+  } catch {
+    // Restricted storage -> treat as unconfigured default
+  }
+  return true;
+}
+
 export interface UseMarketSliceParams {
   savedPriceAlerts: MarketPriceAlert[] | undefined;
   isDesktop: boolean;
@@ -38,10 +55,27 @@ export function useMarketSlice({
 
   const marketRequestSeqRef = useRef<number>(0);
   const expandedMarketLeague = useRef<string | null>(null);
+  const serverFailureCooldownRef = useRef<Map<string, number>>(new Map());
   const marketRatesRef = useRef(marketRates);
   marketRatesRef.current = marketRates;
   const selectedLeagueRef = useRef(selectedLeague);
   selectedLeagueRef.current = selectedLeague;
+
+  const isAutoServerFetchBlocked = useCallback(
+    (url: string): boolean => {
+      if (isDesktop) return false;
+      const clean = url.trim().replace(/\/+$/, '');
+      if (!clean || isUnconfiguredDefaultLocalServer(clean)) return true;
+      const blockedUntil = serverFailureCooldownRef.current.get(clean) ?? 0;
+      return blockedUntil > Date.now();
+    },
+    [isDesktop],
+  );
+
+  const noteServerFailure = useCallback((url: string) => {
+    const clean = url.trim().replace(/\/+$/, '');
+    if (clean) serverFailureCooldownRef.current.set(clean, Date.now() + SERVER_OFFLINE_COOLDOWN_MS);
+  }, []);
 
   const refreshMarketRates = useCallback(
     async (leagueOverride?: string, { silent = false, expanded = false } = {}) => {
@@ -66,10 +100,16 @@ export function useMarketSlice({
       }
 
       let data: MarketRatesPayload;
+      const cleanUrl = serverUrl.trim().replace(/\/+$/, '');
+      if (!silent) {
+        serverFailureCooldownRef.current.delete(cleanUrl);
+      }
       try {
         const serverRates = await squadApi.marketRates(serverUrl, targetLeague, includeExtras);
+        serverFailureCooldownRef.current.delete(cleanUrl);
         data = !serverRates.isLive && direct?.awaitingQuotes ? direct : serverRates;
       } catch {
+        noteServerFailure(cleanUrl);
         if (requestSeq !== marketRequestSeqRef.current) return;
         if (!direct?.awaitingQuotes) {
           setMarketRates((prev) => ({
@@ -88,11 +128,12 @@ export function useMarketSlice({
       const status = data.isLive ? '이코노미 시세 갱신 완료' : data.awaitingQuotes ? '공개 시세 집계 대기' : '참고 스냅샷 표시 중';
       if (!silent) pushToast(data.isLive ? 'jade' : 'gold', `${status} (${data.league})`, data.source);
     },
-    [serverUrl, selectedLeague, pushToast],
+    [serverUrl, selectedLeague, pushToast, noteServerFailure],
   );
 
   // Load cached/live unique price snapshot for the active league (used by filter tiering, dump loot & stash diff).
   useEffect(() => {
+    if (!isDesktop && isAutoServerFetchBlocked(serverUrl)) return;
     let cancelled = false;
     void fetchUniqueMarketSnapshot(selectedLeague, { serverBaseUrl: serverUrl })
       .then((snap) => {
@@ -100,14 +141,17 @@ export function useMarketSlice({
           setUniqueMarketSnapshot(snap);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!isDesktop) noteServerFailure(serverUrl);
+      });
     return () => {
       cancelled = true;
     };
-  }, [selectedLeague, serverUrl]);
+  }, [isDesktop, selectedLeague, serverUrl, isAutoServerFetchBlocked, noteServerFailure]);
 
   // Silently discover active PoE 2 leagues on startup (desktop direct or self-hosted server).
   useEffect(() => {
+    if (!isDesktop && isAutoServerFetchBlocked(serverUrl)) return;
     let cancelled = false;
     const loadLeagues = async () => {
       if (isDesktop) {
@@ -123,17 +167,19 @@ export function useMarketSlice({
           setAvailableLeagues(mergeDiscoveredLeagues(res.leagues, DEFAULT_LEAGUE_OPTIONS));
         }
       } catch {
-        // Keep built-in defaults when server is offline.
+        // Keep built-in defaults and avoid repeated connection-refused spam.
+        noteServerFailure(serverUrl);
       }
     };
     void loadLeagues();
     return () => {
       cancelled = true;
     };
-  }, [isDesktop, serverUrl]);
+  }, [isDesktop, serverUrl, isAutoServerFetchBlocked, noteServerFailure]);
 
   // A later manual refresh or league switch owns the visible result.
   useEffect(() => {
+    if (!isDesktop && isAutoServerFetchBlocked(serverUrl)) return;
     let cancelled = false;
     const requestSeq = marketRequestSeqRef.current;
     if (requestSeq !== 0) return;
@@ -148,11 +194,12 @@ export function useMarketSlice({
       })
       .catch(() => {
         /* The offline snapshot is already visible. */
+        if (!isDesktop) noteServerFailure(serverUrl);
       });
     return () => {
       cancelled = true;
     };
-  }, [isDesktop, selectedLeague, serverUrl]);
+  }, [isDesktop, selectedLeague, serverUrl, isAutoServerFetchBlocked, noteServerFailure]);
 
   const addPriceAlert = useCallback(
     (itemId: string, itemNameKo: string, direction: 'below' | 'above', targetEx: number) => {

@@ -1,14 +1,15 @@
 import { activeGearSet, hasThirdWeaponSet } from '../engine/activeGear';
 import { gemLevelWithCorruption } from '../engine/gemLevel';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { NumericInput } from '../components/NumericInput';
 import { evaluateAllSkillSetups } from '../engine/buildSkillsEngine';
 import { skillRequiresBothSets } from '../engine/weaponSetScenario';
 import { calculatePob2Build, computeOptimalSupportLinks } from '../engine/pob2Engine';
 import { formatSpellIntrinsicHit, getSpellIntrinsic, getSpellIntrinsicExclusion, spellIntrinsicsSource } from '../engine/spellIntrinsics';
 import type { AppStore } from '../store/useAppStore';
 import type { Pob2CalcReport, SkillLinkSetup } from '../types/pob2';
-import { fmtCompact, fmtInt, pobNum } from './build/pobFormat';
+import { fmtCompact, fmtInt, offenceOutput, pobNum } from './build/pobFormat';
 
 function syncSupportMeta(
   list: number[] | undefined,
@@ -38,9 +39,9 @@ interface BuildSkillsPanelProps {
 const LINK_TIERS: Array<{ links: 2 | 3 | 4 | 5 | 6; shortKo: string; orbKo: string }> = [
   { links: 2, shortKo: '2링크', orbKo: '보조 1홈' },
   { links: 3, shortKo: '3링크', orbKo: '기본 2홈' },
-  { links: 4, shortKo: '4링크', orbKo: '하급 쥬얼러' },
-  { links: 5, shortKo: '5링크', orbKo: '상급 쥬얼러' },
-  { links: 6, shortKo: '6링크', orbKo: '완벽한 쥬얼러' },
+  { links: 4, shortKo: '4링크', orbKo: '하급 세공사의 오브' },
+  { links: 5, shortKo: '5링크', orbKo: '상급 세공사의 오브' },
+  { links: 6, shortKo: '6링크', orbKo: '완벽한 세공사의 오브' },
 ];
 
 function scopedDpsShortLabel(scope: string, model?: string | null): string {
@@ -48,7 +49,7 @@ function scopedDpsShortLabel(scope: string, model?: string | null): string {
   if (scope === 'verified_unlinked_primary_weapon_origin_rate') return model === 'projectile_primary' ? '무보조 주 투사체 무기 기원' : '무보조 무기 기원';
   if (scope === 'verified_linked_primary_physical_rate') return model === 'projectile_primary' ? '주 투사체 잔여 물리' : '현재 링크 기본률';
   if (scope === 'verified_unlinked_primary_physical_rate') return model === 'projectile_primary' ? '무보조 주 투사체 잔여 물리' : '무보조 기본률';
-  if (scope === 'raw_weapon_physical_dps') return '무기 pDPS';
+  if (scope === 'raw_weapon_physical_dps') return '무기 물리 DPS';
   return '범위 제한';
 }
 
@@ -57,10 +58,17 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const [includeSpiritSkillsInPicker, setIncludeSpiritSkillsInPicker] = useState<boolean>(false);
   const [supportFilterMode, setSupportFilterMode] = useState<'dps' | 'all'>('all');
   const [supportSearch, setSupportSearch] = useState<string>('');
+  const [confirmDeleteSkillId, setConfirmDeleteSkillId] = useState<string | null>(null);
 
   const bundle = store.pob2Bundle;
   const pob = store.pob2State;
   const report = store.pob2Report;
+
+  useEffect(() => {
+    setConfirmDeleteSkillId(null);
+    setActiveSkillQuery('');
+    setSupportSearch('');
+  }, [store.activeSavedBuildId, pob.buildName]);
   const completeDpsAvailable = report?.calculation.completeDpsAvailable ?? true;
   const activeSetup = report?.activeSetup ?? pob.skills[0];
 
@@ -153,6 +161,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
   const preciseAvailable = Boolean(pobPreciseView?.available);
   const preciseOutputs = preciseAvailable ? pobPreciseView.outputs : null;
   const precisePlayer = preciseOutputs?.player ?? null;
+  const preciseOffence = offenceOutput(preciseOutputs);
   const preciseGroups = preciseOutputs?.socketGroups ?? [];
   const fullDpsCountLimit = 100;
   const isSimple = store.displayPrefs?.uiMode === 'simple';
@@ -173,12 +182,12 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               PoB2 주력 유효 DPS ({report.activeSkill?.nameKo} · Lv.{report.effectiveGemLevel} · {activeSetup.linkSockets}링크)
             </span>
             <span className="kpi-value gold">
-              {fmtCompact(pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS'))}
+              {fmtCompact(pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS'))}
             </span>
             <span className="kpi-meta">
-              평균 단발 {fmtCompact(pobNum(precisePlayer, 'AverageDamage'))} · 초당{' '}
-              {(pobNum(precisePlayer, 'Speed') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}회 · 치확{' '}
-              {(pobNum(precisePlayer, 'CritChance') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%
+              평균 단발 {fmtCompact(pobNum(preciseOffence, 'AverageDamage'))} · 초당{' '}
+              {(pobNum(preciseOffence, 'Speed') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}회 · 치확{' '}
+              {(pobNum(preciseOffence, 'CritChance') ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%
             </span>
           </div>
           <div className="metric-cell">
@@ -193,7 +202,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             <span className="kpi-value jade">
               {(() => {
                 const full = pobNum(precisePlayer, 'FullDPS') ?? 0;
-                const main = pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS') ?? 0;
+                const main = pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS') ?? 0;
                 return fmtCompact(full > 0 ? full : main);
               })()}
             </span>
@@ -258,7 +267,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
 
       <section className="panel" aria-label="스킬 그룹 목록 및 활성화 관리">
         <div className="panel-header" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
-          <h2 className="panel-title">스킬 그룹 ({pob.skills.length}개) · 개별 켜기/끄기 · Full DPS · 부여 스킬</h2>
+          <h2 className="panel-title">스킬 그룹 ({pob.skills.length}개) · 개별 켜기/끄기 · {isSimple ? '총합 DPS' : 'Full DPS'} · 부여 스킬</h2>
           <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-sm" onClick={() => store.addPob2SkillSetup('SparkPlayer')}>
               <Plus size={12} />
@@ -286,7 +295,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <th>활성</th>
                 <th>그룹 · 스킬</th>
                 <th>무기 세트</th>
-                <th>Full DPS</th>
+                <th>{isSimple ? '총합 DPS' : 'Full DPS'}</th>
                 <th className="right">링크/보조</th>
                 <th className="right">{preciseOutputs ? 'PoB2 정밀 / 범위 DPS' : completeDpsAvailable ? '간이 추정 DPS' : '범위 제한 DPS'}</th>
                 <th className="right">정렬/삭제</th>
@@ -424,16 +433,16 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                         {fullDpsChecked && (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }} title="동시 타격 또는 소환수 개수">
                             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>×</span>
-                            <input
-                              type="number"
+                            <NumericInput
+                              integer
                               min={1}
                               max={fullDpsCountLimit}
+                              emptyFallback={1}
                               className="input num"
                               style={{ width: 52, height: 24, padding: '0 6px', fontSize: 12 }}
                               aria-label={`${row.skillNameKo} 개수`}
                               value={fullDpsCount}
-                              onChange={(e) => {
-                                const nextCount = Math.max(1, Math.min(fullDpsCountLimit, Math.floor(Number(e.target.value) || 1)));
+                              onChangeValue={(nextCount) => {
                                 store.updatePob2SkillSetup(setup.id, {
                                   dpsCount: nextCount,
                                   count: nextCount,
@@ -454,7 +463,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                       ) : preciseOutputs && isSelected ? (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
                           <span className="gold">
-                            {fmtCompact(pobNum(precisePlayer, 'CombinedDPS') ?? pobNum(precisePlayer, 'TotalDPS'))} DPS
+                            {fmtCompact(pobNum(preciseOffence, 'CombinedDPS') ?? pobNum(preciseOffence, 'TotalDPS'))} DPS
                           </span>
                           <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>PoB2 1.0 주력</span>
                         </div>
@@ -490,14 +499,37 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                           <ArrowDown size={12} />
                         </button>
                         {pob.skills.length > 1 && (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-ghost"
-                            aria-label={`${row.skillNameKo} 삭제`}
-                            onClick={() => store.deletePob2SkillSetup(setup.id)}
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                          confirmDeleteSkillId === setup.id ? (
+                            <span style={{ display: 'inline-flex', gap: 3 }}>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                aria-label={`${row.skillNameKo} 삭제 확인`}
+                                onClick={() => {
+                                  setConfirmDeleteSkillId(null);
+                                  store.deletePob2SkillSetup(setup.id);
+                                }}
+                              >
+                                삭제 확인
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-ghost"
+                                onClick={() => setConfirmDeleteSkillId(null)}
+                              >
+                                취소
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              aria-label={`${row.skillNameKo} 삭제`}
+                              onClick={() => setConfirmDeleteSkillId(setup.id)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )
                         )}
                       </div>
                     </td>
@@ -639,40 +671,43 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
               <label className="calc-field">
                 {completeDpsAvailable ? `기본 젬 레벨 (유효 ${report.effectiveGemLevel})` : '기본 젬 레벨'}
                 {activeSetup.corruptLevel ? ` · 타락 ${activeSetup.corruptLevel > 0 ? '+' : ''}${activeSetup.corruptLevel}` : ''}
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={1}
                   max={maxGemLevel}
+                  emptyFallback={1}
                   className="input num"
                   value={activeSetup.gemLevel}
-                  onChange={(e) =>
-                    store.updatePob2SkillSetup(activeSetup.id, { gemLevel: Math.max(1, Math.min(maxGemLevel, Math.trunc(Number(e.target.value)) || 1)) })
+                  onChangeValue={(gemLevel) =>
+                    store.updatePob2SkillSetup(activeSetup.id, { gemLevel })
                   }
                 />
               </label>
               <label className="calc-field">
                 젬 퀄리티 (%)
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={0}
                   max={23}
+                  emptyFallback={0}
                   className="input num"
                   value={activeSetup.quality}
-                  onChange={(e) =>
-                    store.updatePob2SkillSetup(activeSetup.id, { quality: Math.max(0, Math.min(23, Number(e.target.value) || 0)) })
+                  onChangeValue={(quality) =>
+                    store.updatePob2SkillSetup(activeSetup.id, { quality })
                   }
                 />
               </label>
               <label className="calc-field">
                 보스 기본 저항 (%)
-                <input
-                  type="number"
+                <NumericInput
+                  integer
                   min={-50}
                   max={75}
+                  emptyFallback={0}
                   className="input num"
                   value={pob.enemyResPct}
-                  onChange={(e) =>
-                    store.setPob2State((prev) => ({ ...prev, enemyResPct: Number(e.target.value) || 0 }))
+                  onChangeValue={(enemyResPct) =>
+                    store.setPob2State((prev) => ({ ...prev, enemyResPct }))
                   }
                 />
               </label>
@@ -715,7 +750,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-                  쥬얼러 링크 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
+                  세공사의 오브 홈 단계 ({activeSetup.linkSockets}링크 · 보조 {activeSetup.linkSockets - 1}슬롯)
                 </span>
                 {!isSimple && (
                   <div style={{ display: 'inline-flex', gap: 10 }}>
@@ -866,7 +901,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                 <span className="num">마나 {report.manaCostPerCast}/회</span>
               </>
             ) : (
-              <span>1.0 전체 DPS·자원 소모는 제시하지 않습니다. 표의 값은 현재 링크 검증률, 무보조 기본률 또는 무기 pDPS 중 가능한 범위만 표시합니다.</span>
+              <span>1.0 웹 모드에서는 전체 DPS·자원 소모를 계산하지 않습니다(1.0 데스크톱 PoB2 필요). 표의 값은 현재 링크 검증률, 무보조 기본률 또는 무기 물리 DPS 중 가능한 범위만 표시합니다.</span>
             )}
           </div>
         </section>
@@ -875,7 +910,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
           {completeDpsAvailable && <section className="panel" aria-label="링크 수 확장당 DPS 시뮬레이션 표">
             <div className="panel-header" style={{ padding: '10px 16px' }}>
               <h2 className="panel-title">링크별 DPS 변화</h2>
-              <span className="panel-hint">간이 추정 · 2L → 6L 쥬얼러 효율</span>
+              <span className="panel-hint">간이 추정 · 2L → 6L 세공사의 오브 효율</span>
             </div>
             <div className="table-x-scroll">
               <table className="data-table compact">
@@ -967,7 +1002,7 @@ export function BuildSkillsPanel({ store }: BuildSkillsPanelProps) {
                     <div>
                       <span className="cell-strong" style={{ fontSize: 13 }}>{rec.gem.nameKo}</span>
                       <span className="num" style={{ fontSize: 12, color: 'var(--jade)', marginLeft: 8, fontWeight: 600 }}>
-                        +{rec.gainPct.toFixed(1)}% DPS ({rec.projectedDps.toLocaleString()})
+                        {rec.gainPct >= 0 ? '+' : ''}{rec.gainPct.toFixed(1)}% DPS ({rec.projectedDps.toLocaleString()})
                       </span>
                     </div>
                     <button

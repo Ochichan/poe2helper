@@ -14,7 +14,6 @@ import {
   Check,
   Copy,
   Download,
-  ExternalLink,
   FileCode2,
   GitFork,
   MessageSquare,
@@ -31,7 +30,7 @@ import {
 } from '../data/curatedCommunityCatalog';
 import { buildCreatorPublishPackage, type PublishAudience } from '../engine/guidePublishPackage';
 import { encodePob2XmlCode } from '../engine/pob2XmlCodec';
-import { writeClipboard } from '../services/nativeBridge';
+import { isTauriRuntime, writeClipboard } from '../services/nativeBridge';
 import { squadApi } from '../services/squadApi';
 import type { AppStore } from '../store/useAppStore';
 import type {
@@ -89,6 +88,24 @@ function fmtNum(val: number | null | undefined): string {
   return Math.round(val).toLocaleString('ko-KR');
 }
 
+const DEFAULT_LOCAL_SERVER_RE = /^https?:\/\/(127\.0\.0\.1|localhost):8787\/?$/i;
+
+function isUnconfiguredDefaultLocalServer(serverUrl: string | undefined): boolean {
+  if (!serverUrl) return true;
+  if (typeof window === 'undefined') return false;
+  const clean = serverUrl.trim().replace(/\/+$/, '');
+  if (!clean) return true;
+  if (!DEFAULT_LOCAL_SERVER_RE.test(clean)) return false;
+  const origin = window.location.origin.replace(/\/+$/, '');
+  if (origin === clean) return false;
+  try {
+    if (window.localStorage.getItem('wraeclast_server_url')) return false;
+  } catch {
+    // Restricted storage -> treat as unconfigured default
+  }
+  return true;
+}
+
 export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeInitialQuery }: CommunityHubPanelProps) {
   const {requestReview,reviewDialog}=useImportReview();
   const generation=useRef(0);
@@ -136,10 +153,14 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
   const [pob2XmlSnippet, setPob2XmlSnippet] = useState<string | null>(null);
   const [copiedPkg, setCopiedPkg] = useState<boolean>(false);
 
+  const canAutoCallServer = Boolean(
+    store.serverUrl && (store.squadToken || isTauriRuntime() || !isUnconfiguredDefaultLocalServer(store.serverUrl)),
+  );
+
   const loadServerEntries = useCallback(async () => {
     const request=++generation.current;
     setServerEntries([]);
-    if (!store.serverUrl) { setServerConnected(false); setLoadingServer(false); return; }
+    if (!canAutoCallServer) { setServerConnected(false); setLoadingServer(false); return; }
     setLoadingServer(true);
     try {
       const res = await squadApi.listCommunityEntries(store.serverUrl, {
@@ -159,7 +180,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     } finally {
       if(request===generation.current) setLoadingServer(false);
     }
-  }, [store.serverUrl, kindFilter, leagueFilter, classFilter, budgetFilter, searchQuery, sortBy]);
+  }, [canAutoCallServer, store.serverUrl, kindFilter, leagueFilter, classFilter, budgetFilter, searchQuery, sortBy]);
 
   useEffect(() => {
     void loadServerEntries();
@@ -272,6 +293,7 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     if (!store.pob2State || !store.pob2Report) return null;
     return buildCreatorPublishPackage(store.pob2State, store.pob2Report, {
       bundle: store.pob2Bundle,
+      preciseView: store.pobPrecise?.view ?? null,
       shareUrl: lastCreatedShareUrl,
       pob2Code: pob2XmlSnippet,
       wlp2Code: store.exportPob2ShareCode ? store.exportPob2ShareCode() : null,
@@ -817,7 +839,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                 <button
                   type="button"
                   className="btn btn-sm btn-primary"
-                  disabled={publishBusy || !publishTitle.trim()}
+                  disabled={publishBusy || !publishTitle.trim() || !serverConnected}
+                  title={!serverConnected ? '커뮤니티 서버 연결 후 등록할 수 있습니다.' : undefined}
                   onClick={() => void handlePublishBuild()}
                 >
                   <Send size={13} />
@@ -826,13 +849,19 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={shareLinkBusy}
+                  disabled={shareLinkBusy || !serverConnected}
+                  title={!serverConnected ? '서버 연결 후 단축 웹 프리뷰 링크를 생성할 수 있습니다.' : undefined}
                   onClick={() => void handleGenerateShareAndPackage()}
                 >
                   <Share2 size={13} />
                   {shareLinkBusy ? '공유 링크 생성 중…' : '웹 프리뷰(/b/...) + 패키지 생성'}
                 </button>
               </div>
+              {!serverConnected && (
+                <div className="panel-hint" role="status" style={{ fontSize: 12 }}>
+                  현재 오프라인 모드입니다. 커뮤니티 서버에 연결하면 직접 등록 및 단축 링크 생성이 가능하며, 오프라인에서도 오른쪽 1클릭 공략 마크다운 패키지를 바로 복사해 공유할 수 있습니다.
+                </div>
+              )}
               {lastCreatedShareUrl && (
                 <div style={{ fontSize: 12.5, color: 'var(--jade)' }}>
                   생성된 웹 프리뷰: <span className="mono">{lastCreatedShareUrl}</span>
@@ -1075,9 +1104,8 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
               )}
 
               {!selectedEntry.isCurated && (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ExternalLink size={12} />
-                  <span>등록 ID: {selectedEntry.id}</span>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <span>등록 ID: <code className="mono">{selectedEntry.id}</code></span>
                 </div>
               )}
 

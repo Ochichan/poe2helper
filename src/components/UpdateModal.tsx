@@ -190,6 +190,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
                           type="button"
                           className={`segmented-btn ${result.installMode === 'windows_nsis' ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
+                          disabled={updater.checking}
                           onClick={() => void updater.runManualCheck('windows_nsis')}
                         >
                           설치형
@@ -198,6 +199,7 @@ export function UpdateModal({ updater }: UpdateModalProps) {
                           type="button"
                           className={`segmented-btn ${result.installMode === 'windows_portable' ? 'active' : ''}`}
                           style={{ padding: '2px 7px', fontSize: 11 }}
+                          disabled={updater.checking}
                           onClick={() => void updater.runManualCheck('windows_portable')}
                         >
                           포터블

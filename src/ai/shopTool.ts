@@ -6,8 +6,9 @@ import type { AiToolExecutionResult } from './toolRegistry';
 export function shopIntent(text: string) {
   if (/저장|비교함|장바구니|가중치|후보\s*매물|정규식|검색어|필터|무기\s*세트|스왑\s*세트|패시브\s*(?:트리|노드|최적화)/.test(text)) return null;
   const budget = text.match(/(?<![\d.,-])(-?(?:\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.\d+)?)\s*(div(?:ine)?(?![a-z])|디바인|디바(?=$|[\s,.?!~]|로|에|짜리|정도|이하|까지|만|쯤|씩)|딥(?=$|[\s,.?!~]|으로|에|짜리|정도|이하|까지|만|쯤|씩)|신성한\s*오브|ex(?:alted)?(?![a-z])|엑잘|엑(?=$|[\s,.?!~]|으로|에|짜리|정도|이하|까지|만|쯤|씩))/i);
+  if (!budget && /(?:어떻게|방법|사용법|뭐야|무엇|알려|설명)/.test(text)) return null;
   if (!/쇼핑|상점|구매|장비\s*(?:교체|바꿔|바꾸|맞춰)|뭘\s*사/.test(text)
-    && !(budget && /장비|거래소|업그레이드|무기|보조|투구|갑옷|장갑|장화|신발|목걸이|반지|허리띠|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴|맞춰|바꿔|교체|사려|사고/.test(text))) return null;
+    && !(budget && /장비|거래소|업그레이드|무기|보조|투구|갑옷|장갑|장화|신발|목걸이|반지|허리띠|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴|맞춰|바꿔|교체|사려|사고|뭐\s*사|사야|사지|살까|장만/.test(text))) return null;
   const floor = text.match(/(?:원소\s*)?저항\s*(?:최소|유지|은|을)?\s*(\d+)\s*%/);
   const goal = /생존|방어|덜\s*죽|ehp/i.test(text) ? 'ehp' : /딜|공격|화력|보스|dps/i.test(text) ? 'dps' : 'balanced';
   const slot = Object.entries(GEAR_SLOT_LABELS_KO).find(([, name]) => text.includes(name))?.[0]
@@ -29,7 +30,16 @@ export function runShopTool(args: Record<string, unknown>, store: AppStore): AiT
   if (objective !== 'balanced' && objective !== 'dps' && objective !== 'ehp') return fail('구매 목표를 확인하세요.');
   if (minEleResPct !== undefined && (typeof minEleResPct !== 'number' || !Number.isFinite(minEleResPct)
     || minEleResPct < 0 || minEleResPct > 90)) return fail('최소 원소 저항은 0~90%로 입력하세요.');
-  const plan = createShopPlan(store.pob2Bundle, store.pob2State, store.pob2Report, objective, minEleResPct);
+  const pOut = store.pobPrecise?.view.outputs?.player;
+  const nativeResists = pOut
+    ? {
+        fireResPct: typeof pOut.FireResist === 'number' ? pOut.FireResist : null,
+        coldResPct: typeof pOut.ColdResist === 'number' ? pOut.ColdResist : null,
+        lightningResPct: typeof pOut.LightningResist === 'number' ? pOut.LightningResist : null,
+        chaosResPct: typeof pOut.ChaosResist === 'number' ? pOut.ChaosResist : null,
+      }
+    : null;
+  const plan = createShopPlan(store.pob2Bundle, store.pob2State, store.pob2Report, objective, minEleResPct, nativeResists);
   const budgets = slot ? [{ amount, currency } as const] : splitShopBudget({ amount, currency });
   const rows = plan.filter(row => slot === undefined ? !row.unique : row.slot === slot).slice(0, budgets.length);
   if (!rows.length) return fail('교체할 부위를 지정하세요. 고유 장비는 핵심 효과를 직접 확인해야 합니다.');

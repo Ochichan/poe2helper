@@ -24,7 +24,13 @@ export interface GuideGem extends Named {
   linkedTo: string | null;
 }
 export interface GuideStage {
-  id: string; title: string; minLevel: number | null; maxLevel: number | null; gems: GuideGem[];
+  id: string;
+  title: string;
+  minLevel: number | null;
+  maxLevel: number | null;
+  gems: GuideGem[];
+  /** Original upstream variant/stage ID (e.g. Mobalytics activeVariantId UUID) when present in SSR JSON. */
+  sourceVariantId?: string;
 }
 export interface GuideOption {
   id: string; slot: string; stageId?: string; textEn: string; textKo: string | null; templateEn?: string; templateKo?: string;
@@ -83,6 +89,7 @@ const contentKey = /^(?:title|name|label|class(?:Name)?|ascendan[ct]y(?:Name)?|d
 const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equipment|Guide)[A-Za-z0-9_]*:/i;
 
 export function isDirectEmbeddedBuildLink(url: string): boolean {
+  if (/\.filter(?:[?#]|$)/i.test(url)) return false;
   return /pobb\.in|pob\.gg|\/pob\/|pastebin\.com|rentry\.(?:co|org)\/|pob\.party|pobarchives\.com|pob\.cool|gist\.github(?:usercontent)?\.com|raw\.githubusercontent\.com|github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|raw)\//i.test(
     url,
   );
@@ -96,11 +103,12 @@ export function isPlannerEmbeddedBuildLink(url: string): boolean {
  * Extracts embedded direct PoB2 / Maxroll Planner links from any fetched guide/forum HTML
  * so users who paste a Mobalytics, Maxroll, Inven, or Forum link get exact PoB2 import when linked.
  * Scopes to `<article>`/`<main>` first when present so unrelated nav/comment links don't hijack the guide.
+ * Explicitly excludes `.filter` links so loot filters linked inside a build guide never hijack build import.
  */
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]{4,48}(?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{4,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{4,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{4,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{4,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|filter|pob|wlp2)|\/raw)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|filter|pob|wlp2))/gi;
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]{4,48}(?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{3,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{3,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{3,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|pob|wlp2|txt)|\/raw(?:\/[a-f0-9]{16,40})?)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2))/gi;
   const scan = (hay: string) => {
     const normalized = hay.replace(/\\\//g, '/');
     for (const m of normalized.matchAll(re)) {
@@ -157,15 +165,22 @@ function structuredText(value: unknown): string {
         }
         return;
       }
-      // Emit explicit VARIANT heading for variant/stage objects so multi-variant builds keep boundaries.
+      // Emit explicit VARIANT heading for variant/stage objects so multi-variant builds keep boundaries and source IDs.
       if (/^(?:variants|buildVariants|stages)$/i.test(field)) {
         const variantLabel =
           (typeof record.name === 'string' && record.name.trim()) ||
           (typeof record.title === 'string' && record.title.trim()) ||
           (typeof record.label === 'string' && record.label.trim()) ||
           '';
+        const rawVariantId =
+          (typeof record.id === 'string' && record.id.trim()) ||
+          (typeof record.variantId === 'string' && record.variantId.trim()) ||
+          (typeof record.slug === 'string' && record.slug.trim()) ||
+          '';
         if (variantLabel && !/^https?:\/\//i.test(variantLabel)) {
-          lines.push(`VARIANT: ${visibleText(variantLabel)}`);
+          const cleanLabel = visibleText(variantLabel).replace(/\s+/g, ' ').trim();
+          const safeId = rawVariantId && /^[A-Za-z0-9_.:-]{2,80}$/.test(rawVariantId) ? rawVariantId : '';
+          lines.push(safeId ? `VARIANT[${safeId}]: ${cleanLabel}` : `VARIANT: ${cleanLabel}`);
         }
       }
       // Preserve group relationships even when the serialized object's fields are unordered.
@@ -412,7 +427,7 @@ function statLookup(db: CraftDb) {
   };
 }
 
-const variantHeading = /^variant\s*:\s*(.{1,120})$/i;
+const variantHeading = /^variant(?:\[([A-Za-z0-9_.:-]{2,80})\])?\s*:\s*(.{1,120})$/i;
 
 function variantGemRow(line: string, candidates: Term[]): Term[] {
   const row = line.replace(/^(?:skills?|links?|supports?)\s*:\s*/i, '')
@@ -489,11 +504,27 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   let slot: string | null = null;
   let linkedTo: string | null = null;
   let context: GuideSection = 'general';
-  function getStage(title = '전체 구간', minLevel: number | null = null, maxLevel: number | null = null) {
-    let stage = stages.find(s => s.title === title);
+  function getStage(
+    title = '전체 구간',
+    minLevel: number | null = null,
+    maxLevel: number | null = null,
+    sourceVariantId?: string,
+  ) {
+    let stage = stages.find(
+      (s) => (sourceVariantId && s.sourceVariantId === sourceVariantId) || s.title === title,
+    );
     if (!stage) {
-      stage = { id: 'stage-' + stages.length, title, minLevel, maxLevel, gems: [] };
+      stage = {
+        id: 'stage-' + stages.length,
+        title,
+        minLevel,
+        maxLevel,
+        gems: [],
+        ...(sourceVariantId ? { sourceVariantId } : {}),
+      };
       stages.push(stage);
+    } else if (sourceVariantId && !stage.sourceVariantId) {
+      stage.sourceVariantId = sourceVariantId;
     }
     return stage;
   }
@@ -502,16 +533,19 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
   const hasVariantMenu = hasVariants && lines.some(line => /^(?:build variants|빌드\s*변형)$/i.test(line));
   let section = 0;
   const localized = lines.map(line => {
-    const variant = variantHeading.exec(line)?.[1].trim();
+    const variantMatch = variantHeading.exec(line);
+    const variantSourceId = variantMatch?.[1]?.trim();
+    const variant = variantMatch?.[2]?.trim();
     if (variant) section++;
     // The same list of tab labels may be repeated before skills, gear, and passives.
     // Only an explicit variant heading identifies the content of the visible tab.
     const heading = variant ? stageHeading(variant) ?? { title: variant, minLevel: null, maxLevel: null }
       : hasVariantMenu ? null : stageHeading(line);
     if (heading) {
-      stage = getStage(heading.title, heading.minLevel, heading.maxLevel);
+      stage = getStage(heading.title, heading.minLevel, heading.maxLevel, variantSourceId);
       slot = null; linkedTo = null; context = 'general';
     }
+    const displayLine = variantSourceId && variant ? `VARIANT: ${variant}` : line;
     const gear = slotHeading.exec(line);
     let optionText = '';
     if (gear) {
@@ -529,7 +563,7 @@ export function parseBuildGuide(source: string, bundle: LoadedPob2Bundle, db: Cr
       optionText = line;
     }
     const hits: Term[] = [];
-    let translated = localize(line, section, context, t => {
+    let translated = localize(displayLine, section, context, t => {
       hits.push(t);
       if (t.nameKo !== t.nameEn) glossary.set(t.nameEn, t.nameKo);
       if (t.kind === 'class' || t.kind === 'ascendancy') {
@@ -607,5 +641,5 @@ export function buildGuideRegex(options: GuideOption[], starredIds: string[], la
     return label?.split('#').map(s => escape(s).replace(/,/g, '\\x2c')).join('[+-]?\\d+') ?? '';
   }).filter(Boolean);
   return buildPoe2Regex({ mode: 'vendor', clientLang: lang, selectedIds: [], customInclude: tokens.join(','),
-    customExclude: '', minPackSize: 0, minRarity: 0, minWaystoneDrop: 0 }).regex;
+    customExclude: '', minPackSize: 0, minRarity: 0, minWaystoneDrop: 0, rawCustomRegex: true }).regex;
 }

@@ -11,6 +11,8 @@ interface MapProfitDashboardProps {
   store: AppStore;
 }
 
+const DEFAULT_DIVINE_RATE_EX = 80;
+
 export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
   const [dumpText, setDumpText] = useState('');
   const [waystoneText, setWaystoneText] = useState('');
@@ -20,7 +22,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
 
   const divineExRate = useMemo(() => {
     const div = store.marketRates?.items.find((i) => i.id === 'divine' || /divine orb/i.test(i.nameEn ?? ''));
-    return div && div.priceEx > 0 ? div.priceEx : 112;
+    return div && div.priceEx > 0 ? div.priceEx : DEFAULT_DIVINE_RATE_EX;
   }, [store.marketRates]);
 
   const analytics = useMemo(
@@ -76,7 +78,11 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
       setStatusMsg({ tone: 'crimson', text: '먼저 맵 런 1건을 기록한 뒤 경로석/석판 비용을 연결해 주세요.' });
       return;
     }
-    const parsedCost = Number(tabletCostEx);
+    const parsedCost = Number(tabletCostEx.replace(/,/g, '').trim());
+    if (tabletCostEx.trim() !== '' && (!Number.isFinite(parsedCost) || parsedCost < 0)) {
+      setStatusMsg({ tone: 'crimson', text: '구매가(엑잘)는 0 이상의 숫자로 입력해 주세요.' });
+      return;
+    }
     const safeCost = Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : 0;
     const cost = buildAmortizedMapCost(waystonePreview, safeCost);
     const mergedCosts = [...(targetRun.costs ?? []), cost];
@@ -144,7 +150,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
             <div className="mono" style={{ fontSize: 18, fontWeight: 700 }}>
               {analytics.jackpotTotalEx} 엑잘
             </div>
-            <div className="panel-hint">{analytics.jackpotDropCount}개 팅크 분리</div>
+            <div className="panel-hint">{analytics.jackpotDropCount}건 고가 드롭 분리</div>
           </div>
           <div className="sub-card" style={{ padding: 10 }}>
             <div className="panel-hint">총 투자 비용 / 사망</div>
@@ -217,7 +223,7 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
                 {store.mapRuns.slice(0, 20).map((run, idx) => (
                   <option key={run.id} value={run.id}>
                     {idx === 0 ? '[최근] ' : ''}
-                    {run.zone} (T{run.tier}) · {run.startedAt.slice(5, 16).replace('T', ' ')}
+                    {run.zone}{run.tier > 0 ? ` (T${run.tier})` : ''} · {run.startedAt.slice(5, 16).replace('T', ' ')}
                   </option>
                 ))}
               </select>
@@ -251,10 +257,27 @@ export function MapProfitDashboard({ store }: MapProfitDashboardProps) {
                   onChange={(e) => setTabletCostEx(e.target.value)}
                 />
               </label>
-              <button type="button" className="btn btn-sm btn-primary" disabled={!waystonePreview} onClick={handleAttachWaystoneCost}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!waystonePreview}
+                title={
+                  !waystoneText.trim()
+                    ? '먼저 경로석 또는 선구자 석판 텍스트를 붙여넣어 주세요.'
+                    : !waystonePreview
+                      ? '유효한 경로석·석판 원문으로 인식되지 않았습니다.'
+                      : undefined
+                }
+                onClick={handleAttachWaystoneCost}
+              >
                 <Sparkles size={13} /> 선택한 런 비용·태그 반영
               </button>
             </div>
+            {waystoneText.trim() !== '' && !waystonePreview && (
+              <div className="panel-hint" role="status" style={{ color: 'var(--gold)', fontSize: 11.5 }}>
+                경로석 또는 선구자 석판 원문으로 인식하지 못했습니다. 게임에서 경로석/석판에 마우스를 올리고 Ctrl+C로 복사한 전체 텍스트를 붙여넣어 주세요.
+              </div>
+            )}
             {waystonePreview && (
               <div style={{ fontSize: 12, display: 'grid', gap: 4 }}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>

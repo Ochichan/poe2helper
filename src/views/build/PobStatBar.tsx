@@ -3,9 +3,9 @@ import { AlertTriangle, Cpu, RefreshCw } from 'lucide-react';
 import type { AppStore } from '../../store/useAppStore';
 import { resolveCalculationTrustTier } from '../../store/usePobPrecise';
 import type { Pob2CalcReport } from '../../types/pob2';
-import type { PobOutputMap } from '../../types/pobPrecise';
+import type { PobOutputMap, PobOutputs } from '../../types/pobPrecise';
 import { POB2_TREE_VERSION } from '../../engine/pob2XmlCodec';
-import { fmtCompact, fmtInt, fmtPct, headlineDps, pobNum } from './pobFormat';
+import { fmtCompact, fmtInt, fmtPct, headlineDps, offenceOutput, pobNum } from './pobFormat';
 
 interface Props {
   store: AppStore;
@@ -44,14 +44,17 @@ function resistCell(
   };
 }
 
-function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ titleKo: string; cells: Cell[] }> {
+function preciseGroups(outputs: PobOutputs): Array<{ titleKo: string; cells: Cell[] }> {
+  const p = outputs.player;
+  const minion = outputs.mainSkill?.isMinion ? outputs.minion : null;
+  const off = offenceOutput(outputs) ?? p;
   const dps = headlineDps(p, minion);
   const fullDps = pobNum(p, 'FullDPS');
-  const combinedDps = pobNum(p, 'CombinedDPS');
+  const combinedDps = pobNum(off, 'CombinedDPS');
   const dpsHint = fullDps && fullDps > 0 && combinedDps && combinedDps > 0
     ? `주 스킬 DPS: ${fmtCompact(combinedDps)}`
     : undefined;
-  const speed = pobNum(p, 'Speed');
+  const speed = pobNum(off, 'Speed');
   const eleCandidates = (['FireMaximumHitTaken', 'ColdMaximumHitTaken', 'LightningMaximumHitTaken'] as const)
     .map((stat) => ({ stat, value: pobNum(p, stat) }))
     .filter((entry): entry is { stat: 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken'; value: number } => entry.value !== null);
@@ -63,8 +66,8 @@ function preciseGroups(p: PobOutputMap, minion: PobOutputMap | null): Array<{ ti
       titleKo: '공격',
       cells: [
         { key: 'dps', labelKo: dps.labelKo, value: fmtCompact(dps.value), tone: 'gold', hint: dpsHint, stat: dps.stat },
-        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(p, 'AverageDamage')), stat: 'AverageDamage' },
-        { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(p, 'CritChance'), 1), stat: 'CritChance' },
+        { key: 'avg', labelKo: '평균 피해', value: fmtCompact(pobNum(off, 'AverageDamage')), stat: 'AverageDamage' },
+        { key: 'crit', labelKo: '치명타', value: fmtPct(pobNum(off, 'CritChance'), 1), stat: 'CritChance' },
         { key: 'speed', labelKo: '초당 사용', value: speed === null ? '—' : speed.toLocaleString('ko-KR', { maximumFractionDigits: 2 }), stat: 'Speed' },
       ],
     },
@@ -199,7 +202,7 @@ export function PobStatBar({ store, report, forceEstimate = false, onInspect, on
   const isSimple = store.displayPrefs?.uiMode === 'simple';
   const precise = forceEstimate ? null : currentResults(view);
   const facts = precise ? calculationEvidence(store.pob2State, store.pob2Bundle?.tree, view) : null;
-  const groups = precise ? preciseGroups(precise.player, precise.mainSkill.isMinion ? precise.minion : null) : report ? estimateGroups(report, isSimple, view.available) : [];
+  const groups = precise ? preciseGroups(precise) : report ? estimateGroups(report, isSimple, view.available) : [];
   if (groups.length === 0) return null;
   if (!report) return null;
 

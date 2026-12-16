@@ -81,47 +81,199 @@ export interface ReverseCraftTargetResult {
   baseId: string | null;
   targetModIds: string[];
   minimumIlvl: number | null;
+  extractedItemLevel?: number | null;
   unmatchedLines: string[];
   ambiguousLines: string[];
 }
 
-function craftLineShape(line: string): string {
-  return line.toLowerCase().replace(/[+-]?\([^)]*\)/g, '#').replace(/[+-]?\d+(?:\.\d+)?/g, '#')
-    .replace(/\s+/g, ' ').trim();
+function stripModTrailingTag(line: string): string {
+  return line
+    .replace(/\s*\((?:fractured|crafted|augmented|unmet|분열됨|제작됨|강화됨)\)\s*$/i, '')
+    .trim();
 }
 
-/** Reverse-search exact mod text shapes without inventing a replacement for ambiguous lines. */
+function craftLineShape(line: string): string {
+  return stripModTrailingTag(line)
+    .toLowerCase()
+    .replace(/[+-]?\([^)]*\)/g, '#')
+    .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractNumericRangesFromTemplate(templateLine: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const tokenRe = /\((-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\)|([+-]?\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(templateLine)) !== null) {
+    if (match[1] !== undefined && match[2] !== undefined) {
+      const a = Number(match[1]);
+      const b = Number(match[2]);
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        ranges.push([Math.min(a, b), Math.max(a, b)]);
+      }
+    } else if (match[3] !== undefined) {
+      const n = Number(match[3]);
+      if (Number.isFinite(n)) {
+        const abs = Math.abs(n);
+        ranges.push([Math.min(n, abs), Math.max(n, abs)]);
+      }
+    }
+  }
+  return ranges;
+}
+
+function extractRolledNumbers(pastedLine: string): number[] {
+  const cleaned = stripModTrailingTag(pastedLine);
+  const nums: number[] = [];
+  // Treat `12~24` or `12-24` range separators as two positive numbers rather than `[12, -24]`
+  const normalized = cleaned.replace(/(\d)\s*[~–-]\s*(\d)/g, '$1 $2');
+  const numRe = /(?:^|[^\d.])([+-]?\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null;
+  while ((match = numRe.exec(normalized)) !== null) {
+    const val = Number(match[1]);
+    if (Number.isFinite(val)) nums.push(val);
+  }
+  return nums;
+}
+
+function rolledValuesFitRanges(rolled: readonly number[], ranges: readonly [number, number][]): boolean {
+  if (rolled.length === 0 || rolled.length !== ranges.length) return false;
+  for (let i = 0; i < rolled.length; i += 1) {
+    const val = rolled[i];
+    const [min, max] = ranges[i];
+    const fitsRaw = val >= min && val <= max;
+    const fitsAbs = Math.abs(val) >= Math.min(Math.abs(min), Math.abs(max)) &&
+      Math.abs(val) <= Math.max(Math.abs(min), Math.abs(max));
+    if (!fitsRaw && !fitsAbs) return false;
+  }
+  return true;
+}
+
+/** Reverse-search exact mod text shapes (EN + KO) and narrow multi-tier matches within the same mod group using rolled values. */
 export function inferCraftTargetsFromItemText(
   db: CraftDb,
   text: string,
   preferredBaseId?: string,
 ): ReverseCraftTargetResult {
   const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const ilvlMatch = text.match(/^(?:Item Level|아이템 레벨)\s*:\s*(\d{1,3})/mi);
+  const extractedItemLevel = ilvlMatch ? Math.max(1, Math.min(100, Number(ilvlMatch[1]))) : null;
+
   const explicitBase = preferredBaseId ? getCraftDbBase(db, preferredBaseId) : undefined;
   const inferredBase = explicitBase ?? db.bases.find((base) => lines.some((line) =>
     line.localeCompare(base.nameEn, undefined, { sensitivity: 'accent' }) === 0 ||
     Boolean(base.nameKo && line === base.nameKo)));
   if (!inferredBase || !isCraftBase(inferredBase)) {
-    return { baseId: null, targetModIds: [], minimumIlvl: null, unmatchedLines: lines, ambiguousLines: [] };
+    return {
+      baseId: null,
+      targetModIds: [],
+      minimumIlvl: null,
+      extractedItemLevel,
+      unmatchedLines: lines,
+      ambiguousLines: [],
+    };
   }
   const eligible = eligibleCraftMods(db, inferredBase.id, 100);
-  const byShape = new Map<string, CraftMod[]>();
-  for (const mod of eligible) for (const line of mod.lines) {
-    const shape = craftLineShape(line);
-    byShape.set(shape, [...(byShape.get(shape) ?? []), mod]);
+  interface ShapeCandidate {
+    mod: CraftMod;
+    rangeLine: string;
   }
+  const byShape = new Map<string, ShapeCandidate[]>();
+  const registerShape = (shapeText: string, mod: CraftMod, rangeLine: string) => {
+    if (!shapeText.trim()) return;
+    const shape = craftLineShape(shapeText);
+    if (!shape) return;
+    const list = byShape.get(shape) ?? [];
+    if (!list.some((entry) => entry.mod.id === mod.id && entry.rangeLine === rangeLine)) {
+      list.push({ mod, rangeLine });
+      byShape.set(shape, list);
+    }
+  };
+  for (const mod of eligible) {
+    for (const line of mod.lines) {
+      registerShape(line, mod, line);
+    }
+    for (const stat of mod.stats) {
+      const rangeLine = stat.lines[0] ?? mod.lines[0] ?? '';
+      if (stat.textKo) registerShape(stat.textKo, mod, rangeLine);
+      if (stat.textEn) registerShape(stat.textEn, mod, rangeLine);
+      for (const line of stat.lines) {
+        registerShape(line, mod, line);
+      }
+    }
+  }
+
+  // Locate header section & custom rare/unique item name line (line right before base name inside header)
+  const baseLineIdx = lines.findIndex(
+    (line) =>
+      line.localeCompare(inferredBase.nameEn, undefined, { sensitivity: 'accent' }) === 0 ||
+      Boolean(inferredBase.nameKo && line === inferredBase.nameKo),
+  );
+  const firstDividerIdx = lines.indexOf('--------');
+  const isRareOrUnique = /^(?:Rarity|아이템 희귀도|희귀도)\s*:\s*(?:Rare|Unique|희귀|고유)/mi.test(text);
+
   const targetModIds: string[] = [];
   const unmatchedLines: string[] = [];
   const ambiguousLines: string[] = [];
-  const ignored = /^(?:item class|rarity|item level|quality|sockets|requirements|corrupted|--------)/i;
-  for (const line of lines) {
-    if (ignored.test(line) || line === inferredBase.nameEn || line === inferredBase.nameKo ||
-        /^(?:normal|magic|rare|unique)$/i.test(line)) continue;
-    const matches = byShape.get(craftLineShape(line)) ?? [];
-    const uniqueIds = [...new Set(matches.map((mod) => mod.id))];
-    if (uniqueIds.length === 1) targetModIds.push(uniqueIds[0]);
-    else if (uniqueIds.length > 1) ambiguousLines.push(line);
-    else unmatchedLines.push(line);
+  const ignored =
+    /^(?:item class|rarity|item level|quality|sockets|requirements|level|str|dex|int|armour|evasion|energy shield|block|physical damage|elemental damage|chaos damage|critical|attacks per second|weapon range|corrupted|mirrored|unidentified|split|note|--------)|^(?:아이템 종류|아이템 희귀도|희귀도|아이템 레벨|퀄리티|홈|요구사항|요구 사항|레벨|힘|민첩|지능|방어도|회피|에너지 보호막|막기|물리 피해|원소 피해|카오스 피해|치명타|초당 공격 횟수|무기 범위|타락함|복제됨|미확인|분할됨|고정 속성|인챈트|메모)(?:\s*:|$)/i;
+  const nonExplicitSuffix = /\((?:implicit|enchant|고정 속성|인챈트)\)\s*$/i;
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
+    if (
+      ignored.test(line) ||
+      nonExplicitSuffix.test(line) ||
+      line.localeCompare(inferredBase.nameEn, undefined, { sensitivity: 'accent' }) === 0 ||
+      (inferredBase.nameKo && line === inferredBase.nameKo) ||
+      /^(?:normal|magic|rare|unique|일반|마법|희귀|고유)$/i.test(line)
+    ) {
+      continue;
+    }
+    // Skip custom Rare/Unique item name line sitting directly above base name in header
+    if (
+      isRareOrUnique &&
+      baseLineIdx > 0 &&
+      idx === baseLineIdx - 1 &&
+      (firstDividerIdx < 0 || idx < firstDividerIdx) &&
+      !line.includes(':')
+    ) {
+      continue;
+    }
+    const candidates = byShape.get(craftLineShape(line)) ?? [];
+    const uniqueModsById = new Map<string, ShapeCandidate>();
+    for (const c of candidates) {
+      if (!uniqueModsById.has(c.mod.id)) uniqueModsById.set(c.mod.id, c);
+    }
+    const uniqueEntries = [...uniqueModsById.values()];
+    if (uniqueEntries.length === 1) {
+      targetModIds.push(uniqueEntries[0].mod.id);
+      continue;
+    }
+    if (uniqueEntries.length > 1) {
+      // Narrow multi-tier matches within the SAME mod group using rolled numeric values
+      // (preserve ambiguity when multiple distinct mod groups collide).
+      const distinctGroups = new Set(uniqueEntries.map((e) => e.mod.group));
+      if (distinctGroups.size === 1) {
+        const rolled = extractRolledNumbers(line);
+        let narrowed = uniqueEntries.filter((e) => {
+          const ranges = extractNumericRangesFromTemplate(e.rangeLine);
+          return rolledValuesFitRanges(rolled, ranges);
+        });
+        if (narrowed.length > 1 && extractedItemLevel !== null) {
+          const byIlvl = narrowed.filter((e) => e.mod.level <= extractedItemLevel);
+          if (byIlvl.length > 0) narrowed = byIlvl;
+        }
+        if (narrowed.length === 1) {
+          targetModIds.push(narrowed[0].mod.id);
+          continue;
+        }
+      }
+      ambiguousLines.push(line);
+      continue;
+    }
+    unmatchedLines.push(line);
   }
   const uniqueTargets = [...new Set(targetModIds)];
   const levels = uniqueTargets.map((id) => getCraftDbMod(db, id)?.level ?? 1);
@@ -129,6 +281,7 @@ export function inferCraftTargetsFromItemText(
     baseId: inferredBase.id,
     targetModIds: uniqueTargets,
     minimumIlvl: uniqueTargets.length ? Math.max(...levels) : null,
+    extractedItemLevel,
     unmatchedLines,
     ambiguousLines,
   };
