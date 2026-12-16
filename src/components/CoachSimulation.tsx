@@ -93,6 +93,15 @@ export function StarterResults({ result, store }: { result: StarterSimulation; s
           `${part.min_level}~${part.max_level}레벨`, part.skills_note, part.weapon_note, part.armour_note, part.ring_amulet_note,
         ].join('\n')),
       ].join('\n\n');
+      if (store.canCreateBuildInVault && !store.canCreateBuildInVault()) {
+        store.pushToast(
+          'crimson',
+          '보관함이 가득 찼습니다',
+          '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.',
+        );
+        return;
+      }
+      if (store.isDemoDataActive) store.clearDemoData();
       if (!store.createBlankBuildInVault(preset.nameKo, state)) return;
       store.setAiDrawerOpen(false);
       store.setBuildSubTab('tree');

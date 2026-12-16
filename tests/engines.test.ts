@@ -228,7 +228,7 @@ describe('정규식 250자 빌더', () => {
       customExclude: '',
     });
     expect(ko.regex).toContain('"!관통|불타는 지대"');
-    expect(ko.regex).toContain('"희귀 몬스터"');
+    expect(ko.regex).toContain('"희귀 몬스터 수"');
     expect(ko.overLimit).toBe(false);
     expect(ko.charCount).toBeLessThanOrEqual(POE2_REGEX_MAX_CHARS);
 

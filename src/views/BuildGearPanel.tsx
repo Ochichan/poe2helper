@@ -1272,7 +1272,14 @@ export function BuildGearPanel({ store }: BuildGearPanelProps) {
               <span>룬·영혼 핵·플라스크·호신부 변경 시 DPS와 방어 수치가 즉시 재계산됩니다.</span>
               <span className="num">
                 {precisePlayer
-                  ? `PoB2 정밀 DPS ${fmtCompact(headlineDps(precisePlayer, store.pobPrecise.view.outputs?.minion ?? null).value)}`
+                  ? `PoB2 정밀 DPS ${fmtCompact(
+                      headlineDps(
+                        precisePlayer,
+                        store.pobPrecise.view.outputs?.mainSkill?.isMinion
+                          ? (store.pobPrecise.view.outputs.minion ?? null)
+                          : null,
+                      ).value,
+                    )}`
                   : store.pobPrecise?.view.available &&
                       !report.calculation.completeDpsAvailable &&
                       store.pobPrecise.view.state !== 'error'

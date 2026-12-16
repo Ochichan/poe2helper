@@ -17,7 +17,7 @@ export interface BuildFilterContext {
 // 단검 never triggers One Hand Swords, and Two-Hand weapons stay separated.
 const WEAPON_CLASS_MAP: ReadonlyArray<{ re: RegExp; filterClass: string; labelKo: string }> = [
   { re: /\bcrossbow|석궁/i, filterClass: 'Crossbows', labelKo: '석궁' },
-  { re: /(?<!cross)bow\b|활/i, filterClass: 'Bows', labelKo: '활' },
+  { re: /(?<!cross)bow\b|(?:^|\s)활(?:\s|$)|장궁|단궁|합성궁|활$/i, filterClass: 'Bows', labelKo: '활' },
   { re: /quarterstaff|warstaff|육척봉|전쟁\s*지팡이/i, filterClass: 'Quarterstaves', labelKo: '육척봉' },
   { re: /(?<!quarter)(?<!war)staff\b|(?<!전쟁\s*)지팡이/i, filterClass: 'Staves', labelKo: '지팡이' },
   { re: /\bwand|마법봉/i, filterClass: 'Wands', labelKo: '마법봉' },
@@ -57,11 +57,19 @@ function matchWeaponSlot(slotText: string): { filterClass: string; labelKo: stri
   return null;
 }
 
+const NON_WEAPON_OFFHAND_RE = /\b(?:shield|buckler|targe|focus|quiver)\b|방패|버클러|집중구|화살통/i;
+
 export function detectBuildWeaponClasses(state: Pob2BuildState): Array<{ filterClass: string; labelKo: string }> {
   const slots = [state.gear.weapon, state.gear.offhand];
   const found: Array<{ filterClass: string; labelKo: string }> = [];
   for (const slot of slots) {
     if (!slot) continue;
+    if (
+      (slot.baseType && NON_WEAPON_OFFHAND_RE.test(slot.baseType)) ||
+      (slot.nameKo && NON_WEAPON_OFFHAND_RE.test(slot.nameKo))
+    ) {
+      continue;
+    }
     const match =
       (slot.baseType ? matchWeaponSlot(slot.baseType) : null) ??
       (slot.nameKo ? matchWeaponSlot(slot.nameKo) : null);

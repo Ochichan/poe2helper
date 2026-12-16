@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
-  Compass,
+  Filter,
   FolderSearch,
+  Hammer,
   Layers,
   ShieldCheck,
   Sparkles,
@@ -26,8 +27,9 @@ interface OnboardingModalProps {
 
 export function shouldAutoOpenOnboarding(): boolean {
   if (typeof window === 'undefined') return false;
-  // Never block deep links, public share links (/b/<id>), or automated tests specifying ?view=...
-  if (new URLSearchParams(window.location.search).has('view')) return false;
+  // Never block deep links, public share links (/b/<id> or ?share=<id>), or automated tests specifying ?view=...
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('view') || params.has('share')) return false;
   if (/^\/b\/[A-Za-z0-9_-]{4,32}\/?$/.test(window.location.pathname)) return false;
   try {
     return !window.localStorage.getItem(ONBOARDING_DONE_KEY);
@@ -47,7 +49,7 @@ export function markOnboardingDone(): void {
 
 export function OnboardingModal({ store, open, onClose, onOpenImport }: OnboardingModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedStart, setSelectedStart] = useState<'starter' | 'cheatsheet' | null>(null);
+  const [selectedStart, setSelectedStart] = useState<'appraise' | 'regex' | 'starter' | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [detectNote, setDetectNote] = useState<string>('');
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -61,13 +63,16 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
 
   const finish = (applyChoice = false) => {
     if (applyChoice) {
-      if (selectedStart === 'starter' && beginnerStarter && !store.activePublicShare) {
+      if (selectedStart === 'appraise') {
+        store.setReforgeSubTab('appraise');
+        store.setActiveView('reforge');
+      } else if (selectedStart === 'regex') {
+        store.setActiveView('regex');
+      } else if (selectedStart === 'starter' && beginnerStarter && !store.activePublicShare) {
         if (store.isDemoDataActive) store.clearDemoData();
         store.applyBuildPreset(beginnerStarter.id);
         store.setBuildSubTab('tree');
         store.setActiveView('build');
-      } else if (selectedStart === 'cheatsheet') {
-        store.setActiveView('cheatsheet');
       }
     }
     markOnboardingDone();
@@ -157,9 +162,11 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
           {step === 1 && (
             <>
               <div>
-                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>가장 먼저 무엇을 해볼까요?</h3>
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                  복잡한 설정 없이 링크 하나 붙여넣거나 파일 하나 끌어다 놓는 것만으로 바로 시작할 수 있습니다.
+                <h3 style={{ margin: '0 0 6px', fontSize: 'calc(16px * var(--font-scale, 1))' }}>
+                  어려운 설정 없이, 지금 필요한 것부터 바로 시작하세요
+                </h3>
+                <p style={{ margin: 0, fontSize: 'calc(13px * var(--font-scale, 1))', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  별도 프로그램 설치나 회원가입 없이 아래 3가지 중 하나만 눌러도 바로 PoE 2 도우미를 쓸 수 있습니다.
                 </p>
               </div>
               <div className="onboarding-choice-grid">
@@ -172,38 +179,56 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   }}
                 >
                   <Upload size={20} style={{ color: 'var(--gold)' }} />
-                  <strong>해외 빌드 링크 · .build 파일 넣기</strong>
+                  <strong>1. 유튜브·해외 빌드 링크 그대로 가져오기</strong>
                   <span>
                     {isDesktop
-                      ? 'Mobalytics / Maxroll / poe.ninja / pobb.in 주소나 내 .build 파일을 바로 불러옵니다.'
-                      : '내 .build · .filter 파일, PoB2 코드, 가이드 복사 본문(Ctrl+A)을 바로 불러옵니다.'}
+                      ? '유튜브 설명란·해외 공략 주소나 .build 파일을 그대로 붙여넣으면 패시브·스킬·장비 순서를 한글로 정리해 줍니다.'
+                      : '내 .build 파일이나 해외 공략 페이지 본문(Ctrl+A 복사)을 붙여넣으면 한글 빌드 가이드로 자동 정리해 줍니다.'}
                   </span>
                 </button>
                 <button
                   type="button"
+                  aria-pressed={selectedStart === 'appraise'}
+                  className={`sub-card onboarding-choice ${selectedStart === 'appraise' ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    setSelectedStart('appraise');
+                    setStep(2);
+                  }}
+                >
+                  <Hammer size={20} style={{ color: 'var(--jade)' }} />
+                  <strong>2. 인게임 템 Ctrl+C 감정 · 시세 확인</strong>
+                  <span>
+                    게임에서 아이템 위에 마우스를 올리고 Ctrl+C 복사 후 붙여넣으면 내 빌드 업그레이드 여부와 적정 시세를 바로 알려줍니다.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedStart === 'regex'}
+                  className={`sub-card onboarding-choice ${selectedStart === 'regex' ? 'is-selected' : ''}`}
+                  onClick={() => {
+                    setSelectedStart('regex');
+                    setStep(2);
+                  }}
+                >
+                  <Filter size={20} style={{ color: 'var(--steel)' }} />
+                  <strong>3. 1클릭 아이템 필터 · 창고 검색어 만들기</strong>
+                  <span>
+                    초보도 1클릭으로 1.0 아이템 필터(.filter)를 내려받고, 상인·창고·지도 검색어를 한글로 바로 복사할 수 있습니다.
+                  </span>
+                </button>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${selectedStart === 'starter' ? 'btn-gold-outline' : 'btn-ghost'}`}
                   aria-pressed={selectedStart === 'starter'}
-                  className={`sub-card onboarding-choice ${selectedStart === 'starter' ? 'is-selected' : ''}`}
                   onClick={() => {
                     setSelectedStart('starter');
                     setStep(2);
                   }}
                 >
-                  <Sparkles size={20} style={{ color: 'var(--jade)' }} />
-                  <strong>1.0 추천 스타터로 시작</strong>
-                  <span>초보 친화적인 1.0 추천 스타터를 골라두고 마지막에 [시작하기]를 누르면 바로 적용합니다.</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={selectedStart === 'cheatsheet'}
-                  className={`sub-card onboarding-choice ${selectedStart === 'cheatsheet' ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    setSelectedStart('cheatsheet');
-                    setStep(2);
-                  }}
-                >
-                  <Compass size={20} style={{ color: 'var(--steel)' }} />
-                  <strong>치트시트 · 시세 · 감정 먼저 보기</strong>
-                  <span>아이템 가격 감정, 보스 공략, 1~6막 필수 보상부터 가볍게 확인합니다.</span>
+                  <Sparkles size={13} />
+                  아직 정한 빌드가 없다면? 1.0 추천 초보 스타터로 바로 시작하기
                 </button>
               </div>
             </>
@@ -251,15 +276,15 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   </p>
                 </div>
                 <div style={{ display: 'grid', gap: 8 }}>
-                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
                     <strong>① 어디서나 파일 드래그 · Ctrl+V 붙여넣기</strong>
-                    <div style={{ color: 'var(--text-secondary)' }}><code>.build</code> · <code>.filter</code> 파일, PoB2 코드, 또는 해외 가이드 페이지 전체 복사(<code>Ctrl+A → Ctrl+C</code>)를 창에 붙여넣으면 바로 열립니다. (외부 URL 원클릭 불러오기는 데스크톱 앱 또는 파티 서버 로그인 시 지원)</div>
+                    <div style={{ color: 'var(--text-secondary)' }}><code>.build</code> · <code>.filter</code> 파일, 빌드 공유 코드, 또는 해외 공략 페이지 전체 복사(<code>Ctrl+A → Ctrl+C</code>)를 창에 붙여넣으면 바로 열립니다. (외부 URL 원클릭 불러오기는 데스크톱 앱 또는 파티 서버 로그인 시 지원)</div>
                   </div>
-                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
                     <strong>② 게임 아이템 Ctrl+C → 시세·업그레이드 즉시 확인</strong>
                     <div style={{ color: 'var(--text-secondary)' }}>게임에서 아이템에 마우스를 올리고 <code>Ctrl+C</code> 복사한 뒤 <strong>감정 · 제작 · 시세</strong> 탭에 붙여넣으세요.</div>
                   </div>
-                  <div className="sub-card" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                  <div className="sub-card" style={{ fontSize: 'calc(12.5px * var(--font-scale, 1))', lineHeight: 1.5 }}>
                     <strong>③ 구역 자동 추적·원클릭 필터 설치는 데스크톱 앱</strong>
                     <div style={{ color: 'var(--text-secondary)' }}>데스크톱 앱(Windows/macOS)을 설치하면 게임 구역 자동 연동과 PoE 2 폴더 직접 저장까지 지원됩니다.</div>
                   </div>
@@ -271,8 +296,8 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
           {step === 3 && (
             <>
               <div>
-                <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>원하는 화면 복잡도를 골라 주세요</h3>
-                <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                <h3 style={{ margin: '0 0 6px', fontSize: 'calc(16px * var(--font-scale, 1))' }}>원하는 화면 복잡도를 골라 주세요</h3>
+                <p style={{ margin: 0, fontSize: 'calc(13px * var(--font-scale, 1))', color: 'var(--text-secondary)' }}>
                   언제든 화면 오른쪽 위의 <strong>[간편 / 전문가]</strong> 버튼이나 설정에서 바꿀 수 있습니다. 처음이라면 <strong>간편 모드</strong>를 추천합니다.
                 </p>
               </div>
@@ -285,7 +310,7 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                 >
                   <Sparkles size={18} style={{ color: 'var(--gold)' }} />
                   <strong>간편 모드 (추천)</strong>
-                  <span>복잡한 수식·개발자 옵션·중복 패널을 숨기고 꼭 필요한 핵심 기능만 깔끔하게 보여줍니다.</span>
+                  <span>복잡한 계산표·개발자 옵션·중복 패널을 숨기고, 빌드 따라가기·아이템 감정·필터 같은 핵심 기능만 깔끔하게 보여줍니다.</span>
                 </button>
                 <button
                   type="button"
@@ -294,8 +319,8 @@ export function OnboardingModal({ store, open, onClose, onOpenImport }: Onboardi
                   onClick={() => store.updateDisplayPrefs({ uiMode: 'expert' })}
                 >
                   <Layers size={18} style={{ color: 'var(--steel)' }} />
-                  <strong>전문가 모드 (PoB2 상세)</strong>
-                  <span>PoB2 상세 수식표, 고급 제작 시뮬레이터, 필터 규칙 코드 편집 등 모든 도구를 표시합니다.</span>
+                  <strong>전문가 모드 (상세 분석)</strong>
+                  <span>상세 데미지 계산식, 고급 제작 확률 시뮬레이터, 필터 규칙 코드 편집 등 모든 세부 분석 도구를 표시합니다.</span>
                 </button>
               </div>
             </>

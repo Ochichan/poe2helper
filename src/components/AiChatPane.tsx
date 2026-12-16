@@ -73,7 +73,7 @@ const QUICK_PROMPTS: Array<{ id: string; icon: LucideIcon; titleKo: string; desc
     icon: Activity,
     titleKo: '사망 기록 분석',
     descKo: '반복되는 위험 요소와 보완 방법 확인',
-    prompt: '최근 사망 로그 원인을 분석하고 취약점 보강용 상점 정규식을 만들어 줘.',
+    prompt: '최근 사망 로그 원인을 분석하고 위험한 경로석 모드 제외 정규식을 만들어 줘.',
   },
   {
     id: 'qp-trade',

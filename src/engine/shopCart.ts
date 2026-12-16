@@ -261,9 +261,12 @@ export function similarListingUrl(listing: ListingCandidate, korean: boolean, ba
       : item?.category === 'shield' ? 'armour.shield' : 'weapon'
     : SLOT_TO_TRADE_CATEGORY[listing.slotId];
   const mods = displayedShopMods(item?.mods.map(mod => mod.text) ?? []);
-  const filters = unique ? [] : (Object.entries(mods) as [ShopStat, number][])
+  const filters = unique ? [] : (Object.entries(mods) as [keyof typeof mods, number][])
     .filter(([, value]) => value > 0)
-    .map(([key, min]) => ({ id: shopStats[key][1], value: { min }, disabled: false }));
+    .map(([key, min]) => {
+      const statKey: ShopStat = key === 'attack' && listing.slotId === 'weapon' ? 'attackLocal' : key;
+      return { id: shopStats[statKey][1], value: { min }, disabled: false };
+    });
   return officialTradeSearchUrl(listing.league, {
     query: {
       status: { option: 'securable' },

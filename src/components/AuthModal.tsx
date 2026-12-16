@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CheckCircle2, Lock, LogOut, RefreshCw, RotateCcw, Server, Trash2, UserPlus, X } from 'lucide-react';
+import { CheckCircle2, Lock, LogOut, Plus, RefreshCw, RotateCcw, Server, Trash2, UserPlus, X } from 'lucide-react';
 import { isUnconfiguredDefaultLocalServer } from '../services/serverReachability';
 import type { AppStore } from '../store/useAppStore';
+import { isImeComposing } from '../utils/ime';
 import { hasPendingAuthImport } from './UniversalImportModal';
 import { useDismiss } from './useDismiss';
 import { useModalFocus } from './useModalFocus';
@@ -22,6 +23,10 @@ export function AuthModal({ store }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [serverSectionOpen, setServerSectionOpen] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingProfile, setDeletingProfile] = useState(false);
   const modalRef = useRef<HTMLDivElement | null>(null);
 
   useDismiss(store.authModalOpen, () => store.setAuthModalOpen(false), null);
@@ -34,6 +39,8 @@ export function AuthModal({ store }: AuthModalProps) {
       setServerSectionOpen(unconfigured || /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(store.serverUrl.trim()));
       setError(null);
       setPassword('');
+      setNewProfileName('');
+      setConfirmDeleteId(null);
     }
   }, [store.authModalOpen, store.serverUrl, store.isDesktop]);
 
@@ -61,9 +68,9 @@ export function AuthModal({ store }: AuthModalProps) {
       <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--gold-bright)' }}>
         로그인 전 로컬 백업이 보관되어 있습니다
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+      <div style={{ fontSize: 'calc(12px * var(--font-scale, 1))', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
         {backupMeta.buildName} · 보관함 {backupMeta.savedBuildCount}개
-        {backupMeta.mapRunCount > 0 ? ` · 맵 런 ${backupMeta.mapRunCount}건` : ''}
+        {backupMeta.mapRunCount > 0 ? ` · 지도 파밍 기록 ${backupMeta.mapRunCount}건` : ''}
         {backupSavedLabel ? ` (${backupSavedLabel})` : ''}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -101,6 +108,34 @@ export function AuthModal({ store }: AuthModalProps) {
       setReconnecting(false);
     }
   };
+
+  const handleCreateProfile = async () => {
+    const trimmed = newProfileName.trim();
+    if (!trimmed || creatingProfile) return;
+    setCreatingProfile(true);
+    try {
+      const ok = await store.createNewDataset(trimmed);
+      if (ok) {
+        setNewProfileName('');
+        setConfirmDeleteId(null);
+      }
+    } finally {
+      setCreatingProfile(false);
+    }
+  };
+
+  const handleConfirmDeleteProfile = async (datasetId: string) => {
+    if (deletingProfile) return;
+    setDeletingProfile(true);
+    try {
+      const ok = await store.deleteDataset(datasetId);
+      if (ok) setConfirmDeleteId(null);
+    } finally {
+      setDeletingProfile(false);
+    }
+  };
+
+  const activeDataset = store.datasets.find((d) => d.id === store.activeDatasetId) ?? store.datasets[0] ?? null;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,21 +215,113 @@ export function AuthModal({ store }: AuthModalProps) {
               </div>
             </div>
             {store.datasets.length > 0 && (
-              <label className="calc-field">
-                활성 프로필 전환
-                <select
-                  className="select"
-                  aria-label="계정 프로필 전환"
-                  value={store.activeDatasetId}
-                  onChange={(e) => store.switchDataset(e.target.value)}
-                >
-                  {store.datasets.map((ds) => (
-                    <option key={ds.id} value={ds.id}>
-                      프로필: {ds.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="sub-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label className="calc-field">
+                  활성 프로필 전환
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      className="select"
+                      style={{ flex: '1 1 180px' }}
+                      aria-label="계정 프로필 전환"
+                      value={store.activeDatasetId}
+                      disabled={deletingProfile}
+                      onChange={(e) => {
+                        setConfirmDeleteId(null);
+                        store.switchDataset(e.target.value);
+                      }}
+                    >
+                      {store.datasets.map((ds) => (
+                        <option key={ds.id} value={ds.id}>
+                          프로필: {ds.name}
+                        </option>
+                      ))}
+                    </select>
+                    {store.datasets.length > 1 && activeDataset && confirmDeleteId !== activeDataset.id && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-crimson-outline"
+                        disabled={deletingProfile || creatingProfile}
+                        onClick={() => setConfirmDeleteId(activeDataset.id)}
+                      >
+                        <Trash2 size={12} />
+                        삭제
+                      </button>
+                    )}
+                  </div>
+                </label>
+
+                {store.datasets.length > 1 && activeDataset && confirmDeleteId === activeDataset.id && (
+                  <div
+                    role="alert"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      border: '1px solid var(--crimson-border)',
+                      background: 'var(--crimson-dim)',
+                      fontSize: 'calc(12px * var(--font-scale, 1))',
+                      color: '#ffd3d3',
+                    }}
+                  >
+                    <span>
+                      <strong>&ldquo;{activeDataset.name}&rdquo;</strong> 프로필을 서버에서 영구 삭제할까요?
+                    </span>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        disabled={deletingProfile}
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        취소
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        disabled={deletingProfile}
+                        onClick={() => void handleConfirmDeleteProfile(activeDataset.id)}
+                      >
+                        <Trash2 size={12} />
+                        {deletingProfile ? '삭제 중…' : '정말 삭제'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 'calc(12px * var(--font-scale, 1))', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    새 프로필 만들기
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <input
+                      className="input"
+                      style={{ flex: '1 1 180px' }}
+                      placeholder="예: 2호기 쉐도우 침투자"
+                      aria-label="새 프로필 이름"
+                      value={newProfileName}
+                      disabled={creatingProfile || deletingProfile}
+                      onChange={(e) => setNewProfileName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !isImeComposing(e)) {
+                          e.preventDefault();
+                          void handleCreateProfile();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={creatingProfile || deletingProfile || !newProfileName.trim()}
+                      onClick={() => void handleCreateProfile()}
+                    >
+                      <Plus size={12} />
+                      {creatingProfile ? '생성 중…' : '새 프로필 만들기'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
             {preLoginBackupBanner}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

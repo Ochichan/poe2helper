@@ -153,22 +153,22 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
   if (browse) {
     const candidates = affordableUniques(effectiveMarket, store.selectedLeague, browse.category, budgetEx, korean, nowMs);
     return (
-      <section className="panel" aria-label="예산 내 고유 장비">
-        <div className="panel-header">
+      <section className="panel" aria-label="예산 내 고유 장비" style={{ minWidth: 0, maxWidth: '100%' }}>
+        <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <h2 className="panel-title">{GEAR_SLOT_LABELS_KO[browse.slot]} · 예산 내 고유 장비</h2>
           <button type="button" className="btn btn-sm" disabled={refreshing} onClick={() => void refreshPrices(true)}>
             {refreshing ? '조회 중…' : '고유 시세 새로고침'}
           </button>
         </div>
-        <div className="panel-body shop-stack">
+        <div className="panel-body shop-stack" style={{ minWidth: 0 }}>
           <small>{marketNotice || (result.marketFresh
             ? `${result.marketSource} · ${new Date(result.marketUpdatedAt!).toLocaleString('ko-KR')} 조회`
             : '현재 리그의 고유 장비 참고가를 조회합니다.')}</small>
           {candidates.length ? <>
             <small>부위와 예산으로 추린 참고가 순서입니다. 개별 판매자의 옵션과 재고는 공홈에서 확인하세요.</small>
             <div className="flat-list">
-              {candidates.slice(0, 5).map(item => <div key={item.english} className="flat-list-row">
-                <strong>{item.name}</strong>
+              {candidates.slice(0, 5).map(item => <div key={item.english} className="flat-list-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <strong style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{item.name}</strong>
                 <button className="btn btn-sm" onClick={() => void openTrade(item.url)}>{item.price} Ex · 공홈 검색</button>
               </div>)}
             </div>
@@ -179,15 +179,15 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
   }
 
   return (
-    <section className="panel" aria-label="AI 상점 가이드 쇼핑 목록">
-      <div className="panel-header">
-        <div>
+    <section className="panel" aria-label="AI 상점 가이드 쇼핑 목록" style={{ minWidth: 0, maxWidth: '100%' }}>
+      <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ minWidth: 0 }}>
           <h2 className="panel-title">AI 상점 가이드 · 쇼핑 목록</h2>
           <span className="panel-hint">
             {result.guideName} · Lv.{result.level} · {result.league}
           </span>
         </div>
-        <div className="page-actions">
+        <div className="page-actions" style={{ flexWrap: 'wrap', maxWidth: '100%' }}>
           <button type="button" className="btn btn-sm" onClick={() => {
             store.setActiveView('build');
             store.setBuildSubTab('guide');
@@ -199,8 +199,8 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
           </button>
         </div>
       </div>
-      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="inline-summary">
+      <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+        <div className="inline-summary" style={{ flexWrap: 'wrap' }}>
           <span>예산 <strong className="num">{budgetEx === null ? '미설정' : `${budgetEx.toLocaleString()} Ex`}</strong></span>
           {budgetEx !== null && <>
             <span className="inline-dot" />
@@ -223,8 +223,8 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
         ) : (
           <div className="flat-list">
             {result.items.map((item) => (
-              <div className="flat-list-row" key={item.id}>
-                <div style={{ minWidth: 0 }}>
+              <div className="flat-list-row" key={item.id} style={{ flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ minWidth: 0, flex: '1 1 200px', overflowWrap: 'anywhere' }}>
                   <div className="cell-strong">
                     <span className="meta-chip num">{item.priority}</span>{' '}
                     {item.slotKo} · {item.targetName}
@@ -241,12 +241,12 @@ export function ShopGuide({ store, budgetEx, korean, browse, active = true }: Sh
                     {item.affordability !== 'unknown' && <span className="meta-chip">{item.priorityReasonKo}</span>}
                   </div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flex: '0 1 auto', maxWidth: '100%', minWidth: 0 }}>
                   {item.tradeUrlKr || item.tradeUrlGlobal
-                    ? <div style={{ display: 'flex', gap: 5 }}>{tradeButtons(item.tradeUrlKr, item.tradeUrlGlobal)}</div>
+                    ? <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: '100%' }}>{tradeButtons(item.tradeUrlKr, item.tradeUrlGlobal)}</div>
                     : <span className="panel-hint">슬롯 미확정 · 검색 생략</span>}
                   {item.cheaperTradeUrlKr && item.cheaperTradeUrlGlobal && (
-                    <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: '100%' }}>
                       {tradeButtons(item.cheaperTradeUrlKr, item.cheaperTradeUrlGlobal, '동일 슬롯 예산 매물')}
                     </div>
                   )}

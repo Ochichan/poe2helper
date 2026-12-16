@@ -334,7 +334,10 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                 {precisePlayer ? (
                   <>
                     {(() => {
-                      const dps = headlineDps(precisePlayer, preciseMinion);
+                      const dps = headlineDps(
+                        precisePlayer,
+                        preciseOutputs?.mainSkill?.isMinion ? preciseMinion : null,
+                      );
                       const minEle = Math.min(
                         pobNum(precisePlayer, 'FireResist') ?? 0,
                         pobNum(precisePlayer, 'ColdResist') ?? 0,
@@ -346,7 +349,7 @@ export function AiCoachView({ store, onJumpToTreeNode }: AiCoachViewProps) {
                             <span className="kpi-label">PoB2 {dps.labelKo}</span>
                             <span className="kpi-value gold num">{fmtCompact(dps.value)}</span>
                           </div>
-                          <div className="ai-live-kpi">
+                          <div className="ai-live-kpi" title="실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">
                             <span className="kpi-label">유효 체력 (EHP)</span>
                             <span className="kpi-value jade num">{fmtCompact(pobNum(precisePlayer, 'TotalEHP'))}</span>
                           </div>

@@ -9,14 +9,18 @@ export function shopIntent(text: string) {
   if (!budget && /(?:어떻게|방법|사용법|뭐야|무엇|알려|설명)/.test(text)) return null;
   if (!/쇼핑|상점|구매|장비\s*(?:교체|바꿔|바꾸|맞춰)|뭘\s*사/.test(text)
     && !(budget && /장비|거래소|업그레이드|무기|보조|투구|갑옷|장갑|장화|신발|목걸이|반지|허리띠|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴|맞춰|바꿔|교체|사려|사고|뭐\s*사|사야|사지|살까|장만/.test(text))) return null;
-  const floor = text.match(/(?:원소\s*)?저항\s*(?:최소|유지|은|을)?\s*(\d+)\s*%/);
-  const goal = /생존|방어|덜\s*죽|ehp/i.test(text) ? 'ehp' : /딜|공격|화력|보스|dps/i.test(text) ? 'dps' : 'balanced';
+  const chaosFloor = text.match(/카오스\s*저항\s*(?:최소|유지|은|을)?\s*(-?\d+)\s*%/);
+  const floor = text.match(/(?<!카오스\s*)(?:원소\s*)?저항\s*(?:최소|유지|은|을)?\s*(\d+)\s*%/);
+  const goal = /생존|방어(?!구)|덜\s*죽|ehp/i.test(text) ? 'ehp' : /딜|공격|화력|보스|dps/i.test(text) ? 'dps' : 'balanced';
   const slot = Object.entries(GEAR_SLOT_LABELS_KO).find(([, name]) => text.includes(name))?.[0]
     ?? (/(?:무기|활|석궁|마법봉|지팡이|단검|육척봉|셉터|철퇴)/.test(text) ? 'weapon' : text.includes('신발') ? 'boots' : text.includes('반지') ? 'ring_1' : undefined);
   return {
     amount: budget ? Number(budget[1].replaceAll(',', '')) : undefined,
     currency: budget && /^(?:div|디바|딥|신성)/i.test(budget[2]) ? 'Div' : 'Ex',
-    objective: goal, slot, minEleResPct: floor ? Number(floor[1]) : undefined,
+    objective: goal,
+    slot,
+    minEleResPct: floor ? Number(floor[1]) : undefined,
+    minChaosResPct: chaosFloor ? Number(chaosFloor[1]) : undefined,
   };
 }
 

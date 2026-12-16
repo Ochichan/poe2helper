@@ -3,7 +3,12 @@ import { useAgentControl } from './agent/useAgentControl';
 import { CraftWorkbenchProvider } from './store/craftWorkbench';
 import { AppShell } from './components/AppShell';
 import { useAppStore } from './store/useAppStore';
-import { loadAppShortcutConfig, matchFocusShortcutAction } from './services/appShortcutManager';
+import {
+  APP_SHORTCUTS_CHANGED_EVENT,
+  loadAppShortcutConfig,
+  matchFocusShortcutAction,
+  type AppShortcutConfig,
+} from './services/appShortcutManager';
 import { isImeComposing } from './utils/ime';
 
 const AiCoachView = lazy(() => import('./views/AiCoachView').then((m) => ({ default: m.AiCoachView })));
@@ -58,14 +63,24 @@ function Workspace() {
 
   // Opt-in focus-only shortcuts (default OFF, zero clipboard read, zero game input — GGG ToS 3.30.0).
   useEffect(() => {
+    let cachedCfg: AppShortcutConfig = loadAppShortcutConfig();
+    const onShortcutsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<AppShortcutConfig | undefined>).detail;
+      cachedCfg = detail && typeof detail === 'object' ? detail : loadAppShortcutConfig();
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === null || ev.key === 'wl.shortcuts.focusOnly.v1') {
+        cachedCfg = loadAppShortcutConfig();
+      }
+    };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented || isImeComposing(ev) || ev.repeat) return;
+      if (!cachedCfg.enabled) return;
       const target = ev.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) return;
-      const cfg = loadAppShortcutConfig();
-      const action = matchFocusShortcutAction(cfg, ev);
+      const action = matchFocusShortcutAction(cachedCfg, ev);
       if (!action) return;
       const currentStore = storeRef.current;
       if (action === 'toggle_compact_hud' && !currentStore.isDesktop) return;
@@ -85,8 +100,14 @@ function Workspace() {
         currentStore.setCampaignSubTab('atlas');
       }
     };
+    window.addEventListener(APP_SHORTCUTS_CHANGED_EVENT, onShortcutsChanged);
+    window.addEventListener('storage', onStorage);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener(APP_SHORTCUTS_CHANGED_EVENT, onShortcutsChanged);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const handleJumpToTreeNode = (id: string) =>

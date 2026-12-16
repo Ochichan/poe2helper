@@ -6,6 +6,7 @@
  */
 import type { GearSlotId, Pob2BuildState, Pob2CalcReport } from '../types/pob2';
 import type { PobOutputs } from '../types/pobPrecise';
+import { inferSlotTradeCategory } from './shopPlan';
 
 export interface TradeStatWeightTerm {
   statId: string;
@@ -55,6 +56,9 @@ const STAT_IDS = {
   allSpellLvl: 'explicit.stat_124131830',
   allProjLvl: 'explicit.stat_1202301673',
   allMeleeLvl: 'explicit.stat_9187492',
+  allMinionLvl: 'explicit.stat_2162097452',
+  minionDmg: 'explicit.stat_1589917703',
+  minionSpeed: 'explicit.stat_3091578504',
 } as const;
 
 export function buildPob2WeightedTradeQuery(input: {
@@ -77,18 +81,40 @@ export function buildPob2WeightedTradeQuery(input: {
   const chaosRes = typeof p?.ChaosResist === 'number' ? p.ChaosResist : report?.chaosResPct ?? 0;
   const esFocus = es >= life * 0.7;
 
-  const skillText = state.skills
-    .filter((s) => s.enabled !== false)
-    .map((s) => `${s.nameKo} ${s.activeSkillId}`)
+  const skillText = [
+    report?.activeSkill?.name ?? '',
+    report?.activeSkill?.nameKo ?? '',
+    report?.activeSkill?.tagString ?? '',
+    ...(report?.activeSkill?.tags ?? []),
+    ...state.skills
+      .filter((s) => s.enabled !== false)
+      .map((s) => `${s.nameKo} ${s.activeSkillId}`),
+  ]
     .join(' ')
     .toLowerCase();
-  const isSpell = /spark|arc|fireball|comet|frost|essence|spell|주문|번개|화염|냉기/.test(skillText) && !/arrow|shot|bow|화살/.test(skillText);
-  const isProj = /arrow|shot|bow|crossbow|spear|활|석궁|화살|투사체/.test(skillText);
+  const isMinion = Boolean(
+    preciseOutputs?.mainSkill?.isMinion ||
+      report?.activeSkill?.tags?.some((t) => t.toLowerCase() === 'minion') ||
+      /\bminion\b|skeleton|skeletal|zombie|spectre|arsonist|reaver|raging\s*spirit|소환수|해골|스켈레톤|좀비|망령|사냥개/.test(skillText),
+  );
+  const isAttackExcludedFromSpell = /arrow|shot|bow|spear|crossbow|grenade|화살|창|석궁|활|수류탄/.test(skillText);
+  const isSpell =
+    !isMinion &&
+    report?.activeSkill?.isAttack !== true &&
+    /spark|arc|fireball|comet|frost|essence|spell|주문|번개|화염|냉기/.test(skillText) &&
+    !isAttackExcludedFromSpell;
+  const isProj = /arrow|shot|bow|crossbow|spear|grenade|활|석궁|화살|투사체|창|수류탄/.test(skillText);
+  const category = slotId === 'offhand' ? inferSlotTradeCategory('offhand', state) : SLOT_TO_TRADE_CATEGORY[slotId];
 
   const weights: TradeStatWeightTerm[] = [];
 
   if (slotId === 'weapon') {
-    if (isSpell) {
+    if (isMinion) {
+      weights.push({ statId: STAT_IDS.allMinionLvl, labelKo: '+소환수 스킬 레벨', weight: 40 });
+      weights.push({ statId: STAT_IDS.minionDmg, labelKo: '소환수 피해 %', weight: 1.2 });
+      weights.push({ statId: STAT_IDS.minionSpeed, labelKo: '소환수 공격/시전 속도 %', weight: 2.5 });
+      weights.push({ statId: STAT_IDS.spirit, labelKo: '정신력 +', weight: 2.0 });
+    } else if (isSpell) {
       weights.push({ statId: STAT_IDS.allSpellLvl, labelKo: '+주문 스킬 레벨', weight: 40 });
       weights.push({ statId: STAT_IDS.spellDmg, labelKo: '주문 피해 %', weight: 1.0 });
       weights.push({ statId: STAT_IDS.castSpeed, labelKo: '시전 속도 %', weight: 2.5 });
@@ -154,7 +180,7 @@ export function buildPob2WeightedTradeQuery(input: {
       filters: {
         type_filters: {
           filters: {
-            category: { option: SLOT_TO_TRADE_CATEGORY[slotId] },
+            category: { option: category },
           },
         },
         trade_filters: {

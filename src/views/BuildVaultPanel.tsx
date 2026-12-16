@@ -168,9 +168,33 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
         }
         return;
       }
-      const fetchedKind = classifyDroppedOrPastedInput({ text: resolved.codeText }).kind;
-      if (fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json') {
-        const derivedName = deriveFileNameFromUrl(targetInput);
+      const fetchedClassified = classifyDroppedOrPastedInput({ text: resolved.codeText });
+      const fetchedKind = fetchedClassified.kind;
+      const shouldReroute =
+        fetchedKind === 'official_build' ||
+        fetchedKind === 'loot_filter' ||
+        fetchedKind === 'official_character_json' ||
+        fetchedKind === 'guide_text' ||
+        fetchedKind === 'maxroll_planner_url' ||
+        fetchedKind === 'external_guide_url' ||
+        (fetchedKind === 'pobb_or_share_url' &&
+          Boolean(fetchedClassified.extractedUrl) &&
+          fetchedClassified.extractedUrl !== targetInput);
+      if (shouldReroute) {
+        const rawDerived = deriveFileNameFromUrl(targetInput);
+        const derivedExt = rawDerived?.includes('.') ? rawDerived.toLowerCase().split('.').pop() ?? '' : '';
+        const conflictingExt =
+          derivedExt === 'pob' ||
+          derivedExt === 'xml' ||
+          derivedExt === 'wlp2' ||
+          (derivedExt === 'filter' && fetchedKind !== 'loot_filter') ||
+          (derivedExt === 'build' && fetchedKind !== 'official_build');
+        const derivedName =
+          fetchedKind === 'official_build' || fetchedKind === 'loot_filter' || fetchedKind === 'official_character_json'
+            ? conflictingExt
+              ? undefined
+              : rawDerived
+            : undefined;
         const outcome = await universalImporter.runImport(resolved.codeText, derivedName);
         if (outcome.ok) {
           setUniversalCodeDraft('');
@@ -211,6 +235,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       const warnings = res.warnings ?? [];
       const draft = await reviewBuild(fmtLabel, res.state, warnings, bundle);
       requestReview(draft.review, () => {
+        if (!store.canCreateBuildInVault()) {
+          store.pushToast(
+            'crimson',
+            '빌드 보관함 가득 참',
+            '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.',
+          );
+          return;
+        }
         if (store.isDemoDataActive) store.clearDemoData();
         if (!store.createBlankBuildInVault(draft.state.buildName, draft.state)) return;
         setUniversalCodeDraft('');
@@ -248,6 +280,14 @@ export function BuildVaultPanel({ store }: BuildVaultPanelProps) {
       const result = await importOfficialCharacterJson(rawText, targetBundle);
       const draft = await reviewBuild('공식 캐릭터 파일', result.state, [...result.warnings, ...result.limitations], targetBundle);
       requestReview(draft.review, () => {
+        if (!store.canCreateBuildInVault()) {
+          store.pushToast(
+            'crimson',
+            '빌드 보관함 가득 참',
+            '빌드 보관함(최대 50개)이 가득 차서 새 빌드를 저장하지 못했습니다. 기존 빌드를 정리한 뒤 다시 시도해 주세요.',
+          );
+          return;
+        }
         if (store.isDemoDataActive) store.clearDemoData();
         if (!store.createBlankBuildInVault(result.source.name, draft.state)) return;
         setCharacterImportReport({ fileName: file.name, warnings: result.warnings, limitations: result.limitations });

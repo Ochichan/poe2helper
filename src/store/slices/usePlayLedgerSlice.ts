@@ -146,6 +146,10 @@ export function usePlayLedgerSlice({
       cloudReplacedMapRunsRef.current = true;
       mapRunsMutatedRef.current = true;
       deletedMapRunIdsRef.current.clear();
+    } else {
+      for (const run of runs) {
+        deletedMapRunIdsRef.current.delete(run.id);
+      }
     }
     setMapRuns(runs);
   }, []);
@@ -161,12 +165,19 @@ export function usePlayLedgerSlice({
         return;
       }
       try {
+        const wasIdbBefore = getLocalVault().kind === 'indexeddb';
         const vaultRuns = await loadMapRunsFromVault();
         if (cancelled || cloudReplacedMapRunsRef.current || isDemoDataActiveRef.current) {
           return;
         }
+        // Only latch vaultBootDoneRef when the boot read actually ran against real IndexedDB.
+        if (!wasIdbBefore || getLocalVault().kind !== 'indexeddb') {
+          return;
+        }
         vaultBootDoneRef.current = true;
         if (vaultRuns.length === 0) return;
+        // Invalidate any stale pre-hydration persist op queued behind boot hydration before React commits.
+        persistSeqRef.current += 1;
         setMapRuns((prev) => {
           const byId = new Map<string, MapRunRecord>();
           for (const run of vaultRuns) {
@@ -178,10 +189,7 @@ export function usePlayLedgerSlice({
           );
         });
       } catch {
-        if (!cancelled && !isDemoDataActiveRef.current) {
-          vaultBootDoneRef.current = true;
-        }
-        // IndexedDB unavailable (private mode/SSR): keep localStorage runs.
+        // IndexedDB unavailable or errored: leave vaultBootDoneRef false so a later recovery never prunes real runs.
       }
     });
     return () => {
@@ -196,30 +204,36 @@ export function usePlayLedgerSlice({
       return;
     }
     const seq = ++persistSeqRef.current;
+    // Capture pruning permission at schedule time so a pre-hydration op never prunes newly hydrated IDB runs.
+    const canPruneAtSchedule = vaultBootDoneRef.current || cloudReplacedMapRunsRef.current;
     let cancelled = false;
     const snapshotRuns = mapRuns;
     void enqueueVaultOp(async () => {
       if (cancelled || seq !== persistSeqRef.current || isDemoDataActiveRef.current) return;
       try {
         const vault = getLocalVault();
+        const isRealIdb = vault.kind === 'indexeddb';
         const liveRuns = snapshotRuns.filter((run) => !deletedMapRunIdsRef.current.has(run.id));
         if (liveRuns.length === 0) {
-          if (vaultBootDoneRef.current || cloudReplacedMapRunsRef.current) {
+          if (canPruneAtSchedule && isRealIdb) {
             await vault.clear('map_runs');
-          } else if (deletedMapRunIdsRef.current.size > 0) {
+          } else if (isRealIdb && deletedMapRunIdsRef.current.size > 0) {
             for (const deletedId of deletedMapRunIdsRef.current) {
               await vault.delete('map_runs', deletedId);
             }
           }
           return;
         }
-        const existing = await vault.getAll<MapRunRecord>('map_runs');
-        if (cancelled || seq !== persistSeqRef.current || isDemoDataActiveRef.current) return;
-        const currentIds = new Set(liveRuns.map((run) => run.id));
-        const shouldPruneMissing = vaultBootDoneRef.current || cloudReplacedMapRunsRef.current;
-        for (const entry of existing) {
-          if (!currentIds.has(entry.key) && (shouldPruneMissing || deletedMapRunIdsRef.current.has(entry.key))) {
-            await vault.delete('map_runs', entry.key);
+        if (isRealIdb) {
+          const existing = await vault.getAll<MapRunRecord>('map_runs');
+          if (cancelled || seq !== persistSeqRef.current || isDemoDataActiveRef.current) return;
+          if (getLocalVault().kind === 'indexeddb') {
+            const currentIds = new Set(liveRuns.map((run) => run.id));
+            for (const entry of existing) {
+              if (!currentIds.has(entry.key) && (canPruneAtSchedule || deletedMapRunIdsRef.current.has(entry.key))) {
+                await vault.delete('map_runs', entry.key);
+              }
+            }
           }
         }
         if (cancelled || seq !== persistSeqRef.current || isDemoDataActiveRef.current) return;
@@ -407,9 +421,9 @@ export function usePlayLedgerSlice({
     if (typeof safePatch.deaths === 'number') {
       safePatch.deaths = Number.isFinite(safePatch.deaths) ? Math.max(0, Math.round(safePatch.deaths)) : 0;
     }
-    mapRunsMutatedRef.current = true;
+    if (!isDemoDataActiveRef.current) mapRunsMutatedRef.current = true;
     setMapRuns((previous) => previous.map((run) => (run.id === runId ? { ...run, ...safePatch, id: run.id } : run)));
-  }, []);
+  }, [isDemoDataActiveRef]);
 
   const addManualMapRun = useCallback(
     (zone: string) => {
@@ -432,18 +446,19 @@ export function usePlayLedgerSlice({
         strategyTags: [...mapRunPlanRef.current.strategyTags],
         note: mapRunPlanRef.current.note,
       };
-      mapRunsMutatedRef.current = true;
+      if (!isDemoDataActiveRef.current) mapRunsMutatedRef.current = true;
       setMapRuns((previous) => [run, ...previous]);
       return run.id;
     },
-    [logCharacterRef, selectedLeagueRef],
+    [isDemoDataActiveRef, logCharacterRef, selectedLeagueRef],
   );
 
   const deleteMapRun = useCallback(
     (runId: string) => {
+      setMapRuns((previous) => previous.filter((run) => run.id !== runId));
+      if (isDemoDataActiveRef.current) return;
       deletedMapRunIdsRef.current.add(runId);
       mapRunsMutatedRef.current = true;
-      setMapRuns((previous) => previous.filter((run) => run.id !== runId));
       void enqueueVaultOp(async () => {
         try {
           await deleteMapRunFromVault(runId);
@@ -452,7 +467,7 @@ export function usePlayLedgerSlice({
         }
       });
     },
-    [enqueueVaultOp],
+    [enqueueVaultOp, isDemoDataActiveRef],
   );
 
   const setCheatSheetId = useCallback((id: string) => {

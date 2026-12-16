@@ -21,14 +21,27 @@ const TOOLTIP_BOILERPLATE_EN: readonly string[] = [
   'cannot', 'has', 'have', 'monsters', 'monster', 'rare', 'magic', 'normal', 'unique',
   'rarity', 'area', 'map', 'maps', 'players', 'damage', 'chance', 'found', 'quantity',
   'honour', 'spirit', 'speed', 'resistance', 'resistances', 'skills', 'skill',
-  'to', 'of', 'in', 'the', 'and', 'all', 'for', 'on', 'with', 'are', 'is', 'an', 'at',
+  'waystone', 'waystones', 'rooms', 'room', 'chaos', 'projectile', 'projectiles',
+  'minion', 'minions', 'elemental', 'attack', 'attacks', 'fire', 'cold', 'lightning',
+  'physical', 'cast', 'melee', 'spell', 'spells', 'life', 'mana', 'armour', 'evasion',
+  'shield', 'energy', 'maximum', 'extra', 'additional', 'drop', 'dropped', 'deal', 'deals',
+  'take', 'move', 'movement', 'flask', 'charges', 'pack', 'size', 'gold', 'boss', 'bosses',
+  'attributes', 'curse', 'prices', 'choice', 'start', 'complete', 'avoid', 'double',
+  'destroyed', 'zero', 'sockets', 'quality', 'key', 'keys',
+  'a', 'to', 'of', 'in', 'the', 'and', 'all', 'for', 'on', 'with', 'are', 'is', 'an', 'at', 'as',
 ];
 
 const TOOLTIP_BOILERPLATE_KO: readonly string[] = [
   '아이템', '지도', '은혜', '불가', '몬스터', '증가', '감소', '감폭', '증폭',
-  '회복', '확률', '유물', '희귀', '마법', '일반', '고유', '지역', '플레이어',
+  '회복', '회복량', '확률', '유물', '희귀', '마법', '일반', '고유', '지역', '플레이어',
   '피해', '레벨', '효과', '획득', '속성', '저항', '속도', '스킬', '수량', '추가',
   '명예', '최대', '모든', '정신력', '없음',
+  '경로석', '수', '수 없음', '방', '카오스', '투사체', '소환수', '원소', '공격',
+  '화염', '냉기', '번개', '물리', '시전', '근접', '주문', '생명력', '마나', '방어도',
+  '회피', '에너지', '보호막', '발견', '지대', '보스', '플라스크', '충전', '무리', '규모',
+  '골드', '능력치', '받는', '주는', '및', '이동', '상인', '가격', '시간', '고난',
+  '신성한', '물', '시련', '시작', '완료', '처치', '거리', '선택지', '열쇠', '할', '때',
+  '드러남', '파괴됨', '적용되면', '획득해야',
 ];
 
 const TOOLTIP_BOILERPLATE_EN_SET = new Set(TOOLTIP_BOILERPLATE_EN);
@@ -36,33 +49,50 @@ const TOOLTIP_BOILERPLATE_KO_SET = new Set(TOOLTIP_BOILERPLATE_KO);
 const NEGATION_RE_EN = /\b(?:cannot|less|reduced|zero)\b/i;
 const NEGATION_RE_KO = /불가|없음|감폭|감소/;
 
+function isBoilerplateWord(word: string, lang: 'ko' | 'en'): boolean {
+  if (!word) return true;
+  if (lang === 'en') {
+    if (TOOLTIP_BOILERPLATE_EN_SET.has(word)) return true;
+    return word.length >= 2 && TOOLTIP_BOILERPLATE_EN.some((bp) => bp.length >= 4 && bp.startsWith(word));
+  }
+  if (TOOLTIP_BOILERPLATE_KO_SET.has(word)) return true;
+  const stem = word.replace(/(?:의|에|이|가|을|를|은|는|도|와|과|로|으로)$/, '');
+  if (stem && TOOLTIP_BOILERPLATE_KO_SET.has(stem)) return true;
+  return (
+    (word.length >= 2 && TOOLTIP_BOILERPLATE_KO.some((bp) => bp.length >= 2 && bp.startsWith(word))) ||
+    (stem.length >= 2 && TOOLTIP_BOILERPLATE_KO.some((bp) => bp.length >= 2 && bp.startsWith(stem)))
+  );
+}
+
 function isOnlyBoilerplate(sub: string, lang: 'ko' | 'en'): boolean {
-  const words = sub.split(/\s+/).filter(Boolean);
+  const trimmed = sub.trim();
+  if (!trimmed) return true;
+  if (lang === 'ko' && TOOLTIP_BOILERPLATE_KO_SET.has(trimmed)) return true;
+  const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const set = lang === 'ko' ? TOOLTIP_BOILERPLATE_KO_SET : TOOLTIP_BOILERPLATE_EN_SET;
-  return words.every((word) => {
-    if (set.has(word)) return true;
-    if (lang === 'ko') {
-      const stem = word.replace(/(?:의|에|이|가|을|를|은|는|도|와|과|로|으로)$/, '');
-      if (stem && set.has(stem)) return true;
-    }
-    return false;
-  });
+  return words.every((word) => isBoilerplateWord(word, lang));
 }
 
 function isWordSafeCandidate(target: string, start: number, len: number, lang: 'ko' | 'en'): boolean {
   const sub = target.slice(start, start + len);
+  const end = start + len;
   // Skip leading/trailing spaces, digits, punctuation, or pure numbers.
   if (/^\s|\s$|\d|[%+\-:.,'"\\/]/.test(sub)) return false;
   // Candidate must start on a word boundary inside the curated fallback token.
   if (start > 0 && target[start - 1] !== ' ') return false;
   // Avoid cutting right after a space with a 1-char trailing stub (e.g. "to l", "스킬 레").
   if (/\s\S$/.test(sub)) return false;
+  const targetWordCount = target.split(/\s+/).filter(Boolean).length;
+  const subWordCount = sub.split(/\s+/).filter(Boolean).length;
   if (lang === 'ko') {
-    const end = start + len;
     if (end < target.length && target[end] !== ' ') return false;
     if (!/[가-힣]{3,}/.test(sub.replace(/\s+/g, ''))) return false;
   } else {
+    // Disallow cutting mid-word across spaces: multi-word EN substrings must end on a word boundary.
+    if (subWordCount >= 2 && end < target.length && target[end] !== ' ') return false;
+    if (/\s[a-z]{1,3}$/.test(sub) && end < target.length && target[end] !== ' ') return false;
+    // Never strip a multi-word EN curated token down to a single word (e.g. "waystone drop" -> "drop", "to spirit" -> "spirit").
+    if (targetWordCount >= 2 && subWordCount < 2) return false;
     if (!/[a-z]{3,}/.test(sub.replace(/\s+/g, ''))) return false;
   }
   return true;
@@ -277,7 +307,7 @@ export function importExternalRegex(raw: string, mode: RegexMode): ImportedRegex
       const candidates = modeOptions.filter((o) => o.kind === targetKind);
       const exactMatch = candidates.find((o) => {
         const tok = defaultTokenOf(o, detectedLang).toLowerCase();
-        return tok === part.toLowerCase() || tok.split('|').includes(part.toLowerCase());
+        return tok === part.toLowerCase() || splitTopLevelPipes(tok).includes(part.toLowerCase());
       });
 
       if (exactMatch) {
@@ -285,9 +315,11 @@ export function importExternalRegex(raw: string, mode: RegexMode): ImportedRegex
         continue;
       }
 
-      const sampleMatches = partRe
-        ? candidates.filter((o) => partRe!.test(sampleTextOf(o, detectedLang)))
-        : [];
+      const isGenericBoilerplatePart = !REGEX_META_RE.test(part) && isOnlyBoilerplate(part.toLowerCase(), detectedLang);
+      const sampleMatches =
+        partRe && !isGenericBoilerplatePart
+          ? candidates.filter((o) => partRe!.test(sampleTextOf(o, detectedLang)))
+          : [];
       if (sampleMatches.length === 1) {
         matchedOptionIds.add(sampleMatches[0].id);
       } else if (sampleMatches.length > 1 && sampleMatches.length <= 3) {

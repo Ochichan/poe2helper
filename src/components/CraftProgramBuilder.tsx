@@ -254,9 +254,15 @@ export function CraftProgramBuilder({ db, baseId, ilvl, targetModIds, prices, on
     [targetModIds, calibrationCheck],
   );
 
-  // Clear stale simulation results whenever program, trials, prices, or calibration inputs change.
+  // Abort any in-flight simulation and clear stale results whenever program, trials, prices, or calibration inputs change.
   useEffect(() => {
+    simAbortRef.current?.abort();
+    simAbortRef.current = null;
+    setSimRunning(false);
     setSimResult(null);
+    return () => {
+      simAbortRef.current?.abort();
+    };
   }, [baseId, ilvl, targetKey, presetId, nodesKey, trials, pricesKey, applyCalibration, calibration.calibratedWeight]);
 
   const craftVsBuy = useMemo(

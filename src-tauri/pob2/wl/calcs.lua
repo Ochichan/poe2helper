@@ -362,24 +362,63 @@ function M.statBreakdown(args)
 		error("statBreakdown needs a stat string such as 'Life'", 0)
 	end
 	local stat = args.stat
-	local actor = (args.actor == "minion" and calcsTab.mainEnv and calcsTab.mainEnv.minion) and "minion" or "player"
-	local statList = actor == "minion" and (b.minionDisplayStats or b.displayStats) or b.displayStats
-	local statData
-	for _, s in ipairs(statList) do
-		if s.stat == stat and not s.childStat then
-			statData = s
-			break
+	local actor = "player"
+	if args.actor == "minion" then
+		if not (calcsTab.mainEnv and calcsTab.mainEnv.minion) then
+			return { found = false }
 		end
+		actor = "minion"
 	end
-	if not statData and actor == "minion" then
-		for _, s in ipairs(b.displayStats) do
-			if s.stat == stat and not s.childStat then
-				statData = s
-				break
+	local actorEnv = calcsTab.mainEnv and calcsTab.mainEnv[actor]
+	local skillFlags = actorEnv
+		and actorEnv.mainSkill
+		and actorEnv.mainSkill.activeEffect
+		and actorEnv.mainSkill.activeEffect.statSet
+		and actorEnv.mainSkill.activeEffect.statSet.skillFlags
+	local output = actorEnv and actorEnv.output
+	local function matches_entry(s)
+		if s.flag and not (skillFlags and skillFlags[s.flag]) then
+			return false
+		end
+		if s.condFunc then
+			if not output then
+				return false
+			end
+			local val = output[s.stat]
+			if val == nil then
+				return false
+			end
+			local okCond, passed = pcall(s.condFunc, val, output)
+			if not (okCond and passed) then
+				return false
 			end
 		end
+		return true
+	end
+	local function find_stat(list)
+		local fallback
+		for _, s in ipairs(list or {}) do
+			if s.stat == stat and not s.childStat then
+				if matches_entry(s) then
+					return s
+				end
+				if not fallback then
+					fallback = s
+				end
+			end
+		end
+		return fallback
+	end
+	local statList = actor == "minion" and (b.minionDisplayStats or b.displayStats) or b.displayStats
+	local statData = find_stat(statList)
+	if not statData and actor == "minion" then
+		statData = find_stat(b.displayStats)
 	end
 	local key = statData and b:GetStatBreakdownKey(statData, actor) or stat
+	local modNames = statData and statData.modNames
+	if actor == "minion" and stat == "Speed" and (not modNames or #modNames == 0) then
+		modNames = { "Speed" }
+	end
 	local ignored
 	if statData and statData.ignoredSections then
 		ignored = {}
@@ -390,7 +429,7 @@ function M.statBreakdown(args)
 	local control = b.controls.breakdown
 	local result = { found = false }
 	local ok, err = pcall(function()
-		local display = b:GetSidebarBreakdown(key, statData and statData.modNames, ignored, actor)
+		local display = b:GetSidebarBreakdown(key, modNames, ignored, actor)
 		if build_breakdown(control, display, false, actor) then
 			result = read_breakdown(control, statData and plain(statData.label or stat) or stat)
 			result.found = true

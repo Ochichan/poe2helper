@@ -52,8 +52,11 @@ const KO_TO_EN_CURRENCY_ALIASES: Readonly<Record<string, string>> = {
   '분열의 오브': 'fracturing orb',
   '히네코라의 자물쇠': "hinekora's lock",
   '완벽한 쥬얼러 오브': "perfect jeweller's orb",
+  '완벽한 쥬얼러의 오브': "perfect jeweller's orb",
   '상급 쥬얼러 오브': "greater jeweller's orb",
+  '상급 쥬얼러의 오브': "greater jeweller's orb",
   '하급 쥬얼러 오브': "lesser jeweller's orb",
+  '하급 쥬얼러의 오브': "lesser jeweller's orb",
   '장인의 오브': "artificer's orb",
   '보석공의 프리즘': "gemcutter's prism",
   '유리직공의 방울': "glassblower's bauble",
@@ -61,10 +64,115 @@ const KO_TO_EN_CURRENCY_ALIASES: Readonly<Record<string, string>> = {
   '대장장이의 숫돌': "blacksmith's whetstone",
   '비전술사의 식각기': "arcanist's etcher",
   '증강의 오브': 'orb of augmentation',
+  '확장의 오브': 'orb of augmentation',
   '진화의 오브': 'orb of transmutation',
+  '변화의 오브': 'orb of alteration',
+  '지혜의 두루마리': 'scroll of wisdom',
+  '제왕의 파편': 'regal shard',
+  '엑잘티드 파편': 'exalted shard',
+  '기회의 파편': 'chance shard',
+  '진화의 파편': 'transmutation shard',
   '균열 파편': 'breach splinter',
   '복제 파편': 'simulacrum splinter',
+  '복제된 영토 파편': 'simulacrum splinter',
+  '진홍철': 'crimson iron',
+  '진홍 가죽': 'scarlet hide',
+  '다홍색 가죽': 'scarlet hide',
+  '주홍 금': 'vermilion gold',
+  '주홍빛 골드': 'vermilion gold',
+  '깎아내기 징조': 'omen of whittling',
+  '좌측 고귀의 징조': 'omen of sinistral exaltation',
+  '우측 고귀의 징조': 'omen of dextral exaltation',
+  '좌측 소멸의 징조': 'omen of sinistral annulment',
+  '우측 소멸의 징조': 'omen of dextral annulment',
+  '좌측 말소의 징조': 'omen of sinistral erasure',
+  '우측 말소의 징조': 'omen of dextral erasure',
+  '육신의 에센스': 'essence of the body',
+  '정신의 에센스': 'essence of the mind',
+  '강화의 에센스': 'essence of enhancement',
+  '마모의 에센스': 'essence of abrasion',
+  '화염의 에센스': 'essence of flames',
+  '얼음의 에센스': 'essence of ice',
+  '전기의 에센스': 'essence of electricity',
+  '폐허의 에센스': 'essence of ruin',
+  '전투의 에센스': 'essence of battle',
+  '마술의 에센스': 'essence of sorcery',
+  '가속의 에센스': 'essence of haste',
+  '무한의 에센스': 'essence of the infinite',
+  '발작의 에센스': 'essence of hysteria',
+  '섬망의 에센스': 'essence of delirium',
+  '경악의 에센스': 'essence of horror',
+  '광기의 에센스': 'essence of insanity',
+  '추구의 에센스': 'essence of seeking',
+  '심연의 에센스': 'essence of the abyss',
+  '균열의 에센스': 'essence of the breach',
+  '절연의 에센스': 'essence of insulation',
+  '해동의 에센스': 'essence of thawing',
+  '접지의 에센스': 'essence of grounding',
+  '기민성의 에센스': 'essence of alacrity',
+  '풍요의 에센스': 'essence of opulence',
+  '지휘의 에센스': 'essence of command',
 };
+
+const CANONICAL_EN_DISPLAY: Readonly<Record<string, string>> = {
+  'divine orb': 'Divine Orb',
+  'mirror of kalandra': 'Mirror of Kalandra',
+  'exalted orb': 'Exalted Orb',
+  'chaos orb': 'Chaos Orb',
+  'orb of annulment': 'Orb of Annulment',
+  'orb of chance': 'Orb of Chance',
+  'vaal orb': 'Vaal Orb',
+  'regal orb': 'Regal Orb',
+  'orb of alchemy': 'Orb of Alchemy',
+  'fracturing orb': 'Fracturing Orb',
+  "hinekora's lock": "Hinekora's Lock",
+  "perfect jeweller's orb": "Perfect Jeweller's Orb",
+  "greater jeweller's orb": "Greater Jeweller's Orb",
+  "lesser jeweller's orb": "Lesser Jeweller's Orb",
+  "artificer's orb": "Artificer's Orb",
+  "gemcutter's prism": "Gemcutter's Prism",
+  "glassblower's bauble": "Glassblower's Bauble",
+  "armourer's scrap": "Armourer's Scrap",
+  "blacksmith's whetstone": "Blacksmith's Whetstone",
+  "arcanist's etcher": "Arcanist's Etcher",
+  'orb of augmentation': 'Orb of Augmentation',
+  'orb of transmutation': 'Orb of Transmutation',
+  'orb of alteration': 'Orb of Alteration',
+  'scroll of wisdom': 'Scroll of Wisdom',
+  'breach splinter': 'Breach Splinter',
+  'simulacrum splinter': 'Simulacrum Splinter',
+  'crimson iron': 'Crimson Iron',
+  'scarlet hide': 'Scarlet Hide',
+  'vermilion gold': 'Vermilion Gold',
+};
+
+function resolveKoCurrencyAlias(normalizedKey: string): string | null {
+  const direct = KO_TO_EN_CURRENCY_ALIASES[normalizedKey];
+  if (direct) return direct;
+  const tierMatch = normalizedKey.match(/^(하위|하급|상위|상급|완벽한)\s+(.+)$/);
+  if (tierMatch) {
+    const prefix =
+      tierMatch[1] === '완벽한'
+        ? 'perfect '
+        : tierMatch[1] === '상위' || tierMatch[1] === '상급'
+          ? 'greater '
+          : 'lesser ';
+    const baseEn = KO_TO_EN_CURRENCY_ALIASES[tierMatch[2]];
+    if (baseEn) return `${prefix}${baseEn}`;
+  }
+  return null;
+}
+
+function formatCraftPriceDisplayEn(rawKey: string, normalizedKey: string): string {
+  const canonical = CANONICAL_EN_DISPLAY[normalizedKey];
+  if (canonical) return canonical;
+  if (rawKey !== rawKey.toLowerCase()) return rawKey.trim();
+  const minor = new Set(['of', 'the', 'to', 'and', 'in']);
+  return normalizedKey
+    .split(' ')
+    .map((word, idx) => (idx > 0 && minor.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(' ');
+}
 
 function normKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -80,6 +188,13 @@ function buildPriceLookup(
   const byKey = new Map<string, { priceEx: number; marketItemId: string; nameEn?: string }>();
   let divineExRate = uniqueSnapshot?.divineExRate ?? 0;
 
+  // Always seed Exalted Orb as the 1:1 base numeraire even when omitted from live rate tables.
+  const exaltedEntry = { priceEx: 1, marketItemId: 'exalted', nameEn: 'Exalted Orb' };
+  byKey.set('exalted orb', exaltedEntry);
+  byKey.set('exalted', exaltedEntry);
+  byKey.set('엑잘티드 오브', exaltedEntry);
+  byKey.set('엑잘', exaltedEntry);
+
   for (const item of rates?.items ?? []) {
     if (!Number.isFinite(item.priceEx) || item.priceEx <= 0) continue;
     const entry = { priceEx: item.priceEx, marketItemId: item.id, nameEn: item.nameEn };
@@ -90,6 +205,22 @@ function buildPriceLookup(
     }
     if (item.nameKo) byKey.set(normKey(item.nameKo), entry);
     byKey.set(normKey(item.id), entry);
+  }
+
+  for (const [rawKey, priceEx] of Object.entries(rates?.craftPrices ?? {})) {
+    if (typeof priceEx !== 'number' || !Number.isFinite(priceEx) || priceEx <= 0) continue;
+    const k = normKey(rawKey);
+    if (!k) continue;
+    if (k === 'divine orb' && (!divineExRate || divineExRate <= 0)) {
+      divineExRate = priceEx;
+    }
+    if (byKey.has(k)) continue;
+    const slug = k.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || k;
+    byKey.set(k, {
+      priceEx,
+      marketItemId: slug,
+      nameEn: formatCraftPriceDisplayEn(rawKey, k),
+    });
   }
   if (!divineExRate || divineExRate <= 0) divineExRate = 80;
 
@@ -108,7 +239,7 @@ function buildPriceLookup(
       const k = normKey(rawName);
       const direct = byKey.get(k);
       if (direct) return { ...direct, source: 'market_rates' };
-      const alias = KO_TO_EN_CURRENCY_ALIASES[k];
+      const alias = resolveKoCurrencyAlias(k);
       if (alias) {
         const hit = byKey.get(alias);
         if (hit) return { ...hit, source: 'market_rates' };
@@ -154,7 +285,7 @@ function parseSingleItemBlock(block: string): {
 
   const classMatch = block.match(/^(?:Item Class|아이템 종류):\s*(.+)$/mi);
   const rarityMatch = block.match(/^(?:Rarity|아이템 희귀도):\s*(.+)$/mi);
-  const stackMatch = block.match(/^(?:Stack Size|스택 크기):\s*([\d,]+)(?:\s*\/\s*[\d,]+)?/mi);
+  const stackMatch = block.match(/^(?:Stack Size|스택 크기|중첩 크기):\s*([\d,]+)(?:\s*\/\s*[\d,]+)?/mi);
 
   const itemClass = classMatch?.[1]?.trim() ?? 'Unknown';
   const rarityRaw = (rarityMatch?.[1] ?? '').toLowerCase();
@@ -181,7 +312,7 @@ function parseSingleItemBlock(block: string): {
   if (!name) return null;
   const quantity = stackMatch ? Math.max(1, Number(stackMatch[1].replace(/,/g, '')) || 1) : 1;
   const isStackable = Boolean(stackMatch) || rarity === 'Currency' || /currency|화폐|splinter|파편|essence|에센스|omen|징조|catalyst|기폭제/i.test(itemClass);
-  const dedupeSig = lines.filter((l) => !/^(?:Stack Size|스택 크기):/i.test(l)).join('|');
+  const dedupeSig = lines.filter((l) => !/^(?:Stack Size|스택 크기|중첩 크기):/i.test(l)).join('|');
   return { name, itemClass, rarity, quantity, isStackable, dedupeSig };
 }
 

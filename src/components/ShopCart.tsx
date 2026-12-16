@@ -28,10 +28,11 @@ import {
   type ParetoCandidateResult,
 } from '../engine/paretoGearOptimizer';
 import { buildIncompleteBuildShortlist, verifyListingShortlist } from '../engine/listingVerification';
+import { exportPob2XmlDetailed, pob2VerificationBlockers } from '../engine/pob2XmlCodec';
 import { openAllowedExternalUrl } from '../services/aiBridge';
 import { readClipboard } from '../services/nativeBridge';
 import type { AppStore } from '../store/useAppStore';
-import { withPobBuildState } from '../store/usePobPrecise';
+import { isNonFatalPobExportWarning, withPobBuildState } from '../store/usePobPrecise';
 import type { GearSlotId } from '../types/pob2';
 
 export interface ShopCartProps {
@@ -271,6 +272,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       const options = { budgetEx, objective, minEleResPct, minChaosResPct, requireSpiritNonNegative };
       const bundle = store.pob2Bundle;
       let preciseAudit = '';
+      let usedPobPrecise = false;
       let result: ListingSearchResult;
       let excluded: Array<{ id: string; reason: string }>;
       const prepared = await prepareListingQuotes(priced, bundle);
@@ -279,35 +281,45 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         bundle, store.pob2State, prepared.listings, options, controller.signal,
       );
       if (pobNativeAvailable) {
-        // In 1.0 mode TS DPS is 0, so also seed shortlist from raw-stat partial combinations & single-slot picks.
-        let shortlist = result.precisionShortlist;
-        if (!completeBuild) {
-          const preparedIds = new Set(prepared.listings.map((item) => item.id));
-          const preparedPriced = priced.filter((item) => preparedIds.has(item.id));
-          shortlist = buildIncompleteBuildShortlist({
-            preparedListings: prepared.listings,
-            partialCombinations: findPartialBudgetCombinations(store.pob2State, preparedPriced, { budgetEx, objective }),
-            originalShortlist: shortlist,
-            baseline: result.baseline,
-            budgetEx,
-          });
-        }
-        if (shortlist.length > 0) {
-          const precise = await verifyListingShortlist(
-            (state, job) => withPobBuildState(state, bundle, job),
-            store.pob2State,
-            bundle,
-            prepared.listings,
-            shortlist,
-            options,
-            controller.signal,
-          );
-          preciseAudit = ` · 정밀 검증 ${precise.verified}/${precise.attempted}개 · 제외 ${precise.rejected.length}개`;
-          result = { ...result, baseline: precise.baseline, top: precise.top };
+        const blockers = pob2VerificationBlockers(store.pob2State);
+        const xmlCheck = blockers.length === 0 ? exportPob2XmlDetailed(store.pob2State, bundle) : null;
+        const fatalExportWarnings = xmlCheck
+          ? xmlCheck.warnings.filter((msg) => !isNonFatalPobExportWarning(msg))
+          : blockers;
+        if (fatalExportWarnings.length > 0) {
+          preciseAudit = ` · PoB2 정밀 검증 생략 (${fatalExportWarnings[0]})`;
+        } else {
+          // In 1.0 mode TS DPS is 0, so also seed shortlist from raw-stat partial combinations & single-slot picks.
+          let shortlist = result.precisionShortlist;
+          if (!completeBuild) {
+            const preparedIds = new Set(prepared.listings.map((item) => item.id));
+            const preparedPriced = priced.filter((item) => preparedIds.has(item.id));
+            shortlist = buildIncompleteBuildShortlist({
+              preparedListings: prepared.listings,
+              partialCombinations: findPartialBudgetCombinations(store.pob2State, preparedPriced, { budgetEx, objective }),
+              originalShortlist: shortlist,
+              baseline: result.baseline,
+              budgetEx,
+            });
+          }
+          if (shortlist.length > 0) {
+            const precise = await verifyListingShortlist(
+              (state, job) => withPobBuildState(state, bundle, job),
+              store.pob2State,
+              bundle,
+              prepared.listings,
+              shortlist,
+              options,
+              controller.signal,
+            );
+            preciseAudit = ` · 정밀 검증 ${precise.verified}/${precise.attempted}개 · 제외 ${precise.rejected.length}개`;
+            result = { ...result, baseline: precise.baseline, top: precise.top };
+            usedPobPrecise = precise.verified > 0;
+          }
         }
       }
       if (generation !== searchGeneration.current) return;
-      const best = result.top[0];
+      const best = completeBuild || usedPobPrecise ? result.top[0] : undefined;
       const baseDps = Math.max(1, result.baseline.dps);
       const baseEhp = Math.max(1, result.baseline.ehp);
       const singleSlotParetoInputs = result.top
@@ -324,7 +336,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
             ehpGainPct: Number((((combo.metrics.ehp - result.baseline.ehp) / baseEhp) * 100).toFixed(2)),
             minMaxHitGainPct: Number((((combo.metrics.ehp - result.baseline.ehp) / baseEhp) * 100).toFixed(2)),
             resGapFixCount: combo.metrics.eleResPct > result.baseline.eleResPct ? 1 : 0,
-            verifiedByPob2: pobNativeAvailable,
+            verifiedByPob2: usedPobPrecise,
           };
         });
       const paretoShortlist = extractParetoShortlist(singleSlotParetoInputs, { maxShortlist: 24, maxBudgetEx: budgetEx });
@@ -339,7 +351,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
       const suppressPareto =
         !best ||
         best.picks.length === 0 ||
-        (pobNativeAvailable && best.picks.length > 1) ||
+        (usedPobPrecise && best.picks.length > 1) ||
         !rawParetoBundle ||
         rawParetoBundle.items.length === 0 ||
         paretoDuplicatesBest;
@@ -349,13 +361,13 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
         costEx: best.costEx,
         before: result.baseline,
         after: best.metrics,
-        engine: pobNativeAvailable ? 'PoB2 정밀' : '간이 추정',
+        engine: usedPobPrecise ? 'PoB2 정밀' : '간이 추정',
         paretoShortlist,
         paretoBundle,
       } : null);
       setSearchSummary(best
-        ? `${pobNativeAvailable ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} 엑잘` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
-        : `예산과 조건을 만족하는 조합이 없습니다. ${result.evaluated.toLocaleString()}개 조합 확인.`);
+        ? `${usedPobPrecise ? 'PoB2 정밀 검산' : result.complete ? '전체' : '부분'} · ${result.evaluated.toLocaleString()}개 조합 비교${preciseAudit} · ${best.picks.length ? `추천 ${best.picks.length}개 · ${best.costEx.toLocaleString()} 엑잘` : '현재 장비 유지 추천'}${excluded.length ? ` · 원문 검증 제외 ${excluded.length}개` : ''}`
+        : `예산과 조건을 만족하는 조합이 없습니다. ${result.evaluated.toLocaleString()}개 조합 확인${preciseAudit}.`);
     } catch (error) {
       if (generation !== searchGeneration.current) return;
       setErrorKo(error instanceof Error ? error.message : '예산 조합을 계산하지 못했습니다.');
@@ -365,9 +377,11 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
     }
   };
 
+  const pobState = store.pobPrecise?.view.state;
+  const pobAvailableFlag = Boolean(store.pobPrecise?.view.available);
   useEffect(() => {
     if (!autoOptimizeKey || lastAutoOptimizeKey.current === autoOptimizeKey) return;
-    if (budgetEx === null) {
+    if (budgetEx === null || budgetEx <= 0) {
       // Consume immediately when budget/rate is unavailable so a later manual rate edit does not trigger a stale auto-run.
       lastAutoOptimizeKey.current = autoOptimizeKey;
       return;
@@ -375,8 +389,13 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
     if ((completeBuild || pobNativeAvailable) && priced.length > 0) {
       lastAutoOptimizeKey.current = autoOptimizeKey;
       void handleBudgetSearch();
+      return;
     }
-  }, [autoOptimizeKey, completeBuild, pobNativeAvailable, budgetEx, priced.length]);
+    const pobWarmingUp = pobAvailableFlag && (pobState === 'idle' || pobState === 'calculating');
+    if (priced.length === 0 || !pobWarmingUp) {
+      lastAutoOptimizeKey.current = autoOptimizeKey;
+    }
+  }, [autoOptimizeKey, completeBuild, pobNativeAvailable, pobAvailableFlag, pobState, budgetEx, priced.length]);
 
   return (
     <section className="panel" aria-label="장비 쇼핑 장바구니">
@@ -513,20 +532,20 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
               <tbody>
                 <tr><td>{completeResult.names.join(' + ') || '현재 장비 유지'} · {completeResult.costEx.toLocaleString()} 엑잘</td><td /><td /><td /></tr>
                 {([
-                  ['dps', 'DPS', ''],
-                  ['ehp', 'EHP', ''],
-                  ['eleResPct', '최저 원소 저항', '%'],
-                ] as const).map(([key, label, unit]) => {
+                  ['dps', 'DPS', '', '초당 피해량'],
+                  ['ehp', 'EHP', '', '실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해'],
+                  ['eleResPct', '최저 원소 저항', '%', '화염·냉기·번개 저항 중 가장 낮은 수치'],
+                ] as const).map(([key, label, unit, tip]) => {
                   const before = completeResult.before[key];
                   const after = completeResult.after[key];
                   const delta = after - before;
-                  return <tr key={key}><td>{label}</td><td className="right num">{before.toLocaleString()}{unit}</td><td className="right num">{after.toLocaleString()}{unit}</td><td className="right num">{delta > 0 ? '+' : ''}{delta.toLocaleString()}{unit}</td></tr>;
+                  return <tr key={key}><td title={tip}>{label}</td><td className="right num">{before.toLocaleString()}{unit}</td><td className="right num">{after.toLocaleString()}{unit}</td><td className="right num">{delta > 0 ? '+' : ''}{delta.toLocaleString()}{unit}</td></tr>;
                 })}
               </tbody>
             </table></div>
             {completeResult.paretoBundle && completeResult.paretoBundle.items.length > 0 && (
-              <div className="sub-card" style={{ padding: 8, fontSize: 12 }}>
-                <strong>단일 부위 가성비 대안</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} 엑잘 · 잔여 {completeResult.paretoBundle.remainingBudgetEx} 엑잘):{' '}
+              <div className="sub-card" style={{ padding: 8, fontSize: 12 }} title="파레토 최적: 같은 예산 안에서 더 나은 대안이 없는 최고 효율 후보">
+                <strong>단일 부위 가성비 대안 (파레토)</strong> ({completeResult.paretoBundle.items.length}부위 · {completeResult.paretoBundle.totalCostEx} 엑잘 · 잔여 {completeResult.paretoBundle.remainingBudgetEx} 엑잘):{' '}
                 {completeResult.paretoBundle.items.map((item) => `${GEAR_SLOT_LABELS_KO[item.slotId]} ${item.nameKo}`).join(' + ')}
               </div>
             )}
@@ -546,7 +565,7 @@ export function ShopCart({ store, budgetEx, objective, minEleResPct, minChaosRes
               <span>위 입력창에 거래소·게임 아이템(Ctrl+C)을 붙여넣거나, [빌드 → 거래 · 업그레이드]의 실시간 매물 검색에서 &quot;담기&quot; 버튼으로 후보를 추가하세요.</span>
             </div>
           )}
-          {!completeBuild && leagueListings.length > 0 && partialCombinations?.length === 0 && (
+          {!completeBuild && !completeResult && budgetEx !== null && budgetEx > 0 && leagueListings.length > 0 && partialCombinations?.length === 0 && (
             <div className="empty-state-box">
               <strong>예산 안에서 현재 장비와 직접 비교 가능한 매물이 없습니다</strong>
               <span>위 목록에서 저장한 매물을 클릭하면 상세 옵션을 바로 확인할 수 있습니다.</span>

@@ -292,15 +292,25 @@ export function CraftEmulatorPanel({
   const modInfoMap = useMemo(
     () =>
       new Map(
-        [...db.mods, ...(db.specialMods ?? []), ...(db.essenceOnlyMods ?? [])].map((m) => [
-          m.id,
-          {
-            type: m.type,
-            level: m.level,
-            tier: 'tier' in m ? m.tier : null,
-            labelKo: m.stats.find((s) => s.textKo)?.textKo ?? m.lines.join(' / '),
-          },
-        ]),
+        [...db.mods, ...(db.specialMods ?? []), ...(db.essenceOnlyMods ?? [])].map((m) => {
+          const statLabelsKo = [
+            ...new Set(
+              m.stats
+                .map((s) => s.textKo?.trim())
+                .filter((text): text is string => Boolean(text)),
+            ),
+          ];
+          return [
+            m.id,
+            {
+              type: m.type,
+              level: m.level,
+              tier: 'tier' in m ? m.tier : null,
+              labelKo: statLabelsKo.length > 0 ? statLabelsKo.join(' / ') : m.lines.join(' / '),
+              statLabelsKo,
+            },
+          ] as const;
+        }),
       ),
     [db],
   );
@@ -632,6 +642,9 @@ export function CraftEmulatorPanel({
         {item.mods.length === 0 && <p className="panel-hint">일반(Normal) 빈 베이스입니다. 위 화폐 버튼으로 제작을 시작하세요.</p>}
         {item.mods.map((m, idx) => {
           const info = modInfoMap.get(m.modId);
+          const rolledText = m.lines.join(' / ');
+          const labelKo = info?.labelKo || rolledText;
+          const showRolled = Boolean(rolledText) && rolledText !== labelKo;
           return (
             <div key={`${m.modId}-${idx}`} className="craft-mod-row">
               <span className={`tag ${m.fractured ? 'tag-gold' : 'tag-quiet'}`}>
@@ -639,7 +652,14 @@ export function CraftEmulatorPanel({
                 {info?.tier ? ` · T${info.tier}` : ''}
                 {info?.level ? ` (iLv ${info.level})` : ''}
               </span>
-              <span className="craft-mod">{info?.labelKo || m.lines.join(' / ')}</span>
+              <span className="craft-mod">
+                {labelKo}
+                {showRolled && (
+                  <span className="panel-hint mono" style={{ marginLeft: 8, fontSize: 11.5 }}>
+                    ({rolledText})
+                  </span>
+                )}
+              </span>
             </div>
           );
         })}

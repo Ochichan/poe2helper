@@ -1,8 +1,8 @@
 import { activeGearSet, gearInWeaponSet } from './activeGear';
 import { comparePastedItemAgainstSlot, computeSlotStatWeights, type TradeWeightObjective } from './buildTradeEngine';
 import { GEAR_SLOT_TO_POB_SLOT } from './pob2SynergyBridge';
-import { isEmptyGearSlot } from './pobItemText';
-import { hasHangul, translateBaseTypeToPob, translateModLineToPob } from './pobKoToEn';
+import { buildPobItemText, hasCurrentRawText, isEmptyGearSlot, socketableNames } from './pobItemText';
+import { hasHangul } from './pobKoToEn';
 import { toPob2EnglishItemText, type Trade2FetchedListing } from './trade2ItemToPob';
 import { evaluateEquipmentEligibilityRecords } from './listingVerification';
 import type { LoadedPob2Bundle } from '../services/pob2DataLoader';
@@ -152,6 +152,15 @@ export const POB2_STAT_WEIGHT_PROBES: readonly Pob2StatWeightProbe[] = [
     defaultBias: { dps: 9.5, ehp: 0 },
   },
   {
+    id: 'pob2-minion-lvl',
+    statId: 'explicit.stat_2162097452',
+    labelKo: '모든 소환수 스킬 레벨 (+2)',
+    sampleLine: '+2 to Level of all Minion Skills',
+    unitDivisor: 2,
+    slots: ['weapon', 'offhand', 'helmet', 'amulet'],
+    defaultBias: { dps: 9.5, ehp: 0 },
+  },
+  {
     id: 'pob2-phys-pct',
     statId: 'explicit.stat_1509134228',
     labelKo: '물리 피해 증가 (+80%)',
@@ -161,13 +170,22 @@ export const POB2_STAT_WEIGHT_PROBES: readonly Pob2StatWeightProbe[] = [
     defaultBias: { dps: 9.0, ehp: 0 },
   },
   {
-    id: 'pob2-phys-flat',
+    id: 'pob2-phys-flat-weapon',
     statId: 'explicit.stat_1940865751',
-    labelKo: '물리 피해 추가 (20~35)',
+    labelKo: '무기 물리 피해 추가 (20~35)',
     sampleLine: 'Adds 20 to 35 Physical Damage',
     unitDivisor: 27.5,
-    slots: ['weapon', 'gloves', 'ring_1', 'ring_2', 'amulet'],
-    defaultBias: { dps: 7.0, ehp: 0 },
+    slots: ['weapon'],
+    defaultBias: { dps: 7.5, ehp: 0 },
+  },
+  {
+    id: 'pob2-phys-flat-attacks',
+    statId: 'explicit.stat_3032590688',
+    labelKo: '공격 물리 피해 추가 (10~18)',
+    sampleLine: 'Adds 10 to 18 Physical Damage to Attacks',
+    unitDivisor: 14,
+    slots: ['gloves', 'ring_1', 'ring_2', 'amulet', 'offhand'],
+    defaultBias: { dps: 6.5, ehp: 0 },
   },
   {
     id: 'pob2-spell-dmg',
@@ -269,44 +287,72 @@ export function resolvePobSlotName(slotId: GearSlotId, state: Pob2BuildState): s
   return GEAR_SLOT_TO_POB_SLOT[slotId];
 }
 
+function appendProbeLine(baseText: string, sampleLine: string | null): string {
+  if (!sampleLine) return baseText;
+  const lines = baseText.replace(/\r\n/g, '\n').trim().split('\n');
+  const tailIdx = lines.findIndex((l, i) => i > 0 && /^(?:Corrupted|Mirrored)$/i.test(l.trim()));
+  if (tailIdx >= 0) {
+    lines.splice(tailIdx, 0, sampleLine);
+    return lines.join('\n');
+  }
+  lines.push(sampleLine);
+  return lines.join('\n');
+}
+
+function chooseNeutralWeaponBase(
+  state: Pob2BuildState,
+  report?: Pob2CalcReport | null,
+): { itemClass: string; baseName: string } {
+  const skillText = [
+    report?.activeSkill?.name ?? '',
+    report?.activeSkill?.nameKo ?? '',
+    report?.activeSkill?.tagString ?? '',
+    ...state.skills.filter((s) => s.enabled !== false).map((s) => `${s.nameKo} ${s.activeSkillId}`),
+  ]
+    .join(' ')
+    .toLowerCase();
+  const isAttack =
+    Boolean(report?.activeSkill?.isAttack) ||
+    /arrow|shot|bow|crossbow|spear|slam|strike|mace|sword|axe|quarterstaff|화살|활|석궁|창|강타|타격|육척봉/.test(skillText);
+  if (!isAttack) return NEUTRAL_SLOT_BASES.weapon;
+  if (/crossbow|grenade|bolt|석궁|쇠뇌|유탄/.test(skillText)) {
+    return { itemClass: 'Crossbows', baseName: 'Makeshift Crossbow' };
+  }
+  if (/bow|arrow|shot|활|화살/.test(skillText)) {
+    return { itemClass: 'Bows', baseName: 'Shortbow' };
+  }
+  if (/quarterstaff|warstaff|bell|palm|육척봉|종/.test(skillText)) {
+    return { itemClass: 'Quarterstaves', baseName: 'Wrapped Quarterstaff' };
+  }
+  if (/spear|창/.test(skillText)) {
+    return { itemClass: 'Spears', baseName: 'Hardwood Spear' };
+  }
+  return { itemClass: 'One Hand Maces', baseName: 'Wooden Club' };
+}
+
 function buildProbeItemText(
   state: Pob2BuildState,
   slotId: GearSlotId,
   sampleLine: string | null,
   bundle?: LoadedPob2Bundle | null,
+  report?: Pob2CalcReport | null,
 ): string {
   const gear = gearInWeaponSet(state, activeGearSet(state));
   const current = gear[slotId];
-  void bundle;
 
   if (current && !isEmptyGearSlot(current)) {
-    const baseEn = translateBaseTypeToPob(current.baseType) ?? current.baseType;
-    if (!hasHangul(baseEn)) {
-      const lines: string[] = [
-        'Rarity: RARE',
-        'Weight Probe',
-        baseEn,
-      ];
-      if (current.itemLevel > 0) lines.push(`Item Level: ${current.itemLevel}`);
-      if (current.armour) lines.push(`Armour: ${current.armour}`);
-      if (current.evasion) lines.push(`Evasion: ${current.evasion}`);
-      if (current.energyShield) lines.push(`Energy Shield: ${current.energyShield}`);
-      if (current.runicWard) lines.push(`Runic Ward: ${current.runicWard}`);
-      if (current.physMin && current.physMax) lines.push(`Physical Damage: ${current.physMin}-${current.physMax}`);
-      if (current.eleMin && current.eleMax) lines.push(`Elemental Damage: ${current.eleMin}-${current.eleMax}`);
-      if (current.attacksPerSec) lines.push(`Attacks per Second: ${current.attacksPerSec}`);
-      if (current.weaponCritPct) lines.push(`Critical Hit Chance: ${current.weaponCritPct}%`);
-      lines.push('Implicits: 0');
-      for (const rawMod of current.modLines) {
-        const modText = hasHangul(rawMod) ? translateModLineToPob(rawMod).text : rawMod;
-        if (!hasHangul(modText)) lines.push(modText);
-      }
-      if (sampleLine) lines.push(sampleLine);
-      return lines.join('\n');
+    const rawCandidate = hasCurrentRawText(current) && current.rawText
+      ? toPob2EnglishItemText(current.rawText)
+      : buildPobItemText(current, {
+          names: bundle ? socketableNames(bundle.socketables) : undefined,
+        });
+    const normalized = rawCandidate.trim();
+    if (normalized && !hasHangul(normalized)) {
+      return appendProbeLine(normalized, sampleLine);
     }
   }
 
-  const fallback = NEUTRAL_SLOT_BASES[slotId];
+  const fallback = slotId === 'weapon' ? chooseNeutralWeaponBase(state, report) : NEUTRAL_SLOT_BASES[slotId];
   const lines = [
     `Item Class: ${fallback.itemClass}`,
     'Rarity: RARE',
@@ -377,7 +423,7 @@ export async function computePob2SlotStatWeights(options: {
   if (options.runItemSwapPower) {
     const pobSlot = resolvePobSlotName(options.slotId, options.state);
     try {
-      const baseText = buildProbeItemText(options.state, options.slotId, null, options.bundle);
+      const baseText = buildProbeItemText(options.state, options.slotId, null, options.bundle, options.report);
       const baseRes = await options.runItemSwapPower(baseText, pobSlot);
       const baseDps = pobNum(baseRes.with, 'CombinedDPS') ?? pobNum(baseRes.base, 'CombinedDPS') ?? 0;
       const baseEhp = pobNum(baseRes.with, 'TotalEHP') ?? pobNum(baseRes.base, 'TotalEHP') ?? 0;
@@ -391,7 +437,7 @@ export async function computePob2SlotStatWeights(options: {
 
       for (const probe of applicable) {
         try {
-          const modText = buildProbeItemText(options.state, options.slotId, probe.sampleLine, options.bundle);
+          const modText = buildProbeItemText(options.state, options.slotId, probe.sampleLine, options.bundle, options.report);
           const probeRes = await options.runItemSwapPower(modText, pobSlot);
           const nextDps = pobNum(probeRes.with, 'CombinedDPS') ?? baseDps;
           const nextEhp = pobNum(probeRes.with, 'TotalEHP') ?? baseEhp;
@@ -455,8 +501,16 @@ export async function computePob2SlotStatWeights(options: {
   }
 
   const isAttack = options.report?.activeSkill?.isAttack;
+  const isMinion = Boolean(
+    options.report?.activeSkill?.tags?.some((t) => t.toLowerCase() === 'minion') ||
+      /minion|skeleton|zombie|spectre|소환수|해골|좀비/.test(
+        `${options.report?.activeSkill?.name ?? ''} ${options.report?.activeSkill?.nameKo ?? ''} ${options.report?.activeSkill?.tagString ?? ''} ${(options.report?.activeSkill?.tags ?? []).join(' ')}`.toLowerCase(),
+      ),
+  );
   const heuristicRaw = applicable.map((probe) => {
     let dps = probe.defaultBias.dps;
+    if (isMinion && !/(minion|spirit)/.test(probe.id)) dps *= 0.15;
+    if (!isMinion && /minion/.test(probe.id)) dps *= 0.1;
     if (isAttack === true && /spell/.test(probe.id)) dps *= 0.1;
     if (isAttack === false && /(phys|attack|melee|proj)/.test(probe.id)) dps *= 0.15;
     const ehp = probe.defaultBias.ehp;

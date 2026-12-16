@@ -731,9 +731,11 @@ async fn bounded_response_text(resp: reqwest::Response) -> Result<String, String
 fn extract_charset_label(content_type: Option<&str>) -> Option<&str> {
     let ct = content_type?;
     for part in ct.split(';').skip(1) {
-        let trimmed = part.trim();
-        if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("charset=") {
-            let value = trimmed[8..].trim().trim_matches('"').trim_matches('\'');
+        let Some((key, val)) = part.split_once('=') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("charset") {
+            let value = val.trim().trim_matches('"').trim_matches('\'');
             if !value.is_empty() {
                 return Some(value);
             }
@@ -758,9 +760,12 @@ fn decode_response_bytes(bytes: &[u8], content_type: Option<&str>) -> String {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(&bytes[3..]).into_owned();
     }
+    let mut declared_utf8 = false;
     if let Some(label) = extract_charset_label(content_type) {
         if let Some(enc) = encoding_rs::Encoding::for_label(label.as_bytes()) {
-            if enc != encoding_rs::UTF_8 {
+            if enc == encoding_rs::UTF_8 {
+                declared_utf8 = true;
+            } else {
                 return enc.decode_without_bom_handling(bytes).0.into_owned();
             }
         }
@@ -768,13 +773,23 @@ fn decode_response_bytes(bytes: &[u8], content_type: Option<&str>) -> String {
     if let Ok(valid_utf8) = std::str::from_utf8(bytes) {
         return valid_utf8.to_owned();
     }
+    let utf8_lossy = String::from_utf8_lossy(bytes);
+    let utf8_replacements = utf8_lossy.chars().filter(|&c| c == '\u{FFFD}').count();
     let (euc_kr, euc_kr_had_errors) = encoding_rs::EUC_KR.decode_without_bom_handling(bytes);
+    if declared_utf8 {
+        let utf8_len = utf8_lossy.chars().count();
+        let massive_utf8_failure = (utf8_replacements >= 8
+            && (utf8_replacements.saturating_mul(20) >= utf8_len || utf8_replacements >= 32))
+            || (utf8_replacements >= 4 && utf8_replacements.saturating_mul(4) >= utf8_len);
+        if massive_utf8_failure && !euc_kr_had_errors {
+            return euc_kr.into_owned();
+        }
+        return utf8_lossy.into_owned();
+    }
     if !euc_kr_had_errors {
         return euc_kr.into_owned();
     }
-    let utf8_lossy = String::from_utf8_lossy(bytes);
     let euc_replacements = euc_kr.chars().filter(|&c| c == '\u{FFFD}').count();
-    let utf8_replacements = utf8_lossy.chars().filter(|&c| c == '\u{FFFD}').count();
     if euc_replacements < utf8_replacements {
         euc_kr.into_owned()
     } else {
@@ -858,7 +873,21 @@ fn valid_guide_segments(segments: &[&str]) -> bool {
                     && (c.is_alphanumeric()
                         || matches!(
                             c,
-                            '-' | '_' | '.' | '%' | '+' | '=' | '~' | '(' | ')' | '\'' | ',' | ':'
+                            '-' | '_'
+                                | '.'
+                                | '%'
+                                | '+'
+                                | '='
+                                | '~'
+                                | '('
+                                | ')'
+                                | '\''
+                                | ','
+                                | ':'
+                                | '@'
+                                | '&'
+                                | '!'
+                                | ';'
                         ))
             })
         })
@@ -876,26 +905,47 @@ fn is_safe_raw_file_path(segments: &[&str]) -> bool {
         })
 }
 
+const BANNED_GIST_RAW_EXTENSIONS: &[&str] = &[
+    ".exe", ".dll", ".so", ".dylib", ".dmg", ".pkg", ".msi", ".zip", ".tar", ".gz", ".tgz", ".bz2",
+    ".xz", ".7z", ".rar", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg", ".pdf",
+    ".mp4", ".mov", ".avi", ".mkv", ".mp3", ".wav", ".bin", ".apk", ".jar", ".wasm", ".iso",
+    ".bat", ".cmd", ".scr", ".ps1", ".vbs",
+];
+
+fn is_safe_gist_raw_filename(name: &str) -> bool {
+    if !(1..=120).contains(&name.len())
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.contains("..")
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    !BANNED_GIST_RAW_EXTENSIONS
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
 fn is_safe_gist_raw_tail(segments: &[&str]) -> bool {
     if segments.len() == 3 {
         return true;
     }
-    if segments.len() == 4
-        && (16..=40).contains(&segments[3].len())
-        && segments[3].bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return true;
+    if segments.len() == 4 {
+        let is_hex = (16..=40).contains(&segments[3].len())
+            && segments[3].bytes().all(|b| b.is_ascii_hexdigit());
+        return is_hex || is_safe_gist_raw_filename(segments[3]);
     }
-    segments.len() >= 4
-        && segments.last().is_some_and(|last| {
-            let lower = last.to_ascii_lowercase();
-            lower.ends_with(".build")
-                || lower.ends_with(".filter")
-                || lower.ends_with(".pob")
-                || lower.ends_with(".xml")
-                || lower.ends_with(".wlp2")
-                || lower.ends_with(".txt")
-        })
+    if segments.len() == 5 {
+        let rev_ok = (1..=64).contains(&segments[3].len())
+            && segments[3]
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+        return rev_ok && is_safe_gist_raw_filename(segments[4]);
+    }
+    false
 }
 
 fn is_pobb_segment(segment: &str) -> bool {
@@ -1006,7 +1056,10 @@ fn guide_url(input: &str) -> Option<url::Url> {
             (is_poe2 || is_pob, is_api)
         }
         "poe2.ninja" => {
-            let ok = matches!(first_lower.as_str(), "builds" | "pob") && segments.len() >= 2;
+            let ok = (matches!(first_lower.as_str(), "builds" | "pob") && segments.len() >= 2)
+                || (first_lower == "poe2"
+                    && matches!(second_lower.as_deref(), Some("builds" | "pob"))
+                    && segments.len() >= 3);
             (ok, false)
         }
         "pobb.in" => match segments.len() {
@@ -1061,7 +1114,9 @@ fn guide_url(input: &str) -> Option<url::Url> {
             false,
         ),
         "pobarchives.com" => (
-            matches!(first_lower.as_str(), "build" | "builds") && (2..=3).contains(&segments.len()),
+            (matches!(first_lower.as_str(), "build" | "builds")
+                && (2..=3).contains(&segments.len()))
+                || (first_lower == "poe2" && (2..=4).contains(&segments.len())),
             false,
         ),
         "pob.cool" => (
@@ -1145,6 +1200,16 @@ fn guide_url(input: &str) -> Option<url::Url> {
             (ok, false)
         }
         "raw.githubusercontent.com" => (is_safe_raw_file_path(&segments), false),
+        "github.com" => (
+            segments.len() >= 6
+                && segments[2].eq_ignore_ascii_case("releases")
+                && segments[3].eq_ignore_ascii_case("download")
+                && segments.last().is_some_and(|last| {
+                    let lower = last.to_ascii_lowercase();
+                    lower.ends_with(".filter") || lower.ends_with(".build")
+                }),
+            false,
+        ),
         "poe2db.tw" | "poe2.poedb.tw" => (
             segments.len() >= 2
                 && (is_locale_segment(segments[0])
@@ -1154,8 +1219,12 @@ fn guide_url(input: &str) -> Option<url::Url> {
         "poe2wiki.net" => (first_lower == "wiki" && segments.len() >= 2, false),
         "poe-vault.com" => (first_lower == "poe2" && segments.len() >= 2, false),
         "icy-veins.com" => (first_lower == "poe-2" && segments.len() >= 2, false),
-        "poe2builds.cc" | "poe2builds.net" | "poe2build.com" | "poe2.app" => (
+        "poe2builds.cc" | "poe2builds.net" | "poe2build.com" => (
             matches!(first_lower.as_str(), "builds" | "build") && segments.len() >= 2,
+            false,
+        ),
+        "poe2.app" => (
+            matches!(first_lower.as_str(), "builds" | "build" | "planner") && segments.len() >= 2,
             false,
         ),
         "poeplanner.com" => (
@@ -1165,17 +1234,33 @@ fn guide_url(input: &str) -> Option<url::Url> {
         "pathofexile2.wiki.fextralife.com" => {
             (segments.len() == 1 && first_lower.contains("build"), false)
         }
-        "poe2.inven.co.kr" => (
-            matches!(first_lower.as_str(), "dataninfo" | "board") && segments.len() >= 2,
+        "poe2.inven.co.kr" | "m.poe2.inven.co.kr" => (
+            (first_lower == "dataninfo" && segments.len() >= 2)
+                || (first_lower == "board"
+                    && second_lower.as_deref() == Some("poe2")
+                    && segments.len() >= 4),
             first_lower == "dataninfo",
         ),
-        "inven.co.kr" | "m.inven.co.kr" => (
+        "inven.co.kr" | "m.inven.co.kr" | "webzine.inven.co.kr" | "m.webzine.inven.co.kr" => (
             first_lower == "board"
                 && second_lower.as_deref() == Some("poe2")
                 && segments.len() >= 4,
             false,
         ),
-        "pathofexile.com" | "poe.kakaogames.com" => (
+        "poe.game.daum.net" => {
+            if first_lower == "forum"
+                && second_lower.as_deref() == Some("view-thread")
+                && segments.len() >= 3
+                && segments[2].bytes().all(|b| b.is_ascii_digit())
+            {
+                return url::Url::parse(&format!("https://poe.kakaogames.com{raw_path}")).ok();
+            }
+            (false, false)
+        }
+        "pathofexile.com" | "kr.pathofexile.com" | "jp.pathofexile.com" | "tw.pathofexile.com"
+        | "de.pathofexile.com" | "fr.pathofexile.com" | "ru.pathofexile.com"
+        | "br.pathofexile.com" | "es.pathofexile.com" | "th.pathofexile.com"
+        | "poe.kakaogames.com" => (
             first_lower == "forum"
                 && second_lower.as_deref() == Some("view-thread")
                 && segments.len() >= 3
@@ -1930,6 +2015,54 @@ mod guide_tests {
             "가나다"
         );
         assert_eq!(super::decode_response_bytes(&euc_kr_korean, None), "가나다");
+        // v8: Gist .md/.json/extensionless raw redirects, localized PoE forums, Inven board index rejection,
+        // GitHub release downloads, Daum forum migration, charset= with spaces & non-ASCII safety, and URL punctuation.
+        for v8_valid in [
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/0123456789abcdef/guide.md"),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/0123456789abcdef/build.json"),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/0123456789abcdef/spark"),
+            "https://m.poe2.inven.co.kr/board/poe2/6255/1234".to_string(),
+            "https://webzine.inven.co.kr/board/poe2/6255/1234".to_string(),
+            "https://m.webzine.inven.co.kr/board/poe2/6255/1234".to_string(),
+            "https://kr.pathofexile.com/forum/view-thread/3612345".to_string(),
+            "https://jp.pathofexile.com/forum/view-thread/3612345".to_string(),
+            "https://github.com/NeverSinkDev/Filter/releases/download/v1.0/strict.filter".to_string(),
+            "https://github.com/user/repo/releases/download/v1.0/spark.build".to_string(),
+            "https://poe2.app/planner/spark-1-0".to_string(),
+            "https://poe2.ninja/poe2/builds/conquerors".to_string(),
+            "https://pobarchives.com/poe2/spark".to_string(),
+            "https://poe2wiki.net/wiki/Cast_on_Crit!@&;test".to_string(),
+        ] {
+            assert_eq!(guide_url(&v8_valid).unwrap().as_str(), v8_valid);
+        }
+        assert_eq!(
+            guide_url("https://poe.game.daum.net/forum/view-thread/12345")
+                .unwrap()
+                .as_str(),
+            "https://poe.kakaogames.com/forum/view-thread/12345"
+        );
+        for v8_invalid in [
+            "https://poe2.inven.co.kr/board/poe2/6255".to_string(),
+            "https://m.poe2.inven.co.kr/board/poe2/6255".to_string(),
+            "https://webzine.inven.co.kr/board/poe2/6255".to_string(),
+            "https://github.com/user/repo/releases/download/v1.0/malware.exe".to_string(),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/0123456789abcdef/archive.zip"),
+            format!("https://gist.githubusercontent.com/waggle/{gist_id}/raw/0123456789abcdef/photo.png"),
+        ] {
+            assert!(guide_url(&v8_invalid).is_none(), "{v8_invalid}");
+        }
+        // Safe charset parsing with spaces around `=` and non-ASCII header parameter (no UTF-8 slice panic)
+        assert_eq!(
+            super::extract_charset_label(Some("text/html; 한글=값; charset = euc-kr")),
+            Some("euc-kr")
+        );
+        // Declared UTF-8 with 1 stray invalid byte stays UTF-8 instead of turning Korean UTF-8 into EUC-KR mojibake
+        let mut mostly_utf8 = "스톰위버 번개 빌드 가이드입니다.".as_bytes().to_vec();
+        mostly_utf8.push(0xFF);
+        let decoded_utf8 =
+            super::decode_response_bytes(&mostly_utf8, Some("text/html; charset=utf-8"));
+        assert!(decoded_utf8.starts_with("스톰위버 번개 빌드 가이드입니다."));
+
         assert!(super::pick_existing_dir([std::path::PathBuf::from(
             "/nonexistent-poe2-dir-check"
         )])

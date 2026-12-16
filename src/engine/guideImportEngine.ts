@@ -90,7 +90,7 @@ const apolloRecordKey = /^(?:Poe2|Ngf|Build|Variant|Skill|Gem|Passive|Item|Equip
 
 export function isDirectEmbeddedBuildLink(url: string): boolean {
   if (/\.filter(?:[?#]|$)/i.test(url)) return false;
-  return /pobb\.in|pob\.gg|\/pob\/|pastebin\.com|rentry\.(?:co|org)\/|pob\.party|pobarchives\.com|pob\.cool|gist\.github(?:usercontent)?\.com|raw\.githubusercontent\.com|github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|raw)\//i.test(
+  return /pobb\.in|pob\.gg|\/pob\/|pastebin\.com|rentry\.(?:co|org)\/|pob\.party|pobarchives\.com|pob\.cool|gist\.github(?:usercontent)?\.com|raw\.githubusercontent\.com|github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|raw|releases\/download)\//i.test(
     url,
   );
 }
@@ -99,16 +99,34 @@ export function isPlannerEmbeddedBuildLink(url: string): boolean {
   return /maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree)\/|planners\.maxroll\.gg\//i.test(url);
 }
 
+function extractLargestMainOrArticle(html: string): string | null {
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const re of [/<main\b[^>]*>([\s\S]*?)<\/main\s*>/gi, /<article\b[^>]*>([\s\S]*?)<\/article\s*>/gi]) {
+    for (const m of html.matchAll(re)) {
+      const inner = m[1];
+      if (!inner) continue;
+      const visibleLen = visibleText(inner).trim().length;
+      const score = visibleLen > 0 ? visibleLen : /https?:\/\//i.test(inner) ? 1 : 0;
+      if (score > bestScore) {
+        bestScore = score;
+        best = inner;
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * Extracts embedded direct PoB2 / Maxroll Planner links from any fetched guide/forum HTML
  * so users who paste a Mobalytics, Maxroll, Inven, or Forum link get exact PoB2 import when linked.
- * Scopes to `<article>`/`<main>` first when present so unrelated nav/comment links don't hijack the guide.
+ * Scopes to the largest `<main>`/`<article>` first when present so unrelated nav/comment links don't hijack the guide.
  * Explicitly excludes `.filter` links so loot filters linked inside a build guide never hijack build import.
  */
 export function extractEmbeddedBuildLinks(source: string): string[] {
   const found = new Set<string>();
   const re =
-    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_-](?:[A-Za-z0-9_.-]{0,46}[A-Za-z0-9_-])?\/)?[A-Za-z0-9_-][A-Za-z0-9_.-]{2,46}[A-Za-z0-9_-](?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{3,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|poe2\.ninja\/pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{3,32}|pobarchives\.com\/builds?\/[A-Za-z0-9_/-]{4,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{3,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|pob|wlp2|txt)|\/raw(?:\/[a-f0-9]{16,40})?)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2))/gi;
+    /https?:\/\/(?:www\.)?(?:pobb\.in\/(?:u\/[A-Za-z0-9_-](?:[A-Za-z0-9_.-]{0,46}[A-Za-z0-9_-])?\/)?[A-Za-z0-9_-][A-Za-z0-9_.-]{1,46}[A-Za-z0-9_-](?:\/(?:raw|pob|xml))?|pob\.gg\/(?:raw\/)?[A-Za-z0-9_-]{3,32}(?:\/(?:raw|pob|xml))?|poe\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|poe2\.ninja\/(?:poe2\/)?pob\/(?:raw\/)?[A-Za-z0-9_-]{3,32}|maxroll\.gg\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?poe2\/(?:planner|passive-tree|api\/pob|pob)\/[A-Za-z0-9_-]{4,48}(?:#[A-Za-z0-9_-]+)?|planners\.maxroll\.gg\/profiles\/load\/poe2\/[A-Za-z0-9_-]{4,48}|pastebin\.com\/(?:raw\/)?[A-Za-z0-9]{6,16}|rentry\.(?:co|org)\/[A-Za-z0-9_-]{2,64}(?:\/raw)?|pob\.party\/(?:share|raw)\/[A-Za-z0-9_-]{3,32}|pobarchives\.com\/(?:poe2|builds?)\/[A-Za-z0-9_/-]{3,64}|pob\.cool\/(?:(?:poe2|raw|pob)\/)?[A-Za-z0-9_-]{3,32}|gist\.github(?:usercontent)?\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{16,40}(?:\/raw(?:\/[A-Za-z0-9_.-]+){0,2}\/[A-Za-z0-9_.-]+\.(?:build|xml|pob|wlp2|txt|md|json)|\/raw(?:\/[a-f0-9]{16,40})?)?|raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:blob|raw)\/[A-Za-z0-9_./-]+\.(?:build|xml|pob|wlp2)|github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/releases\/download\/[A-Za-z0-9_./-]+\.build)/gi;
   const scan = (hay: string) => {
     const normalized = hay.replace(/\\\//g, '/');
     for (const m of normalized.matchAll(re)) {
@@ -117,7 +135,7 @@ export function extractEmbeddedBuildLinks(source: string): string[] {
       if (found.size >= 8) break;
     }
   };
-  const mainSlice = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(source)?.[2];
+  const mainSlice = extractLargestMainOrArticle(source);
   if (mainSlice) {
     scan(mainSlice);
     // Only inspect structured guide data scripts if <article>/<main> had zero links — never comments/footers.
@@ -273,8 +291,8 @@ function readGuide(source: string): string {
     const rsc = extractNextFlightText(raw);
     if (GUIDE_SECTION_HINT_RE.test(rsc) && rsc.split('\n').filter(Boolean).length >= 5) return rsc;
   }
-  const article = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1\s*>/i.exec(raw);
-  return visibleText(article?.[2] ?? raw);
+  const article = extractLargestMainOrArticle(raw);
+  return visibleText(article ?? raw);
 }
 
 type Term = GuidePassive & { kind: 'active' | 'support' | 'passive' | 'class' | 'ascendancy' | 'item'; parent?: string };

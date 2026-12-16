@@ -145,7 +145,7 @@ export function classifyAppraisalVerdict(input: {
   const isUpgrade = input.eligibilityStatus !== 'violated' &&
     input.dpsDeltaPct !== null &&
     input.ehpDeltaPct !== null &&
-    ((dps >= 2 && ehp >= -5) || (ehp >= 3 && dps >= -3) || dps + ehp >= 4);
+    ((dps >= 2 && ehp >= -5) || (ehp >= 3 && dps >= -3) || (dps >= -5 && ehp >= -5 && dps + ehp >= 4));
 
   const reliableBand = input.priceBand?.confidence === 'withheld' ? null : input.priceBand;
   const marketRef = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? input.uniqueRefEx ?? null;
@@ -605,7 +605,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   useEffect(() => {
     if (!rawText.trim()) return;
     const reliableBand = priceBand?.confidence === 'withheld' ? null : priceBand;
-    const estEx = reliableBand?.medianEx ?? uniqueRefEx ?? null;
+    const estEx = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? uniqueRefEx ?? null;
     const hasDps = buildDelta && !buildDelta.error;
     if (estEx === null && !hasDps) return;
     const divineRate =
@@ -738,8 +738,16 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
 
   const handleAddToShopCart = () => {
     if (!draft || !rawText.trim()) return;
-    const hasPrice = verdict.recommendedSaleEx !== null || priceBand?.minEx !== undefined || uniqueRefEx !== null;
-    const priceEx = Math.max(1, verdict.recommendedSaleEx ?? priceBand?.minEx ?? uniqueRefEx ?? 1);
+    const reliableMin =
+      priceBand &&
+      priceBand.confidence !== 'withheld' &&
+      typeof priceBand.minEx === 'number' &&
+      priceBand.minEx > 0
+        ? priceBand.minEx
+        : null;
+    const resolvedPrice = verdict.recommendedSaleEx ?? reliableMin ?? uniqueRefEx ?? null;
+    const hasPrice = resolvedPrice !== null && resolvedPrice > 0;
+    const priceEx = Math.max(1, resolvedPrice ?? 1);
     try {
       store.addListingCandidate({
         slotId: effectiveSlotId,
@@ -751,7 +759,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
         '상점 장바구니 담기 완료',
         hasPrice
           ? `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 기준가 ${priceEx.toLocaleString()} 엑잘`
-          : `${GEAR_SLOT_LABELS_KO[effectiveSlotId]} · 임시 1 엑잘로 담았습니다 (장비 쇼핑에서 실제 가격 수정 가능)`,
+          : '시세 미확인 · 임시 1 엑잘로 장바구니에 담았습니다 (직접 호가 입력 필요)',
       );
     } catch (err) {
       store.pushToast('crimson', '장바구니 담기 실패', err instanceof Error ? err.message : String(err));
@@ -761,7 +769,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
   const handleAddToDumpQueue = () => {
     if (!draft || !rawText.trim()) return;
     const reliableBand = priceBand?.confidence === 'withheld' ? null : priceBand;
-    const estEx = verdict.recommendedSaleEx ?? reliableBand?.medianEx ?? reliableBand?.minEx ?? uniqueRefEx ?? null;
+    const estEx = reliableBand?.p25Ex ?? reliableBand?.medianEx ?? uniqueRefEx ?? null;
     const tier = classifyDumpTier(estEx, divineRate);
     const entry: DumpTabQueueItem = {
       id: `dump-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1154,8 +1162,8 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                           <span className="kpi-label">최저가</span>
                           <span className="kpi-value gold num">{priceBand.minEx?.toLocaleString() ?? '—'} 엑잘</span>
                         </div>
-                        <div className="metric-cell">
-                          <span className="kpi-label">하위 25% / 중앙 시세</span>
+                        <div className="metric-cell" title="p25(하위 25% 시세) — 급매 기준가 / 중앙 시세 — 전체 매물의 중간 호가">
+                          <span className="kpi-label">하위 25%(p25) / 중앙 시세</span>
                           <span className="kpi-value num">
                             {priceBand.p25Ex?.toLocaleString() ?? '—'} / {priceBand.medianEx?.toLocaleString() ?? '—'} 엑잘
                           </span>
@@ -1238,7 +1246,7 @@ export function TradeAppraisalWorkbench({ store, initialRawText }: TradeAppraisa
                             {fmtSigned(buildDelta.dpsDeltaPct)}%
                           </span>
                         </div>
-                        <div className="metric-cell">
+                        <div className="metric-cell" title="실질 생존 체력 — 저항·방어도·회피를 합산해 버틸 수 있는 총 피해">
                           <span className="kpi-label">EHP 변화</span>
                           <span className={`kpi-value num ${buildDelta.ehpDeltaPct >= 0 ? 'jade' : 'crimson'}`}>
                             {fmtSigned(buildDelta.ehpDeltaPct)}%

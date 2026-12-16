@@ -271,6 +271,21 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
     }
   }, [showPublishBox, forkedFromId, store.pob2State?.buildName]);
 
+  useEffect(() => {
+    if (!showPublishBox || !store.pob2State) return;
+    let cancelled = false;
+    void encodePob2XmlCode(store.pob2State, store.pob2Bundle)
+      .then((code) => {
+        if (!cancelled) setPob2XmlSnippet(code || null);
+      })
+      .catch(() => {
+        if (!cancelled) setPob2XmlSnippet(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showPublishBox, store.pob2State, store.pob2Bundle]);
+
   const resetAllFilters = () => {
     setKindFilter('all');
     setLeagueFilter('all');
@@ -347,7 +362,14 @@ export function CommunityHubPanel({ store, initialSearchQuery = '', onConsumeIni
         }
         if(state){
           const draft=await reviewBuild('커뮤니티',state,warnings,store.pob2Bundle);
-          requestReview(draft.review,()=>store.createBlankBuildInVault(draft.state.buildName,draft.state));
+          requestReview(draft.review,()=>{
+            if (store.canCreateBuildInVault && !store.canCreateBuildInVault()) {
+              store.pushToast('gold', '보관함이 가득 찼습니다 (최대 50개)', '기존 빌드를 삭제한 뒤 다시 시도해 주세요.');
+              return;
+            }
+            if (store.isDemoDataActive) store.clearDemoData();
+            store.createBlankBuildInVault(draft.state.buildName,draft.state);
+          });
           return;
         }
       } catch {store.pushToast('gold','빌드 확인 실패','원본과 패치를 확인하세요.'); return;}

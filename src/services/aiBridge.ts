@@ -71,6 +71,15 @@ const ALLOWED_WEB_HOSTS = new Set([
 /** Explicit PoE 2 build, guide, planner, filter, wiki & Korean community hosts opened by direct user UI buttons. */
 const ALLOWED_POE2_SITE_HOSTS = new Set([
   'pathofexile.com',
+  'kr.pathofexile.com',
+  'jp.pathofexile.com',
+  'tw.pathofexile.com',
+  'de.pathofexile.com',
+  'fr.pathofexile.com',
+  'ru.pathofexile.com',
+  'br.pathofexile.com',
+  'es.pathofexile.com',
+  'th.pathofexile.com',
   'mobalytics.gg',
   'www.mobalytics.gg',
   'app.mobalytics.gg',
@@ -142,6 +151,10 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'www.poe.kakaogames.com',
   'poe2.inven.co.kr',
   'www.poe2.inven.co.kr',
+  'm.poe2.inven.co.kr',
+  'webzine.inven.co.kr',
+  'www.webzine.inven.co.kr',
+  'm.webzine.inven.co.kr',
   'inven.co.kr',
   'www.inven.co.kr',
   'm.inven.co.kr',
@@ -166,6 +179,10 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'm.blog.naver.com',
   'game.naver.com',
   'm.game.naver.com',
+  'post.naver.com',
+  'm.post.naver.com',
+  'cafe.daum.net',
+  'm.cafe.daum.net',
   'chzzk.naver.com',
   'm.chzzk.naver.com',
   'sooplive.co.kr',
@@ -174,6 +191,12 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'ch.sooplive.co.kr',
   'vod.sooplive.co.kr',
   'play.sooplive.co.kr',
+  'sooplive.com',
+  'www.sooplive.com',
+  'm.sooplive.com',
+  'ch.sooplive.com',
+  'vod.sooplive.com',
+  'play.sooplive.com',
   'www.twitch.tv',
   'twitch.tv',
   'm.twitch.tv',
@@ -194,6 +217,16 @@ const ALLOWED_POE2_SITE_HOSTS = new Set([
   'youtube.com',
   'm.youtube.com',
   'youtu.be',
+  'x.com',
+  'www.x.com',
+  'mobile.x.com',
+  'twitter.com',
+  'www.twitter.com',
+  'mobile.twitter.com',
+  'bilibili.com',
+  'www.bilibili.com',
+  'm.bilibili.com',
+  'b23.tv',
 ]);
 
 const TISTORY_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.tistory\.com$/;
@@ -205,8 +238,10 @@ export function isAllowedExternalUrl(raw: string): boolean {
     if (parsed.username || parsed.password || parsed.port) return false;
     if ((parsed.origin === 'https://pathofexile2.com' || parsed.origin === 'https://poe2.kakaogames.com')
       && parsed.pathname.startsWith('/trade/search/poe2/')) return true;
+    const rawPathSlice = raw.split(/[?#]/)[0];
     if (parsed.origin === 'https://github.com'
-      && !raw.includes('..') && !raw.includes('\\') && !/%2e|%2f|%5c/i.test(raw)
+      && !rawPathSlice.includes('..') && !rawPathSlice.includes('\\') && !/%2e|%2f|%5c/i.test(rawPathSlice)
+      && !parsed.pathname.includes('..') && !parsed.pathname.includes('\\')
       && (parsed.pathname === '/Ochichan/poe2helper/releases' || parsed.pathname.startsWith('/Ochichan/poe2helper/releases/'))) return true;
     return raw === patchNotesEn || raw === patchNotesKo || (parsed.protocol === 'https:' && ALLOWED_WEB_HOSTS.has(parsed.hostname.toLowerCase()));
   } catch {
@@ -233,7 +268,13 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
     ) {
       return true;
     }
-    const cleanPath = !raw.includes('..') && !raw.includes('\\') && !/%2e|%2f|%5c/i.test(raw);
+    const rawPathSlice = raw.split(/[?#]/)[0];
+    const cleanPath =
+      !rawPathSlice.includes('..') &&
+      !rawPathSlice.includes('\\') &&
+      !/%2e|%2f|%5c/i.test(rawPathSlice) &&
+      !parsed.pathname.includes('..') &&
+      !parsed.pathname.includes('\\');
     if (bareHost === 'github.com' && cleanPath) {
       if (
         parsed.pathname === '/grindinggear/poe2-skilltree-export' ||
@@ -246,6 +287,14 @@ export function isAllowedPoe2SiteUrl(raw: string): boolean {
         ghParts.length >= 5 &&
         (ghParts[2].toLowerCase() === 'blob' || ghParts[2].toLowerCase() === 'raw') &&
         /\.(?:build|filter|xml|pob|wlp2)$/i.test(ghParts[ghParts.length - 1])
+      ) {
+        return true;
+      }
+      if (
+        ghParts.length >= 6 &&
+        ghParts[2].toLowerCase() === 'releases' &&
+        ghParts[3].toLowerCase() === 'download' &&
+        /\.(?:build|filter)$/i.test(ghParts[ghParts.length - 1])
       ) {
         return true;
       }

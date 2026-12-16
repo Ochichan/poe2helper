@@ -28,7 +28,12 @@ import { buildPoe2Regex, formatImportedCustomToken } from '../src/engine/regexEn
 import { compressOptionTokens, importExternalRegex } from '../src/engine/regexCompressor';
 import { REGEX_OPTIONS } from '../src/data/regexData';
 import { STAT_WEIGHT_PROBES } from '../src/engine/buildTradeEngine';
-import { inferCraftTargetsFromItemText } from '../src/engine/craftProbability';
+import { calculateDeterministicCraftOdds, inferCraftTargetsFromItemText } from '../src/engine/craftProbability';
+import { parseDumpLootText } from '../src/engine/dumpLootParser';
+import { parseWaystoneOrTablet } from '../src/engine/waystoneTabletParser';
+import { KR_EN_MOD_BRIDGE } from '../src/data/squadData';
+import { shopStats } from '../src/engine/shopPlan';
+import { evaluateFilterAst } from '../src/engine/filterAst';
 import { calculatePob2Build } from '../src/engine/pob2Engine';
 import { injectBuildAwareFilterRules } from '../src/engine/filterBuildRules';
 import { applyMarketTiering } from '../src/engine/filterMarketTiering';
@@ -1232,5 +1237,137 @@ Spark - Arcane Tempo
     expect(isUnconfiguredDefaultLocalServer('http://127.0.0.1:8787', false)).toBe(true);
     expect(isUnconfiguredDefaultLocalServer('http://127.0.0.1:8787', true)).toBe(false);
     expect(isUnconfiguredDefaultLocalServer('https://squad.example.com', false)).toBe(false);
+  });
+
+  it('v8: fixes Trade2 IDs, filter core currency protection, Exalted dump pricing, regex catalog/compressor, craft probability math, shopIntent, and 3-layer URL parsing', () => {
+    // P0-8 & P0-9: Verified official Trade2 stat IDs across shopPlan, buildTradeEngine, and KR_EN_MOD_BRIDGE
+    const kakaoStatsRaw = JSON.parse(readFileSync('public/data/poe2-kakao-stats-ko-current.json', 'utf8')) as {
+      pairs: Array<{ id: string; textKo: string; textEn: string }>;
+    };
+    const statEnById = new Map<string, string>();
+    for (const entry of kakaoStatsRaw.pairs) statEnById.set(entry.id, entry.textEn);
+
+    expect(shopStats.attackLocal[1]).toBe('explicit.stat_210067635');
+    expect(statEnById.get(shopStats.attackLocal[1])).toContain('(Local)');
+    expect(STAT_WEIGHT_PROBES.find((p) => p.id === 'w-deflect')?.statId).toBe('explicit.stat_3033371881');
+    expect(statEnById.get('explicit.stat_3033371881')).toContain('Deflection');
+    for (const probe of STAT_WEIGHT_PROBES) {
+      expect(statEnById.has(probe.statId), `invalid STAT_WEIGHT_PROBES statId ${probe.statId}`).toBe(true);
+    }
+    const projBridge = KR_EN_MOD_BRIDGE.find((b) => b.kr.includes('투사체'));
+    const msBridge = KR_EN_MOD_BRIDGE.find((b) => b.kr.includes('이동 속도'));
+    expect(projBridge?.tradeStatId).toBe('explicit.stat_1202301673');
+    expect(msBridge?.tradeStatId).toBe('explicit.stat_2250533757');
+
+    // P0-11: Filter market auto-tiering NEVER hides Vaal Orb or Exalted Orb in semi-strict
+    const semiStrict = createPoe2FilterPreset('semi-strict');
+    const tiered = applyMarketTiering(semiStrict, {
+      league: 'Conquerors',
+      updatedAt: '2026-12-16T00:00:00Z',
+      source: 'test',
+      isLive: true,
+      items: [
+        { id: 'ex', nameEn: 'Exalted Orb', nameKo: '엑잘티드 오브', priceEx: 1, trend: [], category: 'currency' },
+        { id: 'vaal', nameEn: 'Vaal Orb', nameKo: '바알 오브', priceEx: 2.4, trend: [], category: 'currency' },
+      ],
+    });
+    expect(
+      evaluateFilterAst(tiered.document, { className: 'Stackable Currency', baseType: 'Vaal Orb', rarity: 'Normal', itemLevel: 1 })
+        .action,
+    ).toBe('Show');
+    expect(
+      evaluateFilterAst(tiered.document, { className: 'Stackable Currency', baseType: 'Exalted Orb', rarity: 'Normal', itemLevel: 1 })
+        .action,
+    ).toBe('Show');
+
+    // P0-12: Dump loot parser prices Exalted Orb as 1 Ex (never 0 Ex unpriced)
+    const dumpRes = parseDumpLootText('Divine Orb x2\n엑잘티드 오브 15', {
+      league: 'Conquerors',
+      updatedAt: '2026-12-16T00:00:00Z',
+      source: 'test',
+      isLive: true,
+      items: [{ id: 'div', nameEn: 'Divine Orb', nameKo: '신성한 오브', priceEx: 112, trend: [], category: 'currency' }],
+    });
+    const exItem = dumpRes.items.find((i) => i.name.includes('엑잘'));
+    expect(exItem?.unitPriceEx).toBe(1);
+    expect(exItem?.totalPriceEx).toBe(15);
+    expect(dumpRes.totalEx).toBe(239);
+
+    // P0-13 & P0-14: Regex catalog & compact=true compressor safety
+    const optById = (id: string) => REGEX_OPTIONS.find((o) => o.id === id)!;
+    const koRarityRe = new RegExp(optById('ws-inc-rarity').tokenKo!, 'i');
+    expect(koRarityRe.test('아이템 희귀도: 일반')).toBe(false);
+    expect(koRarityRe.test('아이템 희귀도 80% 증가')).toBe(true);
+    const enNoShieldRe = new RegExp(optById('vd-no-shield').token, 'i');
+    expect(enNoShieldRe.test('Energy Shield: 350')).toBe(false);
+    const enLowUsesRe = new RegExp(optById('tb-no-low-uses').token, 'i');
+    expect(enLowUsesRe.test('12 uses remaining')).toBe(false);
+    expect(enLowUsesRe.test('1 use remaining')).toBe(true);
+    const koLifeRe = new RegExp(optById('vd-life').tokenKo!, 'i');
+    expect(koLifeRe.test('생명력 최대치 +85')).toBe(true);
+    expect(compressOptionTokens('waystone', [optById('ws-inc-wsdrop')], 'ko').get('ws-inc-wsdrop')).not.toBe('경로석');
+    expect(compressOptionTokens('waystone', [optById('ws-inc-wsdrop')], 'en').get('ws-inc-wsdrop')).not.toBe('ways');
+    expect(compressOptionTokens('relic', [optById('rl-unknown-rooms')], 'en').get('rl-unknown-rooms')).not.toBe('rooms');
+    expect(compressOptionTokens('vendor', [optById('vd-spirit')], 'en').get('vd-spirit')).not.toBe('to sp');
+
+    // P0-15: Chaos 2-target probability is <= 1-target (monotonic, no inversion)
+    const rustedBase = craftDb.bases.find((b: { nameEn: string }) => b.nameEn === 'Rusted Cuirass');
+    if (rustedBase) {
+      const lifeMod = craftDb.mods.find((m: { id: string }) => m.id === 'IncreasedLife11');
+      const regenMod = craftDb.mods.find((m: { id: string }) => m.id === 'LifeRegeneration1');
+      if (lifeMod && regenMod) {
+        const oneTarget = calculateDeterministicCraftOdds(craftDb, {
+          baseId: rustedBase.id,
+          ilvl: 82,
+          targetModIds: [lifeMod.id],
+          method: 'chaos',
+        });
+        const twoTargets = calculateDeterministicCraftOdds(craftDb, {
+          baseId: rustedBase.id,
+          ilvl: 82,
+          targetModIds: [lifeMod.id, regenMod.id],
+          method: 'chaos',
+        });
+        expect(twoTargets.singleAttemptProbability).toBeLessThanOrEqual(oneTarget.singleAttemptProbability);
+      }
+    }
+
+    // P1-3, P1-5, P1-6, P1-8: JSON error unwrap, long YouTube desc Mobalytics extraction, English gem list, /?share=<id>
+    expect(extractCodeFromFetchedPayload('{"error":"Not found"}')).toBe('');
+    const longYt = [
+      '영상 설명 '.repeat(90),
+      '육성 가이드: https://mobalytics.gg/ko/poe-2/builds/waggle-impale-daggers-infiltrator',
+      '타임스탬프 00:00 인트로',
+    ].join('\n');
+    expect(classifyDroppedOrPastedInput({ text: longYt }).kind).toBe('external_guide_url');
+    const enGemList = 'Stormweaver\nSkills\nSpark\nSpell Echo\nArcane Tempo\nControlled Destruction';
+    expect(classifyDroppedOrPastedInput({ text: enGemList }).kind).not.toBe('pob2_code_or_xml');
+    expect(parsePublicShareUrl('https://ledger.example.com/?share=AbCd1234')).toEqual({
+      origin: 'https://ledger.example.com',
+      shareId: 'AbCd1234',
+    });
+
+    // P1-23: shopIntent parses chaos resistance separately and does not classify "방어구" as ehp
+    const chaosShop = shopIntent('5디바인으로 카오스 저항 50% 딜 위주 방어구 맞춰줘');
+    expect(chaosShop).toMatchObject({ amount: 5, currency: 'Div', minChaosResPct: 50, objective: 'dps' });
+    expect(chaosShop?.minEleResPct).toBeUndefined();
+
+    // P1-38 & P1-39: Korean "경로석 등급: 15", EN "12 uses remaining", and offhand shield never injects Bows
+    const parsedKoWaystone = parseWaystoneOrTablet('경로석 (15등급)\n경로석 등급: 15\n아이템 희귀도 80% 증가');
+    expect(parsedKoWaystone?.tier).toBe(15);
+    const parsedEnTablet = parseWaystoneOrTablet('Breach Precursor Tablet\n12 uses remaining\nArea contains an additional Breach');
+    expect(parsedEnTablet?.remainingUses).toBe(12);
+
+    const shieldState = {
+      ...createAppStartupPob2State(),
+      gear: {
+        ...createAppStartupPob2State().gear,
+        weapon: { ...createAppStartupPob2State().gear.weapon, baseType: 'Expert Cultist Greathammer', nameKo: '전투 망치' },
+        offhand: { ...createAppStartupPob2State().gear.offhand, baseType: 'Tower Shield', nameKo: '활력의 타워 방패' },
+      },
+    };
+    const shieldInjected = injectBuildAwareFilterRules(createPoe2FilterPreset('semi-strict'), { state: shieldState });
+    const shieldWeaponRule = shieldInjected.rules.find((r) => r.id === 'build-weapon-upgrades');
+    expect(shieldWeaponRule?.conditions.classes?.values).not.toContain('Bows');
   });
 });

@@ -222,6 +222,7 @@ describe('Live Market Auto-Tiering & Build-Aware Injection (WP-07 & WP-08)', () 
         { id: 'div', nameEn: 'Divine Orb', nameKo: '신성한 오브', priceEx: 100, trend: [], category: 'currency' },
         { id: 'vaal', nameEn: 'Vaal Orb', nameKo: '바알 오브', priceEx: 28, trend: [], category: 'currency' },
         { id: 'regal', nameEn: 'Regal Orb', nameKo: '제왕의 오브', priceEx: 0.5, trend: [], category: 'currency' },
+        { id: 'artificer', nameEn: "Artificer's Orb", nameKo: '장인의 오브', priceEx: 0.2, trend: [], category: 'currency' },
         { id: 'broken', nameEn: 'Mystery Orb', nameKo: '미확인 오브', priceEx: 0, trend: [], category: 'currency' },
       ],
     };
@@ -241,7 +242,9 @@ describe('Live Market Auto-Tiering & Build-Aware Injection (WP-07 & WP-08)', () 
 
     expect(result.skippedUnpricedCount).toBe(2);
     expect(result.changes.some((c) => c.nameEn === 'Vaal Orb' && c.beforeTier === 'B' && c.afterTier === 'A')).toBe(true);
-    expect(result.changes.some((c) => c.nameEn === 'Regal Orb' && c.beforeTier === 'B' && c.afterTier === 'C')).toBe(true);
+    // Core floor currency Regal Orb stays protected from C-tier Hide, while non-core Artificer's Orb at 0.2 Ex demotes B -> C
+    expect(result.changes.some((c) => c.nameEn === 'Regal Orb' && c.afterTier === 'C')).toBe(false);
+    expect(result.changes.some((c) => c.nameEn === "Artificer's Orb" && c.beforeTier === 'B' && c.afterTier === 'C')).toBe(true);
     expect(result.changes.some((c) => c.kind === 'unique' && c.nameEn.includes('Armoured Cap') && c.afterTier === 'S')).toBe(true);
     expect(validateFilterAst(result.document).valid).toBe(true);
 

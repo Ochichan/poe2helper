@@ -19,7 +19,7 @@ export interface MapRunFinancials {
   trimmedRevenueEx: number;
   rawNetEx: number;
   trimmedNetEx: number;
-  jackpotItems: Array<{ name: string; totalEx: number }>;
+  jackpotItems: Array<{ name: string; totalEx: number; quantity?: number }>;
   strategyKey: string;
 }
 
@@ -114,7 +114,7 @@ export function computeMapRunAnalytics(
     );
     let runRaw = 0;
     let runJackpot = 0;
-    const jackpotItems: Array<{ name: string; totalEx: number }> = [];
+    const jackpotItems: Array<{ name: string; totalEx: number; quantity: number }> = [];
 
     for (const loot of rec.loot ?? []) {
       const val = lootItemTotalEx(loot);
@@ -124,9 +124,10 @@ export function computeMapRunAnalytics(
       const qty = Number.isFinite(loot.quantity) && loot.quantity > 0 ? loot.quantity : 0;
       const unitVal = qty > 0 ? val / qty : val;
       if (unitVal >= jackpotThresholdEx) {
+        const dropQty = qty > 0 ? qty : 1;
         runJackpot += val;
-        jackpotDropCount += qty > 0 ? qty : 1;
-        jackpotItems.push({ name: loot.name, totalEx: val });
+        jackpotDropCount += dropQty;
+        jackpotItems.push({ name: loot.name, totalEx: val, quantity: dropQty });
       }
     }
 
@@ -191,7 +192,11 @@ export function computeMapRunAnalytics(
       const timedGroupRawNet = timedGroup.reduce((s, r) => s + r.rawNetEx, 0);
       const timedGroupTrimNet = timedGroup.reduce((s, r) => s + r.trimmedNetEx, 0);
       const jackEx = Number(group.runs.reduce((s, r) => s + r.jackpotEx, 0).toFixed(2));
-      const jackCount = group.runs.reduce((s, r) => s + r.jackpotItems.length, 0);
+      const jackCount = Number(
+        group.runs
+          .reduce((s, r) => s + r.jackpotItems.reduce((js, item) => js + (item.quantity ?? 1), 0), 0)
+          .toFixed(2),
+      );
       const h = dur > 0 ? dur / 3600 : 0;
       const rawHr = h > 0 ? Number((timedGroupRawNet / h).toFixed(1)) : 0;
       const trimHr = h > 0 ? Number((timedGroupTrimNet / h).toFixed(1)) : 0;
@@ -216,14 +221,20 @@ export function computeMapRunAnalytics(
     })
     .sort((a, b) => b.trimmedExPerHour - a.trimmedExPerHour);
 
-  // Cumulative session timeline
+  // Cumulative session timeline (keep rolling Ex/hr strictly on timed runs to match summary rates)
   let cumRaw = 0;
   let cumTrim = 0;
+  let cumTimedRaw = 0;
+  let cumTimedTrim = 0;
   let cumSec = 0;
   const timeline: MapTimelinePoint[] = runs.map((r, idx) => {
     cumRaw = Number((cumRaw + r.rawNetEx).toFixed(2));
     cumTrim = Number((cumTrim + r.trimmedNetEx).toFixed(2));
-    cumSec += r.durationSec;
+    if (r.durationSec > 0) {
+      cumTimedRaw = Number((cumTimedRaw + r.rawNetEx).toFixed(2));
+      cumTimedTrim = Number((cumTimedTrim + r.trimmedNetEx).toFixed(2));
+      cumSec += r.durationSec;
+    }
     const h = cumSec / 3600;
     return {
       runIndex: idx + 1,
@@ -231,8 +242,8 @@ export function computeMapRunAnalytics(
       zone: r.zone,
       cumulativeRawNetEx: cumRaw,
       cumulativeTrimmedNetEx: cumTrim,
-      rollingRawExPerHour: h > 0 ? Number((cumRaw / h).toFixed(1)) : 0,
-      rollingTrimmedExPerHour: h > 0 ? Number((cumTrim / h).toFixed(1)) : 0,
+      rollingRawExPerHour: h > 0 ? Number((cumTimedRaw / h).toFixed(1)) : 0,
+      rollingTrimmedExPerHour: h > 0 ? Number((cumTimedTrim / h).toFixed(1)) : 0,
     };
   });
 
@@ -243,7 +254,7 @@ export function computeMapRunAnalytics(
     totalCostEx: Number(totalCostEx.toFixed(2)),
     rawRevenueEx: Number(rawRevenueEx.toFixed(2)),
     jackpotTotalEx: Number(jackpotTotalEx.toFixed(2)),
-    jackpotDropCount,
+    jackpotDropCount: Number(jackpotDropCount.toFixed(2)),
     trimmedRevenueEx,
     rawNetEx,
     trimmedNetEx,

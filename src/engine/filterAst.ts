@@ -431,7 +431,12 @@ export function validateFilterAst(doc: FilterDocumentAst): FilterValidationRepor
     if ((rule.conditions.classes?.values ?? []).some((v) => /["\r\n]/.test(v))) {
       errors.push(`${rule.labelKo}: 아이템 종류(Class)에 따옴표나 줄바꿈이 포함되었습니다.`);
     }
-    if ((rule.conditions.hasExplicitMod?.values ?? []).some((v) => /["\r\n]/.test(v))) {
+    if (
+      (rule.conditions.hasExplicitMod?.values ?? []).some((v) => /["\r\n]/.test(v)) ||
+      (rule.conditions.hasExplicitModClauses ?? []).some((clause) =>
+        clause.values.some((v) => /["\r\n]/.test(v)),
+      )
+    ) {
       errors.push(`${rule.labelKo}: 명시 속성(HasExplicitMod)에 따옴표나 줄바꿈이 포함되었습니다.`);
     }
     if (
